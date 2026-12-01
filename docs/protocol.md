@@ -254,10 +254,12 @@ The desktop app's tools (`"kind": "client"`, manifest version 1) are the app's, 
 refuses app-only packages. Two parts of a manifest belong to a package rather than to one kind: `config`, its settings, which
 core stores and sends over the [attach connection](#the-attach-connection), and `ui`, its pages.
 
-When a program runs: core starts it when it loads the package, to check its handshake, and again
-on the first call after it stopped; it stops a program that has had no call for the package's
-`idle_stop_ms` (10 minutes by default), closing its attach connection with it, and a later call
-starts it again with the current settings. A package that only contributes data runs no program.
+When a program runs: core starts it once when a package is installed, upgraded, turned on or its
+files change, to check its handshake and read its `describe` reply, then stops it and keeps that
+reply. After that, core starts it on the first call that needs it, also after a restart of core,
+and checks that its `describe` reply is the one it kept; it stops a program that has had no call
+for the package's `idle_stop_ms` (10 minutes by default), closing its attach connection with it,
+and a later call starts it again with the current settings. A package that only contributes data runs no program.
 The kinds that must answer the moment a request or event arrives keep their program running while
 their package is enabled: hooks, and routing strategies, virtual models and event listeners, which
 no manifest can declare yet.

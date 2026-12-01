@@ -38,8 +38,8 @@
     {
       "path": "client.headers.Access-Control-Expose-Headers",
       "kind": "intended",
-      "reason": "The new core exposes the headers its client replies carry (the trace ID and Retry-After); today's core also exposes its version and build headers and others its client replies do not send.",
-      "want": "X-CPA-TRACE-ID, Retry-After"
+      "reason": "The new core exposes the headers its client replies carry (the trace ID, Retry-After, and X-Pluxy-Refused-By on a refusal by a package); today's core also exposes its version and build headers and others its client replies do not send.",
+      "want": "X-CPA-TRACE-ID, Retry-After, X-Pluxy-Refused-By"
     }
   ]
 }

@@ -17,6 +17,8 @@ func (systemCPA) stop(context.Context, cpa.Env, *cpa.Runner) (cpaStart, error) {
 	return cpaStart{}, errSwitchUnsupported
 }
 
+func (systemCPA) enabled(context.Context, string) bool { return false }
+
 func (systemCPA) start(context.Context, cpaStart, string, string) error { return errSwitchUnsupported }
 
 func (c *Core) runsAsService() bool { return false }

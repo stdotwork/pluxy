@@ -34,6 +34,7 @@ type catalogEntry struct {
 	done       chan struct{}
 	list       *protocol.ModelList
 	at         time.Time
+	readAt     time.Time
 	refreshAt  time.Time
 	refreshing chan struct{}
 	lastKept   bool
@@ -114,6 +115,7 @@ func (r *Router) CarryLists(prev *Router, same func(old, cur *Account) bool) {
 		r.lists.entries[a.ID] = &catalogEntry{
 			done:      done,
 			list:      pe.list,
+			readAt:    pe.readAt,
 			refreshAt: pe.refreshAt,
 		}
 	}
@@ -171,7 +173,7 @@ func (r *Router) listOf(ctx context.Context, a *Account, creds Credentials, cata
 			c.entries[a.ID] = e
 		}
 		r.startFirstReadLocked(context.WithoutCancel(ctx), e, *a, creds, catalog)
-	} else if isClosed(e.done) && e.list != nil && !now.Before(e.refreshAt) && e.refreshing == nil {
+	} else if isClosed(e.done) && e.list != nil && !now.Before(e.refreshAt) && e.refreshing == nil && (r.running == nil || r.running(a.Extension)) {
 		r.startRefreshLocked(e, *a, creds, catalog)
 	}
 	c.mu.Unlock()
@@ -220,9 +222,10 @@ func (r *Router) startRefreshLocked(e *catalogEntry, acct Account, creds Credent
 func (r *Router) applyReadLocked(e *catalogEntry, list *protocol.ModelList, errMsg string, doneAt time.Time, refresh bool) {
 	if e.list == nil {
 		if list != nil {
-			e.list = list
+			e.list, e.readAt = list, doneAt
 			e.refreshAt = r.nextRefresh(doneAt)
 			e.lastError = ""
+			r.state.notify()
 		} else {
 			e.at = doneAt
 			e.lastError = errMsg
@@ -233,7 +236,8 @@ func (r *Router) applyReadLocked(e *catalogEntry, list *protocol.ModelList, errM
 	fellBack := e.list.From == protocol.ModelListFromAccount && list != nil &&
 		list.From != protocol.ModelListFromAccount && len(list.Models) > 0
 	if refresh && list != nil && len(list.Models) > 0 && !fellBack {
-		e.list = list
+		e.list, e.readAt = list, doneAt
+		r.state.notify()
 		e.refreshAt = r.nextRefresh(doneAt)
 		e.lastError = ""
 		e.lastKept = false
@@ -296,7 +300,7 @@ func (r *Router) RefreshDue(ctx context.Context) {
 	var due []*Account
 	for _, a := range r.accounts {
 		e := c.entries[a.ID]
-		if e != nil && isClosed(e.done) && e.list != nil && !now.Before(e.refreshAt) {
+		if e != nil && isClosed(e.done) && e.list != nil && !now.Before(e.refreshAt) && (r.running == nil || r.running(a.Extension)) {
 			due = append(due, a)
 		}
 	}

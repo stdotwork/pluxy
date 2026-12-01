@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -41,6 +42,7 @@ type Listeners interface {
 
 type cpaControl interface {
 	stop(ctx context.Context, env cpa.Env, r *cpa.Runner) (cpaStart, error)
+	enabled(ctx context.Context, unit string) bool
 	start(ctx context.Context, s cpaStart, logs, addr string) error
 }
 
@@ -52,6 +54,7 @@ type cpaStart struct {
 	Args       []string `json:"args,omitempty"`
 	Cwd        string   `json:"cwd,omitempty"`
 	App        string   `json:"app,omitempty"`
+	Env        []string `json:"env,omitempty"`
 }
 
 type switchRecord struct {
@@ -64,8 +67,6 @@ type switchRecord struct {
 	CPA      *cpaStart       `json:"cpa,omitempty"`
 	Accounts []switchAccount `json:"accounts"`
 }
-
-var errAppStart = errors.New("started by a desktop app")
 
 func (c *Core) SetListeners(l Listeners) {
 	c.switchMu.Lock()
@@ -161,6 +162,38 @@ func (r *switchRun) fail(ctx context.Context, what string, err error) management
 	return r.rep
 }
 
+type switchStep struct {
+	what, detail string
+	skip, hidden bool
+	act          func(ctx context.Context, s *switchStep) error
+}
+
+type switchPlan struct {
+	steps      []*switchStep
+	address    string
+	linkNotes  []string
+	takeAdvice []string
+	stayOff    []string
+	cpaAdvice  []string
+	imp        management.ImportReport
+}
+
+func (p *switchPlan) advice() []string {
+	return slices.Concat(p.linkNotes, p.takeAdvice, p.stayOff, p.cpaAdvice)
+}
+
+type switchState struct {
+	env     cpa.Env
+	setup   cpa.Setup
+	runner  *cpa.Runner
+	authDir string
+	answers string
+	before  string
+	known   []switchAccount
+	started *cpaStart
+	linked  []linkedLogin
+}
+
 func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest) (management.SwitchReport, error) {
 	c.switchMu.Lock()
 	defer c.switchMu.Unlock()
@@ -177,234 +210,287 @@ func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest) 
 	if err != nil {
 		return management.SwitchReport{}, err
 	}
-	env := c.cpaEnvironment()
-	setup, err := cpa.Load(env, asked)
-	if err != nil {
+	st := &switchState{env: c.cpaEnvironment()}
+	if st.setup, err = cpa.Load(st.env, asked); err != nil {
 		return management.SwitchReport{}, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
 	}
-	path := setup.Config
-	runners := cpa.Runners(env, path)
+	runners := cpa.Runners(st.env, st.setup.Config)
 	if len(runners) > 1 {
 		return management.SwitchReport{}, &editError{http.StatusConflict, "conflict",
-			fmt.Sprintf("%d programs run CLIProxyAPI with %s; stop all but one, then switch", len(runners), path)}
+			fmt.Sprintf("%d programs run CLIProxyAPI with %s; stop all but one, then switch", len(runners), st.setup.Config)}
 	}
-	var runner *cpa.Runner
 	if len(runners) == 1 {
-		runner = runners[0]
+		st.runner = runners[0]
 	}
-	if runner != nil && runner.System {
+	if st.runner != nil && st.runner.System {
 		return management.SwitchReport{}, &editError{http.StatusConflict, "conflict",
-			fmt.Sprintf("CLIProxyAPI runs as the system service %s, which only an administrator can stop: run sudo systemctl disable --now %s, then switch again", runner.Unit, runner.Unit)}
+			fmt.Sprintf("CLIProxyAPI runs as the system service %s, which only an administrator can stop: run sudo systemctl disable --now %s, then switch again", st.runner.Unit, st.runner.Unit)}
 	}
-	if err := c.checkSameScheme(setup); err != nil {
+	if err := c.checkSameScheme(st.setup); err != nil {
 		return management.SwitchReport{}, err
 	}
-	if err := c.checkAddressFree(setup.Address, runner); err != nil {
+	if err := c.checkAddressFree(st.setup.Address, st.runner); err != nil {
 		return management.SwitchReport{}, err
 	}
-
-	run := &switchRun{dry: req.DryRun}
-	run.rep = management.SwitchReport{DryRun: req.DryRun, Address: setup.Address, Steps: []management.SwitchStep{}, Advice: []string{}}
-
-	authDir := setup.AuthDir
+	st.authDir = st.setup.AuthDir
 	if req.AuthDir != "" {
-		if authDir, err = server.ExpandHome(req.AuthDir); err != nil {
+		if st.authDir, err = server.ExpandHome(req.AuthDir); err != nil {
 			return management.SwitchReport{}, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
 		}
 	}
-	authDir = canonicalDir(authDir)
-	answers := setup.Address
-	if c.boundFor(setup.Address) == "" && c.boundOnPort(setup.Address) != "" {
-		answers, _ = c.setupCoreTarget()
+	st.authDir = canonicalDir(st.authDir)
+	st.answers = st.setup.Address
+	if c.boundFor(st.setup.Address) == "" && c.boundOnPort(st.setup.Address) != "" {
+		st.answers, _ = c.setupCoreTarget()
 	}
-	importReq := management.SetupImportRequest{Config: path, AuthDir: authDir, DryRun: true}
-	imp, err := c.importCPA(importReq, answers)
+	st.before, _ = c.setupCoreTarget()
+	st.known = c.loadTurnedOff()[st.authDir]
+
+	run := &switchRun{dry: req.DryRun}
+	plan, err := c.planSwitch(ctx, run, st)
 	if err != nil {
 		return management.SwitchReport{}, err
 	}
+	run.rep = management.SwitchReport{DryRun: req.DryRun, Address: plan.address, Steps: []management.SwitchStep{}, Advice: []string{}}
 	if run.dry {
-		c.reportImport(run, imp)
+		run.rep.Import = &plan.imp
 	}
-
-	for _, need := range imp.Needs {
-		what := "install " + need.Pick
-		if run.dry {
-			run.step(what, management.SwitchStepWould, need.Why)
+	for _, s := range plan.steps {
+		switch {
+		case run.dry && s.hidden:
+			continue
+		case s.skip:
+			run.step(s.what, management.SwitchStepSkipped, s.detail)
+			continue
+		case run.dry:
+			run.step(s.what, management.SwitchStepWould, s.detail)
 			continue
 		}
-		if _, err := c.Install(ctx, InstallRequest{ID: need.Pick, Enable: true}); err != nil {
-			if errors.Is(err, packages.ErrNotFound) {
-				run.step(what, management.SwitchStepSkipped, "no registry of this core offers it, so "+need.Why+" and stay unused")
-				continue
-			}
-			return run.fail(ctx, what, err), nil
+		if err := s.act(ctx, s); err != nil {
+			return run.fail(ctx, s.what, err), nil
 		}
-		run.step(what, management.SwitchStepDone, need.Why)
+		switch {
+		case s.hidden:
+		case s.skip:
+			run.step(s.what, management.SwitchStepSkipped, s.detail)
+		default:
+			run.step(s.what, management.SwitchStepDone, s.detail)
+		}
 	}
-
-	started, failed := c.stopCPA(ctx, run, env, setup, runner)
-	if failed {
-		return run.rep, nil
-	}
-
-	known := c.loadTurnedOff()[authDir]
-	var linked []linkedLogin
-	if run.dry {
-		if _, notes, err := c.linkLogins(authDir, known); err == nil {
-			run.rep.Advice = append(run.rep.Advice, notes...)
-		}
-		if len(known) > 0 {
-			run.step("turn the shared accounts on again", management.SwitchStepWould, strings.Join(accountIDs(known), ", "))
-		}
-	} else {
-		importReq.DryRun = false
-		if imp, err = c.importCPA(importReq, answers); err != nil {
-			return run.fail(ctx, "import", err), nil
-		}
-		c.reportImport(run, imp)
-		var notes []string
-		if linked, notes, err = c.linkLogins(authDir, known); err != nil {
-			return run.fail(ctx, "find the accounts that share a sign-in with CLIProxyAPI", err), nil
-		}
-		run.rep.Advice = append(run.rep.Advice, notes...)
-		run.onFail(func(ctx context.Context) {
-			if off, err := c.turnOffShared(ctx, authDir, linkedAccounts(linked)); err != nil {
-				run.step("turn off the accounts that share a sign-in with CLIProxyAPI", management.SwitchStepFailed, err.Error())
-			} else if len(off) > 0 {
-				run.step("turn off the accounts that share a sign-in with CLIProxyAPI", management.SwitchStepUndone,
-					strings.Join(off, ", ")+": so pluxy and CLIProxyAPI never renew the same sign-in")
-			}
-		})
-	}
-
-	before, _ := c.setupCoreTarget()
-	if failed := c.takeAddress(ctx, run, setup.Address, before); failed {
-		return run.rep, nil
-	}
-
 	if !run.dry {
-		on, notes, err := c.turnOnShared(ctx, authDir, known, linked)
-		if err != nil {
-			return run.fail(ctx, "turn the shared accounts on again", err), nil
-		}
-		if len(on) > 0 {
-			run.step("turn the shared accounts on again", management.SwitchStepDone, strings.Join(on, ", ")+": switching back had turned them off")
-		}
-		run.rep.Advice = append(run.rep.Advice, notes...)
-		rec := &switchRecord{Format: switchFileFormat, At: time.Now().UTC(), Config: path, AuthDir: authDir,
-			Address: run.rep.Address, Before: before, CPA: started, Accounts: linkedAccounts(linked)}
+		rec := &switchRecord{Format: switchFileFormat, At: time.Now().UTC(), Config: st.setup.Config, AuthDir: st.authDir,
+			Address: plan.address, Before: st.before, CPA: st.started, Accounts: linkedAccounts(st.linked)}
 		if err := c.saveSwitch(rec); err != nil {
 			return run.fail(ctx, "record the switch", err), nil
 		}
 		run.rep.Done = true
 	}
-	run.rep.Advice = append(run.rep.Advice, c.switchAdvice(setup, runner, run.rep.Address)...)
+	run.rep.Advice = append(run.rep.Advice, plan.advice()...)
 	return run.rep, nil
 }
 
-func (c *Core) reportImport(run *switchRun, imp management.ImportReport) {
-	status := management.SwitchStepDone
-	if run.dry {
-		status = management.SwitchStepWould
-	}
-	run.rep.Import = &imp
-	run.step("import", status, fmt.Sprintf("%d brought, %d set differently, %d left out",
-		len(imp.Brought), len(imp.Changed), len(imp.NotBrought)))
+func importCounts(imp management.ImportReport) string {
+	return fmt.Sprintf("%d brought, %d set differently, %d left out", len(imp.Brought), len(imp.Changed), len(imp.NotBrought))
 }
 
-func (c *Core) stopCPA(ctx context.Context, run *switchRun, env cpa.Env, setup cpa.Setup, runner *cpa.Runner) (*cpaStart, bool) {
-	const what = "stop CLIProxyAPI"
-	switch {
-	case runner == nil && setup.Unit == "":
-		run.step(what, management.SwitchStepSkipped, "it is not running")
-		return nil, false
-	case runner == nil && run.dry:
-		run.step(what, management.SwitchStepWould, "it is not running; keep the user service "+setup.Unit+" from starting at login if it would")
-		return nil, false
-	case runner == nil:
-		s, err := c.cpaCtl.stop(ctx, env, &cpa.Runner{Unit: setup.Unit})
-		if err != nil {
-			run.fail(ctx, what, err)
-			return nil, true
-		}
-		if !s.WasEnabled {
-			run.step(what, management.SwitchStepSkipped, "it is not running")
-			return nil, false
-		}
-		s.Idle = true
-		run.onFail(func(ctx context.Context) { c.startCPAAgain(ctx, run, s, setup.Address) })
-		run.step(what, management.SwitchStepDone, "it is not running; the user service "+setup.Unit+" no longer starts at login")
-		return &s, false
-	case run.dry:
-		run.step(what, management.SwitchStepWould, describeRunner(runner))
-		return nil, false
-	}
-	s, err := c.cpaCtl.stop(ctx, env, runner)
+func (c *Core) planSwitch(ctx context.Context, run *switchRun, st *switchState) (*switchPlan, error) {
+	importReq := management.SetupImportRequest{Config: st.setup.Config, AuthDir: st.authDir, DryRun: true}
+	imp, err := c.importCPA(importReq, st.answers)
 	if err != nil {
-		if s.Exe != "" {
-			run.onFail(func(ctx context.Context) { c.startCPAAgain(ctx, run, s, setup.Address) })
-		}
-		run.fail(ctx, what, err)
-		return nil, true
+		return nil, err
 	}
-	st := &s
-	run.onFail(func(ctx context.Context) { c.startCPAAgain(ctx, run, *st, setup.Address) })
-	detail := describeRunner(runner)
-	if setup.Unit != "" && runner.Unit == "" {
-		u, err := c.cpaCtl.stop(ctx, env, &cpa.Runner{Unit: setup.Unit})
+	linked, notes, err := c.linkLogins(st.authDir, st.known)
+	if err != nil {
+		return nil, &editError{http.StatusConflict, "conflict", "reading CLIProxyAPI's auth folder: " + err.Error()}
+	}
+	p := &switchPlan{imp: imp, address: st.setup.Address, linkNotes: notes}
+
+	offered := c.registryOffers(ctx)
+	for _, need := range imp.Needs {
+		unused := "no registry of this core offers it, so " + need.Why + " and stay unused"
+		if !offered(need.Pick) {
+			p.steps = append(p.steps, &switchStep{what: "install " + need.Pick, skip: true, detail: unused})
+			continue
+		}
+		p.steps = append(p.steps, &switchStep{what: "install " + need.Pick, detail: need.Why, act: func(ctx context.Context, s *switchStep) error {
+			_, err := c.Install(ctx, InstallRequest{ID: need.Pick, Enable: true})
+			if errors.Is(err, packages.ErrNotFound) {
+				s.skip, s.detail = true, unused
+				return nil
+			}
+			return err
+		}})
+	}
+
+	p.steps = append(p.steps, c.planStop(ctx, run, st))
+
+	p.steps = append(p.steps, &switchStep{what: "import", detail: importCounts(imp), act: func(ctx context.Context, s *switchStep) error {
+		importReq.DryRun = false
+		got, err := c.importCPA(importReq, st.answers)
 		if err != nil {
-			run.fail(ctx, what, err)
-			return nil, true
+			return err
 		}
-		if u.WasEnabled {
-			st.Unit, st.WasEnabled, st.Idle = u.Unit, true, true
-			detail += "; the user service " + setup.Unit + " no longer starts at login"
+		run.rep.Import, s.detail = &got, importCounts(got)
+		const turnOff = "turn off the accounts that share a sign-in with CLIProxyAPI"
+		run.onFail(func(ctx context.Context) {
+			linked := st.linked
+			if linked == nil {
+				var err error
+				if linked, _, err = c.linkLogins(st.authDir, st.known); err != nil {
+					run.step(turnOff, management.SwitchStepFailed, "pluxy could not tell which accounts share a sign-in with CLIProxyAPI, so they stay on: "+err.Error())
+					return
+				}
+			}
+			if off, err := c.turnOffShared(ctx, st.authDir, linkedAccounts(linked)); err != nil {
+				run.step(turnOff, management.SwitchStepFailed, err.Error())
+			} else if len(off) > 0 {
+				run.step(turnOff, management.SwitchStepUndone, strings.Join(off, ", ")+": so pluxy and CLIProxyAPI never renew the same sign-in")
+			}
+		})
+		if st.linked, _, err = c.linkLogins(st.authDir, st.known); err != nil {
+			return fmt.Errorf("finding the accounts that share a sign-in with CLIProxyAPI: %w", err)
 		}
+		return nil
+	}})
+
+	p.steps = append(p.steps, c.planTake(run, p, st))
+
+	on, stayOff := c.sharedToTurnOn(st.known, linked)
+	p.stayOff = stayOffNotes(stayOff)
+	if len(st.known) > 0 {
+		turnOn := &switchStep{what: "turn the shared accounts on again", detail: turnedOnDetail(accountIDs(on)), hidden: len(on) == 0,
+			act: func(ctx context.Context, s *switchStep) error {
+				ids, notes, err := c.turnOnShared(ctx, st.authDir, st.known, st.linked)
+				if err != nil {
+					return err
+				}
+				p.stayOff = notes
+				switch {
+				case len(ids) > 0:
+					s.hidden, s.skip, s.detail = false, false, turnedOnDetail(ids)
+				case !s.hidden:
+					s.skip, s.detail = true, "no account switching back turned off still shares a sign-in with CLIProxyAPI"
+				}
+				return nil
+			}}
+		p.steps = append(p.steps, turnOn)
 	}
-	run.step(what, management.SwitchStepDone, detail)
-	return st, false
+	p.cpaAdvice = c.switchAdvice(st.setup, st.runner, p.address)
+	return p, nil
 }
 
-func (c *Core) takeAddress(ctx context.Context, run *switchRun, addr, before string) bool {
+func (c *Core) registryOffers(ctx context.Context) func(id string) bool {
+	in := c.installer(c.Config())
+	var indexes []*packages.Index
+	read, unreadable := false, false
+	return func(id string) bool {
+		if !read {
+			read = true
+			for _, r := range in.Registries {
+				ix, err := packages.ReadIndex(ctx, in.Client, r)
+				if err != nil {
+					unreadable = true
+					continue
+				}
+				indexes = append(indexes, ix)
+			}
+		}
+		for _, ix := range indexes {
+			if _, ok := ix.Packages[id]; ok {
+				return true
+			}
+		}
+		return unreadable
+	}
+}
+
+func turnedOnDetail(ids []string) string {
+	return strings.Join(ids, ", ") + ": switching back had turned them off"
+}
+
+func (c *Core) planStop(ctx context.Context, run *switchRun, st *switchState) *switchStep {
+	const what = "stop CLIProxyAPI"
+	setup, runner := st.setup, st.runner
+	if runner == nil {
+		if setup.Unit == "" || !c.cpaCtl.enabled(ctx, setup.Unit) {
+			return &switchStep{what: what, skip: true, detail: "it is not running"}
+		}
+		return &switchStep{what: what, detail: "it is not running; the user service " + setup.Unit + " no longer starts at login",
+			act: func(ctx context.Context, _ *switchStep) error {
+				s, err := c.cpaCtl.stop(ctx, st.env, &cpa.Runner{Unit: setup.Unit})
+				if err != nil {
+					return err
+				}
+				s.Idle = true
+				st.started = &s
+				run.onFail(func(ctx context.Context) { c.startCPAAgain(ctx, run, s, setup.Config, setup.Address) })
+				return nil
+			}}
+	}
+	ownUnitOff := runner.Unit != "" && c.cpaCtl.enabled(ctx, runner.Unit)
+	otherUnitOff := runner.Unit == "" && setup.Unit != "" && c.cpaCtl.enabled(ctx, setup.Unit)
+	detail := describeRunner(runner, ownUnitOff)
+	if otherUnitOff {
+		detail += "; the user service " + setup.Unit + " no longer starts at login"
+	}
+	return &switchStep{what: what, detail: detail, act: func(ctx context.Context, _ *switchStep) error {
+		var env []string
+		if runner.Unit == "" {
+			env = cpa.Environ(st.env, runner)
+		}
+		s, err := c.cpaCtl.stop(ctx, st.env, runner)
+		s.Env = env
+		if err != nil {
+			if s.Exe != "" {
+				run.onFail(func(ctx context.Context) { c.startCPAAgain(ctx, run, s, setup.Config, setup.Address) })
+			}
+			return err
+		}
+		st.started = &s
+		run.onFail(func(ctx context.Context) { c.startCPAAgain(ctx, run, *st.started, setup.Config, setup.Address) })
+		if otherUnitOff {
+			u, err := c.cpaCtl.stop(ctx, st.env, &cpa.Runner{Unit: setup.Unit})
+			if err != nil {
+				return err
+			}
+			if u.WasEnabled {
+				st.started.Unit, st.started.WasEnabled, st.started.Idle = u.Unit, true, true
+			}
+		}
+		return nil
+	}}
+}
+
+func (c *Core) planTake(run *switchRun, p *switchPlan, st *switchState) *switchStep {
+	addr := st.setup.Address
 	take := "answer on " + displayAddress(addr)
 	if c.boundFor(addr) != "" {
-		run.step(take, management.SwitchStepSkipped, "pluxy already answers there")
-		return false
+		return &switchStep{what: take, skip: true, detail: "pluxy already answers there"}
 	}
 	if held := c.boundOnPort(addr); held != "" {
-		run.step(take, management.SwitchStepSkipped, "pluxy already answers on port "+portOf(held)+" of "+displayAddress(held))
-		run.rep.Address = before
-		run.rep.Advice = append(run.rep.Advice, "CLIProxyAPI answered on "+displayAddress(addr)+"; pluxy answers on "+before+", so tools on this computer keep working. For tools on other computers, set \"listen\": \""+addr+"\" in pluxy's config file and restart pluxy.")
-		return false
+		p.address = st.before
+		p.takeAdvice = append(p.takeAdvice, "CLIProxyAPI answered on "+displayAddress(addr)+"; pluxy answers on "+st.before+", so tools on this computer keep working. For tools on other computers, set \"listen\": \""+addr+"\" in pluxy's config file and restart pluxy.")
+		return &switchStep{what: take, skip: true, detail: "pluxy already answers on port " + portOf(held) + " of " + displayAddress(held)}
 	}
-	if run.dry {
-		run.step(take, management.SwitchStepWould, "where CLIProxyAPI answered, so tools set up for it reach pluxy")
-		return false
-	}
-	bound, err := c.listenWhenFree(ctx, addr)
-	if err != nil {
-		run.fail(ctx, take, err)
-		return true
-	}
-	c.setTaken(addr, bound)
-	run.onFail(func(context.Context) {
-		c.setTaken(addr, "")
-		_ = c.listeners.Close(bound)
-	})
-	if err := c.setListen(addr); err != nil {
-		run.fail(ctx, take, err)
-		return true
-	}
-	run.onFail(func(context.Context) {
-		c.setTaken(before, c.boundFor(before))
-		_ = c.setListen(before)
-	})
-	if err := checkAnswers(ctx, bound, c.Config().TLS.Enable); err != nil {
-		run.fail(ctx, take, err)
-		return true
-	}
-	run.step(take, management.SwitchStepDone, "where CLIProxyAPI answered, so tools set up for it reach pluxy")
-	return false
+	return &switchStep{what: take, detail: "where CLIProxyAPI answered, so tools set up for it reach pluxy", act: func(ctx context.Context, _ *switchStep) error {
+		bound, err := c.listenWhenFree(ctx, addr)
+		if err != nil {
+			return err
+		}
+		c.setTaken(addr, bound)
+		run.onFail(func(context.Context) {
+			c.setTaken(addr, "")
+			_ = c.listeners.Close(bound)
+		})
+		if err := c.setListen(addr); err != nil {
+			return err
+		}
+		run.onFail(func(context.Context) {
+			c.setTaken(st.before, c.boundFor(st.before))
+			_ = c.setListen(st.before)
+		})
+		return checkAnswers(ctx, bound, c.Config().TLS.Enable)
+	}}
 }
 
 func (c *Core) SwitchBack(ctx context.Context, req management.SwitchBackRequest) (management.SwitchReport, error) {
@@ -494,15 +580,25 @@ func (c *Core) SwitchBack(ctx context.Context, req management.SwitchBackRequest)
 	switch {
 	case rec.CPA == nil:
 		run.step("start CLIProxyAPI", management.SwitchStepSkipped, "it was not running when pluxy took over")
-	case rec.CPA.App != "":
-		run.step("start CLIProxyAPI", management.SwitchStepSkipped, "open "+rec.CPA.App+" and start its core: it ran CLIProxyAPI")
 	case req.DryRun:
-		run.step("start CLIProxyAPI", management.SwitchStepWould, describeStart(*rec.CPA))
+		if rs := cpa.Runners(c.cpaEnvironment(), rec.Config); len(rs) > 0 {
+			run.step("start CLIProxyAPI", management.SwitchStepSkipped, alreadyRuns(rs[0].PID))
+			if keptFromLogin(*rec.CPA) {
+				run.step(atLoginAgain(*rec.CPA), management.SwitchStepWould, keptByTheSwitch)
+			}
+		} else {
+			run.step("start CLIProxyAPI", management.SwitchStepWould, describeStart(*rec.CPA))
+		}
 	default:
-		if err := c.cpaCtl.start(ctx, *rec.CPA, LogsDir(c.opts.ConfigPath), rec.Address); err != nil {
+		if pid, err := c.startCPA(ctx, *rec.CPA, rec.Config, rec.Address); err != nil {
 			startFailed = true
 			run.step("start CLIProxyAPI", management.SwitchStepFailed, err.Error())
 			run.rep.Advice = append(run.rep.Advice, "pluxy left "+displayAddress(rec.Address)+" and the shared sign-ins to CLIProxyAPI, but CLIProxyAPI did not start: start "+describeStart(*rec.CPA)+" yourself.")
+		} else if pid != 0 {
+			run.step("start CLIProxyAPI", management.SwitchStepSkipped, alreadyRuns(pid))
+			if !c.startAtLoginAgain(ctx, run, *rec.CPA, rec.Address, management.SwitchStepDone) {
+				startFailed = true
+			}
 		} else {
 			run.step("start CLIProxyAPI", management.SwitchStepDone, describeStart(*rec.CPA))
 		}
@@ -581,16 +677,46 @@ func (c *Core) moveBack(ctx context.Context, rec *switchRecord, to string) error
 	return nil
 }
 
-func (c *Core) startCPAAgain(ctx context.Context, run *switchRun, s cpaStart, addr string) {
-	if s.App != "" {
-		run.step("start CLIProxyAPI again", management.SwitchStepSkipped, "open "+s.App+" and start its core")
-		return
+func (c *Core) startCPA(ctx context.Context, s cpaStart, config, addr string) (running int, err error) {
+	if rs := cpa.Runners(c.cpaEnvironment(), config); len(rs) > 0 {
+		return rs[0].PID, nil
 	}
-	if err := c.cpaCtl.start(ctx, s, LogsDir(c.opts.ConfigPath), addr); err != nil {
-		run.step("start CLIProxyAPI again", management.SwitchStepFailed, err.Error())
-		return
+	return 0, c.cpaCtl.start(ctx, s, LogsDir(c.opts.ConfigPath), addr)
+}
+
+const keptByTheSwitch = "the switch kept it from starting at login"
+
+func alreadyRuns(pid int) string { return fmt.Sprintf("it already runs (PID %d)", pid) }
+
+func keptFromLogin(s cpaStart) bool { return s.Unit != "" && s.WasEnabled }
+
+func atLoginAgain(s cpaStart) string { return "start the user service " + s.Unit + " at login again" }
+
+func (c *Core) startAtLoginAgain(ctx context.Context, run *switchRun, s cpaStart, addr, status string) bool {
+	if !keptFromLogin(s) {
+		return true
 	}
-	run.step("start CLIProxyAPI again", management.SwitchStepUndone, describeStart(s))
+	if err := c.cpaCtl.start(ctx, cpaStart{Unit: s.Unit, WasEnabled: true, Idle: true}, LogsDir(c.opts.ConfigPath), addr); err != nil {
+		run.step(atLoginAgain(s), management.SwitchStepFailed, err.Error())
+		run.rep.Advice = append(run.rep.Advice, "CLIProxyAPI runs, but its user service does not start at login: run systemctl --user enable "+s.Unit)
+		return false
+	}
+	run.step(atLoginAgain(s), status, keptByTheSwitch)
+	return true
+}
+
+func (c *Core) startCPAAgain(ctx context.Context, run *switchRun, s cpaStart, config, addr string) {
+	const what = "start CLIProxyAPI again"
+	pid, err := c.startCPA(ctx, s, config, addr)
+	switch {
+	case err != nil:
+		run.step(what, management.SwitchStepFailed, err.Error())
+	case pid != 0:
+		run.step(what, management.SwitchStepSkipped, alreadyRuns(pid))
+		c.startAtLoginAgain(ctx, run, s, addr, management.SwitchStepUndone)
+	default:
+		run.step(what, management.SwitchStepUndone, describeStart(s))
+	}
 }
 
 func canonicalDir(dir string) string {
@@ -763,10 +889,12 @@ func checkAnswers(ctx context.Context, bound string, secure bool) error {
 	return nil
 }
 
-func describeRunner(r *cpa.Runner) string {
+func describeRunner(r *cpa.Runner, unitOff bool) string {
 	switch {
-	case r.Unit != "":
+	case r.Unit != "" && unitOff:
 		return fmt.Sprintf("the user service %s (PID %d), which is also kept from starting at login", r.Unit, r.PID)
+	case r.Unit != "":
+		return fmt.Sprintf("the user service %s (PID %d)", r.Unit, r.PID)
 	case r.App != "":
 		return fmt.Sprintf("the program %s started (PID %d)", r.App, r.PID)
 	default:
@@ -776,6 +904,8 @@ func describeRunner(r *cpa.Runner) string {
 
 func describeStart(s cpaStart) string {
 	switch {
+	case s.Exe != "" && s.App != "":
+		return s.Exe + " in " + s.Cwd + ", which " + s.App + " shows as its core"
 	case s.Exe != "" && s.Unit != "" && s.WasEnabled:
 		return s.Exe + " in " + s.Cwd + "; the user service " + s.Unit + " starts at login again"
 	case s.Exe != "":
@@ -792,7 +922,7 @@ func (c *Core) switchAdvice(s cpa.Setup, r *cpa.Runner, answers string) []string
 	var out []string
 	switch {
 	case r != nil && r.App != "":
-		out = append(out, r.App+" starts CLIProxyAPI again when it opens. Turn off its start at login, or quit it, so it does not try to take "+displayAddress(s.Address)+" back.")
+		out = append(out, r.App+" tries to start CLIProxyAPI again for a few seconds and then shows it as failed, and starts it again the next time it opens. Quit it, or turn off its start at login, so it does not try to take "+displayAddress(s.Address)+" back.")
 	case s.Autostart != "":
 		out = append(out, "The program that "+s.Autostart+" opens at login starts CLIProxyAPI. Turn off its start at login, or quit it, so it does not try to take "+displayAddress(s.Address)+" back.")
 	}

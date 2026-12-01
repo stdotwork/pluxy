@@ -37,6 +37,14 @@ const (
 	BudgetIdleRSSMB = 100.0
 
 	BudgetAgentsRSSPerStreamKB = 2200.0
+
+	BudgetProviderIdleExtensions = 0
+
+	BudgetProviderHealthzRatio = 1.5
+
+	BudgetProviderHealthzSlackMS = 10.0
+
+	BudgetProviderIdleRSSOverBaselineMB = 10.0
 )
 
 type GateResult struct {
@@ -251,7 +259,62 @@ func EvaluateCheckGates(rep *BenchReport) []GateResult {
 		})
 	}
 
+	if rep.ProviderIdle != nil {
+		gates = append(gates, providerIdleGates(rep.ProviderIdle)...)
+	}
+
 	return gates
+}
+
+func providerIdleGates(p *ProviderIdleSummary) []GateResult {
+	const (
+		extName     = "extension processes, every provider installed, no request (hard)"
+		healthzName = "healthz after exec, every provider installed"
+		rssName     = "idle RSS, every provider installed"
+	)
+	if !p.Measured {
+		unmeasured := "not measured (non-Linux)"
+		passed := true
+		if hostOS == "linux" {
+			unmeasured = "not measured"
+			passed = false
+		}
+		return []GateResult{
+			{Name: extName, Value: unmeasured, Budget: fmt.Sprintf("== %d", BudgetProviderIdleExtensions), Passed: passed, RawMax: BudgetProviderIdleExtensions},
+			{Name: healthzName, Value: unmeasured, Budget: fmt.Sprintf("<= %.1fx baseline + %.0f ms", BudgetProviderHealthzRatio, BudgetProviderHealthzSlackMS), Passed: passed},
+			{Name: rssName, Value: unmeasured, Budget: fmt.Sprintf("<= baseline + %.0f MB", BudgetProviderIdleRSSOverBaselineMB), Passed: passed},
+		}
+	}
+
+	maxExt := p.Installed.Extensions.Max
+	healthzMax := BudgetProviderHealthzRatio*p.Baseline.HealthzMS.Median + BudgetProviderHealthzSlackMS
+	rssMax := p.Baseline.RSSMB.Median + BudgetProviderIdleRSSOverBaselineMB
+	return []GateResult{
+		{
+			Name:   extName,
+			Value:  fmt.Sprintf("%.0f (over %d starts, %d providers)", maxExt, p.Starts, len(p.Providers)),
+			Budget: fmt.Sprintf("== %d", BudgetProviderIdleExtensions),
+			Passed: maxExt == BudgetProviderIdleExtensions,
+			RawVal: maxExt,
+			RawMax: BudgetProviderIdleExtensions,
+		},
+		{
+			Name:   healthzName,
+			Value:  fmt.Sprintf("%.2f ms (%.2f..%.2f), baseline %.2f ms", p.Installed.HealthzMS.Median, p.Installed.HealthzMS.Min, p.Installed.HealthzMS.Max, p.Baseline.HealthzMS.Median),
+			Budget: fmt.Sprintf("<= %.2f ms (%.1fx baseline + %.0f ms)", healthzMax, BudgetProviderHealthzRatio, BudgetProviderHealthzSlackMS),
+			Passed: p.Installed.HealthzMS.Median <= healthzMax,
+			RawVal: p.Installed.HealthzMS.Median,
+			RawMax: healthzMax,
+		},
+		{
+			Name:   rssName,
+			Value:  fmt.Sprintf("%.2f MB (%.2f..%.2f), baseline %.2f MB", p.Installed.RSSMB.Median, p.Installed.RSSMB.Min, p.Installed.RSSMB.Max, p.Baseline.RSSMB.Median),
+			Budget: fmt.Sprintf("<= %.2f MB (baseline + %.0f MB)", rssMax, BudgetProviderIdleRSSOverBaselineMB),
+			Passed: p.Installed.RSSMB.Median <= rssMax,
+			RawVal: p.Installed.RSSMB.Median,
+			RawMax: rssMax,
+		},
+	}
 }
 
 func FormatGateSummary(gates []GateResult) (string, []string) {

@@ -352,7 +352,7 @@ test("a person turns an extension on and off, removes it, and installs it again"
   await expect(detail.getByText("Installed from")).toBeVisible();
   await expect(detail.getByText("Checksum")).toBeVisible();
   await detail.getByRole("button", { name: "Turn on", exact: true }).click();
-  await expect(row).toContainText("Running");
+  await expect(row).toContainText("Idle");
   expect((await packageState("test/beta"))?.enabled).toBe(true);
   await expect(
     detail.getByText("Its accounts stop taking requests until you turn it on again."),
@@ -375,7 +375,7 @@ test("a person turns an extension on and off, removes it, and installs it again"
   const offer = offers.getByRole("button", { name: "Install test/beta" });
   await expect(offer).toBeVisible();
   await offer.click();
-  await expect(installed.getByRole("button", { name: /test\/beta/ })).toContainText("Running");
+  await expect(installed.getByRole("button", { name: /test\/beta/ })).toContainText("Idle");
   expect((await packageState("test/beta"))?.enabled).toBe(true);
   await shot(page, "extensions.png");
 });

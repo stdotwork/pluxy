@@ -170,6 +170,7 @@ type Router struct {
 	catalogue CatalogueFunc
 	lists     catalogs
 	contrib   *contrib.Registry
+	running   func(extension string) bool
 
 	now           func() time.Time
 	sleep         func(ctx context.Context, d time.Duration) error
@@ -438,6 +439,10 @@ func (c *call) attempts() llm.Event {
 		served := r.served(c.ctx, eligible, creds, r.catalogFunc())
 		c.steps, c.chain = r.stepsFor(model)
 		c.capable, c.held = split(r.targets(c.steps, eligible, served))
+		if len(c.capable) == 0 && len(c.held) == 0 && r.refreshStopped(c.ctx, eligible, creds, r.catalogFunc()) {
+			served = r.served(c.ctx, eligible, creds, r.catalogFunc())
+			c.capable, c.held = split(r.targets(c.steps, eligible, served))
+		}
 	}
 	capable := c.capable
 	if len(capable) == 0 {
@@ -496,6 +501,7 @@ func (c *call) attempts() llm.Event {
 			case full:
 				busy = true
 			case !until.IsZero():
+				r.state.want(a.ID, now)
 				if next.IsZero() || until.Before(next) {
 					next, nextReason = until, reason
 				}

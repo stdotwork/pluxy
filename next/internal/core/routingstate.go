@@ -123,9 +123,13 @@ func (c *Core) runRouting(ctx context.Context, r *routing) {
 		select {
 		case <-ctx.Done():
 			c.saveRouting(r)
+			c.saveLists()
 			return
 		case <-c.state.Changes():
 			c.saveRouting(r)
+			c.saveLists()
+		case <-c.state.Wakes():
+			c.checkRouting(ctx)
 		case <-tick.C:
 			c.checkRouting(ctx)
 		}
