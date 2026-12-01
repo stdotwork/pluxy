@@ -46,7 +46,9 @@ var setupPickOrder = []string{
 	"pluxy/openai-compatible",
 	"pluxy/gemini",
 	"pluxy/xai",
+	"pluxy/antigravity",
 	"pluxy/kimi",
+	"pluxy/secret-guard",
 	"pluxy/claude-code",
 	"pluxy/codex-setup",
 	"pluxy/opencode",
@@ -61,6 +63,7 @@ type setupStateFile struct {
 	Found     management.SetupFound                 `json:"found"`
 	Imported  map[string]management.SetupLastImport `json:"imported,omitempty"`
 	Declined  []string                              `json:"declined,omitempty"`
+	Skipped   []string                              `json:"skipped,omitempty"`
 
 	UpdateCheckAsked bool `json:"update_check_asked,omitempty"`
 }
@@ -81,6 +84,7 @@ type setupManager struct {
 	found     management.SetupFound
 	imported  map[string]management.SetupLastImport
 	declined  []string
+	skipped   []string
 	statesFor string
 
 	updateCheckAsked bool
@@ -141,6 +145,7 @@ func (m *setupManager) load() {
 	m.found.Core = f.Found.Core
 	m.imported = f.Imported
 	m.declined = f.Declined
+	m.skipped = orderedSetupSteps(f.Skipped)
 	m.updateCheckAsked = f.UpdateCheckAsked
 }
 
@@ -155,6 +160,7 @@ func (m *setupManager) saveLocked() error {
 		Found:     m.found,
 		Imported:  m.imported,
 		Declined:  m.declined,
+		Skipped:   m.skipped,
 
 		UpdateCheckAsked: m.updateCheckAsked,
 	}, "", "  ")
@@ -217,6 +223,37 @@ func (m *setupManager) recordDeclined(add, remove []string) error {
 	}
 	m.declined = next
 	return m.saveLocked()
+}
+
+func orderedSetupSteps(steps []string) []string {
+	var out []string
+	for _, step := range management.SetupSteps {
+		if slices.Contains(steps, step) {
+			out = append(out, step)
+		}
+	}
+	return out
+}
+
+func (m *setupManager) skippedSteps() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string{}, m.skipped...)
+}
+
+func (m *setupManager) skipStep(step string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if slices.Contains(m.skipped, step) {
+		return nil
+	}
+	before := m.skipped
+	m.skipped = orderedSetupSteps(append(slices.Clone(before), step))
+	if err := m.saveLocked(); err != nil {
+		m.skipped = before
+		return err
+	}
+	return nil
 }
 
 func (m *setupManager) markDone() error {
@@ -413,6 +450,8 @@ func (c *Core) Setup(ctx context.Context) management.Setup {
 
 		UpdateCheck:      c.Config().Packages.UpdateCheck,
 		UpdateCheckAsked: c.setup.updateCheckAnswered(),
+
+		Skipped: c.setup.skippedSteps(),
 	}
 }
 
@@ -555,6 +594,22 @@ func (c *Core) handleSetup(m *server.Management) {
 			return
 		}
 		manage.WriteJSON(w, http.StatusOK, reply)
+	})
+	m.Handle("POST /setup/skip", func(w http.ResponseWriter, r *http.Request) {
+		var req management.SetupSkipRequest
+		if !readStrictJSON(w, r, &req) {
+			return
+		}
+		if !slices.Contains(management.SetupSteps, req.Step) {
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request",
+				fmt.Sprintf("step %q is not a setup step; use one of: %s", req.Step, strings.Join(management.SetupSteps, ", ")))
+			return
+		}
+		if err := c.setup.skipStep(req.Step); err != nil {
+			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+			return
+		}
+		manage.WriteJSON(w, http.StatusOK, c.Setup(r.Context()))
 	})
 	m.Handle("GET /setup/clients/{id}/paste", func(w http.ResponseWriter, r *http.Request) {
 		rawID := r.PathValue("id")

@@ -484,7 +484,7 @@ test("the sign-in page fills the window, says how to open the panel without cust
 
   await page.setViewportSize({ width: 1280, height: 420 });
   const safeHint = page.getByText("add ?safe to the URL to disable it.");
-  await safeHint.scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(safeHint).toBeInViewport({ ratio: 1 });
   const [mainBox, hintBox] = await Promise.all([
     page.locator('main[data-part="main"]').boundingBox(),

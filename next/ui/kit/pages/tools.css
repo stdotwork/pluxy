@@ -203,13 +203,15 @@
     border-top: var(--px-shape-border) solid var(--px-color-border);
   }
 
-  .tools-list .tool-row {
+  .tools-list .tool-row,
+  .setup-tools .tool-row {
     container-type: inline-size;
     border-bottom: var(--px-shape-border) solid var(--px-color-border);
     transition: background var(--t);
   }
 
-  .tools-list .tool-rows > .tool-row:last-child {
+  .tools-list .tool-rows > .tool-row:last-child,
+  .setup-tools > .tool-row:last-child {
     border-bottom: 0;
   }
 
@@ -287,7 +289,8 @@
     color: var(--px-color-secondary-label);
   }
 
-  .tools-list .tool-action {
+  .tools-list .tool-action,
+  .setup-tools .tool-action {
     grid-row: 1;
     grid-column: 3;
     justify-self: end;
@@ -312,7 +315,8 @@
       display: none;
     }
 
-    .tools-list .tool-action {
+    .tools-list .tool-action,
+    .setup-tools .tool-action {
       grid-row: 2;
       grid-column: 2;
       justify-self: start;
