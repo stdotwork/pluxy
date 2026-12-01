@@ -23,6 +23,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
+	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/pkgstate"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -581,7 +582,7 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 	start := time.Now()
 	g := generation{rec: usage.Event{Timestamp: start.UTC(), Endpoint: PackageEndpoint, Stream: req.Stream, Model: req.Model, Package: pkg}}
 	rr := route.Request{LLM: req, Pin: p.Account, Attempting: g.attempt, AttemptFailed: g.failed}
-	stream := s.Router.Generate(ctx, rr)
+	stream := s.Router.Generate(hooks.MadeBy(ctx, pkg), rr)
 	defer stream.Close()
 	out, e := g.collect(stream)
 	rec := g.record(start, out, e)
