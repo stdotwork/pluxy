@@ -151,18 +151,18 @@ func (c *Core) suggestions(ctx context.Context, s *snapshot, slot, pkg string) s
 			if seen[id] || !p.Suggests(slot) || (pkg != "" && id != pkg) || installed(id) {
 				continue
 			}
-			version, ok := in.Offer(r.ix, id)
+			version, sha, ok := in.Offer(r.ix, id)
 			if !ok {
 				continue
 			}
 			seen[id] = true
 			tier, signer := r.ix.TierOf(id)
-			rank := 1
+			rank, notice := 1, packages.UnverifiedNotice
 			if tier == packages.TierVerified || tier == packages.TierBundled {
-				rank = 0
+				rank, notice = 0, ""
 			}
 			found = append(found, candidate{management.PieceSuggestion{ID: id, Title: cmp.Or(p.Title, id), Summary: p.Summary, Registry: r.registry.Name,
-				Version: version, Tier: tier, Signer: signer}, rank})
+				Version: version, SHA256: sha, Tier: tier, Signer: signer, Kinds: orEmpty(p.Kinds), Permissions: orEmpty(p.Permissions), Notice: notice}, rank})
 		}
 	}
 	slices.SortFunc(found, func(a, b candidate) int {

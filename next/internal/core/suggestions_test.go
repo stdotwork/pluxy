@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -90,6 +91,12 @@ func TestSuggestionsComeFromEveryRegistryInOrder(t *testing.T) {
 	}
 	if s := r.Suggestions[0]; s.Title != "beta" || s.Summary != "About beta." || s.Version != "1.0.0" || s.Signer != "" {
 		t.Errorf("the first suggestion is %+v", s)
+	}
+	if s := r.Suggestions[0]; s.SHA256 != strings.Repeat("a", 64) || !reflect.DeepEqual(s.Kinds, []string{"rules"}) || s.Notice != "" {
+		t.Errorf("the bundled suggestion carries %+v, want its archive's sha256, its kinds and no notice", s)
+	}
+	if s := r.Suggestions[2]; s.Notice != packages.UnverifiedNotice || s.Permissions == nil {
+		t.Errorf("the unverified suggestion carries %+v, want the gate's notice and its permissions", s)
 	}
 	if !strings.Contains(r.SuggestionsError, "gone") {
 		t.Errorf("suggestions_error = %q, want the gone registry's error", r.SuggestionsError)
