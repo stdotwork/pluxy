@@ -70,7 +70,7 @@ func TestFrameErrorStatus(t *testing.T) {
 	} {
 		data, _ := json.Marshal(map[string]any{"type": "error", "status": status, "error": map[string]any{"message": "no"}})
 		var e *llm.Error
-		if err := frameError(data, &llm.Error{Code: llm.CodeUpstream, Message: "no"}); !errors.As(err, &e) || e.Code != code || e.Status != status {
+		if err := frameError(data, &llm.Error{Code: llm.CodeUpstream, Message: "no"}, "", false); !errors.As(err, &e) || e.Code != code || e.Status != status {
 			t.Errorf("status %d: %+v; want code %s", status, err, code)
 		}
 	}
@@ -308,7 +308,7 @@ func wsFrameError(t *testing.T, data string) *llm.Error {
 		t.Fatalf("%s decoded without an error", data)
 	}
 	var e *llm.Error
-	if !errors.As(frameError([]byte(data), classify(err)), &e) {
+	if !errors.As(frameError([]byte(data), classify(err, "", false), "", false), &e) {
 		t.Fatalf("%s: %v is not an llm.Error", data, err)
 	}
 	return e
