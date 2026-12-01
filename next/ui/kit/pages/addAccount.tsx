@@ -351,6 +351,7 @@ export function AddAccountPage(
   const reset = () => {
     setSelected(undefined);
     setAdded(undefined);
+    setQuotaOnly(false);
     setAttempt((n) => n + 1);
   };
   const groups = (data: { extensions: LoginMethodsExtension[] }) =>
@@ -385,6 +386,7 @@ export function AddAccountPage(
                 const pick = (group: MethodGroup) => () => {
                   lastProvider.current = group.extension;
                   setProvider(group.extension);
+                  setQuotaOnly(false);
                 };
                 return (
                   <>
