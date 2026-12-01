@@ -117,12 +117,14 @@ type UpdatesReply struct {
 }
 
 type UpdateRequest struct {
-	AllowUnverified bool `json:"allow_unverified,omitempty"`
+	AllowUnverified bool   `json:"allow_unverified,omitempty"`
+	ExpectSHA256    string `json:"expect_sha256,omitempty"`
 }
 
 type PinRequest struct {
 	Version         string `json:"version,omitempty"`
 	AllowUnverified bool   `json:"allow_unverified,omitempty"`
+	ExpectSHA256    string `json:"expect_sha256,omitempty"`
 }
 
 type PackagesReply struct {

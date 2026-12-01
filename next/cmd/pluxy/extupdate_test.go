@@ -38,7 +38,7 @@ func (f *fakeUpdatesCore) serve(t *testing.T) *httptest.Server {
 			f.updates = append(f.updates, req)
 			if !req.AllowUnverified {
 				w.WriteHeader(http.StatusConflict)
-				w.Write([]byte(`{"error":{"code":"unverified","message":"acme/x 1.1.0 is unverified"},"gate":{"id":"acme/x","version":"1.1.0","source":{"kind":"registry","registry":"home"},"tier":"unverified","notice":"It runs as you."}}`))
+				w.Write([]byte(`{"error":{"code":"unverified","message":"acme/x 1.1.0 is unverified"},"gate":{"id":"acme/x","version":"1.1.0","source":{"kind":"registry","registry":"home"},"sha256":"shown-sha","tier":"unverified","notice":"It runs as you."}}`))
 				return
 			}
 			w.Write([]byte(`{"package":{"id":"acme/x","version":"1.1.0","source":{"kind":"registry","registry":"home"},"enabled":true,"state":"active","tier":"unverified"}}`))
@@ -115,7 +115,7 @@ func TestExtUpdateAsksBeforeAnUnverifiedUpdate(t *testing.T) {
 	f := &fakeUpdatesCore{}
 	srv := f.serve(t)
 	out, errOut, code := runUpdatesCLI(srv, "y\n", true, "ext", "update")
-	if code != 0 || !strings.Contains(errOut, "Install it? [y/N]") || len(f.updates) != 2 || f.updates[0].AllowUnverified || !f.updates[1].AllowUnverified ||
+	if code != 0 || !strings.Contains(errOut, "Install it? [y/N]") || len(f.updates) != 2 || f.updates[0].AllowUnverified || f.updates[0].ExpectSHA256 != "" || !f.updates[1].AllowUnverified || f.updates[1].ExpectSHA256 != "shown-sha" ||
 		!strings.Contains(out, "acme/x 1.1.0 installed from registry home") {
 		t.Fatalf("ext update on a terminal, answering y: code %d updates %+v out %q err %q", code, f.updates, out, errOut)
 	}

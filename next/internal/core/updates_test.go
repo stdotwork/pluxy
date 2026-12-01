@@ -231,6 +231,33 @@ func TestUpdateCheckOffersOnlyAReleaseListedBeforeTheInstalledOne(t *testing.T) 
 	}
 }
 
+func TestAnUnverifiedUpdateInstallsOnlyTheReleaseAgreedTo(t *testing.T) {
+	reg := newVersionedRegistry(t)
+	reg.publish("1.0.0")
+	h := startUpkeepCore(t, homeRegistry(reg), nil)
+	h.installThemes(t, "")
+	reg.publish("1.1.0", "1.0.0")
+	h.check(t)
+
+	var gate management.GateReply
+	decodeReply(t, h.expect(t, http.MethodPost, "/packages/acme/themes/update", nil, http.StatusConflict), &gate)
+	if gate.Error["code"] != "unverified" || gate.Gate.Version != "1.1.0" || gate.Gate.SHA256 == "" {
+		t.Fatalf("an unverified update without consent: %+v, want the unverified gate naming 1.1.0 and its digest", gate)
+	}
+	other := strings.Repeat("0", 64)
+	if rec := h.call(t, http.MethodPost, "/packages/acme/themes/update", map[string]any{"allow_unverified": true, "expect_sha256": other}); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), other) {
+		t.Errorf("consent to another digest: %d %s, want 409 naming the digest agreed to", rec.Code, rec.Body)
+	}
+	if p := h.themes(t); p.Version != "1.0.0" {
+		t.Fatalf("after consent to another digest the package is at %s, want 1.0.0", p.Version)
+	}
+	var r management.PackageReply
+	decodeReply(t, h.expect(t, http.MethodPost, "/packages/acme/themes/update", map[string]any{"allow_unverified": true, "expect_sha256": gate.Gate.SHA256}, http.StatusOK), &r)
+	if r.Package.Version != "1.1.0" {
+		t.Errorf("consent to the digest shown installed %s, want 1.1.0", r.Package.Version)
+	}
+}
+
 func TestUpdateRollbackAndRemoveKeepOnlyTheVersionBefore(t *testing.T) {
 	reg := newVersionedRegistry(t)
 	reg.publish("1.0.0")

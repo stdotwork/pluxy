@@ -51,16 +51,16 @@ func updateCommands() []command {
 	}
 }
 
-func (x *invocation) withConsent(allow bool, send func(allow bool) error) error {
-	err := send(allow)
+func (x *invocation) withConsent(allow bool, send func(allow bool, expectSHA256 string) error) error {
+	err := send(allow, "")
 	gate, ok := gateOf(err)
 	if !ok || allow || x.json {
 		return err
 	}
-	if err := x.consent(gate); err != nil {
+	if err := x.consent(gate, false); err != nil {
 		return err
 	}
-	return send(true)
+	return send(true, gate.SHA256)
 }
 
 func checkedText(at *time.Time) string {
@@ -115,8 +115,8 @@ func runExtUpdate(x *invocation) error {
 	var failed []error
 	for _, u := range todo {
 		var pr management.PackageReply
-		err := x.withConsent(x.opts.unverified, func(allow bool) error {
-			_, err := x.client.Call(x.ctx, http.MethodPost, management.PackagePath(u.ID)+"/update", nil, management.UpdateRequest{AllowUnverified: allow}, &pr)
+		err := x.withConsent(x.opts.unverified, func(allow bool, expect string) error {
+			_, err := x.client.Call(x.ctx, http.MethodPost, management.PackagePath(u.ID)+"/update", nil, management.UpdateRequest{AllowUnverified: allow, ExpectSHA256: expect}, &pr)
 			return err
 		})
 		if err != nil {
@@ -155,8 +155,8 @@ func runExtPin(x *invocation) error {
 	x.client = withInstallTimeout(x.client)
 	id, version, _ := strings.Cut(x.args[0], "@")
 	var r management.PackageReply
-	err := x.withConsent(x.opts.unverified, func(allow bool) error {
-		body, err := x.client.Call(x.ctx, http.MethodPost, management.PackagePath(id)+"/pin", nil, management.PinRequest{Version: version, AllowUnverified: allow}, &r)
+	err := x.withConsent(x.opts.unverified, func(allow bool, expect string) error {
+		body, err := x.client.Call(x.ctx, http.MethodPost, management.PackagePath(id)+"/pin", nil, management.PinRequest{Version: version, AllowUnverified: allow, ExpectSHA256: expect}, &r)
 		if err == nil && x.json {
 			return x.writeBody(body)
 		}
