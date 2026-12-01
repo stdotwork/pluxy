@@ -47,8 +47,8 @@ func TestSetupTokenLoginKeepsTokenUnchecked(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", method, err)
 		}
-		if c := g.Credential; c == nil || c.Kind != protocol.CredentialAPIKey || c.APIKey != token || c.RefreshToken != "" || c.ExpiresAt != 0 {
-			t.Errorf("%s: credential = %+v, want the trimmed token as an API key", method, g.Credential)
+		if c := g.Credential; c == nil || c.Kind != protocol.CredentialOAuth || c.AccessToken != token || c.APIKey != "" || c.RefreshToken != "" || c.ExpiresAt != 0 {
+			t.Errorf("%s: credential = %+v, want the trimmed token as a subscription's access token, with nothing to renew", method, g.Credential)
 		}
 	}
 	if n := srv.ModelRequests() + len(srv.OAuthRequests()) + len(srv.Requests()); n != 0 {
@@ -89,25 +89,30 @@ func TestCheckSetupTokenIsUnsupportedWithoutRequest(t *testing.T) {
 }
 
 func TestQuotaSetupTokenReadsUsageOnly(t *testing.T) {
-	srv := claudetest.New(t)
-	token := srv.SetupToken()
-	q, e := readQuota(t, protocol.Account{ID: "claude", Settings: srv.Settings(""),
-		Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: token}})
-	if e != nil {
-		t.Fatalf("quota failed: %+v", e)
-	}
-	reqs := srv.OAuthRequests()
-	if len(reqs) != 1 || reqs[0].Prefix != "/api/oauth/usage" {
-		t.Fatalf("requests = %+v, want only GET /api/oauth/usage", reqs)
-	}
-	if h := reqs[0].Header; h.Get("Authorization") != "Bearer "+token || h.Get("Anthropic-Beta") != oauthBeta || h.Get("X-Api-Key") != "" {
-		t.Errorf("usage request headers = %v, want the token as a bearer token with the OAuth beta", h)
-	}
-	if q.Plan != "" || len(q.Limits) == 0 {
-		t.Errorf("quota = %+v, want the usage limits and no plan", q)
-	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(q.Raw, &raw); err != nil || len(raw["usage"]) == 0 || raw["profile"] != nil {
-		t.Errorf("raw = %s (%v), want the usage reply only", q.Raw, err)
+	for _, kind := range []string{protocol.CredentialOAuth, protocol.CredentialAPIKey} {
+		srv := claudetest.New(t)
+		token := srv.SetupToken()
+		cred := &protocol.Credential{Kind: kind, AccessToken: token}
+		if kind == protocol.CredentialAPIKey {
+			cred = &protocol.Credential{Kind: kind, APIKey: token}
+		}
+		q, e := readQuota(t, protocol.Account{ID: "claude", Settings: srv.Settings(""), Credential: cred})
+		if e != nil {
+			t.Fatalf("%s: quota failed: %+v", kind, e)
+		}
+		reqs := srv.OAuthRequests()
+		if len(reqs) != 1 || reqs[0].Prefix != "/api/oauth/usage" {
+			t.Fatalf("%s: requests = %+v, want only GET /api/oauth/usage", kind, reqs)
+		}
+		if h := reqs[0].Header; h.Get("Authorization") != "Bearer "+token || h.Get("Anthropic-Beta") != oauthBeta || h.Get("X-Api-Key") != "" {
+			t.Errorf("%s: usage request headers = %v, want the token as a bearer token with the OAuth beta", kind, h)
+		}
+		if q.Plan != "" || len(q.Limits) == 0 {
+			t.Errorf("%s: quota = %+v, want the usage limits and no plan", kind, q)
+		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(q.Raw, &raw); err != nil || len(raw["usage"]) == 0 || raw["profile"] != nil {
+			t.Errorf("%s: raw = %s (%v), want the usage reply only", kind, q.Raw, err)
+		}
 	}
 }

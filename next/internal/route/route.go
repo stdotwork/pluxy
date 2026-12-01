@@ -433,6 +433,7 @@ func (c *call) attempts() llm.Event {
 		for _, a := range eligible {
 			c.capable = append(c.capable, target{a: a})
 		}
+		c.capable = onePoolEach(c.capable)
 		c.capable, c.held = split(c.capable)
 	} else {
 		served := r.served(c.ctx, eligible, creds, r.catalogFunc())
