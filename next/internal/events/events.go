@@ -27,6 +27,7 @@ type Subscription struct {
 	types []string
 	c     chan management.Event
 	lost  uint64
+	kept  bool
 }
 
 func New() *Bus {
@@ -66,7 +67,15 @@ func (b *Bus) Publish(typ string, data any) error {
 }
 
 func (b *Bus) Subscribe(types []string) *Subscription {
-	s := &Subscription{bus: b, types: slices.Clone(types), c: make(chan management.Event, QueueSize)}
+	return b.subscribe(types, false)
+}
+
+func (b *Bus) SubscribeKept(types []string) *Subscription {
+	return b.subscribe(types, true)
+}
+
+func (b *Bus) subscribe(types []string, kept bool) *Subscription {
+	s := &Subscription{bus: b, types: slices.Clone(types), c: make(chan management.Event, QueueSize), kept: kept}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
@@ -82,21 +91,24 @@ func (b *Bus) Close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.closed = true
-	b.endAll()
+	b.end(true)
 }
 
 func (b *Bus) Disconnect() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.endAll()
+	b.end(false)
 }
 
-func (b *Bus) endAll() {
+func (b *Bus) end(kept bool) {
 	for s := range b.subs {
+		if s.kept && !kept {
+			continue
+		}
 		close(s.c)
+		delete(b.subs, s)
+		b.listening.Add(-1)
 	}
-	b.listening.Add(-int64(len(b.subs)))
-	clear(b.subs)
 }
 
 func (s *Subscription) Events() <-chan management.Event { return s.c }
