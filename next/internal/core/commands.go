@@ -116,6 +116,9 @@ func (c *Core) RunCommand(ctx context.Context, req management.CommandRunRequest)
 	if err := host.CheckCommandRun(run); err != nil {
 		return nil, refuse(http.StatusBadRequest, "invalid_request", "%v", err)
 	}
+	if c.opts.SafeMode {
+		return nil, refuse(http.StatusServiceUnavailable, "unavailable", "core is in safe mode: no package's program runs")
+	}
 	s, release := c.acquire()
 	var found []packageCommands
 	for _, p := range s.commands {

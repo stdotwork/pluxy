@@ -82,6 +82,7 @@ func writeProgramManifest(src, out, program string, set map[string]any) error {
 
 type commandRig struct {
 	t      *testing.T
+	dir    string
 	base   string
 	logs   *coreLog
 	client *mgmt.Client
@@ -94,13 +95,14 @@ func startCommandRig(t *testing.T, idleStopMS int, folders ...string) *commandRi
 	if commandBuild.err != nil {
 		t.Fatal(commandBuild.err)
 	}
-	cfg := hookConfig(t.TempDir(), map[string]any{})
+	dir := t.TempDir()
+	cfg := hookConfig(dir, map[string]any{})
 	if idleStopMS > 0 {
 		idle := map[string]any{"idle_stop_ms": idleStopMS}
 		cfg["extensions"] = map[string]any{countPackage: idle, countTwoPackage: idle, testCommandPkg: idle}
 	}
 	base, _, logs := runCoreArgs(t, cfg, noWatch...)
-	r := &commandRig{t: t, base: base, logs: logs, client: &mgmt.Client{URL: base, Key: managementKey},
+	r := &commandRig{t: t, dir: dir, base: base, logs: logs, client: &mgmt.Client{URL: base, Key: managementKey},
 		env: []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}}
 	for _, f := range folders {
 		res := runCLIIn(t, binDir, append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, r.env...), "ext", "install", "--unverified", "./"+f)
@@ -445,5 +447,47 @@ func TestAPackageRunsAtMostEightCommandsAtOnce(t *testing.T) {
 			t.Fatalf("after the eight runs ended: %+v, %v", run, err)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestACommandOfAPackageThatCannotStartIsRefusedWith503(t *testing.T) {
+	r := startCommandRig(t, 300, "example-count")
+	r.waitState(countPackage, "idle")
+	var program string
+	_ = filepath.WalkDir(filepath.Join(r.dir, "packages"), func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && d.Name() == "count" {
+			program = p
+		}
+		return nil
+	})
+	if program == "" {
+		t.Fatal("the installed package has no program")
+	}
+	original, err := os.ReadFile(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(program+".new", append(original, "changed"...), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(program+".new", program); err != nil {
+		t.Fatal(err)
+	}
+	api := r.apiError(mgmt.CommandRunRequest{Command: "example-count", Args: []string{"1"}, Stream: true})
+	if api.Status != http.StatusServiceUnavailable || api.Code != "unavailable" || !strings.Contains(api.Message, "pluxy/example-count") {
+		t.Errorf("refusal %+v, want 503 unavailable naming the package", api)
+	}
+}
+
+func TestACommandInSafeModeIsRefusedWith503(t *testing.T) {
+	cfg := hookConfig(t.TempDir(), map[string]any{})
+	base, _, _ := runCoreArgs(t, cfg, append(noWatch, "-safe-mode")...)
+	r := &commandRig{t: t, base: base, client: &mgmt.Client{URL: base, Key: managementKey}}
+	api := r.apiError(mgmt.CommandRunRequest{Command: "example-count"})
+	if api.Status != http.StatusServiceUnavailable || api.Code != "unavailable" || !strings.Contains(api.Message, "safe mode") {
+		t.Errorf("refusal %+v, want 503 unavailable naming safe mode", api)
+	}
+	if got, err := r.client.Commands(context.Background()); err != nil || len(got) != 0 {
+		t.Errorf("commands in safe mode: %+v, %v, want none", got, err)
 	}
 }
