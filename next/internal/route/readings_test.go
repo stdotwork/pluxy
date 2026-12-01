@@ -114,3 +114,15 @@ func TestAReadingLeavesShortBlocksAndOtherKinds(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAccountWhoseSettingsChangedIsReadAgainAtOnce(t *testing.T) {
+	reads := map[string]func(time.Time) *protocol.Quota{"a": weeklyIn(5 * day), "b": weeklyIn(2 * day)}
+	h, rd := soonestHarness(t, reads, Config{}, accts("a", "b")...)
+	wantOrder(t, planOrder(h, "m"), "b", "a")
+	reads["a"] = weeklyIn(day)
+	h.reload(Config{Strategy: StrategySoonestReset}, withSettings(Account{ID: "a"}, `{"changed": true}`), Account{ID: "b"})
+	h.r.UseReadings(rd)
+	h.now = h.now.Add(time.Minute)
+	h.r.Refresh(context.Background())
+	wantOrder(t, planOrder(h, "m"), "a", "b")
+}

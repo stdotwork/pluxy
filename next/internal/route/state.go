@@ -383,6 +383,11 @@ func (s *State) Retain(prevRouter, nextRouter *Router, same func(old, cur *Accou
 			delete(s.usage, id)
 		}
 	}
+	for id := range s.read {
+		if !kept[id] {
+			delete(s.read, id)
+		}
+	}
 	s.mu.Unlock()
 
 	s.affinity.retain(kept, changed, gen)
@@ -431,6 +436,7 @@ func (s *State) restart(old, fresh []*Account, kept map[string]bool) {
 	for id := range revs {
 		delete(s.last, id)
 		delete(s.usage, id)
+		delete(s.read, id)
 	}
 	s.mu.Unlock()
 	for _, a := range fresh {
@@ -466,6 +472,7 @@ func (s *State) forget(id string) {
 	}
 	delete(s.last, id)
 	delete(s.usage, id)
+	delete(s.read, id)
 	s.revs[id]++
 	rev := s.revs[id]
 	s.mu.Unlock()
