@@ -1,0 +1,31 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy-test/commands",
+  "version": "0.1.0",
+  "title": "Test commands",
+  "summary": "Commands for pluxy's tests: one that passes its limit, one that prints a secret setting, one that exits with a code.",
+  "protocol": [0],
+  "programs": {
+    "linux/amd64": "testcommand",
+    "linux/arm64": "testcommand",
+    "darwin/amd64": "testcommand",
+    "darwin/arm64": "testcommand",
+    "windows/amd64": "testcommand.exe"
+  },
+  "config": {
+    "version": 0,
+    "schema": {
+      "type": "object",
+      "properties": {
+        "token": {"type": "string", "writeOnly": true}
+      }
+    }
+  },
+  "contributes": {
+    "commands": [
+      {"name": "test-sleep", "summary": "Waits until it is ended, and the limit of one second ends it.", "timeout_seconds": 1},
+      {"name": "test-token", "summary": "Prints the token setting in two pieces."},
+      {"name": "test-exit", "summary": "Exits with the code it is given.", "usage": "<code>"}
+    ]
+  }
+}
