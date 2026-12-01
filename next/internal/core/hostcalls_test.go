@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,7 +22,10 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-const statePackage = "coretest/state"
+const (
+	statePackage    = "coretest/state"
+	notifierPackage = "coretest/notifier"
+)
 
 func hostCall[T any](t *testing.T, c *Core, pkg, method string, params any) (T, *llm.Error) {
 	t.Helper()
@@ -61,6 +65,11 @@ func wantCode(t *testing.T, e *llm.Error, code, mentions string) {
 
 func programPackage(t *testing.T) string {
 	t.Helper()
+	return programPackageWith(t, map[string]any{"id": statePackage, "title": "Core test state"})
+}
+
+func programPackageWith(t *testing.T, fields map[string]any) string {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the package's program is a shell script")
 	}
@@ -69,8 +78,10 @@ func programPackage(t *testing.T) string {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	m, _ := json.Marshal(map[string]any{"manifest_version": 2, "id": statePackage, "version": "1.0.0", "title": "Core test state", "summary": "Keeps state.",
-		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"}})
+	manifest := map[string]any{"manifest_version": 2, "version": "1.0.0", "summary": "Keeps state.",
+		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"}}
+	maps.Copy(manifest, fields)
+	m, _ := json.Marshal(manifest)
 	for name, body := range map[string]string{"pluxy-extension.json": string(m), "ext": "#!/bin/sh\nexec '" + self + "' \"$@\"\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
@@ -493,5 +504,18 @@ func TestHostStateServesAProgramStartingBeforeItsRevisionIsPublished(t *testing.
 	mustHost[struct{}](t, c.Core, statePackage, protocol.HostStatePut, protocol.StatePut{Key: "seen", Value: json.RawMessage(`true`)})
 	if got := mustHost[protocol.StateValue](t, c.Core, statePackage, protocol.HostStateGet, protocol.StateKey{Key: "seen"}); !got.Found {
 		t.Fatal("a package whose program starts before core publishes it lost its state put")
+	}
+}
+
+func TestHostNotifyFromAProgramStartingNamesItsPackage(t *testing.T) {
+	path, _ := hostCoreConfig(t)
+	c := startHostCore(t, path)
+	sub := c.Events().Subscribe([]string{management.EventNotification}, "")
+	defer sub.Close()
+	installProgram(t, c.Core, programPackageWith(t, map[string]any{"id": notifierPackage, "title": "Core test notifier", "permissions": []string{protocol.PermNotify, protocol.PermQuotaRead},
+		"contributes": map[string]any{"events": []string{protocol.EventQuotaUpdated}}}))
+	note, _ := awaitEvent[management.Notification](t, sub, management.EventNotification)
+	if note.Package != notifierPackage || note.PackageTitle != "Core test notifier" || note.Title != "Started" {
+		t.Fatalf("notification sent while the program starts = %+v, want it to name Core test notifier", note)
 	}
 }

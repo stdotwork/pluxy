@@ -135,7 +135,7 @@ func TestListenerPackageRaisesANotificationOnAQuotaReading(t *testing.T) {
 	if !found || listed.Notifications[0].ID < listed.Notifications[len(listed.Notifications)-1].ID {
 		t.Fatalf("pluxy notifications lists %+v, want %s among them, newest first", listed.Notifications, note.ID)
 	}
-	if res := runCLIIn(t, binDir, env, "notifications"); res.code != 0 || !strings.Contains(res.stdout, "pluxy-test/notifier  warn  Quota read for quota-1\nfive_hour 42% used\nweekly 7% used\n") {
+	if res := runCLIIn(t, binDir, env, "notifications"); res.code != 0 || !strings.Contains(res.stdout, "Test notifier  warn  Quota read for quota-1\nfive_hour 42% used\nweekly 7% used\n") {
 		t.Fatalf("pluxy notifications: %s", res)
 	}
 
