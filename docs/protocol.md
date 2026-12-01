@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.45
+# pluxy extension protocol, version 0.46
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -97,7 +97,7 @@ from what it declares) and leaves out version 1's `app`, and adds:
 | `title`, `summary` | Required, as described above. |
 | `requires` | Optional: what the package needs of core. `core` is the oldest core version it runs on, as `1.2.3`; a core older than that refuses to install it (a build with no release version, such as a source build, does not check). Core refuses a `requires` key it does not know. |
 | `permissions` | Optional: what the package may read and do through [host calls](#host-calls) and [events](#events-and-host-calls), from `accounts.read`, `quota.read`, `usage.read`, `notify`, `generate` and `routing.write`. Core refuses any other name, shows them before an install, and refuses a call or an event the package did not list the permission for. |
-| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.widgets: this core does not know this kind of contribution (it reads: events, hooks, pieces, routing, rules, themes)`. |
+| `contributes` | What the package adds, by kind. Core refuses a key it does not know, so a misspelled or newer kind is never ignored: `contributes.widgets: this core does not know this kind of contribution (it reads: commands, events, hooks, pieces, routing, rules, themes)`. |
 | `protocol`, `programs` | Optional in version 2: a package with neither runs no program and must contribute something. Such a package may not have `ui` or `config`, which need a program. |
 
 | Contribution | Kind | Meaning |
@@ -110,6 +110,7 @@ from what it declares) and leaves out version 1's `app`, and adds:
 | `routing` | `strategy`, `virtual_model` | Since 0.43: an object with `strategies` and `models`, each a list of at most 16 [routers](#routing-strategies-and-virtual-models) the package's program runs. Needs `protocol` and `programs`. |
 | `pieces` | `piece` | Since 0.44: at most 32 [UI pieces](#ui-pieces), each an object. A piece whose data the package's program gives needs `protocol` and `programs`. |
 | `pieces_version` | | Since 0.44: the version of the pieces' format, `0`, the only one this core reads; core refuses a package that names another. Only with `pieces`. |
+| `commands` | `command` | Since 0.45: at most 32 [commands](#commands), each an object, which the package's program runs when a person or an agent runs them. Needs `protocol` and `programs`. |
 
 A pattern uses Go's `path.Match` syntax on paths relative to the package folder, with `/` between
 folders; `*` does not cross a `/`. Each file it matches is one theme, named after the file without
@@ -200,8 +201,8 @@ object:
 | `mode` | `observe`, `transform` or `gate`; a `reply` hook is `observe` only. |
 | `on_error` | For `transform` and `gate`, what happens to the request when the hook fails: `pass` lets it on unchecked, `refuse` refuses it. Required for a gate, `pass` when a transform leaves it out; an observe hook takes none. |
 | `budget_ms` | How long core waits for the hook, 1 to 2000 milliseconds (200 when left out). |
-| `fields` | For a `request` or `attempt` hook that is not a request transform: the parts of the parsed request it is sent, from `system`, `messages`, `messages.last`, `tools`, `tool_results`, `params` (model, stream and options), `request` (the whole request without its native body) and, since 0.45, `native` (the request's `native`: its `format`, `body` and `headers`, or `null` when the request has none), each as core's [request](#the-request) model's JSON. None when left out: the hook then gets only the request's description. |
-| `formats` | The client formats of the requests the hook is about, such as `anthropic.messages`, `openai.chat` and `openai.responses` (the `format` of [the request](#the-request), or of an [endpoint](#endpoint)). Core skips the hook for a request in any other format, and for a [`generate`](#host-calls) call, which comes in no client format. Required for a `request` transform, which edits bodies in these formats; since 0.45 optional for every other hook, which runs for requests in every format when it is left out. |
+| `fields` | For a `request` or `attempt` hook that is not a request transform: the parts of the parsed request it is sent, from `system`, `messages`, `messages.last`, `tools`, `tool_results`, `params` (model, stream and options), `request` (the whole request without its native body) and, since 0.46, `native` (the request's `native`: its `format`, `body` and `headers`, or `null` when the request has none), each as core's [request](#the-request) model's JSON. None when left out: the hook then gets only the request's description. |
+| `formats` | The client formats of the requests the hook is about, such as `anthropic.messages`, `openai.chat` and `openai.responses` (the `format` of [the request](#the-request), or of an [endpoint](#endpoint)). Core skips the hook for a request in any other format, and for a [`generate`](#host-calls) call, which comes in no client format. Required for a `request` transform, which edits bodies in these formats; since 0.46 optional for every other hook, which runs for requests in every format when it is left out. |
 
 When each phase runs:
 
@@ -232,7 +233,7 @@ opened, the `error` event's `headers` carry it.
 
 A program whose package declares hooks keeps running while the package is enabled (it is not
 stopped for having no calls), and must serve them: core refuses to load a package whose program's
-describe does not list `hook` or reports a `protocol_minor` below 41, or below 45 when a hook lists
+describe does not list `hook` or reports a `protocol_minor` below 41, or below 46 when a hook lists
 the field `native`, or lists `formats` and is not a request transform. When the program does not run
 (it fails to start, or crashed and waits for its restart), its hooks fail and their `on_error`
 applies.
@@ -311,6 +312,7 @@ that names them: `GET /packages` lists them for each package
 | `strategy` | `contributes.routing.strategies` (version 2, since 0.43) | The package's program, which core keeps running and sends [route calls](#route-calls); such a package is not a `provider` |
 | `virtual_model` | `contributes.routing.models` (version 2, since 0.43) | The same |
 | `piece` | `contributes.pieces` (version 2, since 0.44) | For a [piece](#ui-pieces) whose data core gives, nothing; for one whose data the program gives, the package's program, which core starts on the first [`ui.data`](#uidata) call and stops when it has had no call for a while; such a package is not a `provider` |
+| `command` | `contributes.commands` (version 2, since 0.45) | The package's program, which core starts when a [command](#commands) runs and stops when it has been idle; such a package is not a `provider` |
 
 The desktop app's tools (`"kind": "client"`, manifest version 1) are the app's, not core's: core
 refuses app-only packages. Two parts of a manifest belong to a package rather than to one kind: `config`, its settings, which
@@ -571,7 +573,7 @@ Core opens a connection and writes one call frame:
 | Field | Meaning |
 | --- | --- |
 | `id` | Call ID for logs and traces. Unique among the calls core sends one program. |
-| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, since 0.39 `attach`, and since 0.41 `hook`. |
+| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, since 0.39 `attach`, since 0.41 `hook`, and since 0.45 `command`. |
 | `account` | For `generate`, `count_tokens`, `endpoint`, `refresh`, `session`, `models`, `check` and `quota`: the account to use (below). For `login`: the account being signed in to, with its `id`, `settings`, `proxy_url` and `headers` but no `credential`. |
 | `request` | For `generate`, `count_tokens` and `endpoint`: the model request (below). |
 | `login` | For `login`: what to sign in with (see [Login and refresh](#login-and-refresh)). |
@@ -581,6 +583,7 @@ Core opens a connection and writes one call frame:
 | `alive` | Since 0.23, for `generate`, `count_tokens` and `endpoint`: true when core takes [alive frames](#alive-frames) on the call. Absent: false. |
 | `native_only` | Since 0.27, for `generate`, to an extension whose describe's `native_parser` is core's: true when core left the request's `items`, `tools` and `origin` out, for the extension to parse from `native.body` (see [Native-only calls](#native-only-calls)). Absent: false. |
 | `settings`, `generation` | Since 0.39, for `attach`: the package's settings and the config revision the program was started for (see [The attach connection](#the-attach-connection)). |
+| `command` | Since 0.45, for `command`: the command to run, its arguments and whether its output reaches a terminal (see [Commands](#commands)). |
 
 An extension that gets an `op` it does not know replies with an `error` event whose code is
 `unsupported`.
@@ -599,8 +602,9 @@ operations the extension serves: always `generate`, plus `login` and `refresh` w
 accounts, `session` when it holds [sessions](#sessions), `count_tokens` when it
 [counts tokens](#count_tokens), `models` when it lists its accounts' [models](#models), and
 `check` when it [checks](#check) its accounts, `quota` when it reads their [quota](#quota),
-`endpoint` when it serves [endpoint calls](#endpoint), and `attach` when it takes its package's
-settings over the [attach connection](#the-attach-connection). An extension that lists `login` also lists
+`endpoint` when it serves [endpoint calls](#endpoint), `attach` when it takes its package's
+settings over the [attach connection](#the-attach-connection), and, since 0.45, `command` when it runs
+its package's [commands](#commands), with `commands` listing their names. An extension that lists `login` also lists
 its `login_methods` (see [Login and refresh](#login-and-refresh)). Since 0.27, a
 `native_parser` above 0 says the extension takes [native-only calls](#native-only-calls), and
 which version of core's parsers it parses them with.
@@ -2001,11 +2005,11 @@ for its calls' results until core has started.
 | `state.list` | none | `prefix` (optional) | `keys`, sorted |
 | `accounts.list` | `accounts.read` | `provider` (optional, a package ID) | `accounts`: each with `id`, `public_id`, `label`, `provider`, `kind`, `state`, `until`, `reason`, `disabled` and `priority`, as `GET /accounts` shows them, and never a credential |
 | `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `public_id`, `label`, `provider`, `fetched_at` and `quota` as in [`quota`](#quota); core reads nothing new for the call |
-| `quota.refresh` | `quota.read` | `account` | Since 0.45. One reading, read from the account's provider for the call, with the fields of a reading of `quota.get` |
-| `accounts.models` | `accounts.read` | `account` | Since 0.45. `models`: the account's models as `GET /accounts/{id}/models` lists them, each with the provider's fields of a [model](#models) (`id` and those the provider gives), `names` (the names core serves it under) and `excluded` (true when the account's settings leave it out), and never a credential |
+| `quota.refresh` | `quota.read` | `account` | Since 0.46. One reading, read from the account's provider for the call, with the fields of a reading of `quota.get` |
+| `accounts.models` | `accounts.read` | `account` | Since 0.46. `models`: the account's models as `GET /accounts/{id}/models` lists them, each with the provider's fields of a [model](#models) (`id` and those the provider gives), `names` (the names core serves it under) and `excluded` (true when the account's settings leave it out), and never a credential |
 | `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (up to 1000, 100 when left out or 0), each optional | `events` (usage records, as `request.finished` carries them but without `account_name`, which can be an e-mail address), `next` and `more`, as `GET /usage/events` pages them |
 | `notify` | `notify` | `title` (one line, 1 to 120 characters), `body` (up to 1000 characters), `tone` (`info`, `good`, `warn` or `bad`; `info` when left out), `account` (optional, the account it is about) | `id` |
-| `generate` | `generate` | `request`, a [request](#the-request) in core's model, or since 0.45 one with only a native body (below); `account` (optional) to send it to that account only | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
+| `generate` | `generate` | `request`, a [request](#the-request) in core's model, or since 0.46 one with only a native body (below); `account` (optional) to send it to that account only | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
 | `routing.reset` | `routing.write` | `account` | `cleared`: how many cooldowns core lifted |
 | `events.emit` | none | `event` (1 to 64 characters from `a-z`, `0-9`, `_` and `-`, starting with a letter), `data` (any JSON, up to 64 KiB) | nothing (`{}`) |
 
@@ -2023,7 +2027,7 @@ for its calls' results until core has started.
   [`native`](#the-request) lists; none for other formats), drops one whose value holds a control
   character other than tab, and of two spellings of one name keeps the one that sorts first byte by
   byte (`Anthropic-Beta` before `anthropic-beta`).
-- **`generate` with a native body**: since 0.45 `request.items` may be empty when `request.native`
+- **`generate` with a native body**: since 0.46 `request.items` may be empty when `request.native`
   holds a client body in `openai.chat`, `openai.responses`, `anthropic.messages` or
   `gemini.generate_content`. Core parses `native.body` as it parses a client's request in that
   format: `model`, `stream`, `items`, `tools`, `options` and `origin` come from the body (for
@@ -2353,6 +2357,88 @@ Valid}`, a virtual model `&sdk.VirtualModelResult{Targets, State}`; an error, a 
 is answered as `error`, and the connection stays open. `pluxy ext new --kind router` writes a package
 with one of each, and the conformance kit sends each router a few calls and checks the answers.
 
+## Commands
+
+Since 0.45 a package can add commands that run on core's machine, for people at a terminal and for
+agents: each is a name, a one-line summary and an optional usage line, and its program does the
+work. A package declares them in `contributes.commands`:
+
+```json
+"contributes": {"commands": [
+  {"name": "example-count", "summary": "Counts to a number, one line at a time.", "usage": "[--slow] [--json] [n]", "timeout_seconds": 600}
+]}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | 1 to 64 characters from `a-z`, `0-9` and `-`, starting with a letter and not ending with `-`; unique in the package. |
+| `summary` | Required: one line, at most 300 characters. |
+| `usage` | Optional: one line, at most 200 characters: the arguments that follow the name. |
+| `timeout_seconds` | Optional, 1 to 3600 (600 when left out): how long a run may take, counted from when core sends the call. Core ends a run that passes it. Starting an idle program before the call has its own limit, as for any first call. |
+
+At most 32 commands a package. A package with commands is not resident: core starts its program on
+the first run, keeps it running while any run lasts, and stops it when it has been idle, as it does
+a provider's. A program that runs commands lists `command` in describe's `operations`, reports a
+`protocol_minor` of 45 or more, and lists the names of the commands it runs in `commands`. Core
+refuses to load a package whose manifest declares a command its program does not list, also when it
+starts the program later from a check it kept.
+
+Core opens one connection for each run and sends one call:
+
+```json
+{"type": "call", "id": "c-9", "op": "command", "command": {"name": "example-count", "args": ["--slow", "3"], "tty": false}}
+```
+
+`args` are the words after the command's name, passed on unchanged: flags such as `--json` and
+`--help` are the command's own, and core reads none of them. There are at most 256, each at most
+16 KiB and 64 KiB together, and each is valid UTF-8. `tty` is true when the output reaches a
+person's terminal, so the command may use colour and progress; it is false for a run with `--json`
+and for any run whose output goes to a file, a pipe or a panel. A run has no input: a command never
+waits for an answer from a person, so what it needs comes in its arguments (a flag such as `--yes`
+takes the place of a question).
+
+The program answers with frames:
+
+| Frame | Meaning |
+| --- | --- |
+| `{"type": "command.out", "text": "1\n"}` | Text the command writes to its standard output. |
+| `{"type": "command.err", "text": "..."}` | Text it writes to its standard error. |
+| `{"type": "command.exit", "code": 0}` | The end: the exit code, 0 to 255 (0 when `code` is absent). Exactly one, the last frame of a run. |
+| `{"type": "error", "error": {...}}` | The last frame instead of an exit, when the program cannot run the command at all: an [error](#errors) such as `unsupported` for a name it does not run. |
+
+`text` is UTF-8, at most 64 KiB a frame (the SDK splits a longer write); core ends a run with
+`extension_protocol` when a frame is longer, when an exit code is outside 0 to 255, or when it gets
+a frame of another type. Core passes each frame on as it arrives, holding back only text that could be the start of a
+secret, so a person sees the output as the command writes it. After the last frame the program closes the connection. A connection that ends
+with no `command.exit` and no `error` is a failed run (`extension_crashed`), never an exit 0.
+
+Closing the connection is the cancel: core closes it when the person cancels the run (Ctrl-C, Stop)
+and when the run passes its `timeout_seconds`, which core reports as `extension_timeout` naming the
+limit. The program stops the command's work and closes its end. Core removes the secrets it gave the
+program (its accounts' credentials and the package's write-only settings) from the text before it
+passes it on, also a secret cut between two frames.
+
+How a client runs a command and reads its output is in [management-api.md](management-api.md#commands).
+
+In Go, set `sdk.Extension.Commands` to a `sdk.CommandHandler` for each name:
+
+```go
+Commands: map[string]sdk.CommandHandler{"example-count": func(ctx context.Context, cmd *sdk.Command) error {
+	fmt.Fprintln(cmd.Stdout, "hello")
+	return nil
+}}
+```
+
+`cmd.Args` and `cmd.TTY` are the call's, and `cmd.Stdout` and `cmd.Stderr` are writers that are safe to
+use from several goroutines and fail once the run has ended. `ctx` ends when core closes the
+connection. A nil error exits 0; `sdk.Exit(code)` exits with that code and writes nothing; any other
+error is written to standard error as `<name>: <error>` and exits 1; a panic is written the same way
+and exits 1. The SDK lists `command` and the names in describe, and answers a call for a name it does
+not have with an `unsupported` error. The conformance kit does not run the declared commands, since
+they may have effects: it checks that describe lists them, that the program answers a name it does
+not run with an error or a non-zero exit, and that it still answers after runs cancelled by closing
+the connection. `next/examples/count` is a complete package.
+
 ## Payload rules
 
 Since 0.14. Core's config may hold payload rules (`payload`; see [config.md](config.md)):
@@ -2566,7 +2652,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.45. An extension reports the minor version it
+raise the minor version: this document is version 0.46. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while.
@@ -2618,5 +2704,6 @@ a new major version, and core keeps speaking old versions for a while.
 | 0.42 | [Events and host calls](#events-and-host-calls): `contributes.events` (kind `listener`), the attach connection's `event`, `host` and `host.result` frames, and the permissions they check. |
 | 0.43 | [Routing strategies and virtual models](#routing-strategies-and-virtual-models) (`contributes.routing`, kinds `strategy` and `virtual_model`) and [route calls](#route-calls): the `route` operation and the `route.call` and `route.result` frames on hook connections. |
 | 0.44 | [UI pieces](#ui-pieces): `contributes.pieces` and `contributes.pieces_version` (kind `piece`), the attach connection's `ui.data` and `ui.data.result` frames, and the `pieces.changed` event. |
-| 0.45 | The [host calls](#host-calls) `quota.refresh` and `accounts.models`, `generate` with a request that has only a native body, the [hook](#hooks) field `native`, and `formats` on every hook. |
+| 0.45 | [Commands](#commands): `contributes.commands` (kind `command`), the `command` operation, describe's `commands`, and the `command.out`, `command.err` and `command.exit` frames. |
+| 0.46 | The [host calls](#host-calls) `quota.refresh` and `accounts.models`, `generate` with a request that has only a native body, the [hook](#hooks) field `native`, and `formats` on every hook. |
 

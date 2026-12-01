@@ -1,328 +1,183 @@
-import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import type { Account, Package, Setup, SetupPick } from "../api";
-import { accountCondition } from "../parts";
-import { stateText } from "../states";
+import type { Account } from "../api";
+import { accountCondition, conditionWord, ProviderMark, providerId, providerName, useNaming } from "../parts";
 import { strings } from "../strings";
-import { Badge, Button, Notice } from "../ui";
+import { Button } from "../ui";
 import { AddAccountPage } from "./addAccount";
-import {
-  type Choices,
-  canServe,
-  isTicked,
-  joinNames,
-  kindGroups,
-  kindPhrase,
-  kindTitle,
-  onComputer,
-  type PickStatus,
-  pickStatuses,
-  type Results,
-  runningKinds,
-  signInsToName,
-  toInstall,
-} from "./setup.helpers";
+import { canServe, joinNames, onComputer, runningKinds, type SetupFacts } from "./setup.helpers";
+import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 
 const t = strings("setupAccounts", {
-  tick: "Tick the kinds of account you have.",
-  added: "Added",
-  addedStopped: "Added, not running",
-  openExtensions: "Open Extensions",
-  more: "More ({count})",
-  hideMore: "Hide more",
-  add: "Add {names}",
-  addNothing: "Add",
-  adding: "Adding {names}…",
-  tickOne: "Tick at least one.",
-  failed: "Could not add {title}: {error}.",
-  canConnect: "pluxy can now connect to {names}.",
-  addBelow: "Add your account below.",
-  addAnother: "Add another kind",
-  none: "This copy of pluxy has no kinds of account to add.",
-  signIn: "{label}. Sign in below with the same account.",
-  connected: { one: "{count} account connected.", other: "{count} accounts connected." },
-  connectedSome: {
-    one: "{count} account connected; {others} more cannot take requests.",
-    other: "{count} accounts connected; {others} more cannot take requests.",
-  },
-  oneAccount: "1 account, {state}.",
-  noneServe: "{count} accounts, none can take requests.",
-  seeThem: "See them on Accounts",
-  addAccount: "Add another account",
-  noReason: "no reason given",
-  noAccount: "No account yet.",
+  title: "Sign in to your accounts",
+  lead: "Add each account you pay for. Two or more of one kind make a pool: pluxy shares the work between them and moves on when one runs out.",
+  nothing: "There is nothing to sign in with yet. Install at least one kind of AI account first.",
+  toInstall: "Go to Install",
+  signIn: "Sign in",
+  addAnother: "Add another",
+  close: "Done adding",
+  cancel: "Cancel",
+  none: "No account yet.",
+  found: "{label}: sign in with the same account.",
+  one: "Add another {provider} account and pluxy pools them: it shares the work and moves on when one runs out.",
+  pooled: "Pooled: pluxy shares {provider} requests between {names}, and moves on when one runs out.",
+  poolCount: { one: "{count} account", other: "{count} accounts, pooled" },
+  apiKey: "API key, paid per use",
+  keptAside: "Kept aside: {provider} requests use your subscriptions first, never this key.",
+  servingNone: "None of these can take requests yet.",
+  next: "Continue to coding tools",
 });
 
-export function Toggle(props: { open: boolean; onToggle: () => void; children: ComponentChildren }) {
-  return (
-    <button
-      type="button"
-      class="btn"
-      data-part="button"
-      data-slot="button"
-      data-variant="quiet"
-      aria-expanded={props.open ? "true" : "false"}
-      onClick={props.onToggle}
-    >
-      {props.children}
-    </button>
-  );
+interface PoolView {
+  kind: string;
+  accounts: Account[];
 }
 
-export function accountsSummary(accounts: Account[] | undefined, running?: ReadonlySet<string>): string {
-  const list = accounts ?? [];
-  if (list.length === 0) return t("noAccount");
-  const usable = list.filter((a) => canServe(a, running)).length;
-  const others = list.length - usable;
-  if (usable > 0)
-    return others > 0 ? t("connectedSome", { count: usable, others }) : t("connected", { count: usable });
-  const [only] = list;
-  if (only && list.length === 1) {
-    const kind = accountCondition(only, running).kind;
-    return t("oneAccount", { state: stateText(kind === "off" ? "disabled" : kind, "account").toLowerCase() });
+function poolsOf(extension: string, facts: Pick<SetupFacts, "setup" | "accounts">): PoolView[] {
+  const mine = facts.accounts.filter((a) => a.extension === extension);
+  const byId = new Map(mine.map((a) => [a.id, a]));
+  const pools: PoolView[] = facts.setup.pools
+    .filter((p) => p.provider === extension)
+    .map((p) => ({
+      kind: p.kind,
+      accounts: p.accounts.flatMap((id) => {
+        const a = byId.get(id);
+        return a ? [a] : [];
+      }),
+    }))
+    .filter((p) => p.accounts.length > 0);
+  const placed = new Set(pools.flatMap((p) => p.accounts.map((a) => a.id)));
+  const loose = mine.filter((a) => !placed.has(a.id));
+  for (const a of loose) {
+    const kind = a.kind ?? "oauth";
+    const pool = pools.find((p) => p.kind === kind);
+    if (pool) pool.accounts.push(a);
+    else pools.push({ kind, accounts: [a] });
   }
-  return t("noneServe", { count: list.length });
+  return pools.sort((a, b) => Number(a.kind === "api_key") - Number(b.kind === "api_key"));
 }
 
-function KindRow(props: {
-  pick: SetupPick;
-  status: PickStatus;
-  ticked: boolean;
-  why?: string;
-  busy: boolean;
-  remote: boolean;
-  onTick: (ticked: boolean) => void;
-}) {
-  const { pick, status } = props;
-  const title = kindTitle(pick);
-  const found = props.why ?? pick.because;
-  const why = found && onComputer(found, props.remote);
-  const added = status.state === "running" || status.state === "stopped";
-  const error = status.state === "install-failed" ? status.error : undefined;
-  const text = (
-    <span class="setup-pick-text">
-      <strong>{title}</strong>
-      {pick.summary && <span class="muted">{pick.summary}</span>}
-      {why && !added && <span class="muted">{why}</span>}
-    </span>
+function PoolBar(props: { accounts: Account[]; running?: ReadonlySet<string> }) {
+  const naming = useNaming(props.accounts);
+  return (
+    <ol class="setup-pool-bar" data-part="setup-pool" data-count={props.accounts.length}>
+      {props.accounts.map((a) => {
+        const condition = accountCondition(a, props.running);
+        return (
+          <li key={a.id} class="setup-pool-seg" data-group={condition.group} data-kind={condition.kind}>
+            <span class="setup-pool-name">{naming.of(a)}</span>
+            <span class="setup-pool-state">{conditionWord(condition)}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
+}
+
+function Provider(props: {
+  kind: { id: string; title?: string; account?: string };
+  open: boolean;
+  onOpen: (open: boolean) => void;
+}) {
+  const s = useSetupState();
+  const naming = useNaming(s.accounts);
+  const { id } = props.kind;
+  const provider = props.kind.title ?? providerName(id);
+  const pools = poolsOf(id, s);
+  const count = pools.reduce((n, p) => n + p.accounts.length, 0);
+  const first = pools[0];
+  const signIn = count === 0 ? s.setup.found.sign_ins.find((x) => x.provider === id) : undefined;
+  const serving = first ? first.accounts.filter((a) => canServe(a, s.running)) : [];
   return (
     <li
-      class="setup-pick"
-      data-part="setup-pick"
-      data-state={
-        status.state === "running"
-          ? "added"
-          : status.state === "stopped"
-            ? "stopped"
-            : status.state === "install-failed"
-              ? "failed"
-              : props.ticked
-                ? "ticked"
-                : "offered"
-      }
+      class="setup-provider"
+      data-part="setup-provider"
+      data-provider={providerId(id)}
+      data-open={props.open ? "" : undefined}
     >
-      {added ? (
-        <div class="setup-pick-row">
-          {text}
-          {status.state === "running" ? (
-            <Badge tone="ok">{t("added")}</Badge>
-          ) : (
-            <span class="setup-pick-stopped">
-              <Badge tone="warn">{t("addedStopped")}</Badge>
-              <a href="#/extensions">{t("openExtensions")}</a>
-            </span>
-          )}
-        </div>
-      ) : (
-        <label class="setup-pick-row setup-pick-check">
-          <input
-            type="checkbox"
-            checked={props.ticked}
-            disabled={props.busy}
-            onChange={(e) => props.onTick(e.currentTarget.checked)}
-          />
-          {text}
-        </label>
+      <div class="setup-provider-head">
+        <ProviderMark extension={id} size="medium" />
+        <h3>{provider}</h3>
+        <span class="setup-provider-count">{count > 0 ? t("poolCount", { count }) : t("none")}</span>
+        {props.open ? (
+          <Button variant="ghost" onClick={() => props.onOpen(false)}>
+            {count === 0 ? t("cancel") : t("close")}
+          </Button>
+        ) : (
+          <Button variant={count === 0 ? "primary" : "quiet"} onClick={() => props.onOpen(true)}>
+            {count === 0 ? t("signIn") : t("addAnother")}
+          </Button>
+        )}
+      </div>
+      {signIn && (
+        <p class="setup-provider-note">{t("found", { label: onComputer(signIn.label, s.remote) })}</p>
       )}
-      {status.state === "install-failed" && (
-        <p class="setup-pick-error" role="alert">
-          {t("failed", { title: kindPhrase(pick), error: (error ?? t("noReason")).replace(/\.$/, "") })}
-        </p>
+      {pools.map((pool, i) => (
+        <div key={pool.kind} class="setup-provider-pool" data-kept={i > 0 ? "" : undefined}>
+          {i > 0 && pool.kind === "api_key" && <p class="setup-provider-label">{t("apiKey")}</p>}
+          <PoolBar accounts={pool.accounts} running={s.running} />
+          {i === 0 && serving.length >= 2 && (
+            <p class="setup-provider-note" data-part="setup-pooled">
+              {t("pooled", {
+                provider,
+                names: joinNames(serving.map(naming.of)),
+              })}
+            </p>
+          )}
+          {i === 0 && serving.length === 1 && pool.accounts.length === 1 && (
+            <p class="setup-provider-note">{t("one", { provider })}</p>
+          )}
+          {i === 0 && serving.length === 0 && <p class="setup-provider-note">{t("servingNone")}</p>}
+          {i > 0 && <p class="setup-provider-note">{t("keptAside", { provider })}</p>}
+        </div>
+      ))}
+      {props.open && (
+        <div class="setup-embed">
+          <AddAccountPage embedded providers={[props.kind]} onSuccess={(account) => s.setAdded(account)} />
+        </div>
       )}
     </li>
   );
 }
 
-function Kinds(props: {
-  setup: Setup;
-  packages?: Package[];
-  choices: Choices;
-  results: Results;
-  needed: Record<string, string>;
-  adding: boolean;
-  addError?: string;
-  remote: boolean;
-  onTick: (id: string, ticked: boolean) => void;
-  onAdd: () => void;
-}) {
-  const { setup, results } = props;
-  const [more, setMore] = useState(false);
-  const needed = new Set(Object.keys(props.needed));
-  const groups = kindGroups(setup, needed);
-  const statuses = new Map(pickStatuses(setup, results, props.packages).map((s) => [s.pick.id, s.status]));
-  const ticked = (pick: SetupPick) => isTicked(pick, props.choices, results);
-  const sending = toInstall(setup, props.choices, results);
-  const titles = sending.map((id) => {
-    const pick = setup.picks.find((p) => p.id === id);
-    return pick ? kindPhrase(pick) : id;
-  });
-  const anyAdded = [...statuses.values()].some((s) => s.state === "running" || s.state === "stopped");
-  const row = (pick: SetupPick) => (
-    <KindRow
-      key={pick.id}
-      pick={pick}
-      status={statuses.get(pick.id) ?? { state: "offered" }}
-      ticked={ticked(pick)}
-      why={props.needed[pick.id]}
-      busy={props.adding}
-      remote={props.remote}
-      onTick={(on) => props.onTick(pick.id, on)}
-    />
+export function AccountsStep(props: { nav: SetupNav }) {
+  const s = useSetupState();
+  const kinds = runningKinds(s.setup, s.results, s.packages);
+  const [open, setOpen] = useState<string | undefined>(
+    s.accounts.length === 0 && kinds.length === 1 ? kinds[0]?.id : undefined,
   );
+  const done = s.accounts.some((a) => canServe(a, s.running));
+  const addedHere = open !== undefined && s.accounts.some((a) => a.id === s.added && a.extension === open);
+  const primary = !done ? null : open === undefined ? undefined : addedHere ? (
+    <Button variant="primary" onClick={props.nav.next}>
+      {t("next")}
+    </Button>
+  ) : null;
   return (
-    <div class="setup-kinds">
-      <p>{t("tick")}</p>
-      <ul class="setup-picks">
-        {groups.found.map(row)}
-        {groups.main.map(row)}
-        {more && groups.more.map(row)}
-      </ul>
-      {groups.more.length > 0 && (
-        <div>
-          <Toggle open={more} onToggle={() => setMore(!more)}>
-            {more ? t("hideMore") : t("more", { count: groups.more.length })}
-          </Toggle>
+    <StepScreen
+      step="accounts"
+      title={t("title")}
+      lead={t("lead")}
+      nav={props.nav}
+      skip={!done}
+      primary={primary}
+    >
+      {kinds.length === 0 ? (
+        <div class="setup-empty">
+          <p>{t("nothing")}</p>
+          <Button onClick={() => props.nav.go("install")}>{t("toInstall")}</Button>
         </div>
-      )}
-      <div class="actions">
-        <Button
-          variant="primary"
-          busy={props.adding}
-          disabled={props.adding || sending.length === 0}
-          onClick={props.onAdd}
-        >
-          {props.adding
-            ? t("adding", { names: joinNames(titles) })
-            : sending.length > 0
-              ? t("add", { names: joinNames(titles) })
-              : t("addNothing")}
-        </Button>
-        {sending.length === 0 && !anyAdded && <span class="muted">{t("tickOne")}</span>}
-      </div>
-      {props.addError && (
-        <Notice tone="danger">
-          {t("failed", { title: joinNames(titles), error: props.addError.replace(/\.$/, "") })}
-        </Notice>
-      )}
-    </div>
-  );
-}
-
-export function AccountsStep(props: {
-  setup: Setup;
-  packages?: Package[];
-  accounts?: Account[];
-  running?: ReadonlySet<string>;
-  hadAccounts: boolean;
-  choices: Choices;
-  results: Results;
-  needed: Record<string, string>;
-  adding: boolean;
-  addError?: string;
-  remote?: boolean;
-  signedIn?: string;
-  onTick: (id: string, ticked: boolean) => void;
-  onAdd: () => void;
-  onSignedIn: (id: string) => void;
-}) {
-  const { setup } = props;
-  const [another, setAnother] = useState(false);
-  const [moreKinds, setMoreKinds] = useState(false);
-  const running = runningKinds(setup, props.results, props.packages, new Set(Object.keys(props.needed)));
-  const failed = pickStatuses(setup, props.results, props.packages).some(
-    (s) => s.status.state === "install-failed",
-  );
-  const offered = setup.picks.some((p) => p.kind === "provider");
-  const count = props.accounts?.length ?? 0;
-  const formOpen = !props.hadAccounts || another || props.signedIn !== undefined;
-  const kindsOpen = running.length === 0 || moreKinds || failed || props.adding;
-  const names = running.map((kind) => kind.phrase ?? kind.title ?? kind.id);
-  const remote = props.remote ?? false;
-  if (running.length === 0 && (!offered || setup.registries === 0)) {
-    return (
-      <div class="setup-kinds">
-        <p>{t("none")}</p>
-        <div class="actions">
-          <a class="btn" data-part="button" data-variant="quiet" href="#/extensions">
-            {t("openExtensions")}
-          </a>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <>
-      {kindsOpen ? (
-        <Kinds
-          setup={setup}
-          packages={props.packages}
-          choices={props.choices}
-          results={props.results}
-          needed={props.needed}
-          adding={props.adding}
-          addError={props.addError}
-          remote={remote}
-          onTick={props.onTick}
-          onAdd={() => {
-            setMoreKinds(false);
-            props.onAdd();
-          }}
-        />
       ) : (
-        <p class="setup-line">
-          <span>
-            {t("canConnect", { names: joinNames(names) })}
-            {count === 0 && ` ${t("addBelow")}`}
-          </span>
-          <Button onClick={() => setMoreKinds(true)}>{t("addAnother")}</Button>
-        </p>
+        <ul class="setup-providers">
+          {kinds.map((kind) => (
+            <Provider
+              key={kind.id}
+              kind={kind}
+              open={open === kind.id}
+              onOpen={(on) => setOpen(on ? kind.id : undefined)}
+            />
+          ))}
+        </ul>
       )}
-      {count > 0 && (
-        <p class="setup-line">
-          <span>{accountsSummary(props.accounts, props.running)}</span>
-          {formOpen || running.length === 0 ? (
-            <a href="#/accounts">{t("seeThem")}</a>
-          ) : (
-            <Button onClick={() => setAnother(true)}>{t("addAccount")}</Button>
-          )}
-        </p>
-      )}
-      {running.length > 0 && (
-        <div class="setup-sign-in">
-          {count === 0 &&
-            signInsToName(setup, running).map((signIn) => (
-              <p key={`${signIn.provider}/${signIn.from}`} class="muted">
-                {t("signIn", { label: onComputer(signIn.label.replace(/\.$/, ""), remote) })}
-              </p>
-            ))}
-          {formOpen && (
-            <div class="setup-embed">
-              <AddAccountPage embedded providers={running} onSuccess={props.onSignedIn} />
-            </div>
-          )}
-        </div>
-      )}
-    </>
+    </StepScreen>
   );
 }

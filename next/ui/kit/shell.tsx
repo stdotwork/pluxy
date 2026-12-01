@@ -1,9 +1,11 @@
 import { type ComponentChildren, Fragment, type VNode } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api } from "./api";
+import type { Command as ExtensionCommand } from "./api/extensions";
 import { AppFrame, FlowFrame, type FrameHead } from "./appFrame";
 import { Tabs, ToastStack, Toasts } from "./base";
 import { CommandMenu, canRefresh } from "./command";
+import { CommandRun } from "./commandRun";
 import { isApple, openKeys, opensMenu, pageCommands } from "./commands";
 import type { PageDef } from "./destinations";
 import { createEventHub } from "./events";
@@ -45,9 +47,10 @@ export type { CoreStatus } from "./sidebar";
 
 const t = strings("shell", {
   signInTitle: "Sign in to pluxy",
-  signInHint: "Sign in with pluxy's management key.",
+  signInHint:
+    "The management key is the password for this page. pluxy made one the first time it started, and keeps it in its config file.",
   signInWhere:
-    "It is kept in pluxy's config file, on the computer pluxy runs on. There, run {command} to print it; {help} shows where the file is.",
+    "To see it, open a terminal on the computer pluxy runs on and run {command}. {help} shows where the config file is.",
   key: "Management key",
   remember: "Remember on this device",
   signIn: "Sign in",
@@ -528,8 +531,12 @@ export function Shell(props: {
   }, [key, pageId, signedIn, title]);
 
   const [menu, setMenu] = useState<"keyboard" | "pointer">();
+  const [running, setRunning] = useState<ExtensionCommand>();
   useLayoutEffect(() => {
-    if (!signedIn || !framed) return setMenu(undefined);
+    if (!signedIn || !framed) {
+      setRunning(undefined);
+      return setMenu(undefined);
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || !opensMenu(e)) return;
       if (document.querySelector('dialog[open], [data-part="dialog"], [data-part="command"]')) return;
@@ -699,9 +706,11 @@ export function Shell(props: {
           page={pageId}
           address={host.address}
           onRefresh={canRefresh(pageId) ? refreshPage : undefined}
+          onRunCommand={setRunning}
           onClose={() => setMenu(undefined)}
         />
       )}
+      {running && <CommandRun command={running} onClose={() => setRunning(undefined)} />}
     </>,
   );
 }

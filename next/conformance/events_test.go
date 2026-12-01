@@ -35,7 +35,7 @@ func serveFakeEvents() {
 			if flaw == "no-calls" || ev.Type != protocol.EventQuotaUpdated {
 				return
 			}
-			if flaw == "reads-0.45" {
+			if flaw == "reads-0.46" {
 				var q protocol.QuotaReading
 				if json.Unmarshal(ev.Data, &q) == nil {
 					_, _ = sdk.HostFrom(ctx).RefreshQuota(ctx, q.Account)
@@ -160,8 +160,8 @@ func TestFakeCoreAnswersStateFromItsStoreAndTheRestFromAnswer(t *testing.T) {
 	}
 }
 
-func TestFakeCoreAnswersTheReadsOfProtocol45(t *testing.T) {
-	k := fakeEventsKit(t, "reads-0.45", false, protocol.HostQuotaRefresh, protocol.HostAccountsModels)
+func TestFakeCoreAnswersTheReadsOfProtocol46(t *testing.T) {
+	k := fakeEventsKit(t, "reads-0.46", false, protocol.HostQuotaRefresh, protocol.HostAccountsModels)
 	r := startEventRun(t, k)
 	if err := r.deliver(k.target.Events[0], wait); err != nil {
 		t.Fatal(err)

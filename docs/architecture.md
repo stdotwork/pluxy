@@ -18,7 +18,7 @@ folder is named.
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
 | `next/protocol` | The extension protocol's frames, and secret redaction |
 | `next/sdk` | The Go SDK for writing an extension |
-| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`) and Secret guard (`secret-guard`), a package of rules with no program |
+| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, and Quota alerts (`quota-alerts`), a listener with a Home card |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
@@ -28,7 +28,7 @@ folder is named.
 | `next/conformance` | The extension conformance kit |
 | `next/corpus` | The differential test corpus ([design/corpus.md](design/corpus.md)) |
 | `next/e2e` | End-to-end tests that build and run core and extensions |
-| `next/examples` | Example extensions (`oauth`, `scripted`, `quota-alerts`) |
+| `next/examples` | Example extensions (`oauth`, `scripted`, `pieces`, `auto`, `weekly-pacing`, `count`) |
 | `next/ui` | The UI kit (`next/ui/kit`) and the web panel build (`next/ui/panel`) |
 | `next/app` | The desktop app: the UI kit in a Tauri 2 window, with Rust in `next/app/src-tauri` |
 | `next/app-tools` | A separate cargo workspace of native programs the desktop app runs on demand |
@@ -47,6 +47,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `rules` | Packages' rules ([protocol.md](protocol.md#rules)): checks and compiles them, runs request rules on a body in pieces under the package's time budget with a breaker, reply rules on text deltas with hold-back, and attempt rules on upstream headers; one pass finds the candidates of all of a package's request rules |
 | `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`), packages' strategies and virtual models (`routers.go`) |
 | `routers` | Packages' routing strategies and virtual models: their manifest entries, budgets, breakers and counters |
+| `commands` | Packages' commands: their manifest entries and limits ([protocol.md](protocol.md#commands)). A run is `Managed.Command` in `host/command.go` (a stream of events from the program, scrubbed of held secrets); core resolves the package and caps a package at 8 runs (`core/commands.go`), and `manage/commands.go` streams it to the client |
 | `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`) |
 | `cred` | Credential store and single-flight token renewal (`store.go`, `manager.go`, `login.go`) |
 | `packages` | Registries, package install and the install record, with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install that did not finish (`journal.go`) |
@@ -281,7 +282,7 @@ match.
 
 The management API ([management-api.md](management-api.md)) is the one control surface. Routes are
 registered in `next/internal/server/manage.go` (accounts and logins), `next/internal/manage` (core's
-state, packages, models and the event stream) and `next/internal/core` (`management.go`, which builds
+state, packages, models, the event stream and extension commands) and `next/internal/core` (`management.go`, which builds
 the `manage` routes and calls the `manage*.go` files for the rest); types and the Go client are in
 `next/management`. The CLI ([cli.md](cli.md)) is in `next/cmd/pluxy` (`cli.go`,
 with how a command finds core in `target.go`); `TestEveryRouteHasACommand` fails when a route has no

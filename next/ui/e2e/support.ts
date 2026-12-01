@@ -12,7 +12,7 @@ export interface Core {
 }
 
 export function useCore(
-  options: { firstRun?: boolean; cpa?: boolean; pieces?: boolean; listen?: string } = {},
+  options: { firstRun?: boolean; cpa?: boolean; pieces?: boolean; commands?: boolean; listen?: string } = {},
 ): Core {
   let proc: ChildProcess | undefined;
   const core: Core = {
@@ -36,6 +36,7 @@ export function useCore(
       ...(options.firstRun ? ["-first-run"] : []),
       ...(options.cpa ? ["-cpa"] : []),
       ...(options.pieces ? ["-pieces"] : []),
+      ...(options.commands ? ["-commands"] : []),
       ...(options.listen ? ["-listen", options.listen] : []),
     ];
     const p = spawn("go", ["run", "./e2e/panelcore", ...flags], {

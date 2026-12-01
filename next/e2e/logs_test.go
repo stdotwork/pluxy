@@ -20,6 +20,21 @@ type logLines struct {
 	Latest float64  `json:"latest-timestamp"`
 }
 
+func newestAlone(t *testing.T, c *mcore) (one, all logLines, ok bool) {
+	t.Helper()
+	for range 50 {
+		all, one = c.logs(t, "?limit=10000"), c.logs(t, "?limit=1")
+		if one.Count == 1 && one.Lines[0] == all.Lines[all.Count-1] {
+			return one, all, true
+		}
+		if after := c.logs(t, "?limit=10000"); after.Count == all.Count {
+			return one, all, false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return one, all, false
+}
+
 func (c *mcore) logs(t *testing.T, query string) logLines {
 	t.Helper()
 	var l logLines
@@ -90,7 +105,7 @@ func TestLogFiles(t *testing.T) {
 			if slices.ContainsFunc(newer.Lines, func(s string) bool { return strings.Contains(s, `"nobody"`) }) {
 				t.Fatalf("after returned an older line: %v", newer.Lines)
 			}
-			if all, one := c.logs(t, "?limit=10000"), c.logs(t, "?limit=1"); one.Count != 1 || one.Lines[0] != all.Lines[all.Count-1] {
+			if one, all, ok := newestAlone(t, c); !ok {
 				t.Fatalf("limit 1: %+v (newest of %d lines: %q)", one, all.Count, all.Lines[all.Count-1])
 			}
 			for _, bad := range []string{"?after=-1", "?after=x", "?limit=0", "?limit=10001"} {

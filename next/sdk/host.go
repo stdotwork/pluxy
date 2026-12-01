@@ -219,7 +219,7 @@ func (h *Host) Quota(ctx context.Context, account string) ([]protocol.QuotaReadi
 
 // RefreshQuota reads the quota of the account named by account from its provider now, as a person
 // asking for it in the panel does: core records the reading and publishes it as quota.updated.
-// It needs the permission quota.read (protocol minor version 45).
+// It needs the permission quota.read (protocol minor version 46).
 func (h *Host) RefreshQuota(ctx context.Context, account string) (protocol.QuotaReading, error) {
 	var v protocol.QuotaReading
 	err := h.Call(ctx, protocol.HostQuotaRefresh, protocol.AccountRef{Account: account}, &v)
@@ -228,7 +228,7 @@ func (h *Host) RefreshQuota(ctx context.Context, account string) (protocol.Quota
 
 // AccountModels lists the models of the account named by account, as its provider lists them,
 // with the names core serves each under and whether the account leaves it out. It needs the
-// permission accounts.read (protocol minor version 45).
+// permission accounts.read (protocol minor version 46).
 func (h *Host) AccountModels(ctx context.Context, account string) ([]protocol.AccountModel, error) {
 	var v protocol.AccountModels
 	if err := h.Call(ctx, protocol.HostAccountsModels, protocol.AccountRef{Account: account}, &v); err != nil {

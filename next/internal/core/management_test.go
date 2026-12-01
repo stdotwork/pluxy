@@ -85,6 +85,7 @@ func TestManagementOversizedBodyIs413(t *testing.T) {
 		{http.MethodPatch, "/settings"},
 		{http.MethodPut, "/chains/gpt-6.1-sol"},
 		{http.MethodPost, "/setup/apply"},
+		{http.MethodPost, "/setup/skip"},
 		{http.MethodPost, "/setup/import"},
 		{http.MethodPut, "/theme"},
 		{http.MethodPost, "/accounts"},

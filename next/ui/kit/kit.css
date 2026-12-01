@@ -9,6 +9,7 @@
 @import "./ui.css";
 @import "./shell.css";
 @import "./command.css";
+@import "./commandRun.css";
 @import "./focus.css";
 @import "./parts/parts.css";
 @import "./pages/settings.css";
