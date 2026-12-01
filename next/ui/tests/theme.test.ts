@@ -41,6 +41,21 @@ describe("the kit and the theme contract", () => {
     for (const part of groupParts) expect(PARTS).toContain(part as (typeof PARTS)[number]);
   });
 
+  test("every data-part the setup pages set is a listed part, and each listed setup part is set", () => {
+    const pages = join(import.meta.dir, "..", "kit", "pages");
+    const source = readdirSync(pages)
+      .filter((f) => /^setup.*\.tsx$/.test(f))
+      .map((f) => readFileSync(join(pages, f), "utf8"))
+      .join("\n");
+    const set = new Set(
+      [...source.matchAll(/(?:data-part|part)="(setup-[a-z-]+)"/g)].map((m) => m[1] as string),
+    );
+    expect(set.size).toBeGreaterThan(10);
+    for (const part of set) expect(PARTS).toContain(part as (typeof PARTS)[number]);
+    const listed = PARTS.filter((part) => part.startsWith("setup-"));
+    for (const part of listed) expect(set.has(part)).toBe(true);
+  });
+
   test("the kit sets every T3 Code data-slot name", () => {
     const kit = join(import.meta.dir, "..", "kit");
     const source = (readdirSync(kit, { recursive: true }) as string[])

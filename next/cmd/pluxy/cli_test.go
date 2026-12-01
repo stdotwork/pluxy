@@ -27,6 +27,7 @@ var laterCommands = []string{
 	"PATCH /client-keys/{id}",
 	"GET /extensions/{publisher}/{name}/config", "PATCH /extensions/{publisher}/{name}/config",
 	"GET /pieces",
+	"POST /setup/skip",
 }
 
 var noCommand = []string{

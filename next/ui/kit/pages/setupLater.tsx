@@ -4,14 +4,15 @@ import type { Host } from "../host";
 import { Icon } from "../icons";
 import { strings } from "../strings";
 import { Button, useKit } from "../ui";
-import { canServe, connectedTools } from "./setup.helpers";
+import { connectedTools, type SetupFacts, type StepId, stepDone, stepsFor } from "./setup.helpers";
 
 const t = strings("setupLater", {
   title: "Finish setting up pluxy",
   left: { one: "{count} step left.", other: "{count} steps left." },
-  step1: "Your AI accounts",
-  step2: "Your coding tool",
-  step3: "Check it works",
+  "step.switch": "Switch from CLIProxyAPI",
+  "step.install": "Install",
+  "step.accounts": "Accounts",
+  "step.tools": "Coding tools",
   done: "done",
   todo: "to do",
   resume: "Continue setup",
@@ -19,75 +20,61 @@ const t = strings("setupLater", {
 });
 
 const PREF = "setup-later";
-const TESTED = " tested";
+const OLD_TESTED = " tested";
 
 const about = (host: Host) => host.address ?? "this";
 
-export function rememberLater(host: Host, tested = false) {
-  host.prefs.set(PREF, tested ? `${about(host)}${TESTED}` : about(host));
+export function rememberLater(host: Host) {
+  host.prefs.set(PREF, about(host));
 }
 
 export function forgetLater(host: Host) {
   host.prefs.set(PREF, null);
 }
 
-export function markLaterTested(host: Host) {
-  if (laterPending(host)) rememberLater(host, true);
-}
-
-export function laterState(host: Host): { pending: boolean; tested: boolean } {
-  const raw = host.prefs.get(PREF);
-  const target = about(host);
-  if (raw === target) return { pending: true, tested: false };
-  if (raw === `${target}${TESTED}`) return { pending: true, tested: true };
-  return { pending: false, tested: false };
-}
-
 export function laterPending(host: Host): boolean {
-  return laterState(host).pending;
+  const raw = host.prefs.get(PREF);
+  return raw === about(host) || raw === `${about(host)}${OLD_TESTED}`;
 }
 
-export function stepsDone(input: {
-  accounts: Parameters<typeof canServe>[0][];
-  running?: ReadonlySet<string>;
-  setup?: Parameters<typeof connectedTools>[0];
-  tested?: boolean;
-}): [boolean, boolean, boolean] {
-  return [
-    input.accounts.some((a) => canServe(a, input.running)),
-    connectedTools(input.setup).length > 0,
-    input.tested === true,
-  ];
+type LaterStep = Exclude<StepId, "found" | "done">;
+
+export function stepsLeft(facts: SetupFacts): { step: LaterStep; done: boolean }[] {
+  return stepsFor(facts.setup)
+    .filter((step): step is LaterStep => step !== "found" && step !== "done")
+    .map((step) => ({ step, done: stepDone(step, facts) }));
 }
 
 export function SetupLaterCard() {
   const { host, api } = useKit();
   const [pending, setPending] = useState(() => laterPending(host));
-  const [done, setDone] = useState<[boolean, boolean, boolean]>();
+  const [steps, setSteps] = useState<{ step: LaterStep; done: boolean }[]>();
   useEffect(() => {
     if (!pending) return;
     let live = true;
-    const tested = laterState(host).tested;
-    Promise.all([api.setup(), api.accounts(), api.status()]).then(([setup, accounts, status]) => {
-      if (!live) return;
-      if (!setup.body || !accounts.body) return;
-      setDone(
-        stepsDone({
-          accounts: accounts.body.accounts,
-          running: runningExtensions(status.body),
-          setup: setup.body,
-          tested,
-        }),
-      );
-    });
+    Promise.all([api.setup(), api.accounts(), api.status(), api.packages()]).then(
+      ([setup, accounts, status, packages]) => {
+        if (!live) return;
+        if (!setup.body || !accounts.body) return;
+        setSteps(
+          stepsLeft({
+            setup: setup.body,
+            accounts: accounts.body.accounts,
+            running: runningExtensions(status.body),
+            results: {},
+            packages: packages.body?.packages,
+            tools: connectedTools(setup.body),
+          }),
+        );
+      },
+    );
     return () => {
       live = false;
     };
   }, [pending, api, host]);
-  if (!pending || !done) return null;
-  const left = done.filter((d) => !d).length;
+  if (!pending || !steps) return null;
+  const left = steps.filter((s) => !s.done).length;
   if (left === 0) return null;
-  const titles = [t("step1"), t("step2"), t("step3")];
   return (
     <section class="card setup-later-card" data-part="setup-later" aria-labelledby="setup-later-title">
       <div class="setup-later-text">
@@ -95,13 +82,13 @@ export function SetupLaterCard() {
         <p class="muted">{t("left", { count: left })}</p>
       </div>
       <ol class="setup-later-steps">
-        {titles.map((title, i) => (
-          <li key={title} data-state={done[i] ? "done" : "todo"}>
+        {steps.map((s, i) => (
+          <li key={s.step} data-state={s.done ? "done" : "todo"}>
             <span class="setup-later-mark" aria-hidden="true">
-              {done[i] ? <Icon name="check" size={12} /> : i + 1}
+              {s.done ? <Icon name="check" size={12} /> : i + 1}
             </span>
-            {title}
-            <span class="sr-only"> ({done[i] ? t("done") : t("todo")})</span>
+            {t(`step.${s.step}`)}
+            <span class="sr-only"> ({s.done ? t("done") : t("todo")})</span>
           </li>
         ))}
       </ol>

@@ -4,6 +4,7 @@ import type { Account } from "../kit/api/accounts";
 import type { QuotaLimit } from "../kit/api/quota";
 import { countsLine as accountsCountsLine } from "../kit/pages/accounts.helpers";
 import { comebacks, countsLine, groupAccounts, providersOf, verdictOf } from "../kit/pages/home.helpers";
+import { defaultTestAccount } from "../kit/pages/setup.helpers";
 import { AccountRow, poolOf } from "../kit/parts";
 import type { Windows } from "../kit/parts/hooks";
 
@@ -132,4 +133,11 @@ test("the Accounts page counts quota-only accounts apart from those serving", ()
   expect(accountsCountsLine([account("a"), account("w", { quota_only: true })], running, NOW)).toBe(
     "2 accounts at 1 provider · 1 serving · 1 quota only",
   );
+});
+
+test("setup's test request never picks a quota-only account, even the one just added", () => {
+  const watched = account("watched", { quota_only: true });
+  const serving = account("serving");
+  expect(defaultTestAccount([watched, serving], undefined, "watched")?.id).toBe("serving");
+  expect(defaultTestAccount([watched])).toBeUndefined();
 });
