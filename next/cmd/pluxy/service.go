@@ -355,7 +355,7 @@ func firstServiceConfig(x *invocation, path string, src configSource) error {
 	if err != nil {
 		return fmt.Errorf("no config at %s, and a first one could not be written: %v", path, err)
 	}
-	x.eprintf("wrote a first config, %s: core listens on %s; its client key and management key are in that file\n", fc.Path, fc.Listen)
+	x.eprintf("wrote a first config, %s: core listens on %s; its client key is in that file, and its management key only as a hash (pluxy key rotate-management --show-key makes a management key and shows it once)\n", fc.Path, fc.Listen)
 	return nil
 }
 

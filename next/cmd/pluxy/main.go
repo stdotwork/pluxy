@@ -173,10 +173,10 @@ func firstStart(configPath string, inHome, inherited bool) error {
 		return fmt.Errorf("no config at %s, and a first one could not be written: %s", show(configPath), show(err.Error()))
 	}
 	if inherited {
-		log.Printf("first start: wrote a new config, %s, serving on the inherited socket; its client key and management key are in that file (pluxy key management --show-key --config %s prints the management key)", fc.Path, quoteArg(fc.Path))
+		log.Printf("first start: wrote a new config, %s, serving on the inherited socket; its client key is in that file, and its management key only as a hash (pluxy key rotate-management --show-key --config %s makes a management key and shows it once)", fc.Path, quoteArg(fc.Path))
 		return nil
 	}
-	log.Printf("first start: wrote a new config, %s, listening on %s; its client key and management key are in that file (pluxy key management --show-key --config %s prints the management key)", fc.Path, fc.Listen, quoteArg(fc.Path))
+	log.Printf("first start: wrote a new config, %s, listening on %s; its client key is in that file, and its management key only as a hash (pluxy key rotate-management --show-key --config %s makes a management key and shows it once)", fc.Path, fc.Listen, quoteArg(fc.Path))
 	return nil
 }
 
@@ -233,17 +233,17 @@ func extensionPagesLine(configured, bound string) string {
 }
 
 func setupStartLine(panelBuilt bool, local, configArg, listen string) string {
-	command := "pluxy setup"
+	target := ""
 	if configArg != "" {
-		command += " --config " + quoteArg(configArg)
+		target += " --config " + quoteArg(configArg)
 	}
 	if _, port, err := net.SplitHostPort(listen); err != nil || port == "0" {
-		command += " --url " + local
+		target += " --url " + local
 	}
 	if !panelBuilt {
-		return "first-run setup is not finished. Next: run " + command
+		return "first-run setup is not finished. Next: run pluxy setup" + target
 	}
-	return fmt.Sprintf("first-run setup is not finished. Next: open %s%s in a browser and sign in with the management key, or run %s", local, panel.Prefix, command)
+	return fmt.Sprintf("first-run setup is not finished. Next: open %s%s in a browser and sign in with a management key (pluxy key rotate-management --show-key%s makes one), or run pluxy setup%s", local, panel.Prefix, target, target)
 }
 
 func otherComputerLine(listen string, allowRemote bool, file string, secure bool) string {
@@ -280,7 +280,7 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 	fs.Usage = func() {
 		out := fs.Output()
 		fmt.Fprintln(out, "usage: pluxy init [-config file] [-port n]")
-		fmt.Fprintln(out, "  write a first config: listening on 127.0.0.1, with a new client key and management key")
+		fmt.Fprintln(out, "  write a first config: listening on 127.0.0.1, with a new client key and management key (the management key only as a hash; on a terminal it is shown once)")
 		fmt.Fprintln(out)
 		fs.PrintDefaults()
 	}
@@ -342,7 +342,14 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 		printError(stderr, false, err)
 		return exitFailed
 	}
-	fmt.Fprintf(stdout, "wrote %s: core listens on %s; its client key and management key are in that file\n", fc.Path, fc.Listen)
+	fmt.Fprintf(stdout, "wrote %s: core listens on %s; its client key is in that file, and its management key only as a hash\n", fc.Path, fc.Listen)
+	rotate := "pluxy key rotate-management --show-key --config " + quoteArg(fc.Path)
+	if stdoutIsTerminal(stdout) {
+		fmt.Fprintf(stdout, "management key (shown once, kept nowhere in clear): %s\n", fc.ManagementKey)
+		fmt.Fprintf(stderr, "Keep it to sign in to the web panel, or to manage this pluxy from another computer: pluxy keeps only its hash. If it is lost, %s makes a new one while core runs.\n", rotate)
+	} else {
+		fmt.Fprintf(stderr, "The management key was not shown, as standard output is not a terminal. pluxy commands on this computer need none while core runs; for the web panel or another computer, %s makes one and shows it once.\n", rotate)
+	}
 	if src == fromHome {
 		fmt.Fprintf(stderr, "This is pluxy's home: pluxy serve and the pluxy commands find it from any folder without a config.json.\n")
 		if app, err := home.AppCoreConfig(getenv); err == nil && exists(app) {

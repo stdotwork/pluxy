@@ -1,0 +1,156 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/stdotwork/pluxy/next/internal/core"
+)
+
+func hashedConfig(t *testing.T, listen, key string) string {
+	t.Helper()
+	b, err := bcrypt.GenerateFromPassword([]byte(key), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := fmt.Sprintf(`{"listen": %q, "client_keys": ["fake-client-key-1"], "management_key": %q}`, listen, b)
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func writeLocalKey(t *testing.T, config, key string) {
+	t.Helper()
+	path := core.LocalKeyPath(config)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(key+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFindCoreUsesTheLocalKey(t *testing.T) {
+	path := hashedConfig(t, "127.0.0.1:8499", "fake-management-key")
+	writeLocalKey(t, path, "fake-local-key")
+	got, err := findCore(where{configFlag: path, getenv: noEnv})
+	if err != nil || got.key != "fake-local-key" || got.keyFrom != fromLocal || got.url != "http://127.0.0.1:8499" {
+		t.Errorf("a hashed config with core's local key: %+v %v", got, err)
+	}
+	if got, err := findCore(where{configFlag: path, urlFlag: "http://198.51.100.1:8317", getenv: noEnv}); err != nil || got.key != "" {
+		t.Errorf("--url to another computer was given core's local key: %+v %v", got, err)
+	}
+	if got, err := findCore(where{configFlag: path, keyFlag: "fake-given", getenv: noEnv}); err != nil || got.key != "fake-given" || got.keyFrom != "--key" {
+		t.Errorf("--key: %+v %v", got, err)
+	}
+
+	clear := filepath.Join(t.TempDir(), "config.json")
+	writeConfig(t, clear, 8498, "fake-clear-key")
+	writeLocalKey(t, clear, "fake-local-key")
+	if got, err := findCore(where{configFlag: clear, getenv: noEnv}); err != nil || got.key != "fake-clear-key" || got.keyFrom != fromConfig {
+		t.Errorf("a config whose key is still clear: %+v %v", got, err)
+	}
+}
+
+func TestNoLocalKeySaysWhy(t *testing.T) {
+	path := hashedConfig(t, "127.0.0.1:8499", "fake-management-key")
+	for _, args := range [][]string{{"status", "--config", path}, {"key", "management", "--config", path}} {
+		var out, errOut bytes.Buffer
+		code := runCLI(args, &out, &errOut, noEnv)
+		if code != exitNotFound || out.Len() != 0 {
+			t.Errorf("%v: %d %q %q", args, code, out.String(), errOut.String())
+		}
+		mustContain(t, strings.Join(args, " "), errOut.String(), "only a hash", core.LocalKeyPath(path), "not running", "--key", "PLUXY_MANAGEMENT_KEY")
+	}
+}
+
+func TestLocalKeyIsReadAgainAfterARestart(t *testing.T) {
+	var calls atomic.Int32
+	var restarting atomic.Bool
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Header.Get("Authorization") != "Bearer fake-local-key-2" {
+			if restarting.Load() {
+				os.WriteFile(core.LocalKeyPath(path), []byte("fake-local-key-2\n"), 0o600)
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+			w.Write([]byte(`{"error": {"code": "unauthorized", "message": "invalid management key"}}`))
+			return
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	path = hashedConfig(t, srv.Listener.Addr().String(), "fake-management-key")
+	run := func() (int, string) {
+		var out, errOut bytes.Buffer
+		code := runCLI([]string{"status", "--json", "--config", path}, &out, &errOut, noEnv)
+		return code, errOut.String()
+	}
+	writeLocalKey(t, path, "fake-local-key-1")
+	if code, errOut := run(); code != exitRefused || calls.Load() != 1 {
+		t.Errorf("an old local key, and none newer: %d %q after %d calls, want %d after 1", code, errOut, calls.Load(), exitRefused)
+	}
+	calls.Store(0)
+	restarting.Store(true)
+	if code, errOut := run(); code != exitOK || calls.Load() != 2 {
+		t.Errorf("core restarted with a new local key: %d %q after %d calls, want 0 after 2", code, errOut, calls.Load())
+	}
+}
+
+func TestKeyManagementWithTheLocalKey(t *testing.T) {
+	path := hashedConfig(t, "127.0.0.1:8499", "fake-management-key")
+	writeLocalKey(t, path, "fake-local-key")
+	b, _ := os.ReadFile(path)
+	var cfg struct {
+		Key string `json:"management_key"`
+	}
+	json.Unmarshal(b, &cfg)
+	run := func(args ...string) (string, string, int) {
+		var out, errOut bytes.Buffer
+		code := runCLI(append(args, "--config", path), &out, &errOut, noEnv)
+		return out.String(), errOut.String(), code
+	}
+	secret := func(name, s string) {
+		t.Helper()
+		if strings.Contains(s, "fake-local-key") || strings.Contains(s, cfg.Key) || strings.Contains(s, "fake-management-key") {
+			t.Errorf("%s shows a key or the hash: %q", name, s)
+		}
+	}
+	out, errOut, code := run("key", "management")
+	if code != exitOK {
+		t.Errorf("key management: %d %q %q", code, out, errOut)
+	}
+	secret("key management", out+errOut)
+	mustContain(t, "key management", out, "core's local key", core.LocalKeyPath(path))
+	mustContain(t, "key management", errOut, "only a hash", "cannot be shown", "pluxy key rotate-management --show-key")
+
+	out, errOut, code = run("key", "management", "--show-key")
+	if code == exitOK || out != "" {
+		t.Errorf("key management --show-key with the local key: %d %q %q", code, out, errOut)
+	}
+	secret("key management --show-key", out+errOut)
+	mustContain(t, "key management --show-key", errOut, "only a hash", "pluxy key rotate-management --show-key")
+
+	out, errOut, code = run("key", "management", "--json")
+	var where map[string]string
+	if code != exitOK || json.Unmarshal([]byte(out), &where) != nil || where["from"] != "local" || where["config"] != path {
+		t.Errorf("key management --json: %d %q %q", code, out, errOut)
+	}
+	secret("key management --json", out+errOut)
+	if _, ok := where["key"]; ok {
+		t.Error("--json holds a key")
+	}
+}

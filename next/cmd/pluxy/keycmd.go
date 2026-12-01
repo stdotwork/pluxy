@@ -7,15 +7,15 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 
+	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
 func showKeyFlag(fs *flag.FlagSet, o *opts) {
-	fs.BoolVar(&o.showKey, "show-key", false, "print the management key on standard output")
+	fs.BoolVar(&o.showKey, "show-key", false, "print the management key on standard output, when this command holds it (rotate-management: the new key, once)")
 }
 
 func (x *invocation) emit(format string, a ...any) error {
@@ -29,16 +29,22 @@ func runKeyManagement(x *invocation) error {
 	switch t.keyFrom {
 	case fromConfig:
 		where = "the management_key field of " + t.configName()
+	case fromLocal:
+		where = "core's local key on this computer, " + core.LocalKeyPath(t.config) + ", which core writes anew at each start and takes only from this computer"
 	case "--key":
 		where = "--key on this command line; pluxy keeps it nowhere else"
 	default:
 		where = "the " + t.keyFrom + " environment variable"
 	}
+	hashOnly := t.configName() + " keeps only a hash of the management key, so the key cannot be shown. pluxy key rotate-management --show-key makes a new one and shows it once"
+	if x.opts.showKey && t.keyFrom == fromLocal {
+		return errors.New(hashOnly + "; the pluxy commands use core's local key, which works only on this computer")
+	}
 	var err error
 	switch {
 	case x.json:
 		out := map[string]string{"from": t.keyFrom}
-		if t.keyFrom == fromConfig {
+		if t.keyFrom == fromConfig || t.keyFrom == fromLocal {
 			out["config"] = absPath(t.config)
 		}
 		if x.opts.showKey {
@@ -52,9 +58,15 @@ func runKeyManagement(x *invocation) error {
 	case x.opts.showKey:
 		x.eprintf("The management key, from %s:\n", x.errCell(where))
 		err = x.emit("%s\n", t.key)
+	case t.keyFrom == fromLocal:
+		err = x.emit("The pluxy commands use %s.\n", x.cell(where))
+		x.eprintf("%s.\n", hashOnly)
 	default:
 		err = x.emit("The management key is in %s.\n", x.cell(where))
 		x.eprintf("pluxy key management --show-key prints it.\n")
+		if t.keyFrom == fromConfig {
+			x.eprintf("It is still in clear there: core puts a hash of it in its place when it next starts or reloads that file.\n")
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("writing to standard output failed: %v", err)
@@ -64,14 +76,11 @@ func runKeyManagement(x *invocation) error {
 
 func runKeyRotate(x *invocation) error {
 	t := x.target
-	viaConfig := t.urlFrom == fromConfig && t.keyFrom == fromConfig
 	switch {
-	case !x.opts.showKey && !viaConfig:
-		return usageError{"this command did not find pluxy through a config file, so it cannot tell where pluxy keeps the new key: add --show-key to print the new key"}
 	case !x.opts.showKey && x.json:
 		return usageError{"--json prints the API's reply, which holds the new key: add --show-key"}
 	case !x.opts.showKey && !onThisMachine(t.url):
-		return usageError{fmt.Sprintf("pluxy at %s is not at a loopback address, so this command cannot tell whether the config file it read is the one pluxy writes the new key to: add --show-key to print the new key", t.url)}
+		return usageError{fmt.Sprintf("pluxy at %s is not at a loopback address: without --show-key nobody would hold the new key, and only a person on that computer could make another; add --show-key to print the new key", t.url)}
 	case !x.opts.yes && !x.prompts():
 		return usageError{"changing the management key stops every program that uses the old one: pass --yes, or run it on a terminal to be asked"}
 	}
@@ -96,11 +105,6 @@ func runKeyRotate(x *invocation) error {
 	if err != nil {
 		return fmt.Errorf("%s did not answer the key change (%v). Nothing changed: your management key still works. Run the command again", t.url, err)
 	}
-	inFile := t.config != "" && sameEntry(t.config, staged.Config)
-	if !x.opts.showKey && !inFile {
-		return usageError{fmt.Sprintf("%s runs on %s, not on %s, so the new key would not be written where this command looks. Nothing changed. Pass --config %s, or add --show-key to print the new key",
-			t.url, staged.Config, t.configName(), staged.Config)}
-	}
 	if x.opts.showKey {
 		var werr error
 		if x.json {
@@ -120,17 +124,14 @@ func runKeyRotate(x *invocation) error {
 	case errors.As(err, &ae):
 		return err
 	case err != nil:
-		if err := x.commitAgain(commit, staged.Config); err != nil {
+		if err := x.commitAgain(commit); err != nil {
 			return err
 		}
 	}
 	x.eprintf("The management key is changed: the old one no longer works.\n")
-	x.eprintf("pluxy at %s wrote the new key to %s, the config file it runs on.\n", x.errCell(t.url), x.errCell(staged.Config))
-	switch {
-	case inFile:
-		x.eprintf("pluxy commands that read %s use it from now on.\n", x.errCell(t.configName()))
-	case t.config != "":
-		x.eprintf("%s does not hold the new key: it is another file.\n", x.errCell(t.configName()))
+	x.eprintf("pluxy at %s keeps only a hash of the new key, in %s, the config file it runs on.\n", x.errCell(t.url), x.errCell(staged.Config))
+	if !x.opts.showKey {
+		x.eprintf("The new key was not shown, and nobody holds it. To get a key, for the web panel or another computer, run pluxy key rotate-management --show-key, which makes another one and shows it once.\n")
 	}
 	x.giveNewKey()
 	return nil
@@ -140,7 +141,7 @@ func (x *invocation) notInUse(err error) error {
 	return fmt.Errorf("%s did not put the new key into use (%v). Nothing changed: your management key still works. Run the command again", x.target.url, err)
 }
 
-func (x *invocation) commitAgain(commit map[string]string, config string) error {
+func (x *invocation) commitAgain(commit map[string]string) error {
 	t := x.target
 	_, err := x.client.Call(x.ctx, http.MethodPost, "/management-key/rotate/commit", nil, commit, nil)
 	var ae *management.APIError
@@ -157,51 +158,35 @@ func (x *invocation) commitAgain(commit map[string]string, config string) error 
 		if x.opts.showKey {
 			return fmt.Errorf("%s refuses the old key now, but did not answer the new one (%v). Try the new key printed above", t.url, err)
 		}
-		return fmt.Errorf("%s refuses the old key now, but did not answer the new one (%v). Use the key in %s", t.url, err, config)
+		return fmt.Errorf("%s refuses the old key now, but did not answer the new one (%v). Nobody holds the new key: on pluxy's computer, run pluxy key rotate-management --show-key", t.url, err)
 	}
 	if x.opts.showKey {
 		return fmt.Errorf("%s stopped answering while changing the key (%v). Try the new key printed above; if it is refused, your old key still works", t.url, err)
 	}
-	return fmt.Errorf("%s stopped answering while changing the key (%v). Use the key in %s: it holds whichever key works", t.url, err, config)
+	return fmt.Errorf("%s stopped answering while changing the key (%v). If your old key is refused, it changed, and nobody holds the new key: on pluxy's computer, run pluxy key rotate-management --show-key", t.url, err)
 }
 
 func (x *invocation) giveNewKey() {
-	switch x.target.keyFrom {
-	case "PLUXY_MANAGEMENT_KEY":
+	shown := x.opts.showKey
+	switch {
+	case x.target.keyFrom == "PLUXY_MANAGEMENT_KEY" && shown:
 		x.eprintf("PLUXY_MANAGEMENT_KEY still holds the old key: set it to the new one.\n")
-	case "--key":
+	case x.target.keyFrom == "PLUXY_MANAGEMENT_KEY":
+		x.eprintf("PLUXY_MANAGEMENT_KEY still holds the old key: unset it, so pluxy commands on this computer use core's local key.\n")
+	case x.target.keyFrom == "--key" && shown:
 		x.eprintf("The key given with --key was the old one: give the new one from now on.\n")
+	case x.target.keyFrom == "--key":
+		x.eprintf("The key given with --key was the old one: leave --key out, so pluxy commands on this computer use core's local key.\n")
+	case x.target.keyFrom == fromLocal:
+		x.eprintf("pluxy commands on this computer keep working: they use core's local key, which a new management key does not change.\n")
+	}
+	if !shown {
+		x.eprintf("Every other program that used the old key, such as the web panel or a script, stops reaching pluxy until it is given a key that pluxy key rotate-management --show-key makes.\n")
+		return
 	}
 	x.eprintf("Give the new key to every other program that used the old one: sign in to the web panel again; " +
-		"in the desktop app, enter it on the Connection page when the app connects to this pluxy, or quit and reopen the app when it runs this pluxy itself; " +
+		"in the desktop app, enter it on the Connection page when the app connects to this pluxy; " +
 		"and update PLUXY_MANAGEMENT_KEY or --key wherever scripts set them.\n")
-}
-
-// A hard link is another entry for the same file, which pluxy's write by rename leaves with the
-// old contents.
-func sameEntry(a, b string) bool {
-	ra, err := resolved(a)
-	if err != nil {
-		return false
-	}
-	rb, err := resolved(b)
-	if err != nil || ra != rb {
-		return false
-	}
-	fa, err := os.Stat(a)
-	if err != nil {
-		return false
-	}
-	fb, err := os.Stat(b)
-	return err == nil && os.SameFile(fa, fb)
-}
-
-func resolved(path string) (string, error) {
-	p, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Abs(p)
 }
 
 func onThisMachine(rawURL string) bool {

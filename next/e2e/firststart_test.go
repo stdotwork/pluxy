@@ -47,6 +47,15 @@ func managed(t *testing.T, base, key, method, path string) (int, []byte) {
 	return resp.StatusCode, b
 }
 
+func localKey(t *testing.T, configPath string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(configPath), "state", "local-management-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(b))
+}
+
 func TestFirstStartWritesConfigAndInstallsNothing(t *testing.T) {
 	t.Setenv("PLUXY_INIT_PORT", "0")
 	out := t.TempDir()
@@ -59,7 +68,7 @@ func TestFirstStartWritesConfigAndInstallsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := logs.waitFor(t, "first start: wrote a new config, "+path)
-	next := "pluxy: first-run setup is not finished. Next: open " + base + "/panel/ in a browser and sign in with the management key, or run pluxy setup --config " + path
+	next := "pluxy: first-run setup is not finished. Next: open " + base + "/panel/ in a browser and sign in with a management key (pluxy key rotate-management --show-key --config " + path + " makes one), or run pluxy setup --config " + path
 	if _, err := os.Stat(filepath.Join("..", "internal", "panel", "dist", "index.html")); err != nil {
 		next = "pluxy: first-run setup is not finished. Next: run pluxy setup --config " + path
 	}
@@ -100,23 +109,24 @@ func TestFirstStartWritesConfigAndInstallsNothing(t *testing.T) {
 	if !strings.HasSuffix(base, "://"+cfg.Listen) {
 		t.Errorf("core listens on %s, the config says %s", base, cfg.Listen)
 	}
-	if len(cfg.ClientKeys) != 1 || len(cfg.ClientKeys[0]) < 20 || len(cfg.ManagementKey) < 20 || cfg.ClientKeys[0] == cfg.ManagementKey {
-		t.Errorf("keys: want one client key and a different management key, each long and random: %s", b)
+	if len(cfg.ClientKeys) != 1 || len(cfg.ClientKeys[0]) < 20 || !strings.HasPrefix(cfg.ManagementKey, "$2a$10$") {
+		t.Errorf("keys: want one long, random client key and a bcrypt hash of the management key: %s", b)
 	}
-	for _, k := range append(cfg.ClientKeys, cfg.ManagementKey) {
+	key := localKey(t, path)
+	for _, k := range append(cfg.ClientKeys, cfg.ManagementKey, key) {
 		if strings.Contains(all, k) {
 			t.Errorf("core's log holds a key")
 		}
 	}
 
-	if code, body := managed(t, base, cfg.ManagementKey, "GET", "/status"); code != http.StatusOK {
-		t.Fatalf("status with the written management key: %d %s", code, body)
+	if code, body := managed(t, base, key, "GET", "/status"); code != http.StatusOK {
+		t.Fatalf("status with core's local key: %d %s", code, body)
 	}
-	code, body := managed(t, base, cfg.ManagementKey, "GET", "/packages")
+	code, body := managed(t, base, key, "GET", "/packages")
 	if code != http.StatusOK || !strings.Contains(string(body), `"packages":[]`) {
 		t.Errorf("packages on a first start: %d %s; want none", code, body)
 	}
-	code, body = managed(t, base, cfg.ManagementKey, "GET", "/registries")
+	code, body = managed(t, base, key, "GET", "/registries")
 	var regs registriesView
 	if code != http.StatusOK || json.Unmarshal(body, &regs) != nil || len(regs.Registries) != 1 {
 		t.Fatalf("registries: %d %s", code, body)
@@ -138,8 +148,6 @@ func TestConfigWithoutManagementKeyIsRefused(t *testing.T) {
 	for _, c := range []struct{ name, body, want string }{
 		{"config.json", `{"listen": "127.0.0.1:0", "client_keys": ["` + clientKey + `"]}`, `"management_key"`},
 		{"config.yaml", "port: 0\napi-keys: [" + clientKey + "]\n", "remote-management: {secret-key:"},
-		{"hashed.yaml", "port: 0\napi-keys: [" + clientKey + "]\nremote-management: {secret-key: \"$2a$10$abcdefghijklmnopqrstuuAbCdEfGhIjKlMnOpQrStUvWxYz01234\"}\n",
-			"replace it with a new key (pluxy cannot use a bcrypt hash)"},
 	} {
 		path := filepath.Join(t.TempDir(), c.name)
 		if err := os.WriteFile(path, []byte(c.body), 0o600); err != nil {
@@ -151,11 +159,7 @@ func TestConfigWithoutManagementKeyIsRefused(t *testing.T) {
 		if _, ok := err.(*exec.ExitError); !ok {
 			t.Fatalf("%s: core did not exit with an error: %v: %s", c.name, err, out)
 		}
-		wants := []string{c.want}
-		if c.name != "hashed.yaml" {
-			wants = append(wants, "no management key", "pluxy init")
-		}
-		for _, want := range wants {
+		for _, want := range []string{c.want, "no management key", "pluxy init"} {
 			if !strings.Contains(string(out), want) {
 				t.Errorf("%s: message does not say %q: %s", c.name, want, out)
 			}
@@ -181,11 +185,11 @@ func TestInitWritesFirstConfigOnce(t *testing.T) {
 	var cfg struct {
 		ManagementKey string `json:"management_key"`
 	}
-	if err := json.Unmarshal(first, &cfg); err != nil || cfg.ManagementKey == "" {
-		t.Fatalf("%v: %s", err, first)
+	if err := json.Unmarshal(first, &cfg); err != nil || !strings.HasPrefix(cfg.ManagementKey, "$2a$10$") {
+		t.Fatalf("want a bcrypt hash of the management key: %v: %s", err, first)
 	}
-	if strings.Contains(string(out), cfg.ManagementKey) || strings.Contains(string(first), ":8317\"") {
-		t.Errorf("init printed the key, or listens on 8317: %s", out)
+	if strings.Contains(string(out), "shown once") || strings.Contains(string(first), ":8317\"") {
+		t.Errorf("init printed the key to a pipe, or listens on 8317: %s", out)
 	}
 	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("config mode %v, want 0600", info.Mode().Perm())
@@ -206,7 +210,7 @@ func TestInitWritesFirstConfigOnce(t *testing.T) {
 		t.Error("init -port 70000 wrote a config")
 	}
 	base, _ := runCoreFile(t, path)
-	if code, body := managed(t, base, cfg.ManagementKey, "GET", "/status"); code != http.StatusOK {
+	if code, body := managed(t, base, localKey(t, path), "GET", "/status"); code != http.StatusOK {
 		t.Errorf("status: %d %s", code, body)
 	}
 }
@@ -239,7 +243,7 @@ func TestFirstStartUnspecifiedListenSaysPlainAddress(t *testing.T) {
 		if !slices.Contains(lines, wantNote) {
 			t.Errorf("log has no plain-words line %q:\n%s", wantNote, all)
 		}
-		wantNext := "pluxy: first-run setup is not finished. Next: open http://127.0.0.1:" + port + "/panel/ in a browser and sign in with the management key, or run pluxy setup --config " + path + " --url http://127.0.0.1:" + port
+		wantNext := "pluxy: first-run setup is not finished. Next: open http://127.0.0.1:" + port + "/panel/ in a browser and sign in with a management key (pluxy key rotate-management --show-key --config " + path + " --url http://127.0.0.1:" + port + " makes one), or run pluxy setup --config " + path + " --url http://127.0.0.1:" + port
 		if _, err := os.Stat(filepath.Join("..", "internal", "panel", "dist", "index.html")); err != nil {
 			wantNext = "pluxy: first-run setup is not finished. Next: run pluxy setup --config " + path + " --url http://127.0.0.1:" + port
 		}
