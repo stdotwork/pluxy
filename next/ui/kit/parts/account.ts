@@ -271,7 +271,8 @@ export function accountFix(a: Account, c: Condition): Fix | undefined {
   }
 }
 
-export const accountName = (a: Pick<Account, "id" | "label">) => a.label?.trim() || a.id;
+export const accountName = (a: Pick<Account, "id" | "name" | "label">) =>
+  a.label?.trim() || a.name?.trim() || a.id;
 
 export function accountServer(a: Pick<Account, "settings">): string | undefined {
   const base = a.settings?.base_url;

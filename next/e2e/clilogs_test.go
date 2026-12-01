@@ -48,8 +48,8 @@ func TestCLILogsAndUsageExport(t *testing.T) {
 
 	r = runCLI(t, env, "usage", "export", "--model", "gpt-4o")
 	lines := strings.Split(strings.TrimSuffix(r.stdout, "\r\n"), "\r\n")
-	if r.code != 0 || r.stderr != "" || lines[0] != "Time,Model,Provider,Account,Client key,Failed,Status,Latency,Tokens,Trace ID" ||
-		len(lines) < 2 || !strings.HasSuffix(lines[1], ","+trace) || !strings.Contains(lines[1], ",gpt-4o,") || !strings.Contains(lines[1], ",false,200,") {
+	if r.code != 0 || r.stderr != "" || lines[0] != "Time,Model,Provider,Account,Account name,Client key,Failed,Status,Latency,Tokens,Trace ID" ||
+		len(lines) < 2 || !strings.HasSuffix(lines[1], ","+trace) || !strings.Contains(lines[1], ",gpt-4o,") || !strings.Contains(lines[1], ",false,200,") || !strings.Contains(lines[1], ",upstream-1,upstream-1,") {
 		t.Fatalf("usage export: %s", r)
 	}
 	if r := runCLI(t, env, "usage", "export", "--json"); r.code != 2 || !strings.Contains(r.stderr, "pluxy usage events --json") {

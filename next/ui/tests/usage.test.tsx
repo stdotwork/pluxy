@@ -451,6 +451,7 @@ test("the file keeps its columns, newest first, and is named by the local date",
       seq: 2,
       id: "t2",
       account: "a",
+      account_name: "Jane",
       provider: "p",
       key_id: "k1",
       failed: true,
@@ -460,8 +461,10 @@ test("the file keeps its columns, newest first, and is named by the local date",
     event({ seq: 1, id: "t1", model: "=bad" }),
   ]);
   const lines = csv.trim().split("\r\n");
-  expect(lines[0]).toBe("Time,Model,Provider,Account,Client key,Failed,Status,Latency,Tokens,Trace ID");
-  expect(lines[1]).toBe("2026-01-01T00:00:00Z,fake-model,p,a,k1,true,500,40,3,t2");
+  expect(lines[0]).toBe(
+    "Time,Model,Provider,Account,Account name,Client key,Failed,Status,Latency,Tokens,Trace ID",
+  );
+  expect(lines[1]).toBe("2026-01-01T00:00:00Z,fake-model,p,a,Jane,k1,true,500,40,3,t2");
   expect(lines[2]).toContain("'=bad");
   expect(csvName(new Date(2026, 10, 5))).toBe("pluxy-requests-2026-11-05.csv");
 });

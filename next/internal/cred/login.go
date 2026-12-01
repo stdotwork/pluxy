@@ -40,6 +40,7 @@ type LoginRequest struct {
 type LoginView struct {
 	ID        string           `json:"id"`
 	Account   string           `json:"account"`
+	Name      string           `json:"name,omitempty"`
 	Extension string           `json:"extension"`
 	Method    string           `json:"method"`
 	State     string           `json:"state"`
@@ -49,7 +50,7 @@ type LoginView struct {
 
 type login struct {
 	id, account, method string
-	extension           string
+	name, extension     string
 	reauth              bool
 	registration        string
 	label               string
@@ -66,7 +67,7 @@ type login struct {
 }
 
 func (l *login) view() LoginView {
-	return LoginView{ID: l.id, Account: l.account, Extension: l.extension, Method: l.method, State: l.state, Prompt: l.prompt, Error: l.err}
+	return LoginView{ID: l.id, Account: l.account, Name: l.name, Extension: l.extension, Method: l.method, State: l.state, Prompt: l.prompt, Error: l.err}
 }
 
 func (l *login) notifyFirst() {
@@ -194,6 +195,9 @@ func (m *Manager) runLogin(l *login) {
 				}
 			} else {
 				l.state = LoginDone
+				if rec, ok := m.store.Get(l.account); ok {
+					l.name = rec.Name()
+				}
 			}
 		default:
 			m.mu.Lock()
@@ -218,7 +222,7 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 				return fmt.Errorf("account %q was removed during the login", l.account)
 			}
 			if err := sameIdentity(cur, g); err != nil {
-				log.Printf("credentials: new login to account %q refused: %v", l.account, err)
+				log.Printf("credentials: new login to account %s refused: %v", route.LogName(cur.ID, cur.Name()), err)
 				return err
 			}
 			_, err := m.store.Update(l.account, cur.Registration, cur.Version, func(r *Record) {
@@ -243,7 +247,7 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 			m.mu.Lock()
 			delete(m.renewals, l.account)
 			m.mu.Unlock()
-			log.Printf("credentials: account %q signed in again", l.account)
+			log.Printf("credentials: account %s signed in again", route.LogName(l.account, cur.Name()))
 			if m.onReauth != nil {
 				m.onReauth(l.account)
 			}
@@ -270,12 +274,12 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 		maps.Copy(defaults, explicit)
 		fields.Settings, _ = json.Marshal(defaults)
 	}
-	_, err := m.store.Create(Record{ID: l.account, Extension: l.extension, State: StateActive, Label: label, Named: l.label != "", ProviderLabel: g.Label,
+	rec, err := m.store.Create(Record{ID: l.account, Extension: l.extension, State: StateActive, Label: label, Named: l.label != "", ProviderLabel: g.Label,
 		Identity: g.Identity, Account: fields, Credential: *g.Credential})
 	if err != nil {
 		return err
 	}
-	log.Printf("credentials: account %q added", l.account)
+	log.Printf("credentials: account %s added", route.LogName(rec.ID, rec.Name()))
 	m.changed()
 	return nil
 }
