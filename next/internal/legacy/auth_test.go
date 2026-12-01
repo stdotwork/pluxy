@@ -689,6 +689,38 @@ func TestImportClaudeModelLevelCooling(t *testing.T) {
 	equalJSON(t, files[0].Record.Account.Settings, `{"model_level_cooling": true}`)
 }
 
+func TestImportCodexModelLevelCooling(t *testing.T) {
+	dir := writeFiles(t, map[string]any{
+		"codex-a.json":  map[string]any{"type": "codex", "access_token": "fake-a"},
+		"claude-a.json": map[string]any{"type": "claude", "access_token": "fake-b"},
+	})
+	opts := DefaultImportOptions
+	opts.CodexModelLevelCooling = true
+	files, _, err := ReadAuthDir(dir, opts, time.Now())
+	if err != nil || len(files) != 2 {
+		t.Fatalf("read %v, %v", files, err)
+	}
+	for _, f := range files {
+		switch f.Record.Extension {
+		case Codex:
+			equalJSON(t, f.Record.Account.Settings, `{"model_level_cooling": true}`)
+		default:
+			if len(f.Record.Account.Settings) > 0 && string(f.Record.Account.Settings) != "null" {
+				t.Errorf("%s settings %s, want none", f.File, f.Record.Account.Settings)
+			}
+		}
+	}
+	files, _, err = ReadAuthDir(dir, DefaultImportOptions, time.Now())
+	if err != nil || len(files) != 2 {
+		t.Fatalf("read %v, %v", files, err)
+	}
+	for _, f := range files {
+		if f.Record.Extension == Codex && len(f.Record.Account.Settings) > 0 && string(f.Record.Account.Settings) != "null" {
+			t.Errorf("off: settings %s, want none", f.Record.Account.Settings)
+		}
+	}
+}
+
 func TestAntigravityWithoutProject(t *testing.T) {
 	now := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
 	read := func(file map[string]any) ([]AuthFile, []Skipped) {

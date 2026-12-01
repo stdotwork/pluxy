@@ -173,7 +173,7 @@ func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*p
 		return nil, &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Status: resp.StatusCode,
 			Message: who + " did not answer with a model list, so the key could not be checked"}
 	}
-	e := statusError(resp, "")
+	e := statusError(resp, "", false)
 	if keyRefusal(e) {
 		return nil, refused(who + " refused the key")
 	}

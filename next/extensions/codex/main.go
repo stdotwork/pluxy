@@ -56,6 +56,7 @@ type settings struct {
 	CodexClientVersion              string   `json:"codex_client_version"`
 	ImageGenerationOffModels        []string `json:"image_generation_off_models"`
 	PromptCacheRetentionPassthrough bool     `json:"prompt_cache_retention_passthrough"`
+	ModelLevelCooling               bool     `json:"model_level_cooling"`
 }
 
 func (s settings) identity() bool  { return s.CodexIdentity == nil || *s.CodexIdentity }

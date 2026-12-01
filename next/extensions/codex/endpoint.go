@@ -127,7 +127,7 @@ func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return endpointStatusError(resp, req.Model)
+		return endpointStatusError(resp, req.Model, s.ModelLevelCooling)
 	}
 	reply, err := readReply(ctx, resp, "compaction")
 	if err != nil {
@@ -196,7 +196,7 @@ func inputTokens(ctx context.Context, call sdk.Call, out inputTokensBody) error 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return endpointStatusError(resp, req.Model)
+		return endpointStatusError(resp, req.Model, s.ModelLevelCooling)
 	}
 	reply, err := readReply(ctx, resp, "input token count")
 	if err != nil {
@@ -215,8 +215,8 @@ func inputTokens(ctx context.Context, call sdk.Call, out inputTokensBody) error 
 	return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
 }
 
-func endpointStatusError(resp *http.Response, model string) *llm.Error {
-	e := statusError(resp, model)
+func endpointStatusError(resp *http.Response, model string, modelLevelCooling bool) *llm.Error {
+	e := statusError(resp, model, modelLevelCooling)
 	if e.Code == llm.CodeNotFound && !e.Retryable {
 		e.Scope = llm.ScopeRequest
 	}
@@ -278,7 +278,7 @@ func alphaSearch(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return endpointStatusError(resp, req.Model)
+		return endpointStatusError(resp, req.Model, s.ModelLevelCooling)
 	}
 	reply, err := readReply(ctx, resp, "search")
 	if err != nil {
@@ -432,7 +432,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream, path string) er
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return endpointStatusError(resp, model)
+		return endpointStatusError(resp, model, s.ModelLevelCooling)
 	}
 	ct := resp.Header.Get("Content-Type")
 	if ct == "" {
