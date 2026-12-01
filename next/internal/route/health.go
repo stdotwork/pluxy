@@ -72,12 +72,16 @@ func (s *State) resetFor(ms, windowMin int64) (time.Duration, string) {
 }
 
 func (s *State) set(b *block, k scopeKey, kind string, until time.Time, source, why string, now time.Time) {
-	b.until, b.source, b.why, b.pass, b.check = until, source, why, false, time.Time{}
+	b.until, b.source, b.why, b.pass, b.check, b.since = until, source, why, false, time.Time{}, now
 	b.told = kind == blockQuota && source == SourceProvider
 	b.exhausted = kind == blockQuota && (source == SourceUnverified || until.Sub(now) >= exhaustedFrom)
-	if kind != blockCooldown && k.kind != scopeEndpoint && (source == SourceUnverified || until.Sub(now) > s.checkEvery) {
+	if s.checkable(b, k, kind) {
 		b.check = now.Add(s.checkEvery)
 	}
+}
+
+func (s *State) checkable(b *block, k scopeKey, kind string) bool {
+	return kind != blockCooldown && k.kind != scopeEndpoint && (b.source == SourceUnverified || b.until.Sub(b.since) > s.checkEvery)
 }
 
 func (s *State) Health(a Account, now time.Time, h Hold) Health {
@@ -87,7 +91,12 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ban, ok := s.bans[a.ID]; ok {
-		return Health{State: HealthBanned, Why: cmp.Or(ban.why, "the provider closed or suspended the account"), Source: SourceProvider}
+		out := Health{State: HealthBanned, Why: cmp.Or(ban.why, "the provider closed or suspended the account"), Source: SourceProvider}
+		if !ban.pass && !ban.check.IsZero() {
+			check := ban.check
+			out.NextCheck = &check
+		}
+		return out
 	}
 	if h.NeedsLogin {
 		return Health{State: HealthNeedsLogin, Why: cmp.Or(h.Why, "the provider refused the sign-in")}

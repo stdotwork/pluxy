@@ -111,7 +111,7 @@ func (c *Core) loadRouting(r *routing) {
 		return ok
 	}
 	c.state.Load(doc.Blocks, time.Now(), known)
-	c.state.LoadBans(doc.Bans, known)
+	c.state.LoadBans(doc.Bans, time.Now(), known)
 }
 
 func (c *Core) runRouting(ctx context.Context, r *routing) {

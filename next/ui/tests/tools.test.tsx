@@ -136,6 +136,11 @@ function world(
       keys.push(key);
       return { status: 201, body: { key, value: `sk-secret-${made}` } };
     }
+    if (method === "POST" && path.startsWith("/client-keys/") && path.endsWith("/reveal")) {
+      const key = keys.find((k) => k.id === path.split("/")[2]);
+      if (!key) return { status: 404, error: { code: "not_found", message: "no client key has this ID" } };
+      return { status: 200, body: { key, value: `sk-shown-${key.id}` } };
+    }
     if (method === "PATCH" && path.startsWith("/client-keys/")) {
       const refused = init.rename?.(call);
       if (refused) return refused;
@@ -727,7 +732,7 @@ test("Make key sends the tool's name, puts the key in that row's text only, and 
       .map((r) => r.textContent)
       .some((t) => t.includes("Claude Code")),
   ).toBe(true);
-  expect(m.text()).toContain("Copy this key now. pluxy shows it only this once.");
+  expect(m.text()).toContain("Copy this key into your tool's settings.");
   expect(withPart(m.root, "key-value").map((n) => n.textContent)).toEqual(["sk-secret-1"]);
   await press(buttonIn(rowOf(m.root, "Codex"), "Set up"));
   expect(preText(rowOf(m.root, "Codex"))).toContain("<client-key>");
@@ -878,7 +883,7 @@ test("the rows show each key by that name, the masked key beside a name, and the
   expect(third?.textContent).toContain("Not used this week");
   expect(m.text()).toContain("Keys (3)");
   expect(m.text()).toContain("Every tool sends one of these keys with its requests.");
-  expect(m.text()).toContain("A key is shown only once, when it is made.");
+  expect(m.text()).toContain("Show key, in a key's menu, shows it again.");
 });
 
 test("Delete asks first, naming the key when it has a name", async () => {
@@ -1119,8 +1124,10 @@ test("opening the key menu focuses the first item, Arrow keys move in it, and Ca
   };
 
   await openKeyMenu(first);
-  expect(m.document.activeElement).toBe(buttonIn(first, "Rename"));
+  expect(m.document.activeElement).toBe(buttonIn(first, "Show key"));
   const menu = descend(first).find((n) => attribute(n, "role") === "menu") as FakeNode;
+  await keyDown(menu, "ArrowDown");
+  expect(m.document.activeElement).toBe(buttonIn(first, "Rename"));
   await keyDown(menu, "ArrowDown");
   expect(m.document.activeElement).toBe(buttonIn(first, "Delete"));
   await keyDown(menu, "ArrowUp");
@@ -1138,6 +1145,8 @@ test("opening the key menu focuses the first item, Arrow keys move in it, and Ca
   expect(m.document.activeElement).toBe(keyMenuButton(first));
 
   await keyDown(keyMenuButton(first), "ArrowDown");
+  expect(m.document.activeElement).toBe(buttonIn(first, "Show key"));
+  await keyDown(descend(first).find((n) => attribute(n, "role") === "menu") as FakeNode, "ArrowDown");
   expect(m.document.activeElement).toBe(buttonIn(first, "Rename"));
   await press(buttonIn(first, "Rename"));
   expect(m.document.activeElement).toBe(all(first, "input")[0] as FakeNode);
@@ -1191,18 +1200,26 @@ test("no word on the page is one of the words it must not use", async () => {
   }
 });
 
-test("Make key says what it does when pluxy already has a key named for the tool: another one, the old one stays", async () => {
+test("a tool that already has a key named for it can use that key or make another", async () => {
   const w = world({ keys: [{ id: "key-old", masked: "sk-***48", label: "Claude Code" }] });
   const m = await w.mount(<ToolsPage />);
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
   const row = rowOf(m.root, "Claude Code");
   expect(row.textContent).toContain(
-    "pluxy already has a key named Claude Code, but a key is shown only once, when it is made, so its value cannot be shown again.",
-  );
-  expect(row.textContent).toContain(
-    "The old one keeps working until you delete it in Keys on the Tools page.",
+    "pluxy already has a key named Claude Code. Use it in the text below, or make a new one.",
   );
   expect(hasButton(row, "Make key")).toBe(false);
+  await press(buttonIn(row, "Use Claude Code"));
+  expect(posts(w.calls)).toHaveLength(0);
+  expect(w.calls.some((c) => c.method === "POST" && c.path === "/client-keys/key-old/reveal")).toBe(true);
+  expect(preText(rowOf(m.root, "Claude Code"))).toContain("sk-shown-key-old");
+});
+
+test("Make another key makes a new key when one named for the tool exists", async () => {
+  const w = world({ keys: [{ id: "key-old", masked: "sk-***48", label: "Claude Code" }] });
+  const m = await w.mount(<ToolsPage />);
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
+  const row = rowOf(m.root, "Claude Code");
   expect(posts(w.calls)).toHaveLength(0);
   await press(buttonIn(row, "Make another key"));
   expect(posts(w.calls).map((c) => c.body)).toEqual([{ label: "Claude Code" }]);
@@ -1217,4 +1234,14 @@ test("a tool with no key of its name still says Make key, with no warning", asyn
   expect(hasButton(row, "Make key")).toBe(true);
   expect(row.textContent).not.toContain("already has a key");
   expect(hasButton(row, "Make another key")).toBe(false);
+});
+
+test("Show key, in a key's menu, shows the key with Copy", async () => {
+  const w = world({ keys: [{ id: "k1", masked: "sk-***11", label: "Script" }] });
+  const m = await w.mount(<ToolsPage />);
+  const first = keyRows(m.root)[0] as FakeNode;
+  await openKeyMenu(first);
+  await press(buttonIn(first, "Show key"));
+  expect(w.calls.some((c) => c.method === "POST" && c.path === "/client-keys/k1/reveal")).toBe(true);
+  expect(m.text()).toContain("Script. Copy this key into your tool's settings.sk-shown-k1");
 });

@@ -152,6 +152,9 @@ func readAuthFile(name string, b []byte, opts ImportOptions, now time.Time) (f A
 		if !opts.Images {
 			settings["images"] = false
 		}
+		if opts.CodexModelLevelCooling {
+			settings["model_level_cooling"] = true
+		}
 	case "claude":
 		r.Extension = Claude
 		renewAhead(claudeRefreshLead)

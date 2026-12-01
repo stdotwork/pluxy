@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -301,7 +302,7 @@ func settings(cfg *server.Config) settingsView {
 		Timeouts: r.Timeouts, Ignition: r.Ignition}
 	switch r.Strategy {
 	case "":
-		v.Strategy = route.StrategyRoundRobin
+		v.Strategy = route.DefaultStrategy
 	case route.StrategyWeighted:
 		v.Strategy = "weighted-round-robin"
 	}
@@ -469,6 +470,18 @@ func (c *Core) handleConfig(m *server.Management) {
 			return
 		}
 		manage.WriteJSON(w, http.StatusCreated, management.NewClientKeyReply{Key: c.keyView(key), Value: key})
+	})
+
+	m.Handle("POST /client-keys/{id}/reveal", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		keys := c.Config().ClientKeys
+		i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == id })
+		if i < 0 {
+			manage.WriteError(w, http.StatusNotFound, "not_found", "no client key has this ID")
+			return
+		}
+		log.Printf("management: client key %s shown to %s", id, server.ClientIP(r))
+		manage.WriteJSON(w, http.StatusOK, management.NewClientKeyReply{Key: c.keyView(keys[i]), Value: keys[i]})
 	})
 
 	m.Handle("PATCH /client-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
