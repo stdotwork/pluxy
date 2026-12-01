@@ -21,6 +21,7 @@ import {
   providerOfModel,
   removeStep,
   servingKind,
+  servingProviders,
   skipsItself,
   stepParts,
   stepsOf,
@@ -144,6 +145,20 @@ test("a quota-only account takes no requests: it sets no kind, gets no order wor
   expect(servingKind([watched])).toBeNull();
   expect(accountsOf(accounts, "pluxy/claude").map((a) => a.id)).toEqual(["k"]);
   expect(accountsOf(accounts, "pluxy/claude", ["watched"]).map((a) => a.id)).toEqual(["k", "watched"]);
+});
+
+test("a provider with only quota-only accounts is neither listed as having one account nor offered for fallbacks", () => {
+  const watched: Account = { ...account("watched"), quota_only: true };
+  const accounts = [
+    watched,
+    account("g1", 1, "pluxy/gemini"),
+    account("g2", 0, "pluxy/gemini"),
+    account("x", 0, "pluxy/xai"),
+  ];
+  const { sections, single } = orderOf(accounts);
+  expect(sections.map((p) => p.extension)).toEqual(["pluxy/gemini"]);
+  expect(single).toEqual(["xAI"]);
+  expect(servingProviders(accounts).sort()).toEqual(["pluxy/gemini", "pluxy/xai"]);
 });
 
 test("an arrow sets the priority within the account's provider and ignores another provider's", () => {

@@ -88,6 +88,10 @@ export function canMove(tiers: Tier[], priority: number, direction: "up" | "down
   return !(edge && tier.accounts.length === 1);
 }
 
+export const servingProviders = (accounts: Account[]): string[] => [
+  ...new Set(accounts.filter((a) => !isQuotaOnly(a)).flatMap((a) => (a.extension ? [a.extension] : []))),
+];
+
 export interface ProviderOrder {
   extension: string;
   name: string;
@@ -117,7 +121,7 @@ export function orderOf(
         kind: servingKind(p.list, weighted),
         tiers: groupTiers(p.list),
       })),
-    single: named.filter((p) => p.list.length === 1).map((p) => p.name),
+    single: named.filter((p) => p.list.length === 1 && !p.list.some(isQuotaOnly)).map((p) => p.name),
   };
 }
 
