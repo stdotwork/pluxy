@@ -175,6 +175,12 @@ func CheckPiece(shape string, data json.RawMessage) error {
 	}
 	switch shape {
 	case ShapeStat:
+		var has struct {
+			Value *float64 `json:"value"`
+		}
+		if json.Unmarshal(data, &has) == nil && has.Value == nil {
+			return errors.New("value must be set")
+		}
 		return decodePiece[Stat](data)
 	case ShapeMeters:
 		return decodePiece[Meters](data)

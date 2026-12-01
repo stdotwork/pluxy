@@ -184,6 +184,21 @@ func TestPiecesPackage(t *testing.T) {
 	}
 }
 
+func TestAProviderWhosePiecesComeFromCoreIsStillAProvider(t *testing.T) {
+	path := themePackage(t, withPieces(true, map[string]any{"pieces": []any{
+		piece(func(p map[string]any) {
+			p["slot"], p["shape"], p["source"] = "account.detail", "meters", "quota.account"
+		}),
+	}}), map[string]string{"prog": "program"})
+	c, err := ReadContents(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Manifest.Kinds(); !slices.Equal(got, []string{KindProvider, KindPiece}) {
+		t.Fatalf("kinds %v, want provider and piece", got)
+	}
+}
+
 func TestPieceRefusals(t *testing.T) {
 	pieces := func(list ...any) map[string]any { return map[string]any{"pieces": list} }
 	for name, tc := range map[string]struct {

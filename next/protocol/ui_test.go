@@ -44,6 +44,7 @@ func TestCheckPieceRefusals(t *testing.T) {
 		"number out of range":   {ShapeStat, `{"value":1e400,"label":"l"}`, "does not fit the shape"},
 		"more after the object": {ShapeStat, `{"value":1,"label":"l"} {}`, "more after its JSON object"},
 		"stat without label":    {ShapeStat, `{"value":1}`, "label must be set"},
+		"stat without value":    {ShapeStat, `{"label":"l"}`, "value must be set"},
 		"stat label too long":   {ShapeStat, `{"value":1,"label":"` + long(MaxPieceLabel) + `"}`, "label is longer than 80 characters"},
 		"stat label two lines":  {ShapeStat, `{"value":1,"label":"a\nb"}`, "label must be one line of text"},
 		"stat unit too long":    {ShapeStat, `{"value":1,"label":"l","unit":"` + long(MaxPieceUnit) + `"}`, "unit is longer than 16 characters"},
