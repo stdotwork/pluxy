@@ -37,3 +37,22 @@ test("one account's meter says only what is left", () => {
   expect(html).not.toContain("across");
   expect(html).not.toContain("Running out fast");
 });
+
+test("a pooled meter counts only the accounts its number is the mean of", () => {
+  const html = renderToString(
+    <WindowMeter
+      label="5-hour"
+      now={NOW}
+      source={{
+        kind: "pool",
+        members: [
+          { id: "a", name: "Work", usedPercent: 0, resetsAt: NOW + HOUR, windowMs: 5 * HOUR },
+          { id: "b", name: "Old", note: "Needs sign-in" },
+          { id: "c", name: "Home", usedPercent: 80, resetsAt: NOW + HOUR, windowMs: 5 * HOUR },
+        ],
+      }}
+    />,
+  );
+  expect(html).toContain("60%");
+  expect(html).toContain("left across 2 of 3 accounts");
+});

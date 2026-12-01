@@ -32,6 +32,7 @@ const t = strings("home.activity", {
   },
   allFailed: { one: "The 1 failed request", other: "All {n} failed requests" },
   keptFailed: { one: "The last one", other: "The last {n}" },
+  fromRead: "{total} failed in 7 days. The reasons above are from the latest {n}.",
   unnamedTools: "pluxy tells your tools apart when each one is connected from Tools, with a key of its own.",
   tools: "Tools",
   recordOff: "pluxy is not keeping a record of requests, so there is nothing to show here.",
@@ -113,6 +114,7 @@ export function Activity(props: {
   week?: UsageSummary;
   weekFailed?: string;
   failed?: UsageEvent[];
+  failedRead: number;
   accounts: Account[];
   keys?: ClientKey[];
   clients?: SetupClient[];
@@ -180,6 +182,7 @@ export function Activity(props: {
   const kept = props.failed ?? [];
   const failures = failureGroups(kept).slice(0, FAILURES_SHOWN);
   const partial = kept.length > 0 && kept.length < week.failure_count;
+  const capped = partial && kept.length >= props.failedRead;
   const tokens = week.tokens?.total_tokens;
   return (
     <section class="ha" data-part="home-activity" aria-label={t("title")}>
@@ -239,7 +242,7 @@ export function Activity(props: {
           )}
           {partial && (
             <p class="ha-quiet">
-              {t("fromKept", {
+              {t(capped ? "fromRead" : "fromKept", {
                 count: kept.length,
                 n: kept.length.toLocaleString(),
                 total: week.failure_count.toLocaleString(),
@@ -248,7 +251,7 @@ export function Activity(props: {
           )}
           {kept.length > 0 && (
             <a class="ha-link" href="#/requests?failed=1">
-              {partial
+              {partial && !capped
                 ? t("keptFailed", { count: kept.length, n: kept.length.toLocaleString() })
                 : t("allFailed", { count: week.failure_count, n: week.failure_count.toLocaleString() })}
               <Icon name="chevron" size={12} />

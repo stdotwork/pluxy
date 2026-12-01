@@ -148,6 +148,19 @@
     padding: calc(var(--b-s) * 3) calc(var(--b-s) * 4);
   }
 
+  .home-need-fix {
+    display: grid;
+    justify-items: end;
+    gap: var(--b-s);
+  }
+
+  .home-need-error {
+    max-width: 24rem;
+    color: var(--px-tone-bad-text);
+    font-size: var(--px-font-size-small);
+    text-align: end;
+  }
+
   .home-need + .home-need {
     border-top: var(--px-shape-border) solid var(--home-rule);
   }

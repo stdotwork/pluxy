@@ -71,11 +71,13 @@ export function LinkButton(props: {
   variant?: ButtonVariant;
   size?: ButtonSize;
   icon?: IconName;
+  label?: string;
   children: ComponentChildren;
 }) {
   const size = props.size ?? "medium";
   return (
     <a
+      aria-label={props.label}
       class="b-button"
       data-part="button"
       data-slot="button"

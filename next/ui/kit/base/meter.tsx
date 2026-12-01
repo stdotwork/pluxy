@@ -13,6 +13,7 @@ const t = strings("base.meter", {
   aheadOfPaceWhy:
     "Used faster than time is passing: at this rate it runs out before it resets. The line on the bar is where an even pace would be.",
   leftAcross: "left across {count} accounts",
+  leftAcrossOf: "left across {count} of {total} accounts",
   percentLeft: "{n}% left",
   notRead: "Not read",
   segment: "{name}: {n}% left",
@@ -22,7 +23,7 @@ const t = strings("base.meter", {
   hideEmail: "Hide email",
   plan: "Plan",
   email: "Email",
-  pooled: "{label}, {n}% left across {count} accounts",
+  pooled: "{label}, {n}% left across {count} of {total} accounts",
 });
 
 export interface MemberWindow {
@@ -195,7 +196,12 @@ export function PooledBar(props: { label: string; members: PoolMember[]; now: nu
     >
       <ul
         class="b-pool-grid"
-        aria-label={t("pooled", { label: props.label, n: maths.left ?? 0, count: props.members.length })}
+        aria-label={t("pooled", {
+          label: props.label,
+          n: maths.left ?? 0,
+          count: maths.segments.filter((x) => x.left !== undefined).length,
+          total: props.members.length,
+        })}
         style={{ gridTemplateColumns: `repeat(${props.members.length}, minmax(0, 1fr))` }}
       >
         {props.members.map((member, i) => {
@@ -223,6 +229,7 @@ export function WindowMeter(props: {
   const members: PoolInput[] = source.kind === "one" ? [{ id: "one", ...source.reading }] : source.members;
   const maths = poolMaths(members, now);
   const left = maths.left;
+  const read = maths.segments.filter((x) => x.left !== undefined).length;
   const resetsAt = source.kind === "one" ? source.reading.resetsAt : undefined;
   const line =
     props.stale ??
@@ -249,7 +256,11 @@ export function WindowMeter(props: {
             <span class="b-meter-big">
               <span class="b-meter-number">{left}%</span>
               <span class="b-meter-left">
-                {members.length > 1 ? t("leftAcross", { count: members.length }) : t("left")}
+                {members.length > 1
+                  ? read === members.length
+                    ? t("leftAcross", { count: read })
+                    : t("leftAcrossOf", { count: read, total: members.length })
+                  : t("left")}
               </span>
               {maths.pace === "ahead" && (
                 <span class="b-meter-pace" title={t("aheadOfPaceWhy")}>
