@@ -391,9 +391,6 @@ func (d *Doc) applyRouting(r *RoutingPatch) error {
 	if r.Strategy != nil {
 		s, ok := strategies[strings.ToLower(strings.TrimSpace(*r.Strategy))]
 		if name := strings.TrimSpace(*r.Strategy); !ok && route.ExtensionStrategy(name) {
-			if d.YAML {
-				return fmt.Errorf("%w: routing.strategy %q: a package's strategy needs pluxy's own JSON config; a CLIProxyAPI config.yaml takes round-robin, fill-first, weighted-round-robin, least-active or soonest-reset", ErrInvalid, name)
-			}
 			s, ok = name, true
 		}
 		if !ok {

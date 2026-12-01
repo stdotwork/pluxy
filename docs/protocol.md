@@ -2176,7 +2176,9 @@ The program answers with one frame:
 | `state` | A virtual model's, optional: any JSON value of at most 16 KiB, which core keeps for the session and sends back as `model.state`. |
 | `error` | Set when the router could not decide: core counts the call as failed and falls back. |
 
-Core removes the package's secret settings from an `error`, as from any reply.
+A `route.result` frame is at most 64 KiB, and a name in `targets` at most 256 bytes; core fails a
+call whose answer is longer. Core removes the package's secret settings
+from an `error`, as from any reply.
 
 In Go, set `sdk.Extension.Strategies` and `sdk.Extension.VirtualModels` to a handler for each id.
 The SDK lists `hook` and `route`, takes route calls on the same connections as hooks, and ends a

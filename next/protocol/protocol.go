@@ -631,7 +631,11 @@ func writeSplicedCall(w io.Writer, c *Call) (done bool, err error) {
 
 // ReadFrame reads one frame into v. It returns io.EOF only when the stream ends cleanly between
 // frames.
-func ReadFrame(r io.Reader, v any) error {
+func ReadFrame(r io.Reader, v any) error { return ReadFrameLimit(r, v, MaxFrame) }
+
+// ReadFrameLimit reads one frame into v as ReadFrame does, and returns ErrFrameTooLarge without
+// reading the frame's body when it is longer than limit bytes.
+func ReadFrameLimit(r io.Reader, v any, limit int) error {
 	var head [4]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {
 		if err == io.ErrUnexpectedEOF {
@@ -640,7 +644,7 @@ func ReadFrame(r io.Reader, v any) error {
 		return err
 	}
 	n := binary.BigEndian.Uint32(head[:])
-	if n > MaxFrame {
+	if n > MaxFrame || int64(n) > int64(limit) {
 		return ErrFrameTooLarge
 	}
 	body := make([]byte, n)

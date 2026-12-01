@@ -143,6 +143,8 @@ func (r *routerRig) configure(id string, values map[string]any) {
 	if code := manage(r.t, r.base, "PATCH", "/extensions/"+id+"/config", map[string]any{"values": values}, &reply); code != http.StatusOK {
 		r.t.Fatalf("PATCH settings of %s %v: status %d %v", id, values, code, reply)
 	}
+	r.stop()
+	r.start()
 }
 
 func (r *routerRig) status() mgmt.Status {
@@ -521,7 +523,7 @@ func TestRoutersSlowStrategyFallsBackToTheBuiltInOne(t *testing.T) {
 	before := len(r.up.requests())
 	r.mustAsk("gpt-test", "hello")
 	s = r.router(slowPackage, "slow")
-	if s.Decided != 1 || s.Timeouts != requests || len(r.up.requests()) != before+1 {
+	if s.Calls != 1 || s.Decided != 1 || s.Timeouts != 0 || len(r.up.requests()) != before+1 {
 		t.Errorf("after the program answers in time: %+v", s)
 	}
 }

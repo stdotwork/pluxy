@@ -42,6 +42,10 @@ const (
 	MaxRouteState   = 16 << 10
 	MaxRoutePrompt  = 16 << 10
 	MaxRouteTargets = 8
+	// MaxRouteResult is the largest route.result frame core reads; a longer one fails the call.
+	MaxRouteResult = 64 << 10
+	// MaxRouteName is the longest account ID or model name in an order or targets.
+	MaxRouteName = 256
 )
 
 // RouteCall asks a program for one routing decision: an order of accounts from a strategy

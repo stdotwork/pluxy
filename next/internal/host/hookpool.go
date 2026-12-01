@@ -324,7 +324,7 @@ func (e *Extension) routeOn(ctx context.Context, c *hookConn, budget time.Durati
 		return protocol.RouteResult{}, unsent{err}
 	}
 	var res protocol.RouteResult
-	if err := protocol.ReadFrame(c.conn, &res); err != nil {
+	if err := protocol.ReadFrameLimit(c.conn, &res, protocol.MaxRouteResult); err != nil {
 		return res, err
 	}
 	if res.Type != protocol.TypeRouteResult || res.ID != call.ID {

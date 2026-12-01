@@ -1,7 +1,9 @@
 package route
 
 import (
+	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -34,6 +36,7 @@ type VirtualModel interface {
 	Targets(ctx context.Context, req protocol.RouteModelRequest) ([]string, json.RawMessage, error)
 	Fallback(why string)
 	Rejected(why string)
+	Accepted()
 }
 
 type Routers struct {
@@ -177,7 +180,10 @@ const (
 	maxSessions = 10_000
 )
 
-type sessionKey struct{ tenant, model, session string }
+type sessionKey struct {
+	tenant, router, model string
+	session               [sha256.Size]byte
+}
 
 type session struct {
 	state    json.RawMessage
@@ -238,10 +244,10 @@ func (s *sessions) update(k sessionKey, now time.Time, f func(*session)) {
 }
 
 func (c *call) sessionKey() (sessionKey, bool) {
-	if c.req.Session == "" {
+	if c.req.Session == "" || c.vmName == "" {
 		return sessionKey{}, false
 	}
-	return sessionKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: c.req.Session}, true
+	return sessionKey{tenant: c.req.Tenant, router: c.vmName, model: c.req.LLM.Model, session: sha256.Sum256([]byte(c.req.Session))}, true
 }
 
 func (c *call) virtualModel(model string, accounts []*Account, served map[string][]string) VirtualModel {
@@ -254,6 +260,7 @@ func (c *call) virtualModel(model string, accounts []*Account, served map[string
 
 func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[string][]string) ([]Step, *llm.Error) {
 	r, model := c.r, c.req.LLM.Model
+	c.vmName = vm.Name()
 	now := r.now()
 	req := protocol.RouteModelRequest{Model: model, Reason: protocol.RouteUser}
 	key, keyed := c.sessionKey()
@@ -277,22 +284,28 @@ func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[str
 		why = err.Error()
 	} else {
 		var kept []string
+		unserved := ""
 		for _, t := range targets {
 			switch {
+			case why != "":
 			case slices.Contains(kept, t):
 			case r.cfg.Chains[t] != nil:
 				why = fmt.Sprintf("it named %q, which is a fallback chain, not a model", t)
 			case r.virtual(t) != nil:
 				why = fmt.Sprintf("it named %q, which is a virtual model; a virtual model routes only to real models", t)
 			case len(r.targets([]Step{{Model: t}}, accounts, served)) == 0:
-				why = fmt.Sprintf("it named %q, which no account serves", t)
+				unserved = cmp.Or(unserved, t)
 			default:
 				kept = append(kept, t)
 			}
 		}
-		targets = kept
-		if len(targets) > 0 {
-			why = ""
+		if why == "" && len(kept) == 0 {
+			why = fmt.Sprintf("it named %q, which no account serves", unserved)
+		}
+		targets = nil
+		if why == "" {
+			targets = kept
+			vm.Accepted()
 		} else {
 			vm.Rejected(why)
 		}
