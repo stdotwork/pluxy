@@ -868,6 +868,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	if prev != nil && prev.Config.ManagementKey != next.Config.ManagementKey {
 		c.events.Disconnect()
 	}
+	c.calls.published(next)
 	c.pokeAccountEvents()
 	c.publishConfigChange(next, prev, why)
 }
