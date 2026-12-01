@@ -464,9 +464,10 @@ func TestContainerSettings(t *testing.T) {
 }
 
 func TestHashedManagementKey(t *testing.T) {
-	r := translate(t, `remote-management: {secret-key: "$2a$10$abcdefghijklmnopqrstuuAbCdEfGhIjKlMnOpQrStUvWxYz01234"}`)
-	if _, ok := r.Config["management_key"]; ok || !r.HashedManagementKey {
-		t.Errorf("a bcrypt hash: config %v, hashed %v; want no management_key and the hash noted", r.Config, r.HashedManagementKey)
+	const hash = "$2a$10$abcdefghijklmnopqrstuuAbCdEfGhIjKlMnOpQrStUvWxYz01234"
+	r := translate(t, `remote-management: {secret-key: "`+hash+`"}`)
+	if got := r.Config["management_key"]; got != hash {
+		t.Errorf("a bcrypt hash: management_key %v, want the hash as written", got)
 	}
 }
 

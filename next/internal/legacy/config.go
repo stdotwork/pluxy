@@ -23,15 +23,14 @@ import (
 )
 
 type Result struct {
-	Config              map[string]any
-	Notices             []string
-	AuthDir             string
-	Import              ImportOptions
-	HashedManagementKey bool
-	Ledger              *Ledger
-	OldListen           string
-	ListenKeys          []string
-	Accounts            map[string]string
+	Config     map[string]any
+	Notices    []string
+	AuthDir    string
+	Import     ImportOptions
+	Ledger     *Ledger
+	OldListen  string
+	ListenKeys []string
+	Accounts   map[string]string
 }
 
 type ImportOptions struct {
@@ -905,8 +904,6 @@ func mappingsOn(t tree, path string) error {
 	return nil
 }
 
-var bcryptHash = regexp.MustCompile(`^\$2[abxy]?\$\d{2}\$[./A-Za-z0-9]{53}$`)
-
 const managementKeyWhy = "pluxy keeps its own management key: it guards every client of core, and an import does not change it; change it with POST /v0/management/management-key/rotate"
 
 func (x *translator) server() error {
@@ -1021,10 +1018,7 @@ func (x *translator) server() error {
 	}
 	switch {
 	case x.importing && secret != "":
-		x.res.HashedManagementKey = bcryptHash.MatchString(secret)
 		x.mark(NotBrought, "management.secret-key", Row{Why: managementKeyWhy})
-	case bcryptHash.MatchString(secret):
-		x.res.HashedManagementKey = true
 	case secret != "":
 		x.out["management_key"] = secret
 	}

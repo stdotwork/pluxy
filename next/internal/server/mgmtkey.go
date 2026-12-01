@@ -1,0 +1,122 @@
+package server
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"regexp"
+	"sync"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+var keyHashShape = regexp.MustCompile(`^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$`)
+
+const MaxHashedKey = 72
+
+const keyCacheSize = 64
+
+var bcryptSlots = make(chan struct{}, 2)
+
+func IsKeyHash(stored string) bool { return keyHashShape.MatchString(stored) }
+
+func CanHashKey(key string) bool { return key != "" && !IsKeyHash(key) && len(key) <= MaxHashedKey }
+
+func HashKey(key string) (string, error) {
+	return hashKeyAt(key, bcrypt.DefaultCost)
+}
+
+func hashKeyAt(key string, cost int) (string, error) {
+	bcryptSlots <- struct{}{}
+	defer func() { <-bcryptSlots }()
+	b, err := bcrypt.GenerateFromPassword([]byte(key), cost)
+	return string(b), err
+}
+
+func KeyMatches(stored, sent string) bool {
+	return keyMatches(stored, sent, bcrypt.CompareHashAndPassword)
+}
+
+func keyMatches(stored, sent string, compare func(hash, key []byte) error) bool {
+	if stored == "" || sent == "" {
+		return false
+	}
+	if !IsKeyHash(stored) {
+		a, b := sha256.Sum256([]byte(stored)), sha256.Sum256([]byte(sent))
+		return subtle.ConstantTimeCompare(a[:], b[:]) == 1
+	}
+	bcryptSlots <- struct{}{}
+	defer func() { <-bcryptSlots }()
+	return compare([]byte(stored), []byte(sent)) == nil
+}
+
+type KeyCheck struct {
+	mu      sync.Mutex
+	hash    string
+	matched [][sha256.Size]byte
+	compare func(hash, key []byte) error
+}
+
+func NewKeyCheck() *KeyCheck { return &KeyCheck{compare: bcrypt.CompareHashAndPassword} }
+
+func (k *KeyCheck) Matches(stored, sent string) bool {
+	if !IsKeyHash(stored) || sent == "" {
+		return keyMatches(stored, sent, k.compare)
+	}
+	d := sha256.Sum256([]byte(sent))
+	if k.remembered(stored, d) {
+		return true
+	}
+	if !keyMatches(stored, sent, k.compare) {
+		return false
+	}
+	k.remember(stored, d)
+	return true
+}
+
+func (k *KeyCheck) Remember(hash, key string) {
+	if IsKeyHash(hash) && key != "" {
+		k.remember(hash, sha256.Sum256([]byte(key)))
+	}
+}
+
+func (k *KeyCheck) Same(a, b string) bool {
+	switch {
+	case a == b:
+		return true
+	case IsKeyHash(a) == IsKeyHash(b):
+		return false
+	case IsKeyHash(a):
+		return k.Matches(a, b)
+	}
+	return k.Matches(b, a)
+}
+
+func (k *KeyCheck) remembered(hash string, d [sha256.Size]byte) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.hash != hash {
+		return false
+	}
+	found := 0
+	for _, m := range k.matched {
+		found |= subtle.ConstantTimeCompare(m[:], d[:])
+	}
+	return found == 1
+}
+
+func (k *KeyCheck) remember(hash string, d [sha256.Size]byte) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.hash != hash {
+		k.hash, k.matched = hash, nil
+	}
+	for _, m := range k.matched {
+		if m == d {
+			return
+		}
+	}
+	if len(k.matched) == keyCacheSize {
+		k.matched = k.matched[1:]
+	}
+	k.matched = append(k.matched, d)
+}
