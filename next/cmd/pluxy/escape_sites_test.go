@@ -39,19 +39,6 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 		terminalOnly bool
 	}{
 		{
-			name:   "setup: listen address, confirm prompt and next step",
-			args:   []string{"setup"},
-			stdin:  "n\n",
-			routes: map[string]string{"GET /setup": setup},
-			wantOut: []string{
-				"core: {cell} (network: false)",
-			},
-			wantErr: []string{
-				"Apply suggested picks ({cell})? [y/N]: ",
-				"Next: pluxy setup apply --yes installs what core suggests ({multi}).\n",
-			},
-		},
-		{
 			name:    "requests: model, account, key, endpoint and trace",
 			args:    []string{"requests"},
 			routes:  map[string]string{"GET /requests": `{"requests":[{"id":` + q + `,"started_at":"2026-01-01T00:00:00Z","endpoint":` + q + `,"stream":true,"model":` + q + `,"key_id":` + q + `,"account":` + q + `}]}`},
@@ -62,6 +49,12 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			args:    []string{"request", "cancel", "t1"},
 			routes:  map[string]string{"POST /requests/t1/cancel": `{"request":{"id":` + q + `,"started_at":"2026-01-01T00:00:00Z","endpoint":"/v1/messages","stream":true}}`},
 			wantOut: []string{"request {cell} cancelled\n"},
+		},
+		{
+			name:    "setup --yes: listen address and the applied pick",
+			args:    []string{"setup", "--yes"},
+			routes:  map[string]string{"GET /setup": setup, "POST /setup/apply": `{"results":[{"id":` + q + `,"status":"done"}]}`},
+			wantOut: []string{"core: {cell} (network: false)"},
 		},
 		{
 			name:   "setup apply: confirm prompt and next step",
