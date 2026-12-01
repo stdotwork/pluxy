@@ -89,10 +89,13 @@ func TestCLIExitCodes(t *testing.T) {
 		t.Errorf("status with missing config: %s; want exit 1 and the error on standard error", r)
 	}
 
-	for _, args := range [][]string{{"no-such-command"}, {"status", "--no-such-flag"}, {"key", "remove"}, {"logs"}} {
+	for _, args := range [][]string{{"no-such-command"}, {"status", "--no-such-flag"}, {"key", "remove"}} {
 		if r := runCLI(t, env, args...); r.code != 2 {
 			t.Errorf("%q: %s; want exit 2", args, r)
 		}
+	}
+	if r := runCLI(t, env, "logs"); r.code != 1 || !strings.Contains(r.stderr, "pluxy settings set observability.logs.logging-to-file=true") {
+		t.Errorf("logs with file logging off: %s; want exit 1 and how to turn it on", r)
 	}
 
 	// Port 0 is never served: a listener given port 0 takes another free port, so this address
