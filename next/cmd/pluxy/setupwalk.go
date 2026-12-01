@@ -28,7 +28,14 @@ var (
 	errWalkEnded   = errors.New("standard input ended, so setup stopped; run pluxy setup to carry on where it stopped")
 )
 
-const updateCheckQuestion = "Check for updates and revoked packages once a day? [y/N]: "
+var openStepPhrases = map[string]string{
+	"switch":   "the switch from CLIProxyAPI",
+	"install":  "installing a kind of AI account",
+	"accounts": "signing in to an account",
+	"tools":    "connecting a coding tool",
+}
+
+const updateCheckQuestion = "Check for updates once a day? This also turns off any extension withdrawn for safety. [y/N]: "
 
 func (x *invocation) walksSetup() bool {
 	return x.prompts() && stdoutIsTerminal(x.stdout) && stdoutIsTerminal(x.stderr)
@@ -639,6 +646,7 @@ func (w *setupWalk) installStep(f walkFacts) error {
 	for _, p := range picks {
 		ticked[p.ID] = p.Suggested && !p.Installed
 	}
+	w.say("Tick the AI accounts you pay for. pluxy installs only what you tick, and you can add or remove any of them later.\n")
 	list := true
 	for {
 		if list {
@@ -852,7 +860,7 @@ func (w *setupWalk) poolAfter(accountID string, words providerWords) (bool, erro
 		w.say("%s: %d accounts, pooled: pluxy shares the work between %s and moves on when one runs out.\n", w.x.cell(words.title), len(names), w.x.cell(joinNames(names)))
 		return false, nil
 	}
-	w.say("Add another %s and pluxy pools them.\n", w.x.cell(words.account))
+	w.say("Add another %s and pluxy pools them: it shares the work and moves on when one runs out.\n", w.x.cell(words.account))
 	a, err := w.choose(fmt.Sprintf("Add another %s? [y/N]: ", w.x.errCell(words.account)), "n", "yn")
 	return a == "y", err
 }
@@ -924,13 +932,13 @@ func (w *setupWalk) finish(f walkFacts) error {
 		switch {
 		case step == "found" || step == "done" || f.done(step):
 		case f.skipped(step):
-			open = append(open, step+" (skipped)")
+			open = append(open, openStepPhrases[step]+" (skipped)")
 		default:
-			open = append(open, step+" (not done)")
+			open = append(open, openStepPhrases[step])
 		}
 	}
 	if len(open) > 0 {
-		w.say("Not done: %s.\n", strings.Join(open, ", "))
+		w.say("Not done yet: %s.\n", strings.Join(open, ", "))
 	}
 	if !s.UpdateCheck && !s.UpdateCheckAsked {
 		a, err := w.choose(updateCheckQuestion, "n", "yn")
@@ -942,7 +950,9 @@ func (w *setupWalk) finish(f walkFacts) error {
 		}
 	}
 	if !s.FirstRun {
-		w.say("Setup is finished already.\n")
+		if len(open) == 0 {
+			w.say("Setup is finished already.\n")
+		}
 		return nil
 	}
 	a, err := w.choose("Finish setup? [Y/n]: ", "y", "yn")

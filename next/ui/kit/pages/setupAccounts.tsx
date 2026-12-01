@@ -22,7 +22,7 @@ const t = strings("setupAccounts", {
   pooled: "Pooled: pluxy shares {provider} requests between {names}, and moves on when one runs out.",
   poolCount: { one: "{count} account", other: "{count} accounts, pooled" },
   apiKey: "API key, paid per use",
-  keptAside: "Kept aside: {provider} requests use your subscriptions first, never this key.",
+  keptAside: "Kept aside: {provider} requests use your subscriptions, never this key.",
   servingNone: "None of these can take requests yet.",
   next: "Continue to coding tools",
 });

@@ -243,7 +243,7 @@ Show what core found on this machine and suggested packages. When standard input
 
 After the picks, `pluxy setup` prints a `Pools:` table (PROVIDER, KIND, ACCOUNTS: how many) of the accounts in service. A provider pick the person passed over by installing another provider shows `no (passed over)` under SUGGESTED, and is not named in `Next:` or applied by `--yes`. In a first run with accounts, when one provider has only one account of a kind, an `Also:` line after `Next:` says how to add a second (`pluxy account add <provider>`): pluxy then shares the work between them and moves on when one runs out.
 
-On a terminal, after the picks (in the walk: at Done, also after setup is finished), `pluxy setup` asks once `Check for updates and revoked packages once a day? [y/N]` when `packages.update_check` is off and setup has not recorded an answer. The answer is kept, so it is not asked again, and a yes turns on `packages.update_check`. It does not ask with `--yes` or `--json`.
+On a terminal, after the picks (in the walk: at Done, also after setup is finished), `pluxy setup` asks once `Check for updates once a day? This also turns off any extension withdrawn for safety. [y/N]` when `packages.update_check` is off and setup has not recorded an answer. The answer is kept, so it is not asked again, and a yes turns on `packages.update_check`. It does not ask with `--yes` or `--json`.
 
 ### `pluxy setup skip <step>`
 
@@ -262,7 +262,7 @@ Install and enable setup picks.
 | `--pick <value>` | package ID to install and enable (may be repeated) |
 | `--yes` | apply suggested picks without asking when --pick is not given |
 | `--unverified` | install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with) |
-| `--update-check` | check for updates and revoked packages once a day (`--update-check=false` turns it off); with no `--pick`, only this is set |
+| `--update-check` | check for updates once a day and turn off any extension withdrawn for safety (`--update-check=false` turns it off); with no `--pick`, only this is set |
 
 Picks that come with pluxy install with no question. In a build without the bundled registry's
 digest, such as one made with `go run`, they are unverified, and a pick is reported as unverified
