@@ -796,9 +796,18 @@ function ChangeIt(props: {
       <section class="account-section card account-change" aria-labelledby="account-change">
         <h2 id="account-change">{t("change")}</h2>
         {a.source === "config" ? (
-          <p class="muted">
-            {t("setInFile")} <a href={configAddress("source", a.id)}>{t("openSettingsFile")}</a>
-          </p>
+          <>
+            <p class="muted">
+              {t("setInFile")} <a href={configAddress("source", a.id)}>{t("openSettingsFile")}</a>
+            </p>
+            {on && (
+              <div class="account-change-actions">
+                <Button disabled={act.busy} onClick={() => act.run(() => api.setDisabled(a.id, true))}>
+                  {t("turnOff")}
+                </Button>
+              </div>
+            )}
+          </>
         ) : (
           <div class="account-change-actions">
             {!broken && (
