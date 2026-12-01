@@ -17,7 +17,7 @@ const HostMinor = 42
 // NativeMinor is the minor version that adds the host calls quota.refresh and accounts.models,
 // generate with a request that has only a native body, the hook field native, and formats on
 // every request, attempt and reply hook.
-const NativeMinor = 45
+const NativeMinor = 46
 
 // Frame types on the attach connection since minor version 42.
 const (

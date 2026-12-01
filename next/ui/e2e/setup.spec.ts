@@ -46,7 +46,7 @@ test("Control K in Setup's focused window opens no menu, there or once the perso
   await expect(page.getByRole("combobox")).toBeFocused();
 });
 
-test("a first run opens Setup and its three steps lead to Finish setup and Home", async ({ page }) => {
+test("a first run opens Setup, and its steps lead from Found to Home", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
 
@@ -55,39 +55,57 @@ test("a first run opens Setup and its three steps lead to Finish setup and Home"
   await expect(page.locator("html")).toHaveAttribute("data-page", "setup");
   await expect(setupFocus(page)).toBeVisible();
   await expect(nav(page)).toHaveCount(0);
-  const steps = page.locator('[data-part="setup-stepper"] li');
-  await expect(steps).toHaveCount(3);
-  await expect(steps.nth(0)).toHaveAttribute("data-state", "open");
+  const rail = page.locator('[data-part="setup-rail"] li');
+  await expect(rail).toHaveCount(5);
+  await expect(rail.nth(0)).toHaveAttribute("data-state", "now");
+  const screen = (step: string) => page.locator(`[data-part="setup-step"][data-step="${step}"]`);
+  const primary = page.locator('[data-part="setup-foot"] [data-variant="primary"]');
   await expect(page.locator('[data-part="setup-step"]')).toHaveCount(1);
 
-  const one = page.getByRole("region", { name: "Your AI accounts" });
-  const kind = one.locator('[data-part="setup-pick"]').filter({ hasText: "Claude" });
+  await expect(screen("found")).toContainText("Claude Code");
+  await primary.click();
+
+  await expect(screen("install")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "What should pluxy install?" })).toBeFocused();
+  const kind = page.locator('[data-part="setup-pick"][data-pick="pluxy/claude"]');
   await expect(kind.getByRole("checkbox")).toBeChecked();
   await expect(kind).toContainText("Claude Code is installed on this computer");
-  await one.getByRole("button", { name: "Add Claude", exact: true }).click();
-  await expect(one).toContainText("pluxy can now connect to Claude.");
+  await page.getByRole("button", { name: "Install Claude", exact: true }).click();
+  await expect(screen("accounts")).toBeVisible();
   const packages = await core.mgmt<{ packages: { id: string; enabled: boolean }[] }>("GET", "/packages");
   expect(packages.body.packages).toContainEqual(
     expect.objectContaining({ id: "pluxy/claude", enabled: true }),
   );
 
-  const tile = one.locator('[data-part="method"]').filter({ hasText: "Test API key" });
-  await tile.getByRole("button", { name: /^Start/ }).click();
-  await expect(one.getByLabel("ID", { exact: true })).toHaveCount(0);
-  await one.getByLabel("API key", { exact: true }).fill("test-good-key");
-  await one.getByRole("button", { name: "Continue", exact: true }).first().click();
-  await expect(one).toContainText("1 account connected.");
-  await expect(one.getByRole("link", { name: "See them on Accounts" })).toHaveAttribute("href", "#/accounts");
-  const accounts = await core.mgmt<{ accounts: { extension: string }[] }>("GET", "/accounts");
-  expect(accounts.body.accounts.map((a) => a.extension)).toEqual(["pluxy/claude"]);
-  await one.locator(".setup-next").getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(steps.nth(0)).toHaveAttribute("data-state", "done");
+  const accounts = screen("accounts");
+  const addKey = async (key: string) => {
+    const tile = accounts.locator('[data-part="method"]').filter({ hasText: "Test API key" });
+    await tile.getByRole("button", { name: /^Start/ }).click();
+    await expect(accounts.getByLabel("ID", { exact: true })).toHaveCount(0);
+    await accounts.getByLabel("API key", { exact: true }).fill(key);
+    await accounts
+      .getByRole("list", { name: "Ways to add it" })
+      .getByRole("button", { name: "Continue", exact: true })
+      .click();
+  };
+  await addKey("test-good-key");
+  await expect(accounts.locator('[data-part="setup-pool"] li')).toHaveCount(1);
+  await expect(accounts).toContainText("Add another Claude account and pluxy pools them");
+  await accounts.getByRole("button", { name: "Add another", exact: true }).click();
+  await addKey("test-good-key-2");
+  await expect(accounts.locator('[data-part="setup-pool"] li')).toHaveCount(2);
+  await accounts.getByRole("button", { name: "Done adding", exact: true }).click();
+  await expect(accounts.locator('[data-part="setup-pooled"]')).toBeVisible({ timeout: 15_000 });
+  const made = await core.mgmt<{ accounts: { extension: string }[] }>("GET", "/accounts");
+  expect(made.body.accounts.map((a) => a.extension)).toEqual(["pluxy/claude", "pluxy/claude"]);
+  const pools = await core.mgmt<{ pools: { provider: string; accounts: string[] }[] }>("GET", "/setup");
+  expect(pools.body.pools).toEqual([expect.objectContaining({ provider: "pluxy/claude" })]);
+  expect(pools.body.pools[0]?.accounts).toHaveLength(2);
+  await primary.click();
 
-  const two = page.getByRole("region", { name: "Your coding tool" });
-  await expect(steps.nth(1)).toHaveAttribute("data-state", "open");
-  await expect(page.getByRole("heading", { level: 2, name: "Your coding tool" })).toBeFocused();
-  await expect(two).toContainText("Detected on this computer.");
-  const row = two.locator('[data-part="tool-row"]').filter({ hasText: "Claude Code" });
+  await expect(screen("tools")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Connect your coding tools" })).toBeFocused();
+  const row = screen("tools").locator('[data-part="tool-row"]').filter({ hasText: "Claude Code" });
   await row.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(row).toContainText("Connected. Start Claude Code again so it reads the new settings.");
   const keys = await core.mgmt<{ keys: { id: string; label?: string }[] }>("GET", "/client-keys");
@@ -102,23 +120,26 @@ test("a first run opens Setup and its three steps lead to Finish setup and Home"
   expect(written.env?.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe(written.model);
   expect(written.env?.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe(written.model);
   expect(written.env?.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe(written.model);
-  const next2 = two.locator(".setup-next").getByRole("button", { name: "Continue", exact: true });
-  await expect(next2).toHaveAttribute("data-variant", "primary");
-  await next2.click();
+  await expect(primary).toHaveText("Continue");
+  await primary.click();
 
-  const three = page.getByRole("region", { name: "Check it works" });
-  await expect(three).toContainText("This sends one short test message through");
-  await expect(three).toContainText("pluxy does not list it in Activity or Usage.");
-  await three.getByRole("button", { name: "Send a test request", exact: true }).click();
-  await expect(three.locator('[data-part="setup-test"]')).toContainText("It works:");
+  await expect(screen("done")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "pluxy is ready" })).toBeFocused();
+  await expect(screen("done")).toContainText("Claude Code uses pluxy.");
+  await expect(screen("done")).toContainText("Sends one short message through");
+  await screen("done").getByRole("button", { name: "Send a test message", exact: true }).click();
+  await expect(page.locator('[data-part="setup-test"][data-state="passed"]')).toContainText("It works:", {
+    timeout: 20_000,
+  });
   const events = await core.mgmt<{ events: unknown[] }>("GET", "/usage/events");
   expect(events.body.events).toHaveLength(0);
 
-  await three.getByRole("button", { name: "Finish setup", exact: true }).click();
+  await page.getByRole("button", { name: "Go to Home", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await expect(page).toHaveURL(/#\/$/);
   const setup = await core.mgmt<{ first_run: boolean }>("GET", "/setup");
   expect(setup.body.first_run).toBe(false);
+  await expect(page.locator('[data-part="setup-later"]')).toHaveCount(0);
   await openPanel(page, core);
   await expect(nav(page)).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();

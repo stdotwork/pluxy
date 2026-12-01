@@ -1,0 +1,24 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy/example-count",
+  "version": "0.1.0",
+  "title": "Example count",
+  "summary": "A command that counts to a number, one line at a time.",
+  "protocol": [0],
+  "programs": {
+    "linux/amd64": "count",
+    "linux/arm64": "count",
+    "darwin/amd64": "count",
+    "darwin/arm64": "count"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "name": "example-count",
+        "summary": "Counts to a number, one line at a time.",
+        "usage": "[--slow] [--json] [n]",
+        "timeout_seconds": 600
+      }
+    ]
+  }
+}

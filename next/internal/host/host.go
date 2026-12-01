@@ -89,6 +89,7 @@ type held struct {
 	replaced []*protocol.Credential
 	overflow bool
 	redact   *protocol.Redactor
+	gen      atomic.Uint64
 	pkgRev   atomic.Uint64
 	pkgLate  *lateRedactor
 }
@@ -151,6 +152,7 @@ func (h *held) rebuild() {
 		}
 	}
 	h.redact = protocol.NewRedactor(all...)
+	h.gen.Add(1)
 }
 
 func (h *held) pin() {
@@ -305,6 +307,12 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 	if routes && !ServesRoutes(e.info) {
 		e.abort()
 		return nil, fmt.Errorf("extension %s declares routing strategies or virtual models, but its program does not serve them: its describe must list %q and %q and report protocol_minor %d or more", m.ID, protocol.OpHook, protocol.OpRoute, protocol.RouteMinor)
+	}
+	if decls := m.Contributions().Commands; len(decls) > 0 {
+		if err := checkCommands(m.ID, decls, e.info); err != nil {
+			e.abort()
+			return nil, err
+		}
 	}
 	if len(m.Contributions().Hooks) > 0 || routes {
 		if !ServesHooks(e.info) {
@@ -499,28 +507,40 @@ func (e *Extension) describe(deadline time.Time) error {
 }
 
 func (e *Extension) describeCall(deadline time.Time) error {
+	info, err := e.askDescribe(deadline)
+	if err != nil {
+		return err
+	}
+	e.info = info
+	return nil
+}
+
+func (e *Extension) Describe(timeout time.Duration) (protocol.Info, error) {
+	return e.askDescribe(time.Now().Add(timeout))
+}
+
+func (e *Extension) askDescribe(deadline time.Time) (protocol.Info, error) {
 	d := net.Dialer{Deadline: deadline}
 	conn, err := d.Dial("unix", e.socket)
 	if err != nil {
-		return fmt.Errorf("extension %s: describe: %w", e.manifest.ID, err)
+		return protocol.Info{}, fmt.Errorf("extension %s: describe: %w", e.manifest.ID, err)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(deadline)
 	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: e.nextID(), Op: protocol.OpDescribe}); err != nil {
-		return fmt.Errorf("extension %s: describe: %w", e.manifest.ID, err)
+		return protocol.Info{}, fmt.Errorf("extension %s: describe: %w", e.manifest.ID, err)
 	}
 	var reply protocol.Reply
 	if err := protocol.ReadFrame(conn, &reply); err != nil {
-		return fmt.Errorf("extension %s: describe: %w", e.manifest.ID, err)
+		return protocol.Info{}, fmt.Errorf("extension %s: describe: %w", e.manifest.ID, err)
 	}
 	if reply.Type != protocol.TypeDescribeResult || reply.Info == nil {
-		return fmt.Errorf("extension %s: describe returned %q", e.manifest.ID, reply.Type)
+		return protocol.Info{}, fmt.Errorf("extension %s: describe returned %q", e.manifest.ID, reply.Type)
 	}
 	if reply.Info.ID != e.manifest.ID {
-		return fmt.Errorf("extension %s describes itself as %q", e.manifest.ID, reply.Info.ID)
+		return protocol.Info{}, fmt.Errorf("extension %s describes itself as %q", e.manifest.ID, reply.Info.ID)
 	}
-	e.info = *reply.Info
-	return nil
+	return *reply.Info, nil
 }
 
 func (e *Extension) nextID() string {

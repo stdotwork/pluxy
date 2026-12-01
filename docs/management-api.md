@@ -60,7 +60,7 @@ keys block all of them.
   ending `_ms`.
 - **Unknown fields.** These calls refuse a field they do not know, and anything after the one JSON
   object, with 400 `invalid_request`: `POST /models/refresh`, `POST /config/validate`, `PUT /config`,
-  `PATCH /settings`, `POST /setup/apply`, `POST /setup/import`, `POST /setup/switch`,
+  `PATCH /settings`, `POST /setup/apply`, `POST /setup/skip`, `POST /setup/import`, `POST /setup/switch`,
   `POST /setup/switch/back`, `PUT /chains/{name}`, `PUT /theme`,
   `POST /client-keys`, `PATCH /client-keys/{id}`, `POST /management-key/rotate/commit` and
   `PATCH /accounts/{id}`. The other calls that read a JSON body ignore the fields they do not know.
@@ -78,8 +78,8 @@ keys block all of them.
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
   | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine |
   | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
-  | 404 | `not_found` | No such account, package, chain, key, log, theme, login or request |
-  | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key) |
+  | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request or command |
+  | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages |
   | 409 | `logging_off` | `GET /logs` or `DELETE /logs` while logging to file is off |
   | 413 | `invalid_request` | The body is larger than core reads |
   | 413 | `log_too_large` | A log file is larger than 2 MiB and `format=json` was asked for |
@@ -87,9 +87,11 @@ keys block all of them.
   | 422 | `invalid_request` | An account test names no model, and the account lists none |
   | 422 | `refused` | Core checked the change and will not apply it; `message` says why; nothing was changed |
   | 422 | `unsupported` | The extension that would answer does not take that account call |
+  | 429 | `rate_limit` | A package already runs 8 commands |
   | 500 | `internal` | Core could not finish the call, because of its own error rather than the request's |
   | 502 | `fetch_failed` | A package registry or archive could not be fetched |
   | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `internal`, `invalid_request`, `not_found`, `permission`, `quota`, `rate_limit`, `unavailable`, `unsupported`, `upstream` | An account call ended on an extension's or a provider's error, with that error's code; `POST /vertex/import` turns an `auth`, `invalid_request` or `internal` error into its own 400 or 500 instead |
+  | 503 | `unavailable` | The program of the package that declares a command cannot start |
   | 503 | `extension_unavailable` | The extension that would answer an account's models or quota call, or an account test that must list models first, is not running |
   | 504 | `unavailable` | The service account login in `POST /vertex/import` did not finish in time |
 
@@ -289,9 +291,10 @@ only on `POST /setup/scan`.
 
 | Call | What it does |
 | --- | --- |
-| `GET /setup` | The last scan, at once (it is kept on disk): `first_run`; `scanning`; `scanned_at`; `found`; `picks` (see below); `pools` (see below); and `registries`, how many extension registries core reads (0 when it has neither a bundled registry nor any in `packages.registries`); `update_check`, the value of `packages.update_check`; and `update_check_asked`, true once setup has recorded an answer to the question whether core should check for updates (`POST /setup/apply` with `update_check`) |
+| `GET /setup` | The last scan, at once (it is kept on disk): `first_run`; `scanning`; `scanned_at`; `found`; `picks` (see below); `pools` (see below); and `registries`, how many extension registries core reads (0 when it has neither a bundled registry nor any in `packages.registries`); `update_check`, the value of `packages.update_check`; and `update_check_asked`, true once setup has recorded an answer to the question whether core should check for updates (`POST /setup/apply` with `update_check`); and `skipped`, the setup steps a person chose to skip (`POST /setup/skip`), a subset of `switch`, `install`, `accounts`, `tools` in that order, `[]` when none; during the first run setup opens the first step that is neither done nor skipped, and after it the first step that is not done, skipped or not |
 | `POST /setup/scan` | Looks again. Returns at once with `scanning: true`; read `GET /setup` until it is false (each probe has 4 seconds) |
 | `POST /setup/apply` | `{"picks": ["pluxy/claude", ...], "allow_unverified": false, "update_check": true}`: installs and enables each pick, as `POST /packages` does with `enable` set. Give at least one pick or `update_check`; with neither the call is 400 `invalid_request`. `update_check` (`true` or `false`) writes `packages.update_check` and records in `state/setup.json` that setup has asked; core applies it before the picks, and with it `picks` may be empty or left out. A request that names a provider pick also marks as passed over every provider pick that was `suggested` at that moment, is not installed and is not in the request (see `picks`). Picks that come with pluxy ([protocol.md](protocol.md#trust-tiers)) need no `allow_unverified`. Replies `{"results": [{"id", "status", "package", "error", "gate"}]}`, one result per pick, `status` being `done`, `error`, or `unverified` with the `gate` of the consent gate (see `POST /packages`); one failure does not undo the others. When the call had `update_check`, the reply also has `update_check`, the value of `packages.update_check` now; `results` is `[]` when there were no picks |
+| `POST /setup/skip` | `{"step": "install"}`: records that the person skipped a setup step, in `state/setup.json`, so setup does not open it again on a resume. `step` is one of `switch`, `install`, `accounts`, `tools`; any other value, an empty one or a missing one is 400 `invalid_request` with the valid names in its message. Skipping a step twice is not an error and records it once. Replies with the whole setup, as `GET /setup` does, `skipped` included |
 | `POST /setup/done` | Ends first run: `{"first_run": false}` |
 | `POST /setup/import` | Brings a CLIProxyAPI setup on core's machine across; see [Import](#import) |
 | `POST /setup/switch` | Moves from a CLIProxyAPI setup on core's machine to pluxy: imports it, stops it and answers on its address; see [Switch from CLIProxyAPI](#switch-from-cliproxyapi) |
@@ -1083,6 +1086,36 @@ the rest. `extension.detail` never has suggestions. Core keeps what it read from
 package is installed or removed or the registries or trusted keys change. A registry that cannot be
 read puts its error in `suggestions_error`, and the others still count; `registries_read` says how
 many were read, so 0 means no suggestion could be looked up at all.
+
+## Commands
+
+A package that declares [commands](protocol.md#commands) adds commands that run on core's machine,
+for people and for agents. A command has no input: it never waits for an answer, so what it needs
+comes in its arguments.
+
+| Call | What it does |
+| --- | --- |
+| `GET /extensions/commands` | `{"commands": [...]}`: every command of every package that is turned on, sorted by `name` and then `package`. Each has `name`, `summary`, `usage` (the arguments after the name, left out when the package gives none), `package`, `package_title` and `timeout_seconds` (the time a run may take; 600 when the manifest does not say). A package whose program did not start is listed too: a run of it is refused with 503 |
+| `POST /extensions/commands/run` | Runs a command and returns its output. The body is `{"package", "command", "args", "tty", "stream"}`. `command` is required; `package` may be left out when exactly one package that is turned on declares the command; `args` are the words after the command's name, passed on unchanged (at most 256, 16 KiB each and 64 KiB together, valid UTF-8); `tty` says the output reaches a person's terminal, which lets the command show colour and progress. Refusals before the run starts are JSON errors: 400 `invalid_request` (the body, a body that is not valid UTF-8, or arguments over those limits), 404 `not_found` (no package that is turned on declares the command; the message names it), 409 `conflict` (several packages declare it: the message lists them, and `package` names one), 429 `rate_limit` (the package already runs 8 commands) and 503 `unavailable` (the package's program cannot start, with the reason and `Retry-After` when core will try again, or core is in safe mode). With `stream` true the reply is 200 `application/x-ndjson`; otherwise it is one JSON object once the run ends. Closing the request cancels the run: the program's connection closes and its command stops |
+
+A streamed reply is one JSON object a line, each flushed as it comes. The first line is
+`{"type":"start","package","command"}`. After it come `{"type":"out","text"}` and
+`{"type":"err","text"}` for what the command writes to its standard output and standard error, in
+the order it wrote them, and the last line is either `{"type":"exit","code"}` (`code` is 0 to 255 and
+left out when 0) or `{"type":"error","error":{"code","message"}}` when the run ended without an exit:
+`extension_timeout` when it passed its `timeout_seconds` (the message names the limit),
+`extension_crashed` when the program ended without finishing the run, `extension_protocol` when it
+broke the protocol, `cancelled`, or the error the program itself gave, such as `unsupported`. A line
+is at most 1 MiB. A reply that ends without an `exit` or `error` line was cut off.
+
+A reply that is not streamed has `package`, `command`, `out` and `err` (the text of each stream, each
+kept up to 1 MiB, with `truncated` true when more was left out), and `exit_code`; or, when the run
+ended without an exit, `failed` with the `code` and `message` an `error` line has.
+
+Core removes the secrets it gave the package's program (its accounts' credentials and the
+package's write-only settings) from the output, also when one is cut between two lines. Core's log
+has one line for each run with the package, the command, the number of arguments (never their values),
+the exit code or failure and the time it took.
 
 ## Themes
 

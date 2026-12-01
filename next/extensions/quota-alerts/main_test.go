@@ -33,6 +33,8 @@ type harness struct {
 	failures int
 }
 
+func at(unix int64) string { return strings.TrimPrefix(resetsText(unix, fetchedAt), ", resets ") }
+
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{t: t, core: conformance.NewCore(), manifest: conformance.BuildExtension(t, "pluxy-extension.json", ".")}
@@ -129,8 +131,8 @@ func wantNotifications(t *testing.T, got []protocol.Notify, want ...protocol.Not
 }
 
 var (
-	lowAlpha = protocol.Notify{Title: "Running low", Tone: protocol.ToneWarn, Body: "alpha-1: 15% of the 5-hour limit left, resets 14:05 UTC."}
-	outAlpha = protocol.Notify{Title: "Limit used up", Tone: protocol.ToneBad, Body: "alpha-1: the 5-hour limit is used up, resets 14:05 UTC."}
+	lowAlpha = protocol.Notify{Title: "Running low", Tone: protocol.ToneWarn, Account: "alpha-1", Body: "alpha-1: 15% of the 5-hour limit left, resets " + at(window1) + "."}
+	outAlpha = protocol.Notify{Title: "Limit used up", Tone: protocol.ToneBad, Account: "alpha-1", Body: "alpha-1: the 5-hour limit is used up, resets " + at(window1) + "."}
 )
 
 func TestNotifiesWhenALimitCrossesTheThresholdAndNotAgainInTheSameWindow(t *testing.T) {
@@ -155,7 +157,7 @@ func TestUsedUpAlertsOnceMoreAfterTheLowAlertAndOnceAlone(t *testing.T) {
 	wantNotifications(t, h.flush(), lowAlpha, outAlpha)
 	h.send(reading("beta", "Work", fiveHour(100, window1)))
 	got := h.flush()
-	wantNotifications(t, got, lowAlpha, outAlpha, protocol.Notify{Title: "Limit used up", Tone: protocol.ToneBad, Body: "Work: the 5-hour limit is used up, resets 14:05 UTC."})
+	wantNotifications(t, got, lowAlpha, outAlpha, protocol.Notify{Title: "Limit used up", Tone: protocol.ToneBad, Account: "beta", Body: "Work: the 5-hour limit is used up, resets " + at(window1) + "."})
 }
 
 func TestANewWindowOrTheLimitRecoveringArmsTheAlertAgain(t *testing.T) {
@@ -166,7 +168,7 @@ func TestANewWindowOrTheLimitRecoveringArmsTheAlertAgain(t *testing.T) {
 	h.send(reading("alpha-1", "", fiveHour(85, window2)))
 	got := h.flush()
 	later := lowAlpha
-	later.Body = "alpha-1: 15% of the 5-hour limit left, resets 19:05 UTC."
+	later.Body = "alpha-1: 15% of the 5-hour limit left, resets " + at(window2) + "."
 	wantNotifications(t, got, lowAlpha, later)
 	h.send(reading("alpha-1", "", fiveHour(10, window2)))
 	h.send(reading("alpha-1", "", fiveHour(85, window2)))
@@ -206,7 +208,7 @@ func TestLowPercentSettingMovesTheThreshold(t *testing.T) {
 	h.send(reading("alpha-1", "", fiveHour(45, window1)))
 	h.send(reading("beta", "", fiveHour(55, window1)))
 	got := h.flush()
-	if len(got) != 1 || got[0].Body != "beta: 45% of the 5-hour limit left, resets 14:05 UTC." {
+	if len(got) != 1 || got[0].Body != "beta: 45% of the 5-hour limit left, resets "+at(window1)+"." {
 		t.Fatalf("notifications %+v; want one, for beta, at 45%% left", got)
 	}
 }
@@ -216,7 +218,7 @@ func TestTheThresholdItselfAlerts(t *testing.T) {
 	h.start(`{"low_percent":20}`)
 	h.send(reading("edge", "", fiveHour(79, window1)))
 	h.send(reading("edge", "", fiveHour(80, window1)))
-	wantNotifications(t, h.flush(), protocol.Notify{Title: "Running low", Tone: protocol.ToneWarn, Body: "edge: 20% of the 5-hour limit left, resets 14:05 UTC."})
+	wantNotifications(t, h.flush(), protocol.Notify{Title: "Running low", Tone: protocol.ToneWarn, Account: "edge", Body: "edge: 20% of the 5-hour limit left, resets " + at(window1) + "."})
 }
 
 func TestAnAlertCoreRefusedIsTriedAgainOnTheNextReading(t *testing.T) {
@@ -248,7 +250,7 @@ func TestAmountsInsteadOfAPercentWork(t *testing.T) {
 	h.start(`{}`)
 	used, limit := 45.0, 50.0
 	h.send(reading("alpha-1", "", protocol.QuotaLimit{ID: "requests", Used: &used, Limit: &limit, ResetsAt: window1}))
-	wantNotifications(t, h.flush(), protocol.Notify{Title: "Running low", Tone: protocol.ToneWarn, Body: "alpha-1: 10% of the requests left, resets 14:05 UTC."})
+	wantNotifications(t, h.flush(), protocol.Notify{Title: "Running low", Tone: protocol.ToneWarn, Account: "alpha-1", Body: "alpha-1: 10% of the requests left, resets " + at(window1) + "."})
 }
 
 func TestConfigureRefusesALowPercentOutOfRange(t *testing.T) {
@@ -262,7 +264,7 @@ func TestConfigureRefusesALowPercentOutOfRange(t *testing.T) {
 
 func TestMessageNamesTheLabelOrTheIDAndDatesAReset(t *testing.T) {
 	r := reading("alpha-1", "", protocol.QuotaLimit{ID: "weekly", ResetsAt: time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC).Unix()})
-	if got := message(r, r.Quota.Limits[0], levelLow, 12).Body; got != "alpha-1: 12% of the weekly left, resets 3 Dec 08:00 UTC." {
+	if got := message(r, r.Quota.Limits[0], levelLow, 12).Body; got != "alpha-1: 12% of the weekly left, resets "+time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC).Local().Format("2 Jan 15:04 MST")+"." {
 		t.Errorf("body = %q", got)
 	}
 	r.Quota.Limits[0].ResetsAt = 0
@@ -273,4 +275,59 @@ func TestMessageNamesTheLabelOrTheIDAndDatesAReset(t *testing.T) {
 	if _, ok := percentLeft(unlimited); ok {
 		t.Error("an unlimited limit has a part left")
 	}
+}
+
+func TestAUsedUpLimitThatIsBackSaysSoOnce(t *testing.T) {
+	h := newHarness(t)
+	h.start(`{"low_percent":20}`)
+	h.send(reading("alpha-1", "", fiveHour(100, window1)))
+	h.send(reading("alpha-1", "", fiveHour(97, window1)))
+	h.send(reading("alpha-1", "", fiveHour(0, window2)))
+	h.send(reading("alpha-1", "", fiveHour(3, window2)))
+	back := protocol.Notify{Title: "Limit back", Tone: protocol.ToneGood, Account: "alpha-1", Body: "alpha-1: the 5-hour limit is back, with 100% left."}
+	wantNotifications(t, h.flush(), outAlpha, back)
+}
+
+func TestNotifyBackOffKeepsTheBackNoticeQuiet(t *testing.T) {
+	h := newHarness(t)
+	h.start(`{"low_percent":20,"notify_back":false}`)
+	h.send(reading("alpha-1", "", fiveHour(100, window1)))
+	h.send(reading("alpha-1", "", fiveHour(0, window2)))
+	wantNotifications(t, h.flush(), outAlpha)
+}
+
+func TestRunningLowListsTheLowestFirstAndSaysWhenNothingIs(t *testing.T) {
+	readings := []protocol.QuotaReading{
+		reading("a", "Work", fiveHour(85, window1)),
+		reading("b", "", fiveHour(100, window1)),
+		reading("c", "", fiveHour(10, window1)),
+	}
+	got := lowList(readings, 20)
+	if len(got.Items) != 2 {
+		t.Fatalf("items %+v; want b then Work", got.Items)
+	}
+	if b := got.Items[0]; b.Title != "b" || b.Badge != "Used up" || b.Tone != protocol.ToneBad || b.Href != "#/accounts/b" ||
+		b.Detail != "The 5-hour limit is used up, resets "+at(window1) {
+		t.Errorf("first item %+v", b)
+	}
+	if w := got.Items[1]; w.Title != "Work" || w.Badge != "15% left" || w.Tone != protocol.ToneWarn ||
+		w.Detail != "15% of the 5-hour limit left, resets "+at(window1) {
+		t.Errorf("second item %+v", w)
+	}
+	if err := protocol.CheckPiece(protocol.ShapeList, mustJSON(t, got)); err != nil {
+		t.Errorf("the list does not pass the piece check: %v", err)
+	}
+	none := lowList(readings[2:], 20)
+	if len(none.Items) != 1 || none.Items[0].Title != "Nothing is running low" || none.Items[0].Tone != protocol.ToneGood {
+		t.Errorf("no low limit gives %+v", none.Items)
+	}
+}
+
+func mustJSON(t *testing.T, v any) json.RawMessage {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

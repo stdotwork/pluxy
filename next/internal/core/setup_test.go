@@ -633,6 +633,113 @@ func TestSetupPersistenceAndApplyValidation(t *testing.T) {
 	}
 }
 
+func TestSetupSkip(t *testing.T) {
+	setTestHome(t)
+	h, cfgPath := startManagementCore(t, managementTestConfig)
+	statePath := filepath.Join(StateDir(cfgPath), setupFileName)
+
+	skipped := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+			t.Fatalf("reply %s: %v", rec.Body, err)
+		}
+		field, ok := raw["skipped"]
+		if !ok {
+			t.Fatalf("reply has no skipped field: %s", rec.Body)
+		}
+		return string(field)
+	}
+	skip := func(body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := manageCall(t, h, http.MethodPost, "/setup/skip", body)
+		if rec.Code != want {
+			t.Fatalf("POST /setup/skip %s = %d (%s), want %d", body, rec.Code, rec.Body, want)
+		}
+		return rec
+	}
+
+	if got := skipped(manageCall(t, h, http.MethodGet, "/setup", "")); got != "[]" {
+		t.Errorf("GET /setup before any skip: skipped = %s, want []", got)
+	}
+
+	if got := skipped(skip(`{"step":"accounts"}`, http.StatusOK)); got != `["accounts"]` {
+		t.Errorf("after skipping accounts: skipped = %s", got)
+	}
+	skip(`{"step":"switch"}`, http.StatusOK)
+	skip(`{"step":"tools"}`, http.StatusOK)
+	rec := skip(`{"step":"accounts"}`, http.StatusOK)
+	const want = `["switch","accounts","tools"]`
+	if got := skipped(rec); got != want {
+		t.Errorf("reply after four skips: skipped = %s, want %s", got, want)
+	}
+	var reply management.Setup
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Found.Clients == nil || reply.Picks == nil || reply.Pools == nil {
+		t.Errorf("the reply is not the whole setup: %s", rec.Body)
+	}
+	if got := skipped(manageCall(t, h, http.MethodGet, "/setup", "")); got != want {
+		t.Errorf("GET /setup: skipped = %s, want %s", got, want)
+	}
+
+	restarted := newSetupManager(statePath, func() (string, bool) { return "127.0.0.1:0", false }, false)
+	defer restarted.stop()
+	if got := restarted.skippedSteps(); !slices.Equal(got, []string{"switch", "accounts", "tools"}) {
+		t.Errorf("after a restart: skipped = %v", got)
+	}
+
+	for _, body := range []string{
+		`{"step":"done"}`, `{"step":"found"}`, `{"step":"Install"}`, `{"step":""}`, `{}`, `{"step":null}`,
+		``, `{bad`, `{"step":"install","extra":1}`, `{"step":"install"}{"step":"tools"}`, `["install"]`,
+	} {
+		rec := skip(body, http.StatusBadRequest)
+		if code := errorCodeOf(t, rec); code != "invalid_request" {
+			t.Errorf("POST /setup/skip %s: error code = %q, want invalid_request", body, code)
+		}
+	}
+	var bad management.ErrorBody
+	if err := json.Unmarshal(skip(`{"step":"nope"}`, http.StatusBadRequest).Body.Bytes(), &bad); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range management.SetupSteps {
+		if !strings.Contains(bad.Error.Message, step) {
+			t.Errorf("the 400 for an unknown step does not name %q: %s", step, bad.Error.Message)
+		}
+	}
+	if got := skipped(manageCall(t, h, http.MethodGet, "/setup", "")); got != want {
+		t.Errorf("after refused requests: skipped = %s, want %s", got, want)
+	}
+}
+
+func TestSetupSkipWriteFailureIs500AndKeepsState(t *testing.T) {
+	setTestHome(t)
+	h, cfgPath := startManagementCore(t, managementTestConfig)
+	state := StateDir(cfgPath)
+	if rec := manageCall(t, h, http.MethodPost, "/setup/skip", `{"step":"switch"}`); rec.Code != http.StatusOK {
+		t.Fatalf("POST /setup/skip = %d (%s)", rec.Code, rec.Body)
+	}
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("directory permissions do not stop this user")
+	}
+	if err := os.Chmod(state, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(state, 0o700) })
+	rec := manageCall(t, h, http.MethodPost, "/setup/skip", `{"step":"tools"}`)
+	if rec.Code != http.StatusInternalServerError || errorCodeOf(t, rec) != "internal" {
+		t.Fatalf("POST /setup/skip with an unwritable state folder = %d (%s), want 500 internal", rec.Code, rec.Body)
+	}
+	var s management.Setup
+	if err := json.Unmarshal(manageCall(t, h, http.MethodGet, "/setup", "").Body.Bytes(), &s); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.Skipped, []string{"switch"}) {
+		t.Errorf("after a failed write: skipped = %v, want [switch]", s.Skipped)
+	}
+}
+
 func TestSetupScansOnlyAtFirstStart(t *testing.T) {
 	home := setTestHome(t)
 	t.Setenv("PATH", t.TempDir())

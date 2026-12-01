@@ -220,6 +220,7 @@ func Run(t *testing.T, target Target) {
 		t.Run("hooks", k.hooks)
 		t.Run("routes", k.routes)
 		t.Run("events", k.events)
+		t.Run("commands", k.commands)
 		t.Run("pieces", k.pieces)
 		return
 	}
@@ -252,6 +253,7 @@ func Run(t *testing.T, target Target) {
 	t.Run("hooks", k.hooks)
 	t.Run("routes", k.routes)
 	t.Run("events", k.events)
+	t.Run("commands", k.commands)
 	t.Run("pieces", k.pieces)
 }
 

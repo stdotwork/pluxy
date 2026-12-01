@@ -2,20 +2,21 @@ import type { Connection, Mode } from "./host";
 
 export const FIRST = {
   heading: "Where should pluxy run?",
-  lead: "pluxy connects your coding tools to your AI accounts. It needs to run somewhere first.",
-  recommended: "Recommended",
+  lead: "pluxy is a small program that connects your coding tools to your AI accounts. Pick where it runs.",
+  recommended: "Most people pick this",
   here: {
     title: "On this computer",
-    about: "pluxy runs here while this app is open. Nothing to type.",
-    note: "Most people pick this. The app starts pluxy and stops it when you quit.",
+    about: "The app sets pluxy up here and runs it while the app is open. Nothing to type.",
   },
   there: {
     title: "On another computer",
-    about: "Connect to a pluxy that already runs: on a server, or on its own on this computer.",
+    about: "pluxy already runs on a server or another computer, and this app connects to it.",
   },
+  steps: "Setup steps",
+  rail: ["Where it runs", "Found", "Install", "Accounts", "Tools", "Done"],
   later: "You can change this later in Settings, under Where pluxy runs.",
-  startingHeading: "Starting pluxy on this computer…",
-  startingAbout: "This takes a few seconds the first time.",
+  startingHeading: "Setting up pluxy on this computer…",
+  startingAbout: "This takes a few seconds the first time. Next, pluxy looks for your coding tools.",
   damaged: "The app could not read its saved settings, so it is starting fresh.",
 };
 
@@ -26,7 +27,6 @@ export const FORM = {
   certificateHint:
     "The file of the certificate authority that signed its certificate, often ca.pem, or rootCA.pem if mkcert made it. Not the certificate pluxy itself uses.",
   choose: "Choose…",
-  continue: "Continue",
   connect: "Connect",
   connected: "Connected",
   waiting: "Waiting for the key…",

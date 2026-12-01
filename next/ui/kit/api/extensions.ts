@@ -50,9 +50,88 @@ export interface Settings extends SettingsValues {
   schema: SettingsSchema;
 }
 
-export const extensionsApi = (host: Host) => ({
-  ui: () => host.call<UI>("GET", "/ui"),
-  settings: (id: string) => host.call<Settings>("GET", `/extensions/${seg(id)}/config`),
-  changeSettings: (id: string, values: Record<string, unknown>) =>
-    host.call<Settings>("PATCH", `/extensions/${seg(id)}/config`, { values }),
-});
+export interface Command {
+  name: string;
+  summary: string;
+  usage?: string;
+  package: string;
+  package_title: string;
+  timeout_seconds: number;
+}
+
+export interface CommandsReply {
+  commands: Command[];
+}
+
+export interface CommandRunRequest {
+  package?: string;
+  command: string;
+  args: string[];
+  tty?: boolean;
+}
+
+export interface CommandFailure {
+  code: string;
+  message: string;
+}
+
+export interface CommandResult {
+  package: string;
+  command: string;
+  exit_code: number;
+  out: string;
+  err: string;
+  truncated?: boolean;
+  failed?: CommandFailure;
+}
+
+export type CommandOutput =
+  | { type: "start"; package?: string; command?: string }
+  | { type: "out" | "err"; text?: string }
+  | { type: "exit"; code?: number }
+  | { type: "error"; error: CommandFailure };
+
+const OUTPUT_TYPES: readonly string[] = ["start", "out", "err", "exit", "error"];
+
+export function isCommandOutput(value: unknown): value is CommandOutput {
+  if (typeof value !== "object" || value === null || !("type" in value)) return false;
+  const { type } = value;
+  if (typeof type !== "string" || !OUTPUT_TYPES.includes(type)) return false;
+  if (type === "out" || type === "err") return !("text" in value) || typeof value.text === "string";
+  if (type === "exit") return !("code" in value) || typeof value.code === "number";
+  if (type === "error")
+    return (
+      "error" in value &&
+      typeof value.error === "object" &&
+      value.error !== null &&
+      "message" in value.error &&
+      typeof value.error.message === "string"
+    );
+  return true;
+}
+
+const RUN_COMMAND = "/extensions/commands/run";
+
+export const extensionsApi = (host: Host) => {
+  const stream = host.stream?.bind(host);
+  return {
+    ui: () => host.call<UI>("GET", "/ui"),
+    commands: () => host.call<CommandsReply>("GET", "/extensions/commands"),
+    runCommand: (request: CommandRunRequest) =>
+      host.call<CommandResult>("POST", RUN_COMMAND, { ...request, stream: false }),
+    streamCommand:
+      stream &&
+      ((request: CommandRunRequest, on: (line: CommandOutput) => void, signal: AbortSignal) =>
+        stream(
+          RUN_COMMAND,
+          { ...request, stream: true },
+          (line) => {
+            if (isCommandOutput(line)) on(line);
+          },
+          signal,
+        )),
+    settings: (id: string) => host.call<Settings>("GET", `/extensions/${seg(id)}/config`),
+    changeSettings: (id: string, values: Record<string, unknown>) =>
+      host.call<Settings>("PATCH", `/extensions/${seg(id)}/config`, { values }),
+  };
+};
