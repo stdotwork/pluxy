@@ -233,7 +233,7 @@ func (x *invocation) showGate(g packages.Gate) {
 	}
 	switch {
 	case g.SignedBy != "":
-		fmt.Fprintf(w, "  Its registry is signed by the key %s, which this core trusts, but does not vouch for this package.\n", x.errCell(g.SignedBy))
+		fmt.Fprintf(w, "  Its registry is signed by the key %s, which this core trusts, but the registry does not mark this package as verified.\n", x.errCell(g.SignedBy))
 	case g.KeyID != "":
 		fmt.Fprintf(w, "  Signed by the key %s, which this core does not trust (pluxy ext keys add <name> <key> trusts one).\n", x.errCell(g.KeyID))
 	}

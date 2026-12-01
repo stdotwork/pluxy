@@ -7,7 +7,7 @@ import (
 	"slices"
 )
 
-const UnverifiedNotice = "No key pluxy trusts vouches for this package. If it runs a program, that program runs on this computer as you: " +
+const UnverifiedNotice = "No key pluxy trusts has marked this package as verified. If it runs a program, that program runs on this computer as you: " +
 	"it can read your files, including pluxy's management key and every account's sign-in, and it sees the requests pluxy sends it. " +
 	"Install it only if you trust where it comes from."
 
@@ -41,7 +41,7 @@ func (e *UnverifiedError) Error() string {
 	why := "no key core trusts signed it"
 	switch {
 	case e.Gate.SignedBy != "":
-		why = "the key " + e.Gate.SignedBy + " signed its registry, but the registry does not vouch for this package"
+		why = "the key " + e.Gate.SignedBy + " signed its registry, but the registry does not mark this package as verified"
 	case e.Gate.KeyID != "":
 		why = "it is signed by the key " + e.Gate.KeyID + ", which core does not trust"
 	}

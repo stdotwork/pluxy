@@ -615,7 +615,7 @@ downloaded or installed. `gate` has what core knows before downloading: `id`, `v
 `title`, `summary`, `kinds` and `permissions` from the registry entry, and `sha256` and `size` of
 the archive core would install (for a `git`, `folder` or uploaded package, only what the call gave),
 `tier`, `key_id` when the index is signed by a key core does not trust, `signed_by` when a key core
-trusts signed the index but its entry does not vouch for the package, and `notice`, the text to
+trusts signed the index but its entry does not mark the package as verified, and `notice`, the text to
 show, which says the program runs as the person and can read pluxy's management key and every
 account's sign-in. To install what the person saw, send the call again with `allow_unverified`, the
 gate's `version` and `"expect_sha256"` set to its `sha256`: if the registry now offers other files,

@@ -838,8 +838,8 @@ func TestGateSaysWhoSignedTheRegistryAndWhetherCoreTrustsThem(t *testing.T) {
 		wantText     string
 		notText      string
 	}{
-		{"trusted key, entry claims nothing", pub, "acme", "", "does not vouch for this package", "does not trust"},
-		{"untrusted key", other, "", kp.ID, "which core does not trust", "does not vouch"},
+		{"trusted key, entry claims nothing", pub, "acme", "", "does not mark this package as verified", "does not trust"},
+		{"untrusted key", other, "", kp.ID, "which core does not trust", "does not mark"},
 	} {
 		r := newTrustedRegistry(t, arc, 1, Package{}, &kp, c.trust)
 		_, err := r.in.Fetch(context.Background(), byName("test/ext"))

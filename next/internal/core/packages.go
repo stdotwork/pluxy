@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/stdotwork/pluxy/next/internal/buildinfo"
@@ -249,7 +250,7 @@ func (c *Core) setEnabled(id string, enabled bool) (PackageView, error) {
 		return PackageView{}, fmt.Errorf("%w: package %s is not installed", packages.ErrNotFound, id)
 	}
 	if enabled && p.Revoked != "" {
-		return PackageView{}, fmt.Errorf("%w: %s; install a release that is not revoked to use it again", packages.ErrConflict, p.Revoked)
+		return PackageView{}, fmt.Errorf("%w: %s; install a release that is not revoked to use it again", packages.ErrConflict, strings.TrimSuffix(p.Revoked, "."))
 	}
 	if p.Enabled != enabled {
 		p.Enabled = enabled
