@@ -132,7 +132,7 @@ func runExtNew(x *invocation) error {
 			x.eprintf("pluxy: run go mod tidy in %s once Go can reach %s, or remove the folder and run pluxy ext new again with --sdk <pluxy's next folder>\n", dir, sdkModule)
 		}
 	}
-	x.printf("Next:\n  cd %s\n  pluxy ext dev .\n", quoteArg(dir))
+	x.printf("Next, with core running on this computer (pluxy serve starts it):\n  cd %s\n  pluxy ext dev .\n", quoteArg(dir))
 	for _, line := range kind.next(p) {
 		x.printf("%s\n", line)
 	}
