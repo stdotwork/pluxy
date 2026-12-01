@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ type fakeWalk struct {
 	calls       []string
 	bodies      map[string][]map[string]any
 	names       []string
+	running     []string
 }
 
 func walkPick(id, kind, title string, suggested, installed bool, because string) map[string]any {
@@ -142,6 +144,12 @@ func (f *fakeWalk) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		write(map[string]any{"client": client, "files": []any{map[string]any{"path": "~/." + id + "/settings.json", "change": "created"}}, "model": "fake-model"})
+	case call == "GET /status" && f.running != nil:
+		var exts []any
+		for _, id := range f.running {
+			exts = append(exts, map[string]any{"id": id, "state": "running"})
+		}
+		write(map[string]any{"extensions": exts})
 	case call == "POST /setup/done":
 		f.firstRun = false
 		write(map[string]any{"first_run": false})
@@ -377,6 +385,49 @@ func TestSetupWalkToolsDoneWhenAnyToolIsConfigured(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 	wantAll(t, "stdout", out, "4/5 Tools: done already", "Tools using pluxy: Codex.")
+}
+
+func TestSetupWalkInstallIsNotDoneWhileTheProviderIsNotRunning(t *testing.T) {
+	f := freshWalk(t)
+	f.picks[0]["installed"] = true
+	f.running = []string{}
+	out, errOut, code := f.walk("\nn\nn\n\n")
+	if code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	wantNone(t, "stdout", out, "2/5 Install: done already")
+	wantAll(t, "stdout", out, "Not done: install (not done)")
+}
+
+func TestSetupWalkOffersSignInAgainWhenNoAccountCanServe(t *testing.T) {
+	f := freshWalk(t)
+	f.picks[0]["installed"] = true
+	f.running = []string{"pluxy/claude"}
+	f.accounts = []map[string]any{{"id": "a1", "name": "Work", "extension": "pluxy/claude", "state": "reauth_required", "health": map[string]any{"state": "ok"}}}
+	_, errOut, code := f.walk("s\nn\n\n")
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, errOut)
+	}
+	wantAll(t, "stderr", errOut, "Sign in to Claude now? [Y/n/s]: ")
+	if got := f.sent("POST /setup/skip"); len(got) != 1 || got[0]["step"] != "accounts" {
+		t.Errorf("skips recorded %v", got)
+	}
+}
+
+func TestSetupWalkAsksTheUpdateQuestionAfterSetupIsFinished(t *testing.T) {
+	f := freshWalk(t)
+	f.firstRun = false
+	f.updateAsked = false
+	f.picks[0]["installed"] = true
+	f.running = []string{"pluxy/claude"}
+	f.accounts = []map[string]any{{"id": "a1", "name": "Work", "extension": "pluxy/claude", "state": "active", "health": map[string]any{"state": "ok"}}}
+	f.clients[0]["state"] = "configured"
+	out, errOut, code := f.walk("n\n")
+	if code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	wantAll(t, "stderr", errOut, "Check for updates and revoked packages once a day? [y/N]: ")
+	wantAll(t, "stdout", out, "Setup is finished already.")
 }
 
 func TestWalkAccountServesWhenNotDisabledAndNotNeedingSignIn(t *testing.T) {
@@ -705,6 +756,28 @@ func TestWalkFlowNeverTakesALineAfterItIsClosed(t *testing.T) {
 	got, err := in.line()
 	if err != nil || got != "next answer" {
 		t.Fatalf("the next prompt read %q, %v: the closed flow took the line", got, err)
+	}
+}
+
+type countedReader struct {
+	calls atomic.Int32
+	io.Reader
+}
+
+func (c *countedReader) Read(p []byte) (int, error) {
+	c.calls.Add(1)
+	return c.Reader.Read(p)
+}
+
+func TestWalkInputReadsOnlyWhenAPromptWaits(t *testing.T) {
+	src := &countedReader{Reader: strings.NewReader("y\n")}
+	in := newWalkInput(t.Context(), src, nil)
+	time.Sleep(50 * time.Millisecond)
+	if n := src.calls.Load(); n != 0 {
+		t.Fatalf("standard input was read %d times before any prompt waited: a secret prompt that turns echo off later would echo", n)
+	}
+	if got, err := in.line(); err != nil || got != "y" {
+		t.Fatalf("the prompt read %q, %v", got, err)
 	}
 }
 

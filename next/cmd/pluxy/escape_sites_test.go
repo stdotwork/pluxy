@@ -46,6 +46,12 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			wantOut: []string{"request {cell} cancelled\n"},
 		},
 		{
+			name:    "setup --yes: listen address and the applied pick",
+			args:    []string{"setup", "--yes"},
+			routes:  map[string]string{"GET /setup": setup, "POST /setup/apply": `{"results":[{"id":` + q + `,"status":"done"}]}`},
+			wantOut: []string{"core: {cell} (network: false)"},
+		},
+		{
 			name:   "setup apply: confirm prompt and next step",
 			args:   []string{"setup", "apply"},
 			stdin:  "n\n",

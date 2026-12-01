@@ -31,7 +31,7 @@ var (
 const updateCheckQuestion = "Check for updates and revoked packages once a day? [y/N]: "
 
 func (x *invocation) walksSetup() bool {
-	return x.prompts() && stdoutIsTerminal(x.stdout)
+	return x.prompts() && stdoutIsTerminal(x.stdout) && stdoutIsTerminal(x.stderr)
 }
 
 type walkInput struct {
@@ -41,6 +41,7 @@ type walkInput struct {
 	cond    *sync.Cond
 	pending []byte
 	eof     bool
+	wanted  bool
 }
 
 func newWalkInput(ctx context.Context, src io.Reader, term *os.File) *walkInput {
@@ -58,6 +59,12 @@ func newWalkInput(ctx context.Context, src io.Reader, term *os.File) *walkInput 
 func (in *walkInput) pump(src io.Reader) {
 	buf := make([]byte, 4096)
 	for {
+		in.mu.Lock()
+		for !in.wanted {
+			in.cond.Wait()
+		}
+		in.wanted = false
+		in.mu.Unlock()
 		n, err := src.Read(buf)
 		in.mu.Lock()
 		in.pending = append(in.pending, buf[:n]...)
@@ -70,6 +77,12 @@ func (in *walkInput) pump(src io.Reader) {
 			return
 		}
 	}
+}
+
+func (in *walkInput) want() {
+	in.wanted = true
+	in.cond.Broadcast()
+	in.cond.Wait()
 }
 
 func (in *walkInput) take(wholeLine bool, max int) ([]byte, bool) {
@@ -108,7 +121,7 @@ func (in *walkInput) line() (string, error) {
 		case in.ctx.Err() != nil:
 			return "", errWalkStopped
 		}
-		in.cond.Wait()
+		in.want()
 	}
 }
 
@@ -141,13 +154,14 @@ func (f *walkFlow) Read(p []byte) (int, error) {
 		case in.ctx.Err() != nil:
 			return 0, in.ctx.Err()
 		}
-		in.cond.Wait()
+		in.want()
 	}
 }
 
 func (f *walkFlow) close() {
 	f.in.mu.Lock()
 	f.closed = true
+	f.in.wanted = false
 	f.in.cond.Broadcast()
 	f.in.mu.Unlock()
 }
@@ -241,7 +255,9 @@ func (f walkFacts) done(step string) bool {
 		cpa := walkCPA(f.setup)
 		return cpa != nil && (cpa.Switched != nil || cpa.LastImport != nil)
 	case "install":
-		return slices.ContainsFunc(f.setup.Picks, func(p management.SetupPick) bool { return p.Kind == "provider" && p.Installed })
+		return slices.ContainsFunc(f.setup.Picks, func(p management.SetupPick) bool {
+			return p.Kind == "provider" && p.Installed && (f.running == nil || f.running[p.ID])
+		})
 	case "accounts":
 		return slices.ContainsFunc(f.accounts, func(a management.Account) bool { return accountServes(a, f.running) })
 	case "tools":
@@ -573,6 +589,13 @@ func installable(picks []management.SetupPick) []management.SetupPick {
 			out = append(out, p)
 		}
 	}
+	for _, id := range installRank {
+		for _, p := range providers {
+			if p.ID == id && (p.Installed || p.Suggested) {
+				add(p)
+			}
+		}
+	}
 	for _, p := range providers {
 		if p.Installed || p.Suggested {
 			add(p)
@@ -712,7 +735,9 @@ func (f walkFacts) accountName(id string) string {
 }
 
 func (f walkFacts) hasAccount(provider string) bool {
-	return slices.ContainsFunc(f.setup.Pools, func(p management.SetupPool) bool { return p.Provider == provider && len(p.Accounts) > 0 })
+	return slices.ContainsFunc(f.accounts, func(a management.Account) bool {
+		return a.Extension == provider && accountServes(a, f.running)
+	})
 }
 
 func (w *setupWalk) accountsStep(f walkFacts) error {
@@ -902,10 +927,6 @@ func (w *setupWalk) finish(f walkFacts) error {
 	if len(open) > 0 {
 		w.say("Not done: %s.\n", strings.Join(open, ", "))
 	}
-	if !s.FirstRun {
-		w.say("Setup is finished already.\n")
-		return nil
-	}
 	if !s.UpdateCheck && !s.UpdateCheckAsked {
 		a, err := w.choose(updateCheckQuestion, "n", "yn")
 		if err != nil {
@@ -914,6 +935,10 @@ func (w *setupWalk) finish(f walkFacts) error {
 		if err := w.attempt(setUpdateCheck(w.x, a == "y")); err != nil {
 			return err
 		}
+	}
+	if !s.FirstRun {
+		w.say("Setup is finished already.\n")
+		return nil
 	}
 	a, err := w.choose("Finish setup? [Y/n]: ", "y", "yn")
 	if err != nil {
