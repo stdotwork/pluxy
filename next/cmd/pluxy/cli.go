@@ -72,6 +72,7 @@ type opts struct {
 	noWait                                         bool
 	showKey                                        bool
 	replace                                        bool
+	unverified                                     bool
 	eventTypes                                     eventTypesFlag
 }
 
@@ -336,13 +337,16 @@ var commands = []command{
 		run: func(x *invocation) error {
 			var r management.PackagesReply
 			return x.call(http.MethodGet, "/packages", nil, nil, &r, func() {
-				rows := [][]string{{"ID", "VERSION", "TITLE", "KINDS", "ENABLED", "STATE", "SOURCE"}}
+				rows := [][]string{{"ID", "VERSION", "TITLE", "KINDS", "ENABLED", "STATE", "TRUST", "SOURCE"}}
 				for _, p := range r.Packages {
 					state := p.State
 					if p.Error != "" {
 						state += ": " + p.Error
 					}
-					rows = append(rows, []string{p.ID, p.Version, dash(p.Title), dash(kindsText(p.Kinds, p.Contributions)), yesNo(p.Enabled), state, dash(p.From().String())})
+					if p.Revoked != "" {
+						state += ": " + p.Revoked
+					}
+					rows = append(rows, []string{p.ID, p.Version, dash(p.Title), dash(kindsText(p.Kinds, p.Contributions)), yesNo(p.Enabled), state, trustText(p.Installed), dash(p.From().String())})
 				}
 				x.table(rows)
 			})
@@ -355,7 +359,7 @@ var commands = []command{
 					x.printf("This build has no extension registry.\nFrom next/ in the source tree, run: go run ./cmd/pluxy-pack -out <dir>\nThen put the bundled folder beside pluxy, or start core with -bundled <dir>/bundled/index.json.\n")
 					return
 				}
-				rows := [][]string{{"REGISTRY", "PACKAGE", "TITLE", "KIND", "TIER", "VERSIONS"}}
+				rows := [][]string{{"REGISTRY", "PACKAGE", "TITLE", "KIND", "TRUST", "VERSIONS"}}
 				for _, reg := range r.Registries {
 					if reg.Error != "" {
 						rows = append(rows, []string{reg.Name, "-", "-", "-", "-", "error: " + reg.Error})
@@ -363,9 +367,13 @@ var commands = []command{
 					for _, p := range reg.Packages {
 						var versions []string
 						for _, rel := range p.Releases {
-							versions = append(versions, rel.Version)
+							v := rel.Version
+							if rel.Revoked != "" {
+								v += " (revoked: " + rel.Revoked + ")"
+							}
+							versions = append(versions, v)
 						}
-						rows = append(rows, []string{reg.Name, p.ID, dash(p.Title), dash(p.Kind), dash(p.Tier), strings.Join(versions, ", ")})
+						rows = append(rows, []string{reg.Name, p.ID, dash(p.Title), dash(p.Kind), tierText(p.Tier, p.Signer), strings.Join(versions, ", ")})
 					}
 				}
 				x.table(rows)
@@ -377,8 +385,37 @@ var commands = []command{
 			fs.StringVar(&o.version, "version", "", "the release to install (default: the newest this core can run)")
 			fs.StringVar(&o.registry, "registry", "", "the registry to install from (default: the first that has it)")
 			fs.BoolVar(&o.replace, "replace", false, "replace the package when it is installed from another source, or with other files at the same version")
+			fs.BoolVar(&o.unverified, "unverified", false, "install it even when no key core trusts vouches for it, without asking (it runs as you and can read pluxy's keys and every account's sign-in)")
 		},
 		run: runExtInstall},
+	{words: "ext keys", routes: []string{"GET /trusted-keys"}, summary: "the keys core trusts to vouch for packages: a registry whose index one of them signed shows its packages as verified",
+		run: func(x *invocation) error {
+			var r management.TrustedKeysReply
+			return x.call(http.MethodGet, "/trusted-keys", nil, nil, &r, func() {
+				if len(r.Keys) == 0 {
+					x.printf("Core trusts no keys yet. pluxy ext keys add <name> <key> adds one (pluxy-pack -keygen makes one).\n")
+					return
+				}
+				rows := [][]string{{"NAME", "KEY ID", "KIND", "KEY"}}
+				for _, k := range r.Keys {
+					kind := "yours"
+					if k.Official {
+						kind = "pluxy's own"
+					}
+					rows = append(rows, []string{k.Name, k.KeyID, kind, k.Key})
+				}
+				x.table(rows)
+			})
+		}},
+	{words: "ext keys add", args: []string{"name", "key"}, routes: []string{"POST /trusted-keys"},
+		summary: "trust a key to vouch for packages: give the public key line pluxy-pack -keygen printed, or its .pub file",
+		run:     runExtKeysAdd},
+	{words: "ext keys remove", args: []string{"name"}, routes: []string{"DELETE /trusted-keys/{name}"}, summary: "stop trusting a key; packages already installed keep the trust they were installed with",
+		run: func(x *invocation) error {
+			return x.call(http.MethodDelete, "/trusted-keys/"+url.PathEscape(x.args[0]), nil, nil, nil, func() {
+				x.printf("key %s removed\n", x.cell(x.args[0]))
+			})
+		}},
 	packageVerb("enable", "start routing to an installed package"),
 	packageVerb("disable", "stop routing to an installed package"),
 	{words: "ext remove", args: []string{"id"}, routes: []string{"DELETE /packages/{publisher}/{name}"}, summary: "remove a package's files; its accounts stay",
@@ -1623,7 +1660,7 @@ func exitCode(err error, readOnly bool) int {
 		return exitWaiting
 	case management.IsUnreachable(err), errors.As(err, &sde):
 		return exitUnreachable
-	case errors.As(err, &oce):
+	case errors.As(err, &oce), errors.As(err, new(consentError)):
 		return exitChange
 	case errors.As(err, &ae):
 		switch ae.Status {

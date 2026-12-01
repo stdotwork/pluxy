@@ -34,13 +34,14 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=panel /src/internal/panel/dist internal/panel/dist
+RUN go run ./cmd/pluxy-pack -out /out -platforms linux/${TARGETARCH}
 RUN GOOS=linux GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false \
     -ldflags "-s -w \
       -X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=${VERSION} \
       -X github.com/stdotwork/pluxy/next/internal/buildinfo.Commit=${COMMIT} \
-      -X github.com/stdotwork/pluxy/next/internal/buildinfo.Date=${DATE}" \
+      -X github.com/stdotwork/pluxy/next/internal/buildinfo.Date=${DATE} \
+      -X github.com/stdotwork/pluxy/next/internal/buildinfo.BundledIndex=$(sha256sum /out/bundled/index.json | cut -d' ' -f1)" \
     -o /out/pluxy ./cmd/pluxy
-RUN go run ./cmd/pluxy-pack -out /out -platforms linux/${TARGETARCH}
 RUN mkdir /out/config
 
 FROM alpine:${ALPINE_VERSION}
