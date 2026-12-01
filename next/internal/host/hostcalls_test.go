@@ -334,6 +334,34 @@ func TestHostCallsAreCheckedBeforeCoreSeesThem(t *testing.T) {
 	}
 }
 
+func TestQuotaRefreshAndAccountModelsNeedTheirReadPermissions(t *testing.T) {
+	for _, c := range []struct{ method, needs, other string }{
+		{protocol.HostQuotaRefresh, protocol.PermQuotaRead, protocol.PermAccountsRead},
+		{protocol.HostAccountsModels, protocol.PermAccountsRead, protocol.PermQuotaRead},
+	} {
+		t.Run(c.method, func(t *testing.T) {
+			fake := &fakeHostCalls{feed: make(chan protocol.Event)}
+			call := []protocol.AttachFrame{hostCall("r-1", c.method, protocol.AccountRef{Account: "a"})}
+			_, dir := startListener(t, listener{mode: "listen", events: []string{protocol.EventCoreStarted}, permissions: []string{c.other}, calls: call}, fake)
+			if e := waitResults(t, dir, 1)["r-1"].Error; e == nil || e.Code != protocol.CodePermissionDenied || !strings.Contains(e.Message, c.needs) {
+				t.Errorf("%s without %s: %+v, want permission_denied naming it", c.method, c.needs, e)
+			}
+			if got := fake.recorded(); len(got) != 0 {
+				t.Errorf("core was called with %+v, want no call", got)
+			}
+
+			fake = &fakeHostCalls{feed: make(chan protocol.Event)}
+			_, dir = startListener(t, listener{mode: "listen", events: []string{protocol.EventCoreStarted}, permissions: []string{c.needs}, calls: call}, fake)
+			if r := waitResults(t, dir, 1)["r-1"]; r.Error != nil || string(r.Result) != `{"ok":true}` {
+				t.Errorf("%s with %s: %+v, want the fake's result", c.method, c.needs, r)
+			}
+			if got := fake.recorded(); len(got) != 1 || got[0].method != c.method {
+				t.Errorf("core was called with %+v, want %s once", got, c.method)
+			}
+		})
+	}
+}
+
 func TestTheSeventeenthWaitingHostCallIsRateLimited(t *testing.T) {
 	fake := &fakeHostCalls{feed: make(chan protocol.Event), release: make(chan struct{})}
 	var calls []protocol.AttachFrame
