@@ -166,6 +166,14 @@ func TestQuotaOnlyAccountsShowQuotaAndTakeNoRequests(t *testing.T) {
 	if r := runCLI(t, env, "account", "set", "read-1", "quota_only=false"); r.code == 0 || !strings.Contains(r.stderr, "only reads quota") {
 		t.Errorf("account set quota_only=false on the reader's account: %s", r)
 	}
+	for _, id := range []string{"watched", "read-1"} {
+		if r := runCLI(t, env, "account", "test", id); r.code != 2 || !strings.Contains(r.stderr, "only shows its quota and takes no requests") {
+			t.Errorf("account test %s: %s, want exit 2 and the refusal", id, r)
+		}
+	}
+	if got := served(); len(got) != 3 {
+		t.Errorf("requests went to %v, want the three to working alone", got)
+	}
 
 	var started mgmt.LoginReply
 	if code := manage(t, base, http.MethodPost, "/accounts", map[string]any{"id": "later", "extension": "test/quota", "method": "api_key",

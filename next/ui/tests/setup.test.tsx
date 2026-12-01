@@ -748,6 +748,9 @@ test("the default test account: the one added here, else the first Serving, else
   expect(defaultTestAccount([off, cooling, serving, later])?.id).toBe("c");
   expect(defaultTestAccount([off, cooling])?.id).toBe("b");
   expect(defaultTestAccount([off])).toBeUndefined();
+  const watched = account("e", { quota_only: true });
+  expect(defaultTestAccount([watched, serving], undefined, "e")?.id).toBe("c");
+  expect(defaultTestAccount([watched])).toBeUndefined();
 });
 
 test("every finish button sends POST /setup/done, tells the host, and goes Home", async () => {
