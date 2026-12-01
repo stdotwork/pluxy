@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { CoreSettings } from "../api/settings";
+import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { SettingRow, useSetting } from "../parts";
 import { strings } from "../strings";
@@ -113,6 +114,7 @@ function StrategyRule(props: { def: RuleDef; settings: CoreSettings; reload: () 
           <SavedTick shown={saved && !s.saving && !s.error} />
         </span>
       </SettingRow>
+      <Slot slot="routing.strategy" layout="stack" />
     </div>
   );
 }

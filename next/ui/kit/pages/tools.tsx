@@ -8,6 +8,7 @@ import {
   type Setup,
   type SetupClient,
 } from "../api";
+import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import {
   ConnectionCard,
@@ -55,6 +56,7 @@ import {
 } from "./tools.helpers";
 
 const t = strings("tools", {
+  fromExtensions: "From extensions",
   title: "Tools",
   tip: "Connect coding tools and manage their keys",
   codingTools: "Coding tools",
@@ -1556,6 +1558,7 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
           </div>
           <aside class="tools-side">
             <ConnectionSection state={state} keys={keys.data?.keys} remote={remote} />
+            <Slot slot="tools.connection" title={t("fromExtensions")} layout="stack" />
           </aside>
         </div>
       </div>
