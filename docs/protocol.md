@@ -1896,7 +1896,9 @@ Core sends each event as one frame, with no reply:
 Events come in the order core published them. Core never waits for a listener: it keeps up to 1024
 events for each program, and drops what does not fit, counting it in the next event's `lost`; it
 sends nothing while the program is not running, so a program that starts reads what it needs with
-host calls. Credentials and the text of requests are never in an event.
+host calls. Credentials and the text of requests are never in an event. An account's `reason` (in
+`account.changed` and `accounts.list`) is the message of the provider's last error, as `GET /accounts`
+shows it, with the account's credentials removed.
 
 ### Host calls
 
@@ -1914,11 +1916,15 @@ Core answers each call with one frame that repeats its `id`, holding either `res
 {"type": "host.result", "id": "h-8", "error": {"code": "permission_denied", "message": "acme/quota-alerts did not list the permission usage.read, which usage.query needs"}}
 ```
 
-The `id` is the program's own: 1 to 64 characters, different from every other call of the
-program's that has not been answered. Results may come in any order. A program may have 16 calls
-waiting for their results; core answers a 17th at once with `rate_limit`. Core gives each call a
-time limit (one minute; five minutes for `generate`), after which it answers `unavailable`, and when
-the connection closes it abandons the calls it has not answered.
+The `id` is the program's own: 1 to 64 bytes of UTF-8, different from every other call of the
+program's that has not been answered; core skips a call with any other `id`, noting it in its log.
+Results may come in any order. A program may have 16 calls waiting for their results, counted until
+core has queued the result to send; core answers a 17th at once with `rate_limit`. Core sends
+results as the program reads them: while the program does not read, core queues at most 64 events
+and results (4 MiB, or one larger frame) and stops reading the program's calls. Core gives each call a time
+limit (one minute; five minutes for `generate`), after which it answers `unavailable`, and when the
+connection closes it abandons the calls it has not answered. A program that starts with core waits
+for its calls' results until core has started.
 
 | Method | Permission | Params | Result |
 | --- | --- | --- | --- |
@@ -1927,8 +1933,8 @@ the connection closes it abandons the calls it has not answered.
 | `state.delete` | none | `key` | `found` |
 | `state.list` | none | `prefix` (optional) | `keys`, sorted |
 | `accounts.list` | `accounts.read` | `provider` (optional, a package ID) | `accounts`: each with `id`, `public_id`, `label`, `provider`, `kind`, `state`, `until`, `reason`, `disabled` and `priority`, as `GET /accounts` shows them, and never a credential |
-| `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `provider`, `fetched_at` and `quota` as in [`quota`](#quota); core reads nothing new for the call |
-| `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (1 to 1000, 100 when left out), each optional | `events` (usage records, as `request.finished` carries them), `next` and `more`, as `GET /usage/events` pages them |
+| `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `public_id`, `label`, `provider`, `fetched_at` and `quota` as in [`quota`](#quota); core reads nothing new for the call |
+| `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (up to 1000, 100 when left out or 0), each optional | `events` (usage records, as `request.finished` carries them), `next` and `more`, as `GET /usage/events` pages them |
 | `notify` | `notify` | `title` (one line, 1 to 120 characters), `body` (up to 1000 characters), `tone` (`info`, `good`, `warn` or `bad`; `info` when left out), `account` (optional, the account it is about) | `id` |
 | `generate` | `generate` | `request`, a [request](#the-request) in core's model; `account` (optional) to send it to that account only | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
 | `routing.reset` | `routing.write` | `account` | `cleared`: how many cooldowns core lifted |
@@ -1950,7 +1956,8 @@ the connection closes it abandons the calls it has not answered.
   it and on the management event stream.
 
 Core removes the secrets it holds for the program (its accounts' credentials and the package's
-secret settings) from a notification's text and an emitted event's data before it publishes them.
+secret settings, by the rules of [Secrets](#secrets), which leave a settings secret shorter than 8
+bytes in text) from a notification's text and an emitted event's data before it publishes them.
 
 Errors have the shape of an [error event's](#errors) `error`, with these codes:
 
@@ -1960,9 +1967,9 @@ Errors have the shape of an [error event's](#errors) `error`, with these codes:
 | `invalid_request` | A parameter is missing, of the wrong type, or out of its range. |
 | `not_found` | The `account` names no account. |
 | `too_large` | A state value, the package's state, or an event's data is over its limit. |
-| `rate_limit` | More calls than the method allows (below), or 16 calls waiting; `retry_after_ms` says when to try again when core knows. |
+| `rate_limit` | More calls than the method allows (below), counting refused ones, or 16 calls waiting; `retry_after_ms` says when to try again when core knows. |
 | `unsupported` | Core does not know the method. |
-| `unavailable` | Core cannot answer now: usage statistics are off (`usage.query`), or the call passed its time limit. |
+| `unavailable` | Core cannot answer now: usage statistics are off (`usage.query`), or the call passed its time limit before core started or answered. |
 | `internal` | Anything else. |
 
 `generate` also fails with the codes of a client request's errors.

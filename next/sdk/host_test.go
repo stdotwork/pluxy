@@ -632,3 +632,22 @@ func TestACallRightAfterTheReadyFrameIsReadIsNotRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestADroppedEventsOwnLostCountCarriesOver(t *testing.T) {
+	q := &eventQueue{wake: make(chan struct{}, 1)}
+	for i := range maxQueuedEvents {
+		q.put(protocol.Event{ID: uint64(i + 1)})
+	}
+	q.put(protocol.Event{ID: maxQueuedEvents + 1, Lost: 5})
+	if _, ok := q.take(); !ok {
+		t.Fatal("the queue is empty")
+	}
+	q.put(protocol.Event{ID: maxQueuedEvents + 2})
+	var last protocol.Event
+	for ev, ok := q.take(); ok; ev, ok = q.take() {
+		last = ev
+	}
+	if last.ID != maxQueuedEvents+2 || last.Lost != 6 {
+		t.Errorf("the event after a dropped one that reported 5 lost: %+v, want lost 6", last)
+	}
+}

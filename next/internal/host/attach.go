@@ -158,6 +158,7 @@ type attachment struct {
 	mu     sync.Mutex
 	room   *sync.Cond
 	queue  []protocol.AttachFrame
+	queued int
 	closed bool
 	skips  int
 	calls  int
@@ -179,10 +180,25 @@ func (a *attachment) send(f protocol.AttachFrame) {
 		return
 	}
 	if f.Type == protocol.TypeConfigure {
-		a.queue = slices.DeleteFunc(a.queue, func(q protocol.AttachFrame) bool { return q.Type == protocol.TypeConfigure })
+		a.queue = slices.DeleteFunc(a.queue, func(q protocol.AttachFrame) bool {
+			if q.Type != protocol.TypeConfigure {
+				return false
+			}
+			a.queued -= frameWeight(q)
+			return true
+		})
 	}
-	a.queue = append(a.queue, f)
+	a.enqueue(f)
 	a.mu.Unlock()
+	a.poke()
+}
+
+func (a *attachment) enqueue(f protocol.AttachFrame) {
+	a.queue = append(a.queue, f)
+	a.queued += frameWeight(f)
+}
+
+func (a *attachment) poke() {
 	select {
 	case a.wake <- struct{}{}:
 	default:
@@ -197,6 +213,7 @@ func (a *attachment) next() (protocol.AttachFrame, bool) {
 	}
 	f := a.queue[0]
 	a.queue = a.queue[1:]
+	a.queued -= frameWeight(f)
 	a.room.Broadcast()
 	return f, true
 }
@@ -274,7 +291,7 @@ func (a *attachment) close() bool {
 		a.mu.Unlock()
 		return false
 	}
-	a.closed, a.queue = true, nil
+	a.closed, a.queue, a.queued = true, nil, 0
 	close(a.done)
 	a.room.Broadcast()
 	a.mu.Unlock()

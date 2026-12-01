@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,7 +24,8 @@ type HostCalls interface {
 }
 
 const (
-	maxQueuedEvents    = 64
+	maxQueuedFrames    = 64
+	maxQueuedBytes     = 4 << 20
 	hostCallLimit      = time.Minute
 	hostGenerateLimit  = 5 * time.Minute
 	unansweredCallNote = "a host call passed its time limit of %s"
@@ -58,24 +60,39 @@ func (e *Extension) listen() {
 	}()
 }
 
+func frameWeight(f protocol.AttachFrame) int {
+	n := len(f.Result) + len(f.Params) + len(f.Settings)
+	if f.Event != nil {
+		n += len(f.Event.Data)
+	}
+	return n
+}
+
 func (a *attachment) sendWait(f protocol.AttachFrame) bool {
+	w := frameWeight(f)
 	a.mu.Lock()
-	for !a.closed && len(a.queue) >= maxQueuedEvents {
+	for !a.closed && len(a.queue) > 0 && (len(a.queue) >= maxQueuedFrames || a.queued+w > maxQueuedBytes) {
 		a.room.Wait()
 	}
-	closed := a.closed
-	a.mu.Unlock()
-	if closed {
+	if a.closed {
+		a.mu.Unlock()
 		return false
 	}
-	a.send(f)
+	a.enqueue(f)
+	a.mu.Unlock()
+	a.poke()
 	return true
+}
+
+type hostAnswer struct {
+	result json.RawMessage
+	err    *llm.Error
 }
 
 func (a *attachment) hostCall(f protocol.AttachFrame) {
 	e := a.ext
 	reply := func(result json.RawMessage, err *llm.Error) {
-		a.send(protocol.AttachFrame{Type: protocol.TypeHostResult, ID: f.ID, Result: result, Error: err})
+		a.sendWait(protocol.AttachFrame{Type: protocol.TypeHostResult, ID: f.ID, Result: result, Error: err})
 	}
 	if f.ID == "" || len(f.ID) > protocol.MaxHostCallID || !utf8.ValidString(f.ID) {
 		e.out.core(fmt.Sprintf("sent a host call whose id is empty or longer than %d bytes; skipping it", protocol.MaxHostCallID))
@@ -101,31 +118,45 @@ func (a *attachment) hostCall(f protocol.AttachFrame) {
 	}
 	a.calls++
 	a.mu.Unlock()
-	limit := hostCallLimit
+	limit := cmp.Or(e.opts.hostCallLimit, hostCallLimit)
 	if f.Method == protocol.HostGenerate {
-		limit = hostGenerateLimit
+		limit = cmp.Or(e.opts.hostCallLimit, hostGenerateLimit)
 	}
-	params := a.cleanParams(f.Method, f.Params)
-	go func() {
-		defer func() {
-			a.mu.Lock()
-			a.calls--
-			a.mu.Unlock()
-		}()
-		ctx, cancel := context.WithTimeout(a.ctx, limit)
-		defer cancel()
-		result, err := e.opts.Host.Call(ctx, e.manifest.ID, f.Method, params)
-		if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			err = &llm.Error{Code: llm.CodeUnavailable, Message: fmt.Sprintf(unansweredCallNote, limit)}
-		}
-		if a.ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			result = nil
-		}
-		reply(result, err)
+	go a.serveHostCall(f.Method, a.cleanParams(f.Method, f.Params), limit, reply)
+}
+
+func (a *attachment) serveHostCall(method string, params json.RawMessage, limit time.Duration, reply func(json.RawMessage, *llm.Error)) {
+	defer func() {
+		a.mu.Lock()
+		a.calls--
+		a.mu.Unlock()
 	}()
+	e := a.ext
+	ctx, cancel := context.WithTimeout(a.ctx, limit)
+	defer cancel()
+	answered := make(chan hostAnswer, 1)
+	go func() {
+		result, err := e.opts.Host.Call(ctx, e.manifest.ID, method, params)
+		answered <- hostAnswer{result, err}
+	}()
+	late := &llm.Error{Code: llm.CodeUnavailable, Message: fmt.Sprintf(unansweredCallNote, limit)}
+	select {
+	case ans := <-answered:
+		switch {
+		case a.ctx.Err() != nil:
+		case ans.err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
+			reply(nil, late)
+		case ans.err != nil:
+			reply(nil, ans.err)
+		default:
+			reply(ans.result, nil)
+		}
+	case <-ctx.Done():
+		if a.ctx.Err() == nil {
+			reply(nil, late)
+		}
+		<-answered
+	}
 }
 
 func (a *attachment) cleanParams(method string, params json.RawMessage) json.RawMessage {

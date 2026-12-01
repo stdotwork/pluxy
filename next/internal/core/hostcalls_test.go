@@ -382,7 +382,13 @@ func TestHostRateLimitsArePerPackageAndMethod(t *testing.T) {
 		t.Errorf("another method was limited by notify's calls: %+v", e)
 	}
 	_, e = hostCall[protocol.Notified](t, c, echoFakeID, protocol.HostNotify, protocol.Notify{Title: ""})
-	wantCode(t, e, llm.CodeInvalidRequest, "title")
+	wantCode(t, e, llm.CodeRateLimit, "notify")
+	for range 20 {
+		_, e := hostCall[protocol.QuotaReadings](t, c, echoFakeID, protocol.HostQuotaGet, protocol.AccountRef{Account: "nope"})
+		wantCode(t, e, llm.CodeNotFound, "nope")
+	}
+	_, e = hostCall[protocol.QuotaReadings](t, c, echoFakeID, protocol.HostQuotaGet, protocol.AccountRef{Account: "nope"})
+	wantCode(t, e, llm.CodeRateLimit, "quota.get")
 	clock = clock.Add(5999 * time.Millisecond)
 	_, e = hostCall[protocol.Notified](t, c, echoFakeID, protocol.HostNotify, protocol.Notify{Title: "n"})
 	wantCode(t, e, llm.CodeRateLimit, "notify")
@@ -512,10 +518,32 @@ func TestHostNotifyFromAProgramStartingNamesItsPackage(t *testing.T) {
 	c := startHostCore(t, path)
 	sub := c.Events().Subscribe([]string{management.EventNotification}, "")
 	defer sub.Close()
-	installProgram(t, c.Core, programPackageWith(t, map[string]any{"id": notifierPackage, "title": "Core test notifier", "permissions": []string{protocol.PermNotify, protocol.PermQuotaRead},
+	installProgram(t, c.Core, programPackageWith(t, map[string]any{"id": notifierPackage, "title": "Core test notifier", "permissions": []string{protocol.PermNotify, protocol.PermQuotaRead, protocol.PermAccountsRead},
 		"contributes": map[string]any{"events": []string{protocol.EventQuotaUpdated}}}))
 	note, _ := awaitEvent[management.Notification](t, sub, management.EventNotification)
-	if note.Package != notifierPackage || note.PackageTitle != "Core test notifier" || note.Title != "Started" {
+	if note.Package != notifierPackage || note.PackageTitle != "Core test notifier" || note.Title != "Started" || note.Body != "0 accounts" {
 		t.Fatalf("notification sent while the program starts = %+v, want it to name Core test notifier", note)
+	}
+}
+
+func TestHostCallsFromAListenerStartingWithCoreWaitForItsFirstRevision(t *testing.T) {
+	path, _ := hostCoreConfig(t)
+	c := startHostCore(t, path)
+	installProgram(t, c.Core, programPackageWith(t, map[string]any{"id": notifierPackage, "title": "Core test notifier",
+		"permissions": []string{protocol.PermNotify, protocol.PermQuotaRead, protocol.PermAccountsRead},
+		"contributes": map[string]any{"events": []string{protocol.EventQuotaUpdated}}}))
+	c.stop()
+
+	c = startHostCore(t, path)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		notes := c.calls.notes.newestFirst()
+		if len(notes) == 1 && notes[0].Title == "Started" && notes[0].Body == "0 accounts" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("notifications after a restart = %+v, want the listener's Started", notes)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

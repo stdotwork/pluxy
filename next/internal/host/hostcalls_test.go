@@ -96,11 +96,13 @@ type fakeHostCall struct {
 }
 
 type fakeHostCalls struct {
-	mu      sync.Mutex
-	calls   []fakeHostCall
-	listens [][]string
-	feed    chan protocol.Event
-	release chan struct{}
+	mu        sync.Mutex
+	calls     []fakeHostCall
+	listens   [][]string
+	feed      chan protocol.Event
+	release   chan struct{}
+	deaf      bool
+	answering json.RawMessage
 }
 
 func (f *fakeHostCalls) Listen(pkg string, types []string) Feed {
@@ -113,13 +115,19 @@ func (f *fakeHostCalls) Listen(pkg string, types []string) Feed {
 func (f *fakeHostCalls) Call(ctx context.Context, pkg, method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, fakeHostCall{pkg, method, params})
-	release := f.release
+	release, deaf := f.release, f.deaf
 	f.mu.Unlock()
-	if release != nil {
+	switch {
+	case release != nil && deaf:
+		<-release
+	case release != nil:
 		select {
 		case <-release:
 		case <-ctx.Done():
 		}
+	}
+	if f.answering != nil {
+		return f.answering, nil
 	}
 	return json.RawMessage(`{"ok":true}`), nil
 }
@@ -142,6 +150,7 @@ type listener struct {
 	calls       []protocol.AttachFrame
 	stall       bool
 	log         io.Writer
+	callLimit   time.Duration
 }
 
 func listenerDir(t *testing.T, l listener) string {
@@ -186,7 +195,7 @@ func startListener(t *testing.T, l listener, fake *fakeHostCalls) (*Managed, str
 	if l.log == nil {
 		l.log = io.Discard
 	}
-	g, err := Prepare(filepath.Join(dir, ManifestFile), 1, DefaultPolicy(), Options{Log: l.log, Host: fake,
+	g, err := Prepare(filepath.Join(dir, ManifestFile), 1, DefaultPolicy(), Options{Log: l.log, Host: fake, hostCallLimit: l.callLimit,
 		Settings: func(*Manifest) (Settings, error) {
 			return Settings{Values: json.RawMessage(`{}`), Secrets: []string{listenSecret}}, nil
 		}})
@@ -387,5 +396,60 @@ func TestAListenerWhoseProgramCannotTakeEventsIsRefused(t *testing.T) {
 				t.Errorf("core listened for a refused package: %v", fake.listens)
 			}
 		})
+	}
+}
+
+func TestHostResultsWaitForRoomWhileTheProgramDoesNotRead(t *testing.T) {
+	const sent = 200
+	fake := &fakeHostCalls{feed: make(chan protocol.Event), answering: json.RawMessage(`"` + strings.Repeat("x", 128<<10) + `"`)}
+	var calls []protocol.AttachFrame
+	for i := range sent {
+		calls = append(calls, hostCall(fmt.Sprintf("s-%d", i), protocol.HostStateGet, protocol.StateKey{Key: "k"}))
+	}
+	g, dir := startListener(t, listener{mode: "listen", events: []string{protocol.EventCoreStarted}, calls: calls, stall: true}, fake)
+	seen := -1
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		n := len(fake.recorded())
+		if n == seen {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("core kept getting calls: %d", n)
+		}
+		seen = n
+	}
+	g.mu.Lock()
+	a := g.ext.attach
+	g.mu.Unlock()
+	a.mu.Lock()
+	frames, queued := len(a.queue), a.queued
+	a.mu.Unlock()
+	if seen >= sent || frames > maxQueuedFrames || queued > maxQueuedBytes {
+		t.Fatalf("a program that does not read had %d of %d calls answered by core and %d frames of %d bytes queued, want at most %d frames and %d bytes",
+			seen, sent, frames, queued, maxQueuedFrames, maxQueuedBytes)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	results := waitResults(t, dir, sent)
+	refused := 0
+	for _, r := range results {
+		if r.Error != nil && r.Error.Code == llm.CodeRateLimit {
+			refused++
+		}
+	}
+	if answered := len(results) - refused; answered != len(fake.recorded()) {
+		t.Errorf("%d results, %d refused with rate_limit, and core answered %d calls", len(results), refused, len(fake.recorded()))
+	}
+}
+
+func TestAHostCallPastItsTimeLimitIsAnsweredThoughCoreHasNotReturned(t *testing.T) {
+	fake := &fakeHostCalls{feed: make(chan protocol.Event), release: make(chan struct{}), deaf: true}
+	defer close(fake.release)
+	_, dir := startListener(t, listener{mode: "listen", events: []string{protocol.EventCoreStarted}, callLimit: 100 * time.Millisecond,
+		calls: []protocol.AttachFrame{hostCall("slow", protocol.HostStateGet, protocol.StateKey{Key: "k"})}}, fake)
+	r := waitResults(t, dir, 1)["slow"]
+	if r.Error == nil || r.Error.Code != llm.CodeUnavailable || !strings.Contains(r.Error.Message, "time limit") {
+		t.Fatalf("a call core never returned from: %+v, want unavailable once its time limit passed", r)
 	}
 }
