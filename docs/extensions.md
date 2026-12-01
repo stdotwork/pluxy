@@ -360,18 +360,20 @@ The phases, modes, fields and frames are in [protocol.md](protocol.md#hooks).
 A hook runs when core asks for an answer. A listener runs when something happens: core sends the
 program the events it publishes (a request ended, core read an account's quota, a setting changed),
 and the program can call core back to read accounts and quota, keep state of its own, and raise
-notifications. [`next/examples/quota-alerts`](../next/examples/quota-alerts) is a listener that
-warns when an account's limit is running low and when it is used up. This section walks through it.
+notifications. [`next/extensions/quota-alerts`](../next/extensions/quota-alerts), Quota alerts,
+which comes with pluxy, is a listener that warns when an account's limit is running low, when it is
+used up and when it is back, and shows the accounts running low on Home. This section walks through
+its listener part.
 
 ### The manifest
 
 ```json
 {
   "manifest_version": 2,
-  "id": "example/quota-alerts",
+  "id": "pluxy/quota-alerts",
   "version": "0.1.0",
   "title": "Quota alerts",
-  "summary": "Notifies you when an account's limit is running low or used up.",
+  "summary": "Tells you when an account's limit is running low, when it is used up, and when it is back.",
   "protocol": [0],
   "programs": {"linux/amd64": "quota-alerts", "darwin/arm64": "quota-alerts"},
   "permissions": ["quota.read", "notify"],
@@ -388,6 +390,9 @@ warns when an account's limit is running low and when it is used up. This sectio
   "contributes": {"events": ["quota.updated"]}
 }
 ```
+
+The package's own manifest also has a `notify_back` setting and a `home.card` piece, which
+[Add a piece](#add-a-piece) explains; they are left out here.
 
 - `contributes.events` lists the event types the program wants. `quota.updated` is sent each time
   core reads an account's quota. The types and the data of each are in
@@ -406,7 +411,7 @@ warns when an account's limit is running low and when it is used up. This sectio
 
 ```go
 err := sdk.Serve(sdk.Extension{
-	ID:        "example/quota-alerts",
+	ID:        "pluxy/quota-alerts",
 	Version:   "0.1.0",
 	Configure: a.configure,
 	Events:    a.event,
@@ -518,7 +523,7 @@ func TestConformance(t *testing.T) {
 Its `events` check sends the events and checks the program handles each; that it makes the calls
 in `Calls`; that it keeps running through a burst of more events than the SDK queues, an event of a
 type it did not list, and a `permission_denied` answer to every host call, and still handles the
-next event after each. The example's own tests use `conformance.Core` to start the real program,
+next event after each. The package's own tests use `conformance.Core` to start the real program,
 feed it readings and check the notifications it raises, across a restart.
 
 ## Make a routing package
