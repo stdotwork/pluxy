@@ -18,7 +18,7 @@ folder is named.
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
 | `next/protocol` | The extension protocol's frames, and secret redaction |
 | `next/sdk` | The Go SDK for writing an extension |
-| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`) and Secret guard (`secret-guard`), a package of rules with no program |
+| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, and Quota alerts (`quota-alerts`), a listener with a Home card |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
@@ -28,7 +28,7 @@ folder is named.
 | `next/conformance` | The extension conformance kit |
 | `next/corpus` | The differential test corpus ([design/corpus.md](design/corpus.md)) |
 | `next/e2e` | End-to-end tests that build and run core and extensions |
-| `next/examples` | Example extensions (`oauth`, `scripted`, `quota-alerts`) |
+| `next/examples` | Example extensions (`oauth`, `scripted`, `pieces`, `auto`, `weekly-pacing`) |
 | `next/ui` | The UI kit (`next/ui/kit`) and the web panel build (`next/ui/panel`) |
 | `next/app` | The desktop app: the UI kit in a Tauri 2 window, with Rust in `next/app/src-tauri` |
 | `next/app-tools` | A separate cargo workspace of native programs the desktop app runs on demand |
