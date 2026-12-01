@@ -227,8 +227,8 @@ func TestQuotaPiecesShowTheLastReadings(t *testing.T) {
 		{ID: "five_hour", Label: "5 hours", UsedPercent: num(30), ResetsAt: later},
 		{ID: "credits", Used: num(25), Limit: num(100), Unit: "credits"},
 		{ID: "weekly", Unlimited: true},
-	}}, time.Now())
-	r.core.state.NoteQuota("b", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", Label: "5 hours", UsedPercent: num(50), ResetsAt: soon}}}, time.Now())
+	}}, time.Now(), time.Now())
+	r.core.state.NoteQuota("b", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", Label: "5 hours", UsedPercent: num(50), ResetsAt: soon}}}, time.Now(), time.Now())
 
 	meters := corePieceData[protocol.Meters](t, readOnePiece(t, r.core, "acme/quota", "left", "account=a"))
 	want := []protocol.Meter{
