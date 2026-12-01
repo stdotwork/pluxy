@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -53,7 +54,7 @@ func models(context.Context, sdk.ModelsCall) (*protocol.ModelList, error) {
 }
 
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	s := script{Reply: []string{reply[:len(reply)/2], reply[len(reply)/2:]}}
+	s := script{Reply: strings.SplitAfterN(reply, " ", 2)}
 	if len(call.Account.Settings) > 0 {
 		if err := json.Unmarshal(call.Account.Settings, &s); err != nil {
 			return &llm.Error{Code: llm.CodeInvalidRequest, Message: "the account's settings are not a script: " + err.Error(), Scope: llm.ScopeCredential}
