@@ -194,12 +194,14 @@ func (r *commandRun) Next() (host.CommandEvent, bool) {
 		switch ev.Type {
 		case protocol.TypeCommandExit:
 			r.end(fmt.Sprintf("exit %d", ev.Code))
+			r.Close()
 		case llm.EventError:
 			if ev.Error.Code == llm.CodeCancelled {
 				r.end("cancelled")
 			} else {
 				r.end("failed with " + ev.Error.Code)
 			}
+			r.Close()
 		}
 	}
 	return ev, ok

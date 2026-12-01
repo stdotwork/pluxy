@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -262,5 +264,39 @@ func TestCommandRunPassesTheRequestOn(t *testing.T) {
 	want := management.CommandRunRequest{Package: "acme/tools", Command: "count", Args: []string{"--json", "5"}, TTY: true}
 	if core.got.Package != want.Package || core.got.Command != want.Command || strings.Join(core.got.Args, " ") != "--json 5" || !core.got.TTY || core.got.Stream {
 		t.Errorf("core got %+v, want %+v", core.got, want)
+	}
+}
+
+func TestAClientThatStopsReadingDoesNotHoldTheRun(t *testing.T) {
+	was := commandWriteWait
+	commandWriteWait = 200 * time.Millisecond
+	t.Cleanup(func() { commandWriteWait = was })
+	run := newFakeRun()
+	run.events = make(chan host.CommandEvent)
+	srv := commandServer(t, &fakeCore{run: run})
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	body := `{"command":"count","stream":true}`
+	if _, err := io.WriteString(conn, "POST /extensions/commands/run HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: "+
+		strconv.Itoa(len(body))+"\r\n\r\n"+body); err != nil {
+		t.Fatal(err)
+	}
+	chunk := strings.Repeat("x", protocol.MaxCommandText)
+	go func() {
+		for {
+			select {
+			case run.events <- host.CommandEvent{Type: protocol.TypeCommandOut, Text: chunk}:
+			case <-run.closed:
+				return
+			}
+		}
+	}()
+	select {
+	case <-run.closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run is still open while its client has stopped reading")
 	}
 }

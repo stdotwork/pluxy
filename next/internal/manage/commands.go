@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -42,22 +43,29 @@ func serveCommandRun(w http.ResponseWriter, r *http.Request, c Core) {
 	}
 	defer run.Close()
 	defer context.AfterFunc(r.Context(), run.Close)()
+	rc := http.NewResponseController(w)
+	defer rc.SetWriteDeadline(time.Time{})
 	if req.Stream {
-		streamCommand(w, run, req.Command)
+		streamCommand(w, rc, run, req.Command)
 		return
 	}
-	WriteJSON(w, http.StatusOK, bufferCommand(run, req.Command))
+	res := bufferCommand(run, req.Command)
+	_ = rc.SetWriteDeadline(time.Now().Add(commandWriteWait))
+	WriteJSON(w, http.StatusOK, res)
 }
 
-func streamCommand(w http.ResponseWriter, run CommandRun, name string) {
+var commandWriteWait = time.Minute
+
+func streamCommand(w http.ResponseWriter, rc *http.ResponseController, run CommandRun, name string) {
 	h := w.Header()
 	h.Set("Content-Type", "application/x-ndjson")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	rc := http.NewResponseController(w)
 	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
 	send := func(line management.CommandOutput) bool {
+		_ = rc.SetWriteDeadline(time.Now().Add(commandWriteWait))
 		return enc.Encode(line) == nil && rc.Flush() == nil
 	}
 	if !send(management.CommandOutput{Type: management.CommandStart, Package: run.Package(), Command: name}) {
