@@ -38,7 +38,7 @@ export interface ChartSeries {
 
 export interface ChartData {
   kind: "line" | "bar" | "area";
-  unit: string;
+  unit?: string;
   series: ChartSeries[];
 }
 

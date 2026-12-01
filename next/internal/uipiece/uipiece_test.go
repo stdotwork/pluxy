@@ -34,7 +34,7 @@ func TestCheckTakesEachSource(t *testing.T) {
 			d.ID, d.Slot, d.Shape, d.Source = "quota", SlotAccountDetail, protocol.ShapeMeters, SourceQuotaAccount
 		}),
 		decl(func(d *Decl) {
-			d.ID, d.Slot, d.Shape, d.Source = "pool", SlotTray, protocol.ShapeMeters, SourceQuotaPool
+			d.ID, d.Slot, d.Shape, d.Source = "pool", SlotUsageChart, protocol.ShapeMeters, SourceQuotaPool
 		}),
 		decl(func(d *Decl) { d.ID, d.RefreshSeconds = "slow", intp(MaxRefreshSeconds) }),
 	}

@@ -4,13 +4,17 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/packages"
 )
 
 func fakeModule(t *testing.T) string {
@@ -129,15 +133,49 @@ func TestPackSuggestsAPackageWhereItsPiecesGo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ix, _, err := packed(t, root)
+	_, out, err := packed(t, root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := ix.Packages["fake/guard"].Suggest, []string{"home.card", "usage.chart"}; !slices.Equal(got, want) {
-		t.Errorf("a package with pieces suggests %q, want %q", got, want)
+	indexPath := filepath.Join(out, "bundled", "index.json")
+	b, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got, want := ix.Packages["pluxy/codex"].Suggest, []string{"home.card", "usage.chart", "setup"}; !slices.Equal(got, want) {
-		t.Errorf("a pick with pieces suggests %q, want %q", got, want)
+	var raw struct {
+		Packages map[string]struct {
+			Suggest []string `json:"suggest"`
+			Slots   []string `json:"slots"`
+		} `json:"packages"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]struct{ suggest, slots []string }{
+		"fake/guard":  {nil, []string{"home.card", "usage.chart"}},
+		"pluxy/codex": {[]string{"setup"}, []string{"home.card", "usage.chart"}},
+	} {
+		if got := raw.Packages[id]; !slices.Equal(got.Suggest, want.suggest) || !slices.Equal(got.Slots, want.slots) {
+			t.Errorf("%s: suggest %q and slots %q, want %q and %q", id, got.Suggest, got.Slots, want.suggest, want.slots)
+		}
+	}
+	olderCoreWord := regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	for id, p := range raw.Packages {
+		for _, w := range p.Suggest {
+			if !olderCoreWord.MatchString(w) {
+				t.Errorf("%s: suggest holds %q, which a core before slots refuses, and with it the whole index", id, w)
+			}
+		}
+	}
+	ix, err := packages.ReadIndex(context.Background(), nil, packages.Registry{Name: "bundled", URL: indexPath}, packages.Verifier{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := ix.Packages["fake/guard"]; !p.Suggests("home.card") || !p.Suggests("usage.chart") || p.Suggests("extension.detail") || p.Suggests(packages.SuggestSetup) {
+		t.Errorf("core reads the packed fake/guard as %+v", p)
+	}
+	if p := ix.Packages["pluxy/codex"]; !p.Suggests("home.card") || !p.Suggests(packages.SuggestSetup) {
+		t.Errorf("core reads the packed pluxy/codex as %+v", p)
 	}
 }
 

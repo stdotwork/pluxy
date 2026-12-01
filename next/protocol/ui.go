@@ -2,10 +2,13 @@ package protocol
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -168,33 +171,32 @@ func (Chart) PieceShape() string       { return ShapeChart }
 func (Annotations) PieceShape() string { return ShapeAnnotations }
 
 // CheckPiece reports why data is not a piece of the shape, or nil when it is: a JSON object of
-// the shape's fields and no others, within the limits above, with known tones.
+// the shape's fields and no others, within the limits above, with known tones. A field is either
+// left out or of its type: null is refused anywhere. A stat needs value and label, and meters, a
+// list and annotations need items, which may be empty; each chart point is exactly [t, v].
 func CheckPiece(shape string, data json.RawMessage) error {
 	if len(data) > MaxPieceBytes {
 		return fmt.Errorf("the data is larger than %d KiB", MaxPieceBytes>>10)
 	}
 	switch shape {
 	case ShapeStat:
-		var has struct {
-			Value *float64 `json:"value"`
-		}
-		if json.Unmarshal(data, &has) == nil && has.Value == nil {
-			return errors.New("value must be set")
-		}
-		return decodePiece[Stat](data)
+		return decodePiece[Stat](data, "value")
 	case ShapeMeters:
-		return decodePiece[Meters](data)
+		return decodePiece[Meters](data, "items")
 	case ShapeList:
-		return decodePiece[List](data)
+		return decodePiece[List](data, "items")
 	case ShapeChart:
-		return decodePiece[Chart](data)
+		if err := decodePiece[Chart](data); err != nil {
+			return err
+		}
+		return checkPointPairs(data)
 	case ShapeAnnotations:
-		return decodePiece[Annotations](data)
+		return decodePiece[Annotations](data, "items")
 	}
 	return fmt.Errorf("%q is not a piece shape (%s)", shape, strings.Join(Shapes, ", "))
 }
 
-func decodePiece[T interface{ check() error }](data json.RawMessage) error {
+func decodePiece[T interface{ check() error }](data json.RawMessage, required ...string) error {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return errors.New("the data is not a JSON object")
@@ -208,7 +210,59 @@ func decodePiece[T interface{ check() error }](data json.RawMessage) error {
 	if dec.More() {
 		return errors.New("the data has more after its JSON object")
 	}
+	var fields map[string]any
+	if err := json.Unmarshal(trimmed, &fields); err != nil {
+		return fmt.Errorf("the data does not fit the shape: %w", err)
+	}
+	if at := nullAt(fields, ""); at != "" {
+		return fmt.Errorf("%s is null: leave a field out instead of setting it to null", at)
+	}
+	for _, name := range required {
+		if _, ok := fields[name]; !ok {
+			return fmt.Errorf("%s must be set", name)
+		}
+	}
 	return v.check()
+}
+
+func nullAt(v any, at string) string {
+	switch v := v.(type) {
+	case nil:
+		return cmp.Or(at, "the data")
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			if found := nullAt(v[k], strings.TrimPrefix(at+"."+k, ".")); found != "" {
+				return found
+			}
+		}
+	case []any:
+		for i, item := range v {
+			if found := nullAt(item, fmt.Sprintf("%s[%d]", at, i)); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
+}
+
+func checkPointPairs(data json.RawMessage) error {
+	var raw struct {
+		Series []struct {
+			Points []json.RawMessage `json:"points"`
+		} `json:"series"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("the data does not fit the shape: %w", err)
+	}
+	for i, s := range raw.Series {
+		for j, p := range s.Points {
+			var pair []json.RawMessage
+			if err := json.Unmarshal(p, &pair); err != nil || len(pair) != 2 {
+				return fmt.Errorf("series[%d].points[%d] must be two numbers, [t, v]", i, j)
+			}
+		}
+	}
+	return nil
 }
 
 func (s Stat) check() error {

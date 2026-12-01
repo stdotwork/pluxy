@@ -38,7 +38,10 @@ type Store struct {
 	saving  sync.Mutex
 	mu      sync.Mutex
 	counts  map[key]int64
+	changes uint64
+	saved   uint64
 	pending bool
+	failing bool
 	timer   *time.Timer
 	closed  bool
 }
@@ -95,15 +98,20 @@ func (s *Store) Add(pkg, counter string, n int64) {
 		return
 	}
 	s.counts[k] += n
-	s.scheduleLocked()
+	s.changedLocked()
 	s.mu.Unlock()
 	if s.changed != nil {
 		s.changed(pkg)
 	}
 }
 
+func (s *Store) changedLocked() {
+	s.changes++
+	s.scheduleLocked()
+}
+
 func (s *Store) scheduleLocked() {
-	if s.pending {
+	if s.pending || s.closed {
 		return
 	}
 	s.pending = true
@@ -140,8 +148,8 @@ func (s *Store) Remove(pkg string) {
 			removed = true
 		}
 	}
-	if removed && !s.closed {
-		s.scheduleLocked()
+	if removed {
+		s.changedLocked()
 	}
 }
 
@@ -155,8 +163,8 @@ func (s *Store) Retain(keep func(pkg string) bool) {
 			removed = true
 		}
 	}
-	if removed && !s.closed {
-		s.scheduleLocked()
+	if removed {
+		s.changedLocked()
 	}
 }
 
@@ -166,15 +174,13 @@ func (s *Store) Close() {
 	if s.timer != nil {
 		s.timer.Stop()
 	}
-	pending := s.pending
 	s.mu.Unlock()
-	if pending {
-		s.save()
-	}
+	s.save()
 }
 
 func (s *Store) flush() {
 	s.mu.Lock()
+	s.pending = false
 	closed := s.closed
 	s.mu.Unlock()
 	if !closed {
@@ -186,7 +192,11 @@ func (s *Store) save() {
 	s.saving.Lock()
 	defer s.saving.Unlock()
 	s.mu.Lock()
-	s.pending = false
+	if s.saved == s.changes {
+		s.mu.Unlock()
+		return
+	}
+	upTo := s.changes
 	oldest := s.oldestKept(s.now())
 	doc := fileDoc{V: fileVersion, Packages: map[string]map[string]map[string]int64{}}
 	for k, n := range s.counts {
@@ -211,9 +221,18 @@ func (s *Store) save() {
 	if err == nil {
 		err = private.WritePath(s.path, append(b, '\n'), private.WriteOptions{Mode: 0o600})
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err != nil {
-		log.Printf("error: daily counters: saving %s: %v", s.path, err)
+		if !s.failing {
+			log.Printf("error: daily counters: saving %s: %v; core tries again every %s", s.path, err, s.every)
+		}
+		s.failing = true
+		s.scheduleLocked()
+		return
 	}
+	s.failing = false
+	s.saved = max(s.saved, upTo)
 }
 
 func (s *Store) load() error {

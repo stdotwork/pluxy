@@ -105,6 +105,10 @@ func (c *Core) pieceParams(w http.ResponseWriter, s *snapshot, q url.Values, slo
 		}
 	}
 	params := protocol.PieceParams{Account: q.Get("account"), Request: q.Get("request")}
+	if params.Request != "" && !server.IsTraceID(params.Request) {
+		manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request must be a request's trace ID, such as 20261202093000-0123456789abcdef")
+		return protocol.PieceParams{}, false
+	}
 	if params.Account != "" {
 		if _, ok := c.account(s, params.Account); !ok {
 			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", params.Account))

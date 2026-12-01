@@ -3,6 +3,8 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -84,6 +86,34 @@ func TestCheckPieceRefusals(t *testing.T) {
 				t.Fatalf("CheckPiece(%s) = %v, want an error containing %q", tc.shape, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestCheckPieceAgreesWithTheSharedCases(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "pieces.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name  string          `json:"name"`
+		Shape string          `json:"shape"`
+		Data  json.RawMessage `json:"data"`
+		OK    bool            `json:"ok"`
+	}
+	if err := json.Unmarshal(b, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("testdata/pieces.json holds no cases")
+	}
+	for _, tc := range cases {
+		err := CheckPiece(tc.Shape, tc.Data)
+		switch {
+		case tc.OK && err != nil:
+			t.Errorf("%s: CheckPiece(%s, %s) = %v, want it taken", tc.Name, tc.Shape, tc.Data, err)
+		case !tc.OK && err == nil:
+			t.Errorf("%s: CheckPiece(%s, %s) took it, want it refused", tc.Name, tc.Shape, tc.Data)
+		}
 	}
 }
 

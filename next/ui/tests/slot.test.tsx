@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import type { ComponentChildren } from "preact";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { api, type Piece, type SlotReply, type SlotSuggestion } from "../kit/api";
 import { Toasts } from "../kit/base/toasts";
@@ -49,7 +51,7 @@ const guard: SlotSuggestion = {
   permissions: [],
 };
 
-function world(replies: SlotReply[], prefs = new Map<string, string>()) {
+function world(replies: (SlotReply | "fails")[], prefs = new Map<string, string>()) {
   const calls: Call[] = [];
   let read = 0;
   const stream: { on?: (e: CoreEvent) => void } = {};
@@ -59,6 +61,8 @@ function world(replies: SlotReply[], prefs = new Map<string, string>()) {
       if (method === "GET" && path.startsWith("/pieces?")) {
         const r = replies[Math.min(read, replies.length - 1)];
         read++;
+        if (r === "fails")
+          return { status: 500, error: { code: "internal", message: "core failed" } } as Reply<T>;
         return { status: 200, body: r } as Reply<T>;
       }
       if (method === "POST" && path === "/packages") return { status: 201, body: {} } as Reply<T>;
@@ -94,12 +98,10 @@ function world(replies: SlotReply[], prefs = new Map<string, string>()) {
     },
     events: createEventHub(host),
   } as Kit;
-  const mount = async () => {
-    const m = await mountIn(
-      <KitContext.Provider value={kit}>
-        <Slot slot="home.card" title="From extensions" offerTitle="Add to Home" />
-      </KitContext.Provider>,
-    );
+  const mount = async (
+    tree: ComponentChildren = <Slot slot="home.card" title="From extensions" offerTitle="Add to Home" />,
+  ) => {
+    const m = await mountIn(<KitContext.Provider value={kit}>{tree}</KitContext.Provider>);
     unmounts.push(m.unmount);
     return m;
   };
@@ -330,4 +332,23 @@ test("hiding suggestions keeps the pieces and drops the greyed cards", async () 
   await settle();
   expect(parts(m.root, "slot-suggestion")).toHaveLength(1);
   expect(w.prefs.has("extension-suggestions")).toBe(false);
+});
+
+test("a slot never shows the pieces read for the place it showed before, even when the new read fails", async () => {
+  const w = world([
+    { slot: "extension.detail", pieces: [piece({ package: "acme/a", title: "From A" })] },
+    "fails",
+  ]);
+  let pick: (pkg: string) => void = () => {};
+  function Detail() {
+    const [pkg, setPkg] = useState("acme/a");
+    pick = setPkg;
+    return <Slot slot="extension.detail" context={{ package: pkg }} suggest={false} />;
+  }
+  const m = await w.mount(<Detail />);
+  expect(m.text()).toContain("From A");
+  await act(async () => pick("acme/b"));
+  await settle();
+  expect(w.calls.at(-1)?.path).toBe("/pieces?slot=extension.detail&package=acme%2Fb");
+  expect(m.text()).not.toContain("From A");
 });

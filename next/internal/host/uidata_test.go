@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -70,6 +71,8 @@ func piecesConn(conn net.Conn) {
 	}
 	asked, _ := os.OpenFile("uidata.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	defer asked.Close()
+	sent, _ := os.OpenFile("frames.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	defer sent.Close()
 	frames := protocol.NewFrameReader(conn)
 	for {
 		var f protocol.AttachFrame
@@ -80,6 +83,12 @@ func piecesConn(conn net.Conn) {
 			continue
 		}
 		fmt.Fprintln(asked, f.Piece)
+		if b, err := json.Marshal(f); err == nil {
+			fmt.Fprintf(sent, "%s\n", b)
+		}
+		result := func(raw string) {
+			write(protocol.AttachFrame{Type: protocol.TypeUIDataResult, ID: f.ID, Result: json.RawMessage(raw)})
+		}
 		var params protocol.PieceParams
 		_ = json.Unmarshal(f.Params, &params)
 		switch f.Piece {
@@ -90,7 +99,20 @@ func piecesConn(conn net.Conn) {
 		case "fail":
 			write(protocol.AttachFrame{Type: protocol.TypeUIDataResult, ID: f.ID, Error: &llm.Error{Code: llm.CodeUpstream, Message: "upstream refused key " + listenSecret}})
 		case "garbled":
-			write(protocol.AttachFrame{Type: protocol.TypeUIDataResult, ID: f.ID, Result: json.RawMessage(`[1]`)})
+			result(`[1]`)
+		case "null":
+			result(`null`)
+		case "noshape":
+			result(`{"data":{"value":1,"label":"x"}}`)
+		case "nodata":
+			result(`{"shape":"stat"}`)
+		case "extra":
+			result(`{"shape":"stat","data":{"value":1,"label":"x"},"note":"more"}`)
+		case "unanswered":
+			write(protocol.AttachFrame{Type: protocol.TypeUIDataResult, ID: f.ID})
+		case "longfail":
+			write(protocol.AttachFrame{Type: protocol.TypeUIDataResult, ID: f.ID, Error: &llm.Error{Code: llm.CodeUpstream,
+				Message: strings.Repeat("a", 290) + listenSecret + strings.Repeat("b", 5000)}})
 		case "twice":
 			answer := stat(f.ID, `{"value":2,"label":"twice"}`)
 			write(answer)
@@ -132,12 +154,12 @@ func preparePieces(t *testing.T, s piecesSetup) (*Managed, string, error) {
 		t.Fatal(err)
 	}
 	var pieces []any
-	for _, id := range []string{"leak", "fail", "garbled", "twice", "slow", "silent"} {
+	for _, id := range []string{"leak", "fail", "garbled", "null", "noshape", "nodata", "extra", "unanswered", "longfail", "twice", "slow", "silent"} {
 		pieces = append(pieces, map[string]any{"slot": "home.card", "id": id, "title": id, "shape": "stat"})
 	}
 	pieces = append(pieces,
 		map[string]any{"slot": "account.detail", "id": "stat", "title": "Stat", "shape": "stat", "source": "program"},
-		map[string]any{"slot": "tray", "id": "pool", "title": "Pool", "shape": "meters", "source": "quota.pool"})
+		map[string]any{"slot": "usage.chart", "id": "pool", "title": "Pool", "shape": "meters", "source": "quota.pool"})
 	m := map[string]any{"manifest_version": 2, "id": "hosttest/" + s.mode, "version": "0.0.0", "title": "Pieces", "summary": "Gives pieces.",
 		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"},
 		"contributes": map[string]any{"pieces": pieces}}
@@ -196,6 +218,101 @@ func TestUIDataReturnsTheProgramsAnswer(t *testing.T) {
 	}
 	if _, e := uiData(g, "garbled", protocol.PieceParams{}); e == nil || e.Code != llm.CodeExtensionProtocol {
 		t.Errorf("a result that is not a piece reply: %+v; want extension_protocol", e)
+	}
+}
+
+func TestUIDataTakesOnlyAResultOfShapeAndData(t *testing.T) {
+	g, _ := startPieces(t, piecesSetup{mode: "pieces"})
+	for _, piece := range []string{"null", "noshape", "nodata", "extra", "unanswered"} {
+		if reply, e := uiData(g, piece, protocol.PieceParams{}); e == nil || e.Code != llm.CodeExtensionProtocol {
+			t.Errorf("%s: %+v, %+v; want extension_protocol", piece, reply, e)
+		}
+	}
+}
+
+func TestUIDataCutsAndRedactsTheProgramsErrorMessage(t *testing.T) {
+	g, _ := startPieces(t, piecesSetup{mode: "pieces"})
+	_, e := uiData(g, "longfail", protocol.PieceParams{})
+	if e == nil || e.Code != llm.CodeUpstream {
+		t.Fatalf("longfail: %+v; want the program's upstream error", e)
+	}
+	if n := utf8.RuneCountInString(e.Message); n > protocol.MaxPieceDetail {
+		t.Errorf("the message is %d characters, want at most %d", n, protocol.MaxPieceDetail)
+	}
+	if strings.Contains(e.Message, listenSecret[:8]) || !strings.HasPrefix(e.Message, strings.Repeat("a", 290)) {
+		t.Errorf("the message %q; want its start kept and no piece of the secret", e.Message)
+	}
+}
+
+func TestUIDataSendsParamsOnlyWhenTheSlotHasThem(t *testing.T) {
+	g, dir := startPieces(t, piecesSetup{mode: "pieces"})
+	if _, e := uiData(g, "stat", protocol.PieceParams{Account: "alpha"}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := uiData(g, "leak", protocol.PieceParams{}); e != nil {
+		t.Fatal(e)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "frames.log"))
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	want := []string{`{"params":{"account":"alpha"},"piece":"stat","type":"ui.data"}`, `{"piece":"leak","type":"ui.data"}`}
+	if len(lines) != len(want) {
+		t.Fatalf("the program got %d frames, want %d:\n%s", len(lines), len(want), b)
+	}
+	for i, line := range lines {
+		var f map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(line), &f); err != nil {
+			t.Fatal(err)
+		}
+		if len(f["id"]) <= 2 {
+			t.Errorf("frame %s has no id", line)
+		}
+		delete(f, "id")
+		if got, _ := json.Marshal(f); string(got) != want[i] {
+			t.Errorf("frame %d = %s, want %s with an id", i, got, want[i])
+		}
+	}
+}
+
+func TestAUIDataCallThatEndedWhileTheQueueWasFullSendsNothingLate(t *testing.T) {
+	g, dir := startPieces(t, piecesSetup{mode: "pieces", limit: 100 * time.Millisecond})
+	if _, e := uiData(g, "stat", protocol.PieceParams{}); e != nil {
+		t.Fatal(e)
+	}
+	g.mu.Lock()
+	a := g.ext.attach
+	g.mu.Unlock()
+	a.mu.Lock()
+	for range maxQueuedFrames {
+		a.enqueue(protocol.AttachFrame{Type: "test.filler"})
+	}
+	a.mu.Unlock()
+	if _, e := uiData(g, "leak", protocol.PieceParams{}); e == nil || e.Code != llm.CodeUnavailable {
+		t.Fatalf("a call whose frame could not be queued: %+v; want unavailable", e)
+	}
+	a.mu.Lock()
+	a.queue, a.queued = nil, 0
+	a.room.Broadcast()
+	a.mu.Unlock()
+	if _, e := uiData(g, "stat", protocol.PieceParams{}); e != nil {
+		t.Fatal(e)
+	}
+	if asked := askedPieces(dir); len(asked) != 2 || asked[0] != "stat" || asked[1] != "stat" {
+		t.Errorf("the program was asked for %v, want only the two stat calls: the ended call's frame went out late", asked)
+	}
+}
+
+func TestUIDataPastTheCallersDeadlineIsUnavailable(t *testing.T) {
+	g, _ := startPieces(t, piecesSetup{mode: "pieces"})
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, e := g.UIData(ctx, "silent", protocol.PieceParams{})
+	if e == nil || e.Code != llm.CodeUnavailable {
+		t.Fatalf("a piece the program never answers, past the caller's deadline: %+v; want unavailable", e)
+	}
+	ctx, cancel = context.WithCancel(context.Background())
+	cancel()
+	if _, e := g.UIData(ctx, "silent", protocol.PieceParams{}); e == nil || e.Code != llm.CodeCancelled {
+		t.Errorf("a cancelled call: %+v; want cancelled", e)
 	}
 }
 

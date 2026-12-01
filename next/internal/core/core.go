@@ -161,11 +161,12 @@ type Core struct {
 	views        packageViews
 	accountViews accountViews
 
-	counts     *daycount.Store
-	pieces     *pieceCache
-	pieceData  pieceData
-	pieceViews pieceViews
-	suggest    suggestCache
+	counts       *daycount.Store
+	pieces       *pieceCache
+	pieceData    pieceData
+	pieceTimeout time.Duration
+	pieceViews   pieceViews
+	suggest      suggestCache
 }
 
 func Start(opts Options) (*Core, error) {

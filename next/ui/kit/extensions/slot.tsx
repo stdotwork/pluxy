@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { Piece, PieceContext, SlotReply, SlotSuggestion } from "../api/pieces";
 import { Button, Dialog } from "../base";
+import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { strings } from "../strings";
 import { useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -195,10 +196,20 @@ function OfflineOffer(props: { suggestion: Suggestion }) {
   );
 }
 
+interface KeyedReply {
+  key: string;
+  reply: SlotReply;
+}
+
 export function useSlot(slot: SlotId, context: PieceContext = {}) {
   const { api } = useKit();
   const key = `${slot}|${context.account ?? ""}|${context.request ?? ""}|${context.package ?? ""}`;
-  const loaded = useLoad(() => api.slot(slot, context));
+  const keyed = useLoad(async (): Promise<Reply<KeyedReply>> => {
+    const r = await api.slot(slot, context);
+    return { ...r, body: r.body && { key, reply: r.body } };
+  });
+  const data = keyed.data?.key === key ? keyed.data.reply : undefined;
+  const loaded = { ...keyed, data };
   const loadedKey = useRef(key);
   const { reload } = loaded;
   useEffect(() => {
@@ -208,7 +219,8 @@ export function useSlot(slot: SlotId, context: PieceContext = {}) {
   }, [key, reload]);
   const followed = useCoreEvents(["pieces.changed"], (signal) => {
     if (signal.kind === "resync") return loaded.reload();
-    const slots = (signal.event.data as { slots?: unknown } | undefined)?.slots;
+    const data: unknown = signal.event.data;
+    const slots = typeof data === "object" && data !== null && "slots" in data ? data.slots : undefined;
     if (Array.isArray(slots) && slots.includes(slot)) loaded.reload();
   });
   const pieces = loaded.data?.pieces ?? [];

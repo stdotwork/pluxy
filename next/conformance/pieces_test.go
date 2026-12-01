@@ -61,7 +61,7 @@ func startFakePieces(t *testing.T, flaw string) (*kit, *host.Extension) {
 		"protocol":[0],"programs":{%q:"ext.sh"},"contributes":{"pieces":[
 		{"slot":"home.card","id":"today","title":"Today","shape":"stat"},
 		{"slot":"account.detail","id":"account","title":"Account","shape":"meters","source":"program"},
-		{"slot":"tray","id":"pool","title":"Pool","shape":"meters","source":"quota.pool"}]}}`, runtime.GOOS+"/"+runtime.GOARCH)
+		{"slot":"usage.chart","id":"pool","title":"Pool","shape":"meters","source":"quota.pool"}]}}`, runtime.GOOS+"/"+runtime.GOARCH)
 	mpath := filepath.Join(dir, host.ManifestFile)
 	if err := os.WriteFile(mpath, []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)

@@ -22,10 +22,9 @@ const (
 	SlotRequestDetail   = "request.detail"
 	SlotExtensionDetail = "extension.detail"
 	SlotToolsConnection = "tools.connection"
-	SlotTray            = "tray"
 )
 
-var Slots = []string{SlotHomeCard, SlotAccountDetail, SlotUsageChart, SlotRequestDetail, SlotExtensionDetail, SlotToolsConnection, SlotTray}
+var Slots = []string{SlotHomeCard, SlotAccountDetail, SlotUsageChart, SlotRequestDetail, SlotExtensionDetail, SlotToolsConnection}
 
 const SlotRoutingStrategy = "routing.strategy"
 

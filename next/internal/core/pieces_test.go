@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/packages"
@@ -34,6 +35,7 @@ const (
 		{"slot": "account.detail", "id": "left", "title": "Quota left", "shape": "meters", "source": "quota.account"},
 		{"slot": "home.card", "id": "pool", "title": "Pooled quota", "shape": "meters", "source": "quota.pool"}]}}`
 	livePackage = "coretest/pieces"
+	silentPiece = "silent"
 )
 
 func packageFolder(t *testing.T, manifest string) string {
@@ -105,7 +107,8 @@ func TestPiecesRouteRefusesQueriesItCannotAnswer(t *testing.T) {
 		{"/pieces?slot=", 400, "invalid_request"},
 		{"/pieces?slot=home.cards", 400, "invalid_request"},
 		{"/pieces?slot=home.card&color=red", 400, "invalid_request"},
-		{"/pieces?slot=home.card&slot=tray", 400, "invalid_request"},
+		{"/pieces?slot=home.card&slot=usage.chart", 400, "invalid_request"},
+		{"/pieces?slot=tray", 400, "invalid_request"},
 		{"/pieces?slot=home.card&account=a", 400, "invalid_request"},
 		{"/pieces?slot=home.card&request=r-1", 400, "invalid_request"},
 		{"/pieces?slot=account.detail", 400, "invalid_request"},
@@ -114,9 +117,12 @@ func TestPiecesRouteRefusesQueriesItCannotAnswer(t *testing.T) {
 		{"/pieces?slot=home.card&package=acme", 400, "invalid_request"},
 		{"/pieces?slot=account.detail&account=nobody", 404, "not_found"},
 		{"/pieces?slot=account.detail&account=a", 200, ""},
-		{"/pieces?slot=request.detail&request=r-1", 200, ""},
+		{"/pieces?slot=request.detail&request=r-1", 400, "invalid_request"},
+		{"/pieces?slot=request.detail&request=20261202093000-0123456789abcdef", 200, ""},
+		{"/pieces?slot=request.detail&request=20261202093000-0123456789abcdef0", 400, "invalid_request"},
+		{"/pieces?slot=request.detail&request=" + strings.Repeat("a", 4096), 400, "invalid_request"},
 		{"/pieces?slot=routing.strategy", 200, ""},
-		{"/pieces?slot=tray&package=acme/none", 200, ""},
+		{"/pieces?slot=usage.chart&package=acme/none", 200, ""},
 		{"/extensions/acme/none/pieces/left?account=a", 404, "not_found"},
 		{"/extensions/acme/quota/pieces/nope", 404, "not_found"},
 		{"/extensions/acme/quota/pieces/left", 400, "invalid_request"},
@@ -463,6 +469,40 @@ func TestAProgramPieceCarriesTheErrorOfItsProgram(t *testing.T) {
 	p := readOnePiece(t, c.Core, livePackage, "live", "")
 	if p.Error == nil || p.Error.Code != llm.CodeNotFound || !strings.Contains(p.Error.Message, `no piece "live"`) || p.Data != nil || p.Bad != "" {
 		t.Errorf("the piece = %+v, error %+v, want the error ui.data gave", p, p.Error)
+	}
+}
+
+func TestAProgramPieceShowsNoUnknownShapeAndCutsLongReasons(t *testing.T) {
+	c, f, _ := startLivePieces(t)
+	f.answer("shape", func() (protocol.PieceReply, *llm.Error) {
+		return protocol.PieceReply{Shape: "<b>table</b>", Data: json.RawMessage(`{}`)}, nil
+	})
+	f.answer("broken", func() (protocol.PieceReply, *llm.Error) {
+		return protocol.PieceReply{Shape: "stat", Data: json.RawMessage(`{"value":1,"label":"x","` + strings.Repeat("k", 2000) + `":1}`)}, nil
+	})
+	f.answer("flaky", func() (protocol.PieceReply, *llm.Error) {
+		return protocol.PieceReply{}, &llm.Error{Code: llm.CodeUpstream, Message: strings.Repeat("m", 2000)}
+	})
+	if p := readOnePiece(t, c.Core, livePackage, "shape", ""); !strings.Contains(p.Bad, "an unknown shape") || strings.Contains(p.Bad, "table") {
+		t.Errorf("a piece that answered in a shape that is none: bad %q, want it called an unknown shape and not repeated", p.Bad)
+	}
+	if p := readOnePiece(t, c.Core, livePackage, "broken", ""); p.Bad == "" || utf8.RuneCountInString(p.Bad) > protocol.MaxPieceDetail {
+		t.Errorf("a long reason for bad data is %d characters, want 1 to %d", utf8.RuneCountInString(p.Bad), protocol.MaxPieceDetail)
+	}
+	if p := readOnePiece(t, c.Core, livePackage, "flaky", ""); p.Error == nil || utf8.RuneCountInString(p.Error.Message) > protocol.MaxPieceDetail {
+		t.Errorf("a program's long error is %+v, want it cut to %d characters", p.Error, protocol.MaxPieceDetail)
+	}
+}
+
+func TestASilentProgramPieceIsUnavailable(t *testing.T) {
+	path, _ := hostCoreConfig(t)
+	c := startHostCore(t, path)
+	c.pieceTimeout = 300 * time.Millisecond
+	installProgram(t, c.Core, programPackageWith(t, map[string]any{"id": livePackage, "title": "Live pieces", "summary": "Serves pieces.",
+		"contributes": map[string]any{"pieces": []any{map[string]any{"slot": "home.card", "id": silentPiece, "title": "Silent", "shape": "stat"}}}}))
+	p := readOnePiece(t, c.Core, livePackage, silentPiece, "")
+	if p.Error == nil || p.Error.Code != llm.CodeUnavailable || p.Data != nil {
+		t.Errorf("a piece whose program never answers = %+v, error %+v; want unavailable", p, p.Error)
 	}
 }
 
