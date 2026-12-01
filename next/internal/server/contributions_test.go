@@ -111,7 +111,7 @@ func contributionsHandler(t *testing.T, step *editStep) (http.Handler, *seenRequ
 func loggedText(t *testing.T, dir string) string {
 	t.Helper()
 	var all strings.Builder
-	files, _ := filepath.Glob(filepath.Join(dir, "[^.]*"))
+	files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -258,7 +258,7 @@ func TestAWebSocketTurnCarriesTheEditedBody(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		files, _ := filepath.Glob(filepath.Join(logs, "[^.]*"))
+		files, _ := filepath.Glob(filepath.Join(logs, "*.log"))
 		if len(files) > 0 || time.Now().After(deadline) {
 			break
 		}
