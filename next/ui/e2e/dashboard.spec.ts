@@ -4,29 +4,38 @@ import { goTo, nav, openPanel, signIn, useCore } from "./support";
 const verdict = (page: Page, name: string | RegExp) =>
   page.getByRole("heading", { level: 2, name, exact: typeof name === "string" });
 
+const quota = (page: Page) => page.locator('[data-part="home-quota"]');
+const views = (page: Page) => page.getByRole("group", { name: "Show quota" });
+const week = (page: Page) => page.locator('[data-part="home-activity"]');
+
 test.describe("a new install", () => {
   const core = useCore({ firstRun: true });
 
-  test("says there are no accounts and offers the next step, with no chart", async ({ page }) => {
+  test("asks which account to use and offers the next step, with no quota or week", async ({ page }) => {
     await openPanel(page, core, "/panel/#/status");
     await signIn(page, core);
     await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "pluxy has no accounts yet." })).toBeVisible();
+    await expect(page.getByText("Which AI account should pluxy use?")).toBeVisible();
     await expect(
       page.getByText(
-        "Add the account you use for Claude, ChatGPT, Gemini or another service, and your coding tools can use it through pluxy.",
+        "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Home shows what is left.",
       ),
     ).toBeVisible();
-    await expect(page.getByRole("link", { name: "Add an account", exact: true })).toHaveAttribute(
-      "href",
-      "#/add-account",
-    );
     await expect(page.getByRole("link", { name: "Guided setup", exact: true })).toHaveAttribute(
       "href",
       "#/setup",
     );
-    await expect(page.locator('[data-part="days"]')).toHaveCount(0);
-    await expect(page.locator('[data-part="account-row"]')).toHaveCount(0);
+    const kinds = page.getByRole("list", { name: "pluxy has no accounts yet." });
+    await expect(kinds.getByRole("link", { name: "More", exact: true })).toHaveAttribute(
+      "href",
+      "#/extensions",
+    );
+    for (const kind of ["Claude", "ChatGPT (Codex)", "Gemini"])
+      await expect(kinds.getByRole("link", { name: kind, exact: true })).toHaveAttribute("href", "#/setup");
+    await expect(quota(page)).toHaveCount(0);
+    await expect(week(page)).toHaveCount(0);
+    await expect(views(page)).toHaveCount(0);
+    await expect(page.locator('[data-part="home-status"]')).toHaveCount(0);
     await expect(page.getByText("Address for tools")).toHaveCount(0);
     await expect(page.getByText("0 requests")).toHaveCount(0);
   });
@@ -45,15 +54,18 @@ test.describe("a new install", () => {
     });
     await openPanel(page, core, "/panel/#/status");
     await signIn(page, core);
-    await expect(page.getByText("Found: Claude Code, Codex.", { exact: true })).toBeVisible();
-    await expect(page.getByText("Next: connect a coding tool.")).toHaveCount(0);
+    await expect(
+      page.getByText("Found on this computer: Claude Code, Codex. Setup can connect them to pluxy.", {
+        exact: true,
+      }),
+    ).toBeVisible();
   });
 
   test("the new-install screen fits a small window", async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 480 });
     await openPanel(page, core, "/panel/#/status");
     await signIn(page, core);
-    await expect(page.getByRole("link", { name: "Add an account", exact: true })).toBeInViewport();
+    await expect(page.getByRole("link", { name: "Guided setup", exact: true })).toBeInViewport();
     const main = page.locator('[data-part="main"]');
     expect(await main.evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true);
   });
@@ -126,77 +138,145 @@ test.describe("a core with accounts and requests", () => {
     });
   }
 
-  test("shows the verdict, the accounts by provider with limits, a pool per provider, 7 bars and 10 latest rows, and All requests opens Requests", async ({
+  test("shows the status line, the quota by provider with when it comes back, and the week", async ({
     page,
   }) => {
     await withLimits(page);
     await openPanel(page, core, "/panel/#/status");
     await signIn(page, core);
     await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
+    const status = page.locator('[data-part="home-status"]');
+    await expect(status).toHaveAttribute("data-verdict", "serving");
     await expect(verdict(page, "Everything is serving.")).toBeVisible();
-    await expect(page.locator(".home-counts")).toHaveText(
-      /^\d+ serving · 14 requests in 7 days, 78\.5% succeeded$/,
-    );
-
-    const alpha = page.locator(".home-group").and(page.getByRole("region", { name: "Alpha", exact: true }));
-    await expect(alpha.getByRole("link", { name: "Test account", exact: true })).toBeVisible();
-    const pool = page.locator('[data-part="pool-card"][data-provider="alpha"]');
-    await expect(pool.locator(".pool-window")).toHaveText("5-hour");
-    await expect(pool.locator(".pool-window")).toHaveAttribute("title", "5-hour limit");
-    await expect(pool).toContainText(/\d+ of \d+ serving/);
-    const limits = alpha
-      .locator('[data-part="account-row"]')
-      .filter({ has: page.getByRole("link", { name: "Test account", exact: true }) })
-      .locator('[data-part="limits"]');
-    await expect(limits).toContainText("5h");
-    await expect(limits).toContainText("58% left");
-    await expect(limits).toContainText("wk");
-    await expect(limits).toContainText("93% left");
+    await expect(status.getByText(/^\d+ serving · last request /)).toBeVisible();
     await expect(page.getByRole("button", { name: "Reload config" })).toHaveCount(0);
 
-    const days = page.locator('[data-part="days"]');
-    await expect(days).toHaveAttribute("aria-label", "14 requests in the last 7 days, 3 failed");
-    await expect(days.locator(".day")).toHaveCount(7);
-    await expect(days.locator(".day-name").last()).toHaveText("Today");
-    await expect(days.locator(".days-top")).toHaveText("14");
-    await days.locator(".day").last().hover();
-    await expect(page.locator(".days-readout")).toHaveText(/^\w{3} \d{1,2} \w{3}: 14 requests, 3 failed$/);
-
-    await expect(page.getByText("All 3 failed requests asked for server-error.")).toBeVisible();
-    await expect(page.getByRole("link", { name: "See them", exact: true })).toHaveAttribute(
+    await expect(views(page).getByRole("radio", { name: "By provider", exact: true })).toBeChecked();
+    await expect(quota(page)).toHaveAttribute("data-view", "provider");
+    const alpha = quota(page).getByRole("region", { name: "Alpha", exact: true });
+    await expect(alpha).toContainText(/\d+ of \d+ serving/);
+    const fiveHour = alpha.locator('[data-part="window-meter"]').filter({ hasText: "5-hour" });
+    await expect(fiveHour).toContainText("58%");
+    await expect(fiveHour).toContainText("left");
+    const weekly = alpha.locator('[data-part="window-meter"]').filter({ hasText: "Weekly" });
+    await expect(weekly).toContainText("93%");
+    await expect(quota(page).getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute(
       "href",
-      "#/activity?failed=1&model=server-error",
+      "#/accounts",
     );
 
-    const rows = page.locator('[data-part="request-row"]');
-    await expect(rows).toHaveCount(10);
-    for (const href of await rows.evaluateAll((els) => els.map((e) => e.getAttribute("href"))))
-      expect(href).toMatch(/^#\/activity\?trace=/);
-
-    await expect(page.getByRole("main").getByRole("link", { name: "Usage", exact: true })).toHaveAttribute(
-      "href",
-      "#/activity/usage",
-    );
-    await page.getByRole("link", { name: "All requests", exact: true }).click();
-    await expect(nav(page).getByRole("link", { name: "Requests", exact: true })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(await page.evaluate(() => location.hash)).toBe("#/requests");
+    await expect(page.locator('[data-part="connection-card"]')).toHaveCount(0);
+    await expect(page.getByText("Point a tool at pluxy")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Latest requests" })).toHaveCount(0);
+    await expect(page.locator('[data-part="days"]')).toHaveCount(0);
+    await expect(page.locator('[data-part="request-row"]')).toHaveCount(0);
   });
 
-  test("a latest request is a link that opens Requests", async ({ page }) => {
+  test("the quota shows by provider, by account or by time, and the choice stays after a reload", async ({
+    page,
+  }) => {
+    await withLimits(page);
     await openPanel(page, core, "/panel/#/status");
     await signIn(page, core);
-    const first = page.locator('[data-part="request-row"]').first();
-    await expect(first).toBeVisible();
-    await first.focus();
-    await page.keyboard.press("Enter");
+    await expect(quota(page)).toHaveAttribute("data-view", "provider");
+
+    await views(page).getByRole("radio", { name: "By account", exact: true }).check();
+    await expect(quota(page)).toHaveAttribute("data-view", "account");
+    const card = quota(page)
+      .locator('[data-part="home-account"]')
+      .filter({ has: page.locator('a[href="#/accounts/dash-a"]') });
+    await expect(card).toContainText("5-hour");
+    await expect(card).toContainText("58%");
+    await expect(card).toContainText("Weekly");
+    await expect(card).toContainText("93%");
+
+    await views(page).getByRole("radio", { name: "By time", exact: true }).check();
+    await expect(quota(page)).toHaveAttribute("data-view", "time");
+    await expect(quota(page).getByText("5-hour limit resets").first()).toBeVisible();
+    await expect(quota(page).getByText("Alpha", { exact: true }).first()).toBeVisible();
+    await expect(quota(page).getByText("58% left").first()).toBeVisible();
+
+    await page.reload();
+    await expect(quota(page)).toHaveAttribute("data-view", "time");
+    await expect(views(page).getByRole("radio", { name: "By time", exact: true })).toBeChecked();
+    await expect(quota(page).getByText("5-hour limit resets").first()).toBeVisible();
+
+    await views(page).getByRole("radio", { name: "By provider", exact: true }).check();
+    await page.reload();
+    await expect(quota(page)).toHaveAttribute("data-view", "provider");
+  });
+
+  test("the week shows requests, what went through, what each tool and account used, and why requests failed", async ({
+    page,
+  }) => {
+    await openPanel(page, core, "/panel/#/status");
+    await signIn(page, core);
+    const card = week(page);
+    await expect(card.getByRole("heading", { level: 2, name: "Last 7 days", exact: true })).toBeVisible();
+    await expect(card.locator("dl").locator("div").filter({ hasText: "requests" })).toContainText("14");
+    await expect(card.locator("dl").locator("div").filter({ hasText: "went through" })).toContainText(
+      "78.5%",
+    );
+    await expect(card.getByRole("link", { name: "Usage", exact: true })).toHaveAttribute("href", "#/usage");
+
+    const tools = card.getByRole("region", { name: "Tools", exact: true });
+    await expect(tools).toContainText(
+      "pluxy tells your tools apart when each one is connected from Tools, with a key of its own.",
+    );
+    await expect(tools.getByRole("link", { name: "Tools", exact: true })).toHaveAttribute("href", "#/tools");
+
+    const accounts = card.getByRole("region", { name: "Accounts", exact: true });
+    await expect(accounts.getByRole("link").first()).toHaveAttribute("href", /^#\/(accounts|requests)/);
+
+    const why = card.getByRole("region", { name: "Why requests failed", exact: true });
+    const failure = why.getByRole("link", { name: /server-error/ });
+    await expect(failure).toContainText("3×");
+    await expect(failure).toContainText("Provider error");
+    await expect(failure).toHaveAttribute("href", "#/requests?failed=1&model=server-error");
+    await expect(why.getByRole("link", { name: "All 3 failed requests", exact: true })).toHaveAttribute(
+      "href",
+      "#/requests?failed=1",
+    );
+    await failure.click();
     await expect(nav(page).getByRole("link", { name: "Requests", exact: true })).toHaveAttribute(
       "aria-current",
       "page",
     );
-    expect(await page.evaluate(() => location.hash)).toMatch(/^#\/requests\?trace=/);
+    expect(await page.evaluate(() => location.hash)).toMatch(
+      /^#\/requests\?(?=.*failed=1)(?=.*model=server-error)/,
+    );
+  });
+
+  test("an account that needs you shows in the band with its fix", async ({ page }) => {
+    await page.route("**/v0/management/accounts", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const reply = await route.fetch();
+      const body = (await reply.json()) as { accounts: Record<string, unknown>[] };
+      const broken = { source: "login", refreshable: false, extension: "test/alpha" };
+      await route.fulfill({
+        response: reply,
+        json: {
+          ...body,
+          accounts: [
+            ...body.accounts,
+            { ...broken, id: "shut-out", state: "active", health: { state: "banned" } },
+            { ...broken, id: "lapsed", state: "reauth_required" },
+          ],
+        },
+      });
+    });
+    await openPanel(page, core, "/panel/#/status");
+    await signIn(page, core);
+    await expect(verdict(page, "2 accounts need you.")).toBeVisible();
+    const band = page.getByRole("region", { name: "Needs you", exact: true });
+    await expect(band.getByRole("listitem")).toHaveCount(2);
+    const entry = (id: string) =>
+      band.getByRole("listitem").filter({ has: page.getByRole("link", { name: id, exact: true }) });
+    await expect(entry("shut-out").getByRole("button", { name: "Turn on", exact: true })).toBeVisible();
+    const signInAgain = entry("lapsed").getByRole("link", { name: "Sign in again", exact: true });
+    await expect(signInAgain).toHaveAttribute("href", "#/accounts/lapsed/sign-in");
+    await signInAgain.click();
+    await expect(page.getByRole("heading", { level: 1, name: "lapsed", exact: true })).toBeVisible();
   });
 
   test("with core stopped it shows one pane that says so, and Try again reads again", async ({ page }) => {
@@ -218,7 +298,7 @@ test.describe("a core with accounts and requests", () => {
     await expect(verdict(page, "Everything is serving.")).toBeVisible();
   });
 
-  test("a refresh that fails keeps the rows and says so once", async ({ page }) => {
+  test("a refresh that fails keeps the quota and says so once", async ({ page }) => {
     await openPanel(page, core);
     await signIn(page, core);
     await expect(verdict(page, "Everything is serving.")).toBeVisible();
@@ -228,11 +308,11 @@ test.describe("a core with accounts and requests", () => {
     }
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(page.getByText("Could not refresh.")).toHaveCount(1);
-    await expect(page.locator('[data-part="account-row"]').first()).toBeVisible();
+    await expect(quota(page).getByRole("region", { name: "Alpha", exact: true })).toBeVisible();
     await expect(verdict(page, "Everything is serving.")).toBeVisible();
   });
 
-  test("a refused settings change shows its error and a link to Config", async ({ page }) => {
+  test("a refused settings change shows its error and a link to the settings file", async ({ page }) => {
     await page.route("**/v0/management/status", async (route) => {
       const reply = await route.fetch();
       const body = await reply.json();
@@ -250,9 +330,9 @@ test.describe("a core with accounts and requests", () => {
         /^pluxy refused the last change to its settings: unknown key log-level\. The settings from \d\d:\d\d still serve\./,
       ),
     ).toBeVisible();
-    await expect(page.getByRole("link", { name: "Open Config", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("link", { name: "Open the settings file", exact: true })).toHaveAttribute(
       "href",
-      "#/config",
+      "#/settings/config-file",
     );
   });
 
@@ -266,14 +346,14 @@ test.describe("a core with accounts and requests", () => {
     await expect(
       page.getByText("pluxy is not keeping a record of requests, so there is nothing to show here."),
     ).toBeVisible();
-    await expect(page.getByRole("link", { name: "Turn it on in Config", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("link", { name: "Turn it on in Settings", exact: true })).toHaveAttribute(
       "href",
-      "#/config/logging",
+      "#/settings/logging",
     );
-    await expect(page.locator('[data-part="days"]')).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Latest requests" })).toHaveCount(0);
-    await expect(page.locator(".home-counts")).not.toContainText("requests in 7 days");
-    await page.getByRole("link", { name: "Turn it on in Config", exact: true }).click();
+    await expect(week(page).locator("dl")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Why requests failed" })).toHaveCount(0);
+    await expect(page.locator('[data-part="home-status"]')).not.toContainText("requests in 7 days");
+    await page.getByRole("link", { name: "Turn it on in Settings", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Logging" })).toBeVisible();
     await expect(
       page.getByRole("switch", { name: "Keep a record of requests", exact: true }),
@@ -300,45 +380,49 @@ test.describe("a core with accounts and requests", () => {
     });
     await openPanel(page, core, "/panel/#/status");
     await signIn(page, core);
-    await expect(page.getByText("No requests in the last 7 days.", { exact: true })).toBeVisible();
+    await expect(page.getByText("No requests in the last 7 days.", { exact: false })).toBeVisible();
     await expect(page.getByText("Claude Code is installed but not connected to pluxy.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Connect it", exact: true })).toHaveAttribute(
       "href",
       "#/tools",
     );
-    await expect(page.locator('[data-part="days"]')).toHaveCount(0);
+    await expect(week(page).locator("dl")).toHaveCount(0);
   });
 
-  test("Copy puts the base URL for the API a tool speaks on the clipboard", async ({ page, context }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  test("it does not repeat the connection card, which is on Tools", async ({ page }) => {
     await openPanel(page, core);
     await signIn(page, core);
-    const card = page.locator('[data-part="connection-card"]');
-    await expect(card.getByRole("heading", { name: "Point a tool at pluxy" })).toBeVisible();
-    await expect(card.getByText("Base URL", { exact: true })).toBeVisible();
-    await expect(card.locator(".home-address code")).toHaveText(`${core.base}/v1`);
-    await card.getByRole("radio", { name: "Claude", exact: true }).check();
-    await expect(card.locator(".home-address code")).toHaveText(core.base);
-    await page.getByRole("button", { name: "Copy", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(core.base);
+    await expect(verdict(page, "Everything is serving.")).toBeVisible();
+    await expect(page.locator('[data-part="connection-card"]')).toHaveCount(0);
+    await expect(page.getByText("Point a tool at pluxy")).toHaveCount(0);
+    await expect(page.getByText("Base URL", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Copy", exact: true })).toHaveCount(0);
+    await week(page)
+      .getByRole("region", { name: "Tools", exact: true })
+      .getByRole("link", { name: "Tools", exact: true })
+      .click();
+    await expect(page.getByRole("heading", { level: 1, name: "Tools" })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Address for tools" }).locator('[data-part="connection-card"]'),
+    ).toContainText(`${core.base}/v1`);
   });
 
-  test("in a small window it is one column: the verdict, the accounts, then the side sections", async ({
-    page,
-  }) => {
+  test("in a small window it is one column: the status line, the quota, then the week", async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 480 });
     await openPanel(page, core);
     await signIn(page, core);
     await expect(verdict(page, "Everything is serving.")).toBeVisible();
     const main = page.locator('[data-part="main"]');
     expect(await main.evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true);
-    const lastRow = await page.locator('[data-part="account-row"]').last().boundingBox();
-    const side = await page.getByRole("heading", { name: "Last 7 days" }).boundingBox();
-    expect(lastRow && side && side.y > lastRow.y).toBe(true);
+    const status = await page.locator('[data-part="home-status"]').boundingBox();
+    const quotaBox = await quota(page).boundingBox();
+    const weekBox = await week(page).boundingBox();
+    expect(status && quotaBox && weekBox).toBeTruthy();
+    expect((status?.y ?? 0) < (quotaBox?.y ?? 0)).toBe(true);
+    expect((quotaBox?.y ?? 0) + (quotaBox?.height ?? 0) <= (weekBox?.y ?? 0) + 1).toBe(true);
   });
 
-  test("the loading skeleton collapses to one column in a narrow window", async ({ page }) => {
+  test("the loading skeleton is one column in a narrow window", async ({ page }) => {
     await page.setViewportSize({ width: 420, height: 700 });
     await openPanel(page, core);
     await signIn(page, core);
@@ -355,9 +439,13 @@ test.describe("a core with accounts and requests", () => {
     await page.reload();
     const skel = page.locator(".home-skeleton");
     await expect(skel).toBeVisible();
-    const main = await skel.locator(".home-skeleton-main").boundingBox();
-    const side = await skel.locator(".home-skeleton-side").boundingBox();
-    expect(main && side && side.y >= main.y + main.height - 1).toBe(true);
+    const cards = skel.locator(".skeleton-card");
+    await expect(cards).toHaveCount(2);
+    const first = await cards.nth(0).boundingBox();
+    const second = await cards.nth(1).boundingBox();
+    expect(first && second && second.y >= first.y + first.height - 1).toBe(true);
+    const main = page.locator('[data-part="main"]');
+    expect(await main.evaluate((m) => m.scrollWidth <= m.clientWidth)).toBe(true);
     release();
     await expect(verdict(page, "Everything is serving.")).toBeVisible();
   });

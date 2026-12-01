@@ -4,7 +4,7 @@ import type { SetupClient } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import { Icon } from "../icons";
-import { ProviderMark, tryAgainWord } from "../parts";
+import { ProviderMark, tryAgainWord, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button } from "../ui";
@@ -95,6 +95,7 @@ export function Activity(props: {
   onRetry: () => unknown;
 }) {
   const p = usePrivacy();
+  const naming = useNaming(props.accounts);
   const { week } = props;
   const head = (
     <header class="ha-head">
@@ -151,10 +152,7 @@ export function Activity(props: {
     );
   }
   const tools = byTool(week.keys, props.keys, (l) => p.text(l) ?? l);
-  const accounts = byAccount(week.accounts, props.accounts).map((s) => ({
-    ...s,
-    name: p.text(s.name) ?? s.name,
-  }));
+  const accounts = byAccount(week.accounts, props.accounts).map((s) => ({ ...s, name: naming.byId(s.id) }));
   const kept = props.failed ?? [];
   const failures = failureGroups(kept).slice(0, FAILURES_SHOWN);
   const tokens = week.tokens?.total_tokens;
