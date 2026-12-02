@@ -1,0 +1,73 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy/cache-keeper",
+  "version": "0.1.0",
+  "title": "Keep the prompt cache warm",
+  "summary": "Keeps your Claude chats' prompt cache from running out while you step away, so the next message costs less.",
+  "protocol": [0],
+  "programs": {
+    "linux/amd64": "cache-keeper",
+    "linux/arm64": "cache-keeper",
+    "darwin/amd64": "cache-keeper",
+    "darwin/arm64": "cache-keeper",
+    "windows/amd64": "cache-keeper.exe"
+  },
+  "permissions": ["generate", "usage.read"],
+  "config": {
+    "version": 0,
+    "schema": {
+      "type": "object",
+      "properties": {
+        "keep_chats_warm": {
+          "type": "boolean",
+          "title": "Keep Claude chats' prompt cache warm",
+          "default": true
+        },
+        "max_chats": {
+          "type": "integer",
+          "title": "Chats kept at most",
+          "minimum": 1,
+          "maximum": 32,
+          "default": 4
+        },
+        "keep_hours": {
+          "type": "number",
+          "title": "Keep a chat warm this many hours after its last message",
+          "minimum": 0.25,
+          "maximum": 24,
+          "default": 2
+        },
+        "interval_minutes": {
+          "type": "integer",
+          "title": "Warm a chat up every this many minutes",
+          "minimum": 1,
+          "maximum": 59,
+          "default": 50
+        }
+      }
+    }
+  },
+  "contributes": {
+    "hooks": [
+      {
+        "id": "capture",
+        "phase": "attempt",
+        "mode": "observe",
+        "fields": ["native"],
+        "formats": ["anthropic.messages"]
+      }
+    ],
+    "events": ["request.finished"],
+    "pieces_version": 0,
+    "pieces": [
+      {
+        "slot": "home.card",
+        "id": "kept-chats",
+        "title": "Chats kept warm",
+        "summary": "Claude chats whose prompt cache is kept from running out.",
+        "shape": "list",
+        "refresh_seconds": 15
+      }
+    ]
+  }
+}

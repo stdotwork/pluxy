@@ -485,6 +485,7 @@ func TestSetupCoreReachableFromNetwork(t *testing.T) {
 func TestBuildSetupPicksOrderAndNothingFound(t *testing.T) {
 	regs := []management.Registry{{
 		Packages: []management.RegistryPackage{
+			{ID: "pluxy/cache-keeper", Kind: "hook", Tier: "verified", Suggest: []string{"setup"}, Title: "Keep the prompt cache warm", Summary: "Keeps chats warm"},
 			{ID: "pluxy/devin", Kind: "provider", Tier: "verified", Title: "Devin", Summary: "Devin"},
 			{ID: "pluxy/kimi", Kind: "provider", Tier: "verified", Suggest: []string{"setup"}, Title: "Kimi", Summary: "Kimi"},
 			{ID: "pluxy/omp-setup", Kind: "client", Tier: "verified", Suggest: []string{"setup"}, Title: "OMP", Summary: "OMP"},
@@ -496,7 +497,7 @@ func TestBuildSetupPicksOrderAndNothingFound(t *testing.T) {
 	installed := packages.State{"pluxy/claude": {ID: "pluxy/claude", Version: "0.1.0"}}
 
 	picks := buildSetupPicks(regs, installed, management.SetupFound{}, nil)
-	wantIDs := []string{"pluxy/codex", "pluxy/claude", "pluxy/kimi", "pluxy/claude-code", "pluxy/omp-setup"}
+	wantIDs := []string{"pluxy/codex", "pluxy/claude", "pluxy/kimi", "pluxy/claude-code", "pluxy/omp-setup", "pluxy/cache-keeper"}
 	if len(picks) != len(wantIDs) {
 		t.Fatalf("got %d picks, want %d: %+v", len(picks), len(wantIDs), picks)
 	}
