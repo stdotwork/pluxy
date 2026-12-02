@@ -37,6 +37,7 @@ pub mod environments;
 pub mod export;
 pub(crate) mod format_chars;
 pub mod instance;
+pub mod kept_key;
 mod key_entry;
 #[cfg(native_stack)]
 pub mod launcher;
@@ -3352,7 +3353,7 @@ pub fn run() {
                     app_version: app.package_info().version.to_string(),
                 })
             });
-            let conn = Connection::open_with_bundled(
+            let conn = Connection::open_with_keyring(
                 Dirs {
                     config: secrets,
                     core,
@@ -3361,6 +3362,8 @@ pub fn run() {
                 Some(on_exit),
                 preferences.start_core_on_launch,
                 bundled,
+                background::runner(),
+                kept_key::system_keyring(),
             );
             #[cfg(feature = "native-test")]
             native_test::hold_for_early_exit();

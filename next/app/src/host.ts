@@ -10,6 +10,7 @@ export interface Connection {
   target?: string;
   signed_in: boolean;
   remembered: boolean;
+  key_file?: string;
   url?: string;
   ca_file?: string;
   core_path?: string;

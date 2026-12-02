@@ -424,7 +424,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
         if managed {
             "the app goes on managing its core with core's local key"
         } else {
-            "keeps it on this device"
+            "keeps it in"
         },
     )?;
     no_launch_notice(app)?;

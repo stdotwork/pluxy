@@ -1154,11 +1154,17 @@ test("the versions list puts the program to adopt first, and a change disables e
 
 test("Where pluxy runs for a pluxy the app connects to says how its key is kept and offers to enter it again", async () => {
   const m = await mount(page({ ...remote, ca_file: "/etc/pluxy/ca.pem" }), settings());
-  expect(m.text()).toContain("Kept on this computer, so the app signs in by itself.");
+  expect(m.text()).toContain("Kept in this computer's keyring, so the app signs in by itself.");
   expect(m.text()).toContain("/etc/pluxy/ca.pem");
   expect(m.labels()).toContain("Enter it again");
   const session = await mount(page({ ...remote, remembered: false }), settings());
   expect(session.text()).toContain("Kept until the app quits.");
+  const file = "/home/a/.config/work.pluxy.app/connection.json";
+  const inFile = await mount(page({ ...remote, key_file: file }), settings());
+  expect(inFile.text()).toContain(
+    `Kept in ${file}, a file only you can read, because this computer has no keyring the app can use. The app signs in by itself.`,
+  );
+  expect(inFile.text()).not.toContain("keyring, so the app");
 });
 
 test("no setting row or button says core, the old names, or Save", async () => {

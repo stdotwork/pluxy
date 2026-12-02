@@ -52,7 +52,9 @@ const VERSIONS = {
   save: "Save",
   saving: "Saving…",
   key: "Key",
-  keyKept: "Kept on this computer, so the app signs in by itself.",
+  keyKept: "Kept in this computer's keyring, so the app signs in by itself.",
+  keyFile:
+    "Kept in {file}, a file only you can read, because this computer has no keyring the app can use. The app signs in by itself.",
   keySession: "Kept until the app quits.",
   enterAgain: "Enter it again",
   certificate: "Certificate authority file",
@@ -486,7 +488,11 @@ function Advanced(props: { connection: Connection; onChange: (c: Connection) => 
           <dl class="where-facts">
             <dt>{VERSIONS.key}</dt>
             <dd class="where-inline">
-              {c.remembered ? VERSIONS.keyKept : VERSIONS.keySession}
+              {c.remembered
+                ? c.key_file
+                  ? fill(VERSIONS.keyFile, { file: c.key_file })
+                  : VERSIONS.keyKept
+                : VERSIONS.keySession}
               {c.signed_in && (
                 <Button disabled={busy} onClick={again}>
                   {busy ? ACTIONS.key.busy : VERSIONS.enterAgain}
