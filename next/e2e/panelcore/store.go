@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 )
@@ -523,7 +524,7 @@ func managementPost(base, key, path string, body any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		b, _ := bounded.ReadAll(resp.Body, 512)
 		return fmt.Errorf("status %d: %s", resp.StatusCode, b)
 	}
 	return nil
