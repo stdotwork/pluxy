@@ -24,6 +24,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 )
 
 const (
@@ -661,6 +662,10 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 	}
 	_ = json.Unmarshal(raw, &parsed)
 	e := &llm.Error{Status: resp.StatusCode, Message: parsed.Error.Message}
+	codeText := ""
+	if parsed.Error.Code != nil {
+		codeText = fmt.Sprint(parsed.Error.Code)
+	}
 	if c := parsed.Error.Code; parsed.Error.Status != "" {
 		e.ProviderCode = parsed.Error.Status
 	} else if c != nil {
@@ -680,7 +685,7 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		e.Message = fmt.Sprintf("upstream redirected (%s) to another host; not followed", resp.Status)
 	case s == http.StatusUnauthorized:
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case s == http.StatusForbidden:
+	case s == http.StatusForbidden || s == http.StatusPaymentRequired:
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
 	case s == http.StatusNotFound:
 		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
@@ -692,8 +697,10 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		if model == "" {
 			e.Scope = llm.ScopeCredential
 		}
-		if e.ProviderCode == "insufficient_quota" {
+		if e.ProviderCode == "insufficient_quota" || parsed.Error.Type == "insufficient_quota" || codeText == "insufficient_quota" {
 			e.Code = llm.CodeQuota
+		} else if k := limitkind.Of(codeText, parsed.Error.Type, parsed.Error.Status, parsed.Error.Message, string(raw)); k != "" {
+			e.Code = k
 		}
 		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
 	case s == http.StatusServiceUnavailable:

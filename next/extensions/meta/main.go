@@ -19,6 +19,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 )
 
 const (
@@ -327,7 +328,7 @@ func upstreamError(status int, raw []byte, h http.Header, model string, now time
 		e.Message = fmt.Sprintf("upstream redirected (%d) to another host; not followed", status)
 	case status == http.StatusUnauthorized:
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case status == http.StatusForbidden:
+	case status == http.StatusForbidden || status == http.StatusPaymentRequired:
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
 	case status == http.StatusNotFound:
 		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
@@ -346,6 +347,8 @@ func upstreamError(status int, raw []byte, h http.Header, model string, now time
 		}
 		if subscriptionQuota(parsed, code) {
 			e.Code, e.Scope = llm.CodeQuota, llm.ScopeCredential
+		} else if k := limitkind.Of(code, parsed.Error.Type, parsed.Error.Message, string(raw)); k != "" {
+			e.Code = k
 		}
 	case status == http.StatusServiceUnavailable || status == 529:
 		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint

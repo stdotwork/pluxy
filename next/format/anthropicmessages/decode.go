@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
+	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -126,6 +127,7 @@ func errorOf(raw json.RawMessage, fallback string) *llm.Error {
 	if out.Message == "" {
 		out.Message = fallback
 	}
+	streamerror.Classify(out, e.Type, "")
 	return out
 }
 
