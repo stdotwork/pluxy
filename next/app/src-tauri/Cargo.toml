@@ -77,6 +77,9 @@ tauri-plugin-updater = { version = "=2.14.1", default-features = false, features
 cap-std = "=4.0.3"
 # Bytes a page reads through Access travel as base64 in its channel's JSON.
 base64 = "=0.23.1"
+# A kept management key of a local or remote core (src/kept_key.rs): the OS credential store. On
+# Linux its Secret Service client goes over the dbus crate tao already links, with Rust crypto.
+keyring = { version = "=3.6.3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 
 # The single-instance pipe and the Run key (src/instance/win.rs, src/startup/registry.rs); the
 # processes the app starts and holds (src/owned/windows.rs: CreateProcessW, job objects, console
@@ -197,6 +200,9 @@ zeroize = "1"
 gtk = "0.18"
 # The WebKitGTK Tauri uses, to turn off the notes webviews' context menu (src/updates.rs).
 webkit2gtk = "=2.0.2"
+# The Secret Service client keyring uses, to tell a closed unlock prompt from a missing keyring
+# (src/kept_key.rs). Its version is keyring's.
+dbus-secret-service = "=4.2.0"
 
 [dev-dependencies]
 json-patch = "5"
@@ -205,6 +211,7 @@ tauri-utils = { version = "=2.10.4", default-features = false }
 # GTK's D-Bus layer, for the native test's probe (examples/session_probe.rs) only.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gio = "0.22"
+dbus = "=0.9.12"
 
 # SHA-256 unoptimized runs at about 16 MB/s, and the program host hashes a tool's program at each
 # start: in the unit tests that tool is the test binary itself, of a hundred megabytes and more.

@@ -107,7 +107,9 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     return () => window.removeEventListener("hashchange", here);
   }, []);
   useEffect(() => {
-    const off = listen("pluxy-connection", () => connectionGet().then(changed, () => {}));
+    const refresh = () => connectionGet().then(changed, () => {});
+    const off = listen("pluxy-connection", refresh);
+    if (props.initial.keyring_pending) off.then(refresh, refresh);
     return () => {
       off.then(
         (f) => f(),
@@ -169,7 +171,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     ];
   }, [conn, shown, catalog, unread, offers, extraTools, loadDevice, onRefresh, agents]);
 
-  if (!conn.target || !conn.signed_in) {
+  if (!conn.target || !conn.signed_in || conn.keyring_pending) {
     const kit = {
       host,
       api: api(host),

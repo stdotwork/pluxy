@@ -37,6 +37,7 @@ pub mod environments;
 pub mod export;
 pub(crate) mod format_chars;
 pub mod instance;
+pub mod kept_key;
 mod key_entry;
 #[cfg(native_stack)]
 pub mod launcher;
@@ -196,6 +197,9 @@ fn trusted(w: &Webview) -> Result<(), String> {
 }
 
 fn status_text(v: &View) -> String {
+    if v.keyring_pending {
+        return "pluxy: Waiting for the keyring".into();
+    }
     match (v.mode, &v.target, &v.core) {
         (Some(Mode::Managed), Some(_), Some(c)) if c.state == "running" => "pluxy: Running".into(),
         (Some(Mode::Managed), _, Some(c)) if c.state == "missing" => "pluxy: Not installed".into(),
@@ -282,6 +286,42 @@ fn show_status(app: &AppHandle, v: &View) {
             apply_tray(&handle, &shown);
         }
     });
+}
+
+fn settle_kept_key_after_window(app: &AppHandle) {
+    if !app.state::<App>().conn.grab().keyring_pending() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<App>();
+        let (v, plan) = loop {
+            match st.conn.long_viewed_waiting(
+                std::time::Duration::from_secs(60),
+                Connection::settle_keyring_at_start,
+            ) {
+                Ok(((), v, plan)) => break (v, plan),
+                Err(_) if st.conn.stopping() => return,
+                Err(e) => eprintln!("pluxy-app: the kept management key waits: {e}"),
+            }
+        };
+        recovery::schedule(app.clone(), plan);
+        show_status(&app, &v);
+        show_keyring_notices(&app);
+        let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+    });
+}
+
+fn show_keyring_notices(app: &AppHandle) {
+    let notices = app.state::<App>().conn.grab().take_keyring_notices();
+    if notices.is_empty() {
+        return;
+    }
+    let text = notices.join("\n\n");
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+    confirmation::ui_notice(app, confirmation::escape_format_characters(&text));
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+    eprintln!("pluxy-app: {text}");
 }
 
 fn refresh_tray(app: &AppHandle) {
@@ -916,6 +956,7 @@ async fn with_conn(
             v.error = Some(e);
         }
         show_status(&app, &v);
+        show_keyring_notices(&app);
         v
     })
     .await
@@ -1036,6 +1077,7 @@ async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryR
             }
         };
         show_status(&app, &connection);
+        show_keyring_notices(&app);
         KeyEntryResult { status, connection }
     })
     .await
@@ -1239,6 +1281,7 @@ fn rotate(app: &AppHandle) -> client::Reply {
             )
         });
     show_status(app, &view);
+    show_keyring_notices(app);
     match result {
         Err(reply) => reply,
         Ok(rotation) => {
@@ -3352,7 +3395,7 @@ pub fn run() {
                     app_version: app.package_info().version.to_string(),
                 })
             });
-            let conn = Connection::open_with_bundled(
+            let conn = Connection::open_waiting_for_keyring(
                 Dirs {
                     config: secrets,
                     core,
@@ -3361,6 +3404,8 @@ pub fn run() {
                 Some(on_exit),
                 preferences.start_core_on_launch,
                 bundled,
+                background::runner(),
+                kept_key::system_keyring(&app.config().identifier),
             );
             #[cfg(feature = "native-test")]
             native_test::hold_for_early_exit();
@@ -3509,6 +3554,7 @@ pub fn run() {
             } else {
                 show_in_dock(&handle, false);
             }
+            settle_kept_key_after_window(&handle);
             updater::accepted(&handle, accepting);
             updater::record_started_from(&handle);
             #[cfg(feature = "native-test")]
@@ -3739,6 +3785,14 @@ mod tests {
                 "Quit",
             ),
             (at(None, None, false), "pluxy: Not connected", "Quit"),
+            (
+                View {
+                    keyring_pending: true,
+                    ..at(Some(Mode::Remote), None, false)
+                },
+                "pluxy: Waiting for the keyring",
+                "Quit",
+            ),
         ] {
             assert_eq!(tray_presentation(&v, false).0, status, "{v:?}");
             assert_eq!(quit_text(&v), quit, "{v:?}");
