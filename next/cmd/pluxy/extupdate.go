@@ -19,7 +19,7 @@ func updateCommands() []command {
 			summary: "check the registries for updates and install them: every package with an update, or the ones named",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.BoolVar(&o.check, "check", false, "only check for updates and list them; install nothing")
-				fs.BoolVar(&o.unverified, "unverified", false, "install an update even when no key core trusts vouches for it, without asking")
+				consentFlags(fs, o, "install an update even when no key core trusts vouches for it, without asking on a terminal")
 			},
 			run: runExtUpdate},
 		{words: "ext rollback", args: []string{"id"}, routes: []string{"POST /packages/{publisher}/{name}/rollback"},
@@ -40,7 +40,7 @@ func updateCommands() []command {
 		{words: "ext pin", args: []string{"id"}, routes: []string{"POST /packages/{publisher}/{name}/pin"},
 			summary: "keep a package at its version: core never offers or installs an update for it; with id@version, core first installs that version from the package's own source",
 			flags: func(fs *flag.FlagSet, o *opts) {
-				fs.BoolVar(&o.unverified, "unverified", false, "install the version even when no key core trusts vouches for it, without asking")
+				consentFlags(fs, o, "install the version even when no key core trusts vouches for it, without asking on a terminal")
 			},
 			run: runExtPin},
 		{words: "ext unpin", args: []string{"id"}, routes: []string{"POST /packages/{publisher}/{name}/unpin"},
@@ -54,13 +54,13 @@ func updateCommands() []command {
 	}
 }
 
-func (x *invocation) withConsent(allow bool, send func(allow bool, expectSHA256 string) error) error {
-	err := send(allow, "")
+func (x *invocation) withConsent(send func(allow bool, expectSHA256 string) error) error {
+	err := send(false, "")
 	gate, ok := gateOf(err)
-	if !ok || allow || x.json {
+	if !ok {
 		return err
 	}
-	if err := x.consent(gate, false); err != nil {
+	if err := x.agree(gate, false); err != nil {
 		return err
 	}
 	return send(true, gate.SHA256)
@@ -118,13 +118,17 @@ func runExtUpdate(x *invocation) error {
 	var failed []error
 	for _, u := range todo {
 		var pr management.PackageReply
-		err := x.withConsent(x.opts.unverified, func(allow bool, expect string) error {
+		err := x.withConsent(func(allow bool, expect string) error {
 			_, err := x.client.Call(x.ctx, http.MethodPost, management.PackagePath(u.ID)+"/update", nil, management.UpdateRequest{AllowUnverified: allow, ExpectSHA256: expect}, &pr)
 			return err
 		})
 		if err != nil {
 			failed = append(failed, err)
-			if len(todo) > 1 {
+			switch {
+			case len(todo) <= 1:
+			case x.json:
+				printError(x.stderr, true, fmt.Errorf("%s %s: %w", u.ID, u.Version, err))
+			default:
 				x.eprintf("%s %s: %s\n", x.errCell(u.ID), x.errCell(u.Version), x.errCell(err.Error()))
 			}
 			continue
@@ -158,7 +162,7 @@ func runExtPin(x *invocation) error {
 	x.client = withInstallTimeout(x.client)
 	id, version, _ := strings.Cut(x.args[0], "@")
 	var r management.PackageReply
-	err := x.withConsent(x.opts.unverified, func(allow bool, expect string) error {
+	err := x.withConsent(func(allow bool, expect string) error {
 		body, err := x.client.Call(x.ctx, http.MethodPost, management.PackagePath(id)+"/pin", nil, management.PinRequest{Version: version, AllowUnverified: allow, ExpectSHA256: expect}, &r)
 		if err == nil && x.json {
 			return x.writeBody(body)

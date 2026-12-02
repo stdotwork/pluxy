@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -31,6 +32,18 @@ func (s *stringSliceFlag) Set(v string) error {
 		return errors.New("pick ID cannot be empty")
 	}
 	*s = append(*s, v)
+	return nil
+}
+
+type digestFlag []string
+
+func (d *digestFlag) String() string { return strings.Join(*d, ",") }
+func (d *digestFlag) Set(v string) error {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return errors.New("digest cannot be empty")
+	}
+	*d = append(*d, v)
 	return nil
 }
 
@@ -77,7 +90,7 @@ func setupCommands() []command {
 			summary: "show what core found on this machine and suggested packages",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.BoolVar(&o.yes, "yes", false, "apply suggested picks without asking")
-				fs.BoolVar(&o.unverified, "unverified", false, "install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with)")
+				consentFlags(fs, o, "install picks that are unverified without asking on a terminal (a pick is unverified when no key core trusts vouches for it, such as one from a build whose bundled packages do not match the digest it was built with)")
 			},
 			run: runSetup,
 		},
@@ -106,7 +119,7 @@ func setupCommands() []command {
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.Var(&o.picks, "pick", "package ID to install and enable (may be repeated)")
 				fs.BoolVar(&o.yes, "yes", false, "apply suggested picks without asking when --pick is not given")
-				fs.BoolVar(&o.unverified, "unverified", false, "install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with)")
+				consentFlags(fs, o, "install picks that are unverified without asking on a terminal (a pick is unverified when no key core trusts vouches for it, such as one from a build whose bundled packages do not match the digest it was built with)")
 				fs.Var(&o.updateCheck, "update-check", "check for updates once a day and turn off any extension withdrawn for safety (--update-check=false turns it off); with no --pick, only this is set")
 			},
 			run: runSetupApply,
@@ -313,12 +326,54 @@ func applySetupPicks(x *invocation, picks []string) error {
 
 func postSetupPicks(x *invocation, picks []string) error {
 	var r management.SetupApplyReply
-	err := x.call(http.MethodPost, "/setup/apply", nil, management.SetupApplyRequest{Picks: picks, AllowUnverified: x.opts.unverified, UpdateCheck: x.opts.updateCheck.value()}, &r, func() {
+	body, err := x.client.Call(x.ctx, http.MethodPost, "/setup/apply", nil, management.SetupApplyRequest{Picks: picks, UpdateCheck: x.opts.updateCheck.value()}, &r)
+	if err != nil {
+		return err
+	}
+	refused := map[string]consentError{}
+	var agreed []string
+	var consents []management.SetupConsent
+	for _, res := range r.Results {
+		if res.Status != management.SetupApplyUnverified || res.Gate == nil {
+			continue
+		}
+		err := x.agree(*res.Gate, false)
+		if err == nil {
+			agreed = append(agreed, res.ID)
+			consents = append(consents, management.SetupConsent{ID: res.ID, Version: res.Gate.Version, ExpectSHA256: res.Gate.SHA256})
+			continue
+		}
+		var ce consentError
+		errors.As(err, &ce)
+		refused[res.ID] = ce
+	}
+	if len(consents) > 0 {
+		var second management.SetupApplyReply
+		secondBody, err := x.client.Call(x.ctx, http.MethodPost, "/setup/apply", nil, management.SetupApplyRequest{Picks: agreed, Consents: consents}, &second)
+		if err != nil {
+			return err
+		}
+		for _, res := range second.Results {
+			if i := slices.IndexFunc(r.Results, func(first management.SetupApplyResult) bool { return first.ID == res.ID }); i >= 0 {
+				r.Results[i] = res
+			}
+		}
+		if body, err = mergeSetupReplies(body, secondBody); err != nil {
+			return err
+		}
+	}
+	if x.json {
+		if err := x.writeBody(body); err != nil {
+			return err
+		}
+	} else {
 		rows := [][]string{{"PICK", "STATUS", "DETAIL"}}
 		for _, res := range r.Results {
 			detail := "-"
-			if res.Gate != nil {
-				detail = gateName(*res.Gate) + " is unverified: run again with --unverified to install it anyway"
+			if ce, ok := refused[res.ID]; ok && res.Status == management.SetupApplyUnverified {
+				detail = ce.Error()
+			} else if res.Gate != nil {
+				detail = gateName(*res.Gate) + " is unverified: run again with --sha256 " + res.Gate.SHA256 + " to install it"
 			} else if res.Error != "" {
 				detail = res.Error
 			} else if res.Package != nil {
@@ -328,9 +383,6 @@ func postSetupPicks(x *invocation, picks []string) error {
 		}
 		x.table(rows)
 		printUpdateCheck(x, r.UpdateCheck)
-	})
-	if err != nil {
-		return err
 	}
 	failed := 0
 	for _, res := range r.Results {
@@ -342,6 +394,40 @@ func postSetupPicks(x *invocation, picks []string) error {
 		return fmt.Errorf("%d of %d picks failed", failed, len(r.Results))
 	}
 	return nil
+}
+
+func mergeSetupReplies(first, second []byte) ([]byte, error) {
+	var merged map[string]json.RawMessage
+	if err := json.Unmarshal(first, &merged); err != nil {
+		return nil, err
+	}
+	var firstResults []json.RawMessage
+	if err := json.Unmarshal(merged["results"], &firstResults); err != nil {
+		return nil, err
+	}
+	var again struct {
+		Results []json.RawMessage `json:"results"`
+	}
+	if err := json.Unmarshal(second, &again); err != nil {
+		return nil, err
+	}
+	idOf := func(raw json.RawMessage) string {
+		var r struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(raw, &r)
+		return r.ID
+	}
+	for _, res := range again.Results {
+		if i := slices.IndexFunc(firstResults, func(f json.RawMessage) bool { return idOf(f) == idOf(res) }); i >= 0 {
+			firstResults[i] = res
+		}
+	}
+	var err error
+	if merged["results"], err = json.Marshal(firstResults); err != nil {
+		return nil, err
+	}
+	return json.Marshal(merged)
 }
 
 func (x *invocation) nextStep(s management.Setup) {
