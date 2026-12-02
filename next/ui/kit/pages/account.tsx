@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   type Account,
+  type Chain,
   type LoginMethod,
   leftOut,
+  type Package,
   problem,
   type QuotaLimit,
   quotaReaders,
@@ -12,34 +14,31 @@ import {
 } from "../api";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEventsReply } from "../api/usageEvents";
-import { SegmentedControl } from "../base";
+import { Button as BaseButton, PlanPill, SegmentedControl, StateChip } from "../base";
+import { clockText } from "../base/when";
 import { Slot } from "../extensions/slot";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { LoginFlow } from "../loginFlow";
 import { Meter, meterTone, useThresholds } from "../meter";
 import {
-  accountCondition,
-  accountFix,
+  type AccountStatus,
   accountHref,
-  accountReason,
-  type Condition,
-  clock,
-  conditionUnchecked,
+  accountStatus,
+  FixButton,
   forgetWindow,
-  GroupMark,
   isQuotaOnly,
+  keptAside,
   leftPercent,
   Placeholder,
-  PlanPill,
   ProviderMark,
+  providerColour,
   providerName,
-  QuotaOnlyChip,
-  quotaOnlyState,
   RequestRow,
   StatePane,
+  statusTone,
   tryAgainWord,
-  uncheckedReason,
+  useFix,
   useNaming,
   useShownAfter,
   useWindows,
@@ -55,8 +54,10 @@ import { AccountEdit, AccountSettings } from "./accountSettings";
 import { ACCOUNTS_POLL_MS, type Reads, RoundNotice, useRound } from "./accounts";
 import { nameProblem, orderWord, signsInWith } from "./accounts.helpers";
 import { AccountTools } from "./accountTools";
+import { methodWords } from "./addAccount";
 import { ConfigDialog } from "./configDialog";
-import { configAddress } from "./configSource.helpers";
+import { planOf } from "./home.helpers";
+import { groupTiers, servingKind } from "./routing.helpers";
 
 const t = strings("account", {
   fromExtensions: "From extensions",
@@ -66,15 +67,25 @@ const t = strings("account", {
   notFound: "This account is not in pluxy.",
   notFoundText: "It may have been removed.",
   back: "Back to accounts",
-  serving: "Serving",
-  said: "“{error}”",
-  saidAt: "“{error}”, {when}",
+  subscription: "{provider} subscription",
+  apiKey: "{provider} API key, paid per use",
+  otherKind: "{provider} account",
+  inFile: "Set in pluxy's settings file",
+  said: "{provider} said: “{error}”",
+  saidAt: "{provider} said: “{error}”, {when}",
   brokenFix:
     "Remove it and add it again. If you have a copy of its file, put it back and restart pluxy instead.",
   details: "Details",
-  configFix: "Change its key in pluxy's settings file.",
   openSettingsFile: "Open the settings file",
-  limits: "Limits",
+  use: "How pluxy uses it",
+  useChoice: "What pluxy does with it",
+  pooledWith:
+    "Pooled with {names}. pluxy shares {provider} requests between them and moves on when one runs out.",
+  onlyOne: "pluxy sends {provider} requests to it.",
+  backupTier: "It is a backup: pluxy uses it when the accounts before it can't take a request.",
+  orderLink: "Change the order in Routing",
+  routing: "Change in Routing",
+  limits: "Quota",
   left: "{percent}% left",
   usedUp: "Used up",
   noLimit: "No limit",
@@ -83,15 +94,14 @@ const t = strings("account", {
   subscriptionEnds: "Subscription ends {date}",
   readAt: "Read at {time}",
   refresh: "Refresh",
-  notRead: "Limits are read while the account takes requests.",
-  reading: "Reading limits…",
-  none: "No limits reported",
-  notReported: "Not reported by {provider}",
-  unavailable: "Limits unavailable",
-  about: "About",
-  provider: "Provider",
-  signsInWith: "Signs in with",
+  notRead: "pluxy reads its quota while it can take requests.",
+  reading: "Reading quota…",
+  none: "No quota reported",
+  notReported: "{provider} doesn't report quota for it.",
+  paidPerUse: "An API key is paid per use, so it has no quota to show.",
+  unavailable: "Couldn't read its quota.",
   signIn: "Sign-in",
+  signsInWith: "Signs in with",
   renews: "Stays signed in by itself",
   couldNotRenew: "Could not renew: {error}",
   ends: "Ends {when}",
@@ -111,8 +121,7 @@ const t = strings("account", {
   weekFailed: "Could not read this week's requests.",
   latest: "Latest requests",
   latestFailed: "Could not read the latest requests.",
-  statusUnread: "Could not check which providers are running.",
-  change: "Change it",
+  statusUnread: "Could not check which AI services are running.",
   rename: "Rename",
   renameTitle: "Rename {name}",
   name: "Name",
@@ -125,22 +134,27 @@ const t = strings("account", {
   removeNow: "Remove",
   removeTitle: "Remove {name}?",
   removeText: "pluxy deletes its saved sign-in. To use it again, add it again.",
-  setInFile: "Set in pluxy's settings file.",
-  more: "Settings, models and a test request",
+  setInFile: "It is set in pluxy's settings file, so it is changed there.",
+  more: "More options",
+  moreHint: "Sign-in details, settings, models and a test request",
+  removeHint: "Remove it from pluxy. pluxy deletes its saved sign-in.",
   signInAgain: "Sign in again",
   signedIn: "Signed in again.",
   methods: "How to sign in",
+  chooseWay: "Choose how to sign in to {provider} again.",
+  start: "Start",
+  startMethod: "Start: {method}",
   noMethods: "{provider} offers no way to sign in from here. Is it running?",
   openExtensions: "Open Extensions",
   loadingMethods: "Loading sign-in methods…",
   methodsFailed: "Could not read the sign-in methods.",
   tryAgain: "Try again",
-  use: "What pluxy does with it",
   useForRequests: "Use for requests",
   onlyQuota: "Only show its quota",
   useForRequestsHelp: "pluxy sends your coding tools' requests through it and shows its quota.",
   onlyQuotaHelp: "pluxy shows its quota and sends it no requests.",
   readerOnly: "{provider} only reads quota, so pluxy shows this account's quota and sends it no requests.",
+  list: "{list} and {last}",
 });
 
 export function accountAddress(hash: string): { id: string; part: string } | undefined {
@@ -177,6 +191,8 @@ type Round = {
   status: Status;
   week: UsageSummary;
   latest: UsageEventsReply;
+  chains: { chains: Chain[] };
+  packages: { packages: Package[] };
 };
 
 function AccountSkeleton() {
@@ -203,6 +219,8 @@ function AccountView(props: { id: string; part: string }) {
       status: api.status,
       week: () => api.usage(`since=7d&account=${encodeURIComponent(props.id)}`),
       latest: () => api.usageEventsBefore(filter, 0, 6),
+      chains: api.chains,
+      packages: api.packages,
     },
     ACCOUNTS_POLL_MS,
   );
@@ -242,6 +260,7 @@ function AccountView(props: { id: string; part: string }) {
       all={list ?? []}
       part={props.part}
       name={naming.of(a)}
+      nameOf={naming.of}
       byId={naming.byId}
       reads={reads}
       run={run}
@@ -268,11 +287,28 @@ function useRun(reload: () => void) {
   return { busy, error, run };
 }
 
+const kindLine = (a: Account) => {
+  const provider = providerName(a.extension);
+  const kind =
+    a.kind === "oauth"
+      ? t("subscription", { provider })
+      : a.kind === "api_key"
+        ? t("apiKey", { provider })
+        : t("otherKind", { provider });
+  return a.source === "config" ? `${kind} · ${t("inFile")}` : kind;
+};
+
+function listWords(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return t("list", { list: names.slice(0, -1).join(", "), last: names[names.length - 1] ?? "" });
+}
+
 function Loaded(props: {
   account: Account;
   all: Account[];
   part: string;
   name: string;
+  nameOf: (a: Account) => string;
   byId: (id: string) => string;
   reads: Reads<Round>;
   run: () => unknown;
@@ -283,37 +319,45 @@ function Loaded(props: {
   const a = props.account;
   const ids = [...accountIdentities(a), a.id];
   const now = Date.now();
-  const { accounts, status, week, latest } = props.reads;
+  const { accounts, status, week, latest, chains, packages } = props.reads;
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
-  const c = accountCondition(a, running, now);
-  const unchecked =
-    status.phase === "failed" && status.data === undefined && conditionUnchecked(a, c, running);
+  const statusFailed = status.phase === "failed" && status.data === undefined;
+  const siblings = props.all.filter((x) => x.extension === a.extension);
+  const kind = servingKind(siblings);
   const [refreshed, setRefreshed] = useState(0);
   const one = useMemo(() => [a], [a]);
   const w = useWindows(one, running, refreshed).get(a.id);
-  const keys = useLoad(api.clientKeys);
-  const packages = useLoad(api.packages);
-  const reload = () => void props.again();
-  const fix = useRun(reload);
-  const [notice, setNotice] = useState<string>();
-  const signingIn = props.part === "sign-in" && a.source === "login";
-  const broken = c.kind === "broken";
-  const stale = [accounts, status, week, latest].some((r) => r.phase === "failed" && r.data !== undefined);
-  const hasLatest = (latest.data?.events.length ?? 0) > 0 || (latest.phase === "failed" && !latest.data);
-
-  const aboutCard = (
-    <section class="account-section card account-about" aria-labelledby="account-about">
-      <h2 id="account-about">{t("about")}</h2>
-      <About account={a} all={props.all} ids={ids} />
-    </section>
+  const s = accountStatus(
+    a,
+    {
+      now,
+      running,
+      unchecked: statusFailed,
+      servingKind: kind,
+      chains: chains.data?.chains,
+      packages: packages.data?.packages,
+    },
+    w?.state === "read" ? w.limits : undefined,
   );
+  const keys = useLoad(api.clientKeys);
+  const reload = () => void props.again();
+  const fix = useFix(props.again);
+  const act = useRun(reload);
+  const [notice, setNotice] = useState<string>();
+  const [renaming, setRenaming] = useState(false);
+  const signingIn = props.part === "sign-in" && a.source === "login";
+  const broken = s.kind === "unreadable";
+  const stale = [accounts, status, week, latest].some((r) => r.phase === "failed" && r.data !== undefined);
+  const plan = planOf(a, w);
+  const on = !a.disabled && leftOut(a) !== "banned";
+  const reader = !!a.extension && quotaReaders(packages.data?.packages ?? []).has(a.extension);
 
   const weekCard = (
     <section class="account-section card" aria-labelledby="account-week">
       <div class="account-section-head">
         <h2 id="account-week">{t("week")}</h2>
         {(week.data?.total_requests ?? 0) > 0 && (
-          <a class="account-onward" href={`#/activity?account=${encodeURIComponent(a.id)}`}>
+          <a class="account-onward" href={`#/requests?account=${encodeURIComponent(a.id)}`}>
             {t("seeRequests")}
             <Icon name="chevron" size={12} />
           </a>
@@ -335,37 +379,67 @@ function Loaded(props: {
       )}
     </section>
   );
+  const hasLatest = (latest.data?.events.length ?? 0) > 0 || (latest.phase === "failed" && !latest.data);
 
   return (
     <article
       class="account-page"
       data-part="account-page"
-      data-group={c.group}
+      data-group={s.group}
+      data-status={s.kind}
       data-stale={stale ? "" : undefined}
+      style={{ "--b-colour": providerColour(a.extension) }}
     >
-      <PageHead title={props.name} />
+      <PageHead
+        title={props.name}
+        actions={
+          a.source === "login" && !broken ? (
+            <>
+              <BaseButton variant="ghost" size="small" onClick={() => setRenaming(true)}>
+                {t("rename")}
+              </BaseButton>
+              {on ? (
+                <BaseButton
+                  size="small"
+                  busy={act.busy}
+                  onClick={() => act.run(() => api.setDisabled(a.id, true))}
+                >
+                  {t("turnOff")}
+                </BaseButton>
+              ) : null}
+            </>
+          ) : a.source === "config" && on ? (
+            <BaseButton
+              size="small"
+              busy={act.busy}
+              onClick={() => act.run(() => api.setDisabled(a.id, true))}
+            >
+              {t("turnOff")}
+            </BaseButton>
+          ) : undefined
+        }
+      />
       <RoundNotice
         reads={[accounts, status, week, latest]}
-        unread={unchecked ? [t("statusUnread")] : []}
+        unread={s.kind === "unchecked" ? [t("statusUnread")] : []}
         ids={ids}
         onRetry={props.run}
       />
       <div class="account-fade">
-        <Opening
-          account={a}
-          name={props.name}
-          c={c}
-          unchecked={unchecked}
-          w={w}
-          now={now}
-          signingIn={signingIn}
-          busy={fix.busy}
-          onRun={(r) =>
-            void fix.run(r === "turnOn" ? () => api.setDisabled(a.id, false) : () => api.resetCooldown(a.id))
-          }
-        />
-        {fix.error && <Notice tone="danger">{p.text(fix.error, ids)}</Notice>}
+        <header class="account-hero" data-part="account-opening">
+          <ProviderMark extension={a.extension} />
+          <div class="account-hero-text">
+            <div class="account-hero-top">
+              <h2 class="account-hero-name">{props.name}</h2>
+              {plan && <PlanPill name={plan.name} step={plan.step} />}
+              <StateChip tone={statusTone(s.group)}>{s.word}</StateChip>
+            </div>
+            <p class="account-hero-kind">{kindLine(a)}</p>
+          </div>
+        </header>
+        {act.error && <Notice tone="danger">{p.text(act.error, ids)}</Notice>}
         {notice && <Notice tone="ok">{notice}</Notice>}
+        <Callout account={a} status={s} name={props.name} ids={ids} signingIn={signingIn} run={fix} />
         {signingIn && (
           <SignInAgain
             account={a}
@@ -378,74 +452,366 @@ function Loaded(props: {
         )}
         {!broken && (
           <>
-            <section class="account-section card account-limits-card" aria-labelledby="account-limits">
-              <div class="account-section-head">
-                <h2 id="account-limits">{t("limits")}</h2>
-                {w?.at !== undefined && (
-                  <span class="account-read muted">
-                    {t("readAt", { time: clock(w.at) })}
-                    <Button
-                      onClick={() => {
-                        forgetWindow(a.id);
-                        setRefreshed((n) => n + 1);
-                      }}
-                    >
-                      <Icon name="refresh" size={14} />
-                      {t("refresh")}
-                    </Button>
-                  </span>
-                )}
-              </div>
-              <LimitList
-                w={w}
-                name={props.name}
-                provider={a.extension ? providerName(a.extension) : undefined}
-                ids={ids}
-                now={now}
-              />
-            </section>
-            {hasLatest ? (
-              <>
-                <div class="account-columns">
-                  {weekCard}
-                  <section class="account-section card" aria-labelledby="account-latest">
-                    <h2 id="account-latest">{t("latest")}</h2>
-                    {latest.data ? (
-                      <div class="account-requests">
-                        {latest.data.events.map((e) => (
-                          <RequestRow
-                            key={e.seq}
-                            event={e}
-                            name={props.byId}
-                            keys={keys.data?.keys}
-                            packages={packages.data?.packages}
-                          />
-                        ))}
-                      </div>
-                    ) : (
-                      <SectionFailed
-                        text={t("latestFailed")}
-                        error={latest.error}
-                        ids={ids}
-                        onRetry={props.run}
-                      />
-                    )}
-                  </section>
+            <HowUsed
+              account={a}
+              status={s}
+              all={props.all}
+              kind={kind}
+              nameOf={props.nameOf}
+              reader={reader}
+              busy={act.busy}
+              onUse={(quotaOnly) => act.run(() => api.setAccount(a.id, { quota_only: quotaOnly }))}
+            />
+            {w && (
+              <section class="account-section card account-limits-card" aria-labelledby="account-limits">
+                <div class="account-section-head">
+                  <h2 id="account-limits">{t("limits")}</h2>
+                  {w.at !== undefined && a.kind !== "api_key" && (
+                    <span class="account-read muted">
+                      {t("readAt", { time: clockText(w.at, now) })}
+                      <BaseButton
+                        variant="ghost"
+                        size="small"
+                        icon="refresh"
+                        onClick={() => {
+                          forgetWindow(a.id);
+                          setRefreshed((n) => n + 1);
+                        }}
+                      >
+                        {t("refresh")}
+                      </BaseButton>
+                    </span>
+                  )}
                 </div>
-                {aboutCard}
-              </>
-            ) : (
-              <div class="account-columns" data-even="">
+                <LimitList w={w} name={props.name} account={a} ids={ids} now={now} />
+              </section>
+            )}
+            {hasLatest ? (
+              <div class="account-columns">
                 {weekCard}
-                {aboutCard}
+                <section class="account-section card" aria-labelledby="account-latest">
+                  <h2 id="account-latest">{t("latest")}</h2>
+                  {latest.data ? (
+                    <div class="account-requests">
+                      {latest.data.events.map((e) => (
+                        <RequestRow
+                          key={e.seq}
+                          event={e}
+                          name={props.byId}
+                          keys={keys.data?.keys}
+                          packages={packages.data?.packages}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <SectionFailed
+                      text={t("latestFailed")}
+                      error={latest.error}
+                      ids={ids}
+                      onRetry={props.run}
+                    />
+                  )}
+                </section>
               </div>
+            ) : (
+              weekCard
             )}
           </>
         )}
         <Slot slot="account.detail" context={{ account: a.id }} title={t("fromExtensions")} />
-        <ChangeIt account={a} c={c} name={props.name} ids={ids} reload={reload} onSaved={setNotice} />
+        <More
+          account={a}
+          reader={reader}
+          all={props.all}
+          name={props.name}
+          ids={ids}
+          broken={broken}
+          reload={reload}
+          onSaved={setNotice}
+        />
       </div>
+      {renaming && (
+        <RenameDialog
+          account={a}
+          name={props.name}
+          close={() => setRenaming(false)}
+          saved={() => {
+            setRenaming(false);
+            setNotice(t("saved"));
+            reload();
+          }}
+        />
+      )}
     </article>
+  );
+}
+
+function Callout(props: {
+  account: Account;
+  status: AccountStatus;
+  name: string;
+  ids: readonly string[];
+  signingIn: boolean;
+  run: ReturnType<typeof useFix>;
+}) {
+  const p = usePrivacy();
+  const { account: a, status: s } = props;
+  const plain = s.kind === "serving" && !s.sentence;
+  if (plain || s.kind === "kept_aside" || s.kind === "quota_only") return null;
+  const failing = s.group === "needs" || s.group === "waiting";
+  const error = failing ? a.last_error : undefined;
+  const provider = providerName(a.extension);
+  const configKey = s.kind === "key_refused" && a.source === "config";
+  const selfLink = s.fix?.kind === "link" && s.fix.href === accountHref(a.id);
+  const showFix = s.fix && !selfLink && !(props.signingIn && s.fix.kind === "link");
+  return (
+    <section
+      class="account-callout"
+      data-part="account-callout"
+      data-tone={statusTone(s.group)}
+      aria-label={s.word}
+    >
+      <div class="account-callout-text">
+        {s.sentence && <p class="account-callout-sentence">{p.text(s.sentence, props.ids)}</p>}
+        {error && (
+          <p class="account-said muted">
+            {a.last_error_at
+              ? rich(t("saidAt", { provider, error: p.text(error.message, props.ids) ?? "" }), {
+                  when: when(a.last_error_at),
+                })
+              : t("said", { provider, error: p.text(error.message, props.ids) ?? "" })}
+          </p>
+        )}
+        {s.kind === "unreadable" && (
+          <>
+            <p>{t("brokenFix")}</p>
+            {a.health?.why && (
+              <details class="account-details">
+                <summary>{t("details")}</summary>
+                <pre class="mono">{p.text(a.health.why, props.ids)}</pre>
+              </details>
+            )}
+          </>
+        )}
+      </div>
+      {(configKey || showFix) && (
+        <div class="account-callout-actions">
+          {configKey ? (
+            <a
+              class="b-button"
+              data-part="button"
+              data-variant="primary"
+              data-size="medium"
+              href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}
+            >
+              <span class="b-button-text">{t("openSettingsFile")}</span>
+            </a>
+          ) : s.fix ? (
+            <FixButton account={a} fix={s.fix} name={props.name} size="medium" run={props.run} />
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function HowUsed(props: {
+  account: Account;
+  status: AccountStatus;
+  all: Account[];
+  kind: string | null | undefined;
+  nameOf: (a: Account) => string;
+  reader: boolean;
+  busy: boolean;
+  onUse: (quotaOnly: boolean) => void;
+}) {
+  const p = usePrivacy();
+  const { account: a, status: s } = props;
+  if (s.kind === "off") return null;
+  const provider = providerName(a.extension);
+  let line: string | undefined;
+  let routing = false;
+  if (s.kind === "kept_aside") {
+    line = s.sentence;
+    routing = true;
+  } else if (!isQuotaOnly(a) && !keptAside(a, props.kind)) {
+    const pool = props.all.filter(
+      (x) =>
+        x.id !== a.id &&
+        x.extension === a.extension &&
+        !x.disabled &&
+        !isQuotaOnly(x) &&
+        (x.kind ?? "") === (a.kind ?? ""),
+    );
+    const names = pool.map(props.nameOf).sort((x, y) => x.localeCompare(y));
+    line =
+      names.length > 0 ? t("pooledWith", { names: listWords(names), provider }) : t("onlyOne", { provider });
+    const tiers = groupTiers(props.all.filter((x) => x.extension === a.extension && !isQuotaOnly(x)));
+    if (tiers.length > 1 && tiers.findIndex((tier) => tier.accounts.some((x) => x.id === a.id)) > 0) {
+      line = `${line} ${t("backupTier")}`;
+      routing = true;
+    }
+  }
+  const showUse = a.source === "login" && (isQuotaOnly(a) || props.reader);
+  return (
+    <section class="account-section account-use-card" aria-labelledby="account-use">
+      <h2 id="account-use">{t("use")}</h2>
+      {line && (
+        <p class="account-use-line">
+          {p.text(line, accountIdentities(a))}
+          {routing && (
+            <>
+              {" "}
+              <a href="#/settings/routing">{s.kind === "kept_aside" ? t("routing") : t("orderLink")}</a>
+            </>
+          )}
+        </p>
+      )}
+      {showUse && <UseFor account={a} reader={props.reader} busy={props.busy} onChange={props.onUse} />}
+    </section>
+  );
+}
+
+function More(props: {
+  account: Account;
+  reader: boolean;
+  all: Account[];
+  name: string;
+  ids: readonly string[];
+  broken: boolean;
+  reload: () => void;
+  onSaved: (notice: string) => void;
+}) {
+  const { api } = useKit();
+  const p = usePrivacy();
+  const a = props.account;
+  const act = useRun(props.reload);
+  const [removing, setRemoving] = useState(false);
+  return (
+    <>
+      <details
+        class="account-more card"
+        data-part="account-more"
+        open={props.broken || new URLSearchParams(location.hash.split("?")[1] ?? "").has("alias")}
+      >
+        <summary>
+          <span class="account-more-chevron" aria-hidden="true">
+            <Icon name="chevron" size={14} />
+          </span>
+          <span class="account-more-title">{t("more")}</span>
+          <span class="account-more-hint muted">{t("moreHint")}</span>
+        </summary>
+        <div class="account-more-body">
+          {!props.broken && (
+            <div class="account-about">
+              <About account={a} all={props.all} ids={props.ids} />
+            </div>
+          )}
+          {a.source === "config" ? (
+            <>
+              {!props.broken && <AccountSettings account={a} />}
+              <p class="muted">
+                {t("setInFile")}{" "}
+                <a href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
+                  {t("openSettingsFile")}
+                </a>
+              </p>
+            </>
+          ) : (
+            !props.broken && (
+              <>
+                <AccountSettings account={a} />
+                <div class="account-change-actions">
+                  <AccountEdit
+                    account={a}
+                    name={props.name}
+                    onChanged={() => {
+                      props.onSaved(t("saved"));
+                      props.reload();
+                    }}
+                    disabled={act.busy}
+                  />
+                </div>
+              </>
+            )
+          )}
+          {!props.broken && a.source === "login" && !isQuotaOnly(a) && !props.reader && (
+            <UseFor
+              account={a}
+              reader={false}
+              busy={act.busy}
+              onChange={(quotaOnly) => act.run(() => api.setAccount(a.id, { quota_only: quotaOnly }))}
+            />
+          )}
+          {!props.broken && <AccountTools account={a} onChanged={props.reload} />}
+          {a.source === "login" && (
+            <div class="account-remove">
+              <p class="muted">{t("removeHint")}</p>
+              <Button variant="danger" disabled={act.busy} onClick={() => setRemoving(true)}>
+                {t("remove")}
+              </Button>
+            </div>
+          )}
+          {act.error && <Notice tone="danger">{p.text(act.error, props.ids)}</Notice>}
+        </div>
+      </details>
+      {removing && (
+        <ConfigDialog title={t("removeTitle", { name: props.name })} close={() => setRemoving(false)}>
+          <p>{t("removeText")}</p>
+          {act.error && <Notice tone="danger">{p.text(act.error, props.ids)}</Notice>}
+          <div class="actions">
+            <Button
+              variant="danger"
+              disabled={act.busy}
+              onClick={() =>
+                act.run(
+                  () => api.removeAccount(a.id),
+                  () => {
+                    location.hash = "#/accounts";
+                  },
+                )
+              }
+            >
+              {t("removeNow")}
+            </Button>
+            <Button onClick={() => setRemoving(false)}>{t("cancel")}</Button>
+          </div>
+        </ConfigDialog>
+      )}
+    </>
+  );
+}
+
+function About(props: { account: Account; all: Account[]; ids: readonly string[] }) {
+  const p = usePrivacy();
+  const a = props.account;
+  const signedOut = a.state === "reauth_required" || leftOut(a) === "needs_login";
+  const sign =
+    a.kind === "api_key"
+      ? undefined
+      : a.renewal_error
+        ? t("couldNotRenew", { error: p.text(a.renewal_error.message, props.ids) ?? "" })
+        : signedOut
+          ? undefined
+          : a.refreshable
+            ? t("renews")
+            : a.expires_at
+              ? rich(t("ends"), { when: when(a.expires_at) })
+              : undefined;
+  return (
+    <Facts
+      rows={[
+        [t("signsInWith"), signsInWith(a) || undefined],
+        [t("signIn"), sign],
+        [t("order"), a.extension && <a href="#/settings/routing">{orderWord(a, props.all)}</a>],
+        [t("rightNow"), a.active_requests ? t("underWay", { count: a.active_requests }) : undefined],
+        [t("added"), when(a.created_at)],
+        [
+          t("knownAs"),
+          a.public_id && a.public_id !== a.id ? <span class="mono">{a.public_id}</span> : undefined,
+        ],
+      ]}
+    />
   );
 }
 
@@ -460,113 +826,6 @@ function SectionFailed(props: {
     <p class="account-failed" role="alert" title={p.text(props.error, props.ids)}>
       <span>{props.text}</span> <Button onClick={props.onRetry}>{tryAgainWord()}</Button>
     </p>
-  );
-}
-
-function Opening(props: {
-  account: Account;
-  name: string;
-  c: Condition;
-  unchecked: boolean;
-  w?: Windows;
-  now: number;
-  signingIn: boolean;
-  busy: boolean;
-  onRun: (run: "turnOn" | "clearCooldown") => void;
-}) {
-  const p = usePrivacy();
-  const { account: a, c } = props;
-  const ids = [...accountIdentities(a), a.id];
-  const reason = props.unchecked
-    ? uncheckedReason(a)
-    : (accountReason(a, c, props.now) ?? (isQuotaOnly(a) ? quotaOnlyState() : t("serving")));
-  const fix = accountFix(a, c);
-  const sayWhat = fix?.href === accountHref(a.id);
-  const failing = c.group === "needs" || c.group === "waiting";
-  const error = failing ? a.last_error : undefined;
-  const plan = props.w?.plan;
-  const provider = a.extension ? providerName(a.extension) : undefined;
-  const resting = c.kind === "serving" && c.resting.length > 0;
-  const configKeyFix = c.kind === "needs_login" && a.source === "config";
-  const showFix = fix && !sayWhat && !(props.signingIn && fix.href);
-  const showProvider = !!provider && !reason.startsWith(provider);
-  return (
-    <header
-      class="account-opening"
-      data-part="account-opening"
-      data-group={c.group}
-      data-resting={resting ? "" : undefined}
-    >
-      <div class="account-hero">
-        <div class="account-hero-top">
-          <span class="account-hero-mark">
-            <ProviderMark extension={a.extension} />
-            <GroupMark c={c} unchecked={props.unchecked} dot />
-          </span>
-          <h2 class="account-hero-name">{props.name}</h2>
-          {plan && <PlanPill plan={plan} provider={a.extension} />}
-          {isQuotaOnly(a) && <QuotaOnlyChip />}
-        </div>
-        <p
-          class="account-state"
-          data-group={c.group}
-          data-resting={resting ? "" : undefined}
-          data-unchecked={props.unchecked ? "" : undefined}
-        >
-          <span class="account-state-text">{p.text(reason, ids)}</span>
-          {showProvider && (
-            <>
-              <span class="account-meta-sep" aria-hidden="true">
-                ·
-              </span>
-              <span class="muted">{provider}</span>
-            </>
-          )}
-        </p>
-        {error && (
-          <p class="account-said muted">
-            {a.last_error_at
-              ? rich(t("saidAt", { error: p.text(error.message, ids) ?? "" }), {
-                  when: when(a.last_error_at),
-                })
-              : t("said", { error: p.text(error.message, ids) ?? "" })}
-          </p>
-        )}
-        {c.kind === "broken" && (
-          <>
-            <p>{t("brokenFix")}</p>
-            {a.health?.why && (
-              <details class="account-details">
-                <summary>{t("details")}</summary>
-                <pre class="mono">{p.text(a.health.why, ids)}</pre>
-              </details>
-            )}
-          </>
-        )}
-        {configKeyFix && <p>{t("configFix")}</p>}
-      </div>
-      {(configKeyFix || showFix) && (
-        <div class="account-hero-actions">
-          {configKeyFix ? (
-            <a class="btn" data-part="button" data-variant="primary" href={configAddress("source", a.id)}>
-              {t("openSettingsFile")}
-            </a>
-          ) : fix?.href ? (
-            <a class="btn" data-part="button" data-variant={fix.variant} href={fix.href}>
-              {fix.label}
-            </a>
-          ) : fix ? (
-            <Button
-              variant={fix.variant}
-              disabled={props.busy}
-              onClick={() => fix.run && props.onRun(fix.run)}
-            >
-              {fix.label}
-            </Button>
-          ) : null}
-        </div>
-      )}
-    </header>
   );
 }
 
@@ -641,14 +900,20 @@ function AccountLimit(props: { limit: QuotaLimit; account: string; now: number }
 function LimitList(props: {
   w?: Windows;
   name: string;
-  provider?: string;
+  account: Account;
   ids: readonly string[];
   now: number;
 }) {
   const p = usePrivacy();
   const w = props.w;
+  const a = props.account;
   if (!w) return <p class="muted">{t("notRead")}</p>;
-  const noneText = props.provider ? t("notReported", { provider: props.provider }) : t("none");
+  const noneText =
+    a.kind === "api_key"
+      ? t("paidPerUse")
+      : a.extension
+        ? t("notReported", { provider: providerName(a.extension) })
+        : t("none");
   const hasFoot = w.resets !== undefined || w.endsAt !== undefined;
   return (
     <div class="account-limits" data-part="limits" data-state={w.state}>
@@ -674,37 +939,6 @@ function LimitList(props: {
         </div>
       )}
     </div>
-  );
-}
-
-function About(props: { account: Account; all: Account[]; ids: readonly string[] }) {
-  const p = usePrivacy();
-  const a = props.account;
-  const signedOut = a.state === "reauth_required" || leftOut(a) === "needs_login";
-  const sign =
-    a.kind === "api_key"
-      ? undefined
-      : a.renewal_error
-        ? t("couldNotRenew", { error: p.text(a.renewal_error.message, props.ids) ?? "" })
-        : signedOut
-          ? undefined
-          : a.refreshable
-            ? t("renews")
-            : a.expires_at
-              ? rich(t("ends"), { when: when(a.expires_at) })
-              : undefined;
-  return (
-    <Facts
-      rows={[
-        [t("provider"), providerName(a.extension)],
-        [t("signsInWith"), signsInWith(a) || undefined],
-        [t("signIn"), sign],
-        [t("order"), a.extension && <a href="#/routing">{orderWord(a, props.all)}</a>],
-        [t("rightNow"), a.active_requests ? t("underWay", { count: a.active_requests }) : undefined],
-        [t("added"), when(a.created_at)],
-        [t("knownAs"), a.public_id && a.public_id !== a.id && <span class="mono">{a.public_id}</span>],
-      ]}
-    />
   );
 }
 
@@ -746,7 +980,11 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
   const methods = useLoad(api.loginMethods);
   const [chosen, setChosen] = useState<LoginMethod>();
   const [attempt, setAttempt] = useState(0);
-  const available = methods.data?.extensions.find((e) => e.extension === a.extension)?.methods ?? [];
+  const all = methods.data?.extensions.find((e) => e.extension === a.extension)?.methods ?? [];
+  const fitting = all.filter((m) =>
+    a.kind === "api_key" ? m.method === "api_key" : a.kind === "oauth" ? m.method !== "api_key" : true,
+  );
+  const available = fitting.length > 0 ? fitting : all;
   const method = chosen ?? (available.length === 1 ? available[0] : undefined);
   const provider = providerName(a.extension);
   return (
@@ -771,13 +1009,27 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
         </p>
       )}
       {!method && available.length > 1 && (
-        <ul class="account-methods" aria-label={t("methods")}>
-          {available.map((m) => (
-            <li key={m.method}>
-              <Button onClick={() => setChosen(m)}>{m.label || m.method}</Button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <p>{t("chooseWay", { provider })}</p>
+          <ul class="method-list" aria-label={t("methods")}>
+            {available.map((m) => {
+              const label = m.label || m.method;
+              return (
+                <li key={m.method} class="method" data-part="method">
+                  <div class="method-row">
+                    <span class="method-text">
+                      <strong>{label}</strong>
+                      <span class="muted">{methodWords(m)}</span>
+                    </span>
+                    <BaseButton label={t("startMethod", { method: label })} onClick={() => setChosen(m)}>
+                      {t("start")}
+                    </BaseButton>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
       {method && (
         <LoginFlow
@@ -801,133 +1053,6 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
   );
 }
 
-function ChangeIt(props: {
-  account: Account;
-  c: Condition;
-  name: string;
-  ids: readonly string[];
-  reload: () => void;
-  onSaved: (notice: string) => void;
-}) {
-  const { api } = useKit();
-  const p = usePrivacy();
-  const a = props.account;
-  const act = useRun(props.reload);
-  const [dialog, setDialog] = useState<"rename" | "remove">();
-  const packages = useLoad(api.packages);
-  const broken = props.c.kind === "broken";
-  const on = !a.disabled && leftOut(a) !== "banned";
-  const reader = !!a.extension && quotaReaders(packages.data?.packages ?? []).has(a.extension);
-  return (
-    <>
-      <section class="account-section card account-change" aria-labelledby="account-change">
-        <h2 id="account-change">{t("change")}</h2>
-        {a.source === "config" ? (
-          <>
-            <p class="muted">
-              {t("setInFile")} <a href={configAddress("source", a.id)}>{t("openSettingsFile")}</a>
-            </p>
-            {on && (
-              <div class="account-change-actions">
-                <Button disabled={act.busy} onClick={() => act.run(() => api.setDisabled(a.id, true))}>
-                  {t("turnOff")}
-                </Button>
-              </div>
-            )}
-          </>
-        ) : (
-          <div class="account-change-actions">
-            {!broken && (
-              <>
-                <Button disabled={act.busy} onClick={() => setDialog("rename")}>
-                  {t("rename")}
-                </Button>
-                {on && (
-                  <Button disabled={act.busy} onClick={() => act.run(() => api.setDisabled(a.id, true))}>
-                    {t("turnOff")}
-                  </Button>
-                )}
-                <AccountEdit
-                  account={a}
-                  name={props.name}
-                  onChanged={() => {
-                    props.onSaved(t("saved"));
-                    props.reload();
-                  }}
-                  disabled={act.busy}
-                />
-              </>
-            )}
-            <span class="account-change-remove">
-              <Button variant="danger" disabled={act.busy} onClick={() => setDialog("remove")}>
-                {t("remove")}
-              </Button>
-            </span>
-          </div>
-        )}
-        {!broken && a.source === "login" && (
-          <UseFor
-            account={a}
-            reader={reader}
-            busy={act.busy}
-            onChange={(quotaOnly) => act.run(() => api.setAccount(a.id, { quota_only: quotaOnly }))}
-          />
-        )}
-        {act.error && <Notice tone="danger">{p.text(act.error, props.ids)}</Notice>}
-      </section>
-      {!broken && (
-        <details class="account-more card" data-part="account-more">
-          <summary>
-            <span class="account-more-chevron" aria-hidden="true">
-              <Icon name="chevron" size={14} />
-            </span>
-            {t("more")}
-          </summary>
-          <div class="account-more-body">
-            <AccountSettings account={a} />
-            <AccountTools account={a} onChanged={props.reload} />
-          </div>
-        </details>
-      )}
-      {dialog === "rename" && (
-        <RenameDialog
-          account={a}
-          name={props.name}
-          close={() => setDialog(undefined)}
-          saved={() => {
-            setDialog(undefined);
-            props.onSaved(t("saved"));
-            props.reload();
-          }}
-        />
-      )}
-      {dialog === "remove" && (
-        <ConfigDialog title={t("removeTitle", { name: props.name })} close={() => setDialog(undefined)}>
-          <p>{t("removeText")}</p>
-          {act.error && <Notice tone="danger">{p.text(act.error, props.ids)}</Notice>}
-          <div class="actions">
-            <Button
-              variant="danger"
-              disabled={act.busy}
-              onClick={() =>
-                act.run(
-                  () => api.removeAccount(a.id),
-                  () => {
-                    location.hash = "#/accounts";
-                  },
-                )
-              }
-            >
-              {t("removeNow")}
-            </Button>
-            <Button onClick={() => setDialog(undefined)}>{t("cancel")}</Button>
-          </div>
-        </ConfigDialog>
-      )}
-    </>
-  );
-}
-
 type Use = "requests" | "quota";
 
 function UseFor(props: {
@@ -948,7 +1073,7 @@ function UseFor(props: {
   return (
     <div class="account-use" data-part="account-use">
       <SegmentedControl<Use>
-        label={t("use")}
+        label={t("useChoice")}
         choices={[
           { value: "requests", label: t("useForRequests") },
           { value: "quota", label: t("onlyQuota") },

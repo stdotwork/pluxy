@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToString } from "preact-render-to-string";
 import type { Account } from "../kit/api/accounts";
 import type { QuotaLimit } from "../kit/api/quota";
-import { countsLine as accountsCountsLine } from "../kit/pages/accounts.helpers";
+import { factsLine, linesOf, sectionsOf } from "../kit/pages/accounts.helpers";
 import { comebacks, countsLine, groupAccounts, providersOf, verdictOf } from "../kit/pages/home.helpers";
 import { defaultTestAccount } from "../kit/pages/setup.helpers";
 import { AccountRow, poolOf } from "../kit/parts";
@@ -128,11 +128,24 @@ test("Home counts quota-only accounts apart from those serving, and says so when
   expect(verdictOf({ counts: routableOff.counts, now: NOW }).kind).toBe("nothing-serving");
 });
 
-test("the Accounts page counts quota-only accounts apart from those serving", () => {
-  const running = new Set(["pluxy/claude"]);
-  expect(accountsCountsLine([account("a"), account("w", { quota_only: true })], running, NOW)).toBe(
-    "2 accounts at 1 provider · 1 serving · 1 quota only",
-  );
+test("the Accounts page counts quota-only accounts apart from those serving, and groups them under Quota only", () => {
+  const sections = sectionsOf({
+    accounts: [account("a"), account("w", { quota_only: true })],
+    windows: new Map(),
+    running: new Set(["pluxy/claude"]),
+    statusFailed: false,
+    now: NOW,
+    mask: (name) => name,
+  });
+  expect(factsLine(linesOf(sections), 1, NOW)).toEqual([
+    "2 accounts across 1 AI service",
+    "1 serving",
+    "1 quota only",
+  ]);
+  expect(sections[0]?.groups.map((g) => [g.title, g.lines.map((l) => l.account.id)])).toEqual([
+    ["Subscription", ["a"]],
+    ["Quota only", ["w"]],
+  ]);
 });
 
 test("setup's test request never picks a quota-only account, even the one just added", () => {

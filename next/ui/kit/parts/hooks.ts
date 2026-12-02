@@ -71,6 +71,11 @@ export function forgetWindow(id: string) {
   asked.add(id);
 }
 
+export function keepWindow(id: string, r: Reply<QuotaReply>) {
+  kept.set(id, windowsOf(r, Date.now()));
+  asked.delete(id);
+}
+
 export function windowsOf(r: Reply<QuotaReply>, at: number): Windows {
   if (r.status === 422) return { state: "none", limits: [], at };
   const why = problem(r);

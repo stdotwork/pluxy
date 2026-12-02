@@ -44,6 +44,11 @@ async function openAccount(page: Page, id: string) {
   await openAccountPage(page, id);
 }
 
+async function openMore(page: Page) {
+  await page.locator('[data-part="account-more"] summary').click();
+  await expect(page.locator('[data-part="account-more"]')).toHaveJSProperty("open", true);
+}
+
 const focused = (page: Page) =>
   page.evaluate(() => {
     const el = document.activeElement;
@@ -79,7 +84,8 @@ test("Tab goes through the frame in reading order: the places, the extension pag
     const stop = await page.evaluate(() => {
       const el = document.activeElement;
       if (!el || el.closest("main")) return null;
-      return el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "";
+      const label = el instanceof HTMLInputElement ? el.labels?.[0]?.textContent?.trim() : undefined;
+      return el.getAttribute("aria-label") ?? label ?? el.textContent?.trim() ?? "";
     });
     if (stop === null) break;
     stops.push(stop);
@@ -99,6 +105,7 @@ test("Tab goes through the frame in reading order: the places, the extension pag
     `Running, ${host}`,
     "Settings",
     "Sidebar width",
+    "List",
     "Add an account",
   ]);
   expect(await page.evaluate(() => document.activeElement?.closest("main") !== null)).toBe(true);
@@ -118,6 +125,7 @@ test("Escape closes Rename and focus returns to the button that opened it", asyn
 
 test("closing the Edit settings dialog returns focus to Edit settings", async ({ page }) => {
   await openAccount(page, "kb-one");
+  await openMore(page);
   const edit = page.getByRole("button", { name: "Edit settings", exact: true });
   await edit.focus();
   await page.keyboard.press("Enter");
@@ -137,6 +145,7 @@ test("closing the Edit settings dialog returns focus to Edit settings", async ({
 
 test("closing an account's remove question returns focus to Remove…", async ({ page }) => {
   await openAccount(page, "kb-two");
+  await openMore(page);
   const remove = page.getByRole("button", { name: "Remove…", exact: true });
   await remove.focus();
   await page.keyboard.press("Enter");
@@ -171,6 +180,7 @@ test("closing Select's remove question returns focus to Remove…", async ({ pag
 // control, which the platform does for any modal dialog.
 test("Tab and Shift+Tab never reach the page behind an open dialog", async ({ page }) => {
   await openAccount(page, "kb-one");
+  await openMore(page);
   await page.getByRole("button", { name: "Edit settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit kb-one", exact: true });
   await expect(dialog).toBeVisible();

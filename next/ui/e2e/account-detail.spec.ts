@@ -52,10 +52,13 @@ async function noSplitWords(part: Locator) {
   expect(split).toEqual([]);
 }
 
-const opening = (page: Page) => page.locator('[data-part="account-opening"]');
+const hero = (page: Page) => page.locator('[data-part="account-opening"]');
+const callout = (page: Page) => page.locator('[data-part="account-callout"]');
 const more = async (page: Page) => {
-  await page.getByText("Settings, models and a test request", { exact: true }).click();
-  return page.locator('[data-part="account-more"]');
+  await page.locator('[data-part="account-more"] summary').click();
+  const part = page.locator('[data-part="account-more"]');
+  await expect(part).toHaveJSProperty("open", true);
+  return part;
 };
 
 test("an account's page: a model cooling down, the models it serves, a test request and Clear cooldown", async ({
@@ -77,14 +80,16 @@ test("an account's page: a model cooling down, the models it serves, a test requ
     "#/accounts",
   );
   await expect(header.getByRole("heading", { level: 1 })).toHaveText("tools-key");
-  await expect(opening(page)).toContainText("Cooling down on rate-limited, back in");
-  const about = page.getByRole("region", { name: "About" });
+  await expect(hero(page).getByText("Serving", { exact: true })).toBeVisible();
+  await expect(callout(page)).toContainText("rate-limited is paused until");
+  await expect(callout(page)).toContainText("Its other models still work.");
+  const tools = await more(page);
+  const about = tools.locator(".account-about");
   await expect(about).toContainText("an API key");
   await expect(
     about.getByRole("link", { name: /^(First among Alpha accounts|Backup \d+)$/ }),
-  ).toHaveAttribute("href", "#/routing");
+  ).toHaveAttribute("href", "#/settings/routing");
   await expect(about).toContainText(/Known to tools as\s*acc_[0-9a-f]{8}/);
-  const tools = await more(page);
   const models = tools.locator('[data-part="account-models"]');
   for (const id of ["fake-model", "rate-limited", "server-error"]) await expect(models).toContainText(id);
   await noSplitWords(models);
@@ -94,8 +99,9 @@ test("an account's page: a model cooling down, the models it serves, a test requ
   await expect(result).toContainText("Succeeded");
   await expect(result).toContainText("v=0.2.0 pid=");
   await expect(result).toContainText(/[0-9]+ ms/);
-  await opening(page).getByRole("button", { name: "Clear cooldown", exact: true }).click();
-  await expect(opening(page).locator(".account-state-text")).toHaveText("Serving");
+  await callout(page).getByRole("button", { name: "Try again now: tools-key", exact: true }).click();
+  await expect(callout(page)).toHaveCount(0);
+  await expect(hero(page).getByText("Serving", { exact: true })).toBeVisible();
   const r = await core.mgmt<{ accounts: { id: string; cooldowns?: unknown[] }[] }>("GET", "/accounts");
   expect(r.body.accounts.find((a) => a.id === "tools-key")?.cooldowns ?? []).toEqual([]);
   await tools.getByLabel("Test with").selectOption("server-error");
@@ -105,21 +111,29 @@ test("an account's page: a model cooling down, the models it serves, a test requ
 });
 
 test("limits show on an account's row and on its page", async ({ page }) => {
+  await addAccount("limits-oauth", "browser");
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Accounts");
   const row = accountRow(page, "alpha-1");
-  await expect(row.locator('[data-part="limits"]')).toHaveAttribute("data-state", /^(read|none)$/);
+  await expect(row.locator('[data-part="account-window"]')).toHaveCount(2);
+  await expect(row.locator('[data-part="account-window"]').first()).toContainText(/\d+%/);
   await row.getByRole("link", { name: "alpha-1", exact: true }).click();
-  const limits = page.getByRole("region", { name: "Limits" });
-  await expect(limits.locator('[data-part="limits"]')).toHaveAttribute("data-state", /^(read|none)$/);
-  await expect(limits).toContainText(/Read at \d\d:\d\d/);
+  const limits = page.getByRole("region", { name: "Quota" });
+  await expect(limits.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
+  await expect(limits).toContainText(/\d+% left/);
+  await expect(limits.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
+
+  await openAccount(page, "limits-oauth");
+  const oauth = page.getByRole("region", { name: "Quota" });
+  await expect(oauth.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
+  await expect(oauth).toContainText(/Read at \d{1,2}:\d\d/);
   const read = page.waitForRequest(
-    (r) => r.method() === "GET" && new URL(r.url()).pathname.endsWith("/accounts/alpha-1/quota"),
+    (r) => r.method() === "GET" && new URL(r.url()).pathname.endsWith("/accounts/limits-oauth/quota"),
   );
-  await limits.getByRole("button", { name: "Refresh", exact: true }).click();
+  await oauth.getByRole("button", { name: "Refresh", exact: true }).click();
   await read;
-  await expect(limits).toContainText(/Read at \d\d:\d\d/);
+  await expect(oauth).toContainText(/Read at \d{1,2}:\d\d/);
 });
 
 test("an account from the settings file leads to it; a signed-in one renews and signs in again", async ({
@@ -129,22 +143,22 @@ test("an account from the settings file leads to it; a signed-in one renews and 
   await openPanel(page, core);
   await signIn(page, core);
   await openAccount(page, "alpha-1");
-  await expect(page.getByRole("main")).toContainText("Set in pluxy's settings file.");
-  await expect(page.getByRole("link", { name: "Open the settings file" })).toHaveAttribute(
+  await expect(hero(page)).toContainText("Set in pluxy's settings file");
+  const alpha = await more(page);
+  await expect(alpha.getByRole("link", { name: "Open the settings file" })).toHaveAttribute(
     "href",
-    "#/config/source?account=alpha-1",
+    "#/settings/config-file?account=alpha-1",
   );
   for (const label of ["Rename", "Remove…", "Edit settings", "Renew sign-in now", "Sign in again"])
     await expect(page.getByRole("button", { name: label, exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Turn off", exact: true })).toBeVisible();
-  const alpha = await more(page);
   await expect(alpha.locator('[data-part="account-models"]')).toContainText("alpha-model");
 
   await openAccount(page, "tools-oauth");
   const tools = await more(page);
   await tools.getByRole("button", { name: "Renew sign-in now", exact: true }).click();
   await expect(tools.getByRole("status")).toContainText("Signed in again.");
-  await expect(page.getByRole("link", { name: "Sign in again", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Sign in again/ })).toHaveCount(0);
   await page.route("**/v0/management/accounts", async (route) => {
     const response = await route.fetch();
     const body = await response.json();
@@ -152,14 +166,16 @@ test("an account from the settings file leads to it; a signed-in one renews and 
     await route.fulfill({ response, json: body });
   });
   await page.reload();
-  await expect(opening(page)).toContainText("Alpha no longer accepts its sign-in.");
-  await expect(page.getByRole("link", { name: "Sign in again", exact: true })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Sign in again", exact: true })).toHaveCount(0);
-  await opening(page).getByRole("link", { name: "Sign in again", exact: true }).click();
+  await expect(hero(page).getByText("Signed out", { exact: true })).toBeVisible();
+  await expect(callout(page)).toContainText("Alpha ended its sign-in.");
+  await expect(page.getByRole("link", { name: /^Sign in again/ })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^Sign in again/ })).toHaveCount(0);
+  await callout(page).getByRole("link", { name: "Sign in again: Test account", exact: true }).click();
   await expect(page).toHaveURL(/#\/accounts\/tools-oauth\/sign-in$/);
   await expect(pageTitle(page)).toHaveText("Test account");
   const signInPart = page.locator('[data-part="account-sign-in"]');
-  await signInPart.getByRole("button", { name: "Test browser", exact: true }).click();
+  await expect(signInPart.getByRole("button", { name: "Start: Test API key", exact: true })).toHaveCount(0);
+  await signInPart.getByRole("button", { name: "Start: Test browser", exact: true }).click();
   await signInPart.getByLabel("Address the browser ended on").fill("http://localhost/callback?code=ok");
   await signInPart.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("main").getByText("Signed in again.", { exact: true })).toBeVisible();
@@ -172,7 +188,7 @@ test("Open the settings file opens the Settings file tab with the account's ID s
   await openPanel(page, core);
   await signIn(page, core);
   await openAccount(page, "alpha-2");
-  await page.getByRole("link", { name: "Open the settings file" }).click();
+  await (await more(page)).getByRole("link", { name: "Open the settings file" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Config file" })).toBeVisible();
   await expect(page.getByRole("tabpanel", { name: "Settings file", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/#\/settings\/config-file\?account=alpha-2$/);
@@ -205,7 +221,7 @@ test("Open the settings file still opens Source when the file does not hold the 
   await openPanel(page, core);
   await signIn(page, core);
   await openAccount(page, "alpha-2");
-  await page.getByRole("link", { name: "Open the settings file" }).click();
+  await (await more(page)).getByRole("link", { name: "Open the settings file" }).click();
   await expect(page.getByRole("tabpanel", { name: "Settings file", exact: true })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Settings file", exact: true })).not.toHaveValue("");
   await expect(
@@ -259,15 +275,14 @@ test("the account page shows mark, plan pill, full-width limits with reset times
   await signIn(page, core);
   await openAccount(page, "alpha-1");
 
-  const header = opening(page);
+  const header = hero(page);
   await expect(header.locator('[data-part="provider-mark"]')).toBeVisible();
   await expect(header.locator('[data-part="plan-pill"]')).toHaveText("Max 20x");
-  await expect(header.locator('[data-part="plan-pill"]')).toHaveAttribute("data-plan-tier", "top");
 
-  const limits = page.getByRole("region", { name: "Limits" });
+  const limits = page.getByRole("region", { name: "Quota" });
   await expect(limits).toContainText("18% left");
   await expect(limits).toContainText("82% left");
-  await expect(limits).toContainText(/Resets \w{3} \d\d:\d\d · in /);
+  await expect(limits).toContainText(/Resets \w{3} \d{1,2}:\d\d(?:\s?[AP]M)? · in /);
   await expect(limits).toContainText(/At this pace it runs out .* before it resets\./);
   await expect(limits).not.toContainText("At this pace it lasts until reset.");
   await expect(limits.locator(".account-limit-pace")).toHaveCount(1);

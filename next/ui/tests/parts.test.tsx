@@ -26,6 +26,7 @@ import {
   useWindows,
   type Windows,
 } from "../kit/parts";
+import { backWhen } from "../kit/parts/account";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { failureWord, stateText } from "../kit/states";
 import { ConfirmButton, type Kit, KitContext, type Loaded, Switch } from "../kit/ui";
@@ -247,8 +248,9 @@ test("the reasons say what happened and when it is back", () => {
   );
   expect(r(account({ health: { state: "broken" } }))).toBe("pluxy cannot read this account's saved sign-in.");
   const two = iso(now + 2 * HOUR);
-  expect(r(account({ cooldowns: [{ scope: "account", kind: "rate_limit", until: two }] }))).toMatch(
-    /^Claude rate-limited it\. Back (at|tomorrow at) \d\d:\d\d, in 2h\.$/,
+  const when = backWhen(Date.parse(two), now);
+  expect(r(account({ cooldowns: [{ scope: "account", kind: "rate_limit", until: two }] }))).toBe(
+    `Claude rate-limited it. Back ${when}, in 2h.`,
   );
   expect(
     r(
@@ -256,7 +258,7 @@ test("the reasons say what happened and when it is back", () => {
         cooldowns: [{ scope: "account", kind: "cooldown", until: two, error: { code: "auth", message: "" } }],
       }),
     ),
-  ).toMatch(/^Claude refused its sign-in\. Trying again (at|tomorrow at) \d\d:\d\d\.$/);
+  ).toBe(`Claude refused its sign-in. Trying again ${when}.`);
   expect(r(account({ cooldowns: [{ scope: "account", kind: "cooldown", until: two }] }))).toMatch(
     /^Claude kept failing\. Trying again /,
   );

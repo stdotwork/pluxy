@@ -27,7 +27,8 @@ async function addAccount() {
 async function openAccount(page: Page) {
   await openAccountPage(page, id);
   const main = page.getByRole("main");
-  await main.getByText("Settings, models and a test request", { exact: true }).click();
+  await main.locator('[data-part="account-more"] summary').click();
+  await expect(main.locator('[data-part="account-more"]')).toHaveJSProperty("open", true);
   return main;
 }
 

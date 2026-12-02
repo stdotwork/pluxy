@@ -1,15 +1,17 @@
 import { expect, test } from "bun:test";
 import type { Account } from "../kit/api";
+import { clockText } from "../kit/base/when";
 import {
   batchTargets,
-  countsLine,
-  groupAccounts,
+  factsLine,
+  firstNeeding,
+  linesOf,
   matchesSearch,
   nameProblem,
   orderWord,
-  providerCounts,
+  sectionsOf,
   signsInWith,
-  stateCounts,
+  statusCounts,
 } from "../kit/pages/accounts.helpers";
 import { accountCondition } from "../kit/parts";
 
@@ -25,78 +27,161 @@ const account = (id: string, more: Partial<Account> = {}): Account => ({
   ...more,
 });
 
-const names = (rows: { account: Account }[]) => rows.map((r) => r.account.label ?? r.account.id);
+const sectionsFor = (list: Account[], more: Partial<Parameters<typeof sectionsOf>[0]> = {}) =>
+  sectionsOf({
+    accounts: list,
+    windows: new Map(),
+    statusFailed: false,
+    now: NOW,
+    mask: (name) => name,
+    ...more,
+  });
+const lineOf = (list: Account[], id: string, more: Partial<Parameters<typeof sectionsOf>[0]> = {}) => {
+  const found = linesOf(sectionsFor(list, more)).find((l) => l.account.id === id);
+  if (!found) throw new Error(`no line for ${id}`);
+  return found;
+};
 
-test("accounts fall in four groups; those that need you or wait are ordered by soonest back, the rest by name", () => {
-  const list = [
-    account("zeta"),
-    account("alpha", { label: "Work" }),
-    account("cool-late", { cooldowns: [{ scope: "account", kind: "rate_limit", until: at(50) }] }),
-    account("cool-soon", { cooldowns: [{ scope: "account", kind: "rate_limit", until: at(5) }] }),
-    account("closed", { health: { state: "banned" } }),
-    account("signed-out", { state: "reauth_required" }),
-    account("off-b", { disabled: true }),
-    account("off-a", { disabled: true }),
-  ];
-  const g = groupAccounts(list, undefined, NOW);
-  expect(names(g.needs)).toEqual(["closed", "signed-out"]);
-  expect(names(g.waiting)).toEqual(["cool-soon", "cool-late"]);
-  expect(names(g.serving)).toEqual(["Work", "zeta"]);
-  expect(names(g.off)).toEqual(["off-a", "off-b"]);
-  expect(groupAccounts([...list].reverse(), undefined, NOW)).toEqual(g);
+test("sections follow the AI services; inside one, the pool serving requests comes first, then kept aside, then quota only", () => {
+  const sections = sectionsFor([
+    account("quota", { kind: "oauth", quota_only: true }),
+    account("key", { kind: "api_key" }),
+    account("sub", { kind: "oauth" }),
+    account("gem", { extension: "pluxy/gemini", kind: "oauth" }),
+  ]);
+  expect(sections.map((s) => s.name)).toEqual(["Claude", "Gemini"]);
+  expect(sections[0]?.groups.map((g) => [g.key, g.title])).toEqual([
+    ["main", "Subscription"],
+    ["aside", "API key · kept aside"],
+    ["quota", "Quota only"],
+  ]);
+  expect(sections[1]?.groups.map((g) => g.title)).toEqual(["Subscription"]);
 });
 
-test("the counts line leaves out every zero count", () => {
+test("a pool of several accounts is titled pooled, and rows come by priority, then name", () => {
+  const sections = sectionsFor([
+    account("zeta", { kind: "oauth" }),
+    account("alpha", { kind: "oauth", label: "Work" }),
+    account("top", { kind: "oauth", priority: 5 }),
+  ]);
+  const group = sections[0]?.groups[0];
+  expect(group?.title).toBe("Subscriptions · pooled");
+  expect(group?.hint).toBe("pluxy shares Claude requests between them and moves on when one runs out.");
+  expect(group?.lines.map((l) => l.account.id)).toEqual(["top", "alpha", "zeta"]);
+});
+
+test("each line carries its state: the word, and the one fix", () => {
+  const soon = at(5);
+  const list = [
+    account("signed-out", { state: "reauth_required", kind: "oauth" }),
+    account("cooling", { kind: "oauth", cooldowns: [{ scope: "account", kind: "rate_limit", until: soon }] }),
+    account("off", { kind: "oauth", disabled: true }),
+    account("ok", { kind: "oauth" }),
+  ];
+  const summary = (id: string) => {
+    const s = lineOf(list, id).status;
+    return [s.word, s.group, s.fix?.label];
+  };
+  expect(summary("signed-out")).toEqual(["Signed out", "needs", "Sign in again"]);
+  expect(summary("cooling")).toEqual(["Cooling down", "waiting", "Try again now"]);
+  expect(summary("off")).toEqual(["Turned off", "off", "Turn on"]);
+  expect(summary("ok")).toEqual(["Serving", "serving", undefined]);
+});
+
+test("statusCounts counts each line once in its group, and zero where none is", () => {
+  const list = [
+    account("ok"),
+    account("wait", { cooldowns: [{ scope: "account", kind: "rate_limit", until: at(10) }] }),
+    account("need", { state: "reauth_required" }),
+    account("off", { disabled: true }),
+  ];
+  const lines = linesOf(sectionsFor(list));
+  expect(statusCounts(lines)).toEqual({ needs: 1, waiting: 1, serving: 1, aside: 0, off: 1, unchecked: 0 });
+  const unchecked = linesOf(sectionsFor(list, { statusFailed: true }));
+  expect(statusCounts(unchecked)).toEqual({
+    needs: 1,
+    waiting: 0,
+    serving: 0,
+    aside: 0,
+    off: 1,
+    unchecked: 2,
+  });
+});
+
+test("the facts line leaves out every zero count", () => {
+  const facts = (list: Account[], services: number, statusFailed = false) =>
+    factsLine(linesOf(sectionsFor(list, { statusFailed })), services, NOW);
   expect(
-    countsLine(
+    facts(
       [
         account("a"),
         account("b", { extension: "pluxy/gemini" }),
         account("c", { state: "reauth_required" }),
         account("d", { disabled: true }),
       ],
-      undefined,
-      NOW,
+      2,
     ),
-  ).toBe("4 accounts at 2 providers · 1 needs you · 2 serving · 1 turned off");
-  expect(countsLine([account("a")], undefined, NOW)).toBe("1 account at 1 provider · 1 serving");
+  ).toEqual(["4 accounts across 2 AI services", "1 needs you", "2 serving", "1 turned off"]);
+  expect(facts([account("a")], 1)).toEqual(["1 account across 1 AI service", "1 serving"]);
   expect(
-    countsLine(
+    facts(
       [
         account("a", { state: "reauth_required" }),
         account("b", { health: { state: "banned" } }),
         account("c", { cooldowns: [{ scope: "account", kind: "rate_limit", until: at(5) }] }),
       ],
-      undefined,
-      NOW,
+      1,
     ),
-  ).toBe("3 accounts at 1 provider · 2 need you · 1 waiting");
-  expect(
-    countsLine([account("a"), account("b", { state: "reauth_required" })], undefined, NOW, false, "Claude"),
-  ).toBe("2 Claude accounts · 1 needs you · 1 serving");
-  expect(countsLine([account("a")], undefined, NOW, false, "Gemini")).toBe("1 Gemini account · 1 serving");
+  ).toEqual([
+    "3 accounts across 1 AI service",
+    "2 need you",
+    `1 waiting until ${clockText(NOW + 5 * 60_000, NOW)}`,
+  ]);
+  expect(facts([account("a"), account("b")], 0, true)).toEqual(["2 accounts", "2 not checked"]);
 });
 
-test("Find an account matches the public ID, the provider's name, the name and the condition word", () => {
-  const a = account("work-01", {
-    public_id: "acc_1a2b3c4d",
-    label: "me@example.com",
-    extension: "pluxy/codex",
-  });
-  const c = accountCondition(a, undefined, NOW);
-  expect(matchesSearch(a, c, "acc_1A2B")).toBe(true);
-  expect(matchesSearch(a, c, "codex")).toBe(true);
-  expect(matchesSearch(a, c, "EXAMPLE")).toBe(true);
-  expect(matchesSearch(a, c, "work-01")).toBe(true);
-  expect(matchesSearch(a, c, "serving")).toBe(true);
-  expect(matchesSearch(a, c, "gemini")).toBe(false);
-  expect(matchesSearch(a, c, "   ")).toBe(true);
-  const failing = account("x", {
-    last_error: { code: "auth", message: "token revoked" },
-    state: "reauth_required",
-  });
-  expect(matchesSearch(failing, accountCondition(failing, undefined, NOW), "revoked")).toBe(true);
-  expect(matchesSearch(failing, accountCondition(failing, undefined, NOW), "needs sign-in")).toBe(true);
+test("the facts line counts kept aside and quota only apart, and gives the first return among several waiting", () => {
+  const list = [
+    account("sub", { kind: "oauth" }),
+    account("key", { kind: "api_key" }),
+    account("quota", { kind: "oauth", quota_only: true }),
+    account("w1", { kind: "oauth", cooldowns: [{ scope: "account", kind: "rate_limit", until: at(30) }] }),
+    account("w2", { kind: "oauth", cooldowns: [{ scope: "account", kind: "rate_limit", until: at(10) }] }),
+  ];
+  expect(factsLine(linesOf(sectionsFor(list)), 1, NOW)).toEqual([
+    "5 accounts across 1 AI service",
+    "1 serving",
+    `2 waiting, the first until ${clockText(NOW + 10 * 60_000, NOW)}`,
+    "1 kept aside",
+    "1 quota only",
+  ]);
+});
+
+test("firstNeeding is the first line that needs the person and has a primary fix", () => {
+  const list = [
+    account("fine"),
+    account("closed", { health: { state: "banned" } }),
+    account("signed-out", { state: "reauth_required", kind: "oauth" }),
+  ];
+  expect(firstNeeding(sectionsFor(list))?.account.id).toBe("signed-out");
+  expect(firstNeeding(sectionsFor([account("fine")]))).toBeUndefined();
+});
+
+test("Find an account matches the public ID, the provider's name, the name, the plan and the state word", () => {
+  const list = [
+    account("work-01", { public_id: "acc_1a2b3c4d", label: "me@example.com", extension: "pluxy/codex" }),
+  ];
+  const line = lineOf(list, "work-01");
+  expect(matchesSearch(line, "acc_1A2B")).toBe(true);
+  expect(matchesSearch(line, "codex")).toBe(true);
+  expect(matchesSearch(line, "EXAMPLE")).toBe(true);
+  expect(matchesSearch(line, "work-01")).toBe(true);
+  expect(matchesSearch(line, "serving")).toBe(true);
+  expect(matchesSearch(line, "gemini")).toBe(false);
+  expect(matchesSearch(line, "   ")).toBe(true);
+  const failing = lineOf([account("x", { state: "reauth_required", kind: "oauth" })], "x");
+  expect(matchesSearch(failing, "signed out")).toBe(true);
+  expect(matchesSearch(failing, "serving")).toBe(false);
 });
 
 test("Remove leaves out accounts set in the settings file; Turn off, Turn on and Clear cooldown reach every one", () => {
@@ -156,40 +241,25 @@ test("a used-up limit on one model leaves the account serving; one on the whole 
   );
 });
 
-test("providerCounts preserves first-seen provider order, names each, and skips accounts with no provider", () => {
+test("a fix is offered only where it can work: no Check now for a used-up API key, and a quota-only account set in the settings file is changed there", () => {
+  const later = at(60);
+  const used = { cooldowns: [{ scope: "credential", kind: "quota", until: later }] } as Partial<Account>;
   const list = [
-    account("g1", { extension: "pluxy/gemini" }),
-    account("c1", { extension: "pluxy/claude" }),
-    account("broken", { extension: undefined }),
-    account("g2", { extension: "pluxy/gemini" }),
-    account("x1", { extension: "pluxy/xai" }),
+    account("sub-used", { kind: "oauth", ...used }),
+    account("key-used", { kind: "api_key", ...used }),
+    account("file-quota", { kind: "oauth", source: "config", quota_only: true }),
+    account("login-quota", { kind: "oauth", quota_only: true }),
   ];
-  expect(providerCounts(list)).toEqual([
-    { extension: "pluxy/gemini", name: "Gemini", count: 2 },
-    { extension: "pluxy/claude", name: "Claude", count: 1 },
-    { extension: "pluxy/xai", name: "xAI", count: 1 },
+  const fix = (id: string) => {
+    const f = lineOf(list, id).status.fix;
+    return f && (f.kind === "link" ? [f.label, f.href] : [f.label, f.run]);
+  };
+  expect(lineOf(list, "key-used").status.kind).toBe("exhausted");
+  expect(fix("sub-used")).toEqual(["Check now", "checkQuota"]);
+  expect(fix("key-used")).toBeUndefined();
+  expect(fix("file-quota")).toEqual([
+    "Change in the settings file",
+    "#/settings/config-file?account=file-quota",
   ]);
-});
-
-test("stateCounts places accounts into needs, waiting, serving, off, and unchecked", () => {
-  const list = [
-    account("ok"),
-    account("wait", { cooldowns: [{ scope: "account", kind: "rate_limit", until: at(10) }] }),
-    account("need", { state: "reauth_required" }),
-    account("off", { disabled: true }),
-  ];
-  expect(stateCounts(list, undefined, NOW, false)).toEqual({
-    needs: 1,
-    waiting: 1,
-    serving: 1,
-    off: 1,
-    unchecked: 0,
-  });
-  expect(stateCounts(list, undefined, NOW, true)).toEqual({
-    needs: 1,
-    waiting: 0,
-    serving: 0,
-    off: 1,
-    unchecked: 2,
-  });
+  expect(fix("login-quota")).toEqual(["Use for requests", "useForRequests"]);
 });

@@ -1,0 +1,362 @@
+import type { Account } from "../api/accounts";
+import type { Chain } from "../api/chains";
+import type { Package } from "../api/packages";
+import type { QuotaLimit } from "../api/quota";
+import { clockText } from "../base/when";
+import { strings } from "../strings";
+import { shortDuration } from "../time";
+import {
+  accountCondition,
+  accountHref,
+  type Condition,
+  leftPercent,
+  providerName,
+  windowName,
+} from "./account";
+import { isQuotaOnly } from "./quotaOnly";
+
+const t = strings("parts.status", {
+  serving: "Serving",
+  coolingDown: "Cooling down",
+  usedUp: "Limit used up",
+  signedOut: "Signed out",
+  keyRefused: "Key refused",
+  closed: "Closed",
+  unreadable: "Can't be read",
+  serviceStopped: "Service stopped",
+  turnedOff: "Turned off",
+  keptAside: "Kept aside",
+  quotaOnly: "Quota only",
+  notChecked: "Not checked",
+  back: "Back {clock}, in {duration}.",
+  modelPaused: "{model} is paused until {clock}. Its other models still work.",
+  modelsPaused: {
+    one: "{count} model is paused until {clock}.",
+    other: "{count} models are paused until {clock}. The others still work.",
+  },
+  rateLimited: "{provider} asked pluxy to slow down.",
+  refusedNow: "{provider} refused it for now.",
+  failing: "{provider} kept failing.",
+  windowUsedUp: "Its {window} is used up.",
+  limitUsedUp: "Its limit is used up.",
+  backItself: "It comes back by itself.",
+  signInEnded: "{provider} ended its sign-in.",
+  keyEnded: "{provider} no longer accepts its key.",
+  configKey: "{provider} refused its key. Change it in pluxy's settings file.",
+  closedBy: "{provider} closed or suspended it.",
+  checksAgainAt: "pluxy checks again {clock}.",
+  checksAgainOnUse: "pluxy checks again when a request needs it.",
+  unreadableWhy: "pluxy can't read its saved sign-in. Remove it and add it again.",
+  stoppedWhy: "The {provider} AI service isn't running, so nothing reaches it.",
+  stoppedOff: "You turned off the {provider} AI service, so nothing reaches it.",
+  offWhy: "You turned it off. pluxy sends it no requests.",
+  asideWhy: "{provider} requests use your {serving}. It takes requests only through a fallback you build.",
+  asideChained: "{provider} requests use your {serving}. Your fallback for {model} uses it.",
+  subscriptions: "subscriptions",
+  apiKeys: "API keys",
+  otherAccounts: "other accounts",
+  quotaOnlyWhy: "pluxy shows its quota and sends it no requests.",
+  uncheckedWhy: "pluxy couldn't check whether the {provider} AI service is running.",
+  at: "at {time}",
+  signInAgain: "Sign in again",
+  newKey: "Enter a new key",
+  seeWhatToDo: "See what to do",
+  tryNow: "Try again now",
+  checkNow: "Check now",
+  turnOn: "Turn on",
+  turnBackOn: "Turn back on",
+  turnOnService: "Turn on {provider}",
+  openExtensions: "Open Extensions",
+  routing: "Change in Routing",
+  useForRequests: "Use for requests",
+  changeInFile: "Change in the settings file",
+});
+
+export type StatusKind =
+  | "serving"
+  | "cooling"
+  | "exhausted"
+  | "signed_out"
+  | "key_refused"
+  | "closed"
+  | "unreadable"
+  | "service_stopped"
+  | "off"
+  | "kept_aside"
+  | "quota_only"
+  | "unchecked";
+
+export type StatusGroup = "needs" | "waiting" | "serving" | "aside" | "off" | "unchecked";
+
+export type FixRun = "turnOn" | "clearCooldown" | "checkQuota" | "enableService" | "useForRequests";
+
+export type StatusFix =
+  | { kind: "link"; label: string; href: string; primary: boolean }
+  | { kind: "run"; label: string; run: FixRun; primary: boolean };
+
+export interface AccountStatus {
+  kind: StatusKind;
+  group: StatusGroup;
+  word: string;
+  sentence?: string;
+  fix?: StatusFix;
+  until?: number;
+  chain?: string;
+  condition: Condition;
+}
+
+export interface StatusContext {
+  now: number;
+  running?: ReadonlySet<string>;
+  unchecked?: boolean;
+  servingKind?: string | null;
+  chains?: readonly Chain[];
+  packages?: readonly Pick<Package, "id" | "enabled" | "kinds">[];
+}
+
+const GROUP: Record<StatusKind, StatusGroup> = {
+  serving: "serving",
+  cooling: "waiting",
+  exhausted: "waiting",
+  signed_out: "needs",
+  key_refused: "needs",
+  closed: "needs",
+  unreadable: "needs",
+  service_stopped: "needs",
+  off: "off",
+  kept_aside: "aside",
+  quota_only: "aside",
+  unchecked: "unchecked",
+};
+
+export const statusTone = (group: StatusGroup) =>
+  group === "needs" ? "bad" : group === "waiting" ? "warn" : group === "serving" ? "good" : "muted";
+
+export const ROUTING_HREF = "#/settings/routing";
+
+const configHref = (id: string) => `#/settings/config-file?account=${encodeURIComponent(id)}`;
+
+export const routingFix = (): StatusFix => ({
+  kind: "link",
+  label: t("routing"),
+  href: ROUTING_HREF,
+  primary: false,
+});
+
+const ms = (time?: string) => {
+  const n = time ? Date.parse(time) : Number.NaN;
+  return Number.isNaN(n) ? undefined : n;
+};
+
+const backLine = (until: number | undefined, now: number) =>
+  until !== undefined && until > now
+    ? t("back", { clock: clockAt(until, now), duration: shortDuration((until - now) / 1000) })
+    : undefined;
+
+function clockAt(at: number, now: number): string {
+  const clock = clockText(at, now);
+  const sameDay = new Date(at).toDateString() === new Date(now).toDateString();
+  return sameDay ? t("at", { time: clock }) : clock;
+}
+
+const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" ");
+
+function usedUpWindow(limits: readonly QuotaLimit[] | undefined): QuotaLimit | undefined {
+  return limits?.find(
+    (l) => !l.feature && !l.models?.length && (l.window_seconds ?? 0) > 0 && leftPercent(l) === 0,
+  );
+}
+
+function servingWord(kind: string | null | undefined): string {
+  return t(kind === "oauth" ? "subscriptions" : kind === "api_key" ? "apiKeys" : "otherAccounts");
+}
+
+function chainFor(a: Account, chains: readonly Chain[] | undefined): string | undefined {
+  for (const chain of chains ?? []) {
+    if (chain.steps.some((s) => s.accounts?.some((id) => id === a.id || id === a.public_id)))
+      return chain.name;
+  }
+  return undefined;
+}
+
+export function keptAside(a: Account, servingKind: string | null | undefined): boolean {
+  if (a.disabled || isQuotaOnly(a) || !servingKind) return false;
+  return (a.kind ?? "") !== servingKind;
+}
+
+function packageOf(a: Account, packages: StatusContext["packages"]) {
+  return a.extension ? packages?.find((p) => p.id === a.extension) : undefined;
+}
+
+export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly QuotaLimit[]): AccountStatus {
+  const { now } = ctx;
+  const c = accountCondition(a, ctx.running, now);
+  const provider = providerName(a.extension);
+  const make = (
+    kind: StatusKind,
+    word: string,
+    sentence?: string,
+    fix?: StatusFix,
+    until?: number,
+  ): AccountStatus => ({
+    kind,
+    group: GROUP[kind],
+    word,
+    sentence,
+    fix,
+    until,
+    condition: c,
+  });
+  const unchecked =
+    ctx.unchecked &&
+    ctx.running === undefined &&
+    !!a.extension &&
+    (c.group === "serving" || c.group === "waiting");
+
+  switch (c.kind) {
+    case "off":
+      return make("off", t("turnedOff"), t("offWhy"), {
+        kind: "run",
+        label: t("turnOn"),
+        run: "turnOn",
+        primary: false,
+      });
+    case "broken":
+      return make("unreadable", t("unreadable"), t("unreadableWhy"), {
+        kind: "link",
+        label: t("seeWhatToDo"),
+        href: accountHref(a.id),
+        primary: true,
+      });
+    case "needs_login":
+      if (a.source === "config")
+        return make("key_refused", t("keyRefused"), t("configKey", { provider }), {
+          kind: "link",
+          label: t("seeWhatToDo"),
+          href: accountHref(a.id),
+          primary: true,
+        });
+      return a.kind === "api_key"
+        ? make("key_refused", t("keyRefused"), t("keyEnded", { provider }), {
+            kind: "link",
+            label: t("newKey"),
+            href: accountHref(a.id, "sign-in"),
+            primary: true,
+          })
+        : make("signed_out", t("signedOut"), t("signInEnded", { provider }), {
+            kind: "link",
+            label: t("signInAgain"),
+            href: accountHref(a.id, "sign-in"),
+            primary: true,
+          });
+    case "banned": {
+      const next = ms(a.health?.next_check);
+      return make(
+        "closed",
+        t("closed"),
+        join(
+          t("closedBy", { provider }),
+          next !== undefined && next > now
+            ? t("checksAgainAt", { clock: clockAt(next, now) })
+            : t("checksAgainOnUse"),
+        ),
+        { kind: "run", label: t("turnBackOn"), run: "turnOn", primary: false },
+        next,
+      );
+    }
+    case "no_provider": {
+      const pkg = packageOf(a, ctx.packages);
+      return pkg && !pkg.enabled
+        ? make("service_stopped", t("serviceStopped"), t("stoppedOff", { provider }), {
+            kind: "run",
+            label: t("turnOnService", { provider }),
+            run: "enableService",
+            primary: true,
+          })
+        : make("service_stopped", t("serviceStopped"), t("stoppedWhy", { provider }), {
+            kind: "link",
+            label: t("openExtensions"),
+            href: "#/extensions",
+            primary: true,
+          });
+    }
+    default:
+      break;
+  }
+
+  if (unchecked) return make("unchecked", t("notChecked"), t("uncheckedWhy", { provider }));
+
+  if (isQuotaOnly(a)) {
+    const reader = packageOf(a, ctx.packages)?.kinds?.includes("quota_reader");
+    return make(
+      "quota_only",
+      t("quotaOnly"),
+      t("quotaOnlyWhy"),
+      reader
+        ? undefined
+        : a.source === "config"
+          ? { kind: "link", label: t("changeInFile"), href: configHref(a.id), primary: false }
+          : { kind: "run", label: t("useForRequests"), run: "useForRequests", primary: false },
+    );
+  }
+
+  if (c.kind === "exhausted") {
+    const w = usedUpWindow(limits);
+    return make(
+      "exhausted",
+      t("usedUp"),
+      join(
+        w ? t("windowUsedUp", { window: windowName(w).toLowerCase() }) : t("limitUsedUp"),
+        backLine(c.until, now) ?? t("backItself"),
+      ),
+      a.kind === "api_key"
+        ? undefined
+        : { kind: "run", label: t("checkNow"), run: "checkQuota", primary: false },
+      c.until,
+    );
+  }
+
+  if (c.kind === "cooling") {
+    const why =
+      c.block?.kind === "rate_limit"
+        ? t("rateLimited", { provider })
+        : c.block?.code === "auth" || c.block?.code === "permission"
+          ? t("refusedNow", { provider })
+          : t("failing", { provider });
+    return make(
+      "cooling",
+      t("coolingDown"),
+      join(why, backLine(c.until, now)),
+      { kind: "run", label: t("tryNow"), run: "clearCooldown", primary: false },
+      c.until,
+    );
+  }
+
+  if (keptAside(a, ctx.servingKind)) {
+    const chain = chainFor(a, ctx.chains);
+    const serving = servingWord(ctx.servingKind);
+    const status: AccountStatus = make(
+      "kept_aside",
+      t("keptAside"),
+      chain ? t("asideChained", { provider, serving, model: chain }) : t("asideWhy", { provider, serving }),
+      routingFix(),
+    );
+    return chain ? { ...status, chain } : status;
+  }
+
+  const first = c.resting[0];
+  if (first) {
+    const until = Math.max(...c.resting.map((r) => r.until));
+    const clock = clockText(until, now);
+    return make(
+      "serving",
+      t("serving"),
+      c.resting.length === 1
+        ? t("modelPaused", { model: first.model, clock })
+        : t("modelsPaused", { count: c.resting.length, clock }),
+      { kind: "run", label: t("tryNow"), run: "clearCooldown", primary: false },
+      until,
+    );
+  }
+  return make("serving", t("serving"));
+}

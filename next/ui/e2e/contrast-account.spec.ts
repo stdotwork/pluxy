@@ -80,9 +80,14 @@ for (const theme of THEMES) {
 
     test(`stale account page text stays readable after a failed refresh: ${name}`, async ({ page }) => {
       await openStaleAccount(page, theme, appearance);
+      await page.locator('[data-part="account-more"] summary').click();
+      await expect(page.locator('[data-part="account-more"]')).toHaveJSProperty("open", true);
       const parts = page.locator(
         [
-          ".account-state-text",
+          '.account-hero [data-part="state-chip"]',
+          ".account-hero-name",
+          ".account-hero-kind",
+          ".account-use-line",
           ".account-limit-name",
           ".account-limit-value",
           ".account-limit-reset",
@@ -97,15 +102,16 @@ for (const theme of THEMES) {
       );
       const measured = await measureContrast(parts);
       const texts = await parts.allTextContents();
-      expect(measured.length).toBeGreaterThanOrEqual(12);
+      expect(measured.length).toBeGreaterThanOrEqual(14);
       const low = measured
         .map((m, i) => ({ text: texts[i]?.trim().slice(0, 40), ...m }))
         .filter((m) => m.ratio < AA)
         .map((m) => `"${m.text}": ${m.ratio.toFixed(2)}:1 (${m.fg} on ${m.bg})`);
       expect(low).toEqual([]);
+      await expect(page.locator('[data-part="round-notice"]')).toBeVisible();
       const opacities = await page.evaluate(() => ({
         fade: getComputedStyle(document.querySelector(".account-fade") as Element).opacity,
-        mark: getComputedStyle(document.querySelector(".account-hero-mark") as Element).opacity,
+        mark: getComputedStyle(document.querySelector(".account-hero .provider-mark") as Element).opacity,
         limitBar: getComputedStyle(document.querySelector(".account-limit-bar") as Element).opacity,
         weekBar: getComputedStyle(document.querySelector(".account-bar-track") as Element).opacity,
       }));
@@ -130,12 +136,14 @@ for (const theme of THEMES) {
       });
       await openPanel(page, core, "/panel/#/accounts/alpha-1");
       await signIn(page, core);
-      const header = page.locator('[data-part="account-opening"][data-group="waiting"]');
-      await expect(header).toBeVisible();
-      const parts = header.locator(".account-state-text, .account-said");
+      const waiting = page.locator('[data-part="account-page"][data-group="waiting"]');
+      await expect(waiting).toBeVisible();
+      const parts = waiting.locator(
+        '.account-hero [data-part="state-chip"], .account-callout-sentence, .account-said, [data-part="account-callout"] .b-button-text',
+      );
       const measured = await measureContrast(parts);
       const texts = await parts.allTextContents();
-      expect(measured.length).toBeGreaterThanOrEqual(2);
+      expect(measured.length).toBeGreaterThanOrEqual(4);
       const low = measured
         .map((m, i) => ({ text: texts[i]?.trim().slice(0, 40), ...m }))
         .filter((m) => m.ratio < AA)
