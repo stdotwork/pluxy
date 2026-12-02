@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.45
+# pluxy extension protocol, version 0.46
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -201,8 +201,8 @@ object:
 | `mode` | `observe`, `transform` or `gate`; a `reply` hook is `observe` only. |
 | `on_error` | For `transform` and `gate`, what happens to the request when the hook fails: `pass` lets it on unchecked, `refuse` refuses it. Required for a gate, `pass` when a transform leaves it out; an observe hook takes none. |
 | `budget_ms` | How long core waits for the hook, 1 to 2000 milliseconds (200 when left out). |
-| `fields` | For a `request` or `attempt` hook that is not a request transform: the parts of the parsed request it is sent, from `system`, `messages`, `messages.last`, `tools`, `tool_results`, `params` (model, stream and options) and `request` (the whole request without its native body), each as core's [request](#the-request) model's JSON. None when left out: the hook then gets only the request's description. |
-| `formats` | For a `request` transform, required: the client formats whose body it edits, such as `anthropic.messages`, `openai.chat` and `openai.responses` (the `format` of [the request](#the-request), or of an [endpoint](#endpoint)). Core skips the hook for a request in any other format. |
+| `fields` | For a `request` or `attempt` hook that is not a request transform: the parts of the parsed request it is sent, from `system`, `messages`, `messages.last`, `tools`, `tool_results`, `params` (model, stream and options), `request` (the whole request without its native body) and, since 0.46, `native` (the request's `native`: its `format`, `body` and `headers`, or `null` when the request has none), each as core's [request](#the-request) model's JSON. None when left out: the hook then gets only the request's description. |
+| `formats` | The client formats of the requests the hook is about, such as `anthropic.messages`, `openai.chat` and `openai.responses` (the `format` of [the request](#the-request), or of an [endpoint](#endpoint)). Core skips the hook for a request in any other format, and for a [`generate`](#host-calls) call, which comes in no client format. Required for a `request` transform, which edits bodies in these formats; since 0.46 optional for every other hook, which runs for requests in every format when it is left out. |
 
 When each phase runs:
 
@@ -233,7 +233,8 @@ opened, the `error` event's `headers` carry it.
 
 A program whose package declares hooks keeps running while the package is enabled (it is not
 stopped for having no calls), and must serve them: core refuses to load a package whose program's
-describe does not list `hook` or reports a `protocol_minor` below 41. When the program does not run
+describe does not list `hook` or reports a `protocol_minor` below 41, or below 46 when a hook lists
+the field `native`, or lists `formats` and is not a request transform. When the program does not run
 (it fails to start, or crashed and waits for its restart), its hooks fail and their `on_error`
 applies.
 
@@ -2006,9 +2007,11 @@ for its calls' results until core has started.
 | `state.list` | none | `prefix` (optional) | `keys`, sorted |
 | `accounts.list` | `accounts.read` | `provider` (optional, a package ID) | `accounts`: each with `id`, `public_id`, `label`, `provider`, `kind`, `state`, `until`, `reason`, `disabled`, `priority` and `quota_only` (`true` for an account core never sends a request to), as `GET /accounts` shows them, and never a credential |
 | `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `public_id`, `label`, `provider`, `fetched_at` and `quota` as in [`quota`](#quota); core reads nothing new for the call |
+| `quota.refresh` | `quota.read` | `account` | Since 0.46. One reading, read from the account's provider for the call, with the fields of a reading of `quota.get` |
+| `accounts.models` | `accounts.read` | `account` | Since 0.46. `models`: the account's models as `GET /accounts/{id}/models` lists them, each with the provider's fields of a [model](#models) (`id` and those the provider gives), `names` (the names core serves it under) and `excluded` (true when the account's settings leave it out), and never a credential |
 | `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (up to 1000, 100 when left out or 0), each optional | `events` (usage records, as `request.finished` carries them but without `account_name`, which can be an e-mail address), `next` and `more`, as `GET /usage/events` pages them |
 | `notify` | `notify` | `title` (one line, 1 to 120 characters), `body` (up to 1000 characters), `tone` (`info`, `good`, `warn` or `bad`; `info` when left out), `account` (optional, the account it is about) | `id` |
-| `generate` | `generate` | `request`, a [request](#the-request) in core's model; `account` (optional) to send it to that account only (an account that only shows its quota fails with code `not_found`) | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
+| `generate` | `generate` | `request`, a [request](#the-request) in core's model, or since 0.46 one with only a native body (below); `account` (optional) to send it to that account only (an account that only shows its quota fails with code `not_found`) | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
 | `routing.reset` | `routing.write` | `account` | `cleared`: how many cooldowns core lifted |
 | `events.emit` | none | `event` (1 to 64 characters from `a-z`, `0-9`, `_` and `-`, starting with a letter), `data` (any JSON, up to 64 KiB) | nothing (`{}`) |
 
@@ -2021,7 +2024,29 @@ for its calls' results until core has started.
 - **`generate`** goes through core's routing like a client request: to the model's accounts, or
   only the named one, with retries and cooldowns as usual; it is not streamed to the program, and a
   failure comes back as the request's own error (such as `quota`). Its usage record names the
-  package in `package`.
+  package in `package`. Of the [hooks](#hooks), only `attempt` hooks run for it, and only another package's that list no `formats`; none of the calling package's own hooks runs for it. Of
+  `request.native.headers`, with or without `items`, core keeps only those it would take from a client's request in the native body's format (the ones
+  [`native`](#the-request) lists; none for other formats), drops one whose value holds a control
+  character other than tab, and of two spellings of one name keeps the one that sorts first byte by
+  byte (`Anthropic-Beta` before `anthropic-beta`).
+- **`generate` with a native body**: since 0.46 `request.items` may be empty when `request.native`
+  holds a client body in `openai.chat`, `openai.responses`, `anthropic.messages` or
+  `gemini.generate_content`. Core parses `native.body` as it parses a client's request in that
+  format: `model`, `stream`, `items`, `tools`, `options` and `origin` come from the body (for
+  `gemini.generate_content`, whose body holds neither, `model` and `stream` come from the request,
+  and `model` is required). It keeps `native`, with its headers kept as above, so a provider that
+  speaks the format sends the body upstream unchanged ([native-only calls](#native-only-calls) apply
+  as to a client's request). A `request.model` given with the body wins over the body's, as the model of a
+  client's request does: core routes by it and puts it in the body's `model`. A thinking suffix on
+  the model, as in `m(high)`, comes off the model and the body's `model` and sets the request's
+  thinking, as for a client's request. An `openai.chat` body with a `prompt` and no `messages` is
+  a `/v1/completions` body: core parses it as that route does, into a chat whose one user message
+  is the prompt. A body that does not parse fails with `invalid_request` and the parser's message.
+- **`quota.refresh`** reads the account's quota as `GET /accounts/{id}/quota` does: core starts
+  the account's provider when it is not running, waits at most 30 seconds for the reading, records
+  it for routing and publishes it as `quota.updated`. The provider's error comes back with its code
+  and message but without its raw data, as `generate`'s does; an account whose provider reads no
+  quota fails with `unsupported`.
 - **`routing.reset`** lifts an account's cooldowns, as `pluxy account clear` does. It does not
   turn on an account a person turned off, nor one its provider closed.
 - **`events.emit`** publishes `ext.<package>.<event>` with the package's ID, to listeners that list
@@ -2040,18 +2065,20 @@ Errors have the shape of an [error event's](#errors) `error`, with these codes:
 | `not_found` | The `account` names no account. |
 | `too_large` | A state value, the package's state, an event's data, or a call's params are over their limit. |
 | `rate_limit` | More calls than the method allows (below), counting the calls core refuses for their params' values or their account, or 16 calls waiting; `retry_after_ms` says when to try again when core knows. |
-| `unsupported` | Core does not know the method. |
+| `unsupported` | Core does not know the method, or, for `quota.refresh`, the account's provider reads no quota. |
 | `unavailable` | Core cannot answer now: usage statistics are off (`usage.query`), or the call passed its time limit before core started or answered. |
 | `internal` | Anything else. |
 
-`generate` also fails with the codes of a client request's errors.
+`generate` also fails with the codes of a client request's errors, and `quota.refresh` and
+`accounts.models` with those of the provider's.
 
 Each package may call each method this often, with bursts of the second number:
 
 | Methods | Calls per minute | Burst |
 | --- | --- | --- |
 | `state.*` | 6000 | 200 |
-| `accounts.list`, `quota.get`, `usage.query` | 600 | 20 |
+| `accounts.list`, `accounts.models`, `quota.get`, `usage.query` | 600 | 20 |
+| `quota.refresh` | 60 | 10 |
 | `notify` | 10 | 10 |
 | `generate` | 30 | 5 |
 | `routing.reset` | 6 | 5 |
@@ -2627,7 +2654,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.45. An extension reports the minor version it
+raise the minor version: this document is version 0.46. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while.
@@ -2680,4 +2707,5 @@ a new major version, and core keeps speaking old versions for a while.
 | 0.43 | [Routing strategies and virtual models](#routing-strategies-and-virtual-models) (`contributes.routing`, kinds `strategy` and `virtual_model`) and [route calls](#route-calls): the `route` operation and the `route.call` and `route.result` frames on hook connections. |
 | 0.44 | [UI pieces](#ui-pieces): `contributes.pieces` and `contributes.pieces_version` (kind `piece`), the attach connection's `ui.data` and `ui.data.result` frames, and the `pieces.changed` event. |
 | 0.45 | [Commands](#commands): `contributes.commands` (kind `command`), the `command` operation, describe's `commands`, and the `command.out`, `command.err` and `command.exit` frames. |
+| 0.46 | The [host calls](#host-calls) `quota.refresh` and `accounts.models`, `generate` with a request that has only a native body, the [hook](#hooks) field `native`, and `formats` on every hook. |
 

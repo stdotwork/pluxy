@@ -200,8 +200,11 @@ func (x *invocation) terminal() *os.File {
 	if !x.tty {
 		return nil
 	}
-	if f, ok := x.stdin.(*os.File); ok {
-		return f
+	switch in := x.stdin.(type) {
+	case *os.File:
+		return in
+	case interface{ Terminal() *os.File }:
+		return in.Terminal()
 	}
 	return nil
 }

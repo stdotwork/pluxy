@@ -24,6 +24,12 @@ func TestCheckAcceptsEveryAllowedPhaseAndMode(t *testing.T) {
 		{ID: "0", Phase: "reply", Mode: "observe"},
 		{ID: "a_b-c9", Phase: "reply", Mode: "observe"},
 		{ID: strings.Repeat("z", 64), Phase: "reply", Mode: "observe"},
+		{ID: "k", Phase: "request", Mode: "gate", OnError: "pass", Formats: []string{llm.FormatAnthropicMessages}, Fields: []string{FieldNative}},
+		{ID: "l", Phase: "request", Mode: "observe", Formats: Formats},
+		{ID: "m", Phase: "attempt", Mode: "transform", Formats: []string{llm.FormatOpenAIChat}},
+		{ID: "n", Phase: "attempt", Mode: "gate", OnError: "refuse", Formats: []string{llm.FormatOpenAIChat}},
+		{ID: "o", Phase: "attempt", Mode: "observe", Formats: []string{llm.FormatOpenAIChat}, Fields: []string{FieldNative}},
+		{ID: "p", Phase: "reply", Mode: "observe", Formats: []string{llm.FormatAnthropicMessages, llm.FormatOpenAIResponses}},
 	}
 	if err := Check(decls); err != nil {
 		t.Fatal(err)
@@ -65,11 +71,8 @@ func TestCheckRefusesWhatTheManifestMustNotSay(t *testing.T) {
 		{"request transform without formats", Decl{ID: "x", Phase: "request", Mode: "transform"}, "must list the client formats it reads in formats"},
 		{"request transform with fields", Decl{ID: "x", Phase: "request", Mode: "transform", Formats: fmtOK, Fields: []string{"system"}}, "fields are for observe and gate hooks"},
 		{"request transform with an unknown format", Decl{ID: "x", Phase: "request", Mode: "transform", Formats: []string{"openai.chat", "grpc"}}, `formats[1]: "grpc" is not a client format`},
-		{"formats on a request gate", Decl{ID: "x", Phase: "request", Mode: "gate", OnError: "pass", Formats: fmtOK}, "formats belong to request transform hooks"},
-		{"formats on a request observe", Decl{ID: "x", Phase: "request", Mode: "observe", Formats: fmtOK}, "formats belong to request transform hooks"},
-		{"formats on an attempt transform", Decl{ID: "x", Phase: "attempt", Mode: "transform", Formats: fmtOK}, "formats belong to request transform hooks"},
-		{"formats on an attempt gate", Decl{ID: "x", Phase: "attempt", Mode: "gate", OnError: "refuse", Formats: fmtOK}, "formats belong to request transform hooks"},
-		{"formats on a reply hook", Decl{ID: "x", Phase: "reply", Mode: "observe", Formats: fmtOK}, "formats belong to request transform hooks"},
+		{"request gate with an unknown format", Decl{ID: "x", Phase: "request", Mode: "gate", OnError: "pass", Formats: []string{"grpc"}}, `formats[0]: "grpc" is not a client format`},
+		{"reply hook with an unknown format", Decl{ID: "x", Phase: "reply", Mode: "observe", Formats: []string{"openai.chat", "openai"}}, `formats[1]: "openai" is not a client format`},
 		{"fields on a reply hook", Decl{ID: "x", Phase: "reply", Mode: "observe", Fields: []string{"system"}}, "a reply hook gets the reply's events"},
 		{"unknown field", Decl{ID: "x", Phase: "request", Mode: "observe", Fields: []string{"system", "headers"}}, `fields[1]: "headers" is not a field`},
 		{"repeated field", Decl{ID: "x", Phase: "attempt", Mode: "gate", OnError: "pass", Fields: []string{"tools", "system", "tools"}}, `fields: "tools" is listed twice`},
@@ -182,6 +185,27 @@ func TestReadsRequestsFollowsFieldsReplyAndTransform(t *testing.T) {
 	for _, c := range cases {
 		if got := ReadsRequests(c.decls); got != c.want {
 			t.Errorf("%s: ReadsRequests = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestNeedsNativeMinorFollowsTheFieldNativeAndFormatsOutsideATransform(t *testing.T) {
+	cases := []struct {
+		name  string
+		decls []Decl
+		want  bool
+	}{
+		{"none", nil, false},
+		{"fields of 0.41", []Decl{requestObserve(FieldSystem, FieldRequest)}, false},
+		{"request transform with formats", []Decl{requestTransform(llm.FormatOpenAIChat)}, false},
+		{"field native", []Decl{requestObserve(FieldNative)}, true},
+		{"formats on a gate", []Decl{{ID: "x", Phase: "request", Mode: "gate", OnError: "pass", Formats: []string{llm.FormatOpenAIChat}}}, true},
+		{"formats on an attempt hook", []Decl{requestTransform(llm.FormatOpenAIChat), {ID: "y", Phase: "attempt", Mode: "observe", Formats: []string{llm.FormatOpenAIChat}}}, true},
+		{"formats on a reply hook", []Decl{{ID: "x", Phase: "reply", Mode: "observe", Formats: []string{llm.FormatOpenAIChat}}}, true},
+	}
+	for _, c := range cases {
+		if got := NeedsNativeMinor(c.decls); got != c.want {
+			t.Errorf("%s: NeedsNativeMinor = %v, want %v", c.name, got, c.want)
 		}
 	}
 }

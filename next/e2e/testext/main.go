@@ -229,6 +229,13 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string)
 	if call.Request.Model == "settings-echo" {
 		reply = configured.echo()
 	}
+	if call.Request.Model == "native-echo" {
+		b, _ := json.Marshal(struct {
+			Native *llm.Native `json:"native"`
+			Items  []llm.Item  `json:"items"`
+		}{call.Request.Native, call.Request.Items})
+		reply = string(b)
+	}
 	if call.Request.Model == "account-proxy" {
 		reply = "none"
 		if call.Account.ProxyURL != "" {

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/format"
+	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/protocol/nativeonly"
@@ -317,6 +318,10 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 		if !ServesHooks(e.info) {
 			e.abort()
 			return nil, fmt.Errorf("extension %s declares hooks, but its program does not serve them: its describe must list %q and report protocol_minor %d or more", m.ID, protocol.OpHook, HookMinor)
+		}
+		if hooks.NeedsNativeMinor(m.Contributions().Hooks) && e.info.ProtocolMinor < protocol.NativeMinor {
+			e.abort()
+			return nil, fmt.Errorf("extension %s declares a hook with the field %s or with formats on a hook that is not a request transform, which its program must report protocol_minor %d or more to take", m.ID, hooks.FieldNative, protocol.NativeMinor)
 		}
 		e.hooks = newHookPool(e)
 		e.hooks.warm()
