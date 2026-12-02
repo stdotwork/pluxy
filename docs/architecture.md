@@ -188,7 +188,9 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 - `limitkind.Of` (`next/sdk/limitkind`) reads an upstream error's text and says whether it is a rate
   limit, a used-up quota or neither. `sdk.StatusError`, the provider extensions and the stream
   decoders use it where the upstream names no code of its own; the decoders also map an error's
-  type (`next/format/internal/streamerror`), so a request-caused error does not cool an endpoint.
+  type and code (`next/format/internal/streamerror`), so a request-caused error does not cool an
+  endpoint. `sdk.RefusesModel` reads a 403's message the same way, so a refusal of one model rests
+  that model and not the account.
 - `sdk.StatusError` turns an upstream's non-2xx reply into the `*llm.Error`, with an option to
   refine it for one upstream. An error returned as `*llm.Error` sets its
   code, `Retryable`, `Scope` and `RetryAfterMS`; any other error is sent as `internal`, or

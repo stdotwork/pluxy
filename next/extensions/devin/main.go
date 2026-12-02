@@ -660,6 +660,8 @@ func statusError(status int, msg string, raw []byte, retryAfterHeader string) *l
 	switch {
 	case status == http.StatusUnauthorized:
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
+	case status == http.StatusForbidden && sdk.RefusesModel(e.Message):
+		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeModel, true
 	case status == http.StatusForbidden || status == http.StatusPaymentRequired:
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
 	case status == http.StatusNotFound:

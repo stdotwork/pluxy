@@ -164,7 +164,8 @@ func TestErrorMapping(t *testing.T) {
 	}{
 		{"invalid key", 401, none, `{"code":"Client specified an invalid argument","error":"Incorrect API key provided."}`, llm.CodeAuth, llm.ScopeCredential, true, 0},
 		{"bad credentials on 403", 403, none, `{"error":{"message":"access token could not be validated","code":"bad-credentials"}}`, llm.CodeAuth, llm.ScopeCredential, true, 0},
-		{"other 403", 403, none, `{"error":{"message":"The team has no access to this model","type":"permission_error"}}`, llm.CodePermission, llm.ScopeCredential, true, 0},
+		{"model refused", 403, none, `{"error":{"message":"The team has no access to this model","type":"permission_error"}}`, llm.CodePermission, llm.ScopeModel, true, 0},
+		{"other 403", 403, none, `{"error":{"message":"The team is blocked","type":"permission_error"}}`, llm.CodePermission, llm.ScopeCredential, true, 0},
 		{"free usage used up", 429, none, `{"code":"subscription:free-usage-exhausted","error":"included free usage used"}`, llm.CodeQuota, llm.ScopeModel, true, 24 * 60 * 60 * 1000},
 		{"rate limit with Retry-After", 429, http.Header{"Retry-After": {"20"}}, `{"code":"Too many requests","error":"Rate limit reached"}`, llm.CodeRateLimit, llm.ScopeModel, true, 20000},
 		{"model not found", 404, none, `{"error":{"message":"The model grok-4.6 does not exist"}}`, llm.CodeNotFound, llm.ScopeModel, true, 0},
