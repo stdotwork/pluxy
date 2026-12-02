@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -284,5 +285,25 @@ func TestARenewalThatDoesNotHelpKeepsCounting(t *testing.T) {
 	h.runOK("m")
 	if got := h.healthOf("a"); got.State != HealthNeedsLogin {
 		t.Fatalf("a = %+v, want needs_login after the third refusal", got)
+	}
+}
+
+func TestATakeOutKeepsNoKeyTheRefusalEchoed(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+	const key = "sk-live-abcdef1234567890"
+	h.on("a", fail(llm.Error{Code: llm.CodeAuth, Status: 401, Retryable: true, Scope: llm.ScopeCredential, Message: "Invalid API key: " + key}))
+	h.takeOut("m")
+	got := h.healthOf("a")
+	if got.State != HealthNeedsLogin {
+		t.Fatalf("a = %+v, want needs_login", got)
+	}
+	saved, err := json.Marshal(h.r.state.SavedBans())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for where, text := range map[string]string{"why": got.Why, "failures": got.Failures.Said, "saved": string(saved)} {
+		if strings.Contains(text, key) {
+			t.Errorf("%s = %q, want the key redacted", where, text)
+		}
 	}
 }

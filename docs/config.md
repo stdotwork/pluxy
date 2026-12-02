@@ -218,8 +218,8 @@ One refusal of an account's sign-in or key (a 401), or of the account itself (a 
 provider saying it closed or suspended the account), leaves the account serving: the request moves
 on to another account, and the next request may try it again. Three refusals in a row, with no
 success and no usage-limit reply in between, take it out. An error the request caused (a 400, or a
-refusal the provider scoped to the request) counts nothing, and a refusal of one model rests only
-that model. Core brings back only what it took out; an account a person turned off stays off.
+refusal the provider scoped to the request) counts nothing, except a closed account, which counts
+whatever its scope; a refusal of one model rests only that model. Core brings back only what it took out; an account a person turned off stays off.
 
 An account taken out because its sign-in or key was refused is tried again 30 minutes later, then
 1, 2 and 4 hours after each try that fails, and every 8 hours from then on. A renewed sign-in brings

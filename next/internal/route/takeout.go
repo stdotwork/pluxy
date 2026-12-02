@@ -63,7 +63,7 @@ func accepted(e *llm.Error) bool {
 }
 
 func outWhy(class string, e *llm.Error) string {
-	if why := singleLine(e.Message); why != "" {
+	if why := sanitizeSummary(singleLine(e.Message)); why != "" {
 		return why
 	}
 	switch {
