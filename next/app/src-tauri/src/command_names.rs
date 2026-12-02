@@ -9,6 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "core_stop",
     "core_restart",
     "core_call",
+    "core_upload",
     "core_events_open",
     "core_events_close",
     "core_versions",

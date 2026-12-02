@@ -437,6 +437,7 @@ fn the_probe_reads_both_answers_a_core_gives_without_a_key() {
             code: code.into(),
             message: message.into(),
         }),
+        details: None,
     };
     assert_eq!(
         pluxy_answer(&reply(401, "unauthorized", "missing management key")),
@@ -455,7 +456,8 @@ fn the_probe_reads_both_answers_a_core_gives_without_a_key() {
         pluxy_answer(&Reply {
             status: 200,
             body: None,
-            error: None
+            error: None,
+            details: None
         }),
         None
     );

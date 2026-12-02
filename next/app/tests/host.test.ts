@@ -163,3 +163,32 @@ test("a native refusal to open the stream ends it with the refusal's words, and 
   expect(more).toEqual([undefined]);
   Reflect.deleteProperty(globalThis, "window");
 });
+
+test("an upload hands the file's bytes to core_upload with the path in a header, and a native failure is status 0", async () => {
+  const seen: { cmd: string; args: unknown; options: unknown }[] = [];
+  let answer: () => Promise<unknown> = async () => ({ status: 200, body: { id: "p" } });
+  (globalThis as unknown as { window: unknown }).window = {
+    __TAURI_INTERNALS__: {
+      invoke: (cmd: string, args: unknown, options: unknown) => {
+        seen.push({ cmd, args, options });
+        return answer();
+      },
+      transformCallback: () => 1,
+    },
+  };
+  const host = appHost(connection({ mode: "managed" }), () => {});
+  const reply = await host.upload?.("/packages/upload?enable=true", new Blob([new Uint8Array([1, 2, 3])]));
+  expect(reply).toEqual({ status: 200, body: { id: "p" } });
+  expect(seen).toHaveLength(1);
+  expect(seen[0]?.cmd).toBe("core_upload");
+  expect(seen[0]?.args).toEqual(new Uint8Array([1, 2, 3]));
+  expect(seen[0]?.options).toEqual({ headers: { "x-pluxy-path": "/packages/upload?enable=true" } });
+
+  answer = () => Promise.reject("only the app's window may call this");
+  const failed = await host.upload?.("/packages/upload", new Blob([]));
+  expect(failed).toEqual({
+    status: 0,
+    error: { code: "unavailable", message: "only the app's window may call this" },
+  });
+  Reflect.deleteProperty(globalThis, "window");
+});
