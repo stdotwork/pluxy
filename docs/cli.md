@@ -24,9 +24,14 @@ current folder, else `config.json` in pluxy's home; see [config.md](config.md)).
 its `listen` address and the management key: its `management_key` while that is still in clear, and
 otherwise core's local key, which core writes at each start to `state/local-management-key` beside
 the config and takes only from this computer
-([management-api.md](management-api.md#where-the-key-is-kept)). The local key is not sent to a
-`--url` or `PLUXY_URL` that is not a loopback address. When core refuses the local key, the command
-reads the file once more and tries again, in case core restarted. When the config holds only a hash
+([management-api.md](management-api.md#where-the-key-is-kept)). The local key is sent only to a core
+on this computer: an address that is a loopback IP or `localhost`, whether it comes from `--url`,
+`PLUXY_URL` or the config's `listen` (where `0.0.0.0` and `::` are called at `127.0.0.1`); other
+names are not looked up. For any other address the command does not read the local key, and exits 5
+saying to give a key with `--key` or `PLUXY_MANAGEMENT_KEY`. The command reads the local key only
+from a regular file, not a symbolic link, at most 256 bytes, and outside Windows owned by you and
+readable and writable by you only; it refuses any other, names the file and why, and exits 5. When
+core refuses the local key, the command reads the file once more and tries again, in case core restarted. When the config holds only a hash
 and the local key file is missing, core is not running on that config, or has not started since this
 version of pluxy: the command exits 5 and says to start core or to give a key with `--key` or
 `PLUXY_MANAGEMENT_KEY`.
@@ -61,7 +66,7 @@ so a stray file in a folder cannot steer the key to another machine.
 | 2 | The command line or the request is invalid (unknown command or flag, missing argument, malformed `--url`, a 400 from core), or the key was not sent to a folder's address. |
 | 3 | No core answered at the address. |
 | 4 | Refused: no key, a wrong key, a call from another machine, or a lockout (401 or 403). |
-| 5 | Not found: a 404, `route` for a model no account serves, or a command with no key to send: no config file to read, or a config that holds only a hash of the key and no local key beside it. |
+| 5 | Not found: a 404, `route` for a model no account serves, or a command with no key to send: no config file to read, or a config that holds only a hash of the key and no local key beside it that the command may use. |
 | 6 | Core refused a change (409 or 422). Nothing was changed. |
 | 7 | Waiting for a person: a sign-in needs a browser or a code and `--no-wait` was given. |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended an extension command, with no message. |
