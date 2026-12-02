@@ -703,8 +703,10 @@ the archive core would install. For a `folder` source core reads the `pluxy-exte
 top of the folder (a regular file of at most 1 MiB; it does not follow a link) and, for an uploaded
 package, the one at the top of the archive, and fills `id`, `version`, `title`, `summary`, `kinds`
 and `permissions` (the manifest's `permissions` and the permissions its pages declare, sorted) from
-it; an upload's `sha256` and `size` are those of the file. When that manifest cannot be read, the
-gate has only what the call gave and the install itself reports the problem. A `git` source is not
+it; an upload's `sha256` and `size` are those of the file, and a folder's `sha256` is the digest of
+the bytes of that manifest (it has no `size`). A folder install that carries `expect_sha256` is 409 `conflict` when the
+`pluxy-extension.json` in core's copy of the folder has another digest, and nothing is installed. When that manifest cannot be read or understood, the
+gate has no `id`, `version`, `title`, `summary`, `kinds` or `permissions` and the install itself reports the problem. A `git` source is not
 cloned before consent, so its gate has only what the call gave. `gate` also has `tier`, `key_id` when the index is signed by a key core does not trust, `signed_by` when a key core
 trusts signed the index but its entry does not mark the package as verified, and `notice`, the text to
 show, which says the program runs as the person and can read every account's sign-in and pluxy's
