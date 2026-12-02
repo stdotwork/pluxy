@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/contrib"
-	"github.com/stdotwork/pluxy/next/internal/ignite"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -34,7 +33,6 @@ type Config struct {
 	Timeouts                 *protocol.Timeouts `json:"timeouts,omitempty"`
 	Chains                   map[string][]Step  `json:"chains,omitempty"`
 	QuotaRefreshMS           *int64             `json:"quota_refresh_ms,omitempty"`
-	Ignition                 *ignite.Config     `json:"ignition,omitempty"`
 }
 
 const (
@@ -81,9 +79,6 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("routing.quota_response_mode %q: want %q or %q", c.QuotaResponseMode, QuotaRetryable, QuotaUsageLimit)
 	}
 	if err := ValidateTimeouts("routing.timeouts", c.Timeouts); err != nil {
-		return err
-	}
-	if err := c.Ignition.Validate(); err != nil {
 		return err
 	}
 	return ValidateChains(c.Chains)

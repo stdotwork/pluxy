@@ -7,7 +7,6 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
-	"github.com/stdotwork/pluxy/next/internal/ignite"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -254,13 +253,10 @@ type Account struct {
 	LastErrorAt    *time.Time       `json:"last_error_at,omitempty"`
 	ActiveRequests int              `json:"active_requests,omitempty"`
 
-	Check    *AccountCheck    `json:"check,omitempty"`
-	Ignition *AccountIgnition `json:"ignition,omitempty"`
+	Check *AccountCheck `json:"check,omitempty"`
 
 	Quota *QuotaReply `json:"quota,omitempty"`
 }
-
-type AccountIgnition = ignite.View
 
 const (
 	CheckRunning    = "checking"
@@ -479,7 +475,6 @@ type RoutingSettings struct {
 	Retry              RetrySettings      `json:"retry"`
 	Cooldown           CooldownSettings   `json:"cooldown"`
 	Timeouts           *protocol.Timeouts `json:"timeouts,omitempty"`
-	Ignition           *ignite.Config     `json:"ignition,omitempty"`
 }
 
 type RetrySettings struct {

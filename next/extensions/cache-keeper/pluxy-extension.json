@@ -1,10 +1,12 @@
 {
   "manifest_version": 2,
   "id": "pluxy/cache-keeper",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "title": "Keep the prompt cache warm",
-  "summary": "Keeps your Claude chats' prompt cache from running out while you step away, so the next message costs less.",
-  "protocol": [0],
+  "summary": "Keeps your Claude chats' prompt cache from running out while you step away, so the next message costs less. Turned on in its settings, it also starts your accounts' 5-hour usage windows early, as soon as each resets within the hours you set.",
+  "protocol": [
+    0
+  ],
   "programs": {
     "linux/amd64": "cache-keeper",
     "linux/arm64": "cache-keeper",
@@ -12,7 +14,12 @@
     "darwin/arm64": "cache-keeper",
     "windows/amd64": "cache-keeper.exe"
   },
-  "permissions": ["generate", "usage.read"],
+  "permissions": [
+    "accounts.read",
+    "generate",
+    "quota.read",
+    "usage.read"
+  ],
   "config": {
     "version": 0,
     "schema": {
@@ -43,6 +50,74 @@
           "minimum": 1,
           "maximum": 59,
           "default": 50
+        },
+        "start_windows": {
+          "type": "boolean",
+          "title": "Start usage windows early",
+          "default": false
+        },
+        "start_hour": {
+          "type": "integer",
+          "title": "Start windows from this hour (0 to 23, this computer's time)",
+          "minimum": 0,
+          "maximum": 23,
+          "default": 7
+        },
+        "end_hour": {
+          "type": "integer",
+          "title": "Stop starting windows at this hour (0 to 23)",
+          "minimum": 0,
+          "maximum": 23,
+          "default": 22
+        },
+        "end_grace_minutes": {
+          "type": "number",
+          "title": "Minutes after the stop hour a window may still start",
+          "minimum": 0,
+          "maximum": 1440,
+          "default": 30
+        },
+        "grace_seconds": {
+          "type": "number",
+          "title": "Seconds to wait after a window resets before starting the next",
+          "minimum": 0,
+          "maximum": 86400,
+          "default": 3
+        },
+        "retry_minutes": {
+          "type": "number",
+          "title": "Minutes to wait before trying again after a failed start",
+          "minimum": 0.016,
+          "maximum": 1440,
+          "default": 5
+        },
+        "backoff_multiplier": {
+          "type": "number",
+          "title": "Multiply that wait by this after each further failure",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 3
+        },
+        "max_failures": {
+          "type": "integer",
+          "title": "Failures in a row before pausing until the next start hour",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 3
+        },
+        "hold_seconds": {
+          "type": "number",
+          "title": "Seconds to wait for a started window to show in the usage reading",
+          "minimum": 15,
+          "maximum": 86400,
+          "default": 60
+        },
+        "window_choices": {
+          "type": "string",
+          "title": "Providers and accounts to start windows for, as JSON",
+          "description": "Empty: every account whose usage shows a 5-hour window. Otherwise {\"extensions\": {\"pluxy/claude\": {}}, \"accounts\": {\"an-account\": {\"enabled\": false}}}: the providers and accounts named here, each with an optional model and, for a provider, the windows to start.",
+          "maxLength": 4096,
+          "default": ""
         }
       }
     }
@@ -53,11 +128,18 @@
         "id": "capture",
         "phase": "attempt",
         "mode": "observe",
-        "fields": ["native"],
-        "formats": ["anthropic.messages"]
+        "fields": [
+          "native"
+        ],
+        "formats": [
+          "anthropic.messages"
+        ]
       }
     ],
-    "events": ["request.finished"],
+    "events": [
+      "account.changed",
+      "request.finished"
+    ],
     "pieces_version": 0,
     "pieces": [
       {
@@ -65,6 +147,14 @@
         "id": "kept-chats",
         "title": "Chats kept warm",
         "summary": "Claude chats whose prompt cache is kept from running out.",
+        "shape": "list",
+        "refresh_seconds": 15
+      },
+      {
+        "slot": "account.detail",
+        "id": "window-starts",
+        "title": "Usage window starts",
+        "summary": "When this account's usage windows start next, and why they wait.",
         "shape": "list",
         "refresh_seconds": 15
       }

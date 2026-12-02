@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/extensions/cache-keeper/windowstart"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -439,17 +441,41 @@ func TestAtMostFiveWarmupsRunEachTickOldestFirst(t *testing.T) {
 }
 
 func TestSettingsOutsideTheirRangesAreRefused(t *testing.T) {
-	for _, s := range []string{`{"max_chats":0}`, `{"max_chats":33}`, `{"keep_hours":0.2}`, `{"keep_hours":24.5}`, `{"interval_minutes":0}`, `{"interval_minutes":60}`, `[]`} {
+	for _, s := range []string{`{"max_chats":0}`, `{"max_chats":33}`, `{"keep_hours":0.2}`, `{"keep_hours":24.5}`, `{"interval_minutes":0}`, `{"interval_minutes":60}`, `[]`,
+		`{"start_hour":24}`, `{"end_hour":-1}`, `{"end_grace_minutes":1441}`, `{"grace_seconds":-1}`, `{"retry_minutes":0.01}`,
+		`{"backoff_multiplier":0.5}`, `{"max_failures":0}`, `{"max_failures":11}`, `{"hold_seconds":14}`, `{"window_choices":"{\"accounts\":{\"\":{}}}"}`,
+		`{"window_choices":"not json"}`} {
 		if _, err := parseSettings(json.RawMessage(s)); err == nil {
 			t.Errorf("settings %s were taken", s)
 		}
 	}
 	got, err := parseSettings(json.RawMessage(`{"keep_chats_warm":true,"max_chats":32,"keep_hours":0.25,"interval_minutes":59}`))
-	if err != nil || got != (settings{keepWarm: true, maxChats: 32, keepFor: 15 * time.Minute, interval: 59 * time.Minute}) {
+	if want := (settings{keepWarm: true, maxChats: 32, keepFor: 15 * time.Minute, interval: 59 * time.Minute, windows: windowstart.Config{}}); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("parseSettings = %+v, %v", got, err)
 	}
-	if got, err := parseSettings(json.RawMessage(`{}`)); err != nil || got != (settings{keepWarm: true, maxChats: 4, keepFor: 2 * time.Hour, interval: 50 * time.Minute}) {
+	if got, err := parseSettings(json.RawMessage(`{}`)); err != nil || !reflect.DeepEqual(got, defaultSettings) || got.windows.Enabled || got.windows.Chosen {
 		t.Errorf("the defaults are %+v, %v", got, err)
+	}
+}
+
+func TestWindowSettingsBecomeThePlannersConfig(t *testing.T) {
+	got, err := parseSettings(json.RawMessage(`{"start_windows":false,"start_hour":6,"end_hour":21,"end_grace_minutes":0.5,"grace_seconds":2.5,
+		"retry_minutes":0.016666666666666666,"backoff_multiplier":2,"max_failures":4,"hold_seconds":15,
+		"window_choices":"{\"extensions\":{\"pluxy/claude\":{\"model\":\"claude-haiku-5-5\"}},\"accounts\":{\"k1\":{\"enabled\":false}}}"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := got.windows
+	if w.Enabled || *w.StartHour != 6 || *w.EndHour != 21 || *w.EndGraceMS != 30000 || *w.GraceMS != 2500 || *w.RetryMS != 1000 ||
+		*w.BackoffMultiplier != 2 || *w.MaxFailures != 4 || *w.HoldMS != 15000 || !w.Chosen ||
+		w.Extensions["pluxy/claude"].Model != "claude-haiku-5-5" || w.Accounts["k1"].Enabled == nil || *w.Accounts["k1"].Enabled {
+		t.Fatalf("windows = %+v", w)
+	}
+	if got, err := parseSettings(json.RawMessage(`{"window_choices":" "}`)); err != nil || got.windows.Chosen {
+		t.Fatalf("blank choices: %+v, %v", got.windows, err)
+	}
+	if got, err := parseSettings(json.RawMessage(`{"window_choices":"{}"}`)); err != nil || !got.windows.Chosen {
+		t.Fatalf("empty choices given: %+v, %v", got.windows, err)
 	}
 }
 

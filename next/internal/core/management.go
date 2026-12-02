@@ -18,7 +18,6 @@ const ManagementPrefix = server.ManagementPrefix + "/"
 func (c *Core) newManagement() *server.Management {
 	m := server.NewManagement(c.Config, c.creds, c.state)
 	m.Check = c.checks.result
-	m.Ignition = c.ignition.View
 	m.TurnedOff = c.off.has
 	m.TurnOff = c.setConfigAccountOff
 	m.ReadsOnlyQuota = c.readsOnlyQuota

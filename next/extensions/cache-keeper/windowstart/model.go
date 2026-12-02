@@ -1,4 +1,4 @@
-package ignite
+package windowstart
 
 import (
 	"slices"

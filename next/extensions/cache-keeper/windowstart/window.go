@@ -1,4 +1,4 @@
-package ignite
+package windowstart
 
 import (
 	"slices"
@@ -14,6 +14,8 @@ const placeholderSlack = 10 * time.Second
 
 type Window struct {
 	ID           string
+	Label        string
+	FiveHours    bool
 	Models       []string
 	Running      bool
 	Reset        time.Time
@@ -60,7 +62,7 @@ func Windows(limits []protocol.QuotaLimit, now time.Time) []Window {
 		if l.WindowSeconds != FiveHours && len(ws) > 1 {
 			continue
 		}
-		w := Window{ID: l.ID, Models: slices.Clone(l.Models), Running: running(l, now)}
+		w := Window{ID: l.ID, Label: l.Label, FiveHours: l.WindowSeconds == FiveHours, Models: slices.Clone(l.Models), Running: running(l, now)}
 		if w.Running {
 			w.Reset = time.Unix(l.ResetsAt, 0).In(now.Location())
 		}

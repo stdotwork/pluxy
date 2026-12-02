@@ -409,19 +409,40 @@ func TestSetupImportLamplighterIgnition(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("import: %d %s", code, body)
 	}
-	ig := c.Config().Routing.Ignition
+	b, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Routing struct {
+			Ignition *struct {
+				Enabled    bool   `json:"enabled"`
+				StartHour  *int   `json:"start_hour"`
+				GraceMS    *int64 `json:"grace_ms"`
+				Extensions map[string]struct {
+					Enabled *bool             `json:"enabled"`
+					Windows map[string]string `json:"windows"`
+				} `json:"extensions"`
+				Accounts map[string]struct {
+					Enabled *bool `json:"enabled"`
+				} `json:"accounts"`
+			} `json:"ignition"`
+		} `json:"routing"`
+	}
+	if err := json.Unmarshal(b, &file); err != nil {
+		t.Fatal(err)
+	}
+	ig := file.Routing.Ignition
 	if ig == nil || !ig.Enabled || ig.StartHour == nil || *ig.StartHour != 6 || ig.GraceMS == nil || *ig.GraceMS != 5000 {
-		b, _ := os.ReadFile(cfgPath)
 		t.Fatalf("routing.ignition after the import: %s", b)
 	}
 	for _, ext := range []string{"pluxy/claude", "pluxy/codex", "pluxy/antigravity"} {
-		if !ig.AccountOn("someone", ext) {
-			b, _ := os.ReadFile(cfgPath)
+		if e, ok := ig.Extensions[ext]; !ok || e.Enabled != nil && !*e.Enabled {
 			t.Errorf("ignition is not on for %s's accounts: %s", ext, b)
 		}
 	}
-	if ig.AccountOn("mine", "pluxy/claude") {
-		t.Error("the import turned on an account core had turned off")
+	if a, ok := ig.Accounts["mine"]; !ok || a.Enabled == nil || *a.Enabled {
+		t.Errorf("the import turned on an account core had turned off: %s", b)
 	}
 	if w := ig.Extensions["pluxy/antigravity"].Windows; len(w) != 1 {
 		t.Errorf("antigravity windows = %v", w)

@@ -1,23 +1,32 @@
-package ignite
+package windowstart
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"strings"
 	"time"
 )
 
 type Config struct {
-	Enabled           bool                 `json:"enabled,omitempty"`
-	StartHour         *int                 `json:"start_hour,omitempty"`
-	EndHour           *int                 `json:"end_hour,omitempty"`
-	EndGraceMS        *int64               `json:"end_grace_ms,omitempty"`
-	GraceMS           *int64               `json:"grace_ms,omitempty"`
-	RetryMS           *int64               `json:"retry_ms,omitempty"`
-	BackoffMultiplier *float64             `json:"backoff_multiplier,omitempty"`
-	MaxFailures       *int                 `json:"max_failures,omitempty"`
-	HoldMS            *int64               `json:"hold_ms,omitempty"`
-	Extensions        map[string]Extension `json:"extensions,omitempty"`
-	Accounts          map[string]Account   `json:"accounts,omitempty"`
+	Enabled           bool
+	StartHour         *int
+	EndHour           *int
+	EndGraceMS        *int64
+	GraceMS           *int64
+	RetryMS           *int64
+	BackoffMultiplier *float64
+	MaxFailures       *int
+	HoldMS            *int64
+	Chosen            bool
+	Extensions        map[string]Extension
+	Accounts          map[string]Account
+}
+
+type Choices struct {
+	Extensions map[string]Extension `json:"extensions,omitempty"`
+	Accounts   map[string]Account   `json:"accounts,omitempty"`
 }
 
 type Extension struct {
@@ -42,54 +51,103 @@ const (
 	DefaultHold              = time.Minute
 )
 
-const (
-	day     = 24 * time.Hour
-	minHold = 15 * time.Second
-)
+const day = 24 * time.Hour
 
-func (c *Config) Validate() error {
-	if c == nil {
+const choicesShape = `it must be one JSON object such as {"extensions": {"pluxy/claude": {}}, "accounts": {"my-account": {"enabled": false}}}`
+
+func ParseChoices(text string) (Choices, error) {
+	var c Choices
+	if strings.TrimSpace(text) == "" {
+		return c, nil
+	}
+	var top struct {
+		Extensions map[string]json.RawMessage `json:"extensions"`
+		Accounts   map[string]json.RawMessage `json:"accounts"`
+	}
+	if err := decodeAt([]byte(text), "", &top); err != nil {
+		return Choices{}, err
+	}
+	for id, raw := range top.Extensions {
+		if id == "" {
+			return Choices{}, errors.New("extensions: an extension ID must not be empty")
+		}
+		var e struct {
+			Enabled *bool                      `json:"enabled"`
+			Model   string                     `json:"model"`
+			Windows map[string]json.RawMessage `json:"windows"`
+		}
+		at := "extensions." + id
+		if err := decodeAt(raw, at, &e); err != nil {
+			return Choices{}, err
+		}
+		ext := Extension{Enabled: e.Enabled, Model: e.Model}
+		for w, rawModel := range e.Windows {
+			if w == "" {
+				return Choices{}, fmt.Errorf("%s.windows: a window ID must not be empty", at)
+			}
+			var model string
+			if err := decodeAt(rawModel, at+".windows."+w, &model); err != nil {
+				return Choices{}, err
+			}
+			if ext.Windows == nil {
+				ext.Windows = map[string]string{}
+			}
+			ext.Windows[w] = model
+		}
+		if c.Extensions == nil {
+			c.Extensions = map[string]Extension{}
+		}
+		c.Extensions[id] = ext
+	}
+	for id, raw := range top.Accounts {
+		if id == "" {
+			return Choices{}, errors.New("accounts: an account ID must not be empty")
+		}
+		var a Account
+		if err := decodeAt(raw, "accounts."+id, &a); err != nil {
+			return Choices{}, err
+		}
+		if c.Accounts == nil {
+			c.Accounts = map[string]Account{}
+		}
+		c.Accounts[id] = a
+	}
+	return c, nil
+}
+
+func decodeAt(raw []byte, at string, v any) error {
+	err := json.Unmarshal(raw, v)
+	if err == nil {
 		return nil
 	}
-	for _, h := range []struct {
-		name string
-		v    *int
-	}{{"start_hour", c.StartHour}, {"end_hour", c.EndHour}} {
-		if h.v != nil && (*h.v < 0 || *h.v > 23) {
-			return fmt.Errorf("routing.ignition.%s must be between 0 and 23", h.name)
-		}
+	var te *json.UnmarshalTypeError
+	if !errors.As(err, &te) {
+		return errors.New(choicesShape)
 	}
-	for _, d := range []struct {
-		name string
-		v    *int64
-		min  int64
-	}{{"end_grace_ms", c.EndGraceMS, 0}, {"grace_ms", c.GraceMS, 0}, {"retry_ms", c.RetryMS, 1000}, {"hold_ms", c.HoldMS, minHold.Milliseconds()}} {
-		if d.v != nil && (*d.v < d.min || *d.v > day.Milliseconds()) {
-			return fmt.Errorf("routing.ignition.%s must be between %d and %d (a day)", d.name, d.min, day.Milliseconds())
-		}
+	path := at
+	switch {
+	case te.Field == "":
+	case path == "":
+		path = te.Field
+	default:
+		path += "." + te.Field
 	}
-	if m := c.BackoffMultiplier; m != nil && (!(*m >= 1) || *m > 10) {
-		return errors.New("routing.ignition.backoff_multiplier must be between 1 and 10")
+	if path == "" {
+		return errors.New(choicesShape)
 	}
-	if n := c.MaxFailures; n != nil && (*n < 1 || *n > 10) {
-		return errors.New("routing.ignition.max_failures must be between 1 and 10")
+	return fmt.Errorf("%s must be %s", path, kind(te.Type))
+}
+
+func kind(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.String:
+		return "text"
+	case reflect.Bool:
+		return "true or false"
+	case reflect.Pointer:
+		return kind(t.Elem())
 	}
-	for id, e := range c.Extensions {
-		if id == "" {
-			return errors.New("routing.ignition.extensions: an extension ID must not be empty")
-		}
-		for w := range e.Windows {
-			if w == "" {
-				return fmt.Errorf("routing.ignition.extensions.%s.windows: a window ID must not be empty", id)
-			}
-		}
-	}
-	for id := range c.Accounts {
-		if id == "" {
-			return errors.New("routing.ignition.accounts: an account ID must not be empty")
-		}
-	}
-	return nil
+	return "an object"
 }
 
 func (c *Config) On() bool { return c != nil && c.Enabled }
@@ -126,6 +184,9 @@ func (c *Config) AccountOn(id, ext string) bool {
 	if !c.On() {
 		return false
 	}
+	if !c.Chosen {
+		return true
+	}
 	if a, ok := c.Accounts[id]; ok && a.Enabled != nil {
 		return *a.Enabled
 	}
@@ -133,12 +194,15 @@ func (c *Config) AccountOn(id, ext string) bool {
 	return ok && (e.Enabled == nil || *e.Enabled)
 }
 
-func (c *Config) windowOn(ext, w string) bool {
+func (c *Config) windowOn(ext string, w Window) bool {
+	if !c.Chosen {
+		return w.FiveHours
+	}
 	e := c.Extensions[ext]
 	if len(e.Windows) == 0 {
 		return true
 	}
-	_, ok := e.Windows[w]
+	_, ok := e.Windows[w.ID]
 	return ok
 }
 

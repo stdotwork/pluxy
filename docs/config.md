@@ -184,7 +184,7 @@ is not used. Otherwise it takes the connection's address.
 | `timeouts` | object | `{"header_ms": 60000, "idle_ms": 300000, "total_ms": 600000}` | Upstream timeouts of every account: time to response headers, longest gap between body bytes, total time. `0` turns a limit off; a field left out keeps its default. With a limit off, core still ends a call on which the extension has sent nothing for the longest of the limits it waits on, an off limit counting as one hour, plus a minute ([alive frames](protocol.md#alive-frames)). Each is 0 to 30 days. An account's own `timeouts` win per field. A request that is not streamed has no `header_ms` limit unless you set one, because the upstream sends its headers only after the whole answer (it keeps `total_ms`). A limit that fires before the first reply byte (no headers, or no body byte for `idle_ms`) moves the request to another account; after the first byte it ends the reply with an error. |
 | `chains` | object | none | Fallback chains by requested model name: a list of 1 to 8 steps `{"model": "...", "provider": "pluxy/claude", "accounts": ["id"]}`; `provider` and `accounts` are optional. A step names a model, never another chain, and no two steps are equal. A step without `accounts` uses one provider's accounts of one kind, as a request without a chain does (below); name accounts in a step to use the other kind. |
 | `quota_refresh_ms` | whole number | `1800000` | How often `soonest-reset` reads each account's usage while its provider runs. `0`: no readings. |
-| `ignition` | object | off | Starts an account's next usage window right after the last one resets. See the next table. |
+| `ignition` | object | none | Moved out of core: starting usage windows early is now part of the package Keep the prompt cache warm. Core reads this key only to move it into that package's settings, as below. |
 
 `soonest-reset`, the default, sends a request to the account whose usage window resets soonest, so
 quota that would reset unused is spent first, and moves on as each account runs out. The window that
@@ -228,22 +228,51 @@ step names them:
 ]}
 ```
 
-`routing.ignition` (off unless `enabled` is `true`; the other keys take their defaults when it is):
+`routing.ignition` moved out of core. Starting an account's next usage window right after the last
+one resets is now part of the package Keep the prompt cache warm (`pluxy/cache-keeper`), and set in
+its settings ([extensions.md](extensions.md)). When core loads a config that holds the key, at start
+and on each reload, it moves it:
 
-| Key | Type | Default | What it does |
-| --- | --- | --- | --- |
-| `enabled` | bool | `false` | Turns window ignition on. |
-| `start_hour`, `end_hour` | whole number, 0 to 23 | `7`, `22` | Hours ignition runs between, in the machine's local time. |
-| `end_grace_ms` | whole number | `1800000` | How long ignition keeps running past `end_hour`. |
-| `grace_ms` | whole number | `3000` | How long after a window resets core reads it and starts the next. |
-| `retry_ms` | whole number, at least 1000 | `300000` | Wait after a failed ignition, multiplied by `backoff_multiplier` for each further failure in a row. |
-| `backoff_multiplier` | number, 1 to 10 | `3` | See `retry_ms`. |
-| `max_failures` | whole number, 1 to 10 | `3` | Failures in a row that pause a window's ignition until the next `start_hour`. |
-| `hold_ms` | whole number, at least 15000 | `60000` | Wait after a successful ignition before the window is read again. |
-| `extensions` | object | none | Turns ignition on for each listed extension's accounts, by extension ID: `{"pluxy/claude": {"model": "...", "windows": {"<window ID>": "<model>"}}}`. `"enabled": false` leaves one out. |
-| `accounts` | object | none | Turns ignition on or off per account ID: `{"<id>": {"enabled": true, "model": "..."}}`. Wins over the account's extension. |
+- With `enabled` not `true`, core removes the key from a JSON config and logs that it is gone. When
+  the package is installed and has no `start_windows` yet, core first sets it to `false`, so the
+  old choice stays.
+- With `enabled` `true` and no window settings in the package yet (no `start_windows`), core
+  installs the package from the bundled registry if it is missing, turns it on, writes the key's
+  values into the package's settings (table below), and removes the key from a JSON config. A
+  package that core installs or turns on for this also gets `keep_chats_warm` `false` unless it
+  already has a value for it, so it does only what the key did; a package that was already on
+  keeps its chat warming.
+- When the package already has its window settings, core removes the key from a JSON config and
+  leaves the package's settings as they are.
+- When `extensions` and `accounts` come to more than 4096 characters as `window_choices`, the most
+  a package setting holds, core keeps the key, installs and turns on nothing, and logs that they
+  are too long: shorten them, or set the package's settings by hand and remove the key.
+- A `config.yaml` (CLIProxyAPI's, whose `plugins.configs.lamplighter` core reads as
+  `routing.ignition`) is never edited: core writes the values into the package's settings once,
+  and on later loads logs that the key is not read.
+- A pluxy with no bundled registry, or one without the package, keeps the key, starts no windows,
+  and logs that `pluxy ext install pluxy/cache-keeper` installs the package; the next load after
+  that moves the key.
 
-The `*_ms` values of `ignition` are at most one day. Code: `next/internal/ignite`.
+A failure is logged and does not stop core; the key then stays in the config, and a package core
+turned on for the move but could not write the settings of is turned off again. When the key changes
+while core moves it, core leaves it as it is now, puts back any package settings it had written
+for it, logs that, and moves it on the next load; a
+package setting changed while core moved the key keeps its new value. `PATCH /settings`
+refuses `routing.ignition` ([management-api.md](management-api.md)).
+
+| `routing.ignition` key | Package setting |
+| --- | --- |
+| `enabled` | `start_windows` |
+| `start_hour`, `end_hour` | `start_hour`, `end_hour` |
+| `end_grace_ms` | `end_grace_minutes` |
+| `grace_ms` | `grace_seconds` |
+| `retry_ms` | `retry_minutes` |
+| `backoff_multiplier`, `max_failures` | `backoff_multiplier`, `max_failures` |
+| `hold_ms` | `hold_seconds` |
+| `extensions`, `accounts` | `window_choices`, as the JSON text `{"extensions": ..., "accounts": ...}` (`{}` when the key had neither, so the same accounts stay in scope) |
+
+The table is `settingsMovedToPackages` in `next/internal/core/moved.go`.
 
 ### Extensions
 
@@ -383,7 +412,7 @@ and `LOCALAPPDATA` (Windows). Package registry downloads and the model catalogue
 follow `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`.
 
 An extension program starts with a cleared environment: `PATH` (and `SYSTEMROOT` on Windows),
-`PLUXY_TEST_LOGIN_HOSTS` when core has it, and these three, which core sets:
+`TZ` and `PLUXY_TEST_LOGIN_HOSTS` when core has them, and these three, which core sets:
 
 | Variable | What it holds |
 | --- | --- |
@@ -465,8 +494,8 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   load. A `payload` path outside the parts CLIProxyAPI's example config uses fails the load.
 - Fallback chains cannot be written in YAML. Editing chains through the management API on a YAML
   config answers 409. Chains are made at load only from CLIProxyAPI's model pools (`openai-compatibility`
-  groups and model names shared by providers), at most 8 steps each. `routing.ignition` is read
-  from `plugins.configs.lamplighter` and cannot be edited through the management API.
+  groups and model names shared by providers), at most 8 steps each. `plugins.configs.lamplighter` is read
+  as `routing.ignition`, which core moves into the settings of package `pluxy/cache-keeper` once.
 - Ignored for good: Claude cloaking (`cloak`, `fingerprint-profile`, `disable-claude-cloak-mode`,
   `upstream.claude.header-defaults`) and the whole `oauth.providers.devin` section (its
   `sensitive-words`). `disable-codex-cloaking` is not ignored: it sets `codex_identity: false`.

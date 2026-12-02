@@ -33,7 +33,6 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
-	"github.com/stdotwork/pluxy/next/internal/ignite"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
@@ -120,8 +119,6 @@ type Core struct {
 	lists   *stateFile
 	off     *turnedOff
 
-	ignition *ignite.Planner
-
 	routing *routing
 
 	commandSlots commandSlots
@@ -171,14 +168,15 @@ type Core struct {
 	pieceTimeout time.Duration
 	pieceViews   pieceViews
 	suggest      suggestCache
+	moved        movedState
 }
 
 func Start(opts Options) (*Core, error) {
 	opts.Host.SettingsSecrets = configdoc.SettingsSecrets
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), checks: newChecks(StateDir(opts.ConfigPath)), ignition: ignite.NewPlanner(),
+	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), checks: newChecks(StateDir(opts.ConfigPath)),
 		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
-		accountViews: accountViews{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews()}
+		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews()}
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
@@ -275,6 +273,7 @@ func Start(opts Options) (*Core, error) {
 	c.creds.OnCredentialChange(c.credentialChanged)
 	c.startModelRefresh()
 	c.startRouting()
+	c.startMovedSettings()
 	c.publishCoreStarted(management.CoreStartReasonStart)
 	return c, nil
 }
@@ -478,6 +477,7 @@ func (c *Core) transact(force bool, why string, change func(packages.State), str
 	}
 	c.publish(next, prev, hash, why)
 	c.catchUpSettings(next)
+	c.pokeMovedSettings()
 	log.Printf("config revision %d active (%s)", rev, why)
 	for _, n := range next.Config.Notices {
 		log.Print(n)

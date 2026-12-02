@@ -358,6 +358,9 @@ func (e *Extension) start(prog string) (time.Time, error) {
 	if v := os.Getenv(protocol.EnvTestLoginHosts); v != "" {
 		cmd.Env = append(cmd.Env, protocol.EnvTestLoginHosts+"="+v)
 	}
+	if v, ok := os.LookupEnv("TZ"); ok {
+		cmd.Env = append(cmd.Env, "TZ="+v)
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return time.Time{}, err

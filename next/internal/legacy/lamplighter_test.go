@@ -5,9 +5,32 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/stdotwork/pluxy/next/internal/ignite"
 )
+
+type importedWindows struct {
+	Enabled           bool                         `json:"enabled"`
+	StartHour         *int                         `json:"start_hour"`
+	EndHour           *int                         `json:"end_hour"`
+	EndGraceMS        *int64                       `json:"end_grace_ms"`
+	GraceMS           *int64                       `json:"grace_ms"`
+	RetryMS           *int64                       `json:"retry_ms"`
+	BackoffMultiplier *float64                     `json:"backoff_multiplier"`
+	MaxFailures       *int                         `json:"max_failures"`
+	HoldMS            *int64                       `json:"hold_ms"`
+	Extensions        map[string]importedExtension `json:"extensions"`
+	Accounts          map[string]importedAccount   `json:"accounts"`
+}
+
+type importedExtension struct {
+	Enabled *bool             `json:"enabled"`
+	Model   string            `json:"model"`
+	Windows map[string]string `json:"windows"`
+}
+
+type importedAccount struct {
+	Enabled *bool  `json:"enabled"`
+	Model   string `json:"model"`
+}
 
 const lampConfig = `
 access:
@@ -78,25 +101,24 @@ func TestImportLamplighterIgnition(t *testing.T) {
 		t.Fatalf("no routing.ignition in %v", res.Config)
 	}
 	b, _ := json.Marshal(r["ignition"])
-	var got ignite.Config
-	if err := json.Unmarshal(b, &got); err != nil {
+	var got importedWindows
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&got); err != nil {
 		t.Fatal(err)
 	}
 	ip := func(v int) *int { return &v }
 	i64 := func(v int64) *int64 { return &v }
 	pf := func(v float64) *float64 { return &v }
 	on := true
-	want := ignite.Config{Enabled: true, StartHour: ip(7), EndHour: ip(22), EndGraceMS: i64(1800000), GraceMS: i64(2000),
+	want := importedWindows{Enabled: true, StartHour: ip(7), EndHour: ip(22), EndGraceMS: i64(1800000), GraceMS: i64(2000),
 		RetryMS: i64(300000), BackoffMultiplier: pf(3), MaxFailures: ip(3), HoldMS: i64(60000),
-		Extensions: map[string]ignite.Extension{
+		Extensions: map[string]importedExtension{
 			"pluxy/claude": {Enabled: &on}, "pluxy/codex": {Enabled: &on},
 			"pluxy/antigravity": {Enabled: &on, Windows: map[string]string{"claude_and_gpt_models_five_hour": "gpt-oss-120b-medium", "gemini_models_five_hour": ""}},
 		}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("routing.ignition = %s", b)
-	}
-	if err := got.Validate(); err != nil {
-		t.Fatalf("the imported settings do not validate: %v", err)
 	}
 	rows := rowsOf(t, res)
 	for what, want := range map[string]string{
