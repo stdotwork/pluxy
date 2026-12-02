@@ -1075,7 +1075,7 @@ impl Connection {
         if !std::mem::take(&mut self.keyring_pending) {
             return;
         }
-        if self.kept_key_waits() && self.client.is_none() {
+        if self.kept_key_waits() && self.key.is_none() {
             self.move_file_key_to_keyring();
             self.connect();
         } else {
@@ -5208,6 +5208,41 @@ mod tests {
             !done.keyring_pending && done.signed_in && done.error.is_none(),
             "{done:?}"
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_change_to_the_same_core_while_the_app_waits_still_reads_the_kept_key() {
+        let key = crate::managed::random_key();
+        let base = accepting(&key);
+        let (dir, dirs) = keyring_dirs("wait-change");
+        Settings {
+            mode: Some(Mode::Local),
+            url: Some(base.clone()),
+            keyring: true,
+            ..Settings::default()
+        }
+        .save(&dirs.settings())
+        .unwrap();
+        let keyring = crate::kept_key::MemoryKeyring::shared();
+        keyring.store_key(&format!("local:{base}"), &key).unwrap();
+        let mut c = Connection::open_waiting_for_keyring(
+            dirs.clone(),
+            None,
+            true,
+            None,
+            background::runner(),
+            keyring.clone(),
+        );
+        assert!(c.view().keyring_pending);
+        c.change(local(&base)).unwrap();
+        c.settle_keyring_at_start();
+        let v = c.view();
+        assert!(
+            !v.keyring_pending && v.signed_in && v.remembered && v.error.is_none(),
+            "{v:?}"
+        );
+        assert_eq!(c.key.as_ref().map(ManagementKey::current), Some(key));
         fs::remove_dir_all(dir).unwrap();
     }
 
