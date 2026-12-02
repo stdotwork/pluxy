@@ -70,6 +70,7 @@ export function browserHost(options?: {
     for (const watcher of [...keyWatchers]) watcher();
   }
   window.addEventListener("storage", (event) => {
+    if (event.storageArea === local && event.key === KEY) keyChanges++;
     if (remember && event.storageArea === local && event.key === KEY && event.newValue) {
       if (event.newValue !== rejectedKey) rejectedKey = undefined;
       useKey(event.newValue);
@@ -357,14 +358,20 @@ export function browserHost(options?: {
   }
 
   async function rotate<T>(usedKey: string): Promise<Reply<T>> {
+    const before = keyChanges;
     const reply = await call<T>("POST", ROTATE, undefined, usedKey, []);
     if (reply.status !== 200) return reply;
     const value = (reply.body as { value?: unknown } | undefined)?.value;
     if (typeof value !== "string" || value.length === 0) return reply;
-    const before = keyChanges;
     const checked = await send("GET", "/status", undefined, value);
     if (key === null) return { status: 401, error: { code: "unauthorized", message: "signed out" } };
-    if (checked.status === 401 || keyChanges !== before) return { status: 409, error: REPLACED_AGAIN };
+    if (checked.status === 401) return { status: 409, error: REPLACED_AGAIN };
+    if (keyChanges !== before) {
+      const seen = keyChanges;
+      const current = checked.status === 200 ? await send("GET", "/status", undefined, key) : undefined;
+      if (current?.status !== 401 || keyChanges !== seen || key === null)
+        return { status: 409, error: REPLACED_AGAIN };
+    }
     keep(value);
     rotatedKey = value;
     return reply;
