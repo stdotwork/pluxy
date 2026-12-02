@@ -109,6 +109,10 @@ type rulesCore struct {
 func startRulesCore(t *testing.T) *rulesCore { return startEchoCore(t, nil) }
 
 func startEchoCore(t *testing.T, tweak func(doc map[string]any)) *rulesCore {
+	return startEchoCoreAfter(t, tweak, nil)
+}
+
+func startEchoCoreAfter(t *testing.T, tweak func(doc map[string]any), beforeStart func(configPath string)) *rulesCore {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake extension is this test binary behind a symlink")
@@ -141,6 +145,9 @@ func startEchoCore(t *testing.T, tweak func(doc map[string]any)) *rulesCore {
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, cfg, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if beforeStart != nil {
+		beforeStart(path)
 	}
 	c, err := Start(Options{ConfigPath: path})
 	if err != nil {

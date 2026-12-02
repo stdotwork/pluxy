@@ -1061,6 +1061,22 @@ of its `raw` (object keys are names, and stay), on every call on an account and 
 more, or of every reply when the call or turn ended in an error, such as a 200 stream that ends in
 an error event.
 
+Core also removes what has the shape of a secret, whatever account it belongs to, from every error
+an extension sends: from its `message`, its `provider_code` and each string value of its `raw`. A
+value goes, and the words around it stay, so `OAuth token has expired` reads as written. Removed
+are: JSON Web Tokens (`eyJ…`); keys and tokens by their vendor shape (`sk-`, `xai-`, `rk-`, `AIza`,
+Google's `ya29.` and `1//`, GitHub's `ghp_` and its kin), masked echoes of them such as
+`sk-ab****yz`; runs of 32 or more token characters that mix upper and lower case letters and
+digits; the token after `Bearer`, `Basic`, `Token` or `ApiKey` when it is not a plain word; the
+value of an `Authorization` header and of a cookie; a URL's user name and password; the value of
+a query parameter named like a key, token, secret, password, signature or code; and the value
+after a name such as `api_key`, `access_token`, `client_secret` or `password` and a `:` or `=`, or
+after "provided:" (`Incorrect API key provided: [redacted]`), when it is not a plain word (a
+password's value always goes). In `raw`, a string under a key named like a secret goes on the same
+terms. The same rule runs on what core keeps or shows of a provider's words: an account's health
+and saved routing state, a saved sign-in refusal (also when core loads a file written before),
+the lines `GET /logs` serves, and the title and body of a `notify` [host call](#host-calls).
+
 The account's secrets for this rule are the credential's `api_key`, `access_token` and
 `refresh_token`, the value of each header named like a secret, the proxy's user name and
 password, and the secrets core's own rules find in `settings` (those `GET /accounts` hides), a
