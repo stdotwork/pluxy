@@ -50,9 +50,11 @@ Besides the providers, pluxy's bundled registry carries packages of its own, in
 Keep the prompt cache warm watches Claude requests (`anthropic.messages`) that mark their prompt
 cache with the 1-hour lifetime (`"cache_control": {"type": "ephemeral", "ttl": "1h"}`) and have
 `max_tokens`. Its attempt hook reads each one's `native` body and headers, leaving out Claude
-Code's subagent and background requests; when `request.finished` says the request worked, it keeps
-that request as its chat's latest. While a chat's last message is less than `keep_hours` old, every
-`interval_minutes` the program sends that request again to the same account through the
+Code's subagent and background requests, and chats that set a thinking budget
+(`thinking.budget_tokens`): Anthropic requires `max_tokens` above that budget, so a warm-up with
+`max_tokens` 1 would be refused, and raising `max_tokens` instead would pay for output. When
+`request.finished` says the request worked, it keeps that request as its chat's latest. While a
+chat's last message is less than `keep_hours` old, every `interval_minutes` the program sends that request again to the same account through the
 `generate` host call, with `max_tokens` 1 and `stream` false and nothing else changed, so the
 cached prompt is read and its hour starts again. A warm-up that writes more to the cache than it
 reads, twice in a row, or two failed warm-ups in a row, pause the chat until its next message. Chats
@@ -81,7 +83,11 @@ or why the account has none.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `start_windows` | `false` | Turns starting usage windows early on. |
+| `keep_chats_warm` | `true` | Keeps chats' prompt cache warm. |
+| `max_chats` | `4` | Chats kept at once, 1 to 32. |
+| `keep_hours` | `2` | Hours after a chat's last message that it is kept warm, 0.25 to 24. |
+| `interval_minutes` | `50` | Minutes between warm-ups, 1 to 59, so each lands before the hour's cache runs out. |
+| `start_windows` | `false` | Turns starting usage windows early on. It is off so that installing the package for its chats sends no other requests. |
 | `start_hour`, `end_hour` | `7`, `22` | The hours, 0 to 23, between which windows are started. |
 | `end_grace_minutes` | `30` | Minutes after `end_hour` a window may still start, 0 to 1440. |
 | `grace_seconds` | `3` | Wait after a window resets before reading it and starting the next, 0 to 86400. |
