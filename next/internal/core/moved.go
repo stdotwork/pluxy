@@ -160,6 +160,7 @@ func valueAt(doc []byte, path []string) (json.RawMessage, bool) {
 
 type movedState struct {
 	poke   chan struct{}
+	moving sync.Mutex
 	mu     sync.Mutex
 	logged map[string]string
 }
@@ -193,6 +194,12 @@ func (c *Core) moveSettings(ctx context.Context) {
 	if c.opts.SafeMode {
 		return
 	}
+	c.moved.moving.Lock()
+	defer c.moved.moving.Unlock()
+	c.moveSettingsHeld(ctx)
+}
+
+func (c *Core) moveSettingsHeld(ctx context.Context) {
 	b, err := os.ReadFile(c.opts.ConfigPath)
 	if err != nil {
 		return
