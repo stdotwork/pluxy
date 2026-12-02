@@ -11,6 +11,7 @@ export interface Connection {
   signed_in: boolean;
   remembered: boolean;
   key_file?: string;
+  key_refused?: string;
   url?: string;
   ca_file?: string;
   core_path?: string;
