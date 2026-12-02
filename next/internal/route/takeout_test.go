@@ -291,7 +291,7 @@ func TestARenewalThatDoesNotHelpKeepsCounting(t *testing.T) {
 func TestATakeOutKeepsNoKeyTheRefusalEchoed(t *testing.T) {
 	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
 	const key = "sk-live-abcdef1234567890"
-	h.on("a", fail(llm.Error{Code: llm.CodeAuth, Status: 401, Retryable: true, Scope: llm.ScopeCredential, Message: "Invalid API key: " + key}))
+	h.on("a", fail(llm.Error{Code: llm.CodeAuth, Status: 401, Retryable: true, Scope: llm.ScopeCredential, Message: strings.Repeat("x", maxSavedMessage-9) + " " + key}))
 	h.takeOut("m")
 	got := h.healthOf("a")
 	if got.State != HealthNeedsLogin {
@@ -302,7 +302,7 @@ func TestATakeOutKeepsNoKeyTheRefusalEchoed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for where, text := range map[string]string{"why": got.Why, "failures": got.Failures.Said, "saved": string(saved)} {
-		if strings.Contains(text, key) {
+		if strings.Contains(text, key[:6]) {
 			t.Errorf("%s = %q, want the key redacted", where, text)
 		}
 	}
