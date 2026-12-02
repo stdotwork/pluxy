@@ -424,11 +424,12 @@ test("a certificate that does not check out says to give the authority's file, a
   expect(m.text()).not.toContain("give the app its certificate file");
 });
 
-test("the form says where the management key is without a command, as well as with one", async () => {
+test("the form says the key was shown once at setup, and the command that makes a new one", async () => {
   const { m } = await connectStep();
   expect(m.text()).toContain(
-    "On the computer pluxy runs on, it is the management_key line in pluxy's config.json (pluxy help there says where that file is), and pluxy key management --show-key prints it.",
+    "pluxy showed it once when it was set up. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
   );
+  expect(m.text()).not.toContain("config.json");
 });
 
 test("once connected, the form says Connected and asks for nothing until another address is typed", async () => {
