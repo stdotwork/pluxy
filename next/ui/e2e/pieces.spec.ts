@@ -97,15 +97,33 @@ test("the test package's good piece shows its stat, the bad one says so, and the
 
   const bad = piece(page, "test/pieces/bad");
   await expect(bad).toHaveAttribute("data-state", "bad");
-  await expect(bad.getByText("This piece sent bad data.")).toBeVisible();
-  await expect(bad).toContainText(
-    'the program answered with a "list" piece, and the manifest declares "stat"',
+  await expect(bad).toContainText("couldn't show this card.");
+  await expect(bad).not.toContainText("For the extension's author");
+  await expect(bad).not.toContainText("the manifest declares");
+  await expect(bad.getByRole("link", { name: "See why" })).toHaveAttribute(
+    "href",
+    "#/extensions/test/pieces",
   );
 
   await expect(page.locator('[data-part="home-status"]')).toBeVisible();
   await expect(page.locator('[data-part="home-quota"]')).toBeVisible();
   await expect(page.locator('[data-part="home-activity"]')).toBeVisible();
   await expect(guardCard(page)).toHaveAttribute("data-state", "ok");
+});
+
+test("See why on the bad card opens the extension's page, which says why for its author", async ({
+  page,
+}) => {
+  await openHome(page);
+  await piece(page, "test/pieces/bad").getByRole("link", { name: "See why" }).click();
+  await expect(page).toHaveURL(/#\/extensions\/test\/pieces$/);
+  const bad = piece(page, "test/pieces/bad");
+  await expect(bad).toHaveAttribute("data-state", "bad");
+  await expect(bad.getByText("This card got data it can't show.")).toBeVisible();
+  await expect(bad).toContainText(
+    'For the extension\'s author: the program answered with a "list" piece, and the manifest declares "stat"',
+  );
+  await expect(bad.getByRole("link", { name: "See why" })).toHaveCount(0);
 });
 
 test("removing Secret guard leaves a greyed suggestion and Install fills the card again, without a reload", async ({

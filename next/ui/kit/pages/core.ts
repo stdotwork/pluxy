@@ -3,6 +3,7 @@ import { accountPage } from "./account";
 import { accountsPage } from "./accounts";
 import { addAccountPage } from "./addAccount";
 import { configPage } from "./config";
+import { extensionPage } from "./extension";
 import { extensionsPage } from "./extensions";
 import { type GeneralOptions, generalPage } from "./general";
 import { homePage } from "./home";
@@ -34,6 +35,7 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   themesPage(),
   configPage(),
   extensionsPage(),
+  extensionPage(),
   logsPage(),
   systemPage(),
   setupPage(options?.setup),

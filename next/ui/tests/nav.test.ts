@@ -168,6 +168,49 @@ describe("Settings", () => {
   });
 });
 
+describe("a page under a place", () => {
+  test("opens under the place it names, whatever its destination says", () => {
+    const nav = buildNav([
+      ...corePages(),
+      page("probe", { dest: "settings", under: "tools" }),
+      page("clock", { dest: "home", under: "extensions" }),
+    ]);
+    expect(where(routeOf(nav, "#/probe"))).toBe("under tools: probe");
+    expect(where(routeOf(nav, "#/clock"))).toBe("under extensions: clock");
+  });
+
+  test("falls back to the place its destination names when what it names is not a place", () => {
+    const nav = buildNav([
+      ...corePages(),
+      page("probe", { dest: "tools", under: "nowhere" }),
+      page("stray", { dest: "activity", under: "settings" }),
+    ]);
+    expect(where(routeOf(nav, "#/probe"))).toBe("under tools: probe");
+    expect(where(routeOf(nav, "#/stray"))).toBe("under requests: stray");
+  });
+
+  test("the extension's own page is under Extensions, and the panel's address for it is not redirected", () => {
+    const route = routeOf(panel, "#/extensions/acme/sunset-themes");
+    expect(route?.kind === "under" && [route.place.place, route.page.id]).toEqual([
+      "extensions",
+      "extension",
+    ]);
+    expect(redirectOf("#/extensions/acme/sunset-themes")).toBeUndefined();
+  });
+
+  test("is kept out of the Settings sections, and out of the group of extension pages", () => {
+    const nav = buildNav([
+      ...corePages(),
+      page("probe", { title: "Probe", dest: "settings", under: "tools" }),
+    ]);
+    expect(nav.sections.map((s) => s.id)).not.toContain("probe");
+    expect(nav.sections.map((s) => s.id)).not.toContain("extension");
+    expect(nav.sections.map((s) => s.id)).toEqual(panel.sections.map((s) => s.id));
+    expect(nav.extensions).toEqual([]);
+    expect(nav.pages.map((p) => p.id)).toContain("probe");
+  });
+});
+
 describe("addresses", () => {
   test("each place, view, settings section and page opens where it now lives", () => {
     const at = (hash: string) => where(routeOf(app, hash));
@@ -181,6 +224,9 @@ describe("addresses", () => {
     expect(at("#/accounts/acc_1/sign-in")).toBe("under accounts: account");
     expect(at("#/add-account")).toBe("under accounts: add-account");
     expect(at("#/claude-code")).toBe("under tools: claude-code");
+    expect(at("#/extensions")).toBe("place extensions");
+    expect(at("#/extensions?view=add&q=clock")).toBe("place extensions");
+    expect(at("#/extensions/acme/sunset-themes")).toBe("under extensions: extension");
     expect(at("#/settings")).toBe("settings general");
     expect(at("#/settings/diagnostics/log")).toBe("settings diagnostics/log");
     expect(at("#/settings/diagnostics/log/trace-1")).toBe("settings diagnostics/log +trace-1");
