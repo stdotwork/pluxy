@@ -254,8 +254,8 @@ func TestAnUnverifiedUpdateInstallsOnlyTheReleaseAgreedTo(t *testing.T) {
 		t.Fatalf("an unverified update without consent: %+v, want the unverified gate naming 1.1.0 and its digest", gate)
 	}
 	other := strings.Repeat("0", 64)
-	if rec := h.call(t, http.MethodPost, "/packages/acme/themes/update", map[string]any{"allow_unverified": true, "expect_sha256": other}); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), other) {
-		t.Errorf("consent to another digest: %d %s, want 409 naming the digest agreed to", rec.Code, rec.Body)
+	if rec := h.call(t, http.MethodPost, "/packages/acme/themes/update", map[string]any{"allow_unverified": true, "expect_sha256": other}); rec.Code != http.StatusConflict || strings.Contains(rec.Body.String(), other) || !strings.Contains(rec.Body.String(), "Nothing was installed") {
+		t.Errorf("consent to another digest: %d %s, want 409 in plain words with no digest", rec.Code, rec.Body)
 	}
 	if p := h.themes(t); p.Version != "1.0.0" {
 		t.Fatalf("after consent to another digest the package is at %s, want 1.0.0", p.Version)

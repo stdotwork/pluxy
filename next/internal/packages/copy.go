@@ -14,6 +14,10 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 )
 
+func hashPackage(src string) (string, error) {
+	return copyPackage(src, "")
+}
+
 func copyPackage(src, dst string) (string, error) {
 	if fi, err := os.Stat(src); err != nil || !fi.IsDir() {
 		return "", fmt.Errorf("%w: %s is not a folder", ErrRefused, src)
@@ -26,14 +30,16 @@ func copyPackage(src, dst string) (string, error) {
 	if fi, err := from.Lstat(host.ManifestFile); err != nil || !fi.Mode().IsRegular() {
 		return "", fmt.Errorf("%w: %s is not a package: it has no %s at its top", ErrRefused, src, host.ManifestFile)
 	}
-	if err := os.Mkdir(dst, 0o755); err != nil {
-		return "", err
+	var to *os.Root
+	if dst != "" {
+		if err := os.Mkdir(dst, 0o755); err != nil {
+			return "", err
+		}
+		if to, err = os.OpenRoot(dst); err != nil {
+			return "", err
+		}
+		defer to.Close()
 	}
-	to, err := os.OpenRoot(dst)
-	if err != nil {
-		return "", err
-	}
-	defer to.Close()
 	h := sha256.New()
 	var total int64
 	entries := 0
@@ -53,6 +59,9 @@ func copyPackage(src, dst string) (string, error) {
 		local := filepath.FromSlash(name)
 		if d.IsDir() {
 			fmt.Fprintf(h, "d %s\n", name)
+			if to == nil {
+				return nil
+			}
 			return to.MkdirAll(local, 0o755)
 		}
 		fi, err := from.Stat(local)
@@ -87,13 +96,19 @@ func copyFile(from, to *os.Root, name string, mode fs.FileMode, size int64, h io
 		return fmt.Errorf("%w: %s: %v", ErrRefused, filepath.ToSlash(name), err)
 	}
 	defer in.Close()
-	out, err := to.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-	if err != nil {
-		return fmt.Errorf("%w: %s: %v", ErrRefused, filepath.ToSlash(name), err)
+	var w io.Writer = h
+	var out *os.File
+	if to != nil {
+		if out, err = to.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode); err != nil {
+			return fmt.Errorf("%w: %s: %v", ErrRefused, filepath.ToSlash(name), err)
+		}
+		w = io.MultiWriter(out, h)
 	}
-	n, err := io.Copy(io.MultiWriter(out, h), io.LimitReader(in, size+1))
-	if cerr := out.Close(); err == nil {
-		err = cerr
+	n, err := io.Copy(w, io.LimitReader(in, size+1))
+	if out != nil {
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
 	}
 	if err == nil && n != size {
 		err = errors.New("it changed while it was copied")
