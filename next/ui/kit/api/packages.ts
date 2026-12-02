@@ -178,6 +178,7 @@ export function uploadQuery(o: InstallOptions & { id?: string } = {}): string {
   if (o.trial) q.set("trial", "true");
   if (o.replace) q.set("replace", "true");
   if (o.consent) q.set("allow_unverified", "true");
+  if (o.consent?.sha256) q.set("expect_sha256", o.consent.sha256);
   return `?${q.toString()}`;
 }
 
