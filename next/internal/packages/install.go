@@ -157,6 +157,9 @@ func (s *Staged) fetch(ctx context.Context, req Request) error {
 		return s.fromIndex(ctx, req.Version, pkg)
 	case SourceFile:
 		s.SHA256 = req.Upload.sha256
+		if s.expect != "" && s.SHA256 != s.expect {
+			return fmt.Errorf("%w: the uploaded file has the digest %s, not the %s that was agreed to; look at it again before installing", ErrConflict, s.SHA256, s.expect)
+		}
 		return s.fromArchive(req.Upload.path, pkg, nil)
 	case SourceFolder:
 		return s.fromFolder(s.Source.Path, pkg)

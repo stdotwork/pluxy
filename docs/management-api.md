@@ -718,7 +718,9 @@ names the source the person gave (the folder, or "an uploaded package file"), no
 
 **`POST /packages/upload`** installs a package file: the body is the archive (`.tar.gz`, as
 `pluxy-pack` writes it), at most 512 MiB, and the query takes `id`, `version`, `enable`,
-`replace`, `allow_unverified` and `trial` (`true` or `false`) with the same meaning as above; an upload is
+`replace`, `allow_unverified` and `trial` (`true` or `false`) with the same meaning as above, and `expect_sha256`, the
+`sha256` the gate showed: core compares it with the digest of the file it receives before unpacking anything, and when the
+file is another one the call is 409 `conflict` and nothing is installed; an upload is
 always `unverified`, so without `allow_unverified=true` it is 409 `unverified` with the `gate` described above:
 core receives the file (within the same limit), reads only its top-level `pluxy-extension.json`, writes
 nothing outside its working folder, and discards the file. A file that is empty or too large is refused
