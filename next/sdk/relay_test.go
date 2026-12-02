@@ -218,10 +218,10 @@ func TestRelayStreamFailures(t *testing.T) {
 		retryable bool
 	}{
 		{"a status named as a string, first", []string{`{"type":"error","error":{"code":"401","message":"Invalid API key"}}`}, llm.CodeAuth, 401, true},
-		{"an error event first", []string{quotaFailure}, llm.CodeRateLimit, 429, true},
-		{"response.failed first", []string{failedResponse}, llm.CodeRateLimit, 429, true},
-		{"response.failed after the start", []string{responseCreated, failedResponse}, llm.CodeRateLimit, 429, false},
-		{"an error event after output", []string{responseCreated, responseText, quotaFailure}, llm.CodeRateLimit, 429, false},
+		{"an error event first", []string{quotaFailure}, llm.CodeQuota, 429, true},
+		{"response.failed first", []string{failedResponse}, llm.CodeQuota, 429, true},
+		{"response.failed after the start", []string{responseCreated, failedResponse}, llm.CodeQuota, 429, false},
+		{"an error event after output", []string{responseCreated, responseText, quotaFailure}, llm.CodeQuota, 429, false},
 		{"no status in the error", []string{`{"type":"error","error":{"code":"overloaded","message":"busy"}}`}, llm.CodeUpstream, 502, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
