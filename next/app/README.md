@@ -25,10 +25,11 @@ macOS, the Credential Manager on Windows, as an item of the service `pluxy` name
 mode and address. `connection.json` in the app's config folder then says only that the key is in
 the keyring.
 
-Where there is no keyring the app can use (no Secret Service is running, or the keyring refuses
-access), the key goes into `connection.json` itself, a file only your user can read, and the
-connection page and the new-key window name that file. If the keyring is there but refuses the key,
-for example because its unlock prompt was closed, the app keeps nothing and says so. A key an
+Where there is no keyring the app can use (on Linux: no session bus, no Secret Service on it, or a
+Secret Service with no keyring to keep keys in), the key goes into `connection.json` itself, a file
+only your user can read, and the connection page and the new-key window name that file. If the
+keyring is there but refuses the key, for example because it is locked, its unlock prompt was closed
+or it denied access, the app keeps nothing and says so. A key an
 earlier version kept in `connection.json` moves into the keyring the next time the app starts where
 there is one. Signing out, or switching to another core, removes the kept key; replacing the key
 replaces it. The native test's build (the `native-test` feature) always keeps the key in the file.

@@ -3067,6 +3067,7 @@ dependencies = [
  "base64 0.23.1",
  "block2",
  "cap-std",
+ "dbus",
  "dbus-secret-service",
  "ed25519-dalek",
  "flate2",

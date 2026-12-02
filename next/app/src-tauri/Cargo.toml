@@ -211,6 +211,7 @@ tauri-utils = { version = "=2.10.4", default-features = false }
 # GTK's D-Bus layer, for the native test's probe (examples/session_probe.rs) only.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gio = "0.22"
+dbus = "=0.9.12"
 
 # SHA-256 unoptimized runs at about 16 MB/s, and the program host hashes a tool's program at each
 # start: in the unit tests that tool is the test binary itself, of a hundred megabytes and more.
