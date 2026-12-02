@@ -38,7 +38,7 @@ func startExplainCore(t *testing.T, u *upstream, routing map[string]any, account
 	return runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"routing":        routing,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
@@ -131,7 +131,7 @@ func TestPublicAccountIDsSurviveRestart(t *testing.T) {
 	writeConfig(t, path, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 			"accounts": []any{map[string]any{"id": "acct-one", "settings": map[string]any{"base_url": u.URL + "/v1"},
@@ -252,7 +252,7 @@ func TestBannedAccountIsNamedInTheError(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json"),
 			"accounts": []any{map[string]any{"id": "me@example.com", "settings": map[string]any{"base_url": up.URL},

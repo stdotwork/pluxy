@@ -104,7 +104,7 @@ func TestOutboundProxyEveryExtension(t *testing.T) {
 			base := runCore(t, map[string]any{
 				"listen":         "127.0.0.1:0",
 				"client_keys":    []string{clientKey},
-				"management_key": managementKey,
+				"management_key": managementKeyHash,
 				"proxy_url":      httpProxy.URL("http"),
 				"extension": map[string]any{
 					"manifest": filepath.Join(binDir, ext.manifest),
@@ -202,7 +202,7 @@ func TestOutboundProxyTunnelsHTTPS(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"proxy_url":      p.URL("http"),
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
@@ -234,7 +234,7 @@ func TestOutboundProxyWebSocket(t *testing.T) {
 			base := runCore(t, map[string]any{
 				"listen":         "127.0.0.1:0",
 				"client_keys":    []string{clientKey},
-				"management_key": managementKey,
+				"management_key": managementKeyHash,
 				"proxy_url":      p.URL(scheme),
 				"extension": map[string]any{
 					"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
@@ -269,7 +269,7 @@ func TestOutboundProxyLoginAndRefresh(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"proxy_url":       p.URL("socks5"),
 		"extension": map[string]any{
@@ -325,7 +325,7 @@ func TestOutboundProxyPasswordStaysSecret(t *testing.T) {
 	base, path, logs := runCoreArgs(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"proxy_url":      httpProxy.URL("http"),
 		"logs":           map[string]any{"request_log": true},
 		"extension": map[string]any{
@@ -469,7 +469,7 @@ func TestOutboundProxyRefusesOtherSchemes(t *testing.T) {
 	cfg := map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"proxy_url":      "ftp://" + proxyUser + ":" + proxyPassword + "@127.0.0.1:21",
 	}
 	b, _ := json.Marshal(cfg)

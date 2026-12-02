@@ -37,7 +37,7 @@ func TestTryKeepAndSearchFromTheCLI(t *testing.T) {
 	registry := packThemes(t, buildPackTool(t), "acme/themes")
 	work := t.TempDir()
 	cfg := map[string]any{
-		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 		"credentials_dir": filepath.Join(work, "credentials"),
 		"packages": map[string]any{"dir": filepath.Join(work, "packages"),
 			"registries": []any{map[string]any{"name": "test", "url": filepath.Join(registry, "index.json")}}},

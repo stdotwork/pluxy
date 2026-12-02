@@ -52,7 +52,7 @@ func startAccountsCore(t *testing.T, srv *oauthtest.Server) string {
 	return runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
@@ -195,7 +195,7 @@ func TestManageAccountFields(t *testing.T) {
 func TestManageAccountSettings(t *testing.T) {
 	pkg := testPackage(t, "0.1.0")
 	base := runCore(t, map[string]any{
-		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"extension":       map[string]any{"manifest": filepath.Join(pkg, "pluxy-extension.json"), "accounts": []any{}},
 	})
@@ -536,7 +536,7 @@ func TestManageAccountQuota(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
@@ -634,7 +634,7 @@ func TestManageAccountsListLastQuota(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
@@ -712,7 +712,7 @@ func TestManageAccountsListRoutingsQuota(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"routing":         map[string]any{"strategy": "soonest-reset"},
 		"extension": map[string]any{

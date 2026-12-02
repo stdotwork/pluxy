@@ -28,7 +28,7 @@ func TestGeminiEmbeddings(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": geminiManifest(t),
 			"accounts": []any{map[string]any{
@@ -176,7 +176,7 @@ func TestGeminiClientEmbedRoutesE2E(t *testing.T) {
 	gemBase := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": geminiManifest(t),
 			"accounts": []any{map[string]any{
@@ -210,7 +210,7 @@ func TestGeminiClientEmbedRoutesE2E(t *testing.T) {
 	oaBase := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
@@ -309,7 +309,7 @@ func TestGeminiClientEmbedFallbackOnUnsupportedField(t *testing.T) {
 		base := runCore(t, map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 			"routing":        map[string]any{"strategy": "fill-first"},
 			"extension": map[string]any{
 				"manifest": filepath.Join(binDir, "pluxy-extension.json"),
@@ -361,7 +361,7 @@ func TestGeminiClientEmbedFallbackOnUnsupportedField(t *testing.T) {
 		base := runCore(t, map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 			"routing":        map[string]any{"strategy": "fill-first"},
 			"extension": map[string]any{
 				"manifest": geminiManifest(t),

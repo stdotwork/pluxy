@@ -45,7 +45,7 @@ func TestExtDevReloadsOnlyTheFolderItWatches(t *testing.T) {
 	base, _, _ := runCoreArgs(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(work, "credentials"),
 		"packages":        map[string]any{"dir": pkgDir},
 		"extensions": map[string]any{

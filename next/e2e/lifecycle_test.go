@@ -78,7 +78,7 @@ func lifecycleConfig(pkg string, g *gate, extension map[string]any) map[string]a
 	return map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension":      ext,
 	}
 }
@@ -540,7 +540,7 @@ func TestRoutingStateSurvivesReload(t *testing.T) {
 		return map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    keys,
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 			"extension": map[string]any{
 				"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 				"accounts": []any{account(settings)},
@@ -638,7 +638,7 @@ func TestRotationCarriesOnAcrossReload(t *testing.T) {
 			accounts = append(accounts, map[string]any{"id": "acct-" + k, "settings": map[string]any{"base_url": u.URL + "/v1"},
 				"credential": map[string]any{"kind": "api_key", "api_key": k}})
 		}
-		return map[string]any{"listen": "127.0.0.1:0", "client_keys": keys, "management_key": managementKey,
+		return map[string]any{"listen": "127.0.0.1:0", "client_keys": keys, "management_key": managementKeyHash,
 			"extension": map[string]any{"manifest": filepath.Join(binDir, "pluxy-extension.json"), "accounts": accounts}}
 	}
 	base, path, _ := runCoreArgs(t, config(clientKey), noWatch...)
