@@ -70,8 +70,8 @@ type archiveFile struct {
 	body []byte
 }
 
-func theme(name, appearance string, tokens map[string]string) string {
-	b, err := json.Marshal(map[string]any{"theme_version": 0, "name": name, "appearance": appearance, "tokens": tokens})
+func theme(id, name, appearance string, tokens map[string]string) string {
+	b, err := json.Marshal(map[string]any{"theme_version": 0, "id": id, "name": name, "appearance": appearance, "tokens": tokens})
 	if err != nil {
 		panic(err)
 	}
@@ -88,8 +88,8 @@ func sunsetThemes(version string) map[string]string {
 		accent = "#f08a4b"
 	}
 	return map[string]string{
-		"dusk": theme("Sunset dusk", "dark", map[string]string{"color.bg": "#1d1416", "color.surface": "#261a1c", "color.text": "#f6e7df", "color.accent": accent}),
-		"dawn": theme("Sunset dawn", "light", map[string]string{"color.bg": "#fff6ee", "color.surface": "#ffffff", "color.text": "#3a2218", "color.accent": accent}),
+		"dusk": theme("acme/sunset-dusk", "Sunset dusk", "dark", map[string]string{"color.bg": "#1d1416", "color.surface": "#261a1c", "color.text": "#f6e7df", "color.accent": accent}),
+		"dawn": theme("acme/sunset-dawn", "Sunset dawn", "light", map[string]string{"color.bg": "#fff6ee", "color.surface": "#ffffff", "color.text": "#3a2218", "color.accent": accent}),
 	}
 }
 
@@ -140,7 +140,7 @@ var communityRegistryPackages = []storePackage{
 		summary:  "A near-black theme with a cool blue accent.",
 		manifest: themeManifest("jo/midnight"),
 		themes: fixedThemes(map[string]string{
-			"midnight": theme("Midnight", "dark", map[string]string{"color.bg": "#07090f", "color.surface": "#0d111a", "color.text": "#dfe6f5", "color.accent": "#5b8cff"}),
+			"midnight": theme("jo/midnight", "Midnight", "dark", map[string]string{"color.bg": "#07090f", "color.surface": "#0d111a", "color.text": "#dfe6f5", "color.accent": "#5b8cff"}),
 		}),
 		categories: []string{"themes"},
 	},
@@ -389,7 +389,7 @@ func writeStoreSources(dir string) (storeSources, error) {
 	local := func(id, title, summary, name string, appearance string, tokens map[string]string) ([]archiveFile, error) {
 		m := themeManifest(id)
 		m["title"], m["summary"], m["version"] = title, summary, "1.0.0"
-		return themePackageFiles(m, map[string]string{name: theme(title, appearance, tokens)})
+		return themePackageFiles(m, map[string]string{name: theme(id, title, appearance, tokens)})
 	}
 	sources := []struct {
 		dir   string
