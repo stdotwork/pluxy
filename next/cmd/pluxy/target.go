@@ -1,8 +1,7 @@
 package main
 
 import (
-	"crypto/sha256"
-	"crypto/subtle"
+	"cmp"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -10,12 +9,15 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/home"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -28,6 +30,8 @@ type target struct {
 	config           string
 	configFrom       configSource
 	shadowed         string
+	hashed           bool
+	noKey            string
 }
 
 type configSource int
@@ -39,6 +43,8 @@ const (
 )
 
 const fromConfig = "config"
+
+const fromLocal = "local"
 
 type where struct {
 	configFlag       string
@@ -100,26 +106,41 @@ func findCore(w where) (target, error) {
 		}
 		return t, core.ScrubConfigError(path, err)
 	}
-	if t.key == "" {
+	localKey := false
+	switch {
+	case t.key != "":
+	case !server.IsKeyHash(cfg.ManagementKey):
 		t.key, t.keyFrom = cfg.ManagementKey, fromConfig
+	default:
+		t.hashed = true
+		localKey = true
+	}
+	if needURL {
+		_, port, err := net.SplitHostPort(cfg.Listen)
+		if err != nil {
+			return t, fmt.Errorf("config %s: listen %q: %w", path, cfg.Listen, err)
+		}
+		if port == "0" {
+			return t, fmt.Errorf("config %s listens on port 0, a port core picks at start: pass --url with the address core printed", path)
+		}
+		if t.url, err = server.LocalURL(cfg.Listen, cfg.TLS.Enable); err != nil {
+			return t, err
+		}
+		t.urlFrom = fromConfig
+	}
+	if localKey {
+		dial := t.url
+		if dial == "" {
+			dial, _ = server.LocalURL(cfg.Listen, cfg.TLS.Enable)
+		}
+		t.useLocalKey(path, dial)
 	}
 	if !needURL {
 		return t, nil
 	}
-	_, port, err := net.SplitHostPort(cfg.Listen)
-	if err != nil {
-		return t, fmt.Errorf("config %s: listen %q: %w", path, cfg.Listen, err)
-	}
-	if port == "0" {
-		return t, fmt.Errorf("config %s listens on port 0, a port core picks at start: pass --url with the address core printed", path)
-	}
-	if t.url, err = server.LocalURL(cfg.Listen, cfg.TLS.Enable); err != nil {
-		return t, err
-	}
-	t.urlFrom = fromConfig
-	if keyGiven && src == fromFolder && !sameKey(t.key, cfg.ManagementKey) {
-		return target{}, usageError{fmt.Sprintf("not sending the management key from %s to %s, the address in this folder's config.json, which holds a different key. "+
-			"To use that pluxy, leave out %s so the key in its config.json is used. To use another, add --url <its address>.", t.keyFrom, t.url, t.keyFrom)}
+	if keyGiven && src == fromFolder && !server.KeyMatches(cfg.ManagementKey, t.key) {
+		return target{}, usageError{fmt.Sprintf("not sending the management key from %s to %s, the address in this folder's config.json, which is set up with a different key. "+
+			"To use that pluxy, leave out %s so pluxy uses that core's own key. To use another, add --url <its address>.", t.keyFrom, t.url, t.keyFrom)}
 	}
 	if cfg.TLS.Enable {
 		if pool, err := x509.SystemCertPool(); err == nil {
@@ -128,16 +149,187 @@ func findCore(w where) (target, error) {
 				cert = filepath.Join(filepath.Dir(path), cert)
 			}
 			if pem, err := os.ReadFile(cert); err == nil && pool.AppendCertsFromPEM(pem) {
-				t.http.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}
+				tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}
+				if lt, ok := t.http.Transport.(*localKeyTransport); ok {
+					lt.base = tr
+				} else {
+					t.http.Transport = tr
+				}
 			}
 		}
 	}
 	return t, nil
 }
 
-func sameKey(a, b string) bool {
-	da, db := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
-	return subtle.ConstantTimeCompare(da[:], db[:]) == 1
+func isThisComputer(rawURL string) bool {
+	if onThisMachine(rawURL) {
+		return true
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	if err != nil {
+		return false
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if own, ok := netip.AddrFromSlice(n.IP); ok && own.Unmap() == ip.Unmap() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (t *target) useLocalKey(config, dial string) {
+	if !isThisComputer(dial) {
+		t.noKey = fmt.Sprintf("no management key for the core at %s: the config %s keeps only a hash of the key, and pluxy sends core's local key only to a core on this computer, "+
+			"at a loopback address, localhost or an IP address of this computer. Give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
+			cmp.Or(dial, "the address its listen names"), absPath(config))
+		return
+	}
+	path := core.LocalKeyPath(config)
+	key, err := readLocalKey(path)
+	var refused refusedKeyFile
+	switch {
+	case errors.As(err, &refused):
+		t.noKey = fmt.Sprintf("no management key for the core of %s: its config keeps only a hash of the key, and core's local key, %s, is refused: %s. "+
+			"Core writes that file at each start, readable and writable by your user only: remove it and start core again (pluxy serve -config %s), "+
+			"or give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
+			absPath(config), path, refused.why, quoteArg(config))
+		return
+	case err != nil:
+		t.noKey = fmt.Sprintf("no management key for the core of %s: its config keeps only a hash of the key, and core's local key, %s, is not there (%v). "+
+			"Core is not running on this config, or has not started since this version of pluxy: start it (pluxy serve -config %s), "+
+			"or give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
+			absPath(config), path, localKeyProblem(err), quoteArg(config))
+		return
+	}
+	t.key, t.keyFrom = key, fromLocal
+	t.http.Transport = &localKeyTransport{base: withoutProxy(t.http.Transport), path: path, first: key}
+}
+
+func withoutProxy(rt http.RoundTripper) http.RoundTripper {
+	if rt == nil {
+		rt = http.DefaultTransport
+	}
+	tr, ok := rt.(*http.Transport)
+	if !ok {
+		return rt
+	}
+	tr = tr.Clone()
+	tr.Proxy = nil
+	return tr
+}
+
+func (t target) missingKey() error {
+	if t.key == "" && t.noKey != "" {
+		return notFoundError{t.noKey}
+	}
+	return nil
+}
+
+func localKeyProblem(err error) string {
+	if errors.Is(err, fs.ErrNotExist) {
+		return "no such file"
+	}
+	return err.Error()
+}
+
+const maxLocalKey = 256
+
+type refusedKeyFile struct{ why string }
+
+func (r refusedKeyFile) Error() string { return r.why }
+
+func readLocalKey(path string) (string, error) {
+	link, err := os.Lstat(path)
+	switch {
+	case err != nil:
+		return "", err
+	case link.Mode()&fs.ModeSymlink != 0:
+		return "", refusedKeyFile{"it is a symbolic link"}
+	case !link.Mode().IsRegular():
+		return "", refusedKeyFile{"it is not a regular file"}
+	}
+	f, err := openNoFollow(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() || !os.SameFile(link, fi) {
+		return "", refusedKeyFile{"it was replaced while it was being read"}
+	}
+	if why := notPrivate(fi); why != "" {
+		return "", refusedKeyFile{why}
+	}
+	b, err := bounded.ReadAll(f, maxLocalKey)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return "", refusedKeyFile{fmt.Sprintf("it is larger than %d bytes", maxLocalKey)}
+	}
+	if err != nil {
+		return "", err
+	}
+	key := strings.TrimSpace(string(b))
+	if key == "" {
+		return "", errors.New("the file is empty")
+	}
+	return key, nil
+}
+
+type localKeyTransport struct {
+	base  http.RoundTripper
+	path  string
+	first string
+	mu    sync.Mutex
+	key   string
+}
+
+func (l *localKeyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := l.base
+	if req.Header.Get("Authorization") != "Bearer "+l.first {
+		return base.RoundTrip(req)
+	}
+	l.mu.Lock()
+	sent := cmp.Or(l.key, l.first)
+	l.mu.Unlock()
+	resp, err := base.RoundTrip(withKey(req, sent))
+	if err != nil || resp.StatusCode != http.StatusUnauthorized || req.Body != nil && req.GetBody == nil {
+		return resp, err
+	}
+	fresh, ferr := readLocalKey(l.path)
+	if ferr != nil || fresh == sent {
+		return resp, err
+	}
+	retry := withKey(req, fresh)
+	if req.GetBody != nil {
+		body, berr := req.GetBody()
+		if berr != nil {
+			return resp, err
+		}
+		retry.Body = body
+	}
+	resp.Body.Close()
+	l.mu.Lock()
+	l.key = fresh
+	l.mu.Unlock()
+	return base.RoundTrip(retry)
+}
+
+func withKey(req *http.Request, key string) *http.Request {
+	r := req.Clone(req.Context())
+	r.Header.Set("Authorization", "Bearer "+key)
+	return r
 }
 
 func firstSet(a, aName, b, bName string) (string, string) {
@@ -213,8 +405,11 @@ func (t target) configName() string {
 
 func (t target) describe() string {
 	from := func(name string) string {
-		if name == fromConfig {
+		switch name {
+		case fromConfig:
 			return t.configName()
+		case fromLocal:
+			return "core's local key, " + core.LocalKeyPath(t.config)
 		}
 		return name
 	}

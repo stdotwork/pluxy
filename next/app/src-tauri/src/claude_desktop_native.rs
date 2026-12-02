@@ -949,7 +949,13 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let cfg: Value =
                 serde_json::from_slice(&std::fs::read(&config).map_err(|e| e.to_string())?)
                     .map_err(|e| e.to_string())?;
-            let mut secrets = vec![account_key.clone(), s(&cfg["management_key"])];
+            let local_key = std::fs::read_to_string(crate::managed::local_key_path(&config))
+                .map_err(|e| format!("reading core's local key: {e}"))?;
+            let mut secrets = vec![
+                account_key.clone(),
+                s(&cfg["management_key"]),
+                local_key.trim().to_string(),
+            ];
             secrets.extend(cfg["client_keys"].as_array().into_iter().flatten().map(s));
             require(
                 secrets.iter().all(|k| k.len() >= 16)

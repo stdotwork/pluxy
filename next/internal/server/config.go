@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
@@ -379,12 +380,39 @@ func IsYAML(path string) bool {
 var ErrLabelIsKey = errors.New("a label must not be the same as a client key or the management key")
 
 func (c *Config) LabelIsKey(label string) bool {
-	return label != "" && (label == c.ManagementKey || slices.Contains(c.ClientKeys, label))
+	return label != "" && (slices.Contains(c.ClientKeys, label) || labelIsManagementKey(c.ManagementKey, label))
+}
+
+const labelChecksKept = 256
+
+var labelChecks struct {
+	sync.Mutex
+	seen map[[sha256.Size]byte]bool
+}
+
+func labelIsManagementKey(stored, label string) bool {
+	if !IsKeyHash(stored) {
+		return label == stored
+	}
+	d := sha256.Sum256([]byte(stored + "\x00" + label))
+	labelChecks.Lock()
+	is, ok := labelChecks.seen[d]
+	labelChecks.Unlock()
+	if ok {
+		return is
+	}
+	is = KeyMatches(stored, label)
+	labelChecks.Lock()
+	defer labelChecks.Unlock()
+	if labelChecks.seen == nil || len(labelChecks.seen) >= labelChecksKept {
+		labelChecks.seen = map[[sha256.Size]byte]bool{}
+	}
+	labelChecks.seen[d] = is
+	return is
 }
 
 func ParseConfig(b []byte, path string) (*Config, error) {
 	c := Config{Import: legacy.DefaultImportOptions}
-	hashed := false
 	if IsYAML(path) {
 		res, err := legacy.Translate(b)
 		if err != nil {
@@ -394,7 +422,6 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 			return nil, fmt.Errorf("config %s: %w", path, err)
 		}
 		c.Notices, c.AuthDir, c.Import = res.Notices, res.AuthDir, res.Import
-		hashed = res.HashedManagementKey
 	}
 	if err := json.Unmarshal(b, &c); err != nil {
 		return nil, fmt.Errorf("config %s: %w", path, jsonConfigError(b, err))
@@ -421,15 +448,15 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 			c.ClientKeyLabels[id] = l
 		}
 	}
-	if c.ManagementKey == "" && hashed {
-		return nil, fmt.Errorf("config %s: remote-management.secret-key is a bcrypt hash: replace it with a new key (pluxy cannot use a bcrypt hash); core always has a management key, so the panel and the pluxy command can manage it", path)
-	}
 	if c.ManagementKey == "" {
 		where := `"management_key": "<a long random secret>"`
 		if IsYAML(path) {
 			where = "remote-management: {secret-key: <a long random secret>}"
 		}
 		return nil, fmt.Errorf("config %s: no management key: core always has one, so the panel and the pluxy command can manage it. Add %s to the file, or move the file aside and run pluxy init to write a new config with both keys", path, where)
+	}
+	if err := checkKeyHash(c.ManagementKey, path); err != nil {
+		return nil, err
 	}
 	for id, label := range c.ClientKeyLabels {
 		if c.LabelIsKey(label) {

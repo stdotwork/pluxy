@@ -327,10 +327,10 @@ var commands = []command{
 				x.printf("client key %s removed\n", x.args[0])
 			})
 		}},
-	{words: "key management", local: true, summary: "where the management key the pluxy commands use is kept; --show-key prints the key itself",
+	{words: "key management", local: true, summary: "where the management key the pluxy commands use comes from; --show-key prints it when they hold it",
 		flags: showKeyFlag, run: runKeyManagement},
 	{words: "key rotate-management", routes: []string{"POST /management-key/rotate/stage", "POST /management-key/rotate/commit", "GET /status"},
-		summary: "replace the management key with a new one, which pluxy writes to its config file; --show-key prints it",
+		summary: "replace the management key with a new one, of which pluxy keeps only a hash; --show-key prints it once",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			showKeyFlag(fs, o)
 			fs.BoolVar(&o.yes, "yes", false, "rotate without asking")
@@ -1648,10 +1648,10 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		verbose, addr, key = new(bool), new(string), new(string)
 	default:
 		jsonOut = fs.Bool("json", false, "print the API's reply body unchanged")
-		configPath = fs.String("config", "", "the config file to read core's address and management key from (default: config.json in this folder, else in pluxy's home)")
+		configPath = fs.String("config", "", "the config file to read core's address from, and the management key: the config's while it is in clear, else core's local key beside it (default: config.json in this folder, else in pluxy's home)")
 		verbose = fs.Bool("verbose", false, "say on standard error which core is called and where its address and key came from")
 		addr = fs.String("url", "", "core's address, such as http://127.0.0.1:8317 (default: $PLUXY_URL, else from the config)")
-		key = fs.String("key", "", "the management key (default: $PLUXY_MANAGEMENT_KEY, else from the config)")
+		key = fs.String("key", "", "the management key (default: $PLUXY_MANAGEMENT_KEY, else the config's while it is in clear, else core's local key on this computer)")
 	}
 	if cmd.flags != nil {
 		cmd.flags(fs, &o)
@@ -1718,6 +1718,9 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	var err error
 	if !cmd.noCore && !cmd.alone {
 		t, err = findCore(where{configFlag: *configPath, urlFlag: *addr, keyFlag: *key, getenv: getenv, local: cmd.local})
+		if err == nil {
+			err = t.missingKey()
+		}
 	}
 	if *verbose && err == nil && !cmd.local {
 		printError(stderr, false, errors.New(t.describe()))
@@ -1797,6 +1800,9 @@ func formatHumanError(cmd *command, pos []string, t target, err error) string {
 		case ae.Status == http.StatusUnauthorized && ae.Code == "unauthorized" && ae.Message == "missing management key":
 			return fmt.Sprintf("no management key for %s. Pass --key, set PLUXY_MANAGEMENT_KEY, or use --config <file>", targetURL)
 		case ae.Status == http.StatusUnauthorized && ae.Code == "unauthorized" && ae.Message == "invalid management key":
+			if t.keyFrom == fromLocal {
+				return fmt.Sprintf("%s refused core's local key, %s: it is not the core of %s, or it does not take the local key from this address. Pass --key or set PLUXY_MANAGEMENT_KEY", targetURL, core.LocalKeyPath(configPath), configPath)
+			}
 			return fmt.Sprintf("wrong management key for %s. Check --key, PLUXY_MANAGEMENT_KEY, or --config <file>", targetURL)
 		case ae.Status == http.StatusConflict && ae.Code == "conflict" && strings.Contains(ae.Message, "is set in core's config"):
 			acct := ""

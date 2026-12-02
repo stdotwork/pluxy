@@ -30,7 +30,7 @@ export const FORM = {
   connect: "Connect",
   connected: "Connected",
   waiting: "Waiting for the key…",
-  note: "Next, a small window asks for its management key. On the computer pluxy runs on, it is the management_key line in pluxy's config.json (pluxy help there says where that file is), and pluxy key management --show-key prints it.",
+  note: "Next, a small window asks for its management key. pluxy showed it once when it was set up. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
 };
 
 export const HINT = {

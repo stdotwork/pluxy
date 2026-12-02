@@ -6,10 +6,18 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
+func cheapHash(key string) (string, error) {
+	b, err := bcrypt.GenerateFromPassword([]byte(key), bcrypt.MinCost)
+	return string(b), err
+}
+
 func TestMain(m *testing.M) {
+	hashKey = cheapHash
 	switch id := os.Getenv(protocol.EnvExtensionID); {
 	case id == echoFakeID:
 		serveEchoFake()

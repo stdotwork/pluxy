@@ -319,7 +319,7 @@ func TestFolderInstallNeedsConsentThroughTheAPI(t *testing.T) {
 	var gate management.GateReply
 	decodeReply(t, rec, &gate)
 	if gate.Error["code"] != "unverified" || gate.Gate.Tier != "unverified" ||
-		!strings.Contains(gate.Gate.Notice, "management key") || !strings.Contains(gate.Gate.Notice, "every account's sign-in") {
+		!strings.Contains(gate.Gate.Notice, "pluxy's local key") || !strings.Contains(gate.Gate.Notice, "every account's sign-in") {
 		t.Errorf("gate reply = %+v", gate)
 	}
 	if got := h.packages(t); len(got) != 0 {
@@ -364,7 +364,7 @@ func TestUploadNeedsConsentBeforeTheBodyIsRead(t *testing.T) {
 	}
 	var gate management.GateReply
 	decodeReply(t, rec, &gate)
-	if !strings.Contains(gate.Gate.Notice, "management key") || !strings.Contains(gate.Gate.Notice, "every account's sign-in") {
+	if !strings.Contains(gate.Gate.Notice, "pluxy's local key") || !strings.Contains(gate.Gate.Notice, "every account's sign-in") {
 		t.Errorf("gate notice = %q", gate.Gate.Notice)
 	}
 	if body.reads != 0 {

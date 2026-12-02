@@ -3,7 +3,7 @@ use crate::background::{self, Runner, Verb};
 use crate::bundled_core::Bundled;
 use crate::client::{certificates, Client, Reply, Route, ROTATE};
 use crate::cores::{self, Chooser, ConfigSnapshot, Store};
-use crate::managed::{core_program, write_private, Gone, Hold, ManagedCore, OnExit};
+use crate::managed::{core_program, write_private, Gone, Hold, ManagedCore, ManagementKey, OnExit};
 use crate::recovery::Recovery;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -379,7 +379,7 @@ pub struct Connection {
     revision: u64,
     settings: Settings,
     client: Option<Client>,
-    key: Option<String>,
+    key: Option<ManagementKey>,
     managed: Option<ManagedCore>,
     running: Option<String>,
     gone: Option<Gone>,
@@ -676,6 +676,7 @@ pub enum Kept {
     Device,
     Session,
     Core,
+    OlderCore,
     NotSaved(String),
 }
 
@@ -684,7 +685,7 @@ impl Kept {
         match self {
             Kept::Device => "device",
             Kept::Session => "session",
-            Kept::Core => "core",
+            Kept::Core | Kept::OlderCore => "core",
             Kept::NotSaved(_) => "not_saved",
         }
     }
@@ -694,7 +695,8 @@ impl Kept {
         match self {
             Kept::Device => format!("The app now uses this management key and keeps it on this device. Programs and browser panels that used the old key need this one. {shown}"),
             Kept::Session => format!("The app now uses this management key until it quits. It is not kept on this device: copy it now, because you need it to sign in again. {shown}"),
-            Kept::Core => format!("The app's core saved this management key in its config file, and the app uses it. Programs and browser panels that used the old key need this one. {shown}"),
+            Kept::Core => format!("Core keeps only a hash of this management key, and the app goes on managing its core with core's local key. Programs and browser panels that used the old key, on this computer or others, need this one. {shown}"),
+            Kept::OlderCore => format!("The app's core saved this management key in its config file, and the app uses it. Programs and browser panels that used the old key need this one. {shown}"),
             Kept::NotSaved(why) => format!("{why} {shown}"),
         }
     }
@@ -714,7 +716,7 @@ fn usable_key(k: &str) -> bool {
 #[derive(Clone)]
 pub struct Caller {
     client: Option<Client>,
-    key: Option<String>,
+    key: Option<ManagementKey>,
     gone: Option<Gone>,
     _hold: Option<Hold>,
 }
@@ -738,9 +740,12 @@ impl Caller {
         {
             return Reply::failed(0, "unavailable", "the app's core has stopped");
         }
+        let refused = |r: &Reply| r.status == 401;
         match (&self.client, &self.key, limit) {
-            (Some(c), Some(k), None) => c.call(k, method, path, body),
-            (Some(c), Some(k), Some(l)) => c.call_within(k, method, path, body, l),
+            (Some(c), Some(k), None) => k.send(|k| c.call(k, method, path, body), refused),
+            (Some(c), Some(k), Some(l)) => {
+                k.send(|k| c.call_within(k, method, path, body, l), refused)
+            }
             (None, _, _) => Reply::failed(0, "unavailable", "the app is not connected to a core"),
             (_, None, _) => Reply::failed(401, "unauthorized", "not signed in"),
         }
@@ -766,13 +771,13 @@ impl Caller {
     pub(crate) fn for_test(base: &str, key: &str) -> Caller {
         Caller {
             client: Some(Client::new(base, None)),
-            key: Some(key.to_string()),
+            key: Some(ManagementKey::given(key.to_string())),
             gone: None,
             _hold: None,
         }
     }
 
-    pub fn event_identity(&self) -> Option<(String, Option<String>)> {
+    pub fn event_identity(&self) -> Option<(String, Option<ManagementKey>)> {
         Some((self.client.as_ref()?.base().to_string(), self.key.clone()))
     }
 
@@ -789,7 +794,10 @@ impl Caller {
             ));
         }
         match (&self.client, &self.key) {
-            (Some(c), Some(k)) => c.open_event_stream(k, path),
+            (Some(c), Some(k)) => k.send(
+                |k| c.open_event_stream(k, path),
+                |r| r.as_ref().is_err_and(|e| e.status == 401),
+            ),
             (None, _) => Err(Reply::failed(
                 0,
                 "unavailable",
@@ -968,7 +976,7 @@ impl Connection {
                 .and_then(local_origin)
                 .map(|base| {
                     self.client = Some(Client::new(&base, None));
-                    self.key = s.key.clone();
+                    self.key = s.key.clone().map(ManagementKey::given);
                 }),
             Some(Mode::Remote) => s
                 .url
@@ -986,7 +994,7 @@ impl Connection {
                     };
                     let route = unresolved_route(&base, s.trust_network);
                     self.client = Some(Client::routed(&base, certs, route));
-                    self.key = s.key.clone();
+                    self.key = s.key.clone().map(ManagementKey::given);
                     Ok(())
                 }),
         };
@@ -1126,10 +1134,10 @@ impl Connection {
         let expected = store.version(id)?;
         let name = store.folder(id).join(cores::PROGRAM);
         let core = ManagedCore::start(program, &name, &self.dirs.core, self.on_core_exit.clone())?;
-        ready(&core, expected.as_deref())?;
+        let key = ready(&core, &self.config_path(), expected.as_deref())?;
         self.gone = Some(core.gone());
         self.client = Some(Client::for_core(core.base(), &core)?);
-        self.key = Some(core.key().to_string());
+        self.key = Some(key);
         self.managed = Some(core);
         self.running = Some(id.to_string());
         self.recovery.running();
@@ -1155,8 +1163,7 @@ impl Connection {
         let expected = store.version(id)?;
         let cfg = self.config_path();
         let base = format!("http://{}", crate::managed::listen_addr(&cfg)?);
-        let key = crate::managed::management_key(&cfg)?;
-        let client = ready_background(&base, &key, status.pid, expected.as_deref())?;
+        let (client, key) = ready_background(&base, &cfg, status.pid, expected.as_deref())?;
         self.gone = None;
         self.client = Some(client);
         self.key = Some(key);
@@ -1746,7 +1753,7 @@ impl Connection {
         self.revision += 1;
         self.settings = target.settings;
         self.client = Some(target.client);
-        self.key = Some(key.to_owned());
+        self.key = Some(ManagementKey::given(key.to_owned()));
         self.error = None;
         Ok(())
     }
@@ -1807,10 +1814,11 @@ impl Connection {
                     Client::routed(&base, certs, unresolved_route(&base, next.trust_network));
                 let session = if same { self.key.clone() } else { None };
                 next.key = if same {
-                    self.settings
-                        .key
-                        .as_ref()
-                        .map(|kept| self.key.clone().unwrap_or_else(|| kept.clone()))
+                    self.settings.key.as_ref().map(|kept| {
+                        self.key
+                            .as_ref()
+                            .map_or_else(|| kept.clone(), ManagementKey::current)
+                    })
                 } else {
                     None
                 };
@@ -1856,7 +1864,9 @@ impl Connection {
         if self.key.is_none() {
             return Err(Reply::failed(401, "unauthorized", "not signed in"));
         }
+        let local = self.key.as_ref().is_some_and(ManagementKey::is_local);
         let kept = match self.settings.mode {
+            Some(Mode::Managed) if local => "Core keeps only a hash of the new key, and the app goes on managing its core with core's local key.",
             Some(Mode::Managed) => "The app's core saves the new key in its config file.",
             _ if self.settings.key.is_some() => {
                 "The app keeps the new key on this device, as it kept the old one."
@@ -1885,11 +1895,12 @@ impl Connection {
         let reply = self
             .caller()
             .send("POST", ROTATE, None, Some(ROTATION_TIMEOUT));
+        let local = self.key.as_ref().is_some_and(ManagementKey::is_local);
         let lost = || {
-            let recover = if self.settings.mode == Some(Mode::Managed) {
-                "Restart the core on the Connection page: the app then reads the current key from its config file."
-            } else {
-                "Find the current key in core's config file and sign in with it before rotating again."
+            let recover = match self.settings.mode {
+                Some(Mode::Managed) if local => "The app goes on managing its core with core's local key. To get a key for other programs, run pluxy key rotate-management --show-key on this computer: it makes a new key and shows it once.",
+                Some(Mode::Managed) => "Restart the core on the Connection page: the app then reads the current key from its config file.",
+                _ => "Run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new key and shows it once. Sign in with that key before rotating again.",
             };
             Reply::failed(
                 0,
@@ -1917,9 +1928,15 @@ impl Connection {
             .map(str::to_owned)
             .ok_or_else(lost)?;
         self.revision += 1;
-        self.key = Some(key.clone());
+        if !local {
+            self.key = Some(ManagementKey::given(key.clone()));
+        }
         let kept = if self.settings.mode == Some(Mode::Managed) {
-            Kept::Core
+            if local {
+                Kept::Core
+            } else {
+                Kept::OlderCore
+            }
         } else if self.settings.key.is_some() {
             let mut next = self.settings.clone();
             next.key = Some(key.clone());
@@ -1980,7 +1997,7 @@ impl Connection {
         })
     }
 
-    pub fn serves_events_of(&self, was: &(String, Option<String>)) -> bool {
+    pub fn serves_events_of(&self, was: &(String, Option<ManagementKey>)) -> bool {
         self.working
             || (self.client.as_ref().is_some_and(|c| c.base() == was.0) && self.key == was.1)
     }
@@ -2376,20 +2393,26 @@ pub fn bundled_move(st: &cores::State, bundled: &str, app_version: &str) -> Bund
     }
 }
 
-fn ready(core: &ManagedCore, expected: Option<&str>) -> Result<(), String> {
+fn ready(
+    core: &ManagedCore,
+    config: &Path,
+    expected: Option<&str>,
+) -> Result<ManagementKey, String> {
     let base = local_origin(core.base())
         .map_err(|e| format!("core said it listens on {}: {e}", core.base()))?;
     crate::managed::owns_listener(core, &base)?;
     let client = Client::for_core(&base, core)?;
-    reports(&client, core.key(), expected, || core.exited())
+    let key = ManagementKey::of_core(config)?;
+    reports(&client, &key, expected, || core.exited())?;
+    Ok(key)
 }
 
 fn ready_background(
     base: &str,
-    key: &str,
+    config: &Path,
     pid: Option<u32>,
     expected: Option<&str>,
-) -> Result<Client, String> {
+) -> Result<(Client, ManagementKey), String> {
     let base =
         local_origin(base).map_err(|e| format!("the core's config listens on {base}: {e}"))?;
     #[cfg(target_os = "linux")]
@@ -2404,8 +2427,21 @@ fn ready_background(
     #[cfg(not(target_os = "linux"))]
     let _ = pid;
     let client = Client::new(&base, None);
-    reports(&client, key, expected, || None)?;
-    Ok(client)
+    wait_until_answering(&client)?;
+    let key = ManagementKey::of_core(config)?;
+    reports(&client, &key, expected, || None)?;
+    Ok((client, key))
+}
+
+fn wait_until_answering(client: &Client) -> Result<(), String> {
+    let deadline = Instant::now() + READY_TIMEOUT;
+    while client.call("", "GET", "/status", None).status == 0 {
+        if Instant::now() >= deadline {
+            return Err("it did not answer its management API".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
 }
 
 fn service_status(
@@ -2438,7 +2474,7 @@ fn released(held: Option<std::sync::Weak<std::net::TcpListener>>) {
 
 fn reports(
     client: &Client,
-    key: &str,
+    key: &ManagementKey,
     expected: Option<&str>,
     exited: impl Fn() -> Option<String>,
 ) -> Result<(), String> {
@@ -2447,7 +2483,10 @@ fn reports(
         if let Some(why) = exited() {
             return Err(why);
         }
-        let r = client.call(key, "GET", "/status", None);
+        let r = key.send(
+            |k| client.call(k, "GET", "/status", None),
+            |r| r.status == 401,
+        );
         match r.status {
             200 => {
                 let got = r.body.as_ref().and_then(|b| b["version"].as_str());
@@ -3279,7 +3318,7 @@ mod tests {
             ManagedCore::start(fs::File::open(&program).unwrap(), &program, &dir, None).unwrap();
         let caller = Caller {
             client: Some(Client::new(core.base(), None)),
-            key: Some(core.key().to_string()),
+            key: Some(ManagementKey::of_core(&dir.join("config.json")).unwrap()),
             gone: Some(core.gone()),
             _hold: core.hold(),
         };
@@ -3392,7 +3431,10 @@ mod tests {
             before,
             "failed persistence changed the connection"
         );
-        assert_eq!(c.key.as_deref(), Some(old.as_str()));
+        assert_eq!(
+            c.key.as_ref().map(ManagementKey::current),
+            Some(old.clone())
+        );
         server.join().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -3529,7 +3571,10 @@ mod tests {
             assert_eq!(r.status, 0);
             assert!(r.error.unwrap().message.contains("may have changed"));
             assert_eq!(c.view(), before);
-            assert_eq!(c.key.as_deref(), Some(old.as_str()));
+            assert_eq!(
+                c.key.as_ref().map(ManagementKey::current),
+                Some(old.clone())
+            );
             assert_eq!(fs::read(dirs.settings()).unwrap(), saved);
         }
         server.join().unwrap();
@@ -3614,7 +3659,10 @@ mod tests {
         );
         assert_eq!(r.status, 0);
         assert!(r.error.unwrap().message.contains("may have changed"));
-        assert_eq!(c.key.as_deref(), Some(old.as_str()));
+        assert_eq!(
+            c.key.as_ref().map(ManagementKey::current),
+            Some(old.clone())
+        );
         assert_eq!(fs::read(dirs.settings()).unwrap(), saved);
         drop(done);
         server.join().unwrap();
@@ -3653,7 +3701,10 @@ mod tests {
             Some(new.as_str()),
             "saving the connection again kept the key core no longer accepts"
         );
-        assert_eq!(c.key.as_deref(), Some(new.as_str()));
+        assert_eq!(
+            c.key.as_ref().map(ManagementKey::current),
+            Some(new.clone())
+        );
         assert!(c.view().remembered && c.view().error.is_none());
         fs::remove_dir_all(dir).unwrap();
     }

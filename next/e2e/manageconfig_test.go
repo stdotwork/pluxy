@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
 const secondClientKey = "second-client-key-e2e"
@@ -214,6 +216,17 @@ func (c *mcore) wantSame(t *testing.T, before snapshot, what string) {
 }
 
 var managedSecrets = []string{clientKey, secondClientKey, managementKey, upstreamKey}
+
+var keyHashInFile = regexp.MustCompile(`\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}`)
+
+func fileKeyHash(t *testing.T, file string) string {
+	t.Helper()
+	hashes := keyHashInFile.FindAllString(file, -1)
+	if len(hashes) != 1 {
+		t.Fatalf("want one bcrypt hash in the config file, found %d:\n%s", len(hashes), file)
+	}
+	return hashes[0]
+}
 
 func TestManageConfigRead(t *testing.T) {
 	for _, f := range formats() {
@@ -438,9 +451,12 @@ func TestManageConfigPut(t *testing.T) {
 				t.Errorf("a placeholder was written to the config file:\n%s", got)
 			}
 			for _, s := range managedSecrets {
-				if !strings.Contains(got, s) {
+				if s != managementKey && !strings.Contains(got, s) {
 					t.Errorf("secret %q is not in the config file", s)
 				}
+			}
+			if !server.KeyMatches(fileKeyHash(t, got), managementKey) || strings.Contains(got, managementKey) {
+				t.Errorf("the config file does not hold the management key's hash, or holds the key:\n%s", got)
 			}
 			if reply.Hash != sha256Of(got) || reply.Format == "" {
 				t.Errorf("reply = %+v, want the new file's hash", reply)
@@ -658,7 +674,7 @@ func TestManageManagementKeyRotate(t *testing.T) {
 				t.Errorf("new key: status %d: %s", code, b)
 			}
 			disk := c.file(t)
-			if !strings.Contains(disk, rot.Value) || strings.Contains(disk, managementKey) {
+			if !server.KeyMatches(fileKeyHash(t, disk), rot.Value) || strings.Contains(disk, rot.Value) || strings.Contains(disk, managementKey) {
 				t.Errorf("config file after rotation:\n%s", disk)
 			}
 			if f.yaml && (strings.Count(disk, "secret-key:") != 1 || !strings.Contains(disk, "# how accounts are picked")) {

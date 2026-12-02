@@ -892,7 +892,9 @@ Every package has a trust tier ([protocol.md](protocol.md#trust-tiers)): **verif
 trusts signed its registry's index, **comes with pluxy** when it is from the registry this build of
 pluxy shipped with, and **unverified** otherwise, which includes every git repository, folder and
 package file. An unverified package's program runs on your computer as you: it can read your files,
-including pluxy's management key and every account's sign-in. So core installs one only when the
+including every account's sign-in and pluxy's local key, which lets it manage pluxy as you do (core
+keeps only a hash of the management key, but a program running as you can also write a new key into
+the config). So core installs one only when the
 install says a person agreed: `pluxy ext install` shows what the package is and asks, or takes
 `--unverified`; the management API needs `allow_unverified`. Sign your own registries with your
 own key and trust it with `pluxy ext keys add` to have your packages show as verified.

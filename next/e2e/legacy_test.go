@@ -23,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/stdotwork/pluxy/next/extensions/kimi/kimitest"
+	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
 func installBundled(t *testing.T, base string, ids ...string) {
@@ -357,7 +358,7 @@ openai-compatibility:
 	var cfgAfter struct {
 		ManagementKey string `json:"management_key"`
 	}
-	if b, _ := os.ReadFile(core); json.Unmarshal(b, &cfgAfter) != nil || cfgAfter.ManagementKey != managementKey {
+	if b, _ := os.ReadFile(core); json.Unmarshal(b, &cfgAfter) != nil || !server.KeyMatches(cfgAfter.ManagementKey, managementKey) {
 		t.Errorf("the import changed core's management key to %q", cfgAfter.ManagementKey)
 	}
 	if folderDigest(t, authDir) != before {
@@ -469,7 +470,7 @@ func TestImportCPABcryptKey(t *testing.T) {
 	var c struct {
 		ManagementKey string `json:"management_key"`
 	}
-	if err := json.Unmarshal(b, &c); err != nil || c.ManagementKey != managementKey {
+	if err := json.Unmarshal(b, &c); err != nil || !server.KeyMatches(c.ManagementKey, managementKey) {
 		t.Fatalf("core's management key became %q, want the one it had: %v\n%s", c.ManagementKey, err, r)
 	}
 	if s := runCLI(t, nil, "status", "--config", core); s.code != 0 {

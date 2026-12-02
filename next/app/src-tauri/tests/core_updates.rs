@@ -236,6 +236,14 @@ fn sentinel() -> Sentinel {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while stored_key(&dir.join("config.json")) == "sentinel-key" {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the sentinel core did not hash its key"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     Sentinel { child, dir }
 }
 
@@ -733,10 +741,15 @@ fn adopting_the_selected_program_again_falls_back_only_when_it_was_copied_in() {
     assert_eq!(st.previous.as_deref(), Some(id.as_str()));
 }
 
-fn management_key(root: &Path) -> String {
-    let cfg: Value =
-        serde_json::from_slice(&std::fs::read(root.join("core/config.json")).unwrap()).unwrap();
+fn stored_key(config: &Path) -> String {
+    let cfg: Value = serde_json::from_slice(&std::fs::read(config).unwrap()).unwrap();
     cfg["management_key"].as_str().unwrap().to_string()
+}
+
+fn management_key(root: &Path) -> String {
+    pluxy_app::managed::ManagementKey::of_core(&root.join("core/config.json"))
+        .unwrap_or_else(|e| panic!("{e}"))
+        .current()
 }
 
 fn impostor(listener: std::net::TcpListener) -> std::sync::Arc<std::sync::Mutex<Vec<u8>>> {
@@ -766,13 +779,13 @@ fn impostor(listener: std::net::TcpListener) -> std::sync::Arc<std::sync::Mutex<
 fn readiness_never_sends_the_key_to_a_listener_the_core_does_not_own() {
     let mut f = fixture("impostor");
     f.install("1.0.0").unwrap();
-    let key = management_key(&f.root);
+    let key = pluxy_app::managed::random_key();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let seen = impostor(listener);
     let custom = script_core(
         &f.root.join("liar"),
-        &format!("echo 'pluxy: listening on http://127.0.0.1:{port}' >&2\nexec sleep 30"),
+        &format!("mkdir -p state\nprintf '%s\\n' {key} > state/local-management-key\necho 'pluxy: listening on http://127.0.0.1:{port}' >&2\nexec sleep 30"),
     );
     f.conn
         .change(Change {

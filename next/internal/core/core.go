@@ -129,8 +129,11 @@ type Core struct {
 	catalogue    *catalogue.Catalogue
 	catalogueNow func() time.Time
 
-	staged stagedKey
-	keyNow func() time.Time
+	staged      stagedKey
+	keyNow      func() time.Time
+	keys        *server.KeyCheck
+	localKey    string
+	clearWarned [sha256.Size]byte
 
 	bgCtx    context.Context
 	bgCancel context.CancelFunc
@@ -176,7 +179,8 @@ func Start(opts Options) (*Core, error) {
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), checks: newChecks(StateDir(opts.ConfigPath)),
 		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
-		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews()}
+		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
+		keys: server.NewKeyCheck(), localKey: newKey()}
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
@@ -261,6 +265,7 @@ func Start(opts Options) (*Core, error) {
 		_ = c.usage.Close()
 		return nil, err
 	}
+	c.writeLocalKey()
 	c.startPackageEvents()
 	c.startPieceEvents()
 	c.startAccountEvents()
@@ -278,8 +283,13 @@ func Start(opts Options) (*Core, error) {
 	return c, nil
 }
 
-func configSecrets(cfg *server.Config) *protocol.Redactor {
-	cs := []*protocol.Credential{{Kind: protocol.CredentialAPIKey, APIKey: cfg.ManagementKey}}
+func configSecrets(cfg *server.Config, localKey string) *protocol.Redactor {
+	var cs []*protocol.Credential
+	for _, k := range []string{localKey, cfg.ManagementKey} {
+		if k != "" && !server.IsKeyHash(k) {
+			cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: k})
+		}
+	}
 	for _, k := range cfg.ClientKeys {
 		cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: k})
 	}
@@ -384,6 +394,7 @@ func (c *Core) Reload(why string) error {
 func (c *Core) reload(force bool, why string) error {
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
+	c.hashKeyInFile()
 	return c.transact(force, why, nil, nil, nil)
 }
 
@@ -651,7 +662,7 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 		next.Usage = c.usage
 	}
 	next.RequestLog = &server.RequestLog{Dir: c.logs.Dir(), All: cfg.Logs.RequestLog, ErrorMaxFiles: cfg.Logs.ErrorLogs(),
-		Redact: configSecrets(cfg), Trim: c.logs.Trim}
+		Redact: configSecrets(cfg, c.localKey), Trim: c.logs.Trim}
 	router, err := route.New(cfg.Routing, c.configured(next), attempt, c.state)
 	if err != nil {
 		c.discard(next, prev)
@@ -939,7 +950,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	}
 	c.pokePackageEvents()
 	c.pokePieceEvents()
-	if prev != nil && prev.Config.ManagementKey != next.Config.ManagementKey {
+	if prev != nil && !c.keys.Same(prev.Config.ManagementKey, next.Config.ManagementKey) {
 		c.events.Disconnect()
 	}
 	c.calls.published(next)
@@ -1160,6 +1171,7 @@ func (c *Core) Stop() {
 			log.Printf("usage: %v", err)
 		}
 	}
+	c.removeLocalKey()
 }
 
 func (c *Core) keyID(k string) string {

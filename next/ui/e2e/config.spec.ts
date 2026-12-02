@@ -541,7 +541,7 @@ test.describe("Replace key", () => {
     await page.getByRole("button", { name: "Replace key", exact: true }).click();
     await page.getByRole("button", { name: "Yes, replace key", exact: true }).click();
     await expect(page.getByText(/^pluxy did not answer, so the key may have been replaced\./)).toContainText(
-      "run pluxy key management --show-key on the computer pluxy runs on",
+      "run pluxy key rotate-management --show-key on the computer pluxy runs on",
     );
     await expect(page.getByRole("button", { name: "Replace key", exact: true })).toBeDisabled();
   });
@@ -654,7 +654,7 @@ for (const theme of THEMES) {
         );
         await keys.getByRole("button", { name: "Replace key", exact: true }).click();
         await keys.getByRole("button", { name: "Yes, replace key", exact: true }).click();
-        await expect(keys).toContainText("Replaced. The app uses the new key");
+        await expect(keys).toContainText("Replaced. The app showed the new key");
         await shot(page, "config-replaced-in-app");
         reply = { status: 0 };
         await keys.getByRole("button", { name: "Replace key", exact: true }).click();
