@@ -702,3 +702,83 @@ test("a tab whose own checked key core has replaced since still ends up signed o
   expect(first.host.signedIn()).toBe(false);
   expect(world.shared.has("pluxy.key")).toBe(false);
 });
+
+function heldRotation(newKey: string, check: () => Response | Promise<Response>, current?: () => string) {
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  let rotating: () => void = () => {};
+  const started = new Promise<void>((r) => {
+    rotating = r;
+  });
+  const fetcher = (async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url).endsWith("/management-key/rotate")) {
+      rotating();
+      await held;
+      return response(200, { value: newKey });
+    }
+    const bearer = new Headers(init?.headers).get("Authorization") ?? "";
+    if (current && bearer !== `Bearer ${newKey}`)
+      return response(bearer === `Bearer ${current()}` ? 200 : 401, {});
+    return check();
+  }) as unknown as typeof fetch;
+  return { fetcher, started, release };
+}
+
+test("a key another tab kept while this tab's rotation was out is not overwritten when the new key cannot be checked", async () => {
+  const world = device();
+  world.shared.set("pluxy.key", "K0");
+  const first = world.open();
+  const second = world.open();
+  const rotation = heldRotation("K1", () => {
+    throw new TypeError("offline");
+  });
+  globalThis.fetch = rotation.fetcher;
+  const pending = first.host.call("POST", "/management-key/rotate");
+  await rotation.started;
+  second.local.setItem("pluxy.key", "K2");
+  rotation.release();
+  const reply = await pending;
+  expect(reply.status).toBe(409);
+  expect(world.shared.get("pluxy.key")).toBe("K2");
+});
+
+test("a tab that keeps its key for this tab only does not erase a key another tab remembered meanwhile", async () => {
+  const world = device();
+  const remembered = world.open();
+  const sessionOnly = world.open();
+  globalThis.fetch = (async () => response(200, {})) as unknown as typeof fetch;
+  expect(await sessionOnly.host.signIn("K0", false)).toBeUndefined();
+  const rotation = heldRotation("K1", () => {
+    throw new TypeError("offline");
+  });
+  globalThis.fetch = rotation.fetcher;
+  const pending = sessionOnly.host.call("POST", "/management-key/rotate");
+  await rotation.started;
+  remembered.local.setItem("pluxy.key", "K2");
+  rotation.release();
+  expect((await pending).status).toBe(409);
+  expect(world.shared.get("pluxy.key")).toBe("K2");
+});
+
+test("a rotation that core answered after another tab's keeps its own key when the other tab's key no longer works", async () => {
+  const world = device();
+  world.shared.set("pluxy.key", "K0");
+  const first = world.open();
+  const second = world.open();
+  const rotation = heldRotation(
+    "K2",
+    () => response(200, {}),
+    () => "K2",
+  );
+  globalThis.fetch = rotation.fetcher;
+  const pending = first.host.call<{ value?: string }>("POST", "/management-key/rotate");
+  await rotation.started;
+  second.local.setItem("pluxy.key", "K1");
+  rotation.release();
+  const reply = await pending;
+  expect(reply.status).toBe(200);
+  expect(reply.body?.value).toBe("K2");
+  expect(world.shared.get("pluxy.key")).toBe("K2");
+});
