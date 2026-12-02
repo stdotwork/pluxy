@@ -290,6 +290,48 @@ func TestWhyNotGivesTheReasonARegistryReleaseDoesNotRunHere(t *testing.T) {
 	}
 }
 
+func TestWhyNotRefusesAnArchiveAddressAnInstallWouldRefuse(t *testing.T) {
+	cases := []struct {
+		url     string
+		refused bool
+	}{
+		{"ext.tar.gz", false},
+		{"https://example.com/ext.tar.gz", false},
+		{"http://example.com/ext.tar.gz", true},
+		{"ftp://example.com/ext.tar.gz", true},
+		{"file:///etc/passwd", true},
+		{"../ext.tar.gz", true},
+	}
+	for _, c := range cases {
+		arc := archive(t, good())
+		index := localRegistry(t, arc, func(r *Release) {
+			a := r.Artifacts[Platform]
+			a.URL = c.url
+			r.Artifacts[Platform] = a
+		})
+		in, root := installer(t, index)
+		ix, err := ReadIndex(context.Background(), nil, in.Registries[0], Verifier{})
+		if err != nil {
+			t.Fatalf("%s: %v", c.url, err)
+		}
+		why := in.WhyNot(ix, "test/ext", ix.Packages["test/ext"].Releases[0])
+		if (why != "") != c.refused {
+			t.Errorf("%s: WhyNot = %q, want refused %v", c.url, why, c.refused)
+		}
+		if !c.refused {
+			continue
+		}
+		if !strings.Contains(why, "test/ext 1.0.0") || strings.Contains(why, ErrRefused.Error()+":") {
+			t.Errorf("%s: WhyNot = %q, want a plain reason naming the release", c.url, why)
+		}
+		_, err = in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}, AllowUnverified: true})
+		if !errors.Is(err, ErrRefused) {
+			t.Errorf("%s: install: %v, want it refused as WhyNot says", c.url, err)
+		}
+		nothingInstalled(t, root)
+	}
+}
+
 func TestProgramlessReleaseRefusalSaysWhatThePackageIs(t *testing.T) {
 	art := map[string]Artifact{AnyPlatform: {URL: "a.tar.gz", SHA256: digest([]byte("a")), Size: 1}}
 	in := &Installer{Protocols: []int{0}, CoreVersion: "1.0.0"}
