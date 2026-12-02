@@ -15,6 +15,24 @@ a tray icon. It shows core's pages as the web panel does and adds its own.
 | `core-release.json` | The core version a packaged app comes with |
 | `local-start.sh` | The local build's `start` |
 
+## Where the app keeps a management key
+
+For a core the app runs itself, it keeps no management key: it uses the local key core writes for
+this computer. For a core it connects to, on this computer or another, it asks for the management
+key in a window of its own. With "Keep the key on this device" ticked, the key goes to the
+computer's keyring: the Secret Service on Linux (such as GNOME Keyring or KWallet), the Keychain on
+macOS, the Credential Manager on Windows, as an item of the service `pluxy` named after the core's
+mode and address. `connection.json` in the app's config folder then says only that the key is in
+the keyring.
+
+Where there is no keyring the app can use (no Secret Service is running, or the keyring refuses
+access), the key goes into `connection.json` itself, a file only your user can read, and the
+connection page and the new-key window name that file. If the keyring is there but refuses the key,
+for example because its unlock prompt was closed, the app keeps nothing and says so. A key an
+earlier version kept in `connection.json` moves into the keyring the next time the app starts where
+there is one. Signing out, or switching to another core, removes the kept key; replacing the key
+replaces it. The native test's build (the `native-test` feature) always keeps the key in the file.
+
 ## Build and test
 
 Bun `1.4.3`, a stable Rust toolchain, Go, and on Linux the WebKitGTK 4.1 and
