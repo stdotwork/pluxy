@@ -33,7 +33,7 @@ func trustCoreConfig(t *testing.T, registries ...any) map[string]any {
 	cfg := map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(dir, "credentials"),
 		"packages":        map[string]any{"dir": filepath.Join(dir, "packages")},
 	}

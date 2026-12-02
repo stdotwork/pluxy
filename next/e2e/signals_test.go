@@ -17,7 +17,7 @@ func TestStopRightAfterListening(t *testing.T) {
 		writeConfig(t, path, map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 		})
 		cmd := exec.Command(filepath.Join(binDir, "pluxy"), "-config", path, "-watch-interval", "0")
 		stderr, err := cmd.StderrPipe()

@@ -62,7 +62,7 @@ func startSetupCore(t *testing.T, env []string, cfgPath, bundledIndex string) (s
 		cfg, _ := json.Marshal(map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 		})
 		if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
 			t.Fatal(err)

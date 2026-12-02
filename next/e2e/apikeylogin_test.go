@@ -81,7 +81,7 @@ func TestProviderAPIKeyLogin(t *testing.T) {
 				manifest = filepath.Join(binDir, "pluxy-extension.json")
 			}
 			base, configPath, logs := runCoreArgs(t, map[string]any{
-				"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+				"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 				"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 				"extension":       map[string]any{"manifest": manifest, "accounts": []any{}},
 			})

@@ -71,7 +71,7 @@ func TestUnbelievedResetIsChecked(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
@@ -129,7 +129,7 @@ func TestSavedBlockKeepsAccountOutAfterRestart(t *testing.T) {
 	writeConfig(t, path, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(pkg, "pluxy-extension.json"),
 			"accounts": []any{
@@ -255,7 +255,7 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 	writeConfig(t, path, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 			"accounts": []any{account("alpha", "sk-1111"), account("bravo", "sk-2222"), account("charlie", "sk-3333"),
@@ -430,7 +430,7 @@ func TestRoutingFileIsLeftAloneUntilABlockMustBeSaved(t *testing.T) {
 	writeConfig(t, path, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(pkg, "pluxy-extension.json"),
 			"accounts": []any{
@@ -534,7 +534,7 @@ func TestBannedAccountSurvivesRestartAndRecoversOnEnable(t *testing.T) {
 	writeConfig(t, path, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(dir, "credentials"),
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json"),
@@ -653,7 +653,7 @@ func TestBannedAccountReauthUnbans(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json"),
@@ -727,7 +727,7 @@ func TestBannedConfigAccountEnable(t *testing.T) {
 	writeConfig(t, cfgPath, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
