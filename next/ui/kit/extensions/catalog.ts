@@ -138,7 +138,7 @@ const GROUP_OF: Record<Kind, KindGroup> = {
   client: "tools",
 };
 
-const RUNS_NOTHING: readonly string[] = ["theme", "rules", "piece"];
+const RUNS_NOTHING: readonly string[] = ["theme", "rules"];
 
 export const kindLabel = (k: string): string => (isKind(k) ? t(`kind.${k}`) : k.replace(/[_-]+/g, " "));
 export const groupLabel = (g: KindGroup): string => t(`group.${g}`);
@@ -290,7 +290,7 @@ export function catalog(registries: readonly Registry[], installed: readonly Pac
       publisher: publisherOf(p.id),
       kinds: p.kinds && p.kinds.length > 0 ? [...p.kinds] : (listed?.kinds ?? []),
       slots: listed?.slots ?? [],
-      permissions: p.permissions ? [...p.permissions] : (listed?.permissions ?? []),
+      permissions: p.permissions?.length ? [...p.permissions] : (listed?.permissions ?? []),
       categories: listed?.categories ?? [],
       trust: installedTrust(p),
       readsPrompt: p.reads_prompt,
@@ -366,8 +366,15 @@ export interface CanInput {
   known: boolean;
 }
 
+function permissionWords(permissions: readonly string[]): string[] {
+  return permissions.map((p) => (isPermission(p) ? t(`can.${p}`) : t("can.other", { permission: p })));
+}
+
 export function canDo(input: CanInput): string[] {
-  if (!input.known) return [t("can.unknown"), t("can.programUnverified")];
+  if (!input.known)
+    return [
+      ...new Set([t("can.unknown"), t("can.programUnverified"), ...permissionWords(input.permissions)]),
+    ];
   const out: string[] = [];
   const unverified = input.trust.tier === "unverified" || input.trust.tier === "revoked";
   if (runsProgram(input.kinds)) out.push(unverified ? t("can.programUnverified") : t("can.program"));
@@ -377,9 +384,7 @@ export function canDo(input: CanInput): string[] {
       out.push(input.readsPrompt === false ? t("can.virtualModelBlind") : t("can.virtual_model"));
     else out.push(t(`can.${k}`));
   }
-  for (const p of input.permissions) {
-    out.push(isPermission(p) ? t(`can.${p}`) : t("can.other", { permission: p }));
-  }
+  out.push(...permissionWords(input.permissions));
   return [...new Set(out)];
 }
 

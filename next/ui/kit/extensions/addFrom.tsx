@@ -102,8 +102,7 @@ export function AddFromDialog(props: { onClose: () => void; onAdded: (id: string
     if (!source) return setProblem(from === "link" ? t("badLink") : t("badFolder"));
     return installer.start({
       mode,
-      run: (consent) =>
-        api.installFrom(source, { trial, ...(consent ? { consent: { sha256: consent.sha256 } } : {}) }),
+      run: (consent) => api.installFrom(source, { trial, ...(consent ? { consent } : {}) }),
     });
   };
 

@@ -51,7 +51,11 @@ const guard: SlotSuggestion = {
   permissions: [],
 };
 
-function world(replies: (SlotReply | "fails")[], prefs = new Map<string, string>()) {
+function world(
+  replies: (SlotReply | "fails")[],
+  prefs = new Map<string, string>(),
+  gated = new Set<string>(),
+) {
   const calls: Call[] = [];
   let read = 0;
   const stream: { on?: (e: CoreEvent) => void } = {};
@@ -65,7 +69,30 @@ function world(replies: (SlotReply | "fails")[], prefs = new Map<string, string>
           return { status: 500, error: { code: "internal", message: "core failed" } } as Reply<T>;
         return { status: 200, body: r } as Reply<T>;
       }
-      if (method === "POST" && path === "/packages") return { status: 201, body: {} } as Reply<T>;
+      if (method === "POST" && path === "/packages") {
+        const sent = body as { id: string; version?: string; allow_unverified?: boolean };
+        if (gated.has(sent.id) && !sent.allow_unverified) {
+          const g = {
+            id: sent.id,
+            version: "0.1.0",
+            source: { kind: "registry", registry: "bundled", id: sent.id },
+            title: "Secret guard",
+            kinds: ["rules", "piece"],
+            permissions: [],
+            sha256: "cd".repeat(32),
+            tier: "unverified",
+            notice: "It runs as you.",
+          };
+          const error = { code: "unverified", message: `${sent.id} is unverified` };
+          return { status: 409, error, details: { error, gate: g } } as Reply<T>;
+        }
+        return {
+          status: 201,
+          body: {
+            package: { id: sent.id, version: sent.version ?? "0.1.0", enabled: true, state: "active" },
+          },
+        } as Reply<T>;
+      }
       return { status: 404, error: { code: "not_found", message: "no such call" } } as Reply<T>;
     },
     signedIn: () => true,
@@ -296,16 +323,22 @@ test("a suggestion installs from its registry at the version shown, and the slot
 });
 
 test("an unverified suggestion asks first, and installs bound to the release it showed", async () => {
-  const w = world([
-    {
-      slot: "home.card",
-      pieces: [],
-      suggestions: [{ ...guard, tier: "unverified", notice: "It runs as you." }],
-    },
-  ]);
+  const w = world(
+    [
+      {
+        slot: "home.card",
+        pieces: [],
+        suggestions: [{ ...guard, tier: "unverified", notice: "It runs as you." }],
+      },
+    ],
+    new Map(),
+    new Set(["pluxy/secret-guard"]),
+  );
   const m = await w.mount();
   await w.click(button(m.root, "Install"));
-  expect(w.calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  expect(w.calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([
+    { id: "pluxy/secret-guard", registry: "bundled", version: "0.1.0", enable: true },
+  ]);
   expect(m.text()).toContain("Install Secret guard?");
   expect(m.text()).toContain("by pluxy · version 0.1.0 · from the bundled list");
   expect(m.text()).toContain("No one pluxy trusts has checked this extension.");
@@ -314,13 +347,13 @@ test("an unverified suggestion asks first, and installs bound to the release it 
   expect(m.text()).not.toContain("No key pluxy trusts has vouched");
   expect(m.text()).not.toContain("It asks for");
   await w.click(button(m.root, "Install anyway"));
-  expect(w.calls.find((c) => c.method === "POST")?.body).toEqual({
+  expect(w.calls.filter((c) => c.method === "POST")[1]?.body).toEqual({
     id: "pluxy/secret-guard",
     registry: "bundled",
     version: "0.1.0",
     enable: true,
     allow_unverified: true,
-    expect_sha256: "ab".repeat(32),
+    expect_sha256: "cd".repeat(32),
   });
 });
 

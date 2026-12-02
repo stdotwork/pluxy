@@ -184,6 +184,15 @@ describe("catalog", () => {
     expect(kept[0]?.offer?.registry).toBe("official");
   });
 
+  test("an installed extension whose own permissions are unknown keeps the ones its list names", () => {
+    const [e] = catalog(
+      [registry("community", [listed("jo/ping", { permissions: ["accounts.read", "usage.read"] })])],
+      [pkg("jo/ping", { registry: "community", kinds: [], permissions: [] })],
+    );
+    expect(e?.permissions).toEqual(["accounts.read", "usage.read"]);
+    expect(entryCan(e as Entry)).toContain("Sees your accounts' names and e-mail addresses.");
+  });
+
   test("an installed extension is shown as it is installed, with the offer of the list it came from", () => {
     const installed: Package = pkg("acme/sunset-themes", {
       title: "Sunset themes (mine)",
@@ -341,8 +350,15 @@ describe("what it can see and do", () => {
     );
   });
 
-  test("themes, rules and cards run nothing, so no program line", () => {
-    for (const kind of ["theme", "rules", "piece"]) {
+  test("cards may come from a program, so a card package keeps the program line", () => {
+    expect(runsProgram(["piece"])).toBe(true);
+    expect(canDo({ kinds: ["piece"], permissions: [], trust: { tier: "unverified" }, known: true })[0]).toBe(
+      AS_YOU,
+    );
+  });
+
+  test("themes and rules run nothing, so no program line", () => {
+    for (const kind of ["theme", "rules"]) {
       expect(runsProgram([kind])).toBe(false);
       expect(
         canDo({ kinds: [kind], permissions: [], trust: { tier: "unverified" }, known: true }),
@@ -442,6 +458,7 @@ describe("what it can see and do", () => {
     expect(canDo({ kinds: [], permissions: ["notify"], trust: verified, known: false })).toEqual([
       "pluxy can't see what it adds until it is downloaded. Treat it like any program you download.",
       AS_YOU,
+      "Can show you notifications.",
     ]);
   });
 

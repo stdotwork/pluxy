@@ -192,13 +192,13 @@ function ExtensionView(props: { id: string }) {
   if (!entry) {
     const waiting = reads.packages.phase === "loading" || registries.phase === "loading";
     if (waiting) return <StatePane kind="loading" title={t("loading")} rows={4} />;
-    if (!installed)
+    if (!installed || registries.phase === "failed")
       return (
         <StatePane
           kind="failed"
           title={t("failed")}
-          details={reads.packages.error}
-          primary={{ label: t("tryAgain"), onClick: run }}
+          details={installed ? registries.error : reads.packages.error}
+          primary={{ label: t("tryAgain"), onClick: reload }}
         />
       );
     return (

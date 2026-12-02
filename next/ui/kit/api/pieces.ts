@@ -1,4 +1,5 @@
 import type { Host } from "../host";
+import { type Package, settle } from "./packages";
 import { seg } from "./path";
 
 export type PieceShape = "stat" | "meters" | "list" | "chart" | "annotations";
@@ -119,12 +120,16 @@ export const piecesApi = (host: Host) => ({
       "GET",
       `/extensions/${seg(pkg)}/pieces/${encodeURIComponent(piece)}${query(undefined, context)}`,
     ),
-  installSuggested: (s: SlotSuggestion, consent: boolean) =>
-    host.call<unknown>("POST", "/packages", {
-      id: s.id,
-      registry: s.registry,
-      version: s.version,
-      enable: true,
-      ...(consent ? { allow_unverified: true, expect_sha256: s.sha256 } : {}),
-    }),
+  installSuggested: async (s: SlotSuggestion, consent?: { sha256?: string; version?: string }) =>
+    settle(
+      await host.call<{ package: Package }>("POST", "/packages", {
+        id: s.id,
+        registry: s.registry,
+        version: consent?.version ?? s.version,
+        enable: true,
+        ...(consent
+          ? { allow_unverified: true, ...(consent.sha256 ? { expect_sha256: consent.sha256 } : {}) }
+          : {}),
+      }),
+    ),
 });

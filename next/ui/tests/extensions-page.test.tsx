@@ -203,6 +203,8 @@ test("the address of the list is read and written the same way", () => {
   expect(listAddress("#/extensions?kind=nonsense").group).toBeUndefined();
   expect(listAddress("#/extensions?slot=home.card").view).toBe("add");
   expect(listAddress("#/extensions?slot=home.card&view=installed").view).toBe("installed");
+  const installedOnHome = { view: "installed", query: "", group: undefined, slot: "home.card" } as const;
+  expect(listAddress(listHash(installedOnHome))).toEqual(installedOnHome);
   expect(listHash({ view: "installed", query: "" })).toBe("#/extensions");
   expect(listHash({ view: "add", query: "a b", group: "themes", slot: "home.card" })).toBe(
     "#/extensions?view=add&q=a+b&kind=themes&slot=home.card",
@@ -437,6 +439,25 @@ test("an update that needs consent asks with Update anyway and retries with the 
   expect(sent).toHaveLength(2);
   expect(sent[1]?.body).toEqual({ allow_unverified: true, expect_sha256: SHA });
   expect(w.packages[0]?.version).toBe("1.5.0");
+});
+
+test("lists that cannot be read say so with Try again, and are not taken for no lists", async () => {
+  let refuse = true;
+  const w = world({
+    hash: "#/extensions?view=add",
+    registries: [registry("community", [listed("jo/low-quota-ping", { title: "Low quota ping" })])],
+    fail: (c) =>
+      refuse && c.method === "GET" && c.path === "/registries"
+        ? { status: 500, error: { code: "internal", message: "core failed" } }
+        : undefined,
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(m.text()).toContain("Could not read the extension lists: core failed");
+  expect(m.text()).not.toContain("pluxy reads no extension lists");
+  refuse = false;
+  await press(buttonNamed(m.root, "Try again"));
+  expect(m.text()).not.toContain("Could not read the extension lists");
+  expect(hasButton(m.root, "Install Low quota ping")).toBe(true);
 });
 
 test("a retry core refuses keeps the question open and says why inside it", async () => {
