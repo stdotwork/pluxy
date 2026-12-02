@@ -74,7 +74,7 @@ func TestServiceTierToCodex(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
@@ -216,7 +216,7 @@ func TestServiceTierAcrossWires(t *testing.T) {
 				}))
 				t.Cleanup(srv.Close)
 				base := runCore(t, map[string]any{
-					"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+					"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 					"extension": map[string]any{
 						"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 						"accounts": []any{map[string]any{
@@ -305,7 +305,7 @@ func TestServiceTierRejectPolicy(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 			base := runCore(t, map[string]any{
-				"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+				"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 				"drop_policy": "reject",
 				"extension": map[string]any{
 					"manifest": filepath.Join(binDir, "pluxy-extension.json"),
@@ -364,7 +364,7 @@ func serviceTierCore(t *testing.T, wire, policy string) (base string, got func()
 	}))
 	t.Cleanup(srv.Close)
 	cfg := map[string]any{
-		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
@@ -429,7 +429,7 @@ func TestServiceTierThirdPartyHostReject(t *testing.T) {
 func TestServiceTierToGemini(t *testing.T) {
 	srv := geminitest.New(t)
 	base := runCore(t, map[string]any{
-		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": geminiManifest(t),
 			"accounts": []any{map[string]any{

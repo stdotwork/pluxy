@@ -72,7 +72,7 @@ func startSafeCore(t *testing.T, bin string) (string, []string) {
 	writeConfig(t, path, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, "-config", path, "-safe-mode", "-watch-interval", "0")

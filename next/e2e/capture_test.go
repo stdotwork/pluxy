@@ -150,7 +150,7 @@ func TestUpstreamCapture(t *testing.T) {
 	b, _ := json.Marshal(map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"routing":        map[string]any{"strategy": "fill-first"},
 		"extension": map[string]any{
 			"manifest": manifest,
@@ -444,7 +444,7 @@ func TestUpstreamCaptureCutKeepsNoConfigSecretPart(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey, cutSecret},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 			"logs":           map[string]any{"request_log": true},
 			"extension": map[string]any{
 				"manifest": filepath.Join(binDir, "pluxy-extension.json"),
@@ -475,7 +475,7 @@ func TestUpstreamCaptureCutKeepsNoConfigSecretPart(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey, cutSecret},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 			"logs":           map[string]any{"request_log": true},
 			"extension": map[string]any{
 				"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
@@ -523,7 +523,7 @@ func TestUpstreamCaptureStoppedReadKeepsNoSecretStart(t *testing.T) {
 			b, _ := json.Marshal(map[string]any{
 				"listen":         "127.0.0.1:0",
 				"client_keys":    []string{clientKey, tc.configKey},
-				"management_key": managementKey,
+				"management_key": managementKeyHash,
 				"logs":           map[string]any{"request_log": true},
 				"extension": map[string]any{
 					"manifest": filepath.Join(binDir, "pluxy-extension.json"),

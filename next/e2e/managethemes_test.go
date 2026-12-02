@@ -21,7 +21,7 @@ func TestManageThemesAPI(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{
 			"listen":         fmt.Sprintf("127.0.0.1:%d", port),
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 		})
 		return b
 	}
@@ -235,7 +235,7 @@ func TestCLIThemes(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{
 			"listen":         fmt.Sprintf("127.0.0.1:%d", port),
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 		})
 		return b
 	}

@@ -100,7 +100,7 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 	claudeBase := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json"),
@@ -117,7 +117,7 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 	oaiBase := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
@@ -141,7 +141,7 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 	codexBase := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),

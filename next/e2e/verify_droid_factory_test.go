@@ -62,7 +62,7 @@ func startDroidCodexCore(t *testing.T, up *droidUpstream) string {
 	t.Helper()
 	return runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"client_keys":    []string{clientKey},
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
@@ -140,7 +140,7 @@ func TestVerifyDroidGeminiToolTurns(t *testing.T) {
 	up := newFakeGemini(t, jsonReply(`{"candidates":[{"content":{"role":"model","parts":[{"text":"Read complete."}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":3,"totalTokenCount":15}}`))
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"client_keys":    []string{clientKey},
 		"extension": map[string]any{
 			"manifest": geminiManifest(t),

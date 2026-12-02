@@ -19,7 +19,7 @@ func TestConfigAccountTurnedOffStaysOffAfterRestart(t *testing.T) {
 	writeConfig(t, path, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(pkg, "pluxy-extension.json"),
 			"accounts": []any{

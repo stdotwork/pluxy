@@ -39,7 +39,7 @@ func TestListenFD(t *testing.T) {
 	writeConfig(t, path, map[string]any{
 		"listen":         addr,
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
@@ -148,7 +148,7 @@ func TestListenFDStandardStream(t *testing.T) {
 	writeConfig(t, path, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 	})
 	out, err := exec.Command(filepath.Join(binDir, "pluxy"), "-config", path, "-safe-mode", "-watch-interval", "0", "-listen-fd", "2").CombinedOutput()
 	var exit *exec.ExitError
@@ -162,7 +162,7 @@ func TestListenFDNotOpen(t *testing.T) {
 	writeConfig(t, path, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 	})
 	out, err := exec.Command(filepath.Join(binDir, "pluxy"), "-config", path, "-safe-mode", "-watch-interval", "0", "-listen-fd", "9").CombinedOutput()
 	var exit *exec.ExitError

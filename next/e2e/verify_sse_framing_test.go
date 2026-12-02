@@ -122,7 +122,7 @@ var streamUpstreams = []struct {
 		base := runCore(t, map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 			"extension": map[string]any{
 				"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json"),
 				"accounts": []any{map[string]any{

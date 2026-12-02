@@ -86,6 +86,7 @@ func TestNonStreamingSilentUpstreamMovesOnAfterTheHeaderLimit(t *testing.T) {
 }
 
 func TestSilentExtensionMovesOnAfterTheHeaderLimit(t *testing.T) {
+	t.Parallel()
 	served := filepath.Join(t.TempDir(), "served")
 	base := startTestextCore(t, map[string]any{"strategy": "fill-first", "timeouts": map[string]any{"header_ms": 300}},
 		map[string]any{"id": "a", "settings": map[string]any{"generate_log": served}},

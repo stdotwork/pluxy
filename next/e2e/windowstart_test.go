@@ -171,7 +171,7 @@ func ignitionConfig(w windowAccounts) map[string]any {
 	return map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"routing": map[string]any{"strategy": "fill-first", "ignition": map[string]any{
 			"enabled": true, "start_hour": 0, "end_hour": 0, "end_grace_ms": 0, "grace_ms": 500, "hold_ms": 15000,
 			"extensions": map[string]any{"test/ignition": map[string]any{"model": "fake-model"}},
@@ -274,7 +274,7 @@ func TestAnOldConfigsWindowIgnitionThatIsOffIsRemovedAndInstallsNothing(t *testi
 			b, _ := json.Marshal(map[string]any{
 				"listen":         "127.0.0.1:0",
 				"client_keys":    []string{clientKey},
-				"management_key": managementKey,
+				"management_key": managementKeyHash,
 				"packages":       map[string]any{"dir": filepath.Join(dir, "packages")},
 				"routing":        map[string]any{"strategy": "fill-first", "ignition": ignition},
 			})

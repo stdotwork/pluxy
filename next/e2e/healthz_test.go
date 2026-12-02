@@ -54,7 +54,7 @@ func checkHealthz(t *testing.T, client *http.Client, base string) {
 
 func TestHealthz(t *testing.T) {
 	base := startCore(t, newUpstream(t), func(cfg map[string]any) {
-		cfg["management_key"] = managementKey
+		cfg["management_key"] = managementKeyHash
 		cfg["trusted_proxies"] = []string{"127.0.0.1"}
 		cfg["cors"] = map[string]any{"allowed_origins": []string{"https://app.example.com"}}
 	})

@@ -53,7 +53,7 @@ func (r cliResult) String() string {
 }
 
 func TestCLIExitCodes(t *testing.T) {
-	base := startCore(t, newUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKey })
+	base := startCore(t, newUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKeyHash })
 	target := []string{"--url", base, "--key", managementKey}
 	waitChecks(t, base, func(states map[string]string) bool {
 		state, checked := states["upstream-1"]
@@ -140,7 +140,7 @@ func TestCLIServe(t *testing.T) {
 	cfg := map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
@@ -195,7 +195,7 @@ func TestCLIModelRefresh(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 			"accounts": []any{map[string]any{

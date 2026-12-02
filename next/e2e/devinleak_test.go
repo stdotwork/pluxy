@@ -69,7 +69,7 @@ func runLeak(t *testing.T, manifest, model string, credential, fields, settings 
 	base, path, logs := runCoreArgs(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"logs":           map[string]any{"request_log": true},
 		"extension":      map[string]any{"manifest": manifest, "accounts": []any{account}},
 	})
