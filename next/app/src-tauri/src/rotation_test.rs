@@ -633,6 +633,10 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
 
 pub(super) fn after_restart(app: &AppHandle) -> Result<(), String> {
     wait_for("the window", || app.get_webview(MAIN))?;
+    wait_for("the kept key read at start", || {
+        let view = app.state::<App>().conn.grab().view();
+        (!view.keyring_pending && view.target.is_some()).then_some(())
+    })?;
     let core = Core::of(app)?;
     let view = app.state::<App>().conn.grab().view();
     let settings = app.state::<App>().conn.grab().test_settings_path();
