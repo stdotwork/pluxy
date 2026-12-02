@@ -14,8 +14,28 @@ struct FakeCore {
 
 impl FakeCore {
     fn start(config: &Path) -> Result<FakeCore, String> {
+        Self::start_writing(config, true)
+    }
+
+    fn start_writing(config: &Path, local_key: bool) -> Result<FakeCore, String> {
         let addr = crate::managed::listen_addr(config)?;
-        let key = crate::managed::management_key(config)?;
+        let cfg: Value = serde_json::from_slice(&fs::read(config).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        let stored = cfg["management_key"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let key = if crate::managed::is_key_hash(&stored) {
+            let fresh = crate::managed::random_key();
+            if local_key {
+                let path = crate::managed::local_key_path(config);
+                fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+                fs::write(&path, format!("{fresh}\n")).map_err(|e| e.to_string())?;
+            }
+            fresh
+        } else {
+            stored
+        };
         let listener = TcpListener::bind(addr).map_err(|e| {
             format!(
                 "{addr} is in use by another program, so the service could not listen there ({e})"
@@ -283,6 +303,19 @@ impl Place {
         self.dirs.core.join("config.json")
     }
 
+    fn hash_the_key(&self) {
+        let mut cfg: Value = serde_json::from_slice(&fs::read(self.config()).unwrap()).unwrap();
+        cfg["management_key"] = Value::String(format!("$2a$10${}", "h".repeat(53)));
+        fs::write(self.config(), serde_json::to_vec(&cfg).unwrap()).unwrap();
+    }
+
+    fn local_key(&self) -> String {
+        fs::read_to_string(crate::managed::local_key_path(&self.config()))
+            .unwrap()
+            .trim()
+            .to_string()
+    }
+
     fn open(&self, sd: &Fake, start: bool) -> Connection {
         Connection::open_with_service(self.dirs.clone(), None, start, None, fake(sd))
     }
@@ -294,6 +327,59 @@ fn answers(c: &Connection) -> u16 {
 
 fn core_of(c: &mut Connection) -> CoreView {
     c.view().core.expect("a managed view has a core")
+}
+
+#[test]
+fn a_current_service_core_is_managed_with_the_local_key_it_writes_at_each_start() {
+    let p = place();
+    p.hash_the_key();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+    let first = p.local_key();
+    assert_eq!(
+        c.key.as_ref().map(ManagementKey::current),
+        Some(first.clone())
+    );
+    assert_eq!(answers(&c), 200);
+
+    let before = c.caller();
+    {
+        let mut s = sd.lock().unwrap();
+        s.core = None;
+        s.core = Some(FakeCore::start(&p.config()).unwrap());
+    }
+    let second = p.local_key();
+    assert_ne!(second, first);
+    assert_eq!(before.call("GET", "/status", None).status, 200);
+    assert_eq!(c.key.as_ref().map(ManagementKey::current), Some(second));
+    assert_eq!(answers(&c), 200);
+    assert!(c.view().signed_in);
+}
+
+#[test]
+fn a_service_core_that_wrote_no_local_key_is_not_managed() {
+    let p = place();
+    p.hash_the_key();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+    drop(c);
+    {
+        let mut s = sd.lock().unwrap();
+        s.core = None;
+        fs::remove_file(crate::managed::local_key_path(&p.config())).unwrap();
+        s.core = Some(FakeCore::start_writing(&p.config(), false).unwrap());
+    }
+    let mut later = p.open(&sd, false);
+    let view = later.view();
+    let err = view.error.unwrap_or_default();
+    assert!(err.contains("core did not write its local key"), "{err}");
+    assert!(!view.signed_in);
 }
 
 #[test]

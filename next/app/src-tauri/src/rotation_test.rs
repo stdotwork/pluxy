@@ -10,7 +10,7 @@ const CONFIRM: &str = crate::confirmation::text::CONFIRM_TITLE;
 const REVEAL: &str = text::REVEAL_TITLE;
 const LAUNCH_NOTICE: &str = crate::confirmation::text::NOTICE_TITLE;
 
-const SAYS_CORE: &str = "The app's core saves the new key in its config file. The app shows the new key once in a window of its own.";
+const SAYS_CORE: &str = "Core keeps only a hash of the new key, and the app goes on managing its core with core's local key. The app shows the new key once in a window of its own.";
 const SAYS_DEVICE: &str = "The app keeps the new key on this device, as it kept the old one. The app shows the new key once in a window of its own.";
 const SAYS_SESSION: &str = "The app uses the new key until it quits; like the old one, it is not kept on this device. The app shows the new key once in a window of its own.";
 
@@ -74,8 +74,20 @@ impl Core {
         })
     }
 
-    fn key(&self) -> Result<String, String> {
-        crate::managed::management_key(&self.config)
+    fn stored(&self) -> Result<String, String> {
+        let text = std::fs::read(&self.config).map_err(|_| "could not read core's config")?;
+        let cfg: Value = serde_json::from_slice(&text).map_err(|_| "core's config is not JSON")?;
+        cfg["management_key"]
+            .as_str()
+            .filter(|k| crate::managed::is_key_hash(k))
+            .map(str::to_owned)
+            .ok_or_else(|| "core's config does not hold a hash of its management key".into())
+    }
+
+    fn local_key(&self) -> Result<String, String> {
+        std::fs::read_to_string(crate::managed::local_key_path(&self.config))
+            .map(|k| k.trim().to_string())
+            .map_err(|_| "could not read core's local key".into())
     }
 
     fn status(&self, key: &str) -> u16 {
@@ -146,19 +158,26 @@ fn no_launch_notice(app: &AppHandle) -> Result<(), String> {
     )
 }
 
+fn key_shaped(line: &str) -> bool {
+    line.len() >= 32 && line.bytes().all(|b| b.is_ascii_graphic())
+}
+
 fn new_key_window(
     app: &AppHandle,
     core: &Core,
-    before: &str,
+    known: &[String],
     says: &str,
 ) -> Result<String, String> {
-    let key = wait_for("core's new key", || core.key().ok().filter(|k| k != before))?;
-    record(&key)?;
-    let shown = wait_for("the key window with core's new key", || {
-        ui::texts(app, REVEAL)
-            .ok()
-            .filter(|w| w.iter().any(|t| t.lines().any(|l| l == key)))
+    let (shown, key) = wait_for("the key window with core's new key", || {
+        let shown = ui::texts(app, REVEAL).ok()?;
+        let key = shown
+            .iter()
+            .flat_map(|t| t.lines())
+            .find(|l| key_shaped(l) && !known.iter().any(|k| k == l) && core.status(l) == 200)?
+            .to_string();
+        Some((shown, key))
     })?;
+    record(&key)?;
     require(
         shown.len() == 1,
         "the key window of an earlier rotation is still open",
@@ -183,8 +202,8 @@ fn copy(app: &AppHandle, key: &str) -> Result<(), String> {
     )
 }
 
-fn revealed(app: &AppHandle, core: &Core, before: &str, says: &str) -> Result<String, String> {
-    let key = new_key_window(app, core, before, says)?;
+fn revealed(app: &AppHandle, core: &Core, known: &[String], says: &str) -> Result<String, String> {
+    let key = new_key_window(app, core, known, says)?;
     copy(app, &key)?;
     press(app, REVEAL, access(text::CLOSE))?;
     wait_for("the key window to close", || {
@@ -321,7 +340,12 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
     let managed = view.mode == Some(Mode::Managed);
     let target = view.target.clone().ok_or("no connected core")?;
     let settings = app.state::<App>().conn.grab().test_settings_path();
-    let old = core.key()?;
+    let old = if managed {
+        core.local_key()?
+    } else {
+        kept(&settings)?.ok_or("the rotation check expects a kept key")?
+    };
+    let stored = core.stored()?;
     record(&old)?;
     require(
         core.status(&old) == 200 && app_status(app) == 200,
@@ -333,7 +357,10 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
     let refusals = wait_for("core_call's rotation refusals", || {
         eval(main, "window.__rotationRefusals ?? null").filter(|v| !v.is_null())
     })?;
-    require(core.key()? == old, "core_call rotated the management key")?;
+    require(
+        core.stored()? == stored,
+        "core_call rotated the management key",
+    )?;
     require(
         refusals["plain"]["status"] == 403 && refusals["plain"]["error"]["code"] == "native_only",
         "core_call did not refuse the rotation as native-only",
@@ -378,7 +405,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
     )?;
     no_launch_notice(app)?;
     require(
-        core.key()? == old && core.status(&old) == 200 && app_status(app) == 200,
+        core.stored()? == stored && core.status(&old) == 200 && app_status(app) == 200,
         "a cancelled rotation changed the key",
     )?;
     require(
@@ -391,9 +418,9 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
     let first = revealed(
         app,
         &core,
-        &old,
+        std::slice::from_ref(&old),
         if managed {
-            "saved this management key in its config file"
+            "the app goes on managing its core with core's local key"
         } else {
             "keeps it on this device"
         },
@@ -402,7 +429,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
     wait_for("the Config page's rotation notice", || {
         eval(
             main,
-            "document.body.innerText.includes('Replaced. The app uses the new key')",
+            "document.body.innerText.includes('Replaced. The app showed the new key')",
         )
         .filter(|v| v == true)
     })?;
@@ -414,7 +441,15 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
         "the Config page showed a key",
     )?;
     require(first != old, "core kept the old key")?;
-    require(core.status(&old) == 401, "the old key still works")?;
+    require(core.stored()? != stored, "core kept the old key's hash")?;
+    require(
+        core.status(&old) == if managed { 200 } else { 401 },
+        if managed {
+            "core's local key stopped working"
+        } else {
+            "the old key still works"
+        },
+    )?;
     require(core.status(&first) == 200, "the new key does not work")?;
     require(
         app_status(app) == 200,
@@ -460,7 +495,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
         watch(&page_view)?;
         start_rotation(&main)?;
         answer(app, &target, SAYS_SESSION, confirm_key())?;
-        let second = new_key_window(app, &core, &first, "not kept on this device")?;
+        let second = new_key_window(app, &core, &keys, "not kept on this device")?;
         let outcome = rotation_outcome(&main)?;
         require(
             outcome["status"] == 200 && outcome["body"]["kept"] == "session",
@@ -505,7 +540,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
             let _locked = ReadOnly::new(dir)?;
             press_rotate(&main)?;
             answer(app, &target, SAYS_DEVICE, confirm_key())?;
-            revealed(app, &core, &second, "could not be kept on this device")?
+            revealed(app, &core, &keys, "could not be kept on this device")?
         };
         let outcome = wait_for("the Config page's rotation reply", || {
             eval(&main, "(window.__keyAudit ?? []).filter((s) => s.startsWith('{\"status\"')).map((s) => JSON.parse(s)).find((v) => v.body?.kept !== undefined) ?? null")
@@ -520,7 +555,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
             "a failed save did not explain the recovery",
         )?;
         wait_for("the Config page's recovery notice", || {
-            eval(&main, "document.body.innerText.includes('Replaced. The app uses the new key') && document.body.innerText.includes('could not be kept on this device')")
+            eval(&main, "document.body.innerText.includes('Replaced. The app showed the new key') && document.body.innerText.includes('could not be kept on this device')")
                 .filter(|v| v == true)
         })?;
         require(
@@ -596,15 +631,15 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
 pub(super) fn after_restart(app: &AppHandle) -> Result<(), String> {
     wait_for("the window", || app.get_webview(MAIN))?;
     let core = Core::of(app)?;
-    let key = core.key()?;
     let view = app.state::<App>().conn.grab().view();
     let settings = app.state::<App>().conn.grab().test_settings_path();
     require(
         view.signed_in && view.remembered,
         "the kept rotated key did not sign in after a restart",
     )?;
+    let key = kept(&settings)?.ok_or("no kept key after a restart")?;
     require(
-        kept(&settings)? == Some(key.clone()),
+        core.status(&key) == 200,
         "the kept key is not core's current key",
     )?;
     require(

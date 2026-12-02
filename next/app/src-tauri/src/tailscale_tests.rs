@@ -351,6 +351,23 @@ fn direct(port: u16, limit: Duration) -> (Candidate, Probing) {
     )
 }
 
+fn start_core_with_key(name: &str) -> (crate::managed::ManagedCore, PathBuf, String) {
+    let program = crate::managed::real_core();
+    let dir = temp(name);
+    let config = crate::managed::ensure_config(&dir).unwrap();
+    let key = crate::managed::ManagementKey::of_core(&config)
+        .unwrap()
+        .current();
+    let core = crate::managed::ManagedCore::start(
+        std::fs::File::open(&program).unwrap(),
+        &program,
+        &dir,
+        None,
+    )
+    .unwrap();
+    (core, dir, key)
+}
+
 fn start_core(name: &str) -> (crate::managed::ManagedCore, PathBuf) {
     let program = crate::managed::real_core();
     let dir = temp(name);
@@ -555,9 +572,8 @@ fn raw_get(base: &str, path: &str, headers: &[(&str, &str)]) -> (u16, String) {
 
 #[test]
 fn core_treats_a_request_tailscale_serve_forwards_as_remote() {
-    let (mut core, dir) = start_core("serve-headers");
+    let (mut core, dir, key) = start_core_with_key("serve-headers");
     let base = core.base().to_string();
-    let key = core.key().to_string();
     let bearer = format!("Bearer {key}");
     let serve = [
         ("X-Forwarded-Host", HOST),
