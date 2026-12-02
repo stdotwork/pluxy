@@ -960,7 +960,7 @@ mod tests {
         #[cfg(target_os = "macos")]
         return PathBuf::from("/private/tmp");
         #[cfg(not(target_os = "macos"))]
-        std::env::temp_dir()
+        PathBuf::from("/tmp")
     }
 
     #[cfg(target_os = "macos")]
