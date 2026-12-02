@@ -177,6 +177,15 @@ export function appHost(
         return { status: 0, error: { code: "unavailable", message: String(e) } };
       }
     },
+    async upload<T>(path: string, data: Blob): Promise<Reply<T>> {
+      try {
+        return await invoke<Reply<T>>("core_upload", new Uint8Array(await data.arrayBuffer()), {
+          headers: { "x-pluxy-path": path },
+        });
+      } catch (e) {
+        return { status: 0, error: { code: "unavailable", message: String(e) } };
+      }
+    },
     signedIn: () => signed,
     async signIn() {
       const result = await keyEntry();
