@@ -344,7 +344,7 @@ test("signing in again while a sign-in for that account runs says so in plain wo
     await signIn(page, core);
     await page.goto(`${core.base}/panel/#/accounts/again-running/sign-in`);
     await expect(page.getByRole("button", { name: "Start: Test browser", exact: true })).toHaveCount(0);
-    await page.getByRole("button", { name: "Start: Test API key", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Start: Test settings", exact: true })).toHaveCount(0);
     await page.getByLabel("API key", { exact: true }).fill("ak-again-running-2");
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page.getByRole("alert")).toContainText("A sign-in for this account is already running.");

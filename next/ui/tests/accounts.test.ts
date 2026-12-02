@@ -240,3 +240,26 @@ test("a used-up limit on one model leaves the account serving; one on the whole 
     "exhausted",
   );
 });
+
+test("a fix is offered only where it can work: no Check now for a used-up API key, and a quota-only account set in the settings file is changed there", () => {
+  const later = at(60);
+  const used = { cooldowns: [{ scope: "credential", kind: "quota", until: later }] } as Partial<Account>;
+  const list = [
+    account("sub-used", { kind: "oauth", ...used }),
+    account("key-used", { kind: "api_key", ...used }),
+    account("file-quota", { kind: "oauth", source: "config", quota_only: true }),
+    account("login-quota", { kind: "oauth", quota_only: true }),
+  ];
+  const fix = (id: string) => {
+    const f = lineOf(list, id).status.fix;
+    return f && (f.kind === "link" ? [f.label, f.href] : [f.label, f.run]);
+  };
+  expect(lineOf(list, "key-used").status.kind).toBe("exhausted");
+  expect(fix("sub-used")).toEqual(["Check now", "checkQuota"]);
+  expect(fix("key-used")).toBeUndefined();
+  expect(fix("file-quota")).toEqual([
+    "Change in the settings file",
+    "#/settings/config-file?account=file-quota",
+  ]);
+  expect(fix("login-quota")).toEqual(["Use for requests", "useForRequests"]);
+});

@@ -9,7 +9,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { useKit } from "../ui";
 import { accountHref } from "./account";
-import { forgetWindow, type Outcome, useOutcome } from "./hooks";
+import { keepWindow, type Outcome, useOutcome } from "./hooks";
 import { providerId } from "./providerMark";
 import { type AccountStatus, type FixRun, type StatusFix, statusTone } from "./status";
 
@@ -43,10 +43,12 @@ export function useFix(done: () => unknown): RunFix {
       case "clearCooldown":
         r = await api.resetCooldown(a.id);
         break;
-      case "checkQuota":
-        forgetWindow(a.id);
-        r = await api.quota(a.id);
+      case "checkQuota": {
+        const reply = await api.quota(a.id);
+        keepWindow(a.id, reply);
+        r = reply;
         break;
+      }
       case "enableService":
         r = a.extension ? await api.setEnabled(a.extension, true) : undefined;
         break;

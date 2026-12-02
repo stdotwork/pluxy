@@ -78,6 +78,7 @@ const t = strings("account", {
   details: "Details",
   openSettingsFile: "Open the settings file",
   use: "How pluxy uses it",
+  useChoice: "What pluxy does with it",
   pooledWith:
     "Pooled with {names}. pluxy shares {provider} requests between them and moves on when one runs out.",
   onlyOne: "pluxy sends {provider} requests to it.",
@@ -978,7 +979,7 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
   const [attempt, setAttempt] = useState(0);
   const all = methods.data?.extensions.find((e) => e.extension === a.extension)?.methods ?? [];
   const fitting = all.filter((m) =>
-    a.kind === "api_key" ? m.kind === "api_key" : a.kind === "oauth" ? m.method !== "api_key" : true,
+    a.kind === "api_key" ? m.method === "api_key" : a.kind === "oauth" ? m.method !== "api_key" : true,
   );
   const available = fitting.length > 0 ? fitting : all;
   const method = chosen ?? (available.length === 1 ? available[0] : undefined);
@@ -1069,7 +1070,7 @@ function UseFor(props: {
   return (
     <div class="account-use" data-part="account-use">
       <SegmentedControl<Use>
-        label={t("use")}
+        label={t("useChoice")}
         choices={[
           { value: "requests", label: t("useForRequests") },
           { value: "quota", label: t("onlyQuota") },

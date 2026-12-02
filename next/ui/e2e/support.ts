@@ -245,3 +245,10 @@ export async function settled(inFlight: () => number, quietMs = 500) {
     await new Promise((r) => setTimeout(r, 50));
   }
 }
+
+export const factsShown = (page: Page) =>
+  page.locator('[data-part="account-facts"]').evaluate((el) => {
+    const copy = el.cloneNode(true) as Element;
+    for (const hidden of copy.querySelectorAll(".sr-only")) hidden.remove();
+    return copy.textContent ?? "";
+  });
