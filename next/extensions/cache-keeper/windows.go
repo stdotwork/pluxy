@@ -138,7 +138,7 @@ func (s *starter) refs() []windowstart.Ref {
 	defer s.mu.Unlock()
 	var refs []windowstart.Ref
 	for _, a := range s.accounts {
-		if !a.Disabled && notRouted[a.State] == "" {
+		if !a.Disabled && !a.QuotaOnly && notRouted[a.State] == "" {
 			refs = append(refs, windowstart.Ref{ID: a.ID, Extension: a.Provider})
 		}
 	}
@@ -299,6 +299,8 @@ func (s *starter) piece(account string) protocol.List {
 		return one("Waiting for the account list", "The account is not in the list this package read last; it is read again within 30 seconds.", protocol.ToneNeutral)
 	case a.Disabled:
 		return one("The account is turned off", "No usage window is started on an account that is turned off.", protocol.ToneNeutral)
+	case a.QuotaOnly:
+		return one("The account only shows its quota", "pluxy sends it no requests, so no usage window is started on it.", protocol.ToneNeutral)
 	case notRouted[a.State] != "":
 		why := ""
 		if a.Reason != "" {
