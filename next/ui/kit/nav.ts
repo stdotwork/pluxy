@@ -34,6 +34,7 @@ const t = strings("nav", {
 
 export const PLACES = ["home", "accounts", "usage", "requests", "tools", "extensions"] as const;
 export type Place = (typeof PLACES)[number];
+const isPlace = (s: string): s is Place => (PLACES as readonly string[]).includes(s);
 export type GoTarget = Place | "settings";
 
 export const PLACE_ICONS: Record<Place, IconName> = {
@@ -355,7 +356,8 @@ export function routeOf(nav: Nav, hash: string): Route | undefined {
     const view = s.views.find((v) => v.page === page);
     if (view) return { kind: "settings", section: s, view, rest: "", query };
   }
-  const place = nav.places.find((p) => p.place === DEST_PLACE[page.dest]) ?? nav.places[0];
+  const home = page.under !== undefined && isPlace(page.under) ? page.under : DEST_PLACE[page.dest];
+  const place = nav.places.find((p) => p.place === home) ?? nav.places[0];
   return place ? { kind: "under", place, page } : undefined;
 }
 

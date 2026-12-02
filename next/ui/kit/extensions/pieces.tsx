@@ -14,8 +14,10 @@ import { strings } from "../strings";
 
 const t = strings("extensions.pieces", {
   from: "From {name}",
-  bad: "This piece sent bad data.",
-  badHelp: "pluxy kept the page working and left the piece out. The extension's author can fix it: {reason}",
+  bad: "This card got data it can't show.",
+  badHelp: "pluxy left the card out and kept the page working. For the extension's author: {reason}",
+  badShort: "{name} couldn't show this card.",
+  badWhy: "See why",
   failed: "pluxy could not read this piece: {reason}",
   stale: "Showing the last reading. {reason}",
   used: "{n}% used",
@@ -431,7 +433,9 @@ function viewOf(piece: Piece): View {
   return { kind: "failed", reason: piece.error?.message ?? "" };
 }
 
-export function PieceCard(props: { piece: Piece; now: number; showPackage?: boolean }) {
+const packageHref = (id: string) => `#/extensions/${id.split("/").map(encodeURIComponent).join("/")}`;
+
+export function PieceCard(props: { piece: Piece; now: number; showPackage?: boolean; detail?: boolean }) {
   const { piece } = props;
   const view = viewOf(piece);
   const showFrom =
@@ -451,12 +455,20 @@ export function PieceCard(props: { piece: Piece; now: number; showPackage?: bool
       </header>
       {view.kind === "ok" && <Body data={view.data} title={piece.title} now={props.now} />}
       {view.kind === "ok" && view.note && <p class="pc-note-line">{view.note}</p>}
-      {view.kind === "bad" && (
-        <div class="pc-problem" data-part="piece-bad">
-          <p class="pc-problem-title">{t("bad")}</p>
-          <p class="pc-problem-line">{t("badHelp", { reason: sentence(view.reason) })}</p>
-        </div>
-      )}
+      {view.kind === "bad" &&
+        (props.detail ? (
+          <div class="pc-problem" data-part="piece-bad" data-detail="">
+            <p class="pc-problem-title">{t("bad")}</p>
+            <p class="pc-problem-line">{t("badHelp", { reason: sentence(view.reason) })}</p>
+          </div>
+        ) : (
+          <div class="pc-problem" data-part="piece-bad">
+            <p class="pc-problem-line">
+              {t("badShort", { name: piece.package_title || piece.package })}{" "}
+              <a href={packageHref(piece.package)}>{t("badWhy")}</a>
+            </p>
+          </div>
+        ))}
       {view.kind === "failed" && (
         <div class="pc-problem" data-part="piece-failed">
           <p class="pc-problem-line">{t("failed", { reason: sentence(view.reason) })}</p>
