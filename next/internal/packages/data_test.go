@@ -58,14 +58,17 @@ func TestFetchThemeOnlyPackage(t *testing.T) {
 
 func TestFetchRefusesProgramlessReleasesThatAreNotData(t *testing.T) {
 	arc := archive(t, []entry{{name: "pluxy-extension.json", body: themeManifest(nil)}, {name: "themes/dusk.json", body: `{}`}})
-	for name, pkg := range map[string]Package{
-		"no kinds":      {},
-		"provider kind": {Kinds: []string{KindProvider, KindTheme}},
-		"hook kind":     {Kinds: []string{"hook"}},
+	for name, c := range map[string]struct {
+		pkg  Package
+		want string
+	}{
+		"no kinds":      {Package{}, "app-only package"},
+		"provider kind": {Package{Kinds: []string{KindProvider, KindTheme}}, "adds provider, which needs a program"},
+		"hook kind":     {Package{Kinds: []string{"hook"}}, "adds hook, which needs a program"},
 	} {
-		in, _ := installer(t, themeRegistry(t, arc, pkg))
-		if _, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "app-only package") {
-			t.Errorf("%s: %v", name, err)
+		in, _ := installer(t, themeRegistry(t, arc, c.pkg))
+		if _, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want a refusal saying %q", name, err, c.want)
 		}
 	}
 }

@@ -120,6 +120,9 @@ type Package struct {
 	Summary       string         `json:"summary,omitempty"`
 	Kinds         []string       `json:"kinds"`
 	Contributions map[string]int `json:"contributions"`
+	Permissions   []string       `json:"permissions"`
+	Settings      bool           `json:"settings,omitempty"`
+	ReadsPrompt   bool           `json:"reads_prompt,omitempty"`
 	State         string         `json:"state"`
 	Error         string         `json:"error,omitempty"`
 	Update        string         `json:"update,omitempty"`
@@ -178,6 +181,7 @@ type RegistryPackage struct {
 	Tier        string            `json:"tier"`
 	Signer      string            `json:"signer,omitempty"`
 	Suggest     []string          `json:"suggest"`
+	Slots       []string          `json:"slots"`
 	Permissions []string          `json:"permissions"`
 	Categories  []string          `json:"categories"`
 	Releases    []RegistryRelease `json:"releases"`
@@ -189,6 +193,8 @@ type RegistryRelease struct {
 	Platforms    []string `json:"platforms"`
 	RequiresCore string   `json:"requires_core,omitempty"`
 	Revoked      string   `json:"revoked,omitempty"`
+	RunsHere     bool     `json:"runs_here"`
+	WhyNot       string   `json:"why_not,omitempty"`
 }
 
 type RegistriesReply struct {

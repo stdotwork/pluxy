@@ -1,0 +1,239 @@
+package packages
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func askingManifest() string {
+	b, _ := json.Marshal(map[string]any{
+		"manifest_version": 2, "id": "test/ext", "version": "1.0.0", "title": "Asking", "summary": "Asks for a lot.",
+		"protocol": []int{0}, "programs": map[string]string{Platform: "bin/ext"},
+		"permissions": []string{"usage.read", "notify"},
+		"ui": map[string]any{"version": 0, "dir": "ui", "permissions": []string{"config.write", "config.read"},
+			"pages": []any{map[string]any{"id": "main", "title": "Main", "short": "Main", "path": "index.html"}}},
+	})
+	return string(b)
+}
+
+func askingFolder(t *testing.T) string {
+	return writeFolder(t, map[string]string{"pluxy-extension.json": askingManifest(), "bin/ext": "#!/bin/sh\n", "ui/index.html": "<p>hi</p>"})
+}
+
+func gateOf(t *testing.T, err error) Gate {
+	t.Helper()
+	var u *UnverifiedError
+	if !errors.As(err, &u) {
+		t.Fatalf("error = %v, want an UnverifiedError", err)
+	}
+	return u.Gate
+}
+
+func stagingIsEmpty(t *testing.T, root string) {
+	t.Helper()
+	if left, err := os.ReadDir(filepath.Join(root, stagingDir)); err == nil && len(left) != 0 {
+		t.Errorf("staging folder not cleaned: %v", left)
+	}
+}
+
+func TestFolderGateSaysWhatTheManifestAsksFor(t *testing.T) {
+	in, root := installer(t, "")
+	dir := askingFolder(t)
+	_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+	g := gateOf(t, err)
+	if g.ID != "test/ext" || g.Version != "1.0.0" || g.Title != "Asking" || g.Summary != "Asks for a lot." ||
+		!slices.Equal(g.Kinds, []string{KindProvider}) || !slices.Equal(g.Permissions, []string{"config.read", "config.write", "notify", "usage.read"}) {
+		t.Errorf("gate = %+v", g)
+	}
+	if g.Source.Kind != SourceFolder || g.Source.Path != dir || g.Tier != TierUnverified || g.Notice != UnverifiedNotice || g.SHA256 != "" {
+		t.Errorf("gate = %+v, want the folder source, unverified, and no digest", g)
+	}
+	nothingInstalled(t, root)
+}
+
+func TestFolderGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {
+	huge := `{"manifest_version": 0, "id": "test/ext", "version": "1.0.0", "protocol": [0], "programs": {"` + Platform + `": "bin/ext"}}` + strings.Repeat(" ", maxGateManifest)
+	linked := t.TempDir()
+	if err := os.WriteFile(filepath.Join(linked, "real.json"), []byte(askingManifest()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(linked, "real.json"), filepath.Join(linked, "pluxy-extension.json")); err != nil {
+		t.Skipf("no symbolic links: %v", err)
+	}
+	cases := map[string]string{
+		"no manifest":      writeFolder(t, map[string]string{"bin/ext": "x"}),
+		"not JSON":         writeFolder(t, map[string]string{"pluxy-extension.json": "{nope"}),
+		"invalid manifest": writeFolder(t, map[string]string{"pluxy-extension.json": `{"manifest_version": 2, "id": "test/ext", "version": "1.0.0"}`}),
+		"over 1 MiB":       writeFolder(t, map[string]string{"pluxy-extension.json": huge}),
+		"a link":           linked,
+	}
+	for name, dir := range cases {
+		in, root := installer(t, "")
+		_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+		g := gateOf(t, err)
+		if g.ID != "" || g.Version != "" || g.Title != "" || g.Summary != "" || len(g.Kinds) != 0 || g.Permissions == nil || len(g.Permissions) != 0 {
+			t.Errorf("%s: gate = %+v, want only what the call gave", name, g)
+		}
+		nothingInstalled(t, root)
+	}
+}
+
+func uploadOf(t *testing.T, in *Installer, arc []byte) *Upload {
+	t.Helper()
+	up, err := in.Receive(bytes.NewReader(arc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return up
+}
+
+func TestUploadGateReadsOnlyTheTopLevelManifest(t *testing.T) {
+	other := manifest("test/nested", "9.9.9", "bin/ext")
+	second := manifest("test/second", "2.0.0", "bin/ext")
+	arc := archive(t, []entry{
+		{name: "bin/ext", body: strings.Repeat("x", 1<<16)},
+		{name: "nested/pluxy-extension.json", body: other},
+		{name: "./pluxy-extension.json", body: askingManifest()},
+		{name: "pluxy-extension.json", body: second},
+	})
+	in, root := installer(t, "")
+	up := uploadOf(t, in, arc)
+	_, err := in.Fetch(context.Background(), Request{Upload: up})
+	g := gateOf(t, err)
+	if g.ID != "test/ext" || g.Title != "Asking" || !slices.Equal(g.Permissions, []string{"config.read", "config.write", "notify", "usage.read"}) {
+		t.Errorf("gate = %+v, want the first top-level manifest", g)
+	}
+	if g.SHA256 != digest(arc) || g.Size != int64(len(arc)) || g.Source.Kind != SourceFile {
+		t.Errorf("gate = %+v, want the file's digest %s and size %d", g, digest(arc), len(arc))
+	}
+	if _, err := os.Stat(up.dir); !os.IsNotExist(err) {
+		t.Errorf("the upload was kept: %v", err)
+	}
+	nothingInstalled(t, root)
+	stagingIsEmpty(t, root)
+}
+
+func TestUploadGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {
+	huge := `{"manifest_version": 0, "id": "test/ext", "version": "1.0.0", "protocol": [0]}` + strings.Repeat(" ", maxGateManifest)
+	cases := map[string][]byte{
+		"not an archive":     []byte("plain text"),
+		"no manifest":        archive(t, []entry{{name: "bin/ext", body: "x"}}),
+		"only a nested":      archive(t, []entry{{name: "nested/pluxy-extension.json", body: manifest("test/ext", "1.0.0", "bin/ext")}}),
+		"manifest is a link": archive(t, []entry{{name: "pluxy-extension.json", typ: tar.TypeSymlink, link: "bin/ext"}}),
+		"not JSON":           archive(t, []entry{{name: "pluxy-extension.json", body: "{nope"}}),
+		"over 1 MiB":         archive(t, []entry{{name: "pluxy-extension.json", body: huge}}),
+	}
+	for name, arc := range cases {
+		in, root := installer(t, "")
+		_, err := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc)})
+		g := gateOf(t, err)
+		if g.ID != "" || g.Title != "" || len(g.Kinds) != 0 || g.Permissions == nil || len(g.Permissions) != 0 || g.SHA256 != digest(arc) || g.Size != int64(len(arc)) {
+			t.Errorf("%s: gate = %+v, want only the file's digest and size", name, g)
+		}
+		nothingInstalled(t, root)
+		stagingIsEmpty(t, root)
+	}
+}
+
+func TestRefusalsNameTheSourceNotTheStagingFolder(t *testing.T) {
+	broken := map[string]string{
+		"a rule with no literal start": rulesManifest(map[string]any{"id": "open", "phase": "request", "match": "sk-[a-z]+", "replace": "[x]", "on_error": "pass"}),
+		"no summary":                   `{"manifest_version": 2, "id": "test/ext", "version": "1.0.0", "title": "T"}`,
+		"not JSON":                     "{nope",
+	}
+	for name, body := range broken {
+		dir := writeFolder(t, map[string]string{"pluxy-extension.json": body})
+		s, root, err := fetchFolder(t, dir)
+		if err == nil {
+			s.Discard()
+			t.Fatalf("%s: installed", name)
+		}
+		msg := err.Error()
+		if !errors.Is(err, ErrRefused) || !strings.Contains(msg, "folder "+dir) || !strings.Contains(msg, "pluxy-extension.json") ||
+			strings.Contains(msg, stagingDir) || strings.Contains(msg, root) {
+			t.Errorf("%s: %q, want a refusal that names the folder and the manifest, not core's staging path", name, msg)
+		}
+		nothingInstalled(t, root)
+	}
+
+	in, root := installer(t, "")
+	arc := archive(t, []entry{{name: "pluxy-extension.json", body: "{nope"}})
+	_, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Upload: uploadOf(t, in, arc)})
+	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "an uploaded package file") || strings.Contains(err.Error(), stagingDir) || strings.Contains(err.Error(), root) {
+		t.Errorf("upload: %v, want a refusal that names the uploaded file, not core's staging path", err)
+	}
+	nothingInstalled(t, root)
+}
+
+func TestWhyNotGivesTheReasonARegistryReleaseDoesNotRunHere(t *testing.T) {
+	art := map[string]Artifact{Platform: {URL: "a.tar.gz", SHA256: digest([]byte("a")), Size: 1}}
+	ix := &Index{
+		Revoked: []Revocation{{ID: "test/ext", Versions: []string{"1.0.0"}, Reason: "it leaks keys"}},
+		Packages: map[string]Package{"test/ext": {Kinds: []string{KindProvider}, Releases: []Release{
+			{Version: "1.0.0", Protocol: []int{0}, Artifacts: art},
+			{Version: "2.0.0", Protocol: []int{0}, Requires: &Requires{Core: "9.0.0"}, Artifacts: art},
+			{Version: "3.0.0", Protocol: []int{7}, Artifacts: art},
+			{Version: "4.0.0", Protocol: []int{0}, Artifacts: map[string]Artifact{"plan9/arm": art[Platform]}},
+			{Version: "5.0.0", Protocol: []int{0}, Artifacts: art},
+		}}},
+	}
+	in := &Installer{Protocols: []int{0}, CoreVersion: "1.0.0"}
+	want := map[string]string{
+		"1.0.0": "test/ext 1.0.0 is revoked: it leaks keys",
+		"2.0.0": "test/ext 2.0.0 needs core 9.0.0 or later; this core is 1.0.0",
+		"3.0.0": "test/ext 3.0.0 speaks protocol [7]; this core speaks [0]",
+		"4.0.0": "test/ext 4.0.0 has no archive for " + Platform,
+		"5.0.0": "",
+	}
+	for _, r := range ix.Packages["test/ext"].Releases {
+		why := in.WhyNot(ix, "test/ext", r)
+		if why != want[r.Version] {
+			t.Errorf("%s: WhyNot = %q, want %q", r.Version, why, want[r.Version])
+		}
+		_, _, _, err := ix.pick("test/ext", r.Version, in.Protocols, Platform, in.CoreVersion)
+		if (err == nil) != (why == "") || (err != nil && (!errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), why))) {
+			t.Errorf("%s: pick says %v, WhyNot says %q; they must agree", r.Version, err, why)
+		}
+	}
+}
+
+func TestProgramlessReleaseRefusalSaysWhatThePackageIs(t *testing.T) {
+	art := map[string]Artifact{AnyPlatform: {URL: "a.tar.gz", SHA256: digest([]byte("a")), Size: 1}}
+	in := &Installer{Protocols: []int{0}, CoreVersion: "1.0.0"}
+	for name, c := range map[string]struct {
+		pkg  Package
+		want []string
+		not  []string
+	}{
+		"a coding-tool add-on":        {Package{Kinds: []string{KindClient}}, []string{"install it in the desktop app", `"On this computer"`, "add-on"}, []string{"newer pluxy"}},
+		"a kind core does not know":   {Package{Kinds: []string{KindClient, "widget", "gadget"}}, []string{"adds widget, gadget, which this version of pluxy does not know", "may need a newer pluxy"}, []string{"desktop app"}},
+		"a kind that needs a program": {Package{Kinds: []string{KindProvider, KindTheme}}, []string{"adds provider, which needs a program"}, []string{"desktop app", "newer pluxy"}},
+		"no kinds listed":             {Package{}, []string{"app-only package: install it in the desktop app"}, []string{"newer pluxy"}},
+	} {
+		c.pkg.Releases = []Release{{Version: "1.0.0", Artifacts: art}}
+		ix := &Index{Packages: map[string]Package{"test/ext": c.pkg}}
+		_, _, _, err := ix.pick("test/ext", "1.0.0", in.Protocols, Platform, in.CoreVersion)
+		if !errors.Is(err, ErrRefused) {
+			t.Errorf("%s: %v, want a refusal", name, err)
+			continue
+		}
+		for _, w := range c.want {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: %q does not say %q", name, err, w)
+			}
+		}
+		for _, w := range c.not {
+			if strings.Contains(err.Error(), w) {
+				t.Errorf("%s: %q says %q", name, err, w)
+			}
+		}
+	}
+}
