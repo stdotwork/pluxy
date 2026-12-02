@@ -387,7 +387,9 @@ Add an account from a credential file: a Google service account key (a JSON obje
 
 ### `pluxy account list`
 
-Every account and its state.
+Every account and its state. `WHY` says what the provider said and, after refusals, how many in a row
+since when; `UNTIL` is when a cooldown ends or when pluxy next tries an account it took out; `FIX` is
+the one thing that brings the account back, as a command where there is one.
 
 ### `pluxy account enable <id>`
 

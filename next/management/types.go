@@ -197,6 +197,17 @@ type RegistriesReply struct {
 
 type Health = route.Health
 
+type Failures = route.Failures
+
+const (
+	ActionSignIn        = route.ActionSignIn
+	ActionNewKey        = route.ActionNewKey
+	ActionEditConfig    = route.ActionEditConfig
+	ActionCheckProvider = route.ActionCheckProvider
+	ActionWait          = route.ActionWait
+	ActionTurnOn        = route.ActionTurnOn
+)
+
 const (
 	HealthOK         = route.HealthOK
 	HealthCooling    = route.HealthCooling

@@ -94,6 +94,7 @@ func (c *Core) modelRefreshLoop(interval time.Duration) {
 }
 
 func (c *Core) credentialChanged(id string) {
+	c.state.Renewed(id)
 	c.bgMu.Lock()
 	defer c.bgMu.Unlock()
 	if c.bgClosed {

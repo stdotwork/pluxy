@@ -214,12 +214,23 @@ used up. A reading with no window for the block leaves it. A quota block shorter
 interval (15 minutes) is left to run out, and so is a rate limit, except that the check of a rate
 limit longer than the interval reads usage too.
 
-An account the provider closed or suspended is checked again an hour after, then 2, 4, 8 and 16
-hours after each check that finds it still closed, and every 24 hours from then on: core reads its
-usage, or, for an account with no usage readings, lets the next request that would use it try it.
-A reading that works, or a request that succeeds, brings it back. Core reads usage only while the
-account's provider runs; once a check is due, the next request that would use the account tries
-it.
+One refusal of an account's sign-in or key (a 401), or of the account itself (a 402 or 403, or the
+provider saying it closed or suspended the account), leaves the account serving: the request moves
+on to another account, and the next request may try it again. Three refusals in a row, with no
+success and no usage-limit reply in between, take it out. An error the request caused (a 400, or a
+refusal the provider scoped to the request) counts nothing, and a refusal of one model rests only
+that model. Core brings back only what it took out; an account a person turned off stays off.
+
+An account taken out because its sign-in or key was refused is tried again 30 minutes later, then
+1, 2 and 4 hours after each try that fails, and every 8 hours from then on. A renewed sign-in brings
+it back at once, as does a new sign-in, a new key or a changed key in the config. An account taken
+out because the provider closed or refused it is checked again an hour after, then 2, 4, 8 and 16
+hours after each check that finds it still refused, and every 24 hours from then on; renewing its
+sign-in does not bring it back. A try is a usage reading, or, for an account with no usage
+readings, the next request that would use the account. A reading that works, or a request that
+succeeds or answers with a usage limit, brings the account back. Core reads usage only while the
+account's provider runs; once a try is due, the next request that would use the account makes it.
+A person brings an account back at any time by turning it on (`pluxy account enable`).
 
 Without a chain, a model is served by one provider's accounts of one kind of access, never a mix:
 accounts signed in to a subscription (`credential.kind` `oauth`), API keys (`api_key`), or a kind of
