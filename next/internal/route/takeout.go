@@ -143,7 +143,6 @@ func (s *State) accountFailure(a *Account, class string, seq uint64, e *llm.Erro
 func (s *State) Renewed(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.streaks, id)
 	ban, ok := s.bans[id]
 	if !ok || ban.class != outSignIn {
 		return false
