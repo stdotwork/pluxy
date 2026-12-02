@@ -378,16 +378,7 @@ pub fn local_key_path(config: &Path) -> PathBuf {
 }
 
 pub(crate) fn is_key_hash(stored: &str) -> bool {
-    let b = stored.as_bytes();
-    b.len() == 60
-        && b.starts_with(b"$2")
-        && matches!(b[2], b'a' | b'b' | b'y')
-        && b[3] == b'$'
-        && b[4..6].iter().all(u8::is_ascii_digit)
-        && b[6] == b'$'
-        && b[7..]
-            .iter()
-            .all(|c| c.is_ascii_alphanumeric() || *c == b'.' || *c == b'/')
+    stored.starts_with("$2")
 }
 
 fn read_local_key(path: &Path) -> Result<String, String> {
@@ -1321,6 +1312,29 @@ mod tests {
         let key = ManagementKey::of_core(&config).unwrap();
         assert_eq!(key.current(), "from-core");
         assert!(key.is_local());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_bcrypt_lookalike_is_never_sent_as_the_key() {
+        let dir = temp("lookalike");
+        let config = dir.join("config.json");
+        write_local_key(&config, "from-core");
+        let salt = "x".repeat(53);
+        for stored in [
+            format!("$2x$10${salt}"),
+            format!("$2$10${salt}"),
+            format!("$2a$10${}", &salt[..52]),
+            format!("$2a$10${salt}A"),
+            format!("$2b$10${salt}"),
+            format!("$2y$10${salt}"),
+        ] {
+            let cfg = serde_json::json!({"listen": "127.0.0.1:1", "management_key": stored});
+            fs::write(&config, cfg.to_string()).unwrap();
+            let key = ManagementKey::of_core(&config).unwrap();
+            assert_eq!(key.current(), "from-core", "{stored}");
+            assert!(key.is_local(), "{stored}");
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

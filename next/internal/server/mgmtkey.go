@@ -3,7 +3,9 @@ package server
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"fmt"
 	"regexp"
+	"strings"
 	"sync"
 
 	"golang.org/x/crypto/bcrypt"
@@ -17,7 +19,28 @@ const keyCacheSize = 64
 
 var bcryptSlots = make(chan struct{}, 2)
 
-func IsKeyHash(stored string) bool { return keyHashShape.MatchString(stored) }
+func IsKeyHash(stored string) bool { return strings.HasPrefix(stored, "$2") }
+
+func usableKeyHash(stored string) bool {
+	if !keyHashShape.MatchString(stored) {
+		return false
+	}
+	_, err := bcrypt.Cost([]byte(stored))
+	return err == nil
+}
+
+func checkKeyHash(stored, path string) error {
+	if !IsKeyHash(stored) || usableKeyHash(stored) {
+		return nil
+	}
+	field := "management_key"
+	if IsYAML(path) {
+		field = "remote-management.secret-key"
+	}
+	return fmt.Errorf("config %s: %s looks like a bcrypt hash (it starts with $2), but not one core can check: core reads bcrypt hashes of version 2a, 2b or 2y, "+
+		"with a cost from 04 to 31, 60 characters long. Core does not start on it: put a new management key there in clear, and core replaces it with its hash when it starts "+
+		"(once core runs, pluxy key rotate-management --show-key makes another key and shows it once)", path, field)
+}
 
 func CanHashKey(key string) bool { return key != "" && !IsKeyHash(key) && len(key) <= MaxHashedKey }
 

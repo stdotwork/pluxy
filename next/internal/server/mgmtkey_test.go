@@ -62,21 +62,62 @@ func TestLabelIsHashedKey(t *testing.T) {
 	}
 }
 
-func TestKeyHashShape(t *testing.T) {
-	hash := testHash(t, "k")
-	for s, want := range map[string]bool{
-		hash: true,
-		"$2b$10$abcdefghijklmnopqrstuuAbCdEfGhIjKlMnOpQrStUvWxYz01234": true,
-		"$2y$12$abcdefghijklmnopqrstuuAbCdEfGhIjKlMnOpQrStUvWxYz01234": true,
-		"$2x$10$abcdefghijklmnopqrstuuAbCdEfGhIjKlMnOpQrStUvWxYz01234": false,
-		"$2a$10$abcdefghijklmnopqrstuuAbCdEfGhIjKlMnOpQrStUvWxYz0123":  false,
-		hash + "\n":           false,
-		"fake-management-key": false,
-		"":                    false,
+func TestBcryptLookalikeKeyIsRefused(t *testing.T) {
+	hash := testHash(t, "fake-right-key")
+	salt := "abcdefghijklmnopqrstuuAbCdEfGhIjKlMnOpQrStUvWxYz01234"
+	for _, bad := range []string{
+		"$2x$10$" + salt,
+		"$2$10$" + salt,
+		"$2a$10$" + salt[:52],
+		hash[:len(hash)-1],
+		hash + "A",
+		"$2a$99$" + salt,
+		"$2a$03$" + salt,
+		"$2",
 	} {
-		if got := IsKeyHash(s); got != want {
-			t.Errorf("IsKeyHash(%q) = %v, want %v", s, got, want)
+		for _, doc := range []struct{ body, path, field string }{
+			{`{"listen": "127.0.0.1:0", "client_keys": ["c"], "management_key": "` + bad + `"}`, "/srv/pluxy/config.json", "management_key"},
+			{"port: 9100\napi-keys: [k]\nremote-management: {secret-key: \"" + bad + "\"}\n", "/srv/pluxy/config.yaml", "remote-management.secret-key"},
+		} {
+			_, err := ParseConfig([]byte(doc.body), doc.path)
+			if err == nil {
+				t.Errorf("%q in %s was loaded", bad, doc.path)
+				continue
+			}
+			for _, want := range []string{doc.field, "looks like a bcrypt hash", "put a new management key there", "pluxy key rotate-management --show-key"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("%q in %s: %q does not say %q", bad, doc.path, err, want)
+				}
+			}
+			if len(bad) > len("$2") && strings.Contains(err.Error(), bad) {
+				t.Errorf("the error holds the value: %q", err)
+			}
 		}
+		m := pingManagement(&Config{ManagementKey: bad, ManagementAllowRemote: true})
+		if got := managementCall(m, "198.51.100.1", bad); got != http.StatusUnauthorized {
+			t.Errorf("%q sent as itself answered %d, want 401", bad, got)
+		}
+	}
+	for _, good := range []string{hash, "$2b$" + hash[4:], "$2y$" + hash[4:]} {
+		cfg, err := ParseConfig([]byte(`{"listen": "127.0.0.1:0", "client_keys": ["c"], "management_key": "`+good+`", "management_allow_remote": true}`), "/srv/pluxy/config.json")
+		if err != nil {
+			t.Errorf("%q: %v", good[:4], err)
+			continue
+		}
+		m := pingManagement(cfg)
+		if got := managementCall(m, "198.51.100.1", "fake-right-key"); got != http.StatusNoContent {
+			t.Errorf("the key of a %s hash answered %d", good[:4], got)
+		}
+		if got := managementCall(m, "198.51.100.3", good); got != http.StatusUnauthorized {
+			t.Errorf("a %s hash sent as itself answered %d", good[:4], got)
+		}
+	}
+	cfg, err := ParseConfig([]byte(`{"listen": "127.0.0.1:0", "client_keys": ["c"], "management_key": "fake-clear-$2-key", "management_allow_remote": true}`), "/srv/pluxy/config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := managementCall(pingManagement(cfg), "198.51.100.1", "fake-clear-$2-key"); got != http.StatusNoContent {
+		t.Errorf("a clear key answered %d", got)
 	}
 }
 
