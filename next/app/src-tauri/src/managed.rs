@@ -1423,8 +1423,9 @@ mod tests {
         let r = client.call("stale-from-an-earlier-run", "GET", "/status", None);
         assert_eq!(r.status, 401, "{r:?}");
         core.stop();
-        // Windows sends no Ctrl-Break from a process with a console of its own, as the test runner
-        // is, so there core is killed and cannot remove its local key.
+        // AttachConsole fails in a process that already has a console, as the test runner does,
+        // so on Windows core is killed here and cannot remove its local key:
+        // https://learn.microsoft.com/en-us/windows/console/attachconsole
         #[cfg(unix)]
         assert!(!local_key_path(&config).exists());
         fs::remove_dir_all(dir).unwrap();
