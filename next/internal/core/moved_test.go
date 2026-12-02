@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
 )
@@ -423,5 +425,32 @@ func TestOldChoicesTooLongForThePackageStayInTheConfig(t *testing.T) {
 	const want = "config: routing.ignition is kept and not moved: its extensions and accounts are"
 	if n := strings.Count(logged.String(), want); n != 1 || !strings.Contains(logged.String(), "shorten them, or set the settings of package pluxy/cache-keeper by hand") {
 		t.Fatalf("logged %d times: %q", n, logged.String())
+	}
+}
+
+func TestCoreStopsWhileAMoveIsBetweenItsSettingsAndTheConfig(t *testing.T) {
+	k := newMovingKeeper(t, true, false, nil)
+	k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 6})
+	inMove, resume := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	k.c.settingsRead = func() {
+		once.Do(func() {
+			close(inMove)
+			<-resume
+		})
+	}
+	k.c.pokeMovedSettings()
+	<-inMove
+	stopped := make(chan struct{})
+	go func() {
+		k.c.Stop()
+		close(stopped)
+	}()
+	time.Sleep(200 * time.Millisecond)
+	close(resume)
+	select {
+	case <-stopped:
+	case <-time.After(15 * time.Second):
+		t.Fatal("core did not stop while a move of routing.ignition was on its way to write the config")
 	}
 }
