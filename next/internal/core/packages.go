@@ -78,7 +78,7 @@ func (c *Core) Packages() []PackageView {
 }
 
 func (c *Core) view(s *snapshot, p packages.Installed) PackageView {
-	v := PackageView{Installed: p, State: "disabled", Kinds: []string{}, Contributions: map[string]int{}}
+	v := PackageView{Installed: p, State: "disabled", Kinds: []string{}, Contributions: map[string]int{}, Permissions: []string{}}
 	v.Tier = p.Trust()
 	v.URL = packages.RedactURL(p.URL)
 	v.Source = p.From().Redacted()
@@ -90,6 +90,7 @@ func (c *Core) view(s *snapshot, p packages.Installed) PackageView {
 	v.Update = c.offered(p)
 	if d, ok := c.describe(p); ok {
 		v.Title, v.Summary, v.Kinds, v.Contributions = d.Title, d.Summary, d.Kinds, d.Contributions
+		v.Permissions, v.Settings, v.ReadsPrompt = d.Permissions, d.Settings, d.ReadsPrompt
 	}
 	if c.quotaReader(s, p.ID) {
 		v.Kinds = host.AsQuotaReader(v.Kinds)
@@ -112,6 +113,9 @@ type packageDescription struct {
 	Title, Summary string
 	Kinds          []string
 	Contributions  map[string]int
+	Permissions    []string
+	Settings       bool
+	ReadsPrompt    bool
 }
 
 func (c *Core) describe(p packages.Installed) (packageDescription, bool) {
@@ -127,7 +131,8 @@ func (c *Core) describe(p packages.Installed) (packageDescription, bool) {
 	if err != nil {
 		return packageDescription{}, false
 	}
-	d := packageDescription{Title: m.Title, Summary: m.Summary, Kinds: m.Kinds(), Contributions: counts}
+	d := packageDescription{Title: m.Title, Summary: m.Summary, Kinds: m.Kinds(), Contributions: counts,
+		Permissions: append([]string{}, m.AllPermissions()...), Settings: m.Settings() != nil, ReadsPrompt: m.ReadsPrompt()}
 	if d.Kinds == nil {
 		d.Kinds = []string{}
 	}
@@ -180,13 +185,18 @@ func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, er
 	return c.commit(staged, req)
 }
 
+const maxGateUploads = 2
+
 func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallRequest) (PackageView, error) {
 	if req.Source != nil || req.Registry != "" || (req.ID != "" && !host.ValidID(req.ID)) {
-		return PackageView{}, fmt.Errorf("%w: an upload takes only id, version, enable, replace, allow_unverified and trial", manage.ErrInvalidInstall)
+		return PackageView{}, fmt.Errorf("%w: an upload takes only id, version, enable, replace, allow_unverified, expect_sha256 and trial", manage.ErrInvalidInstall)
 	}
 	if !req.AllowUnverified {
-		return PackageView{}, &packages.UnverifiedError{Gate: packages.Gate{ID: req.ID, Version: req.Version, Source: packages.Source{Kind: packages.SourceFile, ID: req.ID},
-			Permissions: []string{}, Tier: packages.TierUnverified, Notice: packages.UnverifiedNotice}}
+		if c.gateUploads.Add(1) > maxGateUploads {
+			c.gateUploads.Add(-1)
+			return PackageView{}, fmt.Errorf("%w: %d package files are already being read to show their consent; send this one again when one of them is done", manage.ErrTooManyUploads, maxGateUploads)
+		}
+		defer c.gateUploads.Add(-1)
 	}
 	in := c.installer(c.Config())
 	up, err := in.Receive(body)
@@ -195,7 +205,7 @@ func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallReq
 	}
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
-	staged, err := in.Fetch(ctx, packages.Request{Source: packages.Source{ID: req.ID}, Version: req.Version, Upload: up, AllowUnverified: req.AllowUnverified, Trial: req.Trial})
+	staged, err := in.Fetch(ctx, packages.Request{Source: packages.Source{ID: req.ID}, Version: req.Version, Upload: up, AllowUnverified: req.AllowUnverified, ExpectSHA256: req.ExpectSHA256, Trial: req.Trial})
 	if err != nil {
 		return PackageView{}, err
 	}
@@ -487,7 +497,7 @@ func (c *Core) Registries(ctx context.Context) []RegistryView {
 		t := ix.Trust()
 		v.Signer, v.Official, v.KeyID, v.Bundled = t.Signer, t.Official, t.KeyID, t.Bundled
 		for _, id := range slices.Sorted(maps.Keys(ix.Packages)) {
-			v.Packages = append(v.Packages, registryPackage(ix, id))
+			v.Packages = append(v.Packages, registryPackage(in, ix, id))
 		}
 		out = append(out, v)
 	}
@@ -501,7 +511,7 @@ func orEmpty(s []string) []string {
 	return slices.Clone(s)
 }
 
-func registryPackage(ix *packages.Index, id string) RegistryPackage {
+func registryPackage(in *packages.Installer, ix *packages.Index, id string) RegistryPackage {
 	ip := ix.Packages[id]
 	kinds := slices.Clone(ip.Kinds)
 	if len(kinds) == 0 && ip.Kind != "" {
@@ -512,12 +522,13 @@ func registryPackage(ix *packages.Index, id string) RegistryPackage {
 		suggest = append(suggest, packages.SuggestSetup)
 	}
 	p := RegistryPackage{ID: id, Title: ip.Title, Summary: ip.Summary, Kind: ip.Kind, Kinds: kinds,
-		Suggest: suggest, Permissions: orEmpty(ip.Permissions), Categories: orEmpty(ip.Categories), Releases: []RegistryRelease{}}
+		Suggest: suggest, Slots: orEmpty(ip.Slots), Permissions: orEmpty(ip.Permissions), Categories: orEmpty(ip.Categories), Releases: []RegistryRelease{}}
 	p.Tier, p.Signer = ix.TierOf(id)
 	for _, rel := range ip.Releases {
 		reason, _ := ix.Revocation(id, rel.Version)
+		why := in.WhyNot(ix, id, rel)
 		p.Releases = append(p.Releases, RegistryRelease{Version: rel.Version, Protocol: rel.Protocol,
-			Platforms: slices.Sorted(maps.Keys(rel.Artifacts)), RequiresCore: rel.NeedsCore(), Revoked: reason})
+			Platforms: slices.Sorted(maps.Keys(rel.Artifacts)), RequiresCore: rel.NeedsCore(), Revoked: reason, RunsHere: why == "", WhyNot: why})
 	}
 	return p
 }

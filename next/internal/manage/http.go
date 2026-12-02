@@ -16,6 +16,7 @@ const MaxBody = 1 << 20
 var (
 	ErrNotStarted     = errors.New("not applied")
 	ErrInvalidInstall = errors.New("invalid install request")
+	ErrTooManyUploads = errors.New("too many uploads")
 )
 
 func PackageID(r *http.Request) string { return r.PathValue("publisher") + "/" + r.PathValue("name") }
@@ -34,6 +35,8 @@ func WritePackage(w http.ResponseWriter, v management.Package, err error) {
 	switch {
 	case errors.Is(err, ErrInvalidInstall):
 		code, kind = http.StatusBadRequest, "invalid_request"
+	case errors.Is(err, ErrTooManyUploads):
+		code, kind = http.StatusTooManyRequests, "rate_limit"
 	case errors.Is(err, packages.ErrNotFound):
 		code, kind = http.StatusNotFound, "not_found"
 	case errors.Is(err, packages.ErrRefused), errors.Is(err, ErrNotStarted):

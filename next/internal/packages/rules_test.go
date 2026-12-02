@@ -118,7 +118,7 @@ func TestFetchRefusesRulesListedWithAProviderKind(t *testing.T) {
 	arc := archive(t, []entry{{name: "pluxy-extension.json", body: rulesManifest(maskDecl("mask-key"))}})
 	in, _ := installer(t, rulesRegistry(t, arc, KindProvider, KindRules))
 	_, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
-	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "app-only package") {
+	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "adds provider, which needs a program") {
 		t.Fatalf("error = %v", err)
 	}
 }

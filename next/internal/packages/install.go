@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -92,8 +93,23 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 		return nil, fmt.Errorf("%w: %q is not a valid version", ErrRefused, req.Version)
 	}
 	if !src.FromIndex() && !req.AllowUnverified {
-		req.Upload.Discard()
-		return nil, unverified(src, src.ID, req.Version)
+		defer req.Upload.Discard()
+		u := unverified(src, src.ID, req.Version)
+		switch {
+		case req.Upload != nil:
+			u.Gate.SHA256, u.Gate.Size = req.Upload.sha256, req.Upload.size
+			raw, err := readArchiveManifest(ctx, req.Upload.path)
+			if err != nil {
+				return nil, err
+			}
+			u.Gate.describe(raw)
+		case src.Kind == SourceFolder:
+			if raw := readFolderManifest(src.Path); raw != nil {
+				u.Gate.SHA256 = manifestDigest(raw)
+				u.Gate.describe(raw)
+			}
+		}
+		return nil, u
 	}
 	dir := ""
 	if req.Upload != nil {
@@ -149,9 +165,12 @@ func (s *Staged) fetch(ctx context.Context, req Request) error {
 		return s.fromIndex(ctx, req.Version, pkg)
 	case SourceFile:
 		s.SHA256 = req.Upload.sha256
+		if s.expect != "" && s.SHA256 != s.expect {
+			return fmt.Errorf("%w: the uploaded file has the digest %s, not the %s that was agreed to; look at it again before installing", ErrConflict, s.SHA256, s.expect)
+		}
 		return s.fromArchive(req.Upload.path, pkg, nil)
 	case SourceFolder:
-		return s.fromFolder(s.Source.Path, pkg)
+		return s.fromFolder(s.Source.Path, pkg, s.expect)
 	case SourceGit:
 		clone := filepath.Join(s.dir, "clone")
 		commit, err := s.in.clone(ctx, s.Source, clone)
@@ -159,7 +178,7 @@ func (s *Staged) fetch(ctx context.Context, req Request) error {
 			return err
 		}
 		s.Source.Commit = commit
-		return s.fromFolder(clone, pkg)
+		return s.fromFolder(clone, pkg, "")
 	}
 	return fmt.Errorf("%w: source kind %q", ErrRefused, s.Source.Kind)
 }
@@ -301,10 +320,16 @@ func (s *Staged) fromArchive(archive, pkg string, l *listing) error {
 	return s.check(pkg, l)
 }
 
-func (s *Staged) fromFolder(src, pkg string) error {
+func (s *Staged) fromFolder(src, pkg, expect string) error {
 	sum, err := copyPackage(src, pkg)
 	if err != nil {
 		return err
+	}
+	if expect != "" {
+		raw := readFolderManifest(pkg)
+		if raw == nil || manifestDigest(raw) != expect {
+			return fmt.Errorf("%w: the folder's %s is not the one that was agreed to (digest %s); look at it again before installing", ErrConflict, host.ManifestFile, expect)
+		}
 	}
 	s.SHA256 = sum
 	return s.check(pkg, nil)
@@ -312,6 +337,7 @@ func (s *Staged) fromFolder(src, pkg string) error {
 
 type Upload struct {
 	dir, path, sha256 string
+	size              int64
 }
 
 func (in *Installer) Receive(r io.Reader) (*Upload, error) {
@@ -341,7 +367,7 @@ func (in *Installer) Receive(r io.Reader) (*Upload, error) {
 		u.Discard()
 		return nil, fmt.Errorf("%w: the package file is empty", ErrRefused)
 	}
-	u.sha256 = hex.EncodeToString(h.Sum(nil))
+	u.sha256, u.size = hex.EncodeToString(h.Sum(nil)), n
 	return u, nil
 }
 
@@ -349,6 +375,18 @@ func (u *Upload) Discard() {
 	if u != nil && u.dir != "" {
 		os.RemoveAll(u.dir)
 	}
+}
+
+func archiveEntryName(raw string) (name, local string) {
+	trimmed := strings.TrimSuffix(strings.TrimPrefix(raw, "./"), "/")
+	if trimmed == "" {
+		trimmed = "."
+	}
+	if strings.Contains(trimmed, `\`) || !filepath.IsLocal(filepath.FromSlash(trimmed)) {
+		return "", ""
+	}
+	name = path.Clean(trimmed)
+	return name, filepath.FromSlash(name)
 }
 
 func unpack(path, dir string) error {
@@ -387,13 +425,15 @@ func unpack(path, dir string) error {
 		if entries >= maxEntries {
 			return fmt.Errorf("%w: the archive has more than %d entries", ErrRefused, maxEntries)
 		}
-		name := strings.TrimSuffix(strings.TrimPrefix(h.Name, "./"), "/")
-		if (name == "" || name == ".") && h.Typeflag == tar.TypeDir {
+		name, local := archiveEntryName(h.Name)
+		if local == "" {
+			return fmt.Errorf("%w: the archive entry %q leaves the package folder", ErrRefused, h.Name)
+		}
+		if name == "." && h.Typeflag == tar.TypeDir {
 			continue
 		}
-		local := filepath.FromSlash(name)
-		if strings.Contains(name, `\`) || !filepath.IsLocal(local) {
-			return fmt.Errorf("%w: the archive entry %q leaves the package folder", ErrRefused, h.Name)
+		if name != host.ManifestFile && strings.EqualFold(name, host.ManifestFile) {
+			return fmt.Errorf("%w: the archive entry %q differs from %s only in case; name it %s", ErrRefused, h.Name, host.ManifestFile, host.ManifestFile)
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
@@ -439,9 +479,13 @@ func (s *Staged) check(dir string, l *listing) error {
 	if fi, err := os.Lstat(mpath); err != nil || !fi.Mode().IsRegular() {
 		return fmt.Errorf("%w: the package has no %s at its top", ErrRefused, host.ManifestFile)
 	}
-	m, err := host.LoadManifest(mpath)
+	raw, err := os.ReadFile(mpath)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrRefused, err)
+		return fmt.Errorf("%w: %s: %v", ErrRefused, host.ManifestFile, err)
+	}
+	m, err := host.ParseManifest(raw, dir)
+	if err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrRefused, host.ManifestFile, err)
 	}
 	names := "the source names"
 	if l != nil {
