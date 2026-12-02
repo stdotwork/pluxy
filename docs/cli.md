@@ -512,16 +512,17 @@ it.
 A package no key core trusts vouches for is unverified: everything from a git repository, a folder or
 a package file, and from a registry whose index is not signed by a trusted key. Before installing
 one, `pluxy` first asks core to install it with no consent. Core answers with what the package is
-(its ID, version, what it adds and asks for, and for a folder or a package file its `sha256`
-digest), and `pluxy` shows that and what an unverified program can do, then asks `Install it? [y/N]`.
+(its ID, version, what it adds and asks for, and its `sha256` digest, which a package from a git
+repository does not have), and `pluxy` shows that and what an unverified program can do, then asks `Install it? [y/N]`.
 It then installs exactly what was shown: if the folder, the file or the registry's release changed
 in between, core refuses and exits 6. How the consent is given:
 
 - On a terminal, `y` at the question agrees, and so does `--unverified` (the facts are shown, and
   nothing is asked).
 - `--sha256 <digest>` agrees to the package whose digest is that one, with or without a terminal.
-  When core shows another digest, `pluxy` shows the facts, says the package changed after it was
-  shown and what digest core shows now, installs nothing and exits 6.
+  When core shows another digest, `pluxy` shows the facts and the digest core shows now, says the
+  package changed after it was shown or the digest given is another package's, installs nothing and
+  exits 6.
 - With no terminal, or with `--json`, `pluxy` never asks. With none of those flags it shows the
   facts and exits 6. `--unverified` alone is enough there only for a package core shows no digest for
   (one from a git repository); for any other it exits 6 and says to run again with
