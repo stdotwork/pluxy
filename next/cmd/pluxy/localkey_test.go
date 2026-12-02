@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -186,6 +187,28 @@ func TestNoLocalKeyForACoreOnAnotherComputer(t *testing.T) {
 		if got, err := findCore(where{configFlag: path, getenv: noEnv}); err != nil || got.key != "fake-local-key" || got.url != url {
 			t.Errorf("listen %s: %+v %v, want core's local key for %s", listen, got, err, url)
 		}
+	}
+}
+
+func TestLocalKeyForThisComputersOwnAddress(t *testing.T) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var own string
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLoopback() {
+			own = n.IP.String()
+			break
+		}
+	}
+	if own == "" {
+		t.Skip("this computer has no IPv4 address that is not loopback")
+	}
+	path := hashedConfig(t, own+":8499", "fake-management-key")
+	writeLocalKey(t, path, "fake-local-key")
+	if got, err := findCore(where{configFlag: path, getenv: noEnv}); err != nil || got.key != "fake-local-key" {
+		t.Errorf("listen on this computer's own address %s: %+v %v", own, got, err)
 	}
 }
 

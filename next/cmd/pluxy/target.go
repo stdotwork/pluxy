@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -160,10 +161,36 @@ func findCore(w where) (target, error) {
 	return t, nil
 }
 
+func isThisComputer(rawURL string) bool {
+	if onThisMachine(rawURL) {
+		return true
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	if err != nil {
+		return false
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if own, ok := netip.AddrFromSlice(n.IP); ok && own.Unmap() == ip.Unmap() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (t *target) useLocalKey(config, dial string) {
-	if !onThisMachine(dial) {
+	if !isThisComputer(dial) {
 		t.noKey = fmt.Sprintf("no management key for the core at %s: the config %s keeps only a hash of the key, and pluxy sends core's local key only to a core on this computer, "+
-			"at a loopback address or localhost. Give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
+			"at a loopback address, localhost or an IP address of this computer. Give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
 			cmp.Or(dial, "the address its listen names"), absPath(config))
 		return
 	}
