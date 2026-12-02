@@ -397,6 +397,43 @@ func TestUploadNeedsConsentAndShowsWhatItHolds(t *testing.T) {
 	}
 }
 
+func TestUploadWithAnotherFilesDigestIsRefusedBeforeAnythingIsUnpacked(t *testing.T) {
+	h := startTrustCore(t, Options{})
+	a := themeArchive(t)
+	b := themeArchiveAt(t, "2.0.0")
+	if sha256Of(a) == sha256Of(b) {
+		t.Fatal("the two archives are the same file")
+	}
+	rec := h.call(t, http.MethodPost, "/packages/upload", a)
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "unverified" {
+		t.Fatalf("gate of A: %d %s", rec.Code, rec.Body)
+	}
+	var gate management.GateReply
+	decodeReply(t, rec, &gate)
+	if gate.Gate.SHA256 != sha256Of(a) {
+		t.Fatalf("gate sha256 = %q, want A's %s", gate.Gate.SHA256, sha256Of(a))
+	}
+
+	rec = h.call(t, http.MethodPost, "/packages/upload?allow_unverified=true&expect_sha256="+gate.Gate.SHA256, b)
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
+		t.Fatalf("B with A's digest: %d %s, want 409 conflict", rec.Code, rec.Body)
+	}
+	if got := h.packages(t); len(got) != 0 {
+		t.Fatalf("a refused upload left %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(h.pkgDir, "acme")); !os.IsNotExist(err) {
+		t.Errorf("a refused upload left files: %v", err)
+	}
+	if left, err := os.ReadDir(filepath.Join(h.pkgDir, ".staging")); err == nil && len(left) != 0 {
+		t.Errorf("a refused upload staged %v", left)
+	}
+
+	rec = h.call(t, http.MethodPost, "/packages/upload?allow_unverified=true&expect_sha256="+gate.Gate.SHA256, a)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("A with its own digest: %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestSetupInstallsBundledPackagesWithoutConsentOnlyWhenTheDigestMatches(t *testing.T) {
 	for name, c := range map[string]struct {
 		digest func(body []byte) string
