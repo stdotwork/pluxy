@@ -48,7 +48,15 @@ func (c *Core) WriteConfig(why string, edit func(cur []byte) ([]byte, error)) er
 
 // On Windows, a mode sets only the read-only attribute. A temporary file made the usual way would
 // take its folder's list, which may let in users the config's own list keeps out.
-func writeFileAtomic(path string, b []byte) (err error) {
+func writeFileAtomic(path string, b []byte) error {
+	return writeFileAtomicIf(path, b, nil)
+}
+
+var beforeConfigRename = func() {}
+
+var errFileChanged = errors.New("the file changed while it was being written")
+
+func writeFileAtomicIf(path string, b []byte, unchanged func() bool) (err error) {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
@@ -88,6 +96,10 @@ func writeFileAtomic(path string, b []byte) (err error) {
 	}
 	if err != nil {
 		return err
+	}
+	beforeConfigRename()
+	if unchanged != nil && !unchanged() {
+		return errFileChanged
 	}
 	if err = root.Rename(tmp, name); err != nil {
 		return err
