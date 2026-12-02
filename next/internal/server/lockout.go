@@ -45,6 +45,15 @@ func lockoutKey(a netip.Addr) netip.Prefix {
 	return netip.PrefixFrom(a, a.BitLen())
 }
 
+func (l *lockout) blocked(a netip.Addr) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if at := l.clients[lockoutKey(a)]; at != nil {
+		return max(at.until.Sub(l.now()), 0)
+	}
+	return 0
+}
+
 func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blockedNow bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
