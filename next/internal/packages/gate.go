@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/host"
 )
 
@@ -107,8 +108,8 @@ func readFolderManifest(dir string) []byte {
 		return nil
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, maxGateManifest+1))
-	if err != nil || len(b) > maxGateManifest {
+	b, err := bounded.ReadAll(f, maxGateManifest)
+	if err != nil {
 		return nil
 	}
 	return b
@@ -136,7 +137,7 @@ func readArchiveManifest(path string) []byte {
 		if h.Size > maxGateManifest {
 			return nil
 		}
-		b, err := io.ReadAll(io.LimitReader(tr, h.Size))
+		b, err := bounded.ReadAll(tr, h.Size)
 		if err != nil || int64(len(b)) != h.Size {
 			return nil
 		}
