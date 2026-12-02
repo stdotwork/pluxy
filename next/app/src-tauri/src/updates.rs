@@ -479,7 +479,7 @@ mod tests {
     #[test]
     fn a_command_that_creates_or_closes_a_webview_is_async_off_linux() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut all: BTreeMap<String, (String, String)> = BTreeMap::new();
+        let mut all: BTreeMap<(String, String), (String, String)> = BTreeMap::new();
         for e in std::fs::read_dir(&src).unwrap().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if !name.ends_with(".rs") || name.ends_with("_native.rs") || name.contains("test") {
@@ -488,7 +488,7 @@ mod tests {
             let text = std::fs::read_to_string(e.path()).unwrap();
             let code = text.split("\n#[cfg(test)]\nmod tests").next().unwrap_or("");
             for (f, attrs, body) in functions(code) {
-                all.insert(f, (attrs, body));
+                all.insert((name.clone(), f), (attrs, body));
             }
         }
         assert!(
@@ -499,33 +499,49 @@ mod tests {
                 "add_page"
             ]
             .iter()
-            .all(|f| all.contains_key(*f)),
+            .all(|f| all.keys().any(|(_, name)| name == f)),
             "the scan did not find the functions it checks"
         );
-        let mut reach: BTreeSet<String> = all
+        let mut files_of: BTreeMap<&str, usize> = BTreeMap::new();
+        for (_, f) in all.keys() {
+            *files_of.entry(f).or_default() += 1;
+        }
+        let calls = |file: &str, body: &str, (callee_file, callee): &(String, String)| {
+            body.match_indices(&format!("{callee}(")).any(|(i, _)| {
+                let before = &body[..i];
+                if before.ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                    return false;
+                }
+                if files_of[callee.as_str()] == 1 || file == callee_file {
+                    return true;
+                }
+                before.strip_suffix("::").is_some_and(|q| {
+                    let q = q
+                        .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .next()
+                        .unwrap_or("");
+                    !q.is_empty() && callee_file.starts_with(q)
+                })
+            })
+        };
+        let mut reach: BTreeSet<(String, String)> = all
             .iter()
             .filter(|(_, (_, body))| CREATES.iter().chain(CLOSES).any(|c| body.contains(c)))
             .map(|(f, _)| f.clone())
             .collect();
         loop {
-            let more: Vec<String> = all
+            let more: Vec<(String, String)> = all
                 .iter()
-                .filter(|(f, (_, body))| {
-                    !reach.contains(*f)
-                        && reach.iter().any(|r| {
-                            body.match_indices(&format!("{r}(")).any(|(i, _)| {
-                                !body[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_')
-                            })
-                        })
-                })
+                .filter(|((file, _), (_, body))| reach.iter().any(|r| calls(file, body, r)))
                 .map(|(f, _)| f.clone())
+                .filter(|f| !reach.contains(f))
                 .collect();
             if more.is_empty() {
                 break;
             }
             reach.extend(more);
         }
-        let sync: Vec<&String> = reach
+        let sync: Vec<&(String, String)> = reach
             .iter()
             .filter(|f| {
                 let attrs = &all[*f].0;

@@ -250,6 +250,21 @@ impl Drop for Place {
     }
 }
 
+fn unpooled_port() -> u16 {
+    use std::sync::atomic::AtomicU32;
+    use std::sync::OnceLock;
+    static NEXT: OnceLock<AtomicU32> = OnceLock::new();
+    let next = NEXT.get_or_init(|| {
+        AtomicU32::new(u32::from_str_radix(&crate::managed::random_key()[..8], 16).unwrap())
+    });
+    loop {
+        let port = 20000 + (next.fetch_add(1, Ordering::SeqCst) % 10000) as u16;
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+}
+
 fn place() -> Place {
     let dir = std::env::temp_dir().join(format!("pluxy-bg-{}", crate::managed::random_key()));
     let dirs = Dirs {
@@ -264,7 +279,10 @@ fn place() -> Place {
     }
     .save(&dirs.settings())
     .unwrap();
-    crate::managed::ensure_config(&dirs.core).unwrap();
+    let config = crate::managed::ensure_config(&dirs.core).unwrap();
+    let mut cfg: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    cfg["listen"] = Value::String(format!("127.0.0.1:{}", unpooled_port()));
+    fs::write(&config, serde_json::to_vec(&cfg).unwrap()).unwrap();
     let store = Store::open(&dirs.cores).unwrap();
     Place { dir, dirs, store }
 }
