@@ -376,7 +376,10 @@ export function Shell(props: {
     setReason(t("refused"));
     setSignedIn(false);
   }, [host]);
-  const extensionsChanged = useCallback(() => setUiVersion((n) => n + 1), []);
+  const extensionsChanged = useCallback(() => {
+    setUiVersion((n) => n + 1);
+    void themes.refresh();
+  }, [themes]);
   useEffect(
     () => (signedIn ? events.subscribe(["package.changed"], () => extensionsChanged()) : undefined),
     [signedIn, events, extensionsChanged],

@@ -1,341 +1,608 @@
-import { afterEach, beforeEach, expect, jest, test } from "bun:test";
-import type { ComponentChildren } from "preact";
-import { act } from "preact/test-utils";
+import { expect, jest, test } from "bun:test";
+import type { Package } from "../kit/api";
+import { ExtensionsPage, entryHref, listAddress, listHash } from "../kit/pages/extensions";
 import {
-  api,
-  type ExtensionStatus,
-  type Package,
-  type Registry,
-  type Settings,
-  type Status,
-} from "../kit/api";
-import { type CoreEvent, createEventHub } from "../kit/events";
-import type { Feature, Host, Method, Reply } from "../kit/host";
-import { ExtensionsPage } from "../kit/pages/extensions";
-import { type Kit, KitContext } from "../kit/ui";
-import { all, FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+  attribute,
+  buttonNamed,
+  choose,
+  dialogText,
+  gate,
+  groupOf,
+  hasButton,
+  hasGroup,
+  hasRow,
+  lifecycle,
+  listed,
+  pkg,
+  place,
+  press,
+  registry,
+  rowIds,
+  rowOf,
+  SHA,
+  type Stream,
+  segment,
+  tabNamed,
+  tick,
+  type,
+  withPart,
+  world,
+} from "./extensionsWorld";
+import { all, type FakeNode, settle } from "./fakeDom";
 
-const unmounts: (() => Promise<void>)[] = [];
-const hadHTMLElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
-beforeEach(() => {
-  unmounts.length = 0;
-  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: FakeNode });
-});
-afterEach(() => {
-  if (jest.isFakeTimers()) {
-    jest.clearAllTimers();
-    jest.useRealTimers();
-  }
-});
-afterEach(async () => {
-  for (const unmount of unmounts.splice(0)) await unmount();
-  restoreDom();
-  if (hadHTMLElement) Object.defineProperty(globalThis, "HTMLElement", hadHTMLElement);
-  else Reflect.deleteProperty(globalThis, "HTMLElement");
-});
+lifecycle();
 
-const pkg = (id: string, more: Partial<Package> = {}): Package => ({
-  id,
-  version: "1.4.0",
-  registry: "official",
-  url: "https://example.invalid/x.zip",
-  sha256: "0123456789abcdef0123456789abcdef",
-  enabled: true,
-  installed_at: "2026-11-20T10:00:00Z",
-  state: "active",
-  ...more,
+const gemini = listed("pluxy/gemini", {
+  title: "Gemini",
+  summary: "Gemini models with a Google account.",
+  kinds: ["provider"],
+  tier: "bundled",
 });
 
-const copy = (id: string, more: Partial<ExtensionStatus> = {}): ExtensionStatus => ({
-  id,
-  version: "1.4.0",
-  generation: 1,
-  state: "active",
-  pid: 4242,
-  restarts: 0,
-  crashes_in_a_row: 0,
-  active_requests: 0,
-  current: true,
-  ...more,
-});
-
-const registry = (name: string, ids: string[], error?: string): Registry => ({
-  name,
-  error,
-  packages: ids.map((id) => ({
-    id,
-    releases: [{ version: "2.0.0", protocol: [0], platforms: ["linux/amd64"] }],
-  })),
-});
-
-interface Call {
-  method: Method;
-  path: string;
-  body?: unknown;
-}
-
-const SETTINGS: Settings = {
-  schema: {
-    type: "object",
-    properties: {
-      greeting: { type: "string", title: "Greeting", description: "Said first." },
-      token: { type: "string", title: "Export token", writeOnly: true },
-      verbose: { type: "boolean", title: "Detailed view" },
-    },
-  },
-  values: { greeting: "hi", verbose: false },
-  set: ["token"],
-};
-
-function world(
-  init: {
-    packages?: Package[];
-    status?: Partial<Status>;
-    copies?: ExtensionStatus[];
-    registries?: Registry[];
-    fail?: (call: Call) => Reply<unknown> | undefined;
-    settings?: Settings | "none";
-    hold?: Promise<void>;
-    stream?: Stream;
-  } = {},
-) {
-  const calls: Call[] = [];
-  const packages = init.packages ?? [
-    pkg("pluxy/claude"),
-    pkg("pluxy/codex", { enabled: false, state: "disabled" }),
-  ];
-  let changed = 0;
-  const answer = (call: Call): Reply<unknown> => {
-    calls.push(call);
-    const { method, path } = call;
-    const refused = init.fail?.(call);
-    if (refused) return refused;
-    if (method === "GET" && path === "/packages") return { status: 200, body: { packages: [...packages] } };
-    if (method === "GET" && path === "/status") {
-      const body: Status = {
-        safe_mode: false,
-        desired: { revision: 2, at: "2026-11-20T10:00:00Z" },
-        active: { revision: 2, at: "2026-11-20T10:00:00Z" },
-        extensions: init.copies ?? [copy("pluxy/claude", { active_requests: 3 })],
-        version: "dev",
-        commit: "unknown",
-        built: "unknown",
-        ...init.status,
-      };
-      return { status: 200, body };
-    }
-    if (method === "GET" && path === "/registries") {
-      return {
-        status: 200,
-        body: { registries: init.registries ?? [registry("official", ["pluxy/gemini"])] },
-      };
-    }
-    if (method === "GET" && path.endsWith("/config")) {
-      return init.settings === "none"
-        ? { status: 404, error: { code: "not_found", message: "no settings" } }
-        : { status: 200, body: init.settings ?? SETTINGS };
-    }
-    if (method === "PATCH" && path.endsWith("/config"))
-      return { status: 200, body: init.settings ?? SETTINGS };
-    const parts = path.split("/");
-    const action = parts.at(-1);
-    if (method === "POST" && (action === "enable" || action === "disable")) {
-      const p = packages.find((x) => x.id === `${parts[2]}/${parts[3]}`);
-      if (p) {
-        p.enabled = path.endsWith("/enable");
-        p.state = p.enabled ? "active" : "disabled";
-      }
-      return { status: 200, body: { package: p } };
-    }
-    if (method === "POST" && path === "/packages") {
-      const b = call.body as { id: string };
-      packages.push(pkg(b.id, { version: "2.0.0" }));
-      return { status: 201, body: { package: packages.at(-1) } };
-    }
-    if (method === "DELETE" && path.startsWith("/packages/")) {
-      const at = packages.findIndex((p) => path === `/packages/${p.id}`);
-      if (at >= 0) packages.splice(at, 1);
-      return { status: 204 };
-    }
-    return { status: 404, error: { code: "not_found", message: "no such call" } };
-  };
-  const host: Host = {
-    call: async <T,>(method: Method, path: string, body?: unknown) => {
-      if (init.hold && method !== "GET") await init.hold;
-      return answer({ method, path, body }) as Reply<T>;
-    },
-    signedIn: () => true,
-    signIn: async () => undefined,
-    signOut: () => {},
-    prefs: { get: () => null, set: () => {} },
-    features: new Set<Feature>(),
-  };
-  const stream = init.stream;
-  if (stream) {
-    host.events = (_types, on, ended) => {
-      stream.on = on;
-      stream.ended = ended;
-      return () => {
-        stream.on = undefined;
-        stream.ended = undefined;
-      };
-    };
-  }
-  const kit = {
-    host,
-    api: api(host),
-    unauthorized: () => {},
-    extensionsChanged: () => {
-      changed++;
-    },
-    events: createEventHub(host),
-  } as Kit;
-  const mount = async (tree: ComponentChildren) => {
-    const m = await mountIn(<KitContext.Provider value={kit}>{tree}</KitContext.Provider>);
-    unmounts.push(m.unmount);
-    return m;
-  };
-  return { calls, packages, mount, changed: () => changed };
-}
-
-interface Stream {
-  on?: (event: CoreEvent) => void;
-  ended?: (why?: string) => void;
-}
-
-const attribute = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
-const descend = (node: FakeNode): FakeNode[] => [node, ...node.childNodes.flatMap(descend)];
-const withClass = (root: FakeNode, cls: string) =>
-  descend(root).filter((n) => (attribute(n, "class") ?? "").split(" ").includes(cls));
-const buttonIn = (root: FakeNode, label: string) => {
-  const found = all(root, "button").find((b) => b.textContent === label);
-  if (!found) throw new Error(`no button ${label} in ${root.textContent.slice(0, 300)}`);
+const search = (root: FakeNode) => {
+  const found = all(root, "input").find((i) => attribute(i, "type") === "search");
+  if (!found) throw new Error("no search box");
   return found;
 };
-const hasButton = (root: FakeNode, label: string) => all(root, "button").some((b) => b.textContent === label);
-const press = async (node: FakeNode) => {
-  await act(async () => {
-    node.dispatchEvent(new Event("click"));
-  });
-  await settle();
-};
-const type = async (input: FakeNode, value: string) => {
-  input.value = value;
-  await act(async () => {
-    input.dispatchEvent(new Event("input"));
-  });
-};
-const open = async (root: FakeNode, id: string) => {
-  await press(rowOf(root, id));
-  await settle();
-};
-const rowOf = (root: FakeNode, id: string) => {
-  const row = withClass(root, "ext-row").find((r) => r.textContent.includes(id) && r.localName === "button");
-  if (!row) throw new Error(`no row for ${id}`);
-  return row;
-};
-const calls = (w: { calls: Call[] }, method: Method, prefix: string) =>
-  w.calls.filter((c) => c.method === method && c.path.startsWith(prefix));
-const labelled = (root: FakeNode, tag: string, label: string) => {
-  const found = all(root, tag).find((n) => attribute(n, "aria-label") === label);
-  if (!found) throw new Error(`no ${tag} labelled ${label}`);
-  return found;
-};
+const stateOf = (root: FakeNode, id: string) => withPart(rowOf(root, id), "state-chip")[0]?.textContent;
+const trustOf = (root: FakeNode, id: string) => withPart(rowOf(root, id), "ext-trust")[0];
+const heading = (root: FakeNode, id: string) => all(groupOf(root, id), "h2")[0]?.textContent;
+const isOn = (n: FakeNode) => attribute(n, "aria-selected") === "true";
+const posts = (w: ReturnType<typeof world>) =>
+  w.sent("POST", "/packages").filter((c) => c.path === "/packages");
 
-test("the page says what an extension is, and each row shows the provider, its ID, version and state", async () => {
-  const w = world();
+test("the installed list shows each extension's title, publisher, kind, trust and state, and links to its page", async () => {
+  const w = world({ registries: [registry("official", [gemini])] });
   const m = await w.mount(<ExtensionsPage />);
-  expect(m.text()).toContain(
-    "Each extension is a program that connects pluxy to one provider. Accounts need their provider's extension.",
-  );
+  expect(rowIds(m.root)).toEqual(["pluxy/claude", "pluxy/codex"]);
+  expect(heading(m.root, "ext-installed")).toBe("Installed2");
   const claude = rowOf(m.root, "pluxy/claude");
-  expect(claude.textContent).toContain("Claude");
-  expect(claude.textContent).toContain("1.4.0");
-  expect(claude.textContent).toContain("Running");
-  expect(rowOf(m.root, "pluxy/codex").textContent).toContain("Turned off");
-  expect(m.text()).toContain("Installed");
-  expect(m.text()).toContain("Available to install");
+  const link = all(claude, "a")[0] as FakeNode;
+  expect(attribute(link, "href")).toBe("#/extensions/pluxy/claude");
+  expect(link.textContent).toContain("Claude");
+  expect(link.textContent).toContain("pluxy");
+  expect(link.textContent.indexOf("Claude")).toBeLessThan(link.textContent.indexOf("pluxy"));
+  expect(withPart(claude, "ext-kind").map((k) => k.textContent)).toEqual(["AI service"]);
+  expect(trustOf(m.root, "pluxy/claude")?.textContent).toBe("Comes with pluxy");
+  expect(stateOf(m.root, "pluxy/claude")).toBe("On");
+  expect(stateOf(m.root, "pluxy/codex")).toBe("Turned off");
+  expect(attribute(claude, "data-state")).toBe("active");
+  expect(attribute(rowOf(m.root, "pluxy/codex"), "data-state")).toBe("disabled");
+  expect(hasRow(m.root, "pluxy/gemini")).toBe(false);
 });
 
-test("each extension has a tile with its provider's first letter, one series colour for the same extension every time", async () => {
-  const w = world();
+test("the tabs are Installed and Add more with their counts, and Add more lists what is on offer", async () => {
+  const w = world({ registries: [registry("official", [gemini, "acme/sunset-themes"])] });
   const m = await w.mount(<ExtensionsPage />);
-  const tile = (root: FakeNode, id: string) => {
-    const mark = withClass(rowOf(root, id), "ext-mark")[0];
-    if (!mark) throw new Error(`no tile on ${id}`);
-    return mark;
-  };
-  const claude = tile(m.root, "pluxy/claude");
-  expect(claude.textContent).toBe("C");
-  expect(claude.attributes.find((a) => a.name === "aria-hidden")?.value).toBe("true");
-  const series = (n: FakeNode) => Number(n.attributes.find((a) => a.name === "data-series")?.value);
-  expect(series(claude)).toBeGreaterThanOrEqual(1);
-  expect(series(claude)).toBeLessThanOrEqual(6);
-  expect(tile(m.root, "pluxy/codex").textContent).toBe("C");
-  await m.unmount();
-  const again = await world().mount(<ExtensionsPage />);
-  expect(series(tile(again.root, "pluxy/claude"))).toBe(series(claude));
+  const installed = tabNamed(m.root, "Installed2");
+  const add = tabNamed(m.root, "Add more2");
+  expect(isOn(installed)).toBe(true);
+  expect(isOn(add)).toBe(false);
+  expect(hasGroup(m.root, "ext-available")).toBe(false);
+
+  await press(add);
+  expect(isOn(tabNamed(m.root, "Add more2"))).toBe(true);
+  expect(place.replaced.at(-1)).toBe("#/extensions?view=add");
+  expect(rowIds(m.root)).toEqual(["pluxy/gemini", "acme/sunset-themes"]);
+  expect(hasGroup(m.root, "ext-installed")).toBe(false);
+  expect(heading(m.root, "ext-available")).toBe("Add more2");
+  expect(attribute(rowOf(m.root, "pluxy/gemini"), "data-state")).toBe("available");
+  expect(m.text()).toContain("Lists: official");
+
+  await press(tabNamed(m.root, "Installed2"));
+  expect(place.replaced.at(-1)).toBe("#/extensions");
+  expect(hasRow(m.root, "pluxy/claude")).toBe(true);
+  expect(hasRow(m.root, "pluxy/gemini")).toBe(false);
 });
 
-test("none of the old words are left on the page", async () => {
-  const w = world();
+test("a search shows installed extensions and ones to add together, whichever tab is open", async () => {
+  const w = world({
+    registries: [registry("official", [gemini, listed("acme/claude-notes", { title: "Claude notes" })])],
+  });
   const m = await w.mount(<ExtensionsPage />);
-  await open(m.root, "pluxy/claude");
-  const text = m.text();
-  for (const old of ["Digest", "Generation", "sandboxed", "Registry", "Disable", "Enable", "Not installed"]) {
-    expect(text).not.toContain(old);
+  expect(rowIds(m.root)).toEqual(["pluxy/claude", "pluxy/codex"]);
+  await type(search(m.root), "claude");
+  expect(rowIds(m.root)).toEqual(["pluxy/claude", "acme/claude-notes"]);
+  expect(heading(m.root, "ext-installed")).toBe("Installed1");
+  expect(heading(m.root, "ext-available")).toBe("Add more1");
+  expect(place.replaced.at(-1)).toBe("#/extensions?q=claude");
+  expect(isOn(tabNamed(m.root, "Installed2"))).toBe(true);
+
+  await type(search(m.root), "");
+  expect(rowIds(m.root)).toEqual(["pluxy/claude", "pluxy/codex"]);
+
+  await press(tabNamed(m.root, "Add more2"));
+  await type(search(m.root), "gemini google");
+  expect(rowIds(m.root)).toEqual(["pluxy/gemini"]);
+});
+
+test("the search matches an extension's ID, publisher, summary and kind", async () => {
+  const w = world({
+    registries: [
+      registry("official", [
+        gemini,
+        listed("acme/sunset-themes", { kinds: ["theme"], summary: "Warm colours." }),
+      ]),
+    ],
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  await press(tabNamed(m.root, "Add more2"));
+  const wanted: [string, string[]][] = [
+    ["acme", ["acme/sunset-themes"]],
+    ["warm", ["acme/sunset-themes"]],
+    ["themes", ["acme/sunset-themes"]],
+    ["ai service", ["pluxy/claude", "pluxy/codex", "pluxy/gemini"]],
+    ["pluxy/gem", ["pluxy/gemini"]],
+  ];
+  for (const [query, ids] of wanted) {
+    await type(search(m.root), query);
+    expect(rowIds(m.root), query).toEqual(ids);
   }
 });
 
-test("with nothing installed it says so, and the list on offer is still there", async () => {
-  const w = world({ packages: [] });
+test("kind chips filter by the kinds on offer, and Shows on by where an extension appears", async () => {
+  const w = world({
+    registries: [
+      registry("official", [
+        gemini,
+        listed("acme/sunset-themes", { title: "Sunset themes", kinds: ["theme"], slots: [] }),
+        listed("acme/home-clock", { title: "Home clock", kinds: ["piece"], slots: ["home.card"] }),
+        listed("acme/usage-bars", { title: "Usage bars", kinds: ["piece"], slots: ["usage.chart"] }),
+      ]),
+    ],
+  });
   const m = await w.mount(<ExtensionsPage />);
-  expect(m.text()).toContain("No extensions yet");
-  expect(m.text()).toContain("pluxy needs one for each provider you use.");
-  expect(m.text()).toContain("pluxy/gemini");
+  await press(tabNamed(m.root, "Add more4"));
+  const chips = withPart(m.root, "ext-chip");
+  expect(chips.map((c) => c.textContent)).toEqual(["All", "AI services", "Cards", "Themes"]);
+  const themes = all(chips[3] as FakeNode, "input")[0] as FakeNode;
+  await tick(themes, true);
+  expect(rowIds(m.root)).toEqual(["acme/sunset-themes"]);
+  expect(place.replaced.at(-1)).toBe("#/extensions?view=add&kind=themes");
+  await tick(all(withPart(m.root, "ext-chip")[0] as FakeNode, "input")[0] as FakeNode, true);
+  expect(rowIds(m.root)).toHaveLength(4);
+
+  const select = all(m.root, "select")[0] as FakeNode;
+  expect(all(select, "option").map((o) => o.textContent)).toEqual(["Anywhere", "Home", "Usage"]);
+  await choose(select, "home.card");
+  expect(rowIds(m.root)).toEqual(["acme/home-clock"]);
+  expect(place.replaced.at(-1)).toBe("#/extensions?view=add&slot=home.card");
+  await choose(select, "");
+  expect(rowIds(m.root)).toHaveLength(4);
 });
 
-test("while the lists load, the page says Loading and shows no empty text", async () => {
+test("an address with a place on it opens Add more filtered to that place", async () => {
+  const w = world({
+    hash: "#/extensions?slot=home.card",
+    registries: [
+      registry("official", [
+        listed("acme/home-clock", { title: "Home clock", kinds: ["piece"], slots: ["home.card"] }),
+        listed("acme/usage-bars", { title: "Usage bars", kinds: ["piece"], slots: ["usage.chart"] }),
+      ]),
+    ],
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(isOn(tabNamed(m.root, "Add more2"))).toBe(true);
+  expect(rowIds(m.root)).toEqual(["acme/home-clock"]);
+  expect(all(m.root, "select")[0]?.value).toBe("home.card");
+});
+
+test("the address of the list is read and written the same way", () => {
+  expect(listAddress("#/extensions")).toEqual({
+    view: "installed",
+    query: "",
+    group: undefined,
+    slot: undefined,
+  });
+  expect(listAddress("#/extensions?view=add&q=a%20b&kind=themes&slot=home.card")).toEqual({
+    view: "add",
+    query: "a b",
+    group: "themes",
+    slot: "home.card",
+  });
+  expect(listAddress("#/extensions?kind=nonsense").group).toBeUndefined();
+  expect(listAddress("#/extensions?slot=home.card").view).toBe("add");
+  expect(listAddress("#/extensions?slot=home.card&view=installed").view).toBe("installed");
+  const installedOnHome = { view: "installed", query: "", group: undefined, slot: "home.card" } as const;
+  expect(listAddress(listHash(installedOnHome))).toEqual(installedOnHome);
+  expect(listHash({ view: "installed", query: "" })).toBe("#/extensions");
+  expect(listHash({ view: "add", query: "a b", group: "themes", slot: "home.card" })).toBe(
+    "#/extensions?view=add&q=a+b&kind=themes&slot=home.card",
+  );
+  expect(entryHref("acme/sunset-themes")).toBe("#/extensions/acme/sunset-themes");
+});
+
+test("trust badges say who vouches: Comes with pluxy, Verified, Verified by a key, Unverified and Withdrawn", async () => {
+  const w = world({
+    hash: "#/extensions?view=add",
+    packages: [
+      pkg("acme/old", { title: "Old", revoked: "it leaked keys", enabled: false, state: "disabled" }),
+    ],
+    registries: [
+      registry("bundled", [listed("pluxy/own", { tier: "bundled" })], { bundled: true }),
+      registry("official", [listed("acme/official-made", { tier: "verified", signer: "pluxy" })], {
+        official: true,
+        signer: "pluxy",
+      }),
+      registry(
+        "partners",
+        [
+          listed("acme/partner-made", { tier: "verified", signer: "acme-co" }),
+          listed("acme/partner-unchecked"),
+        ],
+        { signer: "acme-co" },
+      ),
+      registry("loose", [listed("jo/loose")]),
+    ],
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  const badge = (id: string) => [
+    trustOf(m.root, id)?.textContent,
+    attribute(trustOf(m.root, id) as FakeNode, "data-tier"),
+  ];
+  expect(badge("pluxy/own")).toEqual(["Comes with pluxy", "bundled"]);
+  expect(badge("acme/official-made")).toEqual(["Verified", "verified"]);
+  expect(badge("acme/partner-made")).toEqual(["Verified by acme-co", "verified"]);
+  expect(badge("acme/partner-unchecked")).toEqual(["Unverified", "unverified"]);
+  expect(badge("jo/loose")).toEqual(["Unverified", "unverified"]);
+  await press(tabNamed(m.root, "Installed1"));
+  expect(badge("acme/old")).toEqual(["Withdrawn", "revoked"]);
+  expect(stateOf(m.root, "acme/old")).toBe("Withdrawn");
+});
+
+test("an extension with an update is in Updates with Update to X, and also still in Installed", async () => {
+  const w = world({
+    packages: [
+      pkg("pluxy/claude", { title: "Claude", kinds: ["provider"], tier: "bundled", update: "1.5.0" }),
+      pkg("pluxy/codex", { title: "Codex", kinds: ["provider"], tier: "bundled" }),
+    ],
+    registries: [],
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(heading(m.root, "ext-updates")).toBe("Updates1");
+  const updates = groupOf(m.root, "ext-updates");
+  expect(rowIds(updates)).toEqual(["pluxy/claude"]);
+  const update = buttonNamed(updates, "Update Claude to 1.5.0");
+  expect(update.textContent).toBe("Update to 1.5.0");
+  expect(rowIds(groupOf(m.root, "ext-installed"))).toEqual(["pluxy/claude", "pluxy/codex"]);
+  expect(hasButton(groupOf(m.root, "ext-installed"), "Update Claude to 1.5.0")).toBe(false);
+  expect(stateOf(groupOf(m.root, "ext-installed") as FakeNode, "pluxy/claude")).toBe("On");
+
+  await press(update);
+  expect(w.sent("POST", "/packages/pluxy/claude/update")).toEqual([
+    { method: "POST", path: "/packages/pluxy/claude/update", body: undefined },
+  ]);
+  expect(hasGroup(m.root, "ext-updates")).toBe(false);
+  expect(w.toasts.list[0]).toMatchObject({
+    kind: "undo",
+    title: "Claude is updated to 1.5.0",
+    body: "Undo goes back to 1.4.0.",
+  });
+  expect(w.changed()).toBeGreaterThan(0);
+});
+
+test("Check now asks core to look for updates and says when it last did; a failed check says why", async () => {
+  const w = world({
+    registries: [],
+    fail: (c) =>
+      c.path === "/packages/updates/check" && w.sent("POST", "/packages/updates/check").length > 1
+        ? { status: 502, error: { code: "unreachable", message: "the list did not answer" } }
+        : undefined,
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(m.text()).toContain("Not checked for updates yet");
+  await press(buttonNamed(m.root, "Check now"));
+  expect(w.sent("POST", "/packages/updates/check")).toHaveLength(1);
+  expect(m.text()).toContain("Checked for updates");
+  expect(m.text()).not.toContain("Not checked for updates yet");
+  await press(buttonNamed(m.root, "Check now"));
+  expect(m.text()).toContain("Could not check for updates: the list did not answer");
+});
+
+test("Try installs for one run and opens the extension's page; Install installs and says so", async () => {
+  const w = world({
+    registries: [registry("official", [gemini, listed("acme/sunset-themes", { title: "Sunset themes" })])],
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  await press(tabNamed(m.root, "Add more2"));
+  await press(buttonNamed(m.root, "Try Sunset themes"));
+  expect(posts(w)[0]?.body).toEqual({
+    source: { kind: "registry", id: "acme/sunset-themes", registry: "official" },
+    enable: true,
+    version: "2.0.0",
+    trial: true,
+  });
+  expect(place.hash).toBe("#/extensions/acme/sunset-themes");
+  expect(w.toasts.list).toHaveLength(0);
+
+  await press(buttonNamed(m.root, "Install Gemini"));
+  expect(posts(w)[1]?.body).toEqual({
+    source: { kind: "registry", id: "pluxy/gemini", registry: "official" },
+    enable: true,
+    version: "2.0.0",
+  });
+  expect(place.hash).toBe("#/extensions/acme/sunset-themes");
+  expect(w.toasts.list[0]).toMatchObject({ title: "Gemini is installed" });
+});
+
+test("Install says it is working meanwhile, then the extension is listed as installed", async () => {
   let release: () => void = () => {};
-  const held = new Promise<void>((resolve) => {
+  const hold = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const host: Host = {
-    call: async <T,>() => {
-      await held;
-      return { status: 200, body: { packages: [], registries: [] } } as Reply<T>;
-    },
-    signedIn: () => true,
-    signIn: async () => undefined,
-    signOut: () => {},
-    prefs: { get: () => null, set: () => {} },
-    features: new Set<Feature>(),
-  };
-  const kit = { host, api: api(host), unauthorized() {}, extensionsChanged() {} } as Kit;
-  const m = await mountIn(
-    <KitContext.Provider value={kit}>
-      <ExtensionsPage />
-    </KitContext.Provider>,
-  );
-  unmounts.push(m.unmount);
-  expect(m.text()).toContain("Loading extensions…");
-  expect(m.text()).toContain("Loading what is on offer…");
-  expect(m.text()).not.toContain("No extensions yet");
-  expect(m.text()).not.toContain("no list to install");
+  const w = world({ hold, hash: "#/extensions?view=add", registries: [registry("official", [gemini])] });
+  const m = await w.mount(<ExtensionsPage />);
+  const install = buttonNamed(m.root, "Install Gemini");
+  await press(install);
+  expect(attribute(buttonNamed(m.root, "Install Gemini"), "aria-busy")).toBe("true");
+  expect(buttonNamed(m.root, "Try Gemini").disabled).toBe(true);
   release();
   await settle();
-  expect(m.text()).not.toContain("Loading extensions…");
+  expect(hasRow(m.root, "pluxy/gemini")).toBe(false);
+  expect(m.text()).toContain("Every extension on offer is installed.");
+  await press(tabNamed(m.root, "Installed3"));
+  expect(stateOf(m.root, "pluxy/gemini")).toBe("On");
+});
+
+test("a refused Install says why under its row, and can be pressed again", async () => {
+  const w = world({
+    hash: "#/extensions?view=add",
+    registries: [registry("official", [gemini])],
+    fail: (c) =>
+      c.method === "POST" && c.path === "/packages"
+        ? { status: 400, error: { code: "bad_request", message: "checksum does not match" } }
+        : undefined,
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  await press(buttonNamed(m.root, "Install Gemini"));
+  const alert = all(rowOf(m.root, "pluxy/gemini"), "p").find((p) => attribute(p, "role") === "alert");
+  expect(alert?.textContent).toBe("Could not install Gemini: checksum does not match");
+  await press(buttonNamed(m.root, "Install Gemini"));
+  expect(posts(w)).toHaveLength(2);
+});
+
+test("an unverified extension asks first: nothing is sent past the gate until Install anyway, and the retry carries the gate's version and checksum", async () => {
+  const w = world({
+    hash: "#/extensions?view=add",
+    registries: [registry("community", [listed("jo/low-quota-ping", { title: "Low quota ping" })])],
+    gate: (a) =>
+      a.kind === "install"
+        ? gate("jo/low-quota-ping", { version: "2.0.1", source: a.body.source })
+        : undefined,
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  await press(buttonNamed(m.root, "Install Low quota ping"));
+  const asked = dialogText(m.root);
+  expect(asked).toContain("Install Low quota ping?");
+  expect(asked).toContain("by jo · version 2.0.1 · from the community list");
+  expect(asked).toContain("Tells you when an account is running low.");
+  expect(asked).toContain("No one pluxy trusts has checked this extension.");
+  expect(asked).toContain("Runs as a program on this computer, as you.");
+  expect(asked).toContain("Hears what happens in pluxy");
+  expect(asked).toContain("Sees your accounts' names and e-mail addresses.");
+  expect(asked).toContain("Can show you notifications.");
+  expect(posts(w)).toHaveLength(1);
+  expect(posts(w)[0]?.body).not.toHaveProperty("allow_unverified");
+  expect(posts(w)[0]?.body).not.toHaveProperty("expect_sha256");
+  expect(w.packages.some((p) => p.id === "jo/low-quota-ping")).toBe(false);
+
+  await press(buttonNamed(m.root, "Cancel"));
+  expect(dialogText(m.root)).toBe("");
+  expect(posts(w)).toHaveLength(1);
+  expect(w.packages.some((p) => p.id === "jo/low-quota-ping")).toBe(false);
+
+  await press(buttonNamed(m.root, "Install Low quota ping"));
+  expect(posts(w)).toHaveLength(2);
+  await press(buttonNamed(m.root, "Install anyway"));
+  expect(posts(w)).toHaveLength(3);
+  expect(posts(w)[2]?.body).toEqual({
+    source: { kind: "registry", id: "jo/low-quota-ping", registry: "community" },
+    enable: true,
+    version: "2.0.1",
+    allow_unverified: true,
+    expect_sha256: SHA,
+  });
+  expect(w.packages.find((p) => p.id === "jo/low-quota-ping")?.version).toBe("2.0.1");
+  expect(dialogText(m.root)).toBe("");
+  expect(w.toasts.list[0]).toMatchObject({ title: "Low quota ping is installed" });
+});
+
+test("Try on an unverified extension asks with Try anyway, and then opens its page", async () => {
+  const w = world({
+    hash: "#/extensions?view=add",
+    registries: [registry("community", [listed("jo/low-quota-ping", { title: "Low quota ping" })])],
+    gate: (a) => (a.kind === "install" ? gate("jo/low-quota-ping", { source: a.body.source }) : undefined),
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  await press(buttonNamed(m.root, "Try Low quota ping"));
+  expect(dialogText(m.root)).toContain("Try Low quota ping?");
+  expect(dialogText(m.root)).toContain("It runs until pluxy restarts, then it is gone unless you keep it.");
+  expect(place.hash).not.toBe("#/extensions/jo/low-quota-ping");
+  await press(buttonNamed(m.root, "Try anyway"));
+  expect(posts(w)[1]?.body).toMatchObject({ trial: true, allow_unverified: true, expect_sha256: SHA });
+  expect(place.hash).toBe("#/extensions/jo/low-quota-ping");
+});
+
+test("an update that needs consent asks with Update anyway and retries with the checksum", async () => {
+  const w = world({
+    packages: [pkg("jo/low-quota-ping", { title: "Low quota ping", update: "1.5.0", tier: "unverified" })],
+    registries: [],
+    gate: (a) => (a.kind === "update" ? gate(a.id, { version: "1.5.0" }) : undefined),
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  await press(buttonNamed(groupOf(m.root, "ext-updates"), "Update Low quota ping to 1.5.0"));
+  expect(dialogText(m.root)).toContain("Update Low quota ping to 1.5.0?");
+  expect(w.sent("POST", "/packages/jo/low-quota-ping/update")).toHaveLength(1);
+  expect(w.sent("POST", "/packages/jo/low-quota-ping/update")[0]?.body).toBeUndefined();
+  await press(buttonNamed(m.root, "Update anyway"));
+  const sent = w.sent("POST", "/packages/jo/low-quota-ping/update");
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.body).toEqual({ allow_unverified: true, expect_sha256: SHA });
+  expect(w.packages[0]?.version).toBe("1.5.0");
+});
+
+test("lists that cannot be read say so with Try again, and are not taken for no lists", async () => {
+  let refuse = true;
+  const w = world({
+    hash: "#/extensions?view=add",
+    registries: [registry("community", [listed("jo/low-quota-ping", { title: "Low quota ping" })])],
+    fail: (c) =>
+      refuse && c.method === "GET" && c.path === "/registries"
+        ? { status: 500, error: { code: "internal", message: "core failed" } }
+        : undefined,
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(m.text()).toContain("Could not read the extension lists: core failed");
+  expect(m.text()).not.toContain("pluxy reads no extension lists");
+  refuse = false;
+  await press(buttonNamed(m.root, "Try again"));
+  expect(m.text()).not.toContain("Could not read the extension lists");
+  expect(hasButton(m.root, "Install Low quota ping")).toBe(true);
+});
+
+test("a retry core refuses keeps the question open and says why inside it", async () => {
+  const w = world({
+    hash: "#/extensions?view=add",
+    registries: [registry("community", [listed("jo/low-quota-ping", { title: "Low quota ping" })])],
+    gate: (a) => (a.kind === "install" ? gate("jo/low-quota-ping", { source: a.body.source }) : undefined),
+    fail: (c) =>
+      c.method === "POST" && (c.body as { allow_unverified?: boolean })?.allow_unverified
+        ? { status: 400, error: { code: "bad_request", message: "the file changed since you were asked" } }
+        : undefined,
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  await press(buttonNamed(m.root, "Install Low quota ping"));
+  await press(buttonNamed(m.root, "Install anyway"));
+  expect(dialogText(m.root)).toContain("Install Low quota ping?");
+  expect(dialogText(m.root)).toContain("Could not finish: the file changed since you were asked");
+  expect(w.packages.some((p) => p.id === "jo/low-quota-ping")).toBe(false);
+});
+
+test("an extension with no version for this computer says so and offers no Try or Install", async () => {
+  const w = world({
+    hash: "#/extensions?view=add",
+    registries: [
+      registry("official", [
+        listed("acme/arm-only", {
+          title: "Arm only",
+          releases: [
+            {
+              version: "1.0.0",
+              protocol: [0],
+              platforms: ["linux/arm64"],
+              runs_here: false,
+              why_not: "built for arm64",
+            },
+          ],
+        }),
+      ]),
+    ],
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(rowOf(m.root, "acme/arm-only").textContent).toContain("Not for this computer");
+  expect(hasButton(m.root, "Try Arm only")).toBe(false);
+  expect(hasButton(m.root, "Install Arm only")).toBe(false);
+});
+
+test("with nothing installed it says so, and the tab for more still has what is on offer", async () => {
+  const w = world({ packages: [], registries: [registry("official", [gemini])] });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(m.text()).toContain("Nothing installed yet");
+  expect(m.text()).toContain("Pick one below, or add one from a link or a file.");
+  expect(m.text()).not.toContain("Reading extensions…");
+  expect(tabNamed(m.root, "Installed0")).toBeDefined();
+  await press(tabNamed(m.root, "Add more1"));
+  expect(hasRow(m.root, "pluxy/gemini")).toBe(true);
+});
+
+test("with no extension list it says so and points at adding one by hand", async () => {
+  const w = world({ hash: "#/extensions?view=add", registries: [] });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(m.text()).toContain("pluxy reads no extension lists");
+  expect(m.text()).toContain("You can still add an extension from a link, a folder or a file.");
+  expect(m.text()).not.toContain("Every extension on offer is installed.");
+  expect(m.text()).not.toContain("Lists:");
+  const installed = await world({ registries: [] }).mount(<ExtensionsPage />);
+  expect(installed.text()).not.toContain("pluxy reads no extension lists");
+});
+
+test("a search that finds nothing says so and Clear search brings the list back", async () => {
+  const w = world({ registries: [registry("official", [gemini])] });
+  const m = await w.mount(<ExtensionsPage />);
+  await type(search(m.root), "zzz");
+  expect(m.text()).toContain('No extension matches "zzz".');
+  expect(rowIds(m.root)).toEqual([]);
+  await press(buttonNamed(m.root, "Clear search"));
+  expect(search(m.root).value).toBe("");
+  expect(rowIds(m.root)).toEqual(["pluxy/claude", "pluxy/codex"]);
+  expect(place.hash).toBe("#/extensions");
+});
+
+test("a kind with nothing in it says so and Show all brings the rest back", async () => {
+  const w = world({
+    hash: "#/extensions?view=add&kind=themes",
+    registries: [registry("official", [gemini, listed("acme/home-clock", { kinds: ["piece"] })])],
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(m.text()).toContain("No extension of this kind yet.");
+  await press(buttonNamed(m.root, "Show all"));
+  expect(rowIds(m.root)).toHaveLength(2);
+});
+
+test("a list that failed is named, and does not claim everything is installed", async () => {
+  const w = world({
+    hash: "#/extensions?view=add",
+    registries: [registry("mirror", [], { error: "timed out" })],
+    packages: [pkg("pluxy/claude")],
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(m.text()).toContain("Could not read the list mirror: timed out");
+  expect(m.text()).not.toContain("Every extension on offer is installed.");
+  expect(m.text()).not.toContain("pluxy reads no extension lists");
+});
+
+test("another list can still offer extensions when one fails", async () => {
+  const w = world({
+    hash: "#/extensions?view=add",
+    registries: [registry("mirror", [], { error: "timed out" }), registry("official", [gemini])],
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(m.text()).toContain("Could not read the list mirror: timed out");
+  expect(hasButton(m.root, "Install Gemini")).toBe(true);
+});
+
+test("while the lists load, the page says so and shows no empty text", async () => {
+  let release: () => void = () => {};
+  const holdReads = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const w = world({ holdReads });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(m.text()).toContain("Reading extensions…");
+  expect(m.text()).not.toContain("Nothing installed yet");
+  expect(m.text()).not.toContain("Could not read");
+  release();
+  await settle();
+  expect(m.text()).not.toContain("Reading extensions…");
+  expect(rowIds(m.root)).toEqual(["pluxy/claude", "pluxy/codex"]);
 });
 
 test("a list that cannot be read says so and offers Try again, instead of looking empty", async () => {
+  let broken = true;
   const w = world({
     fail: (c) =>
-      c.path === "/packages" ? { status: 500, error: { code: "internal", message: "disk gone" } } : undefined,
+      broken && c.path === "/packages"
+        ? { status: 500, error: { code: "internal", message: "disk gone" } }
+        : undefined,
   });
   const m = await w.mount(<ExtensionsPage />);
   expect(m.text()).toContain("Could not read the installed extensions");
-  expect(m.text()).not.toContain("No extensions yet");
-  expect(hasButton(m.root, "Try again")).toBe(true);
+  expect(m.text()).toContain("disk gone");
+  expect(m.text()).not.toContain("Nothing installed yet");
+  expect(rowIds(m.root)).toEqual([]);
+  broken = false;
+  await press(buttonNamed(m.root, "Try again"));
+  expect(rowIds(m.root)).toEqual(["pluxy/claude", "pluxy/codex"]);
 });
 
 test("safe mode is said once, as a warning", async () => {
@@ -344,402 +611,135 @@ test("safe mode is said once, as a warning", async () => {
   const text =
     "pluxy was started in safe mode, so no extension runs. Start pluxy again normally to leave it.";
   expect(m.text().split(text)).toHaveLength(2);
-  const notice = withClass(m.root, "notice").find((n) => n.textContent === text);
+  const notice = all(m.root, "p").find((n) => n.textContent === text);
   expect(notice && attribute(notice, "data-tone")).toBe("warn");
 
-  const normal = world();
-  const n = await normal.mount(<ExtensionsPage />);
-  expect(n.text()).not.toContain("safe mode");
+  const normal = await world().mount(<ExtensionsPage />);
+  expect(normal.text()).not.toContain("safe mode");
 });
 
 test("an extension that is starting is read again until it runs, and nothing is polled otherwise", async () => {
   jest.useFakeTimers();
-  const advance = async (ms: number) => {
-    await act(async () => {
-      jest.advanceTimersByTime(ms);
-    });
-    await settle();
-  };
-  const reads = (w: { calls: Call[] }) => calls(w, "GET", "/packages").length;
-  const w = world({ packages: [pkg("pluxy/claude", { state: "starting" })] });
+  const reads = (w: ReturnType<typeof world>) =>
+    w.sent("GET", "/packages").filter((c) => c.path === "/packages").length;
+  const w = world({
+    packages: [pkg("pluxy/claude", { title: "Claude", state: "starting" })],
+    registries: [],
+  });
   const m = await w.mount(<ExtensionsPage />);
-  expect(rowOf(m.root, "pluxy/claude").textContent).toContain("Starting");
+  expect(stateOf(m.root, "pluxy/claude")).toBe("Starting");
   const first = reads(w);
   (w.packages[0] as Package).state = "active";
-  await advance(2_000);
+  await w.advance(5_000);
   expect(reads(w)).toBeGreaterThan(first);
-  expect(rowOf(m.root, "pluxy/claude").textContent).toContain("Running");
+  expect(stateOf(m.root, "pluxy/claude")).toBe("On");
   const settled = reads(w);
-  await advance(30_000);
+  await w.advance(60_000);
   expect(reads(w)).toBe(settled);
 });
 
 test("with an event stream, a package change reads the list again, and a starting extension is not polled", async () => {
   jest.useFakeTimers();
   const stream: Stream = {};
-  const w = world({ stream, packages: [pkg("pluxy/claude", { state: "starting" })] });
-  const m = await w.mount(<ExtensionsPage />);
-  const emit = async (event: Omit<CoreEvent, "id" | "at">) => {
-    await act(async () => {
-      stream.on?.({ id: 1, at: "2026-12-01T10:00:00Z", ...event });
-    });
-    await settle();
-  };
-  await emit({ type: "ready" });
-  const reads = () => calls(w, "GET", "/packages").length;
-  const statuses = () => calls(w, "GET", "/status").length;
-  const before = { packages: reads(), statuses: statuses() };
-  await act(async () => {
-    jest.advanceTimersByTime(30_000);
+  const w = world({
+    stream,
+    packages: [pkg("pluxy/claude", { title: "Claude", state: "starting" })],
+    registries: [],
   });
-  await settle();
+  const m = await w.mount(<ExtensionsPage />);
+  await w.emit({ type: "ready" });
+  const reads = () => w.sent("GET", "/packages").filter((c) => c.path === "/packages").length;
+  const checks = () => w.sent("GET", "/packages/updates").length;
+  const before = { packages: reads(), updates: checks() };
+  await w.advance(60_000);
   expect(reads()).toBe(before.packages);
 
-  w.packages.push(pkg("acme/sunset", { state: "active" }));
-  await emit({
+  w.packages.push(pkg("acme/sunset", { title: "Sunset", state: "active" }));
+  await w.emit({
     type: "package.changed",
     data: { id: "acme/sunset", old_state: "not_installed", state: "active" },
   });
   expect(reads()).toBe(before.packages + 1);
-  expect(statuses()).toBe(before.statuses + 1);
-  expect(rowOf(m.root, "acme/sunset").textContent).toContain("Running");
+  expect(checks()).toBe(before.updates + 1);
+  expect(stateOf(m.root, "acme/sunset")).toBe("On");
 
   const p = w.packages[1] as Package;
   p.enabled = false;
   p.state = "disabled";
-  await emit({
+  await w.emit({
     type: "package.changed",
     data: { id: "acme/sunset", old_state: "active", state: "disabled" },
   });
-  expect(rowOf(m.root, "acme/sunset").textContent).toContain("Turned off");
+  expect(stateOf(m.root, "acme/sunset")).toBe("Turned off");
 
   w.packages.splice(1, 1);
-  await emit({
+  await w.emit({
     type: "package.changed",
     data: { id: "acme/sunset", old_state: "disabled", state: "not_installed" },
   });
-  expect(m.root.textContent).not.toContain("acme/sunset");
+  expect(hasRow(m.root, "acme/sunset")).toBe(false);
 
   const afterRemoval = reads();
-  await emit({ type: "ready" });
+  await w.emit({ type: "ready" });
   expect(reads()).toBe(afterRemoval + 1);
-  await emit({ type: "package.changed", lost: 3, data: { id: "x", old_state: "a", state: "b" } });
+  await w.emit({ type: "package.changed", lost: 3, data: { id: "x", old_state: "a", state: "b" } });
   expect(reads()).toBe(afterRemoval + 2);
-});
-
-test("a row opens its facts, with the running copy's requests from active_requests", async () => {
-  const w = world();
-  const m = await w.mount(<ExtensionsPage />);
-  expect(m.text()).not.toContain("Checksum");
-  await open(m.root, "pluxy/claude");
-  const facts = m.text();
-  for (const label of [
-    "State",
-    "Version",
-    "Installed from",
-    "Installed",
-    "Checksum",
-    "Process ID",
-    "Requests now",
-    "Restarts",
-  ]) {
-    expect(facts).toContain(label);
-  }
-  expect(facts).toContain("official");
-  expect(facts).toContain("0123456789abcdef");
-  expect(facts).not.toContain("0123456789abcdef0");
-  const requests = descend(m.root).find((n) => n.localName === "div" && n.textContent === "Requests now3");
-  expect(requests).toBeDefined();
-  expect(facts).toContain(
-    "Extensions run as separate programs with your user's permissions. Install only ones you trust.",
-  );
-  expect(facts).not.toContain("Why it stopped");
-  expect(facts).not.toContain("Finishing requests on the version before");
-});
-
-test("a copy still finishing requests is labelled, and an error shows why it stopped", async () => {
-  const w = world({
-    packages: [pkg("pluxy/claude", { state: "crashed", error: "exit status 2" })],
-    copies: [
-      copy("pluxy/claude", {
-        generation: 1,
-        current: false,
-        active_requests: 1,
-        last_error: "old copy broke",
-      }),
-      copy("pluxy/claude", { generation: 2, current: true, pid: 5151 }),
-    ],
-  });
-  const m = await w.mount(<ExtensionsPage />);
-  await open(m.root, "pluxy/claude");
-  expect(m.text()).toContain("Why it stopped");
-  expect(m.text()).toContain("exit status 2");
-  expect(m.text().split("Finishing requests on the version before")).toHaveLength(2);
-  expect(m.text().indexOf("5151")).toBeLessThan(m.text().indexOf("Finishing requests on the version before"));
-  expect(m.text()).toContain("old copy broke");
-});
-
-test("Turn off says what it does to the accounts, sends one call, and the row then reads Turned off", async () => {
-  const w = world();
-  const m = await w.mount(<ExtensionsPage />);
-  await open(m.root, "pluxy/claude");
-  expect(m.text()).toContain("Its accounts stop taking requests until you turn it on again.");
-  const turnOff = buttonIn(m.root, "Turn off");
-  expect(attribute(turnOff, "data-variant")).toBe("quiet");
-  await press(turnOff);
-  expect(calls(w, "POST", "/packages/pluxy/claude/disable")).toHaveLength(1);
-  expect(w.changed()).toBeGreaterThan(0);
-  expect(rowOf(m.root, "pluxy/claude").textContent).toContain("Turned off");
-  const turnOn = buttonIn(m.root, "Turn on");
-  expect(attribute(turnOn, "data-variant")).toBe("primary");
-  expect(m.text()).not.toContain("Its accounts stop taking requests");
-  await press(turnOn);
-  expect(calls(w, "POST", "/packages/pluxy/claude/enable")).toHaveLength(1);
-  expect(rowOf(m.root, "pluxy/claude").textContent).toContain("Running");
-});
-
-test("a refused Turn off shows its reason under its button, and can be pressed again", async () => {
-  let refuse = true;
-  const w = world({
-    fail: (c) =>
-      refuse && c.path.endsWith("/disable")
-        ? { status: 500, error: { code: "internal", message: "could not stop it" } }
-        : undefined,
-  });
-  const m = await w.mount(<ExtensionsPage />);
-  await open(m.root, "pluxy/claude");
-  await press(buttonIn(m.root, "Turn off"));
-  const action = withClass(m.root, "ext-action")[0] as FakeNode;
-  expect(action.textContent).toContain("could not stop it");
-  const second = withClass(m.root, "ext-action")[1] as FakeNode;
-  expect(second.textContent).not.toContain("could not stop it");
-  refuse = false;
-  await press(buttonIn(m.root, "Turn off"));
-  expect(calls(w, "POST", "/packages/pluxy/claude/disable")).toHaveLength(2);
-  expect(rowOf(m.root, "pluxy/claude").textContent).toContain("Turned off");
-});
-
-test("Remove asks first, says what stays, and removes only on Yes, remove", async () => {
-  const w = world();
-  const m = await w.mount(<ExtensionsPage />);
-  await open(m.root, "pluxy/claude");
-  expect(m.text()).toContain(
-    "Removes the program. Its accounts stay and work again if you install it again.",
-  );
-  await press(buttonIn(m.root, "Remove"));
-  expect(calls(w, "DELETE", "/packages")).toHaveLength(0);
-  expect(hasButton(m.root, "Cancel")).toBe(true);
-  await press(buttonIn(m.root, "Cancel"));
-  expect(calls(w, "DELETE", "/packages")).toHaveLength(0);
-  await press(buttonIn(m.root, "Remove"));
-  await press(buttonIn(m.root, "Yes, remove"));
-  expect(calls(w, "DELETE", "/packages/pluxy/claude")).toHaveLength(1);
-  expect(w.changed()).toBeGreaterThan(0);
-  expect(
-    withClass(m.root, "ext-row").some(
-      (r) => r.textContent.includes("pluxy/claude") && r.localName === "button",
-    ),
-  ).toBe(false);
-  expect(m.text()).not.toContain("Checksum");
-});
-
-test("a refused Remove shows its reason under Remove", async () => {
-  const w = world({
-    fail: (c) =>
-      c.method === "DELETE"
-        ? { status: 409, error: { code: "conflict", message: "still in use" } }
-        : undefined,
-  });
-  const m = await w.mount(<ExtensionsPage />);
-  await open(m.root, "pluxy/claude");
-  await press(buttonIn(m.root, "Remove"));
-  await press(buttonIn(m.root, "Yes, remove"));
-  const action = withClass(m.root, "ext-action")[1] as FakeNode;
-  expect(action.textContent).toContain("still in use");
-  expect(hasButton(action, "Remove")).toBe(true);
-});
-
-test("Install sends the extension and its list, says Installing… meanwhile, and then lists it as installed", async () => {
-  let release: () => void = () => {};
-  const hold = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const w = world({ hold });
-  const m = await w.mount(<ExtensionsPage />);
-  expect(m.text()).toContain("Gemini");
-  const install = buttonIn(m.root, "Install");
-  await press(install);
-  expect(hasButton(m.root, "Installing…")).toBe(true);
-  release();
-  await settle();
-  expect(calls(w, "POST", "/packages")).toEqual([
-    { method: "POST", path: "/packages", body: { id: "pluxy/gemini", registry: "official", enable: true } },
-  ]);
-  expect(rowOf(m.root, "pluxy/gemini")).toBeDefined();
-  expect(hasButton(m.root, "Install")).toBe(false);
-  expect(m.text()).toContain("Every extension on offer is installed.");
-});
-
-test("a refused Install says why under its row, and can be pressed again", async () => {
-  const w = world({
-    fail: (c) =>
-      c.method === "POST" && c.path === "/packages"
-        ? { status: 400, error: { code: "bad_request", message: "checksum does not match" } }
-        : undefined,
-  });
-  const m = await w.mount(<ExtensionsPage />);
-  await press(buttonIn(m.root, "Install"));
-  expect(withClass(m.root, "ext-offer")[0]?.textContent).toContain("checksum does not match");
-  await press(buttonIn(m.root, "Install"));
-  expect(calls(w, "POST", "/packages")).toHaveLength(2);
-});
-
-test("with no list to install from, it says why and leads to the settings file", async () => {
-  const w = world({ registries: [] });
-  const m = await w.mount(<ExtensionsPage />);
-  expect(m.text()).toContain("This pluxy has no list to install extensions from.");
-  expect(m.text()).toContain("A pluxy built from source has none until one is added to its settings file.");
-  const link = all(m.root, "a").find((a) => a.textContent === "Open the settings file");
-  expect(link && attribute(link, "href")).toBe("#/config/source");
-  expect(m.text()).not.toContain("Every extension on offer");
-  expect(m.text()).not.toContain("core's config");
-});
-
-test("a list that failed is named, and does not claim everything is installed", async () => {
-  const w = world({
-    registries: [registry("mirror", [], "timed out")],
-    packages: [pkg("pluxy/claude")],
-  });
-  const m = await w.mount(<ExtensionsPage />);
-  expect(m.text()).toContain("Could not read the list mirror: timed out");
-  expect(m.text()).not.toContain("Every extension on offer is installed.");
-  expect(m.text()).not.toContain("no list to install");
-});
-
-test("another list can still offer extensions when one fails", async () => {
-  const w = world({
-    registries: [registry("mirror", [], "timed out"), registry("official", ["pluxy/gemini"])],
-  });
-  const m = await w.mount(<ExtensionsPage />);
-  expect(m.text()).toContain("Could not read the list mirror: timed out");
-  expect(hasButton(m.root, "Install")).toBe(true);
-});
-
-test("settings are rows with their own Save; a secret never prefills, and Clear sends the clear", async () => {
-  const w = world();
-  const m = await w.mount(<ExtensionsPage />);
-  await open(m.root, "pluxy/claude");
-  const form = all(m.root, "form").find((f) => attribute(f, "aria-label") === "Settings of pluxy/claude");
-  expect(form).toBeDefined();
-  expect(descend(form as FakeNode).filter((n) => attribute(n, "data-part") === "setting-row")).toHaveLength(
-    3,
-  );
-  expect(form?.textContent).toContain("Said first.");
-  expect(form?.textContent).toContain("A value is set.");
-
-  const token = labelled(form as FakeNode, "input", "Export token");
-  expect(attribute(token, "type")).toBe("password");
-  expect(token.value ?? "").toBe("");
-  expect(labelled(form as FakeNode, "input", "Greeting").value).toBe("hi");
-
-  await act(async () => {
-    (form as FakeNode).dispatchEvent(new Event("submit"));
-  });
-  await settle();
-  expect(calls(w, "PATCH", "/extensions/pluxy/claude/config").at(-1)?.body).toEqual({ values: {} });
-
-  await type(token, "fresh-token");
-  await act(async () => {
-    (form as FakeNode).dispatchEvent(new Event("submit"));
-  });
-  await settle();
-  expect(calls(w, "PATCH", "/extensions/pluxy/claude/config").at(-1)?.body).toEqual({
-    values: { token: "fresh-token" },
-  });
-  const clear = all(form as FakeNode, "input").find(
-    (i) => attribute(i, "type") === "checkbox" && i.parentNode?.textContent === "Clear Export token",
-  );
-  expect(clear).toBeDefined();
-  (clear as FakeNode).checked = true;
-  await act(async () => {
-    (clear as FakeNode).dispatchEvent(new Event("change"));
-  });
-  await act(async () => {
-    (form as FakeNode).dispatchEvent(new Event("submit"));
-  });
-  await settle();
-  expect(calls(w, "PATCH", "/extensions/pluxy/claude/config").at(-1)?.body).toEqual({
-    values: { token: null },
-  });
-});
-
-test("a turned-off extension shows no settings, and one without settings shows no form", async () => {
-  const w = world();
-  const m = await w.mount(<ExtensionsPage />);
-  await open(m.root, "pluxy/codex");
-  expect(all(m.root, "form")).toHaveLength(0);
-  expect(calls(w, "GET", "/extensions/pluxy/codex/config")).toHaveLength(0);
-
-  const none = world({ settings: "none" });
-  const n = await none.mount(<ExtensionsPage />);
-  await open(n.root, "pluxy/claude");
-  expect(all(n.root, "form")).toHaveLength(0);
-  expect(n.text()).not.toContain("Settings");
 });
 
 async function startingWithStream() {
   jest.useFakeTimers();
   const stream: Stream = {};
-  const w = world({ stream, packages: [pkg("pluxy/claude", { state: "starting" })] });
+  const w = world({
+    stream,
+    packages: [pkg("pluxy/claude", { title: "Claude", state: "starting" })],
+    registries: [],
+  });
   const m = await w.mount(<ExtensionsPage />);
-  const advance = async (ms: number) => {
-    await act(async () => {
-      jest.advanceTimersByTime(ms);
-    });
-    await settle();
-  };
-  const emit = async (event: Omit<CoreEvent, "id" | "at">) => {
-    await act(async () => {
-      stream.on?.({ id: 1, at: "2026-12-01T10:00:00Z", ...event });
-    });
-    await settle();
-  };
-  const end = async (why?: string) => {
-    await act(async () => {
-      stream.ended?.(why);
-    });
-    await settle();
-  };
-  const reads = () => calls(w, "GET", "/packages").length;
-  return { w, m, advance, emit, end, reads };
+  const reads = () => w.sent("GET", "/packages").filter((c) => c.path === "/packages").length;
+  return { w, m, reads };
 }
 
 test("a host with events whose stream is refused as unsupported still reads a starting extension again", async () => {
-  const { w, m, advance, end, reads } = await startingWithStream();
-  await end("unsupported");
+  const { w, m, reads } = await startingWithStream();
+  await w.end("unsupported");
   (w.packages[0] as Package).state = "active";
   const before = reads();
-  await advance(2_000);
+  await w.advance(5_000);
   expect(reads()).toBeGreaterThan(before);
-  expect(rowOf(m.root, "pluxy/claude").textContent).toContain("Running");
+  expect(stateOf(m.root, "pluxy/claude")).toBe("On");
 });
 
 test("a stream that ends and is not live again is polled meanwhile, and polling stops at the next ready", async () => {
-  const { advance, emit, end, reads } = await startingWithStream();
-  await emit({ type: "ready" });
+  const { w, reads } = await startingWithStream();
+  await w.emit({ type: "ready" });
   const live = reads();
-  await advance(10_000);
+  await w.advance(30_000);
   expect(reads()).toBe(live);
 
-  await end("status 502");
+  await w.end("status 502");
   const ended = reads();
-  await advance(1_400);
+  await w.advance(4_000);
   expect(reads()).toBe(ended);
-  await advance(200);
+  await w.advance(1_500);
   expect(reads()).toBeGreaterThan(ended);
 
-  await emit({ type: "ready" });
+  await w.emit({ type: "ready" });
   const again = reads();
-  await advance(10_000);
+  await w.advance(30_000);
   expect(reads()).toBe(again);
+});
+
+test("Add from a link, folder or file opens the dialog, and what it adds opens that extension's page", async () => {
+  const w = world({ registries: [] });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(dialogText(m.root)).toBe("");
+  await press(buttonNamed(m.root, "Add from a link, folder or file"));
+  expect(dialogText(m.root)).toContain("Add an extension");
+  await tick(segment(m.root, "Folder"), true);
+  const path = all(m.root, "input").find((i) => attribute(i, "placeholder") === "/home/you/my-extension");
+  await type(path as FakeNode, "/home/you/notes");
+  await press(buttonNamed(withPart(m.root, "dialog")[0] as FakeNode, "Install"));
+  expect(posts(w)[0]?.body).toEqual({ source: { kind: "folder", path: "/home/you/notes" }, enable: true });
+  expect(place.hash).toBe("#/extensions/acme/folder-added");
+  expect(dialogText(m.root)).toBe("");
 });

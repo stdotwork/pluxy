@@ -78,6 +78,7 @@ test("a Setup answer that arrives after SETUP_GATE_WAIT_MS leaves Home on screen
     resolved: { layout: { nav: "sidebar", tabs: "top" } },
     connect: () => () => {},
     subscribe: () => () => {},
+    refresh: async () => {},
   } as unknown as ThemeState;
   const privacy = { on: false, set: () => {}, subscribe: () => () => {} } as unknown as PrivacyState;
   const pages: PageDef[] = [

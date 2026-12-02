@@ -1,7 +1,7 @@
 use crate::artifact::PublisherKeys;
 use crate::background::{self, Runner, Verb};
 use crate::bundled_core::Bundled;
-use crate::client::{certificates, Client, Reply, Route, ROTATE};
+use crate::client::{certificates, Client, Payload, Reply, Route, ROTATE};
 use crate::cores::{self, Chooser, ConfigSnapshot, Store};
 use crate::kept_key::{KeyringRefusal, Keys, NoKeyring};
 use crate::managed::{core_program, write_private, Gone, Hold, ManagedCore, ManagementKey, OnExit};
@@ -827,16 +827,14 @@ pub struct Caller {
 
 impl Caller {
     pub fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
-        self.send(method, path, body, None)
+        self.send(method, path, Payload::from(body), None)
     }
 
-    fn send(
-        &self,
-        method: &str,
-        path: &str,
-        body: Option<&Value>,
-        limit: Option<Duration>,
-    ) -> Reply {
+    pub fn upload(&self, path: &str, data: &[u8]) -> Reply {
+        self.send("POST", path, Payload::Gzip(data), None)
+    }
+
+    fn send(&self, method: &str, path: &str, payload: Payload, limit: Option<Duration>) -> Reply {
         if self
             .gone
             .as_ref()
@@ -846,9 +844,9 @@ impl Caller {
         }
         let refused = |r: &Reply| r.status == 401;
         match (&self.client, &self.key, limit) {
-            (Some(c), Some(k), None) => k.send(|k| c.call(k, method, path, body), refused),
+            (Some(c), Some(k), None) => k.send(|k| c.send(k, method, path, payload, None), refused),
             (Some(c), Some(k), Some(l)) => {
-                k.send(|k| c.call_within(k, method, path, body, l), refused)
+                k.send(|k| c.send(k, method, path, payload, Some(l)), refused)
             }
             (None, _, _) => Reply::failed(0, "unavailable", "the app is not connected to a core"),
             (_, None, _) => Reply::failed(401, "unauthorized", "not signed in"),
@@ -935,6 +933,26 @@ impl Caller {
             return Err(r);
         }
         now.open_event_stream(path)
+    }
+
+    pub fn upload_or_retry(
+        mut self,
+        path: &str,
+        data: &[u8],
+        current: impl FnOnce() -> Caller,
+    ) -> Reply {
+        let r = self.upload(path, data);
+        if r.status != 401 {
+            return r;
+        }
+        self._hold.take();
+        let now = current();
+        let same_core =
+            now.client.as_ref().map(Client::base) == self.client.as_ref().map(Client::base);
+        if !same_core || now.key.is_none() || now.key == self.key {
+            return r;
+        }
+        now.upload(path, data)
     }
 
     pub fn call_or_retry(
@@ -2300,7 +2318,7 @@ impl Connection {
         }
         let reply = self
             .caller()
-            .send("POST", ROTATE, None, Some(ROTATION_TIMEOUT));
+            .send("POST", ROTATE, Payload::Empty, Some(ROTATION_TIMEOUT));
         let local = self.key.as_ref().is_some_and(ManagementKey::is_local);
         let lost = || {
             let recover = match self.settings.mode {
@@ -2322,6 +2340,7 @@ impl Connection {
                     status,
                     body: None,
                     error: reply.error,
+                    details: None,
                 })
             }
         }
