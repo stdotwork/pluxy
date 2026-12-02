@@ -1194,6 +1194,12 @@ test("Where pluxy runs for a pluxy the app connects to says how its key is kept 
     `Kept in ${file}, a file only you can read, because the keyring refused it (${why}). The app signs in by itself.`,
   );
   expect(refused.text()).not.toContain("no keyring");
+  const error = `saving ${file}: Permission denied (os error 13)`;
+  const unsaved = await mount(page({ ...remote, key_file: file, key_save_failed: error }), settings());
+  expect(unsaved.text()).toContain(
+    `Kept in ${file}, a file only you can read, because the app could not save that file to move the key into this computer's keyring (${error}). The app signs in by itself.`,
+  );
+  expect(unsaved.text()).not.toContain("no keyring");
 });
 
 test("no setting row or button says core, the old names, or Save", async () => {
