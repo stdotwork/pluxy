@@ -143,6 +143,41 @@ test("an extension that is only on offer shows Try it and Install, and Install i
   expect(hasButton(m.root, "Install")).toBe(false);
 });
 
+test("an unverified extension on offer asks first, and its retry carries the gate's version and checksum", async () => {
+  const w = world({
+    hash: "#/extensions/jo/low-quota-ping",
+    registries: [registry("community", [listed("jo/low-quota-ping", { title: "Low quota ping" })])],
+    gate: (a) =>
+      a.kind === "install"
+        ? gate("jo/low-quota-ping", { version: "2.0.1", source: a.body.source })
+        : undefined,
+  });
+  const m = await w.mount(<ExtensionPage />);
+  await press(buttonNamed(m.root, "Install"));
+  expect(dialogText(m.root)).toContain("Install Low quota ping?");
+  expect(dialogText(m.root)).toContain("No one pluxy trusts has checked this extension.");
+  expect(w.sent("POST", "/packages")).toHaveLength(1);
+  expect(w.sent("POST", "/packages")[0]?.body).not.toHaveProperty("allow_unverified");
+  expect(w.packages.some((p) => p.id === "jo/low-quota-ping")).toBe(false);
+
+  await press(buttonNamed(m.root, "Cancel"));
+  expect(w.sent("POST", "/packages")).toHaveLength(1);
+  expect(w.packages.some((p) => p.id === "jo/low-quota-ping")).toBe(false);
+
+  await press(buttonNamed(m.root, "Install"));
+  await press(buttonNamed(m.root, "Install anyway"));
+  const sent = w.sent("POST", "/packages");
+  expect(sent).toHaveLength(3);
+  expect(sent[2]?.body).toEqual({
+    source: { kind: "registry", id: "jo/low-quota-ping", registry: "community" },
+    enable: true,
+    version: "2.0.1",
+    allow_unverified: true,
+    expect_sha256: SHA,
+  });
+  expect(stateOf(m.root)).toBe("On");
+});
+
 test("Try it runs it once and the page shows it on trial, with Keep it and Remove it", async () => {
   const w = world({
     hash: "#/extensions/acme/sunset-themes",
