@@ -537,7 +537,7 @@
     border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--px-shape-radius-card);
     background: var(--px-color-popover, var(--px-color-card));
-    box-shadow: 0 16px 40px -18px rgb(0 0 0 / 0.45);
+    box-shadow: var(--px-shadow-panel);
   }
 
   .accounts-batch-actions {
