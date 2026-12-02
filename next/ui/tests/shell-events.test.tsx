@@ -26,8 +26,9 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, "location");
 });
 
-test("the shell reads the extensions' pages again when a package changes", async () => {
+test("the shell reads the extensions' pages and the themes again when a package changes", async () => {
   const uiReads: number[] = [];
+  let themeReads = 0;
   let deliver: ((e: CoreEvent) => void) | undefined;
   const host: Host = {
     call: async <T,>(_: string, path: string): Promise<Reply<T>> => {
@@ -52,6 +53,9 @@ test("the shell reads the extensions' pages again when a package changes", async
     resolved: { layout: { nav: "sidebar", tabs: "top" } },
     connect: () => () => {},
     subscribe: () => () => {},
+    refresh: async () => {
+      themeReads++;
+    },
   } as unknown as ThemeState;
   const privacy = { on: false, set: () => {}, subscribe: () => () => {} } as unknown as PrivacyState;
   const pages: PageDef[] = [{ id: "status", dest: "home", title: "Home", render: () => <p>Home body</p> }];
@@ -67,6 +71,7 @@ test("the shell reads the extensions' pages again when a package changes", async
   });
   await settle();
   expect(uiReads.length).toBe(before);
+  expect(themeReads).toBe(0);
 
   await act(async () => {
     deliver?.({
@@ -78,6 +83,7 @@ test("the shell reads the extensions' pages again when a package changes", async
   });
   await settle();
   expect(uiReads.length).toBe(before + 1);
+  expect(themeReads).toBe(1);
 });
 
 test("a notification from core shows as a toast naming its package, and a malformed one shows nothing", async () => {
@@ -104,6 +110,7 @@ test("a notification from core shows as a toast naming its package, and a malfor
     resolved: { layout: { nav: "sidebar", tabs: "top" } },
     connect: () => () => {},
     subscribe: () => () => {},
+    refresh: async () => {},
   } as unknown as ThemeState;
   const privacy = { on: false, set: () => {}, subscribe: () => () => {} } as unknown as PrivacyState;
   const pages: PageDef[] = [{ id: "status", dest: "home", title: "Home", render: () => <p>Home body</p> }];
@@ -176,6 +183,7 @@ test("the shell shows the notifications it missed while its stream resynced, and
     resolved: { layout: { nav: "sidebar", tabs: "top" } },
     connect: () => () => {},
     subscribe: () => () => {},
+    refresh: async () => {},
   } as unknown as ThemeState;
   const privacy = { on: false, set: () => {}, subscribe: () => () => {} } as unknown as PrivacyState;
   const pages: PageDef[] = [{ id: "status", dest: "home", title: "Home", render: () => <p>Home body</p> }];
