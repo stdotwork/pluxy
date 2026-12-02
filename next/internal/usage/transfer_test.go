@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -144,8 +145,9 @@ func TestExportThenImportKeepsEveryRecordItsCostAndTimeToFirstToken(t *testing.T
 		t.Fatalf("imported records differ\n got %+v\nwant %+v", got, want)
 	}
 	for i, e := range got {
-		if e.Seq == 0 {
-			t.Errorf("record %d has no seq", i)
+		recent := !e.Timestamp.Add(time.Duration(e.LatencyMS) * time.Millisecond).Before(transferNow.Add(-DefaultMaxAge))
+		if recent != (e.Seq != 0) {
+			t.Errorf("record %d at %s has seq %d: want a seq only for a record within usage.max_age", i, e.Timestamp, e.Seq)
 		}
 	}
 	if got[0].CostUSD == nil || got[0].TTFTMS == nil || *got[0].TTFTMS != 120 || got[0].AccountKind != KindSubscription || got[0].Price == nil {
@@ -430,13 +432,35 @@ func TestImportedRecordsSurviveCloseAndReopenAndKeepSeqsUnique(t *testing.T) {
 	seen := map[uint64]bool{}
 	var highest uint64
 	for _, e := range got {
-		if e.Seq == 0 || seen[e.Seq] {
-			t.Errorf("seq %d is zero or repeated", e.Seq)
+		if e.Seq == 0 {
+			continue
+		}
+		if seen[e.Seq] {
+			t.Errorf("seq %d is repeated", e.Seq)
 		}
 		seen[e.Seq] = true
 		highest = max(highest, e.Seq)
 	}
 	if next := s.Add(transferEvent(transferDay(0, 10), "m3", "api", nil, 1, 1)); next <= highest {
 		t.Errorf("next seq %d is not above the imported %d", next, highest)
+	}
+}
+
+func TestImportListsRecentRecordsAndLosesNothingOnAFreshStore(t *testing.T) {
+	s := openTransferStore(t, t.TempDir(), nil)
+	if res, err := s.Import(transferRecords()); err != nil || res.Imported != 6 {
+		t.Fatalf("import %+v, %v", res, err)
+	}
+	page := s.Events(Filter{}, 0, 100)
+	if page.Lost {
+		t.Errorf("a fresh store that only imported records says some were lost")
+	}
+	var listed []string
+	for _, e := range page.Events {
+		listed = append(listed, e.Timestamp.Format(time.RFC3339))
+	}
+	want := []string{transferDay(0, 8).Format(time.RFC3339), transferDay(0, 9).Format(time.RFC3339)}
+	if !slices.Equal(listed, want) {
+		t.Fatalf("listed %v, want the records within usage.max_age %v", listed, want)
 	}
 }

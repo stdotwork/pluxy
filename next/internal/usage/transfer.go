@@ -161,16 +161,29 @@ func (s *Store) Import(events []Event) (ImportResult, error) {
 		s.mu.Unlock()
 		return res, errors.New("usage: the store is closed")
 	}
+	s.expire()
+	cutoffAge := now.Add(-s.maxAge)
 	for i := range fresh {
-		s.seq++
-		fresh[i].Seq = s.seq
-		fresh[i].recorded = now
-		if fresh[i].Timestamp.UTC().Format(dayLayout) == today {
-			if s.incompleteDay == nil {
-				s.incompleteDay = map[string]bool{}
+		e := &fresh[i]
+		e.recorded = e.Timestamp.Add(time.Duration(e.LatencyMS) * time.Millisecond)
+		if e.recorded.Before(cutoffAge) {
+			e.Seq = 0
+			if e.Timestamp.UTC().Format(dayLayout) == today {
+				if s.incompleteDay == nil {
+					s.incompleteDay = map[string]bool{}
+				}
+				s.incompleteDay[today] = true
 			}
-			s.incompleteDay[today] = true
+			continue
 		}
+		s.seq++
+		e.Seq = s.seq
+		if s.n > 0 {
+			if last := s.ring[(s.head+s.n-1)%len(s.ring)].recorded; e.recorded.Before(last) {
+				e.recorded = last
+			}
+		}
+		s.appendRing(*e, true)
 	}
 	s.queuedSeq.Store(s.seq)
 	s.mu.Unlock()
