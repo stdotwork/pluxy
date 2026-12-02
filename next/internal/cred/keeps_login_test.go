@@ -2,6 +2,7 @@ package cred
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,6 +43,18 @@ func onDisk(t *testing.T, dir, id string) Record {
 	return Record{}
 }
 
+func savedRefreshToken(dir, id string) string {
+	b, err := os.ReadFile(filepath.Join(dir, id+ext))
+	if err != nil {
+		return ""
+	}
+	var r Record
+	if json.Unmarshal(b, &r) != nil {
+		return ""
+	}
+	return r.Credential.RefreshToken
+}
+
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -74,7 +87,7 @@ func TestRotatedTokenIsKeptWhenSavingItFails(t *testing.T) {
 		t.Fatalf("disk holds %q while it is full, want the old refresh-0", r.Credential.RefreshToken)
 	}
 	b.fail.Store(false)
-	eventually(t, "the renewed credential is on disk", func() bool { return onDisk(t, dir, "acct").Credential.RefreshToken == "refresh-2" })
+	eventually(t, "the renewed credential is on disk", func() bool { return savedRefreshToken(dir, "acct") == "refresh-2" })
 	for range 3 {
 		if c, _, e := m.Credential(context.Background(), provID, "acct"); e != nil || c.AccessToken != "access-2" {
 			t.Errorf("Credential = %v, %v; want access-2", c, e)

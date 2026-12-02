@@ -274,30 +274,36 @@ func TestUIDataSendsParamsOnlyWhenTheSlotHasThem(t *testing.T) {
 }
 
 func TestAUIDataCallThatEndedWhileTheQueueWasFullSendsNothingLate(t *testing.T) {
-	g, dir := startPieces(t, piecesSetup{mode: "pieces", limit: 100 * time.Millisecond})
-	if _, e := uiData(g, "stat", protocol.PieceParams{}); e != nil {
-		t.Fatal(e)
-	}
+	g, _ := startPieces(t, piecesSetup{mode: "pieces", limit: 100 * time.Millisecond})
 	g.mu.Lock()
-	a := g.ext.attach
+	ext := g.ext
 	g.mu.Unlock()
+	core, program := net.Pipe()
+	a := newAttachment(ext, core)
+	t.Cleanup(func() { a.close() })
 	a.mu.Lock()
 	for range maxQueuedFrames {
 		a.enqueue(protocol.AttachFrame{Type: "test.filler"})
 	}
 	a.mu.Unlock()
-	if _, e := uiData(g, "leak", protocol.PieceParams{}); e == nil || e.Code != llm.CodeUnavailable {
+	if _, e := a.uiData(context.Background(), "leak", protocol.PieceParams{}); e == nil || e.Code != llm.CodeUnavailable {
 		t.Fatalf("a call whose frame could not be queued: %+v; want unavailable", e)
 	}
 	a.mu.Lock()
 	a.queue, a.queued = nil, 0
 	a.room.Broadcast()
 	a.mu.Unlock()
-	if _, e := uiData(g, "stat", protocol.PieceParams{}); e != nil {
-		t.Fatal(e)
-	}
-	if asked := askedPieces(dir); len(asked) != 2 || asked[0] != "stat" || asked[1] != "stat" {
-		t.Errorf("the program was asked for %v, want only the two stat calls: the ended call's frame went out late", asked)
+	a.sendWait(protocol.AttachFrame{Type: "test.marker"})
+	frames := protocol.NewFrameReader(program)
+	for {
+		var f protocol.AttachFrame
+		if err := frames.Read(&f); err != nil {
+			t.Fatal(err)
+		}
+		if f.Type == "test.marker" {
+			break
+		}
+		t.Errorf("the program was sent a %s frame for piece %q: the ended call's frame went out late", f.Type, f.Piece)
 	}
 }
 
