@@ -62,16 +62,18 @@ type keeper struct {
 	finished map[string]finished
 	chats    map[string]*chat
 	seq      uint64
+	starts   *starter
 }
 
 func newKeeper(now func() time.Time) *keeper {
-	return &keeper{now: now, set: defaultSettings, pending: map[string]*pending{}, finished: map[string]finished{}, chats: map[string]*chat{}}
+	return &keeper{now: now, set: defaultSettings, pending: map[string]*pending{}, finished: map[string]finished{}, chats: map[string]*chat{}, starts: newStarter(now)}
 }
 
 func (k *keeper) apply(s settings) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.set = s
+	k.starts.configure(s.windows)
 	if !s.keepWarm {
 		clear(k.pending)
 		clear(k.finished)

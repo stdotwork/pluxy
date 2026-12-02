@@ -16,7 +16,8 @@ func TestConformance(t *testing.T) {
 	}
 	conformance.Run(t, conformance.Target{
 		Manifest: manifest,
-		Settings: []json.RawMessage{json.RawMessage(`{"keep_chats_warm":true,"max_chats":4,"keep_hours":2,"interval_minutes":50}`), json.RawMessage(`{"keep_chats_warm":false}`)},
-		Events:   []protocol.Event{{Type: protocol.EventRequestFinished, Data: data}},
+		Settings: []json.RawMessage{json.RawMessage(`{"keep_chats_warm":true,"max_chats":4,"keep_hours":2,"interval_minutes":50}`), json.RawMessage(`{"keep_chats_warm":false}`),
+			json.RawMessage(`{"start_windows":true,"start_hour":0,"end_hour":0,"end_grace_minutes":0,"grace_seconds":3,"retry_minutes":5,"backoff_multiplier":3,"max_failures":3,"hold_seconds":60,"window_choices":"{\"extensions\":{\"pluxy/claude\":{}}}"}`)},
+		Events: []protocol.Event{{Type: protocol.EventRequestFinished, Data: data}, {Type: protocol.EventAccountChanged, Data: json.RawMessage(`{"id":"claude-1"}`)}},
 	})
 }

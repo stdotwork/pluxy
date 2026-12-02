@@ -1,4 +1,4 @@
-package ignite
+package windowstart
 
 import (
 	"maps"
@@ -50,10 +50,12 @@ type plan struct {
 	ext     string
 	next    time.Time
 	err     string
+	read    bool
 	windows map[string]*windowState
 }
 
 type windowState struct {
+	label    string
 	state    string
 	next     time.Time
 	failures int
@@ -135,6 +137,14 @@ func (p *Planner) NoReading(id, why string) {
 	}
 }
 
+func (p *Planner) Wait(id string, until time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if pl := p.accounts[id]; pl != nil {
+		pl.next = until
+	}
+}
+
 func (p *Planner) ReadFailed(id, why string, now time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -151,7 +161,7 @@ func (p *Planner) Plan(id string, q *protocol.Quota, h Health, now time.Time) []
 		return nil
 	}
 	c := &p.cfg
-	pl.err = ""
+	pl.err, pl.read = "", true
 	var next time.Time
 	wake := func(t time.Time) {
 		if next.IsZero() || t.Before(next) {
@@ -161,7 +171,7 @@ func (p *Planner) Plan(id string, q *protocol.Quota, h Health, now time.Time) []
 	seen := map[string]bool{}
 	var fire []Fire
 	for _, w := range Windows(q.Limits, now) {
-		if !c.windowOn(pl.ext, w.ID) {
+		if !c.windowOn(pl.ext, w) {
 			continue
 		}
 		seen[w.ID] = true
@@ -170,6 +180,7 @@ func (p *Planner) Plan(id string, q *protocol.Quota, h Health, now time.Time) []
 			ws = &windowState{}
 			pl.windows[w.ID] = ws
 		}
+		ws.label = w.Label
 		if w.Running {
 			ws.failures, ws.retryAt, ws.paused, ws.firedAt, ws.lastErr = 0, time.Time{}, time.Time{}, time.Time{}, ""
 			ws.state, ws.why = StateRunning, ""
@@ -276,19 +287,21 @@ func (p *Planner) fail(ws *windowState, f Failure, now time.Time) time.Time {
 }
 
 type View struct {
-	Error   string       `json:"error,omitempty"`
-	Windows []WindowView `json:"windows"`
+	Error   string
+	Read    bool
+	Windows []WindowView
 }
 
 type WindowView struct {
-	ID       string     `json:"id"`
-	State    string     `json:"state"`
-	Next     *time.Time `json:"next,omitempty"`
-	Why      string     `json:"why,omitempty"`
-	Failures int        `json:"failures,omitempty"`
-	Last     *time.Time `json:"last,omitempty"`
-	Model    string     `json:"model,omitempty"`
-	Error    string     `json:"error,omitempty"`
+	ID       string
+	Label    string
+	State    string
+	Next     *time.Time
+	Why      string
+	Failures int
+	Last     *time.Time
+	Model    string
+	Error    string
 }
 
 func (p *Planner) View(id string) *View {
@@ -298,10 +311,10 @@ func (p *Planner) View(id string) *View {
 	if pl == nil {
 		return nil
 	}
-	v := &View{Error: pl.err, Windows: []WindowView{}}
+	v := &View{Error: pl.err, Read: pl.read, Windows: []WindowView{}}
 	for _, wid := range slices.Sorted(maps.Keys(pl.windows)) {
 		ws := pl.windows[wid]
-		wv := WindowView{ID: wid, State: ws.state, Why: ws.why, Failures: ws.failures, Model: ws.model, Error: ws.lastErr}
+		wv := WindowView{ID: wid, Label: ws.label, State: ws.state, Why: ws.why, Failures: ws.failures, Model: ws.model, Error: ws.lastErr}
 		if !ws.next.IsZero() {
 			t := ws.next.UTC()
 			wv.Next = &t

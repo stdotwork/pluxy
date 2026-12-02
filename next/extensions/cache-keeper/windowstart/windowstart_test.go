@@ -1,4 +1,4 @@
-package ignite
+package windowstart
 
 import (
 	"strings"
@@ -18,7 +18,7 @@ func pf(v float64) *float64 { return &v }
 func bp(v bool) *bool       { return &v }
 
 func owner() *Config {
-	return &Config{Enabled: true, StartHour: ip(7), EndHour: ip(22), EndGraceMS: i64(30 * 60 * 1000), GraceMS: i64(2000),
+	return &Config{Enabled: true, Chosen: true, StartHour: ip(7), EndHour: ip(22), EndGraceMS: i64(30 * 60 * 1000), GraceMS: i64(2000),
 		RetryMS: i64(300000), BackoffMultiplier: pf(3), MaxFailures: ip(3), HoldMS: i64(60000),
 		Extensions: map[string]Extension{"pluxy/claude": {}, "pluxy/codex": {}}}
 }
@@ -349,7 +349,7 @@ func TestPlanReadings(t *testing.T) {
 }
 
 func TestSettingsChooseAccountsWindowsAndModels(t *testing.T) {
-	c := &Config{Enabled: true,
+	c := &Config{Enabled: true, Chosen: true,
 		Extensions: map[string]Extension{
 			"pluxy/claude":      {},
 			"pluxy/codex":       {Enabled: bp(false), Model: "gpt-6-luna"},
@@ -369,7 +369,8 @@ func TestSettingsChooseAccountsWindowsAndModels(t *testing.T) {
 	if off.AccountOn("k2", "pluxy/claude") {
 		t.Error("an account is on with ignition off")
 	}
-	if !c.windowOn("pluxy/claude", "five_hour") || c.windowOn("pluxy/antigravity", "other_five_hour") || !c.windowOn("pluxy/antigravity", "gemini_models_five_hour") {
+	if !c.windowOn("pluxy/claude", Window{ID: "five_hour"}) || c.windowOn("pluxy/antigravity", Window{ID: "other_five_hour", FiveHours: true}) ||
+		!c.windowOn("pluxy/antigravity", Window{ID: "gemini_models_five_hour"}) {
 		t.Error("windowOn")
 	}
 	for _, tc := range []struct{ id, ext, w, want string }{
@@ -385,30 +386,55 @@ func TestSettingsChooseAccountsWindowsAndModels(t *testing.T) {
 	}
 }
 
-func TestValidate(t *testing.T) {
-	good := owner()
-	if err := good.Validate(); err != nil {
-		t.Fatal(err)
+func TestWithoutChoicesEveryAccountStartsItsFiveHourWindowsOnly(t *testing.T) {
+	c := &Config{Enabled: true}
+	if !c.AccountOn("any", "pluxy/xai") {
+		t.Fatal("an account is out of scope with no choices given")
 	}
-	var none *Config
-	if err := none.Validate(); err != nil || none.On() {
-		t.Fatalf("no section: %v, on %v", err, none.On())
+	now := at(10, 12, 0, 0)
+	p := NewPlanner()
+	p.Set(c, []Ref{{ID: "a", Extension: "pluxy/claude"}}, now)
+	if f := run(t, p, claudeReading(0, 0, 10), ok, now); len(f) != 1 || f[0].Window.ID != "five_hour" {
+		t.Fatalf("fires = %+v", f)
 	}
-	for _, bad := range []func(c *Config){
-		func(c *Config) { c.StartHour = ip(24) },
-		func(c *Config) { c.EndHour = ip(-1) },
-		func(c *Config) { c.GraceMS = i64(-1) },
-		func(c *Config) { c.HoldMS = i64(14999) },
-		func(c *Config) { c.RetryMS = i64(0) },
-		func(c *Config) { c.BackoffMultiplier = pf(0.5) },
-		func(c *Config) { c.MaxFailures = ip(0) },
-		func(c *Config) { c.Extensions[""] = Extension{} },
-		func(c *Config) { c.Accounts = map[string]Account{"": {}} },
+	daily := &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "daily", UsedPercent: pf(0), WindowSeconds: 86400}}}
+	p = NewPlanner()
+	p.Set(c, []Ref{{ID: "a", Extension: "pluxy/kimi"}}, now)
+	if f := run(t, p, daily, ok, now); len(f) != 0 {
+		t.Fatalf("a daily window was started: %+v", f)
+	}
+	if v := p.View("a"); !v.Read || len(v.Windows) != 0 || !p.Next().Equal(now.Add(time.Hour)) {
+		t.Fatalf("an account with no 5-hour window: view %+v, next %s", v, p.Next())
+	}
+	chosen := &Config{Enabled: true, Chosen: true}
+	if chosen.AccountOn("any", "pluxy/claude") {
+		t.Fatal("an account is in scope with empty choices given")
+	}
+}
+
+func TestParseChoices(t *testing.T) {
+	c, err := ParseChoices(`{"extensions": {"pluxy/claude": {}, "pluxy/antigravity": {"model": "gemini-3-flash", "windows": {"gemini_models_five_hour": ""}}}, "accounts": {"k1": {"enabled": false}}}`)
+	if err != nil || len(c.Extensions) != 2 || c.Extensions["pluxy/antigravity"].Model != "gemini-3-flash" || c.Accounts["k1"].Enabled == nil || *c.Accounts["k1"].Enabled {
+		t.Fatalf("choices = %+v, %v", c, err)
+	}
+	if c, err := ParseChoices("  "); err != nil || c.Extensions != nil || c.Accounts != nil {
+		t.Fatalf("no choices = %+v, %v", c, err)
+	}
+	for text, want := range map[string]string{
+		`{"extensions": {"": {}}}`:                                  "an extension ID must not be empty",
+		`{"extensions": {"pluxy/claude": {"windows": {"": "m"}}}}`:  "a window ID must not be empty",
+		`{"accounts": {"": {}}}`:                                    "an account ID must not be empty",
+		`{"extensions": {"pluxy/claude": {"model": 1}}}`:            "extensions.pluxy/claude.model must be text",
+		`{"extensions": {"pluxy/claude": {"windows": {"w~1": 2}}}}`: "extensions.pluxy/claude.windows.w~1 must be text",
+		`{"extensions": {"pluxy/claude": []}}`:                      "extensions.pluxy/claude must be an object",
+		`{"accounts": {"a": {"enabled": "yes"}}}`:                   "accounts.a.enabled must be true or false",
+		`{"accounts": []}`:                                          "accounts must be an object",
+		`[1]`:                                                       "one JSON object",
+		`{"extensions": {}} {}`:                                     "one JSON object",
+		`{"extensions":`:                                            "one JSON object",
 	} {
-		c := owner()
-		bad(c)
-		if err := c.Validate(); err == nil {
-			t.Errorf("accepted %+v", c)
+		if _, err := ParseChoices(text); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want it to say %q", text, err, want)
 		}
 	}
 }

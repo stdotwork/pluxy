@@ -45,7 +45,7 @@ Besides the providers, pluxy's bundled registry carries packages of its own, in
 | Package | What it adds | Setup offers it |
 | --- | --- | --- |
 | Secret guard (`pluxy/secret-guard`) | Rules that remove API keys and access tokens from requests before they leave the computer | no |
-| Keep the prompt cache warm (`pluxy/cache-keeper`) | A hook, a listener and a Home card that keep Claude chats' prompt cache from running out while you are away | yes |
+| Keep the prompt cache warm (`pluxy/cache-keeper`) | A hook, a listener and a Home card that keep Claude chats' prompt cache from running out while you are away, and a program that, once turned on in its settings, starts accounts' 5-hour usage windows early, with a list on each account's page | yes |
 
 Keep the prompt cache warm watches Claude requests (`anthropic.messages`) that mark their prompt
 cache with the 1-hour lifetime (`"cache_control": {"type": "ephemeral", "ttl": "1h"}`) and have
@@ -59,6 +59,38 @@ reads, twice in a row, or two failed warm-ups in a row, pause the chat until its
 are kept in the program's memory only (`max_chats` of them at most), so a restart starts with none;
 `keep_chats_warm` off keeps nothing. Its Home card, Chats kept warm, lists each chat by model with
 its account, last message and next warm-up, and never its prompt.
+
+With `start_windows` on, the same package starts usage windows early. Once an account's 5-hour usage window resets, the
+program sends one small request (the prompt `Hi`, at most 16 output tokens) through `generate`,
+pinned to that account, so the next window starts then instead of at the account's next real
+request. It reads the account's usage with `quota.refresh` and its state with `accounts.list`,
+and, when no model is set, picks a small model the account lists (`accounts.models`). A model set
+in `window_choices` as the provider's own ID, which the account serves under another name (a
+`model_alias` or a forced prefix), is sent under the name core serves it as. It leaves out accounts that are turned off, need a
+new sign-in, cannot be used or only show their quota, as core does when routing. It starts
+windows only between `start_hour` and `end_hour`, plus `end_grace_minutes`, in the local time
+of the computer pluxy runs on, or of the time zone in core's `TZ` when it is set; it waits while an account cannot serve or another full window of the
+account covers the same requests; after a failure it waits `retry_minutes`, longer after each
+further failure, and after `max_failures` in a row it pauses that window until the next
+`start_hour`. When core refuses a usage reading for its call limits, the program reads that
+account again after the `retry_after_ms` core names (a minute when it names none) and goes on
+with the other accounts. The requests show in Requests and usage with `package` `pluxy/cache-keeper`. On
+each account's page, the list Usage window starts shows each window's state (Running, Waiting,
+Starting or Paused), its next start and why it waits, its last start and model, and its last error,
+or why the account has none.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `start_windows` | `false` | Turns starting usage windows early on. |
+| `start_hour`, `end_hour` | `7`, `22` | The hours, 0 to 23, between which windows are started. |
+| `end_grace_minutes` | `30` | Minutes after `end_hour` a window may still start, 0 to 1440. |
+| `grace_seconds` | `3` | Wait after a window resets before reading it and starting the next, 0 to 86400. |
+| `retry_minutes` | `5` | Wait after a failed start, 0.016 to 1440, multiplied by `backoff_multiplier` (1 to 10, default `3`) for each further failure in a row. |
+| `max_failures` | `3` | Failures in a row, 1 to 10, that pause a window until the next `start_hour`. A failure that will not pass by itself, such as a refused key or a model the account does not serve, pauses it at once. |
+| `hold_seconds` | `60` | Wait after a start, 15 to 86400, before a reading checks that the window started; one that has not counts as a failure. |
+| `window_choices` | empty | Which providers and accounts, as JSON text. Empty: every account whose usage shows a 5-hour window. Otherwise only those it names: `{"extensions": {"pluxy/claude": {"model": "...", "windows": {"<window ID>": "<model>"}}}, "accounts": {"<account ID>": {"enabled": false, "model": "..."}}}`. `"enabled": false` leaves a provider or an account out, an account's entry wins over its provider's, and a provider's `windows` limits it to those windows. Text that is not such JSON is refused by the program, which then does not run until the setting is changed. |
+
+A config's old `routing.ignition` becomes these settings ([config.md](config.md)).
 
 ## The manifest
 

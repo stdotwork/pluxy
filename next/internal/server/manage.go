@@ -88,7 +88,6 @@ type Management struct {
 	cfg            func() *Config
 	creds          *cred.Manager
 	Check          func(id string) *AccountCheck
-	Ignition       func(id string) *management.AccountIgnition
 	TurnedOff      func(id string) bool
 	TurnOff        func(id string, off bool) error
 	ReadsOnlyQuota func(extension string) bool
@@ -212,7 +211,6 @@ func (m *Management) view(r cred.Record) AccountView {
 		}
 	}
 	v.Check = m.check(r.ID)
-	v.Ignition = m.ignition(r.ID)
 	return v
 }
 
@@ -299,13 +297,6 @@ func (m *Management) check(id string) *AccountCheck {
 	return m.Check(id)
 }
 
-func (m *Management) ignition(id string) *management.AccountIgnition {
-	if m.Ignition == nil {
-		return nil
-	}
-	return m.Ignition(id)
-}
-
 func (m *Management) configView(a route.Account) AccountView {
 	v := AccountView{ID: a.ID, Name: a.ID, Source: "config", Extension: a.Extension, State: cred.StateActive}
 	if a.Credential != nil {
@@ -318,7 +309,6 @@ func (m *Management) configView(a route.Account) AccountView {
 	a.QuotaOnly = a.QuotaOnly || m.readsOnlyQuota(a.Extension)
 	setFields(&v, a, m.state, hold, m.Redactor)
 	v.Check = m.check(a.ID)
-	v.Ignition = m.ignition(a.ID)
 	return v
 }
 

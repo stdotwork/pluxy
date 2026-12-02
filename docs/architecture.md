@@ -18,7 +18,7 @@ folder is named.
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
 | `next/protocol` | The extension protocol's frames, and secret redaction |
 | `next/sdk` | The Go SDK for writing an extension |
-| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card |
+| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
@@ -56,7 +56,6 @@ Core is one Go process. Its packages under `next/internal/`:
 | `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |
 | `legacy` | Reads a CLIProxyAPI `config.yaml` and auth files into pluxy's config |
 | `cpa` | Finds CLIProxyAPI setups on this machine and the program running each (processes, user services, EasyCLIProxyAPI's folder), for setup and the switch from CLIProxyAPI (`core/setupswitch.go`) |
-| `ignite` | Window ignition: one small request that starts an account's usage window early |
 | `catalogue` | An embedded models.dev snapshot for context lengths |
 | `extconfig` | Extension settings: their schema and store |
 | `pkgstate` | Packages' own state for the `state.*` host calls: one file per key under `packages/.state/<publisher>/<name>/`, written atomically, with each package's key count and size kept in memory; deleted with the package |
@@ -107,7 +106,7 @@ Once any part of a reply has reached the client, nothing is retried.
 An extension is a separate program core starts. Today every extension program is a provider: it takes a
 model request, calls one kind of upstream, streams the reply back, and may sign in to accounts and
 renew their credentials. The protocol is [protocol.md](protocol.md). Core starts each extension with
-a cleared environment (`PATH`, the protocol's variables, and `SYSTEMROOT` on Windows) and gives it
+a cleared environment (`PATH`, the protocol's variables, `TZ` when core has it, and `SYSTEMROOT` on Windows) and gives it
 only its own accounts' credentials; it is not a sandbox. The extension's stderr goes to core's
 stderr, each line prefixed with the package ID, not to `main.log`.
 
