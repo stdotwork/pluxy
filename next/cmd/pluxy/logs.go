@@ -430,6 +430,6 @@ var usageImportCommand = command{words: "usage import", args: []string{"file"}, 
 			}
 			return x.writeBody(b)
 		}
-		x.printf("imported %d records; %d were already there; %d were older than usage.keep_days and were left out\n", total.Imported, total.Duplicates, total.TooOld)
+		x.printf("records imported: %d; already there: %d; older than usage.keep_days, left out: %d\n", total.Imported, total.Duplicates, total.TooOld)
 		return nil
 	}}
