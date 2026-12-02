@@ -391,7 +391,7 @@ func postSetupPicks(x *invocation, picks []string) error {
 		}
 	}
 	if failed > 0 {
-		return fmt.Errorf("%d of %d picks failed", failed, len(r.Results))
+		return fmt.Errorf("%d of %d picks were not installed", failed, len(r.Results))
 	}
 	return nil
 }

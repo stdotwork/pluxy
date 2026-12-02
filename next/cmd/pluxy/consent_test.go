@@ -178,6 +178,9 @@ func TestFolderInstallWithTheDigestCoreShowedRetriesBoundToIt(t *testing.T) {
 	if code != 0 || len(f.installs) != 2 || !strings.Contains(out, "acme/themes 1.4.0 installed") {
 		t.Fatalf("code %d out %q requests %+v err %q", code, out, f.installs, errOut)
 	}
+	if errOut != "" {
+		t.Errorf("stderr = %q, want the facts agreed to by digest not shown again", errOut)
+	}
 	if first := f.installs[0]; first.AllowUnverified || first.ExpectSHA256 != "" {
 		t.Errorf("first request = %+v, want no consent", first)
 	}
@@ -192,7 +195,7 @@ func TestFolderInstallWithAnotherDigestIsRefusedAndSaysWhatCoreShowsNow(t *testi
 	if code != exitChange || out != "" || len(f.installs) != 1 {
 		t.Fatalf("code %d out %q requests %+v err %q", code, out, f.installs, errOut)
 	}
-	for _, want := range []string{"Digest: " + shownDigest, "changed after it was shown", "Nothing was installed", "--sha256 " + shownDigest} {
+	for _, want := range []string{"Digest: " + shownDigest, "changed since it was shown", "Nothing was installed", "--sha256 " + shownDigest} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr lacks %q: %q", want, errOut)
 		}
@@ -283,20 +286,20 @@ func TestPackageFileIsUploadedTwiceAndTheSecondUploadCarriesTheConsent(t *testin
 	if second := f.uploads[1]; second.Get("allow_unverified") != "true" || second.Get("expect_sha256") != shownDigest || second.Get("version") != "1.4.0" {
 		t.Errorf("second upload = %v", second)
 	}
-	for _, want := range []string{"Adds: theme", "Digest: " + shownDigest} {
-		if !strings.Contains(errOut, want) {
-			t.Errorf("stderr lacks %q: %q", want, errOut)
-		}
-	}
 
 	f.uploads = nil
 	_, errOut, code = runConsentCLI(srv, "", false, "ext", "install", file)
 	if code != exitChange || len(f.uploads) != 1 || !strings.Contains(errOut, "--sha256 "+shownDigest) {
 		t.Errorf("file with no flag and no terminal: code %d uploads %+v err %q", code, f.uploads, errOut)
 	}
+	for _, want := range []string{"Adds: theme", "Digest: " + shownDigest} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("stderr lacks %q: %q", want, errOut)
+		}
+	}
 	f.uploads = nil
 	_, errOut, code = runConsentCLI(srv, "", false, "ext", "install", "--sha256", otherDigest, file)
-	if code != exitChange || len(f.uploads) != 1 || !strings.Contains(errOut, "changed after it was shown") {
+	if code != exitChange || len(f.uploads) != 1 || !strings.Contains(errOut, "changed since it was shown") {
 		t.Errorf("file with another digest: code %d uploads %+v err %q", code, f.uploads, errOut)
 	}
 }
@@ -361,7 +364,7 @@ func TestUpdateAndPinTakeTheDigestCoreShowed(t *testing.T) {
 	if y := f.updates["acme/y"]; len(y) != 1 || y[0].AllowUnverified {
 		t.Errorf("acme/y updates %+v, want only the request that got the gate", y)
 	}
-	if !strings.Contains(errOut, "acme/y 1.1.0: acme/y 1.1.0 from registry home has the digest "+otherDigest) || !strings.Contains(errOut, "--sha256 "+otherDigest) {
+	if !strings.Contains(errOut, "acme/y 1.1.0: acme/y 1.1.0 from registry home is not the one agreed to: core shows it with the digest "+otherDigest) || !strings.Contains(errOut, "--sha256 "+otherDigest) {
 		t.Errorf("stderr does not report acme/y as refused with its digest: %q", errOut)
 	}
 
@@ -402,7 +405,7 @@ func TestSetupApplyConsentsOnlyToThePicksWhoseDigestWasGiven(t *testing.T) {
 	if line := lineContaining(out, "acme/a"); !strings.Contains(line, "done") || !strings.Contains(line, "1.0.0 (active)") {
 		t.Errorf("acme/a row = %q", line)
 	}
-	if line := lineContaining(out, "acme/b"); !strings.Contains(line, "unverified") || !strings.Contains(line, "changed after it was shown") || !strings.Contains(line, "--sha256 "+otherDigest) {
+	if line := lineContaining(out, "acme/b"); !strings.Contains(line, "unverified") || !strings.Contains(line, "changed since it was shown") || !strings.Contains(line, "--sha256 "+otherDigest) {
 		t.Errorf("acme/b row = %q", line)
 	}
 

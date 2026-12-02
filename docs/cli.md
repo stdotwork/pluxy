@@ -521,8 +521,8 @@ in between, core refuses and exits 6. How the consent is given:
   nothing is asked).
 - `--sha256 <digest>` agrees to the package whose digest is that one, with or without a terminal.
   When core shows another digest, `pluxy` shows the facts and the digest core shows now, says the
-  package changed after it was shown or the digest given is another package's, installs nothing and
-  exits 6.
+  package may have changed since it was shown or the digest given is another package's, installs
+  nothing and exits 6. When the digest matches, the facts are not shown again.
 - With no terminal, or with `--json`, `pluxy` never asks. With none of those flags it shows the
   facts and exits 6. `--unverified` alone is enough there only for a package core shows no digest for
   (one from a git repository); for any other it exits 6 and says to run again with
