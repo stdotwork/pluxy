@@ -45,6 +45,7 @@ impl Keyring for NoKeyring {
 pub struct MemoryKeyring {
     entries: Mutex<HashMap<String, String>>,
     refusal: Mutex<Option<KeyringRefusal>>,
+    erase_refusal: Mutex<Option<KeyringRefusal>>,
 }
 
 impl MemoryKeyring {
@@ -54,6 +55,10 @@ impl MemoryKeyring {
 
     pub fn refuse_with(&self, refusal: Option<KeyringRefusal>) {
         *self.refusal.lock().unwrap() = refusal;
+    }
+
+    pub fn refuse_erase_with(&self, refusal: Option<KeyringRefusal>) {
+        *self.erase_refusal.lock().unwrap() = refusal;
     }
 
     pub fn entry_for(&self, account: &str) -> Option<String> {
@@ -88,6 +93,9 @@ impl Keyring for MemoryKeyring {
 
     fn erase_key(&self, account: &str) -> Result<(), KeyringRefusal> {
         self.refused()?;
+        if let Some(refusal) = self.erase_refusal.lock().unwrap().clone() {
+            return Err(refusal);
+        }
         self.entries.lock().unwrap().remove(account);
         Ok(())
     }
