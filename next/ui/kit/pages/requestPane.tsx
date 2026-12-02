@@ -46,7 +46,7 @@ const t = strings("requests.pane", {
 const n = (v: number | undefined) => (v ?? 0).toLocaleString();
 
 const dollars = (v: number) =>
-  `$${v >= 1 ? v.toFixed(2) : v.toLocaleString("en-US", { maximumSignificantDigits: 3, maximumFractionDigits: 6 })}`;
+  `$${v >= 1 ? v.toFixed(2) : v.toLocaleString("en-US", { maximumFractionDigits: 6 })}`;
 
 function costOf(e: UsageEvent): string | undefined {
   if (e.cost_usd !== undefined)

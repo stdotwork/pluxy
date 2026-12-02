@@ -729,7 +729,8 @@ Request and token totals, broken down by model, account, key or provider. A seco
 cost: what requests on API keys cost, what requests on subscriptions (sign-in accounts) would have
 cost at the provider's API prices, which the subscription did not charge, how many requests have no
 known price, and the average time to first token. The table has `COST`, `SUB AT API PRICES` and
-`FIRST TOKEN` (the average) for each row. Prices and how a cost is worked out:
+`FIRST TOKEN` (the average) for each row; `COST` says `no price` when no request of the row had a
+known price, and adds how many had none when only some did. Prices and how a cost is worked out:
 [management-api.md](management-api.md#usage).
 
 | Flag | What it does |
