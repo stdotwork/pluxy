@@ -229,6 +229,7 @@ test("an unverified link asks first: nothing is installed until Install anyway, 
   expect(d.posts()[1]?.body).toMatchObject({
     source: { kind: "git", url: GIT },
     enable: true,
+    version: "0.3.0",
     allow_unverified: true,
     expect_sha256: SHA,
   });
@@ -266,7 +267,7 @@ test("an unverified file asks first, and the retry uploads again bound to the ch
   await press(buttonNamed(d.m.root, "Install anyway"));
   expect(d.w.uploads.map((u) => u.path)).toEqual([
     "/packages/upload?enable=true",
-    `/packages/upload?enable=true&allow_unverified=true&expect_sha256=${SHA}`,
+    `/packages/upload?enable=true&version=2.0.0&allow_unverified=true&expect_sha256=${SHA}`,
   ]);
   expect(d.added).toEqual([["acme/uploaded", "install"]]);
 });

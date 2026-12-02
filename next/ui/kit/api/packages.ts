@@ -127,7 +127,7 @@ export interface InstallOptions {
   version?: string;
   trial?: boolean;
   replace?: boolean;
-  consent?: { sha256?: string };
+  consent?: { sha256?: string; version?: string };
 }
 
 export type Installed =
@@ -162,7 +162,7 @@ export function installBody(source: Source, o: InstallOptions = {}) {
   return {
     source,
     enable: true,
-    ...(o.version ? { version: o.version } : {}),
+    ...((o.version ?? o.consent?.version) ? { version: o.version ?? o.consent?.version } : {}),
     ...(o.trial ? { trial: true } : {}),
     ...(o.replace ? { replace: true } : {}),
     ...(o.consent
@@ -174,7 +174,8 @@ export function installBody(source: Source, o: InstallOptions = {}) {
 export function uploadQuery(o: InstallOptions & { id?: string } = {}): string {
   const q = new URLSearchParams({ enable: "true" });
   if (o.id) q.set("id", o.id);
-  if (o.version) q.set("version", o.version);
+  const version = o.version ?? o.consent?.version;
+  if (version) q.set("version", version);
   if (o.trial) q.set("trial", "true");
   if (o.replace) q.set("replace", "true");
   if (o.consent) q.set("allow_unverified", "true");

@@ -1,14 +1,12 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { problem } from "../api";
-import type { Gate } from "../api/packages";
 import type { Piece, PieceContext, SlotReply, SlotSuggestion } from "../api/pieces";
 import { Button } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { strings } from "../strings";
 import { useCoreEvents, useKit, useLoad, usePoll } from "../ui";
-import { ConsentDialog } from "./consent";
+import { useInstaller } from "./consent";
 import { PieceCard } from "./pieces";
 import { offlineSuggestions, type Slot as SlotId, SUGGESTIONS_SHOWN, type Suggestion } from "./slots";
 
@@ -105,43 +103,15 @@ export function offersOf(slot: SlotId, reply: SlotReply | undefined): Offers {
   };
 }
 
-function gateOfSuggestion(s: SlotSuggestion): Gate {
-  return {
-    id: s.id,
-    version: s.version,
-    source: { kind: "registry", registry: s.registry, id: s.id },
-    title: s.title,
-    summary: s.summary,
-    kinds: s.kinds,
-    permissions: s.permissions,
-    sha256: s.sha256,
-    tier: s.tier,
-    notice: s.notice ?? "",
-  };
-}
-
 function RegistryOffer(props: { suggestion: SlotSuggestion; onInstalled: () => void }) {
-  const { api, unauthorized, extensionsChanged } = useKit();
+  const { api } = useKit();
   const s = props.suggestion;
-  const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const install = async (consent: boolean) => {
-    setAsking(false);
-    setBusy(true);
-    setError(undefined);
-    const r = await api.installSuggested(s, consent);
-    setBusy(false);
-    if (r.status === 401) return unauthorized();
-    const p = problem(r);
-    if (p !== undefined) {
-      setError(t("failed", { name: s.title, reason: p }));
-      return;
-    }
-    extensionsChanged();
-    props.onInstalled();
-  };
-  const start = () => (s.tier === "unverified" ? setAsking(true) : install(false));
+  const installer = useInstaller(() => props.onInstalled());
+  const busy = installer.busy;
+  const error =
+    installer.error === undefined ? undefined : t("failed", { name: s.title, reason: installer.error });
+  const start = () =>
+    installer.start({ mode: "install", name: s.title, run: (consent) => api.installSuggested(s, consent) });
   return (
     <li class="slot-offer" data-part="slot-suggestion" data-package={s.id} data-busy={busy ? "" : undefined}>
       <span class="slot-offer-kind">
@@ -164,15 +134,7 @@ function RegistryOffer(props: { suggestion: SlotSuggestion; onInstalled: () => v
           {error}
         </p>
       )}
-      {asking && (
-        <ConsentDialog
-          gate={gateOfSuggestion(s)}
-          mode="install"
-          busy={busy}
-          onCancel={() => setAsking(false)}
-          onConfirm={() => install(true)}
-        />
-      )}
+      {installer.dialog}
     </li>
   );
 }

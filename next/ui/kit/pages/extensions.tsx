@@ -78,6 +78,7 @@ const t = strings("extensions", {
   noListsLine: "You can still add an extension from a link, a folder or a file.",
   listsRead: "Lists: {names}",
   listFailed: "Could not read the list {name}: {error}",
+  listsFailed: "Could not read the extension lists: {error}",
   more: "More",
 });
 
@@ -105,6 +106,7 @@ export function listAddress(hash: string): Address {
 export function listHash(a: Address): string {
   const q = new URLSearchParams();
   if (a.view === "add") q.set("view", "add");
+  else if (a.slot) q.set("view", "installed");
   if (a.query) q.set("q", a.query);
   if (a.group) q.set("kind", a.group);
   if (a.slot) q.set("slot", a.slot);
@@ -459,6 +461,14 @@ export function ExtensionsPage() {
             onChange={setAddress}
           />
         </div>
+        {registries.phase === "failed" && (
+          <Notice tone="warn">
+            {t("listsFailed", { error: registries.error ?? "" })}{" "}
+            <Button size="small" onClick={registries.reload}>
+              {t("tryAgain")}
+            </Button>
+          </Notice>
+        )}
         {broken.map((r) => (
           <Notice key={r.name} tone="warn">
             {t("listFailed", { name: r.name, error: r.error ?? "" })}
@@ -509,7 +519,7 @@ export function ExtensionsPage() {
               s.available.length === 0 &&
               lists.length > 0 &&
               broken.length < lists.length && <p class="muted ext-note">{t("nothingMore")}</p>}
-            {more && lists.length === 0 && registries.phase !== "loading" && (
+            {more && lists.length === 0 && registries.phase === "ready" && (
               <Empty
                 question={t("noLists")}
                 sentence={t("noListsLine")}
