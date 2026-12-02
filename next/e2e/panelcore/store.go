@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -29,8 +28,6 @@ const (
 	storeCommunityRegistry = "community"
 	storeGitFileEnv        = "PLUXY_TEST_GIT_FILE=1"
 )
-
-var indexWord = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 var storeBundled = []string{"secret-guard", "quota-alerts", "cache-keeper"}
 
@@ -338,7 +335,7 @@ func writeStoreRegistry(root, dir, name string, list []storePackage, secret []by
 			"title": s.title, "summary": s.summary, "tier": tier,
 			"permissions": slices.Compact(slices.Sorted(slices.Values(permissions))), "categories": s.categories, "releases": releases,
 		}
-		if kinds := newest.Kinds(); !slices.ContainsFunc(kinds, func(k string) bool { return !indexWord.MatchString(k) }) {
+		if kinds := newest.Kinds(); len(kinds) > 0 {
 			offer["kind"], offer["kinds"] = kinds[0], kinds
 		}
 		slots := slices.Clone(s.slots)
