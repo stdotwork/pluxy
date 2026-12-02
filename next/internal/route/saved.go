@@ -11,11 +11,15 @@ import (
 )
 
 type SavedBan struct {
-	Account   string     `json:"account"`
-	Why       string     `json:"why,omitempty"`
-	At        time.Time  `json:"at,omitempty"`
-	NextCheck *time.Time `json:"next_check,omitempty"`
-	Checks    int        `json:"checks,omitempty"`
+	Account   string      `json:"account"`
+	Class     string      `json:"class,omitempty"`
+	Why       string      `json:"why,omitempty"`
+	At        time.Time   `json:"at,omitempty"`
+	NextCheck *time.Time  `json:"next_check,omitempty"`
+	Checks    int         `json:"checks,omitempty"`
+	Failures  int         `json:"failures,omitempty"`
+	Since     *time.Time  `json:"since,omitempty"`
+	Error     *SavedError `json:"error,omitempty"`
 }
 
 type SavedBlock struct {
@@ -83,6 +87,15 @@ func (s *State) Saved(now time.Time) []SavedBlock {
 			strings.Compare(x.Kind, y.Kind))
 	})
 	return out
+}
+
+func redacted(e *llm.Error) *llm.Error {
+	if e == nil {
+		return nil
+	}
+	c := *e
+	c.Message = redactSummary(c.Message)
+	return &c
 }
 
 func savedError(e *llm.Error) *SavedError {
@@ -172,7 +185,18 @@ func (s *State) SavedBans() []SavedBan {
 	}
 	out := make([]SavedBan, 0, len(s.bans))
 	for id, ban := range s.bans {
-		sb := SavedBan{Account: id, Why: ban.why, At: ban.at.UTC(), Checks: ban.level}
+		sb := SavedBan{Account: id, Why: ban.why, At: ban.at.UTC(), Checks: ban.level, Failures: ban.count, Error: savedError(redacted(ban.reason))}
+		if ban.class == outSignIn {
+			sb.Class = outSignIn
+		}
+		if !ban.first.IsZero() {
+			since := ban.first.UTC()
+			sb.Since = &since
+		}
+		if sb.Error != nil && !ban.last.IsZero() {
+			last := ban.last.UTC()
+			sb.Error.At = &last
+		}
 		if !ban.check.IsZero() && !ban.pass {
 			check := ban.check.UTC()
 			sb.NextCheck = &check
@@ -191,6 +215,10 @@ func (s *State) LoadBans(saved []SavedBan, now time.Time, known func(id string) 
 		if sb.Account == "" || known != nil && !known(sb.Account) {
 			continue
 		}
+		class := outProvider
+		if sb.Class == outSignIn {
+			class = outSignIn
+		}
 		why := strings.TrimSpace(sb.Why)
 		if why == "" {
 			why = "the provider closed or suspended the account"
@@ -199,13 +227,18 @@ func (s *State) LoadBans(saved []SavedBan, now time.Time, known func(id string) 
 		if sb.NextCheck != nil && sb.NextCheck.Before(now.Add(banLastCheck*s.checkEvery)) {
 			check = *sb.NextCheck
 		}
-		s.bans[sb.Account] = banState{
-			why:    why,
-			at:     sb.At,
-			reason: &llm.Error{Code: llm.CodeAccountClosed, Scope: llm.ScopeCredential, Message: why},
-			level:  max(sb.Checks, 0),
-			check:  check,
+		reason := &llm.Error{Code: llm.CodeAccountClosed, Scope: llm.ScopeCredential, Message: why}
+		if e := sb.Error; e != nil && outClass(&llm.Error{Code: e.Code, Scope: llm.ScopeCredential}) != "" {
+			reason = &llm.Error{Code: e.Code, Status: e.Status, Scope: llm.ScopeCredential, Message: cmp.Or(e.Message, why)}
 		}
+		ban := banState{class: class, why: why, at: sb.At, reason: reason, level: max(sb.Checks, 0), check: check, count: max(sb.Failures, 0)}
+		if sb.Since != nil {
+			ban.first = *sb.Since
+		}
+		if sb.Error != nil && sb.Error.At != nil {
+			ban.last = *sb.Error.At
+		}
+		s.bans[sb.Account] = ban
 		for k := range s.scopes {
 			if k.kind != scopeEndpoint && k.id == sb.Account {
 				s.drop(k)

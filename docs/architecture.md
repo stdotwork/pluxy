@@ -258,9 +258,12 @@ match.
   `Session-Id`, `X-Session-Id`, `X-Session-Affinity`, or the body's `prompt_cache_key`), per client
   key and model, for 1 hour after the last request. It is on by default in a JSON config.
 - Blocks on an account or model with more than 30 seconds left, and bans, are saved in
-  `state/routing.json` and read back at start; endpoint blocks are not saved. A ban ends with a new
-  sign-in, removal or `pluxy account enable`, or when a scheduled check finds the account works
-  (`next/internal/route/bancheck.go`); a usage reading with room ends a quota block early
+  `state/routing.json` and read back at start; endpoint blocks are not saved. A ban is an account
+  routing took out after three refusals in a row (`next/internal/route/takeout.go`), with its class
+  (sign-in or provider) and the evidence. It ends with a new sign-in, removal or
+  `pluxy account enable`, a renewed credential (sign-in class only, `Core.credentialChanged`), or when
+  a scheduled try finds the account works (`next/internal/route/bancheck.go`); a usage reading with
+  room ends a quota block early
   (`applyReading` in `next/internal/route/check.go`).
 - A person turns an account set in the config off and on through the same `PATCH /accounts/{id}` as any
   account; core keeps those IDs in `state/turned-off.json` (`next/internal/core/turnedoff.go`) and

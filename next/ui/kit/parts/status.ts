@@ -22,6 +22,7 @@ const t = strings("parts.status", {
   signedOut: "Signed out",
   keyRefused: "Key refused",
   closed: "Closed",
+  refused: "Refused",
   unreadable: "Can't be read",
   serviceStopped: "Service stopped",
   turnedOff: "Turned off",
@@ -44,7 +45,11 @@ const t = strings("parts.status", {
   keyEnded: "{provider} no longer accepts its key.",
   configKey: "{provider} refused its key. Change it in pluxy's settings file.",
   closedBy: "{provider} closed or suspended it.",
+  refusedBy: "{provider} refused the account.",
+  refusedTimes: "It was refused {count} times in a row.",
   checksAgainAt: "pluxy checks again {clock}.",
+  triesAgainAt: "pluxy tries it again {clock}.",
+  triesAgainOnUse: "pluxy tries it again when a request needs it.",
   checksAgainOnUse: "pluxy checks again when a request needs it.",
   unreadableWhy: "pluxy can't read its saved sign-in. Remove it and add it again.",
   stoppedWhy: "The {provider} AI service isn't running, so nothing reaches it.",
@@ -161,6 +166,11 @@ function clockAt(at: number, now: number): string {
 
 const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" ");
 
+function refusedTimes(a: Account): string | undefined {
+  const count = a.health?.failures?.count ?? 0;
+  return count > 1 ? t("refusedTimes", { count }) : undefined;
+}
+
 function usedUpWindow(limits: readonly QuotaLimit[] | undefined): QuotaLimit | undefined {
   return limits?.find(
     (l) => !l.feature && !l.models?.length && (l.window_seconds ?? 0) > 0 && leftPercent(l) === 0,
@@ -228,34 +238,47 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
         href: accountHref(a.id),
         primary: true,
       });
-    case "needs_login":
+    case "needs_login": {
+      const next = ms(a.health?.next_check);
+      const parked = a.health?.failures !== undefined;
+      const evidence = join(
+        refusedTimes(a),
+        next !== undefined && next > now
+          ? t("triesAgainAt", { clock: clockAt(next, now) })
+          : parked
+            ? t("triesAgainOnUse")
+            : undefined,
+      );
       if (a.source === "config")
-        return make("key_refused", t("keyRefused"), t("configKey", { provider }), {
+        return make("key_refused", t("keyRefused"), join(t("configKey", { provider }), evidence), {
           kind: "link",
           label: t("seeWhatToDo"),
           href: accountHref(a.id),
           primary: true,
         });
       return a.kind === "api_key"
-        ? make("key_refused", t("keyRefused"), t("keyEnded", { provider }), {
+        ? make("key_refused", t("keyRefused"), join(t("keyEnded", { provider }), evidence), {
             kind: "link",
             label: t("newKey"),
             href: accountHref(a.id, "sign-in"),
             primary: true,
           })
-        : make("signed_out", t("signedOut"), t("signInEnded", { provider }), {
+        : make("signed_out", t("signedOut"), join(t("signInEnded", { provider }), evidence), {
             kind: "link",
             label: t("signInAgain"),
             href: accountHref(a.id, "sign-in"),
             primary: true,
           });
+    }
     case "banned": {
       const next = ms(a.health?.next_check);
+      const closedByProvider = (a.health?.failures?.code ?? "account_closed") === "account_closed";
       return make(
         "closed",
-        t("closed"),
+        t(closedByProvider ? "closed" : "refused"),
         join(
-          t("closedBy", { provider }),
+          t(closedByProvider ? "closedBy" : "refusedBy", { provider }),
+          refusedTimes(a),
           next !== undefined && next > now
             ? t("checksAgainAt", { clock: clockAt(next, now) })
             : t("checksAgainOnUse"),

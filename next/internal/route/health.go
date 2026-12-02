@@ -14,6 +14,8 @@ type Health struct {
 	Why       string     `json:"why,omitempty"`
 	Source    string     `json:"source,omitempty"`
 	NextCheck *time.Time `json:"next_check,omitempty"`
+	Failures  *Failures  `json:"failures,omitempty"`
+	Action    string     `json:"action,omitempty"`
 }
 
 const (
@@ -86,20 +88,24 @@ func (s *State) checkable(b *block, k scopeKey, kind string) bool {
 
 func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	if h.Disabled {
-		return Health{State: HealthDisabled, Why: "turned off"}
+		return Health{State: HealthDisabled, Why: "turned off", Action: ActionTurnOn}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ban, ok := s.bans[a.ID]; ok {
-		out := Health{State: HealthBanned, Why: cmp.Or(ban.why, "the provider closed or suspended the account"), Source: SourceProvider}
+		out := Health{State: HealthBanned, Why: cmp.Or(ban.why, "the provider closed or suspended the account"), Source: SourceProvider,
+			Failures: ban.failures(), Action: ActionCheckProvider}
+		if ban.class == outSignIn {
+			out.State, out.Action = HealthNeedsLogin, signInAction(a)
+		}
 		if !ban.pass && !ban.check.IsZero() {
-			check := ban.check
+			check := ban.check.UTC()
 			out.NextCheck = &check
 		}
 		return out
 	}
 	if h.NeedsLogin {
-		return Health{State: HealthNeedsLogin, Why: cmp.Or(h.Why, "the provider refused the sign-in")}
+		return Health{State: HealthNeedsLogin, Why: cmp.Or(h.Why, "the provider refused the sign-in"), Action: signInAction(a)}
 	}
 	var top *block
 	var topKey scopeKey
@@ -119,16 +125,16 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 		}
 	}
 	if top == nil {
-		return Health{State: HealthOK}
+		return Health{State: HealthOK, Failures: s.streaks[a.ID].failures()}
 	}
-	out := Health{State: HealthCooling, Source: cmp.Or(top.source, SourceBackoff), Why: blockWhy(top, topKey, topKind)}
+	out := Health{State: HealthCooling, Source: cmp.Or(top.source, SourceBackoff), Why: blockWhy(top, topKey, topKind), Action: ActionWait}
 	if top.exhausted {
 		out.State = HealthExhausted
 	}
 	until := top.until
 	out.Until = &until
 	if !top.check.IsZero() && !top.pass {
-		check := top.check
+		check := top.check.UTC()
 		out.NextCheck = &check
 	}
 	return out

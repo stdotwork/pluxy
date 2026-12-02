@@ -9,8 +9,10 @@ import (
 )
 
 const (
-	banFirstCheck = 4
-	banLastCheck  = 96
+	banFirstCheck    = 4
+	banLastCheck     = 96
+	signInFirstCheck = 2
+	signInLastCheck  = 32
 )
 
 type banLevel struct {
@@ -18,8 +20,12 @@ type banLevel struct {
 	at    time.Time
 }
 
-func (s *State) banCheckAfter(level int) time.Duration {
-	d, most := banFirstCheck*s.checkEvery<<min(level, 16), banLastCheck*s.checkEvery
+func (s *State) banCheckAfter(class string, level int) time.Duration {
+	first, last := time.Duration(banFirstCheck), time.Duration(banLastCheck)
+	if class == outSignIn {
+		first, last = signInFirstCheck, signInLastCheck
+	}
+	d, most := first*s.checkEvery<<min(level, 16), last*s.checkEvery
 	if d <= 0 || d > most {
 		return most
 	}
@@ -40,7 +46,7 @@ func (s *State) banLevelFor(id string, now time.Time) int {
 
 func (s *State) rearmBan(id string, ban banState, level int, now time.Time) {
 	ban.level, ban.pass, ban.probe = level, false, 0
-	ban.check = now.Add(s.banCheckAfter(level))
+	ban.check = now.Add(s.banCheckAfter(ban.class, level))
 	s.bans[id] = ban
 	s.notify()
 }
@@ -48,6 +54,7 @@ func (s *State) rearmBan(id string, ban banState, level int, now time.Time) {
 func (s *State) autoUnban(id string, ban banState, how string, now time.Time) {
 	delete(s.bans, id)
 	delete(s.last, id)
+	delete(s.streaks, id)
 	s.banLevels[id] = banLevel{level: ban.level, at: now}
 	s.unbannedSeq[id] = max(s.unbannedSeq[id], s.seq, ban.mark)
 	s.notify()
@@ -76,7 +83,7 @@ func (s *State) dueBans(now time.Time, routes map[string]bool) map[string]uint64
 		if !routes[id] || ban.pass || ban.check.IsZero() || ban.check.After(now) {
 			continue
 		}
-		ban.check = now.Add(s.banCheckAfter(ban.level))
+		ban.check = now.Add(s.banCheckAfter(ban.class, ban.level))
 		s.bans[id] = ban
 		out[id] = ban.mark
 	}
@@ -98,7 +105,11 @@ func (s *State) checkedBan(id string, mark uint64, q *protocol.Quota, e *llm.Err
 		ban.pass = true
 		s.bans[id] = ban
 		s.notify()
-	case e.Code == llm.CodeAccountClosed || e.Code == llm.CodeAuth || e.Code == llm.CodePermission:
+	case outClass(e) != "":
+		class := outClass(e)
+		ban.class, ban.reason, ban.why = class, e, outWhy(class, e)
+		ban.count++
+		ban.last = now
 		s.rearmBan(id, ban, ban.level+1, now)
 	}
 }
