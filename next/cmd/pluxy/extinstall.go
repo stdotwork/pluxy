@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -140,7 +141,7 @@ func installFromArgs(x *invocation, trial bool) error {
 	if len(x.args) > 1 {
 		named = x.args[1]
 	}
-	spec, err := parseInstall(x.args[0], named, installFlags{version: x.opts.version, registry: x.opts.registry, replace: x.opts.replace, unverified: x.opts.unverified})
+	spec, err := parseInstall(x.args[0], named, installFlags{version: x.opts.version, registry: x.opts.registry, replace: x.opts.replace})
 	if err != nil {
 		return err
 	}
@@ -153,16 +154,29 @@ func installFromArgs(x *invocation, trial bool) error {
 
 func uploadPackage(x *invocation, spec installSpec) error {
 	req := spec.req
-	if !req.AllowUnverified && !x.json {
-		gate := packages.Gate{ID: req.ID, Version: req.Version, Source: packages.Source{Kind: packages.SourceFile}, Tier: packages.TierUnverified, Notice: packages.UnverifiedNotice}
-		if err := x.consent(gate, req.Trial); err != nil {
+	body, r, err := sendUpload(x, spec.file, req)
+	if gate, ok := gateOf(err); ok {
+		if err := x.agree(gate, req.Trial); err != nil {
 			return err
 		}
-		req.AllowUnverified = true
+		req = withAgreed(req, gate)
+		body, r, err = sendUpload(x, spec.file, req)
 	}
-	f, err := os.Open(spec.file)
 	if err != nil {
 		return err
+	}
+	if x.json {
+		return x.writeBody(body)
+	}
+	printInstalled(x, r)
+	return nil
+}
+
+func sendUpload(x *invocation, file string, req management.InstallRequest) ([]byte, management.PackageReply, error) {
+	var r management.PackageReply
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, r, err
 	}
 	defer f.Close()
 	q := url.Values{"enable": {"true"}}
@@ -178,41 +192,34 @@ func uploadPackage(x *invocation, spec installSpec) error {
 	if req.Trial {
 		q.Set("trial", strconv.FormatBool(true))
 	}
+	if req.ExpectSHA256 != "" {
+		q.Set("expect_sha256", req.ExpectSHA256)
+	}
 	q.Set("allow_unverified", strconv.FormatBool(req.AllowUnverified))
-	var r management.PackageReply
 	body, err := x.client.CallBody(x.ctx, http.MethodPost, "/packages/upload", q, "application/gzip", f, &r)
-	if err != nil {
-		return err
-	}
-	if x.json {
-		return x.writeBody(body)
-	}
-	printInstalled(x, r)
-	return nil
+	return body, r, err
 }
 
-func sendInstall(x *invocation, req management.InstallRequest) error {
-	if src := req.Source; src != nil && !src.FromIndex() && !req.AllowUnverified && !x.json {
-		gate := packages.Gate{ID: src.ID, Version: req.Version, Source: src.Redacted(), Tier: packages.TierUnverified, Notice: packages.UnverifiedNotice}
-		if err := x.consent(gate, req.Trial); err != nil {
-			return err
-		}
-		req.AllowUnverified = true
-	}
-	var r management.PackageReply
-	err := x.call(http.MethodPost, "/packages", nil, req, &r, func() { printInstalled(x, r) })
-	gate, ok := gateOf(err)
-	if !ok || req.AllowUnverified || x.json {
-		return err
-	}
-	if err := x.consent(gate, req.Trial); err != nil {
-		return err
-	}
+func withAgreed(req management.InstallRequest, gate packages.Gate) management.InstallRequest {
 	req.AllowUnverified, req.ExpectSHA256 = true, gate.SHA256
 	if gate.Version != "" {
 		req.Version = gate.Version
 	}
-	return x.call(http.MethodPost, "/packages", nil, req, &r, func() { printInstalled(x, r) })
+	return req
+}
+
+func sendInstall(x *invocation, req management.InstallRequest) error {
+	var r management.PackageReply
+	show := func() { printInstalled(x, r) }
+	err := x.call(http.MethodPost, "/packages", nil, req, &r, show)
+	gate, ok := gateOf(err)
+	if !ok {
+		return err
+	}
+	if err := x.agree(gate, req.Trial); err != nil {
+		return err
+	}
+	return x.call(http.MethodPost, "/packages", nil, withAgreed(req, gate), &r, show)
 }
 
 func runExtKeep(x *invocation) error {
@@ -235,9 +242,11 @@ func gateOf(err error) (packages.Gate, bool) {
 }
 
 type consentError struct {
-	gate     packages.Gate
-	declined bool
-	trial    bool
+	gate       packages.Gate
+	declined   bool
+	changed    bool
+	unverified bool
+	trial      bool
 }
 
 func (e consentError) Error() string {
@@ -245,10 +254,25 @@ func (e consentError) Error() string {
 	if e.trial {
 		done, verb = "tried", "try"
 	}
-	if e.declined {
-		return fmt.Sprintf("%s was not %s", gateName(e.gate), done)
+	name := gateName(e.gate)
+	switch {
+	case e.declined:
+		return fmt.Sprintf("%s was not %s", name, done)
+	case e.changed:
+		return fmt.Sprintf("%s changed after it was shown: core now shows the digest %s, and nothing was %s. Run again with --sha256 %s to %s what core shows now", name, e.gate.SHA256, done, e.gate.SHA256, verb)
+	case e.gate.SHA256 == "":
+		return fmt.Sprintf("%s is unverified and was not %s: run again with --unverified to %s it anyway", name, done, verb)
+	case e.unverified:
+		return fmt.Sprintf("%s is unverified and was not %s: with no terminal --unverified does not agree to a package core shows a digest for; run again with --sha256 %s to %s it", name, done, e.gate.SHA256, verb)
 	}
-	return fmt.Sprintf("%s is unverified and was not %s: run again with --unverified to %s it anyway", gateName(e.gate), done, verb)
+	return fmt.Sprintf("%s is unverified and was not %s: run again with --sha256 %s to %s it", name, done, e.gate.SHA256, verb)
+}
+
+func (e consentError) code() string {
+	if e.changed {
+		return "conflict"
+	}
+	return "unverified"
 }
 
 func gateName(g packages.Gate) string {
@@ -263,6 +287,9 @@ func gateName(g packages.Gate) string {
 }
 
 func (x *invocation) showGate(g packages.Gate) {
+	if x.json {
+		return
+	}
 	w := x.stderr
 	fmt.Fprintf(w, "%s is unverified.\n", x.errCell(gateName(g)))
 	if g.Title != "" {
@@ -278,6 +305,9 @@ func (x *invocation) showGate(g packages.Gate) {
 	if len(g.Permissions) > 0 {
 		fmt.Fprintf(w, "  Asks to: %s\n", x.errCell(strings.Join(g.Permissions, ", ")))
 	}
+	if g.SHA256 != "" {
+		fmt.Fprintf(w, "  Digest: %s\n", x.errCell(g.SHA256))
+	}
 	switch {
 	case g.SignedBy != "":
 		fmt.Fprintf(w, "  Its registry is signed by the key %s, which this core trusts, but the registry does not mark this package as verified.\n", x.errCell(g.SignedBy))
@@ -287,17 +317,30 @@ func (x *invocation) showGate(g packages.Gate) {
 	fmt.Fprintf(w, "%s\n", x.errCell(g.Notice))
 }
 
-func (x *invocation) consent(g packages.Gate, trial bool) error {
+func (x *invocation) agree(g packages.Gate, trial bool) error {
 	x.showGate(g)
-	if !x.prompts() {
-		return consentError{gate: g, trial: trial}
+	refuse := consentError{gate: g, trial: trial, unverified: x.opts.unverified}
+	given := len(x.opts.sha256) > 0
+	switch {
+	case g.SHA256 != "" && slices.Contains(x.opts.sha256, g.SHA256):
+		return nil
+	case given && g.SHA256 != "":
+		refuse.changed = true
+		return refuse
+	case given && !x.opts.unverified:
+		return refuse
+	case x.opts.unverified && (x.prompts() || g.SHA256 == ""):
+		return nil
+	case x.opts.unverified || !x.prompts():
+		return refuse
 	}
 	question := "Install it? [y/N]: "
 	if trial {
 		question = "Try it until core stops? [y/N]: "
 	}
 	if !confirm(x.stdin, x.stderr, question) {
-		return consentError{gate: g, declined: true, trial: trial}
+		refuse.declined = true
+		return refuse
 	}
 	return nil
 }

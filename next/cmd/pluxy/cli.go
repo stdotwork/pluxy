@@ -79,6 +79,7 @@ type opts struct {
 	showKey                                        bool
 	replace                                        bool
 	unverified                                     bool
+	sha256                                         digestFlag
 	eventTypes                                     eventTypesFlag
 	kind, sdk                                      string
 	check                                          bool
@@ -89,7 +90,12 @@ func installSourceFlags(fs *flag.FlagSet, o *opts) {
 	fs.StringVar(&o.version, "version", "", "the release to install (default: the newest this core can run)")
 	fs.StringVar(&o.registry, "registry", "", "the registry to install from (default: the first that has it)")
 	fs.BoolVar(&o.replace, "replace", false, "replace the package when it is installed from another source, or with other files at the same version")
-	fs.BoolVar(&o.unverified, "unverified", false, "install it even when no key core trusts vouches for it, without asking (it runs as you and can read pluxy's keys and every account's sign-in)")
+	consentFlags(fs, o, "install it even when no key core trusts vouches for it, without asking on a terminal (it runs as you and can read pluxy's keys and every account's sign-in)")
+}
+
+func consentFlags(fs *flag.FlagSet, o *opts, unverifiedHelp string) {
+	fs.BoolVar(&o.unverified, "unverified", false, unverifiedHelp)
+	fs.Var(&o.sha256, "sha256", "agree to install the unverified package whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated)")
 }
 
 type invocation struct {
@@ -1839,6 +1845,12 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 		return
 	}
 	var ae *management.APIError
+	var ce consentError
+	if errors.As(err, &ce) {
+		b, _ := json.Marshal(map[string]any{"error": map[string]string{"code": ce.code(), "message": err.Error()}, "gate": ce.gate})
+		fmt.Fprintf(stderr, "%s\n", b)
+		return
+	}
 	if errors.As(err, &ae) && json.Valid(ae.Body) {
 		stderr.Write(ae.Body)
 		if !bytes.HasSuffix(ae.Body, []byte("\n")) {

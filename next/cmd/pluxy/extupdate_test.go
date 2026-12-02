@@ -121,12 +121,20 @@ func TestExtUpdateAsksBeforeAnUnverifiedUpdate(t *testing.T) {
 	}
 
 	f.updates = nil
-	if _, errOut, code := runUpdatesCLI(srv, "", false, "ext", "update"); code != exitChange || len(f.updates) != 1 || !strings.Contains(errOut, "--unverified") {
+	if _, errOut, code := runUpdatesCLI(srv, "", false, "ext", "update"); code != exitChange || len(f.updates) != 1 || !strings.Contains(errOut, "--sha256 shown-sha") {
 		t.Errorf("ext update with no terminal: code %d updates %+v err %q", code, f.updates, errOut)
 	}
 	f.updates = nil
-	if _, _, code := runUpdatesCLI(srv, "", false, "ext", "update", "--unverified", "acme/x"); code != 0 || len(f.updates) != 1 || !f.updates[0].AllowUnverified {
-		t.Errorf("ext update --unverified acme/x: code %d updates %+v", code, f.updates)
+	if _, _, code := runUpdatesCLI(srv, "", false, "ext", "update", "--unverified", "acme/x"); code != exitChange || len(f.updates) != 1 || f.updates[0].AllowUnverified {
+		t.Errorf("ext update --unverified acme/x with no terminal: code %d updates %+v", code, f.updates)
+	}
+	f.updates = nil
+	if _, _, code := runUpdatesCLI(srv, "", true, "ext", "update", "--unverified", "acme/x"); code != 0 || len(f.updates) != 2 || !f.updates[1].AllowUnverified || f.updates[1].ExpectSHA256 != "shown-sha" {
+		t.Errorf("ext update --unverified acme/x on a terminal: code %d updates %+v", code, f.updates)
+	}
+	f.updates = nil
+	if _, _, code := runUpdatesCLI(srv, "", false, "ext", "update", "--sha256", "shown-sha", "acme/x"); code != 0 || len(f.updates) != 2 || !f.updates[1].AllowUnverified || f.updates[1].ExpectSHA256 != "shown-sha" {
+		t.Errorf("ext update --sha256 shown-sha acme/x: code %d updates %+v", code, f.updates)
 	}
 	f.updates = nil
 	if _, errOut, code := runUpdatesCLI(srv, "", false, "ext", "update", "acme/y"); code != exitNotFound || len(f.updates) != 0 {

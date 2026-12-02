@@ -68,7 +68,7 @@ so a stray file in a folder cannot steer the key to another machine.
 | 3 | No core answered at the address. |
 | 4 | Refused: no key, a wrong key, a call from another machine, or a lockout (401 or 403). |
 | 5 | Not found: a 404, `route` for a model no account serves, or a command with no key to send: no config file to read, or a config that holds only a hash of the key and no local key beside it that the command may use. |
-| 6 | Core refused a change (409 or 422). Nothing was changed. |
+| 6 | Core refused a change (409 or 422), or `pluxy` did not install an unverified package because it was not agreed to (no consent flag and no terminal, a question answered no, or a `--sha256` that is not the digest core shows now). Nothing was changed. |
 | 7 | Waiting for a person: a sign-in needs a browser or a code and `--no-wait` was given. |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended an extension command, with no message. |
 
@@ -250,7 +250,7 @@ Change settings by the names `pluxy settings` prints, such as `observability.log
 Show what core found on this machine and suggested packages. When standard input, output and error are all terminals and neither `--json` nor `--yes` is given, it instead walks the same steps as the panel and the desktop app, one at a time: **Found** (what core found, in plain lines), **Switch** (only when a CLIProxyAPI setup is found), **Install**, **Accounts**, **Tools** and **Done**. Each header counts the steps that apply (`1/5 Found`, `2/5 Install`, ..., or `1/6 Found` with Switch). While core is still scanning it says `Looking at this computer…` and waits up to ten seconds.
 
 - **Switch** explains what switching does and asks `Switch to pluxy now? [y/N/s]`. `y` runs [`pluxy switch cpa`](#pluxy-switch-cpa-configyaml) on the found setup: its plan, its own confirmation, then the switch. `N` or Enter moves on; `s` records the skip.
-- **Install** numbers the picks, ticks the suggested ones and asks `Install <names>? [Y/n/s, or numbers to change the ticks]`; numbers tick and untick, and the list is shown again. `Y` installs as `pluxy setup apply` does (`--unverified` still decides about unverified packages). With nothing ticked, Enter moves on.
+- **Install** numbers the picks, ticks the suggested ones and asks `Install <names>? [Y/n/s, or numbers to change the ticks]`; numbers tick and untick, and the list is shown again. `Y` installs as `pluxy setup apply` does, except that each unverified pick shows its facts and its digest and asks `Install it? [y/N]` of its own (`--unverified` and `--sha256` still decide about unverified packages). With nothing ticked, Enter moves on.
 - **Accounts** asks `Sign in to <provider> now? [Y/n/s]` for each installed provider with no account that can take requests, and runs [`pluxy account add`](#pluxy-account-add-provider) for it (asking which sign-in method first when the provider has several). After each account it says how the pool stands: with two accounts pluxy shares the work between them, with one it asks `Add another <provider> account? [y/N]`.
 - **Tools** asks `Connect <tool>? ... [Y/n/s]` for each installed coding tool that is not set up and that core can connect, and runs [`pluxy client connect`](#pluxy-client-connect-tool); for a tool core cannot connect it names `pluxy client show <tool>`. When no account can take requests yet, it says so before asking.
 - **Done** prints a summary (the pools, the tools that use pluxy, the steps not done), asks the update-check question below when it has not been answered, and asks `Finish setup? [Y/n]`; `Y` ends first-run setup as `pluxy setup done` does, then says what comes next: adding a working account when there is none, and starting connected tools again so they read their new settings.
@@ -260,7 +260,8 @@ Show what core found on this machine and suggested packages. When standard input
 | Flag | What it does |
 | --- | --- |
 | `--yes` | apply suggested picks without asking |
-| `--unverified` | install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with) |
+| `--unverified` | install picks that are unverified without asking on a terminal (a pick is unverified when no key core trusts vouches for it, such as one from a build whose bundled packages do not match the digest it was built with) |
+| `--sha256 <value>` | agree to install the unverified package whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
 
 After the picks, `pluxy setup` prints a `Pools:` table (PROVIDER, KIND, ACCOUNTS: how many) of the accounts in service. A provider pick the person passed over by installing another provider shows `no (passed over)` under SUGGESTED, and is not named in `Next:` or applied by `--yes`. In a first run with accounts, when one provider has only one account of a kind, an `Also:` line after `Next:` says how to add a second (`pluxy account add <provider>`): pluxy then shares the work between them and moves on when one runs out.
 
@@ -282,12 +283,20 @@ Install and enable setup picks.
 | --- | --- |
 | `--pick <value>` | package ID to install and enable (may be repeated) |
 | `--yes` | apply suggested picks without asking when --pick is not given |
-| `--unverified` | install picks even when they are unverified (a build whose bundled packages do not match the digest it was built with) |
+| `--unverified` | install picks that are unverified without asking on a terminal (a pick is unverified when no key core trusts vouches for it, such as one from a build whose bundled packages do not match the digest it was built with) |
+| `--sha256 <value>` | agree to install the unverified package whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
 | `--update-check` | check for updates once a day and turn off any extension withdrawn for safety (`--update-check=false` turns it off); with no `--pick`, only this is set |
 
 Picks that come with pluxy install with no question. In a build without the bundled registry's
-digest, such as one made with `go run`, they are unverified, and a pick is reported as unverified
-until `--unverified` is given.
+digest, such as one made with `go run`, they are unverified. `pluxy setup apply` first sends the picks
+without any consent. A pick that comes back unverified is shown with its facts and its digest, and
+is installed only when it is agreed to: with `--sha256 <digest>` for that digest, with `--unverified`
+on a terminal, or by answering `Install it? [y/N]` on a terminal. Core then installs only the
+release and digest that were shown. A pick that is not agreed to is reported as `unverified` in the
+table, with its digest and the `--sha256` to run again with, and the command exits 1. With `--json` it prints core's
+reply with the results of both calls merged; each `unverified` result holds its `gate`, and its
+`sha256` is what `--sha256` takes. See [Installing an unverified package without a
+terminal](#installing-an-unverified-package-without-a-terminal).
 
 ### `pluxy setup done`
 
@@ -496,17 +505,51 @@ it.
 | --- | --- |
 | `--registry <value>` | the registry to install from (default: the first that has it) |
 | `--replace` | replace the package when it is installed from another source, or with other files at the same version |
-| `--unverified` | install it even when no key core trusts vouches for it, without asking (it runs as you and can read pluxy's keys and every account's sign-in) |
+| `--sha256 <value>` | agree to install the unverified package whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
+| `--unverified` | install it even when no key core trusts vouches for it, without asking on a terminal; with no terminal, use `--sha256` (it runs as you and can read pluxy's keys and every account's sign-in) |
 | `--version <value>` | the release to install (default: the newest this core can run) |
 
 A package no key core trusts vouches for is unverified: everything from a git repository, a folder or
 a package file, and from a registry whose index is not signed by a trusted key. Before installing
-one, `pluxy` shows what it is, what it asks for and what an unverified program can do, and asks
-`Install it? [y/N]`. When standard input is not a terminal it shows the same and exits 6 unless
-`--unverified` is given; with `--json` it prints core's refusal, whose `gate` holds the same
-details.
+one, `pluxy` first asks core to install it with no consent. Core answers with what the package is
+(its ID, version, what it adds and asks for, and for a folder or a package file its `sha256`
+digest), and `pluxy` shows that and what an unverified program can do, then asks `Install it? [y/N]`.
+It then installs exactly what was shown: if the folder, the file or the registry's release changed
+in between, core refuses and exits 6. How the consent is given:
+
+- On a terminal, `y` at the question agrees, and so does `--unverified` (the facts are shown, and
+  nothing is asked).
+- `--sha256 <digest>` agrees to the package whose digest is that one, with or without a terminal.
+  When core shows another digest, `pluxy` shows the facts, says the package changed after it was
+  shown and what digest core shows now, installs nothing and exits 6.
+- With no terminal, or with `--json`, `pluxy` never asks. With none of those flags it shows the
+  facts and exits 6. `--unverified` alone is enough there only for a package core shows no digest for
+  (one from a git repository); for any other it exits 6 and says to run again with
+  `--sha256 <digest>`.
+
+With `--json`, `pluxy` prints nothing but the result; a refusal is the error on standard error,
+`{"error": {"code", "message"}, "gate": {...}}`, whose `gate.sha256` is the digest to pass.
 
 Installing another version of an installed package keeps the old version as its previous version, which `pluxy ext rollback` switches back to.
+
+#### Installing an unverified package without a terminal
+
+An agent or a script cannot answer `Install it? [y/N]`, and `pluxy` never asks without a terminal. It
+agrees to an unverified package in two runs, the second naming what the first showed:
+
+1. Run the command as it is, with no consent flag: `pluxy ext install ./my-package`. Nothing is
+   installed. It exits 6 and shows the package's facts, with its `Digest:`, and the flag to run again
+   with. With `--json` the same is the error on standard error, with the digest in `gate.sha256`.
+2. Read the facts, and if the package is what you meant to install, run the same command again with
+   the digest: `pluxy ext install --sha256 <digest> ./my-package`.
+
+The install is bound to that digest. If the folder, the package file or the registry's release changed
+after the first run, core now shows another digest: `pluxy` says so, installs nothing and exits 6,
+and running it again with the new digest installs what core shows now. `pluxy ext try`,
+`pluxy ext update`, `pluxy ext pin` and `pluxy setup apply` take `--sha256` the same way (give it more
+than once to agree to several packages). `--unverified` agrees without a digest only on a terminal, or
+for a package core shows no digest for (one from a git repository); with no terminal it exits 6 and names the
+`--sha256` to use.
 
 ### `pluxy ext try <source> [id]`
 
@@ -520,7 +563,8 @@ it. Core refuses (exit 6) to try a package whose ID is installed already.
 | --- | --- |
 | `--registry <value>` | the registry to install from (default: the first that has it) |
 | `--replace` | replace the package when it is installed from another source, or with other files at the same version |
-| `--unverified` | install it even when no key core trusts vouches for it, without asking (it runs as you and can read pluxy's keys and every account's sign-in) |
+| `--sha256 <value>` | agree to install the unverified package whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
+| `--unverified` | install it even when no key core trusts vouches for it, without asking on a terminal; with no terminal, use `--sha256` (it runs as you and can read pluxy's keys and every account's sign-in) |
 | `--version <value>` | the release to install (default: the newest this core can run) |
 
 ### `pluxy ext keep <id>`
@@ -622,9 +666,10 @@ Check the registries for updates now, then install every update offered, or only
 | Flag | What it does |
 | --- | --- |
 | `--check` | only check for updates and list them; install nothing |
-| `--unverified` | install an update even when no key core trusts vouches for it, without asking |
+| `--sha256 <value>` | agree to install the unverified update whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
+| `--unverified` | install an update even when no key core trusts vouches for it, without asking on a terminal; with no terminal, use `--sha256` |
 
-`--check` prints a table of `ID`, `INSTALLED`, `UPDATE` and `TRUST` and the time of the check, or `No updates`. A registry that could not be read is reported on standard error. An update whose new release is unverified goes through the same question as `pluxy ext install`: it shows what the package is and asks `Install it? [y/N]`, and when standard input is not a terminal it exits 6 unless `--unverified` is given. Naming a package with no update offered exits 5. When some updates fail the others are still installed and the exit code is that of the last failure. With `--json` it prints `{"packages": [...]}`, the packages installed. A check you ask for never installs anything by itself; core installs updates on its own only as [`packages.auto_update`](config.md#packages) says.
+`--check` prints a table of `ID`, `INSTALLED`, `UPDATE` and `TRUST` and the time of the check, or `No updates`. A registry that could not be read is reported on standard error. An update whose new release is unverified goes through the same question as `pluxy ext install`: it shows what the package is and asks `Install it? [y/N]`, and when standard input is not a terminal it exits 6 unless the digest it shows is given with `--sha256`. Each update is decided on its own: one that is not agreed to is reported and the others are still installed. Naming a package with no update offered exits 5. When some updates fail the others are still installed and the exit code is that of the last failure. With `--json` it prints `{"packages": [...]}`, the packages installed. A check you ask for never installs anything by itself; core installs updates on its own only as [`packages.auto_update`](config.md#packages) says.
 
 ### `pluxy ext rollback <id>`
 
@@ -636,7 +681,8 @@ Keep a package at its version: core never offers it an update and never installs
 
 | Flag | What it does |
 | --- | --- |
-| `--unverified` | install the version even when no key core trusts vouches for it, without asking |
+| `--sha256 <value>` | agree to install the unverified version whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
+| `--unverified` | install the version even when no key core trusts vouches for it, without asking on a terminal; with no terminal, use `--sha256` |
 
 ### `pluxy ext unpin <id>`
 
