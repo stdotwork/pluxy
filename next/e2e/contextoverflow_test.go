@@ -41,7 +41,7 @@ func TestContextOverflowReachesEachClient(t *testing.T) {
 			base, _, _ := runCoreArgs(t, map[string]any{
 				"listen":         "127.0.0.1:0",
 				"client_keys":    []string{clientKey},
-				"management_key": managementKey,
+				"management_key": managementKeyHash,
 				"extension": map[string]any{
 					"manifest": filepath.Join(binDir, u.dir, "pluxy-extension.json"),
 					"accounts": []any{map[string]any{
@@ -155,7 +155,7 @@ func TestContextOverflowInStreamBlocksNothing(t *testing.T) {
 	base, _, _ := runCoreArgs(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "", "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
@@ -195,7 +195,7 @@ func overflowCore(t *testing.T, dir, model string, handler http.HandlerFunc) str
 	base, _, _ := runCoreArgs(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, dir, "pluxy-extension.json"),
 			"accounts": []any{map[string]any{

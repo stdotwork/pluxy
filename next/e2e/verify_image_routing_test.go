@@ -68,7 +68,7 @@ func startVerifyCodexImagesCore(t *testing.T, upstreamURL string) string {
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
 	return runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"client_keys":    []string{clientKey},
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),

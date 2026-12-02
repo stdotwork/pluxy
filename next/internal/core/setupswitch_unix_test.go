@@ -55,7 +55,8 @@ func TestStartProcessAcceptsAProgramThatStaysUp(t *testing.T) {
 	needProgram(t, "/bin/sleep")
 	addr := holdAddress(t)
 	began := time.Now()
-	err := systemCPA{}.start(context.Background(), cpaStart{Exe: "/bin/sleep", Args: []string{"5"}, Cwd: t.TempDir()}, t.TempDir(), addr)
+	pid, err := startProcess(context.Background(), cpaStart{Exe: "/bin/sleep", Args: []string{"5"}, Cwd: t.TempDir()}, t.TempDir(), addr)
+	stopWhenDone(t, pid)
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -69,7 +70,8 @@ func TestStartProcessGivesUpWhenTheContextEndsBeforeAnythingAnswers(t *testing.T
 	addr := freeLoopbackAddr(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	err := systemCPA{}.start(ctx, cpaStart{Exe: "/bin/sleep", Args: []string{"5"}, Cwd: t.TempDir()}, t.TempDir(), addr)
+	pid, err := startProcess(ctx, cpaStart{Exe: "/bin/sleep", Args: []string{"5"}, Cwd: t.TempDir()}, t.TempDir(), addr)
+	stopWhenDone(t, pid)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("error %v, want the context's", err)
 	}

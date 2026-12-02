@@ -83,7 +83,7 @@ func runPiece(t *testing.T, tg pieceTarget, status int, body, wait string) leakR
 	base, path, logs := runCoreArgs(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"logs":           map[string]any{"request_log": true},
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, tg.dir, "pluxy-extension.json"),

@@ -40,7 +40,7 @@ func TestChainServesFromTheNextStep(t *testing.T) {
 	base, _, logs := runCoreArgs(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json"),
 			"accounts": []any{claudeAccount("claude-a", "sk-ant-api-a"), claudeAccount("claude-b", "sk-ant-api-b")},
@@ -174,7 +174,7 @@ func TestNeedsLoginKeepsTheProvider(t *testing.T) {
 	base, _, logs := runCoreArgs(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": dir,
 		"extension":       map[string]any{"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json")},
 		"extensions": map[string]any{"pluxy/codex": map[string]any{"accounts": []any{map[string]any{
@@ -245,7 +245,7 @@ func TestDisabledFreeCodexLoginKeepsProModelOnClaude(t *testing.T) {
 	base, _, logs := runCoreArgs(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": dir,
 		"extension": map[string]any{"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json"), "accounts": []any{
 			map[string]any{"id": "claude-a", "priority": 0, "models": []string{"gpt-6.1-sol"},

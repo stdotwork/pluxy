@@ -180,7 +180,7 @@ func startToolCore(t *testing.T, manifest string, settings map[string]any) strin
 	return runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": path,
 			"accounts": []any{map[string]any{"id": "tools-1", "settings": settings, "models": []string{toolModel},

@@ -171,7 +171,7 @@ func TestErrorLogForStreamFailingMidway(t *testing.T) {
 	b, _ := json.Marshal(map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"trusted_proxies": []string{"127.0.0.1"},
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
@@ -220,7 +220,7 @@ func TestRequestLogWebSocketTurn(t *testing.T) {
 	b, _ := json.Marshal(map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"logs":           map[string]any{"request_log": true},
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
@@ -343,7 +343,7 @@ func TestRequestLogHoldsNoSettingsSecret(t *testing.T) {
 	base, path, _ := runCoreArgs(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"logs":           map[string]any{"request_log": true},
 		"extension": map[string]any{
 			"manifest": filepath.Join(pkg, "pluxy-extension.json"),
@@ -385,7 +385,7 @@ func TestRequestLogHoldsNoProxyPassword(t *testing.T) {
 	base, path, _ := runCoreArgs(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"proxy_url":      "http://globaluser:" + globalPass + "@127.0.0.1:9",
 		"logs":           map[string]any{"request_log": true},
 		"extension": map[string]any{
