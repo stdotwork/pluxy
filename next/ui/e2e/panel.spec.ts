@@ -3,7 +3,18 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { accountRow, goTo, nav, openPanel, pageTitle, settingsModal, signIn, useCore } from "./support";
+import {
+  accountRow,
+  extensionRow,
+  extensionState,
+  goTo,
+  nav,
+  openPanel,
+  pageTitle,
+  settingsModal,
+  signIn,
+  useCore,
+} from "./support";
 
 const core = useCore();
 
@@ -74,11 +85,9 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   for (const id of ["local-1", "alpha-1", "alpha-2"]) await expect(accountRow(page, id)).toBeVisible();
 
   await goTo(page, "Extensions");
-  const alpha = page.getByRole("button", { name: /test\/alpha/ });
-  const beta = page.getByRole("button", { name: /test\/beta/ });
-  await expect(alpha).toBeVisible();
-  await expect(alpha.locator('[data-part="badge"]')).toHaveText("Running");
-  await expect(beta.locator('[data-part="badge"]')).toHaveText("Turned off");
+  await expect(extensionRow(page, "test/alpha")).toBeVisible();
+  await expect(extensionState(extensionRow(page, "test/alpha"))).toHaveText("On");
+  await expect(extensionState(extensionRow(page, "test/beta"))).toHaveText("Turned off");
 
   await goTo(page, "Themes");
   await page.evaluate(() => {
