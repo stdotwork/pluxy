@@ -112,6 +112,44 @@ func TestTheWatcherSettlesAfterTheKeyIsHashed(t *testing.T) {
 	hashedInPlace(t, path, typed, "fake-typed-key")
 }
 
+func TestHashWriteKeepsAnotherProgramsWrite(t *testing.T) {
+	logged := captureLog(t)
+	c, path := safeCore(t, safeConfig)
+	other := `{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-editor-key"}`
+	typed := `{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-typed-key"}`
+	paused := false
+	beforeConfigRename = func() {
+		if !paused {
+			paused = true
+			writeTestFile(t, path, other)
+		}
+	}
+	t.Cleanup(func() { beforeConfigRename = func() {} })
+	writeTestFile(t, path, typed)
+	if err := c.Reload("test"); err != nil {
+		t.Fatal(err)
+	}
+	if !paused {
+		t.Fatal("the hash was not written")
+	}
+	if now, _ := os.ReadFile(path); string(now) != other {
+		t.Fatalf("another program's write, made while the hash was being written, was lost:\n%s", now)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".config.json.*")); len(left) != 0 {
+		t.Errorf("temporary files left: %v", left)
+	}
+	if strings.Contains(logged.String(), "stays in clear") || strings.Contains(logged.String(), "error") {
+		t.Errorf("a write that lost the race was reported:\n%s", logged.String())
+	}
+	if err := c.Reload("test"); err != nil {
+		t.Fatal(err)
+	}
+	hashedInPlace(t, path, other, "fake-editor-key")
+	if !keyWorks(c, "fake-editor-key") {
+		t.Error("the other program's key does not work")
+	}
+}
+
 func TestStartKeepsHashedCPAKey(t *testing.T) {
 	b, err := bcrypt.GenerateFromPassword([]byte("fake-cpa-key"), bcrypt.MinCost)
 	if err != nil {

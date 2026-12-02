@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -73,10 +74,17 @@ func (c *Core) hashKeyInFile() {
 		c.keepClear(key, fmt.Sprintf("its hash could not be put in its place: %s", c.scrub(err.Error(), b)))
 		return
 	}
-	if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, b) {
+	unchanged := func() bool {
+		now, err := os.ReadFile(path)
+		return err == nil && bytes.Equal(now, b)
+	}
+	if !unchanged() {
 		return
 	}
-	if err := writeFileAtomic(path, next); err != nil {
+	switch err := writeFileAtomicIf(path, next, unchanged); {
+	case errors.Is(err, errFileChanged):
+		return
+	case err != nil:
 		c.keepClear(key, fmt.Sprintf("writing its hash there failed: %v", err))
 		return
 	}
