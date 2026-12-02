@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -18,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/home"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -260,12 +260,12 @@ func readLocalKey(path string) (string, error) {
 	if why := notPrivate(fi); why != "" {
 		return "", refusedKeyFile{why}
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxLocalKey+1))
+	b, err := bounded.ReadAll(f, maxLocalKey)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return "", refusedKeyFile{fmt.Sprintf("it is larger than %d bytes", maxLocalKey)}
+	}
 	if err != nil {
 		return "", err
-	}
-	if len(b) > maxLocalKey {
-		return "", refusedKeyFile{fmt.Sprintf("it is larger than %d bytes", maxLocalKey)}
 	}
 	key := strings.TrimSpace(string(b))
 	if key == "" {
