@@ -105,24 +105,55 @@ mod system {
         keyring::Entry::new(SERVICE, account).map_err(refusal)
     }
 
-    fn refusal(e: keyring::Error) -> KeyringRefusal {
-        match e {
-            keyring::Error::NoStorageAccess(inner) => {
-                #[cfg(target_os = "linux")]
-                if matches!(
-                    inner.downcast_ref::<dbus_secret_service::Error>(),
-                    Some(dbus_secret_service::Error::Prompt)
-                ) {
-                    return KeyringRefusal::Failed("the keyring's unlock prompt was closed".into());
-                }
-                KeyringRefusal::Absent(format!("the keyring cannot be used: {inner}"))
-            }
-            #[cfg(target_os = "linux")]
-            keyring::Error::PlatformFailure(inner) => {
-                KeyringRefusal::Absent(format!("no Secret Service answered: {inner}"))
-            }
-            other => KeyringRefusal::Failed(format!("the keyring refused it: {other}")),
+    pub(super) fn refusal(e: keyring::Error) -> KeyringRefusal {
+        #[cfg(target_os = "linux")]
+        if let Some(refusal) = secret_service_refusal(&e) {
+            return refusal;
         }
+        KeyringRefusal::Failed(e.to_string())
+    }
+
+    #[cfg(target_os = "linux")]
+    const NO_SESSION_BUS: [&str; 3] = [
+        "org.freedesktop.DBus.Error.NotSupported",
+        "org.freedesktop.DBus.Error.NoServer",
+        "org.freedesktop.DBus.Error.FileNotFound",
+    ];
+
+    #[cfg(target_os = "linux")]
+    const NO_SECRET_SERVICE: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
+
+    #[cfg(target_os = "linux")]
+    fn secret_service_refusal(e: &keyring::Error) -> Option<KeyringRefusal> {
+        use dbus_secret_service::Error as Ss;
+        let (keyring::Error::PlatformFailure(inner) | keyring::Error::NoStorageAccess(inner)) = e
+        else {
+            return None;
+        };
+        let refusal = match inner.downcast_ref::<Ss>()? {
+            Ss::Dbus(d) => {
+                let said = d.message().unwrap_or_default();
+                match d.name() {
+                    Some(name) if NO_SESSION_BUS.contains(&name) => {
+                        KeyringRefusal::Absent(format!("no session bus is running ({said})"))
+                    }
+                    Some(NO_SECRET_SERVICE) => {
+                        KeyringRefusal::Absent(format!("no Secret Service is running ({said})"))
+                    }
+                    _ => return None,
+                }
+            }
+            Ss::Unavailable => {
+                KeyringRefusal::Absent("no session bus or Secret Service is running".into())
+            }
+            Ss::NoResult => {
+                KeyringRefusal::Absent("the Secret Service has no keyring to keep keys in".into())
+            }
+            Ss::Prompt => KeyringRefusal::Failed("the keyring's unlock prompt was closed".into()),
+            Ss::Locked => KeyringRefusal::Failed("the keyring is locked".into()),
+            _ => return None,
+        };
+        Some(refusal)
     }
 
     impl Keyring for SystemKeyring {
@@ -155,4 +186,142 @@ pub(crate) fn system_keyring() -> Keys {
     return Arc::new(system::SystemKeyring);
     #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     Arc::new(NoKeyring)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::system::refusal;
+    use super::KeyringRefusal;
+    use dbus_secret_service::Error as Ss;
+
+    fn dbus(name: &str, message: &str) -> Ss {
+        Ss::Dbus(dbus::Error::new_custom(name, message))
+    }
+
+    fn platform(e: Ss) -> keyring::Error {
+        keyring::Error::PlatformFailure(Box::new(e))
+    }
+
+    fn access(e: Ss) -> keyring::Error {
+        keyring::Error::NoStorageAccess(Box::new(e))
+    }
+
+    #[test]
+    fn only_a_missing_bus_secret_service_or_keyring_leaves_the_key_in_the_file() {
+        let absent = |why: &str| KeyringRefusal::Absent(why.into());
+        let failed = |why: &str| KeyringRefusal::Failed(why.into());
+        let io = || Box::new(std::io::Error::other("an unexpected platform error"));
+        let cases = [
+            (
+                platform(dbus(
+                    "org.freedesktop.DBus.Error.NotSupported",
+                    "Unable to autolaunch a dbus-daemon without a $DISPLAY for X11",
+                )),
+                absent("no session bus is running (Unable to autolaunch a dbus-daemon without a $DISPLAY for X11)"),
+            ),
+            (
+                platform(dbus(
+                    "org.freedesktop.DBus.Error.NoServer",
+                    "Failed to connect to socket /run/user/1000/bus: Connection refused",
+                )),
+                absent("no session bus is running (Failed to connect to socket /run/user/1000/bus: Connection refused)"),
+            ),
+            (
+                platform(dbus(
+                    "org.freedesktop.DBus.Error.FileNotFound",
+                    "Failed to connect to socket /run/user/1000/bus: No such file or directory",
+                )),
+                absent("no session bus is running (Failed to connect to socket /run/user/1000/bus: No such file or directory)"),
+            ),
+            (
+                platform(dbus(
+                    "org.freedesktop.DBus.Error.ServiceUnknown",
+                    "The name org.freedesktop.secrets was not provided by any .service files",
+                )),
+                absent("no Secret Service is running (The name org.freedesktop.secrets was not provided by any .service files)"),
+            ),
+            (
+                platform(Ss::Unavailable),
+                absent("no session bus or Secret Service is running"),
+            ),
+            (
+                access(Ss::NoResult),
+                absent("the Secret Service has no keyring to keep keys in"),
+            ),
+            (
+                access(Ss::Prompt),
+                failed("the keyring's unlock prompt was closed"),
+            ),
+            (access(Ss::Locked), failed("the keyring is locked")),
+            (
+                platform(dbus(
+                    "org.freedesktop.DBus.Error.AccessDenied",
+                    "Rejected send message",
+                )),
+                failed("Platform secure storage failure: DBus error: Rejected send message"),
+            ),
+            (
+                platform(dbus(
+                    "org.freedesktop.Secret.Error.IsLocked",
+                    "Cannot create an item in a locked collection",
+                )),
+                failed("Platform secure storage failure: DBus error: Cannot create an item in a locked collection"),
+            ),
+            (
+                platform(dbus(
+                    "org.freedesktop.DBus.Error.Timeout",
+                    "Timed out after 2s waiting for the reply to Hello",
+                )),
+                failed("Platform secure storage failure: DBus error: Timed out after 2s waiting for the reply to Hello"),
+            ),
+            (
+                platform(dbus(
+                    "org.freedesktop.DBus.Error.Spawn.ChildExited",
+                    "Process org.freedesktop.secrets exited with status 1",
+                )),
+                failed("Platform secure storage failure: DBus error: Process org.freedesktop.secrets exited with status 1"),
+            ),
+            (
+                platform(Ss::Crypto(io())),
+                failed("Platform secure storage failure: Crypto error: an unexpected platform error"),
+            ),
+            (
+                platform(Ss::Parse),
+                failed("Platform secure storage failure: Unexpected Error: Parse"),
+            ),
+            (
+                platform(Ss::UnsupportedSecretFormat),
+                failed("Platform secure storage failure: Secrets must have MIME type text/plain"),
+            ),
+            (
+                keyring::Error::PlatformFailure(io()),
+                failed("Platform secure storage failure: an unexpected platform error"),
+            ),
+            (
+                keyring::Error::NoStorageAccess(io()),
+                failed("Couldn't access platform secure storage: an unexpected platform error"),
+            ),
+            (
+                keyring::Error::BadEncoding(vec![0xff]),
+                failed("Data is not UTF-8 encoded"),
+            ),
+            (
+                keyring::Error::Ambiguous(Vec::new()),
+                failed("Entry is matched by 0 credentials: []"),
+            ),
+            (
+                keyring::Error::Invalid("user".into(), "cannot be empty".into()),
+                failed("Attribute user is invalid: cannot be empty"),
+            ),
+        ];
+        let wrong: Vec<String> = cases
+            .into_iter()
+            .filter_map(|(error, expected)| {
+                let seen = format!("{error:?}");
+                let got = refusal(error);
+                (got != expected).then(|| format!("{seen}\n  gave {got:?}\n  not  {expected:?}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
 }
