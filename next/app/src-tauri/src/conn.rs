@@ -169,6 +169,8 @@ pub struct View {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_refused: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_save_failed: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ca_file: Option<String>,
@@ -196,6 +198,7 @@ impl PartialEq for View {
             keyring_pending,
             key_file,
             key_refused,
+            key_save_failed,
             url,
             ca_file,
             core_path,
@@ -214,6 +217,7 @@ impl PartialEq for View {
                 keyring_pending,
                 key_file,
                 key_refused,
+                key_save_failed,
             ),
             url,
             ca_file,
@@ -231,6 +235,7 @@ impl PartialEq for View {
                 &other.keyring_pending,
                 &other.key_file,
                 &other.key_refused,
+                &other.key_save_failed,
             ),
             &other.url,
             &other.ca_file,
@@ -470,8 +475,14 @@ pub struct Connection {
     background: bool,
     keyring: Keys,
     notices: Vec<String>,
-    file_key_refusal: Option<KeyringRefusal>,
+    file_key_reason: Option<FileKeyReason>,
     keyring_pending: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum FileKeyReason {
+    Refused(KeyringRefusal),
+    NotSaved(String),
 }
 
 pub struct BackgroundQuery {
@@ -1049,7 +1060,7 @@ impl Connection {
             background: false,
             keyring,
             notices: Vec::new(),
-            file_key_refusal: None,
+            file_key_reason: None,
             keyring_pending: false,
         };
         if let Ok(store) = c.store() {
@@ -1135,7 +1146,7 @@ impl Connection {
                 if let KeyringRefusal::Locked(why) | KeyringRefusal::Failed(why) = &refusal {
                     eprintln!("pluxy-app: the kept management key stays in its file: {why}");
                 }
-                self.file_key_refusal = Some(refusal);
+                self.file_key_reason = Some(FileKeyReason::Refused(refusal));
                 return;
             }
         };
@@ -1149,11 +1160,16 @@ impl Connection {
         };
         match self.save_next(&mut next) {
             Ok(()) => self.settings = next,
-            Err(e) => {
+            Err(e) if stored => {
                 eprintln!("pluxy-app: the kept management key stays in its file: {e}");
-                if stored && !self.settings.keyring {
+                if !self.settings.keyring {
                     self.forget_entry(account, Some(key));
                 }
+                self.file_key_reason = Some(FileKeyReason::NotSaved(e));
+            }
+            Err(e) => {
+                eprintln!("pluxy-app: the app uses the keyring's newer management key, but {e}");
+                self.settings = next;
             }
         }
         self.retry_keyring_removals();
@@ -1165,6 +1181,13 @@ impl Connection {
             .keyring_removals
             .iter()
             .any(|r| r.account == account && r.sha256.as_deref() == Some(digest.as_str()))
+    }
+
+    fn file_key_reason(&self) -> Option<&FileKeyReason> {
+        self.settings
+            .key
+            .as_ref()
+            .and(self.file_key_reason.as_ref())
     }
 
     fn held_key(&self) -> Option<String> {
@@ -1377,7 +1400,7 @@ impl Connection {
             background: self.background,
             keyring: self.keyring.clone(),
             notices: Vec::new(),
-            file_key_refusal: self.file_key_refusal.clone(),
+            file_key_reason: self.file_key_reason.clone(),
             keyring_pending: self.keyring_pending,
         };
         Ok(std::mem::replace(self, placeholder))
@@ -2118,7 +2141,7 @@ impl Connection {
                 shown_path(&file.display().to_string()),
                 kept_in_file_because(&refusal)
             ));
-            self.file_key_refusal = Some(refusal);
+            self.file_key_reason = Some(FileKeyReason::Refused(refusal));
         }
         if let Some(account) = stale {
             self.forget_entry(account, stale_key);
@@ -2334,7 +2357,7 @@ impl Connection {
                     let stale = Self::stale_entry(&self.settings, &next);
                     self.settings = next;
                     if let KeptIn::File(_, refusal) = &place {
-                        self.file_key_refusal = Some(refusal.clone());
+                        self.file_key_reason = Some(FileKeyReason::Refused(refusal.clone()));
                     }
                     if let Some(account) = stale {
                         self.forget_entry(account, stale_key);
@@ -2538,15 +2561,18 @@ impl Connection {
                 .key
                 .as_ref()
                 .map(|_| self.dirs.settings().display().to_string()),
-            key_refused: self
-                .settings
-                .key
-                .as_ref()
-                .and(self.file_key_refusal.as_ref())
-                .and_then(|refusal| match refusal {
-                    KeyringRefusal::Locked(why) | KeyringRefusal::Failed(why) => Some(why.clone()),
-                    KeyringRefusal::Absent(_) => None,
-                }),
+            key_refused: self.file_key_reason().and_then(|reason| match reason {
+                FileKeyReason::Refused(
+                    KeyringRefusal::Locked(why) | KeyringRefusal::Failed(why),
+                ) => Some(why.clone()),
+                FileKeyReason::Refused(KeyringRefusal::Absent(_)) | FileKeyReason::NotSaved(_) => {
+                    None
+                }
+            }),
+            key_save_failed: self.file_key_reason().and_then(|reason| match reason {
+                FileKeyReason::NotSaved(why) => Some(why.clone()),
+                FileKeyReason::Refused(_) => None,
+            }),
             url: self.settings.url.clone(),
             ca_file: self.settings.ca_file.clone(),
             core_path: self.settings.core_path.clone(),
@@ -5513,7 +5539,7 @@ mod tests {
             let saved = fs::read(dirs.settings()).unwrap();
             let keyring = crate::kept_key::MemoryKeyring::shared();
             fs::set_permissions(&dirs.config, fs::Permissions::from_mode(0o500)).unwrap();
-            let c = open_keyring(&dirs, &keyring);
+            let mut c = open_keyring(&dirs, &keyring);
             fs::set_permissions(&dirs.config, fs::Permissions::from_mode(0o700)).unwrap();
             assert_eq!(fs::read(dirs.settings()).unwrap(), saved);
             assert!(keyring.accounts().is_empty(), "{:?}", keyring.accounts());
@@ -5521,8 +5547,47 @@ mod tests {
                 c.key.as_ref().map(ManagementKey::current),
                 Some(key.clone())
             );
+            let v = c.view();
+            assert_eq!(v.key_file, Some(dirs.settings().display().to_string()));
+            assert_eq!(v.key_refused, None);
+            let unsaved = v.key_save_failed.unwrap_or_default();
+            assert!(
+                unsaved.starts_with(&format!("saving {}", dirs.settings().display()))
+                    && unsaved.contains("Permission denied"),
+                "{unsaved:?}"
+            );
             fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_newer_keyring_entry_is_used_even_when_the_file_cannot_drop_the_older_key() {
+        use std::os::unix::fs::PermissionsExt;
+        let older = crate::managed::random_key();
+        let newer = crate::managed::random_key();
+        let account = "remote:https://pluxy.example:8317";
+        let (dir, dirs) = keyring_dirs("newer-read-only");
+        Settings {
+            mode: Some(Mode::Remote),
+            url: Some("https://pluxy.example:8317".into()),
+            key: Some(older.clone()),
+            ..Settings::default()
+        }
+        .save(&dirs.settings())
+        .unwrap();
+        let saved = fs::read(dirs.settings()).unwrap();
+        let keyring = crate::kept_key::MemoryKeyring::shared();
+        keyring.store_key(account, &newer).unwrap();
+        fs::set_permissions(&dirs.config, fs::Permissions::from_mode(0o500)).unwrap();
+        let mut c = open_keyring(&dirs, &keyring);
+        fs::set_permissions(&dirs.config, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(fs::read(dirs.settings()).unwrap(), saved);
+        assert_eq!(keyring.entry_for(account), Some(newer.clone()));
+        assert_eq!(c.key.as_ref().map(ManagementKey::current), Some(newer));
+        let v = c.view();
+        assert!(v.signed_in && v.remembered && v.key_file.is_none(), "{v:?}");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

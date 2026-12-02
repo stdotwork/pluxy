@@ -13,6 +13,7 @@ export interface Connection {
   keyring_pending?: boolean;
   key_file?: string;
   key_refused?: string;
+  key_save_failed?: string;
   url?: string;
   ca_file?: string;
   core_path?: string;

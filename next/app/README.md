@@ -34,12 +34,13 @@ is locked, its unlock prompt was closed or it denied access, the app keeps nothi
 
 A key an earlier version kept in `connection.json` moves into the keyring the next time the app
 starts where there is one; if the keyring already holds a key for that core, that key is newer and
-the app drops the file's, unless it is the very key the app listed for removal (below). If the keyring refuses it, the key stays in the file and the connection
-page says why. Signing out, or switching to another core, removes the kept key; replacing the key
-replaces it. If the keyring will not remove a key then, the change still happens: the app says so
-once, lists the entry in `connection.json` (its name and a SHA-256 digest of the key it held, never
-the key) and removes it the next time it can use the keyring. The native test's build (the `native-test` feature) always keeps the key in
-the file.
+the app drops the file's, unless it is the very key the app listed for removal (below). If the
+keyring refuses it, or the app cannot save `connection.json` without it, the key stays in the file
+and the connection page says why. Signing out, or switching to another core, removes the kept key;
+replacing the key replaces it. If the keyring will not remove a key then, the change still happens:
+the app says so once, lists the entry in `connection.json` (its name and a SHA-256 digest of the key
+it held, never the key) and removes it the next time it can use the keyring. The native test's build
+(the `native-test` feature) always keeps the key in the file.
 
 At start the app opens its window and tray first and reads a kept key from the keyring afterwards,
 so a keyring that waits for its unlock prompt never holds the window back: until the keyring

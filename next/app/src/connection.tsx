@@ -57,6 +57,8 @@ const VERSIONS = {
     "Kept in {file}, a file only you can read, because this computer has no keyring the app can use. The app signs in by itself.",
   keyFileRefused:
     "Kept in {file}, a file only you can read, because the keyring refused it ({why}). The app signs in by itself.",
+  keyFileUnsaved:
+    "Kept in {file}, a file only you can read, because the app could not save that file to move the key into this computer's keyring ({why}). The app signs in by itself.",
   keySession: "Kept until the app quits.",
   enterAgain: "Enter it again",
   certificate: "Certificate authority file",
@@ -492,9 +494,11 @@ function Advanced(props: { connection: Connection; onChange: (c: Connection) => 
             <dd class="where-inline">
               {c.remembered
                 ? c.key_file
-                  ? c.key_refused
-                    ? fill(VERSIONS.keyFileRefused, { file: c.key_file, why: c.key_refused })
-                    : fill(VERSIONS.keyFile, { file: c.key_file })
+                  ? c.key_save_failed
+                    ? fill(VERSIONS.keyFileUnsaved, { file: c.key_file, why: c.key_save_failed })
+                    : c.key_refused
+                      ? fill(VERSIONS.keyFileRefused, { file: c.key_file, why: c.key_refused })
+                      : fill(VERSIONS.keyFile, { file: c.key_file })
                   : VERSIONS.keyKept
                 : VERSIONS.keySession}
               {c.signed_in && (
