@@ -40,28 +40,23 @@ func (c *Core) removeLocalKey() {
 	}
 }
 
-func (c *Core) hashKeyInFile() {
-	if c.stopped {
-		return
-	}
+type hashedKey struct{ key, hash string }
+
+func (c *Core) withKeyHashed(b []byte) ([]byte, *hashedKey) {
 	path := c.opts.ConfigPath
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
 	cfg, err := server.ParseConfig(b, path)
 	if err != nil || server.IsKeyHash(cfg.ManagementKey) {
-		return
+		return b, nil
 	}
 	key := cfg.ManagementKey
 	if !server.CanHashKey(key) {
 		c.keepClear(key, fmt.Sprintf("it is longer than %d bytes, the most bcrypt can hash; replace it with a shorter key (pluxy key rotate-management --show-key makes one)", server.MaxHashedKey))
-		return
+		return b, nil
 	}
 	hash, err := c.hashFor(key)
 	if err != nil {
 		c.keepClear(key, fmt.Sprintf("hashing it failed: %v", err))
-		return
+		return b, nil
 	}
 	next, err := c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(hash) })(b)
 	if err == nil {
@@ -72,6 +67,22 @@ func (c *Core) hashKeyInFile() {
 	}
 	if err != nil {
 		c.keepClear(key, fmt.Sprintf("its hash could not be put in its place: %s", c.scrub(err.Error(), b)))
+		return b, nil
+	}
+	return next, &hashedKey{key: key, hash: hash}
+}
+
+func (c *Core) hashKeyInFile() {
+	if c.stopped {
+		return
+	}
+	path := c.opts.ConfigPath
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	next, h := c.withKeyHashed(b)
+	if h == nil {
 		return
 	}
 	unchanged := func() bool {
@@ -85,10 +96,10 @@ func (c *Core) hashKeyInFile() {
 	case errors.Is(err, errFileChanged):
 		return
 	case err != nil:
-		c.keepClear(key, fmt.Sprintf("writing its hash there failed: %v", err))
+		c.keepClear(h.key, fmt.Sprintf("writing its hash there failed: %v", err))
 		return
 	}
-	c.keys.Remember(hash, key)
+	c.keys.Remember(h.hash, h.key)
 	log.Printf("config: %s now holds a bcrypt hash of the management key in place of the key itself", path)
 }
 

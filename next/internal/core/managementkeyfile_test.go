@@ -1,7 +1,9 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -147,6 +149,40 @@ func TestHashWriteKeepsAnotherProgramsWrite(t *testing.T) {
 	hashedInPlace(t, path, other, "fake-editor-key")
 	if !keyWorks(c, "fake-editor-key") {
 		t.Error("the other program's key does not work")
+	}
+}
+
+func TestPutConfigLeavesOnlyAHashOfANewKey(t *testing.T) {
+	logged := captureLog(t)
+	c, path := safeCore(t, safeConfig)
+	put := func(key, content string) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"content": content})
+		if code, out := keyCall(c, key, http.MethodPut, "/config", bytes.NewReader(body)); code != http.StatusOK {
+			t.Fatalf("PUT /config: %d %s", code, out)
+		}
+	}
+	typed := `{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-put-key"}`
+	put("fake-management-key", typed)
+	hash := hashedInPlace(t, path, typed, "fake-put-key")
+	if !keyWorks(c, "fake-put-key") || keyWorks(c, "fake-management-key") {
+		t.Error("the key of the new document is not the one in use")
+	}
+	put("fake-put-key", typed)
+	if again := hashedInPlace(t, path, typed, "fake-put-key"); again != hash {
+		t.Error("the same key sent again was hashed anew")
+	}
+	long := strings.Repeat("k", 80)
+	tooLong := strings.Replace(typed, "fake-put-key", long, 1)
+	put("fake-put-key", tooLong)
+	if now, _ := os.ReadFile(path); string(now) != tooLong {
+		t.Errorf("a key too long to hash did not stay as written:\n%s", now)
+	}
+	if !keyWorks(c, long) {
+		t.Error("the long key does not work")
+	}
+	if !strings.Contains(logged.String(), "stays in clear") {
+		t.Errorf("no warning that the long key stays in clear:\n%s", logged.String())
 	}
 }
 

@@ -431,6 +431,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			return
 		}
 		var current, written []byte
+		var newKey *hashedKey
 		err := c.WriteConfig("management API: config document", func(cur []byte) ([]byte, error) {
 			current = cur
 			if req.BaseHash != "" && req.BaseHash != fileHash(cur) {
@@ -441,11 +442,18 @@ func (c *Core) handleConfig(m *server.Management) {
 				return nil, &editError{http.StatusConflict, "conflict", err.Error()}
 			}
 			written = b
-			return b, err
+			if err != nil {
+				return b, err
+			}
+			b, newKey = c.withKeyHashed(b)
+			return b, nil
 		})
 		if err != nil {
 			c.writeChangeError(w, err, current, written)
 			return
+		}
+		if newKey != nil {
+			c.keys.Remember(newKey.hash, newKey.key)
 		}
 		v, err := c.configView()
 		if err != nil {
