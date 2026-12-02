@@ -1,7 +1,7 @@
-import { Fragment } from "preact";
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Package, Registry, UpdatesReply } from "../api";
-import { Button, clockText, Empty } from "../base";
+import { Button, clockText, Empty, Tabs } from "../base";
 import { AddFromDialog } from "../extensions/addFrom";
 import {
   catalog,
@@ -34,6 +34,7 @@ const t = strings("extensions", {
   couldNotLoad: "Could not read the installed extensions",
   tryAgain: "Try again",
   find: "Find an extension",
+  views: "Which extensions",
   kind: "Kind",
   all: "All",
   showsOn: "Shows on",
@@ -81,7 +82,10 @@ const t = strings("extensions", {
 
 const POLL_MS = 5_000;
 
+type View = "installed" | "add";
+
 interface Address {
+  view: View;
   query: string;
   group?: KindGroup;
   slot?: string;
@@ -91,15 +95,15 @@ export function listAddress(hash: string): Address {
   const at = hash.indexOf("?");
   const q = new URLSearchParams(at < 0 ? "" : hash.slice(at + 1));
   const kind = q.get("kind") ?? "";
-  return {
-    query: q.get("q") ?? "",
-    group: isKindGroup(kind) ? kind : undefined,
-    slot: q.get("slot") || undefined,
-  };
+  const slot = q.get("slot") || undefined;
+  const asked = q.get("view");
+  const view: View = asked === "add" || (slot !== undefined && asked !== "installed") ? "add" : "installed";
+  return { view, query: q.get("q") ?? "", group: isKindGroup(kind) ? kind : undefined, slot };
 }
 
 export function listHash(a: Address): string {
   const q = new URLSearchParams();
+  if (a.view === "add") q.set("view", "add");
   if (a.query) q.set("q", a.query);
   if (a.group) q.set("kind", a.group);
   if (a.slot) q.set("slot", a.slot);
@@ -224,7 +228,7 @@ function Group(props: {
   entries: Entry[];
   onChanged: () => void;
   update?: boolean;
-  head?: preact.ComponentChildren;
+  head?: ComponentChildren;
 }) {
   return (
     <section class="ext-group" aria-labelledby={props.id} data-part="ext-group" data-group={props.id}>
@@ -329,33 +333,6 @@ function Filters(props: { entries: Entry[]; filter: Address; onChange: (a: Addre
   );
 }
 
-function Facts(props: { entries: Entry[]; updates: number }) {
-  const installed = props.entries.filter((e) => e.installed);
-  const trial = installed.filter((e) => e.installed?.trial).length;
-  const more = props.entries.length - installed.length;
-  const parts = [
-    t("facts", { count: installed.length }),
-    trial > 0 ? t("factTrial", { count: trial }) : "",
-    props.updates > 0 ? t("factUpdates", { count: props.updates }) : "",
-    more > 0 ? t("factMore", { count: more }) : "",
-  ].filter(Boolean);
-  return (
-    <p class="ext-facts" data-part="ext-facts">
-      {parts.map((part, i) => (
-        <Fragment key={part}>
-          <span>{part}</span>
-          {i < parts.length - 1 && (
-            <>
-              <span class="sr-only">, </span>
-              <span aria-hidden="true"> · </span>
-            </>
-          )}
-        </Fragment>
-      ))}
-    </p>
-  );
-}
-
 type Round = {
   packages: { packages: Package[] };
   updates: UpdatesReply;
@@ -450,7 +427,10 @@ export function ExtensionsPage() {
 
   const broken = lists.filter((r) => r.error);
   const filtered = address.query !== "" || address.group !== undefined || address.slot !== undefined;
-  const nothing = s.installed.length === 0 && s.available.length === 0;
+  const searching = address.query.trim() !== "";
+  const mine = searching || address.view === "installed";
+  const more = searching || address.view === "add";
+  const nothing = (!mine || s.installed.length === 0) && (!more || s.available.length === 0);
   return (
     <>
       {head}
@@ -458,8 +438,20 @@ export function ExtensionsPage() {
       <div class="ext-page" data-part="ext-page">
         {status.data?.safe_mode && <Notice tone="warn">{t("safeMode")}</Notice>}
         <div class="ext-top">
-          <Facts entries={entries} updates={all.updates.length} />
-          <Filters entries={entries} filter={address} onChange={setAddress} />
+          <Tabs
+            label={t("views")}
+            choices={[
+              { value: "installed", label: t("installed"), count: all.installed.length },
+              { value: "add", label: t("available"), count: all.available.length },
+            ]}
+            value={address.view}
+            onChange={(view) => setAddress({ ...address, view })}
+          />
+          <Filters
+            entries={address.view === "installed" ? all.installed : all.available}
+            filter={address}
+            onChange={setAddress}
+          />
         </div>
         {broken.map((r) => (
           <Notice key={r.name} tone="warn">
@@ -471,14 +463,14 @@ export function ExtensionsPage() {
             question={address.query ? t("noMatch", { search: address.query }) : t("noMatchFilter")}
             sentence=""
             actions={
-              <Button onClick={() => setAddress({ query: "" })}>
+              <Button onClick={() => setAddress({ view: address.view, query: "" })}>
                 {address.query ? t("clearSearch") : t("showAll")}
               </Button>
             }
           />
         ) : (
           <div class="ext-groups">
-            {s.updates.length > 0 && (
+            {mine && s.updates.length > 0 && (
               <Group
                 id="ext-updates"
                 title={t("updates")}
@@ -488,7 +480,7 @@ export function ExtensionsPage() {
                 head={<UpdatesHead updates={reads.updates.data} onChecked={() => void again()} />}
               />
             )}
-            {s.installed.length > 0 ? (
+            {!mine ? null : s.installed.length > 0 ? (
               <Group
                 id="ext-installed"
                 title={t("installed")}
@@ -503,13 +495,15 @@ export function ExtensionsPage() {
             ) : (
               !filtered && <Empty question={t("noneInstalled")} sentence={t("noneInstalledLine")} />
             )}
-            {s.available.length > 0 && (
+            {more && s.available.length > 0 && (
               <Group id="ext-available" title={t("available")} entries={s.available} onChanged={changed} />
             )}
-            {!filtered && s.available.length === 0 && lists.length > 0 && broken.length < lists.length && (
-              <p class="muted ext-note">{t("nothingMore")}</p>
-            )}
-            {lists.length === 0 && registries.phase !== "loading" && (
+            {more &&
+              !filtered &&
+              s.available.length === 0 &&
+              lists.length > 0 &&
+              broken.length < lists.length && <p class="muted ext-note">{t("nothingMore")}</p>}
+            {more && lists.length === 0 && registries.phase !== "loading" && (
               <Empty
                 question={t("noLists")}
                 sentence={t("noListsLine")}
@@ -522,7 +516,7 @@ export function ExtensionsPage() {
             )}
           </div>
         )}
-        {lists.length > 0 && (
+        {more && lists.length > 0 && (
           <p class="ext-lists muted" data-part="ext-lists">
             {t("listsRead", { names: lists.map((r) => r.name).join(", ") })}
           </p>

@@ -233,7 +233,13 @@ export function buildNav(pages: PageDef[]): Nav {
     SETUP_PAGE,
   ]);
   for (const page of pages) {
-    if (known.has(page.id) || page.group !== undefined || page.dest !== "settings") continue;
+    if (
+      known.has(page.id) ||
+      page.group !== undefined ||
+      page.under !== undefined ||
+      page.dest !== "settings"
+    )
+      continue;
     const label = page.label ?? page.title;
     sections.push({
       id: page.id,
