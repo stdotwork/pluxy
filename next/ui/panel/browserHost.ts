@@ -62,9 +62,11 @@ export function browserHost(options?: {
   let remember = read(session, KEY) === null && read(local, KEY) !== null;
   let rejectedKey: string | undefined;
   let rotatedKey: string | undefined;
+  let keyChanges = 0;
   const keyWatchers = new Set<() => void>();
   function useKey(candidate: string) {
     key = candidate;
+    keyChanges++;
     for (const watcher of [...keyWatchers]) watcher();
   }
   window.addEventListener("storage", (event) => {
@@ -89,9 +91,10 @@ export function browserHost(options?: {
     const own = rotatedKey;
     if (own === undefined || own === rejected) return undefined;
     if (key !== own) {
+      const before = keyChanges;
       const checked = await send("GET", "/status", undefined, own);
-      if (checked.status === 401) rotatedKey = undefined;
-      if (checked.status !== 200) return undefined;
+      if (checked.status === 401 && rotatedKey === own) rotatedKey = undefined;
+      if (checked.status !== 200 || keyChanges !== before || rotatedKey !== own) return undefined;
       keep(own);
     }
     return own;
@@ -358,14 +361,13 @@ export function browserHost(options?: {
     if (reply.status !== 200) return reply;
     const value = (reply.body as { value?: unknown } | undefined)?.value;
     if (typeof value !== "string" || value.length === 0) return reply;
+    const before = keyChanges;
     const checked = await send("GET", "/status", undefined, value);
-    if (checked.status === 200) {
-      keep(value);
-      rotatedKey = value;
-      return reply;
-    }
-    if (checked.status === 401) return { status: 409, error: REPLACED_AGAIN };
-    return { status: 0 };
+    if (key === null) return { status: 401, error: { code: "unauthorized", message: "signed out" } };
+    if (checked.status === 401 || keyChanges !== before) return { status: 409, error: REPLACED_AGAIN };
+    keep(value);
+    rotatedKey = value;
+    return reply;
   }
 
   const host: Host = {
@@ -400,6 +402,7 @@ export function browserHost(options?: {
     signOut() {
       const failed = rejectedKey ?? key;
       key = null;
+      keyChanges++;
       rejectedKey = undefined;
       rotatedKey = undefined;
       if (read(session, KEY) === failed) write(session, KEY, null);

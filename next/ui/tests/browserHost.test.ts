@@ -590,7 +590,7 @@ test("a replaced key is checked with core before a tab keeps it", async () => {
   expect(world.shared.get("pluxy.key")).toBe("K1");
 });
 
-test("a rotation whose new key cannot be checked is not kept and is reported as no answer", async () => {
+test("a rotation whose new key cannot be checked keeps it, since core answered the rotation", async () => {
   const world = device();
   world.shared.set("pluxy.key", "K0");
   const { host } = world.open();
@@ -598,8 +598,60 @@ test("a rotation whose new key cannot be checked is not kept and is reported as 
     if (String(url).endsWith("/management-key/rotate")) return response(200, { value: "K1" });
     throw new TypeError("offline");
   }) as unknown as typeof fetch;
-  expect((await host.call("POST", "/management-key/rotate")).status).toBe(0);
-  expect(world.shared.get("pluxy.key")).toBe("K0");
+  const reply = await host.call<{ value?: string }>("POST", "/management-key/rotate");
+  expect(reply.status).toBe(200);
+  expect(reply.body?.value).toBe("K1");
+  expect(world.shared.get("pluxy.key")).toBe("K1");
+});
+
+function heldCheck(newKey: string) {
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  let checking: () => void = () => {};
+  const started = new Promise<void>((r) => {
+    checking = r;
+  });
+  const fetcher = (async (url: RequestInfo | URL) => {
+    if (String(url).endsWith("/management-key/rotate")) return response(200, { value: newKey });
+    checking();
+    await held;
+    return response(200, {});
+  }) as unknown as typeof fetch;
+  return { fetcher, started, release };
+}
+
+test("a key another tab kept while this tab's check was answered late is not overwritten", async () => {
+  const world = device();
+  world.shared.set("pluxy.key", "K0");
+  const first = world.open();
+  const second = world.open();
+  const check = heldCheck("K1");
+  globalThis.fetch = check.fetcher;
+  const rotation = first.host.call<{ value?: string }>("POST", "/management-key/rotate");
+  await check.started;
+  second.local.setItem("pluxy.key", "K2");
+  check.release();
+  const reply = await rotation;
+  expect(reply.status).toBe(409);
+  expect(reply.error?.code).toBe("key_replaced");
+  expect(world.shared.get("pluxy.key")).toBe("K2");
+});
+
+test("signing out while a rotation's key is being checked keeps the tab signed out", async () => {
+  const world = device();
+  world.shared.set("pluxy.key", "K0");
+  const { host } = world.open();
+  const check = heldCheck("K1");
+  globalThis.fetch = check.fetcher;
+  const rotation = host.call("POST", "/management-key/rotate");
+  await check.started;
+  host.signOut();
+  check.release();
+  expect((await rotation).status).toBe(401);
+  expect(host.signedIn()).toBe(false);
+  expect(world.shared.get("pluxy.key")).toBeUndefined();
 });
 
 test("a tab that adopted a key core refuses goes back to the key it rotated to and checked", async () => {
