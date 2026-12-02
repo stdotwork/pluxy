@@ -212,6 +212,47 @@ func TestCatalogueRefreshUsesStateAge(t *testing.T) {
 		}
 	})
 
+	t.Run("a stale file is not refreshed while models.catalogue_refresh is off, and is once it is on", func(t *testing.T) {
+		now := time.Now()
+		statePath := filepath.Join(t.TempDir(), "state", "catalogue.json")
+		writeState(t, statePath, now.Add(-25*time.Hour))
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, body)
+		}))
+		t.Cleanup(srv.Close)
+		off, on := false, true
+		c := &Core{catalogue: catalogue.New(catalogue.Options{StatePath: statePath, URL: srv.URL, Timeout: time.Second}), catalogueNow: func() time.Time { return now }}
+		setRefresh := func(v *bool) {
+			c.cur.Store(&snapshot{Generation: server.Generation{Config: &server.Config{Models: server.ModelsConfig{CatalogueRefresh: v}}}})
+		}
+		setRefresh(&off)
+		var cancel context.CancelFunc
+		c.bgCtx, cancel = context.WithCancel(context.Background())
+		c.bgCancel = cancel
+		c.bgWG.Add(1)
+		go c.catalogueRefreshLoop(25 * time.Millisecond)
+		t.Cleanup(func() {
+			cancel()
+			c.bgWG.Wait()
+		})
+
+		time.Sleep(250 * time.Millisecond)
+		if got := calls.Load(); got != 0 {
+			t.Fatalf("refreshes with the switch off = %d, want 0", got)
+		}
+		setRefresh(&on)
+		deadline := time.Now().Add(2 * time.Second)
+		for calls.Load() == 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if got := calls.Load(); got != 1 {
+			t.Fatalf("refreshes after turning the switch on = %d, want 1", got)
+		}
+	})
+
 	t.Run("age passing 24 hours refreshes once", func(t *testing.T) {
 		base := time.Now()
 		var offset atomic.Int64
