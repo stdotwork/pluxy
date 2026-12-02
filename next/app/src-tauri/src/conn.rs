@@ -1296,11 +1296,16 @@ impl Connection {
     }
 
     fn retry_keyring_removals(&mut self) {
-        let pending = std::mem::take(&mut self.settings.keyring_removals);
+        let mut pending = std::mem::take(&mut self.settings.keyring_removals);
         if pending.is_empty() {
             return;
         }
         let before = pending.len();
+        if self.settings.keyring {
+            if let Some(in_use) = self.settings.keyring_account() {
+                pending.retain(|r| r.account != in_use);
+            }
+        }
         let mut pending = pending.into_iter();
         let mut left = Vec::new();
         for removal in pending.by_ref() {
@@ -5912,6 +5917,32 @@ mod tests {
         keyring.refuse_erase_with(None);
         let _c = open_keyring(&dirs, &keyring);
         assert!(keyring.accounts().is_empty());
+        assert!(removals(&dirs).is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_pending_removal_never_erases_the_entry_the_connection_uses() {
+        let account = "remote:https://in-use.example";
+        let (dir, dirs) = keyring_dirs("in-use");
+        Settings {
+            mode: Some(Mode::Remote),
+            url: Some("https://in-use.example".into()),
+            keyring: true,
+            keyring_removals: vec![KeyringRemoval {
+                account: account.into(),
+                sha256: Some(key_digest("older")),
+            }],
+            ..Settings::default()
+        }
+        .save(&dirs.settings())
+        .unwrap();
+        let keyring = crate::kept_key::MemoryKeyring::shared();
+        keyring.store_key(account, "newer").unwrap();
+        let mut c = open_keyring(&dirs, &keyring);
+        c.settle_keyring_at_start();
+        drop(c);
+        assert_eq!(keyring.entry_for(account), Some("newer".into()));
         assert!(removals(&dirs).is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
