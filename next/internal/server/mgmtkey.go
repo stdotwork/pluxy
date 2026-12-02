@@ -3,10 +3,12 @@ package server
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -18,6 +20,27 @@ const MaxHashedKey = 72
 const keyCacheSize = 64
 
 var bcryptSlots = make(chan struct{}, 2)
+
+var keySlotWait = 2 * time.Second
+
+const untilFree time.Duration = -1
+
+var ErrKeyCheckBusy = errors.New("core is busy checking management keys; try again")
+
+func takeSlot(wait time.Duration) bool {
+	if wait == untilFree {
+		bcryptSlots <- struct{}{}
+		return true
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case bcryptSlots <- struct{}{}:
+		return true
+	case <-t.C:
+		return false
+	}
+}
 
 func IsKeyHash(stored string) bool { return strings.HasPrefix(stored, "$2") }
 
@@ -49,27 +72,30 @@ func HashKey(key string) (string, error) {
 }
 
 func hashKeyAt(key string, cost int) (string, error) {
-	bcryptSlots <- struct{}{}
+	takeSlot(untilFree)
 	defer func() { <-bcryptSlots }()
 	b, err := bcrypt.GenerateFromPassword([]byte(key), cost)
 	return string(b), err
 }
 
 func KeyMatches(stored, sent string) bool {
-	return keyMatches(stored, sent, bcrypt.CompareHashAndPassword)
+	ok, _ := keyMatches(stored, sent, bcrypt.CompareHashAndPassword, untilFree)
+	return ok
 }
 
-func keyMatches(stored, sent string, compare func(hash, key []byte) error) bool {
+func keyMatches(stored, sent string, compare func(hash, key []byte) error, wait time.Duration) (bool, error) {
 	if stored == "" || sent == "" {
-		return false
+		return false, nil
 	}
 	if !IsKeyHash(stored) {
 		a, b := sha256.Sum256([]byte(stored)), sha256.Sum256([]byte(sent))
-		return subtle.ConstantTimeCompare(a[:], b[:]) == 1
+		return subtle.ConstantTimeCompare(a[:], b[:]) == 1, nil
 	}
-	bcryptSlots <- struct{}{}
+	if !takeSlot(wait) {
+		return false, ErrKeyCheckBusy
+	}
 	defer func() { <-bcryptSlots }()
-	return compare([]byte(stored), []byte(sent)) == nil
+	return compare([]byte(stored), []byte(sent)) == nil, nil
 }
 
 type KeyCheck struct {
@@ -82,18 +108,27 @@ type KeyCheck struct {
 func NewKeyCheck() *KeyCheck { return &KeyCheck{compare: bcrypt.CompareHashAndPassword} }
 
 func (k *KeyCheck) Matches(stored, sent string) bool {
+	ok, _ := k.check(stored, sent, untilFree)
+	return ok
+}
+
+func (k *KeyCheck) MatchesSoon(stored, sent string) (bool, error) {
+	return k.check(stored, sent, keySlotWait)
+}
+
+func (k *KeyCheck) check(stored, sent string, wait time.Duration) (bool, error) {
 	if !IsKeyHash(stored) || sent == "" {
-		return keyMatches(stored, sent, k.compare)
+		return keyMatches(stored, sent, k.compare, wait)
 	}
 	d := sha256.Sum256([]byte(sent))
 	if k.remembered(stored, d) {
-		return true
+		return true, nil
 	}
-	if !keyMatches(stored, sent, k.compare) {
-		return false
+	ok, err := keyMatches(stored, sent, k.compare, wait)
+	if ok {
+		k.remember(stored, d)
 	}
-	k.remember(stored, d)
-	return true
+	return ok, err
 }
 
 func (k *KeyCheck) Remember(hash, key string) {
