@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Account, CommandsReply, Package, Registry, RoutingStrategies, Status } from "../api";
 import { problem } from "../api";
 import { Button, LinkButton, StateChip } from "../base";
@@ -263,6 +263,14 @@ interface Added {
   tag?: string;
 }
 
+function useReloadWhen(wanted: boolean, reload: () => void) {
+  const was = useRef(wanted);
+  useEffect(() => {
+    if (wanted && !was.current) reload();
+    was.current = wanted;
+  }, [wanted, reload]);
+}
+
 function useAdded(e: Entry): Added[] {
   const { api } = useKit();
   const p = e.installed;
@@ -277,6 +285,9 @@ function useAdded(e: Entry): Added[] {
   const commands = useLoad<CommandsReply>(() =>
     has("command") && live ? api.commands() : Promise.resolve({ status: 204 }),
   );
+  useReloadWhen(has("provider") || has("quota_reader"), accounts.reload);
+  useReloadWhen(has("strategy") && live, strategies.reload);
+  useReloadWhen(has("command") && live, commands.reload);
   const count = (k: string) => p?.contributions?.[k] ?? 0;
   const mine = accounts.data?.accounts.filter((a) => a.extension === e.id) ?? [];
   const out: Added[] = [];
