@@ -166,11 +166,23 @@ type movingKeeper struct {
 
 func newMovingKeeper(t *testing.T, installed, enabled bool, stored map[string]any) movingKeeper {
 	t.Helper()
+	return startMovingKeeper(t, true, installed, enabled, stored)
+}
+
+func newMovingKeeperWithItsLoop(t *testing.T, installed, enabled bool, stored map[string]any) movingKeeper {
+	t.Helper()
+	return startMovingKeeper(t, false, installed, enabled, stored)
+}
+
+func startMovingKeeper(t *testing.T, holdLoop, installed, enabled bool, stored map[string]any) movingKeeper {
+	t.Helper()
 	dir := t.TempDir()
 	c := trialCore(t, dir)
 	k := movingKeeper{c: c, path: filepath.Join(dir, "config.json"), pkg: settingsMovedToPackages[0].pkg}
-	c.moved.moving.Lock()
-	t.Cleanup(c.moved.moving.Unlock)
+	if holdLoop {
+		c.moved.moving.Lock()
+		t.Cleanup(c.moved.moving.Unlock)
+	}
 	if !installed {
 		return k
 	}
@@ -429,7 +441,7 @@ func TestOldChoicesTooLongForThePackageStayInTheConfig(t *testing.T) {
 }
 
 func TestCoreStopsWhileAMoveIsBetweenItsSettingsAndTheConfig(t *testing.T) {
-	k := newMovingKeeper(t, true, false, nil)
+	k := newMovingKeeperWithItsLoop(t, true, false, nil)
 	k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 6})
 	inMove, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
