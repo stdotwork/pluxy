@@ -662,20 +662,22 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
             {p.enabled ? t("turnOff") : t("turnOn")}
           </Button>
         )}
-        <ConfirmButton
-          variant="ghost"
-          disabled={busy}
-          question={isProvider ? t("removeProvider") : t("removeOther")}
-          onConfirm={() =>
-            call.run(
-              "remove",
-              () => api.removePackage(p.id),
-              () => (location.hash = "#/extensions"),
-            )
-          }
-        >
-          {t("remove")}
-        </ConfirmButton>
+        <span class="ext-head-remove" data-part="ext-head-remove">
+          <ConfirmButton
+            variant="ghost"
+            disabled={busy}
+            question={isProvider ? t("removeProvider") : t("removeOther")}
+            onConfirm={() =>
+              call.run(
+                "remove",
+                () => api.removePackage(p.id),
+                () => (location.hash = "#/extensions"),
+              )
+            }
+          >
+            {t("remove")}
+          </ConfirmButton>
+        </span>
       </>
     )
   ) : newest ? (
