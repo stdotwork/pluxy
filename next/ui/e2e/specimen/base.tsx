@@ -41,7 +41,7 @@ const claude: PoolMember[] = [
   {
     id: "c1",
     name: "Claude Max",
-    plan: { name: "Max 20x", step: "top" },
+    plan: { name: "Max 20x", step: "200" },
     email: "work@example.com",
     usedPercent: 22,
     resetsAt: now + 3 * HOUR + 12 * MIN,
@@ -73,7 +73,7 @@ const claude: PoolMember[] = [
 const codex: PoolMember[] = Array.from({ length: 6 }, (_, i) => ({
   id: `x${i}`,
   name: i === 0 ? "Codex Pro" : `Codex Plus ${i + 1}`,
-  plan: i === 0 ? { name: "Pro", step: "top" } : { name: "Plus", step: "20" },
+  plan: i === 0 ? { name: "Pro", step: "200" } : { name: "Plus", step: "20" },
   usedPercent: [12, 55, 90, 33, 100, 64][i],
   resetsAt: now + (i + 1) * 40 * MIN,
   windowMs: FIVE,
@@ -83,7 +83,7 @@ const gemini: PoolMember[] = [
   {
     id: "g1",
     name: "Gemini",
-    plan: { name: "API", step: "top" },
+    plan: { name: "API", step: "api" },
     usedPercent: 8,
     resetsAt: now + 20 * HOUR,
     windowMs: 24 * HOUR,
@@ -92,7 +92,8 @@ const gemini: PoolMember[] = [
 ];
 
 const LADDER = [
-  { name: "Max 20x", step: "top" },
+  { name: "Max 20x", step: "200" },
+  { name: "API", step: "api" },
   { name: "Max 5x", step: "100" },
   { name: "Premium", step: "80" },
   { name: "Standard", step: "50" },
@@ -303,7 +304,7 @@ function Base() {
               leading={<Mark colour={CLAUDE} letter="C" />}
               title={
                 <>
-                  Claude Max <PlanPill name="Max 20x" step="top" />
+                  Claude Max <PlanPill name="Max 20x" step="200" />
                 </>
               }
               detail="78% left · resets in 3h 12m · 17:20"

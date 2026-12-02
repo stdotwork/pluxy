@@ -1,5 +1,14 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { accountRow, goTo, openAccount, openPanel, pageTitle, signIn, useCore } from "./support";
+import {
+  accountRow,
+  goTo,
+  openAccount,
+  openPanel,
+  openSettings,
+  pageTitle,
+  signIn,
+  useCore,
+} from "./support";
 
 const core = useCore();
 
@@ -284,4 +293,21 @@ test("the account page shows mark, plan pill, full-width limits with reset times
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
   }
+});
+
+test("Settings opened over an account's page asks core nothing about an account called after the section", async ({
+  page,
+}) => {
+  await addAccount("behind-settings");
+  await openPanel(page, core);
+  await signIn(page, core);
+  await openAccount(page, "behind-settings");
+  await expect(page.locator('[data-part="page-header"]').getByRole("heading", { level: 1 })).toHaveText(
+    "behind-settings",
+  );
+  const asked: string[] = [];
+  page.on("request", (r) => asked.push(new URL(r.url()).pathname + new URL(r.url()).search));
+  await openSettings(page, "Config file");
+  await page.waitForTimeout(1500);
+  expect(asked.filter((url) => /config-file/.test(url))).toEqual([]);
 });

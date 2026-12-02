@@ -1,6 +1,9 @@
 import { type Account, type AccountCooldown, leftOut, providerMissing } from "../api/accounts";
 import type { ClientKey } from "../api/config";
+import type { Package } from "../api/packages";
 import type { QuotaLimit } from "../api/quota";
+import type { UsageEvent } from "../api/usageEvents";
+import { packageName } from "../nav";
 import { stateText } from "../states";
 import { strings } from "../strings";
 import { shortDuration } from "../time";
@@ -291,6 +294,25 @@ export function keyName(
   if (named) return mask(named);
   if (key) return t("keyMasked", { masked: key.masked.replace(/\*+/, "…") });
   return undefined;
+}
+
+export function packageTitle(id: string, packages?: readonly Pick<Package, "id" | "title">[]): string {
+  return packages?.find((p) => p.id === id)?.title?.trim() || packageName(id);
+}
+
+export type RequestSource = { kind: "package"; id: string; name: string } | { kind: "key"; name: string };
+
+export function requestSource(args: {
+  event: Pick<UsageEvent, "key_id" | "label" | "package">;
+  keys?: ClientKey[];
+  packages?: readonly Pick<Package, "id" | "title">[];
+  mask?: (label: string) => string;
+}): RequestSource | undefined {
+  const { event, keys, packages, mask } = args;
+  if (event.package)
+    return { kind: "package", id: event.package, name: packageTitle(event.package, packages) };
+  const name = keyName(event.key_id, keys, event.label, mask);
+  return name === undefined ? undefined : { kind: "key", name };
 }
 
 export type PlanTier = "top" | "high" | "mid" | "free";

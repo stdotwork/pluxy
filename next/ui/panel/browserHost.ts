@@ -8,6 +8,11 @@ const ROTATE = "/management-key/rotate";
 const ROTATION_WAIT_MS = 10_000;
 const KEY = "pluxy.key";
 const PREFS = "pluxy.";
+const REPLACED_AGAIN = {
+  code: "key_replaced",
+  message:
+    "The key was replaced again, by another window or program, before this window could start using the new one, so that key no longer works. Sign in again with the newest key.",
+};
 
 export function refusal(status: number, error?: { code: string; message: string }): string {
   if (status === 403 && error?.code === "remote_disabled") {
@@ -56,12 +61,17 @@ export function browserHost(options?: {
   let key = read(session, KEY) ?? read(local, KEY);
   let remember = read(session, KEY) === null && read(local, KEY) !== null;
   let rejectedKey: string | undefined;
+  let rotatedKey: string | undefined;
+  let keyChanges = 0;
+  let storedKeyWrites = 0;
   const keyWatchers = new Set<() => void>();
   function useKey(candidate: string) {
     key = candidate;
+    keyChanges++;
     for (const watcher of [...keyWatchers]) watcher();
   }
   window.addEventListener("storage", (event) => {
+    if (event.storageArea === local && event.key === KEY) storedKeyWrites++;
     if (remember && event.storageArea === local && event.key === KEY && event.newValue) {
       if (event.newValue !== rejectedKey) rejectedKey = undefined;
       useKey(event.newValue);
@@ -77,6 +87,19 @@ export function browserHost(options?: {
     rejectedKey = undefined;
     write(remember ? local : session, KEY, candidate);
     write(remember ? session : local, KEY, null);
+  }
+
+  async function restore(rejected: string): Promise<string | undefined> {
+    const own = rotatedKey;
+    if (own === undefined || own === rejected) return undefined;
+    if (key !== own) {
+      const before = keyChanges;
+      const checked = await send("GET", "/status", undefined, own);
+      if (checked.status === 401 && rotatedKey === own) rotatedKey = undefined;
+      if (checked.status !== 200 || keyChanges !== before || rotatedKey !== own) return undefined;
+      keep(own);
+    }
+    return own;
   }
 
   const badPath = (path: string) => !path.startsWith("/") || path.split("/").includes("..");
@@ -169,8 +192,9 @@ export function browserHost(options?: {
     }
     if (!resp) return ended("unreachable");
     if (resp.status === 401) {
-      rejectedKey = usedKey ?? undefined;
       await resp.body?.cancel().catch(() => {});
+      if (usedKey && (await restore(usedKey))) return signal.aborted ? undefined : ended("key_changed");
+      rejectedKey = usedKey ?? undefined;
       if (await keyOtherThan(usedKey, signal)) ended("key_changed");
       return;
     }
@@ -226,6 +250,13 @@ export function browserHost(options?: {
     if (reply.status === 401 && key && key !== usedKey) {
       usedKey = key;
       reply = await send<T>(method, path, body, usedKey);
+    }
+    if (reply.status === 401) {
+      const own = await restore(usedKey);
+      if (own) {
+        usedKey = own;
+        reply = await send<T>(method, path, body, usedKey);
+      }
     }
     if (reply.status === 401) rejectedKey = usedKey;
     else if (reply.status !== 0) accepted(usedKey);
@@ -290,6 +321,14 @@ export function browserHost(options?: {
       usedKey = key;
       resp = await begin(path, body, usedKey, signal);
     }
+    if (resp?.status === 401) {
+      const own = await restore(usedKey);
+      if (own) {
+        await resp.body?.cancel().catch(() => {});
+        usedKey = own;
+        resp = await begin(path, body, usedKey, signal);
+      }
+    }
     if (!resp) return { status: 0 };
     if (resp.status === 401) rejectedKey = usedKey;
     else accepted(usedKey);
@@ -320,11 +359,24 @@ export function browserHost(options?: {
   }
 
   async function rotate<T>(usedKey: string): Promise<Reply<T>> {
+    const changes = () => keyChanges + storedKeyWrites;
+    const before = changes();
     const reply = await call<T>("POST", ROTATE, undefined, usedKey, []);
-    if (reply.status === 200) {
-      const value = (reply.body as { value?: unknown } | undefined)?.value;
-      if (typeof value === "string" && value.length > 0) keep(value);
+    if (reply.status !== 200) return reply;
+    const value = (reply.body as { value?: unknown } | undefined)?.value;
+    if (typeof value !== "string" || value.length === 0) return reply;
+    const checked = await send("GET", "/status", undefined, value);
+    if (key === null) return { status: 401, error: { code: "unauthorized", message: "signed out" } };
+    if (checked.status === 401) return { status: 409, error: REPLACED_AGAIN };
+    if (checked.status === 200) rotatedKey = value;
+    if (changes() !== before) {
+      const seen = changes();
+      const current = checked.status === 200 ? await send("GET", "/status", undefined, key) : undefined;
+      if (current?.status !== 401 || changes() !== seen || key === null)
+        return { status: 409, error: REPLACED_AGAIN };
     }
+    keep(value);
+    rotatedKey = value;
     return reply;
   }
 
@@ -353,13 +405,16 @@ export function browserHost(options?: {
       if (r.status === 404) return "No pluxy answered at this address.";
       if (r.status !== 200) return r.status === 0 ? "Could not reach pluxy." : refusal(r.status, r.error);
       remember = keepOnDevice;
+      rotatedKey = undefined;
       keep(candidate);
       return undefined;
     },
     signOut() {
       const failed = rejectedKey ?? key;
       key = null;
+      keyChanges++;
       rejectedKey = undefined;
+      rotatedKey = undefined;
       if (read(session, KEY) === failed) write(session, KEY, null);
       if (read(local, KEY) === failed) write(local, KEY, null);
     },

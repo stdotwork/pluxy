@@ -191,7 +191,7 @@ export function windowLabel(seconds: number, fallback?: QuotaLimit): string {
 export function planOf(a: Account, w?: Windows): PlanLook | undefined {
   const plan = w?.plan;
   if (plan) return planLook({ provider: a.extension ?? "", plan });
-  if (accessOf(a.kind) === "key") return { name: t("api"), step: "top" };
+  if (accessOf(a.kind) === "key") return { name: t("api"), step: "api" };
   return undefined;
 }
 

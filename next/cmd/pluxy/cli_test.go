@@ -872,6 +872,21 @@ func TestUsageCLI(t *testing.T) {
 	}
 }
 
+func TestUsageEventsNameThePackageThatMadeARequest(t *testing.T) {
+	const ev = `{"seq":3,"timestamp":"2026-11-19T12:02:00Z","endpoint":"package","model":"claude-haiku","account":"acct-1","package":"pluxy/cache-keeper","failed":false,"status":200,"latency_ms":50,"tokens":{"total_tokens":3}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"enabled":true,"events":[` + ev + `],"next":3,"more":false,"lost":false}` + "\n"))
+	}))
+	defer srv.Close()
+	var out, errOut bytes.Buffer
+	env := func(k string) string {
+		return map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "k"}[k]
+	}
+	if code := runCLI([]string{"usage", "events"}, &out, &errOut, env); code != 0 || !strings.Contains(out.String(), "package pluxy/cache-keeper") {
+		t.Fatalf("pluxy usage events: code=%d out=%q err=%q", code, out.String(), errOut.String())
+	}
+}
+
 func TestUsageEventsFailedFilter(t *testing.T) {
 	const (
 		failedEv = `{"seq":1,"timestamp":"2026-11-19T12:00:00Z","endpoint":"/v1/chat/completions","model":"gpt-failed","account":"acct-1","key_id":"k1","failed":true,"status":502,"error_code":"upstream_error","latency_ms":40,"tokens":{"total_tokens":0}}`

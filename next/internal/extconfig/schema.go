@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const (
@@ -20,6 +22,8 @@ const (
 	maxDescription = 500
 	maxEnum        = 100
 	maxEnumValue   = 200
+
+	minWriteOnly = 8
 )
 
 var fieldName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
@@ -87,6 +91,7 @@ func Parse(raw json.RawMessage) (*Schema, error) {
 		return nil, fmt.Errorf("schema: properties must hold 1 to %d fields", MaxFields)
 	}
 	s := &Schema{raw: append(json.RawMessage(nil), raw...)}
+	var promoted []string
 	for i, name := range names {
 		if !fieldName.MatchString(name) {
 			return nil, fmt.Errorf("schema: field name %q is not 1 to 64 lower-case letters, digits and '_' starting with a letter", name)
@@ -95,7 +100,16 @@ func Parse(raw json.RawMessage) (*Schema, error) {
 		if err != nil {
 			return nil, fmt.Errorf("schema: %s: %w", name, err)
 		}
+		if f.Type == "string" && f.Enum == nil && !f.WriteOnly && protocol.SecretFieldName(name) {
+			f.WriteOnly = true
+			promoted = append(promoted, name)
+		}
 		s.Fields = append(s.Fields, f)
+	}
+	if len(promoted) > 0 {
+		if s.raw, err = markWriteOnly(raw, promoted); err != nil {
+			return nil, fmt.Errorf("schema: %w", err)
+		}
 	}
 	if r, ok := top["required"]; ok {
 		var req []string
@@ -111,6 +125,59 @@ func Parse(raw json.RawMessage) (*Schema, error) {
 		}
 	}
 	return s, nil
+}
+
+func markWriteOnly(raw json.RawMessage, names []string) (json.RawMessage, error) {
+	keys, values, err := orderedObject(raw)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.Index(keys, "properties")
+	propNames, props, err := orderedObject(values[i])
+	if err != nil {
+		return nil, err
+	}
+	for j, name := range propNames {
+		if !slices.Contains(names, name) {
+			continue
+		}
+		fieldKeys, fieldValues, err := orderedObject(props[j])
+		if err != nil {
+			return nil, err
+		}
+		if k := slices.Index(fieldKeys, "writeOnly"); k >= 0 {
+			fieldValues[k] = json.RawMessage("true")
+		} else {
+			fieldKeys = append(fieldKeys, "writeOnly")
+			fieldValues = append(fieldValues, json.RawMessage("true"))
+		}
+		if props[j], err = joinObject(fieldKeys, fieldValues); err != nil {
+			return nil, err
+		}
+	}
+	if values[i], err = joinObject(propNames, props); err != nil {
+		return nil, err
+	}
+	return joinObject(keys, values)
+}
+
+func joinObject(keys []string, values []json.RawMessage) (json.RawMessage, error) {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		name, err := json.Marshal(k)
+		if err != nil {
+			return nil, err
+		}
+		b.Write(name)
+		b.WriteByte(':')
+		b.Write(values[i])
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
 }
 
 func orderedObject(raw json.RawMessage) ([]string, []json.RawMessage, error) {
@@ -339,6 +406,10 @@ func (s *Schema) Merge(stored Stored, change Values) (Stored, error) {
 		}
 		if err := f.Check(v); err != nil {
 			return Stored{}, fmt.Errorf("%s %w", name, err)
+		}
+		var text string
+		if json.Unmarshal(v, &text) == nil && f.WriteOnly && len(text) < minWriteOnly {
+			return Stored{}, fmt.Errorf("%s must be at least %d bytes", name, minWriteOnly)
 		}
 		next[name] = compact(v)
 	}

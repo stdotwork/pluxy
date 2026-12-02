@@ -29,6 +29,7 @@
     --b-tier-border: transparent;
     --b-tier-weight: var(--px-font-weight-medium);
     --b-tier-ornament: none;
+    --b-tier-sheen: transparent;
   }
 
   .b-plan,
@@ -56,24 +57,43 @@
     pointer-events: none;
   }
 
-  .b-plan[data-tier="top"] {
-    --b-tier-fg: var(--px-tier-top-fg);
-    --b-tier-bg: var(--px-tier-top-bg);
-    --b-tier-border: var(--px-tier-top-border);
-    --b-tier-weight: var(--px-tier-top-weight);
-    --b-tier-ornament: var(--px-tier-top-ornament);
+  .b-plan[data-tier="500"] {
+    --b-tier-fg: var(--px-tier-500-fg);
+    --b-tier-bg: var(--px-tier-500-bg);
+    --b-tier-border: var(--px-tier-500-border);
+    --b-tier-weight: var(--px-tier-500-weight);
+    --b-tier-ornament: var(--px-tier-500-ornament);
+    --b-tier-sheen: var(--px-tier-500-sheen);
   }
 
-  .b-plan[data-tier="top"] {
+  .b-plan[data-tier="200"] {
+    --b-tier-fg: var(--px-tier-200-fg);
+    --b-tier-bg: var(--px-tier-200-bg);
+    --b-tier-border: var(--px-tier-200-border);
+    --b-tier-weight: var(--px-tier-200-weight);
+    --b-tier-ornament: var(--px-tier-200-ornament);
+    --b-tier-sheen: var(--px-tier-200-sheen);
+  }
+
+  .b-plan[data-tier="api"] {
+    --b-tier-fg: var(--px-tier-api-fg);
+    --b-tier-bg: var(--px-tier-api-bg);
+    --b-tier-border: var(--px-tier-api-border);
+    --b-tier-weight: var(--px-tier-api-weight);
+    --b-tier-ornament: var(--px-tier-api-ornament);
+    --b-tier-sheen: var(--px-tier-api-sheen);
+  }
+
+  .b-plan:is([data-tier="500"], [data-tier="200"], [data-tier="api"]) {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--px-tier-hue) 10%, transparent);
   }
 
-  .b-plan[data-tier="top"]::after {
+  .b-plan:is([data-tier="500"], [data-tier="200"], [data-tier="api"])::after {
     content: "";
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: linear-gradient(105deg, transparent 35%, var(--px-tier-top-sheen) 50%, transparent 65%);
+    background: linear-gradient(105deg, transparent 35%, var(--b-tier-sheen) 50%, transparent 65%);
     background-size: 250% 100%;
     background-position: 120% 0;
     mix-blend-mode: soft-light;
@@ -92,7 +112,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .b-plan[data-tier="top"]::after {
+    .b-plan:is([data-tier="500"], [data-tier="200"], [data-tier="api"])::after {
       animation: none;
       background-position: 50% 0;
       opacity: 0.6;
