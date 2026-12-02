@@ -720,7 +720,8 @@ Request and token totals, broken down by model, account, key or provider.
 
 ### `pluxy usage events`
 
-Recorded requests, oldest first or newest first with --before.
+Recorded requests, oldest first or newest first with --before. The KEY column names the client key
+a request came with, or `package <id>` for a request a package made through core.
 
 | Flag | What it does |
 | --- | --- |

@@ -1,13 +1,14 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { ClientKey } from "../api/config";
+import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
 import { Facts, TraceId } from "../ui";
-import { accountHref, keyName, providerName } from "./account";
+import { accountHref, providerName, requestSource } from "./account";
 import { ProviderMark } from "./providerMark";
 
 const t = strings("parts.requestRow", {
@@ -16,6 +17,8 @@ const t = strings("parts.requestRow", {
   provider: "Provider",
   modelUsed: "Model used",
   key: "Key",
+  madeBy: "Made by",
+  madeByPackage: "{name}, an extension",
   path: "Path",
   tokens: "Tokens",
   trace: "Trace",
@@ -79,6 +82,7 @@ export function RequestRow(props: {
   event: UsageEvent;
   name?: (account: string, stored?: string) => string;
   keys?: ClientKey[];
+  packages?: Package[];
   note?: string;
   story?: ComponentChildren;
   trace?: "link" | "text";
@@ -134,7 +138,8 @@ export function RequestRow(props: {
     setOwnOpen(!open);
     props.onToggle?.(!open);
   };
-  const key = keyName(e.key_id, props.keys, e.label, p.id);
+  const source = requestSource({ event: e, keys: props.keys, packages: props.packages, mask: p.id });
+  const key = source?.name;
   const tokens = e.tokens ?? {};
   const tried = e.tried ?? [];
   return (
@@ -199,7 +204,11 @@ export function RequestRow(props: {
                   <span class="mono">{p.text(e.served_model)}</span>
                 ) : undefined,
               ],
-              [t("key"), key],
+              [t("key"), source?.kind === "key" ? source.name : undefined],
+              [
+                t("madeBy"),
+                source?.kind === "package" ? t("madeByPackage", { name: source.name }) : undefined,
+              ],
               [t("path"), e.endpoint && <span class="mono">{e.endpoint}</span>],
               [
                 t("tokens"),

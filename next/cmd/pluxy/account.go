@@ -1044,6 +1044,13 @@ func runAccountRefresh(x *invocation) error {
 	})
 }
 
+func sourceShown(keyID, pkg string) string {
+	if pkg != "" {
+		return "package " + pkg
+	}
+	return keyID
+}
+
 func accountShown(id, name string) string {
 	if name == "" || name == id {
 		return id
