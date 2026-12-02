@@ -806,7 +806,10 @@ function About(props: { account: Account; all: Account[]; ids: readonly string[]
         [t("order"), a.extension && <a href="#/settings/routing">{orderWord(a, props.all)}</a>],
         [t("rightNow"), a.active_requests ? t("underWay", { count: a.active_requests }) : undefined],
         [t("added"), when(a.created_at)],
-        [t("knownAs"), a.public_id && a.public_id !== a.id && <span class="mono">{a.public_id}</span>],
+        [
+          t("knownAs"),
+          a.public_id && a.public_id !== a.id ? <span class="mono">{a.public_id}</span> : undefined,
+        ],
       ]}
     />
   );
