@@ -122,6 +122,7 @@ type Core struct {
 	routing *routing
 
 	commandSlots commandSlots
+	gateUploads  atomic.Int32
 
 	usage        *usage.Store
 	logs         *logfile.Files
@@ -1132,6 +1133,7 @@ func (c *Core) Stop() {
 	if c.upkeep != nil {
 		c.upkeep.running.Wait()
 	}
+	c.moved.running.Wait()
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
 	c.stopped = true

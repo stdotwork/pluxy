@@ -84,10 +84,11 @@ address, so one client's wrong keys block all of them.
   72 bytes, a file core cannot write), no lasting key sits in clear in core's config or its `state`
   folder: a config that is copied, shared, synced, backed up or read by an AI agent does not let
   anyone in, and the local key stops working when core stops and works only from this computer. The
-  desktop app's "Keep the key on this device", for a core on another computer, still keeps that
-  core's key in clear in the app's own `connection.json`, readable by your user only. It does not
-  stop a program that runs as you, such as the program of an unverified extension: that program can
-  read the local key, or write a new key in clear into the config. Only an operating system sandbox
+  desktop app's "Keep the key on this device", for a core it does not start, keeps that core's key
+  in the system keyring, or, on a computer with no keyring the app can use, in clear in the app's
+  own `connection.json`, readable by your user only. It does not stop a program that runs as you,
+  such as the program of an unverified extension: that program can read the local key, ask the
+  keyring for the key, or write a new key in clear into the config. Only an operating system sandbox
   would stop it.
 - **Getting a key to type in.** `pluxy init` on a terminal shows the new key once. Otherwise
   `pluxy key rotate-management --show-key` on core's computer makes a new key and shows it once; it
@@ -130,7 +131,7 @@ address, so one client's wrong keys block all of them.
   | 422 | `invalid_request` | An account test names no model, and the account lists none |
   | 422 | `refused` | Core checked the change and will not apply it; `message` says why; nothing was changed |
   | 422 | `unsupported` | The extension that would answer does not take that account call |
-  | 429 | `rate_limit` | A package already runs 8 commands |
+  | 429 | `rate_limit` | A package already runs 8 commands, or two uploads without `allow_unverified` are already being read |
   | 500 | `internal` | Core could not finish the call, because of its own error rather than the request's |
   | 502 | `fetch_failed` | A package registry or archive could not be fetched |
   | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `internal`, `invalid_request`, `not_found`, `permission`, `quota`, `rate_limit`, `unavailable`, `unsupported`, `upstream` | An account call ended on an extension's or a provider's error, with that error's code; `POST /vertex/import` turns an `auth`, `invalid_request` or `internal` error into its own 400 or 500 instead |
@@ -654,7 +655,7 @@ nothing: every package, the bundled ones too, is installed by `POST /packages` o
 | Call | What it does |
 | --- | --- |
 | `GET /packages` | `{"packages": [...]}`: the installed packages with `id`, `version`, `source` (where it was installed from: the `source` of its install, see below, with `kind` `file` for an upload and `commit` for a git clone; a URL's user name, password and query are hidden), `registry` and `url` (the registry and archive URL, for a registry install), `sha256` (of the archive, or of the copied folder's files), `enabled`, `installed_at`, `fingerprint` and `state` (see below), and `error` when `state` is `failed`; `trial` (`true` for a package on trial, see [Trials](#trials); left out otherwise); `tier` (`verified`, `bundled` or `unverified`, as it was when installed; [protocol.md](protocol.md#trust-tiers)), `signer` (the name of the key that vouched for a `verified` package) and `revoked` (why, when a registry revoked it; it is then disabled). From the installed manifest: `title` and `summary` when it has them, `kinds` (what the package adds: `provider` for a package with a program, `quota_reader` instead for one whose program reads quota and does not generate, `theme` for one with themes; `[]` when the manifest cannot be read) and `contributions`, the number of each kind of contribution, such as `{"theme": 2}`; `permissions`, what the package asks to be allowed (its manifest's `permissions` and the permissions its pages declare, such as `config.read`; sorted, without repeats, `[]` for none or when the manifest cannot be read); `settings` (`true` when the manifest declares settings, so `GET /extensions/<id>/config` has a form to show; left out otherwise); and `reads_prompt` (`true` when the package declares a virtual model that is sent the text of each request, see `needs` in [protocol.md](protocol.md); left out otherwise). A package also has `pinned` (`true` when it is pinned; left out otherwise), `previous` (the version kept for rollback), `rolled_back` and `update`; see [Updates, pins and rollback](#updates-pins-and-rollback) |
-| `GET /registries` | `{"registries": [...]}`: each registry's `name`, `url`, `signer` and `official` (the key core trusts that signed its index, and whether it is pluxy's own), `key_id` (the key that signed it, trusted or not), `bundled` (its index is the one this build shipped with), and what it offers, `packages`, or `error` when it could not be read (a signature that does not match is such an error). A package has `id`, `title`, `summary`, `kind` (`provider`, `client`, `theme`) and `kinds` (every kind it adds; from `kind` when the registry lists no `kinds`) when its registry says them, `tier` (`verified`, `bundled` or `unverified`, as core works it out; [protocol.md](protocol.md#trust-tiers)) and `signer`, `suggest` (`setup` when setup offers it; the slots a registry suggests a package for show in `GET /pieces`), `slots` (the slots the registry suggests it for, `[]` for none), `permissions`, `categories`, and `releases` (`version`, `protocol`, `platforms`, `requires_core`, and `revoked` with the reason for a revoked release; `platforms` is `["any"]` for a package with no program; `runs_here`, whether core would install this release on this computer, and `why_not`, in plain words why it would not, left out when `runs_here` is true: the release is revoked, needs a newer core, speaks a protocol core does not, has no archive for this computer, or is a coding-tool add-on or adds something this pluxy does not know). Reading a registry applies its revocations ([protocol.md](protocol.md#revocation)) |
+| `GET /registries` | `{"registries": [...]}`: each registry's `name`, `url`, `signer` and `official` (the key core trusts that signed its index, and whether it is pluxy's own), `key_id` (the key that signed it, trusted or not), `bundled` (its index is the one this build shipped with), and what it offers, `packages`, or `error` when it could not be read (a signature that does not match is such an error). A package has `id`, `title`, `summary`, `kind` (`provider`, `client`, `theme`) and `kinds` (every kind it adds; from `kind` when the registry lists no `kinds`) when its registry says them, `tier` (`verified`, `bundled` or `unverified`, as core works it out; [protocol.md](protocol.md#trust-tiers)) and `signer`, `suggest` (`setup` when setup offers it; the slots a registry suggests a package for show in `GET /pieces`), `slots` (the slots the registry suggests it for, `[]` for none), `permissions`, `categories`, and `releases` (`version`, `protocol`, `platforms`, `requires_core`, and `revoked` with the reason for a revoked release; `platforms` is `["any"]` for a package with no program; `runs_here`, whether the checks core can make before downloading pass for this release on this computer, and `why_not`, in plain words which one does not, left out when `runs_here` is true: the release is revoked, needs a newer core, speaks a protocol core does not, has no archive for this computer, has an archive address core would not download from (only `https://`, or a path inside a local registry's folder), or is a coding-tool add-on or adds something this pluxy does not know; `runs_here` is not a promise that the archive installs, since its digest, size and contents are checked only when it is downloaded). Reading a registry applies its revocations ([protocol.md](protocol.md#revocation)) |
 | `GET /trusted-keys` | `{"keys": [...]}`: the keys core trusts to vouch for packages, each `name`, `key` (the public key line), `key_id` and `official` (pluxy's own, built in) |
 | `POST /trusted-keys` | Trusts a key: `{"name": "home", "key": "<public key line>"}`, the line `pluxy-pack -keygen` prints (the `.pub` file's two lines work too). Writes `packages.trusted_keys`. 200 with `{"key": {...}}`; 400 for a key that does not parse or a name that is not 1 to 32 lower-case letters, digits, `.`, `_` or `-`, or is `pluxy`; 409 when the name or the key is already trusted |
 | `DELETE /trusted-keys/{name}` | Stops trusting a key. Packages already installed keep the tier they were installed with. 204; 404 for an unknown name |
@@ -703,8 +704,10 @@ the archive core would install. For a `folder` source core reads the `pluxy-exte
 top of the folder (a regular file of at most 1 MiB; it does not follow a link) and, for an uploaded
 package, the one at the top of the archive, and fills `id`, `version`, `title`, `summary`, `kinds`
 and `permissions` (the manifest's `permissions` and the permissions its pages declare, sorted) from
-it; an upload's `sha256` and `size` are those of the file. When that manifest cannot be read, the
-gate has only what the call gave and the install itself reports the problem. A `git` source is not
+it; an upload's `sha256` and `size` are those of the file, and a folder's `sha256` is the digest of
+the bytes of that manifest (it has no `size`). A folder install that carries `expect_sha256` is 409 `conflict` when the
+`pluxy-extension.json` in core's copy of the folder has another digest, and nothing is installed. When that manifest cannot be read or understood, the
+gate has no `id`, `version`, `title`, `summary`, `kinds` or `permissions` and the install itself reports the problem. A `git` source is not
 cloned before consent, so its gate has only what the call gave. `gate` also has `tier`, `key_id` when the index is signed by a key core does not trust, `signed_by` when a key core
 trusts signed the index but its entry does not mark the package as verified, and `notice`, the text to
 show, which says the program runs as the person and can read every account's sign-in and pluxy's
@@ -718,10 +721,14 @@ names the source the person gave (the folder, or "an uploaded package file"), no
 
 **`POST /packages/upload`** installs a package file: the body is the archive (`.tar.gz`, as
 `pluxy-pack` writes it), at most 512 MiB, and the query takes `id`, `version`, `enable`,
-`replace`, `allow_unverified` and `trial` (`true` or `false`) with the same meaning as above; an upload is
+`replace`, `allow_unverified` and `trial` (`true` or `false`) with the same meaning as above, and `expect_sha256`, the
+`sha256` the gate showed: core compares it with the digest of the file it receives before unpacking anything, and when the
+file is another one the call is 409 `conflict` and nothing is installed; an upload is
 always `unverified`, so without `allow_unverified=true` it is 409 `unverified` with the `gate` described above:
 core receives the file (within the same limit), reads only its top-level `pluxy-extension.json`, writes
-nothing outside its working folder, and discards the file. A file that is empty or too large is refused
+nothing outside its working folder, and discards the file; the scan stops when the request ends. At most 2 such uploads are read at
+once: another is 429 `rate_limit` before core reads its body, and can be sent again once one has ended. An upload with
+`allow_unverified=true` is not counted. A file that is empty or too large is refused
 as for an install, not given a gate. Core checks the archive as it checks a
 registry's, except that no index pins its digest. A larger body is 413 `invalid_request`; an
 unknown query parameter or a value that is not `true` or `false` is 400 `invalid_request`.

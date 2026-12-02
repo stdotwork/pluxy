@@ -302,7 +302,10 @@ window: its webview never holds the management key, and the Rust side (`core_cal
 runs a core it installed (`cores.rs`, `managed.rs`), and then sends core's local key in place of the
 management key (`ManagementKey` in `managed.rs`), connects to one on this computer, or connects to
 a remote core over `https://`, plain `http://` over Tailscale, or a network the user marked trusted
-(`conn.rs`). The kit follows core's event stream (`GET /v0/management/events`) through one
+(`conn.rs`). A management key the user asks the app to keep for such a core goes to the system
+keyring (`kept_key.rs`: Secret Service, Keychain or Credential Manager); where there is none the app
+can use, it stays in the app's `connection.json`, readable by the user only, and the app says so.
+The kit follows core's event stream (`GET /v0/management/events`) through one
 subscription per window (`next/ui/kit/events.ts`), so pages reload when core reports a change
 instead of polling: the panel reads the stream with `fetch` (`next/ui/panel/sse.ts`), the app through
 `core_events_open` (`next/app/src-tauri/src/core_events.rs`), which adds the key as `core_call` does.
