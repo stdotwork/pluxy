@@ -109,6 +109,20 @@ fn turn_on(c: &mut Checks, app: &AppHandle) {
         within(10, || hidden(app).then_some(())).is_some(),
         "the header strip shows the Names hidden button",
     );
+    saved(c, app, true);
+}
+
+fn saved(c: &mut Checks, app: &AppHandle, on: bool) {
+    let file = crate::privacy_file(app);
+    c.check(
+        within(10, || {
+            file.as_ref()
+                .is_ok_and(|f| crate::privacy::load(f) == on)
+                .then_some(())
+        })
+        .is_some(),
+        format!("privacy-mode.json saves the choice ({on})"),
+    );
 }
 
 fn turn_off(c: &mut Checks, app: &AppHandle) {
@@ -124,6 +138,7 @@ fn turn_off(c: &mut Checks, app: &AppHandle) {
         within(10, || (!hidden(app)).then_some(())).is_some(),
         "the Names hidden button goes when names show again",
     );
+    saved(c, app, false);
 }
 
 const HOSTILE: [(&str, &str); 3] = [("privacy-amp", AMP), ("privacy-at", AT), (EMAIL_ID, EMAIL)];
