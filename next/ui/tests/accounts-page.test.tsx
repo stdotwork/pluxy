@@ -554,3 +554,15 @@ test("privacy mode masks Import files…' lines: the file's name, core's reasons
   expect(lines[0]).toContain("is larger than 1 MB.");
   expect(lines[1]).toContain("Not added: account");
 });
+
+test("Check now on an account out of quota reads its quota again and says it checked", async () => {
+  const until = new Date(Date.now() + 3_600_000).toISOString();
+  const page = await mount([reply(account("x", { health: { state: "exhausted", until } }))]);
+  expect(rows(page.root).map((n) => attr(n, "data-status"))).toEqual(["exhausted"]);
+  expect(page.text()).not.toContain("Checked just now");
+  const check = all(page.root, "button").find((n) => attr(n, "aria-label") === "Check now: x");
+  if (!check) throw new Error("no Check now button");
+  await click(check);
+  expect(page.calls.some((c) => c.method === "GET" && c.path === "/accounts/x/quota")).toBe(true);
+  expect(page.text()).toContain("Checked just now");
+});

@@ -165,7 +165,8 @@ test("an account from the settings file leads to it; a signed-in one renews and 
   await expect(page).toHaveURL(/#\/accounts\/tools-oauth\/sign-in$/);
   await expect(pageTitle(page)).toHaveText("Test account");
   const signInPart = page.locator('[data-part="account-sign-in"]');
-  await signInPart.getByRole("button", { name: "Test browser", exact: true }).click();
+  await expect(signInPart.getByRole("button", { name: "Start: Test API key", exact: true })).toHaveCount(0);
+  await signInPart.getByRole("button", { name: "Start: Test browser", exact: true }).click();
   await signInPart.getByLabel("Address the browser ended on").fill("http://localhost/callback?code=ok");
   await signInPart.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("main").getByText("Signed in again.", { exact: true })).toBeVisible();

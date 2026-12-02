@@ -4,6 +4,7 @@
     --acc-rule: color-mix(in srgb, var(--px-color-border) 50%, transparent);
     --acc-fill: color-mix(in srgb, var(--px-color-card) 40%, transparent);
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: calc(var(--b-s) * 6);
     max-width: 1000px;
     min-width: 0;
@@ -61,12 +62,14 @@
 
   .accounts-sections {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: calc(var(--b-s) * 8);
   }
 
   .accounts-section {
     --b-colour: var(--px-quota-fallback);
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: calc(var(--b-s) * 3);
     min-width: 0;
   }
@@ -144,6 +147,8 @@
 
   .al-rows {
     display: grid;
+    grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr) auto;
+    column-gap: calc(var(--b-s) * 4);
     margin: 0;
     padding: 0;
     overflow: hidden;
@@ -157,10 +162,15 @@
     background: none;
   }
 
+  .accounts-page[data-selecting] .al-rows {
+    grid-template-columns: auto minmax(11rem, 15rem) minmax(0, 1fr) auto;
+  }
+
   .al-row {
     --b-colour: var(--px-quota-fallback);
     display: grid;
-    grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr) auto;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     align-items: center;
     gap: calc(var(--b-s) * 4);
     min-height: var(--px-size-row-two-line, 48px);
@@ -177,10 +187,6 @@
   .al-row :is(.al-pick, .al-act, .al-body a) {
     position: relative;
     z-index: 1;
-  }
-
-  .accounts-page[data-selecting] .al-row {
-    grid-template-columns: auto minmax(11rem, 15rem) minmax(0, 1fr) auto;
   }
 
   .al-row + .al-row {
@@ -334,15 +340,12 @@
 
   .al-head {
     display: grid;
-    grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr) auto;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     gap: calc(var(--b-s) * 4);
     padding: calc(var(--b-s) * 1.5) calc(var(--b-s) * 3) 0;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-label, 11px);
-  }
-
-  .accounts-page[data-selecting] .al-head {
-    grid-template-columns: 24px minmax(11rem, 15rem) minmax(0, 1fr) auto;
   }
 
   .accounts-page[data-selecting] .al-head::before {
@@ -411,6 +414,11 @@
     gap: calc(var(--b-s) * 0.5);
   }
 
+  .al-fix-note {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
   .al-fix-error {
     max-width: 22rem;
     color: var(--px-tone-bad-text);
@@ -418,6 +426,11 @@
   }
 
   @container (max-width: 760px) {
+    .al-rows,
+    .accounts-page[data-selecting] .al-rows {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
     .al-head {
       display: none;
     }
@@ -550,6 +563,7 @@
   .accounts-batch {
     position: sticky;
     bottom: calc(var(--b-s) * 3);
+    z-index: 2;
     display: flex;
     flex-wrap: wrap;
     align-items: center;

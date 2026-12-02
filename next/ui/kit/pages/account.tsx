@@ -54,6 +54,7 @@ import { AccountEdit, AccountSettings } from "./accountSettings";
 import { ACCOUNTS_POLL_MS, type Reads, RoundNotice, useRound } from "./accounts";
 import { nameProblem, orderWord, signsInWith } from "./accounts.helpers";
 import { AccountTools } from "./accountTools";
+import { methodWords } from "./addAccount";
 import { ConfigDialog } from "./configDialog";
 import { planOf } from "./home.helpers";
 import { groupTiers, servingKind } from "./routing.helpers";
@@ -139,6 +140,9 @@ const t = strings("account", {
   signInAgain: "Sign in again",
   signedIn: "Signed in again.",
   methods: "How to sign in",
+  chooseWay: "Choose how to sign in to {provider} again.",
+  start: "Start",
+  startMethod: "Start: {method}",
   noMethods: "{provider} offers no way to sign in from here. Is it running?",
   openExtensions: "Open Extensions",
   loadingMethods: "Loading sign-in methods…",
@@ -966,7 +970,11 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
   const methods = useLoad(api.loginMethods);
   const [chosen, setChosen] = useState<LoginMethod>();
   const [attempt, setAttempt] = useState(0);
-  const available = methods.data?.extensions.find((e) => e.extension === a.extension)?.methods ?? [];
+  const all = methods.data?.extensions.find((e) => e.extension === a.extension)?.methods ?? [];
+  const fitting = all.filter((m) =>
+    a.kind === "api_key" ? m.kind === "api_key" : a.kind === "oauth" ? m.method !== "api_key" : true,
+  );
+  const available = fitting.length > 0 ? fitting : all;
   const method = chosen ?? (available.length === 1 ? available[0] : undefined);
   const provider = providerName(a.extension);
   return (
@@ -991,13 +999,27 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
         </p>
       )}
       {!method && available.length > 1 && (
-        <ul class="account-methods" aria-label={t("methods")}>
-          {available.map((m) => (
-            <li key={m.method}>
-              <Button onClick={() => setChosen(m)}>{m.label || m.method}</Button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <p>{t("chooseWay", { provider })}</p>
+          <ul class="method-list" aria-label={t("methods")}>
+            {available.map((m) => {
+              const label = m.label || m.method;
+              return (
+                <li key={m.method} class="method" data-part="method">
+                  <div class="method-row">
+                    <span class="method-text">
+                      <strong>{label}</strong>
+                      <span class="muted">{methodWords(m)}</span>
+                    </span>
+                    <BaseButton label={t("startMethod", { method: label })} onClick={() => setChosen(m)}>
+                      {t("start")}
+                    </BaseButton>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
       {method && (
         <LoginFlow

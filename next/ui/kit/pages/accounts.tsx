@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, Fragment } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, runningExtensions } from "../api";
 import { Button, Empty, LinkButton, PlanPill, SegmentedControl, StateChip } from "../base";
@@ -88,6 +88,7 @@ const t = strings("accounts", {
   },
   failure: "{name}: {error}",
   addTo: "Add an account for {provider}",
+  windowLeft: "{window} left",
 });
 
 export const ACCOUNTS_POLL_MS = 10_000;
@@ -332,7 +333,7 @@ function GroupBlock(props: {
               <span />
               <span class="al-head-windows">
                 {heads.map((w) => (
-                  <span key={w.seconds}>{w.label}</span>
+                  <span key={w.seconds}>{t("windowLeft", { window: w.label })}</span>
                 ))}
               </span>
               <span />
@@ -628,10 +629,10 @@ export function AccountsPage() {
         <div class="accounts-top">
           <p class="accounts-facts" data-part="account-facts">
             {facts.map((part, i) => (
-              <span key={part} class="accounts-fact">
-                {part}
+              <Fragment key={part}>
+                <span class="accounts-fact">{part}</span>
                 {i < facts.length - 1 && <span aria-hidden="true"> · </span>}
-              </span>
+              </Fragment>
             ))}
           </p>
           <div class="accounts-tools">

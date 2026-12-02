@@ -15,6 +15,8 @@ import { type AccountStatus, type FixRun, type StatusFix, statusTone } from "./s
 
 const t = strings("parts.accountLine", {
   resets: "resets",
+  left: "left",
+  checked: "Checked just now",
   resetsTitle: "Resets {when}",
   paidPerUse: "Paid per use",
   requestsWeek: { one: "{n} request this week", other: "{n} requests this week" },
@@ -72,6 +74,7 @@ export function FixButton(props: {
 }) {
   const p = usePrivacy();
   const [error, setError] = useState<string>();
+  const [checked, setChecked] = useState(false);
   const { fix } = props;
   const variant = fix.primary && !props.quiet ? "primary" : "secondary";
   const label = t("fixFor", { fix: fix.label, name: props.name });
@@ -89,8 +92,11 @@ export function FixButton(props: {
           label={label}
           onClick={async () => {
             setError(undefined);
+            setChecked(false);
             try {
-              setError(await props.run(props.account, fix.run));
+              const failed = await props.run(props.account, fix.run);
+              setError(failed);
+              setChecked(failed === undefined && fix.run === "checkQuota");
             } catch (err) {
               setError(err instanceof Error ? err.message : String(err));
             }
@@ -98,6 +104,11 @@ export function FixButton(props: {
         >
           {fix.label}
         </Button>
+      )}
+      {checked && !error && (
+        <span class="al-fix-note" role="status">
+          {t("checked")}
+        </span>
       )}
       {error && (
         <span class="al-fix-error" role="alert">
@@ -122,7 +133,10 @@ export function MiniWindow(props: { label: string; member?: PoolMember; now: num
       <span class="al-window-track" aria-hidden="true">
         {left !== undefined && left > 0 && <span class="al-window-fill" style={{ width: `${left}%` }} />}
       </span>
-      <span class="al-window-left num">{left === undefined ? "—" : `${left}%`}</span>
+      <span class="al-window-left num">
+        {left === undefined ? "—" : `${left}%`}
+        {left !== undefined && <span class="sr-only"> {t("left")}</span>}
+      </span>
       <span
         class="al-window-reset"
         title={at !== undefined ? t("resetsTitle", { when: resetText(at, props.now) }) : undefined}
@@ -235,7 +249,7 @@ export function AccountLine(props: {
       <span class="al-body">
         {bars ? (
           <span class="al-windows">
-            <span class="sr-only">{s.word}. </span>
+            {s.kind !== "quota_only" && <span class="sr-only">{s.word}. </span>}
             {props.windows.map((w) => (
               <MiniWindow key={w.seconds} label={w.label} member={w.member} now={props.now} />
             ))}
