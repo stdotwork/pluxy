@@ -271,7 +271,11 @@ test("an extension with an update is in Updates with Update to X, and also still
     { method: "POST", path: "/packages/pluxy/claude/update", body: undefined },
   ]);
   expect(hasGroup(m.root, "ext-updates")).toBe(false);
-  expect(w.toasts.list[0]).toMatchObject({ kind: "note", title: "Claude is updated" });
+  expect(w.toasts.list[0]).toMatchObject({
+    kind: "undo",
+    title: "Claude is updated to 1.5.0",
+    body: "Undo goes back to 1.4.0.",
+  });
   expect(w.changed()).toBeGreaterThan(0);
 });
 
@@ -368,7 +372,7 @@ test("an unverified extension asks first: nothing is sent past the gate until In
   await press(buttonNamed(m.root, "Install Low quota ping"));
   const asked = dialogText(m.root);
   expect(asked).toContain("Install Low quota ping?");
-  expect(asked).toContain("by jo · version 2.0.1 · from the list community");
+  expect(asked).toContain("by jo · version 2.0.1 · from the community list");
   expect(asked).toContain("Tells you when an account is running low.");
   expect(asked).toContain("No one pluxy trusts has checked this extension.");
   expect(asked).toContain("Runs as a program on this computer, as you.");
@@ -704,11 +708,11 @@ test("a stream that ends and is not live again is polled meanwhile, and polling 
   expect(reads()).toBe(again);
 });
 
-test("Add from a link or file opens the dialog, and what it adds opens that extension's page", async () => {
+test("Add from a link, folder or file opens the dialog, and what it adds opens that extension's page", async () => {
   const w = world({ registries: [] });
   const m = await w.mount(<ExtensionsPage />);
   expect(dialogText(m.root)).toBe("");
-  await press(buttonNamed(m.root, "Add from a link or file"));
+  await press(buttonNamed(m.root, "Add from a link, folder or file"));
   expect(dialogText(m.root)).toContain("Add an extension");
   await tick(segment(m.root, "Folder"), true);
   const path = all(m.root, "input").find((i) => attribute(i, "placeholder") === "/home/you/my-extension");

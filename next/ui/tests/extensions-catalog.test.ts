@@ -500,7 +500,7 @@ describe("words for kinds, places and sources", () => {
 
   test("a source is told in words", () => {
     expect(sourceText(undefined)).toBe("");
-    expect(sourceText({ kind: "registry", registry: "official" })).toBe("the list official");
+    expect(sourceText({ kind: "registry", registry: "official" })).toBe("the official list");
     expect(sourceText({ kind: "url", url: "https://example.invalid/x.zip" })).toBe(
       "the list at https://example.invalid/x.zip",
     );

@@ -223,7 +223,7 @@ test("the question says who made it, which version, where from, what it is, who 
   );
   const text = dialogText(m.root);
   expect(text).toContain("Install Low quota ping?");
-  expect(text).toContain("by jo · version 2.0.0 · from the list community");
+  expect(text).toContain("by jo · version 2.0.0 · from the community list");
   expect(text).toContain("Tells you when an account is running low.");
   expect(text).toContain(
     "No one pluxy trusts has checked this extension. Its list is signed by acme-co, a key pluxy trusts, but acme-co does not vouch for this extension.",

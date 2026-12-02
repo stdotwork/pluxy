@@ -11,6 +11,7 @@ import {
   primaryKinds,
   runsProgram,
   type Trust,
+  trustAbout,
   trustLabel,
 } from "./catalog";
 
@@ -74,7 +75,12 @@ const TRUST_TONE: Record<Trust["tier"], string> = {
 
 export function TrustBadge(props: { trust: Trust }) {
   return (
-    <span class="ext-trust" data-part="ext-trust" data-tier={TRUST_TONE[props.trust.tier]}>
+    <span
+      class="ext-trust"
+      data-part="ext-trust"
+      data-tier={TRUST_TONE[props.trust.tier]}
+      title={trustAbout(props.trust)}
+    >
       <Icon
         name={props.trust.tier === "unverified" || props.trust.tier === "revoked" ? "info" : "check"}
         size={12}

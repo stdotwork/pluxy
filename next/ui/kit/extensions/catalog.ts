@@ -73,7 +73,7 @@ const t = strings("extensions.catalog", {
   "can.other": "Asks to {permission}.",
   "can.unknown":
     "pluxy can't see what it adds until it is downloaded. Treat it like any program you download.",
-  "source.registry": "the list {name}",
+  "source.registry": "the {name} list",
   "source.url": "the list at {url}",
   "source.github": "GitHub {repo}",
   "source.git": "{url}",

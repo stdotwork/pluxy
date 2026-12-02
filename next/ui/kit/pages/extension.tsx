@@ -63,6 +63,9 @@ const t = strings("extension", {
   onPage: "On this page",
   more: "Details",
   moreHint: "Version, where it came from, and how it runs",
+  moreHintBack: "Version, going back to {version}, and where it came from",
+  updated: "{name} is updated to {version}",
+  updatedUndo: "Undo goes back to {version}.",
   versionRow: "Version",
   sourceRow: "Installed from",
   installedRow: "Installed",
@@ -81,7 +84,7 @@ const t = strings("extension", {
   rollbackLine: "Switches to the version you had before.",
   remove: "Remove",
   removeProvider: "Removes its program. Its accounts stay, and work again if you install it again.",
-  removeOther: "Removes it from pluxy.",
+  removeOther: "This removes it from pluxy.",
   offProvider: "Its accounts stop taking requests until you turn it back on.",
   offOther: "What it adds stops until you turn it back on. Its settings stay.",
   added: "{name} is installed",
@@ -460,12 +463,7 @@ function Cards(props: { id: string }) {
   );
 }
 
-function More(props: {
-  pkg: Package;
-  status?: Status;
-  call: ReturnType<typeof useCall>;
-  isProvider: boolean;
-}) {
+function More(props: { pkg: Package; status?: Status; call: ReturnType<typeof useCall> }) {
   const { api } = useKit();
   const p = props.pkg;
   const priv = usePrivacy();
@@ -498,7 +496,9 @@ function More(props: {
           <Icon name="chevron" size={12} />
         </span>
         <span class="ext-more-title">{t("more")}</span>
-        <span class="ext-more-hint muted">{t("moreHint")}</span>
+        <span class="ext-more-hint muted">
+          {p.previous ? t("moreHintBack", { version: p.previous.version }) : t("moreHint")}
+        </span>
       </summary>
       <div class="ext-more-body">
         <dl class="ext-facts-list">
@@ -541,21 +541,6 @@ function More(props: {
             )}
           </div>
         )}
-        <div class="ext-remove">
-          <ConfirmButton
-            disabled={c.busy !== undefined}
-            onConfirm={() =>
-              c.run(
-                "remove",
-                () => api.removePackage(p.id),
-                () => (location.hash = "#/extensions"),
-              )
-            }
-          >
-            {t("remove")}
-          </ConfirmButton>
-          <span class="muted">{props.isProvider ? t("removeProvider") : t("removeOther")}</span>
-        </div>
       </div>
     </details>
   );
@@ -566,8 +551,17 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
   const e = props.entry;
   const p = e.installed;
   const call = useCall(props.reload);
-  const done = (_pkg: Package, mode: Mode) => {
+  const done = (pkg: Package, mode: Mode) => {
     props.reload();
+    if (mode === "update" && p) {
+      toasts?.show({
+        kind: "undo",
+        title: t("updated", { name: e.title, version: pkg.version }),
+        body: t("updatedUndo", { version: p.version }),
+        undo: () => void call.run("rollback", () => api.rollbackPackage(pkg.id)),
+      });
+      return;
+    }
     if (mode !== "try") toasts?.show({ kind: "note", tone: "good", title: t("added", { name: e.title }) });
   };
   const installer = useInstaller(done);
@@ -668,6 +662,20 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
             {p.enabled ? t("turnOff") : t("turnOn")}
           </Button>
         )}
+        <ConfirmButton
+          variant="ghost"
+          disabled={busy}
+          question={isProvider ? t("removeProvider") : t("removeOther")}
+          onConfirm={() =>
+            call.run(
+              "remove",
+              () => api.removePackage(p.id),
+              () => (location.hash = "#/extensions"),
+            )
+          }
+        >
+          {t("remove")}
+        </ConfirmButton>
       </>
     )
   ) : newest ? (
@@ -763,7 +771,7 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
           <SettingsForm id={e.id} />
         </section>
       )}
-      {p && <More pkg={p} status={props.status} call={call} isProvider={isProvider} />}
+      {p && <More pkg={p} status={props.status} call={call} />}
       {!p && (
         <LinkButton href="#/extensions" variant="ghost">
           {t("back")}
