@@ -111,7 +111,7 @@ func TestUpstreamHeadersEveryExtension(t *testing.T) {
 			base := runCore(t, map[string]any{
 				"listen":         "127.0.0.1:0",
 				"client_keys":    []string{clientKey},
-				"management_key": managementKey,
+				"management_key": managementKeyHash,
 				"extension": map[string]any{
 					"manifest": filepath.Join(binDir, ext.manifest),
 					"accounts": []any{
@@ -160,7 +160,7 @@ func TestUpstreamHeadersCopiedFromClient(t *testing.T) {
 			base := runCore(t, map[string]any{
 				"listen":         "127.0.0.1:0",
 				"client_keys":    []string{clientKey},
-				"management_key": managementKey,
+				"management_key": managementKeyHash,
 				"extension": map[string]any{
 					"manifest": filepath.Join(binDir, ext.manifest),
 					"accounts": []any{map[string]any{"id": "copy", "models": []string{"m-headers"},
@@ -212,7 +212,7 @@ func TestUpstreamHeadersCopiedOverWebSocket(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
 			"accounts": []any{map[string]any{"id": "ws", "models": []string{"gpt-test"},
@@ -239,7 +239,7 @@ func TestUpstreamHeadersWebSocket(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
 			"accounts": []any{map[string]any{"id": "ws", "models": []string{"gpt-test"},
@@ -281,7 +281,7 @@ func TestUpstreamHeadersLoginAndRefresh(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
@@ -350,7 +350,7 @@ func TestUpstreamHeadersRefusedNames(t *testing.T) {
 			b, _ := json.Marshal(map[string]any{
 				"listen":         "127.0.0.1:0",
 				"client_keys":    []string{clientKey},
-				"management_key": managementKey,
+				"management_key": managementKeyHash,
 				"extension": map[string]any{
 					"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 					"accounts": []any{map[string]any{"id": "a", "headers": map[string]string{"X-Fine": "ok", name: value},
@@ -369,7 +369,7 @@ func TestUpstreamHeadersRefusedNames(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 			"extension": map[string]any{
 				"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 				"accounts": []any{map[string]any{"id": "a", "headers": map[string]string{"X-Upstream-Auth": "$authorization"},

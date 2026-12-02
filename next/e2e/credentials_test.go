@@ -20,7 +20,10 @@ import (
 	"github.com/stdotwork/pluxy/next/examples/oauth/oauthtest"
 )
 
-const managementKey = "management-key-e2e"
+const (
+	managementKey     = "management-key-e2e"
+	managementKeyHash = "$2a$04$0fL3q29E/uMAmvAB/gSz6OnQ1AVndrpJHAzwzyJ.Y.g9cGmhEZ2gq"
+)
 
 func startOAuthCore(t *testing.T) (base, credDir string) {
 	t.Helper()
@@ -28,7 +31,7 @@ func startOAuthCore(t *testing.T) (base, credDir string) {
 	base = runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": credDir,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),

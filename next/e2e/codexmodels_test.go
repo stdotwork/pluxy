@@ -17,7 +17,7 @@ import (
 func TestCodexClientModels(t *testing.T) {
 	t.Parallel()
 	base := runCore(t, map[string]any{
-		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 		"routing": map[string]any{"force_model_prefix": true},
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
@@ -70,7 +70,7 @@ func TestCodexCatalogNoEnabledAccounts(t *testing.T) {
 	for _, disabled := range []bool{false, true} {
 		t.Run(fmt.Sprint(disabled), func(t *testing.T) {
 			srv := codextest.New(t)
-			base := runCore(t, map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey, "credentials_dir": filepath.Join(t.TempDir(), "credentials"), "extension": map[string]any{"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"), "accounts": []any{}}})
+			base := runCore(t, map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash, "credentials_dir": filepath.Join(t.TempDir(), "credentials"), "extension": map[string]any{"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"), "accounts": []any{}}})
 			if disabled {
 				var login loginReply
 				if code := manage(t, base, "POST", "/accounts", map[string]any{"id": "off", "method": "api_key", "settings": map[string]any{"base_url": srv.URL}, "input": map[string]string{"api_key": srv.IssueToken("text")}}, &login); code != http.StatusAccepted {
@@ -101,7 +101,7 @@ func TestCodexCatalogNoEnabledAccounts(t *testing.T) {
 
 func TestCodexAPIKeySignInChecksTheKey(t *testing.T) {
 	srv := codextest.New(t)
-	base := runCore(t, map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey, "credentials_dir": filepath.Join(t.TempDir(), "credentials"), "extension": map[string]any{"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"), "accounts": []any{}}})
+	base := runCore(t, map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash, "credentials_dir": filepath.Join(t.TempDir(), "credentials"), "extension": map[string]any{"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"), "accounts": []any{}}})
 	add := func(id, key string) loginReply {
 		var l loginReply
 		body := map[string]any{"id": id, "method": "api_key", "input": map[string]string{"api_key": key, "base_url": srv.URL}}

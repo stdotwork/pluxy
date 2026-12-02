@@ -131,7 +131,7 @@ func hookConfig(dir string, extension map[string]any) map[string]any {
 	return map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
-		"management_key":  managementKey,
+		"management_key":  managementKeyHash,
 		"credentials_dir": filepath.Join(dir, "credentials"),
 		"packages":        map[string]any{"dir": filepath.Join(dir, "packages")},
 		"extension":       extension,

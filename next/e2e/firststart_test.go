@@ -222,7 +222,7 @@ func TestFirstStartUnspecifiedListenSaysPlainAddress(t *testing.T) {
 		writeConfig(t, path, map[string]any{
 			"listen":         "0.0.0.0:0",
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 		})
 		base, logs, err := startCoreArgv(t, filepath.Join(binDir, "pluxy"), "serve", "-config", path, "-watch-interval", "0")
 		if err != nil {
@@ -260,7 +260,7 @@ func TestFirstStartUnspecifiedListenSaysPlainAddress(t *testing.T) {
 		writeConfig(t, path, map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 		})
 		base, logs, err := startCoreArgv(t, filepath.Join(binDir, "pluxy"), "serve", "-config", path, "-watch-interval", "0")
 		if err != nil {

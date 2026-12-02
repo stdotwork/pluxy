@@ -126,7 +126,7 @@ func startPlacement(t *testing.T, isYAML bool) *placeCore {
 		cfg := map[string]any{
 			"listen":          "127.0.0.1:0",
 			"client_keys":     []string{clientKey},
-			"management_key":  managementKey,
+			"management_key":  managementKeyHash,
 			"credentials_dir": p.creds,
 			"extension": map[string]any{
 				"manifest": manifest,

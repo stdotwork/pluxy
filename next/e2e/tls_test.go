@@ -94,7 +94,7 @@ func TestTLSListener(t *testing.T) {
 	cfg := map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"tls":            map[string]any{"enable": true, "cert": certPath, "key": keyPath},
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
@@ -194,7 +194,7 @@ func TestTLSListenerNeedsLoadableFiles(t *testing.T) {
 	cfg := map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"tls":            map[string]any{"enable": true, "cert": filepath.Join(dir, "missing.pem"), "key": filepath.Join(dir, "missing-key.pem")},
 	}
 	b, _ := json.Marshal(cfg)

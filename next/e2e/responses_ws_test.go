@@ -159,7 +159,7 @@ func startWSCoreAccounts(t *testing.T, u *wsUpstream, websockets bool, configure
 	return runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"routing":        map[string]any{"strategy": "round-robin"},
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
@@ -368,7 +368,7 @@ func TestResponsesWebSocketSessionAcrossReload(t *testing.T) {
 		return map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 			"extension": map[string]any{
 				"manifest": filepath.Join(dir, "pluxy-extension.json"),
 				"accounts": []any{map[string]any{
