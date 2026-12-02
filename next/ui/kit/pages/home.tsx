@@ -378,7 +378,12 @@ export function HomePage() {
   const statusFailed = status.phase === "failed" && status.data === undefined;
   const grouped = list && groupAccounts(list, running, now, statusFailed);
   const windows = useWindows(
-    grouped && [...grouped.groups.waiting, ...grouped.groups.serving, ...grouped.unchecked],
+    grouped && [
+      ...grouped.groups.waiting,
+      ...grouped.groups.serving,
+      ...grouped.quotaOnly,
+      ...grouped.unchecked,
+    ],
     running,
     refreshed,
   );

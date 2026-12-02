@@ -39,6 +39,7 @@ const (
 	KindListener     = "listener"
 	KindCommand      = "command"
 	KindPiece        = "piece"
+	KindQuotaReader  = "quota_reader"
 )
 
 var residentKinds = []string{KindHook, KindStrategy, KindVirtualModel, KindListener}
@@ -262,6 +263,14 @@ func (m *Manifest) Kinds() []string {
 		kinds = append(kinds, KindPiece)
 	}
 	return kinds
+}
+
+func AsQuotaReader(kinds []string) []string {
+	out := slices.Clone(kinds)
+	if i := slices.Index(out, KindProvider); i >= 0 {
+		out[i] = KindQuotaReader
+	}
+	return out
 }
 
 func (m *Manifest) programPieces() bool {

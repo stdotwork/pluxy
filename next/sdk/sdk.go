@@ -225,7 +225,10 @@ func (ext Extension) attaches() bool {
 }
 
 func (ext Extension) operations() []string {
-	ops := []string{protocol.OpGenerate}
+	var ops []string
+	if ext.Generate != nil {
+		ops = append(ops, protocol.OpGenerate)
+	}
 	if ext.Login != nil {
 		ops = append(ops, protocol.OpLogin)
 	}

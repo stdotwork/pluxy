@@ -208,16 +208,17 @@ type AccountsQuery struct {
 
 // HostAccount is an account as accounts.list shows it: never a credential.
 type HostAccount struct {
-	ID       string     `json:"id"`
-	PublicID string     `json:"public_id,omitempty"`
-	Label    string     `json:"label,omitempty"`
-	Provider string     `json:"provider,omitempty"`
-	Kind     string     `json:"kind,omitempty"`
-	State    string     `json:"state"`
-	Until    *time.Time `json:"until,omitempty"`
-	Reason   string     `json:"reason,omitempty"`
-	Disabled bool       `json:"disabled,omitempty"`
-	Priority int        `json:"priority,omitempty"`
+	ID        string     `json:"id"`
+	PublicID  string     `json:"public_id,omitempty"`
+	Label     string     `json:"label,omitempty"`
+	Provider  string     `json:"provider,omitempty"`
+	Kind      string     `json:"kind,omitempty"`
+	State     string     `json:"state"`
+	Until     *time.Time `json:"until,omitempty"`
+	Reason    string     `json:"reason,omitempty"`
+	Disabled  bool       `json:"disabled,omitempty"`
+	Priority  int        `json:"priority,omitempty"`
+	QuotaOnly bool       `json:"quota_only,omitempty"`
 }
 
 type HostAccounts struct {

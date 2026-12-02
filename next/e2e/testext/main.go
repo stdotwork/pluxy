@@ -110,16 +110,20 @@ func main() {
 		configured.version = m.Version
 		configure = configured.take
 	}
+	gen := func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+		if _, err := os.Stat("crash-on-call"); err == nil {
+			fmt.Fprintln(os.Stderr, "testext: crash-on-call is set")
+			os.Exit(4)
+		}
+		return generate(ctx, call, out, reply)
+	}
+	if _, err := os.Stat("quota-reader"); err == nil {
+		gen = nil
+	}
 	err = sdk.Serve(sdk.Extension{
-		ID:      os.Getenv(protocol.EnvExtensionID),
-		Version: m.Version,
-		Generate: func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-			if _, err := os.Stat("crash-on-call"); err == nil {
-				fmt.Fprintln(os.Stderr, "testext: crash-on-call is set")
-				os.Exit(4)
-			}
-			return generate(ctx, call, out, reply)
-		},
+		ID:           os.Getenv(protocol.EnvExtensionID),
+		Version:      m.Version,
+		Generate:     gen,
 		Configure:    configure,
 		Pieces:       piecesFor(os.Getenv(protocol.EnvExtensionID)),
 		LoginMethods: loginMethods,

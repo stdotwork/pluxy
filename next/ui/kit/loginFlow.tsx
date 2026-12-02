@@ -175,6 +175,7 @@ export interface LoginFlowProps {
   existingAccountId?: string;
   identities?: readonly string[];
   keptInputs?: string[];
+  quotaOnly?: boolean;
   onSuccess(accountId: string): void;
   onReset(): void;
 }
@@ -282,6 +283,7 @@ export function LoginFlow(props: LoginFlowProps) {
             extension: props.extension,
             method: props.method.method,
             input: values,
+            ...(props.quotaOnly ? { quota_only: true } : {}),
           });
       if (!live.current) {
         if (r.body?.login?.state === "pending") void api.cancelLogin(r.body.login.id);

@@ -205,7 +205,7 @@ func New(cfg Config, accounts []Account, attempt AttemptFunc, state *State) (*Ro
 }
 
 func inService(accounts []*Account) []*Account {
-	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return a.Held != "" })
+	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return a.Held != "" || a.QuotaOnly })
 }
 
 func accountList(accounts []Account, gen uint64, state *State) ([]*Account, error) {
@@ -292,10 +292,12 @@ func (r *Router) knownSnapshot() ([]*Account, Credentials) {
 }
 
 func (r *Router) routed(accounts []*Account) []*Account {
-	if r.picker.strategy != StrategyWeighted {
-		return accounts
-	}
-	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return a.weight() == 0 })
+	weighted := r.picker.strategy == StrategyWeighted
+	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return a.QuotaOnly || weighted && a.weight() == 0 })
+}
+
+func quotaOnly(accounts []*Account) []*Account {
+	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return !a.QuotaOnly })
 }
 
 func split(targets []target) (serving, held []target) {
@@ -341,17 +343,18 @@ type call struct {
 	ctx context.Context
 	req Request
 
-	started bool
-	final   *llm.Event
-	cur     Stream
-	at      target
-	seq     uint64
-	tried   []triedAttempt
-	steps   []Step
-	chain   bool
-	capable []target
-	held    []target
-	ended   bool
+	started   bool
+	final     *llm.Event
+	cur       Stream
+	at        target
+	seq       uint64
+	tried     []triedAttempt
+	steps     []Step
+	chain     bool
+	capable   []target
+	held      []target
+	quotaOnly []target
+	ended     bool
 
 	creds   Credentials
 	renewed map[string]bool
@@ -463,6 +466,7 @@ func (c *call) attempts() llm.Event {
 			served = r.served(c.ctx, eligible, creds, r.catalogFunc())
 			c.capable, c.held = split(r.targets(c.steps, eligible, served))
 		}
+		c.quotaOnly = r.quotaOnlyTargets(c.steps, quotaOnly(accounts), nil, true)
 	}
 	capable := c.capable
 	if len(capable) == 0 {
@@ -470,6 +474,9 @@ func (c *call) attempts() llm.Event {
 		switch {
 		case len(c.held) != 0:
 			msg = heldMessage(c.held, model, c.req.Pin)
+		case c.req.Pin != "" && slices.ContainsFunc(quotaOnly(accounts), c.pinned):
+			return errorEvent(&llm.Error{Code: llm.CodeNotFound, ProviderCode: "account_quota_only",
+				Message: fmt.Sprintf("account %q only shows its quota: pluxy sends it no requests", c.req.Pin)})
 		case c.req.Pin != "":
 			msg = fmt.Sprintf("account %q does not exist or does not serve model %q", c.req.Pin, model)
 		default:

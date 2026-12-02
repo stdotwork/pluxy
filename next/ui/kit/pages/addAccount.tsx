@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Account, type LoginMethod, type LoginMethodsExtension, problem } from "../api";
+import { type Account, type LoginMethod, type LoginMethodsExtension, problem, quotaReaders } from "../api";
 import { Icon } from "../icons";
 import { LoginFlow } from "../loginFlow";
 import { accountServer, Phases, PlanPill, ProviderMark, providerName, StatePane, useWindows } from "../parts";
@@ -58,6 +58,10 @@ const t = strings("addAccount", {
   kindDevice: "device code",
   kindKey: "API key",
   kindsOr: "{list} or {last}",
+  onlyQuota: "Only show its quota",
+  onlyQuotaHelp:
+    "pluxy shows the account's quota and sends it no requests. You can change this later on its page.",
+  readerOnly: "pluxy only shows the quota of {provider} accounts, and sends them no requests.",
 });
 
 interface MethodRow {
@@ -308,6 +312,9 @@ export function AddAccountPage(
 ) {
   const { api } = useKit();
   const methods = useLoad(api.loginMethods);
+  const packages = useLoad(api.packages);
+  const readers = quotaReaders(packages.data?.packages ?? []);
+  const [quotaOnly, setQuotaOnly] = useState(false);
   const [provider, setProvider] = useState<string>();
   const [selected, setSelected] = useState<string>();
   const [added, setAdded] = useState<{ id: string; group: MethodGroup }>();
@@ -344,6 +351,7 @@ export function AddAccountPage(
   const reset = () => {
     setSelected(undefined);
     setAdded(undefined);
+    setQuotaOnly(false);
     setAttempt((n) => n + 1);
   };
   const groups = (data: { extensions: LoginMethodsExtension[] }) =>
@@ -378,6 +386,7 @@ export function AddAccountPage(
                 const pick = (group: MethodGroup) => () => {
                   lastProvider.current = group.extension;
                   setProvider(group.extension);
+                  setQuotaOnly(false);
                 };
                 return (
                   <>
@@ -459,6 +468,25 @@ export function AddAccountPage(
                           <h2>{title}</h2>
                         </div>
                         {!props.embedded && selected === undefined && <p>{t("choose")}</p>}
+                        {!props.embedded &&
+                          (readers.has(group.extension) ? (
+                            <p class="muted" data-part="quota-only-choice">
+                              {t("readerOnly", { provider: title })}
+                            </p>
+                          ) : (
+                            <div class="quota-only-choice" data-part="quota-only-choice">
+                              <label class="check">
+                                <input
+                                  type="checkbox"
+                                  checked={quotaOnly}
+                                  disabled={selected !== undefined}
+                                  onChange={(e) => setQuotaOnly(e.currentTarget.checked)}
+                                />
+                                {t("onlyQuota")}
+                              </label>
+                              <p class="muted">{t("onlyQuotaHelp")}</p>
+                            </div>
+                          ))}
                         <ul class="method-list" aria-label={t("methods")}>
                           {shown.map((row) => {
                             const label = row.method.label || row.method.method;
@@ -505,6 +533,7 @@ export function AddAccountPage(
                                     key={`${row.id}/${attempt}`}
                                     extension={row.extension}
                                     method={row.method}
+                                    quotaOnly={!props.embedded && quotaOnly && !readers.has(row.extension)}
                                     onSuccess={(id) => {
                                       setAdded({ id, group });
                                       setSelected(undefined);

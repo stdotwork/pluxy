@@ -190,6 +190,8 @@ func (r *Router) CheckSteps(ctx context.Context, steps []Step) error {
 			switch {
 			case !slices.ContainsFunc(known, func(a *Account) bool { return a.ID == id }):
 				return fmt.Errorf("step %d, %s: no account %q", i+1, s, id)
+			case slices.ContainsFunc(known, func(a *Account) bool { return a.ID == id && a.QuotaOnly }):
+				return fmt.Errorf("step %d, %s: account %q only shows its quota, so pluxy sends it no requests", i+1, s, id)
 			case !slices.ContainsFunc(targets, func(t target) bool { return t.a.ID == id }):
 				return fmt.Errorf("step %d, %s: account %q does not serve it", i+1, s, id)
 			}

@@ -1,5 +1,6 @@
 import type { Account, ChainStep, ServedModel } from "../api";
 import { accountName, providerName } from "../parts/account";
+import { isQuotaOnly } from "../parts/quotaOnly";
 import { strings } from "../strings";
 
 const t = strings("routing.words", {
@@ -41,7 +42,7 @@ export function groupTiers(accounts: Account[]): Tier[] {
 
 export const tierName = (index: number) => (index === 0 ? t("first") : t("backup", { count: index }));
 
-const routed = (a: Account, weighted: boolean) => !weighted || (a.weight ?? 1) > 0;
+const routed = (a: Account, weighted: boolean) => !isQuotaOnly(a) && (!weighted || (a.weight ?? 1) > 0);
 
 const groupWord = (kind?: string) =>
   t(kind === "oauth" ? "groupOAuth" : kind === "api_key" ? "groupKey" : "groupOther");
@@ -87,6 +88,10 @@ export function canMove(tiers: Tier[], priority: number, direction: "up" | "down
   return !(edge && tier.accounts.length === 1);
 }
 
+export const servingProviders = (accounts: Account[]): string[] => [
+  ...new Set(accounts.filter((a) => !isQuotaOnly(a)).flatMap((a) => (a.extension ? [a.extension] : []))),
+];
+
 export interface ProviderOrder {
   extension: string;
   name: string;
@@ -116,7 +121,7 @@ export function orderOf(
         kind: servingKind(p.list, weighted),
         tiers: groupTiers(p.list),
       })),
-    single: named.filter((p) => p.list.length === 1).map((p) => p.name),
+    single: named.filter((p) => p.list.length === 1 && !p.list.some(isQuotaOnly)).map((p) => p.name),
   };
 }
 
@@ -268,7 +273,7 @@ export function stepWords(step: ChainStep, accountNames: (id: string) => string)
   return detail ? `${model} (${detail})` : model;
 }
 
-export const accountsOf = (accounts: Account[], extension: string) =>
+export const accountsOf = (accounts: Account[], extension: string, chosen: readonly string[] = []) =>
   accounts
-    .filter((a) => a.extension === extension)
+    .filter((a) => a.extension === extension && (!isQuotaOnly(a) || chosen.includes(a.id)))
     .sort((a, b) => accountName(a).localeCompare(accountName(b)) || a.id.localeCompare(b.id));
