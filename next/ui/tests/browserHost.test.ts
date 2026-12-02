@@ -782,3 +782,80 @@ test("a rotation that core answered after another tab's keeps its own key when t
   expect(reply.body?.value).toBe("K2");
   expect(world.shared.get("pluxy.key")).toBe("K2");
 });
+
+test("another tab removing a stale key while this tab checks its own rotated key does not lose it", async () => {
+  const world = device();
+  world.shared.set("pluxy.key", "K0");
+  const first = world.open();
+  const second = world.open();
+  let current = "K0";
+  let release: () => void = () => {};
+  let holding = false;
+  let held: Promise<void> = Promise.resolve();
+  let checking: () => void = () => {};
+  let started: Promise<void> = Promise.resolve();
+  globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+    const bearer = new Headers(init?.headers).get("Authorization") ?? "";
+    if (String(url).endsWith("/management-key/rotate")) {
+      current = "K1";
+      return response(200, { value: "K1" });
+    }
+    if (holding && bearer === "Bearer K1") {
+      checking();
+      await held;
+    }
+    return response(bearer === `Bearer ${current}` ? 200 : 401, {});
+  }) as unknown as typeof fetch;
+  expect((await first.host.call("POST", "/management-key/rotate")).status).toBe(200);
+  second.local.setItem("pluxy.key", "stale");
+  holding = true;
+  held = new Promise<void>((r) => {
+    release = r;
+  });
+  started = new Promise<void>((r) => {
+    checking = r;
+  });
+  const pending = first.host.call("GET", "/status");
+  await started;
+  second.local.removeItem("pluxy.key");
+  release();
+  expect((await pending).status).toBe(200);
+  expect(world.shared.get("pluxy.key")).toBe("K1");
+});
+
+test("a rotated key core accepted is recovered after the check of another tab's key could not be made", async () => {
+  const world = device();
+  world.shared.set("pluxy.key", "K0");
+  const first = world.open();
+  const second = world.open();
+  let stage = "rotating";
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  let rotating: () => void = () => {};
+  const started = new Promise<void>((r) => {
+    rotating = r;
+  });
+  globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+    const bearer = new Headers(init?.headers).get("Authorization") ?? "";
+    if (String(url).endsWith("/management-key/rotate")) {
+      rotating();
+      await held;
+      return response(200, { value: "K1" });
+    }
+    if (bearer === "Bearer K1") return response(200, {});
+    if (stage === "offline") throw new TypeError("offline");
+    return response(401, {});
+  }) as unknown as typeof fetch;
+  const pending = first.host.call("POST", "/management-key/rotate");
+  await started;
+  second.local.setItem("pluxy.key", "stale");
+  stage = "offline";
+  release();
+  expect((await pending).status).toBe(409);
+  stage = "online";
+  expect((await first.host.call("GET", "/status")).status).toBe(200);
+  expect(first.host.signedIn()).toBe(true);
+  expect(world.shared.get("pluxy.key")).toBe("K1");
+});

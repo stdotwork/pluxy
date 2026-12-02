@@ -63,6 +63,7 @@ export function browserHost(options?: {
   let rejectedKey: string | undefined;
   let rotatedKey: string | undefined;
   let keyChanges = 0;
+  let storedKeyWrites = 0;
   const keyWatchers = new Set<() => void>();
   function useKey(candidate: string) {
     key = candidate;
@@ -70,7 +71,7 @@ export function browserHost(options?: {
     for (const watcher of [...keyWatchers]) watcher();
   }
   window.addEventListener("storage", (event) => {
-    if (event.storageArea === local && event.key === KEY) keyChanges++;
+    if (event.storageArea === local && event.key === KEY) storedKeyWrites++;
     if (remember && event.storageArea === local && event.key === KEY && event.newValue) {
       if (event.newValue !== rejectedKey) rejectedKey = undefined;
       useKey(event.newValue);
@@ -358,7 +359,8 @@ export function browserHost(options?: {
   }
 
   async function rotate<T>(usedKey: string): Promise<Reply<T>> {
-    const before = keyChanges;
+    const changes = () => keyChanges + storedKeyWrites;
+    const before = changes();
     const reply = await call<T>("POST", ROTATE, undefined, usedKey, []);
     if (reply.status !== 200) return reply;
     const value = (reply.body as { value?: unknown } | undefined)?.value;
@@ -366,10 +368,11 @@ export function browserHost(options?: {
     const checked = await send("GET", "/status", undefined, value);
     if (key === null) return { status: 401, error: { code: "unauthorized", message: "signed out" } };
     if (checked.status === 401) return { status: 409, error: REPLACED_AGAIN };
-    if (keyChanges !== before) {
-      const seen = keyChanges;
+    if (checked.status === 200) rotatedKey = value;
+    if (changes() !== before) {
+      const seen = changes();
       const current = checked.status === 200 ? await send("GET", "/status", undefined, key) : undefined;
-      if (current?.status !== 401 || keyChanges !== seen || key === null)
+      if (current?.status !== 401 || changes() !== seen || key === null)
         return { status: 409, error: REPLACED_AGAIN };
     }
     keep(value);
