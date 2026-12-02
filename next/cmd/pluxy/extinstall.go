@@ -259,7 +259,7 @@ func (e consentError) Error() string {
 	case e.declined:
 		return fmt.Sprintf("%s was not %s", name, done)
 	case e.changed:
-		return fmt.Sprintf("%s changed after it was shown: core now shows the digest %s, and nothing was %s. Run again with --sha256 %s to %s what core shows now", name, e.gate.SHA256, done, e.gate.SHA256, verb)
+		return fmt.Sprintf("%s has the digest %s, which no --sha256 given names: it changed after it was shown, or the digest given is another package's. Nothing was %s; look at it above, and run again with --sha256 %s to %s what core shows now", name, e.gate.SHA256, done, e.gate.SHA256, verb)
 	case e.gate.SHA256 == "":
 		return fmt.Sprintf("%s is unverified and was not %s: run again with --unverified to %s it anyway", name, done, verb)
 	case e.unverified:

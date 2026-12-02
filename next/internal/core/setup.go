@@ -497,7 +497,7 @@ func checkSetupConsents(picks []string, consents []management.SetupConsent) erro
 }
 
 func (c *Core) ApplySetup(ctx context.Context, picks []string, allowUnverified bool, consents []management.SetupConsent) management.SetupApplyReply {
-	if len(picks) > 0 {
+	if len(picks) > len(consents) {
 		c.recordDeclinedPicks(ctx, picks)
 	}
 	results := make([]management.SetupApplyResult, 0, len(picks))
