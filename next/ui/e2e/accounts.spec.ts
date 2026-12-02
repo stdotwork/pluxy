@@ -32,9 +32,10 @@ for (const theme of ["default", "terminal"]) {
     await openPanel(page, core);
     await signIn(page, core);
     await goTo(page, "Accounts");
-    await expect(page.getByText("11 accounts at 2 providers · 11 serving", { exact: true })).toBeVisible();
-    const serving = page.getByRole("region", { name: "Serving" });
-    await expect(serving.locator('[data-part="account-row"]')).toHaveCount(11);
+    await expect(page.locator('[data-part="account-facts"]')).toHaveText(
+      "11 accounts across 2 AI services · 11 serving",
+    );
+    await expect(page.locator('[data-part="account-row"][data-status="serving"]')).toHaveCount(11);
 
     const find = page.getByPlaceholder("Find an account");
     const bulk = (await listed()).find((a) => a.id === "bulk-05");
@@ -63,8 +64,10 @@ for (const theme of ["default", "terminal"]) {
       )
       .toEqual(["alpha-1", "bulk-01", "bulk-02"]);
     await bar.getByRole("button", { name: "Done", exact: true }).click();
-    const off = page.getByRole("region", { name: "Turned off" });
-    await expect(off.locator('[data-part="account-row"]')).toHaveCount(3);
+    await expect(page.locator('[data-part="account-row"][data-status="off"]')).toHaveCount(3);
+    await expect(page.locator('[data-part="account-facts"]')).toHaveText(
+      "11 accounts across 2 AI services · 8 serving · 3 turned off",
+    );
     if (process.env.P2A_SHOTS)
       await page.screenshot({ path: `${process.env.P2A_SHOTS}/${theme}-list.png`, fullPage: true });
 
@@ -158,9 +161,14 @@ test("an account set in the settings file offers no Remove… on its page; one a
   await openPanel(page, core);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/accounts/alpha-1`);
-  await expect(page.getByRole("main")).toContainText("Set in pluxy's settings file.");
+  await expect(page.locator('[data-part="account-page"]')).toContainText("Set in pluxy's settings file");
+  await page.locator('[data-part="account-more"] summary').click();
+  await expect(page.locator('[data-part="account-more"]')).toContainText(
+    "It is set in pluxy's settings file, so it is changed there.",
+  );
   await expect(page.getByRole("button", { name: "Remove…", exact: true })).toHaveCount(0);
   await page.goto(`${core.base}/panel/#/accounts/gone-01`);
+  await page.locator('[data-part="account-more"] summary').click();
   const remove = page.getByRole("button", { name: "Remove…", exact: true });
   await remove.click();
   const dialog = page.getByRole("dialog", { name: "Remove gone-01?" });
@@ -175,46 +183,31 @@ test("an account set in the settings file offers no Remove… on its page; one a
   await expect.poll(async () => (await listed()).some((a) => a.id === "gone-01")).toBe(false);
 });
 
-test("provider chips filter with a pool card, and List | Cards stores an Accounts-only choice without changing other lists", async ({
-  page,
-}) => {
+test("List | Cards stores an Accounts-only choice without changing other lists", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Accounts");
 
-  const chips = page.getByRole("group", { name: "Filter by provider" });
-  await expect(chips.getByRole("button", { name: /^All\s+3$/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(chips.getByRole("button", { name: /Alpha\s+2/ })).toBeVisible();
-  await expect(chips.getByRole("button", { name: /Local\s+1/ })).toBeVisible();
-  await expect(page.locator('[data-part="pool-card"]')).toHaveCount(0);
-
-  await chips.getByRole("button", { name: /Alpha/ }).click();
-  await expect(chips.getByRole("button", { name: /Alpha/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".accounts-counts")).toHaveText("2 Alpha accounts · 2 serving");
-  await expect(page.locator('[data-part="pool-card"][data-provider="alpha"]')).toContainText(
-    "2 of 2 serving",
+  await expect(page.locator('[data-part="account-facts"]')).toHaveText(
+    "3 accounts across 2 AI services · 3 serving",
   );
-  await expect(page.locator('[data-part="account-row"]')).toHaveCount(2);
-  await expect(accountRow(page, "alpha-1")).toBeVisible();
-  await expect(accountRow(page, "alpha-2")).toBeVisible();
-
-  await chips.getByRole("button", { name: /^All/ }).click();
-  await expect(page.locator(".accounts-counts")).toHaveText("3 accounts at 2 providers · 3 serving");
-  await expect(page.locator('[data-part="pool-card"]')).toHaveCount(0);
   await expect(page.locator('[data-part="account-row"]')).toHaveCount(3);
+  await expect(page.locator('[data-part="account-card"]')).toHaveCount(0);
 
-  const viewSwitch = page.getByRole("group", { name: "Account view" });
-  const listBtn = viewSwitch.getByRole("button", { name: "List", exact: true });
-  const cardsBtn = viewSwitch.getByRole("button", { name: "Cards", exact: true });
-  await expect(listBtn).toHaveAttribute("aria-pressed", "true");
+  const viewSwitch = page.getByRole("group", { name: "Show accounts as" });
+  const listBtn = viewSwitch.getByRole("radio", { name: "List", exact: true });
+  const cardsBtn = viewSwitch.getByRole("radio", { name: "Cards", exact: true });
+  await expect(listBtn).toBeChecked();
   await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "list");
   await expect(page.locator("html")).toHaveAttribute("data-list", "table");
 
-  await cardsBtn.click();
-  await expect(cardsBtn).toHaveAttribute("aria-pressed", "true");
+  await cardsBtn.check();
+  await expect(cardsBtn).toBeChecked();
   await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "cards");
   await expect(page.locator("html")).toHaveAttribute("data-list", "table");
-  await expect(accountRow(page, "alpha-1")).toBeVisible();
+  await expect(page.locator('[data-part="account-card"]')).toHaveCount(3);
+  await expect(page.locator('[data-part="account-row"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Select", exact: true })).toHaveCount(0);
 
   await page.goto(`${core.base}/panel/#/system`);
   await expect(page.locator("html")).toHaveAttribute("data-list", "table");
@@ -224,15 +217,16 @@ test("provider chips filter with a pool card, and List | Cards stores an Account
   await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "cards");
   await page.reload();
   await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "cards");
-  await expect(cardsBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(cardsBtn).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-list", "table");
 
   await page.setViewportSize({ width: 560, height: 800 });
-  await expect(accountRow(page, "alpha-1")).toBeVisible();
+  await expect(page.locator('[data-part="account-card"]')).toHaveCount(3);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
 
-  await listBtn.click();
+  await listBtn.check();
   await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "list");
+  await expect(page.locator('[data-part="account-row"]')).toHaveCount(3);
   await expect(page.locator("html")).toHaveAttribute("data-list", "table");
 });
 
@@ -276,7 +270,7 @@ test("Select's sticky batch bar keeps the focused last row above it while scroll
   await page.locator(".main").evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
-  const lastRowRect = await page.locator(".accounts-item").last().boundingBox();
+  const lastRowRect = await page.locator('[data-part="account-row"]').last().boundingBox();
   const endBarRect = await bar.boundingBox();
   expect(lastRowRect).not.toBeNull();
   expect(endBarRect).not.toBeNull();

@@ -396,7 +396,7 @@ function Loaded(props: {
               {on ? (
                 <BaseButton
                   size="small"
-                  disabled={act.busy}
+                  busy={act.busy}
                   onClick={() => act.run(() => api.setDisabled(a.id, true))}
                 >
                   {t("turnOff")}
@@ -406,7 +406,7 @@ function Loaded(props: {
           ) : a.source === "config" && on ? (
             <BaseButton
               size="small"
-              disabled={act.busy}
+              busy={act.busy}
               onClick={() => act.run(() => api.setDisabled(a.id, true))}
             >
               {t("turnOff")}
@@ -678,7 +678,11 @@ function More(props: {
   const [removing, setRemoving] = useState(false);
   return (
     <>
-      <details class="account-more card" data-part="account-more" open={props.broken}>
+      <details
+        class="account-more card"
+        data-part="account-more"
+        open={props.broken || new URLSearchParams(location.hash.split("?")[1] ?? "").has("alias")}
+      >
         <summary>
           <span class="account-more-chevron" aria-hidden="true">
             <Icon name="chevron" size={14} />
@@ -693,12 +697,15 @@ function More(props: {
             </div>
           )}
           {a.source === "config" ? (
-            <p class="muted">
-              {t("setInFile")}{" "}
-              <a href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
-                {t("openSettingsFile")}
-              </a>
-            </p>
+            <>
+              {!props.broken && <AccountSettings account={a} />}
+              <p class="muted">
+                {t("setInFile")}{" "}
+                <a href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
+                  {t("openSettingsFile")}
+                </a>
+              </p>
+            </>
           ) : (
             !props.broken && (
               <>

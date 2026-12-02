@@ -25,14 +25,22 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Accounts");
-  await expect(
-    page.getByText("6 accounts at 2 providers · 2 need you · 2 serving · 1 waiting · 1 turned off"),
-  ).toBeVisible();
-  const ghost = accountRow(page.getByRole("region", { name: "Needs you" }), "ghost-1");
-  await expect(ghost.getByRole("img", { name: "Provider stopped" })).toBeVisible();
-  await expect(ghost).toContainText("Gone is not running, so nothing reaches this account.");
+  await expect(page.locator('[data-part="account-facts"]')).toHaveText(
+    /^6 accounts across 2 AI services · 2 need you · 2 serving · 1 waiting until .+ · 1 turned off$/,
+  );
+  await expect(page.locator('[data-part="account-row"][data-group="needs"]')).toHaveCount(2);
+  const ghost = accountRow(page, "ghost-1");
+  await expect(ghost).toHaveAttribute("data-status", "service_stopped");
+  await expect(ghost.locator('[data-part="state-chip"]')).toHaveText("Service stopped");
+  await expect(ghost).toContainText("The Gone AI service isn't running, so nothing reaches it.");
+  await expect(ghost.getByRole("link", { name: "Open Extensions: ghost-1", exact: true })).toHaveAttribute(
+    "href",
+    "#/extensions",
+  );
   await ghost.getByRole("link", { name: "ghost-1", exact: true }).click();
-  await expect(page.getByRole("main")).toContainText("Gone is not running, so nothing reaches this account.");
+  await expect(page.locator('[data-part="account-callout"]')).toContainText(
+    "The Gone AI service isn't running, so nothing reaches it.",
+  );
 
   await goTo(page, "Home");
   await expect(page.getByRole("heading", { level: 2, name: "Gone has nothing serving." })).toBeVisible();

@@ -203,7 +203,6 @@ export function AccountLine(props: {
   const bars = (quiet || s.kind === "quota_only") && props.windows.length > 0;
   const plain = quiet && props.windows.length === 0;
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: a pointer shortcut only; the name's link is the way in by keyboard
     <li
       class="al-row"
       data-part="account-row"
@@ -211,10 +210,6 @@ export function AccountLine(props: {
       data-status={s.kind}
       data-selected={props.select?.checked ? "" : undefined}
       style={{ "--b-colour": providerColour(a.extension) }}
-      onClick={(e) => {
-        if ((e.target as Element).closest("a, button, input, label")) return;
-        location.hash = href;
-      }}
     >
       {props.select && (
         <label class="al-pick">

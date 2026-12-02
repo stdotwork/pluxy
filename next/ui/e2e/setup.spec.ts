@@ -10,8 +10,9 @@ test("with no account, Accounts names the page that adds one", async ({ page }) 
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/accounts`);
   await expect(page.getByRole("heading", { level: 1, name: "Accounts" })).toBeVisible();
-  const empty = page.locator('main [data-part="state-pane"]');
-  await expect(empty).toContainText("No accounts yet.");
+  const empty = page.locator('main [data-part="empty"]');
+  await expect(empty).toContainText("Which accounts do you pay for?");
+  await expect(empty).toContainText("Add a subscription or an API key.");
   await empty.getByRole("link", { name: "Add an account", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Add an account" })).toBeVisible();
 });

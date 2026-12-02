@@ -133,13 +133,19 @@ async function openOwnAccount(page: Page, id: string) {
   return page.getByRole("main");
 }
 
+const turnOff = (page: Page) =>
+  page.locator('[data-part="header-actions"]').getByRole("button", { name: "Turn off", exact: true });
+
 const watchBusyMarks = (page: Page) =>
   page.evaluate(() => {
     const w = window as unknown as { busyMarks: number };
     w.busyMarks = 0;
-    new MutationObserver((changes) => {
-      for (const c of changes) if ((c.target as Element).hasAttribute("data-busy")) w.busyMarks++;
-    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-busy"] });
+    const look = () => {
+      for (const spinner of document.querySelectorAll(".b-button-spinner"))
+        if (Number.parseFloat(getComputedStyle(spinner).opacity) > 0) w.busyMarks++;
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
   });
 const busyMarks = (page: Page) => page.evaluate(() => (window as unknown as { busyMarks: number }).busyMarks);
 
@@ -159,37 +165,33 @@ test("a working button keeps its label and width, shows a mark after a moment an
     await route.fallback();
   });
   await watchBusyMarks(page);
-  const button = detail.getByRole("button", { name: "Turn off", exact: true });
+  const button = turnOff(page);
   const before = await button.boundingBox();
   await button.click();
   await expect(button).toHaveAttribute("aria-busy", "true");
-  await expect(button).toHaveAttribute("data-busy", "");
   await expect(button).toHaveText("Turn off");
-  expect(await button.evaluate((b) => getComputedStyle(b).opacity)).toBe("1");
+  const mark = button.locator(".b-button-spinner");
+  await expect(mark).toHaveCount(1);
+  expect(await mark.evaluate((m) => getComputedStyle(m).opacity)).toBe("0");
+  await expect
+    .poll(() => mark.evaluate((m) => Number.parseFloat(getComputedStyle(m).opacity)))
+    .toBeGreaterThan(0);
+  expect(await mark.evaluate((m) => getComputedStyle(m).animationName)).toContain("b-spin");
   const working = await button.boundingBox();
   expect(working?.width).toBeCloseTo(before?.width ?? -1, 2);
   expect(working?.height).toBeCloseTo(before?.height ?? -1, 2);
-  const mark = await button.evaluate((b) => {
-    const s = getComputedStyle(b, "::after");
-    return { content: s.content, position: s.position, animation: s.animationName };
-  });
-  expect(mark).toEqual({ content: '""', position: "absolute", animation: "px-spin" });
-  await expect(detail.getByRole("button", { name: "Remove…", exact: true })).toBeDisabled();
   await button.dispatchEvent("click");
   expect(changes).toBe(1);
 
   release();
-  await expect(
-    detail.locator('[data-part="account-opening"]').getByRole("button", { name: "Turn on", exact: true }),
-  ).toBeVisible();
-  await expect(
-    detail.locator('[data-part="account-opening"]').getByRole("button", { name: "Turn on", exact: true }),
-  ).not.toHaveAttribute("aria-busy", "true");
+  const turnOn = detail.getByRole("button", { name: "Turn on: busy-1", exact: true });
+  await expect(turnOn).toBeVisible();
+  await expect(turnOn).not.toHaveAttribute("aria-busy", "true");
   expect(changes).toBe(1);
 });
 
 test("a button whose action answers at once never shows the mark", async ({ page }) => {
-  const detail = await openOwnAccount(page, "busy-2");
+  await openOwnAccount(page, "busy-2");
   await page.route("**/v0/management/accounts/busy-2", async (route) => {
     if (route.request().method() !== "PATCH") return route.fallback();
     await route.fulfill({
@@ -198,12 +200,9 @@ test("a button whose action answers at once never shows the mark", async ({ page
   });
   await watchBusyMarks(page);
   const changed = page.waitForResponse((r) => r.request().method() === "PATCH");
-  await detail.getByRole("button", { name: "Turn off", exact: true }).click();
+  await turnOff(page).click();
   await changed;
-  await expect(detail.getByRole("button", { name: "Turn off", exact: true })).not.toHaveAttribute(
-    "aria-busy",
-    "true",
-  );
+  await expect(turnOff(page)).not.toHaveAttribute("aria-busy", "true");
   await page.waitForTimeout(400);
   expect(await busyMarks(page)).toBe(0);
 });
@@ -220,14 +219,15 @@ test("with reduced motion the busy mark stands still", async ({ page }) => {
     await held;
     await route.fallback();
   });
-  const button = detail.getByRole("button", { name: "Turn off", exact: true });
+  const button = turnOff(page);
   await button.click();
-  await expect(button).toHaveAttribute("data-busy", "");
-  expect(await button.evaluate((b) => getComputedStyle(b, "::after").animationDuration)).toBe("0s");
+  const mark = button.locator(".b-button-spinner");
+  await expect
+    .poll(() => mark.evaluate((m) => Number.parseFloat(getComputedStyle(m).opacity)))
+    .toBeGreaterThan(0);
+  expect(await mark.evaluate((m) => getComputedStyle(m).animationName)).toBe("b-show");
   release();
-  await expect(
-    detail.locator('[data-part="account-opening"]').getByRole("button", { name: "Turn on", exact: true }),
-  ).toBeVisible();
+  await expect(detail.getByRole("button", { name: "Turn on: busy-3", exact: true })).toBeVisible();
 });
 
 test("Accounts: an empty list leads to Add an account, a search with no match can be cleared", async ({
@@ -238,11 +238,10 @@ test("Accounts: an empty list leads to Add an account, a search with no match ca
   await signIn(page, core);
   await goTo(page, "Accounts");
   const main = page.getByRole("main");
-  const pane = main.locator('[data-part="state-pane"]');
-  await expect(pane).toHaveAttribute("data-kind", "empty");
-  await expect(pane).toContainText("No accounts yet.");
+  const pane = main.locator('[data-part="empty"]');
+  await expect(pane).toContainText("Which accounts do you pay for?");
   await expect(pane).toContainText(
-    "An account is a subscription or an API key that pluxy sends your requests through.",
+    "Add a subscription or an API key. pluxy pools your accounts and moves on when one runs out.",
   );
   await pane.getByRole("link", { name: "Add an account", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Add an account" })).toBeVisible();
@@ -258,7 +257,6 @@ test("Accounts: an empty list leads to Add an account, a search with no match ca
   const search = page.getByPlaceholder("Find an account");
   await search.fill("nothing-like-this");
   const empty = main.locator('[data-part="empty"]');
-  await expect(empty).toHaveAttribute("data-variant", "filter");
   await expect(empty).toContainText('No account matches "nothing-like-this".');
   await empty.getByRole("button", { name: "Clear search", exact: true }).click();
   await expect(rows).toHaveCount(7);

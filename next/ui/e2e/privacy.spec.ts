@@ -135,7 +135,7 @@ test("privacy mode masks identities, survives a reload, reaches extension pages 
   await accountRow(page, EMAIL_ID).getByRole("link", { name: EMAIL_MASKED, exact: true }).click();
   await expect(pageTitle(page)).toHaveText(EMAIL_MASKED);
   await expectMasked(page);
-  await page.getByText("Settings, models and a test request", { exact: true }).click();
+  await page.locator('[data-part="account-more"] summary').click();
   await expect(page.locator('[data-part="account-settings"]')).toContainText(`X-User: ${EMAIL_MASKED}`);
   await expectMasked(page);
   await goTo(page, "Accounts");

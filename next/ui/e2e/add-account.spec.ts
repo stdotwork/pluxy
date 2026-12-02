@@ -45,19 +45,19 @@ test("Add an account asks for no ID: the providers are tiles, then a provider's 
 }) => {
   await openAddAccount(page);
   await expect(page.getByRole("heading", { level: 1, name: "Add an account" })).toBeVisible();
-  await expect(page.getByText("Which account do you want to add?")).toBeVisible();
+  await expect(page.getByText("Which AI service is this account for?")).toBeVisible();
   await expect(page.getByText("Choose how to add it.")).toHaveCount(0);
   await expect(page.getByLabel("Account ID")).toHaveCount(0);
   await expect(page.getByRole("main").locator("input:not([type=file])")).toHaveCount(0);
   const listed = (
     await core.mgmt<{ extensions: { methods: unknown[] }[] }>("GET", "/login-methods")
   ).body.extensions.filter((extension) => extension.methods.length > 0).length;
-  const tiles = page.locator('[data-part="provider-tile"]');
+  const tiles = page.locator('[data-part="provider-tile"]:not([data-missing])');
   await expect(tiles).toHaveCount(Math.min(listed, 4));
   await expect(tile(page, "test/alpha")).toContainText("Alpha");
   await expect(tile(page, "test/alpha")).toContainText("Browser sign-in, device code or API key");
   await expect(page.locator('[data-part="method"]')).toHaveCount(0);
-  const more = page.getByRole("button", { name: /More providers/ });
+  const more = page.getByRole("button", { name: /More AI services/ });
   await expect(more).toHaveCount(listed > 4 ? 1 : 0);
   if (listed > 4) {
     await expect(more).toHaveAttribute("aria-expanded", "false");
@@ -87,8 +87,8 @@ test("Add an account asks for no ID: the providers are tiles, then a provider's 
   await expect(start(page, "Test device")).toHaveAccessibleName("Start: Test device");
   await expect(page.getByText("Have auth files from CLIProxyAPI?")).toBeVisible();
 
-  await page.getByRole("button", { name: "All providers" }).click();
-  await expect(page.getByText("Which account do you want to add?")).toBeVisible();
+  await page.getByRole("button", { name: "All AI services" }).click();
+  await expect(page.getByText("Which AI service is this account for?")).toBeVisible();
   await expect(tile(page, "test/alpha")).toBeFocused();
 });
 
@@ -482,18 +482,27 @@ test("two providers are two tiles named for people, and each one's ways sit unde
     }),
   );
   await openAddAccount(page);
-  const tiles = page.locator('[data-part="provider-tile"]');
+  const tiles = page.locator('[data-part="provider-tile"]:not([data-missing])');
   await expect(tiles).toHaveCount(3);
   await expect(tiles.nth(0)).toContainText("Claude");
   await expect(tiles.nth(1)).toContainText("ChatGPT (Codex)");
   await expect(tiles.nth(2)).toContainText("Gemini");
-  await expect(page.getByRole("button", { name: /More providers/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /More AI services/ })).toHaveCount(0);
   await tiles.nth(0).click();
   const groups = page.locator('[data-part="method-group"]');
   await expect(groups).toHaveCount(1);
   await expect(groups.getByRole("heading", { name: "Claude" })).toBeVisible();
   await expect(groups.locator("strong")).toHaveText(["Claude subscription Recommended", "API key"]);
-  await page.getByRole("button", { name: "All providers" }).click();
+  const pay = groups.locator('[data-part="method-pay"]');
+  await expect(pay).toHaveCount(2);
+  await expect(pay.nth(0)).toHaveAttribute("data-pay", "subscription");
+  await expect(pay.nth(0).getByRole("heading", { name: "With your subscription" })).toBeVisible();
+  await expect(pay.nth(0)).toContainText("Claude subscription");
+  await expect(pay.nth(1)).toHaveAttribute("data-pay", "key");
+  await expect(pay.nth(1).getByRole("heading", { name: "With an API key, paid per use" })).toBeVisible();
+  await expect(pay.nth(1)).toContainText("API key");
+  await expect(groups.getByLabel("Only show its quota")).not.toBeChecked();
+  await page.getByRole("button", { name: "All AI services" }).click();
   await tiles.nth(2).click();
   await expect(groups.getByRole("heading", { name: "Gemini" })).toBeVisible();
   await expect(groups.locator("strong")).toHaveText(["API key"]);
@@ -504,8 +513,45 @@ test("with no provider, Add an account says so and Open Extensions leads on", as
   await page.route("**/v0/management/login-methods", (route) => route.fulfill({ json: { extensions: [] } }));
   await openAddAccount(page);
   const pane = page.locator('main [data-part="state-pane"]');
-  await expect(pane).toContainText("There is no provider to sign in with yet.");
-  await expect(pane).toContainText("A provider is what pluxy talks to, such as Claude or ChatGPT.");
+  await expect(pane).toContainText("There is no AI service to sign in with yet.");
+  await expect(pane).toContainText("An AI service is what pluxy talks to, such as Claude or ChatGPT.");
   await pane.getByRole("link", { name: "Open Extensions", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Extensions" })).toBeVisible();
+});
+
+test("an AI service that is not installed is a tile that installs it first", async ({ page }) => {
+  const apiKey = { method: "api_key", kind: "api_key", label: "API key", inputs: [] };
+  await page.route("**/v0/management/login-methods", (route) =>
+    route.fulfill({ json: { extensions: [{ extension: "pluxy/claude", methods: [apiKey] }] } }),
+  );
+  await page.route("**/v0/management/setup", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const reply = await route.fetch();
+    const body = await reply.json();
+    body.picks = [
+      {
+        id: "pluxy/gemini",
+        kind: "provider",
+        title: "Gemini",
+        summary: "",
+        installed: false,
+        suggested: false,
+      },
+    ];
+    await route.fulfill({ response: reply, json: body });
+  });
+  await openAddAccount(page);
+  await expect(page.getByText("Not installed yet: pluxy installs it first")).toBeVisible();
+  const missing = page.locator('[data-part="provider-tile"][data-missing]');
+  await expect(missing).toHaveCount(1);
+  await expect(missing).toContainText("Gemini");
+  await expect(page.locator('[data-part="provider-tile"]:not([data-missing])')).toHaveCount(1);
+  await missing.click();
+  const install = page.locator('[data-part="install-service"]');
+  await expect(install.getByRole("heading", { name: "Install Gemini?" })).toBeVisible();
+  await expect(install.getByRole("button", { name: "Install and continue", exact: true })).toBeVisible();
+  await expect(page.locator('[data-part="method"]')).toHaveCount(0);
+  await install.getByRole("button", { name: "All AI services", exact: true }).click();
+  await expect(install).toHaveCount(0);
+  await expect(missing).toBeFocused();
 });

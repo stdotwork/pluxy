@@ -34,14 +34,11 @@ const alphaInPool = async () =>
 const chip = (scope: ReturnType<Page["locator"]>) =>
   scope.locator('[data-part="state-chip"]', { hasText: "Quota only" });
 
-async function alphaPool(page: Page) {
-  await goTo(page, "Accounts");
-  await page
-    .getByRole("group", { name: "Filter by provider" })
-    .getByRole("button", { name: /Alpha/ })
-    .click();
-  return page.locator('[data-part="pool-card"]');
-}
+const alphaPool = (page: Page, pool: "main" | "quota") =>
+  page
+    .locator('[data-part="account-provider"]')
+    .filter({ has: page.getByRole("heading", { name: "Alpha", exact: true }) })
+    .locator(`[data-part="account-pool"][data-pool="${pool}"]`);
 
 test("a quota-only account shows its quota with a chip, stays out of the pool, and its page switches it", async ({
   page,
@@ -52,17 +49,16 @@ test("a quota-only account shows its quota with a chip, stays out of the pool, a
   await signIn(page, core);
   await goTo(page, "Accounts");
   const row = accountRow(page, "watch-1");
+  await expect(row).toHaveAttribute("data-status", "quota_only");
+  await expect(row).toHaveAttribute("data-group", "aside");
   await expect(chip(row)).toHaveCount(1);
-  await expect(row).toContainText("Not used for requests");
-  await expect(accountRow(page.getByRole("region", { name: "Quota only" }), "watch-1")).toHaveCount(1);
-  await expect(accountRow(page.getByRole("region", { name: "Serving" }), "watch-1")).toHaveCount(0);
-  await expect(row.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
+  await expect(accountRow(alphaPool(page, "quota"), "watch-1")).toHaveCount(1);
+  await expect(accountRow(alphaPool(page, "main"), "watch-1")).toHaveCount(0);
+  await expect(row.locator('[data-part="account-window"]')).toHaveCount(2);
   await expect(chip(accountRow(page, "alpha-1"))).toHaveCount(0);
 
   const pooled = await alphaInPool();
-  let pool = await alphaPool(page);
-  await expect(pool.locator(".pool-segment")).toHaveCount(pooled);
-  await expect(pool).toContainText(`of ${pooled} serving`);
+  await expect(alphaPool(page, "main").locator('[data-part="account-row"]')).toHaveCount(pooled);
 
   await openAccount(page, "watch-1");
   const opening = page.locator('[data-part="account-opening"]');
@@ -72,12 +68,32 @@ test("a quota-only account shows its quota with a chip, stays out of the pool, a
   await expect(use).toContainText("pluxy shows its quota and sends it no requests.");
   await use.getByText("Use for requests", { exact: true }).click();
   await expect.poll(() => quotaOnlyOf("watch-1")).toBe(false);
-  await expect(use.getByRole("radio", { name: "Use for requests" })).toBeChecked();
   await expect(chip(opening)).toHaveCount(0);
+  await page.locator('[data-part="account-more"] summary').click();
+  await expect(
+    page.locator('[data-part="account-use"]').getByRole("radio", { name: "Use for requests" }),
+  ).toBeChecked();
 
-  pool = await alphaPool(page);
-  await expect(pool.locator(".pool-segment")).toHaveCount(pooled + 1);
+  await goTo(page, "Accounts");
+  await expect(alphaPool(page, "main").locator('[data-part="account-row"]')).toHaveCount(pooled + 1);
+  await expect(accountRow(alphaPool(page, "main"), "watch-1")).toHaveCount(1);
   await expect(chip(accountRow(page, "watch-1"))).toHaveCount(0);
+});
+
+test("a quota-only account's row has Use for requests, which puts it back in the pool", async ({ page }) => {
+  await addAlpha("watch-3", true);
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  const pooled = await alphaInPool();
+  await expect(accountRow(alphaPool(page, "quota"), "watch-3")).toHaveCount(1);
+  await accountRow(page, "watch-3")
+    .getByRole("button", { name: "Use for requests: watch-3", exact: true })
+    .click();
+  await expect.poll(() => quotaOnlyOf("watch-3")).toBe(false);
+  await expect(accountRow(alphaPool(page, "main"), "watch-3")).toHaveCount(1);
+  await expect(alphaPool(page, "main").locator('[data-part="account-row"]')).toHaveCount(pooled + 1);
+  await expect(chip(accountRow(page, "watch-3"))).toHaveCount(0);
 });
 
 test("Home shows a quota-only account's quota apart from the pool, with its chip", async ({ page }) => {

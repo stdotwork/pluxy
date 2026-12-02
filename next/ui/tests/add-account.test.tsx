@@ -246,7 +246,7 @@ test("Add an account asks for no ID: the providers are tiles, and a provider's w
   const page = await w.mount(<AddAccountPage />);
   const text = page.text();
   expect(text).toContain("Add an account");
-  expect(text).toContain("Which account do you want to add?");
+  expect(text).toContain("Which AI service is this account for?");
   expect(text).not.toContain("Choose how to add it.");
   for (const word of [
     "Claude",
@@ -283,8 +283,8 @@ test("Add an account asks for no ID: the providers are tiles, and a provider's w
     all(page.root, "input").filter((i) => !["file", "checkbox"].includes(attr(i, "type") ?? "")),
   ).toEqual([]);
   expect(buttons(page.root).filter((b) => b.textContent === "Start")).toHaveLength(2);
-  await click(must(labelled(page.root, "All providers"), "All providers"));
-  expect(page.text()).toContain("Which account do you want to add?");
+  await click(must(labelled(page.root, "All AI services"), "All AI services"));
+  expect(page.text()).toContain("Which AI service is this account for?");
   expect(withAttr(page.root, "data-part", "provider-tile")).toHaveLength(3);
 });
 
@@ -305,8 +305,8 @@ test("the four main kinds are tiles and the other providers sit under More", asy
     withAttr(page.root, "data-part", "provider-tile").map((n) => attr(n, "data-extension"));
   expect(titles()).toEqual(["pluxy/claude", "pluxy/codex", "pluxy/gemini", "pluxy/openai-compatible"]);
   const more = must(
-    buttons(page.root).find((b) => b.textContent.includes("More providers")),
-    "More providers",
+    buttons(page.root).find((b) => b.textContent.includes("More AI services")),
+    "More AI services",
   );
   expect(more.textContent).toContain("3 more");
   expect(attr(more, "aria-expanded")).toBe("false");
@@ -340,10 +340,93 @@ test("one provider with ways has no tile step, and a provider with none is not o
   });
   const page = await w.mount(<AddAccountPage />);
   expect(page.text()).toContain("Choose how to add it.");
-  expect(page.text()).not.toContain("Which account do you want to add?");
-  expect(labelled(page.root, "All providers")).toBeUndefined();
+  expect(page.text()).not.toContain("Which AI service is this account for?");
+  expect(labelled(page.root, "All AI services")).toBeUndefined();
   expect(page.text()).not.toContain("Recommended");
   expect(attr(start(page.root, "Claude subscription"), "data-variant")).toBe("primary");
+});
+
+test("the ways are grouped by how they are paid, and only a method named api_key counts as paid per use", async () => {
+  const token: LoginMethod = {
+    method: "token",
+    kind: "api_key",
+    label: "Access token",
+    inputs: [{ name: "token", label: "Token", secret: true }],
+  };
+  const w = world({
+    methods: [ok({ extensions: [{ extension: "pluxy/claude", methods: [browser, apiKey, token] }] })],
+  });
+  const page = await w.mount(<AddAccountPage />);
+  const groups = withAttr(page.root, "data-part", "method-pay").map((g) => [
+    attr(g, "data-pay"),
+    all(g, "h3")[0]?.textContent,
+    all(g, "strong").map((n) => n.textContent.replace("Recommended", "").trim()),
+  ]);
+  expect(groups).toEqual([
+    ["subscription", "With your subscription", ["Claude subscription"]],
+    ["key", "With an API key, paid per use", ["API key"]],
+    ["other", "Other ways", ["Access token"]],
+  ]);
+});
+
+test("one way to pay shows no group heading", async () => {
+  const w = world({ methods: [ok({ extensions: [{ extension: "pluxy/gemini", methods: [apiKey] }] })] });
+  const page = await w.mount(<AddAccountPage />);
+  expect(all(page.root, "h3")).toHaveLength(0);
+  expect(withAttr(page.root, "data-part", "method-pay")).toHaveLength(1);
+});
+
+test("the quota-only choice sits below the ways, and goes once a way is picked", async () => {
+  const w = world({
+    reply: (c) =>
+      c.method === "POST" && c.path === "/accounts"
+        ? ok({ login: login("pending", { prompt: BROWSER_PROMPT }) })
+        : undefined,
+  });
+  const page = await w.mount(<AddAccountPage />);
+  await click(must(tile(page.root, "Claude"), "Claude tile"));
+  const group = must(withAttr(page.root, "data-part", "method-group")[0], "method group");
+  const order = group.childNodes.map((n) => attr(n, "data-part") ?? attr(n, "class"));
+  expect(order.at(-1)).toBe("quota-only-choice");
+  expect(quotaOnlyBox(page.root)).toHaveLength(1);
+  await click(start(page.root, "API key"));
+  expect(quotaOnlyBox(page.root)).toHaveLength(0);
+});
+
+test("a service that is not installed is a tile that installs it before offering its ways", async () => {
+  const w = world({
+    methods: [ok({ extensions: [{ extension: "pluxy/codex", methods: [device] }] })],
+    reply: (c) =>
+      c.method === "GET" && c.path === "/setup"
+        ? ok({
+            picks: [
+              {
+                id: "pluxy/claude",
+                kind: "provider",
+                title: "Claude",
+                summary: "",
+                installed: false,
+                suggested: false,
+              },
+            ],
+          })
+        : c.method === "POST" && c.path === "/setup/apply"
+          ? ok({ results: [{ id: "pluxy/claude", status: "done" }] })
+          : undefined,
+  });
+  const page = await w.mount(<AddAccountPage />);
+  expect(page.text()).toContain("Not installed yet: pluxy installs it first");
+  const missing = must(
+    withAttr(page.root, "data-missing", "").find((n) => attr(n, "data-extension") === "pluxy/claude"),
+    "Claude tile to install",
+  );
+  expect(w.calls.some((c) => c.path === "/setup/apply")).toBe(false);
+  await click(missing);
+  expect(page.text()).toContain("Install Claude?");
+  expect(w.calls.some((c) => c.path === "/setup/apply")).toBe(false);
+  await click(must(labelled(page.root, "Install and continue"), "Install and continue"));
+  const [applied] = w.calls.filter((c) => c.path === "/setup/apply");
+  expect(applied?.body).toEqual({ picks: ["pluxy/claude"] });
 });
 
 test("sign-in methods: loading, failed with Try again, and no provider with Open Extensions", async () => {
@@ -354,7 +437,7 @@ test("sign-in methods: loading, failed with Try again, and no provider with Open
   });
   const loading = await host.mount(<AddAccountPage />);
   expect(loading.text()).toContain("Loading sign-in methods…");
-  expect(loading.text()).not.toContain("There is no provider");
+  expect(loading.text()).not.toContain("There is no AI service");
   await loading.unmount();
 
   const broken = world({
@@ -363,11 +446,11 @@ test("sign-in methods: loading, failed with Try again, and no provider with Open
   const failed = await broken.mount(<AddAccountPage />);
   expect(failed.text()).toContain("Could not read the sign-in methods.");
   await click(must(labelled(failed.root, "Try again"), "Try again"));
-  expect(failed.text()).toContain("Which account do you want to add?");
+  expect(failed.text()).toContain("Which AI service is this account for?");
 
   const none = world({ methods: [ok({ extensions: [{ extension: "pluxy/devin", methods: [] }] })] });
   const empty = await none.mount(<AddAccountPage />);
-  expect(empty.text()).toContain("There is no provider to sign in with yet.");
+  expect(empty.text()).toContain("There is no AI service to sign in with yet.");
   expect(empty.text()).toContain("Add one in Extensions.");
   const link = all(empty.root, "a").find((a) => a.textContent === "Open Extensions");
   expect(attr(must(link, "Open Extensions"), "href")).toBe("#/extensions");
@@ -465,7 +548,7 @@ test("Add another and another provider start with Only show its quota unticked",
   expect(quotaOnlyBox(page.root).map((b) => b.checked)).toEqual([false]);
 
   await tick();
-  await click(must(labelled(page.root, "All providers"), "All providers"));
+  await click(must(labelled(page.root, "All AI services"), "All AI services"));
   await click(must(tile(page.root, "Gemini"), "Gemini tile"));
   expect(quotaOnlyBox(page.root).map((b) => b.checked)).toEqual([false]);
 });
