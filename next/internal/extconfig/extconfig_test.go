@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/configdoc"
 )
 
 const schemaText = `{
@@ -146,7 +148,7 @@ func TestStoreSavesPrivatelyAndRefusesWithoutSaving(t *testing.T) {
 	if v, err := st.Load("pub/ext"); err != nil || len(v.Values) != 0 {
 		t.Fatalf("empty store: %v %v", v, err)
 	}
-	if _, err := st.Change("pub/ext", s, values(t, `{"name": "n", "token": "t"}`)); err != nil {
+	if _, err := st.Change("pub/ext", s, values(t, `{"name": "n", "token": "token-text"}`)); err != nil {
 		t.Fatal(err)
 	}
 	p := filepath.Join(dir, "config", "pub", "ext.json")
@@ -166,7 +168,7 @@ func TestStoreSavesPrivatelyAndRefusesWithoutSaving(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (Stored{Values: Values{"name": json.RawMessage(`"n"`), "token": json.RawMessage(`"t"`)}, WriteOnly: []string{"token"}}); !reflect.DeepEqual(got, want) {
+	if want := (Stored{Values: Values{"name": json.RawMessage(`"n"`), "token": json.RawMessage(`"token-text"`)}, WriteOnly: []string{"token"}}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after a refused change: %s", got)
 	}
 	for _, id := range []string{"../x", "pub/../../x", "pub", "/abs", "pub/a/b"} {
@@ -177,10 +179,10 @@ func TestStoreSavesPrivatelyAndRefusesWithoutSaving(t *testing.T) {
 }
 
 func TestASecretIsNeverShownAfterTheSchemaDeclassifiesIt(t *testing.T) {
-	secret := mustParse(t, `{"type": "object", "properties": {"token": {"type": "string", "writeOnly": true}, "on": {"type": "boolean"}}}`)
-	plain := mustParse(t, `{"type": "object", "properties": {"token": {"type": "string", "default": "d"}, "on": {"type": "boolean"}}}`)
+	secret := mustParse(t, `{"type": "object", "properties": {"phrase": {"type": "string", "writeOnly": true}, "on": {"type": "boolean"}}}`)
+	plain := mustParse(t, `{"type": "object", "properties": {"phrase": {"type": "string", "default": "d"}, "on": {"type": "boolean"}}}`)
 	st := NewStore(t.TempDir())
-	if _, err := st.Change("pub/ext", secret, values(t, `{"token": "review-canary"}`)); err != nil {
+	if _, err := st.Change("pub/ext", secret, values(t, `{"phrase": "review-canary"}`)); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := st.Load("pub/ext")
@@ -196,6 +198,240 @@ func TestASecretIsNeverShownAfterTheSchemaDeclassifiesIt(t *testing.T) {
 	}
 	if b, _ := json.Marshal(next); strings.Contains(string(b), "review-canary") {
 		t.Fatalf("the old secret is kept after a change under the new schema: %s", b)
+	}
+}
+
+func fieldNames(s *Schema, writeOnly bool) []string {
+	var names []string
+	for _, f := range s.Fields {
+		if f.WriteOnly == writeOnly {
+			names = append(names, f.Name)
+		}
+	}
+	return names
+}
+
+func TestParseTreatsSecretNamedStringsAsWriteOnly(t *testing.T) {
+	s := mustParse(t, `{"type": "object", "properties": {
+		"api_key": {"type": "string"},
+		"client_secret": {"type": "string", "title": "Secret"},
+		"password": {"type": "string", "writeOnly": false},
+		"access_token": {"type": "string", "maxLength": 80},
+		"session": {"type": "string", "default": "d"},
+		"token": {"type": "string", "writeOnly": true},
+		"max_tokens": {"type": "string"},
+		"key_id": {"type": "string"},
+		"secret_name": {"type": "string"},
+		"token_url": {"type": "string"},
+		"greeting": {"type": "string"},
+		"key_mode": {"type": "string", "enum": ["a", "b"]},
+		"secret_count": {"type": "integer"},
+		"token_limit": {"type": "number"},
+		"secret": {"type": "number"},
+		"key": {"type": "boolean"}
+	}}`)
+	if got, want := fieldNames(s, true), []string{"api_key", "client_secret", "password", "access_token", "session", "token"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("write-only fields %v, want %v", got, want)
+	}
+	if got, want := fieldNames(s, false), []string{"max_tokens", "key_id", "secret_name", "token_url", "greeting", "key_mode", "secret_count", "token_limit", "secret", "key"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("visible fields %v, want %v", got, want)
+	}
+}
+
+func TestParseKeepsAnEnumNamedLikeASecretVisible(t *testing.T) {
+	s := mustParse(t, `{"type": "object", "properties": {"token": {"type": "string", "enum": ["a", "b"]}, "key": {"type": "string", "enum": ["x"], "writeOnly": true}}}`)
+	if f, _ := s.Field("token"); f.WriteOnly {
+		t.Error("an enum named token is write-only")
+	}
+	if f, _ := s.Field("key"); !f.WriteOnly {
+		t.Error("an enum the manifest marks writeOnly is not write-only")
+	}
+}
+
+func rawProperties(t *testing.T, raw json.RawMessage) ([]string, map[string][]string, map[string]json.RawMessage) {
+	t.Helper()
+	top, topValues, err := orderedObject(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"type", "properties", "required"}; !reflect.DeepEqual(top, want) {
+		t.Fatalf("top-level keywords %v, want %v", top, want)
+	}
+	names, props, err := orderedObject(topValues[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	keywords := map[string][]string{}
+	values := map[string]json.RawMessage{}
+	for i, name := range names {
+		keys, vals, err := orderedObject(props[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		keywords[name] = keys
+		for j, k := range keys {
+			if k == "writeOnly" {
+				values[name] = vals[j]
+			}
+		}
+	}
+	return names, keywords, values
+}
+
+func TestParseRewritesTheRawSchemaForPromotedFields(t *testing.T) {
+	s := mustParse(t, `{"type": "object", "properties": {
+		"zeta": {"type": "string", "title": "Zeta"},
+		"api_key": {"type": "string", "title": "Key", "default": "d", "maxLength": 50},
+		"password": {"type": "string", "writeOnly": false, "title": "Password"},
+		"client_secret": {"type": "string", "writeOnly": true, "title": "Secret"},
+		"max_tokens": {"type": "string"},
+		"alpha": {"type": "integer", "minimum": 1}
+	}, "required": ["zeta"]}`)
+	names, keywords, writeOnly := rawProperties(t, s.Raw())
+	if want := []string{"zeta", "api_key", "password", "client_secret", "max_tokens", "alpha"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("properties %v, want %v", names, want)
+	}
+	for name, want := range map[string][]string{
+		"zeta":          {"type", "title"},
+		"api_key":       {"type", "title", "default", "maxLength", "writeOnly"},
+		"password":      {"type", "writeOnly", "title"},
+		"client_secret": {"type", "writeOnly", "title"},
+		"max_tokens":    {"type"},
+		"alpha":         {"type", "minimum"},
+	} {
+		if !reflect.DeepEqual(keywords[name], want) {
+			t.Errorf("%s keywords %v, want %v", name, keywords[name], want)
+		}
+	}
+	for _, name := range []string{"api_key", "password", "client_secret"} {
+		if string(writeOnly[name]) != "true" {
+			t.Errorf("%s writeOnly in the raw schema is %s, want true", name, writeOnly[name])
+		}
+	}
+	if _, ok := writeOnly["max_tokens"]; ok {
+		t.Error("max_tokens got a writeOnly in the raw schema")
+	}
+	again := mustParse(t, string(s.Raw()))
+	if !reflect.DeepEqual(again.Fields, s.Fields) || string(again.Raw()) != string(s.Raw()) {
+		t.Errorf("the raw schema does not parse back to the same schema:\n%s\n%s", s.Raw(), again.Raw())
+	}
+}
+
+func TestParseLeavesTheRawSchemaAloneWhenNothingIsPromoted(t *testing.T) {
+	for _, text := range []string{
+		schemaText,
+		`{ "type" : "object", "properties" : { "token" : { "type" : "string", "writeOnly" : true }, "max_tokens": {"type": "string"} } }`,
+	} {
+		if got := string(mustParse(t, text).Raw()); got != text {
+			t.Errorf("raw schema changed:\n%s\n%s", got, text)
+		}
+	}
+}
+
+func TestSecretNamedSettingsAreHiddenAndGoToTheProgram(t *testing.T) {
+	s := mustParse(t, `{"type": "object", "properties": {"api_key": {"type": "string"}, "max_tokens": {"type": "string", "default": "100"}}}`)
+	v, err := s.Merge(Stored{}, values(t, `{"api_key": "sk-secret-value", "max_tokens": "200"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(s.View(v))
+	if strings.Contains(string(b), "sk-secret-value") {
+		t.Fatalf("view shows the secret: %s", b)
+	}
+	if want := `{"values":{"max_tokens":"200"},"set":["api_key"]}`; string(b) != want {
+		t.Fatalf("view %s, want %s", b, want)
+	}
+	if !reflect.DeepEqual(v.WriteOnly, []string{"api_key"}) {
+		t.Fatalf("write-only record %v, want api_key", v.WriteOnly)
+	}
+	program := s.Program(v)
+	if secrets := s.Secrets(program); !reflect.DeepEqual(secrets, []string{"sk-secret-value"}) {
+		t.Fatalf("secrets %q, want the key", secrets)
+	}
+	if b, _ := json.Marshal(program); string(b) != `{"api_key":"sk-secret-value","max_tokens":"200"}` {
+		t.Fatalf("program settings %s", b)
+	}
+}
+
+func TestWriteOnlyMinimumIsWhatCoreScrubs(t *testing.T) {
+	if minWriteOnly != configdoc.MinTextSecret {
+		t.Fatalf("a write-only value must be at least %d bytes, but core scrubs from %d", minWriteOnly, configdoc.MinTextSecret)
+	}
+}
+
+func TestMergeRefusesAWriteOnlyValueUnder8Bytes(t *testing.T) {
+	s := mustParse(t, `{"type": "object", "properties": {"api_key": {"type": "string"}, "token": {"type": "string", "writeOnly": true}, "note": {"type": "string"}}}`)
+	for change, want := range map[string]string{
+		`{"api_key": "1234567"}`:       "api_key must be at least 8 bytes",
+		`{"token": "short"}`:           "token must be at least 8 bytes",
+		`{"api_key": ""}`:              "api_key must be at least 8 bytes",
+		`{"token": "ééé"}`:             "token must be at least 8 bytes",
+		`{"api_key": 12345678}`:        "api_key must be text",
+		`{"note": "ok", "token": "x"}`: "token must be at least 8 bytes",
+	} {
+		_, err := s.Merge(Stored{}, values(t, change))
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: got %v, want %q", change, err, want)
+		}
+	}
+	for _, change := range []string{`{"api_key": "12345678"}`, `{"token": "éééé"}`, `{"note": "x"}`, `{"note": ""}`, `{"api_key": null, "token": null}`} {
+		if _, err := s.Merge(Stored{}, values(t, change)); err != nil {
+			t.Errorf("%s refused: %v", change, err)
+		}
+	}
+}
+
+func TestStoreRefusesAShortWriteOnlyValueAsInvalid(t *testing.T) {
+	s := mustParse(t, `{"type": "object", "properties": {"api_key": {"type": "string"}}}`)
+	st := NewStore(t.TempDir())
+	var invalid *Invalid
+	if _, err := st.Change("pub/ext", s, values(t, `{"api_key": "short"}`)); !errors.As(err, &invalid) {
+		t.Fatalf("short key: %v", err)
+	}
+	if got, err := st.Load("pub/ext"); err != nil || len(got.Values) != 0 {
+		t.Fatalf("after the refusal: %v %v", got, err)
+	}
+}
+
+func TestAShortValueStoredEarlierStaysUsable(t *testing.T) {
+	s := mustParse(t, `{"type": "object", "properties": {"api_key": {"type": "string"}, "token": {"type": "string", "writeOnly": true}, "note": {"type": "string"}}}`)
+	old := Stored{Values: Values{"api_key": json.RawMessage(`"abc"`), "token": json.RawMessage(`"def"`)}, WriteOnly: []string{"token"}}
+	next, err := s.Merge(old, values(t, `{"note": "changed"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Stored{
+		Values:    Values{"api_key": json.RawMessage(`"abc"`), "token": json.RawMessage(`"def"`), "note": json.RawMessage(`"changed"`)},
+		WriteOnly: []string{"api_key", "token"},
+	}
+	if !reflect.DeepEqual(next, want) {
+		t.Fatalf("after a change to another field: %+v, want %+v", next, want)
+	}
+	view := s.View(next)
+	if !reflect.DeepEqual(view.Set, []string{"api_key", "token"}) || len(view.Values) != 1 {
+		t.Fatalf("view %+v", view)
+	}
+	if secrets := s.Secrets(s.Program(next)); !reflect.DeepEqual(secrets, []string{"abc", "def"}) {
+		t.Fatalf("secrets %q", secrets)
+	}
+	if next, err = s.Merge(next, values(t, `{"api_key": null}`)); err != nil || !reflect.DeepEqual(next.WriteOnly, []string{"token"}) {
+		t.Fatalf("clearing the old key: %+v %v", next, err)
+	}
+}
+
+func TestAValueStoredBeforeItsFieldWasPromotedIsKeptNotShown(t *testing.T) {
+	s := mustParse(t, `{"type": "object", "properties": {"api_key": {"type": "string"}, "note": {"type": "string"}}}`)
+	old := Stored{Values: Values{"api_key": json.RawMessage(`"stored-before-key"`)}}
+	view, _ := json.Marshal(s.View(old))
+	if want := `{"values":{},"set":["api_key"]}`; string(view) != want {
+		t.Fatalf("view of the old stored value %s, want %s", view, want)
+	}
+	next, err := s.Merge(old, values(t, `{"note": "n"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(next.Values["api_key"]) != `"stored-before-key"` || !reflect.DeepEqual(next.WriteOnly, []string{"api_key"}) {
+		t.Fatalf("after the next change: %+v", next)
 	}
 }
 
@@ -255,7 +491,7 @@ func TestProgramGetsSecretsAndDefaults(t *testing.T) {
 	if secrets := s.Secrets(got); !reflect.DeepEqual(secrets, []string{"secret-value"}) {
 		t.Fatalf("secrets %q, want the token", secrets)
 	}
-	plain := mustParse(t, `{"type": "object", "properties": {"token": {"type": "string", "default": "d"}}}`)
+	plain := mustParse(t, `{"type": "object", "properties": {"token": {"type": "string", "enum": ["d"], "default": "d"}}}`)
 	if b, _ := json.Marshal(plain.Program(v)); string(b) != `{"token":"d"}` {
 		t.Fatalf("a secret the schema no longer marks writeOnly reached the program: %s", b)
 	}

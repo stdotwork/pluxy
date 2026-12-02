@@ -37,8 +37,12 @@ so a stray file in a folder cannot steer the key to another machine.
 - `pluxy account add` and `pluxy account login` print the address to open or the code to type on
   standard error, then poll core every 2 seconds until the sign-in ends. Values come from
   `--input name=value`, else from standard input one line each. A secret is never taken from
-  `--input`. Ctrl-C, `SIGTERM` and `SIGHUP` cancel the sign-in. Core ends a sign-in 15 minutes after
-  it started.
+  `--input`. On a terminal a secret is read with echo turned off; when pluxy cannot turn echo off
+  it does not read the secret from the terminal, says so, and exits 2: pipe it on standard input
+  instead. When it cannot turn echo back on afterwards, it says so on standard error, with how to
+  get echo back (`stty echo`, or closing the terminal), and the command's result is unchanged.
+  Ctrl-C, `SIGTERM` and `SIGHUP` cancel the sign-in. Core ends a sign-in 15 minutes after it
+  started.
 
 ## Exit codes
 
@@ -629,7 +633,7 @@ With no `name=value`, it prints a table of each setting's `NAME`, `TYPE`, `VALUE
 
 With `name=value` pairs it changes those settings, all or none, and prints the table afterwards. A value is read by the setting's type: text for a string, a whole number for an integer, a number, `true` or `false` for a boolean. `name=` with nothing after the `=` clears the setting, so it falls back to its default, if it has one. A name given twice, or a word without `=`, exits 2 and sends nothing. A name the package does not declare, or a value its setting does not take (too large, not in the list of allowed values, not a number), is refused by core with its message and exit 6, and nothing changes.
 
-`name=-` reads that value from standard input, one line for each `-`, in the order given, so a write-only value need not appear in the command line or in the shell history. On a terminal pluxy asks for it and, for a write-only setting, does not show what you type, as `pluxy account add` does. Standard input with no line, an empty line or a line over 1 MiB exits 2. With `--json` on a terminal nothing is asked and it exits 2.
+`name=-` reads that value from standard input, one line for each `-`, in the order given, so a write-only value need not appear in the command line or in the shell history. On a terminal pluxy asks for it and, for a write-only setting, does not show what you type, as `pluxy account add` does: when it cannot turn echo off it does not read the value, says so and exits 2, so pipe it in instead. Standard input with no line, an empty line or a line over 1 MiB exits 2. With `--json` on a terminal nothing is asked and it exits 2.
 
 ```
 printf '%s\n' "$KEY" | pluxy ext settings pluxy/claude api_key=- timeout=30
@@ -716,7 +720,8 @@ Request and token totals, broken down by model, account, key or provider.
 
 ### `pluxy usage events`
 
-Recorded requests, oldest first or newest first with --before.
+Recorded requests, oldest first or newest first with --before. The KEY column names the client key
+a request came with, or `package <id>` for a request a package made through core.
 
 | Flag | What it does |
 | --- | --- |

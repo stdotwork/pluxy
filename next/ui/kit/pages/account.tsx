@@ -493,7 +493,13 @@ function Loaded(props: {
                   {latest.data ? (
                     <div class="account-requests">
                       {latest.data.events.map((e) => (
-                        <RequestRow key={e.seq} event={e} name={props.byId} keys={keys.data?.keys} />
+                        <RequestRow
+                          key={e.seq}
+                          event={e}
+                          name={props.byId}
+                          keys={keys.data?.keys}
+                          packages={packages.data?.packages}
+                        />
                       ))}
                     </div>
                   ) : (

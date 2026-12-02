@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -240,12 +241,12 @@ func TestExtSettingsHidesWhatYouTypeForAWriteOnlySetting(t *testing.T) {
 	t.Cleanup(func() { term.Close() })
 	var hidden, restored int
 	old := setNoEcho
-	setNoEcho = func(f *os.File) func() {
+	setNoEcho = func(f *os.File) (func() error, error) {
 		if f != term {
 			t.Errorf("echo switched off on %v, want the terminal", f)
 		}
 		hidden++
-		return func() { restored++ }
+		return func() error { restored++; return nil }, nil
 	}
 	t.Cleanup(func() { setNoEcho = old })
 	env := func(k string) string {
@@ -331,5 +332,66 @@ func TestExtSettingsReadsAValueFromStandardInput(t *testing.T) {
 	}
 	if _, errOut, code := runSettingsCLI(srv, "x\n", true, "ext", "settings", "pluxy/claude", "api_key=-", "--json"); code != exitUsage || !strings.Contains(errOut, "nothing is asked on a terminal") {
 		t.Errorf("--json on a terminal: %d %q, want exit 2", code, errOut)
+	}
+}
+
+func TestExtSettingsRefusesAWriteOnlyValueItCannotHide(t *testing.T) {
+	core := newFakeSettingsCore(t)
+	srv := core.serve(t)
+	term, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { term.Close() })
+	old := setNoEcho
+	setNoEcho = func(*os.File) (func() error, error) { return nil, errors.New("no termios here") }
+	t.Cleanup(func() { setNoEcho = old })
+	env := func(k string) string {
+		return map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "mgmt-secret"}[k]
+	}
+	in := &countingReader{r: strings.NewReader("sk-typed-value\n")}
+	var out, errOut bytes.Buffer
+	code := runCLIWithInput([]string{"ext", "settings", "pluxy/claude", "api_key=-"}, terminalInput{in, term}, &out, &errOut, env, true)
+	if code != exitUsage {
+		t.Fatalf("exit %d, want %d: %s", code, exitUsage, errOut.String())
+	}
+	for _, want := range []string{"could not hide what you type (no termios here)", "will not read api_key from the terminal", "standard input from a pipe or a file"} {
+		if !strings.Contains(errOut.String(), want) {
+			t.Errorf("stderr %q does not say %q", errOut.String(), want)
+		}
+	}
+	if n := in.n.Load(); n != 0 {
+		t.Errorf("%d bytes were read from standard input after echo could not be hidden", n)
+	}
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	if len(core.patches) != 0 {
+		t.Errorf("core was sent %v", core.patches)
+	}
+}
+
+func TestExtSettingsSaysWhenEchoMayStayOff(t *testing.T) {
+	core := newFakeSettingsCore(t)
+	srv := core.serve(t)
+	term, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { term.Close() })
+	old := setNoEcho
+	setNoEcho = func(*os.File) (func() error, error) {
+		return func() error { return errors.New("tcsetattr failed") }, nil
+	}
+	t.Cleanup(func() { setNoEcho = old })
+	env := func(k string) string {
+		return map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "mgmt-secret"}[k]
+	}
+	var out, errOut bytes.Buffer
+	code := runCLIWithInput([]string{"ext", "settings", "pluxy/claude", "api_key=-"}, terminalInput{strings.NewReader("sk-typed-value\n"), term}, &out, &errOut, env, true)
+	if code != 0 {
+		t.Fatalf("exit %d, want 0 (the value was saved): %s", code, errOut.String())
+	}
+	if want := "echo may still be off on this terminal (tcsetattr failed)"; !strings.Contains(errOut.String(), want) {
+		t.Errorf("stderr %q does not say %q", errOut.String(), want)
 	}
 }

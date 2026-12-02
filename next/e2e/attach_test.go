@@ -18,6 +18,7 @@ import (
 const (
 	settingsPackage = "test/settings"
 	settingsPhrase  = "sk-package-phrase-24680"
+	settingsKey     = "sk-package-key-13579"
 )
 
 func settingsArchive(t *testing.T, version string) []byte {
@@ -30,13 +31,14 @@ func settingsArchive(t *testing.T, version string) []byte {
 		"manifest_version": 0, "id": settingsPackage, "version": version, "protocol": []int{0},
 		"programs": map[string]string{platform: "testext"},
 		"config": map[string]any{"version": 0, "schema": map[string]any{"type": "object", "properties": map[string]any{
-			"greeting":       map[string]any{"type": "string", "default": "hello"},
-			"unlock_phrase":  map[string]any{"type": "string", "writeOnly": true},
-			"close_attach":   map[string]any{"type": "string"},
-			"patch_url":      map[string]any{"type": "string"},
-			"patch_key":      map[string]any{"type": "string", "writeOnly": true},
-			"patch_version":  map[string]any{"type": "string"},
-			"patch_greeting": map[string]any{"type": "string"},
+			"greeting":        map[string]any{"type": "string", "default": "hello"},
+			"unlock_phrase":   map[string]any{"type": "string", "writeOnly": true},
+			"service_api_key": map[string]any{"type": "string"},
+			"close_attach":    map[string]any{"type": "string"},
+			"patch_url":       map[string]any{"type": "string"},
+			"patch_key":       map[string]any{"type": "string", "writeOnly": true},
+			"patch_version":   map[string]any{"type": "string"},
+			"patch_greeting":  map[string]any{"type": "string"},
 		}}},
 	})
 	var buf bytes.Buffer
@@ -166,6 +168,26 @@ func TestAttachedPackageGetsItsSettingsWithoutARestart(t *testing.T) {
 	}
 
 	patchSettings(t, base, map[string]any{"greeting": "bonjour", "unlock_phrase": settingsPhrase})
+	var changed map[string]any
+	if code := manage(t, base, "PATCH", "/extensions/"+settingsPackage+"/config", map[string]any{"values": map[string]any{"service_api_key": settingsKey}}, &changed); code != http.StatusOK {
+		t.Fatalf("PATCH of a secret-named setting: status %d %v", code, changed)
+	}
+	var read map[string]any
+	if code := manage(t, base, "GET", "/extensions/"+settingsPackage+"/config", nil, &read); code != http.StatusOK {
+		t.Fatalf("GET settings: status %d", code)
+	}
+	for what, reply := range map[string]map[string]any{"PATCH reply": changed, "GET reply": read} {
+		if b, _ := json.Marshal(reply); strings.Contains(string(b), settingsKey) || !strings.Contains(string(b), `"set":["service_api_key","unlock_phrase"]`) {
+			t.Errorf("%s %s: want the secret-named setting listed in set and its value absent", what, b)
+		}
+	}
+	if b, _ := json.Marshal(read["schema"]); !strings.Contains(string(b), `"service_api_key":{"type":"string","writeOnly":true}`) {
+		t.Errorf("the schema core serves, %s, does not mark service_api_key writeOnly", b)
+	}
+	var refused map[string]any
+	if code := manage(t, base, "PATCH", "/extensions/"+settingsPackage+"/config", map[string]any{"values": map[string]any{"service_api_key": "short"}}, &refused); code != http.StatusUnprocessableEntity {
+		t.Errorf("PATCH of a 5-byte secret-named setting: status %d %v, want 422", code, refused)
+	}
 	sum := sha256.Sum256([]byte(settingsPhrase))
 	got := waitEcho(t, base, `"greeting":"bonjour"`)
 	if !strings.Contains(got, `"unlock_phrase":"sha256:`+hex.EncodeToString(sum[:])+`"`) {

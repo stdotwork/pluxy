@@ -148,6 +148,8 @@ test("the address names the account and the part of its page", () => {
   expect(accountAddress("#/accounts/acc_1a2b3c4d")).toEqual({ id: "acc_1a2b3c4d", part: "" });
   expect(accountAddress("#/accounts/a%2Fb/sign-in")).toEqual({ id: "a/b", part: "sign-in" });
   expect(accountAddress("#/accounts/x?y=1")).toEqual({ id: "x", part: "" });
+  expect(accountAddress("#/settings/config-file?account=x")).toBeUndefined();
+  expect(accountAddress("#/activity?account=x")).toBeUndefined();
 });
 
 test("an account that needs signing in again offers Sign in again once, in the callout under its name", async () => {
@@ -550,7 +552,7 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
     n.attributes.some((a) => a.name === "data-part" && a.value === "plan-pill"),
   );
   expect(pill?.textContent).toBe("Max 20x");
-  expect(pill?.attributes.find((a) => a.name === "data-tier")?.value).toBe("top");
+  expect(pill?.attributes.find((a) => a.name === "data-tier")?.value).toBe("200");
   const hero = parts(page.root, "account-opening")[0];
   expect(hero && parts(hero, "plan-pill")).toHaveLength(1);
   expect(hero && parts(hero, "state-chip")[0]?.textContent).toBe("Serving");

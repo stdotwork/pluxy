@@ -10,7 +10,6 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
 	"github.com/stdotwork/pluxy/next/management"
-	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 type extSettingsReply struct {
@@ -75,7 +74,7 @@ func runExtSettings(x *invocation) error {
 			continue
 		case text == "-":
 			if lines == nil {
-				lines = newLineReader(x.stdin, x.terminal())
+				lines = newLineReader(x.stdin, x.terminal(), x.stderr)
 			}
 			line, err := x.settingLine(lines, name, field, known)
 			if err != nil {
@@ -93,8 +92,13 @@ func (x *invocation) settingLine(lines *lineReader, name string, f extconfig.Fie
 	if x.json && x.tty {
 		return "", usageError{fmt.Sprintf("with --json nothing is asked on a terminal: write the value of %s on standard input", name)}
 	}
-	secret := known && f.WriteOnly
-	lines.field(&protocol.LoginInput{Name: name, Secret: secret})
+	if known && f.WriteOnly {
+		if err := lines.hide(name, "write it on standard input from a pipe or a file instead of this terminal"); err != nil {
+			return "", err
+		}
+	} else {
+		lines.show()
+	}
 	if x.prompts() {
 		x.eprintf("%s: ", x.errCell(name))
 	}

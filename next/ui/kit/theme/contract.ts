@@ -13,6 +13,29 @@ export interface TokenDef {
   dark?: string;
 }
 
+const TOP_TIER = {
+  fg: {
+    light: "color-mix(in srgb, var(--px-tier-hue) 72%, var(--px-color-text))",
+    dark: "color-mix(in srgb, var(--px-tier-hue) 62%, var(--px-color-text))",
+  },
+  bg: {
+    light:
+      "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 24%, transparent), color-mix(in srgb, var(--px-tier-hue) 11%, transparent))",
+    dark: "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 36%, transparent), color-mix(in srgb, var(--px-tier-hue) 16%, transparent))",
+  },
+  border: { light: "color-mix(in srgb, var(--px-tier-hue) 55%, transparent)" },
+  weight: { light: "600" },
+  ornament: {
+    light:
+      "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-tier-hue) 35%, white) 50%, var(--px-tier-hue))",
+    dark: "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-tier-hue) 45%, white) 50%, var(--px-tier-hue))",
+  },
+  sheen: {
+    light: "color-mix(in srgb, white 70%, transparent)",
+    dark: "color-mix(in srgb, white 35%, transparent)",
+  },
+} as const satisfies Record<string, TokenDef>;
+
 /** Every token and its defaults. */
 export const TOKENS = {
   "color.bg": { light: "#fcfcfc", dark: "#111113" },
@@ -206,26 +229,24 @@ export const TOKENS = {
     dark: "color-mix(in srgb, var(--px-tone-muted) 16%, transparent)",
   },
   "tier.hue": { light: "var(--px-color-accent)" },
-  "tier.top.fg": {
-    light: "color-mix(in srgb, var(--px-tier-hue) 72%, var(--px-color-text))",
-    dark: "color-mix(in srgb, var(--px-tier-hue) 62%, var(--px-color-text))",
-  },
-  "tier.top.bg": {
-    light:
-      "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 24%, transparent), color-mix(in srgb, var(--px-tier-hue) 11%, transparent))",
-    dark: "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 36%, transparent), color-mix(in srgb, var(--px-tier-hue) 16%, transparent))",
-  },
-  "tier.top.border": { light: "color-mix(in srgb, var(--px-tier-hue) 55%, transparent)" },
-  "tier.top.weight": { light: "600" },
-  "tier.top.ornament": {
-    light:
-      "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-tier-hue) 35%, white) 50%, var(--px-tier-hue))",
-    dark: "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-tier-hue) 45%, white) 50%, var(--px-tier-hue))",
-  },
-  "tier.top.sheen": {
-    light: "color-mix(in srgb, white 70%, transparent)",
-    dark: "color-mix(in srgb, white 35%, transparent)",
-  },
+  "tier.500.fg": TOP_TIER.fg,
+  "tier.500.bg": TOP_TIER.bg,
+  "tier.500.border": TOP_TIER.border,
+  "tier.500.weight": TOP_TIER.weight,
+  "tier.500.ornament": TOP_TIER.ornament,
+  "tier.500.sheen": TOP_TIER.sheen,
+  "tier.200.fg": TOP_TIER.fg,
+  "tier.200.bg": TOP_TIER.bg,
+  "tier.200.border": TOP_TIER.border,
+  "tier.200.weight": TOP_TIER.weight,
+  "tier.200.ornament": TOP_TIER.ornament,
+  "tier.200.sheen": TOP_TIER.sheen,
+  "tier.api.fg": TOP_TIER.fg,
+  "tier.api.bg": TOP_TIER.bg,
+  "tier.api.border": TOP_TIER.border,
+  "tier.api.weight": TOP_TIER.weight,
+  "tier.api.ornament": TOP_TIER.ornament,
+  "tier.api.sheen": TOP_TIER.sheen,
   "tier.100.fg": {
     light: "color-mix(in srgb, var(--px-tier-hue) 62%, var(--px-color-text))",
     dark: "color-mix(in srgb, var(--px-tier-hue) 52%, var(--px-color-text))",
