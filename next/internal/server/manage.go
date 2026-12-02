@@ -44,7 +44,7 @@ const (
 type AccountCheck = management.AccountCheck
 
 func setFields(v *AccountView, a route.Account, state *route.State, hold route.Hold, red AccountRedactor) {
-	v.Priority, v.Weight, v.MaxConcurrency, v.Prefix = a.Priority, a.Weight, a.MaxConcurrency, a.Prefix
+	v.Priority, v.Weight, v.MaxConcurrency, v.Prefix, v.QuotaOnly = a.Priority, a.Weight, a.MaxConcurrency, a.Prefix, a.QuotaOnly
 	v.DisableCooling, v.RequestRetry = a.DisableCooling, a.RequestRetry
 	if state != nil {
 		if q, ok := state.LastQuota(a.ID); ok {
@@ -84,17 +84,18 @@ func setFields(v *AccountView, a route.Account, state *route.State, hold route.H
 }
 
 type Management struct {
-	mux       *http.ServeMux
-	cfg       func() *Config
-	creds     *cred.Manager
-	Check     func(id string) *AccountCheck
-	Ignition  func(id string) *management.AccountIgnition
-	TurnedOff func(id string) bool
-	TurnOff   func(id string, off bool) error
-	state     *route.State
-	lockout   *lockout
-	routes    []string
-	Redactor  AccountRedactor
+	mux            *http.ServeMux
+	cfg            func() *Config
+	creds          *cred.Manager
+	Check          func(id string) *AccountCheck
+	Ignition       func(id string) *management.AccountIgnition
+	TurnedOff      func(id string) bool
+	TurnOff        func(id string, off bool) error
+	ReadsOnlyQuota func(extension string) bool
+	state          *route.State
+	lockout        *lockout
+	routes         []string
+	Redactor       AccountRedactor
 }
 
 type AccountRedactor interface {
@@ -200,6 +201,7 @@ func (m *Management) view(r cred.Record) AccountView {
 	v.CreatedAt, v.UpdatedAt = &created, &updated
 	a := r.Account
 	a.ID = r.ID
+	a.QuotaOnly = a.QuotaOnly || m.readsOnlyQuota(r.Extension)
 	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, Why: r.Reason}, m.Redactor)
 	if len(a.Settings) > 0 && m.Redactor != nil {
 		s, err := m.Redactor.RedactSettings(a.Settings)
@@ -286,6 +288,10 @@ func decimalOf(s string) decimal {
 	return d
 }
 
+func (m *Management) readsOnlyQuota(extension string) bool {
+	return m.ReadsOnlyQuota != nil && m.ReadsOnlyQuota(extension)
+}
+
 func (m *Management) check(id string) *AccountCheck {
 	if m.Check == nil {
 		return nil
@@ -309,6 +315,7 @@ func (m *Management) configView(a route.Account) AccountView {
 	if m.TurnedOff != nil && m.TurnedOff(a.ID) {
 		v.Disabled, hold.Disabled = true, true
 	}
+	a.QuotaOnly = a.QuotaOnly || m.readsOnlyQuota(a.Extension)
 	setFields(&v, a, m.state, hold, m.Redactor)
 	v.Check = m.check(a.ID)
 	v.Ignition = m.ignition(a.ID)
@@ -490,6 +497,10 @@ var patchFields = map[string]func(a *route.Account, raw json.RawMessage) error{
 		return unmarshalSet(raw, &a.Priority)
 	},
 	"weight": func(a *route.Account, raw json.RawMessage) error { a.Weight = nil; return unmarshalSet(raw, &a.Weight) },
+	"quota_only": func(a *route.Account, raw json.RawMessage) error {
+		a.QuotaOnly = false
+		return unmarshalSet(raw, &a.QuotaOnly)
+	},
 	"disable_cooling": func(a *route.Account, raw json.RawMessage) error {
 		a.DisableCooling = nil
 		return unmarshalSet(raw, &a.DisableCooling)
@@ -633,7 +644,8 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	}
 	var probe route.Account
 	recs := m.creds.Records()
-	if i := slices.IndexFunc(recs, func(r cred.Record) bool { return r.ID == id }); i >= 0 {
+	i := slices.IndexFunc(recs, func(r cred.Record) bool { return r.ID == id })
+	if i >= 0 {
 		probe = recs[i].Account
 	}
 	for _, c := range changes {
@@ -641,6 +653,11 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
+	}
+	if _, sent := req["quota_only"]; sent && !probe.QuotaOnly && i >= 0 && m.readsOnlyQuota(recs[i].Extension) {
+		writeManagementError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf(
+			"quota_only: account %q belongs to %s, which only reads quota, so it can only show its quota", id, recs[i].Extension))
+		return
 	}
 	var change func(*route.Account) error
 	if len(changes) > 0 || settings != nil {

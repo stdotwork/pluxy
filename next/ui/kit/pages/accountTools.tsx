@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type AccountTestResult, problem } from "../api";
 import { Icon } from "../icons";
-import { timeTaken } from "../parts";
+import { isQuotaOnly, timeTaken } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -101,58 +101,60 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
             </ul>
           ))}
       </section>
-      <section class="stack" aria-labelledby="account-test">
-        <h3 id="account-test" class="sr-only">
-          {t("result")}
-        </h3>
-        <div class="account-test-row">
-          <label class="field" data-part="field">
-            <span class="label">{t("testWith")}</span>
-            <select
-              data-slot="select-trigger"
-              disabled={busy}
-              value={model}
-              onChange={(e) => setModel(e.currentTarget.value)}
-            >
-              <option value="">{t("first")}</option>
-              {served.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {p.text(m.id, owner)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button disabled={busy} onClick={test}>
-            {t("test")}
-          </Button>
-        </div>
-        <p class="hint" data-part="account-test-hint">
-          {t("costs")}
-        </p>
-        {result && (
-          <div class="account-test-result" data-part="account-test-result" aria-live="polite">
-            {result.ok ? (
-              <span class="request-result" data-result="ok">
-                <Icon name="check" />
-                <span>{t("succeeded")}</span>
-              </span>
-            ) : (
-              <span class="request-result" data-result="failed">
-                <Icon name="needsYou" />
-                <span>{failureWord(result.error?.code, result.error?.status)}</span>
-              </span>
-            )}
-            <span class="mono">{p.text(result.served_model || result.model, owner)}</span>
-            <span>{timeTaken(result.latency_ms)}</span>
-            {result.error?.message && <span class="muted">{p.text(result.error.message, ids)}</span>}
-            {result.reply && (
-              <pre class="mono" data-part="account-test-reply">
-                {p.text(result.reply, ids)}
-              </pre>
-            )}
+      {!isQuotaOnly(a) && (
+        <section class="stack" aria-labelledby="account-test">
+          <h3 id="account-test" class="sr-only">
+            {t("result")}
+          </h3>
+          <div class="account-test-row">
+            <label class="field" data-part="field">
+              <span class="label">{t("testWith")}</span>
+              <select
+                data-slot="select-trigger"
+                disabled={busy}
+                value={model}
+                onChange={(e) => setModel(e.currentTarget.value)}
+              >
+                <option value="">{t("first")}</option>
+                {served.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {p.text(m.id, owner)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button disabled={busy} onClick={test}>
+              {t("test")}
+            </Button>
           </div>
-        )}
-      </section>
+          <p class="hint" data-part="account-test-hint">
+            {t("costs")}
+          </p>
+          {result && (
+            <div class="account-test-result" data-part="account-test-result" aria-live="polite">
+              {result.ok ? (
+                <span class="request-result" data-result="ok">
+                  <Icon name="check" />
+                  <span>{t("succeeded")}</span>
+                </span>
+              ) : (
+                <span class="request-result" data-result="failed">
+                  <Icon name="needsYou" />
+                  <span>{failureWord(result.error?.code, result.error?.status)}</span>
+                </span>
+              )}
+              <span class="mono">{p.text(result.served_model || result.model, owner)}</span>
+              <span>{timeTaken(result.latency_ms)}</span>
+              {result.error?.message && <span class="muted">{p.text(result.error.message, ids)}</span>}
+              {result.reply && (
+                <pre class="mono" data-part="account-test-reply">
+                  {p.text(result.reply, ids)}
+                </pre>
+              )}
+            </div>
+          )}
+        </section>
+      )}
       {a.source === "login" && a.refreshable && (
         <div class="actions">
           <Button disabled={busy} onClick={renew}>

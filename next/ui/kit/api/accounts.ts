@@ -28,6 +28,7 @@ export interface Account {
   updated_at?: string;
   priority?: number;
   weight?: number;
+  quota_only?: boolean;
   disable_cooling?: boolean;
   max_concurrency?: number;
   request_retry?: number;
@@ -109,6 +110,7 @@ export interface AccountChange {
   headers?: Record<string, string> | null;
   priority?: number | null;
   weight?: number | null;
+  quota_only?: boolean | null;
   disable_cooling?: boolean | null;
   max_concurrency?: number | null;
   request_retry?: number | null;

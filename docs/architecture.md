@@ -134,7 +134,8 @@ files are unchanged keeps its process.
 Core checks a package when it is installed, upgraded, turned on or its files change: it hashes the
 files, starts the program for its handshake and `describe`, stops it, and keeps the result with
 each file's size, modification time, inode and (on Linux and macOS) change time in
-`state/extensions.json` (`next/internal/host/checked.go`). A core that starts with that record
+`state/extensions.json` (`next/internal/host/checked.go`), also while the package is turned off, so a turned-off quota
+reader stays one; turning the package on checks it again. A core that starts with that record
 starts no provider and hashes no program: it runs a provider on the first call that needs it, and
 hashes its files again only when one of those changed. A first-use start that finds changed files
 or another `describe` is refused until the config changes and core checks the package again. Background work never starts a stopped provider: account
@@ -243,6 +244,11 @@ match.
   pool the same way; chains (at most 8 steps) are the only way to cross providers, and a step that
   names accounts the only way to cross kinds. A request that names no model (Codex's search, a
   Gemini Interactions agent) may go to any provider, but to one kind of each.
+- A `quota_only` account (and every account of a quota reader, a provider package whose program
+  reads quota and does not generate) is never a candidate: `Router.routed` and `inService` in
+  `next/internal/route/route.go` leave it out of every pick, chain step, strategy, model list and
+  background quota read, while quota reads on demand and account checks still reach it. `GET /route`
+  and a chain step that names it show it in `left_out` as `quota_only`.
 - Session affinity keeps a conversation on one account (the first of `X-Claude-Code-Session-Id`,
   `Session-Id`, `X-Session-Id`, `X-Session-Affinity`, or the body's `prompt_cache_key`), per client
   key and model, for 1 hour after the last request. It is on by default in a JSON config.

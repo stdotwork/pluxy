@@ -2,7 +2,16 @@ import type { Choice } from "../base";
 import { clockText, PlanPill, poolMaths, resetText, StateChip, TIER_STEPS, WindowMeter } from "../base";
 import type { PoolMember } from "../base/meter";
 import { Icon } from "../icons";
-import { accountHref, accountReason, conditionWord, type Group, ProviderMark, providerId } from "../parts";
+import {
+  accountHref,
+  accountReason,
+  conditionWord,
+  type Group,
+  ProviderMark,
+  providerId,
+  QuotaOnlyChip,
+  quotaOnlyWord,
+} from "../parts";
 import { strings } from "../strings";
 import { shortDuration } from "../time";
 import { type Access, type Comeback, comebacks, type Member, type Pool, type Provider } from "./home.helpers";
@@ -28,6 +37,10 @@ const t = strings("home.quota", {
   requestsWeek: { one: "1 request in 7 days", other: "{n} requests in 7 days" },
   noRequestsWeek: "No requests in 7 days",
   allOff: "Every account here is turned off.",
+  watched: {
+    one: "Shown for its quota only: pluxy sends it no requests.",
+    other: "Shown for their quota only: pluxy sends them no requests.",
+  },
   leftOf: "{n}% of {window} left",
   acrossOne: "{n}% of {window} left",
   across: "{n}% of {window} left across {count}",
@@ -191,7 +204,8 @@ function ByProvider(props: { providers: Provider[]; now: number; requests: Reado
     <div class="hq-providers">
       {props.providers.map((p) => {
         const main = p.pools.filter((x) => x.serves);
-        const rest = p.pools.filter((x) => !x.serves);
+        const rest = p.pools.filter((x) => !x.serves && !x.quotaOnly);
+        const watched = p.pools.filter((x) => x.quotaOnly);
         const all = p.pools.flatMap((x) => x.members);
         const counted = main.flatMap((x) => x.members);
         const serving = main.reduce((n, x) => n + x.serving, 0);
@@ -207,11 +221,13 @@ function ByProvider(props: { providers: Provider[]; now: number; requests: Reado
             <header class="hq-provider-head">
               <ProviderMark extension={p.extension || undefined} />
               <h3 class="hq-provider-name">{p.name}</h3>
-              {main.length === 1 && rest.length === 0 && <Plans members={all} />}
+              {main.length === 1 && rest.length === 0 && watched.length === 0 && <Plans members={all} />}
               <span class="hq-provider-count">
-                {counted.some((m) => m.condition.group !== "off")
-                  ? t("servingOf", { serving, total: counted.length })
-                  : t("allOff")}
+                {main.length === 0 && watched.length > 0
+                  ? quotaOnlyWord()
+                  : counted.some((m) => m.condition.group !== "off")
+                    ? t("servingOf", { serving, total: counted.length })
+                    : t("allOff")}
               </span>
             </header>
             {main.map((pool) => (
@@ -219,13 +235,30 @@ function ByProvider(props: { providers: Provider[]; now: number; requests: Reado
                 key={pool.access}
                 provider={p}
                 pool={pool}
-                labelled={main.length > 1 || rest.length > 0}
+                labelled={main.length > 1 || rest.length > 0 || watched.length > 0}
                 now={props.now}
                 requests={props.requests}
               />
             ))}
             {rest.map((pool) => (
               <StandingBy key={pool.access} provider={p} pool={pool} serving={servingAccess} />
+            ))}
+            {watched.map((pool) => (
+              <div key="quota-only" class="hq-pool" data-part="home-quota-only">
+                <p class="hq-pool-label">{t("watched", { count: pool.members.length })}</p>
+                <ul class="hq-cards">
+                  {pool.members.map((member) => (
+                    <AccountCard
+                      key={member.account.id}
+                      member={member}
+                      pool={pool}
+                      serving={servingAccess}
+                      now={props.now}
+                      requests={props.requests}
+                    />
+                  ))}
+                </ul>
+              </div>
             ))}
           </section>
         );
@@ -296,13 +329,14 @@ function AccountCard(props: {
       <a class="hq-card-head" href={accountHref(m.account.id)}>
         <span class="hq-card-name">{m.name}</span>
         {m.plan && <PlanPill name={m.plan.name} step={m.plan.step} />}
+        {pool.quotaOnly && <QuotaOnlyChip />}
       </a>
       {bars && pool.windows.length > 0 ? (
         pool.windows.map((w) => {
           const pm = w.members.find((x) => x.id === m.account.id);
           return pm ? <MiniBar key={w.seconds} member={pm} label={w.label} now={now} /> : null;
         })
-      ) : bars ? (
+      ) : bars && pool.quotaOnly ? null : bars ? (
         <p class="hq-quiet">
           {used === 0 ? t("noRequestsWeek") : t("requestsWeek", { count: used, n: used.toLocaleString() })}
         </p>
@@ -312,7 +346,9 @@ function AccountCard(props: {
           {reason && <p class="hq-quiet">{reason}</p>}
         </div>
       )}
-      {!pool.serves && <p class="hq-quiet">{t("keptAsideShort", { serving: usesWord(props.serving) })}</p>}
+      {!pool.serves && !pool.quotaOnly && (
+        <p class="hq-quiet">{t("keptAsideShort", { serving: usesWord(props.serving) })}</p>
+      )}
     </li>
   );
 }

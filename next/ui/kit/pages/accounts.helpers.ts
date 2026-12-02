@@ -8,6 +8,7 @@ import {
   type Group,
   providerName,
 } from "../parts/account";
+import { isQuotaOnly } from "../parts/quotaOnly";
 import { strings } from "../strings";
 import { groupTiers } from "./routing.helpers";
 
@@ -20,6 +21,7 @@ const t = strings("accounts.words", {
   waiting: "{count} waiting",
   turnedOff: "{count} turned off",
   notChecked: "{count} not checked",
+  quotaOnly: "{count} quota only",
   signInWith: "a sign-in with {provider}",
   apiKey: "an API key",
   inSettingsFile: "{kind}, set in pluxy's settings file",
@@ -104,7 +106,19 @@ export function countsLine(
   unchecked = false,
   provider?: string,
 ): string {
-  const n = stateCounts(list, running, now, unchecked);
+  const watched = list.filter((a) => {
+    if (!isQuotaOnly(a)) return false;
+    const c = accountCondition(a, running, now);
+    return (
+      (c.group === "serving" || c.group === "waiting") && !(unchecked && conditionUnchecked(a, c, running))
+    );
+  });
+  const n = stateCounts(
+    list.filter((a) => !watched.includes(a)),
+    running,
+    now,
+    unchecked,
+  );
   const providers = new Set(list.map((a) => a.extension).filter(Boolean)).size;
   const total = provider
     ? t("providerAccounts", { count: list.length, provider })
@@ -117,6 +131,7 @@ export function countsLine(
     n.serving ? t("serving", { count: n.serving }) : "",
     n.waiting ? t("waiting", { count: n.waiting }) : "",
     n.unchecked ? t("notChecked", { count: n.unchecked }) : "",
+    watched.length ? t("quotaOnly", { count: watched.length }) : "",
     n.off ? t("turnedOff", { count: n.off }) : "",
   ]
     .filter(Boolean)
