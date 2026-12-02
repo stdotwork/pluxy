@@ -1,384 +1,534 @@
-import { useState } from "preact/hooks";
-import type { Package, Registry, Status } from "../api";
-import { SettingsForm } from "../extensions/settings";
-import { Slot } from "../extensions/slot";
-import { Phases, providerName, StatePane } from "../parts";
-import { useAccountLabels, usePrivacy } from "../privacy";
+import { Fragment } from "preact";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import type { Package, Registry, UpdatesReply } from "../api";
+import { Button, clockText, Empty } from "../base";
+import { AddFromDialog } from "../extensions/addFrom";
+import {
+  catalog,
+  type Entry,
+  type Filter,
+  groupLabel,
+  isKindGroup,
+  type KindGroup,
+  matches,
+  presentGroups,
+  presentSlots,
+  sections,
+  slotLabel,
+} from "../extensions/catalog";
+import { type Mode, useInstaller } from "../extensions/consent";
+import { ExtMark, KindChips, PackageState, TrustBadge } from "../extensions/look";
+import { Icon } from "../icons";
+import { StatePane } from "../parts";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import {
-  Button,
-  ConfirmButton,
-  Detail,
-  Facts,
-  type Loaded,
-  MasterDetail,
-  Notice,
-  PageHead,
-  StateBadge,
-  useAction,
-  useCoreEvents,
-  useKit,
-  useLoad,
-  usePoll,
-  when,
-} from "../ui";
-import { SettingGroup, SettingsColumn } from "./settingGroup";
+import { Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
+import { RoundNotice, useRound } from "./accounts";
 
 const t = strings("extensions", {
-  itsPieces: "What it shows",
   title: "Extensions",
-  tip: "The programs that connect pluxy to each provider",
-  intro:
-    "Each extension is a program that connects pluxy to one provider. Accounts need their provider's extension.",
-  refresh: "Refresh",
+  tip: "Add AI services, routing, cards, commands and themes to pluxy",
+  add: "Add from a link or file",
   safeMode: "pluxy was started in safe mode, so no extension runs. Start pluxy again normally to leave it.",
-  installedHeading: "Installed",
-  loading: "Loading extensions…",
+  loading: "Reading extensions…",
   couldNotLoad: "Could not read the installed extensions",
-  noneYet: "No extensions yet",
-  noneYetHelp: "pluxy needs one for each provider you use.",
-  state: "State",
-  version: "Version",
-  installedFrom: "Installed from",
-  installedAt: "Installed",
-  checksum: "Checksum",
-  whyStopped: "Why it stopped",
-  processId: "Process ID",
-  requestsNow: "Requests now",
-  restarts: "Restarts",
-  lastError: "Last error",
-  oldCopy: "Finishing requests on the version before",
-  trust: "Extensions run as separate programs with your user's permissions. Install only ones you trust.",
-  turnOff: "Turn off",
-  turnOn: "Turn on",
-  turnOffAbout: "Its accounts stop taking requests until you turn it on again.",
-  remove: "Remove",
-  removeAbout: "Removes the program. Its accounts stay and work again if you install it again.",
-  availableHeading: "Available to install",
-  loadingList: "Loading what is on offer…",
-  couldNotLoadList: "Could not read what is on offer",
+  tryAgain: "Try again",
+  find: "Find an extension",
+  kind: "Kind",
+  all: "All",
+  showsOn: "Shows on",
+  anywhere: "Anywhere",
+  clearSlot: "Show extensions for every place",
+  facts: {
+    one: "{count} installed",
+    other: "{count} installed",
+  },
+  factTrial: { one: "{count} on trial", other: "{count} on trial" },
+  factUpdates: { one: "{count} update", other: "{count} updates" },
+  factMore: { one: "{count} more to add", other: "{count} more to add" },
+  updates: "Updates",
+  installed: "Installed",
+  available: "Add more",
+  checked: "Checked for updates {time}",
+  neverChecked: "Not checked for updates yet",
+  checkNow: "Check now",
+  checking: "Checking…",
+  checkFailed: "Could not check for updates: {reason}",
+  updateTo: "Update to {version}",
+  tryIt: "Try",
   install: "Install",
-  installing: "Installing…",
-  allInstalled: "Every extension on offer is installed.",
-  noList: "This pluxy has no list to install extensions from.",
-  noListHelp: "A pluxy built from source has none until one is added to its settings file.",
-  openFile: "Open the settings file",
+  tryName: "Try {name}",
+  installName: "Install {name}",
+  updateName: "Update {name} to {version}",
+  installedToast: "{name} is installed",
+  updatedToast: "{name} is updated",
+  open: "Open {name}",
+  failed: "Could not install {name}: {reason}",
+  noneRunsHere: "Not for this computer",
+  noMatch: 'No extension matches "{search}".',
+  noMatchFilter: "No extension of this kind yet.",
+  clearSearch: "Clear search",
+  showAll: "Show all",
+  noneInstalled: "Nothing installed yet",
+  noneInstalledLine: "Pick one below, or add one from a link or a file.",
+  nothingMore: "Every extension on offer is installed.",
+  noLists: "pluxy reads no extension lists",
+  noListsLine: "You can still add an extension from a link, a folder or a file.",
+  listsRead: "Lists: {names}",
   listFailed: "Could not read the list {name}: {error}",
+  more: "More",
 });
 
-function ExtMark(props: { id: string }) {
-  let hash = 0;
-  for (const c of props.id) hash = (hash * 31 + c.charCodeAt(0)) % 6;
-  return (
-    <span class="ext-mark" data-series={hash + 1} aria-hidden="true">
-      {providerName(props.id).slice(0, 1).toUpperCase()}
-    </span>
-  );
+const POLL_MS = 5_000;
+
+interface Address {
+  query: string;
+  group?: KindGroup;
+  slot?: string;
 }
 
-const STARTING_POLL_MS = 1500;
-
-function Copies(props: { id: string; status?: Status }) {
-  const mask = usePrivacy().masker(useAccountLabels(props.status));
-  const copies = (props.status?.extensions ?? [])
-    .filter((e) => e.id === props.id)
-    .sort((a, b) => Number(b.current) - Number(a.current));
-  return (
-    <>
-      {copies.map((g) => (
-        <div key={g.generation} class="ext-copy">
-          {!g.current && <p class="muted">{t("oldCopy")}</p>}
-          <Facts
-            rows={[
-              [t("processId"), g.pid],
-              [t("requestsNow"), g.active_requests],
-              [t("restarts"), g.restarts],
-              [t("lastError"), mask(g.last_error)],
-            ]}
-          />
-        </div>
-      ))}
-    </>
-  );
+export function listAddress(hash: string): Address {
+  const at = hash.indexOf("?");
+  const q = new URLSearchParams(at < 0 ? "" : hash.slice(at + 1));
+  const kind = q.get("kind") ?? "";
+  return {
+    query: q.get("q") ?? "",
+    group: isKindGroup(kind) ? kind : undefined,
+    slot: q.get("slot") || undefined,
+  };
 }
 
-function PackageDetail(props: { p: Package; status?: Status; onClose: () => void; onChanged: () => void }) {
-  const { api } = useKit();
-  const { p } = props;
-  const mask = usePrivacy().masker(useAccountLabels(props.status));
-  const power = useAction(props.onChanged);
-  const remove = useAction(() => {
-    props.onClose();
+export function listHash(a: Address): string {
+  const q = new URLSearchParams();
+  if (a.query) q.set("q", a.query);
+  if (a.group) q.set("kind", a.group);
+  if (a.slot) q.set("slot", a.slot);
+  const s = q.toString();
+  return s ? `#/extensions?${s}` : "#/extensions";
+}
+
+export const entryHref = (id: string) => `#/extensions/${id.split("/").map(encodeURIComponent).join("/")}`;
+
+function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
+  const { api, toasts } = useKit();
+  const e = props.entry;
+  const p = e.installed;
+  const done = (pkg: Package, mode: Mode) => {
     props.onChanged();
-  });
+    if (mode === "try") {
+      location.hash = entryHref(pkg.id);
+      return;
+    }
+    toasts?.show({
+      kind: "note",
+      tone: "good",
+      title: t(mode === "update" ? "updatedToast" : "installedToast", { name: e.title }),
+    });
+  };
+  const installer = useInstaller(done);
+  const newest = e.offer?.newest;
+  const registry = e.offer?.registry;
+  const start = (mode: Mode) => {
+    if (mode === "update") {
+      return installer.start({ mode, name: e.title, run: (consent) => api.updatePackage(e.id, consent) });
+    }
+    if (!registry) return;
+    return installer.start({
+      mode,
+      name: e.title,
+      run: (consent) =>
+        api.installFrom(
+          { kind: "registry", id: e.id, registry },
+          {
+            trial: mode === "try",
+            version: consent?.version ?? newest?.version,
+            ...(consent ? { consent } : {}),
+          },
+        ),
+    });
+  };
   return (
-    <Detail title={p.id} onClose={props.onClose}>
-      <Facts
-        rows={[
-          [t("state"), <StateBadge state={p.state} />],
-          [t("version"), <span class="mono">{p.version}</span>],
-          [t("installedFrom"), p.registry],
-          [t("installedAt"), when(p.installed_at)],
-          [t("checksum"), <span class="mono">{p.sha256.slice(0, 16)}</span>],
-          [t("whyStopped"), mask(p.error)],
-        ]}
-      />
-      <Copies id={p.id} status={props.status} />
-      <p class="muted">{t("trust")}</p>
-      {p.state !== "disabled" && (
-        <Slot
-          slot="extension.detail"
-          context={{ package: p.id }}
-          title={t("itsPieces")}
-          layout="stack"
-          suggest={false}
-        />
-      )}
-      {p.state !== "disabled" && <SettingsForm id={p.id} />}
-      <div class="ext-actions">
-        <div class="ext-action">
-          <div class="ext-action-line">
-            <Button
-              variant={p.enabled ? "quiet" : "primary"}
-              disabled={power.busy || remove.busy}
-              onClick={() => power.run(() => api.setEnabled(p.id, !p.enabled))}
-            >
-              {p.enabled ? t("turnOff") : t("turnOn")}
-            </Button>
-            {p.enabled && <span class="muted">{t("turnOffAbout")}</span>}
-          </div>
-          {power.error && <Notice tone="danger">{mask(power.error)}</Notice>}
-        </div>
-        <div class="ext-action">
-          <div class="ext-action-line">
-            <ConfirmButton
-              disabled={power.busy || remove.busy}
-              onConfirm={() => remove.run(() => api.removePackage(p.id))}
-            >
-              {t("remove")}
-            </ConfirmButton>
-            <span class="muted">{t("removeAbout")}</span>
-          </div>
-          {remove.error && <Notice tone="danger">{mask(remove.error)}</Notice>}
-        </div>
-      </div>
-    </Detail>
-  );
-}
-
-function Installed(props: {
-  packages: Loaded<{ packages: Package[] }>;
-  status: Loaded<Status>;
-  onChanged: () => void;
-}) {
-  const [selected, setSelected] = useState<string>();
-  return (
-    <SettingGroup title={t("installedHeading")} card={false}>
-      <Phases
-        load={props.packages}
-        loading={t("loading")}
-        failed={{ title: t("couldNotLoad") }}
-        isEmpty={(data) => data.packages.length === 0}
-        empty={
-          <StatePane kind="empty" title={t("noneYet")}>
-            {t("noneYetHelp")}
-          </StatePane>
-        }
-      >
-        {(data) => {
-          const chosen = data.packages.find((p) => p.id === selected);
-          return (
-            <MasterDetail
-              list={
-                <div class="setting-group-card" data-part="setting-card">
-                  <ul class="ext-rows">
-                    {data.packages.map((p) => (
-                      <li key={p.id}>
-                        <button
-                          type="button"
-                          class="ext-row"
-                          aria-current={p.id === selected ? "true" : undefined}
-                          onClick={() => setSelected(p.id)}
-                        >
-                          <ExtMark id={p.id} />
-                          <span class="ext-who">
-                            <span class="ext-name">{providerName(p.id)}</span>
-                            <span class="ext-id mono">{p.id}</span>
-                          </span>
-                          <span class="ext-version mono">{p.version}</span>
-                          <span class="ext-state">
-                            <StateBadge state={p.state} />
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              }
-              detail={
-                chosen && (
-                  <PackageDetail
-                    p={chosen}
-                    status={props.status.data}
-                    onClose={() => setSelected(undefined)}
-                    onChanged={props.onChanged}
-                  />
-                )
-              }
-            />
-          );
-        }}
-      </Phases>
-    </SettingGroup>
-  );
-}
-
-interface Offer {
-  id: string;
-  version: string;
-  registry: string;
-}
-
-function OfferRow(props: { o: Offer; onInstalled: () => void }) {
-  const { api } = useKit();
-  const { o } = props;
-  const install = useAction(props.onInstalled);
-  return (
-    <li class="ext-offer">
-      <div class="ext-row" data-static="">
-        <ExtMark id={o.id} />
-        <span class="ext-who">
-          <span class="ext-name">{providerName(o.id)}</span>
-          <span class="ext-id mono">{o.id}</span>
+    <li
+      class="ext-row"
+      data-part="ext-row"
+      data-package={e.id}
+      data-tier={e.trust.tier}
+      data-state={p ? p.state : "available"}
+    >
+      <a class="ext-row-main" href={entryHref(e.id)}>
+        <ExtMark entry={e} />
+        <span class="ext-row-text">
+          <span class="ext-row-title">
+            <span class="ext-row-name">{e.title}</span>
+            <span class="ext-row-by">{e.publisher}</span>
+          </span>
+          {e.summary && <span class="ext-row-summary">{e.summary}</span>}
         </span>
-        <span class="ext-version mono">{o.version}</span>
-        <span class="ext-state">
+      </a>
+      <span class="ext-row-meta">
+        <KindChips kinds={e.kinds} />
+        <TrustBadge trust={e.trust} />
+      </span>
+      <span class="ext-row-end">
+        {props.update && p?.update ? (
           <Button
-            variant="quiet"
-            disabled={install.busy}
-            label={`${t("install")} ${o.id}`}
-            onClick={() => install.run(() => api.install(o.id, o.registry))}
+            size="small"
+            busy={installer.busy}
+            disabled={installer.busy}
+            label={t("updateName", { name: e.title, version: p.update })}
+            onClick={() => start("update")}
           >
-            {install.busy ? t("installing") : t("install")}
+            {t("updateTo", { version: p.update })}
           </Button>
-        </span>
-      </div>
-      {install.error && <Notice tone="danger">{install.error}</Notice>}
+        ) : p ? (
+          <PackageState pkg={p} />
+        ) : newest ? (
+          <>
+            <Button
+              size="small"
+              variant="ghost"
+              busy={installer.busyMode === "try"}
+              disabled={installer.busy}
+              label={t("tryName", { name: e.title })}
+              onClick={() => start("try")}
+            >
+              {t("tryIt")}
+            </Button>
+            <Button
+              size="small"
+              busy={installer.busyMode === "install"}
+              disabled={installer.busy}
+              label={t("installName", { name: e.title })}
+              onClick={() => start("install")}
+            >
+              {t("install")}
+            </Button>
+          </>
+        ) : (
+          <span class="ext-row-note muted">{t("noneRunsHere")}</span>
+        )}
+      </span>
+      {installer.error && (
+        <p class="ext-row-error" role="alert">
+          {t("failed", { name: e.title, reason: installer.error })}
+        </p>
+      )}
+      {installer.dialog}
     </li>
   );
 }
 
-function offersOf(registries: Registry[], installed: Set<string>): Offer[] {
-  const offers: Offer[] = [];
-  for (const r of registries) {
-    for (const p of r.packages ?? []) {
-      const latest = p.releases[0];
-      if (latest && !installed.has(p.id))
-        offers.push({ id: p.id, version: latest.version, registry: r.name });
-    }
-  }
-  return offers;
-}
-
-function Available(props: {
-  registries: Loaded<{ registries: Registry[] }>;
-  installed: Set<string>;
-  onInstalled: () => void;
+function Group(props: {
+  id: string;
+  title: string;
+  entries: Entry[];
+  onChanged: () => void;
+  update?: boolean;
+  head?: preact.ComponentChildren;
 }) {
   return (
-    <SettingGroup title={t("availableHeading")} card={false}>
-      <Phases
-        load={props.registries}
-        loading={t("loadingList")}
-        failed={{ title: t("couldNotLoadList") }}
-        isEmpty={() => false}
-        empty={null}
-      >
-        {(data) => {
-          const offers = offersOf(data.registries, props.installed);
-          const broken = data.registries.filter((r) => r.error);
-          return (
-            <>
-              {broken.map((r) => (
-                <Notice key={r.name} tone="warn">
-                  {t("listFailed", { name: r.name, error: r.error ?? "" })}
-                </Notice>
-              ))}
-              {offers.length > 0 && (
-                <div class="setting-group-card" data-part="setting-card">
-                  <ul class="ext-rows">
-                    {offers.map((o) => (
-                      <OfferRow key={`${o.registry}:${o.id}`} o={o} onInstalled={props.onInstalled} />
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {offers.length === 0 && data.registries.length === 0 && (
-                <StatePane
-                  kind="empty"
-                  title={t("noList")}
-                  primary={{ label: t("openFile"), href: "#/config/source" }}
-                >
-                  {t("noListHelp")}
-                </StatePane>
-              )}
-              {offers.length === 0 && data.registries.length > 0 && broken.length === 0 && (
-                <p class="muted">{t("allInstalled")}</p>
-              )}
-            </>
-          );
-        }}
-      </Phases>
-    </SettingGroup>
+    <section class="ext-group" aria-labelledby={props.id} data-part="ext-group" data-group={props.id}>
+      <header class="ext-group-head">
+        <h2 id={props.id} class="ext-group-title">
+          {props.title}
+          <span class="ext-group-count">{props.entries.length}</span>
+        </h2>
+        {props.head}
+      </header>
+      <ul class="ext-rows">
+        {props.entries.map((e) => (
+          <Row key={e.id} entry={e} onChanged={props.onChanged} update={props.update} />
+        ))}
+      </ul>
+    </section>
   );
+}
+
+function UpdatesHead(props: { updates?: UpdatesReply; onChecked: () => void }) {
+  const { api } = useKit();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const at = props.updates?.checked_at;
+  const check = async () => {
+    setBusy(true);
+    setError(undefined);
+    const r = await api.checkUpdates();
+    setBusy(false);
+    if (r.status !== 200) setError(r.error?.message ?? String(r.status));
+    props.onChecked();
+  };
+  return (
+    <span class="ext-group-tools">
+      <span class="muted" data-part="ext-checked">
+        {at ? t("checked", { time: clockText(new Date(at).getTime(), Date.now()) }) : t("neverChecked")}
+      </span>
+      <Button size="small" variant="ghost" icon="refresh" busy={busy} disabled={busy} onClick={check}>
+        {busy ? t("checking") : t("checkNow")}
+      </Button>
+      {error && (
+        <span class="ext-row-error" role="alert">
+          {t("checkFailed", { reason: error })}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function Filters(props: { entries: Entry[]; filter: Address; onChange: (a: Address) => void }) {
+  const groups = presentGroups(props.entries);
+  const slots = presentSlots(props.entries);
+  const f = props.filter;
+  return (
+    <div class="ext-filters" data-part="ext-filters">
+      <label class="ext-find">
+        <Icon name="search" size={14} />
+        <span class="sr-only">{t("find")}</span>
+        <input
+          data-slot="input"
+          type="search"
+          placeholder={t("find")}
+          value={f.query}
+          onInput={(e) => props.onChange({ ...f, query: e.currentTarget.value })}
+        />
+      </label>
+      {groups.length > 1 && (
+        <fieldset class="ext-chips" data-part="ext-chips">
+          <legend class="sr-only">{t("kind")}</legend>
+          {[undefined, ...groups].map((g) => (
+            <label key={g ?? "all"} class="ext-chip" data-part="ext-chip">
+              <input
+                type="radio"
+                name="ext-kind"
+                class="sr-only"
+                checked={f.group === g}
+                onChange={() => props.onChange({ ...f, group: g })}
+              />
+              <span>{g ? groupLabel(g) : t("all")}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {(slots.length > 0 || f.slot) && (
+        <label class="ext-slot">
+          <span class="ext-slot-label">{t("showsOn")}</span>
+          <select
+            data-slot="select-trigger"
+            value={f.slot ?? ""}
+            onChange={(e) => props.onChange({ ...f, slot: e.currentTarget.value || undefined })}
+          >
+            <option value="">{t("anywhere")}</option>
+            {[...new Set([...(f.slot ? [f.slot] : []), ...slots])].map((s) => (
+              <option key={s} value={s}>
+                {slotLabel(s)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
+  );
+}
+
+function Facts(props: { entries: Entry[]; updates: number }) {
+  const installed = props.entries.filter((e) => e.installed);
+  const trial = installed.filter((e) => e.installed?.trial).length;
+  const more = props.entries.length - installed.length;
+  const parts = [
+    t("facts", { count: installed.length }),
+    trial > 0 ? t("factTrial", { count: trial }) : "",
+    props.updates > 0 ? t("factUpdates", { count: props.updates }) : "",
+    more > 0 ? t("factMore", { count: more }) : "",
+  ].filter(Boolean);
+  return (
+    <p class="ext-facts" data-part="ext-facts">
+      {parts.map((part, i) => (
+        <Fragment key={part}>
+          <span>{part}</span>
+          {i < parts.length - 1 && (
+            <>
+              <span class="sr-only">, </span>
+              <span aria-hidden="true"> · </span>
+            </>
+          )}
+        </Fragment>
+      ))}
+    </p>
+  );
+}
+
+type Round = {
+  packages: { packages: Package[] };
+  updates: UpdatesReply;
+};
+
+function useAddress(): [Address, (a: Address) => void] {
+  const [address, setAddress] = useState<Address>(() => listAddress(location.hash));
+  useEffect(() => {
+    const read = () => {
+      if (/^#\/?extensions(\?|$)/.test(location.hash)) setAddress(listAddress(location.hash));
+    };
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  const change = (a: Address) => {
+    setAddress(a);
+    history.replaceState(history.state, "", listHash(a));
+  };
+  return [address, change];
 }
 
 export function ExtensionsPage() {
   const { api, extensionsChanged } = useKit();
-  const packages = useLoad(api.packages);
-  const status = useLoad(api.status);
+  const { reads, run, again } = useRound<Round>(
+    { packages: api.packages, updates: api.updates },
+    POLL_MS,
+    false,
+  );
   const registries = useLoad(api.registries);
+  const status = useLoad(api.status);
+  const [address, setAddress] = useAddress();
+  const [adding, setAdding] = useState(false);
+  const starting = (reads.packages.data?.packages ?? []).some((p) => p.state === "starting");
+  const followed = useCoreEvents(["package.changed"], () => {
+    void again();
+  });
+  usePoll(run, POLL_MS, starting && !followed);
   const changed = () => {
-    packages.reload();
-    status.reload();
+    void again();
     registries.reload();
+    status.reload();
     extensionsChanged();
   };
-  const loading = packages.loading || status.loading || registries.loading;
-  const starting = (packages.data?.packages ?? []).some((p) => p.state === "starting");
-  const followed = useCoreEvents(["package.changed"], () => {
-    packages.reload();
-    status.reload();
-  });
-  usePoll(
-    () => {
-      packages.reload();
-      status.reload();
-    },
-    STARTING_POLL_MS,
-    starting && !followed,
+  const installed = reads.packages.data?.packages;
+  const lists: Registry[] = registries.data?.registries ?? [];
+  const entries = useMemo(() => catalog(lists, installed ?? []), [lists, installed]);
+  const filter: Filter = address;
+  const shown = entries.filter((e) => matches(e, filter));
+  const s = sections(shown);
+  const all = sections(entries);
+  const head = (
+    <PageHead
+      title={t("title")}
+      actions={
+        <Button icon="plus" onClick={() => setAdding(true)}>
+          {t("add")}
+        </Button>
+      }
+    />
   );
+  const addDialog = adding && (
+    <AddFromDialog
+      onClose={() => setAdding(false)}
+      onAdded={(id) => {
+        setAdding(false);
+        changed();
+        location.hash = entryHref(id);
+      }}
+    />
+  );
+
+  if (!installed) {
+    return (
+      <>
+        {head}
+        <div class="ext-page">
+          {reads.packages.phase === "failed" ? (
+            <StatePane
+              kind="failed"
+              title={t("couldNotLoad")}
+              details={reads.packages.error}
+              primary={{ label: t("tryAgain"), onClick: run }}
+            />
+          ) : (
+            <StatePane kind="loading" title={t("loading")} rows={4} />
+          )}
+        </div>
+        {addDialog}
+      </>
+    );
+  }
+
+  const broken = lists.filter((r) => r.error);
+  const filtered = address.query !== "" || address.group !== undefined || address.slot !== undefined;
+  const nothing = s.installed.length === 0 && s.available.length === 0;
   return (
     <>
-      <PageHead
-        title={t("title")}
-        actions={
-          <Button onClick={changed} disabled={loading}>
-            {t("refresh")}
-          </Button>
-        }
-      />
-      <SettingsColumn class="ext">
-        <p class="muted ext-intro">{t("intro")}</p>
+      {head}
+      <RoundNotice reads={[reads.packages, reads.updates]} unread={[]} ids={[]} onRetry={run} />
+      <div class="ext-page" data-part="ext-page">
         {status.data?.safe_mode && <Notice tone="warn">{t("safeMode")}</Notice>}
-        <Installed packages={packages} status={status} onChanged={changed} />
-        <Available
-          registries={registries}
-          installed={new Set((packages.data?.packages ?? []).map((p) => p.id))}
-          onInstalled={changed}
-        />
-      </SettingsColumn>
+        <div class="ext-top">
+          <Facts entries={entries} updates={all.updates.length} />
+          <Filters entries={entries} filter={address} onChange={setAddress} />
+        </div>
+        {broken.map((r) => (
+          <Notice key={r.name} tone="warn">
+            {t("listFailed", { name: r.name, error: r.error ?? "" })}
+          </Notice>
+        ))}
+        {nothing && filtered ? (
+          <Empty
+            question={address.query ? t("noMatch", { search: address.query }) : t("noMatchFilter")}
+            sentence=""
+            actions={
+              <Button onClick={() => setAddress({ query: "" })}>
+                {address.query ? t("clearSearch") : t("showAll")}
+              </Button>
+            }
+          />
+        ) : (
+          <div class="ext-groups">
+            {s.updates.length > 0 && (
+              <Group
+                id="ext-updates"
+                title={t("updates")}
+                entries={s.updates}
+                onChanged={changed}
+                update
+                head={<UpdatesHead updates={reads.updates.data} onChecked={() => void again()} />}
+              />
+            )}
+            {s.installed.length > 0 ? (
+              <Group
+                id="ext-installed"
+                title={t("installed")}
+                entries={s.installed}
+                onChanged={changed}
+                head={
+                  s.updates.length === 0 ? (
+                    <UpdatesHead updates={reads.updates.data} onChecked={() => void again()} />
+                  ) : undefined
+                }
+              />
+            ) : (
+              !filtered && <Empty question={t("noneInstalled")} sentence={t("noneInstalledLine")} />
+            )}
+            {s.available.length > 0 && (
+              <Group id="ext-available" title={t("available")} entries={s.available} onChanged={changed} />
+            )}
+            {!filtered && s.available.length === 0 && lists.length > 0 && broken.length < lists.length && (
+              <p class="muted ext-note">{t("nothingMore")}</p>
+            )}
+            {lists.length === 0 && registries.phase !== "loading" && (
+              <Empty
+                question={t("noLists")}
+                sentence={t("noListsLine")}
+                actions={
+                  <Button icon="plus" onClick={() => setAdding(true)}>
+                    {t("add")}
+                  </Button>
+                }
+              />
+            )}
+          </div>
+        )}
+        {lists.length > 0 && (
+          <p class="ext-lists muted" data-part="ext-lists">
+            {t("listsRead", { names: lists.map((r) => r.name).join(", ") })}
+          </p>
+        )}
+      </div>
+      {addDialog}
     </>
   );
 }
