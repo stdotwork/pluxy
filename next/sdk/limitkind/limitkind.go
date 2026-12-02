@@ -9,8 +9,8 @@ import (
 var shortWindowPhrases = []string{"per min", "perminute", "per_minute", "per second", "per_second"}
 
 var longWindowPhrases = []string{
-	"per day", "perday", "per_day", "daily", "per week", "perweek", "per_week", "weekly", "per month",
-	"permonth", "per_month", "monthly",
+	"per day", "perday", "per_day", "per week", "perweek", "per_week", "per month", "permonth", "per_month",
+	"daily limit", "daily quota", "weekly limit", "weekly quota", "monthly limit", "monthly quota",
 }
 
 var rateLimitPhrases = []string{
