@@ -154,3 +154,47 @@ func TestKeyManagementWithTheLocalKey(t *testing.T) {
 		t.Error("--json holds a key")
 	}
 }
+
+func TestNoLocalKeyForACoreOnAnotherComputer(t *testing.T) {
+	for _, listen := range []string{"attacker.example:8317", "198.51.100.1:8317", "[2001:db8::1]:8317"} {
+		path := hashedConfig(t, listen, "fake-management-key")
+		writeLocalKey(t, path, "fake-local-key")
+		for _, local := range []bool{false, true} {
+			got, err := findCore(where{configFlag: path, getenv: noEnv, local: local})
+			if err != nil || got.key != "" || got.keyFrom == fromLocal {
+				t.Errorf("listen %s (local %v): core's local key was taken for it: %+v %v", listen, local, got, err)
+				continue
+			}
+			miss := got.missingKey()
+			if miss == nil {
+				t.Errorf("listen %s (local %v): no key and nothing said", listen, local)
+				continue
+			}
+			mustContain(t, listen, miss.Error(), "only to a core on this computer", "--key", "PLUXY_MANAGEMENT_KEY")
+			if strings.Contains(miss.Error(), "fake-local-key") {
+				t.Errorf("listen %s: the message holds the local key: %q", listen, miss)
+			}
+		}
+		var out, errOut bytes.Buffer
+		if code := runCLI([]string{"status", "--config", path}, &out, &errOut, noEnv); code != exitNotFound || out.Len() != 0 {
+			t.Errorf("status with listen %s: %d %q %q", listen, code, out.String(), errOut.String())
+		}
+	}
+	for listen, url := range map[string]string{"localhost:8499": "http://localhost:8499", "0.0.0.0:8499": "http://127.0.0.1:8499", "[::1]:8499": "http://[::1]:8499", "[::]:8499": "http://127.0.0.1:8499"} {
+		path := hashedConfig(t, listen, "fake-management-key")
+		writeLocalKey(t, path, "fake-local-key")
+		if got, err := findCore(where{configFlag: path, getenv: noEnv}); err != nil || got.key != "fake-local-key" || got.url != url {
+			t.Errorf("listen %s: %+v %v, want core's local key for %s", listen, got, err, url)
+		}
+	}
+}
+
+func TestOversizedLocalKeyIsRefused(t *testing.T) {
+	path := hashedConfig(t, "127.0.0.1:8499", "fake-management-key")
+	writeLocalKey(t, path, strings.Repeat("k", 300))
+	got, err := findCore(where{configFlag: path, getenv: noEnv})
+	if err != nil || got.key != "" {
+		t.Fatalf("a 300-byte local key was used: %+v %v", got, err)
+	}
+	mustContain(t, "an oversized local key", got.missingKey().Error(), core.LocalKeyPath(path), "larger than 256 bytes", "--key")
+}

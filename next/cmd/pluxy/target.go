@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -104,30 +105,38 @@ func findCore(w where) (target, error) {
 		}
 		return t, core.ScrubConfigError(path, err)
 	}
+	localKey := false
 	switch {
 	case t.key != "":
 	case !server.IsKeyHash(cfg.ManagementKey):
 		t.key, t.keyFrom = cfg.ManagementKey, fromConfig
 	default:
 		t.hashed = true
-		if needURL || w.local || onThisMachine(t.url) {
-			t.useLocalKey(path)
+		localKey = true
+	}
+	if needURL {
+		_, port, err := net.SplitHostPort(cfg.Listen)
+		if err != nil {
+			return t, fmt.Errorf("config %s: listen %q: %w", path, cfg.Listen, err)
 		}
+		if port == "0" {
+			return t, fmt.Errorf("config %s listens on port 0, a port core picks at start: pass --url with the address core printed", path)
+		}
+		if t.url, err = server.LocalURL(cfg.Listen, cfg.TLS.Enable); err != nil {
+			return t, err
+		}
+		t.urlFrom = fromConfig
+	}
+	if localKey {
+		dial := t.url
+		if dial == "" {
+			dial, _ = server.LocalURL(cfg.Listen, cfg.TLS.Enable)
+		}
+		t.useLocalKey(path, dial)
 	}
 	if !needURL {
 		return t, nil
 	}
-	_, port, err := net.SplitHostPort(cfg.Listen)
-	if err != nil {
-		return t, fmt.Errorf("config %s: listen %q: %w", path, cfg.Listen, err)
-	}
-	if port == "0" {
-		return t, fmt.Errorf("config %s listens on port 0, a port core picks at start: pass --url with the address core printed", path)
-	}
-	if t.url, err = server.LocalURL(cfg.Listen, cfg.TLS.Enable); err != nil {
-		return t, err
-	}
-	t.urlFrom = fromConfig
 	if keyGiven && src == fromFolder && !server.KeyMatches(cfg.ManagementKey, t.key) {
 		return target{}, usageError{fmt.Sprintf("not sending the management key from %s to %s, the address in this folder's config.json, which is set up with a different key. "+
 			"To use that pluxy, leave out %s so pluxy uses that core's own key. To use another, add --url <its address>.", t.keyFrom, t.url, t.keyFrom)}
@@ -151,10 +160,24 @@ func findCore(w where) (target, error) {
 	return t, nil
 }
 
-func (t *target) useLocalKey(config string) {
+func (t *target) useLocalKey(config, dial string) {
+	if !onThisMachine(dial) {
+		t.noKey = fmt.Sprintf("no management key for the core at %s: the config %s keeps only a hash of the key, and pluxy sends core's local key only to a core on this computer, "+
+			"at a loopback address or localhost. Give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
+			cmp.Or(dial, "the address its listen names"), absPath(config))
+		return
+	}
 	path := core.LocalKeyPath(config)
 	key, err := readLocalKey(path)
-	if err != nil {
+	var refused refusedKeyFile
+	switch {
+	case errors.As(err, &refused):
+		t.noKey = fmt.Sprintf("no management key for the core of %s: its config keeps only a hash of the key, and core's local key, %s, is refused: %s. "+
+			"Core writes that file at each start, readable and writable by your user only: remove it and start core again (pluxy serve -config %s), "+
+			"or give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
+			absPath(config), path, refused.why, quoteArg(config))
+		return
+	case err != nil:
 		t.noKey = fmt.Sprintf("no management key for the core of %s: its config keeps only a hash of the key, and core's local key, %s, is not there (%v). "+
 			"Core is not running on this config, or has not started since this version of pluxy: start it (pluxy serve -config %s), "+
 			"or give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
@@ -179,10 +202,43 @@ func localKeyProblem(err error) string {
 	return err.Error()
 }
 
+const maxLocalKey = 256
+
+type refusedKeyFile struct{ why string }
+
+func (r refusedKeyFile) Error() string { return r.why }
+
 func readLocalKey(path string) (string, error) {
-	b, err := os.ReadFile(path)
+	link, err := os.Lstat(path)
+	switch {
+	case err != nil:
+		return "", err
+	case link.Mode()&fs.ModeSymlink != 0:
+		return "", refusedKeyFile{"it is a symbolic link"}
+	case !link.Mode().IsRegular():
+		return "", refusedKeyFile{"it is not a regular file"}
+	}
+	f, err := openNoFollow(path)
 	if err != nil {
 		return "", err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() || !os.SameFile(link, fi) {
+		return "", refusedKeyFile{"it was replaced while it was being read"}
+	}
+	if why := notPrivate(fi); why != "" {
+		return "", refusedKeyFile{why}
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxLocalKey+1))
+	if err != nil {
+		return "", err
+	}
+	if len(b) > maxLocalKey {
+		return "", refusedKeyFile{fmt.Sprintf("it is larger than %d bytes", maxLocalKey)}
 	}
 	key := strings.TrimSpace(string(b))
 	if key == "" {
