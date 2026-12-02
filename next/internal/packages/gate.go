@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/host"
@@ -138,7 +137,7 @@ func readArchiveManifest(path string) []byte {
 		if err != nil {
 			return nil
 		}
-		if h.Typeflag != tar.TypeReg || strings.TrimPrefix(h.Name, "./") != host.ManifestFile {
+		if name, _ := archiveEntryName(h.Name); h.Typeflag != tar.TypeReg || name != host.ManifestFile {
 			continue
 		}
 		if h.Size > maxGateManifest {

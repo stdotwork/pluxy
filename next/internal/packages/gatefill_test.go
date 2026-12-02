@@ -152,6 +152,60 @@ func TestUploadGateReadsOnlyTheTopLevelManifest(t *testing.T) {
 	stagingIsEmpty(t, root)
 }
 
+func TestGateAndUnpackerNameArchiveEntriesTheSameWay(t *testing.T) {
+	rest := []entry{{name: "bin/ext", body: "#!/bin/sh\n"}, {name: "ui/index.html", body: "<p>hi</p>"}}
+	aliases := []string{
+		"pluxy-extension.json", "./pluxy-extension.json", "././pluxy-extension.json", "./././pluxy-extension.json",
+		"sub/../pluxy-extension.json", "./sub/./../pluxy-extension.json",
+		"a//../pluxy-extension.json",
+	}
+	for _, alias := range aliases {
+		arc := archive(t, append([]entry{{name: alias, body: askingManifest()}}, rest...))
+
+		in, root := installer(t, "")
+		_, err := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc)})
+		if g := gateOf(t, err); g.ID != "test/ext" || g.Title != "Asking" || !slices.Equal(g.Permissions, []string{"config.read", "config.write", "notify", "usage.read"}) {
+			t.Errorf("%q: gate = %+v, want the facts of the manifest the unpacker installs", alias, g)
+		}
+		nothingInstalled(t, root)
+
+		s, err := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc), AllowUnverified: true})
+		if err != nil {
+			t.Errorf("%q: install: %v, want the unpacker to take what the gate described", alias, err)
+			continue
+		}
+		s.Discard()
+	}
+
+	for _, alias := range []string{"../pluxy-extension.json", "/pluxy-extension.json", "sub/../../pluxy-extension.json", "sub\\..\\pluxy-extension.json"} {
+		arc := archive(t, append([]entry{{name: alias, body: askingManifest()}}, rest...))
+		in, root := installer(t, "")
+		_, err := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc)})
+		if g := gateOf(t, err); g.ID != "" || g.Title != "" || len(g.Permissions) != 0 {
+			t.Errorf("%q: gate = %+v, want no facts from an entry that leaves the folder", alias, g)
+		}
+		_, err = in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc), AllowUnverified: true})
+		if !errors.Is(err, ErrRefused) {
+			t.Errorf("%q: install: %v, want the unpacker to refuse it", alias, err)
+		}
+		nothingInstalled(t, root)
+	}
+}
+
+func TestArchiveEntryNames(t *testing.T) {
+	cases := map[string]string{
+		"pluxy-extension.json": "pluxy-extension.json", "./pluxy-extension.json": "pluxy-extension.json", "././pluxy-extension.json": "pluxy-extension.json",
+		"pluxy-extension.json/": "pluxy-extension.json", "./pluxy-extension.json/": "pluxy-extension.json", "sub/../pluxy-extension.json": "pluxy-extension.json",
+		"bin//ext": "bin/ext", "./": ".", "": ".", ".": ".",
+		"../x": "", "/x": "", "sub/../../x": "", `a\\b`: "",
+	}
+	for raw, want := range cases {
+		if got, _ := archiveEntryName(raw); got != want {
+			t.Errorf("archiveEntryName(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestUploadGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {
 	huge := `{"manifest_version": 0, "id": "test/ext", "version": "1.0.0", "protocol": [0]}` + strings.Repeat(" ", maxGateManifest)
 	cases := map[string][]byte{
