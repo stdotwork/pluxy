@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -1070,6 +1071,7 @@ func hasError(raw json.RawMessage) bool { return len(raw) > 0 && string(raw) != 
 func upstreamErrorObject(raw json.RawMessage, fallback string) *llm.Error {
 	var e struct {
 		Message string `json:"message"`
+		Type    string `json:"type"`
 		Code    any    `json:"code"`
 	}
 	_ = json.Unmarshal(raw, &e)
@@ -1080,6 +1082,7 @@ func upstreamErrorObject(raw json.RawMessage, fallback string) *llm.Error {
 	if e.Code != nil {
 		out.ProviderCode = fmt.Sprint(e.Code)
 	}
+	streamerror.Classify(out, e.Type, out.ProviderCode)
 	return out
 }
 

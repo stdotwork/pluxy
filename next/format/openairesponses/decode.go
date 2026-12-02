@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -403,6 +404,7 @@ func failure(r response, raw []byte) *llm.Error {
 			e.Message = r.Error.Message
 		}
 		e.ProviderCode = r.Error.Code
+		streamerror.Classify(e, "", r.Error.Code)
 	}
 	return e
 }
@@ -555,6 +557,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		}
 		if ev.Code != nil {
 			e.ProviderCode = fmt.Sprint(ev.Code)
+			streamerror.Classify(e, "", e.ProviderCode)
 		}
 		return nil, e
 	}

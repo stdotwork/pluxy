@@ -216,7 +216,7 @@ func TestReplyErrors(t *testing.T) {
 		{"quota used up", [][]byte{devintest.End("resource_exhausted", "daily quota exhausted")}, llm.CodeQuota, llm.ScopeCredential, true},
 		{"rate limit", [][]byte{devintest.End("resource_exhausted", "slow down")}, llm.CodeRateLimit, llm.ScopeModel, true},
 		{"high demand", [][]byte{devintest.End("permission_denied", "model under high demand")}, llm.CodeRateLimit, llm.ScopeModel, true},
-		{"credits", [][]byte{devintest.End("failed_precondition", "out of credits")}, llm.CodeRateLimit, llm.ScopeModel, true},
+		{"credits", [][]byte{devintest.End("failed_precondition", "out of credits")}, llm.CodeQuota, llm.ScopeModel, true},
 		{"refused token", [][]byte{devintest.End("unauthenticated", "bad token")}, llm.CodeAuth, llm.ScopeCredential, true},
 		{"bad request", [][]byte{devintest.End("invalid_argument", "bad field")}, llm.CodeInvalidRequest, llm.ScopeRequest, false},
 		{"after output", [][]byte{devintest.Text("Hi"), devintest.End("resource_exhausted", "slow down")}, llm.CodeRateLimit, llm.ScopeModel, false},
@@ -224,8 +224,8 @@ func TestReplyErrors(t *testing.T) {
 		{"after usage", [][]byte{devintest.Frame(devintest.Bytes(nil, 7, devintest.Varint(nil, 3, 9))), devintest.End("resource_exhausted", "slow down")}, llm.CodeRateLimit, llm.ScopeModel, false},
 		{"after a signature", [][]byte{devintest.Frame(devintest.Bytes(nil, 10, []byte("sealed.v1."))), devintest.End("resource_exhausted", "slow down")}, llm.CodeRateLimit, llm.ScopeModel, false},
 		{"cancelled", [][]byte{devintest.End("canceled", "the call was cancelled")}, llm.CodeCancelled, llm.ScopeRequest, false},
-		{"generic quota", [][]byte{devintest.End("resource_exhausted", "model quota exhausted")}, llm.CodeRateLimit, llm.ScopeModel, true},
-		{"monthly ACU quota", [][]byte{devintest.End("failed_precondition", "monthly ACU quota exhausted")}, llm.CodeRateLimit, llm.ScopeModel, true},
+		{"generic quota", [][]byte{devintest.End("resource_exhausted", "model quota exhausted")}, llm.CodeQuota, llm.ScopeModel, true},
+		{"monthly ACU quota", [][]byte{devintest.End("failed_precondition", "monthly ACU quota exhausted")}, llm.CodeQuota, llm.ScopeModel, true},
 	} {
 		_, err := relayFrames(c.frames...)
 		var e *llm.Error
@@ -253,7 +253,7 @@ func TestStatusErrors(t *testing.T) {
 		t.Errorf("quota: %+v", e)
 	}
 	e = statusError(http.StatusTooManyRequests, "quota exhausted", nil, "")
-	if e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeModel {
+	if e.Code != llm.CodeQuota || e.Scope != llm.ScopeModel {
 		t.Errorf("quota with no period: %+v", e)
 	}
 	if e := trailerError([]byte(`{"error":{"code":"canceled","message":"x"}}`), nil); e.Status != 499 {

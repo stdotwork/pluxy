@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 )
 
 // StatusBody is what StatusError read from an upstream's error reply.
@@ -59,6 +60,28 @@ var accountClosedPhrases = []string{
 	"account_deactivated",
 }
 
+var modelRefusedPhrases = []string{
+	"access to this model",
+	"access to the model",
+	"access to model ",
+	"access to the requested model",
+	"not allowed to sample from this model",
+	"not allowed to use this model",
+}
+
+// RefusesModel reports whether a 403's message says the account may not use the requested model,
+// as against the account itself being refused. Such a refusal is scoped to the model: the account
+// keeps serving its other models.
+func RefusesModel(message string) bool {
+	m := strings.ToLower(message)
+	for _, p := range modelRefusedPhrases {
+		if strings.Contains(m, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // StatusError builds the error for a non-2xx reply of an upstream, from its status, headers and
 // body (already read, at most 1 MiB is meant). Each provider extension calls it instead of
 // classifying statuses itself.
@@ -72,11 +95,13 @@ var accountClosedPhrases = []string{
 //   - 3xx: upstream, endpoint, status 502 (a redirect is never followed);
 //   - an account closed, by one list of messages on a 400, 401 or 403, or by the code
 //     "account_deactivated" on any status: account_closed, credential, retryable;
-//   - 401: auth, credential, retryable; 403: permission, credential, retryable;
+//   - 401: auth, credential, retryable; a 403 whose message RefusesModel: permission, model,
+//     retryable; other 403 and 402: permission, credential, retryable;
 //   - 404: not_found, model; retryable when the code is "model_not_found" or the message names
 //     Options.Model;
 //   - 429: rate_limit, model (credential without Options.Model), retryable, and quota for the code
-//     "insufficient_quota"; RetryAfterMS from Retry-After;
+//     "insufficient_quota" or when limitkind.Of says the error's text names a used-up quota;
+//     RetryAfterMS from Retry-After;
 //   - 503 and 529: unavailable, endpoint, RetryAfterMS from Retry-After, retryable only with
 //     Options.RefusedOnOverload;
 //   - other 5xx: upstream, endpoint;
@@ -116,7 +141,9 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 		e.Code, e.Scope, e.Retryable = llm.CodeAccountClosed, llm.ScopeCredential, true
 	case status == http.StatusUnauthorized:
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case status == http.StatusForbidden:
+	case status == http.StatusForbidden && RefusesModel(e.Message):
+		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeModel, true
+	case status == http.StatusForbidden || status == http.StatusPaymentRequired:
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
 	case status == http.StatusNotFound:
 		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
@@ -128,6 +155,8 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 		}
 		if body.Status == "insufficient_quota" || body.Code == "insufficient_quota" || body.Type == "insufficient_quota" {
 			e.Code = llm.CodeQuota
+		} else if k := limitkind.Of(body.Code, body.Type, body.Status, body.Message, string(raw)); k != "" {
+			e.Code = k
 		}
 		e.RetryAfterMS = retryAfter
 	case status == http.StatusServiceUnavailable || status == 529:

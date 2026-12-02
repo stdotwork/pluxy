@@ -19,6 +19,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 )
 
 const (
@@ -659,7 +660,9 @@ func statusError(status int, msg string, raw []byte, retryAfterHeader string) *l
 	switch {
 	case status == http.StatusUnauthorized:
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case status == http.StatusForbidden:
+	case status == http.StatusForbidden && sdk.RefusesModel(e.Message):
+		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeModel, true
+	case status == http.StatusForbidden || status == http.StatusPaymentRequired:
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
 	case status == http.StatusNotFound:
 		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
@@ -670,6 +673,8 @@ func statusError(status int, msg string, raw []byte, retryAfterHeader string) *l
 		e.RetryAfterMS = sdk.RetryAfter(retryAfterHeader, time.Now())
 		if m := strings.ToLower(msg); strings.Contains(m, "quota") && strings.Contains(m, "exhausted") && containsAny(m, "daily", "weekly") {
 			e.Code, e.Scope = llm.CodeQuota, llm.ScopeCredential
+		} else if k := limitkind.Of(msg, string(raw)); k != "" {
+			e.Code = k
 		}
 	case status == http.StatusServiceUnavailable:
 		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint

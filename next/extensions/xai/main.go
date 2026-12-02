@@ -18,6 +18,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 )
 
 const (
@@ -358,7 +359,9 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
 	case s == http.StatusForbidden && badCredentials(lower):
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case s == http.StatusForbidden:
+	case s == http.StatusForbidden && sdk.RefusesModel(e.Message):
+		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeModel, true
+	case s == http.StatusForbidden || s == http.StatusPaymentRequired:
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
 	case s == http.StatusNotFound:
 		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
@@ -371,6 +374,9 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		if freeUsageUsedUp(lower) {
 			e.Code, e.RetryAfterMS = llm.CodeQuota, freeUsageCooldownMS
 			break
+		}
+		if k := limitkind.Of(e.ProviderCode, e.Message, string(raw)); k != "" {
+			e.Code = k
 		}
 		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
 	case s == http.StatusServiceUnavailable || s == 529:

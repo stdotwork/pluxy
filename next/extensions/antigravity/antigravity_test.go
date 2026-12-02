@@ -114,6 +114,8 @@ func TestRateLimitOrQuota(t *testing.T) {
 		{"long rate limit", `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Rate limited.","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"RATE_LIMIT_EXCEEDED"},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"600s"}]}}`, llm.CodeQuota, 600000, llm.ScopeModel},
 		{"wait in the message", `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Please retry after 42s."}}`, llm.CodeRateLimit, 42000, llm.ScopeModel},
 		{"no reason", `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Resource has been exhausted (e.g. check quota)."}}`, llm.CodeRateLimit, 0, llm.ScopeModel},
+		{"no reason, text names a per-day limit", `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Daily limit reached for this model."}}`, llm.CodeQuota, 0, llm.ScopeModel},
+		{"reason RATE_LIMIT_EXCEEDED beats the text", `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Daily limit reached for this model.","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"RATE_LIMIT_EXCEEDED"},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"2.5s"}]}}`, llm.CodeRateLimit, 2500, llm.ScopeModel},
 		{"credits used up", `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Insufficient credits.","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"INSUFFICIENT_G1_CREDITS_BALANCE"}]}}`, llm.CodeQuota, 0, llm.ScopeCredential},
 	} {
 		var g googleError
@@ -122,6 +124,16 @@ func TestRateLimitOrQuota(t *testing.T) {
 		if e.Code != c.code || e.RetryAfterMS != c.waitMS || !e.Retryable || e.Scope != c.scope {
 			t.Errorf("%s: %s after %dms (retryable %v, scope %s), want %s after %dms on the %s", c.name, e.Code, e.RetryAfterMS, e.Retryable, e.Scope, c.code, c.waitMS, c.scope)
 		}
+	}
+}
+
+func TestPaymentRequiredIsTheAccounts(t *testing.T) {
+	body := `{"error":{"code":402,"message":"Payment required","status":"FAILED_PRECONDITION"}}`
+	var g googleError
+	_ = json.Unmarshal([]byte(body), &g)
+	e := classify(http.StatusPaymentRequired, &g, []byte(body), "m", http.Header{})
+	if e.Code != llm.CodePermission || e.Scope != llm.ScopeCredential || !e.Retryable {
+		t.Errorf("402 = %+v, want a retryable permission error on the credential", e)
 	}
 }
 
