@@ -21,6 +21,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 )
 
 const (
@@ -622,7 +623,9 @@ func upstreamErrorFor(ctx context.Context, resp *http.Response, model string, re
 	case s == http.StatusBadRequest && (parsed.reason() == "API_KEY_INVALID" || strings.Contains(e.Message, "API key not valid")):
 		// Google answers a key it does not know with a 400, not a 401.
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case s == http.StatusForbidden:
+	case s == http.StatusForbidden && sdk.RefusesModel(e.Message):
+		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeModel, true
+	case s == http.StatusForbidden || s == http.StatusPaymentRequired:
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
 	case s == http.StatusNotFound:
 		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
@@ -640,6 +643,10 @@ func upstreamErrorFor(ctx context.Context, resp *http.Response, model string, re
 		}
 		if parsed.Error.Status == "RESOURCE_EXHAUSTED" && parsed.reason() == "QUOTA_EXHAUSTED" {
 			e.Code = llm.CodeQuota
+		} else if parsed.reason() == "" {
+			if k := limitkind.Of(parsed.Error.Status, parsed.Error.Message, string(raw)); k != "" {
+				e.Code = k
+			}
 		}
 		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), now)
 		if e.RetryAfterMS == 0 {

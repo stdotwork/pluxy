@@ -344,7 +344,9 @@ func classify(status int, parsed *googleError, raw []byte, model string, h http.
 		switch e.Code {
 		case llm.CodeNotFound:
 			e.Retryable = model != ""
-		case llm.CodeRateLimit:
+		case llm.CodeRateLimit, llm.CodeQuota:
+			textQuota := e.Code == llm.CodeQuota && parsed.reason() == ""
+			e.Code = llm.CodeRateLimit
 			// Cloud Code limits each model on its own; a used-up credit balance is the account's.
 			e.Scope = llm.ScopeModel
 			if parsed.reason() == "INSUFFICIENT_G1_CREDITS_BALANCE" {
@@ -353,7 +355,7 @@ func classify(status int, parsed *googleError, raw []byte, model string, h http.
 			if e.RetryAfterMS == 0 {
 				e.RetryAfterMS = parsed.retryDelay()
 			}
-			if quotaUsedUp(parsed, raw, e.RetryAfterMS) {
+			if textQuota || quotaUsedUp(parsed, raw, e.RetryAfterMS) {
 				e.Code = llm.CodeQuota
 			}
 		}

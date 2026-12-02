@@ -151,6 +151,16 @@ func TestStatusError(t *testing.T) {
 			want: want{code: llm.CodePermission, scope: llm.ScopeCredential, message: "not allowed", status: 403, retryable: true, raw: true},
 		},
 		{
+			name: "403 refusing every model", status: 403,
+			body: `{"error":{"message":"Your organization has no access to models"}}`,
+			want: want{code: llm.CodePermission, scope: llm.ScopeCredential, message: "Your organization has no access to models", status: 403, retryable: true, raw: true},
+		},
+		{
+			name: "403 refusing one model", status: 403,
+			body: `{"error":{"message":"Project proj_1 does not have access to model gpt-5-pro","type":"invalid_request_error","code":"model_not_found"}}`,
+			want: want{code: llm.CodePermission, scope: llm.ScopeModel, provider: "model_not_found", message: "Project proj_1 does not have access to model gpt-5-pro", status: 403, retryable: true, raw: true},
+		},
+		{
 			name: "404 names the model", status: 404,
 			body: `{"type":"error","error":{"type":"not_found_error","message":"model: claude-3-5-sonnet-20241022"}}`,
 			opts: StatusOptions{Model: "claude-3-5-sonnet-20241022"},
@@ -211,10 +221,44 @@ func TestStatusError(t *testing.T) {
 			want: want{code: llm.CodeInvalidRequest, scope: llm.ScopeRequest, provider: "invalid_request_error", message: "bad field", status: 422, raw: true},
 		},
 		{
+			name: "429 whose text says the quota is spent", status: 429,
+			body: `{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","type":"requests","code":null}}`,
+			opts: StatusOptions{Model: "m"},
+			want: want{code: llm.CodeQuota, scope: llm.ScopeModel, provider: "requests", message: "You exceeded your current quota, please check your plan and billing details.", status: 429, retryable: true, raw: true},
+		},
+		{
+			name: "429 whose text says tokens per minute", status: 429,
+			body: `{"error":{"message":"Rate limit reached for gpt-4o in organization org-1 on tokens per min (TPM): Limit 30000","type":"tokens","code":"rate_limit_exceeded"}}`,
+			opts: StatusOptions{Model: "m"},
+			want: want{code: llm.CodeRateLimit, scope: llm.ScopeModel, provider: "rate_limit_exceeded", message: "Rate limit reached for gpt-4o in organization org-1 on tokens per min (TPM): Limit 30000", status: 429, retryable: true, raw: true},
+		},
+		{
+			name: "429 whose text says neither keeps the rate limit", status: 429,
+			body: `{"error":{"message":"Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED"}}`,
+			opts: StatusOptions{Model: "m"},
+			want: want{code: llm.CodeRateLimit, scope: llm.ScopeModel, provider: "RESOURCE_EXHAUSTED", message: "Resource has been exhausted (e.g. check quota).", status: 429, retryable: true, raw: true},
+		},
+		{
+			name: "429 insufficient_quota code beats a rate limit sentence", status: 429,
+			body: `{"error":{"message":"Rate limit reached","code":"insufficient_quota"}}`,
+			opts: StatusOptions{Model: "m"},
+			want: want{code: llm.CodeQuota, scope: llm.ScopeModel, provider: "insufficient_quota", message: "Rate limit reached", status: 429, retryable: true, raw: true},
+		},
+		{
+			name: "402 is the account's", status: 402,
+			body: `{"error":{"message":"Payment required","type":"billing_error"}}`,
+			want: want{code: llm.CodePermission, scope: llm.ScopeCredential, provider: "billing_error", message: "Payment required", status: 402, retryable: true, raw: true},
+		},
+		{
+			name: "400 that mentions billing is the request's", status: 400,
+			body: `{"error":{"message":"Invalid billing address","type":"invalid_request_error"}}`,
+			want: want{code: llm.CodeInvalidRequest, scope: llm.ScopeRequest, provider: "invalid_request_error", message: "Invalid billing address", status: 400, raw: true},
+		},
+		{
 			name: "message from the options", status: 429, header: retryAfter("20"),
 			body: `{"code":"resource_exhausted"}`,
 			opts: StatusOptions{Model: "m", Message: "daily quota exhausted"},
-			want: want{code: llm.CodeRateLimit, scope: llm.ScopeModel, provider: "resource_exhausted", message: "daily quota exhausted", status: 429, retryable: true, retryAfterMS: 20000, raw: true},
+			want: want{code: llm.CodeQuota, scope: llm.ScopeModel, provider: "resource_exhausted", message: "daily quota exhausted", status: 429, retryable: true, retryAfterMS: 20000, raw: true},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

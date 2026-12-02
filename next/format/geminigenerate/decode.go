@@ -11,6 +11,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 )
 
 const maxErrorRaw = 1 << 20
@@ -133,12 +134,32 @@ func errorOf(raw json.RawMessage, body []byte) *llm.Error {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
 		Status  string `json:"status"`
+		Details []struct {
+			Reason string `json:"reason"`
+		} `json:"details"`
 	}
 	_ = json.Unmarshal(raw, &g)
 	e := &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: g.Message, Status: g.Code, ProviderCode: g.Status,
 		Raw: llm.RawJSON(body)}
 	if m, ok := googleStatus[g.Status]; ok {
 		e.Code, e.Scope = m.code, m.scope
+	}
+	if g.Status == "RESOURCE_EXHAUSTED" {
+		reason := ""
+		for _, d := range g.Details {
+			if d.Reason != "" {
+				reason = d.Reason
+				break
+			}
+		}
+		switch reason {
+		case "QUOTA_EXHAUSTED":
+			e.Code = llm.CodeQuota
+		case "":
+			if k := limitkind.Of(g.Status, g.Message, string(raw)); k != "" {
+				e.Code = k
+			}
+		}
 	}
 	if e.Message == "" {
 		e.Message = "upstream reported an error"
