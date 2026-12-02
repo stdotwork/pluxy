@@ -461,7 +461,7 @@ func TestAListenersFeedOutlivesAManagementKeyChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(c.opts.ConfigPath, []byte(strings.Replace(string(b), "mgmt-key", "mgmt-key-2", 1)), 0o600); err != nil {
+	if err := os.WriteFile(c.opts.ConfigPath, withManagementKey(t, b, "mgmt-key-2"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Reload("test"); err != nil {

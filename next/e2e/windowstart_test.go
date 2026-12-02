@@ -392,6 +392,7 @@ func TestACPAConfigsLamplighterMovesIntoTheBundledCacheKeeperAndTheFileStays(t *
 			t.Fatal(err)
 		}
 	}
+	written = onlyTheKeyHashed(t, written, cfgPath)
 	fileStays := func(when string) {
 		t.Helper()
 		if b, err := os.ReadFile(cfgPath); err != nil || !bytes.Equal(b, written) {
@@ -426,4 +427,26 @@ func TestACPAConfigsLamplighterMovesIntoTheBundledCacheKeeperAndTheFileStays(t *
 	want["hold_seconds"] = "20"
 	checkKeeperSettings(t, base, want, lampChoices)
 	fileStays("after the restart")
+}
+
+func onlyTheKeyHashed(t *testing.T, written []byte, path string) []byte {
+	t.Helper()
+	now, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, is := strings.Split(string(written), "\n"), strings.Split(string(now), "\n")
+	if len(was) != len(is) {
+		t.Fatalf("at start, core changed config.yaml beyond the management key:\n%s", now)
+	}
+	for i := range was {
+		if was[i] == is[i] {
+			continue
+		}
+		key, hash, ok := strings.Cut(is[i], "secret-key: ")
+		if !ok || !strings.HasPrefix(was[i], key+"secret-key: ") || !strings.HasPrefix(strings.Trim(hash, `"`), "$2a$10$") {
+			t.Fatalf("at start, core changed config.yaml beyond the management key: %q became %q", was[i], is[i])
+		}
+	}
+	return now
 }

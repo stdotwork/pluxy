@@ -607,9 +607,7 @@ test("in the app, Replace key asks nothing on the page, says the app showed the 
   await press(buttonIn(root, "Replace key"));
   expect(hasButton(root, "Yes, replace key")).toBe(false);
   expect(w.calls.filter((c) => c.path === "/management-key/rotate")).toHaveLength(1);
-  expect(root.textContent).toContain(
-    "Replaced. The app uses the new key and showed it once in its own window.",
-  );
+  expect(root.textContent).toContain("Replaced. The app showed the new key once in its own window.");
   expect(withPart(root, "key-value")).toHaveLength(0);
 });
 
@@ -619,7 +617,7 @@ test("no answer to Replace key says what to do, and the button stays off", async
   await press(buttonIn(root, "Replace key"));
   await press(buttonIn(root, "Yes, replace key"));
   expect(root.textContent).toContain(
-    "pluxy did not answer, so the key may have been replaced. Sign in again with the old key. If it is refused, run pluxy key management --show-key on the computer pluxy runs on to see the new one.",
+    "pluxy did not answer, so the key may have been replaced. Sign in again with the old key. If it is refused, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new key and shows it once.",
   );
   expect((buttonIn(root, "Replace key") as FakeNode).disabled).toBe(true);
 });
@@ -663,7 +661,7 @@ test("a host that cannot replace the key says how to do it instead", async () =>
   const r = row(root, "Management key");
   expect((all(r, "fieldset")[0] as FakeNode).disabled).toBe(true);
   expect(r.textContent).toContain(
-    "Replace it with pluxy key rotate-management on the computer pluxy runs on.",
+    "Replace it with pluxy key rotate-management --show-key on the computer pluxy runs on.",
   );
 });
 

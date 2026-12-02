@@ -15,9 +15,9 @@ const t = strings("configKeys", {
   unavailable: "Replace it with {command} on the computer pluxy runs on.",
   newManagement: "New management key",
   newManagementNote: "This browser already uses it. Copy it now: it is not shown again.",
-  replacedApart: "Replaced. The app uses the new key and showed it once in its own window.",
+  replacedApart: "Replaced. The app showed the new key once in its own window.",
   noAnswer:
-    "pluxy did not answer, so the key may have been replaced. Sign in again with the old key. If it is refused, run {command} on the computer pluxy runs on to see the new one.",
+    "pluxy did not answer, so the key may have been replaced. Sign in again with the old key. If it is refused, run {command} on the computer pluxy runs on: it makes a new key and shows it once.",
   once: "Copy this key now. pluxy hides it once you close this notice or leave the tab.",
   copy: "Copy",
   copied: "Copied",
@@ -25,8 +25,7 @@ const t = strings("configKeys", {
   copyFailed: "Could not copy. Select the key and copy it manually.",
 });
 
-const SHOW_KEY = "pluxy key management --show-key";
-const ROTATE_KEY = "pluxy key rotate-management";
+const ROTATE_KEY = "pluxy key rotate-management --show-key";
 
 export type Replaced =
   | { kind: "key"; id: number; value: string; seen: boolean }
@@ -198,7 +197,7 @@ export function ManagementKey(props: { state: ReplaceKey; configKey?: string; di
         {o?.kind === "apart" && o.warning && <Notice tone="warn">{p.text(o.warning)}</Notice>}
         {o?.kind === "noAnswer" && (
           <Notice tone="warn">
-            {rich(t("noAnswer", { command: "{command}" }), { command: command(SHOW_KEY) })}
+            {rich(t("noAnswer", { command: "{command}" }), { command: command(ROTATE_KEY) })}
           </Notice>
         )}
         {o?.kind === "failed" && <Notice tone="danger">{p.text(o.error)}</Notice>}

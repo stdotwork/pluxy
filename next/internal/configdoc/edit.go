@@ -168,7 +168,33 @@ func (d *Doc) SetClientKeyLabel(id, label string) error {
 }
 
 func (d *Doc) SetManagementKey(key string) error {
-	return d.Set(String(key), d.place("management_key", "management.secret-key", "remote-management.secret-key")...)
+	path := d.place("management_key", "management.secret-key", "remote-management.secret-key")
+	if b, ok := d.replaceString(d.Get(path...), key); ok {
+		if written, err := Parse(b, d.YAML); err == nil {
+			if n := written.Get(path...); n != nil && n.Kind == yaml.ScalarNode && n.Value == key {
+				*d = *written
+				return nil
+			}
+		}
+	}
+	return d.Set(String(key), path...)
+}
+
+func (d *Doc) replaceString(n *yaml.Node, value string) ([]byte, bool) {
+	if d.edited || n == nil || n.Kind != yaml.ScalarNode {
+		return nil, false
+	}
+	text := jsonString(value)
+	switch {
+	case !d.YAML || n.Style == yaml.DoubleQuotedStyle:
+	case n.Style == yaml.SingleQuotedStyle && !strings.Contains(value, "'"):
+		text = "'" + value + "'"
+	case n.Style == 0 && plain(value):
+		text = value
+	case n.Style != 0 && n.Style != yaml.SingleQuotedStyle:
+		return nil, false
+	}
+	return d.replace(map[*yaml.Node]string{n: text})
 }
 
 var strategies = map[string]string{

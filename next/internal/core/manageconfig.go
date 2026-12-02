@@ -48,7 +48,15 @@ func (c *Core) WriteConfig(why string, edit func(cur []byte) ([]byte, error)) er
 
 // On Windows, a mode sets only the read-only attribute. A temporary file made the usual way would
 // take its folder's list, which may let in users the config's own list keeps out.
-func writeFileAtomic(path string, b []byte) (err error) {
+func writeFileAtomic(path string, b []byte) error {
+	return writeFileAtomicIf(path, b, nil)
+}
+
+var beforeConfigRename = func() {}
+
+var errFileChanged = errors.New("the file changed while it was being written")
+
+func writeFileAtomicIf(path string, b []byte, unchanged func() bool) (err error) {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
@@ -88,6 +96,10 @@ func writeFileAtomic(path string, b []byte) (err error) {
 	}
 	if err != nil {
 		return err
+	}
+	beforeConfigRename()
+	if unchanged != nil && !unchanged() {
+		return errFileChanged
 	}
 	if err = root.Rename(tmp, name); err != nil {
 		return err
@@ -132,7 +144,13 @@ func (c *Core) scrub(msg string, docs ...[]byte) string {
 		}
 	}
 	if cur := c.cur.Load(); cur != nil {
-		secrets = append(append(secrets, cur.Config.ManagementKey), cur.Config.ClientKeys...)
+		secrets = append(secrets, cur.Config.ClientKeys...)
+		if !server.IsKeyHash(cur.Config.ManagementKey) {
+			secrets = append(secrets, cur.Config.ManagementKey)
+		}
+	}
+	if c.localKey != "" {
+		secrets = append(secrets, c.localKey)
 	}
 	return c.redactor.Scrub(msg, secrets)
 }
@@ -413,6 +431,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			return
 		}
 		var current, written []byte
+		var newKey *hashedKey
 		err := c.WriteConfig("management API: config document", func(cur []byte) ([]byte, error) {
 			current = cur
 			if req.BaseHash != "" && req.BaseHash != fileHash(cur) {
@@ -423,11 +442,18 @@ func (c *Core) handleConfig(m *server.Management) {
 				return nil, &editError{http.StatusConflict, "conflict", err.Error()}
 			}
 			written = b
-			return b, err
+			if err != nil {
+				return b, err
+			}
+			b, newKey = c.withKeyHashed(b)
+			return b, nil
 		})
 		if err != nil {
 			c.writeChangeError(w, err, current, written)
 			return
+		}
+		if newKey != nil {
+			c.keys.Remember(newKey.hash, newKey.key)
 		}
 		v, err := c.configView()
 		if err != nil {
@@ -554,11 +580,15 @@ func (c *Core) handleConfig(m *server.Management) {
 
 	m.Handle("POST /management-key/rotate", func(w http.ResponseWriter, r *http.Request) {
 		key := newKey()
-		err := c.WriteConfig("management API: management key rotated", c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(key) }))
+		hash, err := hashKey(key)
+		if err == nil {
+			err = c.WriteConfig("management API: management key rotated", c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(hash) }))
+		}
 		if err != nil {
 			c.writeChangeError(w, err)
 			return
 		}
+		c.keys.Remember(hash, key)
 		manage.WriteJSON(w, http.StatusOK, map[string]any{"value": key})
 	})
 
@@ -581,13 +611,13 @@ func (c *Core) handleConfig(m *server.Management) {
 		if !readStrictJSON(w, r, &req) {
 			return
 		}
-		set := c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(req.Value) })
+		var hash string
 		err := func() error {
 			c.staged.lock()
 			defer c.staged.mu.Unlock()
 			err := c.WriteConfig("management API: management key changed", func(cur []byte) ([]byte, error) {
 				switch {
-				case sameSecret(req.Value, c.Config().ManagementKey):
+				case c.keys.Matches(c.Config().ManagementKey, req.Value):
 					return nil, errKeyInUse
 				case !c.staged.holds(req.Value, c.keyNow()):
 					return nil, &editError{http.StatusConflict, "conflict", "this is not the staged management key: none was staged, a later stage replaced it, it is more than 10 minutes old, or pluxy restarted since. Nothing changed"}
@@ -595,10 +625,15 @@ func (c *Core) handleConfig(m *server.Management) {
 				if c.staged.checked != nil {
 					c.staged.checked()
 				}
-				return set(cur)
+				var err error
+				if hash, err = hashKey(req.Value); err != nil {
+					return nil, err
+				}
+				return c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(hash) })(cur)
 			})
 			if err == nil {
 				c.staged.drop(req.Value)
+				c.keys.Remember(hash, req.Value)
 			}
 			return err
 		}()

@@ -240,8 +240,8 @@ async function managementStatus(base: string, key: string, ca?: string): Promise
   return r.status;
 }
 
-function managementKey(config: string): string {
-  return JSON.parse(readFileSync(config, "utf8")).management_key;
+function lastRotatedKey(root: string): string {
+  return readFileSync(join(root, "rotated-keys"), "utf8").trim().split("\n").at(-1) ?? "";
 }
 
 interface Release {
@@ -300,6 +300,8 @@ async function runApp(
   const problems: string[] = [];
   let feed: Feed | undefined;
   let offlineWatch: ReturnType<typeof setInterval> | undefined;
+  let localKeyWatch: ReturnType<typeof setInterval> | undefined;
+  const localKeys = new Set<string>();
   const check = (ok: unknown, what: string) => {
     if (!ok) problems.push(what);
   };
@@ -356,6 +358,13 @@ async function runApp(
         feed.stop();
         writeFileSync(`${offline}-done`, "");
       }
+    }, 100);
+    const localKeyFile = join(dirs.data, artifact.identifier, "core", "state", "local-management-key");
+    localKeyWatch = setInterval(() => {
+      try {
+        const k = readFileSync(localKeyFile, "utf8").trim();
+        if (k) localKeys.add(k);
+      } catch {}
     }, 100);
     const device =
       mode === "managed" &&
@@ -1154,7 +1163,10 @@ async function runApp(
       const cfg = JSON.parse(
         readFileSync(join(dirs.data, artifact.identifier, "core", "config.json"), "utf8"),
       );
-      const coreKeys = [cfg.management_key, ...(cfg.client_keys ?? [])].filter((k) => typeof k === "string");
+      const coreKeys = [cfg.management_key, ...(cfg.client_keys ?? []), ...localKeys].filter(
+        (k) => typeof k === "string",
+      );
+      check(localKeys.size > 0, "core's local key was never seen while the app ran");
       check(
         coreKeys.length > 1 && !output.some((line) => coreKeys.some((k) => line.includes(k))),
         "a key of the app's core appeared on stdout/stderr",
@@ -1548,6 +1560,7 @@ async function runApp(
     );
   } finally {
     clearInterval(offlineWatch);
+    clearInterval(localKeyWatch);
     feed?.stop();
     if (spawnCheck) cleanKnown(join(root, "spawn"));
     if (launcherCheck) cleanKnown(join(root, "launcher"));
@@ -2684,23 +2697,40 @@ async function main(): Promise<number> {
           `package main
 
 import (
+\t"crypto/rand"
 \t"fmt"
 \t"net"
 \t"net/http"
 \t"os"
+\t"path/filepath"
 \t"strconv"
 \t"time"
 )
 
 func main() {
-\tfd := -1
+\tfd, config := -1, ""
 \tfor i, a := range os.Args {
-\t\tif a == "-listen-fd" && i+1 < len(os.Args) {
+\t\tif i+1 == len(os.Args) {
+\t\t\tbreak
+\t\t}
+\t\tswitch a {
+\t\tcase "-listen-fd":
 \t\t\tfd, _ = strconv.Atoi(os.Args[i+1])
+\t\tcase "-config":
+\t\t\tconfig = os.Args[i+1]
 \t\t}
 \t}
 \tln, err := net.FileListener(os.NewFile(uintptr(fd), "listen-fd"))
 \tif err != nil {
+\t\tfmt.Fprintln(os.Stderr, "stand-in:", err)
+\t\tos.Exit(2)
+\t}
+\tstate := filepath.Join(filepath.Dir(config), "state")
+\tif err := os.MkdirAll(state, 0o700); err != nil {
+\t\tfmt.Fprintln(os.Stderr, "stand-in:", err)
+\t\tos.Exit(2)
+\t}
+\tif err := os.WriteFile(filepath.Join(state, "local-management-key"), []byte(rand.Text()+"\\n"), 0o600); err != nil {
 \t\tfmt.Fprintln(os.Stderr, "stand-in:", err)
 \t\tos.Exit(2)
 \t}
@@ -2821,7 +2851,7 @@ func main() {
               restart: true,
             })),
           );
-        const current = { ...conn, key: managementKey(c.config) };
+        const current = { ...conn, key: lastRotatedKey(kept) };
         p.push(...(await runApp(mode, dev(mode), updaterKey, current, c.base, true)));
         if ((await managementStatus(c.base, current.key, c.ca)) !== 200)
           p.push("the core stopped when the app quit");
@@ -2858,8 +2888,7 @@ func main() {
               coreConfig: c.config,
             },
           );
-          if ((await managementStatus(c.base, managementKey(c.config))) !== 200)
-            p.push("the core stopped when the app quit");
+          if ((await managementStatus(c.base, "")) !== 401) p.push("the core stopped when the app quit");
           problems.push(...p.map((x) => `packaged: ${x}`));
         } finally {
           c.proc.stdin?.end();

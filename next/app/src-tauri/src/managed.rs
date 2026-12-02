@@ -373,16 +373,109 @@ fn bind(addr: SocketAddr) -> Result<TcpListener, String> {
     }
 }
 
-pub fn management_key(path: &Path) -> Result<String, String> {
-    let text = fs::read(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
-    let cfg: Value = serde_json::from_slice(&text)
-        .map_err(|e| format!("{} is not JSON: {e}", path.display()))?;
-    match cfg.get("management_key").and_then(Value::as_str) {
-        Some(k) if !k.is_empty() => Ok(k.to_string()),
-        _ => Err(format!(
-            "{} sets no management_key, so the app cannot manage this core",
-            path.display()
-        )),
+pub fn local_key_path(config: &Path) -> PathBuf {
+    config.with_file_name("state").join("local-management-key")
+}
+
+pub(crate) fn is_key_hash(stored: &str) -> bool {
+    stored.starts_with("$2")
+}
+
+fn read_local_key(path: &Path) -> Result<String, String> {
+    let text = fs::read_to_string(path).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => "there is no such file".to_string(),
+        _ => e.to_string(),
+    })?;
+    match text.trim() {
+        "" => Err("the file is empty".into()),
+        key => Ok(key.to_string()),
+    }
+}
+
+#[derive(Clone)]
+pub struct ManagementKey {
+    current: Arc<Mutex<String>>,
+    local_file: Option<PathBuf>,
+}
+
+impl ManagementKey {
+    pub fn given(key: String) -> ManagementKey {
+        ManagementKey {
+            current: Arc::new(Mutex::new(key)),
+            local_file: None,
+        }
+    }
+
+    pub fn of_core(config: &Path) -> Result<ManagementKey, String> {
+        let text = fs::read(config).map_err(|e| format!("reading {}: {e}", config.display()))?;
+        let cfg: Value = serde_json::from_slice(&text)
+            .map_err(|e| format!("{} is not JSON: {e}", config.display()))?;
+        let stored = match cfg.get("management_key").and_then(Value::as_str) {
+            Some(k) if !k.is_empty() => k,
+            _ => {
+                return Err(format!(
+                    "{} sets no management_key, so the app cannot manage this core",
+                    config.display()
+                ))
+            }
+        };
+        if !is_key_hash(stored) {
+            return Ok(ManagementKey::given(stored.to_string()));
+        }
+        let path = local_key_path(config);
+        let key = read_local_key(&path).map_err(|why| {
+            format!(
+                "core did not write its local key to {} ({why}), and {} keeps only a hash of the management key, so the app cannot manage this core",
+                path.display(),
+                config.display()
+            )
+        })?;
+        Ok(ManagementKey {
+            current: Arc::new(Mutex::new(key)),
+            local_file: Some(path),
+        })
+    }
+
+    pub fn current(&self) -> String {
+        self.current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn is_local(&self) -> bool {
+        self.local_file.is_some()
+    }
+
+    fn reread(&self, refused: &str) -> Option<String> {
+        let fresh = read_local_key(self.local_file.as_deref()?).ok()?;
+        if fresh == refused {
+            return None;
+        }
+        *self.current.lock().unwrap_or_else(|e| e.into_inner()) = fresh.clone();
+        Some(fresh)
+    }
+
+    pub fn send<T>(&self, call: impl Fn(&str) -> T, refused: impl Fn(&T) -> bool) -> T {
+        let key = self.current();
+        let first = call(&key);
+        if !refused(&first) {
+            return first;
+        }
+        match self.reread(&key) {
+            Some(fresh) => call(&fresh),
+            None => first,
+        }
+    }
+}
+
+impl PartialEq for ManagementKey {
+    fn eq(&self, other: &ManagementKey) -> bool {
+        match (self.is_local(), other.is_local()) {
+            (false, false) => self.current() == other.current(),
+            (true, true) => Arc::ptr_eq(&self.current, &other.current),
+            _ => false,
+        }
     }
 }
 
@@ -419,7 +512,6 @@ pub struct ManagedCore {
     child: Arc<Mutex<Child>>,
     pid: u32,
     base: String,
-    key: String,
     tail: Arc<Mutex<VecDeque<String>>>,
     status: Arc<Mutex<Option<ExitStatus>>>,
     gone: Gone,
@@ -434,7 +526,6 @@ impl ManagedCore {
         on_exit: Option<OnExit>,
     ) -> Result<ManagedCore, String> {
         let cfg = prepare_config(dir, |path| init_config(&program, name, path))?;
-        let key = management_key(&cfg)?;
         #[cfg(unix)]
         let hold: Option<Hold> = Some(Arc::new(bind(listen_addr(&cfg)?)?));
         #[cfg(not(unix))]
@@ -535,7 +626,6 @@ impl ManagedCore {
             child,
             pid,
             base: String::new(),
-            key,
             tail,
             status,
             gone,
@@ -591,10 +681,6 @@ impl ManagedCore {
 
     pub fn base(&self) -> &str {
         &self.base
-    }
-
-    pub fn key(&self) -> &str {
-        &self.key
     }
 
     pub fn pid(&self) -> u32 {
@@ -1149,7 +1235,10 @@ mod tests {
         let program = File::open(&core).unwrap();
         let init = |path: &Path| init_config(&program, Path::new("pluxy"), path);
         let path = prepare_config(&dir.join("core"), init).unwrap();
-        assert_eq!(management_key(&path).unwrap(), "from-init");
+        assert_eq!(
+            ManagementKey::of_core(&path).unwrap().current(),
+            "from-init"
+        );
         assert_eq!(
             fs::read_to_string(&args).unwrap(),
             format!("init -port 0 -config {}\n", path.display())
@@ -1160,11 +1249,12 @@ mod tests {
         )
         .unwrap();
         prepare_config(&dir.join("core"), init).unwrap();
-        assert_eq!(management_key(&path).unwrap(), "mine");
+        assert_eq!(ManagementKey::of_core(&path).unwrap().current(), "mine");
         assert_eq!(fs::read_to_string(&args).unwrap().lines().count(), 1);
         fs::write(&path, br#"{"listen":"127.0.0.1:1"}"#).unwrap();
-        assert!(management_key(&path)
-            .unwrap_err()
+        assert!(ManagementKey::of_core(&path)
+            .err()
+            .unwrap()
             .contains("no management_key"));
         let other = temp("config-fails");
         let failing = script(&other, "echo 'pluxy: cannot write there' >&2\nexit 1");
@@ -1176,6 +1266,169 @@ mod tests {
         assert_eq!(err, "pluxy: cannot write there");
         fs::remove_dir_all(dir).unwrap();
         fs::remove_dir_all(other).unwrap();
+    }
+
+    fn hashed_config(dir: &Path) -> PathBuf {
+        let config = dir.join("config.json");
+        let cfg = serde_json::json!({
+            "listen": "127.0.0.1:1",
+            "management_key": format!("$2a$10${}", "x".repeat(53)),
+        });
+        fs::write(&config, cfg.to_string()).unwrap();
+        config
+    }
+
+    fn write_local_key(config: &Path, key: &str) {
+        let path = local_key_path(config);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, format!("{key}\n")).unwrap();
+    }
+
+    #[test]
+    fn a_clear_key_in_the_config_is_sent_while_it_stays_clear() {
+        let dir = temp("clear-key");
+        let config = dir.join("config.json");
+        fs::write(
+            &config,
+            br#"{"listen":"127.0.0.1:1","management_key":"still-clear"}"#,
+        )
+        .unwrap();
+        write_local_key(&config, "from-core");
+        let key = ManagementKey::of_core(&config).unwrap();
+        assert_eq!(key.current(), "still-clear");
+        assert!(!key.is_local());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_hashed_config_sends_the_local_key_core_wrote() {
+        let dir = temp("local-key");
+        let config = hashed_config(&dir);
+        assert_eq!(
+            local_key_path(&config),
+            dir.join("state").join("local-management-key")
+        );
+        write_local_key(&config, "from-core");
+        let key = ManagementKey::of_core(&config).unwrap();
+        assert_eq!(key.current(), "from-core");
+        assert!(key.is_local());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_bcrypt_lookalike_is_never_sent_as_the_key() {
+        let dir = temp("lookalike");
+        let config = dir.join("config.json");
+        write_local_key(&config, "from-core");
+        let salt = "x".repeat(53);
+        for stored in [
+            format!("$2x$10${salt}"),
+            format!("$2$10${salt}"),
+            format!("$2a$10${}", &salt[..52]),
+            format!("$2a$10${salt}A"),
+            format!("$2b$10${salt}"),
+            format!("$2y$10${salt}"),
+        ] {
+            let cfg = serde_json::json!({"listen": "127.0.0.1:1", "management_key": stored});
+            fs::write(&config, cfg.to_string()).unwrap();
+            let key = ManagementKey::of_core(&config).unwrap();
+            assert_eq!(key.current(), "from-core", "{stored}");
+            assert!(key.is_local(), "{stored}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_hashed_config_without_a_local_key_says_core_did_not_write_it() {
+        let dir = temp("no-local-key");
+        let config = hashed_config(&dir);
+        let err = ManagementKey::of_core(&config).err().unwrap();
+        assert!(
+            err.contains("core did not write its local key")
+                && err.contains("there is no such file"),
+            "{err}"
+        );
+        write_local_key(&config, "");
+        let err = ManagementKey::of_core(&config).err().unwrap();
+        assert!(err.contains("the file is empty"), "{err}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_refused_local_key_is_read_again_once_and_shared() {
+        let dir = temp("reread");
+        let config = hashed_config(&dir);
+        write_local_key(&config, "before-restart");
+        let key = ManagementKey::of_core(&config).unwrap();
+        let elsewhere = key.clone();
+        write_local_key(&config, "after-restart");
+        let sent = std::cell::RefCell::new(Vec::new());
+        let status = key.send(
+            |k| {
+                sent.borrow_mut().push(k.to_string());
+                if k == "after-restart" {
+                    200
+                } else {
+                    401
+                }
+            },
+            |s| *s == 401,
+        );
+        assert_eq!(status, 200);
+        assert_eq!(*sent.borrow(), ["before-restart", "after-restart"]);
+        assert_eq!(elsewhere.current(), "after-restart");
+        assert!(key == elsewhere);
+        sent.borrow_mut().clear();
+        let status = elsewhere.send(
+            |k| {
+                sent.borrow_mut().push(k.to_string());
+                401
+            },
+            |s| *s == 401,
+        );
+        assert_eq!(status, 401);
+        assert_eq!(*sent.borrow(), ["after-restart"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_refused_clear_key_is_not_read_again() {
+        let key = ManagementKey::given("typed".into());
+        let sent = std::cell::Cell::new(0);
+        let status = key.send(
+            |_| {
+                sent.set(sent.get() + 1);
+                401
+            },
+            |s| *s == 401,
+        );
+        assert_eq!((status, sent.get()), (401, 1));
+        assert!(key == ManagementKey::given("typed".into()));
+    }
+
+    #[test]
+    fn the_real_core_is_managed_with_the_local_key_it_writes_at_start() {
+        let program = real_core();
+        let dir = temp("real-local-key");
+        let config = dir.join("config.json");
+        write_local_key(&config, "stale-from-an-earlier-run");
+        let mut core =
+            ManagedCore::start(File::open(&program).unwrap(), &program, &dir, None).unwrap();
+        let key = ManagementKey::of_core(&config).unwrap();
+        assert!(key.is_local());
+        assert_ne!(key.current(), "stale-from-an-earlier-run");
+        let client = crate::client::Client::for_core(core.base(), &core).unwrap();
+        let r = client.call(&key.current(), "GET", "/status", None);
+        assert_eq!(r.status, 200, "{r:?}");
+        let r = client.call("stale-from-an-earlier-run", "GET", "/status", None);
+        assert_eq!(r.status, 401, "{r:?}");
+        core.stop();
+        // AttachConsole fails in a process that already has a console, as the test runner does,
+        // so on Windows core is killed here and cannot remove its local key:
+        // https://learn.microsoft.com/en-us/windows/console/attachconsole
+        #[cfg(unix)]
+        assert!(!local_key_path(&config).exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1308,13 +1561,15 @@ mod tests {
         #[cfg(windows)]
         {
             use crate::client::Client;
-            let r =
-                Client::for_core(&base, &core)
-                    .unwrap()
-                    .call(core.key(), "GET", "/status", None);
+            let key = ManagementKey::of_core(&dir.join("config.json"))
+                .unwrap()
+                .current();
+            let r = Client::for_core(&base, &core)
+                .unwrap()
+                .call(&key, "GET", "/status", None);
             assert_eq!(r.status, 200, "{r:?}");
             let this = crate::owned::Pin::this_process_as(std::process::id());
-            let r = Client::with_pin(&base, this).call(core.key(), "GET", "/status", None);
+            let r = Client::with_pin(&base, this).call(&key, "GET", "/status", None);
             assert_eq!(r.status, 0, "{r:?}");
         }
         core.stop();
@@ -1337,7 +1592,9 @@ mod tests {
             ManagedCore::start(File::open(&program).unwrap(), &program, &dir, None).unwrap();
         let base = core.base().to_string();
         let port = url::Url::parse(&base).unwrap().port().unwrap();
-        let key = core.key().to_string();
+        let key = ManagementKey::of_core(&dir.join("config.json"))
+            .unwrap()
+            .current();
         let client = crate::client::Client::for_core(&base, &core).unwrap();
         let r = client.call(&key, "GET", "/status", None);
         assert_eq!(r.status, 200, "{r:?}");

@@ -8,7 +8,7 @@ import (
 )
 
 const UnverifiedNotice = "No key pluxy trusts has marked this package as verified. If it runs a program, that program runs on this computer as you: " +
-	"it can read your files, including pluxy's management key and every account's sign-in, and it sees the requests pluxy sends it. " +
+	"it can read your files, including every account's sign-in and pluxy's local key, which lets it manage pluxy as you do, and it sees the requests pluxy sends it. " +
 	"Install it only if you trust where it comes from."
 
 var ErrUnverified = errors.New("unverified")

@@ -9,15 +9,23 @@ import (
 	"time"
 )
 
-func managementCall(m *Management, from, token string) int {
+func managementRequest(from, token string) *http.Request {
 	r := httptest.NewRequest(http.MethodGet, ManagementPrefix+"/ping", nil)
 	r.RemoteAddr = from + ":1234"
 	if token != "" {
 		r.Header.Set("Authorization", "Bearer "+token)
 	}
+	return r
+}
+
+func serveManagement(m *Management, r *http.Request) int {
 	w := httptest.NewRecorder()
 	m.ServeHTTP(w, r)
 	return w.Code
+}
+
+func managementCall(m *Management, from, token string) int {
+	return serveManagement(m, managementRequest(from, token))
 }
 
 func pingManagement(cfg *Config) *Management {

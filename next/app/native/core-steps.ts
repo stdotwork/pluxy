@@ -391,7 +391,6 @@ export async function startSentinel(dir: string, from: string): Promise<Sentinel
     }),
     { mode: 0o600 },
   );
-  const before = readFileSync(config);
   const program = join(dir, PROGRAM);
   const proc = spawn(program, ["-config", config], { cwd: dir, stdio: ["ignore", "ignore", "pipe"] });
   const base = await new Promise<string>((resolve, reject) => {
@@ -402,6 +401,7 @@ export async function startSentinel(dir: string, from: string): Promise<Sentinel
         if (m?.[1]) resolve(m[1]);
       });
   });
+  const before = readFileSync(config);
   return {
     proc,
     base,

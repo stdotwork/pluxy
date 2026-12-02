@@ -69,26 +69,33 @@ func TestPluxysHomeFromAnyFolder(t *testing.T) {
 	if r := h.run(t, elsewhere, nil, "status"); r.code != 0 {
 		t.Fatalf("status from another folder: %s", r)
 	}
-	if r := h.run(t, elsewhere, nil, "status", "--verbose"); r.code != 0 || !strings.Contains(r.stderr, "core at "+base+", its address and management key from "+h.homeCfg+" (pluxy's home)") {
+	if r := h.run(t, elsewhere, nil, "status", "--verbose"); r.code != 0 || !strings.Contains(r.stderr, "core at "+base+", its address from "+h.homeCfg+" (pluxy's home), its management key from core's local key, "+filepath.Join(filepath.Dir(h.homeCfg), "state", "local-management-key")) {
 		t.Errorf("status --verbose: %s", r)
 	}
 
-	oldKey := managementKeyIn(t, h.homeCfg)
-	if r := h.run(t, elsewhere, nil, "key", "management"); r.code != 0 || !strings.Contains(r.stdout, h.homeCfg) || strings.Contains(r.stdout+r.stderr, oldKey) {
+	oldHash := managementKeyIn(t, h.homeCfg)
+	if r := h.run(t, elsewhere, nil, "key", "management"); r.code != 0 || !strings.Contains(r.stdout, filepath.Join(filepath.Dir(h.homeCfg), "state", "local-management-key")) || strings.Contains(r.stdout+r.stderr, oldHash) {
 		t.Errorf("key management: %s", r)
 	}
-	if r := h.run(t, elsewhere, nil, "key", "management", "--show-key"); r.code != 0 || r.stdout != oldKey+"\n" {
+	if r := h.run(t, elsewhere, nil, "key", "management", "--show-key"); r.code == 0 || r.stdout != "" || !strings.Contains(r.stderr, "only a hash") {
 		t.Errorf("key management --show-key: %s", r)
 	}
+	r = h.run(t, elsewhere, nil, "key", "rotate-management", "--yes", "--show-key")
+	shown := strings.TrimSpace(r.stdout)
+	if r.code != 0 || shown == "" || managementKeyIn(t, h.homeCfg) == oldHash {
+		t.Fatalf("rotate --show-key: %s", r)
+	}
+	if r := h.run(t, elsewhere, []string{"PLUXY_MANAGEMENT_KEY=" + shown}, "status"); r.code != 0 {
+		t.Errorf("status with the key shown: %s", r)
+	}
 	r = h.run(t, elsewhere, nil, "key", "rotate-management", "--yes")
-	newKey := managementKeyIn(t, h.homeCfg)
-	if r.code != 0 || r.stdout != "" || newKey == oldKey || strings.Contains(r.stderr, newKey) {
-		t.Fatalf("rotate: %s (the file's key changed: %v)", r, newKey != oldKey)
+	if r.code != 0 || r.stdout != "" || !strings.Contains(r.stderr, "nobody holds it") {
+		t.Fatalf("rotate: %s", r)
 	}
 	if r := h.run(t, elsewhere, nil, "status"); r.code != 0 {
 		t.Errorf("status after the rotation: %s", r)
 	}
-	if r := h.run(t, elsewhere, []string{"PLUXY_MANAGEMENT_KEY=" + oldKey}, "status"); r.code != 4 {
+	if r := h.run(t, elsewhere, []string{"PLUXY_MANAGEMENT_KEY=" + shown}, "status"); r.code != 4 {
 		t.Errorf("status with the old key: %s, want exit 4", r)
 	}
 

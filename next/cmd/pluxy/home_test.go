@@ -361,30 +361,36 @@ func TestManagementKeyCommands(t *testing.T) {
 	}
 	unchanged := func(name, key string) {
 		t.Helper()
-		if got := fileKey(); got != key || !works(key) {
-			t.Errorf("%s: the key changed or stopped working (in the file: %v, works: %v)", name, got != key, works(key))
+		if !server.KeyMatches(fileKey(), key) || !works(key) {
+			t.Errorf("%s: the key changed or stopped working (the file's hash is of it: %v, works: %v)", name, server.KeyMatches(fileKey(), key), works(key))
 		}
 	}
-	changed := func(name, old string) string {
+	changed := func(name, old, shown string) {
 		t.Helper()
-		key := fileKey()
-		if key == old || works(old) || !works(key) {
-			t.Errorf("%s: the key did not change (in the file: %v, old works: %v, new works: %v)", name, key != old, works(old), works(key))
+		hash := fileKey()
+		if !server.IsKeyHash(hash) || server.KeyMatches(hash, old) || works(old) {
+			t.Errorf("%s: the key did not change (the file holds a hash: %v, old works: %v)", name, server.IsKeyHash(hash), works(old))
 		}
-		return key
+		if shown != "" && (!server.KeyMatches(hash, shown) || !works(shown)) {
+			t.Errorf("%s: the key shown is not the new key", name)
+		}
+	}
+	if !server.IsKeyHash(fileKey()) {
+		t.Fatalf("core did not put a hash of its clear key in the file: %q", fileKey())
 	}
 
 	out, errOut, code := run(nil, "", false, "key", "management")
-	if code != exitOK || strings.Contains(out+errOut, oldKey) {
-		t.Errorf("key management printed the key or failed: %d %q %q", code, out, errOut)
+	if code != exitOK || strings.Contains(out+errOut, oldKey) || strings.Contains(out+errOut, fileKey()) {
+		t.Errorf("key management printed a key or failed: %d %q %q", code, out, errOut)
 	}
-	mustContain(t, "key management", out, "management_key field of "+h.homeCfg+" (pluxy's home)")
-	if out, _, code := run(nil, "", false, "key", "management", "--show-key"); code != exitOK || out != oldKey+"\n" {
-		t.Errorf("key management --show-key: %d %q", code, out)
+	mustContain(t, "key management", out, "core's local key on this computer")
+	mustContain(t, "key management", errOut, h.homeCfg+" (pluxy's home) keeps only a hash", "pluxy key rotate-management --show-key")
+	if out, errOut, code := run(nil, "", false, "key", "management", "--show-key"); code != exitFailed || out != "" || !strings.Contains(errOut, "cannot be shown") {
+		t.Errorf("key management --show-key: %d %q %q", code, out, errOut)
 	}
 	out, _, code = run(nil, "", false, "key", "management", "--json")
 	var where map[string]string
-	if code != exitOK || json.Unmarshal([]byte(out), &where) != nil || where["from"] != "config" || where["config"] != h.homeCfg || strings.Contains(out, oldKey) {
+	if code != exitOK || json.Unmarshal([]byte(out), &where) != nil || where["from"] != "local" || where["config"] != h.homeCfg {
 		t.Errorf("key management --json: %d %q", code, out)
 	}
 	if out, _, code := run(map[string]string{"PLUXY_MANAGEMENT_KEY": "fake-env-key"}, "", false, "key", "management"); code != exitOK || !strings.Contains(out, "PLUXY_MANAGEMENT_KEY environment variable") {
@@ -398,26 +404,24 @@ func TestManagementKeyCommands(t *testing.T) {
 	}{
 		{nil, []string{"key", "rotate-management"}, "pass --yes"},
 		{nil, []string{"key", "rotate-management", "--yes", "--json"}, "add --show-key"},
-		{map[string]string{"PLUXY_URL": base, "PLUXY_MANAGEMENT_KEY": oldKey}, []string{"key", "rotate-management", "--yes"}, "add --show-key"},
 	} {
 		out, errOut, code := run(c.env, "", false, c.args...)
 		if code != exitUsage || out != "" || !strings.Contains(errOut, c.want) {
 			t.Errorf("%v: %d %q %q, want exit %d saying %q", c.args, code, out, errOut, exitUsage, c.want)
 		}
-		if k := fileKey(); k != oldKey {
-			t.Fatalf("%v changed the key", c.args)
-		}
+		unchanged(fmt.Sprint(c.args), oldKey)
 	}
-	if _, errOut, code := run(nil, "n\n", true, "key", "rotate-management"); code != exitOK || !strings.Contains(errOut, "not changed") || fileKey() != oldKey {
+	if _, errOut, code := run(nil, "n\n", true, "key", "rotate-management"); code != exitOK || !strings.Contains(errOut, "not changed") {
 		t.Errorf("declined key change: %d %q", code, errOut)
 	}
+	unchanged("declined key change", oldKey)
 
 	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes")
-	newKey := fileKey()
-	if code != exitOK || out != "" || newKey == oldKey || newKey == "" || strings.Contains(errOut, newKey) {
-		t.Fatalf("rotate: %d %q %q (key in the file changed: %v)", code, out, errOut, newKey != oldKey)
+	if code != exitOK || out != "" {
+		t.Fatalf("rotate: %d %q %q", code, out, errOut)
 	}
-	mustContain(t, "rotate", errOut, "wrote the new key to "+h.homeCfg, "web panel", "desktop app", "PLUXY_MANAGEMENT_KEY")
+	changed("rotate", oldKey, "")
+	mustContain(t, "rotate", errOut, "keeps only a hash of the new key, in "+h.homeCfg, "nobody holds it", "pluxy key rotate-management --show-key", "keep working: they use core's local key")
 	if _, errOut, code := run(nil, "", false, "status"); code != exitOK {
 		t.Errorf("status after the rotation: %d %q", code, errOut)
 	}
@@ -425,12 +429,22 @@ func TestManagementKeyCommands(t *testing.T) {
 		t.Errorf("status with the old key: %d, want %d", code, exitRefused)
 	}
 
-	out, errOut, code = run(map[string]string{"PLUXY_URL": base, "PLUXY_MANAGEMENT_KEY": newKey}, "y\n", true, "key", "rotate-management", "--show-key")
-	third := fileKey()
-	if code != exitOK || out != third+"\n" || third == newKey {
-		t.Errorf("rotate --show-key: %d %q %q", code, out, errOut)
+	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes", "--show-key")
+	newKey := strings.TrimSpace(out)
+	if code != exitOK || newKey == "" {
+		t.Fatalf("rotate --show-key: %d %q %q", code, out, errOut)
 	}
+	changed("rotate --show-key", oldKey, newKey)
+	mustContain(t, "rotate --show-key", errOut, "web panel", "desktop app", "PLUXY_MANAGEMENT_KEY")
+
+	out, errOut, code = run(map[string]string{"PLUXY_URL": base, "PLUXY_MANAGEMENT_KEY": newKey}, "y\n", true, "key", "rotate-management", "--show-key")
+	third := strings.TrimSpace(out)
+	if code != exitOK || third == "" || third == newKey {
+		t.Errorf("rotate --show-key with the key in the environment: %d %q %q", code, out, errOut)
+	}
+	changed("rotate --show-key with the key in the environment", newKey, third)
 	mustContain(t, "rotate --show-key", errOut, "PLUXY_MANAGEMENT_KEY still holds the old key")
+	key := third
 
 	runTo := func(w io.Writer, env map[string]string, args ...string) (string, int) {
 		var errOut bytes.Buffer
@@ -445,72 +459,11 @@ func TestManagementKeyCommands(t *testing.T) {
 	}
 	full := failingWriter{}
 
-	if errOut, code := runTo(full, nil, "key", "management", "--show-key"); code != exitFailed || !strings.Contains(errOut, "writing to standard output failed") {
+	if errOut, code := runTo(full, map[string]string{"PLUXY_MANAGEMENT_KEY": key}, "key", "management", "--show-key"); code != exitFailed || !strings.Contains(errOut, "writing to standard output failed") {
 		t.Errorf("key management --show-key to a full output: %d %q", code, errOut)
 	}
 	if errOut, code := runTo(full, nil, "key", "management"); code != exitFailed {
 		t.Errorf("key management to a full output: %d %q", code, errOut)
-	}
-
-	key := fileKey()
-	stale := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(stale, []byte(fmt.Sprintf(`{"listen": %q, "client_keys": ["fake-other-client-key"], "management_key": %q}`, ln.Addr().String(), key)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes", "--config", stale)
-	if code != exitUsage || out != "" {
-		t.Errorf("rotate from a stale config: %d %q %q", code, out, errOut)
-	}
-	unchanged("rotate from a stale config", key)
-	mustContain(t, "rotate from a stale config", errOut, "runs on "+h.homeCfg+", not on "+stale, "Nothing changed", "--config "+h.homeCfg, "--show-key")
-
-	b, err := os.ReadFile(h.homeCfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	copied := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(copied, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes", "--config", copied)
-	if code != exitUsage || out != "" {
-		t.Errorf("rotate from a copy: %d %q %q", code, out, errOut)
-	}
-	unchanged("rotate from a copy", key)
-	mustContain(t, "rotate from a copy", errOut, "runs on "+h.homeCfg+", not on "+copied, "Nothing changed")
-	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes", "--show-key", "--config", copied)
-	key = changed("rotate --show-key from a copy", key)
-	if code != exitOK || out != key+"\n" {
-		t.Errorf("rotate --show-key from a copy: %d %q %q", code, out, errOut)
-	}
-	if c, err := os.ReadFile(copied); err != nil || !bytes.Equal(c, b) {
-		t.Errorf("rotate from a copy changed the copy: %v", err)
-	}
-	mustContain(t, "rotate --show-key from a copy", errOut, copied+" (--config) does not hold the new key")
-
-	linked := filepath.Join(t.TempDir(), "config.json")
-	if err := os.Link(h.homeCfg, linked); err != nil {
-		t.Fatal(err)
-	}
-	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes", "--config", linked)
-	if code != exitUsage || out != "" {
-		t.Errorf("rotate from a hard link: %d %q %q", code, out, errOut)
-	}
-	unchanged("rotate from a hard link", key)
-	mustContain(t, "rotate from a hard link", errOut, "runs on "+h.homeCfg+", not on "+linked, "Nothing changed", "--show-key")
-	symlinked := filepath.Join(t.TempDir(), "config.json")
-	if err := os.Symlink(h.homeCfg, symlinked); err != nil {
-		t.Logf("no symbolic link, so that case is not run: %v", err)
-	} else {
-		out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes", "--config", symlinked)
-		key = changed("rotate from a symbolic link", key)
-		if code != exitOK || out != "" {
-			t.Errorf("rotate from a symbolic link: %d %q %q", code, out, errOut)
-		}
-		mustContain(t, "rotate from a symbolic link", errOut, "pluxy commands that read "+symlinked)
-		if cfg, err := server.LoadConfig(symlinked); err != nil || cfg.ManagementKey != key {
-			t.Errorf("the symbolic link does not lead to the new key: %v", err)
-		}
 	}
 
 	errOut, code = runTo(full, nil, "key", "rotate-management", "--yes", "--show-key")
@@ -541,28 +494,36 @@ func TestManagementKeyCommands(t *testing.T) {
 		t.Errorf("rotate, both commits lost: %d %q", code, errOut)
 	}
 	unchanged("rotate, both commits lost", key)
-	mustContain(t, "rotate, both commits lost", errOut, "stopped answering while changing the key", "Use the key in "+h.homeCfg)
+	mustContain(t, "rotate, both commits lost", errOut, "stopped answering while changing the key", "nobody holds the new key", "pluxy key rotate-management --show-key")
 
 	lose(commitPath, dropBefore)
 	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes", "--show-key")
-	key = changed("rotate, first commit lost", key)
-	if code != exitOK || out != key+"\n" {
+	shown := strings.TrimSpace(out)
+	if code != exitOK || shown == "" {
 		t.Errorf("rotate, first commit lost: %d %q %q", code, out, errOut)
 	}
+	changed("rotate, first commit lost", key, shown)
+	key = shown
 
 	lose(commitPath, dropAfter)
 	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes")
-	key = changed("rotate, commit reply lost", key)
 	if code != exitOK || out != "" {
 		t.Errorf("rotate, commit reply lost: %d %q %q", code, out, errOut)
 	}
-	mustContain(t, "rotate, commit reply lost", errOut, "wrote the new key to "+h.homeCfg)
+	changed("rotate, commit reply lost", key, "")
+	mustContain(t, "rotate, commit reply lost", errOut, "keeps only a hash of the new key, in "+h.homeCfg)
+	out, errOut, code = run(nil, "", false, "key", "rotate-management", "--yes", "--show-key")
+	key = strings.TrimSpace(out)
+	if code != exitOK || key == "" {
+		t.Fatalf("rotate --show-key: %d %q %q", code, out, errOut)
+	}
 	lose(commitPath, dropAfter)
 	out, errOut, code = run(map[string]string{"PLUXY_URL": base, "PLUXY_MANAGEMENT_KEY": key}, "", false, "key", "rotate-management", "--yes", "--show-key")
-	key = changed("rotate --show-key, commit reply lost, no config", key)
-	if code != exitOK || out != key+"\n" {
+	shown = strings.TrimSpace(out)
+	if code != exitOK || shown == "" {
 		t.Errorf("rotate --show-key, commit reply lost, no config: %d %q %q", code, out, errOut)
 	}
+	changed("rotate --show-key, commit reply lost, no config", key, shown)
 }
 
 func TestKeyRotateWithoutAnAnswer(t *testing.T) {
@@ -803,8 +764,8 @@ func TestKeyIsNotSentToTheFoldersAddress(t *testing.T) {
 			h.env[k] = v
 		}
 		code, stderr := run(h, args...)
-		want := fmt.Sprintf("pluxy: not sending the management key from %s to %s, the address in this folder's config.json, which holds a different key. "+
-			"To use that pluxy, leave out %s so the key in its config.json is used. To use another, add --url <its address>.\n", from, srv.URL, from)
+		want := fmt.Sprintf("pluxy: not sending the management key from %s to %s, the address in this folder's config.json, which is set up with a different key. "+
+			"To use that pluxy, leave out %s so pluxy uses that core's own key. To use another, add --url <its address>.\n", from, srv.URL, from)
 		if code != exitUsage || stderr != want {
 			t.Errorf("exit %d, want %d; stderr\n%q, want\n%q", code, exitUsage, stderr, want)
 		}
@@ -874,8 +835,8 @@ func TestKeyIsNotSentToTheFoldersAddress(t *testing.T) {
 		t.Chdir(filepath.Dir(h.homeCfg))
 		h.env["PLUXY_MANAGEMENT_KEY"] = "fake-env-key"
 		code, stderr := run(h, "status")
-		want := fmt.Sprintf("pluxy: not sending the management key from PLUXY_MANAGEMENT_KEY to %s, the address in this folder's config.json, which holds a different key. "+
-			"To use that pluxy, leave out PLUXY_MANAGEMENT_KEY so the key in its config.json is used. To use another, add --url <its address>.\n", srv.URL)
+		want := fmt.Sprintf("pluxy: not sending the management key from PLUXY_MANAGEMENT_KEY to %s, the address in this folder's config.json, which is set up with a different key. "+
+			"To use that pluxy, leave out PLUXY_MANAGEMENT_KEY so pluxy uses that core's own key. To use another, add --url <its address>.\n", srv.URL)
 		if code != exitUsage || stderr != want || n.Load() != 0 {
 			t.Errorf("exit %d, %d requests, stderr %q, want exit %d, none, %q", code, n.Load(), stderr, exitUsage, want)
 		}

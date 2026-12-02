@@ -299,7 +299,8 @@ through `next/ui/kit/api`. The panel (`next/ui/panel`) runs in a browser with th
 core embeds it and serves it at `/panel/`. The desktop app (`next/app`) runs the same kit in a Tauri
 window: its webview never holds the management key, and the Rust side (`core_call` in
 `next/app/src-tauri/src`) adds the key and sends only to `<core>/v0/management/...`. The app either
-runs a core it installed (`cores.rs`, `managed.rs`), connects to one on this computer, or connects to
+runs a core it installed (`cores.rs`, `managed.rs`), and then sends core's local key in place of the
+management key (`ManagementKey` in `managed.rs`), connects to one on this computer, or connects to
 a remote core over `https://`, plain `http://` over Tailscale, or a network the user marked trusted
 (`conn.rs`). The kit follows core's event stream (`GET /v0/management/events`) through one
 subscription per window (`next/ui/kit/events.ts`), so pages reload when core reports a change

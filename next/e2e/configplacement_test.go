@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
 const (
@@ -501,7 +503,10 @@ func TestConfigPlacementControls(t *testing.T) {
 			r := p.config(t)
 			p.putOK(t, c.name, editJSON(t, r.Content, func(cfg map[string]any) { c.edit(t, cfg) }), r.Hash)
 			file := p.file(t)
-			for _, s := range []string{managementKey, clientKey, placeKeyA, placeKeyB} {
+			if !server.KeyMatches(fileKeyHash(t, file), managementKey) {
+				t.Errorf("the file does not hold the management key's hash:\n%s", file)
+			}
+			for _, s := range []string{clientKey, placeKeyA, placeKeyB} {
 				if strings.Count(file, s) != 1 {
 					t.Errorf("secret %q is in the file %d times, want once:\n%s", s, strings.Count(file, s), file)
 				}

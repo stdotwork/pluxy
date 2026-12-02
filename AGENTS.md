@@ -30,8 +30,8 @@ be rebuilt from the direction, not a design to polish.
 ## Which rules apply
 
 `next/` has no `AGENTS.md`: follow nearby code, prefer the standard library (its only other
-dependencies are `github.com/coder/websocket` and `gopkg.in/yaml.v3`), and change the extension
-protocol only together with its spec (`docs/protocol.md`).
+dependencies are `github.com/coder/websocket`, `gopkg.in/yaml.v3` and `golang.org/x/crypto`, for bcrypt
+only), and change the extension protocol only together with its spec (`docs/protocol.md`).
 
 Code carries next to no comments, and here nearby code is not the guide: much of it still has
 comments this rule does not allow. Say what the code does through names, types and tests. In code
@@ -81,7 +81,8 @@ pre-commit hook that checks the formatting of staged files.
 ### `next/`
 
 Go version comes from `next/go.mod` (currently `go 1.26.11`). Besides the standard library, the
-module depends on `github.com/coder/websocket` and `gopkg.in/yaml.v3`.
+module depends on `github.com/coder/websocket`, `gopkg.in/yaml.v3` and `golang.org/x/crypto` (its
+`bcrypt` package only).
 
 ```bash
 go build ./...

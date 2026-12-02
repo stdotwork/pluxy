@@ -737,16 +737,16 @@ func TestBannedConfigAccountEnable(t *testing.T) {
 			}},
 		},
 	})
-	beforeCfg, err := os.ReadFile(cfgPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 	bin := filepath.Join(binDir, "pluxy")
 	base, _, stop, err := startCoreStoppable(t, bin, "-config", cfgPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
+	beforeCfg, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	const chatBody = `{"model":"claude-sonnet-4-5-20250929","messages":[{"role":"user","content":"hi"}]}`
 	resp := post(t, context.Background(), base, clientKey, chatBody)
