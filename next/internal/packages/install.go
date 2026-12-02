@@ -92,8 +92,16 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 		return nil, fmt.Errorf("%w: %q is not a valid version", ErrRefused, req.Version)
 	}
 	if !src.FromIndex() && !req.AllowUnverified {
+		u := unverified(src, src.ID, req.Version)
+		switch {
+		case req.Upload != nil:
+			u.Gate.SHA256, u.Gate.Size = req.Upload.sha256, req.Upload.size
+			u.Gate.describe(readArchiveManifest(req.Upload.path))
+		case src.Kind == SourceFolder:
+			u.Gate.describe(readFolderManifest(src.Path))
+		}
 		req.Upload.Discard()
-		return nil, unverified(src, src.ID, req.Version)
+		return nil, u
 	}
 	dir := ""
 	if req.Upload != nil {
@@ -312,6 +320,7 @@ func (s *Staged) fromFolder(src, pkg string) error {
 
 type Upload struct {
 	dir, path, sha256 string
+	size              int64
 }
 
 func (in *Installer) Receive(r io.Reader) (*Upload, error) {
@@ -341,7 +350,7 @@ func (in *Installer) Receive(r io.Reader) (*Upload, error) {
 		u.Discard()
 		return nil, fmt.Errorf("%w: the package file is empty", ErrRefused)
 	}
-	u.sha256 = hex.EncodeToString(h.Sum(nil))
+	u.sha256, u.size = hex.EncodeToString(h.Sum(nil)), n
 	return u, nil
 }
 
@@ -439,9 +448,13 @@ func (s *Staged) check(dir string, l *listing) error {
 	if fi, err := os.Lstat(mpath); err != nil || !fi.Mode().IsRegular() {
 		return fmt.Errorf("%w: the package has no %s at its top", ErrRefused, host.ManifestFile)
 	}
-	m, err := host.LoadManifest(mpath)
+	raw, err := os.ReadFile(mpath)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrRefused, err)
+		return fmt.Errorf("%w: %s: %v", ErrRefused, host.ManifestFile, err)
+	}
+	m, err := host.ParseManifest(raw, dir)
+	if err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrRefused, host.ManifestFile, err)
 	}
 	names := "the source names"
 	if l != nil {

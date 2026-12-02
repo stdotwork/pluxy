@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
+	"github.com/stdotwork/pluxy/next/internal/routers"
 )
 
 const ManifestFile = "pluxy-extension.json"
@@ -139,17 +140,25 @@ func LoadManifest(path string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	var m Manifest
-	if err := json.Unmarshal(b, &m); err != nil {
-		return nil, fmt.Errorf("manifest %s: %w", path, err)
-	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
-	m.dir = filepath.Dir(abs)
-	if err := m.validate(); err != nil {
+	m, err := ParseManifest(b, filepath.Dir(abs))
+	if err != nil {
 		return nil, fmt.Errorf("manifest %s: %w", path, err)
+	}
+	return m, nil
+}
+
+func ParseManifest(b []byte, dir string) (*Manifest, error) {
+	var m Manifest
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	m.dir = dir
+	if err := m.validate(); err != nil {
+		return nil, err
 	}
 	return &m, nil
 }
@@ -183,7 +192,7 @@ func (m *Manifest) validate() error {
 			return err
 		}
 		if len(m.Protocol) == 0 && len(m.Programs) == 0 {
-			return errors.New("app-only package: install it in the desktop app")
+			return errors.New(`app-only package: install it in the desktop app, in its "On this computer" add-ons`)
 		}
 		if len(m.Programs) == 0 {
 			return errors.New("provider programs must be declared separately from app.programs")
@@ -278,6 +287,18 @@ func (m *Manifest) Program() (string, error) {
 		return "", fmt.Errorf("extension %s has no program for %s (has: %s)", m.ID, platform, strings.Join(names, ", "))
 	}
 	return filepath.Join(m.dir, filepath.FromSlash(prog)), nil
+}
+
+func (m *Manifest) AllPermissions() []string {
+	all := slices.Concat(m.Permissions, m.UIPermissions())
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
+func (m *Manifest) ReadsPrompt() bool {
+	return slices.ContainsFunc(m.contributes.Routing.Models, func(d routers.ModelDecl) bool {
+		return slices.Contains(d.Needs, routers.NeedsPrompt)
+	})
 }
 
 func (m *Manifest) UIPermissions() []string {

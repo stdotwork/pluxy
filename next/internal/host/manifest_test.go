@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -135,5 +136,54 @@ func TestFingerprintRefusesLinksAndMissingPages(t *testing.T) {
 	missing := writePackage(t, map[string]any{"ui": pagesUI(nil)}, map[string]string{"other.html": "x"})
 	if _, err := Fingerprint(missing); err == nil || !strings.Contains(err.Error(), "not in the ui folder") {
 		t.Fatalf("a page whose file is missing: %v", err)
+	}
+}
+
+func TestManifestSaysWhatItAsksForAndWhetherItReadsRequests(t *testing.T) {
+	routing := func(needs ...string) map[string]any {
+		return map[string]any{"routing": map[string]any{"models": []any{map[string]any{"id": "auto", "title": "Auto", "summary": "Picks.", "needs": needs}}}}
+	}
+	v2 := func(extra map[string]any) map[string]any {
+		m := map[string]any{"manifest_version": 2, "title": "Ext", "summary": "Does a thing."}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	ui := pagesUI(map[string]any{"permissions": []string{"config.write", "config.read", "config.write"}})
+	for name, c := range map[string]struct {
+		extra       map[string]any
+		permissions []string
+		reads       bool
+	}{
+		"none":                          {v2(nil), nil, false},
+		"sorted and without duplicates": {v2(map[string]any{"permissions": []string{"usage.read", "notify"}, "ui": ui}), []string{"config.read", "config.write", "notify", "usage.read"}, false},
+		"a model that reads":            {v2(map[string]any{"contributes": routing("prompt")}), nil, true},
+		"a model that does not":         {v2(map[string]any{"contributes": routing()}), nil, false},
+	} {
+		path := writePackage(t, c.extra, map[string]string{"index.html": "<p>hi</p>"})
+		m, err := LoadManifest(path)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := m.AllPermissions(); !slices.Equal(got, c.permissions) {
+			t.Errorf("%s: AllPermissions = %v, want %v", name, got, c.permissions)
+		}
+		if m.ReadsPrompt() != c.reads {
+			t.Errorf("%s: ReadsPrompt = %v, want %v", name, m.ReadsPrompt(), c.reads)
+		}
+	}
+}
+
+func TestParseManifestErrorsDoNotNameAFile(t *testing.T) {
+	for _, body := range []string{"{nope", `{"manifest_version": 0, "id": "no", "version": "1"}`} {
+		_, err := ParseManifest([]byte(body), "/somewhere")
+		if err == nil || strings.Contains(err.Error(), "manifest /") || strings.Contains(err.Error(), "/somewhere") {
+			t.Errorf("ParseManifest(%q) = %v, want an error that names no file", body, err)
+		}
+	}
+	path := writePackage(t, map[string]any{"id": "no"}, nil)
+	if _, err := LoadManifest(path); err == nil || !strings.Contains(err.Error(), "manifest "+path+": ") {
+		t.Errorf("LoadManifest = %v, want an error that names the file", err)
 	}
 }
