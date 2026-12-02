@@ -136,6 +136,7 @@ const (
 
 var (
 	wordPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	kindPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 	slotPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}(\.[a-z][a-z0-9-]{0,31})?$`)
 )
 
@@ -203,12 +204,18 @@ func (ix *Index) validate() error {
 		if !describedText(p.Title, maxTitle) || !describedText(p.Summary, maxSummary) {
 			return fmt.Errorf("package %s: title and summary must be one line of at most %d and %d characters", id, maxTitle, maxSummary)
 		}
-		for name, w := range map[string]string{"kind": p.Kind, "tier": p.Tier} {
-			if w != "" && !wordPattern.MatchString(w) {
-				return fmt.Errorf("package %s: %s %q is not a lower-case word", id, name, w)
+		if p.Kind != "" && !kindPattern.MatchString(p.Kind) {
+			return fmt.Errorf("package %s: kind %q is not a lower-case word", id, p.Kind)
+		}
+		if p.Tier != "" && !wordPattern.MatchString(p.Tier) {
+			return fmt.Errorf("package %s: tier %q is not a lower-case word", id, p.Tier)
+		}
+		for _, k := range p.Kinds {
+			if !kindPattern.MatchString(k) {
+				return fmt.Errorf("package %s: kinds holds %q, which is not a lower-case word", id, k)
 			}
 		}
-		for name, words := range map[string][]string{"kinds": p.Kinds, "suggest": p.Suggest, "categories": p.Categories} {
+		for name, words := range map[string][]string{"suggest": p.Suggest, "categories": p.Categories} {
 			for _, k := range words {
 				if !wordPattern.MatchString(k) {
 					return fmt.Errorf("package %s: %s holds %q, which is not a lower-case word", id, name, k)
