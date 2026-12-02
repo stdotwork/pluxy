@@ -44,12 +44,11 @@ from elsewhere does not open the API to them.
 
 **Wrong keys.** Five wrong keys in a row from one other-machine client block that client for 30
 minutes: every call, with any key, is 403 `blocked` with a `Retry-After` header before its key is
-checked, and core logs a line
-naming the client. A right key clears the count. A count is forgotten after 2 hours without a
-failure. An IPv6 client is counted by its /64 block. A call with no key at all is 401 `unauthorized`
-and does not count. A call from this machine is never counted or blocked. Behind a proxy on another
-machine that is not in `trusted_proxies`, every client has the proxy's address, so one client's wrong
-keys block all of them.
+checked, and core logs a line naming the client. A right key clears the count. A count is forgotten
+after 2 hours without a failure. An IPv6 client is counted by its /64 block. A call with no key at
+all is 401 `unauthorized` and does not count. A call from this machine is never counted or blocked.
+Behind a proxy on another machine that is not in `trusted_proxies`, every client has the proxy's
+address, so one client's wrong keys block all of them.
 
 ### Where the key is kept
 
@@ -80,12 +79,13 @@ keys block all of them.
   logged, and a new management key does not change it. The `pluxy` command uses it when it is given
   no key and the config holds only a hash.
 - **What this protects.** No lasting key sits in clear in core's config or its `state` folder: a
-  config that is copied, shared, synced, backed up or read by an AI agent does not let anyone in, and
-  the local key stops working when core stops and works only from this computer. The desktop app's
-  "Keep the key on this device", for a core on another computer, still keeps that core's key in
-  clear in the app's own `connection.json`, readable by your user only. It does not stop a program that runs as you,
-  such as the program of an unverified extension: that program can read the local key, or write a
-  new key in clear into the config. Only an operating system sandbox would stop it.
+  config that is copied, shared, synced, backed up or read by an AI agent does not let anyone in,
+  and the local key stops working when core stops and works only from this computer. The desktop
+  app's "Keep the key on this device", for a core on another computer, still keeps that core's key
+  in clear in the app's own `connection.json`, readable by your user only. It does not stop a
+  program that runs as you, such as the program of an unverified extension: that program can read
+  the local key, or write a new key in clear into the config. Only an operating system sandbox would
+  stop it.
 - **Getting a key to type in.** `pluxy init` on a terminal shows the new key once. Otherwise
   `pluxy key rotate-management --show-key` on core's computer makes a new key and shows it once; it
   needs no old key, since it uses the local key.
