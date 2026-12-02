@@ -345,10 +345,10 @@ test("a refused Turn off shows its reason, and can be pressed again", async () =
 test("Remove asks first, says what stays, and removes only on Yes, remove", async () => {
   const w = world({ hash: CLAUDE });
   const m = await w.mount(<ExtensionPage />);
+  await press(buttonNamed(m.root, "Remove"));
   expect(m.text()).toContain(
     "Removes its program. Its accounts stay, and work again if you install it again.",
   );
-  await press(buttonNamed(m.root, "Remove"));
   expect(deletes(w)).toHaveLength(0);
   await press(buttonNamed(m.root, "Cancel"));
   expect(deletes(w)).toHaveLength(0);
@@ -363,7 +363,8 @@ test("Remove asks first, says what stays, and removes only on Yes, remove", asyn
 test("Remove for an extension that is not a provider says it removes it from pluxy", async () => {
   const w = world({ hash: "#/extensions/acme/sunset-themes", packages: [sunset()], registries: [] });
   const m = await w.mount(<ExtensionPage />);
-  expect(m.text()).toContain("Removes it from pluxy.");
+  await press(buttonNamed(m.root, "Remove"));
+  expect(m.text()).toContain("This removes it from pluxy.");
   expect(m.text()).not.toContain("Its accounts stay");
 });
 
@@ -397,7 +398,16 @@ test("an update is announced, Update to X installs it, and the page shows the ne
   expect(heroLine(m.root)).toContain("version 1.5.0");
   expect(callout(m.root)).toBeUndefined();
   expect(hasButton(m.root, "Update to 1.5.0")).toBe(false);
-  expect(w.toasts.list[0]).toMatchObject({ title: "Claude is installed" });
+  expect(w.toasts.list[0]).toMatchObject({
+    kind: "undo",
+    title: "Claude is updated to 1.5.0",
+    body: "Undo goes back to 1.4.0.",
+  });
+  const toast = w.toasts.list[0];
+  if (toast?.kind !== "undo") throw new Error("no undo toast");
+  toast.undo();
+  await settle();
+  expect(w.sent("POST", "/packages/pluxy/claude/rollback")).toHaveLength(1);
 });
 
 test("a pinned extension is not offered its update", async () => {
@@ -554,7 +564,7 @@ test("Details has the version, where it came from, a short checksum and the runn
     withClass(m.root, "ext-fact").map((f) => [all(f, "dt")[0]?.textContent, all(f, "dd")[0]?.textContent]),
   );
   expect(facts.get("Version")).toBe("1.4.0");
-  expect(facts.get("Installed from")).toBe("the list official");
+  expect(facts.get("Installed from")).toBe("the official list");
   expect(facts.get("Checksum")).toBe("0123456789abcdef");
   expect(facts.get("ID")).toBe("pluxy/claude");
   expect(facts.get("Previous version")).toBe("1.3.0");

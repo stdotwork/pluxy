@@ -28,7 +28,7 @@ import { RoundNotice, useRound } from "./accounts";
 const t = strings("extensions", {
   title: "Extensions",
   tip: "Add AI services, routing, cards, commands and themes to pluxy",
-  add: "Add from a link or file",
+  add: "Add from a link, folder or file",
   safeMode: "pluxy was started in safe mode, so no extension runs. Start pluxy again normally to leave it.",
   loading: "Reading extensions…",
   couldNotLoad: "Could not read the installed extensions",
@@ -62,7 +62,8 @@ const t = strings("extensions", {
   installName: "Install {name}",
   updateName: "Update {name} to {version}",
   installedToast: "{name} is installed",
-  updatedToast: "{name} is updated",
+  updatedToast: "{name} is updated to {version}",
+  updatedUndo: "Undo goes back to {version}.",
   open: "Open {name}",
   failed: "Could not install {name}: {reason}",
   noneRunsHere: "Not for this computer",
@@ -123,11 +124,16 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
       location.hash = entryHref(pkg.id);
       return;
     }
-    toasts?.show({
-      kind: "note",
-      tone: "good",
-      title: t(mode === "update" ? "updatedToast" : "installedToast", { name: e.title }),
-    });
+    if (mode === "update" && p) {
+      toasts?.show({
+        kind: "undo",
+        title: t("updatedToast", { name: e.title, version: pkg.version }),
+        body: t("updatedUndo", { version: p.version }),
+        undo: () => void api.rollbackPackage(pkg.id).then(props.onChanged),
+      });
+      return;
+    }
+    toasts?.show({ kind: "note", tone: "good", title: t("installedToast", { name: e.title }) });
   };
   const installer = useInstaller(done);
   const newest = e.offer?.newest;

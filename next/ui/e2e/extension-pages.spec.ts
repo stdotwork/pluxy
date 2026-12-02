@@ -394,6 +394,6 @@ test("with no list to install from, the page says why and still offers adding on
   const empty = page.getByRole("main").locator('[data-part="empty"]');
   await expect(empty).toContainText("pluxy reads no extension lists");
   await expect(empty).toContainText("You can still add an extension from a link, a folder or a file.");
-  await empty.getByRole("button", { name: "Add from a link or file" }).click();
+  await empty.getByRole("button", { name: "Add from a link, folder or file" }).click();
   await expect(page.getByRole("dialog", { name: "Add an extension" })).toBeVisible();
 });

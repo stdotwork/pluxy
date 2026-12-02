@@ -199,7 +199,7 @@ for (const from of FROM) {
     const uploads = installRequests(page, "/packages/upload");
     await start(page, "extensions");
     const before = await installedIds();
-    await page.getByRole("button", { name: "Add from a link or file", exact: true }).click();
+    await page.getByRole("button", { name: "Add from a link, folder or file", exact: true }).click();
     const add = page.getByRole("dialog", { name: "Add an extension" });
     await add.getByText(from.choice, { exact: true }).click();
     const where = { Folder: core.store.folder, Link: core.store.git, File: core.store.file }[from.choice];

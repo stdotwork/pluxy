@@ -307,7 +307,7 @@ test("an unverified suggestion asks first, and installs bound to the release it 
   await w.click(button(m.root, "Install"));
   expect(w.calls.filter((c) => c.method === "POST")).toHaveLength(0);
   expect(m.text()).toContain("Install Secret guard?");
-  expect(m.text()).toContain("by pluxy · version 0.1.0 · from the list bundled");
+  expect(m.text()).toContain("by pluxy · version 0.1.0 · from the bundled list");
   expect(m.text()).toContain("No one pluxy trusts has checked this extension.");
   expect(m.text()).toContain("If you go ahead, it:");
   expect(m.text()).toContain("Runs as a program on this computer, as you.");
