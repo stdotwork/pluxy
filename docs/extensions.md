@@ -67,7 +67,7 @@ request. It reads the account's usage with `quota.refresh` and its state with `a
 and, when no model is set, picks a small model the account lists (`accounts.models`). A model set
 in `window_choices` as the provider's own ID, which the account serves under another name (a
 `model_alias` or a forced prefix), is sent under the name core serves it as. It leaves out accounts that are turned off, need a
-new sign-in or cannot be used, as core does when routing. It starts
+new sign-in, cannot be used or only show their quota, as core does when routing. It starts
 windows only between `start_hour` and `end_hour`, plus `end_grace_minutes`, in the local time
 of the computer pluxy runs on, or of the time zone in core's `TZ` when it is set; it waits while an account cannot serve or another full window of the
 account covers the same requests; after a failure it waits `retry_minutes`, longer after each

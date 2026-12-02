@@ -223,15 +223,16 @@ func TestAccountsCoreDoesNotRouteToAreLeftOut(t *testing.T) {
 	core := &fakeCore{
 		accounts: []protocol.HostAccount{{ID: "c1", Provider: "pluxy/claude", State: "ok"},
 			{ID: "out", Provider: "pluxy/claude", State: "needs_login", Reason: "the provider refused the sign-in"},
-			{ID: "bad", Provider: "pluxy/claude", State: "broken", Reason: "its credential file cannot be read"}},
-		quota:  map[string]*protocol.Quota{"c1": fiveHourQuota(0, 0), "out": fiveHourQuota(0, 0), "bad": fiveHourQuota(0, 0)},
+			{ID: "bad", Provider: "pluxy/claude", State: "broken", Reason: "its credential file cannot be read"},
+			{ID: "watched", Provider: "pluxy/claude", State: "ok", QuotaOnly: true}},
+		quota:  map[string]*protocol.Quota{"c1": fiveHourQuota(0, 0), "out": fiveHourQuota(0, 0), "bad": fiveHourQuota(0, 0), "watched": fiveHourQuota(0, 0)},
 		models: []protocol.AccountModel{{Model: protocol.Model{ID: "claude-haiku-5-5"}}},
 	}
 	for range 3 {
 		s.round(context.Background(), core)
 		*now = now.Add(10 * time.Minute)
 	}
-	if slices.Contains(core.refreshed, "out") || slices.Contains(core.refreshed, "bad") || len(core.calls) == 0 ||
+	if slices.Contains(core.refreshed, "out") || slices.Contains(core.refreshed, "bad") || slices.Contains(core.refreshed, "watched") || len(core.calls) == 0 ||
 		slices.ContainsFunc(core.calls, func(c protocol.GenerateCall) bool { return c.Account != "c1" }) {
 		t.Fatalf("read %v, sent %+v; want only c1", core.refreshed, core.calls)
 	}
@@ -240,6 +241,9 @@ func TestAccountsCoreDoesNotRouteToAreLeftOut(t *testing.T) {
 	}
 	if items := s.piece("bad").Items; len(items) != 1 || items[0].Title != "Not started: the account cannot be used" || !strings.Contains(items[0].Detail, "its credential file cannot be read") {
 		t.Fatalf("the piece for a broken account shows %+v", items)
+	}
+	if items := s.piece("watched").Items; len(items) != 1 || items[0].Title != "The account only shows its quota" {
+		t.Fatalf("the piece for a quota-only account shows %+v", items)
 	}
 }
 
