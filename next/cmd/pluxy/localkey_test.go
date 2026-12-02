@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -220,4 +221,42 @@ func TestOversizedLocalKeyIsRefused(t *testing.T) {
 		t.Fatalf("a 300-byte local key was used: %+v %v", got, err)
 	}
 	mustContain(t, "an oversized local key", got.missingKey().Error(), core.LocalKeyPath(path), "larger than 256 bytes", "--key")
+}
+
+func TestTheLocalKeyNeverGoesThroughAProxy(t *testing.T) {
+	var atCore, atProxy atomic.Int32
+	coreSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atCore.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(coreSrv.Close)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atProxy.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(proxy.Close)
+	proxyURL, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := hashedConfig(t, strings.TrimPrefix(coreSrv.URL, "http://"), "fake-management-key")
+	writeLocalKey(t, path, "fake-local-key")
+	tgt := target{http: &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}}
+	tgt.useLocalKey(path, coreSrv.URL)
+	if tgt.keyFrom != fromLocal {
+		t.Fatalf("the local key was not taken: %+v", tgt)
+	}
+	req, err := http.NewRequest(http.MethodGet, coreSrv.URL+"/v0/management/status", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tgt.key)
+	resp, err := tgt.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if atProxy.Load() != 0 || atCore.Load() != 1 {
+		t.Errorf("the request with the local key reached the proxy %d times and core %d times, want 0 and 1", atProxy.Load(), atCore.Load())
+	}
 }

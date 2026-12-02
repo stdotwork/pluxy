@@ -212,7 +212,20 @@ func (t *target) useLocalKey(config, dial string) {
 		return
 	}
 	t.key, t.keyFrom = key, fromLocal
-	t.http.Transport = &localKeyTransport{base: t.http.Transport, path: path, first: key}
+	t.http.Transport = &localKeyTransport{base: withoutProxy(t.http.Transport), path: path, first: key}
+}
+
+func withoutProxy(rt http.RoundTripper) http.RoundTripper {
+	if rt == nil {
+		rt = http.DefaultTransport
+	}
+	tr, ok := rt.(*http.Transport)
+	if !ok {
+		return rt
+	}
+	tr = tr.Clone()
+	tr.Proxy = nil
+	return tr
 }
 
 func (t target) missingKey() error {
@@ -284,9 +297,6 @@ type localKeyTransport struct {
 
 func (l *localKeyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	base := l.base
-	if base == nil {
-		base = http.DefaultTransport
-	}
 	if req.Header.Get("Authorization") != "Bearer "+l.first {
 		return base.RoundTrip(req)
 	}
