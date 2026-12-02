@@ -143,12 +143,12 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 	}
 	for _, s := range sources {
 		r := runCLIIn(t, work, cliEnv, append([]string{"ext", "install"}, s.args...)...)
-		if r.code != 6 || !strings.Contains(r.stderr, "is unverified and was not installed: run again with --unverified") {
+		if r.code != 6 || !strings.Contains(r.stderr, "is unverified and was not installed: run again with --") {
 			t.Fatalf("ext install %v without consent, from a source no trusted key vouches for: %s", s.args, r)
 		}
-		r = runCLIIn(t, work, cliEnv, append([]string{"ext", "install", "--unverified"}, s.args...)...)
+		r = runCLIIn(t, work, cliEnv, withFlags(append([]string{"ext", "install"}, s.args...), agreeFlags(t, r))...)
 		if r.code != 0 || !strings.Contains(r.stdout, s.id+" ") || !strings.Contains(r.stdout, "installed from "+s.from+": "+s.state+", Unverified") {
-			t.Fatalf("ext install --unverified %v: %s", s.args, r)
+			t.Fatalf("ext install %v with what the refusal said to add: %s", s.args, r)
 		}
 	}
 
@@ -189,10 +189,10 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "codex", "NOTES"), []byte("changed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if r := runCLIIn(t, work, cliEnv, "ext", "install", "--unverified", "./codex"); r.code == 0 {
+	if r := runCLIInAgreeing(t, work, cliEnv, "ext", "install", "./codex"); r.code == 0 {
 		t.Fatalf("ext install of a changed folder at the same version, without --replace: %s", r)
 	}
-	if r := runCLIIn(t, work, cliEnv, "ext", "install", "--unverified", "--replace", "./codex"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/codex 0.1.0 installed from folder") {
+	if r := runCLIInAgreeing(t, work, cliEnv, "ext", "install", "--replace", "./codex"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/codex 0.1.0 installed from folder") {
 		t.Fatalf("ext install --replace of the running provider at the same version: %s", r)
 	}
 	if _, err := os.Stat(filepath.Join(pkgDir, "pluxy", "codex", "0.1.0", "NOTES")); err != nil {

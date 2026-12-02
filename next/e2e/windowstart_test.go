@@ -144,7 +144,7 @@ func TestTheCacheKeeperStartsAWindowAfterItsReset(t *testing.T) {
 	runPack(t, buildPackTool(t), out, "-extensions", "cache-keeper")
 	w := newWindowAccounts(t, 25*time.Second)
 	base, env := secretGuardCore(t, filepath.Join(out, "bundled", "index.json"), w.extension())
-	if r := runCLI(t, env, "ext", "install", "--unverified", keeperID); r.code != 0 {
+	if r := runCLIAgreeing(t, env, "ext", "install", keeperID); r.code != 0 {
 		t.Fatalf("installing the cache keeper: %s", r)
 	}
 	var reply map[string]any

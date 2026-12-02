@@ -63,7 +63,7 @@ func TestListenerPackageRaisesANotificationOnAQuotaReading(t *testing.T) {
 	cfg["extension"] = listenerProvider(t)
 	base, _, logs := runCoreArgs(t, cfg, noWatch...)
 	env := []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
-	if res := runCLIIn(t, binDir, env, "ext", "install", "--unverified", "./testlistener"); res.code != 0 || !strings.Contains(res.stdout, "pluxy-test/notifier ") {
+	if res := runCLIInAgreeing(t, binDir, env, "ext", "install", "./testlistener"); res.code != 0 || !strings.Contains(res.stdout, "pluxy-test/notifier ") {
 		t.Fatalf("installing the listener: %s", res)
 	}
 	if res := runCLIIn(t, binDir, env, "ext", "list"); !strings.Contains(res.stdout, "pluxy-test/notifier") || !strings.Contains(res.stdout, "active") {
@@ -140,7 +140,7 @@ func TestListenerPackageRaisesANotificationOnAQuotaReading(t *testing.T) {
 	}
 
 	muted := mutedListener(t)
-	if res := runCLIIn(t, filepath.Dir(muted), env, "ext", "install", "--unverified", "./muted"); res.code != 0 || !strings.Contains(res.stdout, "pluxy-test/muted ") {
+	if res := runCLIInAgreeing(t, filepath.Dir(muted), env, "ext", "install", "./muted"); res.code != 0 || !strings.Contains(res.stdout, "pluxy-test/muted ") {
 		t.Fatalf("installing the muted listener: %s", res)
 	}
 	readQuota()

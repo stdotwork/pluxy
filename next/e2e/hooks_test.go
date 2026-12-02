@@ -152,7 +152,7 @@ func startHookRig(t *testing.T, extension map[string]any) *hookRig {
 func (r *hookRig) install() {
 	r.t.Helper()
 	cliEnv := append([]string{"HOME=" + r.t.TempDir(), "PATH=" + os.Getenv("PATH")}, r.env...)
-	res := runCLIIn(r.t, binDir, cliEnv, "ext", "install", "--unverified", "./testhook")
+	res := runCLIInAgreeing(r.t, binDir, cliEnv, "ext", "install", "./testhook")
 	if res.code != 0 || !strings.Contains(res.stdout, hookPackage+" ") || !strings.Contains(res.stdout, "active") {
 		r.t.Fatalf("installing the test hooks package: %s", res)
 	}
@@ -636,7 +636,7 @@ func TestHookPackageWhoseProgramCannotStartRefusesRequests(t *testing.T) {
 			}
 			env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 			cliEnv := append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, env...)
-			if res := runCLIIn(t, binDir, cliEnv, "ext", "install", "--unverified", "./testhook"); res.code != 0 {
+			if res := runCLIInAgreeing(t, binDir, cliEnv, "ext", "install", "./testhook"); res.code != 0 {
 				t.Fatalf("installing the test hooks package: %s", res)
 			}
 			stop()
