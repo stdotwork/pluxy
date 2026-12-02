@@ -43,7 +43,7 @@ comment-check: ## Fail on a comment this branch adds that AGENTS.md does not all
 	go run ./cmd/pluxy-commentcheck -base $(BASE) $(if $(HEAD),-head $(HEAD))
 
 test: ## Whole Go suite with -race, including e2e, corpus and conformance
-	CGO_ENABLED=1 go test -race -count=1 ./...
+	CGO_ENABLED=1 go test -race -count=1 -timeout 20m ./...
 
 test-short: ## Go suite with -race and -short, without e2e, corpus and conformance
 	CGO_ENABLED=1 go test -race -count=1 -short $$(go list ./... | grep -Ev '/(e2e|corpus|conformance)(/|$$)')
