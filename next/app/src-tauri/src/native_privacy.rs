@@ -132,7 +132,7 @@ fn row(app: &AppHandle, id: &str) -> Option<String> {
     main_eval(
         app,
         &format!(
-            "document.querySelector('a.account-name[href=\"#/accounts/' + encodeURIComponent({}) + '\"]')?.closest('[data-part=account-row]')?.textContent ?? null",
+            "document.querySelector('a.al-name[href=\"#/accounts/' + encodeURIComponent({}) + '\"]')?.closest('[data-part=account-row]')?.textContent ?? null",
             json!(id)
         ),
     )
