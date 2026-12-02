@@ -816,7 +816,7 @@ func TestFollowLoginSaysWhenTheSignInWasNotCancelled(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	x := &invocation{ctx: ctx, client: client, stdin: strings.NewReader(""), stdout: io.Discard, stderr: io.Discard}
-	lines := newLineReader(x.stdin, nil)
+	lines := newLineReader(x.stdin, nil, x.stderr)
 	defer lines.close()
 	go func() {
 		time.Sleep(50 * time.Millisecond)
@@ -989,7 +989,7 @@ func TestFollowLoginCancelsOnInterrupt(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	x := &invocation{ctx: ctx, client: client, stdin: strings.NewReader(""), stdout: io.Discard, stderr: io.Discard}
-	lines := newLineReader(x.stdin, nil)
+	lines := newLineReader(x.stdin, nil, x.stderr)
 	defer lines.close()
 	go func() {
 		time.Sleep(50 * time.Millisecond)
