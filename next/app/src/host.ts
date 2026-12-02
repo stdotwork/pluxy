@@ -10,6 +10,7 @@ export interface Connection {
   target?: string;
   signed_in: boolean;
   remembered: boolean;
+  keyring_pending?: boolean;
   key_file?: string;
   key_refused?: string;
   url?: string;

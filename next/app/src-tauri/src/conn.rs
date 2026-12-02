@@ -126,6 +126,8 @@ pub struct View {
     pub target: Option<String>,
     pub signed_in: bool,
     pub remembered: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keyring_pending: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -155,6 +157,7 @@ impl PartialEq for View {
             target,
             signed_in,
             remembered,
+            keyring_pending,
             key_file,
             key_refused,
             url,
@@ -169,7 +172,13 @@ impl PartialEq for View {
         (
             mode,
             target,
-            (signed_in, remembered, key_file, key_refused),
+            (
+                signed_in,
+                remembered,
+                keyring_pending,
+                key_file,
+                key_refused,
+            ),
             url,
             ca_file,
             core_path,
@@ -183,6 +192,7 @@ impl PartialEq for View {
             (
                 &other.signed_in,
                 &other.remembered,
+                &other.keyring_pending,
                 &other.key_file,
                 &other.key_refused,
             ),
@@ -425,6 +435,7 @@ pub struct Connection {
     keyring: Keys,
     notices: Vec<String>,
     file_key_refusal: Option<KeyringRefusal>,
+    keyring_pending: bool,
 }
 
 pub struct BackgroundQuery {
@@ -952,6 +963,26 @@ impl Connection {
         service: Runner,
         keyring: Keys,
     ) -> Connection {
+        let mut c = Self::open_waiting_for_keyring(
+            dirs,
+            on_core_exit,
+            start_core,
+            bundled,
+            service,
+            keyring,
+        );
+        c.settle_keyring_at_start();
+        c
+    }
+
+    pub fn open_waiting_for_keyring(
+        dirs: Dirs,
+        on_core_exit: Option<OnExit>,
+        start_core: bool,
+        bundled: Option<Bundled>,
+        service: Runner,
+        keyring: Keys,
+    ) -> Connection {
         Settings::remove_stale_temps(&dirs.settings());
         let (settings, error) = match Settings::load(&dirs.settings()) {
             Ok(s) => (s, None),
@@ -981,20 +1012,43 @@ impl Connection {
             keyring,
             notices: Vec::new(),
             file_key_refusal: None,
+            keyring_pending: false,
         };
         if let Ok(store) = c.store() {
             store.clear_staging();
         }
         if c.error.is_none() {
-            c.move_file_key_to_keyring();
+            c.keyring_pending = c.kept_key_waits() || !c.settings.keyring_removals.is_empty();
+            if c.kept_key_waits() {
+                return c;
+            }
             if start_core || c.settings.mode != Some(Mode::Managed) {
                 c.connect();
             } else {
                 c.join_background();
             }
-            c.retry_keyring_removals();
         }
         c
+    }
+
+    fn kept_key_waits(&self) -> bool {
+        self.settings.keyring_account().is_some() && self.settings.keeps_key()
+    }
+
+    pub fn settle_keyring_at_start(&mut self) {
+        if !std::mem::take(&mut self.keyring_pending) {
+            return;
+        }
+        if self.kept_key_waits() && self.client.is_none() {
+            self.move_file_key_to_keyring();
+            self.connect();
+        } else {
+            self.retry_keyring_removals();
+        }
+    }
+
+    pub fn keyring_pending(&self) -> bool {
+        self.keyring_pending
     }
 
     fn join_background(&mut self) {
@@ -1259,6 +1313,7 @@ impl Connection {
             keyring: self.keyring.clone(),
             notices: Vec::new(),
             file_key_refusal: self.file_key_refusal.clone(),
+            keyring_pending: self.keyring_pending,
         };
         Ok(std::mem::replace(self, placeholder))
     }
@@ -2409,6 +2464,7 @@ impl Connection {
             target: self.client.as_ref().map(|c| c.base().to_string()),
             signed_in: self.key.is_some(),
             remembered: self.settings.keeps_key(),
+            keyring_pending: self.keyring_pending,
             key_file: self
                 .settings
                 .key
@@ -5009,6 +5065,148 @@ mod tests {
             url: Some(base.to_owned()),
             ..Change::default()
         }
+    }
+
+    struct GatedKeyring {
+        kept: Arc<crate::kept_key::MemoryKeyring>,
+        loads: AtomicU64,
+        gate: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl Keyring for GatedKeyring {
+        fn store_key(&self, account: &str, key: &str) -> Result<(), KeyringRefusal> {
+            self.kept.store_key(account, key)
+        }
+
+        fn load_key(&self, account: &str) -> Result<Option<String>, KeyringRefusal> {
+            self.loads.fetch_add(1, Ordering::SeqCst);
+            let _ = self
+                .gate
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10));
+            self.kept.load_key(account)
+        }
+
+        fn erase_key(&self, account: &str) -> Result<(), KeyringRefusal> {
+            self.kept.erase_key(account)
+        }
+    }
+
+    #[test]
+    fn the_app_opens_before_the_keyring_answers_and_shows_that_it_waits() {
+        let key = crate::managed::random_key();
+        let base = accepting(&key);
+        let (dir, dirs) = keyring_dirs("waits");
+        Settings {
+            mode: Some(Mode::Local),
+            url: Some(base.clone()),
+            keyring: true,
+            ..Settings::default()
+        }
+        .save(&dirs.settings())
+        .unwrap();
+        let kept = crate::kept_key::MemoryKeyring::shared();
+        kept.store_key(&format!("local:{base}"), &key).unwrap();
+        let (answer, gate) = std::sync::mpsc::channel();
+        let keyring = Arc::new(GatedKeyring {
+            kept,
+            loads: AtomicU64::new(0),
+            gate: Mutex::new(gate),
+        });
+        let c = Connection::open_waiting_for_keyring(
+            dirs.clone(),
+            None,
+            true,
+            None,
+            background::runner(),
+            keyring.clone(),
+        );
+        assert_eq!(keyring.loads.load(Ordering::SeqCst), 0);
+        let shared = Arc::new(Shared::new(c));
+        let waiting = shared.read();
+        assert!(
+            waiting.keyring_pending && !waiting.signed_in && waiting.error.is_none(),
+            "{waiting:?}"
+        );
+        let settling = {
+            let shared = Arc::clone(&shared);
+            std::thread::spawn(move || shared.long(Connection::settle_keyring_at_start).map(|_| ()))
+        };
+        for _ in 0..500 {
+            if keyring.loads.load(Ordering::SeqCst) > 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(keyring.loads.load(Ordering::SeqCst), 1);
+        let still = shared.read();
+        assert!(still.keyring_pending && !still.signed_in, "{still:?}");
+        answer.send(()).unwrap();
+        settling.join().unwrap().unwrap();
+        let done = shared.read();
+        assert!(
+            !done.keyring_pending && done.signed_in && done.error.is_none(),
+            "{done:?}"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_kept_key_the_keyring_will_not_give_ends_the_wait_with_the_reason() {
+        let (dir, dirs) = keyring_dirs("wait-refused");
+        Settings {
+            mode: Some(Mode::Local),
+            url: Some("http://127.0.0.1:1".into()),
+            keyring: true,
+            ..Settings::default()
+        }
+        .save(&dirs.settings())
+        .unwrap();
+        let keyring = crate::kept_key::MemoryKeyring::shared();
+        keyring
+            .store_key("local:http://127.0.0.1:1", "kept-key")
+            .unwrap();
+        keyring.refuse_with(Some(KeyringRefusal::Failed(
+            "the keyring's unlock prompt was closed".into(),
+        )));
+        let mut c = Connection::open_waiting_for_keyring(
+            dirs.clone(),
+            None,
+            true,
+            None,
+            background::runner(),
+            keyring.clone(),
+        );
+        assert!(c.view().keyring_pending);
+        c.settle_keyring_at_start();
+        let v = c.view();
+        assert!(!v.keyring_pending && !v.signed_in && v.remembered, "{v:?}");
+        assert_eq!(
+            v.error.as_deref(),
+            Some("The kept management key could not be read from the keyring (the keyring's unlock prompt was closed). Sign in again, or restart the app to try again.")
+        );
+        fs::remove_dir_all(dir).unwrap();
+
+        let (dir, dirs) = keyring_dirs("no-wait");
+        Settings {
+            mode: Some(Mode::Local),
+            url: Some("http://127.0.0.1:1".into()),
+            ..Settings::default()
+        }
+        .save(&dirs.settings())
+        .unwrap();
+        let mut c = Connection::open_waiting_for_keyring(
+            dirs.clone(),
+            None,
+            true,
+            None,
+            background::runner(),
+            keyring,
+        );
+        let v = c.view();
+        assert!(!v.keyring_pending && v.target.is_some(), "{v:?}");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
