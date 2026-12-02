@@ -151,9 +151,9 @@ fn answer(app: &AppHandle, target: &str, says: &str, key: Key) -> Result<(), Str
     press(app, CONFIRM, key)
 }
 
-fn no_launch_notice(app: &AppHandle) -> Result<(), String> {
+fn no_launch_notice(app: &AppHandle, before: &str) -> Result<(), String> {
     require(
-        !labels(app, LAUNCH_NOTICE)?.contains("management key"),
+        labels(app, LAUNCH_NOTICE)? == before,
         "a launch notice appeared for a rotation",
     )
 }
@@ -398,6 +398,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
     )?;
     let says = if managed { SAYS_CORE } else { SAYS_DEVICE };
     let disk = std::fs::read(&settings).ok();
+    let notices = labels(app, LAUNCH_NOTICE)?;
     start_rotation(main)?;
     answer(app, &target, says, cancel_key())?;
     let cancelled = rotation_outcome(main)?;
@@ -405,7 +406,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
         cancelled["status"] == 204 && cancelled.get("body").is_none(),
         "a cancelled rotation did not answer 204",
     )?;
-    no_launch_notice(app)?;
+    no_launch_notice(app, &notices)?;
     require(
         core.stored()? == stored && core.status(&old) == 200 && app_status(app) == 200,
         "a cancelled rotation changed the key",
@@ -424,10 +425,10 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
         if managed {
             "the app goes on managing its core with core's local key"
         } else {
-            "keeps it on this device"
+            "keeps it in"
         },
     )?;
-    no_launch_notice(app)?;
+    no_launch_notice(app, &notices)?;
     wait_for("the Config page's rotation notice", || {
         eval(
             main,
@@ -632,6 +633,10 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
 
 pub(super) fn after_restart(app: &AppHandle) -> Result<(), String> {
     wait_for("the window", || app.get_webview(MAIN))?;
+    wait_for("the kept key read at start", || {
+        let view = app.state::<App>().conn.grab().view();
+        (!view.keyring_pending && view.target.is_some()).then_some(())
+    })?;
     let core = Core::of(app)?;
     let view = app.state::<App>().conn.grab().view();
     let settings = app.state::<App>().conn.grab().test_settings_path();

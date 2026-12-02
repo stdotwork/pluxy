@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
 )
@@ -164,11 +166,23 @@ type movingKeeper struct {
 
 func newMovingKeeper(t *testing.T, installed, enabled bool, stored map[string]any) movingKeeper {
 	t.Helper()
+	return startMovingKeeper(t, true, installed, enabled, stored)
+}
+
+func newMovingKeeperWithItsLoop(t *testing.T, installed, enabled bool, stored map[string]any) movingKeeper {
+	t.Helper()
+	return startMovingKeeper(t, false, installed, enabled, stored)
+}
+
+func startMovingKeeper(t *testing.T, holdLoop, installed, enabled bool, stored map[string]any) movingKeeper {
+	t.Helper()
 	dir := t.TempDir()
 	c := trialCore(t, dir)
 	k := movingKeeper{c: c, path: filepath.Join(dir, "config.json"), pkg: settingsMovedToPackages[0].pkg}
-	c.moved.moving.Lock()
-	t.Cleanup(c.moved.moving.Unlock)
+	if holdLoop {
+		c.moved.moving.Lock()
+		t.Cleanup(c.moved.moving.Unlock)
+	}
 	if !installed {
 		return k
 	}
@@ -423,5 +437,40 @@ func TestOldChoicesTooLongForThePackageStayInTheConfig(t *testing.T) {
 	const want = "config: routing.ignition is kept and not moved: its extensions and accounts are"
 	if n := strings.Count(logged.String(), want); n != 1 || !strings.Contains(logged.String(), "shorten them, or set the settings of package pluxy/cache-keeper by hand") {
 		t.Fatalf("logged %d times: %q", n, logged.String())
+	}
+}
+
+func TestCoreStopsWhileAMoveIsBetweenItsSettingsAndTheConfig(t *testing.T) {
+	k := newMovingKeeperWithItsLoop(t, true, false, nil)
+	k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 6})
+	inMove, resume := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	k.c.settingsMu.Lock()
+	k.c.settingsRead = func() {
+		once.Do(func() {
+			close(inMove)
+			<-resume
+		})
+	}
+	k.c.settingsMu.Unlock()
+	k.c.pokeMovedSettings()
+	<-inMove
+	stopped := make(chan struct{})
+	go func() {
+		k.c.Stop()
+		close(stopped)
+	}()
+	<-k.c.bgCtx.Done()
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if !k.c.reloading.TryLock() {
+			break
+		}
+		k.c.reloading.Unlock()
+	}
+	close(resume)
+	select {
+	case <-stopped:
+	case <-time.After(15 * time.Second):
+		t.Fatal("core did not stop while a move of routing.ignition was on its way to write the config")
 	}
 }

@@ -647,6 +647,29 @@ for (const c of cases) {
   });
 }
 
+test("while the app waits for this computer's keyring, the pane says so and offers no key entry", async () => {
+  const waiting = view({
+    mode: "remote",
+    url: "https://pluxy.example",
+    remembered: true,
+    keyring_pending: true,
+  });
+  const m = await mount(<NotRunningPane connection={waiting} onChange={noop} />);
+  expect(all(m.root, "h2")[0]?.textContent).toBe("Waiting for this computer's keyring…");
+  expect(m.labels()).toEqual([]);
+  expect(m.text()).toContain(
+    "The app keeps management keys there. If the keyring asks you to unlock it, answer it: the app goes on by itself.",
+  );
+  expect(m.text()).not.toContain("Not signed in");
+  const running = view({
+    mode: "managed",
+    target: "http://127.0.0.1:1",
+    signed_in: true,
+    keyring_pending: true,
+  });
+  expect(paneOf(running)?.heading).toBe("Waiting for this computer's keyring…");
+});
+
 test("a pane has nothing to say for a connection that works, or one that is not chosen yet", () => {
   expect(paneOf(view())).toBeUndefined();
   expect(paneOf(view({ mode: "remote", target: "https://pluxy.example", signed_in: true }))).toBeUndefined();
@@ -1154,11 +1177,29 @@ test("the versions list puts the program to adopt first, and a change disables e
 
 test("Where pluxy runs for a pluxy the app connects to says how its key is kept and offers to enter it again", async () => {
   const m = await mount(page({ ...remote, ca_file: "/etc/pluxy/ca.pem" }), settings());
-  expect(m.text()).toContain("Kept on this computer, so the app signs in by itself.");
+  expect(m.text()).toContain("Kept in this computer's keyring, so the app signs in by itself.");
   expect(m.text()).toContain("/etc/pluxy/ca.pem");
   expect(m.labels()).toContain("Enter it again");
   const session = await mount(page({ ...remote, remembered: false }), settings());
   expect(session.text()).toContain("Kept until the app quits.");
+  const file = "/home/a/.config/work.pluxy.app/connection.json";
+  const inFile = await mount(page({ ...remote, key_file: file }), settings());
+  expect(inFile.text()).toContain(
+    `Kept in ${file}, a file only you can read, because this computer has no keyring the app can use. The app signs in by itself.`,
+  );
+  expect(inFile.text()).not.toContain("keyring, so the app");
+  const why = "the keyring's unlock prompt was closed";
+  const refused = await mount(page({ ...remote, key_file: file, key_refused: why }), settings());
+  expect(refused.text()).toContain(
+    `Kept in ${file}, a file only you can read, because the keyring refused it (${why}). The app signs in by itself.`,
+  );
+  expect(refused.text()).not.toContain("no keyring");
+  const error = `saving ${file}: Permission denied (os error 13)`;
+  const unsaved = await mount(page({ ...remote, key_file: file, key_save_failed: error }), settings());
+  expect(unsaved.text()).toContain(
+    `Kept in ${file}, a file only you can read, because the app could not save that file to move the key into this computer's keyring (${error}). The app signs in by itself.`,
+  );
+  expect(unsaved.text()).not.toContain("no keyring");
 });
 
 test("no setting row or button says core, the old names, or Save", async () => {

@@ -138,6 +138,9 @@ export const PANE = {
   cannotHere: "Cannot connect to pluxy on this computer",
   cannot: "Cannot connect to pluxy at {host}",
   managedSilent: "pluxy is not answering",
+  keyring: "Waiting for this computer's keyring…",
+  keyringAbout:
+    "The app keeps management keys there. If the keyring asks you to unlock it, answer it: the app goes on by itself.",
   safeMode: "Safe mode is on: add-ons are paused.",
   openAddOns: "Open Add-ons",
   details: "Details",
@@ -167,14 +170,15 @@ export interface Pane {
     | "not-answering-managed"
     | "signed-out"
     | "not-answering"
-    | "cannot-connect";
+    | "cannot-connect"
+    | "keyring";
   tone: Tone;
   heading: string;
   about?: string;
   lines: string[];
   mono?: string;
   details?: string;
-  primary: Act;
+  primary?: Act;
   secondary?: Act;
   working?: boolean;
 }
@@ -192,6 +196,14 @@ const NO_PLUXY = "No core is installed yet";
 
 export function paneOf(c: Connection): Pane | undefined {
   if (!c.mode) return undefined;
+  if (c.keyring_pending)
+    return {
+      key: "keyring",
+      tone: "neutral",
+      heading: PANE.keyring,
+      lines: [PANE.keyringAbout],
+      working: true,
+    };
   if (c.target && c.signed_in) return undefined;
   if (c.mode === "managed") return managedPane(c);
   return connectedPane(c);
