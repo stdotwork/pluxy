@@ -8,6 +8,7 @@ use crate::managed::{core_program, write_private, Gone, Hold, ManagedCore, Manag
 use crate::recovery::Recovery;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -45,7 +46,42 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trust_network: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub keyring_removals: Vec<String>,
+    pub keyring_removals: Vec<KeyringRemoval>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "RemovalRecord")]
+pub struct KeyringRemoval {
+    pub account: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RemovalRecord {
+    AccountOnly(String),
+    Digested {
+        account: String,
+        #[serde(default)]
+        sha256: Option<String>,
+    },
+}
+
+impl From<RemovalRecord> for KeyringRemoval {
+    fn from(record: RemovalRecord) -> KeyringRemoval {
+        match record {
+            RemovalRecord::AccountOnly(account) => KeyringRemoval {
+                account,
+                sha256: None,
+            },
+            RemovalRecord::Digested { account, sha256 } => KeyringRemoval { account, sha256 },
+        }
+    }
+}
+
+fn key_digest(key: &str) -> String {
+    crate::artifact::hex(&Sha256::digest(key.as_bytes()))
 }
 
 impl Settings {
@@ -1086,9 +1122,8 @@ impl Connection {
         else {
             return;
         };
-        let stale = self.settings.keyring_removals.contains(&account);
         let stored = match self.keyring.load_key(&account) {
-            Ok(Some(_)) if !stale => Ok(false),
+            Ok(Some(entry)) if !self.removal_is_for(&account, &entry) => Ok(false),
             Ok(_) => self.keyring.store_key(&account, &key).map(|()| true),
             Err(refusal) => Err(refusal),
         };
@@ -1102,7 +1137,9 @@ impl Connection {
                 return;
             }
         };
-        self.settings.keyring_removals.retain(|a| *a != account);
+        self.settings
+            .keyring_removals
+            .retain(|r| r.account != account);
         let mut next = Settings {
             key: None,
             keyring: true,
@@ -1113,11 +1150,23 @@ impl Connection {
             Err(e) => {
                 eprintln!("pluxy-app: the kept management key stays in its file: {e}");
                 if stored && !self.settings.keyring {
-                    self.forget_entry(account);
+                    self.forget_entry(account, Some(key));
                 }
             }
         }
         self.retry_keyring_removals();
+    }
+
+    fn removal_is_for(&self, account: &str, entry: &str) -> bool {
+        let digest = key_digest(entry);
+        self.settings
+            .keyring_removals
+            .iter()
+            .any(|r| r.account == account && r.sha256.as_deref() == Some(digest.as_str()))
+    }
+
+    fn held_key(&self) -> Option<String> {
+        self.key.as_ref().map(ManagementKey::current)
     }
 
     fn read_kept_key(&mut self) -> Result<Option<ManagementKey>, String> {
@@ -1151,8 +1200,10 @@ impl Connection {
             Ok(()) => {
                 next.key = None;
                 next.keyring = true;
-                self.settings.keyring_removals.retain(|a| *a != account);
-                next.keyring_removals.retain(|a| *a != account);
+                self.settings
+                    .keyring_removals
+                    .retain(|r| r.account != account);
+                next.keyring_removals.retain(|r| r.account != account);
                 self.retry_keyring_removals();
                 Ok(KeptIn::Keyring)
             }
@@ -1174,11 +1225,11 @@ impl Connection {
         next.save(&self.dirs.settings())
     }
 
-    fn undo_keep(&mut self, next: &Settings) {
+    fn undo_keep(&mut self, next: &Settings, key: &str) {
         let was = &self.settings;
         if next.keyring && !(was.keyring && was.keyring_account() == next.keyring_account()) {
             if let Some(account) = next.keyring_account() {
-                self.forget_entry(account);
+                self.forget_entry(account, Some(key.to_owned()));
             }
         }
     }
@@ -1190,14 +1241,18 @@ impl Connection {
         was.keyring_account()
     }
 
-    fn forget_entry(&mut self, account: String) {
+    fn forget_entry(&mut self, account: String, key: Option<String>) {
         match self.keyring.erase_key(&account) {
             Ok(()) => self.retry_keyring_removals(),
-            Err(refusal) => self.keep_for_removal(account, &refusal),
+            Err(refusal) => {
+                let sha256 = key.as_deref().map(key_digest);
+                self.keep_for_removal(KeyringRemoval { account, sha256 }, &refusal)
+            }
         }
     }
 
-    fn keep_for_removal(&mut self, account: String, refusal: &KeyringRefusal) {
+    fn keep_for_removal(&mut self, removal: KeyringRemoval, refusal: &KeyringRefusal) {
+        let account = &removal.account;
         let why = refusal.reason();
         eprintln!(
             "pluxy-app: the key kept for {account} could not be removed from the keyring: {why}"
@@ -1206,9 +1261,10 @@ impl Connection {
             .split_once(':')
             .map_or(account.as_str(), |(_, at)| at);
         self.notices.push(format!("The app could not remove the management key it kept for {core} from this computer's keyring ({why}). It tries again the next time it can use the keyring."));
-        if !self.settings.keyring_removals.contains(&account) {
-            self.settings.keyring_removals.push(account);
-        }
+        self.settings
+            .keyring_removals
+            .retain(|r| r.account != removal.account);
+        self.settings.keyring_removals.push(removal);
         if let Err(e) = self.settings.save(&self.dirs.settings()) {
             eprintln!("pluxy-app: {e}");
         }
@@ -1221,9 +1277,9 @@ impl Connection {
         }
         let before = pending.len();
         let mut left = Vec::new();
-        for account in pending {
-            if !left.is_empty() || self.keyring.erase_key(&account).is_err() {
-                left.push(account);
+        for removal in pending {
+            if !left.is_empty() || self.keyring.erase_key(&removal.account).is_err() {
+                left.push(removal);
             }
         }
         let erased = left.len() < before;
@@ -2026,19 +2082,20 @@ impl Connection {
         let removed = self.background;
         if removed {
             if let Err(e) = self.control(Verb::Remove) {
-                self.undo_keep(&target.settings);
+                self.undo_keep(&target.settings, key);
                 return Err(e);
             }
             self.background = false;
         }
         if let Err(e) = self.save_next(&mut target.settings) {
-            self.undo_keep(&target.settings);
+            self.undo_keep(&target.settings, key);
             if removed {
                 self.connect();
             }
             return Err(e);
         }
         let stale = Self::stale_entry(&self.settings, &target.settings);
+        let stale_key = self.held_key();
         self.stop_core();
         self.gone = None;
         self.revision += 1;
@@ -2055,7 +2112,7 @@ impl Connection {
             self.file_key_refusal = Some(refusal);
         }
         if let Some(account) = stale {
-            self.forget_entry(account);
+            self.forget_entry(account, stale_key);
         }
         Ok(())
     }
@@ -2137,6 +2194,7 @@ impl Connection {
                     return Err(e);
                 }
                 let stale = Self::stale_entry(&self.settings, &next);
+                let stale_key = self.held_key();
                 self.stop_core();
                 self.gone = None;
                 self.revision += 1;
@@ -2145,7 +2203,7 @@ impl Connection {
                 self.key = session;
                 self.error = None;
                 if let Some(account) = stale {
-                    self.forget_entry(account);
+                    self.forget_entry(account, stale_key);
                 }
                 return Ok(());
             }
@@ -2155,7 +2213,7 @@ impl Connection {
         self.revision += 1;
         self.settings = next;
         if let Some(account) = stale {
-            self.forget_entry(account);
+            self.forget_entry(account, self.held_key());
         }
         self.connect();
         self.error.clone().map_or(Ok(()), Err)
@@ -2239,6 +2297,7 @@ impl Connection {
             .map(str::to_owned)
             .ok_or_else(lost)?;
         self.revision += 1;
+        let stale_key = self.held_key();
         if !local {
             self.key = Some(ManagementKey::given(key.clone()));
         }
@@ -2255,7 +2314,7 @@ impl Connection {
                 Ok(place) => match self.save_next(&mut next) {
                     Ok(()) => Ok(place),
                     Err(e) => {
-                        self.undo_keep(&next);
+                        self.undo_keep(&next, &key);
                         Err(e)
                     }
                 },
@@ -2269,7 +2328,7 @@ impl Connection {
                         self.file_key_refusal = Some(refusal.clone());
                     }
                     if let Some(account) = stale {
-                        self.forget_entry(account);
+                        self.forget_entry(account, stale_key);
                     }
                     Kept::Device(place)
                 }
@@ -5450,7 +5509,12 @@ mod tests {
     }
 
     fn removals(dirs: &Dirs) -> Vec<String> {
-        Settings::load(&dirs.settings()).unwrap().keyring_removals
+        Settings::load(&dirs.settings())
+            .unwrap()
+            .keyring_removals
+            .into_iter()
+            .map(|r| r.account)
+            .collect()
     }
 
     #[test]
@@ -5530,31 +5594,105 @@ mod tests {
         assert_eq!(keyring.entry_for(&account), Some(old));
         let saved = Settings::load(&dirs.settings()).unwrap();
         assert_eq!(saved.key.as_deref(), Some(new.as_str()));
-        assert_eq!(saved.keyring_removals, std::slice::from_ref(&account));
+        assert_eq!(removals(&dirs), std::slice::from_ref(&account));
         assert_eq!(c.take_keyring_notices().len(), 1);
         fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn a_file_key_replaces_an_entry_that_is_pending_removal() {
-        let key = crate::managed::random_key();
+    fn a_file_key_replaces_only_the_entry_value_its_pending_removal_names() {
         let account = "remote:https://pluxy.example:8317";
-        let (dir, dirs) = keyring_dirs("stale-entry");
+        let removal = |names: &str| {
+            format!(
+                r#"{{"mode":"remote","url":"https://pluxy.example:8317","key":"from-file","keyring_removals":[{names}]}}"#
+            )
+        };
+        for (names, wins) in [
+            (
+                format!(
+                    r#"{{"account":"{account}","sha256":"a03f2386ae06b21109577020844df367857b72c2fcce384c1896fed98a89c82b"}}"#
+                ),
+                "from-file",
+            ),
+            (
+                format!(r#"{{"account":"{account}","sha256":"{}"}}"#, "0".repeat(64)),
+                "stale",
+            ),
+            (format!(r#"{{"account":"{account}"}}"#), "stale"),
+            (format!(r#""{account}""#), "stale"),
+        ] {
+            let (dir, dirs) = keyring_dirs("stale-entry");
+            fs::create_dir_all(&dirs.config).unwrap();
+            fs::write(dirs.settings(), removal(&names)).unwrap();
+            let keyring = crate::kept_key::MemoryKeyring::shared();
+            keyring.store_key(account, "stale").unwrap();
+            let c = open_keyring(&dirs, &keyring);
+            assert_eq!(keyring.entry_for(account).as_deref(), Some(wins), "{names}");
+            assert_eq!(
+                c.key.as_ref().map(ManagementKey::current).as_deref(),
+                Some(wins),
+                "{names}"
+            );
+            let text = fs::read_to_string(dirs.settings()).unwrap();
+            assert!(
+                !text.contains("from-file") && !text.contains("keyring_removals"),
+                "{text}"
+            );
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_crash_after_a_second_rotation_keeps_its_key_over_the_first_rotations_file_key() {
+        let k1 = crate::managed::random_key();
+        let k2 = crate::managed::random_key();
+        let k3 = crate::managed::random_key();
+        let (base, _done, server) = one_rotation(Some(format!(r#"{{"value":"{k2}"}}"#)));
+        let account = format!("local:{base}");
+        let (dir, dirs) = keyring_dirs("rotated-twice");
         Settings {
-            mode: Some(Mode::Remote),
-            url: Some("https://pluxy.example:8317".into()),
-            key: Some(key.clone()),
-            keyring_removals: vec![account.into()],
+            mode: Some(Mode::Local),
+            url: Some(base.clone()),
+            keyring: true,
             ..Settings::default()
         }
         .save(&dirs.settings())
         .unwrap();
         let keyring = crate::kept_key::MemoryKeyring::shared();
-        keyring.store_key(account, "stale").unwrap();
+        keyring.store_key(&account, &k1).unwrap();
+        let mut c = open_keyring(&dirs, &keyring);
+        keyring.refuse_with(Some(KeyringRefusal::Absent("no Secret Service".into())));
+        let rotated = c.rotate_key().map(|r| r.kept);
+        server.join().unwrap();
+        assert!(
+            matches!(rotated, Ok(Kept::Device(KeptIn::File(..)))),
+            "{rotated:?}"
+        );
+        let saved = Settings::load(&dirs.settings()).unwrap();
+        assert_eq!(saved.key.as_deref(), Some(k2.as_str()));
+        let k1_digest: String = Sha256::digest(k1.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            saved.keyring_removals,
+            [KeyringRemoval {
+                account: account.clone(),
+                sha256: Some(k1_digest),
+            }]
+        );
+        assert!(!fs::read_to_string(dirs.settings()).unwrap().contains(&k1));
+
+        keyring.refuse_with(None);
+        keyring.store_key(&account, &k3).unwrap();
+        drop(c);
+
         let c = open_keyring(&dirs, &keyring);
-        assert_eq!(keyring.entry_for(account), Some(key.clone()));
-        assert!(removals(&dirs).is_empty());
-        assert_eq!(c.key.as_ref().map(ManagementKey::current), Some(key));
+        assert_eq!(keyring.entry_for(&account), Some(k3.clone()));
+        assert_eq!(c.key.as_ref().map(ManagementKey::current), Some(k3));
+        let saved = Settings::load(&dirs.settings()).unwrap();
+        assert!(saved.keyring && saved.key.is_none(), "{saved:?}");
+        assert!(saved.keyring_removals.is_empty(), "{saved:?}");
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -5562,10 +5700,12 @@ mod tests {
     fn pending_removals_are_retried_at_start_and_dropped_once_gone() {
         let (dir, dirs) = keyring_dirs("retried");
         Settings {
-            keyring_removals: vec![
-                "remote:https://a.example".into(),
-                "remote:https://b.example".into(),
-            ],
+            keyring_removals: ["remote:https://a.example", "remote:https://b.example"]
+                .map(|account| KeyringRemoval {
+                    account: account.into(),
+                    sha256: None,
+                })
+                .into(),
             ..Settings::default()
         }
         .save(&dirs.settings())
