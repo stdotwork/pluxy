@@ -27,6 +27,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/pkgstate"
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -507,7 +508,7 @@ func (h *hostCalls) notify(pkg string, params json.RawMessage) (any, *llm.Error)
 			return nil, notFound(p.Account)
 		}
 	}
-	n := management.Notification{Package: pkg, Title: p.Title, Body: p.Body, Tone: tone, Account: p.Account, At: time.Now().UTC()}
+	n := management.Notification{Package: pkg, Title: scrub.Text(p.Title), Body: scrub.Text(p.Body), Tone: tone, Account: p.Account, At: time.Now().UTC()}
 	if title, ok := h.titles.Load(pkg); ok {
 		n.PackageTitle = title.(string)
 	}

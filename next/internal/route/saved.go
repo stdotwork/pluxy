@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -89,20 +90,11 @@ func (s *State) Saved(now time.Time) []SavedBlock {
 	return out
 }
 
-func redacted(e *llm.Error) *llm.Error {
-	if e == nil {
-		return nil
-	}
-	c := *e
-	c.Message = redactSummary(c.Message)
-	return &c
-}
-
 func savedError(e *llm.Error) *SavedError {
 	if e == nil {
 		return nil
 	}
-	msg := e.Message
+	msg := scrub.Text(e.Message)
 	if len(msg) > maxSavedMessage {
 		n := maxSavedMessage
 		for n > 0 && !utf8.RuneStart(msg[n]) {
@@ -166,7 +158,7 @@ func (s *State) Load(saved []SavedBlock, now time.Time, known func(id string) bo
 		}
 		switch e := sb.Error; {
 		case e != nil:
-			b.reason = &llm.Error{Code: e.Code, Status: e.Status, Scope: k.kind, Message: e.Message}
+			b.reason = &llm.Error{Code: e.Code, Status: e.Status, Scope: k.kind, Message: scrub.Text(e.Message)}
 			if l, ok := s.last[sb.Account]; e.At != nil && (!ok || e.At.After(l.at)) {
 				s.last[sb.Account] = lastFailure{at: *e.At, err: b.reason}
 			}
@@ -185,7 +177,7 @@ func (s *State) SavedBans() []SavedBan {
 	}
 	out := make([]SavedBan, 0, len(s.bans))
 	for id, ban := range s.bans {
-		sb := SavedBan{Account: id, Why: ban.why, At: ban.at.UTC(), Checks: ban.level, Failures: ban.count, Error: savedError(redacted(ban.reason))}
+		sb := SavedBan{Account: id, Why: ban.why, At: ban.at.UTC(), Checks: ban.level, Failures: ban.count, Error: savedError(ban.reason)}
 		if ban.class == outSignIn {
 			sb.Class = outSignIn
 		}
@@ -219,7 +211,7 @@ func (s *State) LoadBans(saved []SavedBan, now time.Time, known func(id string) 
 		if sb.Class == outSignIn {
 			class = outSignIn
 		}
-		why := strings.TrimSpace(sb.Why)
+		why := sanitizeSummary(sb.Why)
 		if why == "" {
 			why = "the provider closed or suspended the account"
 		}
@@ -229,7 +221,7 @@ func (s *State) LoadBans(saved []SavedBan, now time.Time, known func(id string) 
 		}
 		reason := &llm.Error{Code: llm.CodeAccountClosed, Scope: llm.ScopeCredential, Message: why}
 		if e := sb.Error; e != nil && outClass(&llm.Error{Code: e.Code, Scope: llm.ScopeCredential}) != "" {
-			reason = &llm.Error{Code: e.Code, Status: e.Status, Scope: llm.ScopeCredential, Message: cmp.Or(e.Message, why)}
+			reason = &llm.Error{Code: e.Code, Status: e.Status, Scope: llm.ScopeCredential, Message: cmp.Or(scrub.Text(e.Message), why)}
 		}
 		ban := banState{class: class, why: why, at: sb.At, reason: reason, level: max(sb.Checks, 0), check: check, count: max(sb.Failures, 0)}
 		if sb.Since != nil {

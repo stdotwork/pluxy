@@ -912,8 +912,8 @@ due. For a `banned` account it is when core next checks whether the provider too
 account waits for a request to try it.
 
 `failures` is the evidence of refusals in a row: `count`, `since` (the first), `last`, and the last
-refusal's `code`, `status` and `said` (the provider's words, with anything that looks like a secret
-removed). An `ok` account has it after one or two refusals; three take the account out. `action` is
+refusal's `code`, `status` and `said` (the provider's words, with each value that looks like a key
+or token replaced by `[redacted]`, as [protocol.md](protocol.md#secrets) says). An `ok` account has it after one or two refusals; three take the account out. `action` is
 the one thing that fixes the account: `sign_in` (sign in again), `new_key` (enter a new key),
 `edit_config` (change the account's key in the config), `check_provider` (fix the account with its
 provider, then turn it back on), `wait` (it comes back by itself, or clear its cooldown) or `turn_on`.

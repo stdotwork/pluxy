@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -40,6 +41,15 @@ type Record struct {
 	Credential    protocol.Credential `json:"credential"`
 	CreatedAt     time.Time           `json:"created_at"`
 	UpdatedAt     time.Time           `json:"updated_at"`
+}
+
+func (r Record) cleanReason() string {
+	if r.Reason == "" {
+		return ""
+	}
+	cr := r.Credential
+	secrets := protocol.AccountSecrets(protocol.Account{Settings: r.Account.Settings, Credential: &cr, ProxyURL: r.Account.ProxyURL, Headers: r.Account.Headers})
+	return protocol.RemovePieces(scrub.Text(r.Reason), secrets...)
 }
 
 func (r Record) identityLabel() string {
@@ -143,6 +153,7 @@ func load(b Backend) (*Store, error) {
 		if dup || !ValidID(r.ID) {
 			return nil, fmt.Errorf("credential store: account ID %q is not valid or is used twice", r.ID)
 		}
+		r.Reason = r.cleanReason()
 		s.recs[r.ID] = r
 	}
 	slices.SortFunc(s.broken, func(a, b Broken) int { return strings.Compare(a.ID, b.ID) })

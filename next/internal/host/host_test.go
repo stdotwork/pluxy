@@ -554,7 +554,7 @@ func TestShortSettingsSecretIsLeftInText(t *testing.T) {
 	defer ext.Stop()
 	account := protocol.Account{ID: "short", Settings: json.RawMessage(`{"api_key":"a","password":"seven77","token":"eight888"}`)}
 	_, e := ext.Check(context.Background(), account)
-	if want := `unreachable: {"api_key":"a","password":"seven77","token":"[redacted]"}`; e == nil || e.Message != want {
+	if want := `unreachable: {"api_key":"a","password":"[redacted]","token":"[redacted]"}`; e == nil || e.Message != want {
 		t.Errorf("check error = %+v; want message %q", e, want)
 	}
 }
@@ -895,5 +895,26 @@ func TestModelsFromMinorVersionGating(t *testing.T) {
 		if list.From != tc.want {
 			t.Errorf("%s: From = %q, want %q", tc.mode, list.From, tc.want)
 		}
+	}
+}
+
+func TestAnExtensionErrorKeepsTheWordsAndLosesTheTokens(t *testing.T) {
+	ext, err := Start(filepath.Join(fakePackage(t, "echo-credential"), ManifestFile), Options{Log: io.Discard, SettingsSecrets: configdoc.SettingsSecrets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ext.Stop()
+	const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0LXVzZXIifQ.c2lnbmF0dXJlLXZhbHVlLTAxMjM0NTY3"
+	const masked = "sk-proj-Ab3d*************Xy4z"
+	account := protocol.Account{ID: "echo", Settings: json.RawMessage(`{"note":"OAuth token has expired; sent Bearer ` + jwt + ` as ` + masked + `"}`)}
+	_, e := ext.Check(context.Background(), account)
+	if e == nil {
+		t.Fatal("check passed, want the echoed error")
+	}
+	if strings.Contains(e.Message, "eyJhbGci") || strings.Contains(e.Message, "Ab3d") {
+		t.Errorf("check error = %q, still holds a token", e.Message)
+	}
+	if !strings.Contains(e.Message, "OAuth token has expired; sent Bearer [redacted] as [redacted]") {
+		t.Errorf("check error = %q, want the provider's words kept", e.Message)
 	}
 }
