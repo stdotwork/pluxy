@@ -1843,7 +1843,7 @@ before any other call, core opens one more connection and sends:
 
 | Field | Meaning |
 | --- | --- |
-| `settings` | Every setting, as one object by the names of the schema's properties: the stored value, or the property's `default` when none is stored. Properties with neither are left out. Values the schema marks `writeOnly` are included, and are secret (below). `{}` when the manifest has no `config`. |
+| `settings` | Every setting, as one object by the names of the schema's properties: the stored value, or the property's `default` when none is stored. Properties with neither are left out. Values the schema marks `writeOnly` are included, and are secret (below). A text property whose name says it is a secret (`api_key`, `client_secret`, `password`, `access_token`, ...) and that has no `enum` counts as `writeOnly` whether or not the manifest says so, and core adds `"writeOnly": true` to the schema it serves. A change must give a `writeOnly` value of at least 8 bytes. `{}` when the manifest has no `config`. |
 | `generation` | The config revision core started the program for, for logs. |
 
 The extension answers with one frame, within the deadline the handshake and `describe` keep to:
@@ -1886,7 +1886,7 @@ A program that lists `attach` is stopped for having no calls like any other (`id
 settings change while it is stopped does not start it: the next call starts it, and its `attach`
 holds the settings as they are then.
 
-Core never logs settings. It removes the values of `writeOnly` settings that are 8 bytes or longer,
+Core never logs settings. It removes the values of `writeOnly` settings that are 8 bytes or longer (a change must give at least 8 bytes; a shorter value stored before that rule is not removed),
 and the secrets its rules find in settings by their names (as in an account's `settings`, see
 [Secrets](#secrets)), from the extension's stderr and stdout lines and from its replies to calls,
 also after a change replaced them. A call's replies, a session turn's and a login's are cleaned of
