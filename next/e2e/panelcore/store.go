@@ -64,6 +64,7 @@ type storePackage struct {
 	themes             func(version string) map[string]string
 	categories         []string
 	slots              []string
+	permissions        []string
 }
 
 type archiveFile struct {
@@ -148,9 +149,10 @@ var communityRegistryPackages = []storePackage{
 	},
 	{
 		id: "jo/low-quota-ping", title: "Low quota ping", versions: []string{"1.0.0"},
-		summary:    "Pings you when an account's limit is running low, used up or back.",
-		example:    "extensions/quota-alerts",
-		categories: []string{"quota", "notifications"},
+		summary:     "Pings you when an account's limit is running low, used up or back.",
+		example:     "extensions/quota-alerts",
+		categories:  []string{"quota", "notifications"},
+		permissions: []string{"accounts.read", "notify", "quota.read"},
 	},
 	{
 		id: "jo/count", title: "Count", versions: []string{"1.0.0"},
@@ -247,6 +249,9 @@ func (s storePackage) build(root, programs, stage, version string) (storeRelease
 		maps.Copy(m, s.manifest)
 	}
 	m["id"], m["title"], m["summary"], m["version"] = s.id, s.title, s.summary, version
+	if len(s.permissions) > 0 {
+		m["permissions"] = s.permissions
+	}
 	var themes map[string]string
 	if s.themes != nil {
 		themes = s.themes(version)
