@@ -13,6 +13,8 @@ func TestOf(t *testing.T) {
 		want  string
 	}{
 		{"OpenAI tokens per minute", []string{"Rate limit reached for gpt-4o in organization org-1 on tokens per min (TPM): Limit 30000"}, llm.CodeRateLimit},
+		{"OpenAI tokens per day", []string{"rate_limit_exceeded", "Rate limit reached for gpt-4o in organization org-1 on tokens per day (TPD): Limit 1000000, Used 1000000"}, llm.CodeQuota},
+		{"requests per day beside a minute limit", []string{"Rate limit reached: 10 requests per minute and 1000 requests per day"}, llm.CodeRateLimit},
 		{"too many requests", []string{"Too Many Requests"}, llm.CodeRateLimit},
 		{"concurrent requests", []string{"Too many concurrent requests for this model"}, llm.CodeRateLimit},
 		{"capacity", []string{"The model has reached its capacity"}, llm.CodeRateLimit},

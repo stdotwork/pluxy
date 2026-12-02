@@ -151,6 +151,11 @@ func TestStatusError(t *testing.T) {
 			want: want{code: llm.CodePermission, scope: llm.ScopeCredential, message: "not allowed", status: 403, retryable: true, raw: true},
 		},
 		{
+			name: "403 refusing one model", status: 403,
+			body: `{"error":{"message":"Project proj_1 does not have access to model gpt-5-pro","type":"invalid_request_error","code":"model_not_found"}}`,
+			want: want{code: llm.CodePermission, scope: llm.ScopeModel, provider: "model_not_found", message: "Project proj_1 does not have access to model gpt-5-pro", status: 403, retryable: true, raw: true},
+		},
+		{
 			name: "404 names the model", status: 404,
 			body: `{"type":"error","error":{"type":"not_found_error","message":"model: claude-3-5-sonnet-20241022"}}`,
 			opts: StatusOptions{Model: "claude-3-5-sonnet-20241022"},

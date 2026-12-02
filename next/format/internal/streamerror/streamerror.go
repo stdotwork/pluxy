@@ -8,7 +8,7 @@ import (
 )
 
 func Classify(e *llm.Error, typ, code string) {
-	for _, name := range []string{typ, code} {
+	for _, name := range []string{code, typ} {
 		if c, scope, ok := byName(strings.ToLower(strings.TrimSpace(name))); ok {
 			e.Code, e.Scope = c, scope
 			if c == llm.CodeRateLimit && limitkind.Of(e.Message) == llm.CodeQuota {
@@ -21,6 +21,10 @@ func Classify(e *llm.Error, typ, code string) {
 
 func byName(name string) (code, scope string, ok bool) {
 	switch {
+	case name == "invalid_api_key", name == "invalid_token", name == "invalid_authentication":
+		return llm.CodeAuth, llm.ScopeCredential, true
+	case name == "account_deactivated":
+		return llm.CodeAccountClosed, llm.ScopeCredential, true
 	case name == "invalid_request_error", name == "request_too_large", name == "context_length_exceeded",
 		strings.HasPrefix(name, "invalid_"):
 		return llm.CodeInvalidRequest, llm.ScopeRequest, true
