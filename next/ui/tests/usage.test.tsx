@@ -25,6 +25,7 @@ import {
   whyOf,
 } from "../kit/pages/activity";
 import { keyName, timeTaken } from "../kit/parts";
+import { backWhen } from "../kit/parts/account";
 import { currentId, type PageDef } from "../kit/shell";
 
 const event = (fields: Partial<UsageEvent> = {}): UsageEvent => ({
@@ -263,7 +264,9 @@ test("a request no account could take lists each account left out, and why", () 
   );
   expect(s.lines).toEqual(["No account could take it."]);
   const text = s.leftOut.map((l) => `${l.account}: ${l.text}`);
-  expect(text[0]).toMatch(/^aurora: cooling down, back (at|tomorrow at) \d\d:\d\d$/);
+  expect(text[0]).toBe(
+    `aurora: cooling down, back ${backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"))}`,
+  );
   expect(text.slice(1)).toEqual([
     "borealis: needs sign-in",
     "cirrus: limit used up",

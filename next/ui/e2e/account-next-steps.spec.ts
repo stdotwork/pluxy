@@ -10,7 +10,7 @@ test("Add an account with no provider says a provider comes first and links to E
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Add an account");
-  await expect(page.getByText("There is no provider to sign in with yet.")).toBeVisible();
+  await expect(page.getByText("There is no AI service to sign in with yet.")).toBeVisible();
   await page.getByRole("main").getByRole("link", { name: "Open Extensions", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Extensions" })).toBeVisible();
 });

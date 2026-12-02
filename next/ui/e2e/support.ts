@@ -214,12 +214,12 @@ export function accountRow(scope: Page | Locator, id: string) {
   const page = "frames" in scope ? scope : scope.page();
   return scope
     .locator('[data-part="account-row"]')
-    .filter({ has: page.locator(`a.account-name[href="#/accounts/${encodeURIComponent(id)}"]`) });
+    .filter({ has: page.locator(`a.al-name[href="#/accounts/${encodeURIComponent(id)}"]`) });
 }
 
 export async function openAccount(page: Page, id: string) {
   await goTo(page, "Accounts");
-  await accountRow(page, id).locator("a.account-name").click();
+  await accountRow(page, id).locator("a.al-name").click();
   await expect(page).toHaveURL(new RegExp(`#/accounts/${encodeURIComponent(id)}$`));
   await expect(page.locator('[data-part="account-page"]')).toBeVisible();
 }
@@ -245,3 +245,10 @@ export async function settled(inFlight: () => number, quietMs = 500) {
     await new Promise((r) => setTimeout(r, 50));
   }
 }
+
+export const factsShown = (page: Page) =>
+  page.locator('[data-part="account-facts"]').evaluate((el) => {
+    const copy = el.cloneNode(true) as Element;
+    for (const hidden of copy.querySelectorAll(".sr-only")) hidden.remove();
+    return copy.textContent ?? "";
+  });

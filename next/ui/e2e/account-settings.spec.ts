@@ -41,7 +41,8 @@ async function listed(id: string): Promise<Listed | undefined> {
 async function openAccount(page: Page, id: string) {
   await open(page, id);
   const main = page.getByRole("main");
-  await main.getByText("Settings, models and a test request", { exact: true }).click();
+  await main.locator('[data-part="account-more"] summary').click();
+  await expect(main.locator('[data-part="account-more"]')).toHaveJSProperty("open", true);
   return main;
 }
 
@@ -159,12 +160,13 @@ test("settings show a placeholder for a secret, and saving keeps the secret", as
   });
 });
 
-test("a config account's settings are read-only", async ({ page }) => {
+test("a config account's settings are read-only and changed in the settings file", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
   const detail = await openAccount(page, "alpha-1");
   await expect(detail.locator('[data-part="account-settings"]')).toContainText("alpha-model");
   await expect(detail.getByRole("button", { name: "Edit settings", exact: true })).toHaveCount(0);
+  await expect(detail.getByText("It is set in pluxy's settings file, so it is changed there.")).toBeVisible();
   await expect(detail.getByRole("link", { name: "Open the settings file" })).toBeVisible();
 });
 

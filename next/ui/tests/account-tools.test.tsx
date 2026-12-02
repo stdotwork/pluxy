@@ -1,10 +1,12 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type QuotaLimit } from "../kit/api";
+import { clockText } from "../kit/base/when";
 import type { Host, Method, Reply } from "../kit/host";
 import { AccountPage, accountAddress } from "../kit/pages/account";
 import { balanceLabel, isBalanceLimit, limitTitle, paceOf, resetLabel } from "../kit/pages/account.helpers";
 import { forgetWindows } from "../kit/parts";
+import { clock } from "../kit/parts/account";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -132,6 +134,16 @@ async function click(node: FakeNode) {
   await settle();
 }
 
+const parts = (root: FakeNode, part: string): FakeNode[] => {
+  const found: FakeNode[] = [];
+  const walk = (node: FakeNode) => {
+    if (node.attributes.find((x) => x.name === "data-part")?.value === part) found.push(node);
+    for (const child of node.childNodes) walk(child);
+  };
+  walk(root);
+  return found;
+};
+
 test("the address names the account and the part of its page", () => {
   expect(accountAddress("#/accounts/acc_1a2b3c4d")).toEqual({ id: "acc_1a2b3c4d", part: "" });
   expect(accountAddress("#/accounts/a%2Fb/sign-in")).toEqual({ id: "a/b", part: "sign-in" });
@@ -140,9 +152,11 @@ test("the address names the account and the part of its page", () => {
   expect(accountAddress("#/activity?account=x")).toBeUndefined();
 });
 
-test("an account that needs signing in again offers Sign in again once, in its opening", async () => {
+test("an account that needs signing in again offers Sign in again once, in the callout under its name", async () => {
   const page = await open(account({ state: "reauth_required", refreshable: true }));
-  expect(page.text()).toContain("Claude no longer accepts its sign-in.");
+  const callout = parts(page.root, "account-callout")[0];
+  expect(callout?.textContent).toContain("Claude ended its sign-in.");
+  expect(callout?.attributes.find((a) => a.name === "aria-label")?.value).toBe("Signed out");
   const signIn = controls(page.root, "Sign in again");
   expect(signIn).toHaveLength(1);
   expect(signIn[0]?.attributes.find((a) => a.name === "href")?.value).toBe("#/accounts/acc-1/sign-in");
@@ -245,10 +259,10 @@ test("an account set in the settings file offers Turn off but no Rename or Remov
   for (const label of ["Rename", "Remove…", "Edit settings"])
     expect(controls(page.root, label)).toHaveLength(0);
   expect(controls(page.root, "Turn off")).toHaveLength(1);
-  expect(page.text()).toContain("Set in pluxy's settings file.");
+  expect(page.text()).toContain("It is set in pluxy's settings file, so it is changed there.");
   expect(
     controls(page.root, "Open the settings file")[0]?.attributes.find((a) => a.name === "href")?.value,
-  ).toBe("#/config/source?account=acc-1");
+  ).toBe("#/settings/config-file?account=acc-1");
 });
 
 test("Rename refuses a name over 64 characters before sending, and sends one of 64 as the label", async () => {
@@ -291,11 +305,13 @@ test("an account not in pluxy says so and leads back to the list", async () => {
   expect(controls(page.root, "Back to accounts")).toHaveLength(1);
 });
 
-test("when the status cannot be read, the opening does not say Serving and the page says why", async () => {
+test("when the status cannot be read, the hero does not say Serving: it says Not checked, and the page says why", async () => {
   const page = await open(account(), undefined, { status: [hiccup] });
   expect(page.text()).not.toContain("Serving");
-  expect(page.text()).toContain("pluxy could not check whether Claude is running.");
-  expect(page.text()).toContain("Could not check which providers are running.");
+  const chip = parts(page.root, "state-chip")[0];
+  expect(chip?.textContent).toBe("Not checked");
+  expect(page.text()).toContain("pluxy couldn't check whether the Claude AI service is running.");
+  expect(page.text()).toContain("Could not check which AI services are running.");
   expect(controls(page.root, "Try again")).toHaveLength(1);
 });
 
@@ -382,11 +398,19 @@ test("resetLabel formats weekday and clock with relative countdown, date beyond 
     { id: "5h", resets_at: Math.floor((now + (1 * 3600 + 52 * 60) * 1000) / 1000) },
     now,
   );
-  expect(soon?.text).toBe("Resets Fri 13:52 · in 1h 52m");
+  const soonAt = now + (1 * 3600 + 52 * 60) * 1000;
+  expect(soon?.text).toBe(`Resets ${clockText(soonAt, now)} · in 1h 52m`);
+  expect(clockText(soonAt, now)).toBe(clock(soonAt));
   expect(soon?.at).toBeInstanceOf(Date);
 
   const later = resetLabel({ id: "mo", resets_at: Math.floor((now + 14 * 86_400_000) / 1000) }, now);
-  expect(later?.text).toBe("Resets 11 Dec 12:00 · in 14d");
+  expect(later?.text).toBe(`Resets ${clockText(now + 14 * 86_400_000, now)} · in 14d`);
+  expect(clockText(now + 14 * 86_400_000, now)).not.toBe(clock(now + 14 * 86_400_000));
+
+  const week = resetLabel({ id: "wk", resets_at: Math.floor((now + 86_400_000) / 1000) }, now);
+  expect(week?.text).toBe(`Resets ${clockText(now + 86_400_000, now)} · in 1d`);
+  expect(clockText(now + 86_400_000, now)).toEndWith(clock(now + 86_400_000));
+  expect(clockText(now + 86_400_000, now)).not.toBe(clock(now + 86_400_000));
 
   const passed = resetLabel({ id: "5h", resets_at: Math.floor((now - 60_000) / 1000) }, now);
   expect(passed).toEqual({ text: "Reset available", passed: true });
@@ -404,7 +428,8 @@ test("paceOf places the even-burn tick and shows a sentence only when pace runs 
   expect(fast?.kind).toBe("fast");
   expect(fast?.showTick).toBe(true);
   expect(fast?.evenLeft).toBeCloseTo(40, 1);
-  expect(fast?.text).toBe("At this pace it runs out at 15:31, 1h 29m before it resets.");
+  const runsOut = now + 31 * 60_000;
+  expect(fast?.text).toBe(`At this pace it runs out at ${clock(runsOut)}, 1h 29m before it resets.`);
 
   const ok = paceOf(
     { id: "5h", window_seconds: fiveH, resets_at: Math.floor((now + 2 * 3600_000) / 1000), used_percent: 25 },
@@ -445,7 +470,7 @@ test("paceOf places the even-burn tick and shows a sentence only when pace runs 
     now,
   );
   expect(shortWindow?.kind).toBe("fast");
-  expect(shortWindow?.text).toBe("At this pace it runs out at 15:00, 2m before it resets.");
+  expect(shortWindow?.text).toBe(`At this pace it runs out at ${clock(now)}, 2m before it resets.`);
 
   const shortWindowJustStarted = paceOf(
     { id: "5m", window_seconds: 300, resets_at: Math.floor((now + 285_000) / 1000), used_percent: 40 },
@@ -527,11 +552,14 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
     n.attributes.some((a) => a.name === "data-part" && a.value === "plan-pill"),
   );
   expect(pill?.textContent).toBe("Max 20x");
-  expect(pill?.attributes.find((a) => a.name === "data-plan-tier")?.value).toBe("top");
-  const stateText = all(page.root, "span").find((n) =>
-    n.attributes.some((a) => a.name === "class" && a.value === "account-state-text"),
+  expect(pill?.attributes.find((a) => a.name === "data-tier")?.value).toBe("200");
+  const hero = parts(page.root, "account-opening")[0];
+  expect(hero && parts(hero, "plan-pill")).toHaveLength(1);
+  expect(hero && parts(hero, "state-chip")[0]?.textContent).toBe("Serving");
+  expect(parts(page.root, "account-callout")).toHaveLength(0);
+  expect(all(page.root, "h2").map((h) => h.textContent)).toEqual(
+    expect.arrayContaining(["How pluxy uses it", "Quota", "This week"]),
   );
-  expect(stateText?.textContent).toBe("Serving");
   expect(page.text()).toContain("18% left");
   expect(page.text()).toContain("80% left");
   expect(page.text()).toContain("Resets ");
@@ -554,7 +582,7 @@ test("when a provider reports no limits, the limits card names the provider and 
     reply: (c) => (c.method === "GET" && c.path.endsWith("/quota") ? { status: 422 } : undefined),
   });
   await painted();
-  expect(page.text()).toContain("Not reported by xAI");
+  expect(page.text()).toContain("xAI doesn't report quota for it.");
   expect(
     all(page.root, "div").filter((n) => n.attributes.some((a) => a.name === "role" && a.value === "meter")),
   ).toHaveLength(0);
@@ -611,16 +639,6 @@ test("initial load shows only the final-shape skeleton after the delay, without 
     ),
   ).toHaveLength(0);
 });
-
-const parts = (root: FakeNode, part: string): FakeNode[] => {
-  const found: FakeNode[] = [];
-  const walk = (node: FakeNode) => {
-    if (node.attributes.find((x) => x.name === "data-part")?.value === part) found.push(node);
-    for (const child of node.childNodes) walk(child);
-  };
-  walk(root);
-  return found;
-};
 
 test("a quota-only account's page shows the chip, and its switch sends quota_only both ways", async () => {
   const page = await open(account({ quota_only: true }));
@@ -685,4 +703,48 @@ test("a quota reader's account shows the chip and no switch, and one set in the 
   await painted();
   expect(fromFile.text()).toContain("Quota only");
   expect(parts(fromFile.root, "account-use")).toHaveLength(0);
+});
+
+test("Check now keeps the quota it read on the page, with no second read and no Reading quota…", async () => {
+  const now = Date.now();
+  const reading = (used: number) => ({
+    status: 200,
+    body: {
+      fetched_at: new Date(now).toISOString(),
+      quota: {
+        limits: [
+          {
+            id: "5h",
+            window_seconds: 5 * 3600,
+            resets_at: Math.floor((now + 3600_000) / 1000),
+            used_percent: used,
+          },
+        ],
+      },
+    },
+  });
+  const until = new Date(now + 3600_000).toISOString();
+  const page = await open(account({ kind: "oauth", health: { state: "exhausted", until } }), undefined, {
+    reply: (c) => (c.method === "GET" && c.path.endsWith("/quota") ? reading(100) : undefined),
+  });
+  await painted();
+  const reads = () => page.calls.filter((c) => c.path.endsWith("/quota")).length;
+  const before = reads();
+  const check = all(page.root, "button").find((n) => n.textContent === "Check now");
+  if (!check) throw new Error("no Check now");
+  await click(check);
+  await painted();
+  expect(reads()).toBe(before + 1);
+  expect(page.text()).not.toContain("Reading quota");
+  expect(page.text()).toContain("5-hour");
+  expect(page.text()).toContain("Checked just now");
+});
+
+test("More options names the ID tools know only when it differs from the account's own", async () => {
+  const same = await open(account({ public_id: "acc-1" }));
+  expect(same.text()).not.toContain("Known to tools as");
+  restoreDom();
+  forgetWindows();
+  const other = await open(account({ public_id: "acc_1234abcd" }));
+  expect(other.text()).toContain("Known to tools asacc_1234abcd");
 });

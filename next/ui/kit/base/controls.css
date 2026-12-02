@@ -361,3 +361,44 @@
     color: var(--px-color-search-match-active-foreground);
   }
 }
+
+@layer kit {
+  :where(input[type="checkbox"]:not([role="switch"])) {
+    appearance: none;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    border: 1.5px solid var(--px-color-text-muted);
+    border-radius: 4px;
+    background: var(--px-color-card);
+    cursor: pointer;
+  }
+
+  :where(input[type="checkbox"]:not([role="switch"])):checked {
+    border-color: var(--px-color-message-action);
+    background: var(--px-color-message-action);
+  }
+
+  :where(input[type="checkbox"]:not([role="switch"])):checked::after {
+    content: "";
+    width: 4px;
+    height: 8px;
+    margin-top: -2px;
+    border: solid var(--px-color-message-action-foreground);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+
+  :where(input[type="checkbox"]:not([role="switch"])):disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  :where(input[type="checkbox"]:not([role="switch"])):focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: 2px;
+  }
+}

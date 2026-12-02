@@ -56,6 +56,7 @@ export interface AccountHealth {
   until?: string;
   why?: string;
   source?: string;
+  next_check?: string;
 }
 
 const LEFT_OUT = ["banned", "exhausted", "needs_login", "broken"] as const;
