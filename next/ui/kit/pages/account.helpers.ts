@@ -1,4 +1,5 @@
 import type { QuotaLimit } from "../api/quota";
+import { clockText } from "../base/when";
 import { clock, leftPercent, resetPassed, resetsIn, windowName } from "../parts/account";
 import { strings } from "../strings";
 import { shortDuration } from "../time";
@@ -46,7 +47,7 @@ export function resetLabel(l: QuotaLimit, now = Date.now()): ResetInfo | undefin
     return resetPassed(l, now) ? { text: t("resetAvailable"), passed: true } : undefined;
   }
   const at = new Date((l.resets_at as number) * 1000);
-  const when = absoluteWhen(at, now);
+  const when = clockText(at.getTime(), now);
   const duration = shortDuration(left / 1000);
   return { text: t("resetsAt", { when, duration }), at };
 }

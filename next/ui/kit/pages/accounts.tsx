@@ -1,44 +1,44 @@
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Account, problem, runningExtensions } from "../api";
+import { problem, runningExtensions } from "../api";
+import { Button, Empty, LinkButton, PlanPill, SegmentedControl, StateChip } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import {
-  AccountRow,
-  accountCondition,
-  accountFix,
-  accountName,
-  conditionUnchecked,
-  GROUPS,
-  type Group,
-  groupWord,
-  isQuotaOnly,
-  type Outcome,
-  PoolCard,
+  AccountLine,
+  accountHref,
+  FixButton,
+  MiniWindow,
   ProviderMark,
-  poolOf,
-  providerName,
-  quotaOnlyWord,
+  plainLine,
+  providerColour,
+  type RunFix,
   StatePane,
+  StatusLine,
   staleWords,
+  statusTone,
   tryAgainWord,
-  uncheckedWord,
+  useFix,
   useNaming,
   useShownAfter,
   useWindows,
 } from "../parts";
+import { type AccountStatus, routingFix } from "../parts/status";
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { BUSY_SHOWS_AFTER_MS, Button, Empty, Notice, PageHead, useKit, usePoll, useThemeState } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, usePoll, useThemeState } from "../ui";
 import {
   type BatchAction,
   batchTargets,
-  countsLine,
-  groupAccounts,
+  factsLine,
+  firstNeeding,
+  type Line,
+  linesOf,
   matchesSearch,
-  providerCounts,
-  type StateCounts,
-  stateCounts,
+  type PoolGroup,
+  type Section,
+  sectionsOf,
 } from "./accounts.helpers";
 import { ConfigDialog } from "./configDialog";
 import { type Read, staleOf } from "./home.helpers";
@@ -46,37 +46,31 @@ import { type Read, staleOf } from "./home.helpers";
 const t = strings("accounts", {
   title: "Accounts",
   tab: "All accounts",
-  tip: "Every account, by what it needs from you",
+  tip: "Every account, by AI service and how you pay",
   add: "Add an account",
   loading: "Loading accounts…",
   failed: "Could not read the accounts.",
-  empty: "No accounts yet.",
-  emptyText: "An account is a subscription or an API key that pluxy sends your requests through.",
+  emptyQuestion: "Which accounts do you pay for?",
+  emptySentence:
+    "Add a subscription or an API key. pluxy pools your accounts and moves on when one runs out.",
   find: "Find an account",
-  allProviders: "All",
-  filterProvider: "Filter by provider",
-  view: "Account view",
+  view: "Show accounts as",
   viewList: "List",
   viewCards: "Cards",
   noMatch: 'No account matches "{search}".',
-  noMatchProvider: 'No {provider} account matches "{search}".',
   clearSearch: "Clear search",
   select: "Select",
   selectAll: "Select all",
   clearSelection: "Clear",
   selectOne: "Select {name}",
   selected: { one: "{count} selected", other: "{count} selected" },
-  selectedHidden: "{count} selected, {hidden} hidden",
-  hiddenOne: "The search hides it.",
-  hiddenMany: { one: "The search hides {count} of them.", other: "The search hides {count} of them." },
-  hiddenFilterOne: "The filter hides it.",
-  hiddenFilterMany: { one: "The filter hides {count} of them.", other: "The filter hides {count} of them." },
-  statusUnread: "Could not check which providers are running.",
+  selectedHidden: "{count} selected, {hidden} hidden by the search",
+  statusUnread: "Could not check which AI services are running.",
   weekUnread: "Could not read this week's requests.",
   actions: "Actions for the selected accounts",
   turnOn: "Turn on",
   turnOff: "Turn off",
-  clearCooldown: "Clear cooldown",
+  clearCooldown: "Try again now",
   remove: "Remove…",
   removeNow: "Remove",
   done: "Done",
@@ -84,12 +78,16 @@ const t = strings("accounts", {
   removeOne: "Remove {name}?",
   removeMany: { one: "Remove {count} account?", other: "Remove {count} accounts?" },
   removeText: "pluxy deletes its saved sign-in. To use it again, add it again.",
+  hiddenMany: {
+    one: "The search hides {count} of them.",
+    other: "The search hides {count} of them.",
+  },
   skipped: {
     one: "Skipped {count} account set in pluxy's settings file.",
     other: "Skipped {count} accounts set in pluxy's settings file.",
   },
   failure: "{name}: {error}",
-  group: "{group} ({count})",
+  addTo: "Add an account for {provider}",
 });
 
 export const ACCOUNTS_POLL_MS = 10_000;
@@ -183,6 +181,8 @@ const SEARCH_ABOVE = 6;
 
 export const ACCOUNTS_VIEW_KEY = "pluxy.accounts.view";
 
+type View = "list" | "cards";
+
 function accountsStorage(): Storage | undefined {
   try {
     return (
@@ -194,7 +194,7 @@ function accountsStorage(): Storage | undefined {
   }
 }
 
-function readStoredView(): "list" | "cards" | undefined {
+function readStoredView(): View | undefined {
   try {
     const value = accountsStorage()?.getItem(ACCOUNTS_VIEW_KEY);
     return value === "list" || value === "cards" ? value : undefined;
@@ -203,83 +203,21 @@ function readStoredView(): "list" | "cards" | undefined {
   }
 }
 
-function writeStoredView(view: "list" | "cards"): void {
+function writeStoredView(view: View): void {
   try {
     accountsStorage()?.setItem(ACCOUNTS_VIEW_KEY, view);
   } catch {}
 }
 
-function AddButton(props: { quiet?: boolean }) {
-  return (
-    <a class="btn" data-part="button" data-variant={props.quiet ? "quiet" : "primary"} href="#/add-account">
-      <Icon name="plus" />
-      {t("add")}
-    </a>
-  );
-}
-
-function ViewIcon(props: { kind: "list" | "cards" }) {
-  return (
-    <svg
-      class="icon"
-      data-part="icon"
-      viewBox="0 0 16 16"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.25"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      {props.kind === "list" ? (
-        <path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11" />
-      ) : (
-        <path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z" />
-      )}
-    </svg>
-  );
-}
-
-function StateBar(props: { counts: StateCounts }) {
-  const c = props.counts;
-  const parts = (["serving", "waiting", "needs", "unchecked", "off"] as const).filter((g) => c[g] > 0);
-  if (parts.length === 0) return null;
-  return (
-    <div class="accounts-state-bar" aria-hidden="true">
-      {parts.map((g) => (
-        <span key={g} data-group={g} style={{ flexGrow: c[g] }} />
-      ))}
-    </div>
-  );
-}
-
-function AccountsSkeleton(props: { view: "list" | "cards" }) {
+function AccountsSkeleton() {
   const shown = useShownAfter(BUSY_SHOWS_AFTER_MS);
   if (!shown) return null;
-  if (props.view === "cards") {
-    return (
-      <div class="accounts-skeleton" data-view="cards" aria-hidden="true">
-        <i class="accounts-skeleton-bar" />
-        <div class="accounts-skeleton-cards">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <i key={i} class="accounts-skeleton-card" />
-          ))}
-        </div>
-      </div>
-    );
-  }
   return (
-    <div class="accounts-skeleton" data-view="list" aria-hidden="true">
-      <i class="accounts-skeleton-bar" />
-      <div class="accounts-skeleton-group">
-        <i class="accounts-skeleton-head" />
-        {[0, 1, 2, 3, 4].map((i) => (
-          <i key={i} class="accounts-skeleton-row" />
-        ))}
-      </div>
+    <div class="accounts-skeleton" aria-hidden="true">
+      <i class="accounts-skeleton-head" />
+      {[0, 1, 2, 3, 4].map((i) => (
+        <i key={i} class="accounts-skeleton-row" />
+      ))}
     </div>
   );
 }
@@ -289,6 +227,178 @@ interface Report {
   errors: string[];
 }
 
+export const listStatus = (s: AccountStatus): AccountStatus =>
+  s.kind === "kept_aside" && !s.chain
+    ? { ...s, sentence: undefined, fix: undefined }
+    : s.kind === "quota_only"
+      ? { ...s, sentence: undefined }
+      : s;
+
+function AccountCard(props: { line: Line; now: number; requests?: number; quietFix: boolean; run: RunFix }) {
+  const { line, now } = props;
+  const a = line.account;
+  const s = listStatus(line.status);
+  const ids = [...accountIdentities(a), a.id];
+  const quiet = (s.kind === "serving" || s.kind === "kept_aside") && !s.sentence;
+  const bars = (quiet || s.kind === "quota_only") && line.windows.length > 0;
+  return (
+    <li
+      class="ac-card"
+      data-part="account-card"
+      data-group={s.group}
+      data-status={s.kind}
+      style={{ "--b-colour": providerColour(a.extension) }}
+    >
+      <a class="ac-card-head" href={accountHref(a.id)}>
+        <span class="al-dot" data-tone={statusTone(s.group)} aria-hidden="true" />
+        <span class="ac-card-name">{line.name}</span>
+        {line.plan && <PlanPill name={line.plan.name} step={line.plan.step} />}
+      </a>
+      {bars ? (
+        <div class="ac-card-windows">
+          {s.kind === "quota_only" && <StateChip tone="muted">{s.word}</StateChip>}
+          {line.windows.map((w) => (
+            <MiniWindow key={w.seconds} label={w.label} member={w.member} now={now} />
+          ))}
+        </div>
+      ) : quiet ? (
+        <p class="ac-card-quiet">
+          {plainLine({ requests: props.requests, key: a.kind === "api_key", windows: line.windowsState })}
+        </p>
+      ) : (
+        <StatusLine status={s} ids={ids} chip={s.kind !== "serving"} />
+      )}
+      {s.fix && (
+        <div class="ac-card-fix">
+          <FixButton account={a} fix={s.fix} name={line.name} quiet={props.quietFix} run={props.run} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+interface Selection {
+  checked: ReadonlySet<string>;
+  busy: boolean;
+  tick: (id: string, on: boolean) => void;
+  label: (name: string) => string;
+}
+
+function GroupBlock(props: {
+  group: PoolGroup;
+  view: View;
+  now: number;
+  requests: (id: string) => number | undefined;
+  quietFix: (id: string) => boolean;
+  run: RunFix;
+  select?: Selection;
+}) {
+  const { group, now, select } = props;
+  const routingLink = group.key === "aside" ? routingFix() : undefined;
+  const heads = group.lines.find((l) => l.windows.length > 0)?.windows ?? [];
+  return (
+    <div class="accounts-pool" data-part="account-pool" data-pool={group.key}>
+      <div class="accounts-pool-head">
+        <h3 class="accounts-pool-title">{group.title}</h3>
+        {group.hint && (
+          <p class="accounts-pool-hint">
+            {group.hint}
+            {routingLink && routingLink.kind === "link" && (
+              <>
+                {" "}
+                <a href={routingLink.href}>{routingLink.label}</a>
+              </>
+            )}
+          </p>
+        )}
+      </div>
+      {props.view === "cards" ? (
+        <ul class="ac-cards">
+          {group.lines.map((line) => (
+            <AccountCard
+              key={line.account.id}
+              line={line}
+              now={now}
+              requests={props.requests(line.account.id)}
+              quietFix={props.quietFix(line.account.id)}
+              run={props.run}
+            />
+          ))}
+        </ul>
+      ) : (
+        <ul class="al-rows" data-headed={heads.length > 0 ? "" : undefined}>
+          {heads.length > 0 && (
+            <li class="al-head" aria-hidden="true">
+              <span />
+              <span class="al-head-windows">
+                {heads.map((w) => (
+                  <span key={w.seconds}>{w.label}</span>
+                ))}
+              </span>
+              <span />
+            </li>
+          )}
+          {group.lines.map((line) => (
+            <AccountLine
+              key={line.account.id}
+              account={line.account}
+              name={line.name}
+              status={listStatus(line.status)}
+              plan={line.plan}
+              windows={line.windows}
+              windowsState={line.windowsState}
+              requests={props.requests(line.account.id)}
+              now={now}
+              quietFix={props.quietFix(line.account.id)}
+              run={props.run}
+              select={
+                select && {
+                  checked: select.checked.has(line.account.id),
+                  disabled: select.busy,
+                  label: select.label(line.name),
+                  onChange: (on) => select.tick(line.account.id, on),
+                }
+              }
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function SectionBlock(props: { section: Section; children: ComponentChildren }) {
+  const s = props.section;
+  const id = `accounts-${s.extension.replace(/[^a-z0-9-]/gi, "-")}`;
+  return (
+    <section
+      class="accounts-section"
+      data-part="account-provider"
+      aria-labelledby={id}
+      style={{ "--b-colour": providerColour(s.extension) }}
+    >
+      <header class="accounts-section-head">
+        <ProviderMark extension={s.extension || undefined} size="small" />
+        <h2 class="accounts-section-name" id={id}>
+          {s.name}
+        </h2>
+        <span class="accounts-section-sum">{s.summary}</span>
+        {s.extension && (
+          <a
+            class="accounts-section-add"
+            href={`#/add-account?provider=${encodeURIComponent(s.extension)}`}
+            aria-label={t("addTo", { provider: s.name })}
+            title={t("addTo", { provider: s.name })}
+          >
+            <Icon name="plus" size={14} />
+          </a>
+        )}
+      </header>
+      {props.children}
+    </section>
+  );
+}
+
 export function AccountsPage() {
   const { api, unauthorized } = useKit();
   const themes = useThemeState();
@@ -296,92 +406,62 @@ export function AccountsPage() {
   const [selecting, setSelecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const { reads, run, again } = useRound(
-    { accounts: api.accounts, status: api.status, week: () => api.usage("since=7d") },
+    {
+      accounts: api.accounts,
+      status: api.status,
+      week: () => api.usage("since=7d"),
+      chains: api.chains,
+      packages: api.packages,
+    },
     ACCOUNTS_POLL_MS,
     !selecting && !busy,
   );
-  const { accounts, status, week } = reads;
+  const { accounts, status, week, chains, packages } = reads;
   const list = accounts.data?.accounts;
   const naming = useNaming(list);
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
-  const unchecked = status.phase === "failed" && status.data === undefined;
-  const [provider, setProvider] = useState("");
+  const statusFailed = status.phase === "failed" && status.data === undefined;
   const [query, setQuery] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [asking, setAsking] = useState(false);
   const [report, setReport] = useState<Report>();
   const themeList = themes?.resolved?.layout?.list;
-  const [storedView, setStoredView] = useState<"list" | "cards" | undefined>(readStoredView);
-  const view: "list" | "cards" = storedView ?? (themeList === "cards" ? "cards" : "list");
-  const switchView = (next: "list" | "cards") => {
+  const [storedView, setStoredView] = useState<View | undefined>(readStoredView);
+  const view: View = storedView ?? (themeList === "cards" ? "cards" : "list");
+  const switchView = (next: View) => {
     if (next === view) return;
     setStoredView(next);
     writeStoredView(next);
   };
+  const fix = useFix(again);
 
   useEffect(() => {
     if (list) setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));
   }, [list]);
 
-  const providers = useMemo(() => providerCounts(list ?? []), [list]);
-  useEffect(() => {
-    if (provider && list && !providers.some((pr) => pr.extension === provider)) setProvider("");
-  }, [provider, list, providers]);
-
+  const windows = useWindows(list, running);
   const now = Date.now();
-  const sections = useMemo(() => {
-    const scoped = provider ? (list ?? []).filter((a) => a.extension === provider) : (list ?? []);
-    const all = groupAccounts(scoped, running, now);
-    const shown = (rows: typeof all.needs) =>
-      rows.filter((x) => matchesSearch(x.account, x.c, query)).map((x) => x.account);
-    const waits = (x: (typeof all.needs)[number]) => unchecked && conditionUnchecked(x.account, x.c, running);
-    const notChecked = shown(
-      [...all.waiting, ...all.serving]
-        .filter(waits)
-        .sort(
-          (x, y) =>
-            accountName(x.account).localeCompare(accountName(y.account)) ||
-            x.account.id.localeCompare(y.account.id),
-        ),
-    );
-    const watched = (x: (typeof all.needs)[number]) =>
-      isQuotaOnly(x.account) && (x.c.group === "serving" || x.c.group === "waiting") && !waits(x);
-    const quotaOnly = shown(
-      [...all.waiting, ...all.serving]
-        .filter(watched)
-        .sort(
-          (x, y) =>
-            accountName(x.account).localeCompare(accountName(y.account)) ||
-            x.account.id.localeCompare(y.account.id),
-        ),
-    );
-    const out: { key: Group | "unchecked" | "quota"; rows: Account[] }[] = [];
-    for (const g of GROUPS) {
-      if (g === "waiting" && notChecked.length) out.push({ key: "unchecked", rows: notChecked });
-      if (g === "off" && quotaOnly.length) out.push({ key: "quota", rows: quotaOnly });
-      const rows = shown(all[g].filter((x) => !waits(x) && !watched(x)));
-      if (rows.length) out.push({ key: g, rows });
-    }
-    return out;
-  }, [list, running, provider, query, unchecked]);
-
-  const ordered = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
-  const providerAccounts = useMemo(
-    () => (provider && list ? list.filter((a) => a.extension === provider) : []),
-    [provider, list],
-  );
-  const forWindows = useMemo(() => {
-    if (!list) return undefined;
-    if (!provider) return ordered;
-    const seen = new Set(ordered.map((a) => a.id));
-    return [...ordered, ...providerAccounts.filter((a) => !seen.has(a.id))];
-  }, [list, provider, ordered, providerAccounts]);
-  const windows = useWindows(forWindows, running);
-
-  const firstRepairId = useMemo(() => {
-    const needs = sections.find((s) => s.key === "needs")?.rows ?? [];
-    return needs.find((a) => accountFix(a, accountCondition(a, running, now))?.variant === "primary")?.id;
-  }, [sections, running]);
+  const sections = sectionsOf({
+    accounts: list ?? [],
+    windows,
+    running,
+    statusFailed,
+    chains: chains.data?.chains,
+    packages: packages.data?.packages,
+    now,
+    mask: (_, a) => naming.of(a),
+  });
+  const all = linesOf(sections);
+  const shown = sections
+    .map((s) => ({
+      ...s,
+      groups: s.groups
+        .map((g) => ({ ...g, lines: g.lines.filter((l) => matchesSearch(l, query)) }))
+        .filter((g) => g.lines.length > 0),
+    }))
+    .filter((s) => s.groups.length > 0);
+  const ordered = linesOf(shown).map((l) => l.account);
+  const firstRepairId = firstNeeding(sections)?.account.id;
 
   const requests = new Map<string, number>();
   for (const g of week.data?.accounts ?? []) requests.set(g.name, g.total_requests);
@@ -390,20 +470,6 @@ export function AccountsPage() {
   const shownIds = new Set(ordered.map((a) => a.id));
   const hidden = selected.filter((a) => !shownIds.has(a.id)).length;
   const allVisibleSelected = ordered.length > 0 && ordered.every((a) => checked.has(a.id));
-
-  const settle = (r: Outcome): string | undefined => {
-    if (typeof r === "string") return r || undefined;
-    if (!r) return undefined;
-    if (r.status === 401) {
-      unauthorized();
-      return undefined;
-    }
-    const why = problem(r);
-    if (why === undefined) void again();
-    return why;
-  };
-  const turnOn = async (id: string) => settle(await api.setDisabled(id, false));
-  const clearCooldown = async (id: string) => settle(await api.resetCooldown(id));
 
   const runBatch = async (action: BatchAction) => {
     setAsking(false);
@@ -454,28 +520,48 @@ export function AccountsPage() {
   const toggleVisible = () =>
     setChecked((old) => {
       const next = new Set(old);
-      if (allVisibleSelected) {
-        for (const a of ordered) next.delete(a.id);
-      } else {
-        for (const a of ordered) next.add(a.id);
+      for (const a of ordered) {
+        if (allVisibleSelected) next.delete(a.id);
+        else next.add(a.id);
       }
       return next;
     });
 
-  const headQuiet =
-    firstRepairId !== undefined ||
-    accounts.phase === "loading" ||
-    !list ||
-    (accounts.phase === "failed" && list.length === 0) ||
-    list.length === 0;
-  const head = <PageHead title={t("title")} actions={<AddButton quiet={headQuiet} />} />;
+  const hasAccounts = !!list && list.length > 0;
+  const head = (
+    <PageHead
+      title={t("title")}
+      actions={
+        <>
+          {hasAccounts && (
+            <SegmentedControl
+              label={t("view")}
+              choices={[
+                { value: "list", label: t("viewList") },
+                { value: "cards", label: t("viewCards") },
+              ]}
+              value={view}
+              onChange={switchView}
+            />
+          )}
+          <LinkButton
+            href="#/add-account"
+            icon="plus"
+            variant={hasAccounts && firstRepairId === undefined ? "primary" : "secondary"}
+          >
+            {t("add")}
+          </LinkButton>
+        </>
+      }
+    />
+  );
   if (accounts.phase === "loading") {
     return (
       <>
         {head}
-        <div class="accounts-loading">
+        <div class="accounts-page">
           <StatePane kind="loading" title={t("loading")} rows={0} />
-          <AccountsSkeleton view={view} />
+          <AccountsSkeleton />
         </div>
       </>
     );
@@ -484,7 +570,7 @@ export function AccountsPage() {
     return (
       <>
         {head}
-        <div class="accounts-pane card">
+        <div class="accounts-page">
           <StatePane
             kind="failed"
             title={t("failed")}
@@ -499,28 +585,30 @@ export function AccountsPage() {
     return (
       <>
         {head}
-        <div class="accounts-pane card">
-          <StatePane kind="empty" title={t("empty")} primary={{ label: t("add"), href: "#/add-account" }}>
-            <p>{t("emptyText")}</p>
-          </StatePane>
+        <div class="accounts-page">
+          <Empty
+            question={t("emptyQuestion")}
+            sentence={t("emptySentence")}
+            actions={
+              <LinkButton href="#/add-account" variant="primary" icon="plus">
+                {t("add")}
+              </LinkButton>
+            }
+          />
         </div>
       </>
     );
   }
 
-  const one = selected.length === 1 ? selected[0] : undefined;
   const stale = staleOf([accounts, status, week]);
   const unread = [
-    unchecked ? t("statusUnread") : "",
+    statusFailed ? t("statusUnread") : "",
     week.phase === "failed" && week.data === undefined ? t("weekUnread") : "",
   ].filter(Boolean);
-  const summaryList = provider ? providerAccounts : list;
-  const counts = stateCounts(summaryList, running, now, unchecked);
-  const selectedPool =
-    provider && !unchecked && providerAccounts.length > 0
-      ? poolOf(provider, providerAccounts, windows, running, now)
-      : undefined;
-  const hiddenBySearch = query.trim() !== "";
+  const facts = factsLine(all, sections.filter((s) => s.extension).length, now);
+  const select = selecting
+    ? { checked, busy, tick, label: (name: string) => t("selectOne", { name }) }
+    : undefined;
 
   return (
     <>
@@ -537,49 +625,16 @@ export function AccountsPage() {
         data-selecting={selecting ? "" : undefined}
         data-stale={stale ? "" : undefined}
       >
-        <div class="accounts-summary">
-          <p class="accounts-counts muted">
-            {countsLine(summaryList, running, now, unchecked, provider ? providerName(provider) : undefined)
-              .split(" · ")
-              .map((part, i, all) => (
-                <span key={part}>
-                  <span class="accounts-count">{i < all.length - 1 ? `${part} ·` : part}</span>
-                  {i < all.length - 1 && " "}
-                </span>
-              ))}
+        <div class="accounts-top">
+          <p class="accounts-facts" data-part="account-facts">
+            {facts.map((part, i) => (
+              <span key={part} class="accounts-fact">
+                {part}
+                {i < facts.length - 1 && <span aria-hidden="true"> · </span>}
+              </span>
+            ))}
           </p>
-          <StateBar counts={counts} />
-        </div>
-
-        <div class="accounts-toolbar">
-          {providers.length >= 2 && (
-            <fieldset class="accounts-providers" aria-label={t("filterProvider")}>
-              <button
-                type="button"
-                class="accounts-chip"
-                aria-pressed={provider === ""}
-                onClick={() => setProvider("")}
-              >
-                <span>{t("allProviders")}</span>
-                <span class="accounts-chip-count num">{list.length}</span>
-              </button>
-              {providers.map((pr) => (
-                <button
-                  key={pr.extension}
-                  type="button"
-                  class="accounts-chip"
-                  aria-pressed={provider === pr.extension}
-                  onClick={() => setProvider(pr.extension)}
-                >
-                  <ProviderMark extension={pr.extension} size="small" />
-                  <span>{pr.name}</span>
-                  <span class="accounts-chip-count num">{pr.count}</span>
-                </button>
-              ))}
-            </fieldset>
-          )}
-
-          <div class="accounts-controls">
+          <div class="accounts-tools">
             {(list.length > SEARCH_ABOVE || query !== "") && (
               <label class="accounts-find">
                 <Icon name="search" size={14} />
@@ -593,28 +648,10 @@ export function AccountsPage() {
                 />
               </label>
             )}
-            <fieldset class="accounts-view" aria-label={t("view")}>
-              <button
-                type="button"
-                class="accounts-view-btn"
-                aria-pressed={view === "list"}
-                onClick={() => switchView("list")}
-              >
-                <ViewIcon kind="list" />
-                <span>{t("viewList")}</span>
-              </button>
-              <button
-                type="button"
-                class="accounts-view-btn"
-                aria-pressed={view === "cards"}
-                onClick={() => switchView("cards")}
-              >
-                <ViewIcon kind="cards" />
-                <span>{t("viewCards")}</span>
-              </button>
-            </fieldset>
-            {list.length >= 2 && !selecting && (
-              <Button onClick={() => setSelecting(true)}>{t("select")}</Button>
+            {list.length >= 2 && !selecting && view === "list" && (
+              <Button variant="ghost" size="small" onClick={() => setSelecting(true)}>
+                {t("select")}
+              </Button>
             )}
           </div>
         </div>
@@ -630,72 +667,32 @@ export function AccountsPage() {
           </div>
         )}
 
-        <div class="accounts-fade">
-          {selectedPool && selectedPool.total > 0 && (
-            <div class="accounts-pool">
-              <PoolCard pool={selectedPool} />
-            </div>
-          )}
-
-          {sections.length === 0 ? (
-            <div class="accounts-empty card">
-              <Empty onClear={() => setQuery("")} clearLabel={t("clearSearch")}>
-                {provider
-                  ? t("noMatchProvider", { provider: providerName(provider), search: query })
-                  : t("noMatch", { search: query })}
-              </Empty>
-            </div>
-          ) : (
-            <div class="accounts-groups">
-              {sections.map(({ key, rows }) => {
-                const word =
-                  key === "unchecked" ? uncheckedWord() : key === "quota" ? quotaOnlyWord() : groupWord(key);
-                return (
-                  <section key={key} class="accounts-group" data-group={key} aria-label={word}>
-                    <h2 class="accounts-group-head">
-                      <span class="accounts-group-name">{word}</span>{" "}
-                      <span class="accounts-group-count num">{rows.length}</span>
-                    </h2>
-                    <ul class="accounts-rows">
-                      {rows.map((a) => (
-                        <li
-                          key={a.id}
-                          class="accounts-item"
-                          data-selected={checked.has(a.id) ? "" : undefined}
-                        >
-                          {selecting && (
-                            <label class="accounts-pick hit">
-                              <input
-                                type="checkbox"
-                                data-part="select"
-                                aria-label={t("selectOne", { name: naming.of(a) })}
-                                checked={checked.has(a.id)}
-                                disabled={busy}
-                                onChange={(e) => tick(a.id, e.currentTarget.checked)}
-                              />
-                            </label>
-                          )}
-                          <AccountRow
-                            account={a}
-                            windows={windows.get(a.id)}
-                            wide
-                            requests={weekCount(a.id)}
-                            running={running}
-                            unchecked={key === "unchecked"}
-                            grouped={provider !== ""}
-                            quietFix={a.id !== firstRepairId}
-                            onTurnOn={turnOn}
-                            onClearCooldown={clearCooldown}
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        {shown.length === 0 ? (
+          <Empty
+            question={t("noMatch", { search: query })}
+            sentence=""
+            actions={<Button onClick={() => setQuery("")}>{t("clearSearch")}</Button>}
+          />
+        ) : (
+          <div class="accounts-sections">
+            {shown.map((section) => (
+              <SectionBlock key={section.extension} section={section}>
+                {section.groups.map((group) => (
+                  <GroupBlock
+                    key={group.key + group.access}
+                    group={group}
+                    view={view}
+                    now={now}
+                    requests={weekCount}
+                    quietFix={(id) => firstRepairId !== undefined && id !== firstRepairId}
+                    run={fix}
+                    select={select}
+                  />
+                ))}
+              </SectionBlock>
+            ))}
+          </div>
+        )}
 
         {selecting && (
           <div class="accounts-batch" data-part="batch" role="toolbar" aria-label={t("actions")}>
@@ -706,23 +703,32 @@ export function AccountsPage() {
             </span>
             <div class="accounts-batch-actions">
               {ordered.length > 0 && (
-                <Button variant="ghost" disabled={busy} onClick={toggleVisible}>
+                <Button variant="ghost" size="small" disabled={busy} onClick={toggleVisible}>
                   {allVisibleSelected ? t("clearSelection") : t("selectAll")}
                 </Button>
               )}
-              <Button disabled={busy || !selected.length} onClick={() => runBatch("turnOn")}>
+              <Button size="small" disabled={busy || !selected.length} onClick={() => runBatch("turnOn")}>
                 {t("turnOn")}
               </Button>
-              <Button disabled={busy || !selected.length} onClick={() => runBatch("turnOff")}>
+              <Button size="small" disabled={busy || !selected.length} onClick={() => runBatch("turnOff")}>
                 {t("turnOff")}
               </Button>
-              <Button disabled={busy || !selected.length} onClick={() => runBatch("clearCooldown")}>
+              <Button
+                size="small"
+                disabled={busy || !selected.length}
+                onClick={() => runBatch("clearCooldown")}
+              >
                 {t("clearCooldown")}
               </Button>
-              <Button variant="danger" disabled={busy || !selected.length} onClick={() => setAsking(true)}>
+              <Button
+                size="small"
+                variant="danger"
+                disabled={busy || !selected.length}
+                onClick={() => setAsking(true)}
+              >
                 {t("remove")}
               </Button>
-              <Button disabled={busy} onClick={stopSelecting}>
+              <Button size="small" variant="primary" disabled={busy} onClick={stopSelecting}>
                 {t("done")}
               </Button>
             </div>
@@ -731,21 +737,15 @@ export function AccountsPage() {
       </div>
       {asking && (
         <ConfigDialog
-          title={one ? t("removeOne", { name: naming.of(one) }) : t("removeMany", { count: selected.length })}
+          title={
+            selected.length === 1 && selected[0]
+              ? t("removeOne", { name: naming.of(selected[0]) })
+              : t("removeMany", { count: selected.length })
+          }
           close={() => setAsking(false)}
         >
           <p>{t("removeText")}</p>
-          {hidden > 0 && (
-            <p>
-              {hiddenBySearch
-                ? one
-                  ? t("hiddenOne")
-                  : t("hiddenMany", { count: hidden })
-                : one
-                  ? t("hiddenFilterOne")
-                  : t("hiddenFilterMany", { count: hidden })}
-            </p>
-          )}
+          {hidden > 0 && <p>{t("hiddenMany", { count: hidden })}</p>}
           <div class="actions">
             <Button variant="danger" onClick={() => runBatch("remove")}>
               {t("removeNow")}

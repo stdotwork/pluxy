@@ -1,8 +1,25 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Account, type LoginMethod, type LoginMethodsExtension, problem, quotaReaders } from "../api";
+import {
+  type Account,
+  type LoginMethod,
+  type LoginMethodsExtension,
+  problem,
+  quotaReaders,
+  type SetupPick,
+} from "../api";
 import { Icon } from "../icons";
 import { LoginFlow } from "../loginFlow";
-import { accountServer, Phases, PlanPill, ProviderMark, providerName, StatePane, useWindows } from "../parts";
+import {
+  accountServer,
+  keptAside,
+  Phases,
+  PlanPill,
+  ProviderMark,
+  providerName,
+  StatePane,
+  useNaming,
+  useWindows,
+} from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
@@ -10,7 +27,8 @@ import { Button, Notice, PageHead, useKit, useLoad, usePoll } from "../ui";
 import { nameProblem } from "./accounts.helpers";
 import { recommendedWay, shortId, splitKinds } from "./addAccount.helpers";
 import { AuthImport } from "./authImport";
-import { MAIN_KINDS } from "./setup.helpers";
+import { servingKind } from "./routing.helpers";
+import { kindTitle, MAIN_KINDS, providerPicks } from "./setup.helpers";
 
 const CHECK_ASKS = 10;
 
@@ -19,20 +37,52 @@ const t = strings("addAccount", {
   tip: "Sign in or add an API key",
   loading: "Loading sign-in methods…",
   failed: "Could not read the sign-in methods.",
-  empty: "There is no provider to sign in with yet.",
-  emptyHelp: "A provider is what pluxy talks to, such as Claude or ChatGPT. Add one in Extensions.",
+  empty: "There is no AI service to sign in with yet.",
+  emptyHelp: "An AI service is what pluxy talks to, such as Claude or ChatGPT. Add one in Extensions.",
   openExtensions: "Open Extensions",
-  chooseProvider: "Which account do you want to add?",
-  providers: "Providers",
-  moreProviders: "More providers",
+  chooseProvider: "Which AI service is this account for?",
+  providers: "AI services",
+  moreProviders: "More AI services",
   moreCount: "{count} more",
-  back: "All providers",
+  back: "All AI services",
+  notInstalled: "Not installed yet: pluxy installs it first",
+  installTitle: "Install {service}?",
+  installLead:
+    "pluxy needs the {service} AI service before you can add its account. It takes a few seconds, and nothing else is changed.",
+  installNow: "Install and continue",
+  installing: "Installing…",
+  installFailed: "Could not install {service}: {error}",
+  installUnverified:
+    "pluxy cannot check who made {service}. Install it only if you trust where it came from.",
+  installAnyway: "Install anyway",
+  installWaiting: "Installed. Starting {service}…",
+  installSlow: "{service} is installed but has not started yet.",
+  bySubscription: "With your subscription",
+  byKey: "With an API key, paid per use",
+  byOther: "Other ways",
+  joinsSubs: {
+    one: "It joins your {provider} subscription in one pool: pluxy shares requests between them.",
+    other: "It joins your {count} {provider} subscriptions in one pool: pluxy shares requests between them.",
+  },
+  joinsKeys: {
+    one: "It joins your {provider} API key in one pool.",
+    other: "It joins your {count} {provider} API keys in one pool.",
+  },
+  keyAside:
+    "{provider} requests keep using your subscriptions, so pluxy keeps a key aside. A fallback you build in Routing can use it.",
+  subAside:
+    "{provider} requests use your API keys first, so pluxy keeps a subscription aside. Change the order in Routing.",
+  pooledWith: "pluxy pools it with {names}.",
+  keptAsideAdded:
+    "pluxy keeps it aside: {provider} requests use your subscriptions. A fallback you build in Routing can use it.",
   choose: "Choose how to add it.",
   methods: "Ways to add it",
   recommended: "Recommended",
   browser: "Sign in with your account in your browser.",
   device: "Get a code to enter on another device, for a computer with no browser.",
   api_key: "Paste an API key from the service.",
+  pasteThe: "Paste the {what}.",
+  pasteToken: "Paste a token or key from the service.",
   start: "Start",
   startMethod: "Start: {method}",
   startRecommended: "Start: {method} (Recommended)",
@@ -112,6 +162,10 @@ export function groupMethods(
 }
 
 export function methodWords(method: LoginMethod): string {
+  if (method.kind === "api_key" && method.method !== "api_key") {
+    const label = method.inputs?.[0]?.label;
+    return label ? t("pasteThe", { what: label.charAt(0).toLowerCase() + label.slice(1) }) : t("pasteToken");
+  }
   return method.kind === "browser" || method.kind === "device" || method.kind === "api_key"
     ? t(method.kind)
     : method.kind;
@@ -164,6 +218,158 @@ function ProviderTile(props: { group: MethodGroup; compact?: boolean; onPick: ()
         </span>
       </button>
     </li>
+  );
+}
+
+function MissingTile(props: { pick: SetupPick; onPick: () => void }) {
+  return (
+    <li>
+      <button
+        type="button"
+        data-part="provider-tile"
+        data-extension={props.pick.id}
+        data-missing=""
+        data-compact=""
+        onClick={props.onPick}
+      >
+        <ProviderMark extension={props.pick.id} />
+        <span class="provider-text">
+          <strong>{kindTitle(props.pick)}</strong>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+type Installing =
+  | { phase: "idle" }
+  | { phase: "busy" }
+  | { phase: "unverified" }
+  | { phase: "failed"; error: string }
+  | { phase: "waiting"; tries: number };
+
+const START_TRIES = 15;
+
+function InstallService(props: { pick: SetupPick; onWait: () => void; onBack: () => void }) {
+  const { api, unauthorized } = useKit();
+  const [state, setState] = useState<Installing>({ phase: "idle" });
+  const service = kindTitle(props.pick);
+  usePoll(
+    () => {
+      if (state.phase !== "waiting") return;
+      setState({ phase: "waiting", tries: state.tries + 1 });
+      props.onWait();
+    },
+    1000,
+    state.phase === "waiting" && state.tries < START_TRIES,
+  );
+  const install = async (anyway: boolean) => {
+    setState({ phase: "busy" });
+    const r = await api.applySetup([props.pick.id], anyway);
+    if (r.status === 401) return unauthorized();
+    const why = problem(r);
+    if (why !== undefined) return setState({ phase: "failed", error: why });
+    const result = r.body?.results.find((x) => x.id === props.pick.id);
+    if (result?.status === "unverified") return setState({ phase: "unverified" });
+    if (result?.status === "error") return setState({ phase: "failed", error: result.error ?? "" });
+    setState({ phase: "waiting", tries: 0 });
+    props.onWait();
+  };
+  const busy = state.phase === "busy" || (state.phase === "waiting" && state.tries < START_TRIES);
+  return (
+    <section
+      class="install-service card"
+      data-part="install-service"
+      aria-label={t("installTitle", { service })}
+    >
+      <div class="provider-head">
+        <ProviderMark extension={props.pick.id} />
+        <h2>{t("installTitle", { service })}</h2>
+      </div>
+      <p>{t("installLead", { service })}</p>
+      {state.phase === "unverified" && <Notice tone="warn">{t("installUnverified", { service })}</Notice>}
+      {state.phase === "failed" && (
+        <Notice tone="danger">{t("installFailed", { service, error: state.error })}</Notice>
+      )}
+      {state.phase === "waiting" && (
+        <p class="muted" role="status">
+          {state.tries < START_TRIES ? t("installWaiting", { service }) : t("installSlow", { service })}
+        </p>
+      )}
+      <div class="actions">
+        {state.phase === "unverified" ? (
+          <Button variant="danger" onClick={() => install(true)}>
+            {t("installAnyway")}
+          </Button>
+        ) : (
+          <Button variant="primary" disabled={busy} onClick={() => install(false)}>
+            {state.phase === "busy" ? t("installing") : t("installNow")}
+          </Button>
+        )}
+        <Button variant="ghost" disabled={state.phase === "busy"} onClick={props.onBack}>
+          {t("back")}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function providerFromHash(): string | undefined {
+  if (typeof location === "undefined") return undefined;
+  const query = location.hash.split("?")[1];
+  if (!query) return undefined;
+  return new URLSearchParams(query).get("provider")?.trim() || undefined;
+}
+
+type PayKind = "subscription" | "key" | "other";
+
+const payKind = (method: LoginMethod): PayKind =>
+  method.kind === "browser" || method.kind === "device"
+    ? "subscription"
+    : method.kind === "api_key" && method.method === "api_key"
+      ? "key"
+      : "other";
+
+function poolHint(
+  kind: PayKind,
+  extension: string,
+  provider: string,
+  accounts: Account[],
+): string | undefined {
+  const mine = accounts.filter((a) => a.extension === extension && !a.quota_only && !a.disabled);
+  const serving = servingKind(mine);
+  const subs = mine.filter((a) => a.kind === "oauth").length;
+  const keys = mine.filter((a) => a.kind === "api_key").length;
+  if (kind === "subscription") {
+    if (serving === "api_key") return t("subAside", { provider });
+    return subs > 0 ? t("joinsSubs", { count: subs, provider }) : undefined;
+  }
+  if (kind === "key") {
+    if (serving === "oauth") return t("keyAside", { provider });
+    return keys > 0 ? t("joinsKeys", { count: keys, provider }) : undefined;
+  }
+  return undefined;
+}
+
+function PoolLine(props: { account: Account; accounts: Account[] }) {
+  const naming = useNaming(props.accounts);
+  const a = props.account;
+  const mine = props.accounts.filter((x) => x.extension === a.extension);
+  const provider = providerName(a.extension);
+  if (keptAside(a, servingKind(mine)))
+    return (
+      <p class="muted" data-part="account-pool-line">
+        {t("keptAsideAdded", { provider })}
+      </p>
+    );
+  const names = mine
+    .filter((x) => x.id !== a.id && !x.disabled && !x.quota_only && (x.kind ?? "") === (a.kind ?? ""))
+    .map(naming.of);
+  if (names.length === 0) return null;
+  return (
+    <p class="muted" data-part="account-pool-line">
+      {t("pooledWith", { names: names.join(", ") })}
+    </p>
   );
 }
 
@@ -253,6 +459,7 @@ function Added(props: { id: string; group: MethodGroup; embedded?: boolean; onAn
           {t("checking")}
         </p>
       )}
+      {account && <PoolLine account={account} accounts={accounts.data?.accounts ?? []} />}
       <form
         class="added-name"
         onSubmit={(e) => {
@@ -314,8 +521,12 @@ export function AddAccountPage(
   const methods = useLoad(api.loginMethods);
   const packages = useLoad(api.packages);
   const readers = quotaReaders(packages.data?.packages ?? []);
+  const setup = useLoad(api.setup);
+  const accounts = useLoad(api.accounts);
   const [quotaOnly, setQuotaOnly] = useState(false);
-  const [provider, setProvider] = useState<string>();
+  const [provider, setProvider] = useState<string | undefined>(() =>
+    props.embedded ? undefined : providerFromHash(),
+  );
   const [selected, setSelected] = useState<string>();
   const [added, setAdded] = useState<{ id: string; group: MethodGroup }>();
   const [attempt, setAttempt] = useState(0);
@@ -356,6 +567,14 @@ export function AddAccountPage(
   };
   const groups = (data: { extensions: LoginMethodsExtension[] }) =>
     groupMethods(data.extensions ?? [], props.providers);
+  const missingOf = (data: { extensions: LoginMethodsExtension[] }): SetupPick[] => {
+    if (props.embedded || !setup.data) return [];
+    const have = new Set(groups(data).map((g) => g.extension));
+    const picks = providerPicks(setup.data).filter((pick) => !pick.installed && !have.has(pick.id));
+    const main = MAIN_KINDS.flatMap((kind) => picks.filter((pick) => pick.id === kind.id));
+    return [...main, ...picks.filter((pick) => !main.includes(pick))];
+  };
+  const others = accounts.data?.accounts ?? [];
   return (
     <>
       {!props.embedded && <PageHead title={t("title")} />}
@@ -367,7 +586,7 @@ export function AddAccountPage(
             load={methods}
             loading={t("loading")}
             failed={{ title: t("failed") }}
-            isEmpty={(data) => groups(data).length === 0}
+            isEmpty={(data) => groups(data).length === 0 && missingOf(data).length === 0}
             empty={
               <StatePane
                 kind="empty"
@@ -380,8 +599,25 @@ export function AddAccountPage(
           >
             {(data) => {
               const all = groups(data);
-              const alone = props.embedded || all.length === 1;
-              if (!alone && provider === undefined) {
+              const missing = missingOf(data);
+              const alone = props.embedded || (all.length === 1 && missing.length === 0);
+              const toInstall = missing.find((pick) => pick.id === provider);
+              if (toInstall && !all.some((g) => g.extension === provider)) {
+                return (
+                  <InstallService
+                    pick={toInstall}
+                    onWait={() => {
+                      methods.reload();
+                      setup.reload();
+                    }}
+                    onBack={() => {
+                      setProvider(undefined);
+                      setBacks((n) => n + 1);
+                    }}
+                  />
+                );
+              }
+              if (!alone && (provider === undefined || !all.some((g) => g.extension === provider))) {
                 const { tiles, more } = splitKinds(all);
                 const pick = (group: MethodGroup) => () => {
                   lastProvider.current = group.extension;
@@ -426,6 +662,28 @@ export function AddAccountPage(
                         ))}
                       </ul>
                     )}
+                    {missing.length > 0 && (
+                      <>
+                        <p class="provider-missing-head muted">{t("notInstalled")}</p>
+                        <ul
+                          class="provider-tiles"
+                          data-part="provider-tiles"
+                          data-more=""
+                          aria-label={t("notInstalled")}
+                        >
+                          {missing.map((pickable) => (
+                            <MissingTile
+                              key={pickable.id}
+                              pick={pickable}
+                              onPick={() => {
+                                lastProvider.current = pickable.id;
+                                setProvider(pickable.id);
+                              }}
+                            />
+                          ))}
+                        </ul>
+                      </>
+                    )}
                   </>
                 );
               }
@@ -468,7 +726,96 @@ export function AddAccountPage(
                           <h2>{title}</h2>
                         </div>
                         {!props.embedded && selected === undefined && <p>{t("choose")}</p>}
+                        {(["subscription", "key", "other"] as const).map((pay) => {
+                          const rows = shown.filter((row) => payKind(row.method) === pay);
+                          if (rows.length === 0) return null;
+                          const kinds = new Set(group.rows.map((row) => payKind(row.method)));
+                          const hint =
+                            selected === undefined
+                              ? poolHint(pay, group.extension, title, others)
+                              : undefined;
+                          return (
+                            <div key={pay} class="method-pay" data-part="method-pay" data-pay={pay}>
+                              {kinds.size > 1 && selected === undefined && (
+                                <h3 class="method-pay-title">
+                                  {t(
+                                    pay === "subscription"
+                                      ? "bySubscription"
+                                      : pay === "key"
+                                        ? "byKey"
+                                        : "byOther",
+                                  )}
+                                </h3>
+                              )}
+                              {hint && <p class="method-pay-hint muted">{hint}</p>}
+                              <ul class="method-list" aria-label={t("methods")}>
+                                {rows.map((row) => {
+                                  const label = row.method.label || row.method.method;
+                                  return (
+                                    <li
+                                      key={row.id}
+                                      class="method"
+                                      data-part="method"
+                                      data-method={row.id}
+                                      data-open={selected === row.id ? "" : undefined}
+                                    >
+                                      <div class="method-row">
+                                        <span class="method-text">
+                                          <strong>
+                                            {label}
+                                            {suggested === row.method.method && (
+                                              <>
+                                                {" "}
+                                                <span class="method-badge">{t("recommended")}</span>
+                                              </>
+                                            )}
+                                          </strong>
+                                          <span class="muted">{methodWords(row.method)}</span>
+                                        </span>
+                                        {selected !== row.id && (
+                                          <Button
+                                            variant={filled === row.method.method ? "primary" : undefined}
+                                            disabled={selected !== undefined}
+                                            label={t(
+                                              suggested === row.method.method
+                                                ? "startRecommended"
+                                                : "startMethod",
+                                              { method: label },
+                                            )}
+                                            onClick={() => {
+                                              last.current = row.id;
+                                              setSelected(row.id);
+                                            }}
+                                          >
+                                            {t("start")}
+                                          </Button>
+                                        )}
+                                      </div>
+                                      {selected === row.id && (
+                                        <LoginFlow
+                                          key={`${row.id}/${attempt}`}
+                                          extension={row.extension}
+                                          method={row.method}
+                                          quotaOnly={
+                                            !props.embedded && quotaOnly && !readers.has(row.extension)
+                                          }
+                                          onSuccess={(id) => {
+                                            setAdded({ id, group });
+                                            setSelected(undefined);
+                                            props.onSuccess?.(id);
+                                          }}
+                                          onReset={reset}
+                                        />
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </div>
+                          );
+                        })}
                         {!props.embedded &&
+                          selected === undefined &&
                           (readers.has(group.extension) ? (
                             <p class="muted" data-part="quota-only-choice">
                               {t("readerOnly", { provider: title })}
@@ -487,65 +834,6 @@ export function AddAccountPage(
                               <p class="muted">{t("onlyQuotaHelp")}</p>
                             </div>
                           ))}
-                        <ul class="method-list" aria-label={t("methods")}>
-                          {shown.map((row) => {
-                            const label = row.method.label || row.method.method;
-                            return (
-                              <li
-                                key={row.id}
-                                class="method"
-                                data-part="method"
-                                data-method={row.id}
-                                data-open={selected === row.id ? "" : undefined}
-                              >
-                                <div class="method-row">
-                                  <span class="method-text">
-                                    <strong>
-                                      {label}
-                                      {suggested === row.method.method && (
-                                        <>
-                                          {" "}
-                                          <span class="method-badge">{t("recommended")}</span>
-                                        </>
-                                      )}
-                                    </strong>
-                                    <span class="muted">{methodWords(row.method)}</span>
-                                  </span>
-                                  {selected !== row.id && (
-                                    <Button
-                                      variant={filled === row.method.method ? "primary" : undefined}
-                                      disabled={selected !== undefined}
-                                      label={t(
-                                        suggested === row.method.method ? "startRecommended" : "startMethod",
-                                        { method: label },
-                                      )}
-                                      onClick={() => {
-                                        last.current = row.id;
-                                        setSelected(row.id);
-                                      }}
-                                    >
-                                      {t("start")}
-                                    </Button>
-                                  )}
-                                </div>
-                                {selected === row.id && (
-                                  <LoginFlow
-                                    key={`${row.id}/${attempt}`}
-                                    extension={row.extension}
-                                    method={row.method}
-                                    quotaOnly={!props.embedded && quotaOnly && !readers.has(row.extension)}
-                                    onSuccess={(id) => {
-                                      setAdded({ id, group });
-                                      setSelected(undefined);
-                                      props.onSuccess?.(id);
-                                    }}
-                                    onReset={reset}
-                                  />
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ul>
                       </section>
                     );
                   })}

@@ -4,6 +4,7 @@ import { accountCondition, conditionWord, ProviderMark, providerId, providerName
 import { strings } from "../strings";
 import { Button } from "../ui";
 import { AddAccountPage } from "./addAccount";
+import { servingKind } from "./routing.helpers";
 import { canServe, joinNames, onComputer, runningKinds, type SetupFacts } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 
@@ -21,8 +22,14 @@ const t = strings("setupAccounts", {
   one: "Add another {provider} account and pluxy pools them: it shares the work and moves on when one runs out.",
   pooled: "Pooled: pluxy shares {provider} requests between {names}, and moves on when one runs out.",
   poolCount: { one: "{count} account", other: "{count} accounts, pooled" },
+  asideCount: "{count} kept aside",
   apiKey: "API key, paid per use",
-  keptAside: "Kept aside: {provider} requests use your subscriptions, never this key.",
+  subscription: "Subscription",
+  keptAside:
+    "Kept aside: {provider} requests use your {serving}. A fallback you build in Routing can use it.",
+  subscriptionsWord: "subscriptions",
+  keysWord: "API keys",
+  othersWord: "other accounts",
   servingNone: "None of these can take requests yet.",
   next: "Continue to coding tools",
 });
@@ -53,8 +60,12 @@ function poolsOf(extension: string, facts: Pick<SetupFacts, "setup" | "accounts"
     if (pool) pool.accounts.push(a);
     else pools.push({ kind, accounts: [a] });
   }
-  return pools.sort((a, b) => Number(a.kind === "api_key") - Number(b.kind === "api_key"));
+  const serving = servingKind(mine);
+  return pools.sort((a, b) => Number(b.kind === serving) - Number(a.kind === serving));
 }
+
+const servingWord = (kind: string | null | undefined) =>
+  t(kind === "oauth" ? "subscriptionsWord" : kind === "api_key" ? "keysWord" : "othersWord");
 
 function PoolBar(props: { accounts: Account[]; running?: ReadonlySet<string> }) {
   const naming = useNaming(props.accounts);
@@ -85,6 +96,9 @@ function Provider(props: {
   const pools = poolsOf(id, s);
   const count = pools.reduce((n, p) => n + p.accounts.length, 0);
   const first = pools[0];
+  const live = first ? first.accounts.filter((a) => !a.disabled && !a.quota_only).length : 0;
+  const aside = pools.slice(1).reduce((n, p) => n + p.accounts.filter((a) => !a.disabled).length, 0);
+  const servingNow = servingKind(s.accounts.filter((a) => a.extension === id));
   const signIn = count === 0 ? s.setup.found.sign_ins.find((x) => x.provider === id) : undefined;
   const serving = first ? first.accounts.filter((a) => canServe(a, s.running)) : [];
   return (
@@ -97,7 +111,16 @@ function Provider(props: {
       <div class="setup-provider-head">
         <ProviderMark extension={id} size="medium" />
         <h3>{provider}</h3>
-        <span class="setup-provider-count">{count > 0 ? t("poolCount", { count }) : t("none")}</span>
+        <span class="setup-provider-count">
+          {count === 0
+            ? t("none")
+            : [
+                live > 0 ? t("poolCount", { count: live }) : "",
+                aside > 0 ? t("asideCount", { count: aside }) : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+        </span>
         {props.open ? (
           <Button variant="ghost" onClick={() => props.onOpen(false)}>
             {count === 0 ? t("cancel") : t("close")}
@@ -113,7 +136,9 @@ function Provider(props: {
       )}
       {pools.map((pool, i) => (
         <div key={pool.kind} class="setup-provider-pool" data-kept={i > 0 ? "" : undefined}>
-          {i > 0 && pool.kind === "api_key" && <p class="setup-provider-label">{t("apiKey")}</p>}
+          {i > 0 && (
+            <p class="setup-provider-label">{t(pool.kind === "api_key" ? "apiKey" : "subscription")}</p>
+          )}
           <PoolBar accounts={pool.accounts} running={s.running} />
           {i === 0 && serving.length >= 2 && (
             <p class="setup-provider-note" data-part="setup-pooled">
@@ -127,7 +152,11 @@ function Provider(props: {
             <p class="setup-provider-note">{t("one", { provider })}</p>
           )}
           {i === 0 && serving.length === 0 && <p class="setup-provider-note">{t("servingNone")}</p>}
-          {i > 0 && <p class="setup-provider-note">{t("keptAside", { provider })}</p>}
+          {i > 0 && (
+            <p class="setup-provider-note">
+              {t("keptAside", { provider, serving: servingWord(servingNow) })}
+            </p>
+          )}
         </div>
       ))}
       {props.open && (
