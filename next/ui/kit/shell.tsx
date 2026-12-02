@@ -47,10 +47,9 @@ export type { CoreStatus } from "./sidebar";
 
 const t = strings("shell", {
   signInTitle: "Sign in to pluxy",
-  signInHint:
-    "The management key is the password for this page. pluxy made one the first time it started, and keeps it in its config file.",
+  signInHint: "The management key is the password for this page. pluxy showed it once when it was set up.",
   signInWhere:
-    "To see it, open a terminal on the computer pluxy runs on and run {command}. {help} shows where the config file is.",
+    "If you no longer have it, run {command} on the computer pluxy runs on: it makes a new key and shows it once, and the old one stops working.",
   key: "Management key",
   remember: "Remember on this device",
   signIn: "Sign in",
@@ -142,8 +141,7 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
         <>
           <p data-part="signin-where">
             {rich(t("signInWhere"), {
-              command: <code class="mono">pluxy key management --show-key</code>,
-              help: <code class="mono">pluxy help</code>,
+              command: <code class="mono">pluxy key rotate-management --show-key</code>,
             })}
           </p>
           {props.safeAddress && <p class="hint">{t("safeAddress")}</p>}
