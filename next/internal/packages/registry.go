@@ -329,7 +329,14 @@ func (ix *Index) fits(id string, p Package, r Release, protocols []int, platform
 }
 
 func (in *Installer) WhyNot(ix *Index, id string, r Release) string {
-	return ix.whyNot(id, ix.Packages[id], r, in.Protocols, Platform, in.CoreVersion)
+	if why := ix.whyNot(id, ix.Packages[id], r, in.Protocols, Platform, in.CoreVersion); why != "" {
+		return why
+	}
+	art, _, _ := artifactFor(r, Platform)
+	if _, err := resolve(ix.Base(), art.URL); err != nil {
+		return fmt.Sprintf("%s %s has an archive core would not download: %s", id, r.Version, strings.TrimPrefix(err.Error(), ErrRefused.Error()+": "))
+	}
+	return ""
 }
 
 func (ix *Index) pick(id, version string, protocols []int, platform, core string) (Release, Artifact, string, error) {
