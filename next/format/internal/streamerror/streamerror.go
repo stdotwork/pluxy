@@ -7,8 +7,6 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 )
 
-// Classify sets e's code and scope from the type or code of an error that arrived inside a reply:
-// the provider's own name for what went wrong. A name it does not know leaves e as it is.
 func Classify(e *llm.Error, typ, code string) {
 	for _, name := range []string{typ, code} {
 		if c, scope, ok := byName(strings.ToLower(strings.TrimSpace(name))); ok {
