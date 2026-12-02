@@ -337,6 +337,7 @@ test("Refresh this page is not offered on an account's Sign in again, where a si
 }) => {
   await page.goto(`${core.base}/panel/#/accounts/command-mail/sign-in`);
   await expect(pageTitle(page)).toBeVisible();
+  await expect(page.getByLabel("API key", { exact: true })).toBeFocused();
   await open(page);
   await page.keyboard.type("refresh");
   await expect(menu(page)).toContainText("Nothing matches");
