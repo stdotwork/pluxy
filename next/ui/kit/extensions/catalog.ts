@@ -418,6 +418,25 @@ export function sourceText(s: Source | undefined): string {
   }
 }
 
+export function nameOfSource(s: Source): string {
+  const tail = (path: string) =>
+    path
+      .replace(/[\\/]+$/, "")
+      .split(/[\\/]/)
+      .pop()
+      ?.replace(/\.git$/, "") ?? "";
+  switch (s.kind) {
+    case "github":
+      return tail(s.repo ?? "");
+    case "git":
+      return tail(s.url ?? "");
+    case "folder":
+      return tail(s.path ?? "");
+    default:
+      return "";
+  }
+}
+
 export const groupsOf = (kinds: readonly string[]): KindGroup[] => [
   ...new Set(kinds.filter(isKind).map((k) => GROUP_OF[k])),
 ];
