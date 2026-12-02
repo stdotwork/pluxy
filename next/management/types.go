@@ -527,6 +527,12 @@ type UsageReply struct {
 	usage.Summary
 }
 
+type UsageImport struct {
+	Events []usage.Event `json:"events"`
+}
+
+type UsageImported = usage.ImportResult
+
 type UsageEventsReply struct {
 	Enabled bool `json:"enabled"`
 	usage.Page
