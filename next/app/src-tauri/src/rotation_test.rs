@@ -158,8 +158,10 @@ fn no_launch_notice(app: &AppHandle) -> Result<(), String> {
     )
 }
 
+const SHORTEST_CORE_KEY: usize = 26;
+
 fn key_shaped(line: &str) -> bool {
-    line.len() >= 32 && line.bytes().all(|b| b.is_ascii_graphic())
+    line.len() >= SHORTEST_CORE_KEY && line.bytes().all(|b| b.is_ascii_graphic())
 }
 
 fn new_key_window(
