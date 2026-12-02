@@ -1,4 +1,5 @@
-import { useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useId, useState } from "preact/hooks";
 import type { Source } from "../api/packages";
 import { Button, Dialog, SegmentedControl } from "../base";
 import { strings } from "../strings";
@@ -15,7 +16,7 @@ const t = strings("extensions.addFrom", {
   linkLabel: "Link to the extension",
   linkHint: "A git repository (https://…, add #tag for one version) or a GitHub release (github:owner/repo).",
   linkPlaceholder: "https://github.com/owner/extension",
-  folderLabel: "Folder",
+  folderLabel: "Folder path",
   folderHint: "The full path of a folder with a pluxy-extension.json in it, on the computer pluxy runs on.",
   folderPlaceholder: "/home/you/my-extension",
   fileLabel: "Package file",
@@ -41,7 +42,7 @@ export function sourceOfLink(text: string): Source | undefined {
   if (short) return { kind: "github", repo: short[1], ...(short[2] ? { tag: short[2] } : {}) };
   const release = GITHUB_RELEASE.exec(s);
   if (release) return { kind: "github", repo: release[1], ...(release[2] ? { tag: release[2] } : {}) };
-  if (!/^https:\/\/[^\s]+$/.test(s)) return undefined;
+  if (!/^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(s)) return undefined;
   const hash = s.indexOf("#");
   const url = hash < 0 ? s : s.slice(0, hash);
   const ref = hash < 0 ? "" : s.slice(hash + 1);
@@ -49,6 +50,25 @@ export function sourceOfLink(text: string): Source | undefined {
 }
 
 export const isAbsolutePath = (p: string): boolean => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(p.trim());
+
+function Field(props: {
+  label: string;
+  hint: string;
+  children: (id: string, hint: string) => ComponentChildren;
+}) {
+  const id = useId();
+  return (
+    <div class="field" data-part="field">
+      <label class="label" for={id}>
+        {props.label}
+      </label>
+      {props.children(id, `${id}-hint`)}
+      <small class="hint" id={`${id}-hint`}>
+        {props.hint}
+      </small>
+    </div>
+  );
+}
 
 export function AddFromDialog(props: { onClose: () => void; onAdded: (id: string, mode: Mode) => void }) {
   const { api } = useKit();
@@ -142,48 +162,54 @@ export function AddFromDialog(props: { onClose: () => void; onAdded: (id: string
             }}
           />
           {from === "link" && (
-            <label class="field" data-part="field">
-              <span class="label">{t("linkLabel")}</span>
-              <input
-                data-slot="input"
-                type="url"
-                inputMode="url"
-                autocomplete="off"
-                spellcheck={false}
-                placeholder={t("linkPlaceholder")}
-                value={link}
-                onInput={(e) => setLink(e.currentTarget.value)}
-              />
-              <small class="hint">{t("linkHint")}</small>
-            </label>
+            <Field label={t("linkLabel")} hint={t("linkHint")}>
+              {(id, hint) => (
+                <input
+                  id={id}
+                  aria-describedby={hint}
+                  data-slot="input"
+                  type="url"
+                  inputMode="url"
+                  autocomplete="off"
+                  spellcheck={false}
+                  placeholder={t("linkPlaceholder")}
+                  value={link}
+                  onInput={(e) => setLink(e.currentTarget.value)}
+                />
+              )}
+            </Field>
           )}
           {from === "folder" && (
-            <label class="field" data-part="field">
-              <span class="label">{t("folderLabel")}</span>
-              <input
-                data-slot="input"
-                type="text"
-                autocomplete="off"
-                spellcheck={false}
-                placeholder={t("folderPlaceholder")}
-                value={folder}
-                onInput={(e) => setFolder(e.currentTarget.value)}
-              />
-              <small class="hint">{t("folderHint")}</small>
-            </label>
+            <Field label={t("folderLabel")} hint={t("folderHint")}>
+              {(id, hint) => (
+                <input
+                  id={id}
+                  aria-describedby={hint}
+                  data-slot="input"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck={false}
+                  placeholder={t("folderPlaceholder")}
+                  value={folder}
+                  onInput={(e) => setFolder(e.currentTarget.value)}
+                />
+              )}
+            </Field>
           )}
           {from === "file" &&
             (canUpload ? (
-              <label class="field" data-part="field">
-                <span class="label">{t("fileLabel")}</span>
-                <input
-                  data-slot="input"
-                  type="file"
-                  accept=".tar.gz,.tgz,application/gzip"
-                  onChange={(e) => setFile(e.currentTarget.files?.[0])}
-                />
-                <small class="hint">{t("fileHint")}</small>
-              </label>
+              <Field label={t("fileLabel")} hint={t("fileHint")}>
+                {(id, hint) => (
+                  <input
+                    id={id}
+                    aria-describedby={hint}
+                    data-slot="input"
+                    type="file"
+                    accept=".tar.gz,.tgz,application/gzip"
+                    onChange={(e) => setFile(e.currentTarget.files?.[0])}
+                  />
+                )}
+              </Field>
             ) : (
               <p class="muted">{t("noUpload")}</p>
             ))}

@@ -5,7 +5,7 @@ import { Button, Dialog } from "../base";
 import { Icon } from "../icons";
 import { strings } from "../strings";
 import { useKit } from "../ui";
-import { gateCan, gateTrust, publisherOf, sourceText, titleOf, trustAbout } from "./catalog";
+import { gateCan, gateTrust, nameOfSource, publisherOf, sourceText, titleOf, trustAbout } from "./catalog";
 
 const t = strings("extensions.consent", {
   installTitle: "Install {name}?",
@@ -48,7 +48,8 @@ export function ConsentDialog(props: {
 }) {
   const g = props.gate;
   const id = g.id ?? g.source.id ?? "";
-  const name = g.title?.trim() || props.name || (id ? titleOf(id) : sourceText(g.source));
+  const name =
+    g.title?.trim() || props.name || (id ? titleOf(id) : nameOfSource(g.source) || sourceText(g.source));
   const title =
     props.mode === "try"
       ? t("tryTitle", { name })
