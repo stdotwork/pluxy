@@ -4,13 +4,16 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeyringRefusal {
     Absent(String),
+    Locked(String),
     Failed(String),
 }
 
 impl KeyringRefusal {
     pub fn reason(&self) -> &str {
         match self {
-            KeyringRefusal::Absent(why) | KeyringRefusal::Failed(why) => why,
+            KeyringRefusal::Absent(why)
+            | KeyringRefusal::Locked(why)
+            | KeyringRefusal::Failed(why) => why,
         }
     }
 }
@@ -165,8 +168,8 @@ mod system {
             Ss::NoResult => {
                 KeyringRefusal::Absent("the Secret Service has no keyring to keep keys in".into())
             }
-            Ss::Prompt => KeyringRefusal::Failed("the keyring's unlock prompt was closed".into()),
-            Ss::Locked => KeyringRefusal::Failed("the keyring is locked".into()),
+            Ss::Prompt => KeyringRefusal::Locked("the keyring's unlock prompt was closed".into()),
+            Ss::Locked => KeyringRefusal::Locked("the keyring is locked".into()),
             _ => return None,
         };
         Some(refusal)
@@ -228,6 +231,7 @@ mod tests {
     #[test]
     fn only_a_missing_bus_secret_service_or_keyring_leaves_the_key_in_the_file() {
         let absent = |why: &str| KeyringRefusal::Absent(why.into());
+        let locked = |why: &str| KeyringRefusal::Locked(why.into());
         let failed = |why: &str| KeyringRefusal::Failed(why.into());
         let io = || Box::new(std::io::Error::other("an unexpected platform error"));
         let cases = [
@@ -269,9 +273,9 @@ mod tests {
             ),
             (
                 access(Ss::Prompt),
-                failed("the keyring's unlock prompt was closed"),
+                locked("the keyring's unlock prompt was closed"),
             ),
-            (access(Ss::Locked), failed("the keyring is locked")),
+            (access(Ss::Locked), locked("the keyring is locked")),
             (
                 platform(dbus(
                     "org.freedesktop.DBus.Error.AccessDenied",

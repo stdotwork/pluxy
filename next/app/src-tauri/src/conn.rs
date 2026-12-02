@@ -757,7 +757,9 @@ pub enum KeptIn {
 fn kept_in_file_because(refusal: &KeyringRefusal) -> String {
     match refusal {
         KeyringRefusal::Absent(_) => "because this computer has no keyring the app can use".into(),
-        KeyringRefusal::Failed(why) => format!("because the keyring refused it ({why})"),
+        KeyringRefusal::Locked(why) | KeyringRefusal::Failed(why) => {
+            format!("because the keyring refused it ({why})")
+        }
     }
 }
 
@@ -1130,7 +1132,7 @@ impl Connection {
         let stored = match stored {
             Ok(stored) => stored,
             Err(refusal) => {
-                if let KeyringRefusal::Failed(why) = &refusal {
+                if let KeyringRefusal::Locked(why) | KeyringRefusal::Failed(why) = &refusal {
                     eprintln!("pluxy-app: the kept management key stays in its file: {why}");
                 }
                 self.file_key_refusal = Some(refusal);
@@ -1186,7 +1188,7 @@ impl Connection {
                 None
             }
             Err(KeyringRefusal::Absent(why)) => return Err(format!("The kept management key is in this computer's keyring, which the app cannot use now ({why}). Sign in again, or restart the app once the keyring is back.")),
-            Err(KeyringRefusal::Failed(why)) => return Err(format!("The kept management key could not be read from the keyring ({why}). Sign in again, or restart the app to try again.")),
+            Err(KeyringRefusal::Locked(why) | KeyringRefusal::Failed(why)) => return Err(format!("The kept management key could not be read from the keyring ({why}). Sign in again, or restart the app to try again.")),
         };
         self.retry_keyring_removals();
         Ok(kept)
@@ -1216,7 +1218,7 @@ impl Connection {
                     KeyringRefusal::Absent(why),
                 ))
             }
-            Err(KeyringRefusal::Failed(why)) => Err(why),
+            Err(KeyringRefusal::Locked(why) | KeyringRefusal::Failed(why)) => Err(why),
         }
     }
 
@@ -1276,12 +1278,19 @@ impl Connection {
             return;
         }
         let before = pending.len();
+        let mut pending = pending.into_iter();
         let mut left = Vec::new();
-        for removal in pending {
-            if !left.is_empty() || self.keyring.erase_key(&removal.account).is_err() {
-                left.push(removal);
+        for removal in pending.by_ref() {
+            match self.keyring.erase_key(&removal.account) {
+                Ok(()) => {}
+                Err(KeyringRefusal::Locked(_)) => {
+                    left.push(removal);
+                    break;
+                }
+                Err(_) => left.push(removal),
             }
         }
+        left.extend(pending);
         let erased = left.len() < before;
         self.settings.keyring_removals = left;
         if erased {
@@ -2535,7 +2544,7 @@ impl Connection {
                 .as_ref()
                 .and(self.file_key_refusal.as_ref())
                 .and_then(|refusal| match refusal {
-                    KeyringRefusal::Failed(why) => Some(why.clone()),
+                    KeyringRefusal::Locked(why) | KeyringRefusal::Failed(why) => Some(why.clone()),
                     KeyringRefusal::Absent(_) => None,
                 }),
             url: self.settings.url.clone(),
@@ -5261,7 +5270,7 @@ mod tests {
         keyring
             .store_key("local:http://127.0.0.1:1", "kept-key")
             .unwrap();
-        keyring.refuse_with(Some(KeyringRefusal::Failed(
+        keyring.refuse_with(Some(KeyringRefusal::Locked(
             "the keyring's unlock prompt was closed".into(),
         )));
         let mut c = Connection::open_waiting_for_keyring(
@@ -5371,7 +5380,7 @@ mod tests {
         );
         let refused = Kept::Device(KeptIn::File(
             dirs.settings(),
-            KeyringRefusal::Failed("the keyring's unlock prompt was closed".into()),
+            KeyringRefusal::Locked("the keyring's unlock prompt was closed".into()),
         ))
         .notice();
         assert!(
@@ -5393,7 +5402,7 @@ mod tests {
         let keyring = crate::kept_key::MemoryKeyring::shared();
         let mut c = open_keyring(&dirs, &keyring);
         let before = c.view();
-        keyring.refuse_with(Some(KeyringRefusal::Failed(
+        keyring.refuse_with(Some(KeyringRefusal::Locked(
             "the keyring's unlock prompt was closed".into(),
         )));
         let why = c.enter_key(Some(local(&base)), &key, true).unwrap_err();
@@ -5472,8 +5481,12 @@ mod tests {
         for (refusal, said) in [
             (KeyringRefusal::Absent("no Secret Service".into()), None),
             (
-                KeyringRefusal::Failed("the keyring's unlock prompt was closed".into()),
+                KeyringRefusal::Locked("the keyring's unlock prompt was closed".into()),
                 Some("the keyring's unlock prompt was closed"),
+            ),
+            (
+                KeyringRefusal::Failed("access denied".into()),
+                Some("access denied"),
             ),
         ] {
             let (dir, dirs) = keyring_dirs("stay");
@@ -5562,7 +5575,7 @@ mod tests {
         let keyring = crate::kept_key::MemoryKeyring::shared();
         let mut c = open_keyring(&dirs, &keyring);
         c.enter_key(Some(local(&base)), &key, true).unwrap();
-        keyring.refuse_erase_with(Some(KeyringRefusal::Failed("the keyring is locked".into())));
+        keyring.refuse_erase_with(Some(KeyringRefusal::Locked("the keyring is locked".into())));
         c.change(local(&other)).unwrap();
         assert_eq!(keyring.entry_for(&account), Some(key.clone()));
         assert_eq!(removals(&dirs), std::slice::from_ref(&account));
@@ -5731,6 +5744,83 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    struct StuckEntry {
+        kept: Arc<crate::kept_key::MemoryKeyring>,
+        stuck: String,
+        refusal: KeyringRefusal,
+        erases: AtomicU64,
+    }
+
+    impl Keyring for StuckEntry {
+        fn store_key(&self, account: &str, key: &str) -> Result<(), KeyringRefusal> {
+            self.kept.store_key(account, key)
+        }
+
+        fn load_key(&self, account: &str) -> Result<Option<String>, KeyringRefusal> {
+            self.kept.load_key(account)
+        }
+
+        fn erase_key(&self, account: &str) -> Result<(), KeyringRefusal> {
+            self.erases.fetch_add(1, Ordering::SeqCst);
+            if account == self.stuck {
+                return Err(self.refusal.clone());
+            }
+            self.kept.erase_key(account)
+        }
+    }
+
+    #[test]
+    fn a_removal_that_keeps_failing_does_not_hold_back_the_others_unless_the_keyring_is_locked() {
+        let stuck = "remote:https://a.example";
+        let other = "remote:https://b.example";
+        for (refusal, erases, left) in [
+            (
+                KeyringRefusal::Failed("access denied".into()),
+                2,
+                vec![stuck.to_owned()],
+            ),
+            (
+                KeyringRefusal::Locked("the keyring's unlock prompt was closed".into()),
+                1,
+                vec![stuck.to_owned(), other.to_owned()],
+            ),
+        ] {
+            let (dir, dirs) = keyring_dirs("stuck");
+            Settings {
+                keyring_removals: [stuck, other]
+                    .map(|account| KeyringRemoval {
+                        account: account.into(),
+                        sha256: None,
+                    })
+                    .into(),
+                ..Settings::default()
+            }
+            .save(&dirs.settings())
+            .unwrap();
+            let kept = crate::kept_key::MemoryKeyring::shared();
+            kept.store_key(stuck, "stale").unwrap();
+            kept.store_key(other, "stale").unwrap();
+            let keyring = Arc::new(StuckEntry {
+                kept: kept.clone(),
+                stuck: stuck.into(),
+                refusal: refusal.clone(),
+                erases: AtomicU64::new(0),
+            });
+            let _c = Connection::open_with_keyring(
+                dirs.clone(),
+                None,
+                true,
+                None,
+                background::runner(),
+                keyring.clone(),
+            );
+            assert_eq!(keyring.erases.load(Ordering::SeqCst), erases, "{refusal:?}");
+            assert_eq!(kept.accounts(), left, "{refusal:?}");
+            assert_eq!(removals(&dirs), left, "{refusal:?}");
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
     #[test]
     fn pending_removals_are_retried_at_start_and_dropped_once_gone() {
         let (dir, dirs) = keyring_dirs("retried");
@@ -5749,7 +5839,7 @@ mod tests {
         keyring
             .store_key("remote:https://a.example", "stale")
             .unwrap();
-        keyring.refuse_erase_with(Some(KeyringRefusal::Failed("the keyring is locked".into())));
+        keyring.refuse_erase_with(Some(KeyringRefusal::Locked("the keyring is locked".into())));
         let mut c = open_keyring(&dirs, &keyring);
         assert_eq!(removals(&dirs).len(), 2);
         assert!(c.take_keyring_notices().is_empty());
@@ -5810,7 +5900,7 @@ mod tests {
         let keyring = crate::kept_key::MemoryKeyring::shared();
         let mut c = open_keyring(&dirs, &keyring);
         c.enter_key(Some(local(&base)), &key, true).unwrap();
-        keyring.refuse_with(Some(KeyringRefusal::Failed(
+        keyring.refuse_with(Some(KeyringRefusal::Locked(
             "the keyring's unlock prompt was closed".into(),
         )));
         assert_eq!(
