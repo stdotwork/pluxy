@@ -98,7 +98,10 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 			u.Gate.SHA256, u.Gate.Size = req.Upload.sha256, req.Upload.size
 			u.Gate.describe(readArchiveManifest(req.Upload.path))
 		case src.Kind == SourceFolder:
-			u.Gate.describe(readFolderManifest(src.Path))
+			if raw := readFolderManifest(src.Path); raw != nil {
+				u.Gate.SHA256 = manifestDigest(raw)
+				u.Gate.describe(raw)
+			}
 		}
 		req.Upload.Discard()
 		return nil, u
@@ -162,7 +165,7 @@ func (s *Staged) fetch(ctx context.Context, req Request) error {
 		}
 		return s.fromArchive(req.Upload.path, pkg, nil)
 	case SourceFolder:
-		return s.fromFolder(s.Source.Path, pkg)
+		return s.fromFolder(s.Source.Path, pkg, s.expect)
 	case SourceGit:
 		clone := filepath.Join(s.dir, "clone")
 		commit, err := s.in.clone(ctx, s.Source, clone)
@@ -170,7 +173,7 @@ func (s *Staged) fetch(ctx context.Context, req Request) error {
 			return err
 		}
 		s.Source.Commit = commit
-		return s.fromFolder(clone, pkg)
+		return s.fromFolder(clone, pkg, "")
 	}
 	return fmt.Errorf("%w: source kind %q", ErrRefused, s.Source.Kind)
 }
@@ -312,10 +315,16 @@ func (s *Staged) fromArchive(archive, pkg string, l *listing) error {
 	return s.check(pkg, l)
 }
 
-func (s *Staged) fromFolder(src, pkg string) error {
+func (s *Staged) fromFolder(src, pkg, expect string) error {
 	sum, err := copyPackage(src, pkg)
 	if err != nil {
 		return err
+	}
+	if expect != "" {
+		raw := readFolderManifest(pkg)
+		if raw == nil || manifestDigest(raw) != expect {
+			return fmt.Errorf("%w: the folder's %s is not the one that was agreed to (digest %s); look at it again before installing", ErrConflict, host.ManifestFile, expect)
+		}
 	}
 	s.SHA256 = sum
 	return s.check(pkg, nil)

@@ -53,10 +53,41 @@ func TestFolderGateSaysWhatTheManifestAsksFor(t *testing.T) {
 		!slices.Equal(g.Kinds, []string{KindProvider}) || !slices.Equal(g.Permissions, []string{"config.read", "config.write", "notify", "usage.read"}) {
 		t.Errorf("gate = %+v", g)
 	}
-	if g.Source.Kind != SourceFolder || g.Source.Path != dir || g.Tier != TierUnverified || g.Notice != UnverifiedNotice || g.SHA256 != "" {
-		t.Errorf("gate = %+v, want the folder source, unverified, and no digest", g)
+	if g.Source.Kind != SourceFolder || g.Source.Path != dir || g.Tier != TierUnverified || g.Notice != UnverifiedNotice || g.SHA256 != digest([]byte(askingManifest())) {
+		t.Errorf("gate = %+v, want the folder source, unverified, and the manifest's digest", g)
 	}
 	nothingInstalled(t, root)
+}
+
+func TestFolderInstallRefusesAManifestThatIsNotTheOneAgreedTo(t *testing.T) {
+	dir := askingFolder(t)
+	in, root := installer(t, "")
+	_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+	agreed := gateOf(t, err).SHA256
+	if agreed != digest([]byte(askingManifest())) {
+		t.Fatalf("gate sha256 = %q", agreed)
+	}
+	changed := strings.Replace(askingManifest(), `"notify"`, `"notify","accounts.read"`, 1)
+	if changed == askingManifest() {
+		t.Fatal("the manifest was not changed")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}, AllowUnverified: true, ExpectSHA256: agreed})
+	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("a changed manifest: %v, want ErrConflict", err)
+	}
+	nothingInstalled(t, root)
+
+	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), []byte(askingManifest()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}, AllowUnverified: true, ExpectSHA256: agreed})
+	if err != nil {
+		t.Fatalf("the manifest the gate showed: %v", err)
+	}
+	s.Discard()
 }
 
 func TestFolderGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {

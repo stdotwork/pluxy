@@ -347,6 +347,45 @@ func TestFolderInstallNeedsConsentThroughTheAPI(t *testing.T) {
 	}
 }
 
+func TestFolderInstallWithAnotherManifestThanTheGateShowedIsRefused(t *testing.T) {
+	h := startTrustCore(t, Options{})
+	folder := themeFolder(t)
+	source := map[string]any{"kind": "folder", "path": folder}
+
+	rec := h.call(t, http.MethodPost, "/packages", map[string]any{"source": source})
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "unverified" {
+		t.Fatalf("gate: %d %s", rec.Code, rec.Body)
+	}
+	var gate management.GateReply
+	decodeReply(t, rec, &gate)
+	if gate.Gate.SHA256 != sha256Of([]byte(sourceTheme)) {
+		t.Fatalf("gate sha256 = %q, want the manifest's %s", gate.Gate.SHA256, sha256Of([]byte(sourceTheme)))
+	}
+
+	asking := strings.Replace(sourceTheme, `"contributes"`, `"permissions": ["notify"], "contributes"`, 1)
+	if asking == sourceTheme {
+		t.Fatal("the manifest was not changed")
+	}
+	writeTestFile(t, filepath.Join(folder, "pluxy-extension.json"), asking)
+
+	rec = h.call(t, http.MethodPost, "/packages", map[string]any{"source": source, "allow_unverified": true, "expect_sha256": gate.Gate.SHA256})
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
+		t.Fatalf("a changed manifest with the gate's digest: %d %s, want 409 conflict", rec.Code, rec.Body)
+	}
+	if got := h.packages(t); len(got) != 0 {
+		t.Fatalf("a refused install left %+v", got)
+	}
+	if left, err := os.ReadDir(filepath.Join(h.pkgDir, ".staging")); err == nil && len(left) != 0 {
+		t.Errorf("a refused install staged %v", left)
+	}
+
+	writeTestFile(t, filepath.Join(folder, "pluxy-extension.json"), sourceTheme)
+	rec = h.call(t, http.MethodPost, "/packages", map[string]any{"source": source, "allow_unverified": true, "expect_sha256": gate.Gate.SHA256})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the manifest the gate showed: %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestUploadNeedsConsentAndShowsWhatItHolds(t *testing.T) {
 	h := startTrustCore(t, Options{})
 	archive := themeArchive(t)
