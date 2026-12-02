@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -248,12 +251,24 @@ func addUsageFilterQuery(q url.Values, o opts) {
 	}
 }
 
-var usageExportCommand = command{words: "usage export", routes: []string{"GET /usage/events"},
-	summary: "the recorded requests as CSV on standard output, newest first, as the panel's Export writes them",
-	flags:   usageFilterFlags,
+var usageExportCommand = command{words: "usage export", routes: []string{"GET /usage/events", "GET /usage/export"},
+	summary: "the recorded requests on standard output: as CSV, newest first, as the panel's Export writes them, or with --format jsonl every record core keeps, oldest first, for pluxy usage import",
+	flags: func(fs *flag.FlagSet, o *opts) {
+		usageFilterFlags(fs, o)
+		fs.StringVar(&o.format, "format", "csv", "csv, or jsonl for every kept record as JSON lines")
+	},
 	run: func(x *invocation) error {
+		switch x.opts.format {
+		case "jsonl":
+			q := url.Values{}
+			addUsageFilterQuery(q, x.opts)
+			return x.client.Stream(x.ctx, http.MethodGet, "/usage/export", q, x.stdout)
+		case "csv":
+		default:
+			return usageError{fmt.Sprintf("--format %q must be csv or jsonl", x.opts.format)}
+		}
 		if x.json {
-			return usageError{"usage export writes CSV; for the recorded requests as JSON use pluxy usage events --json"}
+			return usageError{"usage export writes CSV; for the recorded requests as JSON use pluxy usage events --json, or --format jsonl"}
 		}
 		q := url.Values{"limit": {strconv.Itoa(usageExportPage)}}
 		addUsageFilterQuery(q, x.opts)
@@ -352,3 +367,69 @@ func isJSSpace(r rune) bool {
 	}
 	return r >= 0x2000 && r <= 0x200a
 }
+
+const usageImportBatch = 500
+
+var usageImportCommand = command{words: "usage import", args: []string{"file"}, routes: []string{"POST /usage/import"},
+	summary: "add the records of a pluxy usage export --format jsonl file (- reads standard input) to core's usage, skipping those it already has",
+	run: func(x *invocation) error {
+		in := x.stdin
+		if x.args[0] != "-" {
+			f, err := os.Open(x.args[0])
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			in = f
+		}
+		var total management.UsageImported
+		var batch []usage.Event
+		send := func() error {
+			if len(batch) == 0 {
+				return nil
+			}
+			var r management.UsageImported
+			if _, err := x.client.Call(x.ctx, http.MethodPost, "/usage/import", nil, management.UsageImport{Events: batch}, &r); err != nil {
+				return err
+			}
+			total.Imported += r.Imported
+			total.Duplicates += r.Duplicates
+			total.TooOld += r.TooOld
+			batch = batch[:0]
+			return nil
+		}
+		r := bufio.NewReaderSize(in, 64<<10)
+		for line := 1; ; line++ {
+			b, err := r.ReadBytes('\n')
+			if t := bytes.TrimSpace(b); len(t) > 0 {
+				var e usage.Event
+				if jerr := json.Unmarshal(t, &e); jerr != nil {
+					return usageError{fmt.Sprintf("%s line %d is not a usage record: %v", x.args[0], line, jerr)}
+				}
+				batch = append(batch, e)
+				if len(batch) == usageImportBatch {
+					if err := send(); err != nil {
+						return err
+					}
+				}
+			}
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if err := send(); err != nil {
+			return err
+		}
+		if x.json {
+			b, err := json.Marshal(total)
+			if err != nil {
+				return err
+			}
+			return x.writeBody(b)
+		}
+		x.printf("imported %d records; %d were already there; %d were older than usage.keep_days and were left out\n", total.Imported, total.Duplicates, total.TooOld)
+		return nil
+	}}

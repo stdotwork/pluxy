@@ -117,6 +117,7 @@ type Store struct {
 	writeErrs       atomic.Uint64
 	writeCh         chan Event
 	flushCh         chan chan struct{}
+	importCh        chan importJob
 	pruneCh         chan struct{}
 	done            chan struct{}
 	closed          bool

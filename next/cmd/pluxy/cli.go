@@ -82,6 +82,7 @@ type opts struct {
 	sha256                                         digestFlag
 	eventTypes                                     eventTypesFlag
 	kind, sdk                                      string
+	format                                         string
 	check                                          bool
 	updateCheck                                    optionalBool
 }
@@ -916,6 +917,7 @@ var commands = []command{
 			})
 		}},
 	usageExportCommand,
+	usageImportCommand,
 	{words: "theme list", routes: []string{"GET /themes"}, summary: "the selected theme, stored themes and the themes of enabled packages",
 		run: func(x *invocation) error {
 			var r management.ThemesReply
