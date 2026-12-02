@@ -95,7 +95,6 @@ var wirecaseAllowed = map[string]int{
 	"format/internal/audioinput/audioinput.go":          6,
 	"format/internal/media/media.go":                    3,
 	"format/internal/textdoc/textdoc.go":                1,
-	"internal/route/sanitize.go":                        2,
 	"internal/server/audio.go":                          1,
 	"internal/server/endpoint.go":                       3,
 	"internal/server/manage.go":                         1,
