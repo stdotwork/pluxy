@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -67,6 +70,8 @@ type Catalogue struct {
 	mu         sync.RWMutex
 	base       map[string]map[string]protocol.Model
 	byProvider map[string]map[string]protocol.Model
+	basePrices map[string]map[string]usage.Price
+	prices     map[string]map[string]usage.Price
 	etag       string
 }
 
@@ -83,17 +88,19 @@ func New(opts Options) *Catalogue {
 	if c.timeout <= 0 {
 		c.timeout = DefaultTimeout
 	}
-	base, _, _, err := parseCatalogueJSON(embeddedSnapshot)
+	base, basePrices, _, _, err := parseCatalogueJSON(embeddedSnapshot)
 	if err != nil {
-		base = map[string]map[string]protocol.Model{}
+		base, basePrices = map[string]map[string]protocol.Model{}, map[string]map[string]usage.Price{}
 	}
-	c.base = base
+	c.base, c.basePrices = base, basePrices
 	c.byProvider = cloneProviders(base)
+	c.prices = mergePrices(basePrices, nil)
 
 	if c.statePath != "" {
 		if raw, err := os.ReadFile(c.statePath); err == nil && len(raw) > 0 {
-			if diskModels, etag, _, err := parseCatalogueJSON(raw); err == nil && len(diskModels) > 0 {
+			if diskModels, diskPrices, etag, _, err := parseCatalogueJSON(raw); err == nil && len(diskModels) > 0 {
 				c.byProvider = mergeProviders(c.base, diskModels)
+				c.prices = mergePrices(c.basePrices, diskPrices)
 				c.etag = etag
 			}
 		}
@@ -137,6 +144,26 @@ func (c *Catalogue) LookupFor(extension string, settings json.RawMessage, id str
 		}
 	}
 	return protocol.Model{}, false
+}
+
+func (c *Catalogue) PriceFor(extension string, settings json.RawMessage, id string) (usage.Price, bool) {
+	key := strings.ToLower(strings.TrimSpace(id))
+	key = strings.TrimPrefix(key, "models/")
+	if key == "" || extension == openAICompatible {
+		return usage.Price{}, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for _, provider := range providersFor(extension, settings) {
+		prices := c.prices[provider]
+		for _, k := range []string{key, strings.TrimSuffix(key, "[1m]"), stripDate(key), stripDate(strings.TrimSuffix(key, "[1m]"))} {
+			if p, ok := prices[k]; ok {
+				p.Tiers = slices.Clone(p.Tiers)
+				return p, true
+			}
+		}
+	}
+	return usage.Price{}, false
 }
 
 func providersFor(extension string, settings json.RawMessage) []string {
@@ -237,7 +264,7 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 	}
 
 	newETag := strings.TrimSpace(resp.Header.Get("ETag"))
-	parsed, fileETag, trimmedJSON, err := parseCatalogueJSON(raw)
+	parsed, parsedPrices, fileETag, trimmedJSON, err := parseCatalogueJSON(raw)
 	if err != nil {
 		return err
 	}
@@ -260,6 +287,7 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 
 	c.mu.Lock()
 	c.byProvider = mergeProviders(c.base, parsed)
+	c.prices = mergePrices(c.basePrices, parsedPrices)
 	if newETag != "" {
 		c.etag = newETag
 	}
@@ -305,6 +333,28 @@ type rawModel struct {
 	ReasoningOptions []rawReasoningOpt `json:"reasoning_options,omitempty"`
 	StructuredOutput bool              `json:"structured_output,omitempty"`
 	Attachment       bool              `json:"attachment,omitempty"`
+	Cost             *rawCost          `json:"cost,omitempty"`
+}
+
+type rawRates struct {
+	Input      *float64 `json:"input,omitempty"`
+	Output     *float64 `json:"output,omitempty"`
+	CacheRead  *float64 `json:"cache_read,omitempty"`
+	CacheWrite *float64 `json:"cache_write,omitempty"`
+	Reasoning  *float64 `json:"reasoning,omitempty"`
+}
+
+type rawCost struct {
+	rawRates
+	Tiers []rawTier `json:"tiers,omitempty"`
+}
+
+type rawTier struct {
+	rawRates
+	Tier struct {
+		Type string `json:"type"`
+		Size int64  `json:"size"`
+	} `json:"tier"`
 }
 
 type rawLimit struct {
@@ -323,10 +373,10 @@ type rawReasoningOpt struct {
 	Values []string `json:"values,omitempty"`
 }
 
-func parseCatalogueJSON(raw []byte) (models map[string]map[string]protocol.Model, etag string, trimmed []byte, err error) {
+func parseCatalogueJSON(raw []byte) (models map[string]map[string]protocol.Model, prices map[string]map[string]usage.Price, etag string, trimmed []byte, err error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil {
-		return nil, "", nil, err
+		return nil, nil, "", nil, err
 	}
 	if rawETag, ok := top["_etag"]; ok {
 		_ = json.Unmarshal(rawETag, &etag)
@@ -341,6 +391,7 @@ func parseCatalogueJSON(raw []byte) (models map[string]map[string]protocol.Model
 	}
 
 	models = map[string]map[string]protocol.Model{}
+	prices = map[string]map[string]usage.Price{}
 	trimmedProviders := map[string]rawProvider{}
 
 	for _, p := range order {
@@ -355,18 +406,24 @@ func parseCatalogueJSON(raw []byte) (models map[string]map[string]protocol.Model
 		slices.Sort(ids)
 		keptMap := make(map[string]rawModel, len(ids))
 		providerModels := map[string]protocol.Model{}
+		providerPrices := map[string]usage.Price{}
 		for _, id := range ids {
 			rm := trimRawModel(rp.Models[id])
 			keptMap[id] = rm
 			pm := toProtocolModel(id, rm)
+			price, priced := toPrice(id, rm.Cost)
 			for _, key := range indexKeys(id) {
 				if _, exists := providerModels[key]; !exists {
 					providerModels[key] = pm
+				}
+				if _, exists := providerPrices[key]; priced && !exists {
+					providerPrices[key] = price
 				}
 			}
 		}
 		if len(keptMap) > 0 {
 			models[p] = providerModels
+			prices[p] = providerPrices
 			trimmedProviders[p] = rawProvider{Models: keptMap}
 		}
 	}
@@ -374,10 +431,39 @@ func parseCatalogueJSON(raw []byte) (models map[string]map[string]protocol.Model
 	if len(trimmedProviders) > 0 {
 		trimmed, err = json.Marshal(trimmedProviders)
 		if err != nil {
-			return nil, "", nil, err
+			return nil, nil, "", nil, err
 		}
 	}
-	return models, etag, trimmed, nil
+	return models, prices, etag, trimmed, nil
+}
+
+func toPrice(id string, c *rawCost) (usage.Price, bool) {
+	rates, ok := toRates(c.rates())
+	if !ok {
+		return usage.Price{}, false
+	}
+	p := usage.Price{Model: id, Source: usage.SourceModelsDev, Rates: rates}
+	for _, t := range c.Tiers {
+		if tr, ok := toRates(t.rawRates); ok && t.Tier.Type == "context" && t.Tier.Size > 0 {
+			p.Tiers = append(p.Tiers, usage.Tier{Above: t.Tier.Size, Rates: tr})
+		}
+	}
+	return p, true
+}
+
+func (c *rawCost) rates() rawRates {
+	if c == nil {
+		return rawRates{}
+	}
+	return c.rawRates
+}
+
+func toRates(r rawRates) (usage.Rates, bool) {
+	valid := func(v *float64) bool { return v == nil || (*v >= 0 && !math.IsInf(*v, 0) && !math.IsNaN(*v)) }
+	if r.Input == nil || r.Output == nil || !valid(r.Input) || !valid(r.Output) || !valid(r.CacheRead) || !valid(r.CacheWrite) || !valid(r.Reasoning) {
+		return usage.Rates{}, false
+	}
+	return usage.Rates{Input: *r.Input, Output: *r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite, Reasoning: r.Reasoning}, true
 }
 
 func attachETag(trimmed []byte, etag string) []byte {
@@ -440,6 +526,14 @@ func trimRawModel(m rawModel) rawModel {
 	out.Reasoning = m.Reasoning
 	out.StructuredOutput = m.StructuredOutput
 	out.Attachment = m.Attachment
+	if _, ok := toPrice("", m.Cost); ok {
+		out.Cost = &rawCost{rawRates: m.Cost.rawRates}
+		for _, t := range m.Cost.Tiers {
+			if _, ok := toRates(t.rawRates); ok && t.Tier.Type == "context" && t.Tier.Size > 0 {
+				out.Cost.Tiers = append(out.Cost.Tiers, t)
+			}
+		}
+	}
 	for _, opt := range m.ReasoningOptions {
 		if opt.Type == "effort" && len(opt.Values) > 0 {
 			var vals []string
@@ -540,6 +634,20 @@ func mergeProviders(base, overlay map[string]map[string]protocol.Model) map[stri
 		for key, model := range models {
 			merged[provider][key] = cloneModel(model)
 		}
+	}
+	return merged
+}
+
+func mergePrices(base, overlay map[string]map[string]usage.Price) map[string]map[string]usage.Price {
+	merged := make(map[string]map[string]usage.Price, len(base))
+	for provider, prices := range base {
+		merged[provider] = maps.Clone(prices)
+	}
+	for provider, prices := range overlay {
+		if merged[provider] == nil {
+			merged[provider] = map[string]usage.Price{}
+		}
+		maps.Copy(merged[provider], prices)
 	}
 	return merged
 }

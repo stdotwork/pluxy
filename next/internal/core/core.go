@@ -658,7 +658,7 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 		return hostSession{s}, nil
 	}
 	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, KeyID: c.keyID, Requests: c.requests,
-		Finished: c.requestFinished, Listening: c.events.Listening}
+		Finished: c.requestFinished, Listening: c.events.Listening, Price: c.catalogue.PriceFor}
 	if cfg.Usage.On() {
 		next.Usage = c.usage
 	}

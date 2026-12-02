@@ -1,7 +1,9 @@
 package usage
 
 import (
+	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -281,5 +283,84 @@ func TestAverageTimeLeavesOutRequestsThatReachedNoAccount(t *testing.T) {
 	only.Add(Event{Timestamp: oc.now(), Model: "m", Failed: true})
 	if got := only.Summarize(Filter{}, time.Minute, 3).AverageLatencyMS; got != 0 {
 		t.Fatalf("average = %d ms, want 0 when no request reached an account", got)
+	}
+}
+
+func costEvents(at time.Time) []Event {
+	return []Event{
+		{Model: "m1", Account: "a1", AccountKind: "api_key", Timestamp: at, TTFTMS: i64(100), CostUSD: f64(0.5)},
+		{Model: "m2", Account: "a2", AccountKind: "oauth", Timestamp: at, TTFTMS: i64(300), CostUSD: f64(0.25)},
+		{Model: "m1", Account: "a1", AccountKind: "api_key", Timestamp: at, CostMissing: MissingPrice},
+		{Model: "m1", Failed: true, Timestamp: at},
+		{Model: "m1", Account: "a1", AccountKind: "api_key", Timestamp: at, CostMissing: MissingTokens},
+		{Model: "m1", Account: "a1", Timestamp: at, CostUSD: f64(0.125)},
+	}
+}
+
+func assertCostSummary(t *testing.T, sum Summary) {
+	t.Helper()
+	if sum.Requests != 6 || !near(sum.CostUSD, 0.625) || !near(sum.SubscriptionCostUSD, 0.25) || sum.Unpriced != 1 || sum.AverageTTFTMS != 200 {
+		t.Errorf("totals %+v, want 6 requests, cost 0.625, subscription cost 0.25, 1 unpriced and a 200 ms average time to first token", sum.Totals)
+	}
+	var cost, subscription float64
+	for _, b := range sum.Series {
+		cost += b.CostUSD
+		subscription += b.SubscriptionCostUSD
+	}
+	if !near(cost, 0.625) || !near(subscription, 0.25) {
+		t.Errorf("series cost %v and subscription cost %v, want 0.625 and 0.25", cost, subscription)
+	}
+	byModel := map[string]Group{}
+	for _, g := range sum.Models {
+		byModel[g.Name] = g
+	}
+	if m2 := byModel["m2"]; !near(m2.SubscriptionCostUSD, 0.25) || m2.CostUSD != 0 || m2.AverageTTFTMS != 300 {
+		t.Errorf("m2 group %+v", m2.Totals)
+	}
+	if m1 := byModel["m1"]; !near(m1.CostUSD, 0.625) || m1.SubscriptionCostUSD != 0 || m1.Unpriced != 1 || m1.AverageTTFTMS != 100 {
+		t.Errorf("m1 group %+v", m1.Totals)
+	}
+}
+
+func TestSummarizeSplitsCostBySubscriptionAndCountsUnpricedAndAveragesTimeToFirstToken(t *testing.T) {
+	s, c := newTestStore(t, 100, time.Hour)
+	for _, e := range costEvents(c.now().Add(-time.Minute)) {
+		s.Add(e)
+	}
+	assertCostSummary(t, s.Summarize(Filter{}, time.Minute, 2))
+}
+
+func TestSummarizeTotalsWithoutAnyTimeToFirstTokenAverageZero(t *testing.T) {
+	s, c := newTestStore(t, 100, time.Hour)
+	s.Add(Event{Timestamp: c.now(), Model: "m", Account: "a", CostUSD: f64(1)})
+	if sum := s.Summarize(Filter{}, time.Minute, 1); sum.AverageTTFTMS != 0 || sum.CostUSD != 1 {
+		t.Fatalf("totals %+v", sum.Totals)
+	}
+}
+
+func TestSummarizeRoundsSummedCostToANanoDollar(t *testing.T) {
+	s, c := newTestStore(t, 100, time.Hour)
+	for range 3 {
+		s.Add(Event{Timestamp: c.now(), Model: "m", Account: "a", CostUSD: f64(0.1)})
+	}
+	sum := s.Summarize(Filter{}, time.Minute, 1)
+	if sum.CostUSD != 0.3 || sum.Series[0].CostUSD != 0.3 {
+		t.Fatalf("cost %v, series %v, want 0.3", sum.CostUSD, sum.Series[0].CostUSD)
+	}
+}
+
+func TestEventJSONLeavesOutWhatWasNotMeasured(t *testing.T) {
+	b, err := json.Marshal(Event{Model: "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"ttft_ms", "account_kind", "cost_usd", "cost_missing", "price"} {
+		if strings.Contains(string(b), key) {
+			t.Errorf("%s has %s", b, key)
+		}
+	}
+	b, _ = json.Marshal(Event{TTFTMS: i64(0), CostUSD: f64(0)})
+	if !strings.Contains(string(b), `"ttft_ms":0`) || !strings.Contains(string(b), `"cost_usd":0`) {
+		t.Errorf("%s: a measured zero must be kept", b)
 	}
 }

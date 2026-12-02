@@ -265,6 +265,9 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 
 	r, t := requestTrace(r)
 	m := g.newMeter(r, arrived, req, clientToken(r, ep.googleKeys))
+	if m != nil {
+		m.untimed = true
+	}
 	if cancelledBeforeRouting(w, r, f, m) {
 		return
 	}

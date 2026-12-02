@@ -193,7 +193,8 @@ func (x *invocation) requestDetail(u usage.Event) string {
 		}
 		return strconv.FormatInt(*n, 10)
 	}
-	return fmt.Sprintf("%s %s  %s  %d ms  %s/%s tokens", model, account, result, u.LatencyMS, tokens(u.Tokens.Input), tokens(u.Tokens.Output))
+	return fmt.Sprintf("%s %s  %s  %d ms  first token %s  %s/%s tokens  %s", model, account, result, u.LatencyMS, millis(u.TTFTMS),
+		tokens(u.Tokens.Input), tokens(u.Tokens.Output), costShown(u))
 }
 
 func (x *invocation) quotaDetail(q management.QuotaUpdated) string {

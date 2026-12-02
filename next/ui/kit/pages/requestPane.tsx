@@ -30,6 +30,11 @@ const t = strings("requests.pane", {
   path: "Path",
   tokenCounts: "in {input}, out {output}, cached {cached}",
   trace: "Trace",
+  firstToken: "First token",
+  cost: "Cost",
+  costPaid: "{usd}",
+  costSubscription: "{usd} at API prices, not charged to the subscription",
+  noPrice: "No known price for this model",
   attempts: "Attempts",
   why: "Why this account",
   notTried: "pluxy did not try:",
@@ -39,6 +44,15 @@ const t = strings("requests.pane", {
 });
 
 const n = (v: number | undefined) => (v ?? 0).toLocaleString();
+
+const dollars = (v: number) =>
+  `$${v >= 1 ? v.toFixed(2) : v.toLocaleString("en-US", { maximumSignificantDigits: 3, maximumFractionDigits: 6 })}`;
+
+function costOf(e: UsageEvent): string | undefined {
+  if (e.cost_usd !== undefined)
+    return t(e.account_kind === "oauth" ? "costSubscription" : "costPaid", { usd: dollars(e.cost_usd) });
+  return e.cost_missing === "no_price" ? t("noPrice") : undefined;
+}
 
 export function RequestPane(props: {
   event: UsageEvent;
@@ -179,6 +193,8 @@ export function RequestPane(props: {
                 })
               : undefined,
           ],
+          [t("firstToken"), e.ttft_ms !== undefined ? timeTaken(e.ttft_ms) : undefined],
+          [t("cost"), costOf(e)],
           [
             t("trace"),
             e.id && (

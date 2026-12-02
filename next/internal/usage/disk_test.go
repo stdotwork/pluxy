@@ -1003,3 +1003,134 @@ func TestAverageTimeFromSummaryRowsLeavesOutRequestsThatReachedNoAccount(t *test
 		t.Fatalf("summary = %+v, want 3 requests, 2 failures and a 300 ms average", sum.Totals)
 	}
 }
+
+func TestClosedDaySummaryKeepsCostSplitUnpricedAndTimeToFirstToken(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	c := &clock{t: now}
+	day := now.UTC().AddDate(0, 0, -3).Truncate(24 * time.Hour)
+	var events []Event
+	for i, e := range costEvents(day.Add(10 * time.Hour)) {
+		e.Seq, e.Timestamp = uint64(i+1), e.Timestamp.Add(time.Duration(i)*time.Minute)
+		events = append(events, e)
+	}
+	appendEvents(t, filepath.Join(dir, day.Format(dayLayout)+daySuffix), events...)
+	f := Filter{Since: now.Add(-7 * 24 * time.Hour)}
+
+	s, err := openStore(Options{Dir: dir}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCostSummary(t, s.Summarize(f, time.Hour, 0))
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reads := 0
+	s, err = openStore(Options{Dir: dir}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.onReadRaw = func(string) { reads++ }
+	assertCostSummary(t, s.Summarize(f, time.Hour, 0))
+	if reads != 0 {
+		t.Fatalf("the saved summary was not used: %d raw reads", reads)
+	}
+}
+
+func TestSummaryFileWithoutCostFieldsStillLoadsWithZeroCost(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	c := &clock{t: now}
+	day := now.UTC().AddDate(0, 0, -3).Truncate(24 * time.Hour)
+	var events []Event
+	for i, e := range costEvents(day.Add(10 * time.Hour)) {
+		e.Seq = uint64(i + 1)
+		events = append(events, e)
+	}
+	appendEvents(t, filepath.Join(dir, day.Format(dayLayout)+daySuffix), events...)
+	f := Filter{Since: now.Add(-7 * 24 * time.Hour)}
+
+	s, err := openStore(Options{Dir: dir}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Summarize(f, time.Hour, 0)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	sumPath := filepath.Join(dir, summarySubdir, day.Format(dayLayout)+summarySuffix)
+	raw, err := os.ReadFile(sumPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file map[string]any
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range file["rows"].([]any) {
+		for _, key := range []string{"ttft_ms", "ttft_count", "cost_usd", "subscription_cost_usd", "unpriced_requests"} {
+			delete(row.(map[string]any), key)
+		}
+	}
+	old, err := json.Marshal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sumPath, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err = openStore(Options{Dir: dir}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sum := s.Summarize(f, time.Hour, 0)
+	if sum.Requests != 6 || sum.CostUSD != 0 || sum.SubscriptionCostUSD != 0 || sum.Unpriced != 0 || sum.AverageTTFTMS != 0 {
+		t.Fatalf("totals %+v, want 6 requests and no cost", sum.Totals)
+	}
+}
+
+func TestRecordKeepsItsCostPriceAndTimeToFirstTokenWhenTheStoreIsReopened(t *testing.T) {
+	dir := t.TempDir()
+	c := &clock{t: time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)}
+	s, err := openStore(Options{Dir: dir, MaxEvents: 100, MaxAge: 24 * time.Hour}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	priced := Event{Timestamp: c.now(), Model: "m", Account: "a", AccountKind: "oauth", TTFTMS: i64(42),
+		Tokens: Tokens{Input: i64(1_000_000), Output: i64(0)}}
+	priced.Priced(Price{Model: "m", Source: SourceModelsDev, Rates: Rates{Input: 2, Output: 8, CacheRead: f64(0.2)},
+		Tiers: []Tier{{Above: 500_000, Rates: Rates{Input: 4, Output: 12}}}}, true)
+	unpriced := Event{Timestamp: c.now(), Model: "x", Account: "a", Tokens: Tokens{Input: i64(1), Output: i64(1)}}
+	unpriced.Priced(Price{}, false)
+	s.Add(priced)
+	s.Add(unpriced)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err = openStore(Options{Dir: dir, MaxEvents: 100, MaxAge: 24 * time.Hour}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got := s.Events(Filter{}, 0, 10).Events
+	if len(got) != 2 {
+		t.Fatalf("events %+v", got)
+	}
+	e := got[0]
+	if e.CostUSD == nil || !near(*e.CostUSD, 4) || e.CostMissing != "" || e.AccountKind != "oauth" || e.TTFTMS == nil || *e.TTFTMS != 42 {
+		t.Fatalf("priced record %+v", e)
+	}
+	wantPrice := AppliedPrice{Model: "m", Source: SourceModelsDev, Rates: Rates{Input: 4, Output: 12}, Above: 500_000}
+	if e.Price == nil || *e.Price != wantPrice {
+		t.Fatalf("price %+v, want %+v", e.Price, wantPrice)
+	}
+	if u := got[1]; u.CostUSD != nil || u.Price != nil || u.CostMissing != MissingPrice {
+		t.Fatalf("unpriced record %+v", u)
+	}
+}

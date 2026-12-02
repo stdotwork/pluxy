@@ -292,7 +292,23 @@ type UsageRecord struct {
 	Status        int           `json:"status,omitempty"`
 	ErrorCode     string        `json:"error_code,omitempty"`
 	LatencyMS     int64         `json:"latency_ms"`
+	TTFTMS        *int64        `json:"ttft_ms,omitempty"`
+	AccountKind   string        `json:"account_kind,omitempty"`
 	Tokens        UsageTokens   `json:"tokens"`
+	CostUSD       *float64      `json:"cost_usd,omitempty"`
+	CostMissing   string        `json:"cost_missing,omitempty"`
+	Price         *UsagePrice   `json:"price,omitempty"`
+}
+
+type UsagePrice struct {
+	Model      string   `json:"model"`
+	Source     string   `json:"source"`
+	Input      float64  `json:"input"`
+	Output     float64  `json:"output"`
+	CacheRead  *float64 `json:"cache_read,omitempty"`
+	CacheWrite *float64 `json:"cache_write,omitempty"`
+	Reasoning  *float64 `json:"reasoning,omitempty"`
+	Above      int64    `json:"above_tokens,omitempty"`
 }
 
 type UsageTokens struct {

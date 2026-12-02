@@ -1001,7 +1001,7 @@ now such as `24h` or `7d`), `until` (an RFC 3339 time), `model`, `provider`, `ac
 
 | Call | What it does |
 | --- | --- |
-| `GET /usage` | `{"enabled", ...}`: totals (`total_requests`, `success_count`, `failure_count`, `success_rate`, `average_latency_ms`, `tokens`; `average_latency_ms` is the mean of the requests that reached an account, so a request refused before any account was tried, such as one for a model no account serves, does not count, and it is 0 when none did), breakdowns (`models`, `providers`, `accounts`, `keys`; each `name` is the model, provider, account ID or key ID, and an `accounts` entry also has `label`, the account's `name` now) and a time series (`series`, with `bucket_seconds`), and `oldest`, `evicted`, `dropped` and `write_errors`, which describe the usage record itself. `by=model\|account\|key\|provider` also copies one breakdown into `breakdown` and names it in `by`. `bucket` (a duration from `1s` to `24h`) and `buckets` (1 to 1440) set the series' size. Without them the buckets are 1 hour for a range up to 2 days and 24 hours beyond; with no range at all, 60 steps of 1 minute |
+| `GET /usage` | `{"enabled", ...}`: totals (`total_requests`, `success_count`, `failure_count`, `success_rate`, `average_latency_ms`, `average_ttft_ms`, `tokens`, `cost_usd`, `subscription_cost_usd`, `unpriced_requests`; `average_latency_ms` is the mean of the requests that reached an account, so a request refused before any account was tried, such as one for a model no account serves, does not count, and it is 0 when none did; `average_ttft_ms` is the mean `ttft_ms` of the requests that have one, 0 when none does; `cost_usd` sums the cost of requests on API keys and other accounts that are not sign-ins, `subscription_cost_usd` the cost of requests on sign-in (subscription) accounts at the provider's API prices, which the subscription did not charge; `unpriced_requests` counts requests with tokens but no known price, whose cost neither sum holds), breakdowns (`models`, `providers`, `accounts`, `keys`; each `name` is the model, provider, account ID or key ID, and an `accounts` entry also has `label`, the account's `name` now) and a time series (`series`, with `bucket_seconds`; each bucket has `start`, `requests`, `failure_count`, `total_tokens`, `cost_usd` and `subscription_cost_usd`), and `oldest`, `evicted`, `dropped` and `write_errors`, which describe the usage record itself. `by=model\|account\|key\|provider` also copies one breakdown into `breakdown` and names it in `by`. `bucket` (a duration from `1s` to `24h`) and `buckets` (1 to 1440) set the series' size. Without them the buckets are 1 hour for a range up to 2 days and 24 hours beyond; with no range at all, 60 steps of 1 minute |
 | `GET /usage/events` | `{"enabled", "events", "next", "more", "lost"}`: the recorded requests. `after=<seq>` reads oldest first from after that event, `before=<seq>` newest first from before it (not both), and `limit` is 1 to 1000 (default 100). `lost` is true when events newer than `after` were pushed out before the read (always false with `before`) |
 
 Usage reaches back across all usage files kept on disk (`usage.keep_days`, default 90). Closed UTC
@@ -1011,8 +1011,32 @@ in whole UTC hours, so a `since` or `until` inside an hour on a closed day count
 
 An event holds `seq`, the trace `id`, `timestamp`, `endpoint`, `stream`, the requested `model`, the
 account's `upstream_model` when it differs, the `served_model` the upstream reply names, `provider`,
-`account` and `account_name` (the account's `name` when the request ran; an older record without it gets the account's `name` now, when the account still exists), `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms` and
-`tokens`. A request a package sent with the `generate` host call ([protocol.md](protocol.md#host-calls))
+`account` and `account_name` (the account's `name` when the request ran; an older record without it gets the account's `name` now, when the account still exists), `account_kind` (the account's credential `kind`: `oauth` for a sign-in, `api_key`, ...), `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms`, `ttft_ms` and
+`tokens`.
+
+`ttft_ms`, the time to first token, runs from when core received the request to when the first part
+of the model's output (text, reasoning, tool call input or generated media) reached core, retries
+included. A request the client did not stream has one too: core still reads the reply as it arrives,
+and an upstream that answers all at once makes it close to `latency_ms`. It is absent when no output
+came (a failure before the reply, a reply with no output), and for provider endpoints beyond
+generation (embeddings, images, audio, compaction).
+
+`cost_usd` is what the request cost in US dollars at the provider's list price, worked out when the
+request is recorded and kept with it: a later change of price leaves it as it is. `price` holds the
+price used: `model` and `source` (`models.dev`), the rates per million tokens `input`, `output` and,
+when the source lists them, `cache_read`, `cache_write` and `reasoning`, and `above_tokens` when a
+long-context price applied (the request had more input tokens than that). Input tokens read from a
+cache are priced at `cache_read`, written to one at `cache_write`, the rest at `input`; reasoning
+tokens at `reasoning` when there is one, else with the rest of the output at `output`. For a sign-in
+account (`account_kind` `oauth`) the cost is what the same request would have cost at the provider's
+API prices; the subscription did not charge it. Prices come from core's models.dev catalogue
+(`models.catalogue_refresh` in [config.md](config.md#models)): the copy built into core, and the
+refreshed copy while that setting is on. Core looks a model up by the name its account was asked
+for, then the name the reply gave, also without a date suffix (`-20251001`) or Claude's `[1m]`; it
+never guesses a price from a similar name. A request to an OpenAI-compatible account has no price,
+since its upstream's own prices are not known. With no cost, `cost_missing` says why: `no_price`
+(core has no price for the model) or `no_tokens` (the upstream reported no token counts). A request
+that never reached an account has neither. A request a package sent with the `generate` host call ([protocol.md](protocol.md#host-calls))
 has `endpoint` `package` and names the package in `package`. It may also hold `chain_step`, `attempts` (how many accounts the request went to), `tried`
 and `left_out`. `tried` lists each attempt in order (`account` public ID, `provider`, `model`,
 `result`), the one that ended the request last; `result` is `ok` when it answered, else the error's
