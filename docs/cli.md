@@ -27,15 +27,15 @@ the config and takes only from this computer
 ([management-api.md](management-api.md#where-the-key-is-kept)). The local key is sent only to a core
 on this computer: an address that is a loopback IP, `localhost` or an IP address of one of this
 computer's network interfaces, whether it comes from `--url`, `PLUXY_URL` or the config's `listen`
-(where `0.0.0.0` and `::` are dialled at `127.0.0.1`); other names are not looked up. For any other
-address the command does not read the local key, and exits 5 saying to give a key with `--key` or
-`PLUXY_MANAGEMENT_KEY`. The command reads the local key only from a regular file, not a symbolic
-link, at most 256 bytes, and outside Windows owned by you and readable and writable by you only; it
-refuses any other, names the file and why, and exits 5. When core refuses the local key, the command
-reads the file once more and tries again, in case core restarted. When the config holds only a hash
-and the local key file is missing, core is not running on that config, or has not started since this
-version of pluxy: the command exits 5 and says to start core or to give a key with `--key` or
-`PLUXY_MANAGEMENT_KEY`.
+(where `0.0.0.0` and `::` are dialled at `127.0.0.1`); other names are not looked up. The local key
+never goes through a proxy (`HTTP_PROXY`, `HTTPS_PROXY`). For any other address the command does not
+read the local key, and exits 5 saying to give a key with `--key` or `PLUXY_MANAGEMENT_KEY`. The
+command reads the local key only from a regular file, not a symbolic link, at most 256 bytes, and
+outside Windows owned by you and readable and writable by you only; it refuses any other, names the
+file and why, and exits 5. When core refuses the local key, the command reads the file once more and
+tries again, in case core restarted. When the config holds only a hash and the local key file is
+missing, core is not running on that config, or has not started since this version of pluxy: the
+command exits 5 and says to start core or to give a key with `--key` or `PLUXY_MANAGEMENT_KEY`.
 
 When the key comes from `--key` or `PLUXY_MANAGEMENT_KEY` and the address only from a `config.json`
 in the current folder that is set up with a different key, the command sends nothing and exits 2,

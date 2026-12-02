@@ -55,17 +55,19 @@ address, so one client's wrong keys block all of them.
 - **Only a hash in the config.** Core keeps a bcrypt hash (cost 10) of the management key in
   `management_key`, never the key itself. A key in clear in the file (from an older pluxy, from a
   `config.yaml`, or typed in by hand to get back in) still works: when core starts, or reloads the
-  file, it writes the key's hash in its place, leaves the rest of the file as it was, and runs on the
-  hash. When it cannot write the file, it logs a warning naming the file and the error, and runs on
-  the clear key. A key longer than 72 bytes, the most bcrypt reads, stays in clear, with a warning.
-  A `config.yaml` whose `remote-management.secret-key` is already a bcrypt hash (`$2a$`, `$2b$` or
-  `$2y$`), as CLIProxyAPI writes it, is used as it is. Any value that starts with `$2` counts as a
-  hash, never as a clear key: one core cannot check (another version, a cost outside 04 to 31, or not
-  60 characters long) is refused at load, and core does not start on it, with a message that says to
-  put a new key there in clear, which core then hashes. A document written with `PUT /config` gets the
-  same treatment: a clear key in it is replaced by its hash before the file is written. When another
-  program writes the file while core writes the hash, core keeps that program's write and hashes the
-  key at the next reload.
+  file, it writes the key's hash in its place, leaves the rest of the file as it was, and runs on
+  the hash. When it cannot write the file, it logs a warning naming the file and the error, and runs
+  on the clear key. A key longer than 72 bytes, the most bcrypt reads, stays in clear, with a
+  warning. A `config.yaml` whose `remote-management.secret-key` is already a bcrypt hash (`$2a$`,
+  `$2b$` or `$2y$`), as CLIProxyAPI writes it, is used as it is. Any value that starts with `$2`
+  counts as a hash, never as a clear key: one core cannot check (another version, a cost outside 04
+  to 31, or not 60 characters long) is refused at load, and core does not start on it, with a
+  message that says to put a new key there in clear, which core then hashes. A document written with
+  `PUT /config` gets the same treatment: a clear key in it is replaced by its hash before the file
+  is written. Core reads the file again just before it puts the hash in place, and when another
+  program has written it meanwhile, core keeps that write and hashes the key at the next reload; a
+  write in the last instant before core's own still loses, as with any program that saves a whole
+  file.
 - **Checking a key.** Core checks a key against the hash with bcrypt once, then remembers a SHA-256
   digest of each key that matched, up to 64, until the hash changes; it never keeps the key itself.
   At most two bcrypt checks run at a time, so a burst of wrong keys cannot take every CPU. A call
@@ -78,14 +80,15 @@ address, so one client's wrong keys block all of them.
   another machine it is a wrong key, counted like any other. It is never written into the config or
   logged, and a new management key does not change it. The `pluxy` command uses it when it is given
   no key and the config holds only a hash.
-- **What this protects.** No lasting key sits in clear in core's config or its `state` folder: a
-  config that is copied, shared, synced, backed up or read by an AI agent does not let anyone in,
-  and the local key stops working when core stops and works only from this computer. The desktop
-  app's "Keep the key on this device", for a core on another computer, still keeps that core's key
-  in clear in the app's own `connection.json`, readable by your user only. It does not stop a
-  program that runs as you, such as the program of an unverified extension: that program can read
-  the local key, or write a new key in clear into the config. Only an operating system sandbox would
-  stop it.
+- **What this protects.** Apart from the two cases above where core keeps a key in clear (a key over
+  72 bytes, a file core cannot write), no lasting key sits in clear in core's config or its `state`
+  folder: a config that is copied, shared, synced, backed up or read by an AI agent does not let
+  anyone in, and the local key stops working when core stops and works only from this computer. The
+  desktop app's "Keep the key on this device", for a core on another computer, still keeps that
+  core's key in clear in the app's own `connection.json`, readable by your user only. It does not
+  stop a program that runs as you, such as the program of an unverified extension: that program can
+  read the local key, or write a new key in clear into the config. Only an operating system sandbox
+  would stop it.
 - **Getting a key to type in.** `pluxy init` on a terminal shows the new key once. Otherwise
   `pluxy key rotate-management --show-key` on core's computer makes a new key and shows it once; it
   needs no old key, since it uses the local key.
