@@ -400,8 +400,8 @@ func (e *Extension) start(prog string) (time.Time, error) {
 	go func() {
 		e.waitErr = cmd.Wait()
 		e.tree.release()
-		close(e.exited)
 		os.RemoveAll(e.dir)
+		close(e.exited)
 	}()
 
 	if e.opts.beforeHandshakeWait != nil {
