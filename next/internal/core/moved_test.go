@@ -167,6 +167,8 @@ func newMovingKeeper(t *testing.T, installed, enabled bool, stored map[string]an
 	dir := t.TempDir()
 	c := trialCore(t, dir)
 	k := movingKeeper{c: c, path: filepath.Join(dir, "config.json"), pkg: settingsMovedToPackages[0].pkg}
+	c.moved.moving.Lock()
+	t.Cleanup(c.moved.moving.Unlock)
 	if !installed {
 		return k
 	}
@@ -236,7 +238,7 @@ func TestAnOldIgnitionThatIsOffKeepsAnInstalledKeepersWindowsOff(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			k := newMovingKeeper(t, tc.installed, true, tc.stored)
 			k.writeIgnition(t, map[string]any{"enabled": false, "start_hour": 6})
-			k.c.moveSettings(context.Background())
+			k.c.moveSettingsHeld(context.Background())
 			if raw, left := k.ignition(t); left {
 				t.Fatalf("routing.ignition stays in the config: %s", raw)
 			}
@@ -268,7 +270,7 @@ func TestAMovedIgnitionTurnsChatWarmingOffOnlyInAKeeperItStarted(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			k := newMovingKeeper(t, true, tc.enabled, nil)
 			k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 6})
-			k.c.moveSettings(context.Background())
+			k.c.moveSettingsHeld(context.Background())
 			if raw, left := k.ignition(t); left {
 				t.Fatalf("routing.ignition stays in the config: %s", raw)
 			}
@@ -293,22 +295,17 @@ func TestAMoveWhoseSettingsWriteFailsLeavesTheKeeperOffAndTurnsChatWarmingOffNex
 	if err := os.Chmod(publisher, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	k.c.moveSettings(context.Background())
-	k.c.moved.moving.Lock()
-	on := k.c.cur.Load().pkgs[k.pkg].Enabled
-	_, left := k.ignition(t)
-	chmodErr := os.Chmod(publisher, 0o700)
-	k.c.moved.moving.Unlock()
-	if chmodErr != nil {
-		t.Fatal(chmodErr)
+	k.c.moveSettingsHeld(context.Background())
+	if err := os.Chmod(publisher, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if on {
+	if p := k.c.cur.Load().pkgs[k.pkg]; p.Enabled {
 		t.Fatal("the package was turned on although its settings could not be written")
 	}
-	if !left {
+	if _, left := k.ignition(t); !left {
 		t.Fatal("routing.ignition left the config although the move failed")
 	}
-	k.c.moveSettings(context.Background())
+	k.c.moveSettingsHeld(context.Background())
 	if p := k.c.cur.Load().pkgs[k.pkg]; !p.Enabled {
 		t.Fatal("the next load did not turn the package on")
 	}
@@ -340,7 +337,7 @@ func TestAnIgnitionChangedWhileItIsMovedStaysAndMovesNextTime(t *testing.T) {
 	if !strings.Contains(logged.String(), "config: routing.ignition changed while it was being moved") {
 		t.Fatalf("logged %q", logged.String())
 	}
-	k.c.moveSettings(context.Background())
+	k.c.moveSettingsHeld(context.Background())
 	if raw, left := k.ignition(t); left {
 		t.Fatalf("the next load left routing.ignition: %s", raw)
 	}
@@ -359,7 +356,7 @@ func TestAnIgnitionEditedAfterTheMovedSettingsAreWrittenStaysAndTheSettingsArePu
 			k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 9})
 		}
 	}
-	k.c.moveSettings(context.Background())
+	k.c.moveSettingsHeld(context.Background())
 	k.c.settingsRead = nil
 	if raw, left := k.ignition(t); !left || !strings.Contains(string(raw), `"start_hour":9`) {
 		t.Fatalf("routing.ignition after an edit made while it moved: %s (left %v); want the edit kept", raw, left)
@@ -367,7 +364,7 @@ func TestAnIgnitionEditedAfterTheMovedSettingsAreWrittenStaysAndTheSettingsArePu
 	if got := mustJSON(t, k.settings(t)); got != `{"end_hour":20}` {
 		t.Fatalf("settings %s; want only end_hour 20, the moved values put back", got)
 	}
-	k.c.moveSettings(context.Background())
+	k.c.moveSettingsHeld(context.Background())
 	if got := k.settings(t); string(got["start_windows"]) != "true" || string(got["start_hour"]) != "9" {
 		t.Fatalf("after the next load, settings %s; want start_windows true and the edited start_hour 9", mustJSON(t, got))
 	}
@@ -412,8 +409,8 @@ func TestOldChoicesTooLongForThePackageStayInTheConfig(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	k.c.moveSettings(context.Background())
-	k.c.moveSettings(context.Background())
+	k.c.moveSettingsHeld(context.Background())
+	k.c.moveSettingsHeld(context.Background())
 	if _, left := k.ignition(t); !left {
 		t.Fatal("routing.ignition was removed from the config")
 	}

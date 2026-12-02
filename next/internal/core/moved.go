@@ -196,6 +196,10 @@ func (c *Core) moveSettings(ctx context.Context) {
 	}
 	c.moved.moving.Lock()
 	defer c.moved.moving.Unlock()
+	c.moveSettingsHeld(ctx)
+}
+
+func (c *Core) moveSettingsHeld(ctx context.Context) {
 	b, err := os.ReadFile(c.opts.ConfigPath)
 	if err != nil {
 		return
