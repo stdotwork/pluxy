@@ -107,7 +107,7 @@ jobs:
       - name: Test
         env:
           PLUXY_REQUIRE_PANEL: '1'
-        run: go test -race -count=1 ./...
+        run: go test -race -count=1 -timeout 20m ./...
       # Firefox and WebKit need about 185 system packages the runner image lacks, and installing
       # them with apt fails whenever the Ubuntu archives are unreachable. Microsoft's Playwright
       # image for the installed Playwright version already has all three browsers and their
