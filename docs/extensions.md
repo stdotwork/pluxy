@@ -116,7 +116,11 @@ err := sdk.Serve(sdk.Extension{
 Core calls `Configure` when it starts the program, before any request, and again with all of the
 settings each time someone changes them, while the program keeps running. The object holds each
 setting's stored value, or its `default` when none is stored. Values the schema marks `writeOnly`,
-such as a key, are in it too: keep them out of what the program prints. When `Configure` returns
+such as a key, are in it too: keep them out of what the program prints. Core also treats a text
+setting as `writeOnly` when its name says it is a secret, such as `api_key`, `client_secret`,
+`password` or `access_token`, unless it has an `enum`; `max_tokens` and `key_id` stay visible. A
+`writeOnly` value must be at least 8 bytes, so that core can always remove it from the program's
+output; `null` clears it. When `Configure` returns
 an error at the start, core does not use the program; when it returns one later, core restarts the
 program. Like any program, it is stopped when it has had no requests for a while
 (`idle_stop_ms`); a change made while it is stopped reaches it when it next starts. The protocol side

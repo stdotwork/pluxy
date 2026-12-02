@@ -15,7 +15,7 @@ func TestStoreWindowsAccessList(t *testing.T) {
 	s := mustParse(t, schemaText)
 	dir := filepath.Join(t.TempDir(), "packages", ".settings")
 	st := NewStore(dir)
-	if _, err := st.Change("pub/ext", s, values(t, `{"name": "n", "token": "t"}`)); err != nil {
+	if _, err := st.Change("pub/ext", s, values(t, `{"name": "n", "token": "token-value"}`)); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(dir, "pub", "ext.json")
