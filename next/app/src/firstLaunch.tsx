@@ -239,7 +239,7 @@ export function NotRunningPane(props: {
         title={pane.heading}
         mark={mark}
         details={pane.details}
-        primary={button(pane.primary)}
+        primary={pane.primary ? button(pane.primary) : undefined}
         secondary={pane.secondary ? button(pane.secondary) : undefined}
       >
         {pane.mono && pane.key !== "missing" && (

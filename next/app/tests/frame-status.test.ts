@@ -25,6 +25,16 @@ test("the app's own pluxy, signed in: Running, its address on hover, and the swi
   expect(coreName(c)).toBe("This computer");
 });
 
+test("while the app waits for this computer's keyring, the status says so", () => {
+  const s = connectionStatus({
+    ...base,
+    mode: "remote",
+    url: "https://pluxy.example",
+    keyring_pending: true,
+  });
+  expect([s.state, s.word]).toEqual(["unknown", "Waiting for the keyring"]);
+});
+
 test("Restart in the switcher restarts the app's own pluxy and hands the new connection over", async () => {
   const c: Connection = { ...base, mode: "managed", target: "http://127.0.0.1:35247", signed_in: true };
   const calls: string[] = [];

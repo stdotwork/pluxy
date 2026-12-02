@@ -647,6 +647,29 @@ for (const c of cases) {
   });
 }
 
+test("while the app waits for this computer's keyring, the pane says so and offers no key entry", async () => {
+  const waiting = view({
+    mode: "remote",
+    url: "https://pluxy.example",
+    remembered: true,
+    keyring_pending: true,
+  });
+  const m = await mount(<NotRunningPane connection={waiting} onChange={noop} />);
+  expect(all(m.root, "h2")[0]?.textContent).toBe("Waiting for this computer's keyring…");
+  expect(m.labels()).toEqual([]);
+  expect(m.text()).toContain(
+    "The app keeps management keys there. If the keyring asks you to unlock it, answer it: the app goes on by itself.",
+  );
+  expect(m.text()).not.toContain("Not signed in");
+  const running = view({
+    mode: "managed",
+    target: "http://127.0.0.1:1",
+    signed_in: true,
+    keyring_pending: true,
+  });
+  expect(paneOf(running)?.heading).toBe("Waiting for this computer's keyring…");
+});
+
 test("a pane has nothing to say for a connection that works, or one that is not chosen yet", () => {
   expect(paneOf(view())).toBeUndefined();
   expect(paneOf(view({ mode: "remote", target: "https://pluxy.example", signed_in: true }))).toBeUndefined();
