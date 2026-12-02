@@ -40,7 +40,14 @@ func spendCells(t usage.Totals) []string {
 	if t.AverageTTFTMS > 0 {
 		ttft = fmt.Sprintf("%dms", t.AverageTTFTMS)
 	}
-	return []string{usd(t.CostUSD), usd(t.SubscriptionCostUSD), ttft}
+	cost := usd(t.CostUSD)
+	switch {
+	case t.Unpriced > 0 && t.CostUSD == 0 && t.SubscriptionCostUSD == 0:
+		cost = "no price"
+	case t.Unpriced > 0:
+		cost = fmt.Sprintf("%s, %d no price", cost, t.Unpriced)
+	}
+	return []string{cost, usd(t.SubscriptionCostUSD), ttft}
 }
 
 func costLine(t usage.Totals) string {

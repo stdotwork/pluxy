@@ -34,3 +34,15 @@ func TestCostLineNamesBothSumsUnpricedAndFirstToken(t *testing.T) {
 		t.Errorf("costLine = %q", got)
 	}
 }
+
+func TestSpendCellsSayNoPriceInsteadOfZero(t *testing.T) {
+	if got := spendCells(usage.Totals{Unpriced: 3})[0]; got != "no price" {
+		t.Errorf("all unpriced: %q", got)
+	}
+	if got := spendCells(usage.Totals{CostUSD: 0.5, Unpriced: 2})[0]; got != "$0.5, 2 no price" {
+		t.Errorf("partly unpriced: %q", got)
+	}
+	if got := spendCells(usage.Totals{CostUSD: 0.5, AverageTTFTMS: 12}); got[0] != "$0.5" || got[2] != "12ms" {
+		t.Errorf("priced: %q", got)
+	}
+}
