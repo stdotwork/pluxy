@@ -26,7 +26,7 @@ func startTimeoutCore(t *testing.T, u *upstream, routing map[string]any, account
 	return runCoreLogged(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"routing":        routing,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
@@ -372,7 +372,7 @@ func TestUpstreamTimeoutCodexWebSocketIdle(t *testing.T) {
 	base, logs := runCoreLogged(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"routing":        map[string]any{"timeouts": map[string]any{"idle_ms": 200}},
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),

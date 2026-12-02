@@ -69,7 +69,7 @@ func TestEmbedding404DoesNotBlockGeneration(t *testing.T) {
 					io.WriteString(w, generated)
 				})
 				base := runCore(t, map[string]any{
-					"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+					"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 					"extension": map[string]any{"manifest": geminiManifest(t), "accounts": []any{
 						geminiAccount("one", up.URL), geminiAccount("two", up.URL),
 					}},
@@ -106,7 +106,7 @@ func TestEmbedding404DoesNotBlockGeneration(t *testing.T) {
 			io.WriteString(w, `{"embedding":{"values":[0.5]}}`)
 		})
 		base := runCore(t, map[string]any{
-			"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+			"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 			"routing": map[string]any{"strategy": "fill-first"},
 			"extension": map[string]any{"manifest": geminiManifest(t), "accounts": []any{
 				geminiAccount("refusing", refusing.URL), geminiAccount("serving", serving.URL),
@@ -137,7 +137,7 @@ func TestEmbedding404DoesNotBlockGeneration(t *testing.T) {
 				}))
 				t.Cleanup(up.Close)
 				base := runCore(t, map[string]any{
-					"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+					"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 					"extension": map[string]any{"manifest": filepath.Join(binDir, "pluxy-extension.json"), "accounts": []any{map[string]any{
 						"id": "oa-gemini", "models": []string{model},
 						"settings":   map[string]any{"base_url": up.URL + "/v1beta", "wire_api": "gemini"},
@@ -165,7 +165,7 @@ func TestEmbedding404DoesNotBlockGeneration(t *testing.T) {
 		}))
 		t.Cleanup(up.Close)
 		base := runCore(t, map[string]any{
-			"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+			"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 			"extension": map[string]any{"manifest": filepath.Join(binDir, "pluxy-extension.json"), "accounts": []any{map[string]any{
 				"id": "oa-chat", "models": []string{model},
 				"settings":   map[string]any{"base_url": up.URL + "/v1", "wire_api": "chat"},

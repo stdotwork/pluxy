@@ -143,7 +143,7 @@ func TestPayloadWebSocketTurns(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"payload": map[string]any{
 			"override": []any{map[string]any{
 				"models": []any{map[string]any{"name": "gpt-*", "protocol": "codex"}},
@@ -235,7 +235,7 @@ func TestPayloadWebSocketRuleRemovesPreviousResponse(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"payload": map[string]any{
 			"filter": []any{map[string]any{
 				"models": []any{map[string]any{"name": "gpt-*", "protocol": "codex"}},
@@ -292,7 +292,7 @@ func TestPayloadWebSocketTurnsOverHTTP(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"payload": map[string]any{
 			"override": []any{map[string]any{
 				"models": []any{map[string]any{"name": "gpt-*", "protocol": "codex"}},
@@ -349,7 +349,7 @@ func TestPayloadAndUpstreamModelOfAliasedAccount(t *testing.T) {
 		return runCore(t, map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 			"payload":        rules,
 			"extension": map[string]any{
 				"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),

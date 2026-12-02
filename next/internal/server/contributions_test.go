@@ -108,6 +108,20 @@ func contributionsHandler(t *testing.T, step *editStep) (http.Handler, *seenRequ
 	return NewHandler(fixedSource{g}), seen, logs
 }
 
+func waitRequestLog(t *testing.T, dir string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if files, _ := filepath.Glob(filepath.Join(dir, "*.log")); len(files) > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no request log was written within 5s")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func loggedText(t *testing.T, dir string) string {
 	t.Helper()
 	var all strings.Builder
@@ -256,14 +270,7 @@ func TestAWebSocketTurnCarriesTheEditedBody(t *testing.T) {
 	if req.Native != nil && bytes.Contains(req.Native.Body, []byte(planted)) {
 		t.Fatalf("native body of the turn kept the planted key: %s", req.Native.Body)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		files, _ := filepath.Glob(filepath.Join(logs, "*.log"))
-		if len(files) > 0 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitRequestLog(t, logs)
 	if logged := loggedText(t, logs); strings.Contains(logged, planted) || !strings.Contains(logged, "[removed]") {
 		t.Fatalf("the turn's request log does not hold the edited body:\n%s", logged)
 	}
@@ -275,7 +282,7 @@ func TestAWebSocketTurnCarriesTheEditedBody(t *testing.T) {
 
 func TestAWebSocketTurnsRequestPhaseSeesTheWholeConversation(t *testing.T) {
 	step := &editStep{}
-	h, seen, _ := contributionsHandler(t, step)
+	h, seen, logs := contributionsHandler(t, step)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -303,6 +310,7 @@ func TestAWebSocketTurnsRequestPhaseSeesTheWholeConversation(t *testing.T) {
 		}
 	}
 	c.Close(websocket.StatusNormalClosure, "")
+	waitRequestLog(t, logs)
 	step.mu.Lock()
 	defer step.mu.Unlock()
 	if len(step.parsed) != 2 {
@@ -316,7 +324,7 @@ func TestAWebSocketTurnsRequestPhaseSeesTheWholeConversation(t *testing.T) {
 
 func TestAWebSocketTurnRefusedByAPackageNamesItInTheErrorsHeaders(t *testing.T) {
 	step := &editStep{gate: &llm.Error{Code: llm.CodePermission, Status: http.StatusForbidden, Message: "no", RefusedBy: "acme/gate"}}
-	h, _, _ := contributionsHandler(t, step)
+	h, _, logs := contributionsHandler(t, step)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -325,6 +333,7 @@ func TestAWebSocketTurnRefusedByAPackageNamesItInTheErrorsHeaders(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer waitRequestLog(t, logs)
 	defer c.CloseNow()
 	if err := c.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"m","input":[{"role":"user","content":[{"type":"input_text","text":"hello"}]}]}`)); err != nil {
 		t.Fatal(err)

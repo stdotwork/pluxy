@@ -158,7 +158,7 @@ func TestPayloadEveryExtension(t *testing.T) {
 			base := runCore(t, map[string]any{
 				"listen":         "127.0.0.1:0",
 				"client_keys":    []string{clientKey},
-				"management_key": managementKey,
+				"management_key": managementKeyHash,
 				"payload": map[string]any{"override": []any{
 					map[string]any{"models": []any{map[string]any{"name": "m-pay*", "protocol": ch.channel}}, "params": map[string]any{"pluxy_e2e": "set"}},
 					map[string]any{"models": []any{map[string]any{"name": "m-payload", "protocol": "another-channel"}}, "params": map[string]any{"pluxy_wrong": "set"}},
@@ -353,7 +353,7 @@ func TestPayloadDefaultAndClientHeaders(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"payload": map[string]any{"default": []any{map[string]any{
 			"models": []any{map[string]any{"name": "gemini-2.5-pro", "protocol": "gemini", "headers": map[string]string{"X-Client-Tier": "tenant-*-region-*"}}},
 			"params": map[string]any{"generationConfig.thinkingConfig.thinkingBudget": 32768},
@@ -399,7 +399,7 @@ func TestPayloadRetryAppliedOnce(t *testing.T) {
 	base := runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"payload": map[string]any{"filter": []any{map[string]any{
 			"models": []any{map[string]any{"name": "gpt-*", "protocol": "codex"}},
 			"params": []string{`tools.#(name=="apply_patch")`},
@@ -443,7 +443,7 @@ func TestPayloadStreamingCountAndEndpoint(t *testing.T) {
 		return runCore(t, map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 			"payload":        rules,
 			"extension": map[string]any{
 				"manifest": filepath.Join(binDir, manifest),
@@ -507,7 +507,7 @@ func TestPayloadRefusedAndManaged(t *testing.T) {
 		c := map[string]any{
 			"listen":         "127.0.0.1:0",
 			"client_keys":    []string{clientKey},
-			"management_key": managementKey,
+			"management_key": managementKeyHash,
 			"extension": map[string]any{
 				"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 				"accounts": []any{map[string]any{"id": "a", "models": []string{"m-payload"}, "settings": map[string]any{"base_url": up.URL + "/a"},

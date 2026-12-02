@@ -44,7 +44,7 @@ func TestGeminiEmbeddingsTokenIDFallback(t *testing.T) {
 	base, _, logs := runCoreArgs(t, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"extension": map[string]any{
 			"manifest": geminiManifest(t),
 			"accounts": []any{map[string]any{

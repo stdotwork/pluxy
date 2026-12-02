@@ -55,7 +55,7 @@ func TestQuotaOnlyAccountsShowQuotaAndTakeNoRequests(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "generate.log")
 	settings := map[string]any{"generate_log": logPath}
 	base := runCore(t, map[string]any{
-		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
 		"extension": map[string]any{"manifest": filepath.Join(pkg, "pluxy-extension.json"), "accounts": []any{
 			map[string]any{"id": "watched", "quota_only": true, "priority": 5, "models": []string{"plain"}, "settings": settings},
@@ -205,7 +205,7 @@ func TestATurnedOffQuotaReaderStaysAQuotaReader(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	writeConfig(t, path, map[string]any{
-		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 		"credentials_dir": filepath.Join(dir, "credentials"),
 	})
 	bin := filepath.Join(binDir, "pluxy")
@@ -272,7 +272,7 @@ func TestTurningAQuotaReaderOnChecksItAgain(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	writeConfig(t, path, map[string]any{
-		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKey,
+		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 		"credentials_dir": filepath.Join(dir, "credentials"),
 	})
 	base, _, _, err := startCoreStoppable(t, filepath.Join(binDir, "pluxy"), "-config", path)

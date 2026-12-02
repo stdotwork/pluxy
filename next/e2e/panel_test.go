@@ -48,7 +48,7 @@ func get(t *testing.T, method, url string) (*http.Response, string) {
 
 func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 	needPanel(t)
-	base := startCore(t, answeringUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKey })
+	base := startCore(t, answeringUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKeyHash })
 
 	resp, _ := get(t, "GET", base+"/panel")
 	if resp.StatusCode != http.StatusMovedPermanently || resp.Header.Get("Location") != "/panel/" {

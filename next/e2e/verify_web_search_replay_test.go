@@ -17,7 +17,7 @@ func startClaudeWebSearchFailoverCore(t *testing.T, srv *claudetest.Server, keyA
 	settings := srv.Settings("")
 	return runCore(t, map[string]any{
 		"listen":         "127.0.0.1:0",
-		"management_key": managementKey,
+		"management_key": managementKeyHash,
 		"client_keys":    []string{clientKey},
 		"routing":        map[string]any{"strategy": "round-robin"},
 		"extension": map[string]any{
