@@ -132,6 +132,15 @@ func TestIndexKindsMustBeWords(t *testing.T) {
 	}
 }
 
+func TestIndexKindsTakeTheKindNamesCoreGives(t *testing.T) {
+	for _, kind := range []string{"virtual_model", "quota_reader"} {
+		path := themeRegistry(t, []byte("x"), Package{Kind: kind, Kinds: []string{kind}})
+		if _, err := ReadIndex(context.Background(), nil, Registry{Name: "test", URL: path}, Verifier{}); err != nil {
+			t.Errorf("index listing the kind %s: %v", kind, err)
+		}
+	}
+}
+
 func TestFetchRefusesProgramsInDataReleases(t *testing.T) {
 	m := themeManifest(func(m map[string]any) {
 		m["protocol"] = []int{0}
