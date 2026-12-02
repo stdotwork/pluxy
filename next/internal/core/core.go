@@ -122,6 +122,7 @@ type Core struct {
 	routing *routing
 
 	commandSlots commandSlots
+	gateUploads  atomic.Int32
 
 	usage        *usage.Store
 	logs         *logfile.Files
