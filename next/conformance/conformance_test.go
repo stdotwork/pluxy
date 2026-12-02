@@ -50,6 +50,12 @@ func TestMain(m *testing.M) {
 	case "events":
 		serveFakeEvents()
 		return
+	case "quota-reader":
+		serveFakeQuotaReader(false)
+		return
+	case "quota-reader-settings":
+		serveFakeQuotaReader(true)
+		return
 	}
 	os.Exit(m.Run())
 }

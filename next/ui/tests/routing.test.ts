@@ -3,6 +3,7 @@ import { api } from "../kit/api";
 import type { Account } from "../kit/api/accounts";
 import type { Host, Method } from "../kit/host";
 import {
+  accountsOf,
   addStep,
   canMove,
   changeStep,
@@ -20,6 +21,7 @@ import {
   providerOfModel,
   removeStep,
   servingKind,
+  servingProviders,
   skipsItself,
   stepParts,
   stepsOf,
@@ -131,6 +133,32 @@ test("under weighted routing a group of weight 0 takes no requests and is not co
     "Takes no requests",
     "Takes no requests",
   ]);
+});
+
+test("a quota-only account takes no requests: it sets no kind, gets no order word, and no fallback offers it", () => {
+  const watched: Account = { ...sub("watched", 10), quota_only: true };
+  const accounts = [watched, key("k", 0)];
+  expect(servingKind(accounts)).toBe("api_key");
+  const [claude] = orderOf(accounts).sections;
+  expect(claude?.kind).toBe("api_key");
+  expect(tierNames(claude?.tiers ?? [], claude?.kind)).toEqual(["Takes no requests", "First"]);
+  expect(servingKind([watched])).toBeNull();
+  expect(accountsOf(accounts, "pluxy/claude").map((a) => a.id)).toEqual(["k"]);
+  expect(accountsOf(accounts, "pluxy/claude", ["watched"]).map((a) => a.id)).toEqual(["k", "watched"]);
+});
+
+test("a provider with only quota-only accounts is neither listed as having one account nor offered for fallbacks", () => {
+  const watched: Account = { ...account("watched"), quota_only: true };
+  const accounts = [
+    watched,
+    account("g1", 1, "pluxy/gemini"),
+    account("g2", 0, "pluxy/gemini"),
+    account("x", 0, "pluxy/xai"),
+  ];
+  const { sections, single } = orderOf(accounts);
+  expect(sections.map((p) => p.extension)).toEqual(["pluxy/gemini"]);
+  expect(single).toEqual(["xAI"]);
+  expect(servingProviders(accounts).sort()).toEqual(["pluxy/gemini", "pluxy/xai"]);
 });
 
 test("an arrow sets the priority within the account's provider and ignores another provider's", () => {

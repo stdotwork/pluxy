@@ -5,12 +5,14 @@ import {
   leftOut,
   problem,
   type QuotaLimit,
+  quotaReaders,
   runningExtensions,
   type Status,
   type UsageGroup,
 } from "../api";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEventsReply } from "../api/usageEvents";
+import { SegmentedControl } from "../base";
 import { Slot } from "../extensions/slot";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
@@ -26,11 +28,14 @@ import {
   conditionUnchecked,
   forgetWindow,
   GroupMark,
+  isQuotaOnly,
   leftPercent,
   Placeholder,
   PlanPill,
   ProviderMark,
   providerName,
+  QuotaOnlyChip,
+  quotaOnlyState,
   RequestRow,
   StatePane,
   tryAgainWord,
@@ -130,6 +135,12 @@ const t = strings("account", {
   loadingMethods: "Loading sign-in methods…",
   methodsFailed: "Could not read the sign-in methods.",
   tryAgain: "Try again",
+  use: "What pluxy does with it",
+  useForRequests: "Use for requests",
+  onlyQuota: "Only show its quota",
+  useForRequestsHelp: "pluxy sends your coding tools' requests through it and shows its quota.",
+  onlyQuotaHelp: "pluxy shows its quota and sends it no requests.",
+  readerOnly: "{provider} only reads quota, so pluxy shows this account's quota and sends it no requests.",
 });
 
 export function accountAddress(hash: string): { id: string; part: string } {
@@ -455,7 +466,9 @@ function Opening(props: {
   const p = usePrivacy();
   const { account: a, c } = props;
   const ids = [...accountIdentities(a), a.id];
-  const reason = props.unchecked ? uncheckedReason(a) : (accountReason(a, c, props.now) ?? t("serving"));
+  const reason = props.unchecked
+    ? uncheckedReason(a)
+    : (accountReason(a, c, props.now) ?? (isQuotaOnly(a) ? quotaOnlyState() : t("serving")));
   const fix = accountFix(a, c);
   const sayWhat = fix?.href === accountHref(a.id);
   const failing = c.group === "needs" || c.group === "waiting";
@@ -481,6 +494,7 @@ function Opening(props: {
           </span>
           <h2 class="account-hero-name">{props.name}</h2>
           {plan && <PlanPill plan={plan} provider={a.extension} />}
+          {isQuotaOnly(a) && <QuotaOnlyChip />}
         </div>
         <p
           class="account-state"
@@ -789,8 +803,10 @@ function ChangeIt(props: {
   const a = props.account;
   const act = useRun(props.reload);
   const [dialog, setDialog] = useState<"rename" | "remove">();
+  const packages = useLoad(api.packages);
   const broken = props.c.kind === "broken";
   const on = !a.disabled && leftOut(a) !== "banned";
+  const reader = !!a.extension && quotaReaders(packages.data?.packages ?? []).has(a.extension);
   return (
     <>
       <section class="account-section card account-change" aria-labelledby="account-change">
@@ -837,6 +853,14 @@ function ChangeIt(props: {
               </Button>
             </span>
           </div>
+        )}
+        {!broken && a.source === "login" && (
+          <UseFor
+            account={a}
+            reader={reader}
+            busy={act.busy}
+            onChange={(quotaOnly) => act.run(() => api.setAccount(a.id, { quota_only: quotaOnly }))}
+          />
         )}
         {act.error && <Notice tone="danger">{p.text(act.error, props.ids)}</Notice>}
       </section>
@@ -890,6 +914,42 @@ function ChangeIt(props: {
         </ConfigDialog>
       )}
     </>
+  );
+}
+
+type Use = "requests" | "quota";
+
+function UseFor(props: {
+  account: Account;
+  reader: boolean;
+  busy: boolean;
+  onChange: (quotaOnly: boolean) => void;
+}) {
+  const a = props.account;
+  if (props.reader) {
+    return (
+      <p class="account-use muted" data-part="account-use">
+        {t("readerOnly", { provider: providerName(a.extension) })}
+      </p>
+    );
+  }
+  const value: Use = isQuotaOnly(a) ? "quota" : "requests";
+  return (
+    <div class="account-use" data-part="account-use">
+      <SegmentedControl<Use>
+        label={t("use")}
+        choices={[
+          { value: "requests", label: t("useForRequests") },
+          { value: "quota", label: t("onlyQuota") },
+        ]}
+        value={value}
+        disabled={props.busy}
+        onChange={(next) => {
+          if (next !== value) props.onChange(next === "quota");
+        }}
+      />
+      <p class="muted">{t(value === "quota" ? "onlyQuotaHelp" : "useForRequestsHelp")}</p>
+    </div>
   );
 }
 

@@ -11,11 +11,13 @@ import {
   GROUPS,
   type Group,
   groupWord,
+  isQuotaOnly,
   type Outcome,
   PoolCard,
   ProviderMark,
   poolOf,
   providerName,
+  quotaOnlyWord,
   StatePane,
   staleWords,
   tryAgainWord,
@@ -342,10 +344,22 @@ export function AccountsPage() {
             x.account.id.localeCompare(y.account.id),
         ),
     );
-    const out: { key: Group | "unchecked"; rows: Account[] }[] = [];
+    const watched = (x: (typeof all.needs)[number]) =>
+      isQuotaOnly(x.account) && (x.c.group === "serving" || x.c.group === "waiting") && !waits(x);
+    const quotaOnly = shown(
+      [...all.waiting, ...all.serving]
+        .filter(watched)
+        .sort(
+          (x, y) =>
+            accountName(x.account).localeCompare(accountName(y.account)) ||
+            x.account.id.localeCompare(y.account.id),
+        ),
+    );
+    const out: { key: Group | "unchecked" | "quota"; rows: Account[] }[] = [];
     for (const g of GROUPS) {
       if (g === "waiting" && notChecked.length) out.push({ key: "unchecked", rows: notChecked });
-      const rows = shown(all[g].filter((x) => !waits(x)));
+      if (g === "off" && quotaOnly.length) out.push({ key: "quota", rows: quotaOnly });
+      const rows = shown(all[g].filter((x) => !waits(x) && !watched(x)));
       if (rows.length) out.push({ key: g, rows });
     }
     return out;
@@ -634,7 +648,8 @@ export function AccountsPage() {
           ) : (
             <div class="accounts-groups">
               {sections.map(({ key, rows }) => {
-                const word = key === "unchecked" ? uncheckedWord() : groupWord(key);
+                const word =
+                  key === "unchecked" ? uncheckedWord() : key === "quota" ? quotaOnlyWord() : groupWord(key);
                 return (
                   <section key={key} class="accounts-group" data-group={key} aria-label={word}>
                     <h2 class="accounts-group-head">

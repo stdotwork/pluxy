@@ -18,6 +18,7 @@ import {
   newDraft,
   providerOfModel,
   removeStep,
+  servingProviders,
   skipsItself,
   stepParts,
   stepsOf,
@@ -113,7 +114,7 @@ function Editor(props: {
       <ol class="fallback-steps">
         {d.steps.map((s, i) => {
           const n = i + 1;
-          const accounts = s.provider ? accountsOf(props.accounts, s.provider) : [];
+          const accounts = s.provider ? accountsOf(props.accounts, s.provider, s.accounts) : [];
           const providers =
             props.providers.includes(s.provider) || !s.provider
               ? props.providers
@@ -258,7 +259,7 @@ export function Fallbacks(props: {
   const [removeError, setRemoveError] = useState<string>();
   const names = props.chains.data?.chains.map((c) => c.name) ?? [];
   const identities = props.accounts.flatMap(accountIdentities);
-  const providers = [...new Set(props.accounts.map((a) => a.extension).filter((e): e is string => !!e))]
+  const providers = servingProviders(props.accounts)
     .filter((id) => !props.running || props.running.has(id))
     .sort((a, b) => providerName(a).localeCompare(providerName(b)));
 

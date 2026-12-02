@@ -21,6 +21,7 @@ func (c *Core) newManagement() *server.Management {
 	m.Ignition = c.ignition.View
 	m.TurnedOff = c.off.has
 	m.TurnOff = c.setConfigAccountOff
+	m.ReadsOnlyQuota = c.readsOnlyQuota
 	m.Redactor = accountRedactor{c.redactor}
 	return m
 }

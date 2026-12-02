@@ -132,7 +132,8 @@ type Target struct {
 	// Manifest is the path of the extension's manifest; its program must be built.
 	Manifest string
 	// Prepare returns the setup for a scenario. It is called once per check. Required for a
-	// provider.
+	// provider; a quota reader is asked only for ScenarioText and ScenarioAuthFailed, the accounts
+	// its models, check and quota calls use.
 	Prepare func(t *testing.T, s Scenario) Setup
 	// PrepareLogin returns the setup for a login scenario and login method (empty for refresh
 	// scenarios). Required when the extension's describe lists login or refresh; called once
@@ -205,7 +206,8 @@ func BuildExtension(t *testing.T, manifest, pkg string) string {
 }
 
 // Run runs every check as a subtest of t. It starts the extension with protocol.EnvTestLoginHosts
-// set to 1.
+// set to 1. A quota reader, a provider whose describe lists quota and not generate, gets every check
+// but those that send it requests.
 func Run(t *testing.T, target Target) {
 	t.Helper()
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
@@ -215,6 +217,19 @@ func Run(t *testing.T, target Target) {
 	}
 	k := &kit{target: target, manifest: m}
 	t.Run("handshake", k.handshake)
+	if k.provider() && k.readsOnlyQuota(t) {
+		t.Run("login", k.login)
+		t.Run("refresh", k.refresh)
+		t.Run("models", k.models)
+		t.Run("check", k.check)
+		t.Run("quota", k.quota)
+		t.Run("attach", k.attach)
+		t.Run("hooks", k.hooks)
+		t.Run("routes", k.routes)
+		t.Run("events", k.events)
+		t.Run("pieces", k.pieces)
+		return
+	}
 	if !k.provider() {
 		t.Run("attach", k.attach)
 		t.Run("hooks", k.hooks)
@@ -263,6 +278,16 @@ type kit struct {
 }
 
 func (k *kit) provider() bool { return slices.Contains(k.manifest.Kinds(), host.KindProvider) }
+
+func (k *kit) readsOnlyQuota(t *testing.T) bool {
+	t.Helper()
+	ext, err := host.Start(k.target.Manifest, k.options(t))
+	if err != nil {
+		t.Fatalf("starting the extension: %v", err)
+	}
+	defer ext.Stop()
+	return host.ReadsOnlyQuota(ext.Info())
+}
 
 func (k *kit) options(t *testing.T) host.Options {
 	return host.Options{Log: logWriter{t}, Settings: func(*host.Manifest) (host.Settings, error) {
@@ -478,8 +503,8 @@ func (k *kit) handshake(t *testing.T) {
 		if info.Protocol != protocol.Version {
 			t.Errorf("describe says protocol %d, want %d", info.Protocol, protocol.Version)
 		}
-		if k.provider() && !slices.Contains(info.Operations, protocol.OpGenerate) {
-			t.Errorf("operations %v do not include %q", info.Operations, protocol.OpGenerate)
+		if k.provider() && !slices.Contains(info.Operations, protocol.OpGenerate) && !host.ReadsOnlyQuota(info) {
+			t.Errorf("operations %v include neither %q nor, for a quota reader, %q", info.Operations, protocol.OpGenerate, protocol.OpQuota)
 		}
 	})
 	t.Run("refuses_to_run_outside_pluxy", func(t *testing.T) {
@@ -1298,6 +1323,14 @@ func (k *kit) generatesAttached(t *testing.T, g *host.Managed) {
 		return
 	}
 	setup := k.target.Prepare(t, ScenarioText)
+	if host.ReadsOnlyQuota(g.Info()) {
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		defer cancel()
+		if _, e := g.Quota(ctx, setup.Account); e != nil && (e.Code == "" || e.Message == "") {
+			t.Errorf("a quota read failed with an error without a code or message: %s", jsonString(e))
+		}
+		return
+	}
 	s := g.Generate(context.Background(), setup.Account, request(false))
 	defer s.Close()
 	evs := collect(t, s)

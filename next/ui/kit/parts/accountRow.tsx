@@ -29,6 +29,7 @@ import {
 } from "./account";
 import { type Outcome, useNaming, useOutcome, type Windows } from "./hooks";
 import { ProviderMark } from "./providerMark";
+import { isQuotaOnly, QuotaOnlyChip, quotaOnlyState } from "./quotaOnly";
 
 const t = strings("parts.accountRow", {
   left: "{percent}% left",
@@ -280,7 +281,11 @@ export function AccountRow(props: {
   );
   const plan = props.windows?.plan ?? (a.quota?.quota?.plan?.trim() || undefined);
   const provider = a.extension ? providerName(a.extension) : undefined;
-  const word = props.unchecked ? uncheckedWord() : conditionWord(c);
+  const word = props.unchecked
+    ? uncheckedWord()
+    : isQuotaOnly(a) && c.kind === "serving"
+      ? quotaOnlyState()
+      : conditionWord(c);
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: a pointer shortcut only; the name's link is the way to the page by keyboard
     // biome-ignore lint/a11y/noStaticElementInteractions: the same shortcut; the row is not a control of its own
@@ -306,6 +311,7 @@ export function AccountRow(props: {
             <a class="account-name" href={href} title={name}>
               {name}
             </a>
+            {isQuotaOnly(a) && <QuotaOnlyChip />}
           </span>
           <span class="account-sub">
             <span class="account-word" aria-hidden="true">
