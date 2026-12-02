@@ -141,7 +141,7 @@ func TestEventsFollowAThemePackageInstalledDisabledAndRemoved(t *testing.T) {
 		t.Fatal("pluxy events never said it was listening")
 	}
 
-	if r := runCLI(t, env, "ext", "install", "--unverified", folder); r.code != 0 {
+	if r := runCLIAgreeing(t, env, "ext", "install", folder); r.code != 0 {
 		t.Fatalf("ext install: %s", r)
 	}
 	if r := runCLI(t, env, "ext", "disable", "acme/themes"); r.code != 0 {
@@ -199,7 +199,7 @@ func TestEventsAreOnlyThoseAskedFor(t *testing.T) {
 
 	none := followEvents(t, base, "no.such.event")
 	all := followEvents(t, base)
-	if r := runCLI(t, env, "ext", "install", "--unverified", folder); r.code != 0 {
+	if r := runCLIAgreeing(t, env, "ext", "install", folder); r.code != 0 {
 		t.Fatalf("ext install: %s", r)
 	}
 	if got := all.packageChanges(t, 1); got[0].State != "active" {

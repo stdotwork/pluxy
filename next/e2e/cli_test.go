@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -46,6 +47,53 @@ func runCLIIn(t *testing.T, dir string, env []string, args ...string) cliResult 
 		t.Fatal(err)
 	}
 	return cliResult{stdout.String(), stderr.String(), code}
+}
+
+var shaFlagShown = regexp.MustCompile(`--sha256 ([0-9a-f]{64})`)
+
+func agreeFlags(t *testing.T, refused cliResult) []string {
+	t.Helper()
+	var flags []string
+	for _, m := range shaFlagShown.FindAllStringSubmatch(refused.stdout+refused.stderr, -1) {
+		flags = append(flags, "--sha256", m[1])
+	}
+	if len(flags) == 0 && strings.Contains(refused.stdout+refused.stderr, "run again with --unverified") {
+		flags = []string{"--unverified"}
+	}
+	if len(flags) == 0 {
+		t.Fatalf("the refusal names no digest and no --unverified to run again with: %s", refused)
+	}
+	return flags
+}
+
+func withFlags(args, flags []string) []string {
+	at := 2
+	if len(args) > 0 && args[0] == "setup" && (len(args) == 1 || args[1] != "apply") {
+		at = 1
+	}
+	out := append([]string{}, args[:at]...)
+	out = append(out, flags...)
+	return append(out, args[at:]...)
+}
+
+func agreeing(t *testing.T, run func(args ...string) cliResult, args ...string) cliResult {
+	t.Helper()
+	first := run(args...)
+	out := first.stdout + first.stderr
+	if first.code == 0 || (!shaFlagShown.MatchString(out) && !strings.Contains(out, "run again with --unverified")) {
+		return first
+	}
+	return run(withFlags(args, agreeFlags(t, first))...)
+}
+
+func runCLIAgreeing(t *testing.T, env []string, args ...string) cliResult {
+	t.Helper()
+	return agreeing(t, func(a ...string) cliResult { return runCLI(t, env, a...) }, args...)
+}
+
+func runCLIInAgreeing(t *testing.T, dir string, env []string, args ...string) cliResult {
+	t.Helper()
+	return agreeing(t, func(a ...string) cliResult { return runCLIIn(t, dir, env, a...) }, args...)
 }
 
 func (r cliResult) String() string {
