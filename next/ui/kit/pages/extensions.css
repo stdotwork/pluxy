@@ -823,4 +823,13 @@
     display: grid;
     gap: var(--s);
   }
+
+  .ext-head-remove .btn {
+    font-size: var(--px-font-size-small);
+    padding: 0 calc(var(--s) * 2.5 - 1px);
+  }
+
+  .ext-head-remove .confirm-question {
+    font-size: var(--px-font-size-small);
+  }
 }
