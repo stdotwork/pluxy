@@ -92,7 +92,7 @@ test("an unverified package asks first: nothing is installed until Install anywa
   await page.getByRole("button", { name: "Install", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Install Low quota ping?" });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("by jo · version 1.0.0 · from the list community");
+  await expect(dialog).toContainText("by jo · version 1.0.0 · from the community list");
   await expect(dialog).toContainText("No one pluxy trusts has checked this extension.");
   await expect(dialog).toContainText("Runs as a program on this computer, as you.");
   await expect(dialog).toContainText("Sees your accounts' names and e-mail addresses.");
