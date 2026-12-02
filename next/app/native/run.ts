@@ -2697,23 +2697,40 @@ async function main(): Promise<number> {
           `package main
 
 import (
+\t"crypto/rand"
 \t"fmt"
 \t"net"
 \t"net/http"
 \t"os"
+\t"path/filepath"
 \t"strconv"
 \t"time"
 )
 
 func main() {
-\tfd := -1
+\tfd, config := -1, ""
 \tfor i, a := range os.Args {
-\t\tif a == "-listen-fd" && i+1 < len(os.Args) {
+\t\tif i+1 == len(os.Args) {
+\t\t\tbreak
+\t\t}
+\t\tswitch a {
+\t\tcase "-listen-fd":
 \t\t\tfd, _ = strconv.Atoi(os.Args[i+1])
+\t\tcase "-config":
+\t\t\tconfig = os.Args[i+1]
 \t\t}
 \t}
 \tln, err := net.FileListener(os.NewFile(uintptr(fd), "listen-fd"))
 \tif err != nil {
+\t\tfmt.Fprintln(os.Stderr, "stand-in:", err)
+\t\tos.Exit(2)
+\t}
+\tstate := filepath.Join(filepath.Dir(config), "state")
+\tif err := os.MkdirAll(state, 0o700); err != nil {
+\t\tfmt.Fprintln(os.Stderr, "stand-in:", err)
+\t\tos.Exit(2)
+\t}
+\tif err := os.WriteFile(filepath.Join(state, "local-management-key"), []byte(rand.Text()+"\\n"), 0o600); err != nil {
 \t\tfmt.Fprintln(os.Stderr, "stand-in:", err)
 \t\tos.Exit(2)
 \t}
