@@ -92,6 +92,7 @@
   }
 
   .ext-slot {
+    white-space: nowrap;
     display: inline-flex;
     align-items: center;
     gap: calc(var(--s) * 2);

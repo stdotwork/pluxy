@@ -38,8 +38,8 @@ const t = strings("extensions.catalog", {
   "tier.unverified": "Unverified",
   "tier.revoked": "Withdrawn",
   "about.bundled": "Made by pluxy and shipped with this copy of pluxy, so it is as trusted as pluxy itself.",
-  "about.verified": "{signer} checked this extension and signed the list it comes from.",
-  "about.verifiedOfficial": "pluxy checked this extension and signed the list it comes from.",
+  "about.verified": "The key {signer}, which this pluxy trusts, vouches for it.",
+  "about.verifiedOfficial": "pluxy's own key vouches for it.",
   "about.unverified": "No one pluxy trusts has checked this extension.",
   "about.unverifiedSignedBy":
     "Its list is signed by {signer}, a key pluxy trusts, but {signer} does not vouch for this extension.",

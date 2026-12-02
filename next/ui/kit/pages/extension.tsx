@@ -110,6 +110,12 @@ const t = strings("extension", {
   addQuota: "Reads quota for its accounts",
   addClient: "Sets up a coding tool on this computer",
   addKind: "{kind}",
+  kindStrategy: "A new way to choose which account goes first, in Settings › Routing",
+  kindModels: "Models you can ask for by name",
+  kindRules: "Rules that edit your requests before they leave this computer",
+  kindHooks: "Checks on each request",
+  kindCards: "Cards for pluxy's pages",
+  kindThemes: "Themes for pluxy's look",
   list: "{list} and {last}",
 });
 
@@ -311,27 +317,24 @@ function useAdded(e: Entry): Added[] {
     } else
       out.push({
         icon: "routing",
-        line: kindLabel("strategy"),
+        line: t("kindStrategy"),
         link: p ? { label: t("useIt"), href: "#/settings/routing" } : undefined,
       });
   }
   if (has("virtual_model"))
     out.push({
       icon: "routing",
-      line:
-        count("virtual_model") > 0
-          ? t("addModels", { count: count("virtual_model") })
-          : kindLabel("virtual_model"),
+      line: count("virtual_model") > 0 ? t("addModels", { count: count("virtual_model") }) : t("kindModels"),
     });
   if (has("rules"))
     out.push({
       icon: "key",
-      line: count("rules") > 0 ? t("addRules", { count: count("rules") }) : kindLabel("rules"),
+      line: count("rules") > 0 ? t("addRules", { count: count("rules") }) : t("kindRules"),
     });
   if (has("hook"))
     out.push({
       icon: "pulse",
-      line: count("hook") > 0 ? t("addHooks", { count: count("hook") }) : kindLabel("hook"),
+      line: count("hook") > 0 ? t("addHooks", { count: count("hook") }) : t("kindHooks"),
     });
   if (has("listener")) out.push({ icon: "info", line: t("addListener") });
   if (has("command")) {
@@ -347,7 +350,7 @@ function useAdded(e: Entry): Added[] {
     else out.push({ icon: "log", line: t("addCommands") });
   }
   if (has("piece")) {
-    const cards = count("piece") > 0 ? t("addPieces", { count: count("piece") }) : kindLabel("piece");
+    const cards = count("piece") > 0 ? t("addPieces", { count: count("piece") }) : t("kindCards");
     const where = e.slots.map(slotLabel);
     out.push({
       icon: "usage",
@@ -357,7 +360,7 @@ function useAdded(e: Entry): Added[] {
   if (has("theme"))
     out.push({
       icon: "appearance",
-      line: count("theme") > 0 ? t("addThemes", { count: count("theme") }) : kindLabel("theme"),
+      line: count("theme") > 0 ? t("addThemes", { count: count("theme") }) : t("kindThemes"),
       link: p ? { label: t("pickTheme"), href: "#/settings/themes" } : undefined,
     });
   if (has("client")) out.push({ icon: "tools", line: t("addClient") });
@@ -419,8 +422,7 @@ function Can(props: { entry: Entry }) {
     <section class="ext-section card" aria-labelledby="ext-can" data-part="ext-can">
       <h2 id="ext-can">{t("can")}</h2>
       <p class="ext-tier-line" data-tier={e.trust.tier}>
-        <TrustBadge trust={e.trust} />
-        <span>{trustAbout(e.trust)}</span>
+        {trustAbout(e.trust)}
       </p>
       <ul class="ext-can">
         {entryCan(e).map((line) => (
