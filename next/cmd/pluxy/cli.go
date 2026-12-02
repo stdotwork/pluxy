@@ -476,6 +476,7 @@ var commands = []command{
 				x.printf("%s removed\n", x.args[0])
 			})
 		}},
+	extSettingsCommand,
 	{words: "account methods", routes: []string{"GET /login-methods"}, summary: "how each running extension can add an account: its sign-in methods and what each asks for",
 		run: runAccountMethods},
 	{words: "account add", args: []string{"provider"}, routes: []string{"POST /accounts", "GET /logins/{id}", "POST /logins/{id}/input", "DELETE /logins/{id}"},
@@ -1247,13 +1248,17 @@ func printStatus(x *invocation, s management.Status) {
 		x.printf("safe mode: no extension runs\n")
 	}
 	if len(s.Extensions) > 0 {
-		rows := [][]string{{"EXTENSION", "VERSION", "STATE", "GENERATION", "CURRENT", "ACTIVE REQUESTS"}}
+		rows := [][]string{{"EXTENSION", "VERSION", "STATE", "GENERATION", "CURRENT", "ACTIVE REQUESTS", "PID", "RESTARTS"}}
 		for _, e := range s.Extensions {
 			state := e.State
 			if e.LastError != "" {
 				state += ": " + e.LastError
 			}
-			rows = append(rows, []string{e.ID, e.Version, state, strconv.FormatUint(e.Generation, 10), yesNo(e.Current), strconv.Itoa(e.ActiveRequests)})
+			pid := "-"
+			if e.PID > 0 {
+				pid = strconv.Itoa(e.PID)
+			}
+			rows = append(rows, []string{e.ID, e.Version, state, strconv.FormatUint(e.Generation, 10), yesNo(e.Current), strconv.Itoa(e.ActiveRequests), pid, strconv.Itoa(e.Restarts)})
 		}
 		x.table(rows)
 	}
