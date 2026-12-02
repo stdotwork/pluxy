@@ -3363,7 +3363,7 @@ pub fn run() {
                 preferences.start_core_on_launch,
                 bundled,
                 background::runner(),
-                kept_key::system_keyring(),
+                kept_key::system_keyring(&app.config().identifier),
             );
             #[cfg(feature = "native-test")]
             native_test::hold_for_early_exit();

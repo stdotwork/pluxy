@@ -21,8 +21,9 @@ For a core the app runs itself, it keeps no management key: it uses the local ke
 this computer. For a core it connects to, on this computer or another, it asks for the management
 key in a window of its own. With "Keep the key on this device" ticked, the key goes to the
 computer's keyring: the Secret Service on Linux (such as GNOME Keyring or KWallet), the Keychain on
-macOS, the Credential Manager on Windows, as an item of the service `pluxy` named after the core's
-mode and address. `connection.json` in the app's config folder then says only that the key is in
+macOS, the Credential Manager on Windows, as an item named after the core's mode and address, of a
+service named after the app's identifier (`dev.pluxy.desktop`, or `dev.pluxy.desktop.local` for the
+local build), so the two never share a key. `connection.json` in the app's config folder then says only that the key is in
 the keyring.
 
 Where there is no keyring the app can use (on Linux: no session bus, no Secret Service on it, or a

@@ -97,12 +97,20 @@ impl Keyring for MemoryKeyring {
 mod system {
     use super::{Keyring, KeyringRefusal};
 
-    const SERVICE: &str = "pluxy";
+    pub(super) struct SystemKeyring {
+        service: String,
+    }
 
-    pub(super) struct SystemKeyring;
+    impl SystemKeyring {
+        pub(super) fn for_app(identifier: &str) -> SystemKeyring {
+            SystemKeyring {
+                service: identifier.to_owned(),
+            }
+        }
 
-    fn entry(account: &str) -> Result<keyring::Entry, KeyringRefusal> {
-        keyring::Entry::new(SERVICE, account).map_err(refusal)
+        pub(super) fn entry(&self, account: &str) -> Result<keyring::Entry, KeyringRefusal> {
+            keyring::Entry::new(&self.service, account).map_err(refusal)
+        }
     }
 
     pub(super) fn refusal(e: keyring::Error) -> KeyringRefusal {
@@ -158,11 +166,11 @@ mod system {
 
     impl Keyring for SystemKeyring {
         fn store_key(&self, account: &str, key: &str) -> Result<(), KeyringRefusal> {
-            entry(account)?.set_password(key).map_err(refusal)
+            self.entry(account)?.set_password(key).map_err(refusal)
         }
 
         fn load_key(&self, account: &str) -> Result<Option<String>, KeyringRefusal> {
-            match entry(account)?.get_password() {
+            match self.entry(account)?.get_password() {
                 Ok(key) => Ok(Some(key)),
                 Err(keyring::Error::NoEntry) => Ok(None),
                 Err(e) => Err(refusal(e)),
@@ -170,7 +178,7 @@ mod system {
         }
 
         fn erase_key(&self, account: &str) -> Result<(), KeyringRefusal> {
-            match entry(account)?.delete_credential() {
+            match self.entry(account)?.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
                 Err(e) => Err(refusal(e)),
             }
@@ -178,19 +186,22 @@ mod system {
     }
 }
 
-pub(crate) fn system_keyring() -> Keys {
+pub(crate) fn system_keyring(identifier: &str) -> Keys {
     if cfg!(any(test, feature = "native-test")) {
         return Arc::new(NoKeyring);
     }
     #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
-    return Arc::new(system::SystemKeyring);
+    return Arc::new(system::SystemKeyring::for_app(identifier));
     #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
-    Arc::new(NoKeyring)
+    {
+        let _ = identifier;
+        Arc::new(NoKeyring)
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::system::refusal;
+    use super::system::{refusal, SystemKeyring};
     use super::KeyringRefusal;
     use dbus_secret_service::Error as Ss;
 
@@ -323,5 +334,23 @@ mod tests {
             })
             .collect();
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn the_release_app_and_the_local_build_keep_their_keys_apart() {
+        let services: Vec<String> = ["dev.pluxy.desktop", "dev.pluxy.desktop.local"]
+            .into_iter()
+            .map(|identifier| {
+                let entry = SystemKeyring::for_app(identifier)
+                    .entry("remote:https://pluxy.example")
+                    .unwrap();
+                let credential = entry
+                    .get_credential()
+                    .downcast_ref::<keyring::secret_service::SsCredential>()
+                    .unwrap();
+                credential.attributes["service"].clone()
+            })
+            .collect();
+        assert_eq!(services, ["dev.pluxy.desktop", "dev.pluxy.desktop.local"]);
     }
 }
