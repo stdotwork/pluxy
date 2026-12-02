@@ -177,6 +177,9 @@ func (s *State) SavedBans() []SavedBan {
 	out := make([]SavedBan, 0, len(s.bans))
 	for id, ban := range s.bans {
 		sb := SavedBan{Account: id, Why: ban.why, At: ban.at.UTC(), Checks: ban.level, Failures: ban.count, Error: savedError(ban.reason)}
+		if sb.Error != nil {
+			sb.Error.Message = redactSummary(sb.Error.Message)
+		}
 		if ban.class == outSignIn {
 			sb.Class = outSignIn
 		}
