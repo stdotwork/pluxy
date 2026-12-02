@@ -1132,6 +1132,7 @@ func (c *Core) Stop() {
 	if c.upkeep != nil {
 		c.upkeep.running.Wait()
 	}
+	c.moved.running.Wait()
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
 	c.stopped = true
