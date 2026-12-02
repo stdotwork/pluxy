@@ -16,7 +16,7 @@ import (
 )
 
 // Command is one run of a command the package's manifest declares in contributes.commands
-// (protocol minor version 45), as core sends it.
+// (protocol minor version 46), as core sends it.
 type Command struct {
 	// Name is the command's name in the manifest; it is the key of Extension.Commands that got
 	// the run.

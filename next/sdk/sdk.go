@@ -215,7 +215,7 @@ type Extension struct {
 	// with that error (an *llm.Error as it is, any other with code llm.CodeInternal and its text).
 	Pieces map[string]PieceHandler
 	// Commands, when not empty, runs the commands the package's manifest declares in
-	// contributes.commands (protocol minor version 45), by their names. Core opens one connection
+	// contributes.commands (protocol minor version 46), by their names. Core opens one connection
 	// for each run; a call for a name not in Commands is answered with an unsupported error.
 	Commands map[string]CommandHandler
 }

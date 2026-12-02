@@ -15,7 +15,7 @@ import (
 func failN(t *testing.T, p *Package, clk *clock, n int, gap time.Duration) {
 	t.Helper()
 	for range n {
-		runRequest(t, context.Background(), p, simpleRequest())
+		runRequest(t, clientRequest(), p, simpleRequest())
 		clk.advance(gap)
 	}
 }
@@ -51,7 +51,7 @@ func TestFiveFailuresWithinAMinuteOpenTheBreaker(t *testing.T) {
 			}
 
 			before := fc.count()
-			e := runRequest(t, context.Background(), p, simpleRequest())
+			e := runRequest(t, clientRequest(), p, simpleRequest())
 			if fc.count() != before {
 				t.Fatalf("the open breaker still called the program")
 			}
@@ -70,7 +70,7 @@ func TestFiveFailuresWithinAMinuteOpenTheBreaker(t *testing.T) {
 				}
 			}
 			clk.advance(breaker.OpenFor / 2)
-			runRequest(t, context.Background(), p, simpleRequest())
+			runRequest(t, clientRequest(), p, simpleRequest())
 			if fc.count() != before || statusOf(p, "check").Skipped != 2 {
 				t.Errorf("halfway through the open time the program was called: %d calls, status %+v", fc.count(), statusOf(p, "check"))
 			}
@@ -119,7 +119,7 @@ func TestTrialCallAfterTheOpenTimeClosesTheBreakerOnSuccess(t *testing.T) {
 	clk.advance(breaker.OpenFor + time.Second)
 	fc.answer(protocol.HookResult{Action: protocol.HookContinue}, nil)
 	before := fc.count()
-	if e := runRequest(t, context.Background(), p, simpleRequest()); e != nil {
+	if e := runRequest(t, clientRequest(), p, simpleRequest()); e != nil {
 		t.Fatalf("the trial call was refused: %+v", e)
 	}
 	if fc.count() != before+1 {
@@ -129,7 +129,7 @@ func TestTrialCallAfterTheOpenTimeClosesTheBreakerOnSuccess(t *testing.T) {
 		t.Errorf("after the trial: %+v", st)
 	}
 	for range 3 {
-		runRequest(t, context.Background(), p, simpleRequest())
+		runRequest(t, clientRequest(), p, simpleRequest())
 	}
 	if fc.count() != before+4 {
 		t.Errorf("after the breaker closed %d calls reached the program, want 4", fc.count()-before)
@@ -141,14 +141,14 @@ func TestFailedTrialCallOpensTheBreakerAgain(t *testing.T) {
 	p, clk := openBreaker(t, fc, OnErrorPass)
 	clk.advance(breaker.OpenFor + time.Second)
 	before := fc.count()
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	if fc.count() != before+1 {
 		t.Fatal("no trial call")
 	}
 	if st := statusOf(p, "check"); st.Breaker != BreakerOpen || st.BreakerOpened != 2 {
 		t.Fatalf("after the failed trial: %+v", st)
 	}
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	if fc.count() != before+1 {
 		t.Errorf("the breaker called the program again right after a failed trial")
 	}
@@ -168,11 +168,11 @@ func TestOnlyOneTrialCallRunsAtATime(t *testing.T) {
 	before := fc.count()
 	done := make(chan struct{})
 	go func() {
-		runRequest(t, context.Background(), p, simpleRequest())
+		runRequest(t, clientRequest(), p, simpleRequest())
 		close(done)
 	}()
 	<-entered
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	if fc.count() != before+1 {
 		t.Errorf("a second call reached the program during the trial: %d calls", fc.count()-before)
 	}
@@ -217,16 +217,16 @@ func TestOverloadedTrialCallNeitherClosesNorReopensTheBreaker(t *testing.T) {
 	clk.advance(breaker.OpenFor + time.Second)
 	fc.fail(Overloaded)
 	before := fc.count()
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	if st := statusOf(p, "check"); st.BreakerOpened != 1 || st.Overloads != 1 {
 		t.Fatalf("after an overloaded trial: %+v", st)
 	}
 	fc.answer(protocol.HookResult{Action: protocol.HookContinue}, nil)
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	if fc.count() != before+2 {
 		t.Fatalf("the next call was not a trial call: %d calls", fc.count()-before)
 	}
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	if fc.count() != before+3 || statusOf(p, "check").Breaker != BreakerClosed {
 		t.Errorf("after the successful trial: %d calls, status %+v", fc.count()-before, statusOf(p, "check"))
 	}
@@ -236,7 +236,7 @@ func TestCallsEndedByTheRequestsCancelNeverCountTowardTheBreaker(t *testing.T) {
 	fc := &fakeCaller{}
 	fc.fail(Failed)
 	p, clk := newPackage(t, fc, requestGate(OnErrorPass))
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(clientRequest())
 	cancel()
 	for range 20 {
 		runRequest(t, ctx, p, simpleRequest())
@@ -262,7 +262,7 @@ func TestEachHookHasItsOwnBreaker(t *testing.T) {
 	if a, b := statusOf(p, "flaky"), statusOf(p, "steady"); a.Breaker != BreakerOpen || b.Breaker != BreakerClosed || b.Calls != 5 || b.Skipped != 0 {
 		t.Errorf("flaky %+v, steady %+v", a, b)
 	}
-	runRequest(t, context.Background(), p, simpleRequest())
+	runRequest(t, clientRequest(), p, simpleRequest())
 	if b := statusOf(p, "steady"); b.Calls != 6 {
 		t.Errorf("steady %+v: the other hook's breaker stopped it", b)
 	}
@@ -273,7 +273,7 @@ func TestAfterASuccessfulTrialCallsRunAtTheSameTimeAgain(t *testing.T) {
 	p, clk := openBreaker(t, fc, OnErrorRefuse)
 	clk.advance(breaker.OpenFor + time.Second)
 	fc.answer(protocol.HookResult{Action: protocol.HookContinue}, nil)
-	if e := runRequest(t, context.Background(), p, simpleRequest()); e != nil {
+	if e := runRequest(t, clientRequest(), p, simpleRequest()); e != nil {
 		t.Fatalf("the trial call was refused: %+v", e)
 	}
 	before := fc.count()
@@ -289,7 +289,7 @@ func TestAfterASuccessfulTrialCallsRunAtTheSameTimeAgain(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			runRequest(t, context.Background(), p, simpleRequest())
+			runRequest(t, clientRequest(), p, simpleRequest())
 		}()
 	}
 	for range 2 {

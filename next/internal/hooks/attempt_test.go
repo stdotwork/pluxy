@@ -20,7 +20,7 @@ func attemptOn(public string) *contrib.Attempt {
 func TestAttemptHookIsToldTheAccountWithoutItsInternalID(t *testing.T) {
 	fc := &fakeCaller{}
 	p, _ := newPackage(t, fc, attemptGate(OnErrorPass))
-	if e := runAttempt(t, context.Background(), p, attemptOn("acc_0000000a")); e != nil {
+	if e := runAttempt(t, clientRequest(), p, attemptOn("acc_0000000a")); e != nil {
 		t.Fatalf("%+v", e)
 	}
 	c := fc.calls()
@@ -36,7 +36,7 @@ func TestAttemptGateRefusalCarriesTheHooksStatusCodeAndMessage(t *testing.T) {
 	fc := &fakeCaller{}
 	fc.answer(refusal(429, "busy", "this account is reserved"), nil)
 	p, _ := newPackage(t, fc, attemptGate(OnErrorPass))
-	e := runAttempt(t, context.Background(), p, attemptOn("acc_0000000a"))
+	e := runAttempt(t, clientRequest(), p, attemptOn("acc_0000000a"))
 	if e == nil || e.Status != 429 || e.Code != llm.CodeRateLimit || e.ProviderCode != "busy" || e.RefusedBy != "acme/guard" || !strings.Contains(e.Message, "this account is reserved") {
 		t.Fatalf("refusal %+v", e)
 	}
@@ -50,11 +50,11 @@ func TestAttemptGateFailureFollowsOnError(t *testing.T) {
 		fc := &fakeCaller{}
 		fc.fail(kind)
 		p, _ := newPackage(t, fc, attemptGate(OnErrorPass))
-		if e := runAttempt(t, context.Background(), p, attemptOn("acc_0000000a")); e != nil {
+		if e := runAttempt(t, clientRequest(), p, attemptOn("acc_0000000a")); e != nil {
 			t.Errorf("kind %d, on_error pass: %+v", kind, e)
 		}
 		p, _ = newPackage(t, fc, attemptGate(OnErrorRefuse))
-		e := runAttempt(t, context.Background(), p, attemptOn("acc_0000000a"))
+		e := runAttempt(t, clientRequest(), p, attemptOn("acc_0000000a"))
 		if e == nil || e.Status != http.StatusServiceUnavailable || e.RefusedBy != "acme/guard" || !strings.Contains(e.Message, "hook pick") {
 			t.Errorf("kind %d, on_error refuse: %+v", kind, e)
 		}
@@ -123,7 +123,7 @@ func TestAttemptGateRefusalMakesTheRouterSkipThatAccount(t *testing.T) {
 	}
 	var served []string
 	r := routerWithGate(t, fc, &served, first, second)
-	ev := drain(r.Generate(context.Background(), route.Request{LLM: llm.Request{Model: "m"}}))
+	ev := drain(r.Generate(clientRequest(), route.Request{LLM: llm.Request{Model: "m"}}))
 	if ev.Type != llm.EventFinish || len(served) != 1 || served[0] != second {
 		t.Fatalf("served %v, last event %+v: want the second account used and the first skipped", served, ev)
 	}
@@ -141,7 +141,7 @@ func TestEveryAccountRefusedByTheGateEndsTheRequestWithTheHooksRefusal(t *testin
 	fc.answer(refusal(403, "reserved", "every account is reserved"), nil)
 	var served []string
 	r := routerWithGate(t, fc, &served, "acc_aaaaaaaa", "acc_bbbbbbbb")
-	ev := drain(r.Generate(context.Background(), route.Request{LLM: llm.Request{Model: "m"}}))
+	ev := drain(r.Generate(clientRequest(), route.Request{LLM: llm.Request{Model: "m"}}))
 	if ev.Type != llm.EventError || ev.Error == nil || len(served) != 0 {
 		t.Fatalf("served %v, last event %+v", served, ev)
 	}
@@ -158,7 +158,7 @@ func TestAttemptTransformSetsReplacesAndRemovesHeaders(t *testing.T) {
 	p, _ := newPackage(t, fc, attemptTransform())
 	a := attemptOn("acc_0000000a")
 	a.Headers = map[string]string{"X-Replaced": "before", "X-Removed": "old", "X-Kept": "kept"}
-	if e := runAttempt(t, context.Background(), p, a); e != nil {
+	if e := runAttempt(t, clientRequest(), p, a); e != nil {
 		t.Fatalf("%+v", e)
 	}
 	want := map[string]string{"X-New": "fresh", "X-Replaced": "after", "X-Removed": "", "X-Kept": "kept"}
@@ -175,7 +175,7 @@ func TestAttemptTransformSetsHeadersWhenTheAttemptHasNone(t *testing.T) {
 	fc.answer(protocol.HookResult{Action: protocol.HookContinue, Headers: map[string]string{"X-Test-Hook": "on"}}, nil)
 	p, _ := newPackage(t, fc, attemptTransform())
 	a := attemptOn("acc_0000000a")
-	if e := runAttempt(t, context.Background(), p, a); e != nil || !maps.Equal(a.Headers, map[string]string{"X-Test-Hook": "on"}) {
+	if e := runAttempt(t, clientRequest(), p, a); e != nil || !maps.Equal(a.Headers, map[string]string{"X-Test-Hook": "on"}) {
 		t.Fatalf("headers %v, error %+v", a.Headers, e)
 	}
 }
@@ -212,7 +212,7 @@ func TestAttemptTransformRefusesHeadersItMustNotSet(t *testing.T) {
 			p, _ := newPackage(t, fc, attemptTransform())
 			a := attemptOn("acc_0000000a")
 			a.Headers = map[string]string{"X-Kept": "kept"}
-			if e := runAttempt(t, context.Background(), p, a); e != nil {
+			if e := runAttempt(t, clientRequest(), p, a); e != nil {
 				t.Fatalf("on_error pass refused: %+v", e)
 			}
 			if !maps.Equal(a.Headers, map[string]string{"X-Kept": "kept"}) {
@@ -225,7 +225,7 @@ func TestAttemptTransformRefusesHeadersItMustNotSet(t *testing.T) {
 			d := attemptTransform()
 			d.OnError = OnErrorRefuse
 			p, _ = newPackage(t, fc, d)
-			e := runAttempt(t, context.Background(), p, attemptOn("acc_0000000a"))
+			e := runAttempt(t, clientRequest(), p, attemptOn("acc_0000000a"))
 			if e == nil || e.RefusedBy != "acme/guard" || e.Status != http.StatusServiceUnavailable || !strings.Contains(e.Message, c.want) {
 				t.Errorf("on_error refuse: %+v, want a refusal that says %q", e, c.want)
 			}
@@ -238,7 +238,7 @@ func TestAttemptGateMayNotSetHeaders(t *testing.T) {
 	fc.answer(protocol.HookResult{Action: protocol.HookContinue, Headers: map[string]string{"X-A": "b"}}, nil)
 	p, _ := newPackage(t, fc, attemptGate(OnErrorPass))
 	a := attemptOn("acc_0000000a")
-	runAttempt(t, context.Background(), p, a)
+	runAttempt(t, clientRequest(), p, a)
 	if len(a.Headers) != 0 || statusOf(p, "pick").Errors != 1 {
 		t.Errorf("headers %v, status %+v", a.Headers, statusOf(p, "pick"))
 	}
@@ -251,7 +251,7 @@ func TestAttemptTransformFailureLeavesTheAttemptAsItWas(t *testing.T) {
 		p, _ := newPackage(t, fc, attemptTransform())
 		a := attemptOn("acc_0000000a")
 		a.Headers = map[string]string{"X-Kept": "kept"}
-		if e := runAttempt(t, context.Background(), p, a); e != nil || !maps.Equal(a.Headers, map[string]string{"X-Kept": "kept"}) {
+		if e := runAttempt(t, clientRequest(), p, a); e != nil || !maps.Equal(a.Headers, map[string]string{"X-Kept": "kept"}) {
 			t.Errorf("kind %d: headers %v, error %+v", kind, a.Headers, e)
 		}
 	}

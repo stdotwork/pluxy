@@ -183,3 +183,24 @@ func TestStripClearsExactlyItemsToolsOrigin(t *testing.T) {
 		t.Errorf("Strip changed its argument")
 	}
 }
+
+func TestParseBodyIsTheFormatsWholeParse(t *testing.T) {
+	for _, c := range nativeCases() {
+		t.Run(c.format, func(t *testing.T) {
+			want := c.parse(t, c.body)
+			got, err := ParseBody(llm.Request{Model: "gem-x", Stream: true, Native: &llm.Native{Format: c.format, Body: json.RawMessage(c.body)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("ParseBody = %+v, want %+v", got, want)
+			}
+		})
+	}
+	if _, err := ParseBody(llm.Request{Native: &llm.Native{Format: llm.FormatOpenAIResponsesCompact, Body: json.RawMessage(`{}`)}}); err == nil {
+		t.Error("ParseBody parsed a format with no parser")
+	}
+	if got := Formats(); !reflect.DeepEqual(got, []string{llm.FormatAnthropicMessages, llm.FormatGeminiGenerate, llm.FormatOpenAIChat, llm.FormatOpenAIResponses}) {
+		t.Errorf("Formats = %v", got)
+	}
+}

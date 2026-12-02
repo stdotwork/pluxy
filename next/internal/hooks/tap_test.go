@@ -90,7 +90,7 @@ func TestReplyTapSendsEventsInOrderInBatchesOfAtMostSixteen(t *testing.T) {
 func TestReplyTapSendsWhatHasGatheredWithoutWaitingForASixteenth(t *testing.T) {
 	fc := &fakeCaller{}
 	p, _ := newPackage(t, fc, replyTap())
-	tap := startTap(t, context.Background(), p)
+	tap := startTap(t, clientRequest(), p)
 	for _, ev := range deltas(0, 3) {
 		tap(ev)
 	}
@@ -117,7 +117,7 @@ func TestReplyTapFlushesAtTheTerminalEventWhateverItIs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fc := &fakeCaller{}
 			p, _ := newPackage(t, fc, replyTap())
-			tap := startTap(t, context.Background(), p)
+			tap := startTap(t, clientRequest(), p)
 			for _, ev := range deltas(0, 2) {
 				tap(ev)
 			}
@@ -135,7 +135,7 @@ func TestReplyTapNeverHoldsTheClientsStream(t *testing.T) {
 	fc, _, release := blockingCaller()
 	defer release()
 	p, _ := newPackage(t, fc, replyTap())
-	tap := startTap(t, context.Background(), p)
+	tap := startTap(t, clientRequest(), p)
 	const total = 5000
 	done := make(chan struct{})
 	go func() {
@@ -174,7 +174,7 @@ func TestReplyTapDropsAndCountsWhenNoAsyncSlotIsFree(t *testing.T) {
 	for range AsyncQueue {
 		p.async <- struct{}{}
 	}
-	tap := startTap(t, context.Background(), p)
+	tap := startTap(t, clientRequest(), p)
 	for _, ev := range deltas(0, 40) {
 		tap(ev)
 	}
@@ -203,7 +203,7 @@ func TestReplyTapCallsOutliveTheRequestThatStartedThem(t *testing.T) {
 		return protocol.HookResult{Action: protocol.HookContinue}, nil, nil
 	}
 	p, _ := newPackage(t, fc, replyTap())
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(clientRequest())
 	tap := startTap(t, ctx, p)
 	for _, ev := range deltas(0, 3) {
 		tap(ev)
@@ -228,7 +228,7 @@ func TestReplyTapFailureNeverReachesTheStream(t *testing.T) {
 		fc := &fakeCaller{}
 		fc.fail(kind)
 		p, _ := newPackage(t, fc, replyTap())
-		tap := startTap(t, context.Background(), p)
+		tap := startTap(t, clientRequest(), p)
 		for _, ev := range deltas(0, 20) {
 			tap(ev)
 		}
@@ -242,7 +242,7 @@ func TestEveryReplyHookGetsTheEvents(t *testing.T) {
 	one, two := replyTap(), replyTap()
 	one.ID, two.ID = "one", "two"
 	p, _ := newPackage(t, fc, one, two)
-	tap := startTap(t, context.Background(), p)
+	tap := startTap(t, clientRequest(), p)
 	for _, ev := range deltas(0, 5) {
 		tap(ev)
 	}
