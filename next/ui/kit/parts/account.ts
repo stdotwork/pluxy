@@ -154,11 +154,7 @@ export const conditionTall = (c: Condition) =>
   c.group === "needs" || c.group === "waiting" || (c.kind === "serving" && c.resting.length > 0);
 
 export function clock(time: number | Date): string {
-  return new Date(time).toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
+  return new Date(time).toLocaleTimeString(undefined, { timeStyle: "short" });
 }
 
 const startOfDay = (time: number) => {

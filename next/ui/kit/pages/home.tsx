@@ -26,7 +26,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { relativeTime } from "../time";
-import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, useLoad, usePoll } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, usePoll } from "../ui";
 import {
   countsLine,
   groupAccounts,
@@ -323,12 +323,10 @@ function NeedsYou(props: {
 }
 
 function NoAccounts(props: { setup?: Setup }) {
-  const { host, api } = useKit();
-  const methods = useLoad(api.loginMethods);
-  const installed = new Set((methods.data?.extensions ?? []).map((e) => e.extension));
+  const { host } = useKit();
   const reminded = laterPending(host);
   const tools = props.setup?.found.clients.filter((c) => c.installed && c.state !== "unchecked") ?? [];
-  const where = (id: string) => (installed.has(id) ? "#/add-account" : "#/setup");
+  const where = (id: string) => `#/add-account?provider=${encodeURIComponent(id)}`;
   return (
     <div class="home-empty">
       <Empty
@@ -346,7 +344,7 @@ function NoAccounts(props: { setup?: Setup }) {
           </li>
         ))}
         <li>
-          <a class="home-kind" data-more="" href={installed.size > 0 ? "#/add-account" : "#/extensions"}>
+          <a class="home-kind" data-more="" href="#/add-account">
             <span class="home-kind-more" aria-hidden="true">
               <Icon name="plus" />
             </span>
