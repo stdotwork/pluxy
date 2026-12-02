@@ -1014,14 +1014,19 @@ impl Connection {
         else {
             return;
         };
-        match self.keyring.store_key(&account, &key) {
-            Ok(()) => {}
+        let stored = match self.keyring.load_key(&account) {
+            Ok(Some(_)) => Ok(false),
+            Ok(None) => self.keyring.store_key(&account, &key).map(|()| true),
+            Err(refusal) => Err(refusal),
+        };
+        let stored = match stored {
+            Ok(stored) => stored,
             Err(KeyringRefusal::Absent(_)) => return,
             Err(KeyringRefusal::Failed(why)) => {
                 eprintln!("pluxy-app: the kept management key stays in its file: {why}");
                 return;
             }
-        }
+        };
         let next = Settings {
             key: None,
             keyring: true,
@@ -1031,7 +1036,7 @@ impl Connection {
             Ok(()) => self.settings = next,
             Err(e) => {
                 eprintln!("pluxy-app: the kept management key stays in its file: {e}");
-                if !self.settings.keyring {
+                if stored && !self.settings.keyring {
                     let _ = self.keyring.erase_key(&account);
                 }
             }
@@ -4992,6 +4997,32 @@ mod tests {
         assert_eq!(c.key.as_ref().map(ManagementKey::current), Some(key));
         let v = c.view();
         assert!(v.signed_in && v.remembered && v.key_file.is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_older_file_key_never_overwrites_a_newer_keyring_entry() {
+        let older = crate::managed::random_key();
+        let newer = crate::managed::random_key();
+        let account = "remote:https://pluxy.example:8317";
+        let (dir, dirs) = keyring_dirs("newer");
+        Settings {
+            mode: Some(Mode::Remote),
+            url: Some("https://pluxy.example:8317".into()),
+            key: Some(older.clone()),
+            ..Settings::default()
+        }
+        .save(&dirs.settings())
+        .unwrap();
+        let keyring = crate::kept_key::MemoryKeyring::shared();
+        keyring.store_key(account, &newer).unwrap();
+        let c = open_keyring(&dirs, &keyring);
+        assert_eq!(keyring.entry_for(account), Some(newer.clone()));
+        let text = fs::read_to_string(dirs.settings()).unwrap();
+        assert!(!text.contains(&older), "{text}");
+        let saved = Settings::load(&dirs.settings()).unwrap();
+        assert!(saved.keyring && saved.key.is_none(), "{text}");
+        assert_eq!(c.key.as_ref().map(ManagementKey::current), Some(newer));
         fs::remove_dir_all(dir).unwrap();
     }
 

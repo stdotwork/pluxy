@@ -32,7 +32,8 @@ only your user can read, and the connection page and the new-key window name tha
 keyring is there but refuses the key, for example because it is locked, its unlock prompt was closed
 or it denied access, the app keeps nothing and says so. A key an
 earlier version kept in `connection.json` moves into the keyring the next time the app starts where
-there is one. Signing out, or switching to another core, removes the kept key; replacing the key
+there is one; if the keyring already holds a key for that core, that key is newer and the app drops
+the file's. Signing out, or switching to another core, removes the kept key; replacing the key
 replaces it. The native test's build (the `native-test` feature) always keeps the key in the file.
 
 ## Build and test
