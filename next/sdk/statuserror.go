@@ -63,7 +63,7 @@ var accountClosedPhrases = []string{
 var modelRefusedPhrases = []string{
 	"access to this model",
 	"access to the model",
-	"access to model",
+	"access to model ",
 	"access to the requested model",
 	"not allowed to sample from this model",
 	"not allowed to use this model",
