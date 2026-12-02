@@ -84,10 +84,11 @@ address, so one client's wrong keys block all of them.
   72 bytes, a file core cannot write), no lasting key sits in clear in core's config or its `state`
   folder: a config that is copied, shared, synced, backed up or read by an AI agent does not let
   anyone in, and the local key stops working when core stops and works only from this computer. The
-  desktop app's "Keep the key on this device", for a core on another computer, still keeps that
-  core's key in clear in the app's own `connection.json`, readable by your user only. It does not
-  stop a program that runs as you, such as the program of an unverified extension: that program can
-  read the local key, or write a new key in clear into the config. Only an operating system sandbox
+  desktop app's "Keep the key on this device", for a core it does not start, keeps that core's key
+  in the system keyring, or, on a computer with no keyring the app can use, in clear in the app's
+  own `connection.json`, readable by your user only. It does not stop a program that runs as you,
+  such as the program of an unverified extension: that program can read the local key, ask the
+  keyring for the key, or write a new key in clear into the config. Only an operating system sandbox
   would stop it.
 - **Getting a key to type in.** `pluxy init` on a terminal shows the new key once. Otherwise
   `pluxy key rotate-management --show-key` on core's computer makes a new key and shows it once; it
