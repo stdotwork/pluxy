@@ -164,8 +164,19 @@
     align-items: center;
     gap: calc(var(--b-s) * 4);
     min-height: var(--px-size-row-two-line, 48px);
+    position: relative;
     padding: calc(var(--b-s) * 2) calc(var(--b-s) * 3);
-    cursor: pointer;
+  }
+
+  .al-row .al-name::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .al-row :is(.al-pick, .al-act, .al-body a) {
+    position: relative;
+    z-index: 1;
   }
 
   .accounts-page[data-selecting] .al-row {
@@ -237,7 +248,10 @@
   }
 
   .al-name {
+    display: inline-block;
     min-width: 0;
+    min-height: 24px;
+    line-height: 24px;
     overflow: hidden;
     color: var(--px-color-text);
     font-weight: var(--px-font-weight-medium);
@@ -523,6 +537,14 @@
     margin: 0;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
+  }
+
+  .main:has(.accounts-page[data-selecting]) {
+    scroll-padding-bottom: calc(var(--s) * 24);
+  }
+
+  .accounts-page[data-selecting] :is(.al-row, .ac-card) {
+    scroll-margin-bottom: calc(var(--s) * 24);
   }
 
   .accounts-batch {

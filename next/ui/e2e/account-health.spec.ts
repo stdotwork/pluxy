@@ -24,9 +24,7 @@ const health = async (id: string) =>
   (await core.mgmt<{ accounts: Account[] }>("GET", "/accounts")).body.accounts.find((a) => a.id === id)
     ?.health?.state;
 
-const condition = (row: ReturnType<typeof accountRow>) => row.locator(".group-mark").getByRole("img");
-
-test("an account its provider closed waits in Needs you with its reason, and Turn on brings it back", async ({
+test("an account its provider closed shows Closed with its reason, and Turn back on brings it back", async ({
   page,
 }) => {
   await addAccount("shut-out-1");
@@ -46,17 +44,17 @@ test("an account its provider closed waits in Needs you with its reason, and Tur
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Accounts");
-  const needs = page.getByRole("region", { name: "Needs you" });
-  const row = accountRow(needs, "shut-out-1");
-  await expect(condition(row)).toHaveAccessibleName("Closed by provider");
-  await expect(row).toContainText("Local closed this account. Check it with Local, then turn it back on.");
-  await expect(page.getByText(/· 1 needs you ·/)).toBeVisible();
-  const turnOn = row.getByRole("button", { name: "Turn on: shut-out-1", exact: true });
-  await expect(turnOn).toHaveAttribute("data-variant", "quiet");
+  const row = accountRow(page, "shut-out-1");
+  await expect(row).toHaveAttribute("data-status", "closed");
+  await expect(row).toHaveAttribute("data-group", "needs");
+  await expect(row.locator('[data-part="state-chip"]')).toHaveText("Closed");
+  await expect(row).toContainText("Local closed or suspended it.");
+  await expect(page.locator('[data-part="account-facts"]')).toContainText("1 needs you");
+  const turnOn = row.getByRole("button", { name: "Turn back on: shut-out-1", exact: true });
+  await expect(turnOn).toHaveAttribute("data-variant", "secondary");
   await turnOn.click();
-  await expect(
-    condition(accountRow(page.getByRole("region", { name: "Serving" }), "shut-out-1")),
-  ).toHaveAccessibleName("Serving");
+  await expect(accountRow(page, "shut-out-1")).toHaveAttribute("data-status", "serving");
+  await expect(accountRow(page, "shut-out-1")).toHaveAttribute("data-group", "serving");
   expect(await health("shut-out-1")).toBe("ok");
 
   const again = await fetch(`${core.base}/v1/chat/completions`, {
@@ -104,27 +102,26 @@ test("a closed account set in the settings file can be turned on from its row, i
   await signIn(page, core);
   await openAccount(page, "local-1");
   const main = page.getByRole("main");
-  await expect(main).toContainText("Local closed this account.");
-  await expect(main).toContainText("Set in pluxy's settings file.");
+  await expect(main).toContainText("Local closed or suspended it.");
+  await expect(main).toContainText("Set in pluxy's settings file");
   await expect(main.getByRole("button", { name: /^(Turn off|Rename|Edit settings|Remove…)$/ })).toHaveCount(
     0,
   );
-  await main
-    .locator('[data-part="account-opening"]')
-    .getByRole("button", { name: "Turn on", exact: true })
-    .click();
-  await expect(main.locator('[data-part="account-opening"] .account-state-text')).toHaveText("Serving");
+  await expect(main.locator('[data-part="account-opening"]')).toContainText("Closed");
+  await main.getByRole("button", { name: "Turn back on: local-1", exact: true }).click();
+  await expect(main.locator('[data-part="account-opening"]')).toContainText("Serving");
+  await expect(main.locator('[data-part="account-callout"]')).toHaveCount(0);
   expect(enabled).toEqual([{ disabled: false }]);
 
   banned = true;
   await goTo(page, "Accounts");
-  await expect(condition(accountRow(page, "local-1"))).toHaveAccessibleName("Closed by provider");
+  await expect(accountRow(page, "local-1")).toHaveAttribute("data-status", "closed");
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await page.getByRole("checkbox", { name: "Select local-1", exact: true }).check();
   await page.getByRole("toolbar").getByRole("button", { name: "Turn on", exact: true }).click();
   await expect(page.getByRole("toolbar")).toContainText("1 selected");
   await page.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(condition(accountRow(page, "local-1"))).toHaveAccessibleName("Serving");
+  await expect(accountRow(page, "local-1")).toHaveAttribute("data-status", "serving");
   expect(enabled).toEqual([{ disabled: false }, { disabled: false }]);
 });
 
@@ -147,11 +144,13 @@ test("an account whose saved sign-in cannot be read says what to do and offers o
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Accounts");
-  const row = accountRow(page.getByRole("region", { name: "Needs you" }), "lost-1");
-  await expect(condition(row)).toHaveAccessibleName("Cannot be read");
+  const row = accountRow(page, "lost-1");
+  await expect(row).toHaveAttribute("data-status", "unreadable");
+  await expect(row).toHaveAttribute("data-group", "needs");
+  await expect(row.locator('[data-part="state-chip"]')).toHaveText("Can't be read");
   await row.getByRole("link", { name: "See what to do: lost-1" }).click();
   const main = page.getByRole("main");
-  await expect(main).toContainText("pluxy cannot read this account's saved sign-in.");
+  await expect(main).toContainText("pluxy can't read its saved sign-in. Remove it and add it again.");
   await expect(main).toContainText(
     "Remove it and add it again. If you have a copy of its file, put it back and restart pluxy instead.",
   );
@@ -161,7 +160,7 @@ test("an account whose saved sign-in cannot be read says what to do and offers o
   await expect(main.getByRole("button", { name: /^(Turn on|Turn off|Rename|Edit settings)$/ })).toHaveCount(
     0,
   );
-  await expect(main.getByRole("region", { name: "Limits" })).toHaveCount(0);
+  await expect(main.getByRole("region", { name: "Quota" })).toHaveCount(0);
 });
 
 test("All accounts fits a narrow window without scrolling sideways", async ({ page }) => {
@@ -172,6 +171,6 @@ test("All accounts fits a narrow window without scrolling sideways", async ({ pa
   await expect(page.locator('[data-part="account-row"]').first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
   await page.getByRole("link", { name: "local-1", exact: true }).click();
-  await expect(page.getByRole("region", { name: "About" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "How pluxy uses it" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
 });

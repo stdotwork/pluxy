@@ -434,6 +434,12 @@
     width: 100%;
   }
 
+  .account-page[data-stale] .account-hero .provider-mark,
+  .account-page[data-stale] .account-limit-bar,
+  .account-page[data-stale] .account-bar-track {
+    opacity: 0.6;
+  }
+
   .account-hero {
     display: flex;
     align-items: center;

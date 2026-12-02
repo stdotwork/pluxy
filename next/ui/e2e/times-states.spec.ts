@@ -28,18 +28,22 @@ test.beforeEach(async ({ page }) => {
   await goTo(page, "Accounts");
 });
 
-const mark = (page: import("@playwright/test").Page, id: string) =>
-  accountRow(page, id).locator(".group-mark").getByRole("img");
-
 test("a state shows in plain words, and core's own word for it nowhere", async ({ page }) => {
   const states = {
-    "relogin-1": "Needs sign-in",
-    "used-up-1": "Limit used up",
-    "off-1": "Turned off",
-    "fine-1": "Serving",
+    "relogin-1": ["signed_out", "Signed out"],
+    "used-up-1": ["exhausted", "Limit used up"],
+    "off-1": ["off", "Turned off"],
+    "fine-1": ["serving", "Serving"],
   };
-  for (const [id, words] of Object.entries(states)) await expect(mark(page, id)).toHaveAccessibleName(words);
-  await expect(accountRow(page, "relogin-1")).toHaveAttribute("data-condition", "needs_login");
+  for (const [id, [status, words]] of Object.entries(states)) {
+    const row = accountRow(page, id);
+    await expect(row).toHaveAttribute("data-status", status ?? "");
+    await expect(row).toContainText(words ?? "");
+  }
+  for (const id of ["relogin-1", "used-up-1", "off-1"])
+    await expect(accountRow(page, id).locator('[data-part="state-chip"]')).toHaveText(
+      states[id as keyof typeof states][1] ?? "",
+    );
   await expect(page.getByRole("main")).not.toContainText(/reauth_required|needs_login/);
 });
 
@@ -47,7 +51,8 @@ test("a time reads by its distance, keeps the exact time as its title and stays 
   page,
 }) => {
   await accountRow(page, "relogin-1").getByRole("link", { name: "relogin-1", exact: true }).click();
-  const added = page.getByRole("region", { name: "About" }).locator('time[datetime="2026-11-24T15:24:30Z"]');
+  await page.locator('[data-part="account-more"] summary').click();
+  const added = page.locator('[data-part="account-more"] time[datetime="2026-11-24T15:24:30Z"]');
   await expect(added).toHaveText("5m ago");
   await expect(added).toHaveAttribute("title", /\d{4}.*\d:24:30/);
   await added.evaluate((el) => {
@@ -61,18 +66,18 @@ test("a time reads by its distance, keeps the exact time as its title and stays 
 test("an account that gets no requests says why on its page, with the control that fixes it", async ({
   page,
 }) => {
-  const opening = page.locator('[data-part="account-opening"]');
+  const callout = page.locator('[data-part="account-callout"]');
   await accountRow(page, "relogin-1").getByRole("link", { name: "relogin-1", exact: true }).click();
-  await expect(opening).toContainText("Alpha no longer accepts its sign-in.");
+  await expect(callout).toContainText("Alpha ended its sign-in.");
   await expect(page.getByRole("region", { name: "Sign in again", exact: true })).toHaveCount(0);
-  await opening.getByRole("link", { name: "Sign in again", exact: true }).click();
+  await callout.getByRole("link", { name: "Sign in again: relogin-1", exact: true }).click();
   await expect(page.getByRole("region", { name: "Sign in again", exact: true })).toBeVisible();
 
   await page.goto(`${core.base}/panel/#/accounts/used-up-1`);
-  await expect(opening).toContainText(/Its limit is used up\. Back at \d\d:\d\d, in 2h 5m\./);
+  await expect(callout).toContainText(/Its limit is used up\. Back at \d{1,2}:\d\d(?:\s?[AP]M)?, in 2h 5m\./);
   await expect(page.getByRole("region", { name: "Sign in again", exact: true })).toHaveCount(0);
 
   await page.goto(`${core.base}/panel/#/accounts/off-1`);
-  await expect(opening).toContainText("You turned it off.");
-  await expect(opening.getByRole("button", { name: "Turn on", exact: true })).toBeVisible();
+  await expect(callout).toContainText("You turned it off.");
+  await expect(callout.getByRole("button", { name: "Turn on: off-1", exact: true })).toBeVisible();
 });

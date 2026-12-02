@@ -614,7 +614,7 @@ test("an account that cannot take requests is a segment but not in the pooled li
 test("a second pool of API keys is shown kept aside from the subscriptions", async () => {
   const { m } = await mount({
     picks: [CLAUDE_RUNS],
-    accounts: [WORK, KEY],
+    accounts: [{ ...WORK, kind: "oauth" }, KEY],
     pools: [
       { provider: "pluxy/claude", kind: "oauth", accounts: [WORK.id] },
       { provider: "pluxy/claude", kind: "api_key", accounts: [KEY.id] },
@@ -625,7 +625,10 @@ test("a second pool of API keys is shown kept aside from the subscriptions", asy
   const claude = must(rows(m.root, "setup-provider")[0]);
   expect(withPart(claude, "setup-pool")).toHaveLength(2);
   expect(claude.textContent).toContain("API key, paid per use");
-  expect(claude.textContent).toContain("Kept aside: Claude requests use your subscriptions, never this key.");
+  expect(claude.textContent).toContain("1 account · 1 kept aside");
+  expect(claude.textContent).toContain(
+    "Kept aside: Claude requests use your subscriptions. A fallback you build in Routing can use it.",
+  );
   expect(withPart(claude, "setup-pooled")).toHaveLength(0);
 });
 

@@ -28,16 +28,36 @@ test.describe("a new install", () => {
     const kinds = page.getByRole("list", { name: "pluxy has no accounts yet." });
     await expect(kinds.getByRole("link", { name: "More", exact: true })).toHaveAttribute(
       "href",
-      "#/extensions",
+      "#/add-account",
     );
-    for (const kind of ["Claude", "ChatGPT (Codex)", "Gemini"])
-      await expect(kinds.getByRole("link", { name: kind, exact: true })).toHaveAttribute("href", "#/setup");
+    for (const [kind, id] of [
+      ["Claude", "pluxy%2Fclaude"],
+      ["ChatGPT (Codex)", "pluxy%2Fcodex"],
+      ["Gemini", "pluxy%2Fgemini"],
+    ])
+      await expect(kinds.getByRole("link", { name: kind, exact: true })).toHaveAttribute(
+        "href",
+        `#/add-account?provider=${id}`,
+      );
     await expect(quota(page)).toHaveCount(0);
     await expect(week(page)).toHaveCount(0);
     await expect(views(page)).toHaveCount(0);
     await expect(page.locator('[data-part="home-status"]')).toHaveCount(0);
     await expect(page.getByText("Address for tools")).toHaveCount(0);
     await expect(page.getByText("0 requests")).toHaveCount(0);
+  });
+
+  test("a service on Home opens Add an account on that AI service, installing it first when it is missing", async ({
+    page,
+  }) => {
+    await openPanel(page, core, "/panel/#/status");
+    await signIn(page, core);
+    const kinds = page.getByRole("list", { name: "pluxy has no accounts yet." });
+    await kinds.getByRole("link", { name: "Claude", exact: true }).click();
+    await expect(page).toHaveURL(/#\/add-account\?provider=pluxy%2Fclaude$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Add an account" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Install Claude?" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Install and continue", exact: true })).toBeVisible();
   });
 
   test("names the coding tools core found, when it found some", async ({ page }) => {

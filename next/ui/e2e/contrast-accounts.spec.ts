@@ -7,54 +7,6 @@ const core = useCore();
 const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const AA = 4.5;
-const GRAPHIC = 3;
-
-async function measureStateBar(page: Page) {
-  return page.locator(".accounts-state-bar").evaluate((bar) => {
-    const ctx = document.createElement("canvas").getContext("2d");
-    if (!ctx) throw new Error("no 2d context");
-    const rgb = (c: string) => {
-      ctx.clearRect(0, 0, 1, 1);
-      ctx.fillStyle = "#000";
-      ctx.fillStyle = c;
-      ctx.fillRect(0, 0, 1, 1);
-      return [...ctx.getImageData(0, 0, 1, 1).data];
-    };
-    const lum = ([r = 0, g = 0, b = 0]: number[]) => {
-      const lin = (v: number) => {
-        const s = v / 255;
-        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-      };
-      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-    };
-    const ratio = (a: number[], b: number[]) => {
-      const [hi = 0, lo = 0] = [lum(a), lum(b)].sort((x, y) => y - x);
-      return (hi + 0.05) / (lo + 0.05);
-    };
-    const over = (top: number[], below: number[]) => {
-      const a = (top[3] ?? 255) / 255;
-      return [0, 1, 2].map((i) => (top[i] ?? 0) * a + (below[i] ?? 0) * (1 - a)).concat(255);
-    };
-    const layers: number[][] = [];
-    for (let e: Element | null = bar; e; e = e.parentElement) {
-      const c = rgb(getComputedStyle(e).backgroundColor);
-      if ((c[3] ?? 0) > 0) layers.push(c);
-    }
-    let ground = [255, 255, 255, 255];
-    for (const l of layers.reverse()) ground = over(l, ground);
-    return [...bar.querySelectorAll<HTMLElement>("[data-group]")].map((seg) => {
-      const style = getComputedStyle(seg);
-      const fill = rgb(style.backgroundColor);
-      const borderWidth = Number.parseFloat(style.borderTopWidth);
-      const paint = (fill[3] ?? 0) > 0 ? over(fill, ground) : over(rgb(style.borderTopColor), ground);
-      return {
-        group: seg.dataset.group ?? "",
-        ratio: ratio(paint, ground),
-        kind: (fill[3] ?? 0) > 0 ? "solid" : borderWidth > 0 ? "ring" : "empty",
-      };
-    });
-  });
-}
 
 const SAMPLE_ACCOUNTS = [
   {
@@ -122,7 +74,9 @@ for (const theme of THEMES) {
   for (const appearance of APPEARANCES) {
     const name = `${theme || "pluxy/default"} in ${appearance}`;
 
-    test(`stale Accounts text stays at 4.5:1 while bars and marks fade to 0.6: ${name}`, async ({ page }) => {
+    test(`stale Accounts text stays at 4.5:1 while status dots and marks fade to 0.6: ${name}`, async ({
+      page,
+    }) => {
       let failAccounts = false;
       await page.route("**/v0/management/accounts", async (route) => {
         if (route.request().method() !== "GET") return route.continue();
@@ -152,34 +106,33 @@ for (const theme of THEMES) {
       });
 
       await openAccounts(page, theme, appearance);
-      await expect(page.locator(".accounts-page")).toBeVisible();
+      const turnOn = page.getByRole("button", { name: "Turn on: Local paused" });
+      await expect(turnOn).toBeVisible();
 
       failAccounts = true;
-      await page.getByRole("button", { name: "Turn on: Local paused" }).click();
+      await turnOn.click();
       await expect(page.locator(".accounts-page[data-stale]")).toBeVisible();
-
-      await page
-        .getByRole("group", { name: "Filter by provider" })
-        .getByRole("button", { name: /Alpha/ })
-        .click();
-      await expect(page.locator('[data-part="pool-card"]')).toBeVisible();
 
       const textParts = page.locator(
         [
-          ".accounts-counts",
-          ".accounts-group-head",
-          ".accounts-group-count",
-          ".account-name",
-          ".account-word",
-          ".account-week",
-          ".pool-name",
-          ".pool-window",
-          ".pool-foot",
+          ".accounts-facts",
+          ".accounts-section-name",
+          ".accounts-section-sum",
+          ".accounts-pool-title",
+          ".accounts-pool-hint",
+          ".al-name",
+          ".al-sentence",
+          ".al-plain",
+          ".al-window-label",
+          ".al-window-left",
+          ".al-head-windows span",
+          ".stale-notice",
+          '[data-part="state-chip"]',
         ].join(", "),
       );
       const measured = await measureContrast(textParts);
       const texts = await textParts.allTextContents();
-      expect(measured.length).toBeGreaterThanOrEqual(10);
+      expect(measured.length).toBeGreaterThanOrEqual(15);
       const low = measured
         .map((m, i) => ({ text: texts[i]?.trim().slice(0, 30), ...m }))
         .filter((m) => m.ratio < AA)
@@ -187,59 +140,15 @@ for (const theme of THEMES) {
       expect(low).toEqual([]);
 
       const faded = await page
-        .locator(
-          ".accounts-state-bar, .accounts-fade .pool-bar, .accounts-fade .account-mark, .accounts-fade .pool-head .provider-mark",
-        )
+        .locator(".al-dot, .al-window, .accounts-section-head .provider-mark")
         .evaluateAll((els) => els.map((el) => Number.parseFloat(getComputedStyle(el).opacity)));
-      expect(faded.length).toBeGreaterThanOrEqual(4);
+      expect(faded.length).toBeGreaterThanOrEqual(6);
       for (const opacity of faded) expect(opacity).toBeCloseTo(0.6, 2);
     });
 
-    test(`summary state bar segments clear 3:1 and distinguish unchecked from turned off: ${name}`, async ({
+    test(`rows that need you or wait stay at 4.5:1 in both List and Cards views: ${name}`, async ({
       page,
     }) => {
-      let failStatus = false;
-      await page.route("**/v0/management/accounts", async (route) => {
-        if (route.request().method() !== "GET") return route.continue();
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ accounts: SAMPLE_ACCOUNTS }),
-        });
-      });
-      await page.route("**/v0/management/status", async (route) => {
-        if (!failStatus) return route.continue();
-        return route.fulfill({
-          status: 502,
-          contentType: "application/json",
-          body: JSON.stringify({ error: { code: "bad_gateway", message: "status down" } }),
-        });
-      });
-
-      await openAccounts(page, theme, appearance);
-      await expect(page.locator(".accounts-state-bar")).toBeVisible();
-      const normal = await measureStateBar(page);
-      expect(normal.map((s) => s.group).sort()).toEqual(["needs", "off", "serving", "waiting"]);
-      const lowNormal = normal
-        .filter((s) => s.ratio < GRAPHIC || s.kind === "empty")
-        .map((s) => `${s.group} (${s.kind}): ${s.ratio.toFixed(2)}:1`);
-      expect(lowNormal).toEqual([]);
-
-      failStatus = true;
-      await page.reload();
-      await expect(page.locator('.accounts-state-bar [data-group="unchecked"]')).toBeVisible();
-      const unread = await measureStateBar(page);
-      expect(unread.map((s) => s.group).sort()).toEqual(["needs", "off", "unchecked"]);
-      const lowUnread = unread
-        .filter((s) => s.ratio < GRAPHIC || s.kind === "empty")
-        .map((s) => `${s.group} (${s.kind}): ${s.ratio.toFixed(2)}:1`);
-      expect(lowUnread).toEqual([]);
-      const offSeg = unread.find((s) => s.group === "off");
-      const uncheckedSeg = unread.find((s) => s.group === "unchecked");
-      expect(uncheckedSeg?.kind).not.toBe(offSeg?.kind);
-    });
-
-    test(`Needs you rows stay at 4.5:1 in both List and Cards views: ${name}`, async ({ page }) => {
       await page.route("**/v0/management/accounts", async (route) => {
         if (route.request().method() !== "GET") return route.continue();
         return route.fulfill({
@@ -257,25 +166,26 @@ for (const theme of THEMES) {
       });
 
       await openAccounts(page, theme, appearance);
-      const selector = [
-        '.accounts-group[data-group="needs"] .accounts-group-head',
-        '.accounts-group[data-group="needs"] .accounts-group-count',
-        '.accounts-group[data-group="needs"] .account-name',
-        '.accounts-group[data-group="needs"] .account-word',
-        '.accounts-group[data-group="needs"] .account-reason',
-        '.accounts-group[data-group="needs"] .account-week',
-      ].join(", ");
-      const viewSwitch = page.getByRole("group", { name: "Account view" });
+      const selector = ["needs", "waiting"]
+        .map(
+          (group) =>
+            `[data-group="${group}"] :is(.al-name, .ac-card-name, [data-part="state-chip"], .al-sentence, [data-part="account-fix"] .b-button-text)`,
+        )
+        .join(", ");
+      const viewSwitch = page.getByRole("group", { name: "Show accounts as" });
 
       for (const mode of ["list", "cards"] as const) {
         await viewSwitch
-          .getByRole("button", { name: mode === "list" ? "List" : "Cards", exact: true })
-          .click();
+          .getByRole("radio", { name: mode === "list" ? "List" : "Cards", exact: true })
+          .check();
         await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", mode);
+        await expect(
+          page.locator(mode === "list" ? '[data-part="account-row"]' : '[data-part="account-card"]'),
+        ).toHaveCount(SAMPLE_ACCOUNTS.length);
         const parts = page.locator(selector);
         const measured = await measureContrast(parts);
         const texts = await parts.allTextContents();
-        expect(measured.length).toBeGreaterThanOrEqual(6);
+        expect(measured.length).toBeGreaterThanOrEqual(8);
         const low = measured
           .map((m, i) => ({ text: texts[i]?.trim().slice(0, 30), ...m }))
           .filter((m) => m.ratio < AA)

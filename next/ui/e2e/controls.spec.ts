@@ -30,7 +30,7 @@ function heights(page: Page) {
   return page.evaluate(() =>
     [
       ...document.querySelectorAll<HTMLElement>(
-        '.btn:not([data-size]), input[type="search"], input[type="text"], select',
+        '.btn:not([data-size]), .b-button[data-size="small"], .b-button[data-variant="primary"], input[type="search"], input[type="text"], select',
       ),
     ]
       .filter((el) => el.getBoundingClientRect().height > 0)
@@ -50,7 +50,7 @@ for (const [theme, control, main] of [
     await openAccounts(page);
     const list = await heights(page);
     await page.getByRole("link", { name: "controls-a", exact: true }).click();
-    await page.getByText("Settings, models and a test request", { exact: true }).click();
+    await page.locator('[data-part="account-more"] summary').click();
     await expect(page.getByRole("button", { name: "Send a test request", exact: true })).toBeVisible();
     const all = [...list, ...(await heights(page))];
     expect(all.filter((c) => !c.main).length).toBeGreaterThan(5);

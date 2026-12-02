@@ -214,12 +214,12 @@ export function accountRow(scope: Page | Locator, id: string) {
   const page = "frames" in scope ? scope : scope.page();
   return scope
     .locator('[data-part="account-row"]')
-    .filter({ has: page.locator(`a.account-name[href="#/accounts/${encodeURIComponent(id)}"]`) });
+    .filter({ has: page.locator(`a.al-name[href="#/accounts/${encodeURIComponent(id)}"]`) });
 }
 
 export async function openAccount(page: Page, id: string) {
   await goTo(page, "Accounts");
-  await accountRow(page, id).locator("a.account-name").click();
+  await accountRow(page, id).locator("a.al-name").click();
   await expect(page).toHaveURL(new RegExp(`#/accounts/${encodeURIComponent(id)}$`));
   await expect(page.locator('[data-part="account-page"]')).toBeVisible();
 }

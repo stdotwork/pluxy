@@ -123,8 +123,11 @@
   }
 
   .b-button-spinner {
-    width: 12px;
-    height: 12px;
+    position: absolute;
+    inset-block-start: calc(50% - 4.5px);
+    inset-inline-end: 3px;
+    width: 9px;
+    height: 9px;
     border: 1.5px solid currentColor;
     border-right-color: transparent;
     border-radius: 50%;

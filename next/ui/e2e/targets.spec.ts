@@ -115,8 +115,8 @@ for (const name of PAGES) {
     if (name === "Accounts") {
       await expect(accountRow(page, "target-a")).toBeVisible();
       await expectLargeEnough(page);
-      await accountRow(page, "target-a").locator("a.account-name").click();
-      await page.getByText("Settings, models and a test request", { exact: true }).click();
+      await accountRow(page, "target-a").locator("a.al-name").click();
+      await page.locator('[data-part="account-more"] summary').click();
       await expect(page.getByRole("button", { name: "Send a test request", exact: true })).toBeVisible();
     }
     await expectLargeEnough(page);
