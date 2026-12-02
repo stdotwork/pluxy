@@ -7,11 +7,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -322,6 +322,10 @@ func TestFolderInstallNeedsConsentThroughTheAPI(t *testing.T) {
 		!strings.Contains(gate.Gate.Notice, "pluxy's local key") || !strings.Contains(gate.Gate.Notice, "every account's sign-in") {
 		t.Errorf("gate reply = %+v", gate)
 	}
+	if g := gate.Gate; g.ID != "acme/themes" || g.Version != "1.0.0" || g.Title != "Acme themes" || g.Summary != "One theme." ||
+		!slices.Equal(g.Kinds, []string{"theme"}) || g.Permissions == nil || len(g.Permissions) != 0 || g.Source.Path != folder {
+		t.Errorf("gate = %+v, want what the folder's manifest says", g)
+	}
 	if got := h.packages(t); len(got) != 0 {
 		t.Fatalf("a refused install left %+v", got)
 	}
@@ -343,44 +347,46 @@ func TestFolderInstallNeedsConsentThroughTheAPI(t *testing.T) {
 	}
 }
 
-type countingBody struct{ reads int }
-
-func (b *countingBody) Read([]byte) (int, error) {
-	b.reads++
-	return 0, io.EOF
-}
-
-func TestUploadNeedsConsentBeforeTheBodyIsRead(t *testing.T) {
+func TestUploadNeedsConsentAndShowsWhatItHolds(t *testing.T) {
 	h := startTrustCore(t, Options{})
+	archive := themeArchive(t)
 
-	body := &countingBody{}
-	req := httptest.NewRequest(http.MethodPost, management.Prefix+"/packages/upload", body)
-	req.RemoteAddr = trustPeer
-	req.Header.Set("Authorization", "Bearer mgmt-key")
-	rec := httptest.NewRecorder()
-	h.h.ServeHTTP(rec, req)
+	rec := h.call(t, http.MethodPost, "/packages/upload", archive)
 	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "unverified" {
 		t.Fatalf("an upload with no consent: %d %s, want the 409 gate", rec.Code, rec.Body)
 	}
 	var gate management.GateReply
 	decodeReply(t, rec, &gate)
-	if !strings.Contains(gate.Gate.Notice, "pluxy's local key") || !strings.Contains(gate.Gate.Notice, "every account's sign-in") {
-		t.Errorf("gate notice = %q", gate.Gate.Notice)
+	g := gate.Gate
+	if !strings.Contains(g.Notice, "pluxy's local key") || !strings.Contains(g.Notice, "every account's sign-in") {
+		t.Errorf("gate notice = %q", g.Notice)
 	}
-	if body.reads != 0 {
-		t.Errorf("the body was read %d times before the user consented", body.reads)
+	if g.ID != "acme/themes" || g.Version != "1.0.0" || g.Title != "Acme themes" || g.Summary != "One theme." ||
+		!slices.Equal(g.Kinds, []string{"theme"}) || g.Permissions == nil || len(g.Permissions) != 0 ||
+		g.SHA256 != sha256Of(archive) || g.Size != int64(len(archive)) || g.Source.Kind != "file" || g.Tier != "unverified" {
+		t.Errorf("gate = %+v, want what the file's manifest says and the file's digest and size", g)
 	}
 	if left, err := os.ReadDir(filepath.Join(h.pkgDir, ".staging")); err == nil && len(left) != 0 {
 		t.Errorf("a refused upload staged %v", left)
 	}
-	if rec := h.call(t, http.MethodPost, "/packages/upload?allow_unverified=false", themeArchive(t)); rec.Code != http.StatusConflict {
+	if rec := h.call(t, http.MethodPost, "/packages/upload?allow_unverified=false", archive); rec.Code != http.StatusConflict {
 		t.Errorf("allow_unverified=false: %d %s, want 409", rec.Code, rec.Body)
 	}
 	if got := h.packages(t); len(got) != 0 {
 		t.Fatalf("a refused upload left %+v", got)
 	}
 
-	rec = h.call(t, http.MethodPost, "/packages/upload?allow_unverified=true", themeArchive(t))
+	rec = h.call(t, http.MethodPost, "/packages/upload", []byte("not a package file"))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("an upload that is not a package, with no consent: %d %s, want the 409 gate", rec.Code, rec.Body)
+	}
+	gate = management.GateReply{}
+	decodeReply(t, rec, &gate)
+	if gate.Gate.ID != "" || gate.Gate.Title != "" || gate.Gate.Permissions == nil || gate.Gate.SHA256 != sha256Of([]byte("not a package file")) {
+		t.Errorf("gate of an unreadable file = %+v, want only the file's digest", gate.Gate)
+	}
+
+	rec = h.call(t, http.MethodPost, "/packages/upload?allow_unverified=true", archive)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("an upload with consent: %d %s", rec.Code, rec.Body)
 	}
