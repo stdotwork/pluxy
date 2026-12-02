@@ -432,6 +432,9 @@ func unpack(path, dir string) error {
 		if name == "." && h.Typeflag == tar.TypeDir {
 			continue
 		}
+		if name != host.ManifestFile && strings.EqualFold(name, host.ManifestFile) {
+			return fmt.Errorf("%w: the archive entry %q differs from %s only in case; name it %s", ErrRefused, h.Name, host.ManifestFile, host.ManifestFile)
+		}
 		switch h.Typeflag {
 		case tar.TypeDir:
 			if err := root.MkdirAll(local, 0o755); err != nil {

@@ -205,14 +205,14 @@ func (ix *Index) validate() error {
 			return fmt.Errorf("package %s: title and summary must be one line of at most %d and %d characters", id, maxTitle, maxSummary)
 		}
 		if p.Kind != "" && !kindPattern.MatchString(p.Kind) {
-			return fmt.Errorf("package %s: kind %q is not a lower-case word", id, p.Kind)
+			return fmt.Errorf("package %s: kind %q is not a lower-case identifier (a letter, then up to 31 of a-z, 0-9, - and _)", id, p.Kind)
 		}
 		if p.Tier != "" && !wordPattern.MatchString(p.Tier) {
 			return fmt.Errorf("package %s: tier %q is not a lower-case word", id, p.Tier)
 		}
 		for _, k := range p.Kinds {
 			if !kindPattern.MatchString(k) {
-				return fmt.Errorf("package %s: kinds holds %q, which is not a lower-case word", id, k)
+				return fmt.Errorf("package %s: kinds holds %q, which is not a lower-case identifier (a letter, then up to 31 of a-z, 0-9, - and _)", id, k)
 			}
 		}
 		for name, words := range map[string][]string{"suggest": p.Suggest, "categories": p.Categories} {

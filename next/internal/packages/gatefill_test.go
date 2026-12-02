@@ -192,6 +192,25 @@ func TestGateAndUnpackerNameArchiveEntriesTheSameWay(t *testing.T) {
 	}
 }
 
+func TestAManifestSpelledInOtherLettersIsRefused(t *testing.T) {
+	for _, alias := range []string{"PLUXY-EXTENSION.JSON", "Pluxy-Extension.json", "./pluxy-extension.JSON"} {
+		arc := archive(t, []entry{{name: alias, body: askingManifest()}, {name: "bin/ext", body: "#!/bin/sh\n"}})
+		in, root := installer(t, "")
+		_, err := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc)})
+		if g := gateOf(t, err); g.ID != "" || len(g.Permissions) != 0 {
+			t.Errorf("%q: gate = %+v, want no facts", alias, g)
+		}
+		s, err := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc), AllowUnverified: true})
+		if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "only in case") {
+			t.Errorf("%q: install = %v, want it refused for the case alias", alias, err)
+		}
+		if s != nil {
+			s.Discard()
+		}
+		nothingInstalled(t, root)
+	}
+}
+
 func TestArchiveEntryNames(t *testing.T) {
 	cases := map[string]string{
 		"pluxy-extension.json": "pluxy-extension.json", "./pluxy-extension.json": "pluxy-extension.json", "././pluxy-extension.json": "pluxy-extension.json",
