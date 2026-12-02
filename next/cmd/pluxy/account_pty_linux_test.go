@@ -428,7 +428,7 @@ func ptyChild(t *testing.T, scenario string) {
 		}
 	}
 	var noEchoCalls atomic.Int32
-	setNoEcho = func(f *os.File) func() {
+	setNoEcho = func(f *os.File) (func() error, error) {
 		noEchoCalls.Add(1)
 		return terminalNoEcho(f)
 	}

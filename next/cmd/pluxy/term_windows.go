@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"syscall"
 )
@@ -26,14 +27,22 @@ func isTerminalFile(f *os.File) bool {
 	return syscall.GetConsoleMode(syscall.Handle(f.Fd()), &mode) == nil
 }
 
-func terminalNoEcho(f *os.File) func() {
+func terminalNoEcho(f *os.File) (func() error, error) {
 	h := syscall.Handle(f.Fd())
 	var old uint32
-	if err := syscall.GetConsoleMode(h, &old); err != nil || old&enableEchoInput == 0 {
-		return nil
+	if err := syscall.GetConsoleMode(h, &old); err != nil {
+		return nil, fmt.Errorf("reading the console's mode: %w", err)
+	}
+	if old&enableEchoInput == 0 {
+		return func() error { return nil }, nil
 	}
 	if err := setConsoleMode(h, old&^enableEchoInput); err != nil {
-		return nil
+		return nil, fmt.Errorf("turning off the console's echo: %w", err)
 	}
-	return func() { _ = setConsoleMode(h, old) }
+	return func() error {
+		if err := setConsoleMode(h, old); err != nil {
+			return fmt.Errorf("restoring the console's mode: %w", err)
+		}
+		return nil
+	}, nil
 }

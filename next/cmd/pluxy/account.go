@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -203,7 +204,7 @@ func runAccountAdd(x *invocation) error {
 	if !cred.ValidID(id) {
 		return usageError{fmt.Sprintf("account ID %q is not valid: use 1 to 128 letters, digits, dots, underscores or hyphens, starting with a letter or digit and not ending with a dot (--id)", id)}
 	}
-	lines := newLineReader(x.stdin, x.terminal())
+	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
 	defer lines.close()
 	in := signInInputs{vals: maps.Clone(x.opts.input.values)}
 	input, ended, err := x.startInputs(method.Inputs, in, lines)
@@ -249,7 +250,7 @@ func runAccountLogin(x *invocation) error {
 	if err != nil {
 		return err
 	}
-	lines := newLineReader(x.stdin, x.terminal())
+	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
 	defer lines.close()
 	in := signInInputs{vals: maps.Clone(x.opts.input.values), kept: settingsKeys(accounts.Accounts[i].Settings)}
 	input, ended, err := x.startInputs(method.Inputs, in, lines)
@@ -322,8 +323,8 @@ func (x *invocation) followLogin(l management.Login, body []byte, in signInInput
 			prompt.repeated = repeated
 			if ended {
 				lines.show()
-			} else {
-				lines.field(prompt.next())
+			} else if err := lines.field(prompt.next()); err != nil {
+				return x.cancelLogin(l.ID, err)
 			}
 			lines.dropTyped()
 			if !(repeated && ended) {
@@ -339,8 +340,8 @@ func (x *invocation) followLogin(l management.Login, body []byte, in signInInput
 		}
 		if ended {
 			lines.show()
-		} else {
-			lines.field(field)
+		} else if err := lines.field(field); err != nil {
+			return x.cancelLogin(l.ID, err)
 		}
 		if prompt != nil && field == nil {
 			answer := prompt
@@ -784,7 +785,9 @@ func (x *invocation) startInputs(fields []protocol.LoginInput, in signInInputs, 
 			}
 			return nil, false, missingInputs(fields, in, f, read)
 		}
-		lines.field(&f)
+		if err := lines.field(&f); err != nil {
+			return nil, false, err
+		}
 		if x.prompts() {
 			x.eprintf("%s: ", x.errCell(fieldName(f)))
 		}
@@ -896,7 +899,8 @@ type lineReader struct {
 	done     chan struct{}
 	started  sync.Once
 	closed   sync.Once
-	restore  func()
+	restore  func() error
+	stderr   io.Writer
 	finished chan struct{}
 }
 
@@ -908,8 +912,8 @@ type lineRead struct {
 
 const typedAhead = 16
 
-func newLineReader(r io.Reader, term *os.File) *lineReader {
-	return &lineReader{src: bufio.NewReaderSize(r, 64<<10), term: term,
+func newLineReader(r io.Reader, term *os.File, stderr io.Writer) *lineReader {
+	return &lineReader{src: bufio.NewReaderSize(r, 64<<10), term: term, stderr: stderr,
 		lines: make(chan lineRead, typedAhead), done: make(chan struct{}), finished: make(chan struct{})}
 }
 
@@ -951,22 +955,41 @@ func readBoundedLine(src *bufio.Reader) (string, bool, error) {
 
 var setNoEcho = terminalNoEcho
 
-func (l *lineReader) field(f *protocol.LoginInput) {
+func (l *lineReader) field(f *protocol.LoginInput) error {
 	if f == nil || !hiddenField(*f) {
 		l.show()
-		return
+		return nil
 	}
+	return l.hide(fieldName(*f), inputHint(*f))
+}
+
+func (l *lineReader) hide(name, hint string) error {
 	if l.restore == nil && l.term != nil {
-		l.restore = setNoEcho(l.term)
+		restore, err := setNoEcho(l.term)
+		if err != nil {
+			return usageError{fmt.Sprintf("could not hide what you type (%v), so pluxy will not read %s from the terminal: %s", err, name, hint)}
+		}
+		l.restore = restore
 	}
+	return nil
 }
 
 func (l *lineReader) show() {
-	if l.restore != nil {
-		restore := l.restore
-		l.restore = nil
-		restore()
+	if l.restore == nil {
+		return
 	}
+	restore := l.restore
+	l.restore = nil
+	if err := restore(); err != nil && l.stderr != nil {
+		fmt.Fprintf(l.stderr, "pluxy: echo may still be off on this terminal (%v): %s\n", err, echoBackHint())
+	}
+}
+
+func echoBackHint() string {
+	if runtime.GOOS == "windows" {
+		return "close this console window to get it back"
+	}
+	return "run stty echo to get it back, or close this terminal"
 }
 
 func (l *lineReader) hidden() bool { return l.restore != nil }
