@@ -41,7 +41,7 @@ Without `-config` (or `--config`), every `pluxy` command uses the first of these
   is still in clear (core has not loaded the file since), and otherwise core's local key,
   `state/local-management-key` beside the config, which core writes at each start
   ([management-api.md](management-api.md#where-the-key-is-kept)). The local key is sent only to a
-  loopback address or `localhost`, from `--url`, `PLUXY_URL` or the config's `listen`, and read
+  loopback address, `localhost` or an IP address of this computer, from `--url`, `PLUXY_URL` or the config's `listen`, and read
   only from a private regular file ([cli.md](cli.md)). `--verbose` prints where each came from.
 - A key from `--key` or `PLUXY_MANAGEMENT_KEY` is not sent to an address that only the current
   folder's `config.json` names, unless that file is set up with the same key (its clear key, or a hash
