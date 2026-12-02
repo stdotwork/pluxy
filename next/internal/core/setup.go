@@ -54,6 +54,7 @@ var setupPickOrder = []string{
 	"pluxy/opencode",
 	"pluxy/pi-setup",
 	"pluxy/omp-setup",
+	"pluxy/cache-keeper",
 }
 
 type setupStateFile struct {
