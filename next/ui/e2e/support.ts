@@ -238,6 +238,20 @@ export function accountRow(scope: Page | Locator, id: string) {
     .filter({ has: page.locator(`a.al-name[href="#/accounts/${encodeURIComponent(id)}"]`) });
 }
 
+export function extensionRow(scope: Page | Locator, id: string) {
+  const page = "frames" in scope ? scope : scope.page();
+  return scope.getByRole("listitem").filter({ has: page.locator(`a[href="#/extensions/${id}"]`) });
+}
+
+export const openDetails = (page: Page) => page.locator('[data-part="ext-more"] summary').click();
+
+export const extensionState = (row: Locator) => row.locator('[data-part="state-chip"]');
+
+export async function packageById<T extends { id: string }>(core: Core, id: string): Promise<T | undefined> {
+  const r = await core.mgmt<{ packages: T[] }>("GET", "/packages");
+  return r.body.packages.find((p) => p.id === id);
+}
+
 export async function openAccount(page: Page, id: string) {
   await goTo(page, "Accounts");
   await accountRow(page, id).locator("a.al-name").click();
