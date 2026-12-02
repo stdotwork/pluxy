@@ -1,11 +1,23 @@
 package packages
 
 import (
+	"archive/tar"
 	"cmp"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"slices"
+
+	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/internal/host"
 )
+
+const maxGateManifest = 1 << 20
 
 const UnverifiedNotice = "No key pluxy trusts has marked this package as verified. If it runs a program, that program runs on this computer as you: " +
 	"it can read your files, including every account's sign-in and pluxy's local key, which lets it manage pluxy as you do, and it sees the requests pluxy sends it. " +
@@ -73,4 +85,85 @@ func missingPermissions(asked, listed []string) []string {
 		}
 	}
 	return out
+}
+
+func manifestDigest(manifest []byte) string {
+	sum := sha256.Sum256(manifest)
+	return hex.EncodeToString(sum[:])
+}
+
+func (g *Gate) describe(manifest []byte) {
+	m, err := host.ParseManifest(manifest, "")
+	if err != nil {
+		return
+	}
+	g.ID, g.Version, g.Title, g.Summary, g.Kinds = m.ID, m.Version, m.Title, m.Summary, m.Kinds()
+	g.Permissions = append([]string{}, m.AllPermissions()...)
+}
+
+func readFolderManifest(dir string) []byte {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	if fi, err := root.Lstat(host.ManifestFile); err != nil || !fi.Mode().IsRegular() {
+		return nil
+	}
+	f, err := root.Open(host.ManifestFile)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	b, err := bounded.ReadAll(f, maxGateManifest)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}
+
+func readArchiveManifest(ctx context.Context, path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, ctx.Err()
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(ctxReader{ctx, f})
+	if err != nil {
+		return nil, ctx.Err()
+	}
+	tr := tar.NewReader(&io.LimitedReader{R: gz, N: maxUnpacked + maxEntries*tarEntryOverhead})
+	for entries := 0; entries < maxEntries; entries++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		h, err := tr.Next()
+		if err != nil {
+			return nil, ctx.Err()
+		}
+		if name, _ := archiveEntryName(h.Name); h.Typeflag != tar.TypeReg || name != host.ManifestFile {
+			continue
+		}
+		if h.Size > maxGateManifest {
+			return nil, nil
+		}
+		b, err := bounded.ReadAll(tr, h.Size)
+		if err != nil || int64(len(b)) != h.Size {
+			return nil, ctx.Err()
+		}
+		return b, nil
+	}
+	return nil, nil
 }
