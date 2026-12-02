@@ -105,8 +105,18 @@ fn rotate(c: &mut Connection) -> pluxy_app::conn::Rotation {
         .unwrap_or_else(|r| panic!("rotation failed: {r:?}"))
 }
 
-fn config_key(path: &Path) -> String {
-    pluxy_app::managed::management_key(path).unwrap()
+fn holds_only_a_hash_of(config: &Path, key: &str) -> bool {
+    let cfg: Value = serde_json::from_slice(&std::fs::read(config).unwrap()).unwrap();
+    let stored = cfg["management_key"].as_str().unwrap_or_default();
+    stored.len() == 60 && stored.starts_with("$2") && stored != key
+}
+
+#[cfg(target_os = "linux")]
+fn local_key(config: &Path) -> String {
+    std::fs::read_to_string(pluxy_app::managed::local_key_path(config))
+        .unwrap()
+        .trim()
+        .to_string()
 }
 
 impl Drop for Core {
@@ -319,7 +329,7 @@ fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
     let in_flight = c.caller();
     let first = rotate(&mut c);
     assert_eq!(first.kept, Kept::Device);
-    assert_eq!(first.key, config_key(&core.config));
+    assert!(holds_only_a_hash_of(&core.config, &first.key));
     assert_ne!(first.key, core.key);
     assert_eq!(core.status(&core.key), 401);
     assert_eq!(core.status(&first.key), 200);
@@ -346,7 +356,7 @@ fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
     c.sign_in(&first.key, false).unwrap();
     let second = rotate(&mut c);
     assert_eq!(second.kept, Kept::Session);
-    assert_eq!(second.key, config_key(&core.config));
+    assert!(holds_only_a_hash_of(&core.config, &second.key));
     assert_eq!(core.status(&first.key), 401);
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     assert_eq!(Settings::load(&settings).unwrap().key, None);
@@ -408,21 +418,34 @@ fn managed_rotation_survives_restarting_the_core() {
     let mut c = releases::open_conn(dirs(&root), None);
     adopt(&mut c, program["core"].as_str().unwrap());
     let config = dirs(&root).core.join("config.json");
-    let old = config_key(&config);
+    let local = local_key(&config);
     let base = c.view().target.unwrap();
     let rotated = rotate(&mut c);
     assert_eq!(rotated.kept, Kept::Core);
-    assert_eq!(rotated.key, config_key(&config));
-    assert_ne!(rotated.key, old);
+    assert!(holds_only_a_hash_of(&config, &rotated.key));
+    assert_ne!(rotated.key, local);
+    assert_eq!(
+        local_key(&config),
+        local,
+        "a new management key changed the local key"
+    );
     let direct = Client::new(&base, None);
-    assert_eq!(direct.call(&old, "GET", "/status", None).status, 401);
+    assert_eq!(
+        direct.call(&rotated.key, "GET", "/status", None).status,
+        200
+    );
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
     assert_eq!(Settings::load(&dirs(&root).settings()).unwrap().key, None);
     c.stop_core();
     drop(c);
+    assert!(!pluxy_app::managed::local_key_path(&config).exists());
     let c = releases::open_conn(dirs(&root), None);
     assert_eq!(c.caller().call("GET", "/status", None).status, 200);
-    assert_eq!(direct.call(&old, "GET", "/status", None).status, 401);
+    assert_eq!(direct.call(&local, "GET", "/status", None).status, 401);
+    assert_eq!(
+        direct.call(&rotated.key, "GET", "/status", None).status,
+        200
+    );
     drop(c);
 }
 
@@ -525,7 +548,7 @@ fn remote_rotation_keeps_the_key_across_a_restart() {
     c.sign_in(&core.key, true).unwrap();
     let rotated = rotate(&mut c);
     assert_eq!(rotated.kept, Kept::Device);
-    assert_eq!(rotated.key, config_key(&core.config));
+    assert!(holds_only_a_hash_of(&core.config, &rotated.key));
     assert_eq!(core.status(&core.key), 401);
     drop(c);
     let mut c = releases::open_conn(dirs(&root), None);
