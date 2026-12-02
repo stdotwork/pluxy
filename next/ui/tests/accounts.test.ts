@@ -308,6 +308,13 @@ test("an account pluxy took out says how often it was refused and when pluxy tri
     `Claude refused the account. It was refused 3 times in a row. pluxy checks again at ${clockText(Date.parse(at(60)), NOW)}.`,
     "Turn back on",
   ]);
+  const waiting = account("waiting", {
+    kind: "api_key",
+    health: { state: "needs_login", failures: failures("auth"), action: "new_key" },
+  });
+  expect(lineOf([waiting], "waiting").status.sentence).toBe(
+    "Claude no longer accepts its key. It was refused 3 times in a row. pluxy tries it again when a request needs it.",
+  );
   expect(said("shut")[0]).toBe("Closed");
   expect(said("shut")[1]).toStartWith("Claude closed or suspended it. It was refused 3 times in a row.");
 });
