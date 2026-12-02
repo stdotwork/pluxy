@@ -66,6 +66,12 @@ type summaryRow struct {
 	Cached     int64 `json:"cached_tokens,omitempty"`
 	CacheWrite int64 `json:"cache_creation_tokens,omitempty"`
 	Total      int64 `json:"total_tokens,omitempty"`
+
+	TTFTMS              int64   `json:"ttft_ms,omitempty"`
+	TTFTCount           int64   `json:"ttft_count,omitempty"`
+	CostUSD             float64 `json:"cost_usd,omitempty"`
+	SubscriptionCostUSD float64 `json:"subscription_cost_usd,omitempty"`
+	Unpriced            int64   `json:"unpriced_requests,omitempty"`
 }
 
 type daySummaryFile struct {
@@ -735,6 +741,20 @@ func (s *Store) loadOrBuildDaySummaryLocked(day string) *daySummaryFile {
 		r.Cached += deref(e.Tokens.Cached)
 		r.CacheWrite += deref(e.Tokens.CacheWrite)
 		r.Total += deref(e.Tokens.Total)
+		if e.TTFTMS != nil {
+			r.TTFTMS += *e.TTFTMS
+			r.TTFTCount++
+		}
+		if e.CostUSD != nil {
+			if e.Subscription() {
+				r.SubscriptionCostUSD += *e.CostUSD
+			} else {
+				r.CostUSD += *e.CostUSD
+			}
+		}
+		if e.CostMissing == MissingPrice {
+			r.Unpriced++
+		}
 	}); err != nil {
 		return nil
 	}

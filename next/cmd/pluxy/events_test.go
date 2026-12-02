@@ -120,8 +120,8 @@ func TestEventsPrintsOneReadableLineForEachOtherType(t *testing.T) {
 	out, _, _ := runWithTerminals(srv, false, false, nil, "events")
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	want := []string{
-		"  request.finished  m → m-2 a  200  120 ms  10/5 tokens",
-		"  request.finished  m -  rate_limit  3 ms  -/- tokens",
+		"  request.finished  m → m-2 a  200  120 ms  first token -  10/5 tokens  -",
+		"  request.finished  m -  rate_limit  3 ms  first token -  -/- tokens  -",
 		"  account.changed  a  ok → cooling until " + until + ": rate limited",
 		"  account.changed  b  ok → none",
 		"  quota.updated  a  5 hours 42% used, resets " + resets + "; weekly unlimited",

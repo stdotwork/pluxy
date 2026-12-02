@@ -328,11 +328,13 @@ func TestHostUsageQueryPagesTheUsageRecord(t *testing.T) {
 }
 
 func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
-	n := int64(3)
+	n, cost := int64(3), 0.5
 	e := usage.Event{Seq: 1, ID: "t", Timestamp: time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), Endpoint: "/v1/messages", Stream: true, Model: "m",
 		UpstreamModel: "u", ServedModel: "s", Provider: "p/x", Account: "a", AccountName: "Jane", ChainStep: 2, Why: "first", Attempts: 2,
 		Tried: []llm.Tried{{Account: "a", Result: "ok"}}, LeftOut: []llm.LeftOut{{Account: "b"}}, KeyID: "k", Label: "l", Package: "acme/x",
-		ClientIP: "127.0.0.1", Failed: true, Status: 429, ErrorCode: "rate_limit", LatencyMS: 9,
+		ClientIP: "127.0.0.1", Failed: true, Status: 429, ErrorCode: "rate_limit", LatencyMS: 9, TTFTMS: &n, AccountKind: "oauth",
+		CostUSD: &cost, CostMissing: usage.MissingPrice, Price: &usage.AppliedPrice{Model: "m", Source: usage.SourceModelsDev,
+			Rates: usage.Rates{Input: 1, Output: 2, CacheRead: &cost, CacheWrite: &cost, Reasoning: &cost}, Above: 200000},
 		Tokens: usage.Tokens{Input: &n, Output: &n, Reasoning: &n, Cached: &n, CacheWrite: &n, Total: &n}}
 	v := reflect.ValueOf(e)
 	for i := range v.NumField() {
@@ -894,5 +896,44 @@ func TestHostGenerateParsesANativeBodyAsTheClientRouteDoes(t *testing.T) {
 				t.Errorf("generate's items %s, the client's %s, want them to hold %q", items[1], items[0], c.item)
 			}
 		})
+	}
+}
+
+func TestHostGenerateRecordsTimeToFirstTokenAccountKindAndWhyThereIsNoCost(t *testing.T) {
+	r := startRulesCore(t)
+	sub := r.core.Events().Subscribe([]string{management.EventRequestFinished}, "")
+	defer sub.Close()
+	mustHost[protocol.Generated](t, r.core, statePackage, protocol.HostGenerate, generateCall("m", ""))
+	finished, _ := awaitEvent[usage.Event](t, sub, management.EventRequestFinished)
+	if finished.TTFTMS == nil || *finished.TTFTMS < 0 || *finished.TTFTMS > finished.LatencyMS {
+		t.Errorf("time to first token %v, latency %d ms", finished.TTFTMS, finished.LatencyMS)
+	}
+	if finished.AccountKind != protocol.CredentialAPIKey {
+		t.Errorf("account kind %q, want %q", finished.AccountKind, protocol.CredentialAPIKey)
+	}
+	if finished.CostUSD != nil || finished.Price != nil || finished.CostMissing != usage.MissingTokens {
+		t.Errorf("cost %v, price %+v, missing %q, want none and %q: the reply reported no tokens", finished.CostUSD, finished.Price, finished.CostMissing, usage.MissingTokens)
+	}
+}
+
+func TestHostGenerateThatFailsBeforeAnyOutputRecordsNoTimeToFirstToken(t *testing.T) {
+	r := startRulesCore(t)
+	sub := r.core.Events().Subscribe([]string{management.EventRequestFinished}, "")
+	defer sub.Close()
+	hostCall[protocol.Generated](t, r.core, statePackage, protocol.HostGenerate, generateCall("limited", "a"))
+	failed, _ := awaitEvent[usage.Event](t, sub, management.EventRequestFinished)
+	if !failed.Failed || failed.TTFTMS != nil || failed.AccountKind != protocol.CredentialAPIKey || failed.CostMissing != usage.MissingTokens {
+		t.Errorf("event %+v", failed)
+	}
+}
+
+func TestClientRequestRecordsTimeToFirstTokenAndAccountKind(t *testing.T) {
+	r := startRulesCore(t)
+	sub := r.core.Events().Subscribe([]string{management.EventRequestFinished}, "")
+	defer sub.Close()
+	r.chat()
+	finished, _ := awaitEvent[usage.Event](t, sub, management.EventRequestFinished)
+	if finished.TTFTMS == nil || *finished.TTFTMS > finished.LatencyMS || finished.AccountKind != protocol.CredentialAPIKey || finished.CostMissing != usage.MissingTokens {
+		t.Errorf("event %+v", finished)
 	}
 }

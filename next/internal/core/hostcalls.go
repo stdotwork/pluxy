@@ -469,7 +469,16 @@ func usageRecord(e usage.Event) protocol.UsageRecord {
 	return protocol.UsageRecord{Seq: e.Seq, ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model,
 		UpstreamModel: e.UpstreamModel, ServedModel: e.ServedModel, Provider: e.Provider, Account: e.Account, ChainStep: e.ChainStep, Why: e.Why,
 		Attempts: e.Attempts, Tried: e.Tried, LeftOut: e.LeftOut, KeyID: e.KeyID, Label: e.Label, Package: e.Package, ClientIP: e.ClientIP,
-		Failed: e.Failed, Status: e.Status, ErrorCode: e.ErrorCode, LatencyMS: e.LatencyMS, Tokens: protocol.UsageTokens(e.Tokens)}
+		Failed: e.Failed, Status: e.Status, ErrorCode: e.ErrorCode, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, AccountKind: e.AccountKind,
+		Tokens: protocol.UsageTokens(e.Tokens), CostUSD: e.CostUSD, CostMissing: e.CostMissing, Price: usagePrice(e.Price)}
+}
+
+func usagePrice(p *usage.AppliedPrice) *protocol.UsagePrice {
+	if p == nil {
+		return nil
+	}
+	return &protocol.UsagePrice{Model: p.Model, Source: p.Source, Input: p.Input, Output: p.Output, CacheRead: p.CacheRead,
+		CacheWrite: p.CacheWrite, Reasoning: p.Reasoning, Above: p.Above}
 }
 
 func oneLine(s string) bool {
@@ -580,12 +589,13 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 	}
 	req.Caller = ""
 	start := time.Now()
-	g := generation{rec: usage.Event{Timestamp: start.UTC(), Endpoint: PackageEndpoint, Stream: req.Stream, Model: req.Model, Package: pkg}}
+	g := generation{rec: usage.Event{Timestamp: start.UTC(), Endpoint: PackageEndpoint, Stream: req.Stream, Model: req.Model, Package: pkg}, start: start}
 	rr := route.Request{LLM: req, Pin: p.Account, Attempting: g.attempt, AttemptFailed: g.failed}
 	stream := s.Router.Generate(hooks.MadeBy(ctx, pkg), rr)
 	defer stream.Close()
 	out, e := g.collect(stream)
 	rec := g.record(start, out, e)
+	rec.PriceWith(func(model string) (usage.Price, bool) { return h.c.catalogue.PriceFor(rec.Provider, g.settings, model) })
 	if s.Usage != nil {
 		rec.Seq = s.Usage.Add(rec)
 	}
@@ -665,6 +675,8 @@ func isControl(r rune) bool { return (r < 0x20 && r != '\t') || r == 0x7f }
 
 type generation struct {
 	rec      usage.Event
+	start    time.Time
+	settings json.RawMessage
 	model    string
 	attempts int
 	open     bool
@@ -674,6 +686,7 @@ type generation struct {
 
 func (g *generation) attempt(a route.Attempt) {
 	g.rec.Provider, g.rec.Account, g.rec.ChainStep, g.rec.Why = a.Extension, a.Account, a.Step, a.Why
+	g.rec.AccountKind, g.settings = a.Kind, a.Settings
 	g.model = a.Model
 	g.rec.UpstreamModel = ""
 	if a.Model != g.rec.Model {
@@ -701,6 +714,10 @@ func (g *generation) collect(stream route.Stream) (protocol.Generated, *llm.Erro
 	var out protocol.Generated
 	for {
 		ev := stream.Next()
+		if g.rec.TTFTMS == nil && usage.FirstOutput(ev.Type) {
+			ms := time.Since(g.start).Milliseconds()
+			g.rec.TTFTMS = &ms
+		}
 		switch ev.Type {
 		case llm.EventResponseStart:
 			if ev.Response != nil && ev.Response.Model != "" {

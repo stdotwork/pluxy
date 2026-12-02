@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"time"
@@ -10,13 +11,18 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
+type PriceFunc func(extension string, settings json.RawMessage, model string) (usage.Price, bool)
+
 type meter struct {
 	store     *usage.Store
 	finished  func(usage.Event)
 	listening func() bool
+	price     PriceFunc
 	ev        usage.Event
 	start     time.Time
 	sent      int
+	settings  json.RawMessage
+	untimed   bool
 
 	attempts int
 	open     bool
@@ -31,7 +37,7 @@ func (g *Generation) newMeter(r *http.Request, start time.Time, req llm.Request,
 	if g.Usage == nil && !told {
 		return nil
 	}
-	m := &meter{store: g.Usage, start: start}
+	m := &meter{store: g.Usage, start: start, price: g.Price}
 	if g.Finished != nil && g.Listening != nil {
 		m.finished, m.listening = g.Finished, g.Listening
 	}
@@ -61,10 +67,17 @@ func (g *Generation) keyIDOf(key string) string {
 }
 
 func (m *meter) response(ev llm.Event) {
-	if m == nil || m.done || ev.Type != llm.EventResponseStart || ev.Response == nil || ev.Response.Model == "" {
+	if m == nil || m.done {
 		return
 	}
-	m.ev.ServedModel = ev.Response.Model
+	if ev.Type == llm.EventResponseStart && ev.Response != nil && ev.Response.Model != "" {
+		m.ev.ServedModel = ev.Response.Model
+		return
+	}
+	if m.ev.TTFTMS == nil && !m.untimed && usage.FirstOutput(ev.Type) {
+		ms := time.Since(m.start).Milliseconds()
+		m.ev.TTFTMS = &ms
+	}
 }
 
 func (m *meter) attempt(a route.Attempt, trace string) {
@@ -72,6 +85,7 @@ func (m *meter) attempt(a route.Attempt, trace string) {
 		return
 	}
 	m.ev.ID, m.ev.Provider, m.ev.Account, m.ev.AccountName, m.ev.ChainStep, m.ev.Why = trace, a.Extension, a.Account, a.Name, a.Step, a.Why
+	m.ev.AccountKind, m.settings = a.Kind, a.Settings
 	m.ev.UpstreamModel = ""
 	if a.Model != m.ev.Model {
 		m.ev.UpstreamModel = a.Model
@@ -123,6 +137,7 @@ func (m *meter) fail(e *llm.Error, status int) {
 }
 
 func (m *meter) record(e usage.Event) {
+	m.priced(&e)
 	if m.store != nil {
 		e.Seq = m.store.Add(e)
 	}
@@ -164,6 +179,14 @@ func (m *meter) event(status int, result string) usage.Event {
 	e.LatencyMS = time.Since(m.start).Milliseconds()
 	e.Status = status
 	return e
+}
+
+func (m *meter) priced(e *usage.Event) {
+	var find func(string) (usage.Price, bool)
+	if m.price != nil {
+		find = func(model string) (usage.Price, bool) { return m.price(e.Provider, m.settings, model) }
+	}
+	e.PriceWith(find)
 }
 
 type metered struct {

@@ -803,6 +803,7 @@ var commands = []command{
 					x.printf("usage is not recorded (usage-statistics-enabled is off)\n")
 				}
 				x.printf("%d requests, %d failed, %d input and %d output tokens\n", u.Requests, u.Failure, u.Tokens.Input, u.Tokens.Output)
+				x.printf("%s\n", costLine(u.Totals))
 				header := "MODEL"
 				groups := u.Models
 				switch u.By {
@@ -824,16 +825,16 @@ var commands = []command{
 				}
 				var rows [][]string
 				if header == "ACCOUNT" {
-					rows = [][]string{{"ACCOUNT", "PROVIDER", "REQUESTS", "FAILED", "INPUT", "OUTPUT"}}
+					rows = [][]string{{"ACCOUNT", "PROVIDER", "REQUESTS", "FAILED", "INPUT", "OUTPUT", "COST", "SUB AT API PRICES", "FIRST TOKEN"}}
 					for _, g := range groups {
-						rows = append(rows, []string{accountShown(g.Name, g.Label), dash(g.Provider), strconv.FormatInt(g.Requests, 10), strconv.FormatInt(g.Failure, 10),
-							strconv.FormatInt(g.Tokens.Input, 10), strconv.FormatInt(g.Tokens.Output, 10)})
+						rows = append(rows, append([]string{accountShown(g.Name, g.Label), dash(g.Provider), strconv.FormatInt(g.Requests, 10), strconv.FormatInt(g.Failure, 10),
+							strconv.FormatInt(g.Tokens.Input, 10), strconv.FormatInt(g.Tokens.Output, 10)}, spendCells(g.Totals)...))
 					}
 				} else {
-					rows = [][]string{{header, "REQUESTS", "FAILED", "INPUT", "OUTPUT"}}
+					rows = [][]string{{header, "REQUESTS", "FAILED", "INPUT", "OUTPUT", "COST", "SUB AT API PRICES", "FIRST TOKEN"}}
 					for _, g := range groups {
-						rows = append(rows, []string{g.Name, strconv.FormatInt(g.Requests, 10), strconv.FormatInt(g.Failure, 10),
-							strconv.FormatInt(g.Tokens.Input, 10), strconv.FormatInt(g.Tokens.Output, 10)})
+						rows = append(rows, append([]string{g.Name, strconv.FormatInt(g.Requests, 10), strconv.FormatInt(g.Failure, 10),
+							strconv.FormatInt(g.Tokens.Input, 10), strconv.FormatInt(g.Tokens.Output, 10)}, spendCells(g.Totals)...))
 					}
 				}
 				x.table(rows)
@@ -869,7 +870,7 @@ var commands = []command{
 					x.printf("no matching events\n")
 					return
 				}
-				rows := [][]string{{"SEQ", "TIME", "MODEL", "ACCOUNT", "KEY", "STATUS", "TRIES", "WHY", "LATENCY", "TOKENS"}}
+				rows := [][]string{{"SEQ", "TIME", "MODEL", "ACCOUNT", "KEY", "STATUS", "TRIES", "WHY", "LATENCY", "FIRST TOKEN", "TOKENS", "COST"}}
 				for _, ev := range r.Events {
 					status := strconv.Itoa(ev.Status)
 					if ev.Status == 0 {
@@ -900,7 +901,9 @@ var commands = []command{
 						tries,
 						dash(ev.Why),
 						fmt.Sprintf("%dms", ev.LatencyMS),
+						millis(ev.TTFTMS),
 						tokens,
+						costShown(ev),
 					})
 				}
 				x.table(rows)
