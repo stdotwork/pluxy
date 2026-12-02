@@ -433,6 +433,9 @@ export function AccountsPage() {
     if (next === view) return;
     setStoredView(next);
     writeStoredView(next);
+    setSelecting(false);
+    setChecked(new Set());
+    setReport(undefined);
   };
   const fix = useFix(again);
 
@@ -631,7 +634,12 @@ export function AccountsPage() {
             {facts.map((part, i) => (
               <Fragment key={part}>
                 <span class="accounts-fact">{part}</span>
-                {i < facts.length - 1 && <span aria-hidden="true"> · </span>}
+                {i < facts.length - 1 && (
+                  <>
+                    <span class="sr-only">, </span>
+                    <span aria-hidden="true"> · </span>
+                  </>
+                )}
               </Fragment>
             ))}
           </p>

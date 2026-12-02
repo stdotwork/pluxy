@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { accountRow, goTo, openPanel, signIn, useCore } from "./support";
+import { accountRow, factsShown, goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -25,9 +25,11 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Accounts");
-  await expect(page.locator('[data-part="account-facts"]')).toHaveText(
-    /^6 accounts across 2 AI services · 2 need you · 2 serving · 1 waiting until .+ · 1 turned off$/,
-  );
+  await expect
+    .poll(() => factsShown(page))
+    .toMatch(
+      /^6 accounts across 2 AI services · 2 need you · 2 serving · 1 waiting until .+ · 1 turned off$/,
+    );
   await expect(page.locator('[data-part="account-row"][data-group="needs"]')).toHaveCount(2);
   const ghost = accountRow(page, "ghost-1");
   await expect(ghost).toHaveAttribute("data-status", "service_stopped");

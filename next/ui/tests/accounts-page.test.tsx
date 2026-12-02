@@ -145,8 +145,23 @@ const headings = (root: FakeNode) => all(root, "h2").map((n) => n.textContent);
 const groupTitles = (root: FakeNode) => all(root, "h3").map((n) => n.textContent);
 const attr = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
 const rows = (root: FakeNode) => all(root, "li").filter((n) => attr(n, "data-part") === "account-row");
-const factsText = (root: FakeNode) =>
-  all(root, "p").find((n) => attr(n, "data-part") === "account-facts")?.textContent;
+const shown = (node: FakeNode): string =>
+  attr(node, "class") === "sr-only"
+    ? ""
+    : node.childNodes.length === 0
+      ? (node.textContent ?? "")
+      : node.childNodes.map(shown).join("");
+const heard = (node: FakeNode): string =>
+  attr(node, "aria-hidden") === "true"
+    ? ""
+    : node.childNodes.length === 0
+      ? (node.textContent ?? "")
+      : node.childNodes.map(heard).join("");
+const facts = (root: FakeNode) => all(root, "p").find((n) => attr(n, "data-part") === "account-facts");
+const factsText = (root: FakeNode) => {
+  const p = facts(root);
+  return p && shown(p);
+};
 const choose = async (root: FakeNode, label: string) => {
   const input = all(root, "label")
     .find((l) => l.textContent === label)
@@ -229,6 +244,8 @@ test("each AI service gets its own section, with its own way to add an account, 
   ]);
   expect(headings(page.root)).toEqual(["Claude", "Gemini"]);
   expect(factsText(page.root)).toBe("3 accounts across 2 AI services · 1 needs you · 2 serving");
+  const p = facts(page.root);
+  expect(p && heard(p)).toBe("3 accounts across 2 AI services, 1 needs you, 2 serving");
   const sections = all(page.root, "section").filter((n) => attr(n, "data-part") === "account-provider");
   expect(sections.map((n) => rowNames(n))).toEqual([["claude-bad", "claude-ok"], ["gemini-ok"]]);
   const adds = all(page.root, "a")
@@ -565,4 +582,21 @@ test("Check now on an account out of quota reads its quota again and says it che
   await click(check);
   expect(page.calls.some((c) => c.method === "GET" && c.path === "/accounts/x/quota")).toBe(true);
   expect(page.text()).toContain("Checked just now");
+});
+
+test("switching to Cards ends Select, so no batch action reaches accounts whose boxes are not shown", async () => {
+  const page = await mount([reply(account("a"), account("b"))]);
+  await click(button(page.root, "Select"));
+  await act(async () => {
+    const b = box(page.root, "a");
+    b.checked = true;
+    b.dispatchEvent(new Event("change"));
+  });
+  await settle();
+  expect(page.text()).toContain("1 selected");
+  await choose(page.root, "Cards");
+  expect(page.text()).not.toContain("1 selected");
+  expect(all(page.root, "div").some((n) => attr(n, "data-part") === "batch")).toBe(false);
+  await choose(page.root, "List");
+  expect(all(page.root, "div").some((n) => attr(n, "data-part") === "batch")).toBe(false);
 });

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
-import { accountRow, goTo, nav, openPanel, pageTitle, signIn, useCore } from "./support";
+import { accountRow, factsShown, goTo, nav, openPanel, pageTitle, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -32,9 +32,7 @@ for (const theme of ["default", "terminal"]) {
     await openPanel(page, core);
     await signIn(page, core);
     await goTo(page, "Accounts");
-    await expect(page.locator('[data-part="account-facts"]')).toHaveText(
-      "11 accounts across 2 AI services · 11 serving",
-    );
+    await expect.poll(() => factsShown(page)).toBe("11 accounts across 2 AI services · 11 serving");
     await expect(page.locator('[data-part="account-row"][data-status="serving"]')).toHaveCount(11);
 
     const find = page.getByPlaceholder("Find an account");
@@ -65,9 +63,9 @@ for (const theme of ["default", "terminal"]) {
       .toEqual(["alpha-1", "bulk-01", "bulk-02"]);
     await bar.getByRole("button", { name: "Done", exact: true }).click();
     await expect(page.locator('[data-part="account-row"][data-status="off"]')).toHaveCount(3);
-    await expect(page.locator('[data-part="account-facts"]')).toHaveText(
-      "11 accounts across 2 AI services · 8 serving · 3 turned off",
-    );
+    await expect
+      .poll(() => factsShown(page))
+      .toBe("11 accounts across 2 AI services · 8 serving · 3 turned off");
     if (process.env.P2A_SHOTS)
       await page.screenshot({ path: `${process.env.P2A_SHOTS}/${theme}-list.png`, fullPage: true });
 
@@ -188,9 +186,7 @@ test("List | Cards stores an Accounts-only choice without changing other lists",
   await signIn(page, core);
   await goTo(page, "Accounts");
 
-  await expect(page.locator('[data-part="account-facts"]')).toHaveText(
-    "3 accounts across 2 AI services · 3 serving",
-  );
+  await expect.poll(() => factsShown(page)).toBe("3 accounts across 2 AI services · 3 serving");
   await expect(page.locator('[data-part="account-row"]')).toHaveCount(3);
   await expect(page.locator('[data-part="account-card"]')).toHaveCount(0);
 

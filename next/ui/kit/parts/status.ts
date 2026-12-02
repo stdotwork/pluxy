@@ -69,6 +69,7 @@ const t = strings("parts.status", {
   openExtensions: "Open Extensions",
   routing: "Change in Routing",
   useForRequests: "Use for requests",
+  changeInFile: "Change in the settings file",
 });
 
 export type StatusKind =
@@ -133,6 +134,8 @@ export const statusTone = (group: StatusGroup) =>
 
 export const ROUTING_HREF = "#/settings/routing";
 
+const configHref = (id: string) => `#/settings/config-file?account=${encodeURIComponent(id)}`;
+
 export const routingFix = (): StatusFix => ({
   kind: "link",
   label: t("routing"),
@@ -152,7 +155,8 @@ const backLine = (until: number | undefined, now: number) =>
 
 function clockAt(at: number, now: number): string {
   const clock = clockText(at, now);
-  return /^\d/.test(clock) ? t("at", { time: clock }) : clock;
+  const sameDay = new Date(at).toDateString() === new Date(now).toDateString();
+  return sameDay ? t("at", { time: clock }) : clock;
 }
 
 const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" ");
@@ -288,7 +292,11 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
       "quota_only",
       t("quotaOnly"),
       t("quotaOnlyWhy"),
-      reader ? undefined : { kind: "run", label: t("useForRequests"), run: "useForRequests", primary: false },
+      reader
+        ? undefined
+        : a.source === "config"
+          ? { kind: "link", label: t("changeInFile"), href: configHref(a.id), primary: false }
+          : { kind: "run", label: t("useForRequests"), run: "useForRequests", primary: false },
     );
   }
 
@@ -301,7 +309,9 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
         w ? t("windowUsedUp", { window: windowName(w).toLowerCase() }) : t("limitUsedUp"),
         backLine(c.until, now) ?? t("backItself"),
       ),
-      { kind: "run", label: t("checkNow"), run: "checkQuota", primary: false },
+      a.kind === "api_key"
+        ? undefined
+        : { kind: "run", label: t("checkNow"), run: "checkQuota", primary: false },
       c.until,
     );
   }

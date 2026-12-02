@@ -704,3 +704,38 @@ test("a quota reader's account shows the chip and no switch, and one set in the 
   expect(fromFile.text()).toContain("Quota only");
   expect(parts(fromFile.root, "account-use")).toHaveLength(0);
 });
+
+test("Check now keeps the quota it read on the page, with no second read and no Reading quota…", async () => {
+  const now = Date.now();
+  const reading = (used: number) => ({
+    status: 200,
+    body: {
+      fetched_at: new Date(now).toISOString(),
+      quota: {
+        limits: [
+          {
+            id: "5h",
+            window_seconds: 5 * 3600,
+            resets_at: Math.floor((now + 3600_000) / 1000),
+            used_percent: used,
+          },
+        ],
+      },
+    },
+  });
+  const until = new Date(now + 3600_000).toISOString();
+  const page = await open(account({ kind: "oauth", health: { state: "exhausted", until } }), undefined, {
+    reply: (c) => (c.method === "GET" && c.path.endsWith("/quota") ? reading(100) : undefined),
+  });
+  await painted();
+  const reads = () => page.calls.filter((c) => c.path.endsWith("/quota")).length;
+  const before = reads();
+  const check = all(page.root, "button").find((n) => n.textContent === "Check now");
+  if (!check) throw new Error("no Check now");
+  await click(check);
+  await painted();
+  expect(reads()).toBe(before + 1);
+  expect(page.text()).not.toContain("Reading quota");
+  expect(page.text()).toContain("5-hour");
+  expect(page.text()).toContain("Checked just now");
+});

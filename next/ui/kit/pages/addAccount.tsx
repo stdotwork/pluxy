@@ -336,8 +336,9 @@ function poolHint(
   provider: string,
   accounts: Account[],
 ): string | undefined {
-  const mine = accounts.filter((a) => a.extension === extension && !a.quota_only && !a.disabled);
-  const serving = servingKind(mine);
+  const all = accounts.filter((a) => a.extension === extension);
+  const serving = servingKind(all);
+  const mine = all.filter((a) => !a.quota_only && !a.disabled);
   const subs = mine.filter((a) => a.kind === "oauth").length;
   const keys = mine.filter((a) => a.kind === "api_key").length;
   if (kind === "subscription") {
@@ -524,6 +525,7 @@ export function AddAccountPage(
   const setup = useLoad(api.setup);
   const accounts = useLoad(api.accounts);
   const [quotaOnly, setQuotaOnly] = useState(false);
+  const [installing, setInstalling] = useState<SetupPick>();
   const [provider, setProvider] = useState<string | undefined>(() =>
     props.embedded ? undefined : providerFromHash(),
   );
@@ -601,12 +603,15 @@ export function AddAccountPage(
               const all = groups(data);
               const missing = missingOf(data);
               const alone = props.embedded || (all.length === 1 && missing.length === 0);
-              const toInstall = missing.find((pick) => pick.id === provider);
+              const toInstall =
+                missing.find((pick) => pick.id === provider) ??
+                (installing?.id === provider ? installing : undefined);
               if (toInstall && !all.some((g) => g.extension === provider)) {
                 return (
                   <InstallService
                     pick={toInstall}
                     onWait={() => {
+                      setInstalling(toInstall);
                       methods.reload();
                       setup.reload();
                     }}
