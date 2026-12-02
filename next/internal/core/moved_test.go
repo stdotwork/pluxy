@@ -294,13 +294,18 @@ func TestAMoveWhoseSettingsWriteFailsLeavesTheKeeperOffAndTurnsChatWarmingOffNex
 		t.Fatal(err)
 	}
 	k.c.moveSettings(context.Background())
-	if err := os.Chmod(publisher, 0o700); err != nil {
-		t.Fatal(err)
+	k.c.moved.moving.Lock()
+	on := k.c.cur.Load().pkgs[k.pkg].Enabled
+	_, left := k.ignition(t)
+	chmodErr := os.Chmod(publisher, 0o700)
+	k.c.moved.moving.Unlock()
+	if chmodErr != nil {
+		t.Fatal(chmodErr)
 	}
-	if p := k.c.cur.Load().pkgs[k.pkg]; p.Enabled {
+	if on {
 		t.Fatal("the package was turned on although its settings could not be written")
 	}
-	if _, left := k.ignition(t); !left {
+	if !left {
 		t.Fatal("routing.ignition left the config although the move failed")
 	}
 	k.c.moveSettings(context.Background())
