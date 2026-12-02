@@ -159,7 +159,7 @@ func TestUsageImportSendsAFileOf1200LinesInBatchesOf500And500And200AndPrintsTheS
 	srv := newImportServer(t, batchReply)
 	path := writeImportFile(t, importLines(1200))
 	out, errOut, code := runImport(srv.Server, "", "usage", "import", path)
-	const want = "imported 710 records; 270 were already there; 220 were older than usage.keep_days and were left out\n"
+	const want = "records imported: 710; already there: 270; older than usage.keep_days, left out: 220\n"
 	if code != 0 || out != want || errOut != "" {
 		t.Errorf("usage import: %d %q %q, want %q", code, out, errOut, want)
 	}
@@ -187,7 +187,7 @@ func TestUsageImportSendsAFileOf1200LinesInBatchesOf500And500And200AndPrintsTheS
 func TestUsageImportSendsExactly500LinesAsOneBatch(t *testing.T) {
 	srv := newImportServer(t, func(int) string { return `{"imported":500,"duplicates":0,"too_old":0}` })
 	out, _, code := runImport(srv.Server, importLines(500), "usage", "import", "-")
-	if code != 0 || fmt.Sprint(srv.sizes()) != "[500]" || !strings.HasPrefix(out, "imported 500 records;") {
+	if code != 0 || fmt.Sprint(srv.sizes()) != "[500]" || !strings.HasPrefix(out, "records imported: 500;") {
 		t.Errorf("%d %q batches %v", code, out, srv.sizes())
 	}
 }
@@ -203,7 +203,7 @@ func TestUsageImportJSONPrintsTheSummedReply(t *testing.T) {
 func TestUsageImportReadsStandardInputForADash(t *testing.T) {
 	srv := newImportServer(t, func(int) string { return `{"imported":3,"duplicates":0,"too_old":0}` })
 	out, errOut, code := runImport(srv.Server, importLines(3), "usage", "import", "-")
-	if code != 0 || errOut != "" || out != "imported 3 records; 0 were already there; 0 were older than usage.keep_days and were left out\n" {
+	if code != 0 || errOut != "" || out != "records imported: 3; already there: 0; older than usage.keep_days, left out: 0\n" {
 		t.Errorf("usage import -: %d %q %q", code, out, errOut)
 	}
 	if fmt.Sprint(srv.sizes()) != "[3]" {
@@ -223,7 +223,7 @@ func TestUsageImportSkipsBlankLinesAndTakesALastLineWithoutANewline(t *testing.T
 func TestUsageImportOfAnEmptyFileCallsNothingAndSaysZero(t *testing.T) {
 	srv := newImportServer(t, func(int) string { return `{}` })
 	out, _, code := runImport(srv.Server, "", "usage", "import", writeImportFile(t, ""))
-	if code != 0 || len(srv.batches) != 0 || !strings.HasPrefix(out, "imported 0 records;") {
+	if code != 0 || len(srv.batches) != 0 || !strings.HasPrefix(out, "records imported: 0;") {
 		t.Errorf("%d %q after %d calls", code, out, len(srv.batches))
 	}
 }
