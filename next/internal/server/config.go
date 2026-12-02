@@ -455,6 +455,9 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 		}
 		return nil, fmt.Errorf("config %s: no management key: core always has one, so the panel and the pluxy command can manage it. Add %s to the file, or move the file aside and run pluxy init to write a new config with both keys", path, where)
 	}
+	if err := checkKeyHash(c.ManagementKey, path); err != nil {
+		return nil, err
+	}
 	for id, label := range c.ClientKeyLabels {
 		if c.LabelIsKey(label) {
 			return nil, fmt.Errorf("config %s: client_key_labels: the label of key %q: %w", path, id, ErrLabelIsKey)
