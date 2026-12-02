@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -372,6 +373,18 @@ func (u *Upload) Discard() {
 	}
 }
 
+func archiveEntryName(raw string) (name, local string) {
+	trimmed := strings.TrimSuffix(strings.TrimPrefix(raw, "./"), "/")
+	if trimmed == "" {
+		trimmed = "."
+	}
+	if strings.Contains(trimmed, `\`) || !filepath.IsLocal(filepath.FromSlash(trimmed)) {
+		return "", ""
+	}
+	name = path.Clean(trimmed)
+	return name, filepath.FromSlash(name)
+}
+
 func unpack(path, dir string) error {
 	f, err := os.Open(path)
 	if err != nil {
@@ -408,13 +421,12 @@ func unpack(path, dir string) error {
 		if entries >= maxEntries {
 			return fmt.Errorf("%w: the archive has more than %d entries", ErrRefused, maxEntries)
 		}
-		name := strings.TrimSuffix(strings.TrimPrefix(h.Name, "./"), "/")
-		if (name == "" || name == ".") && h.Typeflag == tar.TypeDir {
-			continue
-		}
-		local := filepath.FromSlash(name)
-		if strings.Contains(name, `\`) || !filepath.IsLocal(local) {
+		name, local := archiveEntryName(h.Name)
+		if local == "" {
 			return fmt.Errorf("%w: the archive entry %q leaves the package folder", ErrRefused, h.Name)
+		}
+		if name == "." && h.Typeflag == tar.TypeDir {
+			continue
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
