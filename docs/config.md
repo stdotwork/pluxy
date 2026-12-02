@@ -141,6 +141,7 @@ Minimal config with one API-key account:
 | `extension` | object | none | One extension run from a manifest file. See [Extensions](#extensions). |
 | `extensions` | object | none | Settings and accounts of installed packages, by package ID `publisher/name`. See [Extensions](#extensions). |
 | `packages` | object | none | See [`packages`](#packages). |
+| `models` | object | none | See [`models`](#models). |
 | `routing` | object | none | See [`routing`](#routing). |
 | `drop_policy` | string | `report` | When translating a request would drop part of it: `report` sends it and logs the loss; `reject` answers 400. |
 | `token_count_estimate` | bool | `true` | When no account can count tokens for a model: `true` answers with core's own estimate, `false` answers with an error. |
@@ -303,6 +304,12 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `update_check` | bool | `false` | Core checks once a day for package updates and for revoked packages: at its start when the last check is more than a day old, then every 24 hours. It reads every configured registry and the source index of each installed package that came from a registry URL or a GitHub release, applies revocations, and keeps the result in `state/updates.json`; `pluxy ext list` and `GET /packages/updates` show it. When it is off, core reads no registry on its own: it never installs or fetches anything until asked. Read live, no restart. Not run in safe mode. `pluxy setup` asks about it once, and `pluxy setup apply --update-check` sets it. |
 | `auto_update` | bool | `false` | After the daily check, core installs an update on its own only when the installed package is `verified`, the new release is `verified` by the same signer, and the package is not pinned. Every other update waits for a person (`pluxy ext update`). It does nothing while `update_check` is off, and a check a person asks for never installs. Read live, no restart. Not run in safe mode. |
 
+### `models`
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `catalogue_refresh` | bool | `true` | Core re-reads the models.dev catalogue (context lengths and output limits it shows for models) in the background when the saved copy in `state/catalogue.json` is more than a day old. `false`: core never fetches it, and uses the copy built into it and the last saved one. Read live, no restart. Not run in safe mode. |
+
 ### `extension_pages`
 
 Extension pages are served on a listener of their own, never the one that serves the panel.
@@ -372,8 +379,8 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 | `PLUXY_TEST_GIT_FILE` | unset | For tests: when it is exactly `1`, a git install source may be a `file://` URL as well as `https://`. |
 
 Pluxy's home also reads `XDG_DATA_HOME` and `HOME` (Linux and other Unix systems), `HOME` (macOS)
-and `LOCALAPPDATA` (Windows). Package registry downloads and the model catalogue refresh follow
-`HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`.
+and `LOCALAPPDATA` (Windows). Package registry downloads and the model catalogue refresh (while `models.catalogue_refresh` is on)
+follow `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`.
 
 An extension program starts with a cleared environment: `PATH` (and `SYSTEMROOT` on Windows),
 `PLUXY_TEST_LOGIN_HOSTS` when core has it, and these three, which core sets:

@@ -115,7 +115,7 @@ A package is a folder with `pluxy-extension.json` (for example
 `next/extensions/openai-compatible/pluxy-extension.json`). Core installs packages from a registry, a
 registry URL, a GitHub release, a git repository, a folder or an uploaded package file, all through
 one pipeline in `next/internal/packages`: `pluxy-pack` builds the bundled registry, and core never
-installs or fetches anything until asked, except that with `packages.update_check` on it reads the registries once a day and, with `packages.auto_update` also on, installs the updates a verified signer vouches for. Before unpacking, core checks a registry's archive against
+installs or fetches anything until asked, except that with `packages.update_check` on it reads the registries once a day and, with `packages.auto_update` also on, installs the updates a verified signer vouches for, and that, unless `models.catalogue_refresh` is turned off, it re-reads the models.dev catalogue when its saved copy is over a day old. Before unpacking, core checks a registry's archive against
 the size and SHA-256 its index pins, every download has a deadline and a size cap, and core refuses to start a package whose files changed since install.
 A registry's index may be signed (`index.json.sig`, Ed25519); core gives each package a trust tier
 from the signature, the keys it trusts and the bundled registry's digest stamped into the build
@@ -214,7 +214,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 - A login's identity must tell upstream accounts apart: core refuses a later sign-in to the same
   account as someone else.
 - Claude's Anthropic-only features (token counting, service tier, web search and code execution
-  carried from other formats) apply only when `base_url` is exactly `https://api.anthropic.com`.
+  carried from other formats) apply only when `base_url` is an `https` URL on `api.anthropic.com`: the scheme and host in any letter case, port 443 or none, any path, and no user name or password.
 - The Codex client catalog (`next/extensions/codex/client_models.json`) is refreshed by hand from
   `codex_client_models.json` in the router-for-me/models repository; `TestClientModelTemplates`
   counts its templates, and the desktop app's Codex setup tool embeds the same file

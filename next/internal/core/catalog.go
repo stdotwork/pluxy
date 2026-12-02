@@ -43,10 +43,15 @@ func (c *Core) startModelRefresh() {
 	}
 }
 
+func (c *Core) catalogueRefreshOn() bool {
+	s := c.cur.Load()
+	return s == nil || s.Config == nil || s.Config.Models.CatalogueRefreshOn()
+}
+
 func (c *Core) catalogueRefreshLoop(interval time.Duration) {
 	defer c.bgWG.Done()
 	refreshIfStale := func() {
-		if c.bgCtx.Err() != nil || c.catalogue == nil {
+		if c.bgCtx.Err() != nil || c.catalogue == nil || !c.catalogueRefreshOn() {
 			return
 		}
 		now := time.Now

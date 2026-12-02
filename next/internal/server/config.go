@@ -39,6 +39,7 @@ type Config struct {
 	Extension             ExtensionConfig            `json:"extension"`
 	Extensions            map[string]ExtensionConfig `json:"extensions,omitempty"`
 	Packages              PackagesConfig             `json:"packages"`
+	Models                ModelsConfig               `json:"models"`
 	Routing               route.Config               `json:"routing"`
 	DropPolicy            string                     `json:"drop_policy,omitempty"`
 	TokenCountEstimate    *bool                      `json:"token_count_estimate,omitempty"`
@@ -189,6 +190,14 @@ type PackagesConfig struct {
 	TrustedKeys []packages.TrustedKey `json:"trusted_keys,omitempty"`
 	UpdateCheck bool                  `json:"update_check,omitempty"`
 	AutoUpdate  bool                  `json:"auto_update,omitempty"`
+}
+
+type ModelsConfig struct {
+	CatalogueRefresh *bool `json:"catalogue_refresh,omitempty"`
+}
+
+func (m ModelsConfig) CatalogueRefreshOn() bool {
+	return m.CatalogueRefresh == nil || *m.CatalogueRefresh
 }
 
 func (p PackagesConfig) Keys() ([]packages.PublicKey, error) {
