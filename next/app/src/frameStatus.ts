@@ -49,6 +49,8 @@ export function connectionMenu(c: Connection, onChange: (c: Connection) => void 
 export function connectionStatus(c: Connection): CoreStatus {
   const at = where(c);
   const address = c.target ?? c.url;
+  if (c.keyring_pending)
+    return { state: "unknown", word: "Waiting for the keyring", where: at, address, href: OPEN };
   if (c.target && c.signed_in)
     return c.mode === "managed"
       ? { state: "running", word: "Running", where: at, address, href: OPEN }

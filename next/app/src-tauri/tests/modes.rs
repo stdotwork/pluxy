@@ -4,7 +4,8 @@ mod releases;
 use pluxy_app::client::{certificates, Client};
 #[cfg(target_os = "linux")]
 use pluxy_app::conn::CoreChange;
-use pluxy_app::conn::{Change, Connection, Dirs, Kept, Mode, Settings};
+use pluxy_app::conn::{Change, Connection, Dirs, Kept, KeptIn, Mode, Settings};
+use pluxy_app::kept_key::KeyringRefusal;
 #[cfg(target_os = "linux")]
 use pluxy_app::managed::OnExit;
 use serde_json::Value;
@@ -328,7 +329,13 @@ fn local_rotation_keeps_the_new_key_as_the_old_one_was_kept() {
     c.sign_in(&core.key, true).unwrap();
     let in_flight = c.caller();
     let first = rotate(&mut c);
-    assert_eq!(first.kept, Kept::Device);
+    assert_eq!(
+        first.kept,
+        Kept::Device(KeptIn::File(
+            dirs(&root).settings(),
+            KeyringRefusal::Absent("this computer has no keyring the app can use".into())
+        ))
+    );
     assert!(holds_only_a_hash_of(&core.config, &first.key));
     assert_ne!(first.key, core.key);
     assert_eq!(core.status(&core.key), 401);
@@ -547,7 +554,13 @@ fn remote_rotation_keeps_the_key_across_a_restart() {
     .unwrap();
     c.sign_in(&core.key, true).unwrap();
     let rotated = rotate(&mut c);
-    assert_eq!(rotated.kept, Kept::Device);
+    assert_eq!(
+        rotated.kept,
+        Kept::Device(KeptIn::File(
+            dirs(&root).settings(),
+            KeyringRefusal::Absent("this computer has no keyring the app can use".into())
+        ))
+    );
     assert!(holds_only_a_hash_of(&core.config, &rotated.key));
     assert_eq!(core.status(&core.key), 401);
     drop(c);
