@@ -433,12 +433,14 @@ func TestCoreStopsWhileAMoveIsBetweenItsSettingsAndTheConfig(t *testing.T) {
 	k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 6})
 	inMove, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
+	k.c.settingsMu.Lock()
 	k.c.settingsRead = func() {
 		once.Do(func() {
 			close(inMove)
 			<-resume
 		})
 	}
+	k.c.settingsMu.Unlock()
 	k.c.pokeMovedSettings()
 	<-inMove
 	stopped := make(chan struct{})
@@ -446,7 +448,13 @@ func TestCoreStopsWhileAMoveIsBetweenItsSettingsAndTheConfig(t *testing.T) {
 		k.c.Stop()
 		close(stopped)
 	}()
-	time.Sleep(200 * time.Millisecond)
+	<-k.c.bgCtx.Done()
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if !k.c.reloading.TryLock() {
+			break
+		}
+		k.c.reloading.Unlock()
+	}
 	close(resume)
 	select {
 	case <-stopped:
