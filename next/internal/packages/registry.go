@@ -136,6 +136,7 @@ const (
 
 var (
 	wordPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	kindPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 	slotPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}(\.[a-z][a-z0-9-]{0,31})?$`)
 )
 
@@ -203,12 +204,18 @@ func (ix *Index) validate() error {
 		if !describedText(p.Title, maxTitle) || !describedText(p.Summary, maxSummary) {
 			return fmt.Errorf("package %s: title and summary must be one line of at most %d and %d characters", id, maxTitle, maxSummary)
 		}
-		for name, w := range map[string]string{"kind": p.Kind, "tier": p.Tier} {
-			if w != "" && !wordPattern.MatchString(w) {
-				return fmt.Errorf("package %s: %s %q is not a lower-case word", id, name, w)
+		if p.Kind != "" && !kindPattern.MatchString(p.Kind) {
+			return fmt.Errorf("package %s: kind %q is not a lower-case word", id, p.Kind)
+		}
+		if p.Tier != "" && !wordPattern.MatchString(p.Tier) {
+			return fmt.Errorf("package %s: tier %q is not a lower-case word", id, p.Tier)
+		}
+		for _, k := range p.Kinds {
+			if !kindPattern.MatchString(k) {
+				return fmt.Errorf("package %s: kinds holds %q, which is not a lower-case word", id, k)
 			}
 		}
-		for name, words := range map[string][]string{"kinds": p.Kinds, "suggest": p.Suggest, "categories": p.Categories} {
+		for name, words := range map[string][]string{"suggest": p.Suggest, "categories": p.Categories} {
 			for _, k := range words {
 				if !wordPattern.MatchString(k) {
 					return fmt.Errorf("package %s: %s holds %q, which is not a lower-case word", id, name, k)
@@ -270,23 +277,59 @@ func artifactFor(r Release, platform string) (Artifact, string, bool) {
 	return a, AnyPlatform, ok
 }
 
-func (ix *Index) fits(id string, p Package, r Release, protocols []int, platform, core string) error {
+var knownKinds = []string{KindClient, host.KindProvider, host.KindTheme, host.KindRules, host.KindHook, host.KindStrategy, host.KindVirtualModel,
+	host.KindListener, host.KindCommand, host.KindPiece, host.KindQuotaReader}
+
+func (p Package) noProgramRefusal(id, version string) string {
+	kinds := p.kinds()
+	var unknown, programs []string
+	for _, k := range kinds {
+		switch {
+		case !slices.Contains(knownKinds, k):
+			unknown = append(unknown, k)
+		case k != KindClient && !slices.Contains(dataKinds, k):
+			programs = append(programs, k)
+		}
+	}
+	switch {
+	case len(unknown) > 0:
+		return fmt.Sprintf("%s %s adds %s, which this version of pluxy does not know, so it may need a newer pluxy", id, version, strings.Join(unknown, ", "))
+	case len(programs) > 0:
+		return fmt.Sprintf("%s %s adds %s, which needs a program, but this release lists no protocol for one", id, version, strings.Join(programs, ", "))
+	case slices.Contains(kinds, KindClient):
+		return fmt.Sprintf(`app-only package: install it in the desktop app, in its "On this computer" add-ons (%s %s is a coding-tool add-on, not an extension core runs)`, id, version)
+	}
+	return "app-only package: install it in the desktop app (release has no provider protocol)"
+}
+
+func (ix *Index) whyNot(id string, p Package, r Release, protocols []int, platform, core string) string {
 	if reason, ok := ix.Revocation(id, r.Version); ok {
-		return fmt.Errorf("%w: %s %s is revoked: %s", ErrRefused, id, r.Version, reason)
+		return fmt.Sprintf("%s %s is revoked: %s", id, r.Version, reason)
 	}
 	if need := r.NeedsCore(); !host.CoreSatisfies(core, need) {
-		return fmt.Errorf("%w: %s %s needs core %s or later; this core is %s", ErrRefused, id, r.Version, need, core)
+		return fmt.Sprintf("%s %s needs core %s or later; this core is %s", id, r.Version, need, core)
 	}
 	switch {
 	case len(r.Protocol) == 0 && !p.dataOnly():
-		return fmt.Errorf("%w: app-only package: install it in the desktop app (release has no provider protocol)", ErrRefused)
+		return p.noProgramRefusal(id, r.Version)
 	case len(r.Protocol) > 0 && !slices.ContainsFunc(r.Protocol, func(v int) bool { return slices.Contains(protocols, v) }):
-		return fmt.Errorf("%w: %s %s speaks protocol %v; this core speaks %v", ErrRefused, id, r.Version, r.Protocol, protocols)
+		return fmt.Sprintf("%s %s speaks protocol %v; this core speaks %v", id, r.Version, r.Protocol, protocols)
 	}
 	if _, _, ok := artifactFor(r, platform); !ok {
-		return fmt.Errorf("%w: %s %s has no archive for %s", ErrRefused, id, r.Version, platform)
+		return fmt.Sprintf("%s %s has no archive for %s", id, r.Version, platform)
+	}
+	return ""
+}
+
+func (ix *Index) fits(id string, p Package, r Release, protocols []int, platform, core string) error {
+	if why := ix.whyNot(id, p, r, protocols, platform, core); why != "" {
+		return fmt.Errorf("%w: %s", ErrRefused, why)
 	}
 	return nil
+}
+
+func (in *Installer) WhyNot(ix *Index, id string, r Release) string {
+	return ix.whyNot(id, ix.Packages[id], r, in.Protocols, Platform, in.CoreVersion)
 }
 
 func (ix *Index) pick(id, version string, protocols []int, platform, core string) (Release, Artifact, string, error) {

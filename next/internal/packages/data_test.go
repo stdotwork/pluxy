@@ -58,14 +58,17 @@ func TestFetchThemeOnlyPackage(t *testing.T) {
 
 func TestFetchRefusesProgramlessReleasesThatAreNotData(t *testing.T) {
 	arc := archive(t, []entry{{name: "pluxy-extension.json", body: themeManifest(nil)}, {name: "themes/dusk.json", body: `{}`}})
-	for name, pkg := range map[string]Package{
-		"no kinds":      {},
-		"provider kind": {Kinds: []string{KindProvider, KindTheme}},
-		"hook kind":     {Kinds: []string{"hook"}},
+	for name, c := range map[string]struct {
+		pkg  Package
+		want string
+	}{
+		"no kinds":      {Package{}, "app-only package"},
+		"provider kind": {Package{Kinds: []string{KindProvider, KindTheme}}, "adds provider, which needs a program"},
+		"hook kind":     {Package{Kinds: []string{"hook"}}, "adds hook, which needs a program"},
 	} {
-		in, _ := installer(t, themeRegistry(t, arc, pkg))
-		if _, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "app-only package") {
-			t.Errorf("%s: %v", name, err)
+		in, _ := installer(t, themeRegistry(t, arc, c.pkg))
+		if _, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want a refusal saying %q", name, err, c.want)
 		}
 	}
 }
@@ -126,6 +129,15 @@ func TestIndexKindsMustBeWords(t *testing.T) {
 	path := themeRegistry(t, []byte("x"), Package{Kinds: []string{"Theme"}})
 	if _, err := ReadIndex(context.Background(), nil, Registry{Name: "test", URL: path}, Verifier{}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), `kinds holds "Theme"`) {
 		t.Fatalf("index with a kind that is not a word: %v", err)
+	}
+}
+
+func TestIndexKindsTakeTheKindNamesCoreGives(t *testing.T) {
+	for _, kind := range []string{"virtual_model", "quota_reader"} {
+		path := themeRegistry(t, []byte("x"), Package{Kind: kind, Kinds: []string{kind}})
+		if _, err := ReadIndex(context.Background(), nil, Registry{Name: "test", URL: path}, Verifier{}); err != nil {
+			t.Errorf("index listing the kind %s: %v", kind, err)
+		}
 	}
 }
 
