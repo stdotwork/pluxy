@@ -315,9 +315,9 @@ test("Save as spreadsheet writes the header row and the requests, newest first",
   expect(file.suggestedFilename()).toMatch(/^pluxy-requests-\d{4}-\d\d-\d\d\.csv$/);
   const lines = (await readFile(await file.path(), "utf8")).trim().split(/\r?\n/);
   expect(lines[0]).toBe(
-    "Time,Model,Provider,Account,Account name,Client key,Failed,Status,Latency,Tokens,Trace ID",
+    "Time,Model,Provider,Account,Account name,Client key,Failed,Status,Latency,Tokens,Trace ID,First token,Cost (USD),Subscription at API prices (USD)",
   );
-  const ids = lines.slice(1).map((l) => l.split(",").at(-1));
+  const ids = lines.slice(1).map((l) => l.split(",").at(-4));
   expect(ids).toContain(trace.ok);
   expect(ids.indexOf(trace.named)).toBeLessThan(ids.indexOf(trace.failed));
   expect(ids.indexOf(trace.failed)).toBeLessThan(ids.indexOf(trace.ok));
