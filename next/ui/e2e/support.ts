@@ -3,16 +3,30 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, type Locator, type Page, type Request, test } from "@playwright/test";
 
+export interface StorePaths {
+  folder: string;
+  file: string;
+  git: string;
+}
+
 export interface Core {
   base: string;
   key: string;
   clientKey: string;
   config: string;
+  store: StorePaths;
   mgmt<T = unknown>(method: string, path: string, body?: unknown): Promise<{ status: number; body: T }>;
 }
 
 export function useCore(
-  options: { firstRun?: boolean; cpa?: boolean; pieces?: boolean; commands?: boolean; listen?: string } = {},
+  options: {
+    firstRun?: boolean;
+    cpa?: boolean;
+    pieces?: boolean;
+    store?: boolean;
+    commands?: boolean;
+    listen?: string;
+  } = {},
 ): Core {
   let proc: ChildProcess | undefined;
   const core: Core = {
@@ -20,6 +34,7 @@ export function useCore(
     key: "",
     clientKey: "",
     config: "",
+    store: { folder: "", file: "", git: "" },
     async mgmt<T>(method: string, path: string, body?: unknown) {
       const r = await fetch(`${core.base}/v0/management${path}`, {
         method,
@@ -36,6 +51,7 @@ export function useCore(
       ...(options.firstRun ? ["-first-run"] : []),
       ...(options.cpa ? ["-cpa"] : []),
       ...(options.pieces ? ["-pieces"] : []),
+      ...(options.store ? ["-store"] : []),
       ...(options.commands ? ["-commands"] : []),
       ...(options.listen ? ["-listen", options.listen] : []),
     ];
@@ -47,17 +63,22 @@ export function useCore(
     const exited = new Promise<never>((_, reject) => {
       p.once("exit", (code) => reject(new Error(`panelcore exited with ${code} before core was ready`)));
     });
-    const ready = new Promise<{ base: string; key: string; client_key: string; config: string }>(
-      (resolve) => {
-        if (!p.stdout) throw new Error("no stdout");
-        createInterface({ input: p.stdout }).once("line", (line) => resolve(JSON.parse(line)));
-      },
-    );
+    const ready = new Promise<{
+      base: string;
+      key: string;
+      client_key: string;
+      config: string;
+      store?: StorePaths;
+    }>((resolve) => {
+      if (!p.stdout) throw new Error("no stdout");
+      createInterface({ input: p.stdout }).once("line", (line) => resolve(JSON.parse(line)));
+    });
     const r = await Promise.race([ready, exited]);
     core.base = r.base;
     core.key = r.key;
     core.clientKey = r.client_key;
     core.config = r.config;
+    if (r.store) core.store = r.store;
   });
 
   test.beforeEach(async () => {
