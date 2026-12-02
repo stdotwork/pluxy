@@ -20,6 +20,22 @@ async function addAccount(id: string) {
     .toBe("done");
 }
 
+const refuseThreeTimes = async (id: string) => {
+  for (let i = 0; i < 3; i++) {
+    const refused = await fetch(`${core.base}/v1/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${core.clientKey}`,
+        "Content-Type": "application/json",
+        "X-Pluxy-Account": id,
+      },
+      body: JSON.stringify({ model: "account-closed", messages: [{ role: "user", content: "hi" }] }),
+    });
+    expect(refused.status).toBe(403);
+    await refused.text();
+  }
+};
+
 const health = async (id: string) =>
   (await core.mgmt<{ accounts: Account[] }>("GET", "/accounts")).body.accounts.find((a) => a.id === id)
     ?.health?.state;
@@ -28,17 +44,7 @@ test("an account its provider closed shows Closed with its reason, and Turn back
   page,
 }) => {
   await addAccount("shut-out-1");
-  const refused = await fetch(`${core.base}/v1/chat/completions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${core.clientKey}`,
-      "Content-Type": "application/json",
-      "X-Pluxy-Account": "shut-out-1",
-    },
-    body: JSON.stringify({ model: "account-closed", messages: [{ role: "user", content: "hi" }] }),
-  });
-  expect(refused.status).toBe(403);
-  await refused.text();
+  await refuseThreeTimes("shut-out-1");
   expect(await health("shut-out-1")).toBe("banned");
 
   await openPanel(page, core);
@@ -48,7 +54,7 @@ test("an account its provider closed shows Closed with its reason, and Turn back
   await expect(row).toHaveAttribute("data-status", "closed");
   await expect(row).toHaveAttribute("data-group", "needs");
   await expect(row.locator('[data-part="state-chip"]')).toHaveText("Closed");
-  await expect(row).toContainText("Local closed or suspended it.");
+  await expect(row).toContainText("Local closed or suspended it. It was refused 3 times in a row.");
   await expect(page.locator('[data-part="account-facts"]')).toContainText("1 needs you");
   const turnOn = row.getByRole("button", { name: "Turn back on: shut-out-1", exact: true });
   await expect(turnOn).toHaveAttribute("data-variant", "secondary");
@@ -57,16 +63,7 @@ test("an account its provider closed shows Closed with its reason, and Turn back
   await expect(accountRow(page, "shut-out-1")).toHaveAttribute("data-group", "serving");
   expect(await health("shut-out-1")).toBe("ok");
 
-  const again = await fetch(`${core.base}/v1/chat/completions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${core.clientKey}`,
-      "Content-Type": "application/json",
-      "X-Pluxy-Account": "shut-out-1",
-    },
-    body: JSON.stringify({ model: "account-closed", messages: [{ role: "user", content: "hi" }] }),
-  });
-  await again.text();
+  await refuseThreeTimes("shut-out-1");
   await goTo(page, "Home");
   const homeNeeds = page.getByRole("region", { name: "Needs you", exact: true });
   const entry = homeNeeds

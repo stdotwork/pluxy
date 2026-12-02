@@ -230,7 +230,7 @@ func (m *Management) view(r cred.Record) AccountView {
 	created, updated := r.CreatedAt, r.UpdatedAt
 	v.CreatedAt, v.UpdatedAt = &created, &updated
 	a := r.Account
-	a.ID = r.ID
+	a.ID, a.Managed, a.Kind = r.ID, true, r.Credential.Kind
 	a.QuotaOnly = a.QuotaOnly || m.readsOnlyQuota(r.Extension)
 	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, Why: r.Reason}, m.Redactor)
 	if len(a.Settings) > 0 && m.Redactor != nil {

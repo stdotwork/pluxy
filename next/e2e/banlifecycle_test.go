@@ -44,8 +44,10 @@ func TestRemovedLoginAccountBanEnds(t *testing.T) {
 	if l.Login.State != "done" {
 		t.Fatalf("login: %+v", l.Login)
 	}
-	if code, body := ask(t, base, "account-closed"); code != http.StatusForbidden {
-		t.Fatalf("account-closed request: %d %s, want 403", code, body)
+	for range 3 {
+		if code, body := ask(t, base, "account-closed"); code != http.StatusForbidden {
+			t.Fatalf("account-closed request: %d %s, want 403", code, body)
+		}
 	}
 	if h := accountHealth(t, base, "login-a"); h.State != mgmt.HealthBanned {
 		t.Fatalf("login-a after account_closed: %+v, want banned", h)
@@ -80,8 +82,10 @@ func TestRemovedConfigAccountBanEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if code, body := ask(t, base, "account-closed"); code != http.StatusForbidden {
-		t.Fatalf("account-closed request: %d %s, want 403", code, body)
+	for range 3 {
+		if code, body := ask(t, base, "account-closed"); code != http.StatusForbidden {
+			t.Fatalf("account-closed request: %d %s, want 403", code, body)
+		}
 	}
 	if h := accountHealth(t, base, "config-a"); h.State != mgmt.HealthBanned {
 		t.Fatalf("config-a after account_closed: %+v, want banned", h)

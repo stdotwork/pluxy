@@ -20,12 +20,21 @@ func bannedHarness(t *testing.T, read func(id string) (*protocol.Quota, *llm.Err
 	rd := &fakeReadings{read: read}
 	h.r.UseReadings(rd)
 	h.on("a", closed())
-	h.runOK("m")
-	h.wantAttempts("a", "b")
+	h.takeOut("m")
+	h.wantAttempts("a", "b", "a", "b", "a", "b")
 	if got := h.healthOf("a"); got.State != HealthBanned {
 		t.Fatalf("a = %+v, want banned", got)
 	}
 	return h, rd
+}
+
+func (h *harness) takeOutOnFirstFailure() { h.r.state.takeOutAfter = 1 }
+
+func (h *harness) takeOut(model string) {
+	h.t.Helper()
+	for range h.r.state.takeOutAfter {
+		h.run(h.req(model))
+	}
 }
 
 const (
@@ -70,7 +79,7 @@ func TestAClosedAccountWhoseReadingIsRefusedWaitsTwiceAsLong(t *testing.T) {
 		return nil, &llm.Error{Code: llm.CodeAccountClosed, Status: 403, Message: "suspended"}
 	})
 	next := banCheckFirst
-	if got := h.r.state.banCheckAfter(0); got != next {
+	if got := h.r.state.banCheckAfter(outProvider, 0); got != next {
 		t.Fatalf("first check after %v, want an hour with the default check interval", got)
 	}
 	for _, wait := range []time.Duration{2 * time.Hour, 4 * time.Hour, 8 * time.Hour, 16 * time.Hour, 24 * time.Hour, 24 * time.Hour} {
@@ -125,14 +134,14 @@ func TestAnAccountClosedAgainSoonAfterComingBackWaitsLonger(t *testing.T) {
 	h.now = h.now.Add(banCheckFirst)
 	h.r.Check(context.Background())
 	h.on("a", closed())
-	h.runOK("m")
+	h.takeOut("m")
 	wantNextCheck(t, h, "a", 2*banCheckFirst)
 
 	h.now = h.now.Add(2 * banCheckFirst)
 	h.r.Check(context.Background())
 	h.now = h.now.Add(banLevelMemory + time.Second)
 	h.on("a", closed())
-	h.runOK("m")
+	h.takeOut("m")
 	wantNextCheck(t, h, "a", banCheckFirst)
 }
 
@@ -143,7 +152,7 @@ func TestADueBanWhoseProviderIsStoppedIsTriedByTheNextRequest(t *testing.T) {
 	rs := &runningSet{on: map[string]bool{"x": true}}
 	h.r.UseRunning(rs.runs)
 	h.on("a", closed())
-	h.run(h.req("m"))
+	h.takeOut("m")
 	rs.on["x"] = false
 	h.now = h.now.Add(2 * banCheckFirst)
 	h.r.Check(context.Background())
@@ -203,7 +212,7 @@ func TestTurningABannedAccountBackOnForgetsItsChecks(t *testing.T) {
 		t.Fatal("Unban = false")
 	}
 	h.on("a", closed())
-	h.runOK("m")
+	h.takeOut("m")
 	wantNextCheck(t, h, "a", banCheckFirst)
 }
 

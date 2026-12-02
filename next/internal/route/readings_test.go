@@ -103,7 +103,7 @@ func TestAReadingAskedBeforeTheBlockLeavesIt(t *testing.T) {
 func TestAReadingLeavesShortBlocksAndOtherKinds(t *testing.T) {
 	h := newHarness(t, Config{}, accts("a", "b", "c")...)
 	h.on("a", rateLimited(5*time.Minute))
-	h.on("b", fail(llm.Error{Code: llm.CodePermission, Status: 403, Retryable: true, Scope: llm.ScopeCredential, Message: "no"}))
+	h.on("b", fail(llm.Error{Code: llm.CodePermission, Status: 403, Retryable: true, Scope: llm.ScopeModel, Message: "no"}))
 	h.runOK("m")
 	h.runOK("m")
 	h.now = h.now.Add(time.Second)

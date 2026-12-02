@@ -991,20 +991,42 @@ func heldMessage(held []target, model, pin string) string {
 
 func (c *call) banned() *llm.Error {
 	var reason *llm.Error
+	var retry time.Time
+	signedOut := true
 	for _, t := range c.capable {
-		e := c.r.state.banReason(t.a.ID)
+		e, class, check := c.r.state.banReason(t.a.ID)
 		if e == nil {
 			return nil
 		}
 		if reason == nil {
 			reason = e
 		}
+		if class != outSignIn {
+			signedOut = false
+		} else if !check.IsZero() && (retry.IsZero() || check.Before(retry)) {
+			retry = check
+		}
 	}
 	if reason == nil {
 		return nil
 	}
+	if signedOut {
+		return signedOutError(c.req.LLM.Model, c.req.Pin, retry, c.r.now())
+	}
 	ban := *reason
 	return &ban
+}
+
+func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
+	msg := fmt.Sprintf("no account can serve model %q: its provider refused the sign-in or key of every account that serves it", model)
+	if pin != "" {
+		msg = fmt.Sprintf("account %q cannot serve model %q: its provider refused its sign-in or key", pin, model)
+	}
+	msg += "; sign in again or enter a new key"
+	if retry.After(now) {
+		msg += fmt.Sprintf(" (pluxy tries again in %s)", llm.WholeSeconds(retry.Sub(now)))
+	}
+	return &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, ProviderCode: "account_signed_out", Message: msg}
 }
 
 func (c *call) noAccountEvent(last *llm.Error) llm.Event {

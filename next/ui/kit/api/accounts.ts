@@ -51,12 +51,23 @@ export interface Account {
   quota?: QuotaReply;
 }
 
+export interface AccountFailures {
+  count: number;
+  since: string;
+  last: string;
+  code?: string;
+  status?: number;
+  said?: string;
+}
+
 export interface AccountHealth {
   state: string;
   until?: string;
   why?: string;
   source?: string;
   next_check?: string;
+  failures?: AccountFailures;
+  action?: string;
 }
 
 const LEFT_OUT = ["banned", "exhausted", "needs_login", "broken"] as const;

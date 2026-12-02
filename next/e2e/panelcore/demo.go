@@ -397,6 +397,13 @@ func (d *demo) requests(keys []string) error {
 			return err
 		}
 	}
+	for range 3 {
+		if code, err := d.askPinned(keys[0], d.build(modelSonnet, false), "borealis-closed"); err != nil {
+			return fmt.Errorf("demo request pinned to borealis-closed: %w", err)
+		} else if code/100 == 2 {
+			return fmt.Errorf("demo request pinned to borealis-closed: status %d, want the closed account to refuse it", code)
+		}
+	}
 	mix := []struct {
 		model  string
 		weight int
