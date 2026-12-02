@@ -1,7 +1,8 @@
 import type { ClientKey } from "../api/config";
+import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
 import { Slot } from "../extensions/slot";
-import { accountHref, keyName, providerName, timeTaken } from "../parts";
+import { accountHref, providerName, requestSource, timeTaken } from "../parts";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -24,6 +25,8 @@ const t = strings("requests.pane", {
   provider: "Provider",
   modelUsed: "Model used",
   key: "Key",
+  madeBy: "Made by",
+  madeByPackage: "{name}, an extension",
   path: "Path",
   tokenCounts: "in {input}, out {output}, cached {cached}",
   trace: "Trace",
@@ -43,6 +46,7 @@ export function RequestPane(props: {
   idOf: (account: string) => string;
   editable: (account: string) => boolean;
   keys?: ClientKey[];
+  packages?: Package[];
   trace: "link" | "text";
   onClose: () => void;
 }) {
@@ -54,7 +58,7 @@ export function RequestPane(props: {
   const decision = decisionOf(e, name, took);
   const model = p.text(e.model);
   const account = e.account ? name(e.account, e.account_name) : undefined;
-  const key = keyName(e.key_id, props.keys, e.label, p.id);
+  const source = requestSource({ event: e, keys: props.keys, packages: props.packages, mask: p.id });
   const tokens = e.tokens ?? {};
   const tried = e.tried ?? [];
   const when = new Date(e.timestamp);
@@ -162,7 +166,8 @@ export function RequestPane(props: {
               <span class="mono">{p.text(e.served_model)}</span>
             ) : undefined,
           ],
-          [t("key"), key],
+          [t("key"), source?.kind === "key" ? source.name : undefined],
+          [t("madeBy"), source?.kind === "package" ? t("madeByPackage", { name: source.name }) : undefined],
           [t("path"), e.endpoint && <span class="mono">{e.endpoint}</span>],
           [
             t("tokens"),

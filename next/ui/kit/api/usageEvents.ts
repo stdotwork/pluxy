@@ -23,6 +23,7 @@ export interface UsageEvent {
   account_name?: string;
   key_id?: string;
   label?: string;
+  package?: string;
   failed: boolean;
   status?: number;
   error_code?: string;

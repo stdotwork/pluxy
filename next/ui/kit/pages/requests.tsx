@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type ClientKey, problem, type UsageEvent } from "../api";
+import { type ClientKey, type Package, problem, type UsageEvent } from "../api";
 import { Icon } from "../icons";
-import { keyName, providerName, StaleNotice, StatePane, timeTaken, tryAgainWord, useNaming } from "../parts";
+import {
+  keyName,
+  providerName,
+  requestSource,
+  StaleNotice,
+  StatePane,
+  timeTaken,
+  tryAgainWord,
+  useNaming,
+} from "../parts";
 import { usePrivacy } from "../privacy";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
@@ -73,6 +82,7 @@ const t = strings("requests", {
   colModel: "Model",
   colAccount: "Account",
   colKey: "Key",
+  extension: "Extension",
   colTokens: "Tokens",
   colTaken: "Time taken",
   colResult: "Result",
@@ -118,6 +128,7 @@ export function RequestsPage() {
   const key = queryOf(filters, trace);
   const accounts = useLoad(api.accounts);
   const keys = useLoad(api.clientKeys);
+  const packages = useLoad(api.packages);
   const settings = useLoad(api.coreSettings);
   const summary = useLoad(() => api.usage("since=30d&bucket=24h"));
   const naming = useNaming(accounts.data?.accounts);
@@ -330,6 +341,7 @@ export function RequestsPage() {
               event={e}
               name={naming.byId}
               keys={keys.data?.keys}
+              packages={packages.data?.packages}
               open={open === e.seq}
               onToggle={(now) => setOpen(now ? e.seq : undefined)}
             />
@@ -421,6 +433,7 @@ export function RequestsPage() {
                 idOf={idOf}
                 editable={editable}
                 keys={keys.data?.keys}
+                packages={packages.data?.packages}
                 trace={traceMode(opened, requestLog)}
                 onClose={() => setOpen(undefined)}
               />
@@ -496,6 +509,7 @@ function RequestLine(props: {
   event: UsageEvent;
   name: (account: string, stored?: string) => string;
   keys?: ClientKey[];
+  packages?: Package[];
   open: boolean;
   onToggle: (open: boolean) => void;
 }) {
@@ -503,7 +517,7 @@ function RequestLine(props: {
   const e = props.event;
   const account = e.account ? props.name(e.account, e.account_name) : undefined;
   const model = p.text(e.model);
-  const key = keyName(e.key_id, props.keys, e.label, p.id);
+  const source = requestSource({ event: e, keys: props.keys, packages: props.packages, mask: p.id });
   const detour = detourOf(e);
   const note = whyOf(e, props.name).note;
   const when = new Date(e.timestamp);
@@ -550,8 +564,15 @@ function RequestLine(props: {
             {detour && <WordChip title={note}>{detour}</WordChip>}
           </div>
         </td>
-        <td class="req-key" title={key}>
-          {key}
+        <td class="req-key" title={source?.name}>
+          {source?.kind === "package" ? (
+            <div class="req-account-box">
+              <span class="req-account-name">{source.name}</span>
+              <WordChip>{t("extension")}</WordChip>
+            </div>
+          ) : (
+            source?.name
+          )}
         </td>
         <td class="num req-tokens">{total === undefined ? "" : total.toLocaleString()}</td>
         <td class="num req-taken">{timeTaken(e.latency_ms)}</td>

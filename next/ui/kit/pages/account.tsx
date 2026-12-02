@@ -292,6 +292,7 @@ function Loaded(props: {
   const one = useMemo(() => [a], [a]);
   const w = useWindows(one, running, refreshed).get(a.id);
   const keys = useLoad(api.clientKeys);
+  const packages = useLoad(api.packages);
   const reload = () => void props.again();
   const fix = useRun(reload);
   const [notice, setNotice] = useState<string>();
@@ -412,7 +413,13 @@ function Loaded(props: {
                     {latest.data ? (
                       <div class="account-requests">
                         {latest.data.events.map((e) => (
-                          <RequestRow key={e.seq} event={e} name={props.byId} keys={keys.data?.keys} />
+                          <RequestRow
+                            key={e.seq}
+                            event={e}
+                            name={props.byId}
+                            keys={keys.data?.keys}
+                            packages={packages.data?.packages}
+                          />
                         ))}
                       </div>
                     ) : (
