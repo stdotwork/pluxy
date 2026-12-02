@@ -247,6 +247,7 @@ type consentError struct {
 	changed    bool
 	unverified bool
 	trial      bool
+	given      []string
 }
 
 func (e consentError) Error() string {
@@ -259,7 +260,7 @@ func (e consentError) Error() string {
 	case e.declined:
 		return fmt.Sprintf("%s was not %s", name, done)
 	case e.changed:
-		return fmt.Sprintf("%s has the digest %s, which no --sha256 given names: it changed after it was shown, or the digest given is another package's. Nothing was %s; look at it above, and run again with --sha256 %s to %s what core shows now", name, e.gate.SHA256, done, e.gate.SHA256, verb)
+		return fmt.Sprintf("%s is not the one agreed to: core shows it with the digest %s, and --sha256 gave %s. It may have changed since it was shown, or the digest given is another package's. Nothing was %s; if what is shown above is what you want, run again with --sha256 %s", name, e.gate.SHA256, strings.Join(e.given, ", "), done, e.gate.SHA256)
 	case e.gate.SHA256 == "":
 		return fmt.Sprintf("%s is unverified and was not %s: run again with --unverified to %s it anyway", name, done, verb)
 	case e.unverified:
@@ -318,12 +319,13 @@ func (x *invocation) showGate(g packages.Gate) {
 }
 
 func (x *invocation) agree(g packages.Gate, trial bool) error {
+	if g.SHA256 != "" && slices.Contains(x.opts.sha256, g.SHA256) {
+		return nil
+	}
 	x.showGate(g)
-	refuse := consentError{gate: g, trial: trial, unverified: x.opts.unverified}
+	refuse := consentError{gate: g, trial: trial, unverified: x.opts.unverified, given: x.opts.sha256}
 	given := len(x.opts.sha256) > 0
 	switch {
-	case g.SHA256 != "" && slices.Contains(x.opts.sha256, g.SHA256):
-		return nil
 	case given && g.SHA256 != "":
 		refuse.changed = true
 		return refuse

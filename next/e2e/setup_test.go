@@ -332,7 +332,7 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	if r = runCLI(t, cliEnv, "setup", "apply", "--yes"); r.code != 0 || r.stdout != "no suggested picks to apply\n" || r.stderr != addAccount {
 		t.Errorf("pluxy setup apply --yes with nothing suggested: %s", r)
 	}
-	if r = runCLIAgreeing(t, cliEnv, "setup", "apply", "--pick", "pluxy/openai-compatible"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/openai-compatible  done") || !strings.Contains(r.stderr, "Digest: ") ||
+	if r = runCLIAgreeing(t, cliEnv, "setup", "apply", "--pick", "pluxy/openai-compatible"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/openai-compatible  done") ||
 		!strings.HasSuffix(r.stderr, "Next: add an account with pluxy account add <provider> (pluxy account methods lists the providers and their ways to sign in).\n") {
 		t.Errorf("pluxy setup apply --pick: %s", r)
 	}
