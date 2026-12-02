@@ -269,3 +269,20 @@ func TestAParkKeepsItsClassAndEvidenceAcrossARestart(t *testing.T) {
 		t.Fatal("Renewed after a restart = false, want the park ended")
 	}
 }
+
+func TestARenewalThatDoesNotHelpKeepsCounting(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+	h.on("a", keyRefused())
+	for range 2 {
+		h.runOK("m")
+		h.r.state.Renewed("a")
+		h.now = h.now.Add(time.Hour)
+	}
+	if got := h.healthOf("a"); got.State != HealthOK || got.Failures == nil || got.Failures.Count != 2 {
+		t.Fatalf("a = %+v, want ok with two failures: renewing the token did not make the key work", got)
+	}
+	h.runOK("m")
+	if got := h.healthOf("a"); got.State != HealthNeedsLogin {
+		t.Fatalf("a = %+v, want needs_login after the third refusal", got)
+	}
+}
