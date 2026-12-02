@@ -206,6 +206,40 @@ func TestArchiveEntryNames(t *testing.T) {
 	}
 }
 
+func TestGateScanStopsWhenTheRequestEnds(t *testing.T) {
+	arc := archive(t, []entry{{name: "bin/ext", body: strings.Repeat("x", 1<<20)}, {name: "pluxy-extension.json", body: askingManifest()}})
+	in, root := installer(t, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	up := uploadOf(t, in, arc)
+	cancel()
+	s, err := in.Fetch(ctx, Request{Upload: up})
+	if !errors.Is(err, context.Canceled) || s != nil {
+		t.Fatalf("Fetch with an ended request: %v, want context.Canceled", err)
+	}
+	var u *UnverifiedError
+	if errors.As(err, &u) {
+		t.Errorf("an ended request got a gate: %+v", u.Gate)
+	}
+	if _, err := os.Stat(up.dir); !os.IsNotExist(err) {
+		t.Errorf("the upload was kept: %v", err)
+	}
+	nothingInstalled(t, root)
+	stagingIsEmpty(t, root)
+}
+
+func TestContextReaderStopsReadingOnceTheContextEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	r := ctxReader{ctx, bytes.NewReader(make([]byte, 100))}
+	buf := make([]byte, 10)
+	if n, err := r.Read(buf); n != 10 || err != nil {
+		t.Fatalf("first read: %d, %v", n, err)
+	}
+	cancel()
+	if n, err := r.Read(buf); n != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("read after cancel: %d, %v, want context.Canceled", n, err)
+	}
+}
+
 func TestUploadGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {
 	huge := `{"manifest_version": 0, "id": "test/ext", "version": "1.0.0", "protocol": [0]}` + strings.Repeat(" ", maxGateManifest)
 	cases := map[string][]byte{

@@ -93,18 +93,22 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 		return nil, fmt.Errorf("%w: %q is not a valid version", ErrRefused, req.Version)
 	}
 	if !src.FromIndex() && !req.AllowUnverified {
+		defer req.Upload.Discard()
 		u := unverified(src, src.ID, req.Version)
 		switch {
 		case req.Upload != nil:
 			u.Gate.SHA256, u.Gate.Size = req.Upload.sha256, req.Upload.size
-			u.Gate.describe(readArchiveManifest(req.Upload.path))
+			raw, err := readArchiveManifest(ctx, req.Upload.path)
+			if err != nil {
+				return nil, err
+			}
+			u.Gate.describe(raw)
 		case src.Kind == SourceFolder:
 			if raw := readFolderManifest(src.Path); raw != nil {
 				u.Gate.SHA256 = manifestDigest(raw)
 				u.Gate.describe(raw)
 			}
 		}
-		req.Upload.Discard()
 		return nil, u
 	}
 	dir := ""

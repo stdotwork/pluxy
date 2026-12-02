@@ -130,7 +130,7 @@ address, so one client's wrong keys block all of them.
   | 422 | `invalid_request` | An account test names no model, and the account lists none |
   | 422 | `refused` | Core checked the change and will not apply it; `message` says why; nothing was changed |
   | 422 | `unsupported` | The extension that would answer does not take that account call |
-  | 429 | `rate_limit` | A package already runs 8 commands |
+  | 429 | `rate_limit` | A package already runs 8 commands, or two uploads without `allow_unverified` are already being read |
   | 500 | `internal` | Core could not finish the call, because of its own error rather than the request's |
   | 502 | `fetch_failed` | A package registry or archive could not be fetched |
   | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `internal`, `invalid_request`, `not_found`, `permission`, `quota`, `rate_limit`, `unavailable`, `unsupported`, `upstream` | An account call ended on an extension's or a provider's error, with that error's code; `POST /vertex/import` turns an `auth`, `invalid_request` or `internal` error into its own 400 or 500 instead |
@@ -725,7 +725,9 @@ names the source the person gave (the folder, or "an uploaded package file"), no
 file is another one the call is 409 `conflict` and nothing is installed; an upload is
 always `unverified`, so without `allow_unverified=true` it is 409 `unverified` with the `gate` described above:
 core receives the file (within the same limit), reads only its top-level `pluxy-extension.json`, writes
-nothing outside its working folder, and discards the file. A file that is empty or too large is refused
+nothing outside its working folder, and discards the file; the scan stops when the request ends. At most 2 such uploads are read at
+once: another is 429 `rate_limit` before core reads its body, and can be sent again once one has ended. An upload with
+`allow_unverified=true` is not counted. A file that is empty or too large is refused
 as for an install, not given a gate. Core checks the archive as it checks a
 registry's, except that no index pins its digest. A larger body is 413 `invalid_request`; an
 unknown query parameter or a value that is not `true` or `false` is 400 `invalid_request`.
