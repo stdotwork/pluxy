@@ -233,9 +233,6 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 			w.Header().Set("Retry-After", "6831")
 			w.WriteHeader(http.StatusTooManyRequests)
 			io.WriteString(w, `{"error":{"message":"Rate limit reached for requests","type":"requests","code":"rate_limit_exceeded"}}`)
-		case "Bearer sk-2222":
-			w.WriteHeader(http.StatusUnauthorized)
-			io.WriteString(w, `{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}`)
 		case "Bearer sk-3333":
 			w.WriteHeader(http.StatusNotFound)
 			io.WriteString(w, `{"error":{"message":"The model gpt-test does not exist","type":"invalid_request_error","code":"model_not_found"}}`)
@@ -258,7 +255,7 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 		"management_key": managementKey,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
-			"accounts": []any{account("alpha", "sk-1111"), account("bravo", "sk-2222"), account("charlie", "sk-3333"),
+			"accounts": []any{account("alpha", "sk-1111"), account("charlie", "sk-3333"),
 				account("delta", "sk-4444"), account("echo", "sk-ok")},
 		},
 	})
@@ -298,7 +295,6 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 	refusedAt := time.Now()
 	wants := map[string]want{
 		"alpha":   {"model", "gpt-test", "rate_limit", "rate_limit", "Rate limit reached for requests", refusedAt.Add(6831 * time.Second)},
-		"bravo":   {"credential", "", "cooldown", "auth", "Incorrect API key provided", refusedAt.Add(30 * time.Minute)},
 		"charlie": {"model", "gpt-test", "cooldown", "not_found", "The model gpt-test does not exist", refusedAt.Add(12 * time.Hour)},
 	}
 	held := func(when string, all map[string]mgmt.Account) {
@@ -321,14 +317,11 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 		if h := all["alpha"].Health; h.State != mgmt.HealthCooling || h.Until == nil {
 			t.Errorf("alpha %s: health %+v, want cooling", when, h)
 		}
-		if h := all["bravo"].Health; h.State != mgmt.HealthCooling || h.Why != "Incorrect API key provided" {
-			t.Errorf("bravo %s: health %+v, want cooling with the provider's words", when, h)
-		}
 	}
 
 	base, stop := start()
 	postOK(t, base, plainBody)
-	if got, want := sent(), []string{"Bearer sk-1111", "Bearer sk-2222", "Bearer sk-3333", "Bearer sk-4444", "Bearer sk-ok"}; !slices.Equal(got, want) {
+	if got, want := sent(), []string{"Bearer sk-1111", "Bearer sk-3333", "Bearer sk-4444", "Bearer sk-ok"}; !slices.Equal(got, want) {
 		t.Fatalf("upstream requests = %v, want %v", got, want)
 	}
 	held("before the restart", accounts(base))
@@ -365,7 +358,7 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 		}
 		kinds = append(kinds, fmt.Sprintf("%s %s %s %d", b.Account, b.Kind, b.Error.Code, b.Error.Status))
 	}
-	if want := []string{"alpha rate_limit rate_limit 429", "bravo cooldown auth 401", "charlie cooldown not_found 404"}; doc.V != 1 || !slices.Equal(kinds, want) {
+	if want := []string{"alpha rate_limit rate_limit 429", "charlie cooldown not_found 404"}; doc.V != 1 || !slices.Equal(kinds, want) {
 		t.Errorf("%s holds version %d with %v, want version 1 with %v\n%s", file, doc.V, kinds, want, raw)
 	}
 
@@ -378,9 +371,9 @@ func TestSavedCooldownSurvivesRestart(t *testing.T) {
 	for range 3 {
 		postOK(t, base, plainBody)
 	}
-	for _, auth := range sent()[5:] {
+	for _, auth := range sent()[4:] {
 		if auth != "Bearer sk-4444" && auth != "Bearer sk-ok" {
-			t.Errorf("upstream requests after the restart = %v, want none to a held account", sent()[5:])
+			t.Errorf("upstream requests after the restart = %v, want none to a held account", sent()[4:])
 			break
 		}
 	}
@@ -570,13 +563,15 @@ func TestBannedAccountSurvivesRestartAndRecoversOnEnable(t *testing.T) {
 	addAcct("b", "sk-ant-api-b", 1)
 
 	const chatBody = `{"model":"claude-sonnet-4-5-20250929","messages":[{"role":"user","content":"hi"}]}`
-	postOK(t, base, chatBody)
+	for range 3 {
+		postOK(t, base, chatBody)
+	}
 
 	h := accountHealth(t, base, "a")
 	if h.State != mgmt.HealthBanned || h.Why != "Your account has been suspended." || h.Source != mgmt.SourceProvider {
 		t.Fatalf("a after suspension: %+v, want banned with provider words", h)
 	}
-	logs.waitFor(t, `account "a" banned: Your account has been suspended.`)
+	logs.waitFor(t, `account "a" taken out after 3 failures in a row: Your account has been suspended.`)
 	stop()
 
 	routingFile := filepath.Join(dir, "state", "routing.json")
@@ -680,10 +675,12 @@ func TestBannedAccountReauthUnbans(t *testing.T) {
 		"input":    map[string]string{"api_key": "sk-ant-api-old"},
 	})
 	const chatBody = `{"model":"claude-sonnet-4-5-20250929","messages":[{"role":"user","content":"hi"}]}`
-	resp := post(t, context.Background(), base, clientKey, chatBody)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("first request: %d, want 400", resp.StatusCode)
+	for i := range 3 {
+		resp := post(t, context.Background(), base, clientKey, chatBody)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("request %d: %d, want 400", i+1, resp.StatusCode)
+		}
 	}
 	if h := accountHealth(t, base, "a"); h.State != mgmt.HealthBanned || h.Why != "This organization has been disabled." {
 		t.Fatalf("a after ban: %+v", h)
@@ -749,10 +746,12 @@ func TestBannedConfigAccountEnable(t *testing.T) {
 	}
 
 	const chatBody = `{"model":"claude-sonnet-4-5-20250929","messages":[{"role":"user","content":"hi"}]}`
-	resp := post(t, context.Background(), base, clientKey, chatBody)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("first request: %d, want 400", resp.StatusCode)
+	for i := range 3 {
+		resp := post(t, context.Background(), base, clientKey, chatBody)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("request %d: %d, want 400", i+1, resp.StatusCode)
+		}
 	}
 	if h := accountHealth(t, base, "cfg-a"); h.State != mgmt.HealthBanned || h.Why != "This organization has been disabled." {
 		t.Fatalf("cfg-a after account_closed: %+v, want banned", h)

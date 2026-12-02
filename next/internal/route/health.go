@@ -99,7 +99,7 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 			out.State, out.Action = HealthNeedsLogin, signInAction(a)
 		}
 		if !ban.pass && !ban.check.IsZero() {
-			check := ban.check
+			check := ban.check.UTC()
 			out.NextCheck = &check
 		}
 		return out
@@ -134,7 +134,7 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	until := top.until
 	out.Until = &until
 	if !top.check.IsZero() && !top.pass {
-		check := top.check
+		check := top.check.UTC()
 		out.NextCheck = &check
 	}
 	return out

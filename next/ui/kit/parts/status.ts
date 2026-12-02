@@ -49,6 +49,7 @@ const t = strings("parts.status", {
   refusedTimes: "It was refused {count} times in a row.",
   checksAgainAt: "pluxy checks again {clock}.",
   triesAgainAt: "pluxy tries it again {clock}.",
+  triesAgainOnUse: "pluxy tries it again when a request needs it.",
   checksAgainOnUse: "pluxy checks again when a request needs it.",
   unreadableWhy: "pluxy can't read its saved sign-in. Remove it and add it again.",
   stoppedWhy: "The {provider} AI service isn't running, so nothing reaches it.",
@@ -239,9 +240,14 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
       });
     case "needs_login": {
       const next = ms(a.health?.next_check);
+      const parked = a.health?.failures !== undefined;
       const evidence = join(
         refusedTimes(a),
-        next !== undefined && next > now ? t("triesAgainAt", { clock: clockAt(next, now) }) : undefined,
+        next !== undefined && next > now
+          ? t("triesAgainAt", { clock: clockAt(next, now) })
+          : parked
+            ? t("triesAgainOnUse")
+            : undefined,
       );
       if (a.source === "config")
         return make("key_refused", t("keyRefused"), join(t("configKey", { provider }), evidence), {
