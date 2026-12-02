@@ -43,7 +43,8 @@ from this machine, whatever address the header names. So a proxy on this machine
 from elsewhere does not open the API to them.
 
 **Wrong keys.** Five wrong keys in a row from one other-machine client block that client for 30
-minutes: every call, with any key, is 403 `blocked` with a `Retry-After` header, and core logs a line
+minutes: every call, with any key, is 403 `blocked` with a `Retry-After` header before its key is
+checked, and core logs a line
 naming the client. A right key clears the count. A count is forgotten after 2 hours without a
 failure. An IPv6 client is counted by its /64 block. A call with no key at all is 401 `unauthorized`
 and does not count. A call from this machine is never counted or blocked. Behind a proxy on another
@@ -59,19 +60,30 @@ keys block all of them.
   hash. When it cannot write the file, it logs a warning naming the file and the error, and runs on
   the clear key. A key longer than 72 bytes, the most bcrypt reads, stays in clear, with a warning.
   A `config.yaml` whose `remote-management.secret-key` is already a bcrypt hash (`$2a$`, `$2b$` or
-  `$2y$`), as CLIProxyAPI writes it, is used as it is.
+  `$2y$`), as CLIProxyAPI writes it, is used as it is. Any value that starts with `$2` counts as a
+  hash, never as a clear key: one core cannot check (another version, a cost outside 04 to 31, or not
+  60 characters long) is refused at load, and core does not start on it, with a message that says to
+  put a new key there in clear, which core then hashes. A document written with `PUT /config` gets the
+  same treatment: a clear key in it is replaced by its hash before the file is written. When another
+  program writes the file while core writes the hash, core keeps that program's write and hashes the
+  key at the next reload.
 - **Checking a key.** Core checks a key against the hash with bcrypt once, then remembers a SHA-256
   digest of each key that matched, up to 64, until the hash changes; it never keeps the key itself.
-  At most two bcrypt checks run at a time, so a burst of wrong keys cannot take every CPU.
+  At most two bcrypt checks run at a time, so a burst of wrong keys cannot take every CPU. A call
+  that waits 2 seconds for its turn is 503 `unavailable` ("core is busy checking management keys;
+  try again") and does not count as a wrong key. Core's local key and keys already remembered never
+  wait. A call from a blocked client is refused before its key is checked.
 - **Core's local key.** At each start, before it serves, core writes a new random key to
   `state/local-management-key` beside its config, readable by your user only, and removes it at a
   clean stop. Core takes it as a management key only in a call from this machine, as above; from
   another machine it is a wrong key, counted like any other. It is never written into the config or
   logged, and a new management key does not change it. The `pluxy` command uses it when it is given
   no key and the config holds only a hash.
-- **What this protects.** No lasting key sits in clear on disk: a config that is copied, shared,
-  synced, backed up or read by an AI agent does not let anyone in, and the local key stops working
-  when core stops and works only from this computer. It does not stop a program that runs as you,
+- **What this protects.** No lasting key sits in clear in core's config or its `state` folder: a
+  config that is copied, shared, synced, backed up or read by an AI agent does not let anyone in, and
+  the local key stops working when core stops and works only from this computer. The desktop app's
+  "Keep the key on this device", for a core on another computer, still keeps that core's key in
+  clear in the app's own `connection.json`, readable by your user only. It does not stop a program that runs as you,
   such as the program of an unverified extension: that program can read the local key, or write a
   new key in clear into the config. Only an operating system sandbox would stop it.
 - **Getting a key to type in.** `pluxy init` on a terminal shows the new key once. Otherwise
@@ -119,7 +131,7 @@ keys block all of them.
   | 500 | `internal` | Core could not finish the call, because of its own error rather than the request's |
   | 502 | `fetch_failed` | A package registry or archive could not be fetched |
   | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `internal`, `invalid_request`, `not_found`, `permission`, `quota`, `rate_limit`, `unavailable`, `unsupported`, `upstream` | An account call ended on an extension's or a provider's error, with that error's code; `POST /vertex/import` turns an `auth`, `invalid_request` or `internal` error into its own 400 or 500 instead |
-  | 503 | `unavailable` | The program of the package that declares a command cannot start |
+  | 503 | `unavailable` | The program of the package that declares a command cannot start; or core waited 2 seconds to check a management key while other checks ran (see [Where the key is kept](#where-the-key-is-kept)); try again |
   | 503 | `extension_unavailable` | The extension that would answer an account's models or quota call, or an account test that must list models first, is not running |
   | 504 | `unavailable` | The service account login in `POST /vertex/import` did not finish in time |
 
@@ -160,7 +172,8 @@ another program writes the file while a change is being prepared, the change is 
 A change made with the structured calls (client keys, management key, settings, chains) writes the
 file out again. A `config.yaml` keeps its comments and the order of its keys, and is written with
 two-space indents and no blank lines; a JSON config keeps the order of its keys and its indent.
-`PUT /config` writes the document as sent.
+`PUT /config` writes the document as sent, except that a management key in clear in it is written as
+its hash ([Where the key is kept](#where-the-key-is-kept)).
 
 New client keys go to `access.api-keys` in a `config.yaml`, or to the root `api-keys` list when the
 file has that list and no `access.api-keys`. A new management key goes to `management.secret-key`, or
