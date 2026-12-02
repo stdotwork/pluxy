@@ -288,7 +288,7 @@
 
   .al-window {
     display: grid;
-    grid-template-columns: 3.4em minmax(2.5rem, 1fr) 2.8em 7.6em;
+    grid-template-columns: 4.4em minmax(2.5rem, 1fr) 2.8em 7.6em;
     align-items: center;
     gap: calc(var(--b-s) * 2);
     min-width: 0;
@@ -436,7 +436,7 @@
     }
 
     .al-rows[data-headed] .al-window {
-      grid-template-columns: 3.4em minmax(2.5rem, 1fr) 2.8em 7.6em;
+      grid-template-columns: 4.4em minmax(2.5rem, 1fr) 2.8em 7.6em;
     }
 
     .al-rows[data-headed] .al-window-label {

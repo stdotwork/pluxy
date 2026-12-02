@@ -739,3 +739,12 @@ test("Check now keeps the quota it read on the page, with no second read and no 
   expect(page.text()).toContain("5-hour");
   expect(page.text()).toContain("Checked just now");
 });
+
+test("More options names the ID tools know only when it differs from the account's own", async () => {
+  const same = await open(account({ public_id: "acc-1" }));
+  expect(same.text()).not.toContain("Known to tools as");
+  restoreDom();
+  forgetWindows();
+  const other = await open(account({ public_id: "acc_1234abcd" }));
+  expect(other.text()).toContain("Known to tools asacc_1234abcd");
+});
