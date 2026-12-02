@@ -28,12 +28,13 @@ the keyring.
 
 Where there is no keyring the app can use (on Linux: no session bus, no Secret Service on it, or a
 Secret Service with no keyring to keep keys in), the key goes into `connection.json` itself, a file
-only your user can read, and the connection page and the new-key window name that file. If the
+only your user can read, and the connection page and the new-key window name that file; after a
+sign-in, a notice says so once. If the
 keyring is there but refuses the key, for example because it is locked, its unlock prompt was closed
 or it denied access, the app keeps nothing and says so. A key an
 earlier version kept in `connection.json` moves into the keyring the next time the app starts where
 there is one; if the keyring already holds a key for that core, that key is newer and the app drops
-the file's. Signing out, or switching to another core, removes the kept key; replacing the key
+the file's. If the keyring refuses it, the key stays in the file and the connection page says why. Signing out, or switching to another core, removes the kept key; replacing the key
 replaces it. If the keyring will not remove a key then, the change still happens: the app says so
 once, lists the entry in `connection.json` (its name, never the key) and removes it the next time it
 can use the keyring. The native test's build (the `native-test` feature) always keeps the key in the file.

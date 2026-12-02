@@ -129,6 +129,8 @@ pub struct View {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_refused: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ca_file: Option<String>,
@@ -154,6 +156,7 @@ impl PartialEq for View {
             signed_in,
             remembered,
             key_file,
+            key_refused,
             url,
             ca_file,
             core_path,
@@ -166,9 +169,7 @@ impl PartialEq for View {
         (
             mode,
             target,
-            signed_in,
-            remembered,
-            key_file,
+            (signed_in, remembered, key_file, key_refused),
             url,
             ca_file,
             core_path,
@@ -179,9 +180,12 @@ impl PartialEq for View {
         ) == (
             &other.mode,
             &other.target,
-            &other.signed_in,
-            &other.remembered,
-            &other.key_file,
+            (
+                &other.signed_in,
+                &other.remembered,
+                &other.key_file,
+                &other.key_refused,
+            ),
             &other.url,
             &other.ca_file,
             &other.core_path,
@@ -420,6 +424,7 @@ pub struct Connection {
     background: bool,
     keyring: Keys,
     notices: Vec<String>,
+    file_key_refusal: Option<KeyringRefusal>,
 }
 
 pub struct BackgroundQuery {
@@ -699,7 +704,14 @@ impl RotationTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeptIn {
     Keyring,
-    File(PathBuf),
+    File(PathBuf, KeyringRefusal),
+}
+
+fn kept_in_file_because(refusal: &KeyringRefusal) -> String {
+    match refusal {
+        KeyringRefusal::Absent(_) => "because this computer has no keyring the app can use".into(),
+        KeyringRefusal::Failed(why) => format!("because the keyring refused it ({why})"),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -725,7 +737,7 @@ impl Kept {
         let shown = "It is shown only here, once.";
         match self {
             Kept::Device(KeptIn::Keyring) => format!("The app now uses this management key and keeps it in this computer's keyring. Programs and browser panels that used the old key need this one. {shown}"),
-            Kept::Device(KeptIn::File(file)) => format!("The app now uses this management key and keeps it in {}, a file only you can read, because this computer has no keyring the app can use. Programs and browser panels that used the old key need this one. {shown}", shown_path(&file.display().to_string())),
+            Kept::Device(KeptIn::File(file, refusal)) => format!("The app now uses this management key and keeps it in {}, a file only you can read, {}. Programs and browser panels that used the old key need this one. {shown}", shown_path(&file.display().to_string()), kept_in_file_because(refusal)),
             Kept::Session => format!("The app now uses this management key until it quits. It is not kept on this device: copy it now, because you need it to sign in again. {shown}"),
             Kept::Core => format!("Core keeps only a hash of this management key, and the app goes on managing its core with core's local key. Programs and browser panels that used the old key, on this computer or others, need this one. {shown}"),
             Kept::OlderCore => format!("The app's core saved this management key in its config file, and the app uses it. Programs and browser panels that used the old key need this one. {shown}"),
@@ -968,6 +980,7 @@ impl Connection {
             background: false,
             keyring,
             notices: Vec::new(),
+            file_key_refusal: None,
         };
         if let Ok(store) = c.store() {
             store.clear_staging();
@@ -1027,9 +1040,11 @@ impl Connection {
         };
         let stored = match stored {
             Ok(stored) => stored,
-            Err(KeyringRefusal::Absent(_)) => return,
-            Err(KeyringRefusal::Failed(why)) => {
-                eprintln!("pluxy-app: the kept management key stays in its file: {why}");
+            Err(refusal) => {
+                if let KeyringRefusal::Failed(why) = &refusal {
+                    eprintln!("pluxy-app: the kept management key stays in its file: {why}");
+                }
+                self.file_key_refusal = Some(refusal);
                 return;
             }
         };
@@ -1091,7 +1106,10 @@ impl Connection {
                 eprintln!("pluxy-app: the management key is kept in its file: {why}");
                 next.key = Some(key.to_owned());
                 next.keyring = false;
-                Ok(KeptIn::File(self.dirs.settings()))
+                Ok(KeptIn::File(
+                    self.dirs.settings(),
+                    KeyringRefusal::Absent(why),
+                ))
             }
             Err(KeyringRefusal::Failed(why)) => Err(why),
         }
@@ -1240,6 +1258,7 @@ impl Connection {
             background: self.background,
             keyring: self.keyring.clone(),
             notices: Vec::new(),
+            file_key_refusal: self.file_key_refusal.clone(),
         };
         Ok(std::mem::replace(self, placeholder))
     }
@@ -1943,10 +1962,12 @@ impl Connection {
         remember: bool,
     ) -> Result<(), String> {
         self.ensure_current(&target)?;
-        if remember {
-            self.keep_key(&mut target.settings, key)
-                .map_err(|why| format!("The key was not kept: {why}. Sign in again and allow the keyring, or leave \"Keep the key on this device\" unticked to use the key until the app quits."))?;
-        }
+        let kept = if remember {
+            Some(self.keep_key(&mut target.settings, key)
+                .map_err(|why| format!("The key was not kept: {why}. Sign in again and allow the keyring, or leave \"Keep the key on this device\" unticked to use the key until the app quits."))?)
+        } else {
+            None
+        };
         let removed = self.background;
         if removed {
             if let Err(e) = self.control(Verb::Remove) {
@@ -1970,6 +1991,14 @@ impl Connection {
         self.client = Some(target.client);
         self.key = Some(ManagementKey::given(key.to_owned()));
         self.error = None;
+        if let Some(KeptIn::File(file, refusal)) = kept {
+            self.notices.push(format!(
+                "The app keeps this management key in {}, a file only you can read, {}.",
+                shown_path(&file.display().to_string()),
+                kept_in_file_because(&refusal)
+            ));
+            self.file_key_refusal = Some(refusal);
+        }
         if let Some(account) = stale {
             self.forget_entry(account);
         }
@@ -2181,6 +2210,9 @@ impl Connection {
                 Ok(place) => {
                     let stale = Self::stale_entry(&self.settings, &next);
                     self.settings = next;
+                    if let KeptIn::File(_, refusal) = &place {
+                        self.file_key_refusal = Some(refusal.clone());
+                    }
                     if let Some(account) = stale {
                         self.forget_entry(account);
                     }
@@ -2382,6 +2414,15 @@ impl Connection {
                 .key
                 .as_ref()
                 .map(|_| self.dirs.settings().display().to_string()),
+            key_refused: self
+                .settings
+                .key
+                .as_ref()
+                .and(self.file_key_refusal.as_ref())
+                .and_then(|refusal| match refusal {
+                    KeyringRefusal::Failed(why) => Some(why.clone()),
+                    KeyringRefusal::Absent(_) => None,
+                }),
             url: self.settings.url.clone(),
             ca_file: self.settings.ca_file.clone(),
             core_path: self.settings.core_path.clone(),
@@ -4988,6 +5029,7 @@ mod tests {
         assert!(saved.keyring && saved.key.is_none(), "{text}");
         let v = c.view();
         assert!(v.signed_in && v.remembered && v.key_file.is_none());
+        assert!(c.take_keyring_notices().is_empty());
         drop(c);
         let c = open_keyring(&dirs, &keyring);
         assert_eq!(c.key.as_ref().map(ManagementKey::current), Some(key));
@@ -5015,7 +5057,19 @@ mod tests {
         let v = c.view();
         assert!(v.signed_in && v.remembered);
         assert_eq!(v.key_file, Some(dirs.settings().display().to_string()));
-        let notice = Kept::Device(KeptIn::File(dirs.settings())).notice();
+        assert_eq!(v.key_refused, None);
+        assert_eq!(
+            c.take_keyring_notices(),
+            [format!(
+                "The app keeps this management key in {}, a file only you can read, because this computer has no keyring the app can use.",
+                dirs.settings().display()
+            )]
+        );
+        let notice = Kept::Device(KeptIn::File(
+            dirs.settings(),
+            KeyringRefusal::Absent("no Secret Service".into()),
+        ))
+        .notice();
         assert!(
             notice.contains(&format!(
                 "keeps it in {}, a file only you can read, because this computer has no keyring",
@@ -5023,6 +5077,19 @@ mod tests {
             )),
             "{notice}"
         );
+        let refused = Kept::Device(KeptIn::File(
+            dirs.settings(),
+            KeyringRefusal::Failed("the keyring's unlock prompt was closed".into()),
+        ))
+        .notice();
+        assert!(
+            refused.contains(&format!(
+                "keeps it in {}, a file only you can read, because the keyring refused it (the keyring's unlock prompt was closed).",
+                dirs.settings().display()
+            )),
+            "{refused}"
+        );
+        assert!(!refused.contains("no keyring"), "{refused}");
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -5110,21 +5177,27 @@ mod tests {
             key: Some(key.clone()),
             ..Settings::default()
         };
-        for refusal in [
-            KeyringRefusal::Absent("no Secret Service".into()),
-            KeyringRefusal::Failed("the keyring's unlock prompt was closed".into()),
+        for (refusal, said) in [
+            (KeyringRefusal::Absent("no Secret Service".into()), None),
+            (
+                KeyringRefusal::Failed("the keyring's unlock prompt was closed".into()),
+                Some("the keyring's unlock prompt was closed"),
+            ),
         ] {
             let (dir, dirs) = keyring_dirs("stay");
             older.save(&dirs.settings()).unwrap();
             let saved = fs::read(dirs.settings()).unwrap();
             let keyring = crate::kept_key::MemoryKeyring::shared();
             keyring.refuse_with(Some(refusal));
-            let c = open_keyring(&dirs, &keyring);
+            let mut c = open_keyring(&dirs, &keyring);
             assert_eq!(fs::read(dirs.settings()).unwrap(), saved);
             assert_eq!(
                 c.key.as_ref().map(ManagementKey::current),
                 Some(key.clone())
             );
+            let v = c.view();
+            assert_eq!(v.key_file, Some(dirs.settings().display().to_string()));
+            assert_eq!(v.key_refused.as_deref(), said);
             fs::remove_dir_all(dir).unwrap();
         }
         #[cfg(unix)]
@@ -5344,6 +5417,7 @@ mod tests {
 
         c.enter_key(Some(local(&base)), &key, false).unwrap();
         assert!(keyring.accounts().is_empty(), "{:?}", keyring.accounts());
+        assert!(c.take_keyring_notices().is_empty());
 
         c.enter_key(Some(local(&base)), &key, true).unwrap();
         let _ = c.change(Change {
@@ -5414,7 +5488,13 @@ mod tests {
         let (dir, dirs, mut c) = kept_local(&base, &old);
         let rotated = c.rotate_key().map(|r| r.kept);
         server.join().unwrap();
-        assert_eq!(rotated, Ok(Kept::Device(KeptIn::File(dirs.settings()))));
+        assert_eq!(
+            rotated,
+            Ok(Kept::Device(KeptIn::File(
+                dirs.settings(),
+                KeyringRefusal::Absent("this computer has no keyring the app can use".into())
+            )))
+        );
         assert_eq!(
             Settings::load(&dirs.settings()).unwrap().key.as_deref(),
             Some(new.as_str())

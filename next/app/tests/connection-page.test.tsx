@@ -1165,6 +1165,12 @@ test("Where pluxy runs for a pluxy the app connects to says how its key is kept 
     `Kept in ${file}, a file only you can read, because this computer has no keyring the app can use. The app signs in by itself.`,
   );
   expect(inFile.text()).not.toContain("keyring, so the app");
+  const why = "the keyring's unlock prompt was closed";
+  const refused = await mount(page({ ...remote, key_file: file, key_refused: why }), settings());
+  expect(refused.text()).toContain(
+    `Kept in ${file}, a file only you can read, because the keyring refused it (${why}). The app signs in by itself.`,
+  );
+  expect(refused.text()).not.toContain("no keyring");
 });
 
 test("no setting row or button says core, the old names, or Save", async () => {
