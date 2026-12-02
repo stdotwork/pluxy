@@ -285,6 +285,18 @@ fn show_status(app: &AppHandle, v: &View) {
     });
 }
 
+fn show_keyring_notices(app: &AppHandle) {
+    let notices = app.state::<App>().conn.grab().take_keyring_notices();
+    if notices.is_empty() {
+        return;
+    }
+    let text = notices.join("\n\n");
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+    confirmation::ui_notice(app, confirmation::escape_format_characters(&text));
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+    eprintln!("pluxy-app: {text}");
+}
+
 fn refresh_tray(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -917,6 +929,7 @@ async fn with_conn(
             v.error = Some(e);
         }
         show_status(&app, &v);
+        show_keyring_notices(&app);
         v
     })
     .await
@@ -1037,6 +1050,7 @@ async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryR
             }
         };
         show_status(&app, &connection);
+        show_keyring_notices(&app);
         KeyEntryResult { status, connection }
     })
     .await
@@ -1240,6 +1254,7 @@ fn rotate(app: &AppHandle) -> client::Reply {
             )
         });
     show_status(app, &view);
+    show_keyring_notices(app);
     match result {
         Err(reply) => reply,
         Ok(rotation) => {

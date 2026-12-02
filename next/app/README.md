@@ -34,7 +34,9 @@ or it denied access, the app keeps nothing and says so. A key an
 earlier version kept in `connection.json` moves into the keyring the next time the app starts where
 there is one; if the keyring already holds a key for that core, that key is newer and the app drops
 the file's. Signing out, or switching to another core, removes the kept key; replacing the key
-replaces it. The native test's build (the `native-test` feature) always keeps the key in the file.
+replaces it. If the keyring will not remove a key then, the change still happens: the app says so
+once, lists the entry in `connection.json` (its name, never the key) and removes it the next time it
+can use the keyring. The native test's build (the `native-test` feature) always keeps the key in the file.
 
 ## Build and test
 
