@@ -9,7 +9,7 @@ import type {
   SetupPick,
 } from "../api";
 import type { Reply } from "../host";
-import { accountCondition } from "../parts";
+import { accountCondition, isQuotaOnly } from "../parts";
 
 export type Choices = Record<string, boolean>;
 
@@ -167,6 +167,7 @@ export function joinNames(names: string[]): string {
 }
 
 export function canTest(account: Account, running?: ReadonlySet<string>): boolean {
+  if (isQuotaOnly(account)) return false;
   const kind = accountCondition(account, running).kind;
   return kind !== "off" && kind !== "no_provider";
 }

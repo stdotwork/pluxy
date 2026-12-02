@@ -358,7 +358,7 @@ Renew an account's credential now.
 
 ### `pluxy account set <id> <name=value>...`
 
-Change an account: disabled (true or false), label (its name), priority, weight, disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back).
+Change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back).
 
 ### `pluxy account import <file>`
 
@@ -382,7 +382,7 @@ Forget what routing holds against an account.
 
 ### `pluxy account test <id>`
 
-Send one small request through an account.
+Send one small request through an account. An account that only shows its quota (`quota_only`) takes none: core refuses it and the command exits 2.
 
 | Flag | What it does |
 | --- | --- |

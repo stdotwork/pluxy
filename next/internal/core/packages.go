@@ -91,6 +91,9 @@ func (c *Core) view(s *snapshot, p packages.Installed) PackageView {
 	if d, ok := c.describe(p); ok {
 		v.Title, v.Summary, v.Kinds, v.Contributions = d.Title, d.Summary, d.Kinds, d.Contributions
 	}
+	if c.quotaReader(s, p.ID) {
+		v.Kinds = host.AsQuotaReader(v.Kinds)
+	}
 	switch g := s.exts[p.ID]; {
 	case !p.Enabled:
 	case g != nil && g.Path() == p.Manifest(c.pkgDir):

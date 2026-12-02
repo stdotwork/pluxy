@@ -347,7 +347,7 @@ func (h *hostCalls) accountsList(pkg string, params json.RawMessage) (any, *llm.
 			continue
 		}
 		out.Accounts = append(out.Accounts, protocol.HostAccount{ID: v.ID, PublicID: v.PublicID, Label: v.Label, Provider: v.Extension, Kind: v.Kind,
-			State: v.Health.State, Until: v.Health.Until, Reason: v.Health.Why, Disabled: v.Disabled, Priority: v.Priority})
+			State: v.Health.State, Until: v.Health.Until, Reason: v.Health.Why, Disabled: v.Disabled, Priority: v.Priority, QuotaOnly: v.QuotaOnly})
 	}
 	return out, nil
 }

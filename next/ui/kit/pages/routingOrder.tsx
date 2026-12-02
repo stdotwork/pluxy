@@ -13,6 +13,7 @@ import {
   useNaming,
   type Windows,
 } from "../parts";
+import { isQuotaOnly } from "../parts/quotaOnly";
 import { strings } from "../strings";
 import { Button, Empty } from "../ui";
 import {
@@ -424,7 +425,7 @@ export function AccountOrder(props: OrderProps) {
                               quietFix={a.id !== firstRepairId}
                               moved={movedId === a.id}
                               standsIn={
-                                section.kind !== null && a.kind !== section.kind
+                                section.kind !== null && a.kind !== section.kind && !isQuotaOnly(a)
                                   ? standsInWord(section.kind)
                                   : undefined
                               }

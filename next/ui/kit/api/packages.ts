@@ -11,6 +11,11 @@ export interface Package {
   installed_at: string;
   state: string;
   error?: string;
+  kinds?: string[];
+}
+
+export function quotaReaders(packages: readonly Pick<Package, "id" | "kinds">[]): ReadonlySet<string> {
+  return new Set(packages.filter((p) => p.kinds?.includes("quota_reader")).map((p) => p.id));
 }
 
 export interface Registry {

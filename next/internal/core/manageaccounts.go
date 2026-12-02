@@ -99,6 +99,7 @@ func (c *Core) handleAccounts(m *server.Management) {
 var (
 	errNoAccount = errors.New("no such account")
 	errNoModel   = errors.New("no model to test with")
+	errQuotaOnly = errors.New("only shows its quota and takes no requests")
 )
 
 func writeAccountError(w http.ResponseWriter, err error) {
@@ -117,6 +118,8 @@ func writeAccountError(w http.ResponseWriter, err error) {
 		manage.WriteError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, errNoModel):
 		manage.WriteError(w, http.StatusUnprocessableEntity, "invalid_request", err.Error())
+	case errors.Is(err, errQuotaOnly):
+		manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
 	default:
 		manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 	}
@@ -280,6 +283,9 @@ func (c *Core) testAccount(ctx context.Context, s *snapshot, id, model string) (
 	a, ok := c.account(s, id)
 	if !ok {
 		return TestResult{}, fmt.Errorf("%w %q", errNoAccount, id)
+	}
+	if a.QuotaOnly || c.quotaReader(s, a.Extension) {
+		return TestResult{}, fmt.Errorf("account %q %w", id, errQuotaOnly)
 	}
 	if model == "" {
 		reply, err := c.accountModels(ctx, s, id)

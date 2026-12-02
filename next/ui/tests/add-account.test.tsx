@@ -279,7 +279,9 @@ test("Add an account asks for no ID: the providers are tiles, and a provider's w
   expect(text).not.toContain("pluxy/");
   expect(ways).not.toContain("pluxy/");
   expect(ways).not.toMatch(/Account ID|acc_/);
-  expect(all(page.root, "input").filter((i) => attr(i, "type") !== "file")).toEqual([]);
+  expect(
+    all(page.root, "input").filter((i) => !["file", "checkbox"].includes(attr(i, "type") ?? "")),
+  ).toEqual([]);
   expect(buttons(page.root).filter((b) => b.textContent === "Start")).toHaveLength(2);
   await click(must(labelled(page.root, "All providers"), "All providers"));
   expect(page.text()).toContain("Which account do you want to add?");
@@ -393,6 +395,84 @@ test("an API-key account is added with no id sent, and its sign-in form keeps th
     input: { api_key: "sk-test-1" },
   });
   expect(post?.body).not.toHaveProperty("id");
+});
+
+const quotaOnlyBox = (root: FakeNode) =>
+  all(root, "input").filter(
+    (i) => attr(i, "type") === "checkbox" && i.parentNode?.textContent === "Only show its quota",
+  );
+
+test("Only show its quota is offered unticked, and a ticked box adds the account as quota only", async () => {
+  const w = world({
+    reply: (c) =>
+      c.method === "POST" && c.path === "/accounts"
+        ? ok({ login: login("done", { method: "api_key" }) })
+        : undefined,
+  });
+  const page = await w.mount(<AddAccountPage />);
+  await click(must(tile(page.root, "Claude"), "Claude tile"));
+  const [box] = quotaOnlyBox(page.root);
+  if (!box) throw new Error("no Only show its quota box");
+  expect(box.checked).toBe(false);
+  expect(page.text()).toContain("pluxy shows the account's quota and sends it no requests.");
+  box.checked = true;
+  await act(async () => {
+    box.dispatchEvent(new Event("change"));
+  });
+  await click(start(page.root, "API key"));
+  await type(field(page.root, "API key"), "sk-test-1");
+  await submit(must(all(page.root, "form")[0], "form"));
+  expect(w.posts().map((p) => p.body)).toEqual([
+    { extension: "pluxy/claude", method: "api_key", input: { api_key: "sk-test-1" }, quota_only: true },
+  ]);
+});
+
+test("a quota reader's provider says its accounts only show their quota, with no box to tick", async () => {
+  const w = world({
+    reply: (c) =>
+      c.method === "GET" && c.path === "/packages"
+        ? ok({ packages: [{ id: "pluxy/claude", kinds: ["quota_reader"] }] })
+        : undefined,
+  });
+  const page = await w.mount(<AddAccountPage />);
+  await click(must(tile(page.root, "Claude"), "Claude tile"));
+  expect(quotaOnlyBox(page.root)).toHaveLength(0);
+  expect(page.text()).toContain("pluxy only shows the quota of Claude accounts, and sends them no requests.");
+});
+
+test("Add another and another provider start with Only show its quota unticked", async () => {
+  const w = world({
+    reply: (c) =>
+      c.method === "POST" && c.path === "/accounts"
+        ? ok({ login: login("done", { method: "api_key" }) })
+        : undefined,
+  });
+  const page = await w.mount(<AddAccountPage />);
+  const tick = async () => {
+    const [box] = quotaOnlyBox(page.root);
+    if (!box) throw new Error("no Only show its quota box");
+    box.checked = true;
+    await act(async () => {
+      box.dispatchEvent(new Event("change"));
+    });
+  };
+  await click(must(tile(page.root, "Claude"), "Claude tile"));
+  await tick();
+  await click(start(page.root, "API key"));
+  await type(field(page.root, "API key"), "sk-test-1");
+  await submit(must(all(page.root, "form")[0], "form"));
+  await click(must(labelled(page.root, "Add another"), "Add another"));
+  expect(quotaOnlyBox(page.root).map((b) => b.checked)).toEqual([false]);
+
+  await tick();
+  await click(must(labelled(page.root, "All providers"), "All providers"));
+  await click(must(tile(page.root, "Gemini"), "Gemini tile"));
+  expect(quotaOnlyBox(page.root).map((b) => b.checked)).toEqual([false]);
+});
+
+test("embedded, the add flow offers no quota-only box", async () => {
+  const page = await world().mount(<AddAccountPage embedded providers={[{ id: "pluxy/gemini" }]} />);
+  expect(quotaOnlyBox(page.root)).toHaveLength(0);
 });
 
 test("optional inputs sit under More options; required ones do not", async () => {
