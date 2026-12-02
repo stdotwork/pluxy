@@ -157,10 +157,50 @@ test("a piece that sent bad data says so, and the other pieces still draw", asyn
   const m = await w.mount();
   const states = parts(m.root, "piece").map((n) => attr(n, "data-state"));
   expect(states).toEqual(["bad", "bad", "ok"]);
-  expect(m.text()).toContain("This piece sent bad data.");
-  expect(m.text()).toContain("items[0].tone must be one of …");
+  const problems = parts(m.root, "piece-bad");
+  expect(problems.map((p) => p.textContent)).toEqual([
+    "Secret guard couldn't show this card. See why",
+    "Secret guard couldn't show this card. See why",
+  ]);
+  expect(problems.map((p) => attr(all(p, "a")[0] as FakeNode, "href"))).toEqual([
+    "#/extensions/test/pieces",
+    "#/extensions/pluxy/secret-guard",
+  ]);
+  expect(m.text()).not.toContain("items[0].tone must be one of …");
+  expect(m.text()).not.toContain("For the extension's author");
+  expect(m.text()).toContain("3");
+});
+
+test("on the extension's own page a bad card says why, for its author", async () => {
+  const w = world([
+    {
+      slot: "extension.detail",
+      pieces: [
+        piece({
+          package: "test/pieces",
+          id: "broken",
+          title: "Broken",
+          bad: "items[0].tone must be one of …",
+        }),
+        piece({ package: "test/pieces", id: "odd", data: { value: "three", label: "x" } }),
+      ],
+      suggestions: [],
+    },
+  ]);
+  const m = await w.mount(
+    <Slot slot="extension.detail" context={{ package: "test/pieces" }} suggest={false} />,
+  );
+  const problems = parts(m.root, "piece-bad");
+  expect(problems).toHaveLength(2);
+  expect(problems.every((p) => attr(p, "data-detail") !== undefined)).toBe(true);
+  expect(m.text()).toContain("This card got data it can't show.");
+  expect(m.text()).toContain(
+    "pluxy left the card out and kept the page working. For the extension's author: items[0].tone must be one of …",
+  );
   expect(m.text()).not.toContain("one of ….");
-  expect(m.text()).toContain("The extension's author can fix it: the data is not a stat.");
+  expect(m.text()).toContain("For the extension's author: the data is not a stat.");
+  expect(m.text()).not.toContain("couldn't show this card");
+  expect(all(m.root, "a")).toHaveLength(0);
 });
 
 test("a piece whose program failed shows why, and keeps its last reading when it has one", async () => {
@@ -267,7 +307,10 @@ test("an unverified suggestion asks first, and installs bound to the release it 
   await w.click(button(m.root, "Install"));
   expect(w.calls.filter((c) => c.method === "POST")).toHaveLength(0);
   expect(m.text()).toContain("Install Secret guard?");
-  expect(m.text()).toContain("It runs as you.");
+  expect(m.text()).toContain("by pluxy · version 0.1.0 · from the list bundled");
+  expect(m.text()).toContain("No one pluxy trusts has checked this extension.");
+  expect(m.text()).toContain("If you go ahead, it:");
+  expect(m.text()).toContain("Runs as a program on this computer, as you.");
   expect(m.text()).not.toContain("No key pluxy trusts has vouched");
   expect(m.text()).not.toContain("It asks for");
   await w.click(button(m.root, "Install anyway"));
