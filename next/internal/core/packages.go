@@ -185,9 +185,18 @@ func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, er
 	return c.commit(staged, req)
 }
 
+const maxGateUploads = 2
+
 func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallRequest) (PackageView, error) {
 	if req.Source != nil || req.Registry != "" || (req.ID != "" && !host.ValidID(req.ID)) {
-		return PackageView{}, fmt.Errorf("%w: an upload takes only id, version, enable, replace, allow_unverified and trial", manage.ErrInvalidInstall)
+		return PackageView{}, fmt.Errorf("%w: an upload takes only id, version, enable, replace, allow_unverified, expect_sha256 and trial", manage.ErrInvalidInstall)
+	}
+	if !req.AllowUnverified {
+		if c.gateUploads.Add(1) > maxGateUploads {
+			c.gateUploads.Add(-1)
+			return PackageView{}, fmt.Errorf("%w: %d package files are already being read to show their consent; send this one again when one of them is done", manage.ErrTooManyUploads, maxGateUploads)
+		}
+		defer c.gateUploads.Add(-1)
 	}
 	in := c.installer(c.Config())
 	up, err := in.Receive(body)
@@ -196,7 +205,7 @@ func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallReq
 	}
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
-	staged, err := in.Fetch(ctx, packages.Request{Source: packages.Source{ID: req.ID}, Version: req.Version, Upload: up, AllowUnverified: req.AllowUnverified, Trial: req.Trial})
+	staged, err := in.Fetch(ctx, packages.Request{Source: packages.Source{ID: req.ID}, Version: req.Version, Upload: up, AllowUnverified: req.AllowUnverified, ExpectSHA256: req.ExpectSHA256, Trial: req.Trial})
 	if err != nil {
 		return PackageView{}, err
 	}

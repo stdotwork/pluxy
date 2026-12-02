@@ -53,10 +53,41 @@ func TestFolderGateSaysWhatTheManifestAsksFor(t *testing.T) {
 		!slices.Equal(g.Kinds, []string{KindProvider}) || !slices.Equal(g.Permissions, []string{"config.read", "config.write", "notify", "usage.read"}) {
 		t.Errorf("gate = %+v", g)
 	}
-	if g.Source.Kind != SourceFolder || g.Source.Path != dir || g.Tier != TierUnverified || g.Notice != UnverifiedNotice || g.SHA256 != "" {
-		t.Errorf("gate = %+v, want the folder source, unverified, and no digest", g)
+	if g.Source.Kind != SourceFolder || g.Source.Path != dir || g.Tier != TierUnverified || g.Notice != UnverifiedNotice || g.SHA256 != digest([]byte(askingManifest())) {
+		t.Errorf("gate = %+v, want the folder source, unverified, and the manifest's digest", g)
 	}
 	nothingInstalled(t, root)
+}
+
+func TestFolderInstallRefusesAManifestThatIsNotTheOneAgreedTo(t *testing.T) {
+	dir := askingFolder(t)
+	in, root := installer(t, "")
+	_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+	agreed := gateOf(t, err).SHA256
+	if agreed != digest([]byte(askingManifest())) {
+		t.Fatalf("gate sha256 = %q", agreed)
+	}
+	changed := strings.Replace(askingManifest(), `"notify"`, `"notify","accounts.read"`, 1)
+	if changed == askingManifest() {
+		t.Fatal("the manifest was not changed")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}, AllowUnverified: true, ExpectSHA256: agreed})
+	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("a changed manifest: %v, want ErrConflict", err)
+	}
+	nothingInstalled(t, root)
+
+	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), []byte(askingManifest()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}, AllowUnverified: true, ExpectSHA256: agreed})
+	if err != nil {
+		t.Fatalf("the manifest the gate showed: %v", err)
+	}
+	s.Discard()
 }
 
 func TestFolderGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {
@@ -119,6 +150,94 @@ func TestUploadGateReadsOnlyTheTopLevelManifest(t *testing.T) {
 	}
 	nothingInstalled(t, root)
 	stagingIsEmpty(t, root)
+}
+
+func TestGateAndUnpackerNameArchiveEntriesTheSameWay(t *testing.T) {
+	rest := []entry{{name: "bin/ext", body: "#!/bin/sh\n"}, {name: "ui/index.html", body: "<p>hi</p>"}}
+	aliases := []string{
+		"pluxy-extension.json", "./pluxy-extension.json", "././pluxy-extension.json", "./././pluxy-extension.json",
+		"sub/../pluxy-extension.json", "./sub/./../pluxy-extension.json",
+		"a//../pluxy-extension.json",
+	}
+	for _, alias := range aliases {
+		arc := archive(t, append([]entry{{name: alias, body: askingManifest()}}, rest...))
+
+		in, root := installer(t, "")
+		_, err := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc)})
+		if g := gateOf(t, err); g.ID != "test/ext" || g.Title != "Asking" || !slices.Equal(g.Permissions, []string{"config.read", "config.write", "notify", "usage.read"}) {
+			t.Errorf("%q: gate = %+v, want the facts of the manifest the unpacker installs", alias, g)
+		}
+		nothingInstalled(t, root)
+
+		s, err := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc), AllowUnverified: true})
+		if err != nil {
+			t.Errorf("%q: install: %v, want the unpacker to take what the gate described", alias, err)
+			continue
+		}
+		s.Discard()
+	}
+
+	for _, alias := range []string{"../pluxy-extension.json", "/pluxy-extension.json", "sub/../../pluxy-extension.json", "sub\\..\\pluxy-extension.json"} {
+		arc := archive(t, append([]entry{{name: alias, body: askingManifest()}}, rest...))
+		in, root := installer(t, "")
+		_, err := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc)})
+		if g := gateOf(t, err); g.ID != "" || g.Title != "" || len(g.Permissions) != 0 {
+			t.Errorf("%q: gate = %+v, want no facts from an entry that leaves the folder", alias, g)
+		}
+		_, err = in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc), AllowUnverified: true})
+		if !errors.Is(err, ErrRefused) {
+			t.Errorf("%q: install: %v, want the unpacker to refuse it", alias, err)
+		}
+		nothingInstalled(t, root)
+	}
+}
+
+func TestArchiveEntryNames(t *testing.T) {
+	cases := map[string]string{
+		"pluxy-extension.json": "pluxy-extension.json", "./pluxy-extension.json": "pluxy-extension.json", "././pluxy-extension.json": "pluxy-extension.json",
+		"pluxy-extension.json/": "pluxy-extension.json", "./pluxy-extension.json/": "pluxy-extension.json", "sub/../pluxy-extension.json": "pluxy-extension.json",
+		"bin//ext": "bin/ext", "./": ".", "": ".", ".": ".",
+		"../x": "", "/x": "", "sub/../../x": "", `a\\b`: "",
+	}
+	for raw, want := range cases {
+		if got, _ := archiveEntryName(raw); got != want {
+			t.Errorf("archiveEntryName(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestGateScanStopsWhenTheRequestEnds(t *testing.T) {
+	arc := archive(t, []entry{{name: "bin/ext", body: strings.Repeat("x", 1<<20)}, {name: "pluxy-extension.json", body: askingManifest()}})
+	in, root := installer(t, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	up := uploadOf(t, in, arc)
+	cancel()
+	s, err := in.Fetch(ctx, Request{Upload: up})
+	if !errors.Is(err, context.Canceled) || s != nil {
+		t.Fatalf("Fetch with an ended request: %v, want context.Canceled", err)
+	}
+	var u *UnverifiedError
+	if errors.As(err, &u) {
+		t.Errorf("an ended request got a gate: %+v", u.Gate)
+	}
+	if _, err := os.Stat(up.dir); !os.IsNotExist(err) {
+		t.Errorf("the upload was kept: %v", err)
+	}
+	nothingInstalled(t, root)
+	stagingIsEmpty(t, root)
+}
+
+func TestContextReaderStopsReadingOnceTheContextEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	r := ctxReader{ctx, bytes.NewReader(make([]byte, 100))}
+	buf := make([]byte, 10)
+	if n, err := r.Read(buf); n != 10 || err != nil {
+		t.Fatalf("first read: %d, %v", n, err)
+	}
+	cancel()
+	if n, err := r.Read(buf); n != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("read after cancel: %d, %v, want context.Canceled", n, err)
+	}
 }
 
 func TestUploadGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {
@@ -202,6 +321,48 @@ func TestWhyNotGivesTheReasonARegistryReleaseDoesNotRunHere(t *testing.T) {
 		if (err == nil) != (why == "") || (err != nil && (!errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), why))) {
 			t.Errorf("%s: pick says %v, WhyNot says %q; they must agree", r.Version, err, why)
 		}
+	}
+}
+
+func TestWhyNotRefusesAnArchiveAddressAnInstallWouldRefuse(t *testing.T) {
+	cases := []struct {
+		url     string
+		refused bool
+	}{
+		{"ext.tar.gz", false},
+		{"https://example.com/ext.tar.gz", false},
+		{"http://example.com/ext.tar.gz", true},
+		{"ftp://example.com/ext.tar.gz", true},
+		{"file:///etc/passwd", true},
+		{"../ext.tar.gz", true},
+	}
+	for _, c := range cases {
+		arc := archive(t, good())
+		index := localRegistry(t, arc, func(r *Release) {
+			a := r.Artifacts[Platform]
+			a.URL = c.url
+			r.Artifacts[Platform] = a
+		})
+		in, root := installer(t, index)
+		ix, err := ReadIndex(context.Background(), nil, in.Registries[0], Verifier{})
+		if err != nil {
+			t.Fatalf("%s: %v", c.url, err)
+		}
+		why := in.WhyNot(ix, "test/ext", ix.Packages["test/ext"].Releases[0])
+		if (why != "") != c.refused {
+			t.Errorf("%s: WhyNot = %q, want refused %v", c.url, why, c.refused)
+		}
+		if !c.refused {
+			continue
+		}
+		if !strings.Contains(why, "test/ext 1.0.0") || strings.Contains(why, ErrRefused.Error()+":") {
+			t.Errorf("%s: WhyNot = %q, want a plain reason naming the release", c.url, why)
+		}
+		_, err = in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}, AllowUnverified: true})
+		if !errors.Is(err, ErrRefused) {
+			t.Errorf("%s: install: %v, want it refused as WhyNot says", c.url, err)
+		}
+		nothingInstalled(t, root)
 	}
 }
 

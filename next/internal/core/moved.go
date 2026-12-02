@@ -159,18 +159,17 @@ func valueAt(doc []byte, path []string) (json.RawMessage, bool) {
 }
 
 type movedState struct {
-	poke   chan struct{}
-	moving sync.Mutex
-	mu     sync.Mutex
-	logged map[string]string
+	poke    chan struct{}
+	running sync.WaitGroup
+	moving  sync.Mutex
+	mu      sync.Mutex
+	logged  map[string]string
 }
 
 var errMoveWaits = errors.New("the move waits")
 
 func (c *Core) startMovedSettings() {
-	c.bgWG.Add(1)
-	go func() {
-		defer c.bgWG.Done()
+	c.moved.running.Go(func() {
 		for {
 			select {
 			case <-c.bgCtx.Done():
@@ -179,7 +178,7 @@ func (c *Core) startMovedSettings() {
 				c.moveSettings(c.bgCtx)
 			}
 		}
-	}()
+	})
 	c.pokeMovedSettings()
 }
 

@@ -152,6 +152,8 @@ func uploadRequest(q url.Values) (management.InstallRequest, error) {
 	for name := range q {
 		switch name {
 		case "id", "version":
+		case "expect_sha256":
+			req.ExpectSHA256 = q.Get(name)
 		case "enable", "replace", "allow_unverified", "trial":
 			v := q.Get(name)
 			if v != "true" && v != "false" {

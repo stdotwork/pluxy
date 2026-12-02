@@ -4,9 +4,11 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -347,6 +349,45 @@ func TestFolderInstallNeedsConsentThroughTheAPI(t *testing.T) {
 	}
 }
 
+func TestFolderInstallWithAnotherManifestThanTheGateShowedIsRefused(t *testing.T) {
+	h := startTrustCore(t, Options{})
+	folder := themeFolder(t)
+	source := map[string]any{"kind": "folder", "path": folder}
+
+	rec := h.call(t, http.MethodPost, "/packages", map[string]any{"source": source})
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "unverified" {
+		t.Fatalf("gate: %d %s", rec.Code, rec.Body)
+	}
+	var gate management.GateReply
+	decodeReply(t, rec, &gate)
+	if gate.Gate.SHA256 != sha256Of([]byte(sourceTheme)) {
+		t.Fatalf("gate sha256 = %q, want the manifest's %s", gate.Gate.SHA256, sha256Of([]byte(sourceTheme)))
+	}
+
+	asking := strings.Replace(sourceTheme, `"contributes"`, `"permissions": ["notify"], "contributes"`, 1)
+	if asking == sourceTheme {
+		t.Fatal("the manifest was not changed")
+	}
+	writeTestFile(t, filepath.Join(folder, "pluxy-extension.json"), asking)
+
+	rec = h.call(t, http.MethodPost, "/packages", map[string]any{"source": source, "allow_unverified": true, "expect_sha256": gate.Gate.SHA256})
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
+		t.Fatalf("a changed manifest with the gate's digest: %d %s, want 409 conflict", rec.Code, rec.Body)
+	}
+	if got := h.packages(t); len(got) != 0 {
+		t.Fatalf("a refused install left %+v", got)
+	}
+	if left, err := os.ReadDir(filepath.Join(h.pkgDir, ".staging")); err == nil && len(left) != 0 {
+		t.Errorf("a refused install staged %v", left)
+	}
+
+	writeTestFile(t, filepath.Join(folder, "pluxy-extension.json"), sourceTheme)
+	rec = h.call(t, http.MethodPost, "/packages", map[string]any{"source": source, "allow_unverified": true, "expect_sha256": gate.Gate.SHA256})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the manifest the gate showed: %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestUploadNeedsConsentAndShowsWhatItHolds(t *testing.T) {
 	h := startTrustCore(t, Options{})
 	archive := themeArchive(t)
@@ -394,6 +435,126 @@ func TestUploadNeedsConsentAndShowsWhatItHolds(t *testing.T) {
 	decodeReply(t, rec, &reply)
 	if reply.Package.ID != "acme/themes" || reply.Package.Tier != "unverified" || reply.Package.Signer != "" {
 		t.Errorf("uploaded = %+v, want unverified", reply.Package)
+	}
+}
+
+func TestUploadWithAnotherFilesDigestIsRefusedBeforeAnythingIsUnpacked(t *testing.T) {
+	h := startTrustCore(t, Options{})
+	a := themeArchive(t)
+	b := themeArchiveAt(t, "2.0.0")
+	if sha256Of(a) == sha256Of(b) {
+		t.Fatal("the two archives are the same file")
+	}
+	rec := h.call(t, http.MethodPost, "/packages/upload", a)
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "unverified" {
+		t.Fatalf("gate of A: %d %s", rec.Code, rec.Body)
+	}
+	var gate management.GateReply
+	decodeReply(t, rec, &gate)
+	if gate.Gate.SHA256 != sha256Of(a) {
+		t.Fatalf("gate sha256 = %q, want A's %s", gate.Gate.SHA256, sha256Of(a))
+	}
+
+	rec = h.call(t, http.MethodPost, "/packages/upload?allow_unverified=true&expect_sha256="+gate.Gate.SHA256, b)
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
+		t.Fatalf("B with A's digest: %d %s, want 409 conflict", rec.Code, rec.Body)
+	}
+	if got := h.packages(t); len(got) != 0 {
+		t.Fatalf("a refused upload left %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(h.pkgDir, "acme")); !os.IsNotExist(err) {
+		t.Errorf("a refused upload left files: %v", err)
+	}
+	if left, err := os.ReadDir(filepath.Join(h.pkgDir, ".staging")); err == nil && len(left) != 0 {
+		t.Errorf("a refused upload staged %v", left)
+	}
+
+	rec = h.call(t, http.MethodPost, "/packages/upload?allow_unverified=true&expect_sha256="+gate.Gate.SHA256, a)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("A with its own digest: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func (h trustHarness) holdUpload(t *testing.T, target string) (*io.PipeWriter, <-chan *httptest.ResponseRecorder) {
+	t.Helper()
+	pr, pw := io.Pipe()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	req := httptest.NewRequest(http.MethodPost, management.Prefix+target, pr)
+	req.RemoteAddr = trustPeer
+	req.Header.Set("Authorization", "Bearer mgmt-key")
+	go func() {
+		rec := httptest.NewRecorder()
+		h.h.ServeHTTP(rec, req)
+		done <- rec
+	}()
+	return pw, done
+}
+
+func TestOnlyTwoUploadsWithoutConsentAreReadAtOnce(t *testing.T) {
+	h := startTrustCore(t, Options{})
+	archive := themeArchive(t)
+	var writers []*io.PipeWriter
+	var done []<-chan *httptest.ResponseRecorder
+	for range 2 {
+		w, d := h.holdUpload(t, "/packages/upload")
+		writers, done = append(writers, w), append(done, d)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for h.c.gateUploads.Load() != 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d uploads in flight, want 2", h.c.gateUploads.Load())
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	rec := h.call(t, http.MethodPost, "/packages/upload", archive)
+	if rec.Code != http.StatusTooManyRequests || errorCodeOf(t, rec) != "rate_limit" || !strings.Contains(rec.Body.String(), "2 package files are already being read") {
+		t.Fatalf("a third upload with no consent: %d %s, want 429 rate_limit", rec.Code, rec.Body)
+	}
+	if got := h.c.gateUploads.Load(); got != 2 {
+		t.Errorf("a refused upload changed the count to %d", got)
+	}
+	if rec := h.call(t, http.MethodPost, "/packages/upload?allow_unverified=true", archive); rec.Code != http.StatusOK {
+		t.Errorf("an upload with consent while two are read: %d %s, want it unlimited", rec.Code, rec.Body)
+	}
+
+	for i, w := range writers {
+		if _, err := w.Write(archive); err != nil {
+			t.Fatal(err)
+		}
+		w.Close()
+		if rec := <-done[i]; rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "unverified" {
+			t.Errorf("held upload %d: %d %s, want the 409 gate", i, rec.Code, rec.Body)
+		}
+	}
+	if got := h.c.gateUploads.Load(); got != 0 {
+		t.Errorf("%d uploads counted after all ended, want 0", got)
+	}
+	if rec := h.call(t, http.MethodPost, "/packages/upload", archive); rec.Code != http.StatusConflict {
+		t.Errorf("an upload once the others ended: %d %s, want the 409 gate", rec.Code, rec.Body)
+	}
+	if left, err := os.ReadDir(filepath.Join(h.pkgDir, ".staging")); err == nil && len(left) != 0 {
+		t.Errorf("uploads left %v staged", left)
+	}
+}
+
+func TestAnUploadWhoseRequestEndedGetsNoGateAndLeavesNothingStaged(t *testing.T) {
+	h := startTrustCore(t, Options{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodPost, management.Prefix+"/packages/upload", bytes.NewReader(themeArchive(t))).WithContext(ctx)
+	req.RemoteAddr = trustPeer
+	req.Header.Set("Authorization", "Bearer mgmt-key")
+	rec := httptest.NewRecorder()
+	h.h.ServeHTTP(rec, req)
+	if rec.Code == http.StatusConflict || strings.Contains(rec.Body.String(), "gate") {
+		t.Errorf("an upload whose request ended: %d %s, want no gate", rec.Code, rec.Body)
+	}
+	if left, err := os.ReadDir(filepath.Join(h.pkgDir, ".staging")); err == nil && len(left) != 0 {
+		t.Errorf("the upload left %v staged", left)
+	}
+	if got := h.c.gateUploads.Load(); got != 0 {
+		t.Errorf("%d uploads counted after it ended, want 0", got)
 	}
 }
 
