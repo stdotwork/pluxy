@@ -1,10 +1,10 @@
-export const TIER_STEPS = ["top", "100", "80", "50", "30", "20", "10", "3", "free"] as const;
+export const TIER_STEPS = ["500", "200", "api", "100", "80", "50", "30", "20", "10", "3", "free"] as const;
 
 export type TierStep = (typeof TIER_STEPS)[number];
 
 const LADDER: readonly { price: number; step: TierStep }[] = [
-  { price: 500, step: "top" },
-  { price: 200, step: "top" },
+  { price: 500, step: "500" },
+  { price: 200, step: "200" },
   { price: 100, step: "100" },
   { price: 80, step: "80" },
   { price: 50, step: "50" },
@@ -99,5 +99,5 @@ export function planLook(input: { provider: string; plan: string; price?: PlanPr
 }
 
 function priceStep(price: PlanPrice): TierStep | undefined {
-  return price === "api" ? "top" : stepForPrice(price);
+  return price === "api" ? "api" : stepForPrice(price);
 }

@@ -4,8 +4,8 @@ import { planLook, stepForPrice, TIER_STEPS, type TierStep } from "../kit/base/t
 describe("the price ladder", () => {
   test("each step's own price lands on it", () => {
     expect([500, 200, 100, 80, 50, 30, 20, 10, 3, 0].map((price) => [price, stepForPrice(price)])).toEqual([
-      [500, "top"],
-      [200, "top"],
+      [500, "500"],
+      [200, "200"],
       [100, "100"],
       [80, "80"],
       [50, "50"],
@@ -23,13 +23,13 @@ describe("the price ladder", () => {
     expect(stepForPrice(25)).toBe("30");
     expect(stepForPrice(64)).toBe("50");
     expect(stepForPrice(66)).toBe("80");
-    expect(stepForPrice(150)).toBe("top");
+    expect(stepForPrice(150)).toBe("200");
     expect(stepForPrice(140)).toBe("100");
     expect(stepForPrice(6)).toBe("3");
     expect(stepForPrice(7)).toBe("10");
     expect(stepForPrice(1)).toBe("free");
     expect(stepForPrice(1.5)).toBe("3");
-    expect(stepForPrice(2000)).toBe("top");
+    expect(stepForPrice(2000)).toBe("500");
   });
 
   test("a price that is not a price has no step", () => {
@@ -39,7 +39,7 @@ describe("the price ladder", () => {
   });
 
   test("the steps run from fanciest to grey", () => {
-    expect(TIER_STEPS).toEqual(["top", "100", "80", "50", "30", "20", "10", "3", "free"]);
+    expect(TIER_STEPS).toEqual(["500", "200", "api", "100", "80", "50", "30", "20", "10", "3", "free"]);
   });
 });
 
@@ -49,18 +49,18 @@ describe("a plan's look from its provider and name", () => {
     ["pluxy/claude", "Pro", "Pro", "20"],
     ["pluxy/claude", "Max", "Max", "100"],
     ["pluxy/claude", "Max 5x", "Max 5x", "100"],
-    ["pluxy/claude", "max  20x", "Max 20x", "top"],
+    ["pluxy/claude", "max  20x", "Max 20x", "200"],
     ["pluxy/claude", "Team", "Team", "30"],
-    ["pluxy/claude", "API", "API", "top"],
+    ["pluxy/claude", "API", "API", "api"],
     ["pluxy/codex", "free", "Free", "free"],
     ["pluxy/codex", "plus", "Plus", "20"],
-    ["pluxy/codex", "pro", "Pro", "top"],
+    ["pluxy/codex", "pro", "Pro", "200"],
     ["pluxy/codex", "Pro 100", "Pro", "100"],
     ["pluxy/codex", "team", "Team", "30"],
-    ["pluxy/codex", "API", "API", "top"],
+    ["pluxy/codex", "API", "API", "api"],
     ["pluxy/gemini", "free", "Free", "free"],
-    ["pluxy/gemini", "paid", "API", "top"],
-    ["pluxy/gemini", "API", "API", "top"],
+    ["pluxy/gemini", "paid", "API", "api"],
+    ["pluxy/gemini", "API", "API", "api"],
   ];
   for (const [provider, plan, name, step] of cases) {
     test(`${provider} "${plan}" shows ${name} on step ${step}`, () => {
@@ -86,7 +86,7 @@ describe("a plan's look from its provider and name", () => {
     expect(planLook({ provider: "pluxy/xai", plan: "SuperGrok" })).toEqual({ name: "SuperGrok" });
     expect(planLook({ provider: "pluxy/xai", plan: "Pay as you go", price: "api" })).toEqual({
       name: "Pay as you go",
-      step: "top",
+      step: "api",
     });
   });
 
