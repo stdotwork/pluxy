@@ -540,7 +540,7 @@ func (c *Core) fixed(cfg *server.Config, prev *snapshot) error {
 	}
 	if prev != nil && tlsChanged(cfg.TLS, prev.Config.TLS) {
 		if err := cfg.TLS.Check(); err != nil {
-			return err
+			return fmt.Errorf("config: the tls for the next start does not load (%w); while it does not, no config change is saved: fix its files, or turn tls off (tls.enable false)", err)
 		}
 	}
 	return nil

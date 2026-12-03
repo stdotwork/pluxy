@@ -553,7 +553,7 @@ CLIProxyAPI setup on core's machine and replies with the import report below.
   file in one change, and the auth folder's accounts into its credential store. `listen` stays as it
   is, since it cannot change while core runs, and so does the management key (plain or a bcrypt
   hash), which is not brought: core keeps its own. A `server.tls` with `enable: true` is brought
-  only when its certificate and key files load (then reported as changed, saved for the next start);
+  only when its certificate and key files load (reported as changed and saved for the next start when it differs from the TLS core runs);
   when they do not load, core keeps its own `tls` and reports why. A `management.allow-remote: true`
   is brought as `management_allow_remote`. An account or chain core already has, by ID or name, stays
   as it is.
