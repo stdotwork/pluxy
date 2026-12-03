@@ -25,6 +25,7 @@ export interface CoreSettingsState {
   disabled?: string;
   notInUse?: string;
   change: ChangeSetting;
+  applied: (body: CoreSettings) => void;
   reload: () => void;
   refreshFile: () => void;
   refused: () => void;
@@ -114,6 +115,13 @@ export function useCoreSettings(): CoreSettingsState {
     void loadStatus();
   };
 
+  const applied = (body: CoreSettings) => {
+    sent.current.lastSave = ++sent.current.requests;
+    setSettings({ phase: "ready", data: body, at: Date.now() });
+    void loadFile();
+    void loadStatus();
+  };
+
   const change: ChangeSetting = async (key, value) => {
     sent.current.lastSave = ++sent.current.requests;
     const reply = await api.changeCoreSettings(nest(key, value));
@@ -146,7 +154,7 @@ export function useCoreSettings(): CoreSettingsState {
   }, []);
 
   const disabled = fileBroken !== undefined ? t("fixFileFirst") : undefined;
-  return { settings, format, fileBroken, disabled, notInUse, change, reload, refreshFile, refused };
+  return { settings, format, fileBroken, disabled, notInUse, change, applied, reload, refreshFile, refused };
 }
 
 export function CoreSettingsFrame(props: {

@@ -10,6 +10,7 @@ import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import {
   channelOf,
   type FlatPayloadRule,
+  findPayloadRuleIndex,
   flattenPayloadRules,
   modelNamesSummary,
   modelServices,
@@ -45,6 +46,8 @@ const t = strings("models", {
   kindOverrideRaw: "Always set (raw JSON)",
   kindFilter: "Remove",
   addRule: "Add a rule",
+  ruleChangedElsewhere:
+    "This rule was changed elsewhere since you opened it. The list now shows it as it is.",
   naming: "How tools name models",
   prefixed: "Prefixed accounts answer only prefixed names",
   prefixedAbout:
@@ -173,17 +176,34 @@ export function ModelsPage() {
           const removeRule = async (entry: FlatPayloadRule) => {
             const key = `${entry.kind}:${entry.index}`;
             setRemoveError(undefined);
-            const nextPayload = removePayloadRule(settings.payload, entry.kind, entry.index);
+            const fresh = await api.coreSettings();
+            if (fresh.status === 401) return unauthorized();
+            const readWhy = problem(fresh);
+            if (readWhy !== undefined || !fresh.body) {
+              setRemoveError({ key, message: readWhy ?? "" });
+              return;
+            }
+            const index = findPayloadRuleIndex(fresh.body.payload, entry);
+            if (index < 0) {
+              core.applied(fresh.body);
+              setRemoveError({ key, message: t("ruleChangedElsewhere") });
+              return;
+            }
+            const nextPayload = removePayloadRule(fresh.body.payload, entry.kind, index);
             const reply = await api.changeCoreSettings({ payload: nextPayload });
             if (reply.status === 401) return unauthorized();
             const why = problem(reply);
-            if (why !== undefined) {
+            if (why !== undefined || !reply.body) {
               if (reply.status === 422) core.refused();
-              setRemoveError({ key, message: why });
+              setRemoveError({ key, message: why ?? "" });
               return;
             }
-            core.reload();
+            core.applied(reply.body);
           };
+          const orphanRemoveError =
+            removeError && !rules.some((e) => `${e.kind}:${e.index}` === removeError.key)
+              ? removeError.message
+              : undefined;
           return (
             <>
               <SettingGroup title={t("modelNames")} about={t("modelNamesAbout")}>
@@ -238,6 +258,11 @@ export function ModelsPage() {
                     </ModelSettingRow>
                   );
                 })}
+                {orphanRemoveError && (
+                  <div class="setting-piece">
+                    <Notice tone="danger">{privacy.text(orphanRemoveError)}</Notice>
+                  </div>
+                )}
                 <div class="setting-piece models-add-piece">
                   <Button disabled={!!core.disabled} onClick={() => setPayloadDialog({})}>
                     {t("addRule")}
@@ -327,25 +352,26 @@ export function ModelsPage() {
                   entry={settings.model_names?.[editingService]}
                   suggestions={serviceModelIds(models.data?.models, editingService)}
                   onClose={() => setEditingService(undefined)}
-                  onSaved={() => {
+                  onSaved={(body) => {
                     setEditingService(undefined);
-                    core.reload();
+                    core.applied(body);
                     models.reload();
                   }}
+                  onFresh={core.applied}
                   onRefused={core.refused}
                 />
               )}
 
               {payloadDialog && (
                 <PayloadRuleDialog
-                  payload={settings.payload}
                   editing={payloadDialog.editing}
                   services={services}
                   onClose={() => setPayloadDialog(undefined)}
-                  onSaved={() => {
+                  onSaved={(body) => {
                     setPayloadDialog(undefined);
-                    core.reload();
+                    core.applied(body);
                   }}
+                  onFresh={core.applied}
                   onRefused={core.refused}
                 />
               )}

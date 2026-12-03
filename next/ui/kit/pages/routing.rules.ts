@@ -22,7 +22,6 @@ const t = strings("routing.rules", {
     "Keeps a coding tool's conversation on the account it started on, so the AI service's cache keeps working.",
   ttl: "Release a quiet conversation after",
   ttlAbout: "How long after its last request a conversation keeps its account, such as 1h or 30m.",
-  ttlOff: "Turn on Keep a conversation on one account first.",
   rounds: "Extra rounds when every account fails",
   roundsAbout: "Empty: pluxy decides.",
   roundsPlaceholder: "Automatic",
@@ -47,7 +46,6 @@ export type RuleKind = "strategy" | "switch" | "text" | "number";
 export interface RuleDef {
   key: string;
   kind: RuleKind;
-  more: boolean;
   file: Partial<Record<ConfigDocument["format"], string>>;
   min?: number;
   whole?: boolean;
@@ -58,25 +56,21 @@ export const RULES: readonly RuleDef[] = [
   {
     key: "routing.strategy",
     kind: "strategy",
-    more: false,
     file: { json: "routing.strategy", yaml: "routing.strategy" },
   },
   {
     key: "routing.session-affinity",
     kind: "switch",
-    more: false,
     file: { json: "routing.session_affinity.enabled", yaml: "routing.session-affinity" },
   },
   {
     key: "routing.session-affinity-ttl",
     kind: "text",
-    more: true,
     file: { json: "routing.session_affinity.ttl_ms", yaml: "routing.session-affinity-ttl" },
   },
   {
     key: "routing.retry.request-retry",
     kind: "number",
-    more: true,
     file: { json: "routing.request_retry", yaml: "routing.retry.request-retry" },
     min: 0,
     whole: true,
@@ -85,7 +79,6 @@ export const RULES: readonly RuleDef[] = [
   {
     key: "routing.retry.max-retry-credentials",
     kind: "number",
-    more: true,
     file: { json: "routing.max_accounts", yaml: "routing.retry.max-retry-credentials" },
     min: 0,
     whole: true,
@@ -93,20 +86,17 @@ export const RULES: readonly RuleDef[] = [
   {
     key: "routing.retry.max-retry-interval",
     kind: "number",
-    more: true,
     file: { json: "routing.max_wait_ms", yaml: "routing.retry.max-retry-interval" },
     min: 0,
   },
   {
     key: "routing.cooldown.disable-cooling",
     kind: "switch",
-    more: true,
     file: { json: "routing.disable_cooling", yaml: "routing.cooldown.disable-cooling" },
   },
   {
     key: "routing.cooldown.transient-error-cooldown-seconds",
     kind: "number",
-    more: true,
     file: {
       json: "routing.transient_error_cooldown_ms",
       yaml: "routing.cooldown.transient-error-cooldown-seconds",
@@ -116,7 +106,6 @@ export const RULES: readonly RuleDef[] = [
   {
     key: "routing.cooldown.quota-response-mode",
     kind: "switch",
-    more: true,
     file: { json: "routing.quota_response_mode", yaml: "routing.cooldown.quota-response-mode" },
   },
 ];
@@ -147,8 +136,6 @@ const WORDS: Record<string, () => RuleWords> = {
 };
 
 export const ruleWords = (key: string): RuleWords => (WORDS[key] ?? (() => ({ name: key, about: "" })))();
-
-export const ttlOffWhy = () => t("ttlOff");
 
 export type Strategy = CoreSettings["routing"]["strategy"];
 

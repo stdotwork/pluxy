@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useId, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
-import type { ModelNamesEntry, PayloadFilterRule, PayloadRule, PayloadRules } from "../api/settings";
+import type { CoreSettings, ModelNamesEntry } from "../api/settings";
 import { matchesSearch, providerName, SettingsSearchContext } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -13,6 +13,7 @@ import {
   channelOf,
   extraConditionCount,
   type FlatPayloadRule,
+  findPayloadRuleIndex,
   formatPayloadValue,
   isRawPayloadKind,
   modelNamesChanged,
@@ -23,8 +24,10 @@ import {
   type PayloadKind,
   type PayloadModelDraft,
   payloadChoiceOf,
+  payloadModelHasCondition,
   payloadModelToDraft,
   type RenameDraft,
+  sameJson,
   savePayloadRule,
 } from "./models.helpers";
 
@@ -76,6 +79,10 @@ const t = strings("models.editors", {
   fieldValuePlaceholder: "8192",
   removeField: "Remove field",
   addField: "Add a field",
+  ruleChangedElsewhere:
+    "This rule was changed elsewhere since you opened it. The list now shows it as it is.",
+  modelNamesChangedElsewhere:
+    "The model names for {service} were changed elsewhere since you opened this. Close it and open it again to see them.",
 });
 
 export function ModelSettingRow(props: {
@@ -192,10 +199,12 @@ export function ModelNamesDialog(props: {
   entry: ModelNamesEntry | undefined;
   suggestions: string[];
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (body: CoreSettings) => void;
+  onFresh: (body: CoreSettings) => void;
   onRefused: () => void;
 }) {
   const { api, unauthorized } = useKit();
+  const openedEntry = useRef(props.entry);
   const initial = modelNamesDraft(props.entry);
   const [aliases, setAliases] = useState<RenameDraft[]>(initial.aliases);
   const [excluded, setExcluded] = useState<string[]>(initial.excluded);
@@ -210,7 +219,7 @@ export function ModelNamesDialog(props: {
     };
   }, []);
 
-  const dirty = modelNamesChanged(props.entry, aliases, excluded);
+  const dirty = modelNamesChanged(openedEntry.current, aliases, excluded);
   const valid = modelNamesValid(aliases);
   const canSave = dirty && valid && !saving;
 
@@ -222,6 +231,24 @@ export function ModelNamesDialog(props: {
     if (!canSave) return;
     setSaving(true);
     setError(undefined);
+    const fresh = await api.coreSettings();
+    if (!live.current) return;
+    if (fresh.status === 401) {
+      setSaving(false);
+      return unauthorized();
+    }
+    const readWhy = problem(fresh);
+    if (readWhy !== undefined || !fresh.body) {
+      setSaving(false);
+      setError(readWhy ?? "");
+      return;
+    }
+    if (!sameJson(openedEntry.current, fresh.body.model_names?.[props.extension])) {
+      setSaving(false);
+      props.onFresh(fresh.body);
+      setError(t("modelNamesChangedElsewhere", { service: providerName(props.extension) }));
+      return;
+    }
     const reply = await api.changeCoreSettings({
       model_names: buildModelNamesPatch(props.extension, aliases, excluded),
     });
@@ -229,12 +256,12 @@ export function ModelNamesDialog(props: {
     setSaving(false);
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
-    if (why !== undefined) {
+    if (why !== undefined || !reply.body) {
       if (reply.status === 422) props.onRefused();
-      setError(why);
+      setError(why ?? "");
       return;
     }
-    props.onSaved();
+    props.onSaved(reply.body);
   };
 
   return (
@@ -368,22 +395,22 @@ function initialModels(editing: FlatPayloadRule | undefined): PayloadModelDraft[
 function initialFields(editing: FlatPayloadRule | undefined): PayloadFieldDraft[] {
   if (!editing) return [{ path: "", value: "" }];
   if (editing.kind === "filter") {
-    const params = (editing.rule as PayloadFilterRule).params ?? [];
+    const params = editing.rule.params ?? [];
     return params.length > 0 ? params.map((path) => ({ path, value: "" })) : [{ path: "", value: "" }];
   }
   const raw = isRawPayloadKind(editing.kind);
-  const entries = Object.entries((editing.rule as PayloadRule).params ?? {});
+  const entries = Object.entries(editing.rule.params ?? {});
   return entries.length > 0
     ? entries.map(([path, value]) => ({ path, value: formatPayloadValue(value, raw) }))
     : [{ path: "", value: "" }];
 }
 
 export function PayloadRuleDialog(props: {
-  payload: PayloadRules | undefined;
   editing: FlatPayloadRule | undefined;
   services: string[];
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (body: CoreSettings) => void;
+  onFresh: (body: CoreSettings) => void;
   onRefused: () => void;
 }) {
   const { api, unauthorized } = useKit();
@@ -411,7 +438,7 @@ export function PayloadRuleDialog(props: {
 
   const raw = isRawPayloadKind(kind);
   const choice = payloadChoiceOf(kind);
-  const hasModel = models.some((m) => m.name.trim().length > 0);
+  const hasModel = models.some(payloadModelHasCondition);
   const hasField = fields.some((f) => f.path.trim().length > 0);
   const canSave = hasModel && hasField && !saving;
 
@@ -427,24 +454,42 @@ export function PayloadRuleDialog(props: {
     if (!canSave) return;
     setSaving(true);
     setError(undefined);
+    const fresh = await api.coreSettings();
+    if (!live.current) return;
+    if (fresh.status === 401) {
+      setSaving(false);
+      return unauthorized();
+    }
+    const readWhy = problem(fresh);
+    if (readWhy !== undefined || !fresh.body) {
+      setSaving(false);
+      setError(readWhy ?? "");
+      return;
+    }
+    let target: { kind: PayloadKind; index: number } | undefined;
+    if (props.editing) {
+      const index = findPayloadRuleIndex(fresh.body.payload, props.editing);
+      if (index < 0) {
+        setSaving(false);
+        props.onFresh(fresh.body);
+        setError(t("ruleChangedElsewhere"));
+        return;
+      }
+      target = { kind: props.editing.kind, index };
+    }
     const nextRule = buildPayloadRule(kind, models, fields);
-    const nextPayload = savePayloadRule(
-      props.payload,
-      props.editing ? { kind: props.editing.kind, index: props.editing.index } : undefined,
-      kind,
-      nextRule,
-    );
+    const nextPayload = savePayloadRule(fresh.body.payload, target, nextRule);
     const reply = await api.changeCoreSettings({ payload: nextPayload });
     if (!live.current) return;
     setSaving(false);
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
-    if (why !== undefined) {
+    if (why !== undefined || !reply.body) {
       if (reply.status === 422) props.onRefused();
-      setError(why);
+      setError(why ?? "");
       return;
     }
-    props.onSaved();
+    props.onSaved(reply.body);
   };
 
   return (

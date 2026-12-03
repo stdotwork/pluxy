@@ -145,6 +145,9 @@ function world(
   return {
     calls,
     patches: () => calls.filter((c) => c.method === "PATCH" && c.path === "/settings").map((c) => c.body),
+    setSettings: (next: Partial<CoreSettings>) => {
+      current = structuredClone({ ...current, ...next });
+    },
     mount,
   };
 }
@@ -304,7 +307,7 @@ test("helpers: building PATCH bodies for model names and payload", () => {
     [{ name: "claude-*", protocol: "claude", extra: {} }],
     [{ path: "temperature", value: "0.2" }],
   );
-  const added = savePayloadRule(undefined, undefined, "override", rule);
+  const added = savePayloadRule(undefined, undefined, rule);
   expect(added).toEqual({
     override: [{ models: [{ name: "claude-*", protocol: "claude" }], params: { temperature: 0.2 } }],
   });
@@ -460,7 +463,7 @@ test("Changes to requests: remove rule with confirm (Keep cancels, Remove saves)
   expect(w.patches()).toEqual([{ payload: {} }]);
 });
 
-test("Changes to requests: raw rule keeps its kind and sends raw text unchanged", async () => {
+test("Changes to requests: raw rule sends raw text while unchanged and moves to the plain kind when its choice changes", async () => {
   const w = world({
     settings: {
       payload: {
@@ -630,4 +633,194 @@ test("Model names lists every installed AI service, also one that serves no mode
   expect(claudeRow.textContent).toContain("Nothing changed");
   expect(root.textContent).not.toContain("No AI services installed yet.");
   expect(root.textContent).not.toContain("acme/theme");
+});
+
+test("Changes to requests: removing two rules in a row never brings the first back and applies each PATCH reply without a reload", async () => {
+  let settingsGets = 0;
+  const w = world({
+    settings: {
+      payload: {
+        override: [
+          { models: [{ name: "a-*" }], params: { temperature: 0.1 } },
+          { models: [{ name: "b-*" }], params: { temperature: 0.2 } },
+        ],
+      },
+    },
+    answer: (c) => {
+      if (c.method === "GET" && c.path === "/settings") settingsGets++;
+      return undefined;
+    },
+  });
+  const { root } = await w.mount();
+  expect(settingsGets).toBe(1);
+
+  const rowsBefore = () =>
+    descend(root).filter(
+      (n) =>
+        attr(n, "data-part") === "setting-row" &&
+        descend(n).some((c) => attr(c, "class") === "setting-name" && c.textContent === "Always set"),
+    );
+
+  expect(rowsBefore()).toHaveLength(2);
+  await press(buttonByLabel(must(rowsBefore()[0]), "Remove this rule"));
+  await press(buttonByText(must(rowsBefore()[0]), "Remove"));
+  expect(settingsGets).toBe(2);
+  expect(w.patches()[0]).toEqual({
+    payload: { override: [{ models: [{ name: "b-*" }], params: { temperature: 0.2 } }] },
+  });
+  expect(rowsBefore()).toHaveLength(1);
+  expect(must(rowsBefore()[0]).textContent).toContain("b-*");
+
+  await press(buttonByLabel(must(rowsBefore()[0]), "Remove this rule"));
+  await press(buttonByText(must(rowsBefore()[0]), "Remove"));
+  expect(settingsGets).toBe(3);
+  expect(w.patches()[1]).toEqual({ payload: {} });
+  expect(rowsBefore()).toHaveLength(0);
+});
+
+test("Changes to requests: edit and remove refuse without PATCH when the rule changed elsewhere, and refresh the list", async () => {
+  const w = world({
+    settings: {
+      payload: {
+        default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.2 } }],
+      },
+    },
+  });
+  const { root } = await w.mount();
+  const ruleRow = rowByName(root, "Fill in when missing");
+  await press(buttonByText(ruleRow, "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+
+  w.setSettings({
+    payload: {
+      default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.9 } }],
+    },
+  });
+
+  await typeIn(inputByLabel(dialog, "Value"), "0.5");
+  await press(buttonByText(dialog, "Save"));
+  expect(w.patches()).toHaveLength(0);
+  expect(all(root, "dialog")).toHaveLength(1);
+  expect(dialog.textContent).toContain(
+    "This rule was changed elsewhere since you opened it. The list now shows it as it is.",
+  );
+  await press(buttonByText(dialog, "Cancel"));
+  expect(rowByName(root, "Fill in when missing").textContent).toContain("temperature = 0.9");
+
+  w.setSettings({
+    payload: {
+      default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.4 } }],
+    },
+  });
+  const refreshedRow = rowByName(root, "Fill in when missing");
+  await press(buttonByLabel(refreshedRow, "Remove this rule"));
+  await press(buttonByText(refreshedRow, "Remove"));
+  expect(w.patches()).toHaveLength(0);
+  const afterRemove = rowByName(root, "Fill in when missing");
+  expect(afterRemove.textContent).toContain("temperature = 0.4");
+  expect(afterRemove.textContent).toContain(
+    "This rule was changed elsewhere since you opened it. The list now shows it as it is.",
+  );
+});
+
+test("Model names: save refuses without PATCH when the service changed elsewhere and applies PATCH reply without a reload", async () => {
+  let settingsGets = 0;
+  const w = world({
+    models: [
+      { id: "claude-sonnet-4-5", upstream: "claude-sonnet-4-5", extension: "pluxy/claude", accounts: ["a1"] },
+    ],
+    settings: {
+      model_names: {
+        "pluxy/claude": { model_alias: [{ name: "claude-opus-4", alias: "opus" }] },
+      },
+    },
+    answer: (c) => {
+      if (c.method === "GET" && c.path === "/settings") settingsGets++;
+      return undefined;
+    },
+  });
+  const { root } = await w.mount();
+  expect(settingsGets).toBe(1);
+
+  await press(buttonByText(rowByName(root, "Claude"), "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+
+  w.setSettings({
+    model_names: {
+      "pluxy/claude": { model_alias: [{ name: "claude-opus-4", alias: "big" }] },
+    },
+  });
+
+  await press(buttonByText(dialog, "Add a model to hide"));
+  await typeIn(inputByLabel(dialog, "Hidden model pattern"), "*-preview");
+  await press(buttonByText(dialog, "Save"));
+
+  expect(w.patches()).toHaveLength(0);
+  expect(all(root, "dialog")).toHaveLength(1);
+  expect(dialog.textContent).toContain(
+    "The model names for Claude were changed elsewhere since you opened this. Close it and open it again to see them.",
+  );
+  await press(buttonByText(dialog, "Cancel"));
+
+  await press(buttonByText(rowByName(root, "Claude"), "Edit"));
+  const dialog2 = must(all(root, "dialog")[0], "dialog");
+  await press(buttonByText(dialog2, "Add a model to hide"));
+  await typeIn(inputByLabel(dialog2, "Hidden model pattern"), "*-preview");
+  const getsBeforeSave = settingsGets;
+  await press(buttonByText(dialog2, "Save"));
+
+  expect(w.patches()).toHaveLength(1);
+  expect(settingsGets).toBe(getsBeforeSave + 1);
+  expect(rowByName(root, "Claude").textContent).toContain("1 renamed · 1 hidden");
+});
+
+test("Changes to requests: empty-name model entries with other conditions are kept, while completely empty entries are dropped", async () => {
+  const built = buildPayloadRule(
+    "override",
+    [
+      { name: "", protocol: "", extra: { headers: { "X-Team": "core" } } },
+      { name: "", protocol: "claude", extra: {} },
+      { name: "   ", protocol: "", extra: {} },
+    ],
+    [{ path: "temperature", value: "0.4" }],
+  );
+  expect(built).toEqual({
+    kind: "override",
+    rule: {
+      models: [{ headers: { "X-Team": "core" } }, { protocol: "claude" }],
+      params: { temperature: 0.4 },
+    },
+  });
+
+  const w = world({
+    settings: {
+      payload: {
+        default: [
+          {
+            models: [{ headers: { "X-Team": "core" } }],
+            params: { temperature: 0.2 },
+          },
+        ],
+      },
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(rowByName(root, "Fill in when missing"), "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  expect(isDisabled(buttonByText(dialog, "Save"))).toBe(false);
+  await typeIn(inputByLabel(dialog, "Value"), "0.6");
+  await press(buttonByText(dialog, "Save"));
+
+  expect(w.patches()).toEqual([
+    {
+      payload: {
+        default: [
+          {
+            models: [{ headers: { "X-Team": "core" } }],
+            params: { temperature: 0.6 },
+          },
+        ],
+      },
+    },
+  ]);
 });

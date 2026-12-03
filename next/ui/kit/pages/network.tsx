@@ -29,6 +29,8 @@ const t = strings("network", {
   httpsHttpOnly:
     "This app reaches the pluxy it runs over http://, so HTTPS can be turned on only for a pluxy you connect to.",
   httpsNeedsFiles: "Set the certificate file and the key file first.",
+  httpsFilesLocked:
+    "Turn off Use HTTPS to change these files. pluxy checks the certificate and key together.",
   certFile: "Certificate file",
   certPlaceholder: "/etc/pluxy/cert.pem",
   keyFile: "Key file",
@@ -91,38 +93,45 @@ const proxyField = (): Field => ({
 });
 
 function httpsSwitchDisabled(settings: CoreSettings, httpOnly: boolean): string | undefined {
-  if (httpOnly) return t("httpsHttpOnly");
   const tls = settings.tls_after_restart ?? settings.tls;
-  if (!tls?.enable && (!tls?.cert || !tls?.key)) return t("httpsNeedsFiles");
+  if (tls?.enable) return undefined;
+  if (httpOnly) return t("httpsHttpOnly");
+  if (!tls?.cert || !tls?.key) return t("httpsNeedsFiles");
   return undefined;
 }
 
-const httpsFields = (settings: CoreSettings, httpOnly: boolean): Field[] => [
-  {
-    key: "tls.enable",
-    kind: "switch",
-    name: t("useHttps"),
-    about: t("useHttpsAbout"),
-    file: { json: "tls.enable", yaml: "server.tls.enable" },
-    disabled: httpsSwitchDisabled(settings, httpOnly),
-  },
-  {
-    key: "tls.cert",
-    kind: "text",
-    name: t("certFile"),
-    about: "",
-    file: { json: "tls.cert", yaml: "server.tls.cert" },
-    placeholder: t("certPlaceholder"),
-  },
-  {
-    key: "tls.key",
-    kind: "text",
-    name: t("keyFile"),
-    about: "",
-    file: { json: "tls.key", yaml: "server.tls.key" },
-    placeholder: t("keyPlaceholder"),
-  },
-];
+const httpsFields = (settings: CoreSettings, httpOnly: boolean): Field[] => {
+  const tls = settings.tls_after_restart ?? settings.tls;
+  const filesDisabled = tls?.enable ? t("httpsFilesLocked") : undefined;
+  return [
+    {
+      key: "tls.enable",
+      kind: "switch",
+      name: t("useHttps"),
+      about: t("useHttpsAbout"),
+      file: { json: "tls.enable", yaml: "server.tls.enable" },
+      disabled: httpsSwitchDisabled(settings, httpOnly),
+    },
+    {
+      key: "tls.cert",
+      kind: "text",
+      name: t("certFile"),
+      about: "",
+      file: { json: "tls.cert", yaml: "server.tls.cert" },
+      placeholder: t("certPlaceholder"),
+      disabled: filesDisabled,
+    },
+    {
+      key: "tls.key",
+      kind: "text",
+      name: t("keyFile"),
+      about: "",
+      file: { json: "tls.key", yaml: "server.tls.key" },
+      placeholder: t("keyPlaceholder"),
+      disabled: filesDisabled,
+    },
+  ];
+};
 
 const trustedProxiesField = (): Field => ({
   key: "trusted-proxies",
@@ -211,6 +220,8 @@ export function NetworkPage() {
                   disabled={core.disabled}
                   change={core.change}
                   reload={core.reload}
+                  warning={warning}
+                  ask={ask}
                 />
               </SettingGroup>
               <SettingGroup

@@ -1056,7 +1056,7 @@ test("while the keys are read, and when they cannot be, the section says so and 
   expect(m.text()).toContain("No keys.");
 });
 
-test("the address uses ConnectionCard with Copy, reachability and the link to System", async () => {
+test("the address uses ConnectionCard with Copy, reachability and the link to Network", async () => {
   const w = world();
   const m = await w.mount(<ToolsPage />);
   const section = descend(m.root).find((n) => attribute(n, "aria-label") === "Address for tools") as FakeNode;
@@ -1065,7 +1065,7 @@ test("the address uses ConnectionCard with Copy, reachability and the link to Sy
   expect(section.textContent).toContain("http://127.0.0.1:8317/v1");
   expect(section.textContent).toContain("Only programs on this computer can reach it.");
   expect(section.textContent).toContain(
-    "Another program can use pluxy too: System lists the exact address each kind needs.",
+    "Another program can use pluxy too: Settings › Network lists the exact address each kind needs.",
   );
   expect(hasButton(section, "Copy")).toBe(true);
   const system = all(section, "a").find((a) => a.textContent === "Addresses for other programs");

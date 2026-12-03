@@ -5,6 +5,7 @@ import { strings } from "../strings";
 import { Button, Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
 import { CopyButton } from "./copyButton";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
+import { LinkRow } from "./settingRows";
 
 const t = strings("about", {
   title: "About",
@@ -27,6 +28,8 @@ const t = strings("about", {
   startWithComputer: "Start with the computer",
   startWithComputerAbout:
     "pluxy starts again after this computer restarts only when it runs as a service. On the computer pluxy runs on, run this once:",
+  startWithComputerApp: "Turn on Keep pluxy running when the app is closed, under Where pluxy runs.",
+  openConnection: "Open Where pluxy runs",
   copyCommand: "Copy {command}",
 });
 
@@ -97,16 +100,23 @@ export function AboutPage(props: { options?: AboutOptions }) {
             )}
           </Phases>
         </SettingGroup>
-        {props.options?.serviceHint !== false && (
-          <SettingGroup>
+        <SettingGroup>
+          {props.options?.serviceHint === false ? (
+            <LinkRow
+              name={t("startWithComputer")}
+              about={t("startWithComputerApp")}
+              label={t("openConnection")}
+              href="#/settings/connection"
+            />
+          ) : (
             <SettingRow name={t("startWithComputer")} description={t("startWithComputerAbout")}>
               <span class="about-command">
                 <code class="mono">{SERVICE_INSTALL}</code>
                 <CopyButton value={SERVICE_INSTALL} name={t("copyCommand", { command: SERVICE_INSTALL })} />
               </span>
             </SettingRow>
-          </SettingGroup>
-        )}
+          )}
+        </SettingGroup>
       </SettingsColumn>
     </>
   );

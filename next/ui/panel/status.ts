@@ -37,6 +37,6 @@ export function panelStatus(reach: Reach, at: { host: string; origin: string }):
     word: WORDS[reach],
     where: at.host,
     address: at.origin,
-    href: "#/settings/remote-access",
+    href: "#/settings/network",
   };
 }

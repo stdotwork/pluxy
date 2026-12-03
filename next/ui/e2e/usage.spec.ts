@@ -130,7 +130,7 @@ test("a row opens in the side pane to why it went where it did, and its trace li
   const named = row(page, trace.named ?? "");
   await named.getByRole("button", { expanded: false }).click();
   await expect(pane(page)).toContainText("usage-second comes first in its provider's account order.");
-  await expect(pane(page).getByRole("link", { name: "Order & fallback" })).toHaveAttribute(
+  await expect(pane(page).getByRole("link", { name: "Order & fallbacks" })).toHaveAttribute(
     "href",
     "#/routing",
   );

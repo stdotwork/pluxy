@@ -5,6 +5,7 @@ import { api } from "../kit/api";
 import type { ConfigDocument } from "../kit/api/config";
 import type { CoreSettings } from "../kit/api/settings";
 import type { Feature, Host, Method, Reply } from "../kit/host";
+import { accessWarning } from "../kit/pages/configAccess.rules";
 import { LoggingPage } from "../kit/pages/logging";
 import { ModelsPage } from "../kit/pages/models";
 import { NetworkPage } from "../kit/pages/network";
@@ -64,6 +65,7 @@ function world(
     settings?: Partial<CoreSettings>;
     format?: ConfigDocument["format"];
     features?: Feature[];
+    address?: string;
     restartCore?: () => Promise<void>;
     answer?: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
   } = {},
@@ -72,7 +74,7 @@ function world(
   const base = (): CoreSettings => structuredClone({ ...SETTINGS, ...opts.settings });
   const format = opts.format ?? "json";
   const host = {
-    address: "http://127.0.0.1:8317",
+    address: opts.address ?? "http://127.0.0.1:8317",
     restartCore: opts.restartCore,
     call: async (method: Method, path: string, body?: unknown): Promise<Reply<unknown>> => {
       const call = { method, path, body };
@@ -277,6 +279,9 @@ test("Network HTTPS: reads and saves tls fields, shows tls_after_restart values 
   });
   const { root } = await w.network();
   await flip(inputOf(root, "Use HTTPS"), true);
+  expect(w.patches()).toHaveLength(0);
+  const confirm = buttonIn(all(root, "dialog")[0] as FakeNode, "Turn on HTTPS") as FakeNode;
+  await press(confirm);
   expect(w.patches()).toEqual([{ tls: { enable: true } }]);
   expect(row(root, "Use HTTPS").textContent).toContain("the certificate and key do not load");
 
@@ -323,6 +328,70 @@ test("Network HTTPS: reads and saves tls fields, shows tls_after_restart values 
   );
 });
 
+test("Network HTTPS: warns on scheme change, skips warning when scheme matches, disables cert/key while on, and lets httpOnly turn HTTPS off", async () => {
+  expect(
+    accessWarning("tls.enable", true, { fromThisComputer: true, reachedAt: "http://127.0.0.1:8317" }),
+  ).toEqual({
+    title: "Turn on HTTPS?",
+    body: [
+      "This page is open at 127.0.0.1:8317. After pluxy next starts it answers only over https://, so open this page at https://127.0.0.1:8317 then. Tools set up with an http:// address need it changed too.",
+    ],
+    yes: "Turn on HTTPS",
+    no: "Keep it off",
+  });
+  expect(
+    accessWarning("tls.enable", false, { fromThisComputer: true, reachedAt: "https://127.0.0.1:8317" }),
+  ).toEqual({
+    title: "Turn off HTTPS?",
+    body: [
+      "This page is open at 127.0.0.1:8317. After pluxy next starts it answers only over http://, so open this page at http://127.0.0.1:8317 then. Tools set up with an https:// address need it changed too.",
+    ],
+    yes: "Turn off HTTPS",
+    no: "Keep it on",
+  });
+  expect(
+    accessWarning("tls.enable", true, { fromThisComputer: true, reachedAt: "https://127.0.0.1:8317" }),
+  ).toBeUndefined();
+  expect(
+    accessWarning("tls.enable", false, { fromThisComputer: true, reachedAt: "http://127.0.0.1:8317" }),
+  ).toBeUndefined();
+  expect(accessWarning("tls.enable", true, { fromThisComputer: true })).toBeUndefined();
+
+  const on = world({
+    address: "https://127.0.0.1:8317",
+    settings: { tls: { enable: true, cert: "/a.pem", key: "/b.pem" } },
+  });
+  const { root: onRoot } = await on.network();
+  for (const name of ["Certificate file", "Key file"]) {
+    const r = row(onRoot, name);
+    expect(isDisabled(fieldsetOf(r))).toBe(true);
+    expect(r.textContent).toContain(
+      "Turn off Use HTTPS to change these files. pluxy checks the certificate and key together.",
+    );
+  }
+
+  await flip(inputOf(onRoot, "Use HTTPS"), false);
+  expect(on.patches()).toHaveLength(0);
+  const dialog = all(onRoot, "dialog")[0] as FakeNode;
+  expect(dialog.textContent).toContain("Turn off HTTPS?");
+  await press(buttonIn(dialog, "Keep it on") as FakeNode);
+  expect(on.patches()).toHaveLength(0);
+
+  await flip(inputOf(onRoot, "Use HTTPS"), false);
+  await press(buttonIn(all(onRoot, "dialog")[0] as FakeNode, "Turn off HTTPS") as FakeNode);
+  expect(on.patches()).toEqual([{ tls: { enable: false } }]);
+
+  const httpOnlyOn = world({
+    features: ["httpOnly"],
+    address: "http://127.0.0.1:8317",
+    settings: { tls: { enable: true, cert: "/a.pem", key: "/b.pem" } },
+  });
+  const { root: hoRoot } = await httpOnlyOn.network();
+  expect(isDisabled(fieldsetOf(row(hoRoot, "Use HTTPS")))).toBe(false);
+  await flip(inputOf(hoRoot, "Use HTTPS"), false);
+  expect(httpOnlyOn.patches()).toEqual([{ tls: { enable: false } }]);
+});
+
 test("Network Trusted proxies: textarea drops empty lines, Save button tracks dirty state, and refusal keeps text", async () => {
   const w = world({
     settings: { "trusted-proxies": ["10.0.0.0/8"] },
@@ -361,6 +430,17 @@ test("Network Trusted proxies: textarea drops empty lines, Save button tracks di
   expect(refused.patches()).toEqual([{ "trusted-proxies": ["not-an-ip"] }]);
   expect(row(refRoot, "Trusted proxies").textContent).toContain("not a valid IP or CIDR");
   expect(refArea.value).toBe("not-an-ip");
+
+  const lost = world({
+    answer: (c) => (c.method === "PATCH" ? { status: 0 } : undefined),
+  });
+  const { root: lostRoot } = await lost.network();
+  const lostArea = textareaOf(lostRoot, "Trusted proxies");
+  await typeIn(lostArea, "10.0.0.0/8");
+  await press(buttonIn(row(lostRoot, "Trusted proxies"), "Save") as FakeNode);
+  expect(row(lostRoot, "Trusted proxies").textContent).toContain(
+    "pluxy did not answer, so this may or may not be saved. Press Save to send it again.",
+  );
 });
 
 test("Restart button appears only when host.restartCore is set, shows Restarting… and reloads settings", async () => {

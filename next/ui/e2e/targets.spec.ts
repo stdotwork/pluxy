@@ -93,7 +93,7 @@ const PAGES = [
   "Home",
   "Accounts",
   "Add an account",
-  "Order & fallback",
+  "Order & fallbacks",
   "Logs",
   "Requests",
   "Usage",

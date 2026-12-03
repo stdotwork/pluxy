@@ -188,7 +188,7 @@ test("which pluxy this is: its version, its commit's first 12 characters, when i
     expect(m.text()).not.toContain(gone);
 });
 
-test("About shows Start with the computer with pluxy service install and a copy button, unless serviceHint is false", async () => {
+test("About shows Start with the computer with pluxy service install, or links to Where pluxy runs when serviceHint is false", async () => {
   const w = world();
   const m = await w.about();
   expect(m.text()).toContain("Start with the computer");
@@ -202,8 +202,13 @@ test("About shows Start with the computer with pluxy service install and a copy 
   expect(copy.textContent).toBe("Copied");
 
   const withoutHint = await world().about({ serviceHint: false });
-  expect(withoutHint.text()).not.toContain("Start with the computer");
+  expect(withoutHint.text()).toContain("Start with the computer");
+  expect(withoutHint.text()).toContain(
+    "Turn on Keep pluxy running when the app is closed, under Where pluxy runs.",
+  );
   expect(withoutHint.text()).not.toContain("pluxy service install");
+  const link = all(withoutHint.root, "a").find((a) => a.textContent === "Open Where pluxy runs");
+  expect(link && attribute(link, "href")).toBe("#/settings/connection");
 });
 
 test("a settings file that is not in use says why", async () => {

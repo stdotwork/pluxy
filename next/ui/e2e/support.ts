@@ -129,7 +129,6 @@ const PLACES = ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"];
 const WHERE: Record<string, Where> = {
   "Add an account": { link: "Add an account" },
   Settings: { section: "General" },
-  "Order & fallback": { section: "Routing" },
   "Order & fallbacks": { section: "Routing" },
   Rules: { section: "Routing", view: "Rules" },
   Config: { section: "Network" },

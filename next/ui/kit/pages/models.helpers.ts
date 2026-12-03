@@ -15,16 +15,22 @@ export interface RenameDraft {
   display_name?: string;
 }
 
-export const PAYLOAD_KINDS = ["default", "default-raw", "override", "override-raw", "filter"] as const;
+const PLAIN_PAYLOAD_KINDS = ["default", "default-raw", "override", "override-raw"] as const;
+
+export type PayloadPlainKind = (typeof PLAIN_PAYLOAD_KINDS)[number];
+
+export const PAYLOAD_KINDS = [...PLAIN_PAYLOAD_KINDS, "filter"] as const;
 
 export type PayloadKind = (typeof PAYLOAD_KINDS)[number];
 export type PayloadChoice = "default" | "override" | "filter";
 
-export interface FlatPayloadRule {
-  kind: PayloadKind;
-  index: number;
-  rule: PayloadRule | PayloadFilterRule;
-}
+export type FlatPayloadRule =
+  | { kind: PayloadPlainKind; index: number; rule: PayloadRule }
+  | { kind: "filter"; index: number; rule: PayloadFilterRule };
+
+export type BuiltPayloadRule =
+  | { kind: PayloadPlainKind; rule: PayloadRule }
+  | { kind: "filter"; rule: PayloadFilterRule };
 
 export type PayloadModelExtra = Omit<PayloadModel, "name" | "protocol">;
 
@@ -158,15 +164,41 @@ export function payloadChoiceOf(kind: PayloadKind): PayloadChoice {
   return kind;
 }
 
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameJson(v, b[i]))
+    );
+  }
+  const aEntries = Object.entries(a).filter(([, v]) => v !== undefined);
+  const bEntries = Object.entries(b).filter(([, v]) => v !== undefined);
+  if (aEntries.length !== bEntries.length) return false;
+  const bMap = new Map(bEntries);
+  return aEntries.every(([k, v]) => bMap.has(k) && sameJson(v, bMap.get(k)));
+}
+
+export function findPayloadRuleIndex(payload: PayloadRules | undefined, target: FlatPayloadRule): number {
+  const list = payload?.[target.kind] ?? [];
+  if (target.index < list.length && sameJson(list[target.index], target.rule)) return target.index;
+  return list.findIndex((rule) => sameJson(rule, target.rule));
+}
+
 export function flattenPayloadRules(payload: PayloadRules | undefined): FlatPayloadRule[] {
   if (!payload) return [];
   const out: FlatPayloadRule[] = [];
-  for (const kind of PAYLOAD_KINDS) {
+  for (const kind of PLAIN_PAYLOAD_KINDS) {
     const list = payload[kind] ?? [];
     for (let index = 0; index < list.length; index++) {
       const rule = list[index];
       if (rule) out.push({ kind, index, rule });
     }
+  }
+  const filters = payload.filter ?? [];
+  for (let index = 0; index < filters.length; index++) {
+    const rule = filters[index];
+    if (rule) out.push({ kind: "filter", index, rule });
   }
   return out;
 }
@@ -220,11 +252,19 @@ export function payloadModelToDraft(model: PayloadModel): PayloadModelDraft {
   };
 }
 
+export function payloadModelHasCondition(draft: PayloadModelDraft): boolean {
+  return (
+    draft.name.trim().length > 0 || draft.protocol.trim().length > 0 || extraConditionCount(draft.extra) > 0
+  );
+}
+
 export function draftToPayloadModel(draft: PayloadModelDraft): PayloadModel {
+  const name = draft.name.trim();
+  const protocol = draft.protocol.trim();
   return {
     ...draft.extra,
-    name: draft.name.trim(),
-    ...(draft.protocol.trim() ? { protocol: draft.protocol.trim() } : {}),
+    ...(name ? { name } : {}),
+    ...(protocol ? { protocol } : {}),
   };
 }
 
@@ -251,8 +291,8 @@ export function payloadRuleSummary(
   const raw = isRawPayloadKind(entry.kind);
   const paths =
     entry.kind === "filter"
-      ? ((entry.rule as PayloadFilterRule).params ?? [])
-      : Object.entries((entry.rule as PayloadRule).params ?? {}).map(
+      ? (entry.rule.params ?? [])
+      : Object.entries(entry.rule.params ?? {}).map(
           ([path, value]) => `${path} = ${summarizePayloadValue(value, raw)}`,
         );
   const pathsPart = paths.join(", ");
@@ -263,12 +303,15 @@ export function buildPayloadRule(
   kind: PayloadKind,
   models: readonly PayloadModelDraft[],
   fields: readonly PayloadFieldDraft[],
-): PayloadRule | PayloadFilterRule {
-  const nextModels = models.filter((m) => m.name.trim().length > 0).map(draftToPayloadModel);
+): BuiltPayloadRule {
+  const nextModels = models.filter(payloadModelHasCondition).map(draftToPayloadModel);
   if (kind === "filter") {
     return {
-      models: nextModels,
-      params: fields.map((f) => f.path.trim()).filter((p) => p.length > 0),
+      kind,
+      rule: {
+        models: nextModels,
+        params: fields.map((f) => f.path.trim()).filter((p) => p.length > 0),
+      },
     };
   }
   const raw = isRawPayloadKind(kind);
@@ -278,7 +321,7 @@ export function buildPayloadRule(
     if (!path) continue;
     params[path] = parsePayloadValue(field.value, raw);
   }
-  return { models: nextModels, params };
+  return { kind, rule: { models: nextModels, params } };
 }
 
 function cleanPayload(lists: {
@@ -310,23 +353,16 @@ function clonePayloadLists(current: PayloadRules | undefined) {
 export function savePayloadRule(
   current: PayloadRules | undefined,
   editing: { kind: PayloadKind; index: number } | undefined,
-  nextKind: PayloadKind,
-  nextRule: PayloadRule | PayloadFilterRule,
+  next: BuiltPayloadRule,
 ): PayloadRules {
   const lists = clonePayloadLists(current);
-  if (editing) {
-    if (editing.kind === nextKind) {
-      if (nextKind === "filter") lists.filter[editing.index] = nextRule as PayloadFilterRule;
-      else lists[nextKind][editing.index] = nextRule as PayloadRule;
-    } else {
-      lists[editing.kind].splice(editing.index, 1);
-      if (nextKind === "filter") lists.filter.push(nextRule as PayloadFilterRule);
-      else lists[nextKind].push(nextRule as PayloadRule);
-    }
-  } else if (nextKind === "filter") {
-    lists.filter.push(nextRule as PayloadFilterRule);
+  if (editing && editing.kind === next.kind) {
+    if (next.kind === "filter") lists.filter[editing.index] = next.rule;
+    else lists[next.kind][editing.index] = next.rule;
   } else {
-    lists[nextKind].push(nextRule as PayloadRule);
+    if (editing) lists[editing.kind].splice(editing.index, 1);
+    if (next.kind === "filter") lists.filter.push(next.rule);
+    else lists[next.kind].push(next.rule);
   }
   return cleanPayload(lists);
 }

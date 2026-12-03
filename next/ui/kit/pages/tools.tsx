@@ -122,7 +122,8 @@ const t = strings("tools", {
   keyFor: "Key · {name}",
   thisComputer: "Only programs on this computer can reach it.",
   network: "Other computers on your network can reach it too.",
-  otherPrograms: "Another program can use pluxy too: System lists the exact address each kind needs.",
+  otherPrograms:
+    "Another program can use pluxy too: Settings › Network lists the exact address each kind needs.",
   otherProgramsLink: "Addresses for other programs",
 
   keys: "Keys",

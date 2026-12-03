@@ -96,7 +96,7 @@ interface SectionDef {
   id: SectionId;
   group: SettingsGroup;
   icon: IconName;
-  views: { id: string; page: string; focus?: string }[];
+  views: { id: string; page: string }[];
 }
 
 const SECTIONS: SectionDef[] = [
@@ -149,7 +149,6 @@ export interface View {
   label: string;
   page: PageDef;
   address: string;
-  focus?: string;
 }
 
 export interface PlaceEntry {
@@ -243,7 +242,6 @@ export function buildNav(pages: PageDef[]): Nav {
           label: viewLabel(page),
           page,
           address: sectionAddress(def.id, v.id),
-          focus: v.focus,
         });
     }
     const first = views[0];
