@@ -432,7 +432,7 @@ export async function mount(
   invoke: Channel["invoke"],
   served: string[] | (() => string[]) = SERVED,
   found: unknown[] = [],
-  o: { privacy?: boolean } = {},
+  o: { privacy?: boolean; testClient?: (id: string, body?: unknown) => unknown } = {},
 ) {
   const document = installWindow(invoke);
   const kit = {
@@ -443,6 +443,7 @@ export async function mount(
         body: { models: (typeof served === "function" ? served() : served).map((id) => ({ id })) },
       }),
       setup: async () => ({ status: 200, body: { found: { clients: found } } }),
+      testClient: async (id: string, body?: unknown) => o.testClient?.(id, body),
     },
     unauthorized: () => {},
     extensionsChanged: () => {},

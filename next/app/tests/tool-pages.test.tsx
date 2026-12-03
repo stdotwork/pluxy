@@ -24,6 +24,7 @@ import {
   later,
   type Mounted,
   mount,
+  SERVED,
   settle,
 } from "./pageHarness";
 
@@ -1976,6 +1977,53 @@ describe("intent from address query", () => {
     ch.reads[0]?.answer(claudeCode("configured", {}, false));
     await settle();
     expect(ch.writes).toEqual([]);
+  });
+});
+
+describe("Send a test request", () => {
+  const boundWithId = {
+    id: "mine",
+    label: "Claude Code",
+    client_key: { client: "pluxy/claude-code", core: { mode: "local", origin: CORE }, key_id: "ck-7" },
+  };
+
+  test("a connected tool sends one test with its bound key and shows who answered", async () => {
+    const sent: unknown[] = [];
+    const ch = channel({ secrets: [boundWithId] });
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, SERVED, [], {
+      testClient: (id, body) => {
+        sent.push([id, body]);
+        return {
+          status: 200,
+          body: {
+            result: {
+              ok: true,
+              tool: "claude-code",
+              api: "messages",
+              model: "claude-sonnet-5-5",
+              account_name: "Work Claude",
+              request_id: "trace-42",
+              status: 200,
+              latency_ms: 1200,
+            },
+          },
+        };
+      },
+    });
+    ch.reads[0]?.answer(claudeCode("configured", {}, true));
+    await settle();
+    await page.click("Send a test request");
+    expect(sent).toEqual([["claude-code", { key_id: "ck-7" }]]);
+    expect(page.text()).toContain("Work Claude");
+    expect(all(page.root, "a").map((a) => a.getAttribute("href"))).toContain("#/activity?trace=trace-42");
+  });
+
+  test("a tool not connected has no test button", async () => {
+    const ch = channel({ secrets: [boundWithId] });
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke);
+    ch.reads[0]?.answer(claudeCode("not-configured"));
+    await settle();
+    expect(page.text()).not.toContain("Send a test request");
   });
 });
 
