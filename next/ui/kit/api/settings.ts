@@ -86,11 +86,12 @@ export interface CoreSettings {
   tls: { enable: boolean; cert: string; key: string };
   tls_after_restart?: { enable: boolean; cert: string; key: string };
   from_this_computer: boolean;
+  hash?: string;
 }
 
 type Change<T> = { [K in keyof T]?: T[K] extends Record<string, unknown> ? Change<T[K]> : T[K] };
 
-export type SettingsChange = Change<CoreSettings>;
+export type SettingsChange = Change<Omit<CoreSettings, "hash">> & { base_hash?: string };
 
 export interface RoutingStrategy {
   id: string;

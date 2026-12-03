@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useId, useRef, useState } from "preact/hooks";
-import { problem } from "../api";
-import type { CoreSettings, ModelNamesEntry } from "../api/settings";
+import { type Api, problem } from "../api";
+import type { CoreSettings, ModelNamesEntry, SettingsChange } from "../api/settings";
 import { matchesSearch, providerName, SettingsSearchContext } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -151,6 +151,43 @@ export function afterWrites(): Promise<void> {
   return turn;
 }
 
+const MAX_SENDS = 3;
+
+export type WholeWriteResult =
+  | { kind: "aborted" }
+  | { kind: "unauthorized" }
+  | { kind: "no_body" }
+  | { kind: "changed" }
+  | { kind: "error"; status: number; message: string }
+  | { kind: "saved"; body: CoreSettings | undefined };
+
+export async function patchWholeSettings(
+  api: Pick<Api, "coreSettings" | "changeCoreSettings">,
+  build: (fresh: CoreSettings) => SettingsChange | undefined,
+  startIfLive: () => boolean = () => true,
+): Promise<WholeWriteResult> {
+  if (!startIfLive()) return { kind: "aborted" };
+  let read = await api.coreSettings();
+  if (!startIfLive()) return { kind: "aborted" };
+  for (let sends = 1; ; sends++) {
+    if (read.status === 401) return { kind: "unauthorized" };
+    const readWhy = problem(read);
+    if (readWhy !== undefined) return { kind: "error", status: read.status, message: readWhy };
+    if (!read.body) return { kind: "no_body" };
+    const change = build(read.body);
+    if (!change) return { kind: "changed" };
+    const baseHash = read.body.hash;
+    const reply = await api.changeCoreSettings(baseHash ? { ...change, base_hash: baseHash } : change);
+    if (reply.status === 401) return { kind: "unauthorized" };
+    const why = problem(reply);
+    if (why === undefined) return { kind: "saved", body: reply.body };
+    const refused: WholeWriteResult = { kind: "error", status: reply.status, message: why };
+    if (reply.status !== 409 || !baseHash || sends === MAX_SENDS) return refused;
+    read = await api.coreSettings();
+    if (read.body?.hash === baseHash) return refused;
+  }
+}
+
 export function RemoveRuleButton(props: {
   disabled?: boolean;
   rules: string;
@@ -273,42 +310,38 @@ export function ModelNamesDialog(props: {
   };
 
   const send = async () => {
-    if (!live.current) return;
-    const fresh = await api.coreSettings();
-    if (!live.current) return;
-    if (fresh.status === 401) {
-      setSaving(false);
-      return unauthorized();
-    }
-    const readWhy = problem(fresh);
-    if (readWhy !== undefined || !fresh.body) {
-      setSaving(false);
-      setError(readWhy ?? t("noSettings"));
-      return;
-    }
-    if (!sameJson(openedEntry.current, fresh.body.model_names?.[props.extension])) {
-      setSaving(false);
-      props.onFresh(undefined);
-      setStale(true);
-      setError(t("modelNamesChangedElsewhere", { service: providerName(props.extension) }));
-      return;
-    }
-    const reply = await api.changeCoreSettings({
-      model_names: buildModelNamesPatch(props.extension, aliases, excluded),
-    });
+    const result = await patchWholeSettings(
+      api,
+      (fresh) =>
+        sameJson(openedEntry.current, fresh.model_names?.[props.extension])
+          ? { model_names: buildModelNamesPatch(props.extension, aliases, excluded) }
+          : undefined,
+      () => live.current,
+    );
     if (!live.current) {
-      if (problem(reply) === undefined) props.onFresh(reply.body);
+      if (result.kind === "saved") props.onFresh(result.body);
+      else if (result.kind === "unauthorized") unauthorized();
+      else if (result.kind !== "aborted") props.onFresh(undefined);
       return;
     }
     setSaving(false);
-    if (reply.status === 401) return unauthorized();
-    const why = problem(reply);
-    if (why !== undefined) {
-      if (reply.status === 422) props.onRefused();
-      setError(why);
-      return;
+    switch (result.kind) {
+      case "aborted":
+        return;
+      case "unauthorized":
+        return unauthorized();
+      case "no_body":
+        return setError(t("noSettings"));
+      case "changed":
+        props.onFresh(undefined);
+        setStale(true);
+        return setError(t("modelNamesChangedElsewhere", { service: providerName(props.extension) }));
+      case "error":
+        if (result.status === 422 || result.status === 409) props.onRefused();
+        return setError(result.message);
+      case "saved":
+        return props.onSaved(result.body);
     }
-    props.onSaved(reply.body);
   };
 
   return (
@@ -510,47 +543,44 @@ export function PayloadRuleDialog(props: {
   };
 
   const send = async () => {
-    if (!live.current) return;
-    const fresh = await api.coreSettings();
-    if (!live.current) return;
-    if (fresh.status === 401) {
-      setSaving(false);
-      return unauthorized();
-    }
-    const readWhy = problem(fresh);
-    if (readWhy !== undefined || !fresh.body) {
-      setSaving(false);
-      setError(readWhy ?? t("noSettings"));
-      return;
-    }
-    let target: { kind: PayloadKind; index: number } | undefined;
-    if (props.editing) {
-      const index = findPayloadRuleIndex(fresh.body.payload, props.editing);
-      if (index < 0) {
-        setSaving(false);
-        props.onFresh(undefined);
-        setStale(true);
-        setError(t("ruleChangedElsewhere"));
-        return;
-      }
-      target = { kind: props.editing.kind, index };
-    }
     const nextRule = buildPayloadRule(kind, models, fields);
-    const nextPayload = savePayloadRule(fresh.body.payload, target, nextRule);
-    const reply = await api.changeCoreSettings({ payload: nextPayload });
+    const result = await patchWholeSettings(
+      api,
+      (fresh) => {
+        let target: { kind: PayloadKind; index: number } | undefined;
+        if (props.editing) {
+          const index = findPayloadRuleIndex(fresh.payload, props.editing);
+          if (index < 0) return undefined;
+          target = { kind: props.editing.kind, index };
+        }
+        return { payload: savePayloadRule(fresh.payload, target, nextRule) };
+      },
+      () => live.current,
+    );
     if (!live.current) {
-      if (problem(reply) === undefined) props.onFresh(reply.body);
+      if (result.kind === "saved") props.onFresh(result.body);
+      else if (result.kind === "unauthorized") unauthorized();
+      else if (result.kind !== "aborted") props.onFresh(undefined);
       return;
     }
     setSaving(false);
-    if (reply.status === 401) return unauthorized();
-    const why = problem(reply);
-    if (why !== undefined) {
-      if (reply.status === 422) props.onRefused();
-      setError(why);
-      return;
+    switch (result.kind) {
+      case "aborted":
+        return;
+      case "unauthorized":
+        return unauthorized();
+      case "no_body":
+        return setError(t("noSettings"));
+      case "changed":
+        props.onFresh(undefined);
+        setStale(true);
+        return setError(t("ruleChangedElsewhere"));
+      case "error":
+        if (result.status === 422 || result.status === 409) props.onRefused();
+        return setError(result.message);
+      case "saved":
+        return props.onSaved(result.body);
     }
-    props.onSaved(reply.body);
   };
 
   return (
