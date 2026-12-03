@@ -2,6 +2,7 @@ package anthropicmessages
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/replysize"
@@ -161,6 +163,7 @@ type builder struct {
 	finish   *llm.Finish
 	usage    *llm.Usage
 	losses   []llm.Loss
+	cites    llm.CiteBudget
 	carried  map[string]bool
 	lost     map[string]bool
 	lossSize int
@@ -209,7 +212,7 @@ func (b *builder) upstreamData(ev llm.Event) string {
 		return sig
 	}
 	sigs := openairesponses.ReasoningSignatures(ev.Raw)
-	for _, p := range openairesponses.OpaqueOutput(ev.Raw) {
+	for _, p := range openairesponses.OpaqueOutputExceptCitations(ev.Raw) {
 		if s, ok := sigs[p]; ok && b.carried[s] {
 			continue
 		}
@@ -258,6 +261,192 @@ func (b *builder) toolInput(args string, path string) json.RawMessage {
 	return json.RawMessage(args)
 }
 
+func newServerToolID() string {
+	var x [12]byte
+	_, _ = rand.Read(x[:])
+	return serverToolIDPrefix + hex.EncodeToString(x[:])
+}
+
+func (b *builder) filterSources(sources []llm.Source) []llm.Source {
+	if len(sources) == 0 {
+		return nil
+	}
+	var out []llm.Source
+	seen := map[string]bool{}
+	for _, src := range sources {
+		if !llm.ValidCitationURL(src.URL) {
+			b.lose("sources", "web search source URL is not a web URL")
+			continue
+		}
+		if seen[src.URL] {
+			continue
+		}
+		if src.Title == "" {
+			src.Title = src.URL
+		}
+		if !b.cites.AddSource(src) {
+			break
+		}
+		seen[src.URL] = true
+		out = append(out, src)
+	}
+	return out
+}
+
+func (b *builder) filterCitations(citations []llm.Citation) []llm.Citation {
+	if len(citations) == 0 {
+		return nil
+	}
+	var out []llm.Citation
+	for _, c := range citations {
+		if !llm.ValidCitationURL(c.URL) {
+			b.lose("content.citations", "citation URL is not a web URL")
+			continue
+		}
+		if !b.cites.AddCitation(c) {
+			break
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func webSearchBlocks(sources []llm.Source) (obj, obj) {
+	id := newServerToolID()
+	results := make([]any, 0, len(sources))
+	for _, src := range sources {
+		results = append(results, obj{
+			"type":     "web_search_result",
+			"url":      src.URL,
+			"title":    src.Title,
+			"page_age": nil,
+		})
+	}
+	call := obj{"type": "server_tool_use", "id": id, "name": "web_search", "input": obj{}}
+	res := obj{"type": "web_search_tool_result", "tool_use_id": id, "content": results}
+	return call, res
+}
+
+func runeByteOffsets(s string) []int {
+	offs := make([]int, 0, utf8.RuneCountInString(s)+1)
+	for i := range s {
+		offs = append(offs, i)
+	}
+	return append(offs, len(s))
+}
+
+func citationRange(c llm.Citation, runeLen int) (int, int, bool) {
+	if c.StartIndex == nil || c.EndIndex == nil {
+		return 0, 0, false
+	}
+	s, e := *c.StartIndex, *c.EndIndex
+	if s < 0 || e <= s || e > runeLen {
+		return 0, 0, false
+	}
+	return s, e, true
+}
+
+const maxCitedTextRunes = 150
+
+func citedText(text string, offs []int, c llm.Citation) string {
+	s, e, ok := citationRange(c, len(offs)-1)
+	if !ok {
+		s, e = 0, len(offs)-1
+	}
+	return text[offs[s]:offs[min(e, s+maxCitedTextRunes)]]
+}
+
+func citationObj(c llm.Citation, citedText string) obj {
+	return obj{
+		"type":       "web_search_result_location",
+		"url":        c.URL,
+		"title":      c.Title,
+		"cited_text": citedText,
+	}
+}
+
+func streamCitations(text string, runesNotKept int, citations []llm.Citation) (out []obj, leftOut bool) {
+	if len(citations) == 0 {
+		return nil, false
+	}
+	offs := runeByteOffsets(text)
+	kept := len(offs) - 1
+	out = make([]obj, 0, len(citations))
+	for _, c := range citations {
+		s, e, ok := citationRange(c, kept+runesNotKept)
+		if !ok {
+			s, e = 0, kept
+		}
+		if ok && s >= kept {
+			leftOut = true
+			continue
+		}
+		out = append(out, citationObj(c, text[offs[s]:offs[min(e, kept, s+maxCitedTextRunes)]]))
+	}
+	return out, leftOut
+}
+
+func splitCitedText(text string, citations []llm.Citation) []obj {
+	if len(citations) == 0 {
+		return []obj{{"type": "text", "text": text}}
+	}
+	offs := runeByteOffsets(text)
+	runeLen := len(offs) - 1
+	type rangedCite struct {
+		start, end int
+		cite       obj
+	}
+	var ranged []rangedCite
+	var unranged []any
+	for _, c := range citations {
+		if s, e, ok := citationRange(c, runeLen); ok {
+			ranged = append(ranged, rangedCite{start: s, end: e, cite: citationObj(c, citedText(text, offs, c))})
+		} else {
+			unranged = append(unranged, citationObj(c, citedText(text, offs, c)))
+		}
+	}
+	if len(ranged) == 0 {
+		return []obj{{"type": "text", "text": text, "citations": unranged}}
+	}
+	slices.SortStableFunc(ranged, func(a, b rangedCite) int {
+		return cmp.Compare(a.start, b.start)
+	})
+	type span struct {
+		start, end int
+		cites      []any
+	}
+	var spans []span
+	for _, rc := range ranged {
+		if len(spans) > 0 && rc.start < spans[len(spans)-1].end {
+			last := &spans[len(spans)-1]
+			if rc.end > last.end {
+				last.end = rc.end
+			}
+			last.cites = append(last.cites, rc.cite)
+			continue
+		}
+		spans = append(spans, span{start: rc.start, end: rc.end, cites: []any{rc.cite}})
+	}
+	var blocks []obj
+	pos := 0
+	for _, sp := range spans {
+		if sp.start > pos {
+			blocks = append(blocks, obj{"type": "text", "text": text[offs[pos]:offs[sp.start]]})
+		}
+		blocks = append(blocks, obj{"type": "text", "text": text[offs[sp.start]:offs[sp.end]], "citations": sp.cites})
+		pos = sp.end
+	}
+	if pos < runeLen {
+		blocks = append(blocks, obj{"type": "text", "text": text[offs[pos]:offs[runeLen]]})
+	}
+	if len(unranged) > 0 {
+		last := blocks[len(blocks)-1]
+		cites, _ := last["citations"].([]any)
+		last["citations"] = append(cites, unranged...)
+	}
+	return blocks
+}
+
 func contentBlockStart(kind, callID, name string) obj {
 	switch kind {
 	case llm.ItemMessage:
@@ -282,8 +471,28 @@ type streamBlock struct {
 	kind, callID, name string
 	index              int
 	held               strings.Builder
+	text               strings.Builder
+	runesNotKept       int
 	signature          string
+	citations          []obj
 	ended              bool
+}
+
+func (blk *streamBlock) keepText(delta string) {
+	room := llm.MaxCitationBytes - blk.text.Len()
+	if blk.runesNotKept == 0 && len(delta) <= room {
+		blk.text.WriteString(delta)
+		return
+	}
+	n := 0
+	if blk.runesNotKept == 0 {
+		n = room
+		for n > 0 && !utf8.RuneStart(delta[n]) {
+			n--
+		}
+		blk.text.WriteString(delta[:n])
+	}
+	blk.runesNotKept += utf8.RuneCountInString(delta[n:])
 }
 
 type StreamWriter struct {
@@ -302,7 +511,7 @@ func NewStreamWriter(w io.Writer) *StreamWriter {
 	return &StreamWriter{w: w, blocks: map[int]*streamBlock{}, active: -1}
 }
 
-func (s *StreamWriter) Losses() []llm.Loss { return s.b.losses }
+func (s *StreamWriter) Losses() []llm.Loss { return s.b.cites.WithLoss(s.b.losses) }
 
 func (s *StreamWriter) emit(typ string, fields obj) error {
 	fields["type"] = typ
@@ -336,6 +545,11 @@ func (s *StreamWriter) open(idx int) (bool, error) {
 func (s *StreamWriter) stop(blk *streamBlock) error {
 	if blk.signature != "" && blk.kind == llm.ItemReasoning {
 		if err := s.emit("content_block_delta", obj{"index": blk.index, "delta": obj{"type": "signature_delta", "signature": blk.signature}}); err != nil {
+			return err
+		}
+	}
+	for _, c := range blk.citations {
+		if err := s.emit("content_block_delta", obj{"index": blk.index, "delta": obj{"type": "citations_delta", "citation": c}}); err != nil {
 			return err
 		}
 	}
@@ -414,6 +628,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			b.loseUnstarted(ev)
 			return nil
 		}
+		if blk.kind == llm.ItemMessage {
+			blk.keepText(ev.Delta)
+		}
 		if ev.Index != s.active {
 			blk.held.WriteString(ev.Delta)
 			return nil
@@ -427,8 +644,18 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		}
 		blk.signature = b.upstreamData(ev)
 		if len(ev.Citations) > 0 {
-			b.lose("content.citations", "web search citations have no safe representation in a Message without an Anthropic encrypted_index")
+			if blk.kind == llm.ItemMessage {
+				var leftOut bool
+				blk.citations, leftOut = streamCitations(blk.text.String(), blk.runesNotKept, b.filterCitations(ev.Citations))
+				if leftOut {
+					b.lose("content.citations", fmt.Sprintf("a citation of text past the first %d MiB of its block is left out", llm.MaxCitationBytes>>20))
+				}
+			} else {
+				b.lose("content.citations", "citations on a non-text block have no place in a Message")
+			}
 		}
+		blk.text.Reset()
+		blk.runesNotKept = 0
 		if ev.Index != s.active {
 			blk.ended = true
 			return nil
@@ -454,8 +681,25 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 	case llm.EventFinish:
 		b.upstreamData(ev)
 		b.finished(ev)
-		if len(ev.Sources) > 0 {
-			b.lose("sources", "web search sources have no safe representation in a Message without Anthropic encrypted_content")
+		sources := b.filterSources(ev.Sources)
+		if len(sources) > 0 {
+			callBlk, resBlk := webSearchBlocks(sources)
+			callIdx := s.next
+			s.next++
+			if err := s.emit("content_block_start", obj{"index": callIdx, "content_block": callBlk}); err != nil {
+				return err
+			}
+			if err := s.emit("content_block_stop", obj{"index": callIdx}); err != nil {
+				return err
+			}
+			resIdx := s.next
+			s.next++
+			if err := s.emit("content_block_start", obj{"index": resIdx, "content_block": resBlk}); err != nil {
+				return err
+			}
+			if err := s.emit("content_block_stop", obj{"index": resIdx}); err != nil {
+				return err
+			}
 		}
 		if len(ev.CodeExecutions) > 0 {
 			b.lose("content.code_execution", "code execution results have no safe representation in a Message without an Anthropic srvtoolu_ ID")
@@ -466,7 +710,11 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 				}
 			}
 		}
-		if err := s.emit("message_delta", obj{"delta": obj{"stop_reason": b.stopReason(), "stop_sequence": nil}, "usage": encodeUsage(ev.Usage)}); err != nil {
+		usage := encodeUsage(ev.Usage)
+		if len(sources) > 0 {
+			usage["server_tool_use"] = obj{"web_search_requests": 1}
+		}
+		if err := s.emit("message_delta", obj{"delta": obj{"stop_reason": b.stopReason(), "stop_sequence": nil}, "usage": usage}); err != nil {
 			return err
 		}
 		return s.emit("message_stop", obj{})
@@ -484,20 +732,24 @@ type aggBlock struct {
 	kind, callID, name string
 	text               strings.Builder
 	signature          string
+	citations          []llm.Citation
 }
 
 type Aggregator struct {
-	b      builder
-	blocks map[int]*aggBlock
-	order  []int
-	final  json.RawMessage
-	acc    accumulator
-	meter  replysize.Meter
+	b       builder
+	blocks  map[int]*aggBlock
+	order   []int
+	sources []llm.Source
+	final   json.RawMessage
+	acc     accumulator
+	meter   replysize.Meter
 }
 
 func NewAggregator() *Aggregator { return &Aggregator{blocks: map[int]*aggBlock{}} }
 
-func (a *Aggregator) Losses() []llm.Loss { return append(a.b.losses, a.acc.losses...) }
+func (a *Aggregator) Losses() []llm.Loss {
+	return a.b.cites.WithLoss(append(slices.Clip(a.b.losses), a.acc.losses...))
+}
 
 func (a *Aggregator) Add(ev llm.Event) {
 	b := &a.b
@@ -535,12 +787,17 @@ func (a *Aggregator) Add(ev llm.Event) {
 		}
 	case llm.EventItemEnd:
 		sig := b.upstreamData(ev)
-		if b.upFormat != format && len(ev.Citations) > 0 {
-			b.lose("content.citations", "web search citations have no safe representation in a Message without an Anthropic encrypted_index")
-		}
 		if blk := a.blocks[ev.Index]; blk != nil {
 			blk.signature = sig
 			a.meter.Built(replysize.Text(blk.signature))
+			if b.upFormat != format && len(ev.Citations) > 0 {
+				if blk.kind == llm.ItemMessage {
+					blk.citations = b.filterCitations(ev.Citations)
+					a.meterCitations(blk.text.String(), blk.citations)
+				} else {
+					b.lose("content.citations", "citations on a non-text block have no place in a Message")
+				}
+			}
 		} else {
 			b.loseUnstarted(ev)
 		}
@@ -556,7 +813,8 @@ func (a *Aggregator) Add(ev llm.Event) {
 		b.upstreamData(ev)
 		b.finished(ev)
 		if b.upFormat != format && len(ev.Sources) > 0 {
-			b.lose("sources", "web search sources have no safe representation in a Message without Anthropic encrypted_content")
+			a.sources = b.filterSources(ev.Sources)
+			a.meterSources(a.sources)
 		}
 		if b.upFormat != format && len(ev.CodeExecutions) > 0 {
 			b.lose("content.code_execution", "code execution results have no safe representation in a Message without an Anthropic srvtoolu_ ID")
@@ -587,7 +845,32 @@ func (a *Aggregator) collect(ev llm.Event) {
 	}
 }
 
-const blockOverhead = len(`{"type":"tool_use","id":"","name":"","input":{}},`)
+const (
+	blockOverhead        = len(`{"type":"tool_use","id":"","name":"","input":{}},`)
+	citationJSONOverhead = len(`{"type":"web_search_result_location","url":"","title":"","cited_text":""},`)
+	sourceJSONOverhead   = len(`{"type":"web_search_result","url":"","title":"","page_age":null},`)
+	searchBlockOverhead  = len(`{"type":"server_tool_use","id":"srvtoolu_0123456789abcdef01234567","name":"web_search","input":{}},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_0123456789abcdef01234567","content":[]},`)
+)
+
+func (a *Aggregator) meterCitations(text string, citations []llm.Citation) {
+	if len(citations) == 0 {
+		return
+	}
+	offs := runeByteOffsets(text)
+	for _, c := range citations {
+		a.meter.Built(replysize.Text(c.URL) + replysize.Text(c.Title) + replysize.Text(citedText(text, offs, c)) + citationJSONOverhead)
+	}
+}
+
+func (a *Aggregator) meterSources(sources []llm.Source) {
+	if len(sources) == 0 {
+		return
+	}
+	a.meter.Built(searchBlockOverhead)
+	for _, src := range sources {
+		a.meter.Built(replysize.Text(src.URL) + replysize.Text(src.Title) + sourceJSONOverhead)
+	}
+}
 
 func (a *Aggregator) Size() int {
 	return a.meter.Size() + a.b.lossSize + a.acc.lossSize
@@ -602,11 +885,23 @@ func (a *Aggregator) Response() ([]byte, error) {
 	}
 	b := &a.b
 	content := []any{}
-	for i, idx := range a.order {
+	var searchCall, searchRes obj
+	hasSearch := len(a.sources) > 0
+	if hasSearch {
+		searchCall, searchRes = webSearchBlocks(a.sources)
+	}
+	searchEmitted := false
+	for _, idx := range a.order {
 		blk := a.blocks[idx]
 		switch blk.kind {
 		case llm.ItemMessage:
-			content = append(content, obj{"type": "text", "text": blk.text.String()})
+			if hasSearch && !searchEmitted {
+				content = append(content, searchCall, searchRes)
+				searchEmitted = true
+			}
+			for _, tb := range splitCitedText(blk.text.String(), blk.citations) {
+				content = append(content, tb)
+			}
 		case llm.ItemReasoning:
 			t := obj{"type": "thinking", "thinking": blk.text.String()}
 			if blk.signature != "" {
@@ -615,11 +910,18 @@ func (a *Aggregator) Response() ([]byte, error) {
 			content = append(content, t)
 		case llm.ItemToolCall:
 			content = append(content, obj{"type": "tool_use", "id": blk.callID, "name": blk.name,
-				"input": b.toolInput(blk.text.String(), fmt.Sprintf("content[%d].input", i))})
+				"input": b.toolInput(blk.text.String(), fmt.Sprintf("content[%d].input", len(content)))})
 		}
 	}
+	if hasSearch && !searchEmitted {
+		content = append(content, searchCall, searchRes)
+	}
+	usage := encodeUsage(b.usage)
+	if hasSearch {
+		usage["server_tool_use"] = obj{"web_search_requests": 1}
+	}
 	return json.Marshal(obj{"id": b.id, "type": "message", "role": "assistant", "model": b.model, "content": content,
-		"stop_reason": b.stopReason(), "stop_sequence": nil, "usage": encodeUsage(b.usage)})
+		"stop_reason": b.stopReason(), "stop_sequence": nil, "usage": usage})
 }
 
 type accumulator struct {
