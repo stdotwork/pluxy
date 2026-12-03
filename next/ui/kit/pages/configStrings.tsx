@@ -8,8 +8,8 @@ export const configText = strings("config", {
 
   restartNow: "Restart pluxy now",
   restarting: "Restarting…",
-  listenWaits: "Saved. pluxy uses it the next time it starts; until then it answers at {now}.",
-  tlsWaits: "Saved. pluxy uses it the next time it starts; until then it answers over {now}.",
+  listenWaits: "Saved. Until pluxy restarts, it answers at {now}.",
+  tlsWaits: "Saved. Until pluxy restarts, it answers over {now}.",
   jsonOnly:
     "Your settings file is a CLIProxyAPI config.yaml, which has no place for this. pluxy keeps it in its own config.json.",
   listenNeedsRemote:

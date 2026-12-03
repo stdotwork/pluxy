@@ -216,14 +216,16 @@ test("sameCore ignores status and preference changes on the same core, and notic
   expect(sameCore(base, { ...base, keyring_pending: true })).toBe(false);
 });
 
-test("managed mode advertises httpOnly and restartCore; local and remote do not", () => {
+test("managed mode advertises httpOnly, followsCoreAddress and restartCore; local and remote do not", () => {
   const managed = appHost(connection({ mode: "managed", target: "http://127.0.0.1:41000" }), () => {});
   expect(managed.features.has("httpOnly")).toBe(true);
+  expect(managed.features.has("followsCoreAddress")).toBe(true);
   expect(managed.restartCore).toBeDefined();
 
   for (const mode of ["local", "remote"] as const) {
     const host = appHost(connection({ mode, target: "https://pluxy.example" }), () => {});
     expect(host.features.has("httpOnly")).toBe(false);
+    expect(host.features.has("followsCoreAddress")).toBe(false);
     expect(host.restartCore).toBeUndefined();
   }
 });

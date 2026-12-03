@@ -182,7 +182,7 @@ test("which pluxy this is: its version, its commit's first 12 characters, when i
   expect(about.textContent).not.toContain(COMMIT.slice(13));
   expect(all(about, "time")).toHaveLength(1);
   expect(about.textContent).toContain("http://127.0.0.1:8317");
-  expect(about.textContent).toContain("pluxy is using it as it is saved.");
+  expect(about.textContent).toContain("pluxy has read its latest version.");
   expect(about.textContent).not.toContain("In use");
   for (const gone of ["Connection status", "Config revision", "Safe mode", "Core version"])
     expect(m.text()).not.toContain(gone);
@@ -220,7 +220,7 @@ test("a settings file that is not in use says why", async () => {
   expect(about.textContent).toContain(
     "pluxy is not using the latest version of its settings file: line 3: unknown key. It keeps working with the version before.",
   );
-  expect(about.textContent).not.toContain("using it as it is saved");
+  expect(about.textContent).not.toContain("has read its latest version");
 });
 
 test("safe mode has its own notice", async () => {

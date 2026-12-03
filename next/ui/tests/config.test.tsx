@@ -732,8 +732,9 @@ test("remote management and listen rows say what they are in plain words, with t
   const net = await world().network();
   const listen = row(net.root, "Address and port");
   expect(listen.textContent).toContain("0.0.0.0:8317 lets any computer that can reach it connect");
-  expect(listen.textContent).toContain("Used the next time pluxy starts.");
   expect(withClass(listen, "setting-note")).toHaveLength(0);
+  const who = all(net.root, "section").find((s) => attribute(s, "aria-label") === "Who can reach pluxy");
+  expect(who?.textContent).toContain("Changes here are used the next time pluxy starts.");
   expect(withClass(listen, "setting-key")[0]?.textContent).toBe("listen");
   expect(listenField(net.root).value).toBe("127.0.0.1:8317");
 });
@@ -744,16 +745,14 @@ test("restart rows show no waiting note when nothing waits, and show it when lis
     expect(withClass(row(calm.root, name), "setting-note")).toHaveLength(0);
   }
   const https = all(calm.root, "section").find((s) => attribute(s, "aria-label") === "HTTPS");
-  expect(https?.textContent).toContain("Used the next time pluxy starts.");
+  expect(https?.textContent).toContain("Changes here are used the next time pluxy starts.");
 
   const waiting = await world(undefined, undefined, false, {
     settings: { listen: "127.0.0.1:8317", listen_after_restart: "0.0.0.0:9001" },
   }).network();
   const notes = withClass(row(waiting.root, "Address and port"), "setting-note");
   expect(notes).toHaveLength(1);
-  expect(notes[0]?.textContent).toContain(
-    "Saved. pluxy uses it the next time it starts; until then it answers at 127.0.0.1:8317.",
-  );
+  expect(notes[0]?.textContent).toContain("Saved. Until pluxy restarts, it answers at 127.0.0.1:8317.");
 });
 
 test("Open to other computers reflects the saved address and toggles 0.0.0.0 / 127.0.0.1 keeping the port", async () => {
@@ -855,9 +854,7 @@ test("a listen address is sent alone on Enter, and a new one says it waits for a
   expect(patchesIn(w.calls)).toEqual([{ listen: "0.0.0.0:8317" }]);
   const r = row(root, "Address and port");
   expect(listenField(root).value).toBe("0.0.0.0:8317");
-  expect(r.textContent).toContain(
-    "Saved. pluxy uses it the next time it starts; until then it answers at 127.0.0.1:8317.",
-  );
+  expect(r.textContent).toContain("Saved. Until pluxy restarts, it answers at 127.0.0.1:8317.");
 });
 
 test("text that is not an address and a port is not sent, and says what to type", async () => {
@@ -935,6 +932,17 @@ test("a new port asks first when the page is open at the old one", async () => {
   expect(dialog(root)?.textContent).toContain("answers at port 9000");
 });
 
+test("a new port saves without asking when the host follows the core's address", async () => {
+  const w = world(() => undefined, ["rotateManagementKey", "followsCoreAddress"], false, {
+    address: "http://127.0.0.1:8317",
+  });
+  const { root } = await w.network();
+  await type(listenField(root), "127.0.0.1:9000");
+  await enter(listenField(root));
+  expect(dialog(root)).toBeUndefined();
+  expect(patchesIn(w.calls)).toEqual([{ listen: "127.0.0.1:9000" }]);
+});
+
 test("an address other computers can open says they cannot sign in while remote management is off", async () => {
   const { root } = await world(() => undefined, undefined, false, {
     settings: { listen: "0.0.0.0:8317", management_allow_remote: false },
@@ -957,8 +965,6 @@ test("a saved address that waits for a restart still says other computers cannot
     },
   }).network();
   const text = row(root, "Address and port").textContent;
-  expect(text).toContain(
-    "Saved. pluxy uses it the next time it starts; until then it answers at 127.0.0.1:8317.",
-  );
+  expect(text).toContain("Saved. Until pluxy restarts, it answers at 127.0.0.1:8317.");
   expect(text).toContain("cannot sign in until Let other computers manage pluxy is on");
 });

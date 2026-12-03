@@ -1,4 +1,4 @@
-import type { ServedModel } from "../api";
+import type { Package, ServedModel } from "../api";
 import type {
   ModelAlias,
   ModelNamesEntry,
@@ -47,8 +47,12 @@ export function channelOf(id: string): string {
 export function modelServices(
   models: readonly ServedModel[] | undefined,
   modelNames: Record<string, ModelNamesEntry> | undefined,
+  packages: readonly Pick<Package, "id" | "kinds">[] = [],
 ): string[] {
   const ids = new Set<string>();
+  for (const p of packages) {
+    if (p.kinds?.includes("provider")) ids.add(p.id);
+  }
   for (const m of models ?? []) {
     if (m.extension) ids.add(m.extension);
   }

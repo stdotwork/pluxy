@@ -32,6 +32,7 @@ export interface Warning {
 export interface Reach {
   fromThisComputer: boolean;
   reachedAt?: string;
+  followsCore?: boolean;
 }
 
 const text = {
@@ -95,7 +96,7 @@ export function listenWarning(listen: string, reach: Reach): Warning | undefined
   ) {
     body.push(fill(text.otherAddress, { reached: `${now.host}:${now.port}`, host: next.host }));
   }
-  if (now && next.port !== 0 && next.port !== now.port) {
+  if (now && !reach.followsCore && next.port !== 0 && next.port !== now.port) {
     body.push(fill(text.otherPort, { reached: `${now.host}:${now.port}`, port: next.port }));
   }
   if (body.length === 0) return undefined;

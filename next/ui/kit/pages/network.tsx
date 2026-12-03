@@ -19,10 +19,10 @@ const t = strings("network", {
     "On: other computers on your network can send requests to pluxy, with a key from Tools. Off: only this computer can.",
   listen: "Address and port",
   listenAbout:
-    "Where pluxy waits for connections: an address and a port. 127.0.0.1:8317 lets only the computer pluxy runs on connect; 0.0.0.0:8317 lets any computer that can reach it connect. Used the next time pluxy starts.",
+    "Where pluxy waits for connections: an address and a port. 127.0.0.1:8317 lets only the computer pluxy runs on connect; 0.0.0.0:8317 lets any computer that can reach it connect.",
   listenPlaceholder: "0.0.0.0:8317",
   https: "HTTPS",
-  httpsAbout: "Used the next time pluxy starts.",
+  usedAfterRestart: "Changes here are used the next time pluxy starts.",
   useHttps: "Use HTTPS",
   useHttpsAbout:
     "Tools and browsers connect with https:// instead of http://. Needs a certificate and its key, as files on the computer pluxy runs on.",
@@ -179,11 +179,12 @@ export function NetworkPage() {
           const reach: Reach = {
             fromThisComputer: settings.from_this_computer !== false,
             reachedAt: host.address,
+            followsCore: host.features.has("followsCoreAddress"),
           };
           const warning = (key: string, value: unknown) => accessWarning(key, value, reach);
           return (
             <>
-              <SettingGroup title={t("whoCanReach")}>
+              <SettingGroup title={t("whoCanReach")} about={t("usedAfterRestart")}>
                 <OpenToOtherComputersRow
                   settings={settings}
                   disabled={core.disabled}
@@ -202,7 +203,7 @@ export function NetworkPage() {
                   ask={ask}
                 />
               </SettingGroup>
-              <SettingGroup title={t("https")} about={t("httpsAbout")}>
+              <SettingGroup title={t("https")} about={t("usedAfterRestart")}>
                 <FieldRows
                   fields={httpsFields(settings, host.features.has("httpOnly"))}
                   settings={settings}

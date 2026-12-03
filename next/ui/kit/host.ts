@@ -14,7 +14,12 @@ export interface StreamEnd {
   error?: { code: string; message: string };
 }
 
-export type Feature = "signOut" | "rotateManagementKey" | "confirmsKeyReplacement" | "httpOnly";
+export type Feature =
+  | "signOut"
+  | "rotateManagementKey"
+  | "confirmsKeyReplacement"
+  | "httpOnly"
+  | "followsCoreAddress";
 
 export interface Host {
   call<T>(method: Method, path: string, body?: unknown): Promise<Reply<T>>;
