@@ -320,7 +320,8 @@ export function ModelNamesDialog(props: {
     );
     if (!live.current) {
       if (result.kind === "saved") props.onFresh(result.body);
-      else if (result.kind === "changed") props.onFresh(undefined);
+      else if (result.kind === "unauthorized") unauthorized();
+      else if (result.kind !== "aborted") props.onFresh(undefined);
       return;
     }
     setSaving(false);
@@ -558,7 +559,8 @@ export function PayloadRuleDialog(props: {
     );
     if (!live.current) {
       if (result.kind === "saved") props.onFresh(result.body);
-      else if (result.kind === "changed") props.onFresh(undefined);
+      else if (result.kind === "unauthorized") unauthorized();
+      else if (result.kind !== "aborted") props.onFresh(undefined);
       return;
     }
     setSaving(false);
