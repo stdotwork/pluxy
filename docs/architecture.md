@@ -286,7 +286,11 @@ match.
   renewed credential whose save fails is used and saved again until the save works or core stops; a
   core that stops before a save works leaves the old credential on disk.
   Usage: `next/internal/usage` (events in memory, one `usage/YYYY-MM-DD.jsonl` per UTC day,
-  closed-day summaries in `usage/summary/`), metered in `next/internal/server/usage.go`. Token
+  closed-day summaries in `usage/summary/`), metered in `next/internal/server/usage.go`. Each
+  record carries its time to first token (the meter notes the first output event that passes) and
+  its cost, priced once when it is recorded (`next/internal/usage/price.go`) from the models.dev
+  prices in `next/internal/catalogue` (`PriceFor`) and kept with the record, so day summaries and
+  later reads sum stored costs and a price change never rewrites one. Token
   counts and WebSocket warmups are not recorded. The meter also runs, without storing, when usage statistics are off and a stream listens: `Generation.Finished` (set by core, `internal/core/requestevents.go`) then publishes each record as `request.finished`, and with no listener the request path does one nil check and one atomic load.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path

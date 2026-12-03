@@ -289,7 +289,8 @@ var usageExportCommand = command{words: "usage export", routes: []string{"GET /u
 			eol = "\n"
 		}
 		var out bytes.Buffer
-		writeCSVRow(&out, eol, "Time", "Model", "Provider", "Account", "Account name", "Client key", "Failed", "Status", "Latency", "Tokens", "Trace ID")
+		writeCSVRow(&out, eol, "Time", "Model", "Provider", "Account", "Account name", "Client key", "Failed", "Status", "Latency", "Tokens", "Trace ID",
+			"First token", "Cost (USD)", "Subscription at API prices (USD)")
 		for i := len(events) - 1; i >= 0; i-- {
 			e := events[i]
 			status, tokens := "", ""
@@ -299,8 +300,19 @@ var usageExportCommand = command{words: "usage export", routes: []string{"GET /u
 			if e.Tokens.Total != nil {
 				tokens = strconv.FormatInt(*e.Tokens.Total, 10)
 			}
+			ttft, cost, subscription := "", "", ""
+			if e.TTFTMS != nil {
+				ttft = strconv.FormatInt(*e.TTFTMS, 10)
+			}
+			if e.CostUSD != nil {
+				if e.Subscription() {
+					subscription = strconv.FormatFloat(*e.CostUSD, 'f', -1, 64)
+				} else {
+					cost = strconv.FormatFloat(*e.CostUSD, 'f', -1, 64)
+				}
+			}
 			writeCSVRow(&out, eol, e.Timestamp.Format(time.RFC3339Nano), e.Model, e.Provider, e.Account, e.AccountName, e.KeyID,
-				strconv.FormatBool(e.Failed), status, strconv.FormatInt(e.LatencyMS, 10), tokens, e.ID)
+				strconv.FormatBool(e.Failed), status, strconv.FormatInt(e.LatencyMS, 10), tokens, e.ID, ttft, cost, subscription)
 		}
 		if !terminal {
 			_, err := x.stdout.Write(out.Bytes())

@@ -214,20 +214,20 @@ func TestUsageEventsTerminalEscaping(t *testing.T) {
 	escKey := `k\x1b[1m\x091`
 	escStatus := `502 (err\x1b[2J\x0acode)`
 	wantTerminal := "" +
-		"SEQ  TIME                 MODEL                                            ACCOUNT              KEY            STATUS                    TRIES  WHY     LATENCY  TOKENS\n" +
-		"1    " + tsStr + "  " + escModel + "  " + escAccount + "  " + escKey + "  " + escStatus + "  -      -       42ms     10\n" +
-		"2    " + tsStr + "  gpt-4o                                           acc-2                k2             200                       2      backup  7ms      3\n"
+		"SEQ  TIME                 MODEL                                            ACCOUNT              KEY            STATUS                    TRIES  WHY     LATENCY  FIRST TOKEN  TOKENS  COST\n" +
+		"1    " + tsStr + "  " + escModel + "  " + escAccount + "  " + escKey + "  " + escStatus + "  -      -       42ms     -            10      -\n" +
+		"2    " + tsStr + "  gpt-4o                                           acc-2                k2             200                       2      backup  7ms      -            3       -\n"
 	if out, errOut, code := runLogs(srv, true, "usage", "events"); code != 0 || errOut != "" || out != wantTerminal {
 		t.Errorf("usage events on a terminal: code=%d err=%q\n got:\n%q\nwant:\n%q", code, errOut, out, wantTerminal)
 	}
 
 	wantPiped := "" +
-		"SEQ    TIME                 MODEL  ACCOUNT  KEY  STATUS  TRIES  WHY  LATENCY  TOKENS\n" +
+		"SEQ    TIME                 MODEL  ACCOUNT  KEY  STATUS  TRIES  WHY  LATENCY  FIRST TOKEN  TOKENS  COST\n" +
 		"1      " + tsStr + "  m\x1b]0;title\x07\x1b[2J\xc2\x9b\n" +
 		"       \r\x7fé                  acc\x1b[31m  \n" +
 		"       k\x1b[1m                1         502 (err\x1b[2J\n" +
-		"code)  -                    -         42ms   10\n" +
-		"2      " + tsStr + "  gpt-4o    acc-2  k2  200  2  backup  7ms  3\n"
+		"code)  -                    -         42ms   -   10   -\n" +
+		"2      " + tsStr + "  gpt-4o    acc-2  k2  200  2  backup  7ms  -  3  -\n"
 	if out, errOut, code := runLogs(srv, false, "usage", "events"); code != 0 || errOut != "" || out != wantPiped {
 		t.Errorf("usage events piped: code=%d err=%q\n got:\n%q\nwant:\n%q", code, errOut, out, wantPiped)
 	}
@@ -427,10 +427,10 @@ const (
 	usagePage2 = `{"enabled":true,"events":[` +
 		`{"seq":3,"id":"t3","timestamp":"2026-11-20T01:02:05Z","model":"  -x","provider":"p","account":"line\nbreak","key_id":"+k","failed":false,"status":429,"latency_ms":1,"tokens":{"total_tokens":0}}` +
 		`],"next":3,"more":false,"lost":false}`
-	usageCSV = "Time,Model,Provider,Account,Account name,Client key,Failed,Status,Latency,Tokens,Trace ID\r\n" +
-		"2026-11-20T01:02:05Z,'  -x,p,\"line\nbreak\",,'+k,false,429,1,0,t3\r\n" +
-		"2026-11-20T01:02:04.5+02:00,'=SUM(A1),,\"a\"\"b,c\",,,true,,7,,\r\n" +
-		"2026-11-20T01:02:03Z,gpt-4o,pluxy/openai-compatible,acc_1,jane@example.test,k1,false,200,120,15,t1\r\n"
+	usageCSV = "Time,Model,Provider,Account,Account name,Client key,Failed,Status,Latency,Tokens,Trace ID,First token,Cost (USD),Subscription at API prices (USD)\r\n" +
+		"2026-11-20T01:02:05Z,'  -x,p,\"line\nbreak\",,'+k,false,429,1,0,t3,,,\r\n" +
+		"2026-11-20T01:02:04.5+02:00,'=SUM(A1),,\"a\"\"b,c\",,,true,,7,,,,,\r\n" +
+		"2026-11-20T01:02:03Z,gpt-4o,pluxy/openai-compatible,acc_1,jane@example.test,k1,false,200,120,15,t1,,,\r\n"
 )
 
 func TestUsageExport(t *testing.T) {
@@ -477,15 +477,15 @@ func TestUsageExportSaysWhenOlderRequestsAreGone(t *testing.T) {
 
 func TestUsageExportEscapesOnATerminal(t *testing.T) {
 	const page = `{"enabled":true,"events":[{"seq":1,"id":"t1","timestamp":"2026-11-20T01:02:03Z","model":"m\u001b]0;x\u0007","account":"a\r\nb","failed":false,"status":200,"latency_ms":1,"tokens":{}}],"next":1,"more":false,"lost":false}`
-	const header = "Time,Model,Provider,Account,Account name,Client key,Failed,Status,Latency,Tokens,Trace ID"
+	const header = "Time,Model,Provider,Account,Account name,Client key,Failed,Status,Latency,Tokens,Trace ID,First token,Cost (USD),Subscription at API prices (USD)"
 	var queries []url.Values
 	srv := usageServer(map[string]string{"0": page}, &queries)
 	defer srv.Close()
-	want := header + "\n" + `2026-11-20T01:02:03Z,m\x1b]0;x\x07,,"a\x0d` + "\n" + `b",,,false,200,1,,t1` + "\n"
+	want := header + "\n" + `2026-11-20T01:02:03Z,m\x1b]0;x\x07,,"a\x0d` + "\n" + `b",,,false,200,1,,t1,,,` + "\n"
 	if out, errOut, code := runLogs(srv, true, "usage", "export"); code != 0 || errOut != "" || out != want {
 		t.Errorf("usage export on a terminal: %d %q\n got %q\nwant %q", code, errOut, out, want)
 	}
-	piped := header + "\r\n2026-11-20T01:02:03Z,m\x1b]0;x\x07,,\"a\r\nb\",,,false,200,1,,t1\r\n"
+	piped := header + "\r\n2026-11-20T01:02:03Z,m\x1b]0;x\x07,,\"a\r\nb\",,,false,200,1,,t1,,,\r\n"
 	if out, _, code := runLogs(srv, false, "usage", "export"); code != 0 || out != piped {
 		t.Errorf("usage export piped: %d\n got %q\nwant %q", code, out, piped)
 	}
@@ -495,7 +495,7 @@ func TestUsageExportOneEmptyPage(t *testing.T) {
 	var queries []url.Values
 	srv := usageServer(map[string]string{"0": `{"enabled":true,"events":[],"next":0,"more":false,"lost":false}`}, &queries)
 	defer srv.Close()
-	const header = "Time,Model,Provider,Account,Account name,Client key,Failed,Status,Latency,Tokens,Trace ID\r\n"
+	const header = "Time,Model,Provider,Account,Account name,Client key,Failed,Status,Latency,Tokens,Trace ID,First token,Cost (USD),Subscription at API prices (USD)\r\n"
 	if out, errOut, code := runLogs(srv, false, "usage", "export"); code != 0 || out != header || errOut != "" {
 		t.Errorf("usage export with no events: %d %q %q, want the header row only", code, out, errOut)
 	}
@@ -505,7 +505,7 @@ func TestUsageExportRecordingOff(t *testing.T) {
 	var queries []url.Values
 	srv := usageServer(map[string]string{"0": `{"enabled":false,"events":[],"next":0,"more":false,"lost":false}`}, &queries)
 	defer srv.Close()
-	const header = "Time,Model,Provider,Account,Account name,Client key,Failed,Status,Latency,Tokens,Trace ID\r\n"
+	const header = "Time,Model,Provider,Account,Account name,Client key,Failed,Status,Latency,Tokens,Trace ID,First token,Cost (USD),Subscription at API prices (USD)\r\n"
 	out, errOut, code := runLogs(srv, false, "usage", "export")
 	if code != 0 || out != header || !strings.Contains(errOut, "usage is not recorded") {
 		t.Errorf("usage export with recording off: %d %q %q, want the header row and the note on standard error", code, out, errOut)

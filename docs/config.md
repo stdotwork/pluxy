@@ -359,7 +359,7 @@ config: they are in the credential store. Account IDs are unique across the whol
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `catalogue_refresh` | bool | `true` | Core re-reads the models.dev catalogue (context lengths and output limits it shows for models) in the background when the saved copy in `state/catalogue.json` is more than a day old. `false`: core never fetches it, and uses the copy built into it and the last saved one. Read live, no restart. Not run in safe mode. |
+| `catalogue_refresh` | bool | `true` | Core re-reads the models.dev catalogue (context lengths and output limits it shows for models, and the prices it records each request's cost with) in the background when the saved copy in `state/catalogue.json` is more than a day old. `false`: core never fetches it, and uses the copy built into it and the last saved one, so a model newer than those has no price and a price changed since is not seen. Read live, no restart. Not run in safe mode. |
 
 ### `extension_pages`
 

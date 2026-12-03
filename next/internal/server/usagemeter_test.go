@@ -146,3 +146,207 @@ func TestMeterBoundsTriedToFirst15AndLast(t *testing.T) {
 		t.Fatalf("last entry %+v", last)
 	}
 }
+
+type eventStream struct {
+	events []llm.Event
+	closed bool
+}
+
+func (s *eventStream) Next() llm.Event {
+	ev := s.events[0]
+	s.events = s.events[1:]
+	return ev
+}
+
+func (s *eventStream) Close() { s.closed = true }
+
+func fixedPrice(p usage.Price) PriceFunc {
+	return func(string, json.RawMessage, string) (usage.Price, bool) { return p, true }
+}
+
+func rate(v float64) *float64 { return &v }
+
+func i64(v int64) *int64 { return &v }
+
+func TestMeterRecordsCostAndAppliedPriceOfASuccessfulAttempt(t *testing.T) {
+	m, s := meterFor(t)
+	var gotExtension, gotModel string
+	var gotSettings json.RawMessage
+	m.price = func(extension string, settings json.RawMessage, model string) (usage.Price, bool) {
+		gotExtension, gotSettings, gotModel = extension, settings, model
+		return usage.Price{Model: "up", Source: usage.SourceModelsDev, Rates: usage.Rates{Input: 2, Output: 10, CacheRead: rate(0.2)}}, true
+	}
+	m.attempt(route.Attempt{Account: "a1", Public: "acc_1", Extension: "ext", Model: "up", Kind: "oauth", Settings: json.RawMessage(`{"vertex":{}}`)}, "trace")
+	m.finish(llm.Event{Usage: &llm.Usage{InputTokens: i64(1_000_000), CachedInputTokens: i64(500_000), OutputTokens: i64(100_000)}})
+	e := onlyEvent(t, s)
+	if gotExtension != "ext" || gotModel != "up" || string(gotSettings) != `{"vertex":{}}` {
+		t.Errorf("price asked for %q %s %q", gotExtension, gotSettings, gotModel)
+	}
+	if e.CostUSD == nil || *e.CostUSD != 2.1 || e.CostMissing != "" || e.AccountKind != "oauth" {
+		t.Fatalf("event %+v", e)
+	}
+	if e.Price == nil || e.Price.Model != "up" || e.Price.Source != usage.SourceModelsDev || e.Price.Input != 2 || e.Price.Output != 10 {
+		t.Fatalf("price %+v", e.Price)
+	}
+	if sum := s.Summarize(usage.Filter{}, time.Minute, 1); sum.CostUSD != 0 || sum.SubscriptionCostUSD != 2.1 {
+		t.Fatalf("totals %+v, want the cost of an oauth account counted as subscription cost", sum.Totals)
+	}
+}
+
+func TestMeterPricesAFailedAttemptThatUsedTokens(t *testing.T) {
+	m, s := meterFor(t)
+	m.price = fixedPrice(usage.Price{Rates: usage.Rates{Input: 1, Output: 1}})
+	attemptOn(m, 1)
+	m.fail(&llm.Error{Code: llm.CodeUpstream, Usage: &llm.Usage{InputTokens: i64(1_000_000), OutputTokens: i64(1_000_000)}}, 200)
+	if e := onlyEvent(t, s); e.CostUSD == nil || *e.CostUSD != 2 || !e.Failed {
+		t.Fatalf("event %+v", e)
+	}
+}
+
+func TestMeterSaysWhyARecordHasNoCost(t *testing.T) {
+	tokens := &llm.Usage{InputTokens: i64(10), OutputTokens: i64(10)}
+	cases := []struct {
+		name    string
+		price   PriceFunc
+		finish  llm.Event
+		missing string
+	}{
+		{"no price function", nil, llm.Event{Usage: tokens}, usage.MissingPrice},
+		{"model without a price", func(string, json.RawMessage, string) (usage.Price, bool) { return usage.Price{}, false }, llm.Event{Usage: tokens}, usage.MissingPrice},
+		{"no usage reported", fixedPrice(usage.Price{}), llm.Event{}, usage.MissingTokens},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m, s := meterFor(t)
+			m.price = c.price
+			attemptOn(m, 1)
+			m.finish(c.finish)
+			if e := onlyEvent(t, s); e.CostUSD != nil || e.Price != nil || e.CostMissing != c.missing {
+				t.Fatalf("event %+v, want cost_missing %q", e, c.missing)
+			}
+		})
+	}
+}
+
+func TestMeterLeavesARequestThatReachedNoAccountWithoutCostOrReason(t *testing.T) {
+	m, s := meterFor(t)
+	m.price = fixedPrice(usage.Price{Rates: usage.Rates{Input: 1, Output: 1}})
+	m.fail(&llm.Error{Code: llm.CodeRateLimit}, 429)
+	if e := onlyEvent(t, s); e.CostUSD != nil || e.Price != nil || e.CostMissing != "" {
+		t.Fatalf("event %+v", e)
+	}
+}
+
+func TestMeterPricesByTheServedModelWhenTheUpstreamOneHasNoPrice(t *testing.T) {
+	m, s := meterFor(t)
+	var asked []string
+	m.price = func(_ string, _ json.RawMessage, model string) (usage.Price, bool) {
+		asked = append(asked, model)
+		return usage.Price{Model: model, Rates: usage.Rates{Input: 1, Output: 1}}, model == "served"
+	}
+	attemptOn(m, 1)
+	m.response(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{Model: "served"}})
+	m.finish(llm.Event{Usage: &llm.Usage{InputTokens: i64(1_000_000), OutputTokens: i64(0)}})
+	e := onlyEvent(t, s)
+	if strings.Join(asked, ",") != "up,served" || e.Price == nil || e.Price.Model != "served" || e.CostUSD == nil || *e.CostUSD != 1 {
+		t.Fatalf("asked %v, event %+v", asked, e)
+	}
+}
+
+func TestMeterRecordsTheFirstOutputOnlyOnce(t *testing.T) {
+	m, s := meterFor(t)
+	m.start = time.Now().Add(-10 * time.Second)
+	attemptOn(m, 1)
+	stream := meterStream(&eventStream{events: []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{Model: "served"}},
+		{Type: llm.EventNative},
+		{Type: llm.EventItemStart},
+		{Type: llm.EventTextDelta, Delta: "a"},
+		{Type: llm.EventTextDelta, Delta: "b"},
+	}}, m)
+	for range 3 {
+		stream.Next()
+	}
+	if m.ev.TTFTMS != nil {
+		t.Fatalf("a time to first token of %d ms before any output", *m.ev.TTFTMS)
+	}
+	stream.Next()
+	first := m.ev.TTFTMS
+	if first == nil || *first < 10_000 || *first > 60_000 {
+		t.Fatalf("time to first token %v, want about 10000 ms", first)
+	}
+	m.start = time.Now()
+	stream.Next()
+	if m.ev.TTFTMS != first || *m.ev.TTFTMS != *first {
+		t.Fatalf("time to first token changed to %d ms", *m.ev.TTFTMS)
+	}
+	m.finish(llm.Event{})
+	if e := onlyEvent(t, s); e.TTFTMS == nil || *e.TTFTMS != *first || e.ServedModel != "served" {
+		t.Fatalf("event %+v", e)
+	}
+}
+
+func TestMeterTimesEveryKindOfFirstOutput(t *testing.T) {
+	for _, typ := range []string{llm.EventTextDelta, llm.EventReasoningDelta, llm.EventToolInputDelta, llm.EventMedia, llm.EventCandidate} {
+		m, _ := meterFor(t)
+		m.response(llm.Event{Type: typ})
+		if m.ev.TTFTMS == nil {
+			t.Errorf("%s did not set the time to first token", typ)
+		}
+	}
+}
+
+func TestMeterDoesNotTimeAnythingButOutput(t *testing.T) {
+	for _, ev := range []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{Model: "served"}},
+		{Type: llm.EventResponseStart},
+		{Type: llm.EventNative},
+		{Type: llm.EventItemStart},
+		{Type: llm.EventItemEnd},
+		{Type: llm.EventFinish},
+		{Type: llm.EventError},
+	} {
+		m, _ := meterFor(t)
+		m.response(ev)
+		if m.ev.TTFTMS != nil {
+			t.Errorf("%s set the time to first token", ev.Type)
+		}
+	}
+	m, _ := meterFor(t)
+	m.response(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{Model: "served"}})
+	if m.ev.ServedModel != "served" {
+		t.Errorf("served model %q", m.ev.ServedModel)
+	}
+}
+
+func TestUntimedMeterRecordsNoTimeToFirstToken(t *testing.T) {
+	m, s := meterFor(t)
+	m.untimed = true
+	attemptOn(m, 1)
+	m.response(llm.Event{Type: llm.EventTextDelta, Delta: "a"})
+	m.finish(llm.Event{})
+	if e := onlyEvent(t, s); e.TTFTMS != nil {
+		t.Fatalf("event %+v", e)
+	}
+}
+
+func TestMeterIgnoresOutputAfterTheRecordIsWritten(t *testing.T) {
+	m, s := meterFor(t)
+	attemptOn(m, 1)
+	m.finish(llm.Event{})
+	m.response(llm.Event{Type: llm.EventTextDelta, Delta: "a"})
+	if m.ev.TTFTMS != nil || onlyEvent(t, s).TTFTMS != nil {
+		t.Fatal("a time to first token after the record was written")
+	}
+}
+
+func TestMeterAveragesTimeToFirstTokenOverTheRecordsThatHaveOne(t *testing.T) {
+	m, s := meterFor(t)
+	m.ev.TTFTMS = i64(250)
+	m.finish(llm.Event{})
+	m2 := &meter{store: s, start: time.Now()}
+	m2.finish(llm.Event{})
+	if sum := s.Summarize(usage.Filter{}, time.Minute, 1); sum.Requests != 2 || sum.AverageTTFTMS != 250 {
+		t.Fatalf("totals %+v", sum.Totals)
+	}
+}

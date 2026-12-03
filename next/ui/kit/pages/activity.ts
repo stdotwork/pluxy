@@ -75,6 +75,9 @@ const t = strings("activity", {
   csvLatency: "Latency",
   csvTokens: "Tokens",
   csvTrace: "Trace ID",
+  csvFirstToken: "First token",
+  csvCost: "Cost (USD)",
+  csvSubscriptionCost: "Subscription at API prices (USD)",
 });
 
 export interface Filters {
@@ -373,6 +376,9 @@ export function csvOf(events: UsageEvent[]): string {
       t("csvLatency"),
       t("csvTokens"),
       t("csvTrace"),
+      t("csvFirstToken"),
+      t("csvCost"),
+      t("csvSubscriptionCost"),
     ],
     ...events.map((e) => [
       e.timestamp,
@@ -386,6 +392,9 @@ export function csvOf(events: UsageEvent[]): string {
       e.latency_ms,
       e.tokens?.total_tokens ?? "",
       e.id ?? "",
+      e.ttft_ms ?? "",
+      e.account_kind === "oauth" ? "" : (e.cost_usd ?? ""),
+      e.account_kind === "oauth" ? (e.cost_usd ?? "") : "",
     ]),
   ];
   return `${rows.map((row) => row.map(csvField).join(",")).join("\r\n")}\r\n`;

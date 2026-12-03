@@ -2659,7 +2659,10 @@ types that core uses only with an extension that says it supports them) keep the
 raise the minor version: this document is version 0.46. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
-a new major version, and core keeps speaking old versions for a while.
+a new major version, and core keeps speaking old versions for a while. One payload follows another
+document instead: the usage record of `request.finished` and `usage.query` is the management API's
+usage record ([management-api.md](management-api.md#usage)), and gains the optional fields that API
+gains without a new minor version, so a package ignores fields it does not know there as everywhere.
 
 | Version | Adds |
 | --- | --- |

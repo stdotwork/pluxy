@@ -75,7 +75,12 @@ type Event struct {
 	Status        int           `json:"status,omitempty"`
 	ErrorCode     string        `json:"error_code,omitempty"`
 	LatencyMS     int64         `json:"latency_ms"`
+	TTFTMS        *int64        `json:"ttft_ms,omitempty"`
+	AccountKind   string        `json:"account_kind,omitempty"`
 	Tokens        Tokens        `json:"tokens"`
+	CostUSD       *float64      `json:"cost_usd,omitempty"`
+	CostMissing   string        `json:"cost_missing,omitempty"`
+	Price         *AppliedPrice `json:"price,omitempty"`
 
 	recorded time.Time
 }
@@ -298,14 +303,20 @@ func (s *Store) EventsBefore(f Filter, before uint64, limit int) Page {
 }
 
 type Totals struct {
-	Requests         int64       `json:"total_requests"`
-	Success          int64       `json:"success_count"`
-	Failure          int64       `json:"failure_count"`
-	SuccessRate      float64     `json:"success_rate"`
-	AverageLatencyMS int64       `json:"average_latency_ms"`
-	Tokens           TokenTotals `json:"tokens"`
+	Requests             int64       `json:"total_requests"`
+	Success              int64       `json:"success_count"`
+	Failure              int64       `json:"failure_count"`
+	SuccessRate          float64     `json:"success_rate"`
+	AverageLatencyMS     int64       `json:"average_latency_ms"`
+	AverageTTFTMS        int64       `json:"average_ttft_ms"`
+	TTFTRequests         int64       `json:"ttft_requests"`
+	Tokens               TokenTotals `json:"tokens"`
+	CostUSD              float64     `json:"cost_usd"`
+	SubscriptionCostUSD  float64     `json:"subscription_cost_usd"`
+	Unpriced             int64       `json:"unpriced_requests"`
+	UnpricedSubscription int64       `json:"unpriced_subscription_requests"`
 
-	latency, timed int64
+	latency, timed, ttft int64
 }
 
 type TokenTotals struct {
@@ -328,6 +339,23 @@ func (t *Totals) add(e *Event) {
 		t.latency += e.LatencyMS
 		t.timed++
 	}
+	if e.TTFTMS != nil {
+		t.ttft += *e.TTFTMS
+		t.TTFTRequests++
+	}
+	if e.CostUSD != nil {
+		if e.Subscription() {
+			t.SubscriptionCostUSD += *e.CostUSD
+		} else {
+			t.CostUSD += *e.CostUSD
+		}
+	}
+	if e.CostMissing == MissingPrice {
+		t.Unpriced++
+		if e.Subscription() {
+			t.UnpricedSubscription++
+		}
+	}
 	k := e.Tokens
 	t.Tokens.Input += deref(k.Input)
 	t.Tokens.Output += deref(k.Output)
@@ -348,6 +376,12 @@ func (t *Totals) addRow(r summaryRow) {
 		t.latency += r.LatencyMS
 		t.timed += r.Requests
 	}
+	t.ttft += r.TTFTMS
+	t.TTFTRequests += r.TTFTCount
+	t.CostUSD += r.CostUSD
+	t.SubscriptionCostUSD += r.SubscriptionCostUSD
+	t.Unpriced += r.Unpriced
+	t.UnpricedSubscription += r.UnpricedSubscription
 	t.Tokens.Input += r.Input
 	t.Tokens.Output += r.Output
 	t.Tokens.Reasoning += r.Reasoning
@@ -363,6 +397,10 @@ func (t *Totals) finish() {
 	if t.timed > 0 {
 		t.AverageLatencyMS = t.latency / t.timed
 	}
+	if t.TTFTRequests > 0 {
+		t.AverageTTFTMS = t.ttft / t.TTFTRequests
+	}
+	t.CostUSD, t.SubscriptionCostUSD = roundUSD(t.CostUSD), roundUSD(t.SubscriptionCostUSD)
 }
 
 type Group struct {
@@ -373,10 +411,12 @@ type Group struct {
 }
 
 type Bucket struct {
-	Start    time.Time `json:"start"`
-	Requests int64     `json:"requests"`
-	Failure  int64     `json:"failure_count"`
-	Tokens   int64     `json:"total_tokens"`
+	Start               time.Time `json:"start"`
+	Requests            int64     `json:"requests"`
+	Failure             int64     `json:"failure_count"`
+	Tokens              int64     `json:"total_tokens"`
+	CostUSD             float64   `json:"cost_usd"`
+	SubscriptionCostUSD float64   `json:"subscription_cost_usd"`
 }
 
 type Summary struct {
@@ -523,6 +563,8 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 					sum.Series[b].Failure += r.Requests
 				}
 				sum.Series[b].Tokens += r.Total
+				sum.Series[b].CostUSD += r.CostUSD
+				sum.Series[b].SubscriptionCostUSD += r.SubscriptionCostUSD
 			}
 		}
 	}
@@ -546,11 +588,22 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 					sum.Series[b].Failure++
 				}
 				sum.Series[b].Tokens += deref(e.Tokens.Total)
+				if e.CostUSD != nil {
+					if e.Subscription() {
+						sum.Series[b].SubscriptionCostUSD += *e.CostUSD
+					} else {
+						sum.Series[b].CostUSD += *e.CostUSD
+					}
+				}
 			}
 		}
 	}
 
 	sum.Totals.finish()
+	for i := range sum.Series {
+		sum.Series[i].CostUSD = roundUSD(sum.Series[i].CostUSD)
+		sum.Series[i].SubscriptionCostUSD = roundUSD(sum.Series[i].SubscriptionCostUSD)
+	}
 	out := [4][]Group{}
 	for g := range groups {
 		out[g] = []Group{}
