@@ -11,7 +11,6 @@ const t = strings("about", {
   tip: "Version, address and starting with the computer",
   safeMode:
     "pluxy was started in safe mode, so no extension runs and every request fails. Start pluxy again normally to leave it.",
-  about: "About",
   version: "Version",
   built: "Built",
   address: "Address",
@@ -54,7 +53,7 @@ export function AboutPage(props: { options?: AboutOptions }) {
       />
       <SettingsColumn search>
         {s?.safe_mode && <Notice tone="warn">{t("safeMode")}</Notice>}
-        <SettingGroup title={t("about")}>
+        <SettingGroup>
           <Phases
             load={status}
             loading={t("loadingAbout")}

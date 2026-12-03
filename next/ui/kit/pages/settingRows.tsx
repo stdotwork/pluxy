@@ -19,7 +19,6 @@ export interface Field {
   file: Partial<Record<ConfigDocument["format"], string>>;
   placeholder?: string;
   note?: string;
-  restart?: boolean;
   jsonOnly?: boolean;
   disabled?: string;
 }
@@ -115,7 +114,7 @@ function Row(
   },
 ) {
   const f = props.field;
-  const note = props.note ?? f.note ?? (f.restart ? t("restartNote") : undefined);
+  const note = props.note ?? f.note;
   const disabled =
     props.disabled ?? (f.jsonOnly && props.format === "yaml" ? t("jsonOnly") : undefined) ?? f.disabled;
   return (
@@ -183,7 +182,7 @@ export function FieldRow(props: RowProps) {
     let reply: Reply<CoreSettings> | string;
     if (f.kind === "text") reply = await props.change(f.key, text.trim());
     else {
-      const n = parseNumber({ key: f.key, kind: "number", more: false, min: 0, whole: true }, text);
+      const n = parseNumber({ min: 0, whole: true }, text);
       reply = "error" in n ? n.error : await props.change(f.key, n.value);
     }
     lostReply.current = typeof reply !== "string" && reply.status === 0;

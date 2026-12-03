@@ -37,6 +37,7 @@ const t = strings("models.editors", {
   removeRename: "Remove rename of {model}",
   addRename: "Add a rename",
   hidden: "Hidden",
+  pattern: "Pattern",
   hiddenPattern: "Hidden model pattern",
   hiddenPlaceholder: "gemini-*-preview",
   hiddenHint: "* matches any text.",
@@ -56,6 +57,7 @@ const t = strings("models.editors", {
   removeFields: "Remove",
   rawJsonHint: "Values are raw JSON text.",
   forModels: "For models",
+  modelName: "Name",
   modelPattern: "Model pattern",
   modelPatternPlaceholder: "claude-*",
   aiService: "AI service",
@@ -67,6 +69,7 @@ const t = strings("models.editors", {
     other: "Also: {count} more conditions, set in Config file.",
   },
   fields: "Fields",
+  field: "Field",
   fieldPath: "Field path",
   fieldPathPlaceholder: "thinking.budget_tokens",
   fieldValue: "Value",
@@ -250,6 +253,10 @@ export function ModelNamesDialog(props: {
           <h3>{t("renamed")}</h3>
           {aliases.length > 0 && (
             <div class="models-edit-list">
+              <div class="models-rename-row models-list-head" aria-hidden="true">
+                <span>{t("model")}</span>
+                <span>{t("newName")}</span>
+              </div>
               {aliases.map((row, index) => (
                 <div key={index} class="models-rename-row">
                   <input
@@ -303,6 +310,9 @@ export function ModelNamesDialog(props: {
           <h3>{t("hidden")}</h3>
           {excluded.length > 0 && (
             <div class="models-edit-list">
+              <div class="models-hidden-row models-list-head" aria-hidden="true">
+                <span>{t("pattern")}</span>
+              </div>
               {excluded.map((pattern, index) => (
                 <div key={index} class="models-hidden-row">
                   <input
@@ -457,6 +467,12 @@ export function PayloadRuleDialog(props: {
         <section class="models-dialog-section">
           <h3>{t("forModels")}</h3>
           <div class="models-edit-list">
+            {models.length > 0 && (
+              <div class="models-payload-model-row models-list-head" aria-hidden="true">
+                <span>{t("modelName")}</span>
+                <span>{t("aiService")}</span>
+              </div>
+            )}
             {models.map((row, index) => {
               const unknownProto =
                 row.protocol && !seenChannels.has(row.protocol.toLowerCase()) ? row.protocol : undefined;
@@ -513,6 +529,19 @@ export function PayloadRuleDialog(props: {
         <section class="models-dialog-section">
           <h3>{t("fields")}</h3>
           <div class="models-edit-list">
+            {fields.length > 0 && (
+              <div
+                class={
+                  kind === "filter"
+                    ? "models-hidden-row models-list-head"
+                    : "models-payload-field-row models-list-head"
+                }
+                aria-hidden="true"
+              >
+                <span>{t("field")}</span>
+                {kind !== "filter" && <span>{t("fieldValue")}</span>}
+              </div>
+            )}
             {fields.map((row, index) => (
               <div key={index} class={kind === "filter" ? "models-hidden-row" : "models-payload-field-row"}>
                 <input

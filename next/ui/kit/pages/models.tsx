@@ -38,7 +38,7 @@ const t = strings("models", {
   edit: "Edit",
   payload: "Changes to requests",
   payloadAbout:
-    "Set, fill in or remove fields in the requests pluxy sends on, for the models you choose. For a setting a provider needs that your tool does not send.",
+    "Set, fill in or remove fields in the requests pluxy sends on, for the models you choose. For a setting an AI service needs that your tool does not send.",
   kindDefault: "Fill in when missing",
   kindDefaultRaw: "Fill in when missing (raw JSON)",
   kindOverride: "Always set",
@@ -58,7 +58,7 @@ const t = strings("models", {
   modelsFailed: "Could not read the models",
   modelsFailedHelp: "Check that pluxy is still running, then try again.",
   noModels: "No models yet",
-  noModelsText: "Models appear once an account is added and its provider's extension runs.",
+  noModelsText: "Models appear once an account is added and its AI service's extension runs.",
   openAccounts: "Open Accounts",
   openExtensions: "Open Extensions",
   model: "Model",

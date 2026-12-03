@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import type { ConfigDocument } from "../api/config";
 import type { CoreSettings } from "../api/settings";
 import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
@@ -65,7 +66,14 @@ function SavedTick(props: { shown: boolean }) {
   );
 }
 
-export function SwitchRule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
+export interface RuleProps {
+  def: RuleDef;
+  settings: CoreSettings;
+  format?: ConfigDocument["format"];
+  reload: () => void;
+}
+
+export function SwitchRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
   const { save, saved } = useSave(props.reload);
@@ -74,7 +82,13 @@ export function SwitchRule(props: { def: RuleDef; settings: CoreSettings; reload
   );
   return (
     <div class="routing-rule-item" data-kind="switch">
-      <SettingRow name={words.name} description={words.about} saving={s.saving} error={s.error}>
+      <SettingRow
+        name={words.name}
+        description={words.about}
+        configKey={props.format && def.file[props.format]}
+        saving={s.saving}
+        error={s.error}
+      >
         <span class="routing-control-wrap">
           <SavedTick shown={saved && !s.saving && !s.error} />
           <Switch label={words.name} checked={s.value} onChange={s.set} />
@@ -84,7 +98,7 @@ export function SwitchRule(props: { def: RuleDef; settings: CoreSettings; reload
   );
 }
 
-export function StrategyRule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
+export function StrategyRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
   const { save, saved } = useSave(props.reload);
@@ -98,6 +112,7 @@ export function StrategyRule(props: { def: RuleDef; settings: CoreSettings; relo
       <SettingRow
         name={words.name}
         description={options.find((o) => o.value === s.value)?.about}
+        configKey={props.format && def.file[props.format]}
         saving={s.saving}
         error={s.error}
       >
@@ -122,7 +137,7 @@ export function StrategyRule(props: { def: RuleDef; settings: CoreSettings; relo
   );
 }
 
-export function FieldRule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
+export function FieldRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
   const { save, saved } = useSave(props.reload);
@@ -152,6 +167,7 @@ export function FieldRule(props: { def: RuleDef; settings: CoreSettings; reload:
       <SettingRow
         name={words.name}
         description={words.about}
+        configKey={props.format && def.file[props.format]}
         saving={s.saving}
         error={s.error}
         disabled={off ? ttlOffWhy() : undefined}
@@ -189,7 +205,7 @@ export function FieldRule(props: { def: RuleDef; settings: CoreSettings; reload:
   );
 }
 
-export function Rule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
+export function Rule(props: RuleProps) {
   const Row =
     props.def.kind === "strategy" ? StrategyRule : props.def.kind === "switch" ? SwitchRule : FieldRule;
   return <Row {...props} />;

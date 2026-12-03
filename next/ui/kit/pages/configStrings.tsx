@@ -6,7 +6,6 @@ export const configText = strings("config", {
   tryAgain: "Try again",
   cancel: "Cancel",
 
-  restartNote: "pluxy uses this the next time it starts.",
   restartNow: "Restart pluxy now",
   restarting: "Restarting…",
   listenWaits: "Saved. pluxy uses it the next time it starts; until then it answers at {now}.",
@@ -58,7 +57,7 @@ export const configText = strings("config", {
   leaveQuestion: "You have edits that are not saved. Leave and lose them?",
   leave: "Leave",
   stay: "Stay",
-  accountNotFound: "No entry matches this account. Look for it by its provider's name.",
+  accountNotFound: "No entry matches this account. Look for it by its AI service's name.",
   noNewline: "No line break at the end of the file",
 });
 

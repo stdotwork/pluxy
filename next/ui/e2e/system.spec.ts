@@ -25,7 +25,8 @@ test("About shows the build and service command, Models the served models, and N
   await expect(pageTitle(page)).toHaveText("About");
 
   const status = await core.mgmt<{ version: string; commit: string }>("GET", "/status");
-  const about = page.getByRole("region", { name: "About" });
+  const about = page.locator(".about-facts");
+  await expect(page.locator("h2", { hasText: "About" })).toHaveCount(0);
   await expect(about).toContainText("Version");
   await expect(about).toContainText(status.body.version);
   await expect(about).toContainText("Built");
