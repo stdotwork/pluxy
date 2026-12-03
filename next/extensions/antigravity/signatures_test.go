@@ -24,6 +24,8 @@ type signatureUpstream struct {
 	mu      sync.Mutex
 	sent    []string
 	refuse  string
+	signFor map[string]string
+	parts   string
 	account protocol.Account
 }
 
@@ -56,6 +58,16 @@ func newSignatureUpstream(t *testing.T) *signatureUpstream {
 		u.mu.Lock()
 		u.sent = append(u.sent, sig)
 		refuse := u.refuse
+		signature := toolSignature
+		for text, s := range u.signFor {
+			if strings.Contains(string(req.Body), text) {
+				signature = s
+			}
+		}
+		parts := `{"functionCall":{"name":"get_weather","args":{"city":"Paris"}},"thoughtSignature":"` + signature + `"}`
+		if u.parts != "" {
+			parts = u.parts
+		}
 		u.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -65,7 +77,7 @@ func newSignatureUpstream(t *testing.T) *signatureUpstream {
 		case answered:
 			agtest.JSONText(w, "It is sunny.")
 		default:
-			io.WriteString(w, `{"response":{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"get_weather","args":{"city":"Paris"}},"thoughtSignature":"`+toolSignature+`"}]},"finishReason":"STOP","index":0}],"usageMetadata":`+agtest.Usage+`,"modelVersion":"agtest","responseId":"agtest"},"traceId":"agtest-trace"}`)
+			io.WriteString(w, `{"response":{"candidates":[{"content":{"role":"model","parts":[`+parts+`]},"finishReason":"STOP","index":0}],"usageMetadata":`+agtest.Usage+`,"modelVersion":"agtest","responseId":"agtest"},"traceId":"agtest-trace"}`)
 		}
 	}
 	access, refresh := u.Grant()
@@ -107,8 +119,12 @@ func firstCallID(t *testing.T, events []llm.Event) string {
 }
 
 func secondTurn(callID string) string {
+	return secondTurnIn("Paris", callID)
+}
+
+func secondTurnIn(city, callID string) string {
 	return `{"model":"gemini-3.8-flash-high",` + weatherTool + `,"messages":[` +
-		`{"role":"user","content":"Weather in Paris?"},` +
+		`{"role":"user","content":"Weather in ` + city + `?"},` +
 		`{"role":"assistant","content":null,"tool_calls":[{"id":"` + callID + `","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]},` +
 		`{"role":"tool","tool_call_id":"` + callID + `","content":"sunny"}]}`
 }
@@ -166,7 +182,38 @@ func TestARefusedCachedSignatureIsDroppedAndTheTurnRetried(t *testing.T) {
 	if text != "It is sunny." {
 		t.Errorf("reply text %q, want the retried turn's answer", text)
 	}
-	if _, ok := signatures.get(signatureKey("client-key-1", "sig", "gemini-3.8-flash-high", callID)); ok {
-		t.Error("the refused signature is still cached")
+	for key := range signatures.entries {
+		if strings.HasSuffix(key, "\x00"+callID) {
+			t.Errorf("the refused signature is still cached under %q", key)
+		}
+	}
+}
+
+func TestConversationsSharingACallIDKeepTheirOwnSignatures(t *testing.T) {
+	u := newSignatureUpstream(t)
+	u.signFor = map[string]string{"Berlin": "CiQBagtest-signature-for-berlin"}
+	parisCall := firstCallID(t, chatTurn(t, u, "client-key-1", firstTurn))
+	berlinFirst := `{"model":"gemini-3.8-flash-high",` + weatherTool + `,"messages":[{"role":"user","content":"Weather in Berlin?"}]}`
+	berlinCall := firstCallID(t, chatTurn(t, u, "client-key-1", berlinFirst))
+	if parisCall != berlinCall {
+		t.Fatalf("call IDs %q and %q differ; the test needs them shared", parisCall, berlinCall)
+	}
+	chatTurn(t, u, "client-key-1", secondTurnIn("Paris", parisCall))
+	if got := u.lastSent(); got != toolSignature {
+		t.Errorf("the Paris conversation sent %q, want its own %q", got, toolSignature)
+	}
+	chatTurn(t, u, "client-key-1", secondTurnIn("Berlin", berlinCall))
+	if got := u.lastSent(); got != "CiQBagtest-signature-for-berlin" {
+		t.Errorf("the Berlin conversation sent %q, want its own signature", got)
+	}
+}
+
+func TestASignatureOnAnEarlierPartIsNotGivenToAnUnsignedCall(t *testing.T) {
+	u := newSignatureUpstream(t)
+	u.parts = `{"inlineData":{"mimeType":"image/png","data":"iVBORw0KGgo="},"thoughtSignature":"CiQBagtest-image-signature"},{"functionCall":{"name":"get_weather","args":{"city":"Paris"}}}`
+	callID := firstCallID(t, chatTurn(t, u, "client-key-1", firstTurn))
+	chatTurn(t, u, "client-key-1", secondTurn(callID))
+	if got := u.lastSent(); got != geminigenerate.SkipSignature {
+		t.Errorf("second turn sent %q, want %q rather than the image's signature", got, geminigenerate.SkipSignature)
 	}
 }
