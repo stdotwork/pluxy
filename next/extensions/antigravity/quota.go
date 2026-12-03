@@ -94,13 +94,14 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		emptyHost, emptyBody = host, body
 	}
 	if winHost == "" {
-		if prioErr != nil {
+		switch {
+		case emptyHost != "":
+			winHost, winBody = emptyHost, emptyBody
+		case prioErr != nil:
 			return nil, prioErr
-		}
-		if lastErr != nil {
+		default:
 			return nil, lastErr
 		}
-		winHost, winBody = emptyHost, emptyBody
 	}
 	q := &protocol.Quota{Limits: winLimits}
 	raw := map[string]json.RawMessage{"usage": winBody}

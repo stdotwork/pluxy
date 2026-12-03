@@ -360,6 +360,25 @@ func TestQuotaSkipsEmptyGroups(t *testing.T) {
 			t.Errorf("h2 requests = %+v, want retrieveUserQuotaSummary and loadCodeAssist", reqs)
 		}
 	})
+
+	t.Run("an empty reply beats a later host's error", func(t *testing.T) {
+		blockExternalHosts(t)
+		h1, h2 := agtest.New(t), agtest.New(t)
+		h1.QuotaSummary = `{"groups":[]}`
+		h2.QuotaStatus = http.StatusForbidden
+		access, _ := h1.Grant()
+		h2.Grant()
+
+		q, err := readQuota(quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL},
+		}, access))
+		if err != nil {
+			t.Fatalf("err = %v, want the first host's empty quota", err)
+		}
+		if len(q.Limits) != 0 {
+			t.Errorf("limits = %d, want 0", len(q.Limits))
+		}
+	})
 }
 
 func TestQuotaErrorPriority(t *testing.T) {
