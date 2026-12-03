@@ -8,13 +8,8 @@ import { packageTitle, SettingRow, tryAgainWord, useSavedTick } from "../parts";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import {
-  isTierLook,
-  type Layout,
-  type LayoutOption,
-  MAX_THEME_BYTES,
-  type TierLook,
-} from "../theme/contract";
+import { type Layout, type LayoutOption, MAX_THEME_BYTES, type TierLook } from "../theme/contract";
+import { themeTierLook } from "../theme/engine";
 import type { Listed } from "../theme/state";
 import {
   Button,
@@ -280,8 +275,7 @@ function Ladder() {
 function PlanBadges() {
   const themes = useThemeState();
   const saved = useSavedTick();
-  const own = themes.current.theme.tokens["tier.look"];
-  const themeLook: TierLook = isTierLook(own) ? own : "accent";
+  const themeLook: TierLook = themeTierLook(themes.current.theme, themes.resolved.appearance) ?? "accent";
   const looks: Choice<TierLook>[] = [
     { value: "accent", label: t("accent") },
     { value: "metal", label: t("metal") },
