@@ -31,7 +31,7 @@ test("About shows the build and service command, Models the served models, and N
   await expect(about).toContainText(status.body.version);
   await expect(about).toContainText("Built");
   await expect(about).toContainText("Settings file");
-  await expect(about).toContainText("pluxy is using it as it is saved.");
+  await expect(about).toContainText("pluxy has read its latest version.");
   await expect(about).toContainText(core.base);
   await expect(page.getByText("Start with the computer", { exact: true })).toBeVisible();
   await expect(page.getByText("pluxy service install", { exact: true })).toBeVisible();

@@ -307,7 +307,17 @@ export const SETTING_ROWS: SettingWords[] = [
   {
     section: "about",
     title: "Start with the computer",
-    keywords: ["start at boot", "service", "systemd", "autostart"],
+    keywords: [
+      "start at boot",
+      "reboot",
+      "restart",
+      "on boot",
+      "start on login",
+      "login",
+      "service",
+      "systemd",
+      "autostart",
+    ],
   },
   {
     section: "logging",

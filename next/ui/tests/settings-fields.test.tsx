@@ -301,9 +301,7 @@ test("Network HTTPS: reads and saves tls fields, shows tls_after_restart values 
   expect(inputOf(pRoot, "Use HTTPS").checked).toBe(true);
   expect(inputOf(pRoot, "Certificate file").value).toBe("/a.pem");
   expect(inputOf(pRoot, "Key file").value).toBe("/b.pem");
-  expect(row(pRoot, "Use HTTPS").textContent).toContain(
-    "Saved. pluxy uses it the next time it starts; until then it answers over http.",
-  );
+  expect(row(pRoot, "Use HTTPS").textContent).toContain("Saved. Until pluxy restarts, it answers over http.");
 
   const pendingHttps = world({
     settings: {
@@ -313,7 +311,7 @@ test("Network HTTPS: reads and saves tls fields, shows tls_after_restart values 
   });
   const { root: phRoot } = await pendingHttps.network();
   expect(row(phRoot, "Use HTTPS").textContent).toContain(
-    "Saved. pluxy uses it the next time it starts; until then it answers over https.",
+    "Saved. Until pluxy restarts, it answers over https.",
   );
 
   const httpOnly = world({ features: ["httpOnly"] });
@@ -374,7 +372,7 @@ test("Restart button appears only when host.restartCore is set, shows Restarting
   });
   const { root: noRoot } = await noRestart.network();
   expect(row(noRoot, "Address and port").textContent).toContain(
-    "Saved. pluxy uses it the next time it starts; until then it answers at 127.0.0.1:8317.",
+    "Saved. Until pluxy restarts, it answers at 127.0.0.1:8317.",
   );
   expect(row(noRoot, "Open to other computers").textContent).not.toContain("Saved. pluxy uses it");
   expect(buttonIn(noRoot, "Restart pluxy now")).toBeUndefined();

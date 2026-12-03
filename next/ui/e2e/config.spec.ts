@@ -803,7 +803,7 @@ test("remote management saves from Keys & access and the listen address saves fr
   expect((await settings()).listen).toBe(active);
   await expect(listen).toHaveValue(next);
   await expect(row(page, "Address and port")).toContainText(
-    `Saved. pluxy uses it the next time it starts; until then it answers at ${active}.`,
+    `Saved. Until pluxy restarts, it answers at ${active}.`,
   );
   expect((await core.mgmt<{ content: string }>("GET", "/config")).body.content).toContain(next);
 

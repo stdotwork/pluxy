@@ -72,6 +72,7 @@ function world(
   opts: {
     settings?: Partial<CoreSettings>;
     models?: ServedModel[];
+    packages?: { id: string; kinds?: string[] }[];
     format?: ConfigDocument["format"];
     answer?: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
   } = {},
@@ -114,6 +115,8 @@ function world(
           },
         };
       if (method === "GET" && path === "/models") return { status: 200, body: { models: served } };
+      if (method === "GET" && path === "/packages")
+        return { status: 200, body: { packages: opts.packages ?? [] } };
       if (method === "GET" && path === "/accounts") return { status: 200, body: { accounts: [] } };
       return { status: 404, error: { code: "not_found", message: "no such call" } };
     },
@@ -613,4 +616,18 @@ test("YAML config disables Model names with Config file link, but leaves Changes
   const ruleRow = rowByName(root, "Fill in when missing");
   expect(isDisabled(must(all(ruleRow, "fieldset")[0]))).toBe(false);
   expect(isDisabled(buttonByText(root, "Add a rule"))).toBe(false);
+});
+
+test("Model names lists every installed AI service, also one that serves no model yet", async () => {
+  const w = world({
+    packages: [
+      { id: "pluxy/claude", kinds: ["provider"] },
+      { id: "acme/theme", kinds: ["theme"] },
+    ],
+  });
+  const { root } = await w.mount();
+  const claudeRow = rowByName(root, "Claude");
+  expect(claudeRow.textContent).toContain("Nothing changed");
+  expect(root.textContent).not.toContain("No AI services installed yet.");
+  expect(root.textContent).not.toContain("acme/theme");
 });

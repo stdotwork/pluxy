@@ -171,7 +171,10 @@ export function appHost(
   let signed = conn.signed_in;
   const features = new Set<Feature>(["rotateManagementKey", "confirmsKeyReplacement"]);
   if (conn.mode === "local" || conn.mode === "remote") features.add("signOut");
-  if (conn.mode === "managed") features.add("httpOnly");
+  if (conn.mode === "managed") {
+    features.add("httpOnly");
+    features.add("followsCoreAddress");
+  }
   return {
     async call<T>(method: Method, path: string, body?: unknown): Promise<Reply<T>> {
       try {

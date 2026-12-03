@@ -134,6 +134,7 @@ export function ModelsPage() {
   const privacy = usePrivacy();
   const core = useCoreSettings();
   const models = useLoad(api.servedModels);
+  const packages = useLoad(api.packages);
   const mask = privacy.masker(useAccountLabels(models.data));
   const [editingService, setEditingService] = useState<string>();
   const [payloadDialog, setPayloadDialog] = useState<{ editing?: FlatPayloadRule }>();
@@ -152,6 +153,7 @@ export function ModelsPage() {
             disabled={models.loading}
             onClick={() => {
               models.reload();
+              packages.reload();
               core.reload();
             }}
           >
@@ -161,7 +163,7 @@ export function ModelsPage() {
       />
       <CoreSettingsFrame state={core} search>
         {(settings) => {
-          const services = modelServices(models.data?.models, settings.model_names);
+          const services = modelServices(models.data?.models, settings.model_names, packages.data?.packages);
           const rules = flattenPayloadRules(settings.payload);
           const serviceLabel = (channel: string) => {
             const match = services.find((id) => channelOf(id).toLowerCase() === channel.toLowerCase());

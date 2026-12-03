@@ -15,7 +15,7 @@ const t = strings("about", {
   built: "Built",
   address: "Address",
   settingsFile: "Settings file",
-  inUse: "pluxy is using it as it is saved.",
+  inUse: "pluxy has read its latest version.",
   notInUse:
     "pluxy is not using the latest version of its settings file: {error}. It keeps working with the version before.",
   unknown: "Unknown",
