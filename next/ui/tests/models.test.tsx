@@ -1074,3 +1074,57 @@ test("a switch saved while a settings read is out keeps its new value, and the r
   expect(gets).toBe(3);
   expect(tokens().checked).toBe(false);
 });
+
+test("two quick clicks on Save add the rule once", async () => {
+  const w = world();
+  const { root } = await w.mount();
+  await press(buttonByText(root, "Add a rule"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Model pattern"), "b-*");
+  await typeIn(inputByLabel(dialog, "Field path"), "temperature");
+  await typeIn(inputByLabel(dialog, "Value"), "0.3");
+  const save = buttonByText(dialog, "Save");
+  await act(async () => {
+    save.dispatchEvent(new Event("click", { bubbles: true }));
+    save.dispatchEvent(new Event("click", { bubbles: true }));
+  });
+  await settle();
+  expect(w.patches()).toHaveLength(1);
+});
+
+test("a Remove question left open stays with its own rule when another rule moves away", async () => {
+  const w = world({
+    settings: {
+      payload: {
+        override: [
+          { models: [{ name: "a-*" }], params: { temperature: 0.1 } },
+          { models: [{ name: "b-*" }], params: { temperature: 0.2 } },
+        ],
+      },
+    },
+  });
+  const { root } = await w.mount();
+  const rowOf = (name: string) =>
+    must(
+      descend(root).find(
+        (n) =>
+          attr(n, "data-part") === "setting-row" &&
+          (n.textContent ?? "").includes(name) &&
+          n.textContent !== null,
+      ),
+      name,
+    );
+  await press(buttonByLabel(rowOf("a-*"), "Remove this rule"));
+  expect(all(rowOf("a-*"), "button").some((b) => b.textContent === "Keep")).toBe(true);
+  await press(buttonByText(rowOf("a-*"), "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  const fillRadio = must(
+    all(dialog, "input").find((i) => attr(i, "type") === "radio" && i.value === "default"),
+    "default radio",
+  );
+  await flip(fillRadio, true);
+  await press(buttonByText(dialog, "Save"));
+  expect(all(root, "dialog")).toHaveLength(0);
+  const bRow = rowOf("b-*");
+  expect(all(bRow, "button").some((b) => b.textContent === "Keep")).toBe(false);
+});
