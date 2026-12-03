@@ -457,15 +457,33 @@ type Config struct {
 }
 
 type Settings struct {
-	Routing               RoutingSettings       `json:"routing"`
-	Observability         ObservabilitySettings `json:"observability"`
-	TokenCountEstimate    bool                  `json:"token_count_estimate"`
-	ProxyURL              string                `json:"proxy-url"`
-	Payload               *payload.Rules        `json:"payload,omitempty"`
-	ManagementAllowRemote bool                  `json:"management_allow_remote"`
-	Listen                string                `json:"listen"`
-	ListenAfterRestart    string                `json:"listen_after_restart,omitempty"`
-	FromThisComputer      bool                  `json:"from_this_computer"`
+	Routing               RoutingSettings           `json:"routing"`
+	Observability         ObservabilitySettings     `json:"observability"`
+	Models                ModelsSettings            `json:"models"`
+	Packages              PackagesSettings          `json:"packages"`
+	TokenCountEstimate    bool                      `json:"token_count_estimate"`
+	ProxyURL              string                    `json:"proxy-url"`
+	TrustedProxies        []string                  `json:"trusted-proxies"`
+	ModelNames            map[string]ModelNameRules `json:"model_names"`
+	Payload               *payload.Rules            `json:"payload,omitempty"`
+	ManagementAllowRemote bool                      `json:"management_allow_remote"`
+	Listen                string                    `json:"listen"`
+	ListenAfterRestart    string                    `json:"listen_after_restart,omitempty"`
+	FromThisComputer      bool                      `json:"from_this_computer"`
+}
+
+type ModelsSettings struct {
+	CatalogueRefresh bool `json:"catalogue_refresh"`
+}
+
+type PackagesSettings struct {
+	UpdateCheck bool `json:"update_check"`
+	AutoUpdate  bool `json:"auto_update"`
+}
+
+type ModelNameRules struct {
+	ModelAlias     []route.ModelAlias `json:"model_alias,omitempty"`
+	ExcludedModels []string           `json:"excluded_models,omitempty"`
 }
 
 type ObservabilitySettings struct {
@@ -482,6 +500,7 @@ type LogSettings struct {
 
 type UsageSettings struct {
 	UsageStatisticsEnabled bool `json:"usage-statistics-enabled"`
+	KeepDays               int  `json:"keep_days"`
 }
 
 type RoutingSettings struct {
