@@ -37,17 +37,20 @@ func costShown(e usage.Event) string {
 
 func spendCells(t usage.Totals) []string {
 	ttft := "-"
-	if t.AverageTTFTMS > 0 {
+	if t.TTFTRequests > 0 {
 		ttft = fmt.Sprintf("%dms", t.AverageTTFTMS)
 	}
-	cost := usd(t.CostUSD)
+	return []string{priceCell(t.CostUSD, t.Unpriced-t.UnpricedSubscription), priceCell(t.SubscriptionCostUSD, t.UnpricedSubscription), ttft}
+}
+
+func priceCell(usdSum float64, unpriced int64) string {
 	switch {
-	case t.Unpriced > 0 && t.CostUSD == 0 && t.SubscriptionCostUSD == 0:
-		cost = "no price"
-	case t.Unpriced > 0:
-		cost = fmt.Sprintf("%s, %d no price", cost, t.Unpriced)
+	case unpriced > 0 && usdSum == 0:
+		return "no price"
+	case unpriced > 0:
+		return fmt.Sprintf("%s, %d no price", usd(usdSum), unpriced)
 	}
-	return []string{cost, usd(t.SubscriptionCostUSD), ttft}
+	return usd(usdSum)
 }
 
 func costLine(t usage.Totals) string {
@@ -57,9 +60,13 @@ func costLine(t usage.Totals) string {
 		if t.Unpriced == 1 {
 			verb = "request has"
 		}
-		parts = append(parts, fmt.Sprintf("%d %s no known price, so no cost", t.Unpriced, verb))
+		part := fmt.Sprintf("%d %s no known price, so no cost", t.Unpriced, verb)
+		if t.UnpricedSubscription > 0 {
+			part += fmt.Sprintf(" (%d on subscriptions)", t.UnpricedSubscription)
+		}
+		parts = append(parts, part)
 	}
-	if t.AverageTTFTMS > 0 {
+	if t.TTFTRequests > 0 {
 		parts = append(parts, fmt.Sprintf("first token after %d ms on average", t.AverageTTFTMS))
 	}
 	return strings.Join(parts, "; ")
