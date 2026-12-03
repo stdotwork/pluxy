@@ -1,6 +1,8 @@
 // Ported from T3 Code (https://github.com/pingdotgg/t3code),
 // apps/web/src/themePalette.ts at commit 2a411317d9b7341547e5acb3e9bceb7e6195c5a2
 // (MIT License, Copyright (c) 2026 T3 Tools Inc.).
+// readableThemeColorOn and themeColorToHex are from the same file at commit
+// 9ba28790648466118cb9039516172d8586232f15.
 
 import type { T3Appearance, T3ColorRole } from "./t3";
 
@@ -210,6 +212,16 @@ function themeRgbToThemeColor(color: ThemeRgbColor): string {
   return formatOklchThemeColor(themeRgbToOklch(color));
 }
 
+function themeRgbToHexColor(color: ThemeRgbColor): string {
+  return `#${[color.r, color.g, color.b]
+    .map((channel) =>
+      Math.round(Math.min(255, Math.max(0, channel)))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
 function mixThemeRgbColors(base: ThemeRgbColor, overlay: ThemeRgbColor, amount: number): ThemeRgbColor {
   return {
     r: base.r + (overlay.r - base.r) * amount,
@@ -227,12 +239,12 @@ export function themeRelativeLuminance(color: ThemeRgbColor): number {
   return 0.2126 * linearize(color.r) + 0.7152 * linearize(color.g) + 0.0722 * linearize(color.b);
 }
 
-function srgbChannelToLinear(channel: number): number {
+export function srgbChannelToLinear(channel: number): number {
   const c = channel / 255;
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 }
 
-function linearChannelToSrgb(channel: number, round = true): number {
+export function linearChannelToSrgb(channel: number, round = true): number {
   const c = channel <= 0.0031308 ? channel * 12.92 : 1.055 * channel ** (1 / 2.4) - 0.055;
   const srgb = Math.min(1, Math.max(0, c)) * 255;
   return round ? Math.round(srgb) : srgb;
@@ -502,12 +514,36 @@ export function createVividThemeColors(
   };
 }
 
-function themeContrastRatio(first: ThemeRgbColor, second: ThemeRgbColor): number {
+export function themeContrastRatio(first: ThemeRgbColor, second: ThemeRgbColor): number {
   const firstLuminance = themeRelativeLuminance(first);
   const secondLuminance = themeRelativeLuminance(second);
   const lighter = Math.max(firstLuminance, secondLuminance);
   const darker = Math.min(firstLuminance, secondLuminance);
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+export function themeColorToHex(value: string): string | null {
+  const parsed = parseThemeColor(value);
+  if (!parsed) return null;
+  const opaque = themeRgbToHexColor(themeOklchToRgb(parsed.color));
+  if (parsed.alpha >= 1) return opaque;
+  const alpha = Math.round(parsed.alpha * 255)
+    .toString(16)
+    .padStart(2, "0");
+  return `${opaque}${alpha}`;
+}
+
+export function readableThemeColorOn(color: string, surface: string, minContrast: number): string {
+  const parsedColor = parseThemeColor(color);
+  const parsedSurface = parseThemeColor(surface);
+  if (!parsedColor || !parsedSurface) return color;
+  const surfaceRgb = themeOklchToRgb(parsedSurface.color);
+  if (themeContrastRatio(themeOklchToRgb(parsedColor.color), surfaceRgb) >= minContrast) {
+    return color;
+  }
+  const direction = themeRelativeLuminance(surfaceRgb) < 0.179 ? "lighter" : "darker";
+  const solved = solveOklchLightness(parsedColor.color, [surfaceRgb], minContrast, direction);
+  return themeRgbToHexColor(themeOklchToRgb(solved));
 }
 
 function readableThemeForeground(background: ThemeRgbColor): ThemeRgbColor {
