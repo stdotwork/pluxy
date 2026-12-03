@@ -12,7 +12,11 @@ function shown(themes: ThemeState) {
 export function useReportAppearance(themes: ThemeState) {
   const [{ dark, followsSystem }, setShown] = useState(() => shown(themes));
   useEffect(() => {
-    const sync = () => setShown(shown(themes));
+    const sync = () =>
+      setShown((prev) => {
+        const next = shown(themes);
+        return prev.dark === next.dark && prev.followsSystem === next.followsSystem ? prev : next;
+      });
     sync();
     return themes.subscribe(sync);
   }, [themes]);
