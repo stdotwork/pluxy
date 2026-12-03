@@ -291,7 +291,10 @@ func maskKey(k string) string {
 	return string(r[:2]) + strings.Repeat("*", 6) + string(r[len(r)-2:])
 }
 
-type settingsView = management.Settings
+type settingsView struct {
+	management.Settings
+	Hash string `json:"hash,omitempty"`
+}
 
 type observabilityView = management.ObservabilitySettings
 
@@ -342,21 +345,23 @@ func settings(cfg *server.Config) settingsView {
 		}
 	}
 	return settingsView{
-		Models:                management.ModelsSettings{CatalogueRefresh: cfg.Models.CatalogueRefreshOn()},
-		Packages:              management.PackagesSettings{UpdateCheck: cfg.Packages.UpdateCheck, AutoUpdate: cfg.Packages.AutoUpdate},
-		TokenCountEstimate:    cfg.TokenCountEstimateOn(),
-		ProxyURL:              proxyurl.Redact(cfg.ProxyURL),
-		TrustedProxies:        trusted,
-		ModelNames:            modelNames,
-		Payload:               cfg.Payload,
-		ManagementAllowRemote: cfg.ManagementAllowRemote,
-		Listen:                cfg.Listen,
-		TLS:                   tlsView(cfg.TLS),
-		Routing:               v,
-		Observability: observabilityView{
-			Logs: logsView{LoggingToFile: cfg.Logs.ToFile, LogsMaxTotalSizeMB: cfg.Logs.MaxTotalSizeMB,
-				RequestLog: cfg.Logs.RequestLog, ErrorLogsMaxFiles: cfg.Logs.ErrorLogs()},
-			Usage: usageView{UsageStatisticsEnabled: cfg.Usage.On(), KeepDays: cfg.Usage.KeepDaysValue()},
+		Settings: management.Settings{
+			Models:                management.ModelsSettings{CatalogueRefresh: cfg.Models.CatalogueRefreshOn()},
+			Packages:              management.PackagesSettings{UpdateCheck: cfg.Packages.UpdateCheck, AutoUpdate: cfg.Packages.AutoUpdate},
+			TokenCountEstimate:    cfg.TokenCountEstimateOn(),
+			ProxyURL:              proxyurl.Redact(cfg.ProxyURL),
+			TrustedProxies:        trusted,
+			ModelNames:            modelNames,
+			Payload:               cfg.Payload,
+			ManagementAllowRemote: cfg.ManagementAllowRemote,
+			Listen:                cfg.Listen,
+			TLS:                   tlsView(cfg.TLS),
+			Routing:               v,
+			Observability: observabilityView{
+				Logs: logsView{LoggingToFile: cfg.Logs.ToFile, LogsMaxTotalSizeMB: cfg.Logs.MaxTotalSizeMB,
+					RequestLog: cfg.Logs.RequestLog, ErrorLogsMaxFiles: cfg.Logs.ErrorLogs()},
+				Usage: usageView{UsageStatisticsEnabled: cfg.Usage.On(), KeepDays: cfg.Usage.KeepDaysValue()},
+			},
 		},
 	}
 }
@@ -379,6 +384,7 @@ func tlsView(t server.TLSFiles) management.TLSSettings {
 func (c *Core) settingsFor(r *http.Request) settingsView {
 	snap := c.cur.Load()
 	v := settings(snap.Config)
+	v.Hash = snap.hash
 	v.FromThisComputer = server.FromThisMachine(r)
 	v.Listen, _ = c.setupCoreTarget()
 	if snap.fileTLS != snap.Config.TLS {
@@ -391,6 +397,19 @@ func (c *Core) settingsFor(r *http.Request) settingsView {
 		}
 	}
 	return v
+}
+
+func (c *Core) staleSettings(base, onDisk string) error {
+	if snap := c.cur.Load(); snap == nil || snap.hash != base {
+		return &editError{http.StatusConflict, "conflict", "the config file changed since these settings were read; read them again"}
+	}
+	c.mu.Lock()
+	desired := c.desired
+	c.mu.Unlock()
+	if desired.Hash == onDisk && desired.Error != "" {
+		return &editError{http.StatusConflict, "conflict", "the config file has a change pluxy could not load, so nothing is saved until it is fixed: " + desired.Error}
+	}
+	return &editError{http.StatusConflict, "conflict", "the config file has a change pluxy has not loaded yet; read the settings again in a moment"}
 }
 
 func docTLS(d *configdoc.Doc) server.TLSFiles {
@@ -712,10 +731,14 @@ func (c *Core) handleConfig(m *server.Management) {
 			manage.WriteError(w, http.StatusBadRequest, "invalid_request", moved.refusal())
 			return
 		}
-		var p configdoc.SettingsPatch
-		if !decodeStrictJSON(w, b, &p) {
+		var req struct {
+			configdoc.SettingsPatch
+			BaseHash string `json:"base_hash"`
+		}
+		if !decodeStrictJSON(w, b, &req) {
 			return
 		}
+		p := req.SettingsPatch
 		if cur := c.Config().ProxyURL; p.ProxyURL != nil && len(proxyurl.Password(cur)) > 0 && strings.TrimSpace(*p.ProxyURL) == proxyurl.Redact(cur) {
 			p.ProxyURL = nil
 		}
@@ -733,6 +756,9 @@ func (c *Core) handleConfig(m *server.Management) {
 			}
 		}
 		err := c.WriteConfig("management API: settings", func(cur []byte) ([]byte, error) {
+			if req.BaseHash != "" && req.BaseHash != fileHash(cur) {
+				return nil, c.staleSettings(req.BaseHash, fileHash(cur))
+			}
 			d, err := configdoc.Parse(cur, c.isYAML())
 			if err != nil {
 				return nil, err

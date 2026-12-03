@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { problem, type ServedModel } from "../api";
+import type { ServedModel } from "../api";
 import { Phases, ProviderMark, providerName, StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
@@ -25,6 +25,7 @@ import {
   ModelNamesDialog,
   ModelSettingRow,
   PayloadRuleDialog,
+  patchWholeSettings,
   RemoveRuleButton,
   writesPending,
 } from "./modelsEditors";
@@ -205,31 +206,31 @@ export function ModelsPage() {
           const modelNamesDisabled = core.disabled ?? (core.format === "yaml" ? yamlDisabled : undefined);
           const removeOnce = async (entry: FlatPayloadRule) => {
             const key = ruleKey(entry);
-            const fresh = await api.coreSettings();
-            if (fresh.status === 401) return unauthorized();
-            const readWhy = problem(fresh);
-            if (readWhy !== undefined) {
-              setRemoveError({ key, message: readWhy });
-              return;
+            const result = await patchWholeSettings(api, (fresh) => {
+              const index = findPayloadRuleIndex(fresh.payload, entry);
+              if (index < 0) return undefined;
+              return { payload: removePayloadRule(fresh.payload, entry.kind, index) };
+            });
+            switch (result.kind) {
+              case "aborted":
+                return;
+              case "unauthorized":
+                return unauthorized();
+              case "no_body":
+                return core.reload();
+              case "changed":
+                core.reload();
+                setRemoveError({ key: "", message: t("ruleChangedElsewhere") });
+                return;
+              case "error":
+                if (result.status === 422 || result.status === 409) core.refused();
+                setRemoveError({ key, message: result.message });
+                return;
+              case "saved":
+                if (result.body) core.applied(result.body, "payload");
+                else core.reload();
+                return;
             }
-            if (!fresh.body) return core.reload();
-            const index = findPayloadRuleIndex(fresh.body.payload, entry);
-            if (index < 0) {
-              core.reload();
-              setRemoveError({ key: "", message: t("ruleChangedElsewhere") });
-              return;
-            }
-            const nextPayload = removePayloadRule(fresh.body.payload, entry.kind, index);
-            const reply = await api.changeCoreSettings({ payload: nextPayload });
-            if (reply.status === 401) return unauthorized();
-            const why = problem(reply);
-            if (why !== undefined) {
-              if (reply.status === 422) core.refused();
-              setRemoveError({ key, message: why });
-              return;
-            }
-            if (reply.body) core.applied(reply.body, "payload");
-            else core.reload();
           };
           const removeRule = async (entry: FlatPayloadRule) => {
             if (writing) return;
