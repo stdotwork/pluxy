@@ -20,6 +20,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 var echoFields = []string{"instructions", "max_output_tokens", "max_tool_calls", "parallel_tool_calls", "previous_response_id",
@@ -186,10 +187,10 @@ const (
 
 func imageOutputFormat(mediaType string) string {
 	base, ok := llm.MediaBaseType(mediaType)
-	if !ok {
+	if !ok || !wirecase.HasTopType(base, "image") {
 		return ""
 	}
-	sub, _ := strings.CutPrefix(base, "image/")
+	_, sub, _ := strings.Cut(wirecase.MediaType(base), "/")
 	if sub == "jpg" {
 		return "jpeg"
 	}
