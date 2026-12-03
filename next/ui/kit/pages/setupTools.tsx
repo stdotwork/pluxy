@@ -5,7 +5,7 @@ import { Notice } from "../ui";
 import type { SetupOptions } from "./setup";
 import { canServe } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
-import { ConnectButtons, NoteLine, type RowNote, ToolRowItem } from "./tools";
+import { ConnectButtons, NoteLine, type RowNote, ToolRowItem, toolHref } from "./tools";
 import { isUnchecked, toolName } from "./tools.helpers";
 
 const t = strings("setupTools", {
@@ -15,8 +15,8 @@ const t = strings("setupTools", {
     "These tools are on the computer pluxy runs on. A connected tool sends its requests through pluxy, so it uses your accounts.",
   none: "No coding tools found on this computer.",
   noneThere: "No coding tools found on the computer pluxy runs on.",
-  other: "Using a tool not listed here? The Tools page shows how to point any tool at pluxy.",
-  openTools: "Open Tools",
+  other: "Using a tool not listed here? Another tool shows how to point any tool at pluxy.",
+  openTools: "Open Another tool",
   byHand: "Set up on Tools",
   noAccount: "pluxy has no working account yet, so a tool you connect gets errors until you add one.",
   toAccounts: "Go to Accounts",
@@ -59,7 +59,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     }
     if (client.state === "configured") return null;
     return (
-      <a class="btn" data-part="button" data-variant="quiet" href="#/tools">
+      <a class="btn" data-part="button" data-variant="quiet" href={toolHref(client.id)}>
         {t("byHand")}
       </a>
     );
@@ -115,7 +115,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
       )}
       {hostNotes?.below}
       <p class="setup-quiet">
-        {t("other")} <a href="#/tools">{t("openTools")}</a>
+        {t("other")} <a href="#/tools/other">{t("openTools")}</a>
       </p>
     </StepScreen>
   );

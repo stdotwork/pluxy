@@ -389,6 +389,32 @@ test("Send a test request shows the ok line with reply and link to Requests", as
   expect(attribute(reqLink, "href")).toBe("#/activity?trace=trace-42");
 });
 
+test("with privacy on, the test line masks the account's name", async () => {
+  const w = world({
+    clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: true }],
+    privacy: true,
+    test: () => ({
+      status: 200,
+      body: {
+        result: {
+          ok: true,
+          tool: "claude-code",
+          api: "messages",
+          model: "claude-sonnet-4-5",
+          account_name: "Work Claude",
+          status: 200,
+          latency_ms: 1420,
+        },
+      },
+    }),
+  });
+  const m = await open("#/tools/claude-code", w);
+  await click(button(m.root, "Send a test request"));
+  const line = byPart(m.root, "tool-test-line")[0] as FakeNode;
+  expect(line.textContent).toContain("answered in 1.4 s through");
+  expect(line.textContent).not.toContain("Work Claude");
+});
+
 test("test request failure shows the error and the right fix sentence for each status, and 422 route errors", async () => {
   const cases: { status: number; error?: string; fix?: string; notFix?: string }[] = [
     {

@@ -105,7 +105,7 @@ function useSeenAt(data: unknown): number {
   return seen.current.at;
 }
 
-function chipFor(state: string): { word: string; tone: Tone } {
+export function toolStateChip(state: string): { word: string; tone: Tone } {
   switch (state) {
     case "configured":
       return { word: t("stateConnected"), tone: "good" };
@@ -174,9 +174,10 @@ export function TestLine(props: { outcome: TestOutcome; tool: string }) {
   if (r.ok) {
     const model = r.served_model ?? r.model;
     const seconds = (r.latency_ms / 1000).toFixed(1);
-    const through = r.account_name ?? r.account ?? r.provider;
+    const account = r.account_name ?? r.account;
+    const through = account ? p.id(account) : r.provider;
     const headline = through
-      ? t("testOkThrough", { model, seconds, through: p.text(through) })
+      ? t("testOkThrough", { model, seconds, through })
       : t("testOk", { model, seconds });
     return (
       <div ref={ref} tabIndex={-1} role="status" class="tool-test-line" data-part="tool-test-line">
@@ -421,7 +422,7 @@ function ToolView(props: { id: string }) {
 
   const name = toolName(client);
   const status = toolState(client, isUnchecked(client) && client.installed);
-  const chip = chipFor(status);
+  const chip = toolStateChip(status);
   const remote = !onThisMachine(host.address);
   const where = remote ? t("placePluxy") : t("placeThis");
   const path = client.config ? shownPath(client.config, p.on) : "";
