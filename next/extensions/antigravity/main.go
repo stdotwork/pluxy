@@ -155,11 +155,11 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		return err
 	}
 	meta := metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model)
-	scope := signatureScope{caller: call.Request.Caller, account: call.Account.ID, model: call.Request.Model}
 	inner, tr, added, err := buildBody(call.Request, meta)
 	if err != nil {
 		return err
 	}
+	scope := signatureScope{caller: call.Request.Caller, account: call.Account.ID, model: call.Request.Model, conversation: openingHash(inner["contents"])}
 	replayed := replaySignatures(inner, scope)
 	resp, err := sendGenerate(ctx, call, s, c, data, inner)
 	if refusedSignature(asLLMError(err)) && len(replayed) > 0 {

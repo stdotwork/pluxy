@@ -48,11 +48,11 @@ func signatureFamily(model string) string {
 	return m
 }
 
-func signatureKey(caller, account, model, callID string) string {
+func signatureKey(caller, account, model, conversation, callID string) string {
 	if caller == "" || callID == "" || len(callID) > maxSignatureKeyPart || len(caller) > maxSignatureKeyPart {
 		return ""
 	}
-	return strings.Join([]string{caller, account, signatureFamily(model), callID}, "\x00")
+	return strings.Join([]string{caller, account, signatureFamily(model), conversation, callID}, "\x00")
 }
 
 func (c *signatureCache) put(key, sig string) {
@@ -109,11 +109,11 @@ func (c *signatureCache) remove(el *list.Element) {
 }
 
 type signatureScope struct {
-	caller, account, model string
+	caller, account, model, conversation string
 }
 
 func (s signatureScope) key(callID string) string {
-	return signatureKey(s.caller, s.account, s.model, callID)
+	return signatureKey(s.caller, s.account, s.model, s.conversation, callID)
 }
 
 func replaySignatures(inner map[string]json.RawMessage, scope signatureScope) []string {
@@ -123,6 +123,9 @@ func replaySignatures(inner map[string]json.RawMessage, scope signatureScope) []
 	}
 	var used []string
 	for _, t := range turns {
+		if role, _ := stringOf(t["role"]); role != "model" {
+			continue
+		}
 		var parts []map[string]json.RawMessage
 		if json.Unmarshal(t["parts"], &parts) != nil {
 			continue
@@ -169,7 +172,7 @@ func (r *signatureRecorder) Send(ev llm.Event) error {
 	case ev.Type == llm.EventItemStart && ev.Item != nil && ev.Item.Kind == llm.ItemToolCall:
 		signatures.put(r.scope.key(ev.Item.CallID), r.pending)
 		r.pending = ""
-	case ev.Type == llm.EventItemStart:
+	default:
 		r.pending = ""
 	}
 	return r.out.Send(ev)
