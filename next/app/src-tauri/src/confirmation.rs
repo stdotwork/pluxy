@@ -343,7 +343,7 @@ impl Prepared {
         }
         format!(
             "_Remember this exact executable, argv, cwd and secrets: {}",
-            secrets.join("; ").replace('_', "__")
+            escape_format_characters(&secrets.join("; ")).replace('_', "__")
         )
     }
     pub fn environment_revision(&self) -> Option<&str> {
@@ -380,6 +380,25 @@ impl Prepared {
     }
     pub(crate) fn view(&self) -> View {
         view::build(self)
+    }
+    #[cfg(test)]
+    pub(crate) fn unshown_facts(&self) -> Vec<String> {
+        let shown = self.shown_text();
+        let operation = self.words.as_ref().filter(|w| w.request.is_some());
+        view::leaves(&serde_json::to_value(&self.exact).unwrap())
+            .into_iter()
+            .filter(|(at, value)| match operation {
+                Some(w) if at == "what" => {
+                    let request = escape_format_characters(w.request.as_deref().unwrap_or(""));
+                    !shown.contains(&request)
+                        || w.input
+                            .iter()
+                            .any(|i| !shown.contains(&escape_format_characters(i)))
+                }
+                _ => !shown.contains(&escape_format_characters(value)),
+            })
+            .map(|(at, value)| format!("{at}: {value}"))
+            .collect()
     }
 }
 #[cfg(target_os = "linux")]
@@ -597,16 +616,6 @@ fn escape_lines(text: &str) -> String {
         .map(escape_format_characters)
         .collect::<Vec<_>>()
         .join("\n")
-}
-fn review_text(exact: &ExactAction) -> Result<String, String> {
-    serde_json::to_string_pretty(exact)
-        .map(|s| {
-            s.split('\n')
-                .map(escape_format_characters)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .map_err(|e| format!("cannot render native review: {e}"))
 }
 pub struct Authorized {
     pub prepared: Prepared,
@@ -1430,7 +1439,13 @@ pub(crate) mod text {
     pub(crate) const ROW_USES: &str = "Uses";
     pub(crate) const ROW_JOBS: &str = "Jobs";
     pub(crate) const ROW_STARTS: &str = "Starts";
-    pub(crate) const ROW_STARTS_CHECKSUM: &str = "Its checksum (SHA-256)";
+    pub(crate) const ROW_ITS_CHECKSUM: &str = "Its checksum (SHA-256)";
+    pub(crate) const ROW_COMES_WITH: &str = "Comes with";
+    pub(crate) const THIS_COPY: &str = "this copy of pluxy";
+    pub(crate) const BUNDLED_SIGNER: &str = "none: it comes with this copy of pluxy";
+    pub(crate) const ROW_EXACT: &str = "Exact action";
+    pub(crate) const OPENS_SHOWN: &str =
+        "Opens the file shown under Details, with the program shown there.";
     pub(crate) const ROW_ARGUMENTS: &str = "Arguments";
     pub(crate) const ROW_FOLDER: &str = "Folder";
     pub(crate) const ROW_RUNS_IN_IT: &str = "Runs in it";
@@ -1635,7 +1650,7 @@ pub(crate) fn withdrawn(app: &tauri::AppHandle, id: &str) -> bool {
 }
 
 fn approval_text(a: &Approval) -> String {
-    review_text(&a.exact).unwrap_or_else(std::convert::identity)
+    view::remembered(&a.exact)
 }
 
 #[cfg_attr(target_os = "linux", allow(dead_code))]
@@ -1760,7 +1775,7 @@ pub(crate) use ui::{notice, notice as ui_notice, request, settings};
 
 #[path = "confirmation_view.rs"]
 mod view;
-pub(crate) use view::{input_lines, Callout, Tone, View, Words};
+pub(crate) use view::{add_on_says, fits_in_words, input_lines, Callout, Tone, View, Words};
 
 #[cfg(test)]
 #[path = "confirmation_tests.rs"]

@@ -1030,10 +1030,17 @@ fn the_remember_text_names_the_secrets_a_launch_uses() {
         recipient: "fixture/tool".into(),
         purpose: "api_key".into(),
     });
-    let p = c.prepare(a, Origin::NativeUi).unwrap();
+    let p = c.prepare(a.clone(), Origin::NativeUi).unwrap();
     assert_eq!(
         p.remember_text(),
         "_Remember this exact executable, argv, cwd and secrets: s-0123 for fixture/tool's api__key"
+    );
+    a.launch.as_mut().unwrap().secret_uses[0].purpose =
+        "pay\u{202e}s' purpose\nIt comes with this copy of pluxy".into();
+    let p = c.prepare(a, Origin::NativeUi).unwrap();
+    assert_eq!(
+        p.remember_text(),
+        "_Remember this exact executable, argv, cwd and secrets: s-0123 for fixture/tool's pay\\u202es' purpose\\u000aIt comes with this copy of pluxy"
     );
     let _ = fs::remove_dir_all(dir);
 }
@@ -1896,18 +1903,18 @@ fn no_kind_of_confirmation_shows_json() {
     views.push(c.prepare_plain(plain).unwrap().view());
     for view in &views {
         let shown = view_text(view);
-        for json in ['{', '}', '[', ']'] {
+        for json in ["{", "}", "\":", "[\"", "\"]", "[{"] {
             assert!(!shown.contains(json), "{json} in {shown}");
         }
-        assert!(!shown.contains("\":"), "{shown}");
     }
     let shown = view_text(&views[1]);
     for line in [
         "file: /home/a/.claude/settings.json",
-        "values model: opus",
-        "values managed: yes",
-        "argv: -e, claude",
-        "targets 1 id: a",
+        "values.model: opus",
+        "values.managed: true",
+        "argv[0]: -e",
+        "argv[1]: claude",
+        "targets[0].id: a",
         "none: none",
         "Request: fixture/tool apply: Point it at pluxy (write)",
         "Lifetime: managed: the app keeps it running",
@@ -1974,21 +1981,192 @@ fn untrusted_text_in_a_view_is_escaped() {
 fn the_input_reads_as_lines() {
     let lines = input_lines(&serde_json::json!({
         "path": "/a b",
-        "argv": ["x", "y z"],
+        "argv": ["-e", "ok, extra"],
         "nested": {"deep": {"n": 3}},
         "list": [{"k": false}, {"k": true}],
-        "empty": []
+        "wipe": [],
+        "keep": {},
+        "name": "",
+        "a.b": 1
     }));
     let mut sorted = lines.clone();
     sorted.sort();
     assert_eq!(
         sorted,
         vec![
-            "argv: x, y z",
-            "list 1 k: no",
-            "list 2 k: yes",
-            "nested deep n: 3",
+            "argv[0]: -e",
+            "argv[1]: ok, extra",
+            "keep: (empty)",
+            "list[0].k: false",
+            "list[1].k: true",
+            "name: (empty text)",
+            "nested.deep.n: 3",
             "path: /a b",
+            "wipe: (empty list)",
+            "\u{201c}a.b\u{201d}: 1",
         ]
     );
+    assert_eq!(input_lines(&serde_json::json!([])), vec!["(empty list)"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_warning_stays_out_of_the_scroll_when_a_path_is_long() {
+    let (dir, mut c, mut a) = fixture();
+    let mut deep = dir.clone();
+    while deep.as_os_str().len() < 2000 {
+        deep.push("d".repeat(200));
+    }
+    fs::create_dir_all(&deep).unwrap();
+    let exe = deep.join(TOOL);
+    program(&exe, EXIT_0);
+    let long = fs::canonicalize(&exe).unwrap().display().to_string();
+    assert!(long.chars().count() >= 2000);
+    a.what = format!("Start {long}");
+    a.launch.as_mut().unwrap().executable = exe;
+    let mut p = c.prepare(a, Origin::Page).unwrap();
+    p.set_words(Words {
+        title: "Let the add-on \u{201c}Fixture\u{201d} start a program on this computer?".into(),
+        facts: vec!["version 1.0.0".into(), "from the fixture list".into()],
+        summary: add_on_says(&format!("Start {long}")),
+        callout: Some(Callout {
+            tone: Tone::Warn,
+            text: text::UNVERIFIED.into(),
+        }),
+        effects: vec![
+            "Starts the program shown under Details.".into(),
+            text::RUNS_AS_YOU.into(),
+        ],
+        ..Words::default()
+    });
+    let view = p.view();
+    assert_eq!(
+        view.layout(),
+        vec![
+            (view::Part::Title, false),
+            (view::Part::Callout, false),
+            (view::Part::Facts, true),
+            (view::Part::Summary, true),
+            (view::Part::Effects, false),
+        ]
+    );
+    let warning = view.warning_words();
+    assert!(
+        warning.contains(text::UNVERIFIED)
+            && warning.contains(text::RUNS_AS_YOU)
+            && !warning.contains(&long),
+        "{warning}"
+    );
+    let review = view.review_text().unwrap();
+    assert!(
+        !review.contains(text::UNVERIFIED)
+            && review.contains(&format!("{}: {long}", text::ROW_STARTS)),
+        "{review}"
+    );
+    remove(&dir);
+}
+
+#[test]
+fn every_approved_fact_shows_in_the_details() {
+    let (dir, mut c, mut a) = fixture();
+    let script = dir.join("script");
+    program(&script, EXIT_0);
+    a.files = vec![script.clone()];
+    a.chain.push(Package {
+        id: "fixture/page".into(),
+        source: "page source".into(),
+        digest: "b".repeat(64),
+        signer: "page signer".into(),
+        contract: "page contract 7".into(),
+        generation: 42,
+    });
+    let l = a.launch.as_mut().unwrap();
+    l.program = Some(script.clone());
+    l.environment_review = vec![("NAME".into(), Some("v".into())), ("BARE".into(), None)];
+    l.secret_uses = vec![SecretUse {
+        reference: "s-0123".into(),
+        recipient: "fixture/tool".into(),
+        purpose: "api_key".into(),
+    }];
+    let p = c.prepare(a.clone(), Origin::NativeUi).unwrap();
+    assert_eq!(p.unshown_facts(), Vec::<String>::new());
+    let sha = p
+        .exact
+        .launch
+        .as_ref()
+        .unwrap()
+        .program
+        .as_ref()
+        .unwrap()
+        .sha256
+        .clone();
+    assert!(p
+        .view()
+        .details
+        .contains(&(text::ROW_ITS_CHECKSUM, sha.clone())));
+    let input =
+        serde_json::json!({"path": "/home/a/.other", "wipe": [], "argv": ["-e", "ok, extra"]});
+    let request = "fixture/tool apply: Point it at pluxy (write)";
+    let operation = Action {
+        what: format!("{request}. Input: {input}"),
+        files: vec![],
+        launch: None,
+        ..a
+    };
+    let mut p = c.prepare(operation, Origin::Page).unwrap();
+    p.set_words(Words {
+        title: "Let the add-on \u{201c}Fixture\u{201d} make changes on this computer?".into(),
+        add_on: Some("Fixture (fixture/tool), version 1.0.0".into()),
+        request: Some(request.into()),
+        input: input_lines(&input),
+        ..Words::default()
+    });
+    assert_eq!(p.unshown_facts(), Vec::<String>::new());
+    let shown = p.shown_text();
+    for fact in [
+        "executor.id: fixture/tool",
+        "executor.contract: 1",
+        "chain[1].contract: page contract 7",
+        "chain[1].generation: 42",
+        "launch: none",
+        "wipe: (empty list)",
+    ] {
+        assert!(shown.contains(fact), "{fact} not in {shown}");
+    }
+    assert!(!shown.contains('{'), "{shown}");
+    remove(&dir);
+}
+
+#[test]
+fn a_bundled_add_on_reads_as_coming_with_this_copy() {
+    let (dir, mut c, mut a) = fixture();
+    a.executor.signer = text::BUNDLED_SIGNER.into();
+    let view = c.prepare(a, Origin::NativeUi).unwrap().view();
+    assert!(view
+        .details
+        .contains(&(text::ROW_COMES_WITH, text::THIS_COPY.to_string())));
+    assert!(view
+        .details
+        .iter()
+        .all(|(label, _)| *label != text::ROW_SIGNED));
+    remove(&dir);
+}
+
+#[test]
+fn a_remembered_launch_reads_in_words() {
+    let (dir, mut c, a) = fixture();
+    let (id, t) = approve(&mut c, a.clone(), true);
+    c.consume(&id, &t).unwrap();
+    let shown = approval_text(&c.approvals[0]);
+    let exe = fs::canonicalize(&a.launch.as_ref().unwrap().executable).unwrap();
+    assert!(!shown.contains('{') && !shown.contains("\":"), "{shown}");
+    assert!(shown.starts_with("Start fixture\n"), "{shown}");
+    for fact in [
+        format!("{}: {}", text::ROW_STARTS, exe.display()),
+        "launch.metadata.ino: ".to_string(),
+        "launch.environment_revision: 1".to_string(),
+    ] {
+        assert!(shown.contains(&fact), "{fact} not in {shown}");
+    }
+    remove(&dir);
 }

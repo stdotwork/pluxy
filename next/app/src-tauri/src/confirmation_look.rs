@@ -2,8 +2,7 @@ use super::*;
 
 const WRAP_CHARS: i32 = 48;
 const PADDING: i32 = 24;
-const WORDS_SCROLL_AFTER: usize = 1600;
-const WORDS_MAX_HEIGHT: i32 = 420;
+const MIDDLE_HEIGHT: i32 = 200;
 const DETAILS_MAX_HEIGHT: i32 = 220;
 const VALUE_CHARS: i32 = 36;
 
@@ -220,13 +219,38 @@ fn details(rows: &[(&'static str, String)]) -> gtk::Expander {
     expander
 }
 
-fn words_length(view: &View) -> usize {
-    [&view.title, &view.facts, &view.summary]
-        .into_iter()
-        .chain(view.callout.as_ref().map(|c| &c.text))
-        .chain(view.effects.iter())
-        .map(|s| s.chars().count())
-        .sum()
+fn effects(items: &[String]) -> gtk::Box {
+    let can = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    can.pack_start(
+        &words(text::GO_AHEAD, "pluxy-head", WRAP_CHARS),
+        false,
+        false,
+        0,
+    );
+    for e in items {
+        can.pack_start(&bullet(e), false, false, 0);
+    }
+    can
+}
+
+fn part(view: &View, part: view::Part) -> gtk::Widget {
+    match (part, &view.callout) {
+        (view::Part::Title, _) => words(&view.title, "pluxy-title", WRAP_CHARS).upcast(),
+        (view::Part::Callout, Some(c)) => callout(c).upcast(),
+        (view::Part::Callout, None) => gtk::Box::new(gtk::Orientation::Vertical, 0).upcast(),
+        (view::Part::Facts, _) => words(&view.facts, "pluxy-facts", WRAP_CHARS).upcast(),
+        (view::Part::Summary, _) => words(&view.summary, "pluxy-summary", WRAP_CHARS).upcast(),
+        (view::Part::Effects, _) => effects(&view.effects).upcast(),
+    }
+}
+
+fn scrolled(inner: &gtk::Box) -> gtk::ScrolledWindow {
+    let scroll = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroll.set_min_content_height(MIDDLE_HEIGHT);
+    scroll.set_max_content_height(MIDDLE_HEIGHT);
+    scroll.add(inner);
+    scroll
 }
 
 pub(super) struct Built {
@@ -252,56 +276,22 @@ pub(super) fn dialog(view: &View, confirm: &str, remember: Option<&str>, dark: b
     body.set_margin_start(PADDING);
     body.set_margin_end(PADDING);
     body.set_margin_bottom(8);
-    let head = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    head.pack_start(
-        &words(&view.title, "pluxy-title", WRAP_CHARS),
-        false,
-        false,
-        0,
-    );
-    if !view.facts.is_empty() {
-        head.pack_start(
-            &words(&view.facts, "pluxy-facts", WRAP_CHARS),
-            false,
-            false,
-            0,
-        );
-    }
-    let words_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    words_box.pack_start(&head, false, false, 0);
-    if !view.summary.is_empty() {
-        words_box.pack_start(
-            &words(&view.summary, "pluxy-summary", WRAP_CHARS),
-            false,
-            false,
-            0,
-        );
-    }
-    if let Some(c) = &view.callout {
-        words_box.pack_start(&callout(c), false, false, 0);
-    }
-    if !view.effects.is_empty() {
-        let can = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        can.pack_start(
-            &words(text::GO_AHEAD, "pluxy-head", WRAP_CHARS),
-            false,
-            false,
-            0,
-        );
-        for e in &view.effects {
-            can.pack_start(&bullet(e), false, false, 0);
+    let mut middle: Option<gtk::Box> = None;
+    for (p, in_scroll) in view.layout() {
+        let widget = part(view, p);
+        if in_scroll {
+            middle
+                .get_or_insert_with(|| gtk::Box::new(gtk::Orientation::Vertical, 12))
+                .pack_start(&widget, false, false, 0);
+            continue;
         }
-        words_box.pack_start(&can, false, false, 0);
+        if let Some(m) = middle.take() {
+            body.pack_start(&scrolled(&m), false, false, 0);
+        }
+        body.pack_start(&widget, false, false, 0);
     }
-    if words_length(view) > WORDS_SCROLL_AFTER {
-        let scroll = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
-        scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-        scroll.set_min_content_height(WORDS_MAX_HEIGHT);
-        scroll.set_max_content_height(WORDS_MAX_HEIGHT);
-        scroll.add(&words_box);
-        body.pack_start(&scroll, true, true, 0);
-    } else {
-        body.pack_start(&words_box, false, false, 0);
+    if let Some(m) = middle.take() {
+        body.pack_start(&scrolled(&m), false, false, 0);
     }
     if !view.details.is_empty() {
         body.pack_start(&details(&view.details), false, false, 0);

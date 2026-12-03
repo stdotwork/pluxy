@@ -103,7 +103,11 @@ impl Grant {
         program: Option<(&std::path::Path, Option<&std::path::Path>)>,
     ) -> crate::confirmation::Words {
         let name = self.target.name();
-        let (what, does) = match (self.op.effect.as_str(), program) {
+        let named = program.filter(|(executable, runs)| {
+            crate::confirmation::fits_in_words(executable)
+                && runs.is_none_or(crate::confirmation::fits_in_words)
+        });
+        let (what, does) = match (self.op.effect.as_str(), named) {
             ("launch", Some((executable, Some(runs)))) => {
                 let place = format!(
                     "{} on this computer, in {}",
@@ -116,6 +120,10 @@ impl Grant {
                 let place = format!("{} on this computer", executable.display());
                 (format!("start {place}"), format!("Starts {place}."))
             }
+            ("launch", None) if program.is_some() => (
+                "start a program on this computer".into(),
+                "Starts the program shown under Details.".into(),
+            ),
             ("launch", None) => (
                 "start a program on this computer".into(),
                 "Starts a program on this computer.".into(),
@@ -155,9 +163,9 @@ impl Grant {
             facts.push(format!("asked by {}", ids.join(" → ")));
         }
         crate::confirmation::Words {
-            title: format!("Let the {name} add-on {what}?"),
+            title: format!("Let the add-on \u{201c}{name}\u{201d} {what}?"),
             facts,
-            summary: format!("The add-on says: \u{201c}{}\u{201d}", self.op.description),
+            summary: crate::confirmation::add_on_says(&self.op.description),
             callout: self.target.trust_callout(),
             effects,
             add_on: Some(self.target.about()),
@@ -579,12 +587,12 @@ impl Catalog {
             p.active.title.as_str()
         };
         Ok(crate::confirmation::Words {
-            title: format!("Let {name} use other add-ons?"),
+            title: format!("Let the add-on \u{201c}{name}\u{201d} use other add-ons?"),
             facts: vec![
                 format!("version {}", p.active.version),
                 format!("from the {} list", p.source.name),
             ],
-            summary: p.active.summary.clone(),
+            summary: crate::confirmation::add_on_says(&p.active.summary),
             callout: Some(Callout {
                 tone: Tone::Muted,
                 text: format!("Signed by {}.", c.publisher),

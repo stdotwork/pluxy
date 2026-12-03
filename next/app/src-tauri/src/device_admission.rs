@@ -305,7 +305,7 @@ impl Admitted {
                 Basis::Verified(s) => {
                     format!("{} key {} ({})", s.publisher, s.key_id, s.public_key)
                 }
-                Basis::Bundled => "none: it comes with this copy of pluxy".into(),
+                Basis::Bundled => crate::confirmation::text::BUNDLED_SIGNER.into(),
                 Basis::Unverified => "none: unverified".into(),
             },
             contract: format!(
@@ -358,14 +358,17 @@ impl Admitted {
 impl Admitted {
     #[cfg(native_stack)]
     pub(crate) fn enable_headline(&self) -> crate::confirmation::Words {
-        self.turn_on_words(format!("Turn on the {} add-on?", self.name()), Vec::new())
+        self.turn_on_words(
+            format!("Turn on the add-on \u{201c}{}\u{201d}?", self.name()),
+            Vec::new(),
+        )
     }
 
     #[cfg(native_stack)]
     pub(crate) fn update_headline(&self, from: &str) -> crate::confirmation::Words {
         self.turn_on_words(
             format!(
-                "Update the {} add-on from {from} to {}?",
+                "Update the add-on \u{201c}{}\u{201d} from {from} to {}?",
                 self.name(),
                 self.version
             ),
@@ -449,7 +452,7 @@ impl Admitted {
         crate::confirmation::Words {
             title,
             facts: self.facts(),
-            summary: self.summary.clone(),
+            summary: crate::confirmation::add_on_says(&self.summary),
             callout: self.trust_callout(),
             effects,
             add_on: Some(self.about()),
@@ -964,7 +967,7 @@ impl LinuxCandidate {
                 format!("for {}", self.target.platform),
                 format!("from the {} list", self.target.source.name),
             ],
-            summary: r.summary.clone(),
+            summary: crate::confirmation::add_on_says(&r.summary),
             callout: Some(Callout {
                 tone: Tone::Muted,
                 text: format!("Signed by {}.", s.publisher),
