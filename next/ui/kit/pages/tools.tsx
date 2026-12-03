@@ -140,7 +140,8 @@ const t = strings("tools", {
 });
 
 export interface ToolsOptions {
-  toolAction?: (client: SetupClient) => ComponentChildren;
+  toolAction?: (client: SetupClient, primary?: boolean) => ComponentChildren;
+  toolConnectable?: (client: SetupClient) => boolean;
   extraTools?: SetupClient[];
   keyOwners?: () => Promise<Map<string, string>>;
   isRemote?: boolean;
@@ -684,10 +685,14 @@ export function NoteLine(props: { note: RowNote; testHref?: string }) {
   );
 }
 
-function isRowConnectable(client: SetupClient, toolAction?: ToolsOptions["toolAction"]): boolean {
+function isRowConnectable(
+  client: SetupClient,
+  toolAction?: ToolsOptions["toolAction"],
+  toolConnectable?: ToolsOptions["toolConnectable"],
+): boolean {
   const custom = toolAction?.(client);
   const hasCustom = custom !== undefined && custom !== null && custom !== false && custom !== "";
-  if (hasCustom) return false;
+  if (hasCustom) return toolConnectable?.(client) ?? false;
   const byPluxy = client.connected_by_pluxy === true;
   const connect =
     byPluxy || (client.can_connect === true && client.installed && client.state !== "configured");
@@ -726,6 +731,7 @@ function AnotherToolRow() {
 
 export interface ToolListProps {
   toolAction?: ToolsOptions["toolAction"];
+  toolConnectable?: ToolsOptions["toolConnectable"];
   extraTools?: SetupClient[];
   localPages?: ToolsOptions["localPages"];
   onRefresh?: () => void;
@@ -749,6 +755,7 @@ export function ToolListView(
   const remote = props.remote ?? !onThisMachine(host.address);
   const rows = {
     toolAction: props.toolAction,
+    toolConnectable: props.toolConnectable,
     extraTools: props.extraTools,
     localPages: props.localPages,
     notes: props.notes,
@@ -852,6 +859,7 @@ export function ToolListView(
 function ToolRows(props: {
   groups: ToolGroups;
   toolAction?: ToolsOptions["toolAction"];
+  toolConnectable?: ToolsOptions["toolConnectable"];
   extraTools?: SetupClient[];
   localPages?: ToolsOptions["localPages"];
   notes?: ToolNotes;
@@ -865,10 +873,10 @@ function ToolRows(props: {
   const shown = [...groups.connected, ...groups.installed];
   const notes = props.notes?.([...shown, ...groups.other]);
   const firstConnectId = props.primaryConnect
-    ? shown.find((c) => isRowConnectable(c, props.toolAction))?.id
+    ? shown.find((c) => isRowConnectable(c, props.toolAction, props.toolConnectable))?.id
     : undefined;
   const row = (client: SetupClient) => {
-    const custom = props.toolAction?.(client);
+    const custom = props.toolAction?.(client, client.id === firstConnectId);
     const hasCustom = custom !== undefined && custom !== null && custom !== false && custom !== "";
     const byPluxy = !hasCustom && client.connected_by_pluxy === true;
     const connect =
@@ -1512,7 +1520,9 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
     : undefined;
   const hasConnectPrimary = Boolean(
     clients &&
-      [...clients.connected, ...clients.installed].some((c) => isRowConnectable(c, options?.toolAction)),
+      [...clients.connected, ...clients.installed].some((c) =>
+        isRowConnectable(c, options?.toolAction, options?.toolConnectable),
+      ),
   );
   return (
     <>
@@ -1528,6 +1538,7 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
       <div class="tools">
         <ToolListView
           toolAction={options?.toolAction}
+          toolConnectable={options?.toolConnectable}
           extraTools={options?.extraTools}
           localPages={options?.localPages}
           notes={options?.notes}

@@ -2,7 +2,7 @@ import { Fragment, h } from "preact";
 import type { SetupClient } from "../../ui/kit/api";
 import type { ToolNotes } from "../../ui/kit/pages/tools";
 import { strings } from "../../ui/kit/strings";
-import { Notice } from "../../ui/kit/ui";
+import { Button, Notice } from "../../ui/kit/ui";
 import { type AgentPage, items, LAUNCHER } from "./addonItems";
 import { claudeCodePage } from "./claudeCode";
 import { claudeDesktopPage } from "./claudeDesktop";
@@ -17,9 +17,8 @@ import { piPage } from "./pi";
 import { AddonAction, Checking, openedFromSetup, SetupReturn } from "./toolRows";
 
 const t = strings("toolActions", {
-  setUp: "Set up",
-  open: "Open",
-  noAddOn: "The app can set these up for you once their add-ons are installed.",
+  connect: "Connect",
+  disconnect: "Disconnect",
   noLauncher: "Starting tools from the app needs the Launcher add-on.",
   openAddons: "Open Add-ons",
   safe1: "Safe mode is on, so tool add-ons are paused. ",
@@ -52,6 +51,15 @@ export const SETUP_CLIENT_PAGES: Readonly<Record<string, string>> = {
   hermes: "hermes",
 };
 
+const MOVED_PAGES: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(SETUP_CLIENT_PAGES).map(([client, page]) => [page, `tools/${client}`]),
+);
+
+export function localToolPage(id: string, agents: AgentPage[]) {
+  const pageId = Object.hasOwn(SETUP_CLIENT_PAGES, id) ? SETUP_CLIENT_PAGES[id] : undefined;
+  return pageId ? agents.find((a) => a.id === pageId)?.render() : undefined;
+}
+
 export interface AddonView {
   catalog?: DeviceCatalog;
   unread?: boolean;
@@ -59,9 +67,16 @@ export interface AddonView {
 }
 
 export type RowAction =
-  | { kind: "link"; page: string; label: "Open" | "Set up" }
-  | { kind: "turn-on"; pkg: string; page: string; trust?: DeviceTrust }
-  | { kind: "install"; pkg: string; page: string; registry: string; version?: string; trust?: DeviceTrust }
+  | { kind: "disconnect"; page: string }
+  | {
+      kind: "connect";
+      page: string;
+      pkg?: string;
+      step?: "enable" | "install";
+      registry?: string;
+      version?: string;
+      trust?: DeviceTrust;
+    }
   | { kind: "checking" }
   | { kind: "none" };
 
@@ -80,76 +95,74 @@ export function rowAction(
 ): RowAction {
   const page = toolPage(client, agents);
   const agent = agents.find((a) => a.id === page);
-  if (!page || !agent) return { kind: "none" };
-  const link: RowAction = {
-    kind: "link",
-    page,
-    label: client.state === "configured" && client.installed ? "Open" : "Set up",
-  };
-  if (view.unread || view.catalog?.safe_mode) return link;
+  if (!page || !agent || !client.installed) return { kind: "none" };
+  if (view.unread || view.catalog?.safe_mode) return { kind: "none" };
   if (!view.catalog) return { kind: "checking" };
   const [item] = items([agent.package], view.catalog, view.offers);
-  if (item?.state === "enabled") return link;
-  if (item?.state === "installed")
-    return { kind: "turn-on", pkg: agent.package, page, ...(item.trust ? { trust: item.trust } : {}) };
-  if (item?.state === "offered")
+  if (!item) return view.offers ? { kind: "none" } : { kind: "checking" };
+  if (client.state === "configured") return { kind: "disconnect", page };
+  if (client.state === "refused") return { kind: "none" };
+  if (item.state === "enabled") return { kind: "connect", page };
+  if (item.state === "installed")
     return {
-      kind: "install",
-      pkg: agent.package,
+      kind: "connect",
       page,
-      registry: item.registry ?? "",
-      version: item.version,
+      pkg: agent.package,
+      step: "enable",
       ...(item.trust ? { trust: item.trust } : {}),
     };
-  return view.offers ? { kind: "none" } : { kind: "checking" };
+  return {
+    kind: "connect",
+    page,
+    pkg: agent.package,
+    step: "install",
+    registry: item.registry ?? "",
+    version: item.version,
+    ...(item.trust ? { trust: item.trust } : {}),
+  };
 }
 
 export function toolAction(
-  agents: Pick<AgentPage, "id" | "package">[],
+  agents: Pick<AgentPage, "id" | "package" | "title">[],
   view: AddonView,
   changed: () => void,
   fromSetup = false,
 ) {
-  return (client: SetupClient) => {
+  return (client: SetupClient, primary?: boolean) => {
     const action = rowAction(client, agents, view);
-    const opens = (page: string) => () => {
+    const go = (page: string, intent: "connect" | "disconnect") => () => {
       if (fromSetup) openedFromSetup();
-      location.hash = `#/${page}`;
+      location.hash = `#/tools/${page}?do=${intent}`;
     };
     switch (action.kind) {
-      case "link":
-        return h(
-          "a",
-          {
-            class: "btn",
-            "data-part": "button",
-            "data-variant": "quiet",
-            "data-row": client.id,
-            href: `#/${action.page}`,
-            onClick: fromSetup ? openedFromSetup : undefined,
-          },
-          t(action.label === "Open" ? "open" : "setUp"),
-        );
-      case "turn-on":
-        return h(AddonAction, {
-          tool: client.id,
-          pkg: action.pkg,
-          step: "enable",
-          trust: action.trust,
-          changed,
-          opens: opens(action.page),
+      case "disconnect":
+        return h(Button, {
+          variant: "quiet",
+          onClick: go(action.page, "disconnect"),
+          children: t("disconnect"),
         });
-      case "install":
+      case "connect": {
+        if (!action.pkg || !action.step) {
+          return h(Button, {
+            variant: primary ? "primary" : "quiet",
+            onClick: go(action.page, "connect"),
+            children: t("connect"),
+          });
+        }
+        const name = agents.find((a) => a.id === action.page)?.title ?? client.name;
         return h(AddonAction, {
           tool: client.id,
+          name,
           pkg: action.pkg,
-          step: "install",
+          step: action.step,
           registry: action.registry,
           version: action.version,
           trust: action.trust,
+          primary,
           changed,
-          opens: opens(action.page),
+          opens: go(action.page, "connect"),
         });
+      }
       case "checking":
         return h(Checking, null);
       default:
@@ -158,8 +171,8 @@ export function toolAction(
   };
 }
 
-export function toolNotes(agents: Pick<AgentPage, "id" | "package">[], view: AddonView): ToolNotes {
-  return (clients) => {
+export function toolNotes(_agents: Pick<AgentPage, "id" | "package">[], view: AddonView): ToolNotes {
+  return () => {
     const addons = h("a", { href: "#/device" }, t("openAddons"));
     if (view.unread || !view.catalog) return {};
     if (view.catalog.safe_mode)
@@ -167,16 +180,14 @@ export function toolNotes(agents: Pick<AgentPage, "id" | "package">[], view: Add
         above: h(Notice, { tone: "warn", children: [t("safe1"), addons, t("safe2")] }),
       };
     if (!view.offers) return {};
-    const lines = [];
-    if (clients.some((c) => rowAction(c, agents, view).kind === "none" && toolPage(c, agents)))
-      lines.push(
-        h("p", { class: "muted tools-more", "data-part": "addon-line" }, [t("noAddOn"), " ", addons]),
-      );
-    if (items([LAUNCHER], view.catalog, view.offers)[0]?.state !== "enabled")
-      lines.push(
-        h("p", { class: "muted tools-more", "data-part": "addon-line" }, [t("noLauncher"), " ", addons]),
-      );
-    return lines.length > 0 ? { below: h("div", null, lines) } : {};
+    if (items([LAUNCHER], view.catalog, view.offers)[0]?.state !== "enabled") {
+      return {
+        below: h("div", null, [
+          h("p", { class: "muted tools-more", "data-part": "addon-line" }, [t("noLauncher"), " ", addons]),
+        ]),
+      };
+    }
+    return {};
   };
 }
 
@@ -185,8 +196,12 @@ export function setupOffersNeeded(conn: Pick<Connection, "mode" | "target" | "si
 }
 
 export function movedTo(hash: string): string | undefined {
-  const path = hash.replace(/^#\/?/, "");
-  if (path === "easy-mode") return "#/setup";
-  if (path === "clients") return "#/tools";
+  const raw = hash.replace(/^#\/?/, "");
+  const q = raw.indexOf("?");
+  const path = q === -1 ? raw : raw.slice(0, q);
+  const query = q === -1 ? "" : raw.slice(q);
+  if (path === "easy-mode") return `#/setup${query}`;
+  if (path === "clients") return `#/tools${query}`;
+  if (Object.hasOwn(MOVED_PAGES, path)) return `#/${MOVED_PAGES[path]}${query}`;
   return undefined;
 }

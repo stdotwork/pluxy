@@ -25,7 +25,7 @@ const agents = agentPages();
 const client = (id: string, state = "not-configured") =>
   ({ id, name: id, installed: true, config: "", state }) as never;
 
-describe("Install add-on and Turn on add-on", () => {
+describe("Connect with add-on install and turn-on", () => {
   const later = <T,>() => {
     let done: (v: T) => void = () => {};
     const promise = new Promise<T>((resolve) => {
@@ -34,69 +34,84 @@ describe("Install add-on and Turn on add-on", () => {
     return { promise, done };
   };
   const install = (pkg: string, changed = () => {}) => (
-    <AddonAction tool="codex" pkg={pkg} step="install" registry="curated" version="1.2.0" changed={changed} />
+    <AddonAction
+      tool="codex"
+      name="Codex"
+      pkg={pkg}
+      step="install"
+      registry="curated"
+      version="1.2.0"
+      changed={changed}
+    />
   );
   const turnOn = (pkg: string, changed = () => {}) => (
-    <AddonAction tool="codex" pkg={pkg} step="enable" changed={changed} />
+    <AddonAction tool="codex" name="Codex" pkg={pkg} step="enable" changed={changed} />
   );
 
-  test("Install add-on asks for the offered version, says Installing…, then reads the device again", async () => {
+  test("Connect asks for the offered version, says Getting Codex ready…, then reads the device again", async () => {
     const reply = later<unknown>();
     let changed = 0;
     const m = await mount(
       install("t/install-1", () => changed++),
       { device_install: () => reply.promise },
     );
-    expect(m.labels()).toEqual(["Install add-on"]);
-    await m.click("Install add-on");
+    expect(m.labels()).toEqual(["Connect"]);
+    await m.click("Connect");
     expect(m.commands("device_install")).toEqual([
       { registry: "curated", id: "t/install-1", version: "1.2.0" },
     ]);
-    expect(m.labels()).toEqual(["Installing…"]);
-    expect(m.button("Installing…").disabled).toBe(true);
+    expect(m.labels()).toEqual(["Getting Codex ready…"]);
+    expect(m.button("Getting Codex ready…").disabled).toBe(true);
     reply.done({ safe_mode: false, packages: [] });
     await m.show(install("t/install-1", () => changed++));
     expect(changed).toBe(1);
-    expect(m.labels()).toEqual(["Install add-on"]);
+    expect(m.labels()).toEqual(["Connect"]);
   });
 
-  test("Turn on add-on says to answer the confirmation window while it is open, with the button waiting", async () => {
+  test("Connect on an off non-bundled add-on says to answer the confirmation window while waiting", async () => {
     const m = await mount(turnOn("t/enable-1"), { device_enable: never });
-    await m.click("Turn on add-on");
+    await m.click("Connect");
     expect(m.commands("device_enable")).toEqual([{ id: "t/enable-1", enabled: true }]);
     expect(m.text()).toContain("Answer the confirmation window to go on.");
-    expect(m.button("Turn on add-on").disabled).toBe(true);
-    await m.click("Turn on add-on");
+    expect(m.button("Getting Codex ready…").disabled).toBe(true);
+    await m.click("Getting Codex ready…");
     expect(m.commands("device_enable")).toHaveLength(1);
   });
 
-  test("Turn on add-on for a bundled add-on shows no confirmation window note while turning on", async () => {
+  test("Connect on a bundled add-on shows no confirmation window note while turning on", async () => {
     const m = await mount(
-      <AddonAction tool="codex" pkg="t/enable-bundled" step="enable" trust="bundled" changed={() => {}} />,
+      <AddonAction
+        tool="codex"
+        name="Codex"
+        pkg="t/enable-bundled"
+        step="enable"
+        trust="bundled"
+        changed={() => {}}
+      />,
       { device_enable: never },
     );
-    await m.click("Turn on add-on");
+    await m.click("Connect");
     expect(m.commands("device_enable")).toEqual([{ id: "t/enable-bundled", enabled: true }]);
     expect(m.text()).not.toContain("Answer the confirmation window");
-    expect(m.button("Turn on add-on").disabled).toBe(true);
+    expect(m.button("Getting Codex ready…").disabled).toBe(true);
   });
 
-  test("a failed install or turn-on says why in one line and can be pressed again", async () => {
+  test("a failed install or turn-on says Could not get {tool} ready and can be pressed again", async () => {
     const m = await mount(install("t/install-2"), {
       device_install: () => Promise.reject("registry unreachable"),
     });
-    await m.click("Install add-on");
-    expect(m.text()).toContain("Could not install the add-on. Registry unreachable");
-    expect(m.button("Install add-on").disabled).toBeFalsy();
-    await m.click("Install add-on");
+    await m.click("Connect");
+    expect(m.text()).toContain("Could not get Codex ready. Registry unreachable");
+    expect(m.button("Connect").disabled).toBeFalsy();
+    await m.click("Connect");
     expect(m.commands("device_install")).toHaveLength(2);
 
     const n = await mount(turnOn("t/enable-2"), {
       device_enable: () => Promise.reject("the signature does not hold"),
     });
-    await n.click("Turn on add-on");
-    expect(n.text()).toContain("Could not turn on the add-on. The signature does not hold");
-    expect(n.button("Turn on add-on").disabled).toBeFalsy();
+    await n.click("Connect");
+    expect(n.text()).toContain("Could not get Codex ready. The signature does not hold");
+    expect(n.button("Connect").disabled).toBeFalsy();
   });
 
   for (const said of ["native enable cancelled; t/enable-3 stays disabled", "cancelled"]) {
@@ -104,18 +119,19 @@ describe("Install add-on and Turn on add-on", () => {
       const m = await mount(turnOn("t/enable-3"), {
         device_enable: () => Promise.reject(said),
       });
-      await m.click("Turn on add-on");
+      await m.click("Connect");
       expect(m.text()).not.toContain("Could not");
       expect(m.text()).not.toContain("Answer the confirmation window");
-      expect(m.button("Turn on add-on").disabled).toBeFalsy();
+      expect(m.button("Connect").disabled).toBeFalsy();
     });
   }
 
-  test("Install add-on goes on to turn the add-on on, in its one confirmation window, then opens the tool's page", async () => {
+  test("Connect installs then turns the add-on on, in its one confirmation window, then opens the tool's page", async () => {
     let opened = 0;
     const m = await mount(
       <AddonAction
         tool="codex"
+        name="Codex"
         pkg="t/chain-1"
         step="install"
         registry="curated"
@@ -128,7 +144,7 @@ describe("Install add-on and Turn on add-on", () => {
         device_enable: () => catalog(["t/chain-1", true]),
       },
     );
-    await m.click("Install add-on");
+    await m.click("Connect");
     expect(m.commands("device_install")).toHaveLength(1);
     expect(m.commands("device_enable")).toEqual([{ id: "t/chain-1", enabled: true }]);
     expect(opened).toBe(1);
@@ -139,6 +155,7 @@ describe("Install add-on and Turn on add-on", () => {
     const press = (pkg: string, step: "install" | "enable") => (
       <AddonAction
         tool="codex"
+        name="Codex"
         pkg={pkg}
         step={step}
         registry="curated"
@@ -150,33 +167,40 @@ describe("Install add-on and Turn on add-on", () => {
       device_install: () => catalog(["t/chain-2", false]),
       device_enable: () => Promise.reject("native enable cancelled; t/chain-2 stays disabled"),
     });
-    await no.click("Install add-on");
+    await no.click("Connect");
     expect(no.commands("device_enable")).toHaveLength(1);
     const failed = await mount(press("t/chain-3", "install"), {
       device_install: () => Promise.reject("registry unreachable"),
       device_enable: () => catalog(["t/chain-3", true]),
     });
-    await failed.click("Install add-on");
+    await failed.click("Connect");
     expect(failed.commands("device_enable")).toHaveLength(0);
     const off = await mount(press("t/chain-4", "enable"), {
       device_enable: () => Promise.reject("the signature does not hold"),
     });
-    await off.click("Turn on add-on");
+    await off.click("Connect");
     expect(opened).toBe(0);
   });
 
   test("an install that leaves the add-on on already opens its page without asking", async () => {
     let opened = 0;
     const m = await mount(
-      <AddonAction tool="codex" pkg="t/chain-5" step="install" changed={() => {}} opens={() => opened++} />,
+      <AddonAction
+        tool="codex"
+        name="Codex"
+        pkg="t/chain-5"
+        step="install"
+        changed={() => {}}
+        opens={() => opened++}
+      />,
       { device_install: () => catalog(["t/chain-5", true]), device_enable: never },
     );
-    await m.click("Install add-on");
+    await m.click("Connect");
     expect(m.commands("device_enable")).toHaveLength(0);
     expect(opened).toBe(1);
   });
 
-  test("turned on from setup's step 2, the tool's page opens with the way back to setup", async () => {
+  test("turned on from setup's step 2, Connect opens #/tools/<id>?do=connect with the way back to setup", async () => {
     const off = catalog(["pluxy/claude-code", false]);
     const m = await mount(
       toolAction(agents, { catalog: off, offers: [] }, () => {}, true)(client("claude-code")),
@@ -184,9 +208,23 @@ describe("Install add-on and Turn on add-on", () => {
         device_enable: () => catalog(["pluxy/claude-code", true]),
       },
     );
-    await m.click("Turn on add-on");
-    expect(location.hash).toBe("#/claude-code");
+    await m.click("Connect");
+    expect(location.hash).toBe("#/tools/claude-code?do=connect");
     expect(cameFromSetup()).toBe(true);
+  });
+
+  test("Disconnect button on a configured row navigates to #/tools/<id>?do=disconnect", async () => {
+    const on = catalog(["pluxy/claude-code", true]);
+    const m = await mount(
+      toolAction(agents, { catalog: on, offers: [] }, () => {})(client("claude-code", "configured")),
+    );
+    await m.click("Disconnect");
+    expect(location.hash).toBe("#/tools/claude-code?do=disconnect");
+  });
+
+  test("Checking shows Checking… while add-ons are unread", async () => {
+    const m = await mount(toolAction(agents, {}, () => {})(client("claude-code")));
+    expect(m.text()).toBe("Checking…");
   });
 
   test("one step at a time for each add-on, however many rows show it", async () => {
@@ -212,13 +250,14 @@ describe("Back to setup", () => {
     const m = await mount(
       toolAction(agents, { catalog: on, offers: [] }, () => {}, fromSetup)(client("claude-code")),
     );
-    await m.click("Set up");
+    await m.click("Connect");
     await m.show(<SetupReturn />);
     return m;
   };
 
-  test("a tool's page opened by Set up from step 2 shows the strip, and links back to setup", async () => {
+  test("a tool's page opened by Connect from step 2 shows the strip, and links back to setup", async () => {
     const m = await pressed(true);
+    expect(location.hash).toBe("#/tools/claude-code?do=connect");
     expect(m.text()).toContain("Setting up pluxy.");
     expect(m.text()).toContain("Back to setup");
   });
@@ -270,22 +309,27 @@ describe("toolHooks", () => {
     }
   });
 
-  test("connected to a pluxy elsewhere: its tools as they are, no add-on buttons or extra rows, eight local links", () => {
-    const { tools, setup } = toolHooks(input("remote"));
+  test("connected to a pluxy elsewhere: its tools as they are, no add-on buttons or extra rows, eight local links, no localPage", () => {
+    const { tools, setup, tool } = toolHooks(input("remote"));
     for (const hooks of [tools, setup]) {
       expect(hooks.isRemote).toBe(true);
       expect(hooks.toolAction).toBeUndefined();
+      expect(hooks.toolConnectable).toBeUndefined();
       expect(hooks.extraTools).toBeUndefined();
       expect(hooks.notes).toBeUndefined();
     }
     expect(tools.localPages).toBe(setup.localPages);
     expect(tools.localPages).toHaveLength(8);
-    expect(tools.localPages?.map((p) => p.page).sort()).toEqual(agents.map((a) => a.id).sort());
+    expect(tools.localPages?.map((p) => p.page).sort()).toEqual(agents.map((a) => `tools/${a.id}`).sort());
     expect(tools.localPages?.every((p) => p.name.length > 0)).toBe(true);
+    for (const a of agents) expect(tool.localPage?.(a.id)).toBeUndefined();
   });
 
-  test("a pluxy on this computer gets no local links, so the page keeps its own line", () => {
-    expect(toolHooks(input("managed")).tools.localPages).toBeUndefined();
+  test("a pluxy on this computer gets no local links, and localPage serves all eight tools", () => {
+    const hooks = toolHooks(input("managed"));
+    expect(hooks.tools.localPages).toBeUndefined();
+    for (const a of agents) expect(hooks.tool.localPage?.(a.id)).toBeDefined();
+    expect(hooks.tool.localPage?.("unknown-tool")).toBeUndefined();
   });
 });
 
@@ -310,19 +354,8 @@ describe("the lines around the list", () => {
     );
   });
 
-  test("a tool with no add-on to be had: one line under the list, with a link to Add-ons", async () => {
-    const text = await render(notes({ catalog: on, offers: [] })?.below);
-    expect(text).toBe("The app can set these up for you once their add-ons are installed. Open Add-ons");
-  });
-
-  test("no such line when every tool has its add-on or is offered one", async () => {
-    const offers = [
-      {
-        name: "curated",
-        packages: [{ id: "pluxy/codex-setup", versions: ["1.0.0"], trust: "verified" as const }],
-      },
-    ];
-    expect(notes({ catalog: on, offers })?.below).toBeUndefined();
+  test("no note under the list when Launcher is on, even if a tool has no add-on", () => {
+    expect(notes({ catalog: on, offers: [] })?.below).toBeUndefined();
   });
 
   test("the Launcher add-on missing gets its own line", async () => {
@@ -381,7 +414,7 @@ describe("the window's pages", () => {
     loadDevice: () => {},
     onRefresh: () => {},
   });
-  const pages = [...corePages({ general: { signOut: false }, ...hooks }), ...agents];
+  const pages = corePages({ general: { signOut: false }, ...hooks });
 
   test("the navigation has the six places, and no tool page is one of them or a view", () => {
     const nav = buildNav(pages);
@@ -399,13 +432,13 @@ describe("the window's pages", () => {
     expect(nav.sections.flatMap((s) => s.views.map((v) => v.page.id))).not.toContain("claude-code");
   });
 
-  test("all eight tool pages open under Tools, whatever GET /setup said", () => {
+  test("all eight tools open at #/tools/<id> under Tools via corePages, with no separate top-level agent pages", () => {
     expect(agents).toHaveLength(8);
     const nav = buildNav(pages);
     for (const a of agents) {
-      expect(pages.filter((p) => p.id === a.id)).toHaveLength(1);
-      const at = routeOf(nav, `#/${a.id}`);
-      expect(at?.kind === "under" && [at.place.place, at.page.id]).toEqual(["tools", a.id]);
+      expect(pages.some((p) => p.id === a.id)).toBe(false);
+      const at = routeOf(nav, `#/tools/${a.id}`);
+      expect(at?.kind === "under" && [at.place.place, at.page.id]).toEqual(["tools", "tool"]);
     }
   });
 
