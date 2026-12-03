@@ -136,7 +136,7 @@ const t = strings("tools", {
   deleteFailed: "Could not delete the key. {reason}",
   noRename: "This pluxy cannot rename keys.",
   renameFailed: "Could not rename the key. {reason}",
-  once: "Show key, in a key's menu, shows it again.",
+  once: "To see a key again, open its … menu and choose Show key.",
 });
 
 export interface ToolsOptions {

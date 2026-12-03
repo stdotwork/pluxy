@@ -885,7 +885,7 @@ test("the rows show each key by that name, the masked key beside a name, and the
   expect(third?.textContent).toContain("Not used this week");
   expect(m.text()).toContain("Keys (3)");
   expect(m.text()).toContain("Every tool sends one of these keys with its requests.");
-  expect(m.text()).toContain("Show key, in a key's menu, shows it again.");
+  expect(m.text()).toContain("To see a key again, open its … menu and choose Show key.");
 });
 
 test("Delete asks first, naming the key when it has a name", async () => {
