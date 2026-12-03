@@ -668,7 +668,7 @@ test("Set up opens the steps under one row at a time", async () => {
   expect(m.text()).toContain("Make the key first, or replace <client-key> with a key you have.");
   expect(m.text()).toContain("Replace <model-id> with a model your accounts serve:");
   const models = all(m.root, "a").find((a) => a.textContent === "Models your tools can ask for");
-  expect(models && attribute(models, "href")).toBe("#/system");
+  expect(models && attribute(models, "href")).toBe("#/settings/models");
   await press(buttonIn(rowOf(m.root, "Codex"), "Set up"));
   expect(withPart(m.root, "tool-steps")).toHaveLength(1);
   expect(withPart(rowOf(m.root, "Claude Code"), "tool-steps")).toHaveLength(0);
@@ -1069,7 +1069,7 @@ test("the address uses ConnectionCard with Copy, reachability and the link to Sy
   );
   expect(hasButton(section, "Copy")).toBe(true);
   const system = all(section, "a").find((a) => a.textContent === "Addresses for other programs");
-  expect(system && attribute(system, "href")).toBe("#/system");
+  expect(system && attribute(system, "href")).toBe("#/settings/network");
 });
 
 test("with no address known yet, the card says so without pointing back to Tools, and keeps the System link", async () => {
@@ -1082,7 +1082,7 @@ test("with no address known yet, the card says so without pointing back to Tools
   expect(section.textContent).toContain("pluxy's address is not known yet.");
   expect(section.textContent).not.toContain("Tools shows");
   const system = all(section, "a").find((a) => a.textContent === "Addresses for other programs");
-  expect(system && attribute(system, "href")).toBe("#/system");
+  expect(system && attribute(system, "href")).toBe("#/settings/network");
 });
 
 test("every tool row renders a mark beside its name, and the key row menu toggles cleanly", async () => {

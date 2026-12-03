@@ -224,7 +224,7 @@ test("Open the settings file still opens Source when the file does not hold the 
   await expect(page.getByRole("heading", { level: 1, name: "Config file" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Settings file", exact: true })).not.toHaveValue("");
   await expect(
-    page.getByText("No entry matches this account. Look for it by its provider's name.", { exact: true }),
+    page.getByText("No entry matches this account. Look for it by its AI service's name.", { exact: true }),
   ).toBeVisible();
 });
 
