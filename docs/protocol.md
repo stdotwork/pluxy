@@ -1062,20 +1062,26 @@ more, or of every reply when the call or turn ended in an error, such as a 200 s
 an error event.
 
 Core also removes what has the shape of a secret, whatever account it belongs to, from every error
-an extension sends: from its `message`, its `provider_code` and each string value of its `raw`. A
-value goes, and the words around it stay, so `OAuth token has expired` reads as written. Removed
-are: JSON Web Tokens (`eyJ…`); keys and tokens by their vendor shape (`sk-`, `xai-`, `rk-`, `AIza`,
-Google's `ya29.` and `1//`, GitHub's `ghp_` and its kin), masked echoes of them such as
-`sk-ab****yz`; runs of 32 or more token characters that mix upper and lower case letters and
-digits; the token after `Bearer`, `Basic`, `Token` or `ApiKey` when it is not a plain word; the
-value of an `Authorization` header and of a cookie; a URL's user name and password; the value of
-a query parameter named like a key, token, secret, password, signature or code; and the value
-after a name such as `api_key`, `access_token`, `client_secret` or `password` and a `:` or `=`, or
-after "provided:" (`Incorrect API key provided: [redacted]`), when it is not a plain word (a
-password's value always goes). In `raw`, a string under a key named like a secret goes on the same
-terms. The same rule runs on what core keeps or shows of a provider's words: an account's health
-and saved routing state, a saved sign-in refusal (also when core loads a file written before),
-the lines `GET /logs` serves, and the title and body of a `notify` [host call](#host-calls).
+an extension sends on a call, a login or a [command](#commands): from its `message`, its
+`provider_code` and each string value of its `raw`. A value goes, and the words around it stay, so
+`OAuth token has expired` reads as written. Removed are: JSON Web Tokens (`eyJ…`); keys and tokens
+by their vendor shape (`sk-`, `xai-`, `rk-`, `AIza`, Google's `ya29.` and `1//`, GitHub's `ghp_` and
+its kin), masked echoes of them such as `sk-ab****yz`; a run of 32 or more token characters one of
+whose pieces between `/`, `+`, `=`, `_` and `-` is 20 or more characters that mix upper and lower
+case letters and digits; the token after `Bearer`, `Basic`, `Token` or `ApiKey` when it is not a
+plain word; the value of an `Authorization` header and of a cookie; a URL's user name and password;
+the value of a query or fragment parameter named like a key, token, secret, password, signature or
+code; and the value after a name such as `api_key`, `access_token`, `session_id`, `client_secret` or
+`password`, followed by `:` or `=`, or after "provided:" (`Incorrect API key provided: [redacted]`),
+when it looks like a key: a masked value, 8 or more digits, 8 or more characters mixing letters with
+digits or symbols, or 24 or more letters with no word break. After `=`, any value of 8 or more
+characters goes, and a password's or secret's value always goes; a shorter value, or a plain word
+after `:`, stays. The same holds for text spelled with percent or `\u` escapes. In `raw`, a string
+under a key named like a secret goes on the same terms. Of an error over 64 KiB, core keeps the
+first 64 KiB of the message and drops `raw`. The same rule runs on what core keeps or shows of a
+provider's words: an account's health and saved routing state, a saved sign-in refusal (also when
+core loads a file written before), the lines `GET /logs` serves, and the title and body of a
+`notify` [host call](#host-calls).
 
 The account's secrets for this rule are the credential's `api_key`, `access_token` and
 `refresh_token`, the value of each header named like a secret, the proxy's user name and
