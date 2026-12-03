@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { api } from "../kit/api";
 import type { Feature } from "../kit/host";
 import { type GeneralOptions, GeneralPage } from "../kit/pages/general";
+import { SettingRow } from "../kit/parts";
 import { PrivacyState } from "../kit/privacy";
 import { NamesHiddenButton } from "../kit/shell";
 import { type Kit, KitContext } from "../kit/ui";
@@ -195,4 +196,31 @@ test("the search field narrows the rows to what matches, and says when nothing d
   await type("");
   expect(names()).toEqual(["Appearance", "Hide names", "Suggest extensions", "Sign out"]);
   expect(m.text()).not.toContain("No setting matches that.");
+});
+
+test("appRows adds a This app group after Look, and leaves it out when omitted", async () => {
+  const without = await world().mount(<GeneralPage />);
+  expect(all(without.root, "h2").map((h) => h.textContent)).toEqual([
+    "Look",
+    "Privacy",
+    "Pages",
+    "This browser",
+  ]);
+  await without.unmount();
+  restoreDom();
+
+  const withApp = await world().mount(
+    <GeneralPage
+      options={{
+        signOut: false,
+        appRows: () => (
+          <SettingRow name="Open at sign-in" description="Opens this app when you sign in.">
+            {null}
+          </SettingRow>
+        ),
+      }}
+    />,
+  );
+  expect(all(withApp.root, "h2").map((h) => h.textContent)).toEqual(["Look", "This app", "Privacy", "Pages"]);
+  expect(withApp.text()).toContain("Open at sign-in");
 });

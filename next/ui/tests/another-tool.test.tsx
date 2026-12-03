@@ -180,7 +180,7 @@ test("#/tools/other routes to another-tool under Tools, and #/tools/claude-code 
   }
 });
 
-test("shows address per API, local vs network reach line, and link to System", async () => {
+test("shows address per API, local vs network reach line, and link to Settings › Network", async () => {
   const local = await open(world({ address: "http://127.0.0.1:8317/", reachableFromNetwork: false }));
   const card = byPart(local.root, "connection-card")[0] as FakeNode;
   expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317/v1");
@@ -193,7 +193,7 @@ test("shows address per API, local vs network reach line, and link to System", a
   expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317");
 
   const systemLink = all(local.root, "a").find((a) => a.textContent.includes("Addresses for other programs"));
-  expect(systemLink && attribute(systemLink, "href")).toBe("#/system");
+  expect(systemLink && attribute(systemLink, "href")).toBe("#/settings/network");
   const toolsLink = all(local.root, "a").find((a) => a.textContent.trim() === "Back to Tools");
   expect(toolsLink && attribute(toolsLink, "href")).toBe("#/tools");
 

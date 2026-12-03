@@ -737,7 +737,7 @@ test("Steps renders the three setup steps with file text and model placeholder",
   expect(m.text()).toContain("Make the key first, or replace <client-key> with a key you have.");
   expect(m.text()).toContain("Replace <model-id> with a model your accounts serve:");
   const models = all(m.root, "a").find((a) => a.textContent === "Models your tools can ask for");
-  expect(models && attribute(models, "href")).toBe("#/system");
+  expect(models && attribute(models, "href")).toBe("#/settings/models");
 });
 
 test("Steps offers the models pluxy serves with the best match chosen, and picking one asks for the text with it", async () => {

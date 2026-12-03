@@ -16,7 +16,7 @@ const REPLACED_AGAIN = {
 
 export function refusal(status: number, error?: { code: string; message: string }): string {
   if (status === 403 && error?.code === "remote_disabled") {
-    return 'This pluxy answers only the computer it runs on. On that computer, set "management_allow_remote": true in pluxy\'s config.json (run pluxy help there to see where the file is) and save it. It picks the change up by itself, so then just sign in again.';
+    return "This pluxy answers only the computer it runs on. On that computer, open pluxy's panel and turn on Settings › Keys & access › Let other computers manage pluxy, or set \"management_allow_remote\": true in pluxy's config.json (run pluxy help there to see where the file is). pluxy picks the change up by itself, so then just sign in again.";
   }
   return error?.message
     ? `The reply from pluxy was ${status}: ${error.message}`

@@ -14,7 +14,12 @@ export interface StreamEnd {
   error?: { code: string; message: string };
 }
 
-export type Feature = "signOut" | "rotateManagementKey" | "confirmsKeyReplacement";
+export type Feature =
+  | "signOut"
+  | "rotateManagementKey"
+  | "confirmsKeyReplacement"
+  | "httpOnly"
+  | "followsCoreAddress";
 
 export interface Host {
   call<T>(method: Method, path: string, body?: unknown): Promise<Reply<T>>;
@@ -27,6 +32,7 @@ export interface Host {
   };
   features: ReadonlySet<Feature>;
   address?: string;
+  restartCore?(): Promise<void>;
   saveFile?(name: string, text: string): Promise<string>;
   upload?<T>(path: string, data: Blob): Promise<Reply<T>>;
   stream?(path: string, body: unknown, on: (line: unknown) => void, signal: AbortSignal): Promise<StreamEnd>;

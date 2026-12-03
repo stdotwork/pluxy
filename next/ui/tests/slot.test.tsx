@@ -410,6 +410,29 @@ test("hiding suggestions keeps the pieces and drops the greyed cards", async () 
   expect(w.prefs.has("extension-suggestions")).toBe(false);
 });
 
+test("after hiding suggestions, a muted line links to Settings › General and offers Undo until the page closes", async () => {
+  const w = world([{ slot: "home.card", pieces: [], suggestions: [guard] }]);
+  const m = await w.mount();
+  expect(parts(m.root, "slot-suggestion")).toHaveLength(1);
+  await w.click(button(m.root, "Hide suggestions"));
+  expect(parts(m.root, "slot-suggestion")).toHaveLength(0);
+  const note = parts(m.root, "slot-hidden")[0];
+  expect(note).toBeDefined();
+  expect(note?.textContent).toContain("Suggestions hidden. Show them again in Settings › General.");
+  const link = note && all(note, "a").find((a) => a.textContent === "Settings › General");
+  expect(link && attr(link, "href")).toBe("#/settings/general");
+  await w.click(button(m.root, "Undo"));
+  expect(parts(m.root, "slot-hidden")).toHaveLength(0);
+  expect(parts(m.root, "slot-suggestion")).toHaveLength(1);
+  expect(w.prefs.has("extension-suggestions")).toBe(false);
+
+  await w.click(button(m.root, "Hide suggestions"));
+  expect(parts(m.root, "slot-hidden")).toHaveLength(1);
+  await m.unmount();
+  const reopened = await w.mount();
+  expect(parts(reopened.root, "slot")).toHaveLength(0);
+});
+
 test("a slot never shows the pieces read for the place it showed before, even when the new read fails", async () => {
   const w = world([
     { slot: "extension.detail", pieces: [piece({ package: "acme/a", title: "From A" })] },

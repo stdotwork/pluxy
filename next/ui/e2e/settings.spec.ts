@@ -50,9 +50,9 @@ test("Settings opens as a modal on General, with its sections in four groups, an
   );
   expect(groups).toEqual([
     { label: "", links: ["General", "Themes"] },
-    { label: "Core", links: ["Routing", "Client keys", "Logging", "Config file"] },
-    { label: "Connections", links: ["Remote access"] },
-    { label: "", links: ["Diagnostics", "About"] },
+    { label: "pluxy", links: ["Routing", "Models", "Logs & history", "Updates"] },
+    { label: "Connections", links: ["Network", "Keys & access"] },
+    { label: "", links: ["Config file", "About"] },
   ]);
   await expect(modal.getByRole("link", { name: "General", exact: true })).toHaveAttribute(
     "aria-current",
@@ -80,7 +80,7 @@ test("Settings search finds a row by a word a CLIProxyAPI user knows, opens its 
   const results = settingsModal(page).getByRole("listbox", { name: "Settings found" });
   await expect(results.getByRole("option").first()).toContainText("Keep a conversation on one account");
   await search.press("Enter");
-  await expect(page).toHaveURL(/#\/settings\/routing$/);
+  await expect(page).toHaveURL(/#\/settings\/routing\/rules$/);
   await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Routing");
   await expect(settingsModal(page).locator("[data-pulse]")).toContainText(
     "Keep a conversation on one account",

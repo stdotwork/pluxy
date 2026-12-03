@@ -12,7 +12,7 @@ import {
   windowGet,
   windowSet,
 } from "./host";
-import { Unread } from "./startup";
+import { AppStartRows, Unread } from "./startup";
 
 export const CLOSING = {
   setting: "When you close the window",
@@ -97,6 +97,16 @@ export function CloseRow(props: { quitStops: boolean; window: ReturnType<typeof 
     </SettingRow>
   );
   return prefs ? <div data-part="window-preferences">{row}</div> : row;
+}
+
+export function AppRows(props: { connection: Connection }) {
+  const window = useWindowPrefs();
+  return (
+    <>
+      <AppStartRows managed={props.connection.mode === "managed"} tray={window.prefs?.tray} />
+      <CloseRow quitStops={quitStops(props.connection)} window={window} />
+    </>
+  );
 }
 
 declare global {

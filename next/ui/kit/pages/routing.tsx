@@ -19,19 +19,15 @@ import { relativeTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Button, type Loaded, Notice, PageHead, useKit } from "../ui";
 import { Fallbacks } from "./routingFallbacks";
 import { AccountOrder } from "./routingOrder";
-import { Rules } from "./routingRules";
 
 const t = strings("routing", {
-  title: "Order & fallback",
-  tab: "Order & fallback",
+  title: "Order & fallbacks",
+  tab: "Order & fallbacks",
   tip: "Which account goes first, and what to try when none can answer",
   updated: "Updated {when}",
   loading: "Loading the order…",
   failed: "Could not read the order.",
   orderHeading: "Account order",
-  rulesHeading: "Rules",
-  loadingRules: "Loading the rules…",
-  failedRules: "Could not read the rules.",
   loadingOrder: "Loading the order…",
 });
 
@@ -69,9 +65,6 @@ function RoutingSkeleton() {
       <div class="routing-skeleton-main">
         <i class="skeleton-provider" />
         <i class="skeleton-fallbacks" />
-      </div>
-      <div class="routing-skeleton-side">
-        <i class="skeleton-rules" />
       </div>
     </div>
   );
@@ -238,60 +231,43 @@ export function RoutingPage() {
       ) : (
         <div class="routing-page">
           {stale && <StaleNotice at={stale.at} error={stale.error} onRetry={reloadAll} />}
-          <div class="routing-layout">
-            <div class="routing-main">
-              <section class="routing-order" aria-labelledby="routing-order-h">
-                <h2 id="routing-order-h">{t("orderHeading")}</h2>
-                {error && <Notice tone="danger">{p.text(error, list.flatMap(accountIdentities))}</Notice>}
-                {accounts.phase === "loading" ? (
-                  <StatePane kind="loading" title={t("loadingOrder")} />
-                ) : accounts.data === undefined ? (
-                  <StatePane
-                    kind="failed"
-                    title={t("failed")}
-                    details={accounts.error}
-                    primary={{ label: tryAgainWord(), onClick: reloadAll }}
-                  />
-                ) : (
-                  <AccountOrder
-                    accounts={list}
-                    windows={windows}
-                    running={running}
-                    weighted={weighted}
-                    busy={saving > 0}
-                    quietAllFixes={editorOpen}
-                    change={change}
-                    onTurnOn={turnOn}
-                    onClearCooldown={clearCooldown}
-                  />
-                )}
-              </section>
-              <Fallbacks
-                chains={chains}
-                accounts={list}
-                models={models.data?.models}
-                running={running}
-                yaml={yaml || config.data?.format === "yaml"}
-                onYaml={() => setYaml(true)}
-                onOpenChange={setEditorOpen}
-                onRetry={reloadAll}
-              />
-            </div>
-            <aside class="routing-rules-pane" aria-labelledby="routing-rules-h">
-              <h2 id="routing-rules-h">{t("rulesHeading")}</h2>
-              {settings.phase === "loading" ? (
-                <StatePane kind="loading" title={t("loadingRules")} />
-              ) : settings.data === undefined ? (
+          <div class="routing-main">
+            <section class="routing-order" aria-labelledby="routing-order-h">
+              <h2 id="routing-order-h">{t("orderHeading")}</h2>
+              {error && <Notice tone="danger">{p.text(error, list.flatMap(accountIdentities))}</Notice>}
+              {accounts.phase === "loading" ? (
+                <StatePane kind="loading" title={t("loadingOrder")} />
+              ) : accounts.data === undefined ? (
                 <StatePane
                   kind="failed"
-                  title={t("failedRules")}
-                  details={settings.error}
+                  title={t("failed")}
+                  details={accounts.error}
                   primary={{ label: tryAgainWord(), onClick: reloadAll }}
                 />
               ) : (
-                <Rules settings={settings.data} reload={settings.reload} />
+                <AccountOrder
+                  accounts={list}
+                  windows={windows}
+                  running={running}
+                  weighted={weighted}
+                  busy={saving > 0}
+                  quietAllFixes={editorOpen}
+                  change={change}
+                  onTurnOn={turnOn}
+                  onClearCooldown={clearCooldown}
+                />
               )}
-            </aside>
+            </section>
+            <Fallbacks
+              chains={chains}
+              accounts={list}
+              models={models.data?.models}
+              running={running}
+              yaml={yaml || config.data?.format === "yaml"}
+              onYaml={() => setYaml(true)}
+              onOpenChange={setEditorOpen}
+              onRetry={reloadAll}
+            />
           </div>
         </div>
       )}

@@ -71,7 +71,7 @@ for (const [theme, appearance] of [
 
       const row = page.locator('[data-part="status"]').getByRole("link");
       await expect(row).toHaveAttribute("title", new RegExp(`· ${ADDRESS.replaceAll(".", "\\.")}$`));
-      await expect(row).toHaveAttribute("href", "#/settings/remote-access");
+      await expect(row).toHaveAttribute("href", "#/settings/network");
       await expect.soft(row).toBeInViewport({ ratio: 1 });
       if (dir) await page.screenshot({ path: join(dir, `status-row-${name}.png`), animations: "disabled" });
 

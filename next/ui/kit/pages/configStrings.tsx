@@ -1,57 +1,27 @@
 import { strings } from "../strings";
 
 export const configText = strings("config", {
-  title: "Config",
-  tip: "Network, logging, keys and pluxy's settings file",
-  settings: "Settings",
-  source: "Settings file",
+  title: "Config file",
+  tip: "pluxy's settings file",
   tryAgain: "Try again",
   cancel: "Cancel",
 
-  network: "Network",
-  logging: "Logging",
-  keys: "Keys",
-  access: "Other computers",
-  remote: "Let other computers manage pluxy",
-  remoteAbout:
-    "On: someone on another computer can open this panel and manage pluxy, with the management key. Off: only the computer pluxy runs on can. Takes effect at once.",
-  listen: "Address pluxy listens on",
-  listenAbout:
-    "Where pluxy waits for connections: an address and a port. 127.0.0.1:8317 lets only the computer pluxy runs on connect; 0.0.0.0:8317 lets any computer that can reach it connect. Takes effect the next time pluxy starts.",
-  listenPlaceholder: "0.0.0.0:8317",
-  listenWaits:
-    "Saved. pluxy answers at {now} until it starts again, and at {next} from then on. Stop it and start it again to use the new address.",
+  restartNow: "Restart pluxy now",
+  restarting: "Restarting…",
+  listenWaits: "Saved. Until pluxy restarts, it answers at {now}.",
+  tlsWaits: "Saved. Until pluxy restarts, it answers over {now}.",
+  jsonOnly:
+    "Your settings file is a CLIProxyAPI config.yaml, which has no place for this. pluxy keeps it in its own config.json.",
   listenNeedsRemote:
     "Other computers can open this address, but cannot sign in until Let other computers manage pluxy is on.",
   listenInvalid:
     "That is not an address and a port. Type them with a colon between, such as 0.0.0.0:8317 or 127.0.0.1:8317.",
-  proxy: "Outbound proxy",
-  proxyAbout: "Send pluxy's requests to providers through this proxy. Leave empty to connect directly.",
   proxySaved:
     "Saved with a password. It stays while the address stays as it is; a new address needs its own user name and password.",
   proxyNeedsLogin:
     "The saved password belongs to the old address. Type the new address with its user name and password, such as socks5://user:pass@host:1080. For a proxy with no password, empty the field and save first.",
   noAnswerRow: "pluxy did not answer, so this may or may not be saved. Press Enter to send it again.",
-  proxyPlaceholder: "socks5://user:pass@host:1080",
-  routing: "Account order, retries and cooldowns",
-  routingAbout: "These are set in Order & fallback.",
-  openRouting: "Open Order & fallback",
-  logToFile: "Write pluxy's log to a file",
-  logToFileAbout: "Needed to read pluxy's log on the Logs page.",
-  size: "Largest log size (MB)",
-  sizeAbout: "Older log files are deleted past this size. 0 means no limit.",
-  kept: "Failed requests to keep",
-  keptAbout: "How many failed requests keep their full log. 0 keeps all.",
-  usage: "Keep a record of requests",
-  usageAbout: "Home and Activity show requests and tokens from this record.",
-  requestLog: "Log every request",
-  requestLogAbout:
-    "Keeps a full log of every request, not only failed ones. Turn it on only while looking into a problem: the logs grow fast.",
-  requestLogNote:
-    "While it is on, the Failed requests tab on Logs lists none: open a request's log from its trace ID.",
-  clientKeys: "Keys for coding tools",
-  clientKeysAbout: "Made and removed in Tools.",
-  openTools: "Open Tools",
+  noAnswerList: "pluxy did not answer, so this may or may not be saved. Press Save to send it again.",
   fixFileFirst: "Fix the settings file first.",
   loadingSettings: "Loading settings…",
   settingsFailed: "Could not read pluxy's settings",
@@ -88,7 +58,7 @@ export const configText = strings("config", {
   leaveQuestion: "You have edits that are not saved. Leave and lose them?",
   leave: "Leave",
   stay: "Stay",
-  accountNotFound: "No entry matches this account. Look for it by its provider's name.",
+  accountNotFound: "No entry matches this account. Look for it by its AI service's name.",
   noNewline: "No line break at the end of the file",
 });
 

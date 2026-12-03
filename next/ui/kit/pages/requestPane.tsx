@@ -47,7 +47,7 @@ const t = strings("requests.pane", {
   trace: "Trace",
   attempts: "Attempts",
   notTried: "pluxy did not try:",
-  order: "Order & fallback",
+  order: "Order & fallbacks",
   openAccount: "Open {account}",
   openLog: "Open its log",
 });

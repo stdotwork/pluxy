@@ -508,7 +508,7 @@ export function Steps(props: {
               {rich(t("model"), {
                 placeholder: <span class="mono">{MODEL_PLACEHOLDER}</span>,
               })}{" "}
-              <a href="#/system">{t("models")}</a>
+              <a href="#/settings/models">{t("models")}</a>
             </p>
           )}
           {data.note && <p class="muted">{p.text(data.note)}</p>}

@@ -884,13 +884,7 @@
     }
   }
 
-  .sm-body .settings-groups > :is(.settings-search, .settings-none),
-  .sm-body[data-host-focus] .config-page > [data-part="tabs"] > [role="tablist"],
-  .sm-body[data-host-focus="keys"] .config-settings > .setting-group:not(#keys),
-  .sm-body[data-host-focus="logging"] .config-settings > .setting-group:not(#logging),
-  .sm-body[data-host-focus="network"] .config-settings > .setting-group:not(#network, #access),
-  .sm-body[data-host-focus="about"] .settings-column > section.setting-group:not(:first-of-type),
-  .sm-body[data-host-focus="diagnostics"] .settings-column > section.setting-group:first-of-type {
+  .sm-body .settings-groups > :is(.settings-search, .settings-none) {
     display: none;
   }
 
