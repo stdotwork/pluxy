@@ -748,3 +748,168 @@ func TestConfigTLSValidationAndReload(t *testing.T) {
 		t.Errorf("settings after PUT good tls: running %+v, after restart %+v", s.TLS, s.TLSAfterRestart)
 	}
 }
+
+func TestSettingsBaseHash(t *testing.T) {
+	type settingsReply struct {
+		management.Settings
+		Hash string `json:"hash"`
+	}
+	readSettings := func(t *testing.T, h http.Handler) settingsReply {
+		t.Helper()
+		rec := manageCall(t, h, http.MethodGet, "/settings", "")
+		var s settingsReply
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &s) != nil {
+			t.Fatalf("GET /settings = %d %s", rec.Code, rec.Body)
+		}
+		return s
+	}
+	activeRev := func(t *testing.T, h http.Handler) uint64 {
+		t.Helper()
+		rec := manageCall(t, h, http.MethodGet, "/status", "")
+		var st management.Status
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &st) != nil {
+			t.Fatalf("GET /status = %d %s", rec.Code, rec.Body)
+		}
+		return st.Active.Revision
+	}
+	diskHash := func(t *testing.T, path string) string {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fileHash(b)
+	}
+
+	const initial = `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`
+
+	t.Run("get returns file hash", func(t *testing.T) {
+		h, path := startManagementCore(t, initial)
+		s := readSettings(t, h)
+		if want := diskHash(t, path); s.Hash != want {
+			t.Fatalf("GET /settings hash = %q, want %q", s.Hash, want)
+		}
+	})
+
+	t.Run("patch with matching base_hash saves and returns new hash", func(t *testing.T) {
+		h, path := startManagementCore(t, initial)
+		before := readSettings(t, h)
+		body, _ := json.Marshal(map[string]any{
+			"base_hash":               before.Hash,
+			"management_allow_remote": true,
+		})
+		rec := manageCall(t, h, http.MethodPatch, "/settings", string(body))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH with matching base_hash = %d %s", rec.Code, rec.Body)
+		}
+		var reply settingsReply
+		if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+			t.Fatalf("decode PATCH reply: %v", err)
+		}
+		want := diskHash(t, path)
+		if !reply.ManagementAllowRemote || reply.Hash != want || reply.Hash == before.Hash {
+			t.Fatalf("PATCH reply = %+v, want allow_remote=true and hash %q (was %q)", reply, want, before.Hash)
+		}
+	})
+
+	t.Run("patch with stale base_hash conflicts without changing file or revision", func(t *testing.T) {
+		h, path := startManagementCore(t, initial)
+		stale := readSettings(t, h).Hash
+		if rec := manageCall(t, h, http.MethodPatch, "/settings", `{"management_allow_remote": true}`); rec.Code != http.StatusOK {
+			t.Fatalf("intervening PATCH = %d %s", rec.Code, rec.Body)
+		}
+		beforeBytes, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		revBefore := activeRev(t, h)
+
+		body, _ := json.Marshal(map[string]any{
+			"base_hash":            stale,
+			"token_count_estimate": false,
+		})
+		rec := manageCall(t, h, http.MethodPatch, "/settings", string(body))
+		if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" || !strings.Contains(rec.Body.String(), "the config file changed since these settings were read; read them again") {
+			t.Fatalf("stale PATCH = %d %s, want 409 conflict", rec.Code, rec.Body)
+		}
+		afterBytes, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(afterBytes, beforeBytes) {
+			t.Errorf("stale PATCH changed file:\n%s", afterBytes)
+		}
+		if revAfter := activeRev(t, h); revAfter != revBefore {
+			t.Errorf("active revision = %d, want %d", revAfter, revBefore)
+		}
+	})
+
+	t.Run("unapplied disk edit keeps snapshot hash and conflicts on patch", func(t *testing.T) {
+		for name, diskContent := range map[string]string{
+			"unapplied valid edit": `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","management_allow_remote":true}`,
+			"unparseable edit":     `{not json`,
+		} {
+			t.Run(name, func(t *testing.T) {
+				h, path := startManagementCore(t, initial)
+				snapHash := readSettings(t, h).Hash
+				revBefore := activeRev(t, h)
+
+				if err := os.WriteFile(path, []byte(diskContent), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if got := readSettings(t, h).Hash; got != snapHash {
+					t.Fatalf("GET /settings hash after disk edit = %q, want active snapshot hash %q", got, snapHash)
+				}
+
+				body, _ := json.Marshal(map[string]any{
+					"base_hash":            snapHash,
+					"token_count_estimate": false,
+				})
+				rec := manageCall(t, h, http.MethodPatch, "/settings", string(body))
+				if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
+					t.Fatalf("PATCH after disk edit = %d %s, want 409 conflict", rec.Code, rec.Body)
+				}
+				afterBytes, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(afterBytes) != diskContent {
+					t.Errorf("conflicting PATCH changed file:\n%s", afterBytes)
+				}
+				if revAfter := activeRev(t, h); revAfter != revBefore {
+					t.Errorf("active revision = %d, want %d", revAfter, revBefore)
+				}
+			})
+		}
+	})
+
+	t.Run("patch without base_hash behaves as before", func(t *testing.T) {
+		h, path := startManagementCore(t, initial)
+		rec := manageCall(t, h, http.MethodPatch, "/settings", `{"management_allow_remote": true}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH without base_hash = %d %s", rec.Code, rec.Body)
+		}
+		var reply settingsReply
+		if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+			t.Fatalf("decode PATCH reply: %v", err)
+		}
+		if want := diskHash(t, path); !reply.ManagementAllowRemote || reply.Hash != want {
+			t.Fatalf("PATCH reply = %+v, want allow_remote=true and hash %q", reply, want)
+		}
+	})
+
+	t.Run("non-string base_hash is 400", func(t *testing.T) {
+		h, _ := startManagementCore(t, initial)
+		for name, body := range map[string]string{
+			"number": `{"base_hash": 123}`,
+			"bool":   `{"base_hash": true}`,
+			"object": `{"base_hash": {}}`,
+			"array":  `{"base_hash": []}`,
+		} {
+			rec := manageCall(t, h, http.MethodPatch, "/settings", body)
+			if rec.Code != http.StatusBadRequest || errorCodeOf(t, rec) != "invalid_request" || strings.Contains(rec.Body.String(), "unknown field") {
+				t.Errorf("base_hash %s: %d %s, want 400 invalid_request type error", name, rec.Code, rec.Body)
+			}
+		}
+	})
+}
