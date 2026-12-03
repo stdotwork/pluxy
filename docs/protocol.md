@@ -1071,20 +1071,25 @@ whose pieces between `/`, `+`, `=`, `_` and `-` is 20 or more characters that mi
 case letters and digits; the token after `Bearer`, `Basic`, `Token` or `ApiKey` when it is not a
 plain word; the value of an `Authorization` header and of a cookie; a URL's user name and password;
 the value of a query or fragment parameter named like a key, token, secret, password, signature or
-code; and the value after a name such as `api_key`, `access_token`, `session_id`, `client_secret` or
-`password`, followed by `:` or `=`, or after "provided:" (`Incorrect API key provided: [redacted]`),
-when it looks like a key: a masked value, 8 or more digits and no letters, 8 or more characters
-mixing letters with digits or symbols, or 24 or more letters with no word break (one pair of
-brackets around the value aside). After `=` (but not after "provided"), any value of 8 or more
-characters goes, and a password's or secret's value always goes; a shorter value, or a plain word
-after `:` or "provided:", stays. A word spelled with percent or `\u` escapes is read with them
-decoded, up to three times, and goes whole when it holds a secret. In `raw`, a string under a key
-named like a secret goes on the same terms. Of a `message` or `provider_code` over 64 KiB, core
-keeps what comes before the last character that cannot be part of a token within the first 64 KiB,
-so a cut never leaves part of one; a `raw` over 64 KiB is dropped. The same rule runs on what core keeps or shows of a
-provider's words: an account's health and saved routing state, a saved sign-in refusal (also when
-core loads a file written before), the lines `GET /logs` serves, and the title and body of a
-`notify` [host call](#host-calls).
+session id, or ending in `code` (the value of a plain `code` or `error_code` stays when it does not
+look like a key); and the value after a name such as `api_key`, `access_token`, `session_id`,
+`client_secret` or `password`, followed by `:` or `=`, or after "provided:" (`Incorrect API key
+provided: [redacted]`), when it looks like a key: a masked value, 8 or more digits and no letters, 8
+or more characters mixing letters with digits or symbols, or 24 or more letters with no word break
+(brackets around the value aside, with a space, `-` or `_` counting as a word break). After `=` (but
+not after "provided"), any value of 8 or more characters goes, and a password's or secret's value
+always goes; a shorter value, or a plain word after `:` or "provided:", stays. A value, and each run
+of text without whitespace, spelled with percent or `\u` escapes is judged with them decoded, up to
+three times; a run that holds a secret is replaced by its decoded and scrubbed form, or by
+`[redacted]` when that form is not valid UTF-8, holds a control character or still holds escapes, or
+when the secret shows only once quotes, commas and parentheses are taken out. In `raw`, a string
+under a key named like a secret goes on the same terms. Of a `message` or `provider_code` over 64
+KiB, core keeps what comes before the last whitespace within the first 64 KiB, so no word is cut;
+without whitespace there, it keeps up to and including the last character that cannot be part of a
+token, and keeps only `[redacted]` when there is none; a `raw` over 64 KiB is dropped. The same rule
+runs on what core keeps or shows of a provider's words: an account's health and saved routing state,
+a saved sign-in refusal (also when core loads a file written before), the lines `GET /logs` serves,
+and the title and body of a `notify` [host call](#host-calls).
 
 The account's secrets for this rule are the credential's `api_key`, `access_token` and
 `refresh_token`, the value of each header named like a secret, the proxy's user name and

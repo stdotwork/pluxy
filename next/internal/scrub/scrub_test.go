@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -265,5 +266,62 @@ func TestErrorCutsLongPlainTextWithoutHidingIt(t *testing.T) {
 	got := Error(&llm.Error{Message: strings.Repeat("<", 3*maxText)})
 	if !strings.HasPrefix(got.Message, "<<<") || len(got.Message) > maxText {
 		t.Fatalf("message = %.20q… (%d bytes), want the start kept", got.Message, len(got.Message))
+	}
+}
+
+func TestTextOnSecretNamesEndingInCodeAndOnPlainPhrases(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"?passcode=123456", "?passcode=[redacted]"},
+		{"?passcode=hunter2", "?passcode=[redacted]"},
+		{"?authcode=123456", "?authcode=[redacted]"},
+		{"?auth_code=123456", "?auth_code=[redacted]"},
+		{"?x-auth-code=123456", "?x-auth-code=[redacted]"},
+		{"?secretcode=hunter2", "?secretcode=[redacted]"},
+		{"https://x.test/cb#passcode=123456", "https://x.test/cb#passcode=[redacted]"},
+		{"?error_code=invalid_api_key", "?error_code=invalid_api_key"},
+		{"https://x.test/cb?code=access%20denied&state=xyz", "https://x.test/cb?code=access%20denied&state=xyz"},
+		{"https://x.test/cb?error_code=access%20denied", "https://x.test/cb?error_code=access%20denied"},
+		{"token: access%20denied", "token: access%20denied"},
+		{"Incorrect API key provided: [try again later]", "Incorrect API key provided: [try again later]"},
+		{"token: [try again later]", "token: [try again later]"},
+		{"token: [[expired]]", "token: [[expired]]"},
+		{"?session=active", "?session=active"},
+		{"?token=Ab3Cd5Ef7Gh9;Ij1Kl2Mn4Op6Qr8St", "?token=[redacted]"},
+		{"?key=sk-abcdefgh; retry later", "?key=[redacted]; retry later"},
+		{"?key=Ab3Cd5Ef7Gh9;code=invalid_api_key;token=Ab3Cd5Ef", "?key=[redacted];code=invalid_api_key;token=[redacted]"},
+		{"failed Bearer http://user:Sup3rSecret@example.com/v1 refused", "failed Bearer http://[redacted]@example.com/v1 refused"},
+		{"the access token http://user:Sup3rSecret@example.com/v1 is closed", "the access token http://[redacted]@example.com/v1 is closed"},
+		{"api_key=http://user:Sup3rSecret@example.com/v1 failed", "api_key=http://[redacted]@example.com/v1 failed"},
+		{"bad %73%6B-pr,%6F%6A-Ab3dEf6hIj9k", "bad [redacted]"},
+		{`bad sk-p"%72oj-Ab3dEf6hIj9k`, "bad [redacted]"},
+	} {
+		got := Text(c.in)
+		if got != c.want {
+			t.Errorf("Text(%q)\n got  %q\n want %q", c.in, got, c.want)
+		}
+		if again := Text(got); again != got {
+			t.Errorf("Text is not stable on %q: %q", got, again)
+		}
+	}
+}
+
+func TestErrorKeepsTheCharacterAtTheCut(t *testing.T) {
+	for _, c := range []struct{ fill, head, gone string }{
+		{" ", "http://user:Sup3rSecret@", "Sup3rSecret"},
+		{"<", "http://user:Sup3rSecret@", "Sup3rSecret"},
+		{" ", "Bearer " + strings.Repeat("a", 20) + "!", strings.Repeat("a", 20)},
+		{"<", ",api_key=" + strings.Repeat("a", 20) + "!", strings.Repeat("a", 20)},
+	} {
+		msg := strings.Repeat(c.fill, maxText-len(c.head)) + c.head + strings.Repeat("b", 64)
+		got := Error(&llm.Error{Message: msg, ProviderCode: msg})
+		for _, s := range []string{got.Message, got.ProviderCode} {
+			if strings.Contains(s, c.gone) || len(s) > maxText {
+				t.Errorf("cut after %q kept %q (%d bytes)", c.head, s[max(0, len(s)-80):], len(s))
+			}
+		}
+	}
+	msg := strings.Repeat("é", maxText/2) + "x"
+	if got := Error(&llm.Error{Message: msg}).Message; !utf8.ValidString(got) || len(got) > maxText+1 {
+		t.Errorf("cut inside a character: valid %v, %d bytes", utf8.ValidString(got), len(got))
 	}
 }
