@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/format/internal/media"
 	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -230,6 +232,7 @@ type streamChoice struct {
 		Refusal     json.RawMessage `json:"refusal"`
 		Annotations json.RawMessage `json:"annotations"`
 		Audio       json.RawMessage `json:"audio"`
+		Images      json.RawMessage `json:"images"`
 		ToolCalls   []struct {
 			Index    *int   `json:"index"`
 			ID       string `json:"id"`
@@ -681,6 +684,14 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 				}
 			}
 		}
+		if imgs := decodeChatImages(ch.Delta.Images, "choices[0].delta.images", &d.mediaBytes, &d.losses); len(imgs) > 0 {
+			d.flushThink(&out)
+			d.closeItem(&d.reasoning, &out)
+			d.closeItem(&d.text, &out)
+			for _, img := range imgs {
+				out = append(out, llm.Event{Type: llm.EventMedia, Media: img})
+			}
+		}
 		if len(ch.Delta.ToolCalls) > 0 {
 			d.flushThink(&out)
 		}
@@ -963,6 +974,24 @@ func (d *StreamDecoder) decodeOtherChoice(ch streamChoice, out *[]llm.Event) {
 			})
 		}
 	}
+	if imgs := decodeChatImages(ch.Delta.Images, fmt.Sprintf("choices[%d].delta.images", ch.Index), &d.mediaBytes, &d.losses); len(imgs) > 0 {
+		for _, p := range oc.think.flush() {
+			kind := llm.CandidateTextDelta
+			if p.reasoning {
+				kind = llm.CandidateReasoningDelta
+			}
+			*out = append(*out, llm.Event{
+				Type:      llm.EventCandidate,
+				Candidate: &llm.CandidateEvent{Index: ch.Index, Kind: kind, Delta: p.text},
+			})
+		}
+		for _, img := range imgs {
+			*out = append(*out, llm.Event{
+				Type:      llm.EventCandidate,
+				Candidate: &llm.CandidateEvent{Index: ch.Index, Kind: llm.CandidateMedia, Media: img},
+			})
+		}
+	}
 	if len(ch.Delta.ToolCalls) > 0 {
 		for _, p := range oc.think.flush() {
 			kind := llm.CandidateTextDelta
@@ -1103,6 +1132,7 @@ type completionChoice struct {
 		Refusal     json.RawMessage `json:"refusal"`
 		Annotations json.RawMessage `json:"annotations"`
 		Audio       json.RawMessage `json:"audio"`
+		Images      json.RawMessage `json:"images"`
 		ToolCalls   []struct {
 			chatToolCall
 			ExtraContent json.RawMessage `json:"extra_content"`
@@ -1141,6 +1171,59 @@ func decodeChatAudio(raw json.RawMessage, defaultMT string, sniff bool, path str
 		mt = llm.SniffAudioMediaType(a.Data, defaultMT)
 	}
 	return &llm.OutputMedia{Kind: llm.MediaAudio, MediaType: mt, Data: a.Data}
+}
+
+func decodeChatImages(raw json.RawMessage, path string, mediaBytes *int, losses *[]llm.Loss) []*llm.OutputMedia {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil {
+		*losses = llm.AddLoss(*losses, llm.Loss{Kind: llm.LossDropped, Path: path, Detail: "malformed images array"})
+		return nil
+	}
+	var out []*llm.OutputMedia
+	for _, itemRaw := range items {
+		var item struct {
+			Type     string `json:"type"`
+			ImageURL *struct {
+				URL string `json:"url"`
+			} `json:"image_url"`
+		}
+		if json.Unmarshal(itemRaw, &item) != nil {
+			*losses = llm.AddLoss(*losses, llm.Loss{Kind: llm.LossDropped, Path: path, Detail: "malformed image item"})
+			continue
+		}
+		if item.Type != "" && item.Type != "image_url" {
+			*losses = llm.AddLoss(*losses, llm.Loss{Kind: llm.LossDropped, Path: path, Detail: "unsupported image item type"})
+			continue
+		}
+		if item.ImageURL == nil || strings.TrimSpace(item.ImageURL.URL) == "" {
+			*losses = llm.AddLoss(*losses, llm.Loss{Kind: llm.LossDropped, Path: path, Detail: "image item missing image_url.url"})
+			continue
+		}
+		rawMT, data, ok := media.DataURL(strings.TrimSpace(item.ImageURL.URL))
+		if !ok {
+			*losses = llm.AddLoss(*losses, llm.Loss{Kind: llm.LossDropped, Path: path, Detail: "image_url.url is not a base64 data URL"})
+			continue
+		}
+		mt := strings.TrimSpace(rawMT)
+		if base, ok := llm.MediaBaseType(mt); ok {
+			mt = base
+		}
+		m := &llm.OutputMedia{Kind: llm.MediaImage, MediaType: mt, Data: data}
+		if err := llm.ValidOutputMedia(m); err != nil {
+			*losses = llm.AddLoss(*losses, llm.Loss{Kind: llm.LossDropped, Path: path, Detail: err.Error()})
+			continue
+		}
+		if *mediaBytes+len(m.Data) > llm.MaxOutputMediaReplyBytes {
+			*losses = llm.AddLoss(*losses, llm.Loss{Kind: llm.LossDropped, Path: path, Detail: "output media exceeds per-reply size limit"})
+			continue
+		}
+		*mediaBytes += len(m.Data)
+		out = append(out, m)
+	}
+	return out
 }
 
 func extraContent(raw json.RawMessage) json.RawMessage {
@@ -1287,6 +1370,9 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 				}
 			}
 		}
+		for _, img := range decodeChatImages(m.Images, "choices[0].message.images", &mediaBytes, &losses) {
+			out = append(out, llm.Event{Type: llm.EventMedia, Media: img})
+		}
 		for i, tc := range m.ToolCalls {
 			if tc.Function.Name == "" {
 				losses = llm.AddLoss(losses, llm.Loss{Kind: llm.LossDropped,
@@ -1355,6 +1441,9 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 				if media := decodeChatAudio(m.Audio, "audio/wav", true, path, &mediaBytes, &losses); media != nil {
 					out = append(out, llm.Event{Type: llm.EventCandidate, Candidate: &llm.CandidateEvent{Index: ch.Index, Kind: llm.CandidateMedia, Media: media}})
 				}
+			}
+			for _, img := range decodeChatImages(m.Images, fmt.Sprintf("choices[%d].message.images", ch.Index), &mediaBytes, &losses) {
+				out = append(out, llm.Event{Type: llm.EventCandidate, Candidate: &llm.CandidateEvent{Index: ch.Index, Kind: llm.CandidateMedia, Media: img}})
 			}
 			for i, tc := range m.ToolCalls {
 				if tc.Function.Name == "" {
