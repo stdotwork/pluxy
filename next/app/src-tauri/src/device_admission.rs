@@ -39,10 +39,48 @@ pub struct StateDecl {
     pub readable_versions: Vec<i64>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Trust {
+    Verified,
+    Bundled,
+    Unverified,
+}
+
+fn verified() -> Trust {
+    Trust::Verified
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Basis {
+    Verified(Signed),
+    Bundled,
+    Unverified,
+}
+
+impl Basis {
+    pub fn trust(&self) -> Trust {
+        match self {
+            Basis::Verified(_) => Trust::Verified,
+            Basis::Bundled => Trust::Bundled,
+            Basis::Unverified => Trust::Unverified,
+        }
+    }
+
+    pub fn signed(&self) -> Option<&Signed> {
+        match self {
+            Basis::Verified(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Admission {
     pub sha256: String,
     pub installed_at: u64,
+    #[serde(default = "verified")]
+    pub trust: Trust,
     pub source: String,
     pub publisher: String,
     pub key_id: String,
@@ -53,24 +91,39 @@ pub struct Admission {
 
 impl Admission {
     pub(super) fn of(a: &Admitted) -> Admission {
+        let s = a.basis.signed();
         Admission {
             sha256: a.sha256.clone(),
             installed_at: a.installed_at,
-            source: a.signed.source.clone(),
-            publisher: a.signed.publisher.clone(),
-            key_id: a.signed.key_id.clone(),
+            trust: a.basis.trust(),
+            source: s.map_or_else(|| a.origin(), |s| s.source.clone()),
+            publisher: s.map(|s| s.publisher.clone()).unwrap_or_default(),
+            key_id: s.map(|s| s.key_id.clone()).unwrap_or_default(),
             public_key: a.public_key().into(),
             host_contract: a.host_contract,
             confirmed_at: super::now(),
         }
     }
 
+    fn fits(&self, basis: &Basis) -> bool {
+        let live = basis.trust();
+        (self.trust != Trust::Bundled || live == Trust::Bundled)
+            && (self.trust != Trust::Verified || live == Trust::Verified)
+            && self.public_key == basis.signed().map_or("", |s| s.public_key.as_str())
+    }
+
     fn names(&self, r: &Release) -> bool {
         self.sha256 == r.sha256
             && self.installed_at == r.installed_at
-            && r.signed.as_ref().is_some_and(|s| {
-                s.source == self.source && s.publisher == self.publisher && s.key_id == self.key_id
-            })
+            && match (self.trust, &r.signed) {
+                (Trust::Verified, Some(s)) => {
+                    s.source == self.source
+                        && s.publisher == self.publisher
+                        && s.key_id == self.key_id
+                }
+                (Trust::Verified, None) => false,
+                _ => true,
+            }
     }
 }
 
@@ -138,6 +191,12 @@ impl Package {
                 .as_ref()
                 .is_some_and(|a| a.names(&self.active))
     }
+
+    pub fn authorized_by(&self, basis: &Basis) -> bool {
+        self.authorized()
+            && (self.active.tier != "native"
+                || self.admission.as_ref().is_some_and(|a| a.fits(basis)))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,7 +207,7 @@ pub struct Admitted {
     pub(super) size: u64,
     pub(super) installed_at: u64,
     pub(super) source: Source,
-    pub(super) signed: Signed,
+    pub(super) basis: Basis,
     pub(super) dir: PathBuf,
     pub(super) program: PathBuf,
     pub(super) program_sha256: String,
@@ -190,11 +249,20 @@ impl Admitted {
     pub fn source(&self) -> &Source {
         &self.source
     }
-    pub fn signed(&self) -> &Signed {
-        &self.signed
+    pub fn signed(&self) -> Option<&Signed> {
+        self.basis.signed()
+    }
+    pub fn trust(&self) -> Trust {
+        self.basis.trust()
     }
     pub fn public_key(&self) -> &str {
-        &self.signed.public_key
+        self.basis.signed().map_or("", |s| s.public_key.as_str())
+    }
+    pub(super) fn origin(&self) -> String {
+        self.source
+            .index
+            .clone()
+            .unwrap_or_else(|| self.source.name.clone())
     }
     pub fn dir(&self) -> &Path {
         &self.dir
@@ -227,12 +295,19 @@ impl Admitted {
     pub fn package(&self) -> crate::confirmation::Package {
         crate::confirmation::Package {
             id: self.id.clone(),
-            source: format!("registry {} ({})", self.source.name, self.signed.source),
+            source: match (&self.basis, self.source.kind.as_str()) {
+                (Basis::Verified(s), _) => format!("registry {} ({})", self.source.name, s.source),
+                (_, "local") => format!("local file {}", self.source.name),
+                _ => format!("registry {} ({})", self.source.name, self.origin()),
+            },
             digest: self.sha256.clone(),
-            signer: format!(
-                "{} key {} ({})",
-                self.signed.publisher, self.signed.key_id, self.signed.public_key
-            ),
+            signer: match &self.basis {
+                Basis::Verified(s) => {
+                    format!("{} key {} ({})", s.publisher, s.key_id, s.public_key)
+                }
+                Basis::Bundled => "none: it comes with this copy of pluxy".into(),
+                Basis::Unverified => "none: unverified".into(),
+            },
             contract: format!(
                 "app host {}; app {}; state {}, reads {:?}{}",
                 self.host_contract,
@@ -306,11 +381,22 @@ impl Admitted {
     fn headline(&self, first: String) -> String {
         use crate::confirmation::one_line;
         let mut s = first;
-        s.push_str(&format!(
-            "\n\nIt runs as you on this computer, with full access to your user account. It is verified: signed by {} and installed from {}.",
-            one_line(&self.signed.publisher),
-            one_line(&self.source.name)
-        ));
+        s.push_str(&match &self.basis {
+            Basis::Verified(signed) => format!(
+                "\n\nIt runs as you on this computer, with full access to your user account. It is verified: signed by {} and installed from {}.",
+                one_line(&signed.publisher),
+                one_line(&self.source.name)
+            ),
+            Basis::Bundled => "\n\nIt runs as you on this computer, with full access to your user account. It comes with this copy of pluxy.".into(),
+            Basis::Unverified => format!(
+                "\n\nIt is unverified: no one pluxy trusts has checked it. It runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in. It was installed from {}.",
+                if self.source.kind == "local" {
+                    format!("the file {}", one_line(&self.source.name))
+                } else {
+                    format!("the {} list", one_line(&self.source.name))
+                }
+            ),
+        });
         if !self.imports.is_empty() {
             let uses: Vec<String> = self.imports.iter().map(|i| one_line(&i.package)).collect();
             s.push_str(&format!(
@@ -442,7 +528,7 @@ pub(super) fn native_release(
     r: &mut Release,
     app: &App,
     staged: &Path,
-    signed: Signed,
+    signed: Option<Signed>,
     platform: &str,
     executables: &BTreeSet<String>,
 ) -> Result<(), String> {
@@ -484,7 +570,7 @@ pub(super) fn native_release(
         ));
     }
     r.tier = "native".into();
-    r.signed = Some(signed);
+    r.signed = signed;
     r.program = Some(program.clone());
     r.operations = app
         .operations
@@ -552,7 +638,7 @@ impl Catalog {
         if r.tier != "native" {
             return Err(format!("{id} is not a native tool"));
         }
-        let s = p.curated_signature_for(id, r, roots, platform)?;
+        let basis = self.basis_for(id, p, r, roots, platform);
         if !r.host_versions.contains(&HOST_CONTRACT) {
             return Err(format!(
                 "{id} {} needs app host contract {:?}; this app speaks host contract {HOST_CONTRACT}",
@@ -582,7 +668,7 @@ impl Catalog {
             size: r.size,
             installed_at: r.installed_at,
             source: p.source.clone(),
-            signed: s.clone(),
+            basis,
             program: dir.join(program),
             program_sha256,
             dir,
@@ -608,7 +694,9 @@ impl Catalog {
         if self.safe_mode {
             return Err("the app runs in safe mode: no native tool is enabled".into());
         }
-        if self.packages.get(id).is_some_and(|p| p.enabled) {
+        if self.packages.get(id).is_some_and(|p| p.enabled)
+            && self.admitted_record(id, roots).is_ok()
+        {
             return Err(format!("{id} is enabled already"));
         }
         let (a, tree) = self.native_record(id, roots)?;
@@ -676,7 +764,16 @@ impl Catalog {
                 )
             })?;
         let (a, tree) = self.native_record(id, roots)?;
-        if admission.public_key != a.public_key() || admission.host_contract != a.host_contract {
+        if admission.trust == Trust::Bundled && a.trust() != Trust::Bundled {
+            return Err(format!(
+                "{id} {} no longer comes with this copy of pluxy; turn it on again",
+                a.version
+            ));
+        }
+        if admission.trust == Trust::Verified && a.trust() != Trust::Verified {
+            p.curated_signature(id, roots)?;
+        }
+        if !admission.fits(&a.basis) || admission.host_contract != a.host_contract {
             return Err(format!(
                 "{id}'s signing key or host contract changed since it was confirmed; enable it again"
             ));
@@ -896,12 +993,17 @@ impl Catalog {
             return Err(format!("{id} does not run in WSL"));
         }
         let (a, _) = self.admitted_record(id, roots)?;
+        let signed = a.basis.signed().cloned().ok_or_else(|| {
+            format!(
+                "{id} is not verified: its Linux build for WSL installs only for a verified add-on"
+            )
+        })?;
         Ok(LinuxTarget {
             id: id.into(),
             platform: platform.into(),
             source: p.source.clone(),
             active: p.active.clone(),
-            signed: a.signed,
+            signed,
         })
     }
 
@@ -963,8 +1065,10 @@ impl Catalog {
             .ok_or_else(|| {
                 format!("{id}'s Linux build for {platform} is not installed: install it for WSL")
             })?;
+        p.curated_signature_for(id, r, roots, platform)?;
         let (a, tree) = self.release_record_for(id, p, r, roots, platform)?;
-        if !same_signer(&a.signed, &active.signed) {
+        let signers = a.basis.signed().zip(active.basis.signed());
+        if !signers.is_some_and(|(a, b)| same_signer(a, b)) {
             return Err(format!(
                 "{id}'s Linux build for {platform} is not signed by the signer of its active release: install it for WSL again"
             ));

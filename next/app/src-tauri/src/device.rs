@@ -3,8 +3,9 @@ use crate::artifact::hex;
 pub use admission::main_window;
 pub use admission::{
     admitted_linux_unlocked, admitted_unlocked, native_candidate_unlocked, stage_linux, Admission,
-    Admitted, LinuxCandidate, LinuxTarget, OperationDecl, Roots, Signed, StateDecl,
+    Admitted, Basis, LinuxCandidate, LinuxTarget, OperationDecl, Roots, Signed, StateDecl, Trust,
 };
+pub use bundled::{Bundled, BUNDLED};
 pub use imports::{Consent, ConsentTarget, ExportDecl, Grant, ImportDecl, Refused, LAUNCH_FIELDS};
 pub use jobs::{ConsumeDecl, JobGrant, ProduceDecl, Registration};
 use serde::{Deserialize, Serialize};
@@ -42,7 +43,12 @@ pub struct Source {
 impl Source {
     fn same(&self, other: &Source) -> bool {
         self.kind == other.kind
-            && (self.kind == "local" || (self.name == other.name && self.index == other.index))
+            && (self.kind == "local"
+                || match (&self.index, &other.index) {
+                    (Some(a), Some(b)) => a == b,
+                    (None, None) => self.name == other.name,
+                    _ => false,
+                })
     }
 }
 
@@ -136,6 +142,7 @@ struct Saved {
 pub struct Dirs {
     pub root: PathBuf,
     pub registries: PathBuf,
+    pub bundled: Option<Bundled>,
 }
 
 impl Dirs {
@@ -204,7 +211,7 @@ pub struct SignerView {
 pub struct PackageView {
     pub id: String,
     pub enabled: bool,
-    pub trust: &'static str,
+    pub trust: Trust,
     pub tier: String,
     pub authorized: bool,
     pub imports_allowed: bool,
@@ -590,26 +597,49 @@ impl Catalog {
             packages: self
                 .packages
                 .iter()
-                .map(|(id, p)| PackageView {
-                    id: id.clone(),
-                    enabled: p.enabled,
-                    trust: if p.curated_signature(id, roots).is_ok() {
-                        "curated"
-                    } else {
-                        "unverified"
-                    },
-                    tier: p.active.tier.clone(),
-                    authorized: p.authorized(),
-                    imports_allowed: self.imports_allowed(id, roots),
-                    source: p.source.clone(),
-                    active: release_view(id, &p.active, roots, approved),
-                    last_good: p
-                        .last_good
-                        .as_ref()
-                        .map(|r| release_view(id, r, roots, approved)),
+                .map(|(id, p)| {
+                    let basis = self.basis_for(id, p, &p.active, roots, &platform());
+                    PackageView {
+                        id: id.clone(),
+                        enabled: p.enabled,
+                        trust: basis.trust(),
+                        tier: p.active.tier.clone(),
+                        authorized: p.authorized_by(&basis),
+                        imports_allowed: self.imports_allowed(id, roots),
+                        source: p.source.clone(),
+                        active: release_view(id, &p.active, roots, approved),
+                        last_good: p
+                            .last_good
+                            .as_ref()
+                            .map(|r| release_view(id, r, roots, approved)),
+                    }
                 })
                 .collect(),
         }
+    }
+
+    pub(super) fn basis_for(
+        &self,
+        id: &str,
+        p: &Package,
+        r: &Release,
+        roots: &dyn Roots,
+        platform: &str,
+    ) -> Basis {
+        if let Ok(s) = p.curated_signature_for(id, r, roots, platform) {
+            Basis::Verified(s.clone())
+        } else if self.bundled_lists(id, r, platform) {
+            Basis::Bundled
+        } else {
+            Basis::Unverified
+        }
+    }
+
+    fn bundled_lists(&self, id: &str, r: &Release, platform: &str) -> bool {
+        self.dirs
+            .bundled
+            .as_ref()
+            .is_some_and(|b| b.lists(id, &r.version, platform, &r.sha256))
     }
 
     pub fn facts(&self, id: &str, roots: &dyn Roots) -> Option<crate::access::Facts> {
@@ -1400,6 +1430,9 @@ fn validate(m: &Manifest) -> Result<Option<App>, String> {
 }
 
 fn held(id: &str, p: &Package, roots: &dyn Roots) -> Option<String> {
+    if p.active.tier == "native" && p.active.signed.is_none() {
+        return None;
+    }
     reserved(id, roots)?;
     p.curated_signature(id, roots).is_err().then(|| {
         format!(
@@ -1582,6 +1615,7 @@ fn stage_signed(
     let app = validate(&m)?;
     match &signing {
         Some(s) => s.verified.check_manifest(&bytes)?,
+        None if app.as_ref().is_some_and(|a| a.tier == "native") => {}
         None => {
             if let Some(why) = reserved(&m.id, roots) {
                 return Err(why);
@@ -1602,12 +1636,6 @@ fn stage_signed(
             m.id, m.version
         )
     })?;
-    if app.tier == "native" && signing.is_none() {
-        return Err(format!(
-            "{} {} is a native tool; native tools are admitted only from a curated source with a first-party signature",
-            m.id, m.version
-        ));
-    }
     if !app.host_versions.contains(&HOST_CONTRACT) {
         return Err(format!(
             "{} {} needs app host contract {:?}; this app speaks host contract {HOST_CONTRACT}",
@@ -1641,8 +1669,15 @@ fn stage_signed(
     r.imports = imports::import_decls(&m.id, &app)?;
     (r.produces, r.consumes) = jobs::decls(&m.id, &app)?;
     match signing {
-        Some(s) if app.tier == "native" => {
-            admission::native_release(r, &app, &staged, s.signed, platform, &executables)?;
+        s if app.tier == "native" => {
+            admission::native_release(
+                r,
+                &app,
+                &staged,
+                s.map(|s| s.signed),
+                platform,
+                &executables,
+            )?;
         }
         Some(s) => r.signed = Some(s.signed),
         None => {}
@@ -1691,6 +1726,17 @@ struct RegistriesFile {
 }
 
 pub fn registries(dirs: &Dirs) -> Result<Vec<Registry>, String> {
+    let bundled = dirs.bundled.as_ref().and_then(Bundled::registry);
+    let mut out: Vec<Registry> = bundled.iter().cloned().collect();
+    out.extend(configured(dirs)?.into_iter().filter(|r| {
+        bundled
+            .as_ref()
+            .is_none_or(|b| r.name != b.name && r.url != b.url)
+    }));
+    Ok(out)
+}
+
+fn configured(dirs: &Dirs) -> Result<Vec<Registry>, String> {
     let b = match fs::read(&dirs.registries) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
@@ -1768,6 +1814,9 @@ fn unvouched(
     )
     .map_err(bad)?;
     let d = verified.descriptor();
+    if d.tier == Tier::Native {
+        return Ok(None);
+    }
     if d.id != id || d.version != version || d.tier != Tier::Web {
         return Err(bad(
             "the signed descriptor names another package, version or tier".into(),
@@ -1979,6 +2028,7 @@ fn ranked<'a>(releases: &'a [IndexRelease], platform: &str) -> Vec<&'a IndexRele
 pub struct Offer {
     pub id: String,
     pub versions: Vec<String>,
+    pub trust: Trust,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
 }
@@ -2004,23 +2054,35 @@ pub fn offers(dirs: &Dirs, roots: &dyn Roots) -> Result<Vec<RegistryView>, Strin
                     .filter(|(id, _)| valid_id(id))
                     .map(|(id, p)| {
                         let releases = ranked(&p.releases, &platform);
-                        let refused = releases.first().and_then(|x| {
+                        let checked = releases.first().map(|x| {
                             let a = &x.artifacts[&platform];
-                            to_verify(roots, &r, &id, &x.version, a)
-                                .and_then(|l| match l {
+                            let verified =
+                                to_verify(roots, &r, &id, &x.version, a).and_then(|l| match l {
                                     Some(l) => admission::check_listed(
                                         roots,
                                         &r.url,
                                         &l,
                                         &platform,
                                         (&id, &x.version),
-                                    ),
-                                    None => Ok(()),
-                                })
-                                .err()
+                                    )
+                                    .map(|()| true),
+                                    None => Ok(false),
+                                });
+                            let bundled = dirs
+                                .bundled
+                                .as_ref()
+                                .is_some_and(|b| b.lists(&id, &x.version, &platform, &a.sha256));
+                            match verified {
+                                Ok(true) => (Trust::Verified, None),
+                                Ok(false) if bundled => (Trust::Bundled, None),
+                                Ok(false) => (Trust::Unverified, None),
+                                Err(e) => (Trust::Unverified, Some(e)),
+                            }
                         });
+                        let (trust, refused) = checked.unwrap_or((Trust::Unverified, None));
                         Offer {
                             refused,
+                            trust,
                             versions: releases.iter().map(|x| x.version.clone()).collect(),
                             id,
                         }
@@ -2082,14 +2144,11 @@ fn to_verify<'a>(
     a: &'a Artifact,
 ) -> Result<Option<admission::Listed<'a>>, String> {
     let l = listed(id, version, a)?;
-    if l.is_some() && roots.curated(&r.url) {
-        return Ok(l);
-    }
-    let Some(why) = reserved(id, roots) else {
-        return Ok(None);
-    };
     if !roots.curated(&r.url) {
-        return Err(why);
+        return Ok(None);
+    }
+    if l.is_some() || reserved(id, roots).is_none() {
+        return Ok(l);
     }
     l.map(Some).ok_or_else(|| {
         format!(
@@ -2110,12 +2169,6 @@ pub fn stage_from_registry(
         .into_iter()
         .find(|r| r.name == name)
         .ok_or_else(|| format!("no registry {name} in {}", dirs.registries.display()))?;
-    let curated = roots.curated(&r.url);
-    if !curated {
-        if let Some(why) = reserved(id, roots) {
-            return Err(why);
-        }
-    }
     let (index, base) = read_index(&r)?;
     let platform = platform();
     let p = index
@@ -2170,6 +2223,13 @@ pub fn stage_from_registry(
         &platform,
     )?;
     if unvouched_signature.is_some() {
+        if c.release.tier != "web" {
+            let _ = remove_tree(&c.staged);
+            return Err(format!(
+                "{id} {}: registry {name} signs it as a web package, but it is a native tool",
+                release.version
+            ));
+        }
         c.release.signed = unvouched_signature;
     }
     Ok(c)
@@ -2177,6 +2237,8 @@ pub fn stage_from_registry(
 
 #[path = "device_admission.rs"]
 mod admission;
+#[path = "device_bundled.rs"]
+mod bundled;
 #[path = "device_imports.rs"]
 mod imports;
 pub use imports::{asks_each_call, effect_label, may_remember};

@@ -7,7 +7,7 @@ import { type AgentPage, items, LAUNCHER } from "./addonItems";
 import { claudeCodePage } from "./claudeCode";
 import { claudeDesktopPage } from "./claudeDesktop";
 import { codexPage } from "./codex";
-import type { DeviceCatalog, DeviceRegistry } from "./device";
+import type { DeviceCatalog, DeviceRegistry, DeviceTrust } from "./device";
 import { grokPage } from "./grok";
 import { hermesPage } from "./hermes";
 import type { Connection } from "./host";
@@ -60,8 +60,8 @@ export interface AddonView {
 
 export type RowAction =
   | { kind: "link"; page: string; label: "Open" | "Set up" }
-  | { kind: "turn-on"; pkg: string; page: string }
-  | { kind: "install"; pkg: string; page: string; registry: string; version?: string }
+  | { kind: "turn-on"; pkg: string; page: string; trust?: DeviceTrust }
+  | { kind: "install"; pkg: string; page: string; registry: string; version?: string; trust?: DeviceTrust }
   | { kind: "checking" }
   | { kind: "none" };
 
@@ -90,7 +90,8 @@ export function rowAction(
   if (!view.catalog) return { kind: "checking" };
   const [item] = items([agent.package], view.catalog, view.offers);
   if (item?.state === "enabled") return link;
-  if (item?.state === "installed") return { kind: "turn-on", pkg: agent.package, page };
+  if (item?.state === "installed")
+    return { kind: "turn-on", pkg: agent.package, page, ...(item.trust ? { trust: item.trust } : {}) };
   if (item?.state === "offered")
     return {
       kind: "install",
@@ -98,6 +99,7 @@ export function rowAction(
       page,
       registry: item.registry ?? "",
       version: item.version,
+      ...(item.trust ? { trust: item.trust } : {}),
     };
   return view.offers ? { kind: "none" } : { kind: "checking" };
 }
@@ -133,6 +135,7 @@ export function toolAction(
           tool: client.id,
           pkg: action.pkg,
           step: "enable",
+          trust: action.trust,
           changed,
           opens: opens(action.page),
         });
@@ -143,6 +146,7 @@ export function toolAction(
           step: "install",
           registry: action.registry,
           version: action.version,
+          trust: action.trust,
           changed,
           opens: opens(action.page),
         });

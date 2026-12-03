@@ -1,5 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { canDo, type Trust, trustAbout } from "../../ui/kit/extensions/catalog";
+import { TrustBadge } from "../../ui/kit/extensions/look";
 import { Phases } from "../../ui/kit/parts";
 import type { PageDef } from "../../ui/kit/shell";
 import { strings } from "../../ui/kit/strings";
@@ -24,6 +26,8 @@ import {
   type DevicePackage,
   type DeviceRegistry,
   type DeviceRelease,
+  type DeviceSigner,
+  type DeviceTrust,
   device,
 } from "./device";
 import { askFirst, Intro } from "./pageBits";
@@ -44,20 +48,16 @@ const t = strings("addons", {
   version: "Version",
   trust: "Trust",
   state: "State",
-  verified: "Verified",
-  unverified: "Unverified",
   on: "On",
   off: "Turned off",
   none: "No add-ons installed on this computer.",
   choose: "Choose an add-on to see its details and what you can do with it.",
   close: "Close",
   toolKind: "Coding-tool add-on",
-  toolKindAbout:
-    "Runs as you, with your permissions. Turning it on opens a confirmation window that shows who published it.",
+  toolKindAbout: "Runs as its own program on this computer, as you.",
+  toolConfirmAbout: "Turning it on opens a confirmation window that says who made it and what it can do.",
   pageKind: "Page add-on",
   pageKindAbout: "Its pages get no settings, files or tools unless you allow them.",
-  verifiedAbout: "Signed by pluxy's publisher and installed from its source.",
-  unverifiedAbout: "Not from a verified source, so the publisher is not checked.",
   fromSource: "From {source}",
   fromFile: "Installed from a file",
   turnOn: "Turn on",
@@ -120,15 +120,20 @@ function sourceText(p: DevicePackage): string {
   return t("fromSource", { source: p.source.index ? `${p.source.name} (${p.source.index})` : p.source.name });
 }
 
-const trustBadge = (p: DevicePackage) =>
-  p.trust === "curated" ? (
-    <Badge tone="ok">{t("verified")}</Badge>
-  ) : (
-    <Badge tone="warn">{t("unverified")}</Badge>
-  );
+export function kitTrust(trust: DeviceTrust, signer?: DeviceSigner | null): Trust {
+  if (trust === "bundled") return { tier: "bundled" };
+  if (trust === "verified")
+    return { tier: "verified", signer: signer?.publisher, official: signer?.publisher === "pluxy" };
+  return { tier: "unverified" };
+}
+
+const unverifiedProgramAbout = () =>
+  canDo({ kinds: [], permissions: [], trust: { tier: "unverified" }, known: true })[0];
+
+const isOn = (p: DevicePackage) => p.enabled && (p.tier !== "native" || p.authorized);
 
 const stateBadge = (p: DevicePackage) =>
-  p.enabled ? <Badge tone="ok">{t("on")}</Badge> : <Badge tone="muted">{t("off")}</Badge>;
+  isOn(p) ? <Badge tone="ok">{t("on")}</Badge> : <Badge tone="muted">{t("off")}</Badge>;
 
 function technicalFacts(r: DeviceRelease, p: DevicePackage): [string, ComponentChildren][] {
   return [
@@ -282,28 +287,33 @@ function AddonDetail(props: { p: DevicePackage; onClose: () => void; onChanged: 
         <p>
           <strong>{t(tool ? "toolKind" : "pageKind")}</strong>
         </p>
-        <p class="muted">{t(tool ? "toolKindAbout" : "pageKindAbout")}</p>
+        <p class="muted">
+          {tool && p.trust === "unverified"
+            ? unverifiedProgramAbout()
+            : t(tool ? "toolKindAbout" : "pageKindAbout")}
+        </p>
+        {tool && p.trust !== "bundled" && !isOn(p) && <p class="muted">{t("toolConfirmAbout")}</p>}
         <p class="addon-line">
-          {trustBadge(p)}
-          <span class="muted">{t(p.trust === "curated" ? "verifiedAbout" : "unverifiedAbout")}</span>
+          <TrustBadge trust={kitTrust(p.trust, p.active.signer)} />
+          <span class="muted">{trustAbout(kitTrust(p.trust, p.active.signer))}</span>
         </p>
         <p class="muted">{sourceText(p)}</p>
         {usesTools && (
           <p class="muted">
-            {t(p.trust !== "curated" ? "toolsBlocked" : p.imports_allowed ? "toolsAllowed" : "toolsAbout")}
+            {t(p.trust !== "verified" ? "toolsBlocked" : p.imports_allowed ? "toolsAllowed" : "toolsAbout")}
           </p>
         )}
       </div>
       {(act.error ?? remove.error) && <Notice tone="danger">{act.error ?? remove.error}</Notice>}
       <div class="actions">
         <Button
-          variant={p.enabled ? "quiet" : "primary"}
+          variant={isOn(p) ? "quiet" : "primary"}
           disabled={act.busy}
-          onClick={() => act.run(askFirst(() => device.setEnabled(p.id, !p.enabled)))}
+          onClick={() => act.run(askFirst(() => device.setEnabled(p.id, !isOn(p))))}
         >
-          {p.enabled ? t("turnOff") : t("turnOn")}
+          {isOn(p) ? t("turnOff") : t("turnOn")}
         </Button>
-        {usesTools && p.trust === "curated" && (
+        {usesTools && p.trust === "verified" && (
           <Button
             disabled={act.busy}
             onClick={() => act.run(askFirst(() => device.setImports(p.id, !p.imports_allowed)))}
@@ -336,6 +346,8 @@ interface Offer {
   id: string;
   version: string;
   registry: string;
+  url: string;
+  trust: DeviceTrust;
   refused?: string;
   installed?: DevicePackage;
 }
@@ -352,9 +364,17 @@ function Available(props: {
     for (const p of r.packages) {
       const latest = p.versions[0];
       const installed = props.installed.find((i) => i.id === p.id);
-      const current = installed?.source.kind === "registry" && installed.source.name === r.name;
+      const current = installed?.source.kind === "registry" && installed.source.index === r.url;
       if (!latest || (installed && (!current || installed.active.version === latest))) continue;
-      offers.push({ id: p.id, version: latest, registry: r.name, refused: p.refused, installed });
+      offers.push({
+        id: p.id,
+        version: latest,
+        registry: r.name,
+        url: r.url,
+        trust: p.trust,
+        refused: p.refused,
+        installed,
+      });
     }
   }
   const broken = (registries.data ?? []).filter((r) => r.error);
@@ -386,6 +406,7 @@ function Available(props: {
               columns={[
                 { label: t("name"), value: (o) => o.id, mono: true },
                 { label: t("version"), value: (o) => o.version, mono: true },
+                { label: t("trust"), value: (o) => <TrustBadge trust={kitTrust(o.trust)} /> },
                 { label: t("source"), value: (o) => o.registry },
                 {
                   label: "",
@@ -479,7 +500,7 @@ export function DevicePage(props: { onChanged: () => void }) {
                       columns={[
                         { label: t("name"), value: (p) => p.id, mono: true },
                         { label: t("version"), value: (p) => p.active.version, mono: true },
-                        { label: t("trust"), value: trustBadge },
+                        { label: t("trust"), value: (p) => <TrustBadge trust={kitTrust(p.trust)} /> },
                         { label: t("state"), value: stateBadge },
                       ]}
                     />
@@ -487,7 +508,7 @@ export function DevicePage(props: { onChanged: () => void }) {
                 )}
                 {chosen && (
                   <AddonDetail
-                    key={`${chosen.id} ${chosen.active.sha256} ${chosen.enabled} ${chosen.imports_allowed} ${chosen.active.signer?.approved}`}
+                    key={`${chosen.id} ${chosen.active.sha256} ${chosen.enabled} ${chosen.authorized} ${chosen.imports_allowed} ${chosen.active.signer?.approved}`}
                     p={chosen}
                     onClose={() => setSelected(undefined)}
                     onChanged={changed}

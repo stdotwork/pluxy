@@ -4,7 +4,7 @@ import type { Reply } from "../../ui/kit/host";
 import { strings } from "../../ui/kit/strings";
 import { Button, Notice } from "../../ui/kit/ui";
 import { answeredNo, sentence } from "./clientPage";
-import { type DeviceCatalog, device } from "./device";
+import { type DeviceCatalog, type DeviceTrust, device } from "./device";
 import { plainReply, useShown } from "./toolWords";
 
 const t = strings("toolRows", {
@@ -75,7 +75,8 @@ export async function setUpAddon(
   changed: () => void,
   opens?: () => void,
 ) {
-  const on = (c?: DeviceCatalog) => c?.packages.find((p) => p.id === pkg)?.enabled === true;
+  const on = (c?: DeviceCatalog) =>
+    c?.packages.some((p) => p.id === pkg && p.enabled && p.authorized) === true;
   if (step === "install") {
     const after = await runAddon(pkg, "install", install, changed);
     if (!after?.packages.some((p) => p.id === pkg)) return;
@@ -95,6 +96,7 @@ export function AddonAction(props: {
   step: AddonStep;
   registry?: string;
   version?: string;
+  trust?: DeviceTrust;
   changed: () => void;
   opens?: () => void;
 }) {
@@ -126,7 +128,7 @@ export function AddonAction(props: {
           {label}
         </Button>
       </span>
-      {working === "enable" && (
+      {working === "enable" && props.trust !== "bundled" && (
         <span class="addon-note muted" data-part="addon-note" role="status">
           {t("answer")}
         </span>
