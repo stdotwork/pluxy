@@ -384,18 +384,30 @@ impl Prepared {
     #[cfg(test)]
     pub(crate) fn unshown_facts(&self) -> Vec<String> {
         let shown = self.shown_text();
+        let rows =
+            (!self.own && !self.plain).then(|| view::rows_of(&self.exact, self.words.as_ref()));
         let operation = self.words.as_ref().filter(|w| w.request.is_some());
+        let exact_lines: Vec<&str> = rows
+            .as_ref()
+            .and_then(|r| r.rows.iter().find(|(label, _)| *label == text::ROW_EXACT))
+            .map(|(_, v)| v.lines().collect())
+            .unwrap_or_default();
         view::leaves(&serde_json::to_value(&self.exact).unwrap())
             .into_iter()
-            .filter(|(at, value)| match operation {
-                Some(w) if at == "what" => {
-                    let request = escape_format_characters(w.request.as_deref().unwrap_or(""));
-                    !shown.contains(&request)
-                        || w.input
-                            .iter()
-                            .any(|i| !shown.contains(&escape_format_characters(i)))
+            .filter(|(at, value)| {
+                let escaped = escape_format_characters(value);
+                if let (Some(w), "what") = (operation, at.as_str()) {
+                    return !view::operation_shown(w, value, &shown);
                 }
-                _ => !shown.contains(&escape_format_characters(value)),
+                let Some(r) = &rows else {
+                    return !shown.contains(&escaped);
+                };
+                match r.claims.iter().find(|(p, _)| p == at) {
+                    Some((_, Some(row))) => !r.rows[*row].1.contains(&escaped),
+                    Some((_, None)) => !shown.contains(&escaped),
+                    None => !exact_lines
+                        .contains(&escape_format_characters(&format!("{at}: {value}")).as_str()),
+                }
             })
             .map(|(at, value)| format!("{at}: {value}"))
             .collect()
@@ -1775,7 +1787,9 @@ pub(crate) use ui::{notice, notice as ui_notice, request, settings};
 
 #[path = "confirmation_view.rs"]
 mod view;
-pub(crate) use view::{add_on_says, fits_in_words, input_lines, Callout, Tone, View, Words};
+pub(crate) use view::{
+    add_on_says, fits_in_words, input_lines, operation_what, Callout, Tone, View, Words,
+};
 
 #[cfg(test)]
 #[path = "confirmation_tests.rs"]
