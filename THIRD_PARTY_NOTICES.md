@@ -218,6 +218,16 @@ constants and palette logic from it:
   `next/ui/kit/theme/validate.ts`, following `parseThemeFile` in `apps/web/src/themePalette.ts`
   under pluxy's refusal and warning contract.
 
+From commit `9ba28790648466118cb9039516172d8586232f15`, so that `next/ui` imports VS Code color
+themes as T3 Code does:
+
+- adapted: `next/ui/kit/theme/vscode.ts` from `apps/web/src/vscodeThemeImport.ts` (the mapping of
+  workbench colors to the 61 roles, name and appearance rules and the pairing of light and dark
+  themes; without syntax colors and `jsonc-parser`), with the `accent` and `input` colors of its
+  standard themes from `packages/shared/src/themePalettes.ts`;
+- adapted: `readableThemeColorOn` and `themeColorToHex` in `next/ui/kit/theme/t3palette.ts`, from
+  `apps/web/src/themePalette.ts`.
+
 Licence text, as it is in `LICENSE`:
 
 ~~~text
