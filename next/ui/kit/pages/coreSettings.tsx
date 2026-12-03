@@ -48,7 +48,7 @@ function PaneCard(props: Parameters<typeof StatePane>[0]) {
   );
 }
 
-export function useCoreSettings(): CoreSettingsState {
+export function useCoreSettings(options: { after?: () => Promise<void> } = {}): CoreSettingsState {
   const { api, unauthorized } = useKit();
   const [settings, setSettings] = useState<SettingsLoad>({ phase: "loading" });
   const [format, setFormat] = useState<ConfigDocument["format"]>();
@@ -63,8 +63,14 @@ export function useCoreSettings(): CoreSettingsState {
   }, []);
 
   const sent = useRef({ requests: 0, lastSave: 0, latestLoad: 0, settled: 0 });
+  const saving = useRef(new Set<Promise<unknown>>());
+  const after = options.after;
   const loadSettings = async (): Promise<void> => {
     setSettings((s) => (s.phase === "failed" && !s.data ? { phase: "loading" } : s));
+    if (after) {
+      await after();
+      if (!live.current) return;
+    }
     const n = ++sent.current.requests;
     sent.current.latestLoad = n;
     const r = await api.coreSettings();
@@ -73,8 +79,10 @@ export function useCoreSettings(): CoreSettingsState {
     if (n < sent.current.settled) return;
     sent.current.settled = n;
     if (sent.current.lastSave > n) {
-      if (sent.current.latestLoad === n) return loadSettings();
-      return;
+      if (sent.current.latestLoad !== n) return;
+      await Promise.allSettled([...saving.current]);
+      if (!live.current) return;
+      return loadSettings();
     }
     const why = problem(r);
     if (why === undefined && r.body) return setSettings({ phase: "ready", data: r.body, at: Date.now() });
@@ -135,7 +143,9 @@ export function useCoreSettings(): CoreSettingsState {
 
   const change: ChangeSetting = async (key, value) => {
     sent.current.lastSave = ++sent.current.requests;
-    const reply = await api.changeCoreSettings(nest(key, value));
+    const sending = api.changeCoreSettings(nest(key, value));
+    saving.current.add(sending);
+    const reply = await sending.finally(() => saving.current.delete(sending));
     if (!live.current) return reply;
     if (reply.status >= 200 && reply.status < 300 && reply.body) {
       const held = settingAt(reply.body, key);
