@@ -215,10 +215,27 @@ describe("light and dark pairs", () => {
     expect(r.theme.t3?.variants?.dark?.canvas).toBe("#111111");
   });
 
+  test("a theme pairs with its Light or Dark namesake, and a bracketed word leaves no empty brackets", () => {
+    const [owl, ...restOwl] = pairVsCodeThemes([
+      half("Night Owl", "dark", "#011627"),
+      half("Night Owl Light", "light", "#fbfbfb"),
+    ]);
+    expect(restOwl).toEqual([]);
+    expect(owl?.sources).toEqual([1, 0]);
+    expect(owl?.file.name).toBe("Night Owl");
+    const [sol] = pairVsCodeThemes([
+      half("Solarized (light)", "light", "#fdf6e3"),
+      half("Solarized (dark)", "dark", "#002b36"),
+    ]);
+    expect(sol?.sources).toEqual([0, 1]);
+    expect(sol?.file.name).toBe("Solarized");
+    expect(sol?.file.pluxy.id).toBe("vscode/solarized");
+  });
+
   test("themes without one clear partner stay as they are, in order", () => {
     const files = [
       half("Reef", "dark", "#111111"),
-      half("Reef Light", "light", "#fafafa"),
+      half("Reef", "light", "#fafafa"),
       half("Kelp Dark", "dark", "#111111"),
       half("Kelp Dark", "dark", "#222222"),
       half("Kelp Light", "light", "#fafafa"),

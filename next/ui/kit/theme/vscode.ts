@@ -326,7 +326,9 @@ export function convertVsCodeTheme(value: Record<string, unknown>): VsCodeConver
 const withoutAppearanceWord = (name: string) =>
   name
     .replace(/\b(?:light|dark)\b/gi, " ")
+    .replace(/[([{]\s*[)\]}]/g, " ")
     .replace(/\s+/g, " ")
+    .replace(/^[\s\-–—:·|]+|[\s\-–—:·|]+$/g, "")
     .trim();
 
 export function pairVsCodeThemes(files: readonly VsCodeThemeFile[]): PairedVsCodeTheme[] {
@@ -334,10 +336,16 @@ export function pairVsCodeThemes(files: readonly VsCodeThemeFile[]): PairedVsCod
   const groups = new Map<string, Record<T3Appearance, Entry[]> & { order: number }>();
   const out: Array<PairedVsCodeTheme & { order: number }> = [];
   const alone = ({ file, source }: Entry, order: number) => out.push({ file, sources: [source], order });
+  const named = new Set(
+    files.flatMap((file) => {
+      const key = withoutAppearanceWord(file.name);
+      return key !== file.name ? [key] : [];
+    }),
+  );
 
   files.forEach((file, source) => {
     const key = withoutAppearanceWord(file.name);
-    if (file.variants || key === file.name || !/[a-z0-9]/i.test(key)) {
+    if (file.variants || !named.has(key) || !/[a-z0-9]/i.test(key)) {
       alone({ file, source }, source);
       return;
     }

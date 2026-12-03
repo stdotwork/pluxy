@@ -6,6 +6,7 @@ import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { type Layout, type LayoutOption, MAX_THEME_BYTES } from "../theme/contract";
+import { readThemeTexts } from "../theme/importFiles";
 import type { Listed } from "../theme/state";
 import { Button, type Choice, Choices, ConfirmButton, Notice, PageHead, Switch, useThemeState } from "../ui";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
@@ -26,7 +27,7 @@ const t = strings("themes", {
   bothAppearances: "Light and dark",
   lightOnly: "Light only",
   darkOnly: "Dark only",
-  drop: "Drop a theme file here, or choose one.",
+  drop: "Drop theme files here, or choose them.",
   save: "Save theme file",
   remove: "Remove",
   removeLabel: "Remove {name}",
@@ -65,13 +66,16 @@ const t = strings("themes", {
   cards: "Cards",
   themeNote: "· theme",
   add: "Add a theme",
-  addAbout: "A pluxy or T3 Code theme file (.json).",
-  file: "Theme file",
+  addAbout:
+    "A pluxy, T3 Code or VS Code theme file (.json). Choose a VS Code theme's light and dark files together to get one theme with both.",
+  file: "Theme files",
   paste: "Or paste a theme file",
   addButton: "Add",
   adding: "Adding…",
   added: "Added and turned on {name}.",
   replaced: "Added and turned on {name}, replacing the theme of the same name.",
+  addedMany: "Added {others} and {name}, and turned on {name}.",
+  fileNotAdded: "{file} was not added: {error}",
   notAdded: "Not added: {error}",
   tooLarge: "The file is over {limit} KiB.",
   customCss: "Custom CSS",
@@ -275,7 +279,11 @@ function CurrentTheme(props: Acts & { onSave: (name: string, text: string) => vo
   );
 }
 
-type AddResult = { error: string; whole?: true } | { added: string; id: string; replaced: boolean };
+type FileFailure = { file: string; error: string };
+
+type AddResult =
+  | { error: string; whole?: true; failed?: FileFailure[] }
+  | { added: string; id: string; replaced: boolean; others: string[]; failed: FileFailure[] };
 
 function AddTheme(props: {
   result: AddResult | undefined;
@@ -299,28 +307,85 @@ function AddTheme(props: {
     const outcome = await themes.addTheme(source);
     setBusy(false);
     const { name, id: added } = themes.current.theme;
-    props.onResult("error" in outcome ? outcome : { added: name, id: added, replaced: outcome.replaced });
+    props.onResult(
+      "error" in outcome
+        ? outcome
+        : { added: name, id: added, replaced: outcome.replaced, others: [], failed: [] },
+    );
     return !("error" in outcome);
   };
 
-  const addFile = async (file: File | undefined) => {
-    if (!file) return;
-    if (file.size > MAX_THEME_BYTES) {
-      props.onAct();
-      props.onResult({ error: t("tooLarge", { limit: MAX_THEME_BYTES / 1024 }), whole: true });
+  const addFiles = async (chosen: readonly File[]) => {
+    if (chosen.length === 0) return;
+    props.onAct();
+    const tooLarge = t("tooLarge", { limit: MAX_THEME_BYTES / 1024 });
+    const fits = chosen.filter((f) => f.size <= MAX_THEME_BYTES);
+    const failed: FileFailure[] = chosen
+      .filter((f) => f.size > MAX_THEME_BYTES)
+      .map((f) => ({ file: f.name, error: tooLarge }));
+    const [only] = fits;
+    if (chosen.length === 1 && only) {
+      if (await add(await only.text())) setText("");
       return;
     }
-    if (await add(await file.text())) setText("");
+    if (fits.length === 0) {
+      props.onResult(chosen.length === 1 ? { error: tooLarge, whole: true } : { error: "", failed });
+      return;
+    }
+    setBusy(true);
+    const read = readThemeTexts(await Promise.all(fits.map((f) => f.text())));
+    const named = (at: number) => fits[at]?.name ?? "";
+    failed.push(...read.failures.map((f) => ({ file: named(f.source), error: f.error })));
+    const added: string[] = [];
+    let replaced = false;
+    for (const theme of read.themes) {
+      const outcome = await themes.addTheme(JSON.stringify(theme.file));
+      if ("error" in outcome)
+        failed.push(...theme.sources.map((at) => ({ file: named(at), error: outcome.error })));
+      else {
+        added.push(themes.current.theme.name);
+        replaced = outcome.replaced;
+      }
+    }
+    setBusy(false);
+    const last = added.pop();
+    props.onResult(
+      last === undefined
+        ? { error: "", failed }
+        : {
+            added: last,
+            id: themes.current.theme.id,
+            replaced: replaced && added.length === 0,
+            others: added,
+            failed,
+          },
+    );
   };
 
+  const failures = result?.failed?.length ? (
+    <Notice tone="danger">
+      {result.failed.map((f) => (
+        <p key={f.file}>{t("fileNotAdded", f)}</p>
+      ))}
+    </Notice>
+  ) : undefined;
   const outcome =
     result &&
     ("error" in result ? (
-      <Notice tone="danger">{result.whole ? result.error : t("notAdded", { error: result.error })}</Notice>
+      (failures ?? (
+        <Notice tone="danger">{result.whole ? result.error : t("notAdded", { error: result.error })}</Notice>
+      ))
     ) : (
-      result.id === themes.current.theme.id && (
-        <Notice tone="ok">{t(result.replaced ? "replaced" : "added", { name: result.added })}</Notice>
-      )
+      <>
+        {result.id === themes.current.theme.id && (
+          <Notice tone="ok">
+            {result.others.length > 0
+              ? t("addedMany", { others: result.others.join(", "), name: result.added })
+              : t(result.replaced ? "replaced" : "added", { name: result.added })}
+          </Notice>
+        )}
+        {failures}
+      </>
     ));
   return (
     <>
@@ -336,7 +401,7 @@ function AddTheme(props: {
         onDrop={(e) => {
           e.preventDefault();
           setOver(false);
-          void addFile(e.dataTransfer?.files?.[0]);
+          void addFiles([...(e.dataTransfer?.files ?? [])]);
         }}
       >
         <span class="theme-drop-text">{t("drop")}</span>
@@ -344,12 +409,13 @@ function AddTheme(props: {
           <span class="label">{t("file")}</span>
           <input
             type="file"
-            accept=".json,application/json"
+            accept=".json,.jsonc,application/json"
+            multiple
             disabled={busy}
             onChange={async (e) => {
-              const file = e.currentTarget.files?.[0];
+              const files = [...(e.currentTarget.files ?? [])];
               e.currentTarget.value = "";
-              await addFile(file);
+              await addFiles(files);
             }}
           />
         </label>
