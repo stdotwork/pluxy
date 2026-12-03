@@ -203,12 +203,16 @@ func TestGeminiImageToAllFormats(t *testing.T) {
 				t.Errorf("gemini->responses text out of order: %s", rBody)
 			}
 
-			cBody, cSSE, cAL, cSL, _ := renderChat(t, evs)
-			if !hasLoss(cAL, "media.image") || !hasLoss(cSL, "media.image") {
-				t.Errorf("gemini->chat missing media.image loss: agg=%+v stream=%+v", cAL, cSL)
+			cBody, cSSE, cAL, cSL, cSize := renderChat(t, evs)
+			if len(cAL) != 0 || len(cSL) != 0 {
+				t.Errorf("gemini->chat unexpected losses: agg=%+v stream=%+v", cAL, cSL)
 			}
-			if strings.Contains(string(cBody), samplePNG) || strings.Contains(cSSE, samplePNG) {
-				t.Errorf("chat output leaked image bytes")
+			if cSize < len(samplePNG) {
+				t.Errorf("gemini->chat aggregator size %d < media bytes %d", cSize, len(samplePNG))
+			}
+			wantDataURL := "data:image/png;base64," + samplePNG
+			if !strings.Contains(string(cBody), wantDataURL) || !strings.Contains(cSSE, wantDataURL) {
+				t.Errorf("gemini->chat missing image data URL: body=%s sse=%s", cBody, cSSE)
 			}
 			if !strings.Contains(string(cBody), "Before.After.") {
 				t.Errorf("chat text changed: %s", cBody)
@@ -345,9 +349,16 @@ func TestResponsesImageToAllFormats(t *testing.T) {
 				t.Errorf("gemini SSE order wrong: before=%d media=%d after=%d\n%s", beforeIdx, mediaIdx, afterIdx, gSSE)
 			}
 
-			_, _, cAL, cSL, _ := renderChat(t, evs)
-			if !hasLoss(cAL, "media.image") || !hasLoss(cSL, "media.image") {
-				t.Errorf("responses->chat missing media.image loss: %+v / %+v", cAL, cSL)
+			cBody, cSSE, cAL, cSL, cSize := renderChat(t, evs)
+			if len(cAL) != 0 || len(cSL) != 0 {
+				t.Errorf("responses->chat unexpected losses: %+v / %+v", cAL, cSL)
+			}
+			if cSize < len(samplePNG) {
+				t.Errorf("responses->chat aggregator size %d < media bytes %d", cSize, len(samplePNG))
+			}
+			wantDataURL := "data:image/png;base64," + samplePNG
+			if !strings.Contains(string(cBody), wantDataURL) || !strings.Contains(cSSE, wantDataURL) {
+				t.Errorf("responses->chat missing image data URL: body=%s sse=%s", cBody, cSSE)
 			}
 			_, _, mAL, mSL, _ := renderMessages(t, evs)
 			if !hasLoss(mAL, "media.image") || !hasLoss(mSL, "media.image") {
