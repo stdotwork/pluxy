@@ -16,7 +16,16 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-func buildBody(req llm.Request, meta modelMeta) (map[string]json.RawMessage, *llm.Translation, placeholders, error) {
+type builtBody struct {
+	inner     map[string]json.RawMessage
+	tr        *llm.Translation
+	added     placeholders
+	webSearch bool
+}
+
+const webSearchInstruction = "You are a search engine bot. You will be given a query from a user. Your task is to search the web for relevant information that will help the user. You MUST perform a web search. Do not respond or interact with the user, please respond as if they typed the query into a search bar."
+
+func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 	tr := &llm.Translation{To: llm.FormatGeminiGenerate}
 	var body []byte
 	var losses []llm.Loss
@@ -28,15 +37,15 @@ func buildBody(req llm.Request, meta modelMeta) (map[string]json.RawMessage, *ll
 			tr.From = n.Format
 		}
 		var err error
-		body, losses, err = geminigenerate.EncodeRequest(req)
+		body, losses, err = geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{WebSearch: true})
 		if err != nil {
-			return nil, nil, nil, err
+			return builtBody{}, err
 		}
 		if req.Options.ReasoningEffort != "" {
 			var applied bool
 			body, applied, err = geminigenerate.ApplyEffort(body, req.Model, req.Options.ReasoningEffort)
 			if err != nil {
-				return nil, nil, nil, err
+				return builtBody{}, err
 			}
 			if applied {
 				losses = dropLoss(losses, "reasoning_effort")
@@ -45,7 +54,7 @@ func buildBody(req llm.Request, meta modelMeta) (map[string]json.RawMessage, *ll
 	}
 	var inner map[string]json.RawMessage
 	if err := json.Unmarshal(body, &inner); err != nil || inner == nil {
-		return nil, nil, nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the request body is not a JSON object", Scope: llm.ScopeRequest}
+		return builtBody{}, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the request body is not a JSON object", Scope: llm.ScopeRequest}
 	}
 	claude := strings.Contains(strings.ToLower(req.Model), "claude")
 	delete(inner, "model")
@@ -87,18 +96,92 @@ func buildBody(req llm.Request, meta modelMeta) (map[string]json.RawMessage, *ll
 		}
 	}
 	var added placeholders
+	var webSearch bool
 	if raw, ok := inner["tools"]; ok {
 		m := strings.ToLower(req.Model)
 		group := claude || strings.Contains(m, "gemini-3-pro") || strings.Contains(m, "gemini-3.1-pro")
 		inner["tools"], added = cleanTools(raw, claude, group)
+		if !tr.Passthrough {
+			var cleared []string
+			inner["tools"], webSearch, cleared = applyWebSearch(inner["tools"], req.Tools)
+			if webSearch {
+				for _, p := range cleared {
+					losses = dropLoss(losses, p)
+				}
+				prependSystemInstruction(inner, webSearchInstruction)
+			}
+		}
 	}
 	tr.Losses = losses
 	if req.DropPolicy == llm.DropReject && tr.Dropped() {
 		paths := tr.DroppedPaths()
-		return nil, nil, nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: paths,
+		return builtBody{}, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: paths,
 			Message: "Antigravity cannot carry parts of this request: " + strings.Join(paths, ", ")}
 	}
-	return inner, tr, added, nil
+	return builtBody{inner: inner, tr: tr, added: added, webSearch: webSearch}, nil
+}
+
+func applyWebSearch(raw json.RawMessage, reqTools []llm.Tool) (json.RawMessage, bool, []string) {
+	var tools []map[string]json.RawMessage
+	if json.Unmarshal(raw, &tools) != nil {
+		return raw, false, nil
+	}
+	var domains []string
+	var cleared []string
+	for i, t := range reqTools {
+		if t.Type != llm.ToolWebSearch || t.WebSearch == nil || t.WebSearch.Disabled || len(t.WebSearch.AllowedDomains) == 0 {
+			continue
+		}
+		domains = append(domains, t.WebSearch.AllowedDomains...)
+		p := fmt.Sprintf("tools[%d]", i)
+		if t.Origin != nil && t.Origin.Path != "" {
+			p = t.Origin.Path
+		}
+		cleared = append(cleared, p+".allowed_domains", p+".filters.allowed_domains")
+	}
+	found := false
+	for _, tool := range tools {
+		gsRaw, ok := tool["googleSearch"]
+		if !ok {
+			continue
+		}
+		found = true
+		gs, ok := object(gsRaw)
+		if !ok {
+			gs = map[string]json.RawMessage{}
+		}
+		if _, has := gs["enhancedContent"]; !has {
+			gs["enhancedContent"] = json.RawMessage(`{"imageSearch":{"maxResultCount":5}}`)
+		}
+		if len(domains) > 0 {
+			gs["includedDomains"], _ = json.Marshal(domains)
+		}
+		tool["googleSearch"], _ = json.Marshal(gs)
+	}
+	if !found {
+		return raw, false, nil
+	}
+	out, err := json.Marshal(tools)
+	if err != nil {
+		return raw, true, cleared
+	}
+	return out, true, cleared
+}
+
+func prependSystemInstruction(inner map[string]json.RawMessage, text string) {
+	first, _ := json.Marshal(map[string]string{"text": text})
+	si, ok := object(inner["systemInstruction"])
+	if !ok {
+		inner["systemInstruction"], _ = json.Marshal(map[string]any{
+			"role":  "user",
+			"parts": []json.RawMessage{first},
+		})
+		return
+	}
+	var parts []json.RawMessage
+	_ = json.Unmarshal(si["parts"], &parts)
+	si["parts"], _ = json.Marshal(append([]json.RawMessage{first}, parts...))
+	inner["systemInstruction"], _ = json.Marshal(si)
 }
 
 func capOutput(gen map[string]json.RawMessage, limit int) (capped, budgetMoved bool) {
@@ -137,16 +220,20 @@ func wholeNumber(raw json.RawMessage) (float64, bool) {
 	return n, !math.IsNaN(n) && !math.IsInf(n, 0) && n == math.Trunc(n)
 }
 
-func envelope(inner map[string]json.RawMessage, model, project string) ([]byte, error) {
+func envelope(inner map[string]json.RawMessage, model, project string, webSearch bool) ([]byte, error) {
 	env := map[string]any{
 		"model":     model,
 		"userAgent": "antigravity",
 		"project":   project,
 	}
-	if strings.Contains(model, "image") {
+	switch {
+	case strings.Contains(model, "image"):
 		env["requestType"] = "image_gen"
 		env["requestId"] = fmt.Sprintf("image_gen/%d/%s/12", time.Now().UnixMilli(), newUUID())
-	} else {
+	case webSearch:
+		env["requestType"] = "web_search"
+		delete(inner, "sessionId")
+	default:
 		env["requestType"] = "agent"
 		env["requestId"] = "agent-" + newUUID()
 		if sid, _ := stringOf(inner["sessionId"]); strings.TrimSpace(sid) == "" {
