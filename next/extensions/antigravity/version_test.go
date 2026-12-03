@@ -113,7 +113,10 @@ func pullDone(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		pulled.mu.Lock()
-		busy := pulled.inFlight > 0
+		busy := false
+		for _, e := range pulled.entries {
+			busy = busy || e.pulling
+		}
 		pulled.mu.Unlock()
 		if !busy {
 			return
@@ -320,6 +323,7 @@ type manifestProxy struct {
 	mu      sync.Mutex
 	body    string
 	urls    []string
+	secret  []string
 	release chan struct{}
 }
 
@@ -331,6 +335,7 @@ func newManifestProxy(t *testing.T, body string) *manifestProxy {
 		p.mu.Lock()
 		body, release := p.body, p.release
 		p.urls = append(p.urls, r.URL.String())
+		p.secret = append(p.secret, r.Header.Get("X-Account-Secret"))
 		p.mu.Unlock()
 		if release != nil {
 			<-release
@@ -356,7 +361,8 @@ func useUnreachableManifest(t *testing.T) string {
 }
 
 type versionDispatcher struct {
-	socket string
+	socket  string
+	headers map[string]string
 }
 
 func newVersionDispatcher(t *testing.T) *versionDispatcher {
@@ -424,6 +430,7 @@ func (d *versionDispatcher) checkVersion(t *testing.T, proxyURL string, rawSetti
 		Account: &protocol.Account{
 			ID:       "a",
 			ProxyURL: proxyURL,
+			Headers:  d.headers,
 			Settings: rawSettings,
 		},
 	}
@@ -445,6 +452,7 @@ func TestAppVersionPullsThroughAccountProxy(t *testing.T) {
 	proxy := newManifestProxy(t, "version: 2.34.0\n")
 	proxy.release = make(chan struct{})
 	d := newVersionDispatcher(t)
+	d.headers = map[string]string{"X-Account-Secret": "for-cloud-code-only"}
 	raw := json.RawMessage(`{"base_url":"` + googleBase + `"}`)
 
 	if got := d.checkVersion(t, proxy.URL, raw); got != fallbackVersion {
@@ -461,6 +469,12 @@ func TestAppVersionPullsThroughAccountProxy(t *testing.T) {
 	proxy.mu.Unlock()
 	if len(urls) != 1 || urls[0] != target {
 		t.Errorf("proxy saw URLs %v, want [%s]", urls, target)
+	}
+	proxy.mu.Lock()
+	secret := append([]string(nil), proxy.secret...)
+	proxy.mu.Unlock()
+	if len(secret) != 1 || secret[0] != "" {
+		t.Errorf("the updater request carried the account's headers: %q", secret)
 	}
 	if got := d.checkVersion(t, proxy.URL, raw); got != "2.34.0" {
 		t.Errorf("after the proxied pull: %q, want 2.34.0", got)
