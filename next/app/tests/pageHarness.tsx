@@ -439,6 +439,7 @@ export async function mount(
   } = {},
 ) {
   const document = installWindow(invoke);
+  const scans: number[] = [];
   const kit = {
     host: { prefs: { get: (k: string) => o.prefs?.[k] ?? null, set: () => {} } },
     api: {
@@ -448,6 +449,10 @@ export async function mount(
       }),
       setup: async () => ({ status: 200, body: { found: { clients: found } } }),
       testClient: async (id: string, body?: unknown) => o.testClient?.(id, body),
+      scanSetup: async () => {
+        scans.push(Date.now());
+        return { status: 202 };
+      },
     },
     unauthorized: () => {},
     extensionsChanged: () => {},
@@ -480,6 +485,7 @@ export async function mount(
   const button = (label: string) => buttons(label).find((b) => !b.disabled) ?? buttons(label)[0];
   return {
     root,
+    scans: () => scans.length,
     text: () => root.textContent,
     shown: (label: string) => field(label).value,
     leave: async () => {

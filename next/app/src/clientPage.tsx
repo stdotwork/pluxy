@@ -460,6 +460,7 @@ export function useToolSetup<P extends ToolPreview>(o: {
       }
       setDone("connect");
       load();
+      void api.scanSetup();
       return undefined;
     });
   const undo = (op: "clear" | "restore") =>
@@ -472,6 +473,7 @@ export function useToolSetup<P extends ToolPreview>(o: {
       if (e !== undefined) return e;
       if (op === "clear") setDone("disconnect");
       load();
+      void api.scanSetup();
       return undefined;
     });
   const write = (name: string, step: (call: ToolCall) => Promise<Reply<unknown>>, after: () => void = load) =>
@@ -644,6 +646,9 @@ export function ToolTop(props: {
       : s.intent === "connect"
         ? !!s.settings && s.served.phase !== "loading"
         : false;
+  useEffect(() => {
+    if (s.done) test.clear();
+  }, [s.done]);
   const [armed, setArmed] = useState(false);
   const [notMine, setNotMine] = useState(false);
   useEffect(() => {
