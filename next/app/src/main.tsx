@@ -102,7 +102,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     let live = true;
     backgroundGet().then(
       (v) => live && setKeepsRunning(v.state !== "hidden"),
-      () => {},
+      () => live && setKeepsRunning(true),
     );
     return () => {
       live = false;

@@ -878,3 +878,66 @@ test("Model names shows an error and Try again when packages fail and no service
   expect(group.textContent).toContain("Claude");
   expect(group.textContent).not.toContain("Could not read the installed AI services");
 });
+
+test("Changes to requests: a rule saved and then cancelled still finishes before a removal reads the rules, so the removal keeps the new rule", async () => {
+  let release: (() => void) | undefined;
+  const w = world({
+    settings: {
+      payload: { override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }] },
+    },
+    answer: (c) => {
+      if (c.method !== "PATCH" || release) return undefined;
+      return new Promise<undefined>((resolve) => {
+        release = () => resolve(undefined);
+      });
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(root, "Add a rule"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Model pattern"), "b-*");
+  await typeIn(inputByLabel(dialog, "Field path"), "temperature");
+  await typeIn(inputByLabel(dialog, "Value"), "0.3");
+  await press(buttonByText(dialog, "Save"));
+  expect(release).toBeDefined();
+  await press(buttonByText(dialog, "Cancel"));
+  expect(all(root, "dialog")).toHaveLength(0);
+
+  const reads = () => w.calls.filter((c) => c.method === "GET" && c.path === "/settings").length;
+  const readsBefore = reads();
+  const row = rowByName(root, "Always set");
+  await press(buttonByLabel(row, "Remove this rule"));
+  await press(buttonByText(row, "Remove"));
+  expect(reads()).toBe(readsBefore);
+
+  await act(async () => {
+    release?.();
+  });
+  await settle();
+  expect(w.patches()).toEqual([
+    {
+      payload: {
+        default: [{ models: [{ name: "b-*" }], params: { temperature: 0.3 } }],
+        override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }],
+      },
+    },
+    { payload: { default: [{ models: [{ name: "b-*" }], params: { temperature: 0.3 } }] } },
+  ]);
+});
+
+test("a rule save answered with no body closes the dialog and reads the settings again", async () => {
+  const w = world({
+    answer: (c) => (c.method === "PATCH" ? { status: 200 } : undefined),
+  });
+  const { root } = await w.mount();
+  const reads = () => w.calls.filter((c) => c.method === "GET" && c.path === "/settings").length;
+  await press(buttonByText(root, "Add a rule"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Model pattern"), "b-*");
+  await typeIn(inputByLabel(dialog, "Field path"), "temperature");
+  await typeIn(inputByLabel(dialog, "Value"), "0.3");
+  const before = reads();
+  await press(buttonByText(dialog, "Save"));
+  expect(all(root, "dialog")).toHaveLength(0);
+  expect(reads()).toBeGreaterThan(before + 1);
+});

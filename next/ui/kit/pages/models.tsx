@@ -19,7 +19,13 @@ import {
   removePayloadRule,
   serviceModelIds,
 } from "./models.helpers";
-import { ModelNamesDialog, ModelSettingRow, PayloadRuleDialog, RemoveRuleButton } from "./modelsEditors";
+import {
+  inTurn,
+  ModelNamesDialog,
+  ModelSettingRow,
+  PayloadRuleDialog,
+  RemoveRuleButton,
+} from "./modelsEditors";
 import { SettingGroup } from "./settingGroup";
 import { type Field, FieldRows } from "./settingRows";
 
@@ -135,7 +141,7 @@ const namingFields = (): Field[] => [
 ];
 
 function ruleKey(entry: FlatPayloadRule): string {
-  return `${entry.kind}:${JSON.stringify(entry.rule)}`;
+  return `${entry.kind}:${entry.index}:${JSON.stringify(entry.rule)}`;
 }
 
 export function ModelsPage() {
@@ -213,7 +219,7 @@ export function ModelsPage() {
             setWriting(true);
             setRemoveError(undefined);
             try {
-              await removeOnce(entry);
+              await inTurn(() => removeOnce(entry));
             } finally {
               setWriting(false);
             }
@@ -386,7 +392,8 @@ export function ModelsPage() {
                   onClose={() => setEditingService(undefined)}
                   onSaved={(body) => {
                     setEditingService(undefined);
-                    core.applied(body);
+                    if (body) core.applied(body);
+                    else core.reload();
                     models.reload();
                   }}
                   onFresh={core.applied}
@@ -401,7 +408,8 @@ export function ModelsPage() {
                   onClose={() => setPayloadDialog(undefined)}
                   onSaved={(body) => {
                     setPayloadDialog(undefined);
-                    core.applied(body);
+                    if (body) core.applied(body);
+                    else core.reload();
                   }}
                   onFresh={core.applied}
                   onRefused={core.refused}
