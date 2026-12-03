@@ -19,6 +19,8 @@ const (
 	groundingRedirectPathPrefix = "/grounding-api-redirect/"
 	maxGroundingRedirectLookups = 16
 	maxGroundingRedirectWorkers = 4
+	maxGroundingTargetLen       = 2048
+	maxGroundingRedirectHeaders = 64 << 10
 )
 
 var (
@@ -34,6 +36,7 @@ type groundingLinkRewriter struct {
 	client   *http.Client
 	clientOk bool
 	resolved map[string]string
+	deadline time.Time
 }
 
 func newGroundingLinkRewriter(ctx context.Context, out interface{ Send(llm.Event) error }) *groundingLinkRewriter {
@@ -100,9 +103,10 @@ func (r *groundingLinkRewriter) Send(ev llm.Event) error {
 func (r *groundingLinkRewriter) resolveBatch(urls []string) {
 	if r.resolved == nil {
 		r.resolved = make(map[string]string, len(urls))
+		r.deadline = time.Now().Add(lookupBudget(r.ctx))
 	}
 	c := r.httpClient()
-	if c == nil {
+	if c == nil || !time.Now().Before(r.deadline) {
 		for _, u := range urls {
 			r.resolved[u] = u
 		}
@@ -121,7 +125,7 @@ func (r *groundingLinkRewriter) resolveBatch(urls []string) {
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				results[i] = resolveGroundingRedirect(r.ctx, c, urls[i])
+				results[i] = resolveGroundingRedirect(r.ctx, c, urls[i], r.deadline)
 			}
 		}()
 	}
@@ -129,6 +133,14 @@ func (r *groundingLinkRewriter) resolveBatch(urls []string) {
 	for i, u := range urls {
 		r.resolved[u] = results[i]
 	}
+}
+
+func lookupBudget(ctx context.Context) time.Duration {
+	budget := groundingRedirectTimeout
+	if idle := sdk.IdleTimeout(ctx, 0); idle > 0 && idle/2 < budget {
+		budget = idle / 2
+	}
+	return budget
 }
 
 func (r *groundingLinkRewriter) httpClient() *http.Client {
@@ -146,9 +158,10 @@ func (r *groundingLinkRewriter) httpClient() *http.Client {
 
 func groundingLinkClient(proxy string, timeout time.Duration) (*http.Client, error) {
 	t := &http.Transport{
-		DialContext:         (&net.Dialer{Timeout: timeout}).DialContext,
-		TLSHandshakeTimeout: timeout,
-		DisableKeepAlives:   true,
+		DialContext:            (&net.Dialer{Timeout: timeout}).DialContext,
+		TLSHandshakeTimeout:    timeout,
+		DisableKeepAlives:      true,
+		MaxResponseHeaderBytes: maxGroundingRedirectHeaders,
 	}
 	if proxy != "" {
 		u, err := protocol.ParseProxyURL(proxy)
@@ -176,11 +189,11 @@ func isGroundingRedirectURL(raw string) bool {
 		strings.HasPrefix(u.Path, groundingRedirectPathPrefix)
 }
 
-func resolveGroundingRedirect(callCtx context.Context, c *http.Client, raw string) string {
+func resolveGroundingRedirect(callCtx context.Context, c *http.Client, raw string, deadline time.Time) string {
 	if callCtx.Err() != nil {
 		return raw
 	}
-	reqCtx, cancel := context.WithTimeout(context.Background(), groundingRedirectTimeout)
+	reqCtx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	stop := context.AfterFunc(callCtx, cancel)
 	defer stop()
@@ -202,7 +215,7 @@ func resolveGroundingRedirect(callCtx context.Context, c *http.Client, raw strin
 		return raw
 	}
 	target, err := url.Parse(loc)
-	if err != nil || target.Host == "" || target.User != nil || (target.Scheme != "https" && target.Scheme != "http") {
+	if err != nil || target.Host == "" || target.User != nil || target.Scheme != "https" || len(loc) > maxGroundingTargetLen {
 		return raw
 	}
 	return target.String()
