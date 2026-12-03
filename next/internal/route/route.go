@@ -333,13 +333,20 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 }
 
 func (r *Router) Generate(ctx context.Context, req Request) Stream {
-	return &call{r: r, ctx: ctx, req: req}
+	conv := conversationOf(req.LLM)
+	if req.Session == "" {
+		req.Session = conv.key
+	}
+	return &call{r: r, ctx: ctx, req: req, conv: conv}
 }
 
 type call struct {
-	r   *Router
-	ctx context.Context
-	req Request
+	r         *Router
+	ctx       context.Context
+	req       Request
+	conv      conversation
+	pairs     []uint64
+	pairsDone bool
 
 	started   bool
 	final     *llm.Event
@@ -753,7 +760,7 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 		why = WhyPinned
 	}
 	if r.affinity != nil && c.req.Session != "" {
-		if b, ok := r.affinity.lookup(c.affinityKey(), now); ok {
+		if b, ok := c.affinityBinding(now); ok {
 			for _, t := range cands {
 				if t.a.ID == b.account && t.model == b.model {
 					return t, cmp.Or(why, WhySession)
@@ -835,6 +842,30 @@ func (c *call) affinityKey() affinityKey {
 	return affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: c.req.Session}
 }
 
+func (c *call) continuationPairs() []uint64 {
+	if !c.pairsDone {
+		c.pairsDone = true
+		c.pairs = pairs(c.conv, maxContinuationPairs)
+	}
+	return c.pairs
+}
+
+func (c *call) affinityBinding(now time.Time) (binding, bool) {
+	a := c.r.affinity
+	if b, ok := a.lookup(c.affinityKey(), now); ok {
+		return b, true
+	}
+	if c.req.Parent != "" {
+		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: c.req.Parent}, now); ok {
+			return b, true
+		}
+	}
+	if sess, ok := a.continued(c.req.Tenant, c.req.LLM.Model, c.conv.sys, c.continuationPairs(), now); ok {
+		return a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: sess}, now)
+	}
+	return binding{}, false
+}
+
 func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
 	if c.req.Attempting != nil {
@@ -892,8 +923,11 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	c.cur, c.at, c.seq = s, t, seq
 	c.req.LLM = llm.Request{Model: c.req.LLM.Model}
 	if r.affinity != nil && c.req.Session != "" {
-		r.affinity.bind(c.affinityKey(), a, t.model, r.now(), r.ttl)
+		r.affinity.bind(c.affinityKey(), a, t.model, c.conv.sys, c.conv.tail, c.conv.hasTail, r.now(), r.ttl)
 	}
+	c.conv.items = nil
+	c.conv.seq = nil
+	c.pairs = nil
 	if ev.Terminal() {
 		c.r.state.success(a, t.model, seq, r.now())
 		c.release()
