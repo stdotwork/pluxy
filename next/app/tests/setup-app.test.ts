@@ -25,12 +25,20 @@ describe("items", () => {
 
   test("a package not installed is offered by the first registry that offers it, newest version", () => {
     const offers = [
-      { name: "other", packages: [{ id: "a/x", versions: ["2.0.0"], refused: "a reserved publisher" }] },
-      { name: "curated", packages: [{ id: "a/x", versions: ["1.1.0", "1.0.0"] }] },
-      { name: "late", packages: [{ id: "a/x", versions: ["9.0.0"] }] },
+      {
+        name: "other",
+        packages: [
+          { id: "a/x", versions: ["2.0.0"], trust: "unverified" as const, refused: "a reserved publisher" },
+        ],
+      },
+      {
+        name: "curated",
+        packages: [{ id: "a/x", versions: ["1.1.0", "1.0.0"], trust: "verified" as const }],
+      },
+      { name: "late", packages: [{ id: "a/x", versions: ["9.0.0"], trust: "unverified" as const }] },
     ];
     expect(items(["a/x"], catalog(), offers)).toEqual([
-      { id: "a/x", state: "offered", registry: "curated", version: "1.1.0" },
+      { id: "a/x", state: "offered", trust: "verified", registry: "curated", version: "1.1.0" },
     ]);
   });
 
@@ -39,8 +47,8 @@ describe("items", () => {
       {
         name: "curated",
         packages: [
-          { id: "a/on", versions: ["3.0.0"] },
-          { id: "a/none", versions: [] },
+          { id: "a/on", versions: ["3.0.0"], trust: "verified" as const },
+          { id: "a/none", versions: [], trust: "verified" as const },
         ],
       },
     ];

@@ -57,10 +57,10 @@ impl Registration {
             sha256: a.sha256.clone(),
             generation: a.installed_at,
             schema: p.schema,
-            source: a.signed.source.clone(),
+            source: a.signed().map_or_else(|| a.origin(), |s| s.source.clone()),
             signer: RegistrationSigner {
-                publisher: a.signed.publisher.clone(),
-                key_id: a.signed.key_id.clone(),
+                publisher: a.id.split('/').next().unwrap_or_default().into(),
+                key_id: a.signed().map(|s| s.key_id.clone()).unwrap_or_default(),
             },
         }
     }

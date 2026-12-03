@@ -54,7 +54,12 @@ describe("rows and their add-ons", () => {
   const agents = agentPages();
   const client = (id: string, state: SetupClient["state"] = "not-configured", installed = true) =>
     ({ id, name: id, installed, config: "", state }) as SetupClient;
-  const offers = [{ name: "curated", packages: [{ id: "pluxy/codex-setup", versions: ["1.0.0"] }] }];
+  const offers = [
+    {
+      name: "curated",
+      packages: [{ id: "pluxy/codex-setup", versions: ["1.0.0"], trust: "verified" as const }],
+    },
+  ];
   const action = (c: SetupClient, view: Parameters<typeof rowAction>[2]): RowAction =>
     rowAction(c, agents, view);
   const on = catalog(["pluxy/claude-code", true]);
@@ -103,6 +108,7 @@ describe("rows and their add-ons", () => {
       page: "codex",
       registry: "curated",
       version: "1.0.0",
+      trust: "verified",
     });
   });
 

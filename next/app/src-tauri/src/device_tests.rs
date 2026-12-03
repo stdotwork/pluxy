@@ -39,6 +39,7 @@ fn dirs(root: &Path) -> Dirs {
     Dirs {
         root: root.join("device-packages"),
         registries: root.join("device-registries.json"),
+        bundled: None,
     }
 }
 
@@ -431,7 +432,7 @@ fn reserved_native_and_other_packages_are_refused_before_the_store() {
         .unwrap(),
     )]);
     let e = install(&mut c, &native, local("t.tar.gz")).unwrap_err();
-    assert!(e.contains("native tool"), "{e}");
+    assert!(e.contains("not an executable file"), "{e}");
     let provider = archive(&[(
         "pluxy-extension.json",
         br#"{"manifest_version":0,"id":"example/p","version":"1","protocol":[0],"programs":{"linux/amd64":"p"}}"#,
@@ -593,6 +594,8 @@ fn registry_pins_reserved_ids_and_paths() {
     fs::create_dir_all(&reg).unwrap();
     let v1 = package("example/notes", "1.0.0");
     fs::write(reg.join("n1.tar.gz"), &v1).unwrap();
+    let reserved = package("pluxy/notes", "1.0.0");
+    fs::write(reg.join("reserved.tar.gz"), &reserved).unwrap();
     let p = platform();
     let index = serde_json::json!({"registry_version": 0, "packages": {
         "example/notes": {"releases": [
@@ -601,7 +604,7 @@ fn registry_pins_reserved_ids_and_paths() {
             {"version": "0.9.0", "artifacts": {p.clone(): {"url": "n1.tar.gz", "sha256": "00", "size": v1.len()}}},
             {"version": "0.8.0", "artifacts": {p.clone(): {"url": "../n1.tar.gz", "sha256": digest(&v1), "size": v1.len()}}}
         ]},
-        "pluxy/notes": {"releases": [{"version": "1.0.0", "artifacts": {p.clone(): {"url": "missing.tar.gz", "sha256": "00", "size": 1}}}]}
+        "pluxy/notes": {"releases": [{"version": "1.0.0", "artifacts": {p.clone(): {"url": "reserved.tar.gz", "sha256": digest(&reserved), "size": reserved.len()}}}]}
     }});
     fs::write(reg.join("index.json"), serde_json::to_vec(&index).unwrap()).unwrap();
     fs::write(
@@ -616,7 +619,7 @@ fn registry_pins_reserved_ids_and_paths() {
     assert!(offers[0]
         .packages
         .iter()
-        .any(|o| o.id == "pluxy/notes" && o.refused.is_some()));
+        .all(|o| o.refused.is_none() && o.trust == Trust::Unverified));
 
     let e = stage_from_registry(&d, &NoRoots, "fixture", "pluxy/notes", None).unwrap_err();
     assert!(e.contains("reserved"), "{e}");
@@ -1616,7 +1619,7 @@ fn native_fixture(root: &Path) -> (Dirs, TestRoots) {
 }
 
 #[test]
-fn only_a_curated_signed_native_tool_installs() {
+fn a_native_tool_is_verified_only_with_a_curated_signature_and_unverified_otherwise() {
     let root = temp();
     let (d, roots) = native_fixture(&root);
     let refused = |registry: &str, id: &str, roots: &dyn Roots| {
@@ -1624,12 +1627,19 @@ fn only_a_curated_signed_native_tool_installs() {
             .err()
             .unwrap_or_else(|| panic!("{registry} {id} was staged"))
     };
-    let e = refused("other", "pluxy/tool", &roots);
-    assert!(e.contains("not curated"), "{e}");
-    let e = refused("other", "example/native", &roots);
-    assert!(e.contains("native tool"), "{e}");
-    let e = refused("curated", "example/native", &roots);
-    assert!(e.contains("native tool"), "{e}");
+    let unverified = |registry: &str, id: &str, roots: &dyn Roots| {
+        let c = stage_from_registry(&d, roots, registry, id, Some("1.0.0"))
+            .unwrap_or_else(|e| panic!("{registry} {id}: {e}"));
+        assert_eq!(
+            (c.release.tier.as_str(), c.release.signed.is_none()),
+            ("native", true),
+            "{registry} {id}"
+        );
+        remove_tree(&c.staged).unwrap();
+    };
+    unverified("other", "pluxy/tool", &roots);
+    unverified("other", "example/native", &roots);
+    unverified("curated", "example/native", &roots);
     let e = refused("curated", "pluxy/unsigned", &roots);
     assert!(e.contains("needs a curated first-party signature"), "{e}");
     let e = refused("curated", "pluxy/forged", &roots);
@@ -1655,7 +1665,7 @@ fn only_a_curated_signed_native_tool_installs() {
         let p = c.get("pluxy/webdesc").unwrap();
         assert!(p.enabled && p.active.signed.is_some(), "{p:?}");
         let v = c.view(&roots);
-        assert_eq!(v.packages[0].trust, "curated");
+        assert_eq!(v.packages[0].trust, Trust::Verified);
         assert!(!v.packages[0].active.signer.as_ref().unwrap().access);
         assert!(c.facts("pluxy/webdesc", &roots).unwrap().signed.is_none());
         assert!(c.set_enabled("pluxy/webdesc", true, &NoRoots).is_err());
@@ -1689,7 +1699,20 @@ fn only_a_curated_signed_native_tool_installs() {
             "pluxy/wrongkey"
         ])
     );
-    assert_eq!(refusals("other"), set(&["example/partial", "pluxy/tool"]));
+    assert_eq!(refusals("other"), set(&["example/partial"]));
+    let trust = |name: &str, id: &str| {
+        listed
+            .iter()
+            .find(|r| r.name == name)
+            .unwrap()
+            .packages
+            .iter()
+            .find(|o| o.id == id)
+            .unwrap()
+            .trust
+    };
+    assert_eq!(trust("curated", "pluxy/tool"), Trust::Verified);
+    assert_eq!(trust("other", "pluxy/tool"), Trust::Unverified);
     {
         let registry = "other";
         let mut c = Catalog::open(d.clone(), false, &roots);
@@ -1704,7 +1727,7 @@ fn only_a_curated_signed_native_tool_installs() {
             "{registry}"
         );
         assert_ne!(s.public_key, hex(roots.key.as_bytes()));
-        assert_eq!(c.view(&roots).packages[0].trust, "unverified");
+        assert_eq!(c.view(&roots).packages[0].trust, Trust::Unverified);
         assert!(p.curated_signature("example/signedpage", &roots).is_err());
         assert_eq!(
             c.facts("example/signedpage", &roots).unwrap().signed,
@@ -1732,15 +1755,20 @@ fn only_a_curated_signed_native_tool_installs() {
         assert_eq!(shown(&reserving), Some(false));
         c.remove("example/signedpage").unwrap();
     }
-    let e = refused("other", "example/signednative", &roots);
-    assert!(e.contains("another package, version or tier"), "{e}");
+    unverified("other", "example/signednative", &roots);
     let e = refused("other", "example/webnative", &roots);
-    assert!(e.contains("native tool"), "{e}");
-    let e = refused("curated", "pluxy/tool", &NoRoots);
-    assert!(e.contains("not configured"), "{e}");
+    assert!(
+        e.contains("signs it as a web package, but it is a native tool"),
+        "{e}"
+    );
+    unverified("curated", "pluxy/tool", &NoRoots);
     let bytes = fs::read(root.join("reg").join("v1")).unwrap();
-    let e = stage(&d, &bytes, local("v1"), None, &roots).err().unwrap();
-    assert!(e.contains("reserved"), "{e}");
+    let c = stage(&d, &bytes, local("v1"), None, &roots).unwrap();
+    assert_eq!(
+        (c.release.tier.as_str(), c.release.signed.is_none()),
+        ("native", true)
+    );
+    remove_tree(&c.staged).unwrap();
     let acme = TestRoots {
         publisher: "acme".into(),
         ..native_fixture(&root.join("acme")).1
@@ -1759,7 +1787,7 @@ fn only_a_curated_signed_native_tool_installs() {
     let p = v.packages.iter().find(|p| p.id == "pluxy/tool").unwrap();
     assert_eq!(
         (p.trust, p.tier.as_str(), p.enabled, p.authorized),
-        ("curated", "native", false, false)
+        (Trust::Verified, "native", false, false)
     );
     let signer = p.active.signer.as_ref().unwrap();
     assert_eq!(
@@ -1767,7 +1795,7 @@ fn only_a_curated_signed_native_tool_installs() {
         ("pluxy", "k1")
     );
     let v = c.view(&NoRoots);
-    assert_eq!(v.packages[0].trust, "unverified");
+    assert_eq!(v.packages[0].trust, Trust::Unverified);
     let e = c.admitted("pluxy/tool", &roots).unwrap_err();
     assert!(e.contains("disabled"), "{e}");
     let version = |d: &Dirs| {
@@ -1816,14 +1844,14 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
     );
     assert_eq!(
         (
-            a.signed.publisher.as_str(),
-            a.signed.key_id.as_str(),
-            a.signed.source.as_str()
+            a.signed().unwrap().publisher.as_str(),
+            a.signed().unwrap().key_id.as_str(),
+            a.signed().unwrap().source.as_str()
         ),
         ("pluxy", "k1", roots.source.as_str())
     );
     assert_eq!(a.public_key(), hex(roots.key.as_bytes()));
-    assert_eq!(a.signed.public_key, hex(roots.key.as_bytes()));
+    assert_eq!(a.signed().unwrap().public_key, hex(roots.key.as_bytes()));
     assert_eq!(a.operations[0].id, "inspect");
     assert_eq!(
         c.get("pluxy/tool").unwrap().active.tree["data/blob"],
@@ -4127,4 +4155,185 @@ fn the_header_allowance_is_on_the_stream_and_the_file_bytes_stay_at_the_old_cap(
     );
     assert!(fs::read_dir(&dest).unwrap().next().is_none());
     let _ = fs::remove_dir_all(dest);
+}
+
+fn tools_registry(root: &Path, ids: &[&str]) -> (PathBuf, Vec<u8>) {
+    let reg = root.join("app-tools");
+    fs::create_dir_all(&reg).unwrap();
+    let p = platform();
+    let mut packages = serde_json::Map::new();
+    for id in ids {
+        let bytes = native_package(id, "1.0.0");
+        let file = format!("{}.tar.gz", id.replace('/', "-"));
+        fs::write(reg.join(&file), &bytes).unwrap();
+        packages.insert(
+            id.to_string(),
+            serde_json::json!({"releases": [{"version": "1.0.0", "artifacts": {p.clone():
+                {"url": file, "sha256": digest(&bytes), "size": bytes.len()}}}]}),
+        );
+    }
+    let index =
+        serde_json::to_vec(&serde_json::json!({"registry_version": 0, "packages": packages}))
+            .unwrap();
+    fs::write(reg.join("index.json"), &index).unwrap();
+    (reg.join("index.json"), index)
+}
+
+fn with_bundled(root: &Path, index: &Path, stamp: &str) -> Dirs {
+    Dirs {
+        bundled: Some(Bundled::new(index.to_path_buf(), stamp)),
+        ..dirs(root)
+    }
+}
+
+#[test]
+fn an_unverified_native_tool_is_admitted_only_after_its_consent_and_never_once_changed() {
+    let root = temp();
+    let (index, _) = tools_registry(&root, &["pluxy/tool"]);
+    let d = with_bundled(&root, &index, "");
+    let offered = offers(&d, &NoRoots).unwrap();
+    assert_eq!(offered[0].name, BUNDLED);
+    assert_eq!(offered[0].packages[0].trust, Trust::Unverified);
+    let mut c = Catalog::open(d.clone(), false, &NoRoots);
+    c.commit(stage_from_registry(&d, &NoRoots, BUNDLED, "pluxy/tool", None).unwrap())
+        .unwrap();
+    let p = c.view(&NoRoots).packages.remove(0);
+    assert_eq!(
+        (p.trust, p.tier.as_str(), p.enabled, p.authorized),
+        (Trust::Unverified, "native", false, false)
+    );
+    let e = c.admitted("pluxy/tool", &NoRoots).unwrap_err();
+    assert!(e.contains("disabled"), "{e}");
+    let a = candidate(&c, "pluxy/tool", &NoRoots).unwrap();
+    assert_eq!(
+        (a.trust(), a.signed(), a.public_key()),
+        (Trust::Unverified, None, "")
+    );
+    #[cfg(native_stack)]
+    {
+        let words = a.enable_headline();
+        assert!(
+            words.contains("It is unverified: no one pluxy trusts has checked it. It runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in. It was installed from pluxy."),
+            "{words}"
+        );
+        let action = a.confirmation();
+        assert!(action.native_tool);
+        assert_eq!(action.executor.digest, a.sha256());
+        assert_eq!(action.executor.signer, "none: unverified");
+    }
+    c.admit_checked(&a, &NoRoots).unwrap();
+    let saved = c.get("pluxy/tool").unwrap().admission.clone().unwrap();
+    assert_eq!(
+        (
+            saved.trust,
+            saved.sha256.as_str(),
+            saved.public_key.as_str()
+        ),
+        (Trust::Unverified, a.sha256(), "")
+    );
+    assert_eq!(c.admitted("pluxy/tool", &NoRoots).unwrap(), a);
+    assert!(c.view(&NoRoots).packages[0].authorized);
+    assert_eq!(
+        Catalog::open(d.clone(), false, &NoRoots)
+            .admitted("pluxy/tool", &NoRoots)
+            .unwrap(),
+        a
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        thaw(&a.dir);
+        let tool = a.dir.join("bin").join("tool");
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(&tool, "#!/bin/sh\necho changed\n").unwrap();
+        let e = admitted_unlocked(&std::sync::Mutex::new(c), "pluxy/tool", &NoRoots).unwrap_err();
+        assert!(e.contains("changed since they were installed"), "{e}");
+    }
+    done(root);
+}
+
+#[test]
+fn a_tool_this_app_was_built_with_comes_with_pluxy_and_only_while_the_list_still_names_it() {
+    let root = temp();
+    let (index, bytes) = tools_registry(&root, &["pluxy/tool", "pluxy/other"]);
+    let stamp = digest(&bytes);
+    let d = with_bundled(&root, &index, &stamp);
+    fs::write(
+        &d.registries,
+        serde_json::to_vec(&serde_json::json!({"version": 0, "registries": [
+            {"name": "old-name", "url": index},
+            {"name": BUNDLED, "url": "https://example.invalid/index.json"},
+            {"name": "kept", "url": root.join("nothing.json")}]}))
+        .unwrap(),
+    )
+    .unwrap();
+    let names: Vec<String> = registries(&d)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(names, [BUNDLED, "kept"]);
+    let offered = offers(&d, &NoRoots).unwrap();
+    assert!(offered[0]
+        .packages
+        .iter()
+        .all(|o| o.trust == Trust::Bundled && o.refused.is_none()));
+
+    let mut c = Catalog::open(d.clone(), false, &NoRoots);
+    c.commit(stage_from_registry(&d, &NoRoots, BUNDLED, "pluxy/tool", None).unwrap())
+        .unwrap();
+    assert_eq!(c.view(&NoRoots).packages[0].trust, Trust::Bundled);
+    let a = candidate(&c, "pluxy/tool", &NoRoots).unwrap();
+    assert_eq!(a.trust(), Trust::Bundled);
+    #[cfg(native_stack)]
+    assert_eq!(
+        a.confirmation().executor.signer,
+        "none: it comes with this copy of pluxy"
+    );
+    c.admit_checked(&a, &NoRoots).unwrap();
+    assert_eq!(
+        c.get("pluxy/tool")
+            .unwrap()
+            .admission
+            .as_ref()
+            .unwrap()
+            .trust,
+        Trust::Bundled
+    );
+    assert_eq!(c.admitted("pluxy/tool", &NoRoots).unwrap(), a);
+
+    for stamp in ["", &"0".repeat(64)] {
+        let other = with_bundled(&root, &index, stamp);
+        let c = Catalog::open(other.clone(), false, &NoRoots);
+        assert_eq!(c.view(&NoRoots).packages[0].trust, Trust::Unverified);
+        let e = c.admitted("pluxy/tool", &NoRoots).unwrap_err();
+        assert!(e.contains("no longer comes with this copy of pluxy"), "{e}");
+        assert!(offers(&other, &NoRoots).unwrap()[0]
+            .packages
+            .iter()
+            .all(|o| o.trust == Trust::Unverified));
+    }
+    done(root);
+}
+
+#[test]
+fn a_consent_saved_before_tiers_reads_as_verified() {
+    let saved: Admission = serde_json::from_value(serde_json::json!({
+        "sha256": "aa", "installed_at": 1, "source": "s", "publisher": "pluxy",
+        "key_id": "k", "public_key": "p", "host_contract": 0, "confirmed_at": 2
+    }))
+    .unwrap();
+    assert_eq!(saved.trust, Trust::Verified);
+}
+
+#[test]
+fn a_registry_is_the_same_source_under_another_name() {
+    let r = |name: &str, index: &str| Source {
+        kind: "registry".into(),
+        name: name.into(),
+        index: Some(index.into()),
+    };
+    assert!(r("local-build", "/x/index.json").same(&r(BUNDLED, "/x/index.json")));
+    assert!(!r(BUNDLED, "/x/index.json").same(&r(BUNDLED, "/y/index.json")));
+    assert!(!r(BUNDLED, "/x/index.json").same(&local("x")));
 }

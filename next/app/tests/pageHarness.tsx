@@ -211,7 +211,7 @@ export function catalogOf(
       enabled: p.enabled ?? true,
       authorized: p.authorized ?? true,
       tier: "native",
-      trust: "curated",
+      trust: "verified",
       imports_allowed: false,
       source: { kind: "registry", name: "curated" },
       active: { pages: [] },
