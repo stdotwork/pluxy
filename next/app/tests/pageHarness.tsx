@@ -432,11 +432,15 @@ export async function mount(
   invoke: Channel["invoke"],
   served: string[] | (() => string[]) = SERVED,
   found: unknown[] = [],
-  o: { privacy?: boolean; testClient?: (id: string, body?: unknown) => unknown } = {},
+  o: {
+    privacy?: boolean;
+    testClient?: (id: string, body?: unknown) => unknown;
+    prefs?: Record<string, string>;
+  } = {},
 ) {
   const document = installWindow(invoke);
   const kit = {
-    host: { prefs: { get: () => null, set: () => {} } },
+    host: { prefs: { get: (k: string) => o.prefs?.[k] ?? null, set: () => {} } },
     api: {
       servedModels: async () => ({
         status: 200,

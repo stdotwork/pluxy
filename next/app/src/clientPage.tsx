@@ -342,12 +342,13 @@ export function useToolSetup<P extends ToolPreview>(o: {
   const [readError, setReadError] = useState<{ key: string; message: string }>();
   const [initialIntent] = useState(readIntent);
   const intent = useRef<ToolIntent | undefined>(initialIntent);
-  const intentFor = useRef(selected);
+  const intentFor = useRef<string | undefined>(undefined);
   const reads = useRef(0);
   const onRead = useRef(o.onRead);
   onRead.current = o.onRead;
   const load = async () => {
     const key = selected;
+    intentFor.current ??= key;
     const n = ++reads.current;
     setReadingKey(key);
     const r = await readFor(key, () =>
