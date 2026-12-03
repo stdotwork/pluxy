@@ -75,7 +75,11 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 			Message:   fmt.Sprintf("the Antigravity extension does not serve %q", format),
 		}
 	}
-	if !strings.Contains(strings.ToLower(call.Request.Model), "image") {
+	s, c, data, err := signedInAccount(ctx, call)
+	if err != nil {
+		return err
+	}
+	if !metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model).Image {
 		return &llm.Error{
 			Code:      llm.CodeUnsupported,
 			Status:    http.StatusBadRequest,
@@ -85,10 +89,6 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		}
 	}
 	inner, err := readImagesRequest(call.Request)
-	if err != nil {
-		return err
-	}
-	s, c, data, err := signedInAccount(ctx, call)
 	if err != nil {
 		return err
 	}
