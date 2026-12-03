@@ -1,12 +1,15 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   type Account,
+  type Gate,
   type LoginMethod,
   type LoginMethodsExtension,
+  type Package,
   problem,
   quotaReaders,
   type SetupPick,
 } from "../api";
+import { useInstaller } from "../extensions/consent";
 import { Icon } from "../icons";
 import { LoginFlow } from "../loginFlow";
 import {
@@ -28,7 +31,7 @@ import { nameProblem } from "./accounts.helpers";
 import { recommendedWay, shortId, splitKinds } from "./addAccount.helpers";
 import { AuthImport } from "./authImport";
 import { servingKind } from "./routing.helpers";
-import { kindTitle, MAIN_KINDS, providerPicks } from "./setup.helpers";
+import { installAttempt, kindTitle, MAIN_KINDS, providerPicks } from "./setup.helpers";
 
 const CHECK_ASKS = 10;
 
@@ -244,7 +247,7 @@ function MissingTile(props: { pick: SetupPick; onPick: () => void }) {
 type Installing =
   | { phase: "idle" }
   | { phase: "busy" }
-  | { phase: "unverified" }
+  | { phase: "unverified"; gate?: Gate }
   | { phase: "failed"; error: string }
   | { phase: "waiting"; tries: number };
 
@@ -254,6 +257,10 @@ function InstallService(props: { pick: SetupPick; onWait: () => void; onBack: ()
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<Installing>({ phase: "idle" });
   const service = kindTitle(props.pick);
+  const installer = useInstaller<Package | undefined>(() => {
+    setState({ phase: "waiting", tries: 0 });
+    props.onWait();
+  });
   usePoll(
     () => {
       if (state.phase !== "waiting") return;
@@ -263,19 +270,28 @@ function InstallService(props: { pick: SetupPick; onWait: () => void; onBack: ()
     1000,
     state.phase === "waiting" && state.tries < START_TRIES,
   );
-  const install = async (anyway: boolean) => {
+  const anyway = (gate: Gate) =>
+    installer.ask(
+      installAttempt(api, props.pick.id, gate, (reply) => {
+        const result = reply.body?.results.find((x) => x.id === props.pick.id);
+        if (result?.status === "error") setState({ phase: "failed", error: result.error ?? "" });
+      }),
+      gate,
+    );
+  const install = async () => {
     setState({ phase: "busy" });
-    const r = await api.applySetup([props.pick.id], anyway);
+    const r = await api.applySetup([props.pick.id]);
     if (r.status === 401) return unauthorized();
     const why = problem(r);
     if (why !== undefined) return setState({ phase: "failed", error: why });
     const result = r.body?.results.find((x) => x.id === props.pick.id);
-    if (result?.status === "unverified") return setState({ phase: "unverified" });
+    if (result?.status === "unverified") return setState({ phase: "unverified", gate: result.gate });
     if (result?.status === "error") return setState({ phase: "failed", error: result.error ?? "" });
     setState({ phase: "waiting", tries: 0 });
     props.onWait();
   };
-  const busy = state.phase === "busy" || (state.phase === "waiting" && state.tries < START_TRIES);
+  const busy =
+    installer.busy || state.phase === "busy" || (state.phase === "waiting" && state.tries < START_TRIES);
   return (
     <section
       class="install-service card"
@@ -298,18 +314,23 @@ function InstallService(props: { pick: SetupPick; onWait: () => void; onBack: ()
       )}
       <div class="actions">
         {state.phase === "unverified" ? (
-          <Button variant="danger" onClick={() => install(true)}>
-            {t("installAnyway")}
-          </Button>
+          state.gate ? (
+            <Button variant="danger" onClick={() => state.gate && anyway(state.gate)}>
+              {t("installAnyway")}
+            </Button>
+          ) : (
+            <a href="#/extensions">{t("openExtensions")}</a>
+          )
         ) : (
-          <Button variant="primary" disabled={busy} onClick={() => install(false)}>
+          <Button variant="primary" disabled={busy} onClick={install}>
             {state.phase === "busy" ? t("installing") : t("installNow")}
           </Button>
         )}
-        <Button variant="ghost" disabled={state.phase === "busy"} onClick={props.onBack}>
+        <Button variant="ghost" disabled={state.phase === "busy" || installer.busy} onClick={props.onBack}>
           {t("back")}
         </Button>
       </div>
+      {installer.dialog}
     </section>
   );
 }

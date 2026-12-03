@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import type { SetupImport, SetupPick } from "../kit/api";
+import type { Gate, SetupImport, SetupPick } from "../kit/api";
 import { FocusedContext } from "../kit/focus";
 import { SetupPage } from "../kit/pages/setup";
 import {
@@ -478,28 +478,138 @@ test("a refused install request says why and stays", async () => {
   expect(text(m.root)).toContain("Could not install: disk full.");
 });
 
-test("a kind pluxy cannot verify offers Install anyway, which sends allow_unverified", async () => {
-  let first = true;
-  const { w, m } = await mount({
+const SHA = "ab".repeat(32);
+
+const GATE: Gate = {
+  id: "pluxy/claude",
+  version: "1.0.0",
+  title: "Claude",
+  summary: "Talks to Claude.",
+  kinds: ["provider"],
+  permissions: ["network.outbound"],
+  sha256: SHA,
+  source: { kind: "registry", registry: "community", id: "pluxy/claude" },
+  tier: "unverified",
+  notice: "It runs as you.",
+};
+
+const mountUnverified = async (gate: Gate = GATE, then?: (c: { body?: unknown }) => unknown) => {
+  const mounted = await mount({
     picks: [CLAUDE_PICK],
     skipped: ["install"],
     reply: (c) => {
-      if (c.path !== "/setup/apply" || !first) return undefined;
-      first = false;
-      return { status: 200, body: { results: [{ id: "pluxy/claude", status: "unverified" }] } };
+      if (c.path !== "/setup/apply") return undefined;
+      const consents = (c.body as { consents?: unknown }).consents;
+      if (consents === undefined)
+        return { status: 200, body: { results: [{ id: "pluxy/claude", status: "unverified", gate }] } };
+      return then?.(c) as never;
+    },
+  });
+  await goRail(mounted.m.root, "install");
+  await tick(box(pickRow(mounted.m.root, "pluxy/claude")), true);
+  await press(primaryOf(mounted.m.root));
+  return mounted;
+};
+
+const dialogOf = (root: Parameters<typeof screen>[0]) => withPart(root, "dialog")[0];
+
+test("a kind pluxy cannot verify offers Install anyway, which opens the consent dialog with core's facts and installs nothing yet", async () => {
+  const { w, m } = await mountUnverified();
+  expect(atStep(m.root)).toBe("install");
+  expect(pickRow(m.root, "pluxy/claude").textContent).toContain("pluxy cannot check who made Claude.");
+  expect(dialogOf(m.root)).toBeUndefined();
+  await press(buttonIn(pickRow(m.root, "pluxy/claude"), "Install anyway"));
+  const shown = must(dialogOf(m.root), "consent dialog").textContent;
+  expect(shown).toContain("Install Claude?");
+  expect(shown).toContain("version 1.0.0");
+  expect(shown).toContain("Talks to Claude.");
+  expect(shown).toContain("If you go ahead, it:");
+  expect(shown).toContain("by pluxy");
+  expect(w.sent("POST", "/setup/apply").map((c) => c.body)).toEqual([{ picks: ["pluxy/claude"] }]);
+});
+
+test("confirming the dialog sends the consent bound to the gate's digest and version, with no allow_unverified, and goes on", async () => {
+  const { w, m } = await mountUnverified();
+  await press(buttonIn(pickRow(m.root, "pluxy/claude"), "Install anyway"));
+  await press(buttonIn(must(dialogOf(m.root), "consent dialog"), "Install anyway"));
+  expect(w.sent("POST", "/setup/apply").map((c) => c.body)).toEqual([
+    { picks: ["pluxy/claude"] },
+    { picks: ["pluxy/claude"], consents: [{ id: "pluxy/claude", version: "1.0.0", expect_sha256: SHA }] },
+  ]);
+  expect(dialogOf(m.root)).toBeUndefined();
+  expect(atStep(m.root)).toBe("accounts");
+});
+
+test("confirming one of two unverified picks stays on Install until the other is settled", async () => {
+  const gateOf = (id: string): Gate => ({ ...GATE, id, title: undefined, source: { ...GATE.source, id } });
+  const { m } = await mount({
+    picks: [CLAUDE_PICK, { ...CODEX_PICK, suggested: true }],
+    skipped: ["install"],
+    reply: (c) => {
+      if (c.path !== "/setup/apply") return undefined;
+      const body = c.body as { picks: string[]; consents?: { id: string }[] };
+      if (body.consents === undefined)
+        return {
+          status: 200,
+          body: { results: body.picks.map((id) => ({ id, status: "unverified", gate: gateOf(id) })) },
+        };
+      return {
+        status: 200,
+        body: { results: body.consents.map(({ id }) => ({ id, status: "done", package: { id } })) },
+      };
     },
   });
   await goRail(m.root, "install");
   await tick(box(pickRow(m.root, "pluxy/claude")), true);
+  await tick(box(pickRow(m.root, "pluxy/codex")), true);
   await press(primaryOf(m.root));
-  expect(atStep(m.root)).toBe("install");
-  expect(pickRow(m.root, "pluxy/claude").textContent).toContain("pluxy cannot check who made Claude.");
   await press(buttonIn(pickRow(m.root, "pluxy/claude"), "Install anyway"));
-  expect(w.sent("POST", "/setup/apply").map((c) => c.body)).toEqual([
-    { picks: ["pluxy/claude"] },
-    { picks: ["pluxy/claude"], allow_unverified: true },
-  ]);
+  await press(buttonIn(must(dialogOf(m.root), "consent dialog"), "Install anyway"));
+  expect(atStep(m.root)).toBe("install");
+  expect(hasButton(pickRow(m.root, "pluxy/codex"), "Install anyway")).toBe(true);
+  await press(buttonIn(pickRow(m.root, "pluxy/codex"), "Install anyway"));
+  await press(buttonIn(must(dialogOf(m.root), "consent dialog"), "Install anyway"));
   expect(atStep(m.root)).toBe("accounts");
+});
+
+test("Cancel closes the consent dialog and installs nothing", async () => {
+  const { w, m } = await mountUnverified();
+  await press(buttonIn(pickRow(m.root, "pluxy/claude"), "Install anyway"));
+  await press(buttonIn(must(dialogOf(m.root), "consent dialog"), "Cancel"));
+  expect(dialogOf(m.root)).toBeUndefined();
+  expect(w.sent("POST", "/setup/apply").map((c) => c.body)).toEqual([{ picks: ["pluxy/claude"] }]);
+  expect(atStep(m.root)).toBe("install");
+  expect(hasButton(pickRow(m.root, "pluxy/claude"), "Install anyway")).toBe(true);
+});
+
+test("a package that changed since its gate stays in the dialog with core's message and is not installed", async () => {
+  const changed =
+    "registry community now offers pluxy/claude 1.0.0 with other files than the ones you were shown. Nothing was installed; look at it again before installing";
+  const { m } = await mountUnverified(GATE, () => ({
+    status: 200,
+    body: { results: [{ id: "pluxy/claude", status: "error", error: changed }] },
+  }));
+  await press(buttonIn(pickRow(m.root, "pluxy/claude"), "Install anyway"));
+  await press(buttonIn(must(dialogOf(m.root), "consent dialog"), "Install anyway"));
+  expect(must(dialogOf(m.root), "dialog still open").textContent).toContain(changed);
+  expect(atStep(m.root)).toBe("install");
+  expect(hasButton(pickRow(m.root, "pluxy/claude"), "Install anyway")).toBe(false);
+  await press(buttonIn(must(dialogOf(m.root), "consent dialog"), "Cancel"));
+  expect(pickRow(m.root, "pluxy/claude").textContent).toContain(
+    "Could not install: registry community now offers",
+  );
+});
+
+test("a gate with no digest shows its facts and points to Extensions, with nothing to confirm", async () => {
+  const { w, m } = await mountUnverified({ ...GATE, sha256: undefined });
+  await press(buttonIn(pickRow(m.root, "pluxy/claude"), "Install anyway"));
+  const open = must(dialogOf(m.root), "consent dialog");
+  expect(open.textContent).toContain("version 1.0.0");
+  expect(open.textContent).toContain("Install it from the Extensions page.");
+  expect(hasButton(open, "Install anyway")).toBe(false);
+  await press(buttonIn(open, "Close"));
+  expect(dialogOf(m.root)).toBeUndefined();
+  expect(w.sent("POST", "/setup/apply")).toHaveLength(1);
 });
 
 test("a pluxy with nothing to install says so and links to Extensions", async () => {

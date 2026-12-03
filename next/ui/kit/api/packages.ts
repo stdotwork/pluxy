@@ -130,8 +130,8 @@ export interface InstallOptions {
   consent?: { sha256?: string; version?: string };
 }
 
-export type Installed =
-  | { kind: "done"; package: Package }
+export type Installed<P = Package> =
+  | { kind: "done"; package: P }
   | { kind: "gate"; gate: Gate }
   | { kind: "failed"; reply: Reply<unknown> };
 

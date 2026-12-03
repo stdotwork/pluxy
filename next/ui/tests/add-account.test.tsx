@@ -1,7 +1,7 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
-import { type Account, api, type LoginMethod, type LoginMethodsExtension } from "../kit/api";
+import { type Account, api, type Gate, type LoginMethod, type LoginMethodsExtension } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
 import { LoginFlow } from "../kit/loginFlow";
 import { AddAccountPage, groupMethods } from "../kit/pages/addAccount";
@@ -427,6 +427,113 @@ test("a service that is not installed is a tile that installs it before offering
   await click(must(labelled(page.root, "Install and continue"), "Install and continue"));
   const [applied] = w.calls.filter((c) => c.path === "/setup/apply");
   expect(applied?.body).toEqual({ picks: ["pluxy/claude"] });
+});
+
+const CLAUDE_GATE: Gate = {
+  id: "pluxy/claude",
+  version: "1.0.0",
+  title: "Claude",
+  summary: "Talks to Claude.",
+  kinds: ["provider"],
+  permissions: ["network.outbound"],
+  sha256: "ab".repeat(32),
+  source: { kind: "registry", registry: "community", id: "pluxy/claude" },
+  tier: "unverified",
+  notice: "It runs as you.",
+};
+
+async function unverifiedService(gate: Gate = CLAUDE_GATE, consented?: (call: Call) => Reply<unknown>) {
+  const w = world({
+    methods: [ok({ extensions: [{ extension: "pluxy/codex", methods: [device] }] })],
+    reply: (c) => {
+      if (c.method === "GET" && c.path === "/setup")
+        return ok({
+          picks: [
+            {
+              id: "pluxy/claude",
+              kind: "provider",
+              title: "Claude",
+              summary: "",
+              installed: false,
+              suggested: false,
+            },
+          ],
+        });
+      if (c.method !== "POST" || c.path !== "/setup/apply") return undefined;
+      if ((c.body as { consents?: unknown }).consents === undefined)
+        return ok({ results: [{ id: "pluxy/claude", status: "unverified", gate }] });
+      return consented?.(c) ?? ok({ results: [{ id: "pluxy/claude", status: "done" }] });
+    },
+  });
+  const page = await w.mount(<AddAccountPage />);
+  const missing = must(
+    withAttr(page.root, "data-missing", "").find((n) => attr(n, "data-extension") === "pluxy/claude"),
+    "Claude tile to install",
+  );
+  await click(missing);
+  await click(must(labelled(page.root, "Install and continue"), "Install and continue"));
+  return { w, page };
+}
+
+const consentDialog = (root: FakeNode) => must(withAttr(root, "data-part", "dialog")[0], "consent dialog");
+const applied = (w: { calls: Call[] }) => w.calls.filter((c) => c.path === "/setup/apply").map((c) => c.body);
+
+test("an unverified service asks through the consent dialog with core's facts before anything is installed", async () => {
+  const { w, page } = await unverifiedService();
+  expect(page.text()).toContain("pluxy cannot check who made Claude.");
+  expect(withAttr(page.root, "data-part", "dialog")).toHaveLength(0);
+  await click(must(labelled(page.root, "Install anyway"), "Install anyway"));
+  const shown = consentDialog(page.root).textContent;
+  expect(shown).toContain("Install Claude?");
+  expect(shown).toContain("version 1.0.0");
+  expect(shown).toContain("Talks to Claude.");
+  expect(applied(w)).toEqual([{ picks: ["pluxy/claude"] }]);
+});
+
+test("confirming the dialog sends the consent bound to the gate's digest and version, with no allow_unverified", async () => {
+  const { w, page } = await unverifiedService();
+  await click(must(labelled(page.root, "Install anyway"), "Install anyway"));
+  await click(must(labelled(consentDialog(page.root), "Install anyway"), "dialog Install anyway"));
+  expect(applied(w)).toEqual([
+    { picks: ["pluxy/claude"] },
+    {
+      picks: ["pluxy/claude"],
+      consents: [{ id: "pluxy/claude", version: "1.0.0", expect_sha256: "ab".repeat(32) }],
+    },
+  ]);
+  expect(withAttr(page.root, "data-part", "dialog")).toHaveLength(0);
+  expect(page.text()).toContain("Installed. Starting Claude…");
+});
+
+test("Cancel in the dialog installs nothing", async () => {
+  const { w, page } = await unverifiedService();
+  await click(must(labelled(page.root, "Install anyway"), "Install anyway"));
+  await click(must(labelled(consentDialog(page.root), "Cancel"), "Cancel"));
+  expect(withAttr(page.root, "data-part", "dialog")).toHaveLength(0);
+  expect(applied(w)).toEqual([{ picks: ["pluxy/claude"] }]);
+  expect(labelled(page.root, "Install anyway")).toBeDefined();
+});
+
+test("a package that changed since its gate keeps the dialog open with core's message", async () => {
+  const changed =
+    "registry community now offers pluxy/claude 1.0.0 with other files than the ones you were shown. Nothing was installed; look at it again before installing";
+  const { page } = await unverifiedService(CLAUDE_GATE, () =>
+    ok({ results: [{ id: "pluxy/claude", status: "error", error: changed }] }),
+  );
+  await click(must(labelled(page.root, "Install anyway"), "Install anyway"));
+  await click(must(labelled(consentDialog(page.root), "Install anyway"), "dialog Install anyway"));
+  expect(consentDialog(page.root).textContent).toContain(changed);
+  expect(page.text()).not.toContain("Installed. Starting Claude…");
+});
+
+test("a gate with no digest shows its facts and points to Extensions, with nothing to confirm", async () => {
+  const { w, page } = await unverifiedService({ ...CLAUDE_GATE, sha256: undefined });
+  await click(must(labelled(page.root, "Install anyway"), "Install anyway"));
+  const open = consentDialog(page.root);
+  expect(open.textContent).toContain("version 1.0.0");
+  expect(open.textContent).toContain("Install it from the Extensions page.");
+  expect(labelled(open, "Install anyway")).toBeUndefined();
+  expect(applied(w)).toHaveLength(1);
 });
 
 test("sign-in methods: loading, failed with Try again, and no provider with Open Extensions", async () => {

@@ -1,10 +1,12 @@
-import { useState } from "preact/hooks";
-import { problem, type SetupPick } from "../api";
+import { useRef, useState } from "preact/hooks";
+import { type Package, problem, type SetupPick } from "../api";
+import { useInstaller } from "../extensions/consent";
 import { Icon } from "../icons";
 import { ProviderMark } from "../parts";
 import { strings } from "../strings";
 import { Button, Notice, useKit } from "../ui";
 import {
+  installAttempt,
   installOrder,
   isInstalled,
   isTicked,
@@ -14,6 +16,7 @@ import {
   onComputer,
   pickStatus,
   start,
+  withResults,
 } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 
@@ -107,9 +110,13 @@ function Pick(props: {
       {result?.status === "unverified" && !installed && (
         <div class="setup-pick-error" role="alert">
           <p>{t("unverified", { title: kindTitle(pick) })}</p>
-          <Button busy={props.busy} onClick={props.onAnyway}>
-            {t("installAnyway")}
-          </Button>
+          {result.gate ? (
+            <Button busy={props.busy} onClick={props.onAnyway}>
+              {t("installAnyway")}
+            </Button>
+          ) : (
+            <a href="#/extensions">{t("openExtensions")}</a>
+          )}
         </div>
       )}
       {result?.status === "error" && !installed && (
@@ -132,17 +139,36 @@ export function InstallStep(props: { nav: SetupNav }) {
   const ticked = all.filter((p) => isTicked(p, s.choices, s.results));
   const installedAny = all.some((p) => isInstalled(p, s.results));
   const providerInstalled = [...main, ...rest].some((p) => isInstalled(p, s.results));
-  const install = async (ids = ticked.map((p) => p.id), anyway = false) => {
-    if (busy || ids.length === 0) return;
+  const othersLeft = useRef(false);
+  const installer = useInstaller<Package | undefined>(() => {
+    if (!othersLeft.current) props.nav.next();
+  });
+  const install = async (ids = ticked.map((p) => p.id)) => {
+    if (busy || installer.busy || ids.length === 0) return;
     setBusy(true);
     setFailure(undefined);
-    const out = await start(api, ids, s.results, anyway);
+    const out = await start(api, ids, s.results);
     setBusy(false);
     if (out.reply.status === 401) return unauthorized();
     if (!out.reply.body) setFailure(problem(out.reply));
     s.setResults(out.results);
     const failed = out.reply.body?.results.some((r) => r.status !== "done");
     if (out.reply.body && !failed) props.nav.next();
+  };
+  const anyway = (pick: SetupPick) => {
+    const gate = s.results[pick.id]?.gate;
+    if (!gate) return;
+    installer.ask(
+      installAttempt(api, pick.id, gate, (reply) => {
+        if (!reply.body) return;
+        const next = withResults(s.results, reply.body.results);
+        s.setResults(next);
+        othersLeft.current = all.some(
+          (p) => p.id !== pick.id && isTicked(p, s.choices, next) && next[p.id] !== undefined,
+        );
+      }),
+      gate,
+    );
   };
   const tick = (id: string, on: boolean) => s.setChoices((c) => ({ ...c, [id]: on }));
   const names = ticked.map(kindPhrase);
@@ -186,10 +212,10 @@ export function InstallStep(props: { nav: SetupNav }) {
             <Pick
               key={pick.id}
               pick={pick}
-              busy={busy}
+              busy={busy || installer.busy}
               ticked={isTicked(pick, s.choices, s.results)}
               onTick={(on) => tick(pick.id, on)}
-              onAnyway={() => install([pick.id], true)}
+              onAnyway={() => anyway(pick)}
             />
           ))}
           {shownMore &&
@@ -197,10 +223,10 @@ export function InstallStep(props: { nav: SetupNav }) {
               <Pick
                 key={pick.id}
                 pick={pick}
-                busy={busy}
+                busy={busy || installer.busy}
                 ticked={isTicked(pick, s.choices, s.results)}
                 onTick={(on) => tick(pick.id, on)}
-                onAnyway={() => install([pick.id], true)}
+                onAnyway={() => anyway(pick)}
               />
             ))}
         </ul>
@@ -219,15 +245,16 @@ export function InstallStep(props: { nav: SetupNav }) {
               <Pick
                 key={pick.id}
                 pick={pick}
-                busy={busy}
+                busy={busy || installer.busy}
                 ticked={isTicked(pick, s.choices, s.results)}
                 onTick={(on) => tick(pick.id, on)}
-                onAnyway={() => install([pick.id], true)}
+                onAnyway={() => anyway(pick)}
               />
             ))}
           </ul>
         </section>
       )}
+      {installer.dialog}
       {failure && <Notice tone="danger">{t("failedShort", { error: failure.replace(/\.$/, "") })}</Notice>}
       <p class="setup-quiet">{ticked.length === 0 && !installedAny ? t("tickOne") : t("promise")}</p>
     </StepScreen>
