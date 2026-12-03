@@ -563,3 +563,38 @@ func TestPulledImageMetadataDrivesEnvelopeAndSearch(t *testing.T) {
 		}
 	})
 }
+
+func TestImageModelWithoutPulledListFallsBackToTheID(t *testing.T) {
+	srv := agtest.New(t)
+	var sent []byte
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, upstream agtest.Request) {
+		sent = upstream.Body
+		agtest.StreamText(w, "ok")
+	}
+	access, refresh := srv.Grant()
+	account := protocol.Account{ID: "never-listed", Settings: srv.Settings(), Credential: signedIn(access, refresh)}
+	for model, want := range map[string]string{
+		"gemini-3-pro-image":     "image_gen",
+		"gemini-3.1-flash-image": "image_gen",
+		"gemini-3-flash-canvas":  "agent",
+	} {
+		t.Run(model, func(t *testing.T) {
+			sent = nil
+			req, err := openairesponses.ParseRequest([]byte(`{"model":"` + model + `","input":"draw a cat"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var c collect
+			if err := generateTo(context.Background(), sdk.Call{Account: account, Request: req}, &c); err != nil {
+				t.Fatalf("generateTo: %v", err)
+			}
+			var env map[string]json.RawMessage
+			if err := json.Unmarshal(sent, &env); err != nil {
+				t.Fatalf("unmarshal envelope: %v", err)
+			}
+			if got, _ := stringOf(env["requestType"]); got != want {
+				t.Errorf("requestType = %q, want %q", got, want)
+			}
+		})
+	}
+}
