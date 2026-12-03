@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
-import { problem, type UsageSummary } from "../api";
+import { problem, type UsageGroup, type UsageSummary } from "../api";
 import { Slot } from "../extensions/slot";
 import { keyName, Phases, providerName, StatePane, timeTaken, useNaming } from "../parts";
+import { exactMoney, money } from "../parts/cost";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { Button, Choices, type Loaded, PageHead, TableFrame, useKit, useLoad, usePoll } from "../ui";
@@ -25,6 +26,7 @@ import {
 import { FilterChip } from "./activityChips";
 import { RecordOff } from "./activityParts";
 import { type Metric, UsageChart } from "./usageChart";
+import { UsageHistory } from "./usageHistory";
 
 const t = strings("usage", {
   fromExtensions: "From extensions",
@@ -39,12 +41,19 @@ const t = strings("usage", {
   failed: "Could not add up the requests.",
   none: "No requests in the last {range}.",
   starts: "pluxy's record starts {when}.",
+  noneText: "Usage adds up what your coding tools send through pluxy: requests, tokens and what they cost.",
+  connect: "Connect a tool",
   by: "By",
   provider: "Provider",
   model: "Model",
   account: "Account",
-  key: "Key",
+  key: "Tool",
+  noKey: "Not from a tool (extensions)",
+  noAccount: "No account took them",
   requests: "Requests",
+  paid: "Paid",
+  covered: "Covered by subscriptions",
+  noPrice: "No price",
   failedCol: "Failed",
   tokens: "Tokens",
   time: "Avg time",
@@ -58,12 +67,23 @@ const t = strings("usage", {
   tileRequests: "Requests",
   tileThrough: "Went through",
   tileTokens: "Tokens",
-  tileTime: "Avg time",
   tileFailed: "{count} failed",
   tileNoneFailed: "None failed",
   tileOf: "{ok} of {total}",
   tileCached: "{tokens} from cache",
-  tilePer: "per request",
+  tileSpent: "Paid",
+  tileOnKeys: "on API keys",
+  tileSubscription: "+ {amount} covered by your subscriptions",
+  tileNoPrice: "pluxy knows no price for these models",
+  speed: "Requests took {time} on average; the first words came after {first}.",
+  speedOnly: "Requests took {time} on average.",
+  costNote:
+    "Covered by subscriptions: what those requests would cost at API prices. Your subscriptions cover them, so you are not billed per request.",
+  unpriced: {
+    one: "1 request used a model pluxy has no price for. It is not in the costs.",
+    other: "{count} requests used models pluxy has no price for. They are not in the costs.",
+  },
+  notCharged: "{amount} at API prices, covered by your subscriptions",
   breakdown: "Breakdown",
 });
 
@@ -71,10 +91,10 @@ const TOP = 10;
 
 type By = "providers" | "models" | "accounts" | "keys";
 const BYS: { value: By; filter: Picked }[] = [
-  { value: "providers", filter: "provider" },
-  { value: "models", filter: "model" },
-  { value: "accounts", filter: "account" },
   { value: "keys", filter: "key" },
+  { value: "accounts", filter: "account" },
+  { value: "models", filter: "model" },
+  { value: "providers", filter: "provider" },
 ];
 
 const sharePercent = (part: number, total: number) => {
@@ -139,6 +159,7 @@ function UsageTiles(props: { u: UsageSummary; metric: Metric; onMetric: (m: Metr
   const name = useId();
   const tokens = u.tokens?.total_tokens ?? 0;
   const cached = u.tokens?.cached_tokens ?? 0;
+  const subscription = u.subscription_cost_usd ?? 0;
   const tile = (metric: Metric, label: string, value: string, sub: string | undefined) => (
     <label class="usage-tile" data-metric={metric}>
       <input
@@ -176,20 +197,79 @@ function UsageTiles(props: { u: UsageSummary; metric: Metric; onMetric: (m: Metr
         tokens > 0 ? shortCount(tokens) : "—",
         cached > 0 ? t("tileCached", { tokens: shortCount(cached) }) : undefined,
       )}
-      <div class="usage-tile" data-static="">
-        <span class="usage-tile-label">{t("tileTime")}</span>
-        <span class="usage-tile-value">{u.average_latency_ms ? timeTaken(u.average_latency_ms) : "—"}</span>
-        <span class="usage-tile-sub">{t("tilePer")}</span>
-      </div>
+      {unpricedOnly(u)
+        ? tile("spend", t("tileSpent"), "—", t("tileNoPrice"))
+        : tile(
+            "spend",
+            t("tileSpent"),
+            money(u.cost_usd ?? 0),
+            subscription > 0 ? t("tileSubscription", { amount: money(subscription) }) : t("tileOnKeys"),
+          )}
     </fieldset>
   );
+}
+
+const unpricedOnly = (g: Pick<UsageGroup, "cost_usd" | "subscription_cost_usd" | "unpriced_requests">) =>
+  (g.cost_usd ?? 0) === 0 && (g.subscription_cost_usd ?? 0) === 0 && (g.unpriced_requests ?? 0) > 0;
+
+export function remainderOf(u: UsageSummary, groups: readonly UsageGroup[]): UsageGroup | undefined {
+  const sum = (pick: (g: UsageGroup) => number | undefined) => groups.reduce((n, g) => n + (pick(g) ?? 0), 0);
+  const requests = u.total_requests - sum((g) => g.total_requests);
+  if (requests <= 0) return undefined;
+  const failed = Math.max(0, u.failure_count - sum((g) => g.failure_count));
+  const tokens = Math.max(0, (u.tokens?.total_tokens ?? 0) - sum((g) => g.tokens?.total_tokens));
+  const cents = (v: number) => Math.max(0, Math.round(v * 1e9) / 1e9);
+  return {
+    name: "",
+    total_requests: requests,
+    success_count: requests - failed,
+    failure_count: failed,
+    success_rate: (requests - failed) / requests,
+    tokens: {
+      input_tokens: 0,
+      output_tokens: 0,
+      reasoning_tokens: 0,
+      cached_tokens: 0,
+      cache_creation_tokens: 0,
+      total_tokens: tokens,
+    },
+    cost_usd: cents((u.cost_usd ?? 0) - sum((g) => g.cost_usd)),
+    subscription_cost_usd: cents((u.subscription_cost_usd ?? 0) - sum((g) => g.subscription_cost_usd)),
+    unpriced_requests: Math.max(0, (u.unpriced_requests ?? 0) - sum((g) => g.unpriced_requests)),
+  };
+}
+
+function PaidCell(props: { group: UsageGroup }) {
+  const paid = props.group.cost_usd ?? 0;
+  if (paid > 0) return <span title={exactMoney(paid)}>{money(paid)}</span>;
+  return unpricedOnly(props.group) ? <span class="usage-cost-sub">{t("noPrice")}</span> : <>—</>;
+}
+
+function CoveredCell(props: { group: UsageGroup }) {
+  const covered = props.group.subscription_cost_usd ?? 0;
+  if (covered === 0) return <>—</>;
+  return (
+    <span class="usage-cost-sub" title={t("notCharged", { amount: exactMoney(covered) })}>
+      {money(covered)}
+    </span>
+  );
+}
+
+export function speedText(
+  u: Pick<UsageSummary, "average_latency_ms" | "average_ttft_ms">,
+): string | undefined {
+  if (!u.average_latency_ms) return undefined;
+  const time = timeTaken(u.average_latency_ms);
+  return u.average_ttft_ms
+    ? t("speed", { time, first: timeTaken(u.average_ttft_ms) })
+    : t("speedOnly", { time });
 }
 
 export function UsagePage() {
   const { api } = useKit();
   const [address, setAddress] = useAddressQuery();
   const [range, setRange] = useState<Range>("7d");
-  const [by, setBy] = useState<By>("providers");
+  const [by, setBy] = useState<By>("keys");
   const [all, setAll] = useState(false);
   const [metric, setMetric] = useState<Metric>("requests");
   const accounts = useLoad(api.accounts);
@@ -207,7 +287,7 @@ export function UsagePage() {
       : filter === "account"
         ? naming.byId(name, label)
         : filter === "key"
-          ? (keyName(name, keys.data?.keys) ?? name)
+          ? (keyName(name, keys.data?.keys, label) ?? name)
           : name;
   const refresh = () => {
     summary.reload();
@@ -230,7 +310,8 @@ export function UsagePage() {
   const groups = u
     ? [...u[by]].filter((g) => g.total_requests > 0).sort((a, b) => b.total_requests - a.total_requests)
     : [];
-  const rows = all ? groups : groups.slice(0, TOP);
+  const rest = u && by !== "models" ? remainderOf(u, groups) : undefined;
+  const rows = [...(all ? groups : groups.slice(0, TOP)), ...(rest ? [rest] : [])];
   const total = Math.max(1, u?.total_requests ?? 0);
 
   if (u && !u.enabled) {
@@ -294,7 +375,15 @@ export function UsagePage() {
         loading={t("loading")}
         failed={{ title: t("failed") }}
         isEmpty={(d) => d.total_requests === 0}
-        empty={<StatePane kind="empty" title={t("none", { range: rangeWord(range) })} />}
+        empty={
+          <StatePane
+            kind="empty"
+            title={t("none", { range: rangeWord(range) })}
+            secondary={{ label: t("connect"), href: "#/tools" }}
+          >
+            {t("noneText")}
+          </StatePane>
+        }
       >
         {() => (
           <>
@@ -307,8 +396,18 @@ export function UsagePage() {
                 metric={metric}
               />
             </section>
+            {u && (speedText(u) || (u.unpriced_requests ?? 0) > 0) && (
+              <div class="usage-facts">
+                {speedText(u) && <p class="usage-unpriced">{speedText(u)}</p>}
+                {(u.unpriced_requests ?? 0) > 0 && (
+                  <p class="usage-unpriced" data-part="usage-unpriced">
+                    {t("unpriced", { count: u.unpriced_requests ?? 0 })}
+                  </p>
+                )}
+              </div>
+            )}
             <Slot slot="usage.chart" title={t("fromExtensions")} />
-            {hotspot && (
+            {hotspot && picked !== "model" && (
               <p class="usage-hotspot">
                 {hotspot.text}{" "}
                 <a href={`#/activity?${queryOf({ ...NO_FILTERS, failed: true, model: hotspot.model })}`}>
@@ -322,10 +421,10 @@ export function UsagePage() {
                   label={t("by")}
                   value={by}
                   choices={[
-                    { value: "providers", label: t("provider") },
-                    { value: "models", label: t("model") },
-                    { value: "accounts", label: t("account") },
                     { value: "keys", label: t("key") },
+                    { value: "accounts", label: t("account") },
+                    { value: "models", label: t("model") },
+                    { value: "providers", label: t("provider") },
                   ]}
                   onChange={(v) => {
                     setBy(v);
@@ -333,6 +432,9 @@ export function UsagePage() {
                   }}
                 />
               </div>
+              {rows.some((g) => (g.subscription_cost_usd ?? 0) > 0) && (
+                <p class="usage-unpriced">{t("costNote")}</p>
+              )}
               <div class="usage-breakdown">
                 <TableFrame>
                   <table class="table" data-part="usage-breakdown">
@@ -352,22 +454,34 @@ export function UsagePage() {
                           {t("tokens")}
                         </th>
                         <th scope="col" class="num">
+                          {t("paid")}
+                        </th>
+                        <th scope="col" class="num usage-covered-col">
+                          {t("covered")}
+                        </th>
+                        <th scope="col" class="num usage-time-col">
                           {t("time")}
                         </th>
                       </tr>
                     </thead>
                     <tbody>
                       {rows.map((g) => (
-                        <tr key={g.name}>
+                        <tr key={g.name} data-rest={g.name === "" ? "" : undefined}>
                           <th scope="row">
-                            <button
-                              type="button"
-                              class="usage-name"
-                              title={nameOf(group.filter, g.name, g.label)}
-                              onClick={() => filterTo(group.filter, g.name)}
-                            >
-                              {nameOf(group.filter, g.name, g.label)}
-                            </button>
+                            {g.name === "" ? (
+                              <span class="usage-name usage-rest">
+                                {by === "keys" ? t("noKey") : t("noAccount")}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                class="usage-name"
+                                title={nameOf(group.filter, g.name, g.label)}
+                                onClick={() => filterTo(group.filter, g.name)}
+                              >
+                                {nameOf(group.filter, g.name, g.label)}
+                              </button>
+                            )}
                           </th>
                           <td class="num">{g.total_requests.toLocaleString()}</td>
                           <td class="usage-bar-col">
@@ -395,7 +509,15 @@ export function UsagePage() {
                           <td class="num">
                             {g.tokens?.total_tokens ? shortCount(g.tokens.total_tokens) : "—"}
                           </td>
-                          <td class="num">{g.average_latency_ms ? timeTaken(g.average_latency_ms) : "—"}</td>
+                          <td class="num">
+                            <PaidCell group={g} />
+                          </td>
+                          <td class="num usage-covered-col">
+                            <CoveredCell group={g} />
+                          </td>
+                          <td class="num usage-time-col">
+                            {g.average_latency_ms ? timeTaken(g.average_latency_ms) : "—"}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -411,6 +533,7 @@ export function UsagePage() {
           </>
         )}
       </Phases>
+      {summary.phase !== "loading" && <UsageHistory onImported={refresh} />}
     </div>
   );
 }
