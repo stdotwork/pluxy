@@ -331,11 +331,18 @@ const withoutAppearanceWord = (name: string) =>
     .replace(/^[\s\-–—:·|]+|[\s\-–—:·|]+$/g, "")
     .trim();
 
+type PairEntry = { file: VsCodeThemeFile; source: number; bare: boolean };
+
+function sidePick(entries: readonly PairEntry[]): PairEntry | undefined {
+  const named = entries.filter((e) => !e.bare);
+  const pool = named.length > 0 ? named : entries;
+  return pool.length === 1 ? pool[0] : undefined;
+}
+
 export function pairVsCodeThemes(files: readonly VsCodeThemeFile[]): PairedVsCodeTheme[] {
-  type Entry = { file: VsCodeThemeFile; source: number };
-  const groups = new Map<string, Record<T3Appearance, Entry[]> & { order: number }>();
+  const groups = new Map<string, Record<T3Appearance, PairEntry[]> & { order: number }>();
   const out: Array<PairedVsCodeTheme & { order: number }> = [];
-  const alone = ({ file, source }: Entry, order: number) => out.push({ file, sources: [source], order });
+  const alone = ({ file, source }: PairEntry, order: number) => out.push({ file, sources: [source], order });
   const named = new Set(
     files.flatMap((file) => {
       const key = withoutAppearanceWord(file.name);
@@ -345,27 +352,29 @@ export function pairVsCodeThemes(files: readonly VsCodeThemeFile[]): PairedVsCod
 
   files.forEach((file, source) => {
     const key = withoutAppearanceWord(file.name);
+    const entry = { file, source, bare: key === file.name };
     if (file.variants || !named.has(key) || !/[a-z0-9]/i.test(key)) {
-      alone({ file, source }, source);
+      alone(entry, source);
       return;
     }
     const group = groups.get(key) ?? { light: [], dark: [], order: source };
-    group[file.appearance].push({ file, source });
+    group[file.appearance].push(entry);
     groups.set(key, group);
   });
 
   for (const [key, group] of groups) {
-    const [light, ...moreLight] = group.light;
-    const [dark, ...moreDark] = group.dark;
-    if (light && dark && moreLight.length === 0 && moreDark.length === 0) {
+    const light = sidePick(group.light);
+    const dark = sidePick(group.dark);
+    const paired = light && dark && (!light.bare || !dark.bare) ? [light, dark] : [];
+    if (light && dark && paired.length > 0) {
       out.push({
         file: themeFile(key, "light", light.file.colors, { dark: dark.file.colors }),
         sources: [light.source, dark.source],
         order: group.order,
       });
-      continue;
     }
-    for (const entry of [...group.light, ...group.dark]) alone(entry, group.order);
+    for (const entry of [...group.light, ...group.dark])
+      if (!paired.includes(entry)) alone(entry, group.order);
   }
 
   return out.sort((a, b) => a.order - b.order).map(({ file, sources }) => ({ file, sources }));

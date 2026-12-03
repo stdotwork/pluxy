@@ -298,3 +298,36 @@ test("VS Code light and dark files chosen together become one theme with both, a
     "notes.json was not added: the file is not JSON",
   ]);
 });
+
+test("a file that cannot be read leaves Add a theme usable and says so", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  const picker = input(m.root, "file") as FakeNode & { files?: unknown[]; disabled?: boolean };
+  picker.files = [
+    { name: "gone.json", size: 10, text: async () => Promise.reject(new Error("gone")) },
+    { name: "other.json", size: 10, text: async () => "{}" },
+  ];
+  await fire(picker, "change");
+  await settle();
+  expect(notices(m.root)).toEqual(["Not added: the file could not be read"]);
+  expect((input(m.root, "file") as FakeNode & { disabled?: boolean }).disabled).toBeFalsy();
+});
+
+test("a theme stored but not turned on is said so, not called not added", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  w.core.instead = (method, path) =>
+    method === "PUT" && path === "/theme" ? refuse("PUT", "/theme")(method, path) : undefined;
+  const picker = input(m.root, "file") as FakeNode & { files?: unknown[] };
+  const reef = `{ "name": "Reef", "type": "dark", "colors": { "editor.background": "#101820" } }`;
+  picker.files = [
+    { name: "reef.json", size: reef.length, text: async () => reef },
+    { name: "notes.json", size: 8, text: async () => "not json" },
+  ];
+  await fire(picker, "change");
+  await until(() => notices(m.root).length > 0);
+  expect(w.core.files.has("vscode/reef")).toBe(true);
+  expect(notices(m.root)).toEqual([
+    "notes.json was not added: the file is not JSONreef.json was added, but could not be turned on: core is down",
+  ]);
+});
