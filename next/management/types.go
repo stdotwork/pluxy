@@ -797,6 +797,8 @@ type ClientTestResult struct {
 	ServedModel string `json:"served_model,omitempty"`
 	Provider    string `json:"provider,omitempty"`
 	Account     string `json:"account,omitempty"`
+	AccountName string `json:"account_name,omitempty"`
+	RequestID   string `json:"request_id,omitempty"`
 	KeyID       string `json:"key_id"`
 	Key         string `json:"key"`
 	Status      int    `json:"status"`

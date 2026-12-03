@@ -565,9 +565,10 @@ Replies 200 `{"result": {...}}` whether the test request succeeded or not:
 | `tool` | The tool's canonical ID |
 | `api` | `messages`, `responses` or `chat` |
 | `model` | The model asked for |
-| `served_model` | The response's `X-Pluxy-Model` header when present |
-| `provider` | The response's `X-Pluxy-Provider` header when present |
-| `account` | The response's `X-Pluxy-Account` header when present |
+| `served_model` | The model that answered, when core knows it |
+| `provider` | The AI service that answered, when routing chose one |
+| `account`, `account_name` | The account that answered and its name, when routing chose one |
+| `request_id` | The request's trace ID (its `X-CPA-TRACE-ID` reply header), to find it in Requests and the logs |
 | `key_id`, `key` | The client key's ID and masked form as `GET /client-keys` shows it; never the key's value |
 | `status` | The client API's HTTP status |
 | `latency_ms` | Round-trip time in milliseconds |
