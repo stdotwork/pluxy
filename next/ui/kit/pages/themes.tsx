@@ -76,6 +76,8 @@ const t = strings("themes", {
   replaced: "Added and turned on {name}, replacing the theme of the same name.",
   addedMany: "Added {others} and {name}, and turned on {name}.",
   fileNotAdded: "{file} was not added: {error}",
+  fileNotOn: "{file} was added, but could not be turned on: {error}",
+  fileUnread: "the file could not be read",
   notAdded: "Not added: {error}",
   tooLarge: "The file is over {limit} KiB.",
   customCss: "Custom CSS",
@@ -279,7 +281,7 @@ function CurrentTheme(props: Acts & { onSave: (name: string, text: string) => vo
   );
 }
 
-type FileFailure = { file: string; error: string };
+type FileFailure = { file: string; error: string; stored?: true };
 
 type AddResult =
   | { error: string; whole?: true; failed?: FileFailure[] }
@@ -324,28 +326,38 @@ function AddTheme(props: {
       .filter((f) => f.size > MAX_THEME_BYTES)
       .map((f) => ({ file: f.name, error: tooLarge }));
     const [only] = fits;
-    if (chosen.length === 1 && only) {
-      if (await add(await only.text())) setText("");
-      return;
-    }
     if (fits.length === 0) {
       props.onResult(chosen.length === 1 ? { error: tooLarge, whole: true } : { error: "", failed });
       return;
     }
     setBusy(true);
-    const read = readThemeTexts(await Promise.all(fits.map((f) => f.text())));
+    let texts: string[];
+    try {
+      texts = await Promise.all(fits.map((f) => f.text()));
+    } catch {
+      setBusy(false);
+      props.onResult({ error: t("fileUnread") });
+      return;
+    }
+    if (chosen.length === 1 && only) {
+      setBusy(false);
+      if (await add(texts[0] ?? "")) setText("");
+      return;
+    }
+    const read = readThemeTexts(texts);
     const named = (at: number) => fits[at]?.name ?? "";
     failed.push(...read.failures.map((f) => ({ file: named(f.source), error: f.error })));
     const added: string[] = [];
     let replaced = false;
     for (const theme of read.themes) {
       const outcome = await themes.addTheme(JSON.stringify(theme.file));
-      if ("error" in outcome)
-        failed.push(...theme.sources.map((at) => ({ file: named(at), error: outcome.error })));
-      else {
+      if (!("error" in outcome)) {
         added.push(themes.current.theme.name);
         replaced = outcome.replaced;
-      }
+      } else if (outcome.notTurnedOn !== undefined) {
+        const why = outcome.notTurnedOn;
+        failed.push(...theme.sources.map((at) => ({ file: named(at), error: why, stored: true as const })));
+      } else failed.push(...theme.sources.map((at) => ({ file: named(at), error: outcome.error })));
     }
     setBusy(false);
     const last = added.pop();
@@ -364,8 +376,8 @@ function AddTheme(props: {
 
   const failures = result?.failed?.length ? (
     <Notice tone="danger">
-      {result.failed.map((f) => (
-        <p key={f.file}>{t("fileNotAdded", f)}</p>
+      {result.failed.map((f, at) => (
+        <p key={at}>{t(f.stored ? "fileNotOn" : "fileNotAdded", { file: f.file, error: f.error })}</p>
       ))}
     </Notice>
   ) : undefined;
@@ -401,7 +413,7 @@ function AddTheme(props: {
         onDrop={(e) => {
           e.preventDefault();
           setOver(false);
-          void addFiles([...(e.dataTransfer?.files ?? [])]);
+          if (!busy) void addFiles([...(e.dataTransfer?.files ?? [])]);
         }}
       >
         <span class="theme-drop-text">{t("drop")}</span>

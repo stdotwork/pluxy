@@ -1,8 +1,6 @@
 // Ported from T3 Code (https://github.com/pingdotgg/t3code),
 // apps/web/src/themePalette.ts at commit 2a411317d9b7341547e5acb3e9bceb7e6195c5a2
 // (MIT License, Copyright (c) 2026 T3 Tools Inc.).
-// readableThemeColorOn and themeColorToHex are from the same file at commit
-// 9ba28790648466118cb9039516172d8586232f15.
 
 import type { T3Appearance, T3ColorRole } from "./t3";
 

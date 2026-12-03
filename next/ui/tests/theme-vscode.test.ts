@@ -269,3 +269,22 @@ describe("light and dark pairs", () => {
     }
   });
 });
+
+describe("a bare name beside its light and dark namesakes", () => {
+  test("the two named halves pair, and the bare one stays a theme of its own", () => {
+    for (const [bare, light, dark, key] of [
+      ["Monokai", "Monokai Light", "Monokai Dark", "Monokai"],
+      ["GitHub", "GitHub - Light", "GitHub - Dark", "GitHub"],
+    ] as const) {
+      const out = pairVsCodeThemes([
+        half(bare, "dark", "#111111"),
+        half(light, "light", "#fafafa"),
+        half(dark, "dark", "#222222"),
+      ]);
+      expect(out.map((p) => p.sources)).toEqual([[1, 2], [0]]);
+      expect(out[0]?.file.name).toBe(key);
+      expect(out[0]?.file.variants?.dark?.canvas).toBe("#222222");
+      expect(out[1]?.file.name).toBe(bare);
+    }
+  });
+});
