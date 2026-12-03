@@ -327,10 +327,37 @@ func settings(cfg *server.Config) settingsView {
 	}
 	v.SessionAffinity = r.AffinityOn()
 	v.SessionAffinityTTL = shortDuration(r.AffinityTTL())
-	return settingsView{TokenCountEstimate: cfg.TokenCountEstimateOn(), ProxyURL: proxyurl.Redact(cfg.ProxyURL), Payload: cfg.Payload, ManagementAllowRemote: cfg.ManagementAllowRemote, Listen: cfg.Listen, Routing: v, Observability: observabilityView{
-		Logs: logsView{LoggingToFile: cfg.Logs.ToFile, LogsMaxTotalSizeMB: cfg.Logs.MaxTotalSizeMB,
-			RequestLog: cfg.Logs.RequestLog, ErrorLogsMaxFiles: cfg.Logs.ErrorLogs()},
-		Usage: usageView{UsageStatisticsEnabled: cfg.Usage.On()}}}
+	trusted := slices.Clone(cfg.TrustedProxies)
+	if trusted == nil {
+		trusted = []string{}
+	}
+	modelNames := map[string]management.ModelNameRules{}
+	for id, x := range cfg.Extensions {
+		if len(x.ModelAlias) == 0 && len(x.ExcludedModels) == 0 {
+			continue
+		}
+		modelNames[id] = management.ModelNameRules{
+			ModelAlias:     slices.Clone(x.ModelAlias),
+			ExcludedModels: slices.Clone(x.ExcludedModels),
+		}
+	}
+	return settingsView{
+		Models:                management.ModelsSettings{CatalogueRefresh: cfg.Models.CatalogueRefreshOn()},
+		Packages:              management.PackagesSettings{UpdateCheck: cfg.Packages.UpdateCheck, AutoUpdate: cfg.Packages.AutoUpdate},
+		TokenCountEstimate:    cfg.TokenCountEstimateOn(),
+		ProxyURL:              proxyurl.Redact(cfg.ProxyURL),
+		TrustedProxies:        trusted,
+		ModelNames:            modelNames,
+		Payload:               cfg.Payload,
+		ManagementAllowRemote: cfg.ManagementAllowRemote,
+		Listen:                cfg.Listen,
+		Routing:               v,
+		Observability: observabilityView{
+			Logs: logsView{LoggingToFile: cfg.Logs.ToFile, LogsMaxTotalSizeMB: cfg.Logs.MaxTotalSizeMB,
+				RequestLog: cfg.Logs.RequestLog, ErrorLogsMaxFiles: cfg.Logs.ErrorLogs()},
+			Usage: usageView{UsageStatisticsEnabled: cfg.Usage.On(), KeepDays: cfg.Usage.KeepDaysValue()},
+		},
+	}
 }
 
 func shortDuration(d time.Duration) string {
@@ -679,6 +706,9 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		err := c.WriteConfig("management API: settings", c.edit(func(d *configdoc.Doc) error {
 			if err := d.ApplySettings(p); err != nil {
+				if errors.Is(err, configdoc.ErrYAMLConflict) {
+					return &editError{http.StatusConflict, "conflict", strings.TrimPrefix(err.Error(), configdoc.ErrYAMLConflict.Error()+": ")}
+				}
 				return &editError{http.StatusBadRequest, "invalid_request", err.Error()}
 			}
 			return nil

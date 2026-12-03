@@ -1225,3 +1225,105 @@ func TestManageSettingsRemoteAccess(t *testing.T) {
 		})
 	}
 }
+
+func TestManageSettingsExtended(t *testing.T) {
+	t.Parallel()
+	type extendedSettings struct {
+		Models struct {
+			CatalogueRefresh bool `json:"catalogue_refresh"`
+		} `json:"models"`
+		Packages struct {
+			UpdateCheck bool `json:"update_check"`
+			AutoUpdate  bool `json:"auto_update"`
+		} `json:"packages"`
+		Observability struct {
+			Usage struct {
+				KeepDays int `json:"keep_days"`
+			} `json:"usage"`
+		} `json:"observability"`
+		TrustedProxies []string `json:"trusted-proxies"`
+		ModelNames     map[string]struct {
+			ModelAlias []struct {
+				Name        string `json:"name"`
+				Alias       string `json:"alias"`
+				Fork        bool   `json:"fork"`
+				DisplayName string `json:"display_name"`
+			} `json:"model_alias"`
+			ExcludedModels []string `json:"excluded_models"`
+		} `json:"model_names"`
+	}
+	for _, f := range formats() {
+		t.Run(f.name, func(t *testing.T) {
+			c := startManaged(t, f.yaml)
+			read := func() extendedSettings {
+				t.Helper()
+				var got extendedSettings
+				if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/settings", nil), &got); err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+
+			got := read()
+			if !got.Models.CatalogueRefresh || got.Packages.UpdateCheck || got.Packages.AutoUpdate || got.Observability.Usage.KeepDays != 90 || got.TrustedProxies == nil || len(got.TrustedProxies) != 0 || got.ModelNames == nil || len(got.ModelNames) != 0 {
+				t.Fatalf("defaults = %+v", got)
+			}
+
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"packages": {"update_check": true, "auto_update": true}, "trusted-proxies": ["127.0.0.1", "10.0.0.0/8"]}`)
+			got = read()
+			if !got.Packages.UpdateCheck || !got.Packages.AutoUpdate || len(got.TrustedProxies) != 2 || got.TrustedProxies[0] != "127.0.0.1" || got.TrustedProxies[1] != "10.0.0.0/8" {
+				t.Fatalf("after packages + trusted-proxies = %+v", got)
+			}
+
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"trusted-proxies": []}`)
+			got = read()
+			if got.TrustedProxies == nil || len(got.TrustedProxies) != 0 {
+				t.Fatalf("after clearing trusted-proxies = %#v", got.TrustedProxies)
+			}
+
+			before := c.snap(t)
+			if code, b := c.call(t, http.MethodPatch, "/settings", `{"trusted-proxies": ["not-an-ip"]}`); code != http.StatusBadRequest || errorCode(t, b) != "invalid_request" || !strings.Contains(string(b), "not-an-ip") {
+				t.Errorf("bad trusted-proxies: %d %s", code, b)
+			}
+			c.wantSame(t, before, "bad trusted-proxies")
+
+			if f.yaml {
+				for name, body := range map[string]string{
+					"models.catalogue_refresh":      `{"models": {"catalogue_refresh": false}}`,
+					"observability.usage.keep_days": `{"observability": {"usage": {"keep_days": 30}}}`,
+					"model_names":                   `{"model_names": {"pluxy/claude": {"excluded_models": ["claude-3-*"]}}}`,
+				} {
+					code, b := c.call(t, http.MethodPatch, "/settings", body)
+					if code != http.StatusConflict || errorCode(t, b) != "conflict" {
+						t.Errorf("yaml %s: %d %s, want 409 conflict", name, code, b)
+					}
+					c.wantSame(t, before, "yaml "+name)
+				}
+				return
+			}
+
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"usage": {"keep_days": 30}}, "model_names": {"pluxy/claude": {"model_alias": [{"name": "claude-sonnet-4-5", "alias": "sonnet", "fork": true, "display_name": "Sonnet"}], "excluded_models": ["claude-3-*"]}}}`)
+			got = read()
+			rule := got.ModelNames["pluxy/claude"]
+			if got.Observability.Usage.KeepDays != 30 || len(rule.ModelAlias) != 1 || rule.ModelAlias[0].Alias != "sonnet" || !rule.ModelAlias[0].Fork || rule.ModelAlias[0].DisplayName != "Sonnet" || len(rule.ExcludedModels) != 1 || rule.ExcludedModels[0] != "claude-3-*" {
+				t.Fatalf("after keep_days + model_names = %+v", got)
+			}
+
+			env := []string{"PLUXY_URL=" + c.base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
+			r := runCLI(t, env, "settings", "set", "models.catalogue_refresh=false")
+			if r.code != 0 || r.stderr != "" || !strings.Contains(r.stdout, "models.catalogue_refresh") || !strings.Contains(r.stdout, "false") {
+				t.Fatalf("pluxy settings set models.catalogue_refresh=false: code=%d stdout=%q stderr=%q", r.code, r.stdout, r.stderr)
+			}
+			got = read()
+			if got.Models.CatalogueRefresh {
+				t.Fatalf("models.catalogue_refresh still true after CLI settings set")
+			}
+
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"model_names": {"pluxy/claude": null}}`)
+			got = read()
+			if len(got.ModelNames) != 0 {
+				t.Fatalf("model_names after null = %+v", got.ModelNames)
+			}
+		})
+	}
+}
