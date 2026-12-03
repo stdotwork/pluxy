@@ -154,7 +154,7 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 	if err != nil {
 		return err
 	}
-	inner, tr, added, err := buildBody(call.Request)
+	inner, tr, added, err := buildBody(call.Request, metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model))
 	if err != nil {
 		return err
 	}
