@@ -5,7 +5,7 @@ import type { UsageEvent, UsageEventsReply, UsageFilters, UsageLeftOut } from ".
 import { csvField } from "../csv";
 import type { Reply } from "../host";
 import { backWhen } from "../parts/account";
-import { failureWord, stateText } from "../states";
+import { type FailureGroup, failureGroupCodes, failureWord, isFailureGroup, stateText } from "../states";
 import { strings } from "../strings";
 
 const t = strings("activity", {
@@ -82,6 +82,7 @@ const t = strings("activity", {
 
 export interface Filters {
   failed: boolean;
+  reason?: FailureGroup;
   provider: string;
   account: string;
   model: string;
@@ -95,8 +96,11 @@ export type Picked = (typeof PICKED)[number];
 
 export function filtersOf(query: URLSearchParams): Filters {
   const failed = query.get("failed");
+  const reason = query.get("reason") ?? "";
+  const known = isFailureGroup(reason) ? reason : undefined;
   return {
-    failed: failed === "1" || failed === "true",
+    failed: known !== undefined || failed === "1" || failed === "true",
+    reason: known,
     provider: query.get("provider") ?? "",
     account: query.get("account") ?? "",
     model: query.get("model") ?? "",
@@ -107,6 +111,7 @@ export function filtersOf(query: URLSearchParams): Filters {
 export function queryOf(f: Filters, trace?: string): string {
   const q = new URLSearchParams();
   if (f.failed) q.set("failed", "1");
+  if (f.failed && f.reason) q.set("reason", f.reason);
   for (const key of PICKED) if (f[key]) q.set(key, f[key]);
   if (trace) q.set("trace", trace);
   return q.toString();
@@ -126,6 +131,7 @@ export function coreFilters(f: Filters, accounts?: Account[], since = ""): Usage
     account: f.account ? accountValue(f.account, accounts) : "",
     key_id: f.key,
     failed: f.failed ? "true" : "",
+    error_code: f.failed && f.reason ? failureGroupCodes(f.reason).join(",") : "",
   };
 }
 
@@ -421,6 +427,8 @@ export interface Bar {
   requests: number;
   failed: number;
   tokens: number;
+  cost: number;
+  subscription: number;
 }
 
 export function hourBars(series: UsageBucket[]): Bar[] {
@@ -429,6 +437,8 @@ export function hourBars(series: UsageBucket[]): Bar[] {
     requests: b.requests,
     failed: b.failure_count,
     tokens: b.total_tokens,
+    cost: b.cost_usd ?? 0,
+    subscription: b.subscription_cost_usd ?? 0,
   }));
 }
 
@@ -440,16 +450,21 @@ export function localDays(series: UsageBucket[], days: number, now = new Date())
       requests: 0,
       failed: 0,
       tokens: 0,
+      cost: 0,
+      subscription: 0,
     });
   }
+  const first = bars[0]?.start.getTime() ?? 0;
   for (const b of series) {
-    const at = new Date(b.start);
+    const at = new Date(Math.max(Date.parse(b.start), first));
     const day = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
     const bar = bars.find((x) => x.start.getTime() === day);
     if (!bar) continue;
     bar.requests += b.requests;
     bar.failed += b.failure_count;
     bar.tokens += b.total_tokens;
+    bar.cost += b.cost_usd ?? 0;
+    bar.subscription += b.subscription_cost_usd ?? 0;
   }
   return bars;
 }
