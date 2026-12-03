@@ -36,8 +36,6 @@ const t = strings("routing.rules", {
   limitResets: "Show tools when a limit resets",
   limitResetsAbout:
     'When every account is out until a reset, tools such as Codex show the provider\'s "limit reached" message with its reset time.',
-  prefixed: "Prefixed accounts answer only prefixed names",
-  prefixedAbout: "An account with a prefix answers only names that start with it.",
   notNumber: "Enter a number.",
   notWhole: "Enter a whole number.",
   tooSmall: "Enter {min} or more.",
@@ -64,7 +62,6 @@ export const RULES: readonly RuleDef[] = [
   { key: "routing.cooldown.disable-cooling", kind: "switch", more: true },
   { key: "routing.cooldown.transient-error-cooldown-seconds", kind: "number", more: true, min: -1 },
   { key: "routing.cooldown.quota-response-mode", kind: "switch", more: true },
-  { key: "routing.force-model-prefix", kind: "switch", more: true },
 ];
 
 export interface RuleWords {
@@ -90,7 +87,6 @@ const WORDS: Record<string, () => RuleWords> = {
     about: t("providerErrorAbout"),
   }),
   "routing.cooldown.quota-response-mode": () => ({ name: t("limitResets"), about: t("limitResetsAbout") }),
-  "routing.force-model-prefix": () => ({ name: t("prefixed"), about: t("prefixedAbout") }),
 };
 
 export const ruleWords = (key: string): RuleWords => (WORDS[key] ?? (() => ({ name: key, about: "" })))();

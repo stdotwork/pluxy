@@ -19,6 +19,7 @@ import { routingRulesPage } from "./routingRulesPage";
 import { type SetupOptions, setupPage } from "./setup";
 import { themesPage } from "./themes";
 import { type ToolsOptions, toolsPage } from "./tools";
+import { updatesPage } from "./updates";
 import { usageTabPage } from "./usage";
 
 export interface CorePageOptions {
@@ -43,6 +44,7 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   networkPage(),
   accessPage(),
   loggingPage(),
+  updatesPage(),
   modelsPage(),
   aboutPage(options?.about),
   configPage(),

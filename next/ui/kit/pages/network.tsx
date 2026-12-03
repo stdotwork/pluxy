@@ -5,10 +5,11 @@ import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { List, Notice, PageHead, Switch, useKit } from "../ui";
 import { accessWarning, isLoopback, parseListen, type Reach, type Warning } from "./configAccess.rules";
+import { configText } from "./configStrings";
 import { CopyButton } from "./copyButton";
 import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { SettingGroup } from "./settingGroup";
-import { type Field, FieldRow, useWarningDialog } from "./settingRows";
+import { type Field, FieldRow, FieldRows, ListRow, RestartCoreButton, useWarningDialog } from "./settingRows";
 
 const t = strings("network", {
   title: "Network",
@@ -21,6 +22,16 @@ const t = strings("network", {
   listenAbout:
     "Where pluxy waits for connections: an address and a port. 127.0.0.1:8317 lets only the computer pluxy runs on connect; 0.0.0.0:8317 lets any computer that can reach it connect. Takes effect the next time pluxy starts.",
   listenPlaceholder: "0.0.0.0:8317",
+  https: "HTTPS",
+  useHttps: "Use HTTPS",
+  useHttpsAbout:
+    "Tools and browsers connect with https:// instead of http://. Needs a certificate and its key, as files on the computer pluxy runs on.",
+  httpsHttpOnly:
+    "This app reaches the pluxy it runs over http://, so HTTPS can be turned on only for a pluxy you connect to.",
+  certFile: "Certificate file",
+  certPlaceholder: "/etc/pluxy/cert.pem",
+  keyFile: "Key file",
+  keyPlaceholder: "/etc/pluxy/key.pem",
   addresses: "Addresses for other programs",
   addressesText:
     "Coding tools are set up in {tools}. Other programs take the base URL for the API they speak and a key from Tools.",
@@ -39,6 +50,9 @@ const t = strings("network", {
   proxy: "Outbound proxy",
   proxyAbout: "Send pluxy's requests to providers through this proxy. Leave empty to connect directly.",
   proxyPlaceholder: "socks5://user:pass@host:1080",
+  trustedProxies: "Trusted proxies",
+  trustedProxiesAbout:
+    "Only if pluxy sits behind another proxy, such as nginx or Caddy: the addresses whose forwarded client address pluxy believes. One address or range per line, such as 10.0.0.0/8.",
 });
 
 export interface ProgramAddress {
@@ -76,10 +90,49 @@ const proxyField = (): Field => ({
   placeholder: t("proxyPlaceholder"),
 });
 
+const httpsFields = (httpOnly: boolean): Field[] => [
+  {
+    key: "tls.enable",
+    kind: "switch",
+    name: t("useHttps"),
+    about: t("useHttpsAbout"),
+    file: { json: "tls.enable", yaml: "server.tls.enable" },
+    restart: true,
+    disabled: httpOnly ? t("httpsHttpOnly") : undefined,
+  },
+  {
+    key: "tls.cert",
+    kind: "text",
+    name: t("certFile"),
+    about: "",
+    file: { json: "tls.cert", yaml: "server.tls.cert" },
+    placeholder: t("certPlaceholder"),
+    restart: true,
+  },
+  {
+    key: "tls.key",
+    kind: "text",
+    name: t("keyFile"),
+    about: "",
+    file: { json: "tls.key", yaml: "server.tls.key" },
+    placeholder: t("keyPlaceholder"),
+    restart: true,
+  },
+];
+
+const trustedProxiesField = (): Field => ({
+  key: "trusted-proxies",
+  kind: "list",
+  name: t("trustedProxies"),
+  about: t("trustedProxiesAbout"),
+  file: { json: "trusted_proxies", yaml: "server.trusted-proxies" },
+});
+
 function OpenToOtherComputersRow(props: {
   settings: CoreSettings;
   disabled?: string;
   change: ChangeSetting;
+  reload: () => void;
   reach: Reach;
   ask: (warning: Warning) => Promise<boolean>;
 }) {
@@ -97,10 +150,13 @@ function OpenToOtherComputersRow(props: {
     if (warning && !(await props.ask(warning))) return redraw((n) => n + 1);
     void s.set(on);
   };
+  const waiting = props.settings.listen_after_restart;
   return (
     <SettingRow
       name={t("openToOthers")}
       description={t("openToOthersAbout")}
+      note={waiting ? configText("listenWaits", { now: props.settings.listen }) : undefined}
+      noteAction={waiting ? <RestartCoreButton reload={props.reload} /> : undefined}
       saving={s.saving}
       saved={s.saved}
       error={s.error}
@@ -132,6 +188,7 @@ export function NetworkPage() {
                   settings={settings}
                   disabled={core.disabled}
                   change={core.change}
+                  reload={core.reload}
                   reach={reach}
                   ask={ask}
                 />
@@ -141,8 +198,19 @@ export function NetworkPage() {
                   format={core.format}
                   disabled={core.disabled}
                   change={core.change}
+                  reload={core.reload}
                   warning={warning}
                   ask={ask}
+                />
+              </SettingGroup>
+              <SettingGroup title={t("https")}>
+                <FieldRows
+                  fields={httpsFields(host.features.has("httpOnly"))}
+                  settings={settings}
+                  format={core.format}
+                  disabled={core.disabled}
+                  change={core.change}
+                  reload={core.reload}
                 />
               </SettingGroup>
               <SettingGroup
@@ -181,8 +249,17 @@ export function NetworkPage() {
                   format={core.format}
                   disabled={core.disabled}
                   change={core.change}
+                  reload={core.reload}
                   warning={warning}
                   ask={ask}
+                />
+                <ListRow
+                  field={trustedProxiesField()}
+                  settings={settings}
+                  format={core.format}
+                  disabled={core.disabled}
+                  change={core.change}
+                  reload={core.reload}
                 />
               </SettingGroup>
               {dialog}

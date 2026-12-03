@@ -349,7 +349,7 @@ test("a settings file that does not parse turns every setting off, says so in ev
     "pluxy's settings file has a mistake, so it cannot be shown or changed here: line 3: unexpected }. pluxy keeps working with the settings it read before.",
   );
   await expect(message).toBeVisible();
-  await expect(page.getByText("Fix the settings file first.", { exact: true })).toHaveCount(3);
+  await expect(page.getByText("Fix the settings file first.", { exact: true })).toHaveCount(7);
   await goTo(page, "Logging");
   await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeDisabled();
   await goTo(page, "Keys & access");
@@ -803,7 +803,7 @@ test("remote management saves from Keys & access and the listen address saves fr
   expect((await settings()).listen).toBe(active);
   await expect(listen).toHaveValue(next);
   await expect(row(page, "Address and port")).toContainText(
-    `pluxy answers at ${active} until it starts again, and at ${next} from then on`,
+    `Saved. pluxy uses it the next time it starts; until then it answers at ${active}.`,
   );
   expect((await core.mgmt<{ content: string }>("GET", "/config")).body.content).toContain(next);
 

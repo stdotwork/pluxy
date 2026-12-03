@@ -27,6 +27,9 @@ const t = strings("logging", {
   history: "History",
   usage: "Keep a record of requests",
   usageAbout: "Home, Usage and Requests are built from this record. Off: they stop counting new requests.",
+  keepDays: "Keep history for (days)",
+  keepDaysAbout: "Older days are deleted. 0 keeps everything.",
+  usageOff: "Turn on Keep a record of requests first.",
 });
 
 const pluxyLogFields = (): Field[] => [
@@ -64,13 +67,22 @@ const requestFields = (): Field[] => [
   },
 ];
 
-const historyFields = (): Field[] => [
+const historyFields = (usageOn: boolean): Field[] => [
   {
     key: "observability.usage.usage-statistics-enabled",
     kind: "switch",
     name: t("usage"),
     about: t("usageAbout"),
     file: { json: "usage.enabled", yaml: "observability.usage.usage-statistics-enabled" },
+  },
+  {
+    key: "observability.usage.keep_days",
+    kind: "number",
+    name: t("keepDays"),
+    about: t("keepDaysAbout"),
+    file: { json: "usage.keep_days" },
+    jsonOnly: true,
+    disabled: usageOn ? undefined : t("usageOff"),
   },
 ];
 
@@ -102,7 +114,10 @@ export function LoggingPage() {
                 <FieldRows {...rows} fields={requestFields()} />
               </SettingGroup>
               <SettingGroup title={t("history")}>
-                <FieldRows {...rows} fields={historyFields()} />
+                <FieldRows
+                  {...rows}
+                  fields={historyFields(settings.observability.usage["usage-statistics-enabled"] === true)}
+                />
               </SettingGroup>
             </>
           );

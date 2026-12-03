@@ -71,6 +71,7 @@ describe("what it lists", () => {
       "Models",
       "Logs & history",
       "Log",
+      "Updates",
       "Network",
       "Keys & access",
       "Config file",

@@ -81,7 +81,6 @@ export function RoutingRulesPage() {
                       settings={data}
                       reload={core.reload}
                     />
-                    <Rule def={ruleDef("routing.force-model-prefix")} settings={data} reload={core.reload} />
                   </div>
                 </details>
               </SettingGroup>

@@ -56,12 +56,17 @@ const SETTINGS: CoreSettings = {
       "request-log": false,
       "error-logs-max-files": 10,
     },
-    usage: { "usage-statistics-enabled": true },
+    usage: { "usage-statistics-enabled": true, keep_days: 90 },
   },
+  models: { catalogue_refresh: true },
+  packages: { update_check: false, auto_update: false },
   token_count_estimate: true,
   "proxy-url": "socks5://redacted@proxy.example:1080",
+  "trusted-proxies": [],
+  model_names: {},
   management_allow_remote: false,
   listen: "127.0.0.1:8317",
+  tls: { enable: false, cert: "", key: "" },
   from_this_computer: true,
 };
 const FILE = '{\n  "management_key": "<hidden>",\n  "logs": {}\n}\n';
@@ -230,7 +235,15 @@ test("configAccount reads the account query parameter", () => {
 
 test("each Settings page shows its own rows and each setting's place in the file", async () => {
   const net = await world().network();
-  expect(rowNames(net.root)).toEqual(["Open to other computers", "Address and port", "Outbound proxy"]);
+  expect(rowNames(net.root)).toEqual([
+    "Open to other computers",
+    "Address and port",
+    "Use HTTPS",
+    "Certificate file",
+    "Key file",
+    "Outbound proxy",
+    "Trusted proxies",
+  ]);
   expect(withClass(row(net.root, "Address and port"), "setting-key")[0]?.textContent).toBe("listen");
   expect(withClass(row(net.root, "Outbound proxy"), "setting-key")[0]?.textContent).toBe("proxy_url");
 
@@ -260,6 +273,7 @@ test("each Settings page shows its own rows and each setting's place in the file
     "Log every request",
     "Failed requests to keep",
     "Keep a record of requests",
+    "Keep history for (days)",
   ]);
   expect(withClass(row(log.root, "Log every request"), "setting-key")[0]?.textContent).toBe(
     "logs.request_log",
@@ -823,7 +837,7 @@ test("a listen address is sent alone on Enter, and a new one says it waits for a
   const r = row(root, "Address and port");
   expect(listenField(root).value).toBe("0.0.0.0:8317");
   expect(r.textContent).toContain(
-    "pluxy answers at 127.0.0.1:8317 until it starts again, and at 0.0.0.0:8317 from then on",
+    "Saved. pluxy uses it the next time it starts; until then it answers at 127.0.0.1:8317.",
   );
 });
 
@@ -924,6 +938,8 @@ test("a saved address that waits for a restart still says other computers cannot
     },
   }).network();
   const text = row(root, "Address and port").textContent;
-  expect(text).toContain("from then on");
+  expect(text).toContain(
+    "Saved. pluxy uses it the next time it starts; until then it answers at 127.0.0.1:8317.",
+  );
   expect(text).toContain("cannot sign in until Let other computers manage pluxy is on");
 });

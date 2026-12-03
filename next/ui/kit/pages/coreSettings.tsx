@@ -121,6 +121,7 @@ export function useCoreSettings(): CoreSettingsState {
     if (reply.status >= 200 && reply.status < 300 && reply.body) {
       const held = settingAt(reply.body, key);
       const waiting = reply.body.listen_after_restart;
+      const tlsWaiting = reply.body.tls_after_restart;
       setSettings((s) =>
         s.phase === "loading" || !s.data
           ? s
@@ -129,6 +130,7 @@ export function useCoreSettings(): CoreSettingsState {
               data: {
                 ...withSetting(s.data, key, held),
                 ...(key === "listen" ? { listen_after_restart: waiting } : {}),
+                ...(key === "tls" || key.startsWith("tls.") ? { tls_after_restart: tlsWaiting } : {}),
               },
               at: Date.now(),
             },

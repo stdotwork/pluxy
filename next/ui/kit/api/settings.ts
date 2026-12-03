@@ -1,5 +1,18 @@
 import type { Host } from "../host";
 
+export interface ModelAlias {
+  name: string;
+  alias: string;
+  fork?: boolean;
+  display_name?: string;
+}
+
+export interface TLSSettings {
+  enable: boolean;
+  cert: string;
+  key: string;
+}
+
 export interface CoreSettings {
   routing: {
     strategy: string;
@@ -24,13 +37,19 @@ export interface CoreSettings {
       "request-log": boolean;
       "error-logs-max-files": number;
     };
-    usage: { "usage-statistics-enabled": boolean };
+    usage: { "usage-statistics-enabled": boolean; keep_days: number };
   };
+  models: { catalogue_refresh: boolean };
+  packages: { update_check: boolean; auto_update: boolean };
   token_count_estimate: boolean;
   "proxy-url": string;
+  "trusted-proxies": string[];
+  model_names: Record<string, { model_alias?: ModelAlias[]; excluded_models?: string[] }>;
   management_allow_remote: boolean;
   listen: string;
   listen_after_restart?: string;
+  tls: { enable: boolean; cert: string; key: string };
+  tls_after_restart?: { enable: boolean; cert: string; key: string };
   from_this_computer: boolean;
 }
 
