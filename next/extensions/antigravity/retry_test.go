@@ -114,7 +114,7 @@ func TestOnboardingNeverFinishingIsNotRetryable(t *testing.T) {
 	srv := agtest.New(t)
 	srv.NoProject, srv.OnboardPolls = true, 1000
 	access, _ := srv.Grant()
-	set, _ := readSettings(srv.Settings())
+	set, _ := readSettings(context.Background(), srv.Settings())
 	_, err := findProject(context.Background(), set, access)
 	wantError(t, err, llm.CodeUnavailable, false)
 }
