@@ -78,6 +78,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if !strings.Contains(strings.ToLower(call.Request.Model), "image") {
 		return &llm.Error{
 			Code:      llm.CodeUnsupported,
+			Status:    http.StatusBadRequest,
 			Scope:     llm.ScopeCredential,
 			Retryable: true,
 			Message:   fmt.Sprintf("model %q does not support image generation", call.Request.Model),
@@ -141,15 +142,22 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	var usage *llm.Usage
+	var rawReason string
 	for i := len(events) - 1; i >= 0; i-- {
 		if events[i].Type == llm.EventFinish {
 			usage = events[i].Usage
+			if events[i].Finish != nil {
+				rawReason = events[i].Finish.RawReason
+			}
 			break
 		}
 	}
 	images, finishReason, finishMessage, err := extractImages(unwrapped)
 	if err != nil {
 		return err
+	}
+	if finishReason == "" {
+		finishReason = rawReason
 	}
 	if len(images) == 0 {
 		msg := "Antigravity returned no image"
@@ -161,7 +169,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		case finishMessage != "":
 			msg += " (" + finishMessage + ")"
 		}
-		return &llm.Error{Code: llm.CodeUpstream, Status: http.StatusBadGateway, Scope: llm.ScopeEndpoint, Message: msg}
+		return &llm.Error{Code: llm.CodeUpstream, Status: http.StatusBadGateway, Scope: llm.ScopeRequest, Message: msg, Usage: usage}
 	}
 	reply, err := json.Marshal(imagesGenerationReply{Created: time.Now().Unix(), Data: images})
 	if err != nil {

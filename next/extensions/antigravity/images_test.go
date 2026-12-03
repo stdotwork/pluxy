@@ -242,13 +242,17 @@ func TestAntigravityImagesRefusals(t *testing.T) {
 		format    string
 		body      string
 		code      string
+		status    int
 		scope     string
 		retryable bool
 	}{
-		{"n above one", "gemini-3.1-flash-image", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","n":2}`, llm.CodeInvalidRequest, llm.ScopeRequest, false},
-		{"url response_format", "gemini-3.1-flash-image", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","response_format":"url"}`, llm.CodeInvalidRequest, llm.ScopeRequest, false},
-		{"non-image model", "gemini-3-pro", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3-pro","prompt":"draw a cat"}`, llm.CodeUnsupported, llm.ScopeCredential, true},
-		{"unsupported format", "gemini-3.1-flash-image", llm.FormatOpenAIImagesEdits, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","images":[]}`, llm.CodeUnsupported, llm.ScopeCredential, true},
+		{"n above one", "gemini-3.1-flash-image", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","n":2}`, llm.CodeInvalidRequest, http.StatusBadRequest, llm.ScopeRequest, false},
+		{"n below one", "gemini-3.1-flash-image", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","n":0}`, llm.CodeInvalidRequest, http.StatusBadRequest, llm.ScopeRequest, false},
+		{"blank prompt", "gemini-3.1-flash-image", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3.1-flash-image","prompt":"  "}`, llm.CodeInvalidRequest, http.StatusBadRequest, llm.ScopeRequest, false},
+		{"streaming", "gemini-3.1-flash-image", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","stream":true}`, llm.CodeInvalidRequest, http.StatusBadRequest, llm.ScopeRequest, false},
+		{"url response_format", "gemini-3.1-flash-image", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","response_format":"url"}`, llm.CodeInvalidRequest, http.StatusBadRequest, llm.ScopeRequest, false},
+		{"non-image model", "gemini-3-pro", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3-pro","prompt":"draw a cat"}`, llm.CodeUnsupported, http.StatusBadRequest, llm.ScopeCredential, true},
+		{"unsupported format", "gemini-3.1-flash-image", llm.FormatOpenAIImagesEdits, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","images":[]}`, llm.CodeUnsupported, 0, llm.ScopeCredential, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			events := imageEvents(t, ext, acct, tc.model, tc.format, tc.body)
@@ -256,8 +260,8 @@ func TestAntigravityImagesRefusals(t *testing.T) {
 				t.Fatalf("events = %+v, want one error", events)
 			}
 			e := events[0].Error
-			if e.Code != tc.code || e.Scope != tc.scope || e.Retryable != tc.retryable {
-				t.Errorf("error = %+v, want code=%s scope=%s retryable=%v", e, tc.code, tc.scope, tc.retryable)
+			if e.Code != tc.code || e.Status != tc.status || e.Scope != tc.scope || e.Retryable != tc.retryable {
+				t.Errorf("error = %+v, want code=%s status=%d scope=%s retryable=%v", e, tc.code, tc.status, tc.scope, tc.retryable)
 			}
 		})
 	}
@@ -289,7 +293,7 @@ func TestAntigravityImagesNoImageReply(t *testing.T) {
 	ext, srv, acct := imageTestExtension(t)
 	srv.Generate = func(w http.ResponseWriter, r *http.Request, req agtest.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"cannot generate"}]},"finishReason":"IMAGE_SAFETY","finishMessage":"Blocked by safety filter","index":0}]},"traceId":"agtest-trace"}`)
+		io.WriteString(w, `{"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"cannot generate"}]},"finishReason":"IMAGE_SAFETY","finishMessage":"Blocked by safety filter","index":0}],"usageMetadata":{"promptTokenCount":11,"candidatesTokenCount":7,"totalTokenCount":18}},"traceId":"agtest-trace"}`)
 	}
 
 	events := imageEvents(t, ext, acct, "gemini-3.1-flash-image", llm.FormatOpenAIImagesGenerations,
@@ -298,10 +302,30 @@ func TestAntigravityImagesNoImageReply(t *testing.T) {
 		t.Fatalf("events = %+v, want one error", events)
 	}
 	e := events[0].Error
-	if e.Code != llm.CodeUpstream || e.Scope != llm.ScopeEndpoint {
-		t.Fatalf("error = %+v, want CodeUpstream on ScopeEndpoint", e)
+	if e.Code != llm.CodeUpstream || e.Scope != llm.ScopeRequest {
+		t.Fatalf("error = %+v, want CodeUpstream on ScopeRequest", e)
+	}
+	if e.Usage == nil || e.Usage.InputTokens == nil || *e.Usage.InputTokens != 11 || e.Usage.OutputTokens == nil || *e.Usage.OutputTokens != 7 {
+		t.Fatalf("error usage = %+v, want 11 in and 7 out", e.Usage)
 	}
 	if !strings.Contains(e.Message, "IMAGE_SAFETY") || !strings.Contains(e.Message, "Blocked by safety filter") {
 		t.Fatalf("error message = %q, want IMAGE_SAFETY and Blocked by safety filter", e.Message)
+	}
+}
+
+func TestAntigravityImagesBlockedPromptNamesTheReason(t *testing.T) {
+	ext, srv, acct := imageTestExtension(t)
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, req agtest.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"response":{"promptFeedback":{"blockReason":"PROHIBITED_CONTENT"}},"traceId":"agtest-trace"}`)
+	}
+
+	events := imageEvents(t, ext, acct, "gemini-3.1-flash-image", llm.FormatOpenAIImagesGenerations,
+		`{"model":"gemini-3.1-flash-image","prompt":"draw something"}`)
+	if len(events) != 1 || events[0].Type != llm.EventError || events[0].Error == nil {
+		t.Fatalf("events = %+v, want one error", events)
+	}
+	if e := events[0].Error; !strings.Contains(e.Message, "PROHIBITED_CONTENT") {
+		t.Fatalf("error message = %q, want the block reason PROHIBITED_CONTENT", e.Message)
 	}
 }
