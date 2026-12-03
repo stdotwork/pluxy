@@ -149,7 +149,7 @@ function ruleKey(entry: FlatPayloadRule): string {
 export function ModelsPage() {
   const { api, unauthorized } = useKit();
   const privacy = usePrivacy();
-  const core = useCoreSettings();
+  const core = useCoreSettings({ after: afterWrites });
   const models = useLoad(api.servedModels);
   const packages = useLoad(api.packages);
   const mask = privacy.masker(useAccountLabels(models.data));
@@ -167,7 +167,6 @@ export function ModelsPage() {
       if (!live) return;
       setWriting(false);
       models.reload();
-      core.reload();
     });
     return () => {
       live = false;
