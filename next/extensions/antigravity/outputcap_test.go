@@ -40,7 +40,7 @@ func TestClaudeOutputIsCappedAtThePulledLimit(t *testing.T) {
 	clock := time.Now()
 	useModelsClock(t, &clock)
 	srv := agtest.New(t)
-	srv.ModelsReply = agtest.RecordedModels
+	srv.ModelsReply = strings.Replace(agtest.RecordedModels, `"maxTokens": 1000000, "maxOutputTokens": 128000`, `"maxTokens": 1000000, "maxOutputTokens": 96000`, 1)
 	access, refresh := srv.Grant()
 	account := protocol.Account{ID: "cap", Settings: srv.Settings(), Credential: signedIn(access, refresh)}
 	if _, err := listModels(context.Background(), sdk.ModelsCall{Account: account}); err != nil {
@@ -57,8 +57,10 @@ func TestClaudeOutputIsCappedAtThePulledLimit(t *testing.T) {
 		{"claude-opus-4-6-thinking", `{"generationConfig":{"maxOutputTokens":100000}}`, 64000, 0, false, true},
 		{"claude-opus-4-6-thinking", `{"generationConfig":{"maxOutputTokens":100000,"thinkingConfig":{"thinkingBudget":80000,"includeThoughts":true}}}`, 64000, 63999, true, true},
 		{"claude-opus-4-6-thinking", `{"generationConfig":{"maxOutputTokens":32000,"thinkingConfig":{"thinkingBudget":16000}}}`, 32000, 16000, true, false},
-		{"claude-opus-5-5-high", `{"generationConfig":{"maxOutputTokens":100000}}`, 100000, 0, false, false},
-		{"claude-opus-5-5-high", `{"generationConfig":{"maxOutputTokens":200000}}`, 128000, 0, false, true},
+		{"claude-opus-5-5-high", `{"generationConfig":{"maxOutputTokens":90000}}`, 90000, 0, false, false},
+		{"claude-opus-5-5-high", `{"generationConfig":{"maxOutputTokens":100000}}`, 96000, 0, false, true},
+		{"claude-opus-4-6-thinking", `{"generationConfig":{"maxOutputTokens":"100000","thinkingConfig":{"thinkingBudget":"80000"}}}`, 64000, 63999, true, true},
+		{"claude-opus-4-6-thinking", `{"generationConfig":{"maxOutputTokens":1e5}}`, 64000, 0, false, true},
 	} {
 		var sent []byte
 		srv.Generate = func(w http.ResponseWriter, r *http.Request, req agtest.Request) {
@@ -86,5 +88,26 @@ func TestClaudeOutputIsCappedAtThePulledLimit(t *testing.T) {
 		if lost != tc.wantLoss {
 			t.Errorf("%s %s: max_output_tokens loss reported %v, want %v", tc.model, tc.body, lost, tc.wantLoss)
 		}
+	}
+}
+
+func TestClaudeOutputUsesTheBuiltInLimitWithoutAPulledList(t *testing.T) {
+	clock := time.Now()
+	useModelsClock(t, &clock)
+	srv := agtest.New(t)
+	var sent []byte
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, req agtest.Request) {
+		sent = req.Body
+		agtest.StreamText(w, "ok")
+	}
+	access, refresh := srv.Grant()
+	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"maxOutputTokens":200000}}`
+	call := sdk.Call{Account: protocol.Account{ID: "never-listed", Settings: srv.Settings(), Credential: signedIn(access, refresh)},
+		Request: llm.Request{Model: "claude-opus-5-5-high", Native: &llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(body)}}}
+	if err := generateTo(context.Background(), call, &collect{}); err != nil {
+		t.Fatal(err)
+	}
+	if maxOut, _, _ := sentGeneration(t, sent); maxOut != 128000 {
+		t.Errorf("sent maxOutputTokens %d, want the built-in list's 128000", maxOut)
 	}
 }

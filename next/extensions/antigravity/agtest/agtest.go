@@ -304,9 +304,9 @@ func JSONText(w http.ResponseWriter, text string) {
 	fmt.Fprintf(w, `{"response":{"candidates":[{"content":{"role":"model","parts":[{"text":%s}]},"finishReason":"STOP","index":0}],"usageMetadata":%s,"modelVersion":"agtest","responseId":"agtest"},"traceId":"agtest-trace"}`, t, Usage)
 }
 
-// RecordedModels is a fetchAvailableModels reply in the shape Cloud Code gave Antigravity 2.34
-// clients in October and November 2026, as published captures show it: model keys that may carry
-// "models/", per-model limits and thinking budgets, and the role lists beside models.
+// RecordedModels is a fetchAvailableModels reply assembled from published captures of Antigravity
+// clients' traffic: model keys that may carry "models/", per-model limits and thinking budgets, and
+// the role lists beside models.
 const RecordedModels = `{
  "models": {
   "gemini-3.8-flash-high": {"displayName": "Gemini 3.8 Flash (High)", "model": "MODEL_PLACEHOLDER_M318", "apiProvider": "API_PROVIDER_GOOGLE_GEMINI", "modelProvider": "MODEL_PROVIDER_GOOGLE",

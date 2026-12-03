@@ -5,7 +5,6 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
-	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strings"
@@ -34,16 +33,13 @@ const (
 	maxModelIDLen  = 256
 	maxKeptLists   = 256
 
-	lastModelsTTL   = 6 * time.Hour
-	firstModelRetry = 2 * time.Minute
-	lastModelRetry  = 30 * time.Minute
+	lastModelsTTL = 6 * time.Hour
 )
 
 var (
 	lastMu     sync.Mutex
 	lastModels = map[string]*keptList{}
 	modelsNow  = time.Now
-	jitter     = rand.Float64
 )
 
 type modelMeta struct {
@@ -56,12 +52,9 @@ type modelMeta struct {
 }
 
 type keptList struct {
-	models   []protocol.Model
-	meta     map[string]modelMeta
-	pulled   bool
-	used     time.Time
-	failures int
-	retryAt  time.Time
+	models []protocol.Model
+	meta   map[string]modelMeta
+	used   time.Time
 }
 
 func listKey(accountID, project, baseURL string) string {
@@ -81,48 +74,26 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 	project := readData(c).ProjectID
 	key := listKey(call.Account.ID, project, s.BaseURL)
 
-	lastMu.Lock()
-	now := modelsNow()
-	dropUnused(now)
-	kept := lastModels[key]
-	wait := kept != nil && now.Before(kept.retryAt)
-	lastMu.Unlock()
-
-	var pulled *keptList
-	if !wait {
-		pulled = fetchModels(ctx, s, c.AccessToken, project)
-	}
+	pulled := fetchModels(ctx, s, c.AccessToken, project)
 
 	lastMu.Lock()
 	defer lastMu.Unlock()
-	now = modelsNow()
-	kept = lastModels[key]
-	switch {
-	case pulled != nil:
+	now := modelsNow()
+	dropUnused(now)
+	kept := lastModels[key]
+	if pulled != nil {
 		kept = pulled
-	case kept == nil:
-		kept = &keptList{}
 	}
-	if pulled == nil && !wait {
-		kept.failures++
-		kept.retryAt = now.Add(modelRetryAfter(kept.failures))
-	}
-	kept.used = now
-	keep(key, kept)
 	list.From = protocol.ModelListFromAccount
-	if !kept.pulled {
+	if kept == nil {
 		list.From = protocol.ModelListFromExtension
 		list.Models = slices.Clone(catalog)
 		return list, nil
 	}
+	kept.used = now
+	keep(key, kept)
 	list.Models = slices.Clone(kept.models)
 	return list, nil
-}
-
-func modelRetryAfter(failures int) time.Duration {
-	d := firstModelRetry << min(failures-1, 4)
-	d = min(d, lastModelRetry)
-	return d/2 + time.Duration(jitter()*float64(d/2))
 }
 
 func dropUnused(now time.Time) {
@@ -147,12 +118,12 @@ func keep(key string, kept *keptList) {
 }
 
 func metaFor(accountID, project, baseURL, model string) modelMeta {
-	id := strings.ToLower(strings.TrimSpace(model))
+	id := modelID(model)
 	lastMu.Lock()
 	kept := lastModels[listKey(accountID, project, baseURL)]
 	var m modelMeta
 	found := false
-	if kept != nil && kept.pulled {
+	if kept != nil {
 		m, found = kept.meta[id]
 	}
 	lastMu.Unlock()
@@ -240,7 +211,7 @@ func fetchModels(ctx context.Context, s settings, token, project string) *keptLi
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	kept := &keptList{models: []protocol.Model{}, meta: map[string]modelMeta{}, pulled: true}
+	kept := &keptList{models: []protocol.Model{}, meta: map[string]modelMeta{}}
 	for _, k := range keys {
 		id := modelID(k)
 		if _, seen := kept.meta[id]; id == "" || len(id) > maxModelIDLen || seen || deprecated[id] {
