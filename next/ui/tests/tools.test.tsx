@@ -1072,7 +1072,7 @@ test("the address uses ConnectionCard with Copy, reachability and the link to Ne
   expect(system && attribute(system, "href")).toBe("#/settings/network");
 });
 
-test("with no address known yet, the card says so without pointing back to Tools, and keeps the System link", async () => {
+test("with no address known yet, the card says so without pointing back to Tools, and keeps the link to Network", async () => {
   const w = world({
     setup: () => ({ status: 404, error: { code: "not_found", message: "no such call" } }),
   });

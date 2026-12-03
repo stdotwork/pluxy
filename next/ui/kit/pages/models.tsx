@@ -134,6 +134,10 @@ const namingFields = (): Field[] => [
   },
 ];
 
+function ruleKey(entry: FlatPayloadRule): string {
+  return `${entry.kind}:${JSON.stringify(entry.rule)}`;
+}
+
 export function ModelsPage() {
   const { api, unauthorized } = useKit();
   const privacy = usePrivacy();
@@ -144,6 +148,7 @@ export function ModelsPage() {
   const [editingService, setEditingService] = useState<string>();
   const [payloadDialog, setPayloadDialog] = useState<{ editing?: FlatPayloadRule }>();
   const [removeError, setRemoveError] = useState<{ key: string; message: string }>();
+  const [writing, setWriting] = useState(false);
 
   const yamlDisabled = rich(t("yamlModelNames"), {
     configFile: <a href="#/settings/config-file">{t("configFile")}</a>,
@@ -175,35 +180,46 @@ export function ModelsPage() {
             return match ? providerName(match) : providerName(channel);
           };
           const modelNamesDisabled = core.disabled ?? (core.format === "yaml" ? yamlDisabled : undefined);
-          const removeRule = async (entry: FlatPayloadRule) => {
-            const key = `${entry.kind}:${entry.index}`;
-            setRemoveError(undefined);
+          const removeOnce = async (entry: FlatPayloadRule) => {
+            const key = ruleKey(entry);
             const fresh = await api.coreSettings();
             if (fresh.status === 401) return unauthorized();
             const readWhy = problem(fresh);
-            if (readWhy !== undefined || !fresh.body) {
-              setRemoveError({ key, message: readWhy ?? "" });
+            if (readWhy !== undefined) {
+              setRemoveError({ key, message: readWhy });
               return;
             }
+            if (!fresh.body) return core.reload();
             const index = findPayloadRuleIndex(fresh.body.payload, entry);
             if (index < 0) {
               core.applied(fresh.body);
-              setRemoveError({ key, message: t("ruleChangedElsewhere") });
+              setRemoveError({ key: "", message: t("ruleChangedElsewhere") });
               return;
             }
             const nextPayload = removePayloadRule(fresh.body.payload, entry.kind, index);
             const reply = await api.changeCoreSettings({ payload: nextPayload });
             if (reply.status === 401) return unauthorized();
             const why = problem(reply);
-            if (why !== undefined || !reply.body) {
+            if (why !== undefined) {
               if (reply.status === 422) core.refused();
-              setRemoveError({ key, message: why ?? "" });
+              setRemoveError({ key, message: why });
               return;
             }
-            core.applied(reply.body);
+            if (reply.body) core.applied(reply.body);
+            else core.reload();
+          };
+          const removeRule = async (entry: FlatPayloadRule) => {
+            if (writing) return;
+            setWriting(true);
+            setRemoveError(undefined);
+            try {
+              await removeOnce(entry);
+            } finally {
+              setWriting(false);
+            }
           };
           const orphanRemoveError =
-            removeError && !rules.some((e) => `${e.kind}:${e.index}` === removeError.key)
+            removeError && !rules.some((e) => ruleKey(e) === removeError.key)
               ? removeError.message
               : undefined;
           return (
@@ -260,11 +276,16 @@ export function ModelsPage() {
                       searchText={title}
                       description={description}
                       disabled={core.disabled}
-                      error={removeError?.key === key ? removeError.message : undefined}
+                      error={removeError?.key === ruleKey(entry) ? removeError.message : undefined}
                     >
                       <div class="models-row-actions">
-                        <Button onClick={() => setPayloadDialog({ editing: entry })}>{t("edit")}</Button>
-                        <RemoveRuleButton disabled={!!core.disabled} onConfirm={() => removeRule(entry)} />
+                        <Button disabled={writing} onClick={() => setPayloadDialog({ editing: entry })}>
+                          {t("edit")}
+                        </Button>
+                        <RemoveRuleButton
+                          disabled={!!core.disabled || writing}
+                          onConfirm={() => removeRule(entry)}
+                        />
                       </div>
                     </ModelSettingRow>
                   );
@@ -275,7 +296,7 @@ export function ModelsPage() {
                   </div>
                 )}
                 <div class="setting-piece models-add-piece">
-                  <Button disabled={!!core.disabled} onClick={() => setPayloadDialog({})}>
+                  <Button disabled={!!core.disabled || writing} onClick={() => setPayloadDialog({})}>
                     {t("addRule")}
                   </Button>
                 </div>

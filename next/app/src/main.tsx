@@ -20,7 +20,15 @@ import { type DeviceCatalog, type DeviceRegistry, device, newest } from "./devic
 import { DevicePage, devicePage } from "./devicePage";
 import { FirstLaunch, NotRunning } from "./firstLaunch";
 import { connectionMenu, connectionStatus } from "./frameStatus";
-import { appHost, type Connection, connectionGet, privacyGet, privacySet, refreshKind } from "./host";
+import {
+  appHost,
+  backgroundGet,
+  type Connection,
+  connectionGet,
+  privacyGet,
+  privacySet,
+  refreshKind,
+} from "./host";
 import { launcherPage } from "./launcherPage";
 import { NativeExtensionPage } from "./nativePage";
 import { createStartupStore, StartupStoreContext } from "./startup";
@@ -88,6 +96,18 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     [changed],
   );
   const host = useMemo(() => appHost(conn, changed, refreshed), [conn, changed, refreshed]);
+  const [keepsRunning, setKeepsRunning] = useState(false);
+  useEffect(() => {
+    if (conn.mode !== "managed") return;
+    let live = true;
+    backgroundGet().then(
+      (v) => live && setKeepsRunning(v.state !== "hidden"),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [conn.mode]);
   const [catalog, setCatalog] = useState<DeviceCatalog>();
   const [unread, setUnread] = useState(false);
   const [applyDevice] = useState(() =>
@@ -174,7 +194,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     });
     return [
       ...corePages({
-        about: { serviceHint: conn.mode !== "managed" },
+        about: { startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden" },
         general: { signOut: false, appRows: () => <AppRows connection={shown} /> },
         setup,
         tools,
@@ -193,7 +213,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       launcherPage(),
       ...devicePages(catalog),
     ];
-  }, [conn, shown, catalog, unread, offers, extraTools, loadDevice, onRefresh, agents]);
+  }, [conn, shown, catalog, unread, offers, extraTools, loadDevice, onRefresh, agents, keepsRunning]);
 
   if (!conn.target || !conn.signed_in || conn.keyring_pending) {
     const kit = {

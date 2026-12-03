@@ -80,7 +80,7 @@ const t = strings("models.editors", {
   removeField: "Remove field",
   addField: "Add a field",
   ruleChangedElsewhere:
-    "This rule was changed elsewhere since you opened it. The list now shows it as it is.",
+    "This rule was changed elsewhere since you opened it. Close this and open it again to see it as it is now.",
   modelNamesChangedElsewhere:
     "The model names for {service} were changed elsewhere since you opened this. Close it and open it again to see them.",
 });
@@ -209,6 +209,7 @@ export function ModelNamesDialog(props: {
   const [aliases, setAliases] = useState<RenameDraft[]>(initial.aliases);
   const [excluded, setExcluded] = useState<string[]>(initial.excluded);
   const [saving, setSaving] = useState(false);
+  const [stale, setStale] = useState(false);
   const [error, setError] = useState<string>();
   const datalistId = useId();
   const live = useRef(true);
@@ -221,7 +222,7 @@ export function ModelNamesDialog(props: {
 
   const dirty = modelNamesChanged(openedEntry.current, aliases, excluded);
   const valid = modelNamesValid(aliases);
-  const canSave = dirty && valid && !saving;
+  const canSave = dirty && valid && !saving && !stale;
 
   const updateAlias = (index: number, patch: Partial<RenameDraft>) => {
     setAliases((list) => list.map((item, i) => (i === index ? { ...item, ...patch } : item)));
@@ -246,6 +247,7 @@ export function ModelNamesDialog(props: {
     if (!sameJson(openedEntry.current, fresh.body.model_names?.[props.extension])) {
       setSaving(false);
       props.onFresh(fresh.body);
+      setStale(true);
       setError(t("modelNamesChangedElsewhere", { service: providerName(props.extension) }));
       return;
     }
@@ -418,6 +420,7 @@ export function PayloadRuleDialog(props: {
   const [models, setModels] = useState<PayloadModelDraft[]>(() => initialModels(props.editing));
   const [fields, setFields] = useState<PayloadFieldDraft[]>(() => initialFields(props.editing));
   const [saving, setSaving] = useState(false);
+  const [stale, setStale] = useState(false);
   const [error, setError] = useState<string>();
   const live = useRef(true);
   useEffect(() => {
@@ -440,7 +443,7 @@ export function PayloadRuleDialog(props: {
   const choice = payloadChoiceOf(kind);
   const hasModel = models.some(payloadModelHasCondition);
   const hasField = fields.some((f) => f.path.trim().length > 0);
-  const canSave = hasModel && hasField && !saving;
+  const canSave = hasModel && hasField && !saving && !stale;
 
   const updateModel = (index: number, patch: Partial<PayloadModelDraft>) => {
     setModels((list) => list.map((item, i) => (i === index ? { ...item, ...patch } : item)));
@@ -472,6 +475,7 @@ export function PayloadRuleDialog(props: {
       if (index < 0) {
         setSaving(false);
         props.onFresh(fresh.body);
+        setStale(true);
         setError(t("ruleChangedElsewhere"));
         return;
       }

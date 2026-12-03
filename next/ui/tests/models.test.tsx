@@ -74,7 +74,7 @@ function world(
     models?: ServedModel[];
     packages?: { id: string; kinds?: string[] }[];
     format?: ConfigDocument["format"];
-    answer?: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
+    answer?: (call: Call) => Reply<unknown> | Promise<Reply<unknown> | undefined> | undefined;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -635,8 +635,8 @@ test("Model names lists every installed AI service, also one that serves no mode
   expect(root.textContent).not.toContain("acme/theme");
 });
 
-test("Changes to requests: removing two rules in a row never brings the first back and applies each PATCH reply without a reload", async () => {
-  let settingsGets = 0;
+test("Changes to requests: while one rule's removal is saving, no other rule can be removed, edited or added, so the first can never come back", async () => {
+  let release: (() => void) | undefined;
   const w = world({
     settings: {
       payload: {
@@ -647,35 +647,42 @@ test("Changes to requests: removing two rules in a row never brings the first ba
       },
     },
     answer: (c) => {
-      if (c.method === "GET" && c.path === "/settings") settingsGets++;
-      return undefined;
+      if (c.method !== "PATCH" || release) return undefined;
+      return new Promise<undefined>((resolve) => {
+        release = () => resolve(undefined);
+      });
     },
   });
   const { root } = await w.mount();
-  expect(settingsGets).toBe(1);
-
-  const rowsBefore = () =>
+  const rules = () =>
     descend(root).filter(
       (n) =>
         attr(n, "data-part") === "setting-row" &&
         descend(n).some((c) => attr(c, "class") === "setting-name" && c.textContent === "Always set"),
     );
 
-  expect(rowsBefore()).toHaveLength(2);
-  await press(buttonByLabel(must(rowsBefore()[0]), "Remove this rule"));
-  await press(buttonByText(must(rowsBefore()[0]), "Remove"));
-  expect(settingsGets).toBe(2);
-  expect(w.patches()[0]).toEqual({
-    payload: { override: [{ models: [{ name: "b-*" }], params: { temperature: 0.2 } }] },
-  });
-  expect(rowsBefore()).toHaveLength(1);
-  expect(must(rowsBefore()[0]).textContent).toContain("b-*");
+  await press(buttonByLabel(must(rules()[0]), "Remove this rule"));
+  await press(buttonByText(must(rules()[0]), "Remove"));
+  expect(release).toBeDefined();
+  const second = must(rules()[1]);
+  expect(isDisabled(buttonByLabel(second, "Remove this rule"))).toBe(true);
+  expect(isDisabled(buttonByText(second, "Edit"))).toBe(true);
+  expect(isDisabled(buttonByText(root, "Add a rule"))).toBe(true);
 
-  await press(buttonByLabel(must(rowsBefore()[0]), "Remove this rule"));
-  await press(buttonByText(must(rowsBefore()[0]), "Remove"));
-  expect(settingsGets).toBe(3);
+  await act(async () => {
+    release?.();
+  });
+  await settle();
+  expect(w.patches()).toEqual([
+    { payload: { override: [{ models: [{ name: "b-*" }], params: { temperature: 0.2 } }] } },
+  ]);
+  expect(rules()).toHaveLength(1);
+  expect(isDisabled(buttonByLabel(must(rules()[0]), "Remove this rule"))).toBe(false);
+
+  await press(buttonByLabel(must(rules()[0]), "Remove this rule"));
+  await press(buttonByText(must(rules()[0]), "Remove"));
   expect(w.patches()[1]).toEqual({ payload: {} });
-  expect(rowsBefore()).toHaveLength(0);
+  expect(rules()).toHaveLength(0);
 });
 
 test("Changes to requests: edit and remove refuse without PATCH when the rule changed elsewhere, and refresh the list", async () => {
@@ -702,8 +709,9 @@ test("Changes to requests: edit and remove refuse without PATCH when the rule ch
   expect(w.patches()).toHaveLength(0);
   expect(all(root, "dialog")).toHaveLength(1);
   expect(dialog.textContent).toContain(
-    "This rule was changed elsewhere since you opened it. The list now shows it as it is.",
+    "This rule was changed elsewhere since you opened it. Close this and open it again to see it as it is now.",
   );
+  expect(isDisabled(buttonByText(dialog, "Save"))).toBe(true);
   await press(buttonByText(dialog, "Cancel"));
   expect(rowByName(root, "Fill in when missing").textContent).toContain("temperature = 0.9");
 
@@ -718,7 +726,8 @@ test("Changes to requests: edit and remove refuse without PATCH when the rule ch
   expect(w.patches()).toHaveLength(0);
   const afterRemove = rowByName(root, "Fill in when missing");
   expect(afterRemove.textContent).toContain("temperature = 0.4");
-  expect(afterRemove.textContent).toContain(
+  expect(afterRemove.textContent).not.toContain("changed elsewhere");
+  expect(root.textContent).toContain(
     "This rule was changed elsewhere since you opened it. The list now shows it as it is.",
   );
 });

@@ -36,7 +36,7 @@ const t = strings("about", {
 const SERVICE_INSTALL = "pluxy service install";
 
 export interface AboutOptions {
-  serviceHint?: boolean;
+  startWithComputer?: "command" | "app" | "hidden";
 }
 
 export function AboutPage(props: { options?: AboutOptions }) {
@@ -44,6 +44,7 @@ export function AboutPage(props: { options?: AboutOptions }) {
   const privacy = usePrivacy();
   const status = useLoad(api.status);
   const s = status.data;
+  const startRow = props.options?.startWithComputer ?? "command";
   return (
     <>
       <PageHead
@@ -100,23 +101,25 @@ export function AboutPage(props: { options?: AboutOptions }) {
             )}
           </Phases>
         </SettingGroup>
-        <SettingGroup>
-          {props.options?.serviceHint === false ? (
-            <LinkRow
-              name={t("startWithComputer")}
-              about={t("startWithComputerApp")}
-              label={t("openConnection")}
-              href="#/settings/connection"
-            />
-          ) : (
-            <SettingRow name={t("startWithComputer")} description={t("startWithComputerAbout")}>
-              <span class="about-command">
-                <code class="mono">{SERVICE_INSTALL}</code>
-                <CopyButton value={SERVICE_INSTALL} name={t("copyCommand", { command: SERVICE_INSTALL })} />
-              </span>
-            </SettingRow>
-          )}
-        </SettingGroup>
+        {startRow !== "hidden" && (
+          <SettingGroup>
+            {startRow === "app" ? (
+              <LinkRow
+                name={t("startWithComputer")}
+                about={t("startWithComputerApp")}
+                label={t("openConnection")}
+                href="#/settings/connection"
+              />
+            ) : (
+              <SettingRow name={t("startWithComputer")} description={t("startWithComputerAbout")}>
+                <span class="about-command">
+                  <code class="mono">{SERVICE_INSTALL}</code>
+                  <CopyButton value={SERVICE_INSTALL} name={t("copyCommand", { command: SERVICE_INSTALL })} />
+                </span>
+              </SettingRow>
+            )}
+          </SettingGroup>
+        )}
       </SettingsColumn>
     </>
   );
