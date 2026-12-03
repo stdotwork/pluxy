@@ -81,7 +81,7 @@ function Probe(props: { themes: ThemeState }) {
   return null;
 }
 
-test("reports dark appearance at start and updates when the resolved appearance changes", async () => {
+test("reports the shown appearance, and whether it follows the system, at start and on each change", async () => {
   restoreSheets = stubStyleSheets();
   const calls: { cmd: string; args?: Record<string, unknown> }[] = [];
   const doc = installWindow(async (cmd, args) => {
@@ -95,30 +95,43 @@ test("reports dark appearance at start and updates when the resolved appearance 
     render(<Probe themes={themes} />, root as unknown as Element);
   });
   await settle();
-  expect(calls).toEqual([{ cmd: "appearance_set", args: { dark: true } }]);
+  const sent = () => calls.map((c) => c.args);
+  expect(calls.map((c) => c.cmd)).toEqual(["appearance_set"]);
+  expect(sent()).toEqual([{ dark: true, followsSystem: false }]);
 
   await act(async () => {
     themes.set({ appearance: "light" });
   });
   await settle();
-  expect(calls).toEqual([
-    { cmd: "appearance_set", args: { dark: true } },
-    { cmd: "appearance_set", args: { dark: false } },
+  expect(sent()).toEqual([
+    { dark: true, followsSystem: false },
+    { dark: false, followsSystem: false },
   ]);
 
   await act(async () => {
     themes.set({ appearance: "system" });
   });
   await settle();
-  expect(calls).toHaveLength(2);
+  expect(sent()).toEqual([
+    { dark: true, followsSystem: false },
+    { dark: false, followsSystem: false },
+    { dark: false, followsSystem: true },
+  ]);
 
   await act(async () => {
     setSystemDark(true);
   });
   await settle();
-  expect(calls).toEqual([
-    { cmd: "appearance_set", args: { dark: true } },
-    { cmd: "appearance_set", args: { dark: false } },
-    { cmd: "appearance_set", args: { dark: true } },
+  expect(sent()).toEqual([
+    { dark: true, followsSystem: false },
+    { dark: false, followsSystem: false },
+    { dark: false, followsSystem: true },
+    { dark: true, followsSystem: true },
   ]);
+
+  await act(async () => {
+    themes.set({ appearance: "system" });
+  });
+  await settle();
+  expect(calls).toHaveLength(4);
 });
