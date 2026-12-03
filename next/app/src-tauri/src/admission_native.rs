@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, Webview};
 static CALLS: AtomicU64 = AtomicU64::new(0);
 const DIALOG: &str = crate::confirmation::text::CONFIRM_TITLE;
 const FULL_ACCESS: &str = "full access to your user account";
-const RUNS_AS_YOU: &str = "Runs as you, with your permissions.";
+const RUNS_AS_YOU: &str = "Runs as its own program on this computer, as you.";
 const TOOL: &str = if cfg!(windows) { "tool.exe" } else { "tool" };
 
 #[cfg(not(target_os = "linux"))]
