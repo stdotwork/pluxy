@@ -155,16 +155,9 @@ func (f *affinity) recordOpening(k openingKey, a *Account, model string, now tim
 		return
 	}
 	if _, ok := f.openings[k]; !ok && len(f.openings) >= maxOpenings {
-		for okKey, e := range f.openings {
-			if !e.expires.After(now) {
-				delete(f.openings, okKey)
-			}
-		}
-		if len(f.openings) >= maxOpenings {
-			for okKey := range f.openings {
-				delete(f.openings, okKey)
-				break
-			}
+		for old := range f.openings {
+			delete(f.openings, old)
+			break
 		}
 	}
 	f.openings[k] = openingEntry{account: a.ID, model: model, expires: now.Add(ttl)}
