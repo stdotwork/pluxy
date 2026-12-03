@@ -434,3 +434,110 @@ func TestTransientErrorCooldownRoundTrip(t *testing.T) {
 		}
 	})
 }
+
+func TestManageSettingsExtendedJSONAndYAML(t *testing.T) {
+	getSettings := func(t *testing.T, h http.Handler) management.Settings {
+		t.Helper()
+		rec := manageCall(t, h, http.MethodGet, "/settings", "")
+		var s management.Settings
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &s) != nil {
+			t.Fatalf("GET /settings = %d %s", rec.Code, rec.Body)
+		}
+		return s
+	}
+
+	t.Run("json", func(t *testing.T) {
+		h, path := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+		s := getSettings(t, h)
+		if !s.Models.CatalogueRefresh || s.Packages.UpdateCheck || s.Packages.AutoUpdate || s.Observability.Usage.KeepDays != 90 || s.TrustedProxies == nil || len(s.TrustedProxies) != 0 || s.ModelNames == nil || len(s.ModelNames) != 0 {
+			t.Fatalf("defaults = %+v", s)
+		}
+
+		patch := `{
+			"models": {"catalogue_refresh": false},
+			"packages": {"update_check": true, "auto_update": true},
+			"observability": {"usage": {"keep_days": 30}},
+			"trusted-proxies": ["127.0.0.1", "10.0.0.0/8"],
+			"model_names": {"pluxy/claude": {"model_alias": [{"name": "claude-sonnet-4-5", "alias": "sonnet", "fork": true}], "excluded_models": ["claude-3-*"]}}
+		}`
+		rec := manageCall(t, h, http.MethodPatch, "/settings", patch)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH = %d %s", rec.Code, rec.Body)
+		}
+		s = getSettings(t, h)
+		if s.Models.CatalogueRefresh || !s.Packages.UpdateCheck || !s.Packages.AutoUpdate || s.Observability.Usage.KeepDays != 30 {
+			t.Fatalf("after PATCH = %+v", s)
+		}
+		if len(s.TrustedProxies) != 2 || s.TrustedProxies[0] != "127.0.0.1" || s.TrustedProxies[1] != "10.0.0.0/8" {
+			t.Fatalf("trusted-proxies = %q", s.TrustedProxies)
+		}
+		rule, ok := s.ModelNames["pluxy/claude"]
+		if !ok || len(rule.ModelAlias) != 1 || rule.ModelAlias[0].Alias != "sonnet" || !rule.ModelAlias[0].Fork || len(rule.ExcludedModels) != 1 || rule.ExcludedModels[0] != "claude-3-*" {
+			t.Fatalf("model_names = %+v", s.ModelNames)
+		}
+
+		rec = manageCall(t, h, http.MethodPatch, "/settings", `{"trusted-proxies": [], "model_names": {"pluxy/claude": null}}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("clear PATCH = %d %s", rec.Code, rec.Body)
+		}
+		s = getSettings(t, h)
+		if len(s.TrustedProxies) != 0 || len(s.ModelNames) != 0 {
+			t.Fatalf("after clear = proxies:%q model_names:%+v", s.TrustedProxies, s.ModelNames)
+		}
+
+		before, _ := os.ReadFile(path)
+		for name, body := range map[string]string{
+			"bad proxy":          `{"trusted-proxies": ["nope"]}`,
+			"negative keep_days": `{"observability": {"usage": {"keep_days": -1}}}`,
+			"bad model alias":    `{"model_names": {"pluxy/claude": {"model_alias": [{"name": "a"}]}}}`,
+			"bad extension id":   `{"model_names": {"claude": {"excluded_models": ["a"]}}}`,
+		} {
+			rec := manageCall(t, h, http.MethodPatch, "/settings", body)
+			if rec.Code != http.StatusBadRequest || errorCodeOf(t, rec) != "invalid_request" {
+				t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
+			}
+		}
+		if after, _ := os.ReadFile(path); string(after) != string(before) {
+			t.Errorf("refused PATCH changed file:\n%s", after)
+		}
+	})
+
+	t.Run("yaml", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "config.yaml")
+		initial := "server:\n  host: 127.0.0.1\n  port: 0\naccess:\n  api-keys:\n    - fake-client-key-1\nmanagement:\n  secret-key: mgmt-key\n"
+		if err := os.WriteFile(path, []byte(initial), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Start(Options{ConfigPath: path, SafeMode: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.Stop)
+		h := c.Management()
+
+		rec := manageCall(t, h, http.MethodPatch, "/settings", `{"packages": {"update_check": true, "auto_update": true}, "trusted-proxies": ["127.0.0.1", "10.0.0.0/8"]}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("yaml PATCH supported keys = %d %s", rec.Code, rec.Body)
+		}
+		s := getSettings(t, h)
+		if !s.Packages.UpdateCheck || !s.Packages.AutoUpdate || len(s.TrustedProxies) != 2 {
+			t.Fatalf("yaml GET = %+v", s)
+		}
+
+		before, _ := os.ReadFile(path)
+		for name, body := range map[string]string{
+			"models.catalogue_refresh":      `{"models": {"catalogue_refresh": false}}`,
+			"observability.usage.keep_days": `{"observability": {"usage": {"keep_days": 30}}}`,
+			"model_names":                   `{"model_names": {"pluxy/claude": {"excluded_models": ["a"]}}}`,
+		} {
+			rec := manageCall(t, h, http.MethodPatch, "/settings", body)
+			if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
+				t.Errorf("yaml %s: %d %s, want 409 conflict", name, rec.Code, rec.Body)
+			}
+		}
+		if after, _ := os.ReadFile(path); string(after) != string(before) {
+			t.Errorf("yaml 409 changed file:\n%s", after)
+		}
+	})
+}
