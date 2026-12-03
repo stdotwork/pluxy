@@ -290,7 +290,7 @@ func (c *Core) importRows(led *legacy.Ledger, p *importPlan) {
 			led.Update(legacy.ConfigItem(k), func(list *int, row *legacy.Row) {
 				*list = legacy.NotBrought
 				row.As = ""
-				row.Why = "tls was not brought: " + p.tlsErr.Error()
+				row.Why = "not brought: " + p.tlsErr.Error()
 			})
 		}
 	} else if p.tlsBrought.Enable && tlsChanged(p.tlsBrought, c.Config().TLS) {
