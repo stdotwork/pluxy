@@ -318,7 +318,7 @@ func (m *setupManager) runLoop() {
 			return
 		}
 		now := time.Now().UTC()
-		m.found = found
+		m.found = refreshCoreState(found, listen, tlsEnable)
 		m.scannedAt = &now
 		m.statesFor = coreAddress(listen, tlsEnable)
 		if err := m.saveLocked(); err != nil {
