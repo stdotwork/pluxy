@@ -115,14 +115,31 @@ func claudeModel(b []byte) string {
 		}
 		return strings.TrimSpace(s)
 	}
-	if m := str(root, "model"); m != "" {
-		return m
-	}
 	env, _, _ := root.sub("env")
-	if m := str(env, "ANTHROPIC_MODEL"); m != "" {
-		return m
+	explicit := cmp.Or(str(env, "ANTHROPIC_MODEL"), str(root, "model"))
+	m := withoutContextSuffix(cmp.Or(explicit, "sonnet"))
+	if tier, ok := claudeAliasTiers[strings.ToLower(m)]; ok {
+		if mapped := str(env, "ANTHROPIC_DEFAULT_"+tier+"_MODEL"); mapped != "" {
+			return withoutContextSuffix(mapped)
+		}
 	}
-	return str(env, "ANTHROPIC_DEFAULT_SONNET_MODEL")
+	if explicit == "" {
+		return ""
+	}
+	return m
+}
+
+func withoutContextSuffix(model string) string {
+	return strings.TrimSpace(strings.TrimSuffix(model, "[1m]"))
+}
+
+var claudeAliasTiers = map[string]string{
+	"best":     "OPUS",
+	"opus":     "OPUS",
+	"sonnet":   "SONNET",
+	"haiku":    "HAIKU",
+	"fable":    "FABLE",
+	"opusplan": "SONNET",
 }
 
 func codexModel(b []byte) string {
