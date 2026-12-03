@@ -865,6 +865,24 @@ func TestEditYAMLCreatesMissingSections(t *testing.T) {
 	}
 }
 
+func TestApplyNonstreamKeepalive(t *testing.T) {
+	patch := func(ms int64) SettingsPatch {
+		return SettingsPatch{Routing: &RoutingPatch{NonstreamKeepaliveMS: num(ms)}}
+	}
+	for _, ms := range []int64{0, 2500} {
+		got := edited(t, editJSON, false, func(d *Doc) error { return d.ApplySettings(patch(ms)) })
+		if v := loads(t, got, false).Routing.NonstreamKeepaliveMS; v == nil || *v != ms {
+			t.Errorf("nonstream_keepalive_ms %d read back as %v in\n%s", ms, v, got)
+		}
+	}
+	if err := mustParse(t, editJSON, false).ApplySettings(patch(-1)); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a negative interval: %v, want ErrInvalid", err)
+	}
+	if err := mustParse(t, editYAMLV8, true).ApplySettings(patch(2500)); !errors.Is(err, ErrYAMLConflict) {
+		t.Errorf("a config.yaml: %v, want ErrYAMLConflict", err)
+	}
+}
+
 func TestApplySettingsYAML(t *testing.T) {
 	patch := SettingsPatch{Routing: &RoutingPatch{
 		Strategy:           str("weighted"),

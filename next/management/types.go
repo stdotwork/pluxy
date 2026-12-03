@@ -512,13 +512,14 @@ type UsageSettings struct {
 }
 
 type RoutingSettings struct {
-	Strategy           string             `json:"strategy"`
-	SessionAffinity    bool               `json:"session-affinity"`
-	SessionAffinityTTL string             `json:"session-affinity-ttl"`
-	ForceModelPrefix   bool               `json:"force-model-prefix"`
-	Retry              RetrySettings      `json:"retry"`
-	Cooldown           CooldownSettings   `json:"cooldown"`
-	Timeouts           *protocol.Timeouts `json:"timeouts,omitempty"`
+	Strategy             string             `json:"strategy"`
+	SessionAffinity      bool               `json:"session-affinity"`
+	SessionAffinityTTL   string             `json:"session-affinity-ttl"`
+	ForceModelPrefix     bool               `json:"force-model-prefix"`
+	Retry                RetrySettings      `json:"retry"`
+	Cooldown             CooldownSettings   `json:"cooldown"`
+	Timeouts             *protocol.Timeouts `json:"timeouts,omitempty"`
+	NonstreamKeepaliveMS int64              `json:"nonstream_keepalive_ms"`
 }
 
 type RetrySettings struct {
