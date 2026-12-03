@@ -207,6 +207,22 @@ export const APP_THEME_VARIABLES: Readonly<Record<T3ColorRole, string>> = {
 
 export const T3_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
+export const T3_RESERVED_IDS: ReadonlySet<string> = new Set([
+  "system",
+  "light",
+  "dark",
+  "t3-chat",
+  "grove",
+  "ocean",
+  "ember",
+  "iris",
+  "t3-chat-dark",
+  "t3-grove",
+  "t3-ocean",
+  "t3-ember",
+  "t3-iris",
+]);
+
 export function themeIdFromName(name: string): string {
   const label = name.trim().toLowerCase();
   const normalized = label

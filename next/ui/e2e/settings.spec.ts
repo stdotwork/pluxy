@@ -169,7 +169,7 @@ for (const theme of THEMES) {
         }
 
         await page
-          .getByLabel("Theme file", { exact: true })
+          .getByLabel("Theme files", { exact: true })
           .setInputFiles(join(fixtures, "t3-docs-nightfall.json"));
         await expect(page.getByText("Added and turned on Nightfall.")).toBeVisible();
         await expect(page.getByRole("button", { name: "Save theme file", exact: true })).toBeVisible();
@@ -261,7 +261,7 @@ test("Settings search jumps to an Appearance row and the page keeps the gallery,
   await expect(page.getByText("Light, dark, or whatever your system uses.")).toBeVisible();
   await expect(page.locator(".setting-name", { hasText: /^Width$/ })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
-  await expect(page.getByLabel("Theme file", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Theme files", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Or paste a theme file")).toBeVisible();
   await expect(page.getByLabel("Your CSS")).toBeVisible();
   await expect(page.getByRole("searchbox", { name: "Search settings", exact: true })).toBeHidden();

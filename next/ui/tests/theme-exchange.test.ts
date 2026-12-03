@@ -3,9 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Theme, TOKENS, type TokenName, tokenProperty } from "../kit/theme/contract";
 import { DEFAULT_CHOICES, resolve } from "../kit/theme/engine";
-import { exportTheme, exportThemeText, T3_RESERVED_IDS, t3IdFor } from "../kit/theme/exchange";
+import { exportTheme, exportThemeText, t3IdFor } from "../kit/theme/exchange";
 import { literalColour, literalColourText } from "../kit/theme/literal";
-import { T3_COLOR_ROLES, T3_ROLE_TO_TOKEN } from "../kit/theme/t3";
+import { T3_COLOR_ROLES, T3_RESERVED_IDS, T3_ROLE_TO_TOKEN } from "../kit/theme/t3";
 import { createVividThemeColors, parseThemeColor, themeOklchToRgb } from "../kit/theme/t3palette";
 import { parseTheme, parseThemeText } from "../kit/theme/validate";
 
@@ -240,6 +240,24 @@ describe("import", () => {
     expect(r.theme.id).toBe("t3/grove");
     expect(r.theme.t3?.appearance).toBe("light");
     expect(r.warnings).toEqual([]);
+  });
+
+  test("syntax colors and gallery credits in a T3 Code file are accepted without warnings", () => {
+    const r = parseTheme({
+      version: 1,
+      id: "gallery",
+      name: "Gallery",
+      appearance: "dark",
+      author: "someone",
+      description: "From the gallery",
+      source: "https://example.com/theme",
+      sourceLicense: "MIT",
+      colors: { canvas: "#000000" },
+      syntax: { dark: { comment: { color: "#808080", font_style: "italic" } } },
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.warnings).toEqual([]);
+    expect(r.theme.id).toBe("t3/gallery");
   });
 
   test("today's pluxy files still import", () => {

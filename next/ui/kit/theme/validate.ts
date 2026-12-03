@@ -15,6 +15,7 @@ import {
   type TokenName,
   tokenValueProblem,
 } from "./contract";
+import { stripJsonc } from "./jsonc";
 import { readT3Roles, T3_ID_PATTERN, type T3Appearance, type T3RoleMap, themeIdFromName } from "./t3";
 import {
   createVividThemeColors,
@@ -22,8 +23,11 @@ import {
   themeOklchToRgb,
   themeRelativeLuminance,
 } from "./t3palette";
+import { convertVsCodeTheme, isVsCodeThemeFile, type VsCodeThemeFile } from "./vscode";
 
-export type ThemeResult = { ok: true; theme: Theme; warnings: string[] } | { ok: false; error: string };
+export type ThemeResult =
+  | { ok: true; theme: Theme; warnings: string[]; file?: VsCodeThemeFile }
+  | { ok: false; error: string };
 
 const ID_PART = /^[a-z0-9-]{1,64}$/;
 const PLUXY_KNOWN_FIELDS = new Set([
@@ -54,6 +58,10 @@ const T3_KNOWN_FIELDS = new Set([
   "variants",
   "collection",
   "managed",
+  "syntax",
+  "author",
+  "source",
+  "sourceLicense",
   "tokens",
   "dark",
   "layout",
@@ -256,16 +264,33 @@ export function parseThemeText(text: string): ThemeResult {
   try {
     raw = JSON.parse(text);
   } catch {
-    return { ok: false, error: "the file is not JSON" };
+    raw = readVsCodeJsonc(text);
+    if (raw === undefined) return { ok: false, error: "the file is not JSON" };
   }
   return parseTheme(raw);
+}
+
+function readVsCodeJsonc(text: string): Record<string, unknown> | undefined {
+  try {
+    const raw: unknown = JSON.parse(stripJsonc(text));
+    return isVsCodeThemeFile(raw) && raw.theme_version === undefined ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseVsCodeTheme(raw: Record<string, unknown>): ThemeResult {
+  const converted = convertVsCodeTheme(raw);
+  if (!converted.ok) return converted;
+  const read = parseT3Theme(converted.file);
+  return read.ok ? { ...read, file: converted.file } : read;
 }
 
 export function parseTheme(raw: unknown): ThemeResult {
   if (!isObject(raw)) return { ok: false, error: "the file is not a JSON object" };
   const version = raw.theme_version;
   if (version === undefined) {
-    return parseT3Theme(raw);
+    return isVsCodeThemeFile(raw) ? parseVsCodeTheme(raw) : parseT3Theme(raw);
   }
   if (typeof version !== "number" || !Number.isInteger(version) || version < 0) {
     return { ok: false, error: "theme_version must be a whole number" };
@@ -322,7 +347,7 @@ function parseT3Theme(raw: Record<string, unknown>): ThemeResult {
     return {
       ok: false,
       error:
-        "the file is not a theme file. A pluxy theme file has “theme_version”; a T3 Code theme file has “name”, “appearance” (“light” or “dark”), and “colors” or both “canvas” and “accent”",
+        "the file is not a theme file. A pluxy theme file has “theme_version”; a T3 Code theme file has “name”, “appearance” (“light” or “dark”), and “colors” or both “canvas” and “accent”; a VS Code color theme file has “colors” with names such as “editor.background”",
     };
   }
   if (name.length > 64) {

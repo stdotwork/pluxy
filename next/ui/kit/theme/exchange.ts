@@ -8,27 +8,18 @@ import {
 } from "./contract";
 import { DEFAULT_CHOICES, resolve } from "./engine";
 import { literalColourText } from "./literal";
-import { T3_COLOR_ROLES, T3_ROLE_TO_TOKEN, type T3Appearance, type T3RoleMap, themeIdFromName } from "./t3";
+import {
+  T3_COLOR_ROLES,
+  T3_RESERVED_IDS,
+  T3_ROLE_TO_TOKEN,
+  type T3Appearance,
+  type T3RoleMap,
+  themeIdFromName,
+} from "./t3";
 
 export const T3_FILE_VERSION = 1;
 export const T3_NAME_MAX = 48;
 export const T3_CSS_MAX = 100_000;
-
-export const T3_RESERVED_IDS: ReadonlySet<string> = new Set([
-  "system",
-  "light",
-  "dark",
-  "t3-chat",
-  "grove",
-  "ocean",
-  "ember",
-  "iris",
-  "t3-chat-dark",
-  "t3-grove",
-  "t3-ocean",
-  "t3-ember",
-  "t3-iris",
-]);
 
 export interface PluxyExtras {
   theme_version: number;
