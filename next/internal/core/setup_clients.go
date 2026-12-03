@@ -230,6 +230,7 @@ func inspectCodex(home, coreURL string) (string, string) {
 type codexTOMLFields struct {
 	refused       bool
 	modelProvider string
+	model         string
 	hasBaseURL    bool
 	baseURL       string
 	bearerToken   string
@@ -278,6 +279,10 @@ func parseCodexConfigTOML(b []byte) codexTOMLFields {
 		case "model_provider":
 			if isString {
 				out.modelProvider = s
+			}
+		case "model":
+			if isString {
+				out.model = s
 			}
 		case "model_providers.pluxy.base_url":
 			if isString {
