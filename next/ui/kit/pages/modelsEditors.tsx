@@ -130,6 +130,14 @@ export function ModelSettingRow(props: {
   );
 }
 
+let turn: Promise<void> = Promise.resolve();
+
+export function inTurn(write: () => Promise<void>): Promise<void> {
+  const mine = turn.then(write, write);
+  turn = mine.catch(() => {});
+  return mine;
+}
+
 export function RemoveRuleButton(props: { disabled?: boolean; onConfirm: () => Promise<void> | void }) {
   const [asking, setAsking] = useState(false);
   const [working, setWorking] = useState(false);
@@ -199,7 +207,7 @@ export function ModelNamesDialog(props: {
   entry: ModelNamesEntry | undefined;
   suggestions: string[];
   onClose: () => void;
-  onSaved: (body: CoreSettings) => void;
+  onSaved: (body: CoreSettings | undefined) => void;
   onFresh: (body: CoreSettings) => void;
   onRefused: () => void;
 }) {
@@ -232,6 +240,11 @@ export function ModelNamesDialog(props: {
     if (!canSave) return;
     setSaving(true);
     setError(undefined);
+    await inTurn(send);
+  };
+
+  const send = async () => {
+    if (!live.current) return;
     const fresh = await api.coreSettings();
     if (!live.current) return;
     if (fresh.status === 401) {
@@ -254,13 +267,16 @@ export function ModelNamesDialog(props: {
     const reply = await api.changeCoreSettings({
       model_names: buildModelNamesPatch(props.extension, aliases, excluded),
     });
-    if (!live.current) return;
+    if (!live.current) {
+      if (reply.body && problem(reply) === undefined) props.onFresh(reply.body);
+      return;
+    }
     setSaving(false);
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
-    if (why !== undefined || !reply.body) {
+    if (why !== undefined) {
       if (reply.status === 422) props.onRefused();
-      setError(why ?? "");
+      setError(why);
       return;
     }
     props.onSaved(reply.body);
@@ -411,7 +427,7 @@ export function PayloadRuleDialog(props: {
   editing: FlatPayloadRule | undefined;
   services: string[];
   onClose: () => void;
-  onSaved: (body: CoreSettings) => void;
+  onSaved: (body: CoreSettings | undefined) => void;
   onFresh: (body: CoreSettings) => void;
   onRefused: () => void;
 }) {
@@ -457,6 +473,11 @@ export function PayloadRuleDialog(props: {
     if (!canSave) return;
     setSaving(true);
     setError(undefined);
+    await inTurn(send);
+  };
+
+  const send = async () => {
+    if (!live.current) return;
     const fresh = await api.coreSettings();
     if (!live.current) return;
     if (fresh.status === 401) {
@@ -484,13 +505,16 @@ export function PayloadRuleDialog(props: {
     const nextRule = buildPayloadRule(kind, models, fields);
     const nextPayload = savePayloadRule(fresh.body.payload, target, nextRule);
     const reply = await api.changeCoreSettings({ payload: nextPayload });
-    if (!live.current) return;
+    if (!live.current) {
+      if (reply.body && problem(reply) === undefined) props.onFresh(reply.body);
+      return;
+    }
     setSaving(false);
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
-    if (why !== undefined || !reply.body) {
+    if (why !== undefined) {
       if (reply.status === 422) props.onRefused();
-      setError(why ?? "");
+      setError(why);
       return;
     }
     props.onSaved(reply.body);
