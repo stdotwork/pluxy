@@ -373,6 +373,33 @@ test("Plan badges marks the theme's look, keeps another pick, and choosing the t
   expect(checkedWords(group())).toEqual(["Ink · theme"]);
 });
 
+test("Plan badges marks the look the theme draws in the appearance on screen", async () => {
+  const w = world();
+  const split = {
+    theme_version: 0,
+    id: "me/split",
+    name: "Split",
+    appearance: "both",
+    tokens: { "tier.look": "metal" },
+    dark: { "tier.look": "ink" },
+  };
+  expect(await w.themes.addTheme(JSON.stringify(split))).toEqual({ replaced: false });
+  const m = await w.mount(<ThemesPage />);
+  const group = () => section(m.root, "Plan badges");
+  expect(checkedWords(group())).toEqual(["Metal · theme"]);
+
+  await choose(section(m.root, "Light and dark"), "Dark");
+  expect(w.themes.resolved.tokens["tier.look"]).toBe("ink");
+  expect(radioWords(group())).toEqual(["Accent", "Metal", "Ink · theme"]);
+  expect(checkedWords(group())).toEqual(["Ink · theme"]);
+
+  await choose(group(), "Metal");
+  expect(w.themes.choices.plans).toBe("metal");
+  await choose(group(), "Ink · theme");
+  expect("plans" in w.themes.choices).toBe(false);
+  expect(w.themes.resolved.tokens["tier.look"]).toBe("ink");
+});
+
 test("Plan badges shows every badge from the top plans down to free, each explained", async () => {
   const w = world();
   const m = await w.mount(<ThemesPage />);

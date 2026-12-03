@@ -43,6 +43,11 @@ export interface Resolved {
   warnings: string[];
 }
 
+export function themeTierLook(theme: Theme, appearance: Appearance): TierLook | undefined {
+  const own = (appearance === "dark" ? theme.dark?.["tier.look"] : undefined) ?? theme.tokens["tier.look"];
+  return isTierLook(own) ? own : undefined;
+}
+
 export function resolve(theme: Theme, choices: Choices, env: Environment): Resolved {
   let appearance: Appearance =
     choices.appearance === "system" ? (env.systemDark ? "dark" : "light") : choices.appearance;
@@ -75,9 +80,8 @@ export function resolve(theme: Theme, choices: Choices, env: Environment): Resol
       tokens[name] = appearance === "dark" ? (def.dark ?? def.light) : def.light;
     }
   };
-  const themeLook =
-    (appearance === "dark" ? theme.dark?.["tier.look"] : undefined) ?? theme.tokens["tier.look"];
-  if (isTierLook(themeLook)) pick(TIER_LOOK_TOKENS[themeLook]);
+  const themeLook = themeTierLook(theme, appearance);
+  if (themeLook !== undefined) pick(TIER_LOOK_TOKENS[themeLook]);
 
   Object.assign(tokens, theme.tokens);
   if (appearance === "dark" && theme.dark) Object.assign(tokens, theme.dark);
