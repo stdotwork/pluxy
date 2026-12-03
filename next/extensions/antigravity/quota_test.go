@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -242,5 +245,342 @@ func TestLoginGrantCarriesIdentity(t *testing.T) {
 		if strings.Contains(string(b), secret) {
 			t.Errorf("identity %s holds a secret", b)
 		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func blockExternalHosts(t *testing.T) func() []string {
+	t.Helper()
+	orig := authClient.Transport
+	var mu sync.Mutex
+	var hosts []string
+	authClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		h := r.URL.Hostname()
+		if h != "127.0.0.1" && h != "localhost" && h != "::1" {
+			mu.Lock()
+			hosts = append(hosts, r.URL.Scheme+"://"+r.URL.Host)
+			mu.Unlock()
+			return nil, fmt.Errorf("blocked external host %s", r.URL.Host)
+		}
+		return orig.RoundTrip(r)
+	})
+	t.Cleanup(func() { authClient.Transport = orig })
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), hosts...)
+	}
+}
+
+func quotaHostsAccount(settings map[string]any, access string) protocol.Account {
+	raw, _ := json.Marshal(settings)
+	return protocol.Account{ID: "ag", Settings: raw, Credential: signedIn(access, "r")}
+}
+
+func TestQuotaHostFallback(t *testing.T) {
+	blockExternalHosts(t)
+	h1, h2, h3 := agtest.New(t), agtest.New(t), agtest.New(t)
+	h1.QuotaStatus = 500
+	h2.PaidTier = "g1-ultra-tier"
+	access, _ := h1.Grant()
+	h2.Grant()
+	h3.Grant()
+
+	q, err := readQuota(quotaHostsAccount(map[string]any{
+		"quota_base_urls": []string{h1.URL, h2.URL, h3.URL},
+	}, access))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Plan != "Ultra" {
+		t.Errorf("plan = %q, want Ultra", q.Plan)
+	}
+	if len(q.Limits) != 3 {
+		t.Errorf("limits = %d, want 3", len(q.Limits))
+	}
+	if reqs := h1.Requests(); len(reqs) != 1 || reqs[0].Path != "/v1internal:retrieveUserQuotaSummary" {
+		t.Errorf("h1 requests = %+v, want only retrieveUserQuotaSummary", reqs)
+	}
+	if reqs := h2.Requests(); len(reqs) != 2 || reqs[0].Path != "/v1internal:retrieveUserQuotaSummary" || reqs[1].Path != "/v1internal:loadCodeAssist" {
+		t.Errorf("h2 requests = %+v, want retrieveUserQuotaSummary then loadCodeAssist", reqs)
+	}
+	if reqs := h3.Requests(); len(reqs) != 0 {
+		t.Errorf("h3 requests = %+v, want none", reqs)
+	}
+}
+
+func TestQuotaSkipsEmptyGroups(t *testing.T) {
+	t.Run("moves on to next host", func(t *testing.T) {
+		blockExternalHosts(t)
+		h1, h2 := agtest.New(t), agtest.New(t)
+		h1.QuotaSummary = `{"groups":[]}`
+		h2.PaidTier = "g1-pro-tier"
+		access, _ := h1.Grant()
+		h2.Grant()
+
+		q, err := readQuota(quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL},
+		}, access))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q.Plan != "Pro" || len(q.Limits) != 3 {
+			t.Errorf("plan = %q, limits = %d; want Pro and 3 limits", q.Plan, len(q.Limits))
+		}
+		if reqs := h1.Requests(); len(reqs) != 1 {
+			t.Errorf("h1 requests = %d, want 1", len(reqs))
+		}
+		if reqs := h2.Requests(); len(reqs) != 2 {
+			t.Errorf("h2 requests = %d, want 2", len(reqs))
+		}
+	})
+
+	t.Run("all empty returns empty quota", func(t *testing.T) {
+		blockExternalHosts(t)
+		h1, h2 := agtest.New(t), agtest.New(t)
+		h1.QuotaSummary = `{"groups":[]}`
+		h2.QuotaSummary = `{"groups":[{"displayName":"Empty","buckets":[{}]}]}`
+		h2.PaidTier = "g1-pro-tier"
+		access, _ := h1.Grant()
+		h2.Grant()
+
+		q, err := readQuota(quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL},
+		}, access))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q.Plan != "Pro" || len(q.Limits) != 0 {
+			t.Errorf("plan = %q, limits = %d; want Pro and 0 limits", q.Plan, len(q.Limits))
+		}
+		if reqs := h2.Requests(); len(reqs) != 2 || reqs[1].Path != "/v1internal:loadCodeAssist" {
+			t.Errorf("h2 requests = %+v, want retrieveUserQuotaSummary and loadCodeAssist", reqs)
+		}
+	})
+
+	t.Run("an empty reply beats a later host's error", func(t *testing.T) {
+		blockExternalHosts(t)
+		h1, h2 := agtest.New(t), agtest.New(t)
+		h1.QuotaSummary = `{"groups":[]}`
+		h2.QuotaStatus = http.StatusForbidden
+		access, _ := h1.Grant()
+		h2.Grant()
+
+		q, err := readQuota(quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL},
+		}, access))
+		if err != nil {
+			t.Fatalf("err = %v, want the first host's empty quota", err)
+		}
+		if len(q.Limits) != 0 {
+			t.Errorf("limits = %d, want 0", len(q.Limits))
+		}
+	})
+
+	t.Run("groups whose limits are all used up end the search", func(t *testing.T) {
+		blockExternalHosts(t)
+		h1, h2 := agtest.New(t), agtest.New(t)
+		h1.QuotaSummary = `{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","window":"5h","resetTime":"2026-12-03T15:00:00Z"}]}]}`
+		access, _ := h1.Grant()
+		h2.Grant()
+
+		if _, err := readQuota(quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL},
+		}, access)); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(h2.Requests()); n != 0 {
+			t.Errorf("h2 requests = %d, want none once h1 answered with groups", n)
+		}
+	})
+
+	t.Run("the first empty reply is kept", func(t *testing.T) {
+		blockExternalHosts(t)
+		h1, h2 := agtest.New(t), agtest.New(t)
+		h1.QuotaSummary = `{"groups":[]}`
+		h1.PaidTier = "g1-pro-tier"
+		h2.QuotaSummary = `{"groups":[]}`
+		access, _ := h1.Grant()
+		h2.Grant()
+
+		q, err := readQuota(quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL},
+		}, access))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q.Plan != "Pro" {
+			t.Errorf("plan = %q, want Pro from the first host", q.Plan)
+		}
+		if reqs := h2.Requests(); len(reqs) != 1 {
+			t.Errorf("h2 requests = %d, want only its quota summary", len(reqs))
+		}
+	})
+}
+
+func TestQuotaErrorPriority(t *testing.T) {
+	t.Run("the first host's error when none answers", func(t *testing.T) {
+		blockExternalHosts(t)
+		h1, h2, h3 := agtest.New(t), agtest.New(t), agtest.New(t)
+		h1.QuotaStatus = 404
+		h2.QuotaStatus = 502
+		h3.QuotaStatus = 500
+		access, _ := h1.Grant()
+		h2.Grant()
+		h3.Grant()
+
+		_, err := readQuota(quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL, h3.URL},
+		}, access))
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Status != 404 || e.Code != llm.CodeUpstream || e.Scope != llm.ScopeEndpoint {
+			t.Errorf("err = %+v, want 404 upstream endpoint error", err)
+		}
+		if len(h1.Requests()) != 1 || len(h2.Requests()) != 1 || len(h3.Requests()) != 1 {
+			t.Errorf("requests = %d, %d, %d; want 1 on each host", len(h1.Requests()), len(h2.Requests()), len(h3.Requests()))
+		}
+	})
+
+	t.Run("a later host's 403 does not replace the first host's error", func(t *testing.T) {
+		blockExternalHosts(t)
+		h1, h2, h3 := agtest.New(t), agtest.New(t), agtest.New(t)
+		h1.QuotaStatus = 500
+		h2.QuotaStatus = 403
+		h3.QuotaStatus = 500
+		access, _ := h1.Grant()
+		h2.Grant()
+		h3.Grant()
+
+		_, err := readQuota(quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL, h3.URL},
+		}, access))
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Status != 500 || e.Code == llm.CodePermission {
+			t.Errorf("err = %+v, want the first host's 500", err)
+		}
+	})
+
+	t.Run("unreachable host moves on", func(t *testing.T) {
+		blockExternalHosts(t)
+		h1, h2 := agtest.New(t), agtest.New(t)
+		h2.PaidTier = "g1-pro-tier"
+		access, _ := h1.Grant()
+		h2.Grant()
+		h1.Close()
+
+		q, err := readQuota(quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL},
+		}, access))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q.Plan != "Pro" || len(q.Limits) != 3 {
+			t.Errorf("plan = %q, limits = %d; want Pro and 3 limits", q.Plan, len(q.Limits))
+		}
+	})
+
+	t.Run("all unreachable returns unavailable", func(t *testing.T) {
+		blockExternalHosts(t)
+		h1, h2 := agtest.New(t), agtest.New(t)
+		access, _ := h1.Grant()
+		h2.Grant()
+		h1.Close()
+		h2.Close()
+
+		_, err := readQuota(quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL},
+		}, access))
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeUnavailable || !e.Retryable || !strings.Contains(e.Message, h1.URL) {
+			t.Errorf("err = %+v, want retryable unavailable error from the first host %s", err, h1.URL)
+		}
+	})
+
+	t.Run("cancelled context stops immediately", func(t *testing.T) {
+		blockExternalHosts(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		h1, h2 := agtest.New(t), agtest.New(t)
+		access, _ := h1.Grant()
+		h2.Grant()
+		h1.Answer = func(w http.ResponseWriter, r *http.Request) bool {
+			cancel()
+			w.WriteHeader(http.StatusInternalServerError)
+			return true
+		}
+
+		_, err := quota(ctx, sdk.QuotaCall{ID: "q", Account: quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL},
+		}, access)})
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v, want context.Canceled", err)
+		}
+		if reqs := h2.Requests(); len(reqs) != 0 {
+			t.Errorf("h2 requests = %d, want 0 after cancellation", len(reqs))
+		}
+	})
+}
+
+func TestQuotaExplicitBaseURL(t *testing.T) {
+	seen := blockExternalHosts(t)
+	h1, h2 := agtest.New(t), agtest.New(t)
+	h1.QuotaStatus = 500
+	access, _ := h1.Grant()
+	h2.Grant()
+
+	_, err := readQuota(quotaHostsAccount(map[string]any{"base_url": h1.URL}, access))
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Status != 500 {
+		t.Errorf("explicit base_url err = %+v, want 500", err)
+	}
+	if len(h1.Requests()) != 1 || len(seen()) != 0 {
+		t.Errorf("explicit base_url: h1 saw %d requests and other hosts %v, want 1 and none", len(h1.Requests()), seen())
+	}
+
+	q, err := readQuota(quotaHostsAccount(map[string]any{
+		"base_url":        h1.URL,
+		"quota_base_urls": []string{h1.URL, h2.URL},
+	}, access))
+	if err != nil {
+		t.Fatalf("with quota_base_urls beside base_url, unexpected err = %v", err)
+	}
+	if len(q.Limits) != 3 || len(h2.Requests()) != 2 {
+		t.Errorf("with quota_base_urls: limits=%d h2=%d, want 3 and 2", len(q.Limits), len(h2.Requests()))
+	}
+}
+
+func TestQuotaBaseURLsOnlyUnderTest(t *testing.T) {
+	seen := blockExternalHosts(t)
+	h1 := agtest.New(t)
+	access, _ := h1.Grant()
+	acct := quotaHostsAccount(map[string]any{
+		"quota_base_urls": []string{h1.URL},
+	}, access)
+
+	t.Setenv(protocol.EnvTestLoginHosts, "")
+	if _, err := readQuota(acct); err == nil {
+		t.Fatal("without PLUXY_TEST_LOGIN_HOSTS=1, quota unexpectedly succeeded")
+	}
+	if reqs := h1.Requests(); len(reqs) != 0 {
+		t.Errorf("without PLUXY_TEST_LOGIN_HOSTS=1, h1 got %d requests, want 0", len(reqs))
+	}
+	wantHosts := []string{
+		"https://daily-cloudcode-pa.googleapis.com",
+		"https://daily-cloudcode-pa.sandbox.googleapis.com",
+		"https://cloudcode-pa.googleapis.com",
+	}
+	if got := seen(); !reflect.DeepEqual(got, wantHosts) {
+		t.Errorf("external hosts tried = %v, want %v", got, wantHosts)
+	}
+
+	t.Setenv(protocol.EnvTestLoginHosts, "1")
+	q, err := readQuota(acct)
+	if err != nil {
+		t.Fatalf("with PLUXY_TEST_LOGIN_HOSTS=1, unexpected err = %v", err)
+	}
+	if len(q.Limits) != 3 || len(h1.Requests()) != 2 {
+		t.Errorf("with PLUXY_TEST_LOGIN_HOSTS=1: limits=%d h1=%d, want 3 and 2", len(q.Limits), len(h1.Requests()))
 	}
 }
