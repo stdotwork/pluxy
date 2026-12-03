@@ -1,9 +1,10 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 func TestTenantFollowsTheClientKey(t *testing.T) {
@@ -33,15 +34,15 @@ func TestTenantFollowsTheClientKey(t *testing.T) {
 	}
 }
 
-func TestSessionKeyReadsPromptCacheKeyAsUnmarshalDoes(t *testing.T) {
+func TestSessionKeyReadsPromptCacheKey(t *testing.T) {
 	for body, want := range map[string]string{
 		"{\"model\":\"m\",\"prompt_cache_key\":\"k1\",\"messages\":[]}":        "k1",
 		"{\"messages\":[{\"content\":\"x\"}], \"prompt_cache_key\" : \"k2\" }": "k2",
 		"{\"PROMPT_Cache_Key\":\"k3\"}":                                        "k3",
 		"{\"prompt_cache_key\":\"a\",\"PROMPT_CACHE_KEY\":\"b\"}":              "b",
 		"{\"prompt_cache_key\":\"a\",\"prompt_cache_key\":null}":               "a",
-		"{\"prompt_\\u0063ache_key\":\"esc\\u00e9\\n\"}":                       "escé\n",
-		"{\"prompt_cache_key\":\"a\",\"prompt_cache_key\":5}":                  "",
+		"{\"prompt_\\u0063ache_key\":\"esc\\u00e9\\n\"}":                       "escé",
+		"{\"prompt_cache_key\":\"a\",\"prompt_cache_key\":5}":                  "a",
 		"{\"prompt_cache_key\":\"\"}":                                          "",
 		"{\"metadata\":{\"prompt_cache_key\":\"nested\"}}":                     "",
 		"{\"prompt_cache_key\":\"k\",\"model\":}":                              "",
@@ -51,24 +52,73 @@ func TestSessionKeyReadsPromptCacheKeyAsUnmarshalDoes(t *testing.T) {
 		"{\"prompt_cache_key\":\"\\ud83d\\ude00\"}":                            "😀",
 	} {
 		r := httptest.NewRequest("POST", "/v1/messages", nil)
-		got := sessionKey(r, []byte(body))
-		var b struct {
-			PromptCacheKey string "json:\"prompt_cache_key\""
-		}
-		decoded := ""
-		if json.Unmarshal([]byte(body), &b) == nil && b.PromptCacheKey != "" {
-			decoded = "prompt_cache_key:" + b.PromptCacheKey
-		}
-		if want != "" {
-			want = "prompt_cache_key:" + want
-		}
-		if got != want || got != decoded {
-			t.Errorf("sessionKey(%s) = %q, want %q (json.Unmarshal reads %q)", body, got, want, decoded)
+		got, parent := sessionKey(r, []byte(body))
+		if got != want || parent != nil {
+			t.Errorf("sessionKey(%s) = (%q, %v), want (%q, nil)", body, got, parent != nil, want)
 		}
 	}
 	r := httptest.NewRequest("POST", "/v1/messages", nil)
 	r.Header.Set("Session-Id", "s1")
-	if got := sessionKey(r, []byte("{\"prompt_cache_key\":\"k\"}")); got != "Session-Id:s1" {
-		t.Errorf("a session header gave %q, want it to win over the body", got)
+	if got, parent := sessionKey(r, []byte("{\"prompt_cache_key\":\"k\"}")); got != "s1" || parent != nil {
+		t.Errorf("a session header gave (%q, %v), want (\"s1\", nil)", got, parent != nil)
 	}
+}
+
+func TestRouteRequestParent(t *testing.T) {
+	body := []byte(`{"metadata":{"user_id":"{\"session_id\":\"new-sess\",\"parent_session_id\":\"old-sess\"}"}}`)
+
+	t.Run("claude code header reads parent lazily", func(t *testing.T) {
+		orig := scanBodySession
+		t.Cleanup(func() { scanBodySession = orig })
+		scans := 0
+		scanBodySession = func(b []byte) (string, string) {
+			scans++
+			return orig(b)
+		}
+
+		r := httptest.NewRequest("POST", "/v1/messages", nil)
+		r.Header.Set("X-Claude-Code-Session-Id", "new-sess")
+		rr := routeRequest(r, llm.Request{Model: "m"}, body)
+		if rr.Session != "new-sess" {
+			t.Fatalf("Session = %q, want new-sess", rr.Session)
+		}
+		if rr.Parent == nil {
+			t.Fatal("Parent = nil, want non-nil closure")
+		}
+		if scans != 0 {
+			t.Fatalf("bodySession called %d times before Parent(), want 0", scans)
+		}
+		if got := rr.Parent(); got != "old-sess" {
+			t.Errorf("Parent() = %q, want old-sess", got)
+		}
+		if scans != 1 {
+			t.Errorf("bodySession called %d times after Parent(), want 1", scans)
+		}
+	})
+
+	t.Run("codex header skips parent", func(t *testing.T) {
+		r := httptest.NewRequest("POST", "/v1/responses", nil)
+		r.Header.Set("Session-Id", "codex-thread")
+		rr := routeRequest(r, llm.Request{Model: "m"}, body)
+		if rr.Session != "codex-thread" {
+			t.Fatalf("Session = %q, want codex-thread", rr.Session)
+		}
+		if rr.Parent != nil {
+			t.Errorf("Parent != nil, want nil")
+		}
+	})
+
+	t.Run("body-only claude metadata provides parent", func(t *testing.T) {
+		r := httptest.NewRequest("POST", "/v1/messages", nil)
+		rr := routeRequest(r, llm.Request{Model: "m"}, body)
+		if rr.Session != "new-sess" {
+			t.Fatalf("Session = %q, want new-sess", rr.Session)
+		}
+		if rr.Parent == nil {
+			t.Fatal("Parent = nil, want non-nil closure")
+		}
+		if got := rr.Parent(); got != "old-sess" {
+			t.Errorf("Parent() = %q, want old-sess", got)
+		}
+	})
 }
