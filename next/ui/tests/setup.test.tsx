@@ -540,6 +540,38 @@ test("confirming the dialog sends the consent bound to the gate's digest and ver
   expect(atStep(m.root)).toBe("accounts");
 });
 
+test("confirming one of two unverified picks stays on Install until the other is settled", async () => {
+  const gateOf = (id: string): Gate => ({ ...GATE, id, title: undefined, source: { ...GATE.source, id } });
+  const { m } = await mount({
+    picks: [CLAUDE_PICK, { ...CODEX_PICK, suggested: true }],
+    skipped: ["install"],
+    reply: (c) => {
+      if (c.path !== "/setup/apply") return undefined;
+      const body = c.body as { picks: string[]; consents?: { id: string }[] };
+      if (body.consents === undefined)
+        return {
+          status: 200,
+          body: { results: body.picks.map((id) => ({ id, status: "unverified", gate: gateOf(id) })) },
+        };
+      return {
+        status: 200,
+        body: { results: body.consents.map(({ id }) => ({ id, status: "done", package: { id } })) },
+      };
+    },
+  });
+  await goRail(m.root, "install");
+  await tick(box(pickRow(m.root, "pluxy/claude")), true);
+  await tick(box(pickRow(m.root, "pluxy/codex")), true);
+  await press(primaryOf(m.root));
+  await press(buttonIn(pickRow(m.root, "pluxy/claude"), "Install anyway"));
+  await press(buttonIn(must(dialogOf(m.root), "consent dialog"), "Install anyway"));
+  expect(atStep(m.root)).toBe("install");
+  expect(hasButton(pickRow(m.root, "pluxy/codex"), "Install anyway")).toBe(true);
+  await press(buttonIn(pickRow(m.root, "pluxy/codex"), "Install anyway"));
+  await press(buttonIn(must(dialogOf(m.root), "consent dialog"), "Install anyway"));
+  expect(atStep(m.root)).toBe("accounts");
+});
+
 test("Cancel closes the consent dialog and installs nothing", async () => {
   const { w, m } = await mountUnverified();
   await press(buttonIn(pickRow(m.root, "pluxy/claude"), "Install anyway"));
