@@ -204,7 +204,7 @@ test("the words of the page are the plain ones", async () => {
     expect(text).not.toContain(word);
   }
   expect(text).toContain("The theme is kept by pluxy, so every window connected to it shows the same one.");
-  expect(text).toContain("A pluxy or T3 Code theme file (.json).");
+  expect(text).toContain("A pluxy, T3 Code or VS Code theme file (.json).");
   expect(text).toContain("Or paste a theme file");
   expect(buttons(m.root)).toContain("Save theme file");
 });
@@ -274,4 +274,27 @@ test("a theme file dropped on the drop zone is added like a chosen one, and an o
   await drop({ size: nightfallText.length, text: async () => nightfallText });
   await until(() => w.themes.current.theme.id === "t3/nightfall");
   expect(notices(m.root)).toEqual(["Added and turned on Nightfall."]);
+});
+
+test("VS Code light and dark files chosen together become one theme with both, and a bad file is named", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  const picker = input(m.root, "file") as FakeNode & { files?: unknown[] };
+  const vsCode = (name: string, type: string, background: string) => {
+    const text = `{ "name": "${name}", "type": "${type}", "colors": { "editor.background": "${background}", }, } // c`;
+    return { name: `${name}.json`, size: text.length, text: async () => text };
+  };
+  picker.files = [
+    vsCode("Night Owl", "dark", "#011627"),
+    vsCode("Night Owl Light", "light", "#fbfbfb"),
+    { name: "notes.json", size: 8, text: async () => "not json" },
+  ];
+  await fire(picker, "change");
+  await until(() => w.themes.current.theme.id === "vscode/night-owl");
+  expect(w.themes.current.theme.appearance).toBe("both");
+  expect(w.core.calls.filter((c) => c.startsWith("PUT /themes/"))).toEqual(["PUT /themes/vscode/night-owl"]);
+  expect(notices(m.root)).toEqual([
+    "Added and turned on Night Owl.",
+    "notes.json was not added: the file is not JSON",
+  ]);
 });
