@@ -266,7 +266,8 @@ func TestUsageImportStopsAndReportsWhenCoreRefusesABatch(t *testing.T) {
 	}))
 	defer srv.Close()
 	out, errOut, code := runImport(srv, importLines(1200), "usage", "import", "-")
-	if code != 2 || !strings.Contains(errOut, "record 2 has no timestamp") || calls != 1 || strings.Contains(out, "imported") {
+	if code != 2 || !strings.Contains(errOut, "record 2 has no timestamp") || !strings.Contains(errOut, "the batch of lines 1 to 500 of -") ||
+		calls != 1 || strings.Contains(out, "imported") {
 		t.Errorf("%d %q %q after %d calls, want an error after the first batch", code, out, errOut, calls)
 	}
 }
