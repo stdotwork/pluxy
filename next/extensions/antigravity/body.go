@@ -158,6 +158,14 @@ func envelope(inner map[string]json.RawMessage, model, project string) ([]byte, 
 }
 
 func sessionID(contents json.RawMessage) string {
+	if h := openingHash(contents); h != "" {
+		return h
+	}
+	n, _ := rand.Int(rand.Reader, big.NewInt(9_000_000_000_000_000_000))
+	return "-" + n.String()
+}
+
+func openingHash(contents json.RawMessage) string {
 	var turns []struct {
 		Role  string `json:"role"`
 		Parts []struct {
@@ -177,8 +185,7 @@ func sessionID(contents json.RawMessage) string {
 			return "-" + strconv.FormatInt(int64(binary.BigEndian.Uint64(sum[:8])&0x7FFFFFFFFFFFFFFF), 10)
 		}
 	}
-	n, _ := rand.Int(rand.Reader, big.NewInt(9_000_000_000_000_000_000))
-	return "-" + n.String()
+	return ""
 }
 
 func setFunctionCallingMode(inner map[string]json.RawMessage, mode string) {
