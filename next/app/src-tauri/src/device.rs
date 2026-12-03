@@ -597,41 +597,49 @@ impl Catalog {
             packages: self
                 .packages
                 .iter()
-                .map(|(id, p)| PackageView {
-                    id: id.clone(),
-                    enabled: p.enabled,
-                    trust: self.trust_of(id, p, roots),
-                    tier: p.active.tier.clone(),
-                    authorized: p.authorized(),
-                    imports_allowed: self.imports_allowed(id, roots),
-                    source: p.source.clone(),
-                    active: release_view(id, &p.active, roots, approved),
-                    last_good: p
-                        .last_good
-                        .as_ref()
-                        .map(|r| release_view(id, r, roots, approved)),
+                .map(|(id, p)| {
+                    let basis = self.basis_for(id, p, &p.active, roots, &platform());
+                    PackageView {
+                        id: id.clone(),
+                        enabled: p.enabled,
+                        trust: basis.trust(),
+                        tier: p.active.tier.clone(),
+                        authorized: p.authorized_by(&basis),
+                        imports_allowed: self.imports_allowed(id, roots),
+                        source: p.source.clone(),
+                        active: release_view(id, &p.active, roots, approved),
+                        last_good: p
+                            .last_good
+                            .as_ref()
+                            .map(|r| release_view(id, r, roots, approved)),
+                    }
                 })
                 .collect(),
         }
     }
 
-    fn trust_of(&self, id: &str, p: &Package, roots: &dyn Roots) -> Trust {
-        if p.curated_signature(id, roots).is_ok() {
-            Trust::Verified
-        } else if self.bundled_lists(id, &p.active, &platform()) {
-            Trust::Bundled
+    pub(super) fn basis_for(
+        &self,
+        id: &str,
+        p: &Package,
+        r: &Release,
+        roots: &dyn Roots,
+        platform: &str,
+    ) -> Basis {
+        if let Ok(s) = p.curated_signature_for(id, r, roots, platform) {
+            Basis::Verified(s.clone())
+        } else if self.bundled_lists(id, r, platform) {
+            Basis::Bundled
         } else {
-            Trust::Unverified
+            Basis::Unverified
         }
     }
 
-    pub(super) fn bundled_lists(&self, id: &str, r: &Release, platform: &str) -> bool {
-        r.signed.is_none()
-            && self
-                .dirs
-                .bundled
-                .as_ref()
-                .is_some_and(|b| b.lists(id, &r.version, platform, &r.sha256))
+    fn bundled_lists(&self, id: &str, r: &Release, platform: &str) -> bool {
+        self.dirs
+            .bundled
+            .as_ref()
+            .is_some_and(|b| b.lists(id, &r.version, platform, &r.sha256))
     }
 
     pub fn facts(&self, id: &str, roots: &dyn Roots) -> Option<crate::access::Facts> {

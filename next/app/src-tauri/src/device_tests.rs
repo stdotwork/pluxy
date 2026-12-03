@@ -1883,6 +1883,14 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
     assert!(c.view(&roots).packages[0].authorized);
     let e = c.admitted("pluxy/tool", &NoRoots).unwrap_err();
     assert!(e.contains("not configured"), "{e}");
+    {
+        let mut unrooted = Catalog::open(d.clone(), false, &NoRoots);
+        let v = unrooted.view(&NoRoots).packages.remove(0);
+        assert_eq!((v.trust, v.authorized), (Trust::Unverified, false));
+        unrooted.packages.get_mut("pluxy/tool").unwrap().enabled = false;
+        let u = candidate(&unrooted, "pluxy/tool", &NoRoots).unwrap();
+        assert_eq!((u.trust(), u.signed()), (Trust::Unverified, None));
+    }
     let mut safe = Catalog::open(d.clone(), true, &roots);
     let e = safe.admitted("pluxy/tool", &roots).unwrap_err();
     assert!(e.contains("safe mode"), "{e}");
@@ -4191,11 +4199,20 @@ fn an_unverified_native_tool_is_admitted_only_after_its_consent_and_never_once_c
     let root = temp();
     let (index, _) = tools_registry(&root, &["pluxy/tool"]);
     let d = with_bundled(&root, &index, "");
+    fs::write(
+        &d.registries,
+        serde_json::to_vec(
+            &serde_json::json!({"version": 0, "registries": [{"name": "tools", "url": index}]}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     let offered = offers(&d, &NoRoots).unwrap();
-    assert_eq!(offered[0].name, BUNDLED);
+    assert_eq!(offered.len(), 1);
+    assert_eq!(offered[0].name, "tools");
     assert_eq!(offered[0].packages[0].trust, Trust::Unverified);
     let mut c = Catalog::open(d.clone(), false, &NoRoots);
-    c.commit(stage_from_registry(&d, &NoRoots, BUNDLED, "pluxy/tool", None).unwrap())
+    c.commit(stage_from_registry(&d, &NoRoots, "tools", "pluxy/tool", None).unwrap())
         .unwrap();
     let p = c.view(&NoRoots).packages.remove(0);
     assert_eq!(
@@ -4213,7 +4230,7 @@ fn an_unverified_native_tool_is_admitted_only_after_its_consent_and_never_once_c
     {
         let words = a.enable_headline();
         assert!(
-            words.contains("It is unverified: no one pluxy trusts has checked it. It runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in. It was installed from the pluxy list."),
+            words.contains("It is unverified: no one pluxy trusts has checked it. It runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in. It was installed from the tools list."),
             "{words}"
         );
         let action = a.confirmation();
@@ -4262,7 +4279,7 @@ fn a_tool_this_app_was_built_with_comes_with_pluxy_and_only_while_the_list_still
         &d.registries,
         serde_json::to_vec(&serde_json::json!({"version": 0, "registries": [
             {"name": "old-name", "url": index},
-            {"name": BUNDLED, "url": "https://example.invalid/index.json"},
+            {"name": BUNDLED, "url": root.join("elsewhere.json")},
             {"name": "kept", "url": root.join("nothing.json")}]}))
         .unwrap(),
     )
@@ -4301,11 +4318,32 @@ fn a_tool_this_app_was_built_with_comes_with_pluxy_and_only_while_the_list_still
         Trust::Bundled
     );
     assert_eq!(c.admitted("pluxy/tool", &NoRoots).unwrap(), a);
+    assert!(c.view(&NoRoots).packages[0].authorized);
+
+    let mut changed = bytes.clone();
+    changed.push(b'\n');
+    fs::write(&index, &changed).unwrap();
+    let e = c.admitted("pluxy/tool", &NoRoots).unwrap_err();
+    assert!(e.contains("no longer comes with this copy of pluxy"), "{e}");
+    let v = c.view(&NoRoots).packages.remove(0);
+    assert_eq!(
+        (v.trust, v.enabled, v.authorized),
+        (Trust::Unverified, true, false)
+    );
+    fs::write(&index, &bytes).unwrap();
+    assert_eq!(c.admitted("pluxy/tool", &NoRoots).unwrap(), a);
 
     for stamp in ["", &"0".repeat(64)] {
         let other = with_bundled(&root, &index, stamp);
+        let names: Vec<String> = registries(&other)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(names, ["old-name", BUNDLED, "kept"]);
         let c = Catalog::open(other.clone(), false, &NoRoots);
-        assert_eq!(c.view(&NoRoots).packages[0].trust, Trust::Unverified);
+        let v = c.view(&NoRoots).packages.remove(0);
+        assert_eq!((v.trust, v.authorized), (Trust::Unverified, false));
         let e = c.admitted("pluxy/tool", &NoRoots).unwrap_err();
         assert!(e.contains("no longer comes with this copy of pluxy"), "{e}");
         assert!(offers(&other, &NoRoots).unwrap()[0]
