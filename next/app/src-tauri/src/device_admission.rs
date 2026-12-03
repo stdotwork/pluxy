@@ -694,7 +694,9 @@ impl Catalog {
         if self.safe_mode {
             return Err("the app runs in safe mode: no native tool is enabled".into());
         }
-        if self.packages.get(id).is_some_and(|p| p.enabled) {
+        if self.packages.get(id).is_some_and(|p| p.enabled)
+            && self.admitted_record(id, roots).is_ok()
+        {
             return Err(format!("{id} is enabled already"));
         }
         let (a, tree) = self.native_record(id, roots)?;

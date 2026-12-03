@@ -4330,8 +4330,18 @@ fn a_tool_this_app_was_built_with_comes_with_pluxy_and_only_while_the_list_still
         (v.trust, v.enabled, v.authorized),
         (Trust::Unverified, true, false)
     );
+    let again = candidate(&c, "pluxy/tool", &NoRoots).unwrap();
+    assert_eq!(again.trust(), Trust::Unverified);
+    c.admit_checked(&again, &NoRoots).unwrap();
+    assert_eq!(c.admitted("pluxy/tool", &NoRoots).unwrap(), again);
+    assert!(c.view(&NoRoots).packages[0].authorized);
+    let e = candidate(&c, "pluxy/tool", &NoRoots).unwrap_err();
+    assert!(e.contains("enabled already"), "{e}");
     fs::write(&index, &bytes).unwrap();
     assert_eq!(c.admitted("pluxy/tool", &NoRoots).unwrap(), a);
+    let v = c.view(&NoRoots).packages.remove(0);
+    assert_eq!((v.trust, v.authorized), (Trust::Bundled, true));
+    c.admit_checked(&a, &NoRoots).unwrap();
 
     for stamp in ["", &"0".repeat(64)] {
         let other = with_bundled(&root, &index, stamp);

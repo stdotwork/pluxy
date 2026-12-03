@@ -75,7 +75,8 @@ export async function setUpAddon(
   changed: () => void,
   opens?: () => void,
 ) {
-  const on = (c?: DeviceCatalog) => c?.packages.find((p) => p.id === pkg)?.enabled === true;
+  const on = (c?: DeviceCatalog) =>
+    c?.packages.some((p) => p.id === pkg && p.enabled && p.authorized) === true;
   if (step === "install") {
     const after = await runAddon(pkg, "install", install, changed);
     if (!after?.packages.some((p) => p.id === pkg)) return;
