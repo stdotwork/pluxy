@@ -110,7 +110,22 @@ const f = strings("failures", {
 
 type FailureKey = Parameters<typeof f>[0];
 
-const FAILURES: Record<string, FailureKey> = {
+export type FailureGroup =
+  | "not_found"
+  | "quota"
+  | "rate_limit"
+  | "auth"
+  | "account_closed"
+  | "upstream"
+  | "unavailable"
+  | "extension_timeout"
+  | "cancelled"
+  | "invalid_request"
+  | "unsupported"
+  | "providerStopped"
+  | "internal";
+
+const FAILURES: Readonly<Record<string, FailureGroup>> = {
   not_found: "not_found",
   quota: "quota",
   rate_limit: "rate_limit",
@@ -132,20 +147,49 @@ const FAILURES: Record<string, FailureKey> = {
 /** HTTP 529: the provider said it is overloaded (Anthropic's status for it). */
 const OVERLOADED = 529;
 
-export function failureWord(code: string | undefined, status?: number): string;
-export function failureWord(event: Pick<UsageEvent, "error_code" | "status" | "account" | "tried">): string;
-export function failureWord(
-  from: string | undefined | Pick<UsageEvent, "error_code" | "status" | "account" | "tried">,
+export type FailureReason = Exclude<FailureKey, "status" | "failed">;
+
+type FailureFrom = Pick<UsageEvent, "error_code" | "status" | "account" | "tried">;
+
+export function failureReason(code: string | undefined, status?: number): FailureReason | undefined;
+export function failureReason(event: FailureFrom): FailureReason | undefined;
+export function failureReason(
+  from: string | undefined | FailureFrom,
   status?: number,
-): string {
+): FailureReason | undefined {
   if (from !== undefined && typeof from === "object") {
     const tried = !!from.account || (from.tried?.length ?? 0) > 0;
     const code = from.error_code;
-    if (!tried && (code === "auth" || code === "permission")) return f("keyRefused");
-    return failureWord(code, from.status);
+    if (!tried && (code === "auth" || code === "permission")) return "keyRefused";
+    return failureReason(code, from.status);
   }
-  const key = from && Object.hasOwn(FAILURES, from) ? FAILURES[from] : undefined;
-  if (key === "upstream" && status === OVERLOADED) return f("overloaded");
-  if (key) return f(key);
-  return status ? f("status", { status }) : f("failed");
+  const key = failureGroupOf(from);
+  if (key === "upstream" && status === OVERLOADED) return "overloaded";
+  return key;
 }
+
+export function failureWord(code: string | undefined, status?: number): string;
+export function failureWord(event: FailureFrom): string;
+export function failureWord(from: string | undefined | FailureFrom, status?: number): string {
+  const reason = typeof from === "object" ? failureReason(from) : failureReason(from, status);
+  if (reason) return f(reason);
+  const code = typeof from === "object" ? from.status : status;
+  return code ? f("status", { status: code }) : f("failed");
+}
+
+export const failureGroupOf = (code: string | undefined): FailureGroup | undefined =>
+  code !== undefined && Object.hasOwn(FAILURES, code) ? FAILURES[code] : undefined;
+
+export const failureGroupWord = (group: FailureGroup): string => f(group);
+
+export function failureGroupCodes(group: FailureGroup): string[] {
+  return Object.entries(FAILURES)
+    .filter(([, g]) => g === group)
+    .map(([code]) => code);
+}
+
+export function isFailureGroup(value: string): value is FailureGroup {
+  return Object.values(FAILURES).some((g) => g === value);
+}
+
+export const FAILURE_GROUPS: readonly FailureGroup[] = [...new Set(Object.values(FAILURES))];

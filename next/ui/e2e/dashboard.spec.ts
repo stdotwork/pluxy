@@ -252,7 +252,7 @@ test.describe("a core with accounts and requests", () => {
     const failure = why.getByRole("link", { name: /server-error/ });
     await expect(failure).toContainText("3×");
     await expect(failure).toContainText("Provider error");
-    await expect(failure).toHaveAttribute("href", "#/requests?failed=1&model=server-error");
+    await expect(failure).toHaveAttribute("href", "#/requests?failed=1&reason=upstream&model=server-error");
     await expect(why.getByRole("link", { name: "All 3 failed requests", exact: true })).toHaveAttribute(
       "href",
       "#/requests?failed=1",
