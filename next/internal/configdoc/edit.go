@@ -222,7 +222,14 @@ type SettingsPatch struct {
 	ModelNames            map[string]json.RawMessage `json:"model_names"`
 	ManagementAllowRemote *bool                      `json:"management_allow_remote"`
 	Listen                *string                    `json:"listen"`
+	TLS                   *TLSPatch                  `json:"tls"`
 	Payload               json.RawMessage            `json:"payload"`
+}
+
+type TLSPatch struct {
+	Enable *bool   `json:"enable"`
+	Cert   *string `json:"cert"`
+	Key    *string `json:"key"`
 }
 
 type ModelsPatch struct {
@@ -296,6 +303,9 @@ func (d *Doc) ApplySettings(p SettingsPatch) error {
 		if err := d.applyListen(*p.Listen); err != nil {
 			return err
 		}
+	}
+	if err := d.applyTLS(p.TLS); err != nil {
+		return err
 	}
 	if p.Payload != nil {
 		if err := d.applyPayload(p.Payload); err != nil {
@@ -471,6 +481,29 @@ func (d *Doc) applyListen(s string) error {
 		return err
 	}
 	return d.Set(Int(int64(port)), d.place("", "server.port", "port")...)
+}
+
+func (d *Doc) applyTLS(t *TLSPatch) error {
+	if t == nil {
+		return nil
+	}
+	prefix := d.place("tls", "server.tls", "tls")
+	if t.Enable != nil {
+		if err := d.Set(Bool(*t.Enable), append(slices.Clone(prefix), "enable")...); err != nil {
+			return err
+		}
+	}
+	if t.Cert != nil {
+		if err := d.Set(String(strings.TrimSpace(*t.Cert)), append(slices.Clone(prefix), "cert")...); err != nil {
+			return err
+		}
+	}
+	if t.Key != nil {
+		if err := d.Set(String(strings.TrimSpace(*t.Key)), append(slices.Clone(prefix), "key")...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (d *Doc) applyPayload(raw json.RawMessage) error {

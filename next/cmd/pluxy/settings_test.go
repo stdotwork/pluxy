@@ -165,4 +165,15 @@ func TestSettingsPrintsAndSetsExtendedFields(t *testing.T) {
 			t.Errorf("settings output lacks %q:\n%s", want, out)
 		}
 	}
+
+	out, errOut, code = runLogs(srv, false, "settings", "set", "tls.enable=true", "tls.cert=cert.pem", "tls.key=key.pem")
+	if code != 0 || errOut != "" {
+		t.Fatalf("settings set tls: %d %q %q", code, out, errOut)
+	}
+	mu.Lock()
+	tlsBody := gotBody
+	mu.Unlock()
+	if want := `{"tls":{"cert":"cert.pem","enable":true,"key":"key.pem"}}`; tlsBody != want {
+		t.Errorf("PATCH tls body = %s, want %s", tlsBody, want)
+	}
 }

@@ -1208,6 +1208,31 @@ func TestApplySettingsListenAndAllowRemote(t *testing.T) {
 	})
 }
 
+func TestApplySettingsTLS(t *testing.T) {
+	patch := SettingsPatch{TLS: &TLSPatch{Enable: flag(true), Cert: str(" /etc/pluxy/cert.pem "), Key: str(" /etc/pluxy/key.pem ")}}
+	t.Run("json", func(t *testing.T) {
+		cfg := loads(t, edited(t, editJSON, false, func(d *Doc) error { return d.ApplySettings(patch) }), false)
+		if !cfg.TLS.Enable || cfg.TLS.Cert != "/etc/pluxy/cert.pem" || cfg.TLS.Key != "/etc/pluxy/key.pem" {
+			t.Errorf("tls = %+v", cfg.TLS)
+		}
+	})
+	for name, src := range map[string]string{
+		"v8":           editYAMLV8,
+		"older layout": editYAMLOld + "tls:\n  enable: false\n",
+	} {
+		t.Run("yaml "+name, func(t *testing.T) {
+			got := edited(t, src, true, func(d *Doc) error { return d.ApplySettings(patch) })
+			cfg := loads(t, got, true)
+			if !cfg.TLS.Enable || cfg.TLS.Cert != "/etc/pluxy/cert.pem" || cfg.TLS.Key != "/etc/pluxy/key.pem" {
+				t.Errorf("tls = %+v in\n%s", cfg.TLS, got)
+			}
+			if strings.Count(got, "tls:") != 1 {
+				t.Errorf("tls written twice:\n%s", got)
+			}
+		})
+	}
+}
+
 func TestApplySettingsExtendedJSON(t *testing.T) {
 	proxies := []string{" 127.0.0.1 ", "10.0.0.0/8", "::1"}
 	keep := int64(30)

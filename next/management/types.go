@@ -469,7 +469,15 @@ type Settings struct {
 	ManagementAllowRemote bool                      `json:"management_allow_remote"`
 	Listen                string                    `json:"listen"`
 	ListenAfterRestart    string                    `json:"listen_after_restart,omitempty"`
+	TLS                   TLSSettings               `json:"tls"`
+	TLSAfterRestart       *TLSSettings              `json:"tls_after_restart,omitempty"`
 	FromThisComputer      bool                      `json:"from_this_computer"`
+}
+
+type TLSSettings struct {
+	Enable bool   `json:"enable"`
+	Cert   string `json:"cert"`
+	Key    string `json:"key"`
 }
 
 type ModelsSettings struct {
