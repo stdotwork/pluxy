@@ -242,6 +242,24 @@ describe("import", () => {
     expect(r.warnings).toEqual([]);
   });
 
+  test("syntax colors and gallery credits in a T3 Code file are accepted without warnings", () => {
+    const r = parseTheme({
+      version: 1,
+      id: "gallery",
+      name: "Gallery",
+      appearance: "dark",
+      author: "someone",
+      description: "From the gallery",
+      source: "https://example.com/theme",
+      sourceLicense: "MIT",
+      colors: { canvas: "#000000" },
+      syntax: { dark: { comment: { color: "#808080", font_style: "italic" } } },
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.warnings).toEqual([]);
+    expect(r.theme.id).toBe("t3/gallery");
+  });
+
   test("today's pluxy files still import", () => {
     for (const raw of builtIns) {
       const r = parseTheme(raw);
