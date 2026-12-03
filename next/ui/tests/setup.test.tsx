@@ -796,7 +796,7 @@ test("a tool core cannot connect points to its page on Tools, and the host's too
   const by = await mount({ ...init, clients: [client("claude-code", "Claude Code")] });
   await goRail(by.m.root, "tools");
   expect(attribute(linkIn(screen(by.m.root), "Set up on Tools"), "href")).toBe("#/tools/claude-code");
-  expect(attribute(linkIn(screen(by.m.root), "Open Another tool"), "href")).toBe("#/tools/other");
+  expect(attribute(linkIn(screen(by.m.root), "Point any tool at pluxy"), "href")).toBe("#/tools/other");
   restoreDom();
   const host = await mount(
     { ...init, clients: [client("claude-code", "Claude Code", { can_connect: true })] },

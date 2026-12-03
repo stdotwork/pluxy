@@ -60,7 +60,7 @@ const t = strings("tools", {
   otherTools: "Not found ({count})",
   looking: "Looking for coding tools…",
   older:
-    "This pluxy cannot look for coding tools. Another tool has the address and a key to put in your tool's settings.",
+    "This pluxy cannot look for coding tools. For the address and a key to put in your tool's settings, open",
   summary: "{installed} installed · {connected} connected · checked {when}",
   summaryUnread: "{installed} installed · {connected} connected",
   elsewhere: "Detected on the computer pluxy runs on.",

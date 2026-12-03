@@ -346,7 +346,7 @@ test("a pluxy that has no scan shows one line, and keys still show", async () =>
   const w = world({ setup: () => ({ status: 404, error: { code: "not_found", message: "no such call" } }) });
   const m = await w.mount(<ToolsPage />);
   expect(m.text()).toContain(
-    "This pluxy cannot look for coding tools. Another tool has the address and a key to put in your tool's settings.",
+    "This pluxy cannot look for coding tools. For the address and a key to put in your tool's settings, open Another tool",
   );
   const another = all(m.root, "a").find((a) => a.textContent === "Another tool");
   expect(another && attribute(another, "href")).toBe("#/tools/other");
