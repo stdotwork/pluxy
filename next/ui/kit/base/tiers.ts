@@ -82,6 +82,7 @@ const PLANS: Readonly<Record<PlanProvider, readonly KnownPlan[]>> = {
     { match: /^free$/, name: "Free", price: 0 },
     { match: /^(google\s+ai\s+)?pro$/, name: "Pro", price: 20 },
     { match: /^(google\s+ai\s+)?ultra$/, name: "Ultra", price: 200 },
+    { match: /^(google\s+ai\s+)?ultra\s+lite$/, name: "Ultra Lite", price: 100 },
     { match: /^(paid|api(\s+key)?)$/, name: "API", price: "api" },
   ],
   grok: [
@@ -103,6 +104,7 @@ const PROVIDER_ALIASES: Readonly<Record<string, PlanProvider>> = {
   "ai-studio": "gemini",
   aistudio: "gemini",
   vertex: "gemini",
+  antigravity: "gemini",
   xai: "grok",
   grok: "grok",
 };
