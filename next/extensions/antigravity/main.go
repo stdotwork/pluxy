@@ -49,12 +49,14 @@ func main() {
 }
 
 type settings struct {
-	BaseURL        string `json:"base_url"`
-	UserAgent      string `json:"user_agent"`
-	AuthBaseURL    string `json:"auth_base_url"`
-	UpdaterURL     string `json:"updater_url"`
-	CallbackListen *bool  `json:"callback_listen"`
+	BaseURL        string   `json:"base_url"`
+	UserAgent      string   `json:"user_agent"`
+	AuthBaseURL    string   `json:"auth_base_url"`
+	UpdaterURL     string   `json:"updater_url"`
+	CallbackListen *bool    `json:"callback_listen"`
+	QuotaBaseURLs  []string `json:"quota_base_urls"`
 
+	BaseURLSet bool   `json:"-"`
 	AppVersion string `json:"-"`
 }
 
@@ -66,8 +68,20 @@ func readSettings(ctx context.Context, raw json.RawMessage) (settings, error) {
 		}
 	}
 	s.BaseURL = strings.TrimRight(s.BaseURL, "/")
-	if s.BaseURL == "" {
+	s.BaseURLSet = s.BaseURL != ""
+	if !s.BaseURLSet {
 		s.BaseURL = defaultBaseURL
+	}
+	if sdk.TestLoginHost("1") != "1" {
+		s.QuotaBaseURLs = nil
+	} else {
+		var hosts []string
+		for _, u := range s.QuotaBaseURLs {
+			if u = strings.TrimRight(strings.TrimSpace(u), "/"); u != "" {
+				hosts = append(hosts, u)
+			}
+		}
+		s.QuotaBaseURLs = hosts
 	}
 	s.AuthBaseURL = strings.TrimRight(sdk.TestLoginHost(s.AuthBaseURL), "/")
 	s.UpdaterURL = strings.TrimSpace(sdk.TestLoginHost(s.UpdaterURL))
@@ -140,7 +154,7 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 	if err != nil {
 		return err
 	}
-	inner, tr, added, err := buildBody(call.Request)
+	inner, tr, added, err := buildBody(call.Request, metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model))
 	if err != nil {
 		return err
 	}

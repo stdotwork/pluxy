@@ -22,11 +22,11 @@ func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 }
 
 func countTokensTo(ctx context.Context, call sdk.Call, out countSink) error {
-	s, c, _, err := signedInAccount(ctx, call)
+	s, c, data, err := signedInAccount(ctx, call)
 	if err != nil {
 		return err
 	}
-	inner, _, _, err := buildBody(call.Request)
+	inner, _, _, err := buildBody(call.Request, metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model))
 	if err != nil {
 		return err
 	}
