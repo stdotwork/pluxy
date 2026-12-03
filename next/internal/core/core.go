@@ -516,8 +516,12 @@ func (c *Core) keepListen(cfg *server.Config, prev *snapshot) {
 	cfg.Listen = prev.Config.Listen
 }
 
+func tlsChanged(a, b server.TLSFiles) bool {
+	return (a.Enable || b.Enable) && a != b
+}
+
 func (c *Core) keepTLS(cfg *server.Config, prev *snapshot) {
-	if prev == nil || cfg.TLS == prev.Config.TLS || (!cfg.TLS.Enable && !prev.Config.TLS.Enable) {
+	if prev == nil || !tlsChanged(cfg.TLS, prev.Config.TLS) {
 		return
 	}
 	log.Printf("config: tls waits for a restart; core keeps serving with the running tls")
@@ -533,6 +537,11 @@ func (c *Core) fixed(cfg *server.Config, prev *snapshot) error {
 	}
 	if cfg.Packages.Dir != c.pkgDir {
 		return fmt.Errorf("config: packages.dir cannot change while core runs (%q to %q); restart core to apply it", c.pkgDir, cfg.Packages.Dir)
+	}
+	if prev != nil && tlsChanged(cfg.TLS, prev.Config.TLS) {
+		if err := cfg.TLS.Check(); err != nil {
+			return fmt.Errorf("config: the tls for the next start does not load (%w); while it does not, no config change is saved: fix its files, or turn tls off (tls.enable false)", err)
+		}
 	}
 	return nil
 }
@@ -550,10 +559,10 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 	}
 	fileTLS := cfg.TLS
 	c.keepListen(cfg, prev)
-	c.keepTLS(cfg, prev)
 	if err := c.fixed(cfg, prev); err != nil {
 		return nil, err
 	}
+	c.keepTLS(cfg, prev)
 
 	next := &snapshot{revision: rev, fileTLS: fileTLS, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
 	want := map[string]extensionSpec{}

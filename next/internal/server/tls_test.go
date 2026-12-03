@@ -139,3 +139,45 @@ func TestConfigTLS(t *testing.T) {
 		t.Errorf("tls off: TLSConfig = %v, %v; want none", tc, err)
 	}
 }
+
+func TestTLSFilesCheck(t *testing.T) {
+	if err := (TLSFiles{Enable: false}).Check(); err != nil {
+		t.Errorf("disabled: %v", err)
+	}
+	if err := (TLSFiles{Enable: false, Cert: "missing.pem", Key: "missing.key"}).Check(); err != nil {
+		t.Errorf("disabled with missing paths: %v", err)
+	}
+	for name, f := range map[string]TLSFiles{
+		"empty":        {Enable: true},
+		"missing key":  {Enable: true, Cert: "c.pem"},
+		"missing cert": {Enable: true, Key: "k.pem"},
+	} {
+		if err := f.Check(); err == nil || !strings.Contains(err.Error(), "tls.cert") || !strings.Contains(err.Error(), "tls.key") {
+			t.Errorf("%s: Check = %v", name, err)
+		}
+	}
+	dir := t.TempDir()
+	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	otherKeyPath := filepath.Join(dir, "other-key.pem")
+	certPEM, keyPEM := selfSigned(t, "ok")
+	_, otherKeyPEM := selfSigned(t, "other")
+	if err := os.WriteFile(certPath, certPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath, keyPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(otherKeyPath, otherKeyPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := (TLSFiles{Enable: true, Cert: certPath, Key: keyPath}).Check(); err != nil {
+		t.Errorf("valid pair: %v", err)
+	}
+	if err := (TLSFiles{Enable: true, Cert: certPath, Key: otherKeyPath}).Check(); err == nil || !strings.Contains(err.Error(), certPath) || !strings.Contains(err.Error(), otherKeyPath) {
+		t.Errorf("mismatched pair: Check = %v", err)
+	}
+	missingCert, missingKey := filepath.Join(dir, "missing.pem"), filepath.Join(dir, "missing.key")
+	if err := (TLSFiles{Enable: true, Cert: missingCert, Key: missingKey}).Check(); err == nil || !strings.Contains(err.Error(), missingCert) || !strings.Contains(err.Error(), missingKey) {
+		t.Errorf("missing files: Check = %v", err)
+	}
+}
