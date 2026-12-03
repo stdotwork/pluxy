@@ -372,3 +372,21 @@ test("a key core refuses signs the person out when they act, not when the state 
   expect(await themes.select("pluxy/terminal")).toBeDefined();
   expect(signedOut).toBe(1);
 });
+
+test("a VS Code theme is added as the T3 Code file it turns into", async () => {
+  const s = setup();
+  const themes = s.state();
+  themes.connect();
+  const text = '{ "name": "Reef", "type": "dark", "colors": { "editor.background": "#101820", }, } // mine';
+  expect(await themes.addTheme(text)).toEqual({ replaced: false });
+  expect(s.core.current).toBe("vscode/reef");
+  expect(s.core.files.get("vscode/reef")).toMatchObject({
+    version: 1,
+    name: "Reef",
+    appearance: "dark",
+    colors: { canvas: "#101820" },
+  });
+  expect(themes.resolved.variables[CANVAS]).toBeString();
+  expect(JSON.parse(themes.exportFile().text)).toEqual(s.core.files.get("vscode/reef"));
+  expect(await themes.addTheme(text)).toEqual({ replaced: false });
+});

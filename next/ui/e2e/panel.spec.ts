@@ -188,7 +188,7 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   const defaultBg = await variable("--px-color-bg");
   expect(await variable("--app-theme-canvas")).toBe("");
 
-  await page.getByLabel("Theme file", { exact: true }).setInputFiles(nightfall);
+  await page.getByLabel("Theme files", { exact: true }).setInputFiles(nightfall);
   await expect(page.getByText("Added and turned on Nightfall.")).toBeVisible();
   await expect(picker.getByRole("radio", { name: "Nightfall" })).toBeChecked();
   await expect.poll(() => variable("--px-color-bg")).not.toBe(defaultBg);
@@ -288,7 +288,7 @@ test("the Themes page says what is still true, and what to do about a file it ca
   );
 
   await page
-    .getByLabel("Theme file", { exact: true })
+    .getByLabel("Theme files", { exact: true })
     .setInputFiles(join(fixtures, "t3-docs-nightfall.json"));
   const added = page.getByText("Added and turned on Nightfall.");
   await expect(added).toBeVisible();
@@ -299,11 +299,11 @@ test("the Themes page says what is still true, and what to do about a file it ca
   const nightfallFile = JSON.parse(readFileSync(join(fixtures, "t3-docs-nightfall.json"), "utf8"));
   const changed = JSON.stringify({ ...nightfallFile, description: "A second file with this name" });
   const secondFile = { name: "nightfall.json", mimeType: "application/json", buffer: Buffer.from(changed) };
-  await page.getByLabel("Theme file", { exact: true }).setInputFiles(secondFile);
+  await page.getByLabel("Theme files", { exact: true }).setInputFiles(secondFile);
   await expect(
     page.getByText("Added and turned on Nightfall, replacing the theme of the same name."),
   ).toBeVisible();
-  await page.getByLabel("Theme file", { exact: true }).setInputFiles(secondFile);
+  await page.getByLabel("Theme files", { exact: true }).setInputFiles(secondFile);
   await expect(page.getByText("Added and turned on Nightfall.", { exact: true })).toBeVisible();
 
   await picker.getByRole("radio", { name: "Nightfall" }).check();
@@ -522,7 +522,7 @@ test("what an add came to is brought into view, and a theme from a file leaves n
   await expect(page.getByRole("alert")).toContainText("Not added:");
   await expect(page.getByRole("alert")).toBeInViewport({ ratio: 0.95 });
 
-  await page.getByLabel("Theme file", { exact: true }).setInputFiles(nightfall);
+  await page.getByLabel("Theme files", { exact: true }).setInputFiles(nightfall);
   await expect(page.getByText("Added and turned on Nightfall.")).toBeInViewport({ ratio: 0.95 });
   await expect(paste).toHaveValue("");
   await page.getByRole("button", { name: "Remove Nightfall", exact: true }).click();

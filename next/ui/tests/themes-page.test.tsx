@@ -204,7 +204,7 @@ test("the words of the page are the plain ones", async () => {
     expect(text).not.toContain(word);
   }
   expect(text).toContain("The theme is kept by pluxy, so every window connected to it shows the same one.");
-  expect(text).toContain("A pluxy or T3 Code theme file (.json).");
+  expect(text).toContain("A pluxy, T3 Code or VS Code theme file (.json).");
   expect(text).toContain("Or paste a theme file");
   expect(buttons(m.root)).toContain("Save theme file");
 });
@@ -274,4 +274,60 @@ test("a theme file dropped on the drop zone is added like a chosen one, and an o
   await drop({ size: nightfallText.length, text: async () => nightfallText });
   await until(() => w.themes.current.theme.id === "t3/nightfall");
   expect(notices(m.root)).toEqual(["Added and turned on Nightfall."]);
+});
+
+test("VS Code light and dark files chosen together become one theme with both, and a bad file is named", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  const picker = input(m.root, "file") as FakeNode & { files?: unknown[] };
+  const vsCode = (name: string, type: string, background: string) => {
+    const text = `{ "name": "${name}", "type": "${type}", "colors": { "editor.background": "${background}", }, } // c`;
+    return { name: `${name}.json`, size: text.length, text: async () => text };
+  };
+  picker.files = [
+    vsCode("Night Owl", "dark", "#011627"),
+    vsCode("Night Owl Light", "light", "#fbfbfb"),
+    { name: "notes.json", size: 8, text: async () => "not json" },
+  ];
+  await fire(picker, "change");
+  await until(() => w.themes.current.theme.id === "vscode/night-owl");
+  expect(w.themes.current.theme.appearance).toBe("both");
+  expect(w.core.calls.filter((c) => c.startsWith("PUT /themes/"))).toEqual(["PUT /themes/vscode/night-owl"]);
+  expect(notices(m.root)).toEqual([
+    "Added and turned on Night Owl.",
+    "notes.json was not added: the file is not JSON",
+  ]);
+});
+
+test("a file that cannot be read leaves Add a theme usable and says so", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  const picker = input(m.root, "file") as FakeNode & { files?: unknown[]; disabled?: boolean };
+  picker.files = [
+    { name: "gone.json", size: 10, text: async () => Promise.reject(new Error("gone")) },
+    { name: "other.json", size: 10, text: async () => "{}" },
+  ];
+  await fire(picker, "change");
+  await settle();
+  expect(notices(m.root)).toEqual(["Not added: the file could not be read"]);
+  expect((input(m.root, "file") as FakeNode & { disabled?: boolean }).disabled).toBeFalsy();
+});
+
+test("a theme stored but not turned on is said so, not called not added", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  w.core.instead = (method, path) =>
+    method === "PUT" && path === "/theme" ? refuse("PUT", "/theme")(method, path) : undefined;
+  const picker = input(m.root, "file") as FakeNode & { files?: unknown[] };
+  const reef = `{ "name": "Reef", "type": "dark", "colors": { "editor.background": "#101820" } }`;
+  picker.files = [
+    { name: "reef.json", size: reef.length, text: async () => reef },
+    { name: "notes.json", size: 8, text: async () => "not json" },
+  ];
+  await fire(picker, "change");
+  await until(() => notices(m.root).length > 0);
+  expect(w.core.files.has("vscode/reef")).toBe(true);
+  expect(notices(m.root)).toEqual([
+    "notes.json was not added: the file is not JSONreef.json was added, but could not be turned on: core is down",
+  ]);
 });
