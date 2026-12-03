@@ -75,13 +75,13 @@ func TestTableCommandsTerminalEscaping(t *testing.T) {
 			name:     "usage by model",
 			args:     []string{"usage"},
 			body:     `{"enabled":true,"by":"model","requests":1,"failure":0,"tokens":{"input_tokens":1,"output_tokens":2},"breakdown":[{"name":` + q + `,"requests":1,"failure":0,"tokens":{"input_tokens":1,"output_tokens":2}}]}` + "\n",
-			wantRows: 3,
+			wantRows: 4,
 		},
 		{
 			name:     "usage by account",
 			args:     []string{"usage", "--by", "account"},
 			body:     `{"enabled":true,"by":"account","requests":1,"failure":0,"tokens":{"input_tokens":1,"output_tokens":2},"breakdown":[{"name":` + q + `,"provider":` + q + `,"requests":1,"failure":0,"tokens":{"input_tokens":1,"output_tokens":2}}]}` + "\n",
-			wantRows: 3,
+			wantRows: 4,
 		},
 		{
 			name:     "account list",

@@ -177,6 +177,7 @@ type Generation struct {
 	Usage     *usage.Store
 	Finished  func(usage.Event)
 	Listening func() bool
+	Price     PriceFunc
 	// KeyID returns the ID the management API lists a client key under.
 	KeyID func(key string) string
 	// Requests lists the requests being served; nil: none are listed. Every generation of one

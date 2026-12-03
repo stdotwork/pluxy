@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/usage"
 )
 
 func TestEmbeddedSnapshotCoversBuiltinLists(t *testing.T) {
@@ -323,4 +325,158 @@ func TestLookupForUsesTheExtensionsProviders(t *testing.T) {
 	if _, ok := cat.LookupFor("pluxy/openai-compatible", nil, "gpt-6-luna"); !ok {
 		t.Error("openai-compatible name-only lookup did not find gpt-6-luna")
 	}
+}
+
+func TestPriceForFindsTheEmbeddedSnapshotsPrice(t *testing.T) {
+	t.Parallel()
+	cat := New(Options{})
+	p, ok := cat.PriceFor("pluxy/claude", nil, "claude-sonnet-5-5")
+	if !ok {
+		t.Fatal("claude-sonnet-5-5 has no price")
+	}
+	if p.Model != "claude-sonnet-5-5" || p.Source != usage.SourceModelsDev || p.Input != 2 || p.Output != 10 ||
+		p.CacheRead == nil || *p.CacheRead != 0.1 || p.CacheWrite == nil || *p.CacheWrite != 2.5 || p.Reasoning != nil || len(p.Tiers) != 0 {
+		t.Fatalf("price %+v", p)
+	}
+}
+
+func TestPriceForFindsTheBaseModelOfADatedOrOneMillionContextForm(t *testing.T) {
+	t.Parallel()
+	cat := New(Options{})
+	base, _ := cat.PriceFor("pluxy/claude", nil, "claude-sonnet-5-5")
+	for _, id := range []string{
+		"claude-sonnet-5-5-20260101",
+		"claude-sonnet-5-5[1m]",
+		"claude-sonnet-5-5-20260101[1m]",
+		"Claude-Sonnet-5-5",
+		" claude-sonnet-5-5 ",
+		"models/claude-sonnet-5-5",
+	} {
+		p, ok := cat.PriceFor("pluxy/claude", nil, id)
+		if !ok || p.Model != base.Model || p.Input != base.Input || p.Output != base.Output {
+			t.Errorf("%q: price %+v, found %v", id, p, ok)
+		}
+	}
+	if p, ok := cat.PriceFor("pluxy/claude", nil, "claude-haiku-4-5-20251001"); !ok || p.Input != 1 || p.Output != 5 {
+		t.Errorf("claude-haiku-4-5-20251001: price %+v, found %v", p, ok)
+	}
+}
+
+func TestPriceForGivesNoPriceWhereThereIsNoneToGive(t *testing.T) {
+	t.Parallel()
+	cat := New(Options{})
+	cases := []struct{ extension, model string }{
+		{"pluxy/openai-compatible", "claude-sonnet-5-5"},
+		{"pluxy/openai-compatible", "gpt-6-sol"},
+		{"pluxy/claude", "claude-no-such-model"},
+		{"pluxy/claude", ""},
+		{"pluxy/claude", "  "},
+		{"pluxy/xai", "grok-imagine-image"},
+		{"pluxy/no-such-extension", "claude-sonnet-5-5"},
+		{"pluxy/codex", "claude-sonnet-5-5"},
+	}
+	for _, c := range cases {
+		if p, ok := cat.PriceFor(c.extension, nil, c.model); ok {
+			t.Errorf("%s %q: price %+v", c.extension, c.model, p)
+		}
+	}
+	if _, ok := cat.LookupFor("pluxy/xai", nil, "grok-imagine-image"); !ok {
+		t.Fatal("grok-imagine-image is gone from the snapshot, so it no longer shows a model without a cost")
+	}
+}
+
+func TestPriceForReadsContextTiersAndHandsOutACopy(t *testing.T) {
+	t.Parallel()
+	cat := New(Options{})
+	p, ok := cat.PriceFor("pluxy/codex", nil, "gpt-6-sol")
+	if !ok || p.Input != 2 || p.Output != 10 || len(p.Tiers) != 1 {
+		t.Fatalf("price %+v, found %v", p, ok)
+	}
+	tier := p.Tiers[0]
+	if tier.Above != 272000 || tier.Input != 4 || tier.Output != 15 || tier.CacheRead == nil || *tier.CacheRead != 0.4 || tier.CacheWrite == nil || *tier.CacheWrite != 5 {
+		t.Fatalf("tier %+v", tier)
+	}
+	p.Tiers[0].Above = 1
+	if again, _ := cat.PriceFor("pluxy/codex", nil, "gpt-6-sol"); again.Tiers[0].Above != 272000 {
+		t.Fatalf("a caller changed the catalogue's tier: %+v", again.Tiers)
+	}
+}
+
+func TestPriceForUsesTheVertexProviderForAVertexAccount(t *testing.T) {
+	t.Parallel()
+	cat := New(Options{})
+	if _, ok := cat.PriceFor("pluxy/gemini", nil, "gemini-3.1-pro-preview"); !ok {
+		t.Error("Gemini API price missing")
+	}
+	if p, ok := cat.PriceFor("pluxy/gemini", json.RawMessage(`{"vertex":{}}`), "gemini-3.1-pro-preview"); !ok || p.Input != 2 {
+		t.Errorf("Vertex price %+v, found %v", p, ok)
+	}
+	if _, ok := cat.PriceFor("pluxy/gemini", nil, "claude-haiku-5-5@default"); ok {
+		t.Error("a Gemini API account got a Vertex-only model's price")
+	}
+	if _, ok := cat.PriceFor("pluxy/gemini", json.RawMessage(`{"vertex":{}}`), "claude-haiku-5-5@default"); !ok {
+		t.Error("Vertex-only model has no price for a Vertex account")
+	}
+}
+
+func TestRefreshReplacesPricesAndTheStateFileKeepsThem(t *testing.T) {
+	t.Parallel()
+	const body = `{
+		"anthropic": {"models": {
+			"claude-sonnet-5-5": {
+				"limit": {"context": 200000, "output": 64000},
+				"cost": {"input": 7, "output": 21, "cache_read": 0.7, "reasoning": 30,
+					"tiers": [
+						{"input": 14, "output": 42, "cache_read": 1.4, "tier": {"type": "context", "size": 100000}},
+						{"input": 99, "output": 99, "tier": {"type": "time", "size": 5}},
+						{"input": 98, "output": 98, "tier": {"type": "context", "size": 0}},
+						{"input": -1, "output": 98, "tier": {"type": "context", "size": 300000}},
+						{"output": 98, "tier": {"type": "context", "size": 400000}}
+					]}
+			},
+			"claude-refresh-free": {"limit": {"context": 1000, "output": 100}},
+			"claude-refresh-no-output": {"limit": {"context": 1000, "output": 100}, "cost": {"input": 1}},
+			"claude-refresh-negative": {"limit": {"context": 1000, "output": 100}, "cost": {"input": 1, "output": -2}},
+			"claude-refresh-new": {"limit": {"context": 1000, "output": 100}, "cost": {"input": 0, "output": 0}}
+		}}
+	}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"etag-prices"`)
+		io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	statePath := filepath.Join(t.TempDir(), "catalogue.json")
+	cat := New(Options{StatePath: statePath, URL: srv.URL})
+	if before, _ := cat.PriceFor("pluxy/claude", nil, "claude-sonnet-5-5"); before.Input != 2 {
+		t.Fatalf("before the refresh: %+v", before)
+	}
+	if err := cat.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(label string, c *Catalogue) {
+		t.Helper()
+		p, ok := c.PriceFor("pluxy/claude", nil, "claude-sonnet-5-5")
+		if !ok || p.Input != 7 || p.Output != 21 || p.CacheRead == nil || *p.CacheRead != 0.7 || p.CacheWrite != nil ||
+			p.Reasoning == nil || *p.Reasoning != 30 {
+			t.Fatalf("%s: price %+v, found %v", label, p, ok)
+		}
+		if len(p.Tiers) != 1 || p.Tiers[0].Above != 100000 || p.Tiers[0].Input != 14 || p.Tiers[0].Output != 42 ||
+			p.Tiers[0].CacheRead == nil || *p.Tiers[0].CacheRead != 1.4 {
+			t.Fatalf("%s: tiers %+v, want the one valid context tier", label, p.Tiers)
+		}
+		for _, id := range []string{"claude-refresh-free", "claude-refresh-no-output", "claude-refresh-negative"} {
+			if p, ok := c.PriceFor("pluxy/claude", nil, id); ok {
+				t.Errorf("%s: %s priced %+v", label, id, p)
+			}
+		}
+		if p, ok := c.PriceFor("pluxy/claude", nil, "claude-refresh-new"); !ok || p.Input != 0 || p.Output != 0 {
+			t.Errorf("%s: a free model: price %+v, found %v", label, p, ok)
+		}
+		if p, ok := c.PriceFor("pluxy/claude", nil, "claude-haiku-4-5"); !ok || p.Input != 1 {
+			t.Errorf("%s: a model the refresh did not mention lost its embedded price: %+v, found %v", label, p, ok)
+		}
+	}
+	check("after the refresh", cat)
+	check("after a restart from the state file", New(Options{StatePath: statePath}))
 }

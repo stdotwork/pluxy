@@ -33,7 +33,11 @@ export interface UsageEvent {
   tried?: UsageTried[];
   left_out?: UsageLeftOut[];
   latency_ms: number;
+  ttft_ms?: number;
+  account_kind?: string;
   tokens: UsageTokens;
+  cost_usd?: number;
+  cost_missing?: "no_price" | "no_tokens";
 }
 
 export interface UsageTried {

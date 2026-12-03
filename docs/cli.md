@@ -211,7 +211,7 @@ When core ends the stream (because it stopped, for one) the command says so and 
 `--json` it prints one line per event: the local time, the event's type and what happened. For
 `package.changed` that is the package, its version and the states it went from and to, such as
 `acme/sunset 1.0.0  not_installed → active`, with the error after the new state when it failed.
-The other types print one line too: `request.finished` the model (and the model that served it when it differs), the account, the status or error code, the latency and the input and output tokens; `account.changed` the account and the states it went from and to, with `until` and the reason when there are any; `quota.updated` the account and each limit's share used and reset time; `config.changed` the revision and the sections that changed; `notification` the package's title (its ID when it has none), the tone, and the title with the body after a colon; `core.started` the version, why and the revision. A type this command does not know prints its data as compact JSON. Once core has set the stream up, a line on standard
+The other types print one line too: `request.finished` the model (and the model that served it when it differs), the account, the status or error code, the latency, the time to first token, the input and output tokens and the cost (as `pluxy usage events` shows it); `account.changed` the account and the states it went from and to, with `until` and the reason when there are any; `quota.updated` the account and each limit's share used and reset time; `config.changed` the revision and the sections that changed; `notification` the package's title (its ID when it has none), the tone, and the title with the body after a colon; `core.started` the version, why and the revision. A type this command does not know prints its data as compact JSON. Once core has set the stream up, a line on standard
 error says it is listening; an event that comes after dropped ones adds a line there saying how many
 were lost. With `--json` it prints each event as it came from core, one JSON object per line, with no
 `ready` event and no line on standard error.
@@ -772,7 +772,13 @@ The commands of the packages that are turned on, from `GET /extensions/commands`
 
 ### `pluxy usage`
 
-Request and token totals, broken down by model, account, key or provider.
+Request and token totals, broken down by model, account, key or provider. A second line gives the
+cost: what requests on API keys cost, what requests on subscriptions (sign-in accounts) would have
+cost at the provider's API prices, which the subscription did not charge, how many requests have no
+known price, and the average time to first token. The table has `COST`, `SUB AT API PRICES` and
+`FIRST TOKEN` (the average) for each row; `COST` says `no price` when no request of the row had a
+known price, and adds how many had none when only some did. Prices and how a cost is worked out:
+[management-api.md](management-api.md#usage).
 
 | Flag | What it does |
 | --- | --- |
@@ -787,7 +793,10 @@ Request and token totals, broken down by model, account, key or provider.
 ### `pluxy usage events`
 
 Recorded requests, oldest first or newest first with --before. The KEY column names the client key
-a request came with, or `package <id>` for a request a package made through core.
+a request came with, or `package <id>` for a request a package made through core. `FIRST TOKEN` is
+the time to first token (`-` when the request had no output). `COST` is the request's cost, with
+`sub` after it for a subscription request priced at API prices; `no price` when core has no price for
+the model, `-` when there is nothing to price.
 
 | Flag | What it does |
 | --- | --- |
@@ -805,6 +814,9 @@ a request came with, or `package <id>` for a request a package made through core
 ### `pluxy usage export`
 
 The recorded requests as CSV on standard output, newest first, as the panel's Export writes them.
+After `Trace ID` come `First token` (milliseconds), `Cost (USD)` (requests on API keys and other
+accounts that are not sign-ins) and `Subscription at API prices (USD)`; a cell is empty when the value
+is unknown.
 
 | Flag | What it does |
 | --- | --- |

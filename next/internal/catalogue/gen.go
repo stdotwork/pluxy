@@ -30,6 +30,33 @@ type rawModel struct {
 	ReasoningOptions []rawReasoningOpt `json:"reasoning_options,omitempty"`
 	StructuredOutput bool              `json:"structured_output,omitempty"`
 	Attachment       bool              `json:"attachment,omitempty"`
+	Cost             *rawCost          `json:"cost,omitempty"`
+}
+
+type rawRates struct {
+	Input      *float64 `json:"input,omitempty"`
+	Output     *float64 `json:"output,omitempty"`
+	CacheRead  *float64 `json:"cache_read,omitempty"`
+	CacheWrite *float64 `json:"cache_write,omitempty"`
+	Reasoning  *float64 `json:"reasoning,omitempty"`
+}
+
+type rawCost struct {
+	rawRates
+	Tiers []rawTier `json:"tiers,omitempty"`
+}
+
+type rawTier struct {
+	rawRates
+	Tier struct {
+		Type string `json:"type"`
+		Size int64  `json:"size"`
+	} `json:"tier"`
+}
+
+func priced(r rawRates) bool {
+	ok := func(v *float64) bool { return v == nil || *v >= 0 }
+	return r.Input != nil && r.Output != nil && ok(r.Input) && ok(r.Output) && ok(r.CacheRead) && ok(r.CacheWrite) && ok(r.Reasoning)
 }
 
 type rawLimit struct {
@@ -67,6 +94,14 @@ func trimModel(m rawModel) rawModel {
 	out.Reasoning = m.Reasoning
 	out.StructuredOutput = m.StructuredOutput
 	out.Attachment = m.Attachment
+	if m.Cost != nil && priced(m.Cost.rawRates) {
+		out.Cost = &rawCost{rawRates: m.Cost.rawRates}
+		for _, t := range m.Cost.Tiers {
+			if priced(t.rawRates) && t.Tier.Type == "context" && t.Tier.Size > 0 {
+				out.Cost.Tiers = append(out.Cost.Tiers, t)
+			}
+		}
+	}
 	for _, opt := range m.ReasoningOptions {
 		if opt.Type == "effort" && len(opt.Values) > 0 {
 			var vals []string
