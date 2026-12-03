@@ -16,6 +16,22 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
+var defaultQuotaHosts = []string{
+	defaultBaseURL,
+	"https://daily-cloudcode-pa.sandbox.googleapis.com",
+	"https://cloudcode-pa.googleapis.com",
+}
+
+func (s settings) quotaHosts() []string {
+	if len(s.QuotaBaseURLs) > 0 {
+		return s.QuotaBaseURLs
+	}
+	if s.BaseURLSet {
+		return []string{s.BaseURL}
+	}
+	return defaultQuotaHosts
+}
+
 func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	s, err := readSettings(ctx, call.Account.Settings)
 	if err != nil {
@@ -34,21 +50,47 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	}
 	h := http.Header{"User-Agent": {s.UserAgent}}
 
-	status, body, err := cloudCode(ctx, s.BaseURL+"/v1internal:retrieveUserQuotaSummary", c.AccessToken, h, map[string]string{"project": data.ProjectID})
-	if err != nil {
-		return nil, err
+	var (
+		winHost   string
+		winBody   []byte
+		winLimits []protocol.QuotaLimit
+		firstErr  error
+	)
+	for _, host := range s.quotaHosts() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		status, body, err := cloudCode(ctx, host+"/v1internal:retrieveUserQuotaSummary", c.AccessToken, h, map[string]string{"project": data.ProjectID})
+		if err == nil && status != http.StatusOK {
+			err = quotaFailure(status, body)
+		}
+		var summary quotaSummary
+		if err == nil && json.Unmarshal(body, &summary) != nil {
+			err = &llm.Error{Code: llm.CodeUpstream, Message: "Cloud Code's quota reply is not JSON", Scope: llm.ScopeEndpoint, Status: status}
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if winHost == "" || len(summary.Groups) > 0 {
+			winHost, winBody, winLimits = host, body, summary.limits()
+		}
+		if len(summary.Groups) > 0 {
+			break
+		}
 	}
-	if status != http.StatusOK {
-		return nil, quotaFailure(status, body)
+	if winHost == "" {
+		return nil, firstErr
 	}
-	var summary quotaSummary
-	if err := json.Unmarshal(body, &summary); err != nil {
-		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "Cloud Code's quota reply is not JSON", Scope: llm.ScopeEndpoint, Status: status}
-	}
-	q := &protocol.Quota{Limits: summary.limits()}
-	raw := map[string]json.RawMessage{"usage": body}
+	q := &protocol.Quota{Limits: winLimits}
+	raw := map[string]json.RawMessage{"usage": winBody}
 
-	switch status, profile, err := cloudCode(ctx, s.BaseURL+"/v1internal:loadCodeAssist", c.AccessToken, h, map[string]any{"metadata": map[string]any{"ideType": "ANTIGRAVITY"}}); {
+	switch status, profile, err := cloudCode(ctx, winHost+"/v1internal:loadCodeAssist", c.AccessToken, h, map[string]any{"metadata": map[string]any{"ideType": "ANTIGRAVITY"}}); {
 	case err != nil && ctx.Err() != nil:
 		return nil, ctx.Err()
 	case err == nil && status == http.StatusOK:
