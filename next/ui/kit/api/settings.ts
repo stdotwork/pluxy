@@ -91,7 +91,7 @@ export interface CoreSettings {
 
 type Change<T> = { [K in keyof T]?: T[K] extends Record<string, unknown> ? Change<T[K]> : T[K] };
 
-export type SettingsChange = Change<CoreSettings> & { base_hash?: string };
+export type SettingsChange = Change<Omit<CoreSettings, "hash">> & { base_hash?: string };
 
 export interface RoutingStrategy {
   id: string;

@@ -223,7 +223,7 @@ export function ModelsPage() {
                 setRemoveError({ key: "", message: t("ruleChangedElsewhere") });
                 return;
               case "error":
-                if (result.status === 422) core.refused();
+                if (result.status === 422 || result.status === 409) core.refused();
                 setRemoveError({ key, message: result.message });
                 return;
               case "saved":

@@ -1400,6 +1400,70 @@ test("CAS: a 409 whose re-read has the same hash shows core's message and is sen
   expect(dialog.textContent).toContain("config.yaml cannot store this value");
 });
 
+test("CAS: a 409 that is not a newer file reads the file and pluxy's status again, so the page can say why", async () => {
+  const w = world({
+    settings: {
+      payload: { default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.2 } }] },
+    },
+    answer: (c) =>
+      c.method === "PATCH"
+        ? {
+            status: 409,
+            error: { code: "conflict", message: "the config file has a change pluxy could not load" },
+          }
+        : undefined,
+  });
+  const { root } = await w.mount();
+  const reads = (path: string) => w.calls.filter((c) => c.method === "GET" && c.path === path).length;
+  await press(buttonByText(rowByName(root, "Fill in when missing"), "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Value"), "0.5");
+  const statusBefore = reads("/status");
+  const fileBefore = reads("/config");
+  await press(buttonByText(dialog, "Save"));
+  expect(reads("/status")).toBe(statusBefore + 1);
+  expect(reads("/config")).toBe(fileBefore + 1);
+  expect(dialog.textContent).toContain("a change pluxy could not load");
+});
+
+test("CAS: a save cancelled while its PATCH is out still lands when an unrelated change refuses it once", async () => {
+  let release: (() => void) | undefined;
+  const w = world({
+    settings: {
+      payload: { override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }] },
+    },
+    answer: (c) => {
+      if (c.method !== "PATCH" || release) return undefined;
+      return new Promise<undefined>((resolve) => {
+        release = () => resolve(undefined);
+      });
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(root, "Add a rule"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Model pattern"), "b-*");
+  await typeIn(inputByLabel(dialog, "Field path"), "temperature");
+  await typeIn(inputByLabel(dialog, "Value"), "0.3");
+  await press(buttonByText(dialog, "Save"));
+  await press(buttonByText(dialog, "Cancel"));
+  expect(all(root, "dialog")).toHaveLength(0);
+  w.setSettings({ token_count_estimate: false });
+  await act(async () => {
+    release?.();
+  });
+  await settle();
+  expect(w.patches()).toHaveLength(2);
+  expect(w.patches()[1]).toEqual({
+    payload: {
+      default: [{ models: [{ name: "b-*" }], params: { temperature: 0.3 } }],
+      override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }],
+    },
+    base_hash: "sha256:2",
+  });
+  expect(rowByName(root, "Fill in when missing").textContent).toContain("b-*");
+});
+
 test("CAS: a save that keeps losing stops after 3 sends and shows core's message", async () => {
   let toggle = false;
   const w = world({
