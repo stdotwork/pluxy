@@ -26,10 +26,11 @@ func countTokensTo(ctx context.Context, call sdk.Call, out countSink) error {
 	if err != nil {
 		return err
 	}
-	inner, _, _, err := buildBody(call.Request, metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model))
+	built, err := buildBody(call.Request, metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model))
 	if err != nil {
 		return err
 	}
+	inner := built.inner
 	if wrapped, ok := inner["generateContentRequest"]; ok {
 		var unwrapped map[string]json.RawMessage
 		if json.Unmarshal(wrapped, &unwrapped) == nil && unwrapped != nil {

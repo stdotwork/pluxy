@@ -155,28 +155,28 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		return err
 	}
 	meta := metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model)
-	inner, tr, added, err := buildBody(call.Request, meta)
+	built, err := buildBody(call.Request, meta)
 	if err != nil {
 		return err
 	}
-	scope := signatureScope{caller: call.Request.Caller, account: call.Account.ID, model: call.Request.Model, conversation: openingHash(inner["contents"])}
-	replayed := replaySignatures(inner, scope)
-	resp, err := sendGenerate(ctx, call, s, c, data, inner)
+	scope := signatureScope{caller: call.Request.Caller, account: call.Account.ID, model: call.Request.Model, conversation: openingHash(built.inner["contents"])}
+	replayed := replaySignatures(built.inner, scope)
+	resp, err := sendGenerate(ctx, call, s, c, data, built)
 	if refusedSignature(asLLMError(err)) && len(replayed) > 0 {
 		signatures.drop(replayed)
-		if inner, tr, added, err = buildBody(call.Request, meta); err != nil {
+		if built, err = buildBody(call.Request, meta); err != nil {
 			return err
 		}
-		resp, err = sendGenerate(ctx, call, s, c, data, inner)
+		resp, err = sendGenerate(ctx, call, s, c, data, built)
 	}
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	recorded := &signatureRecorder{out: out, scope: scope}
-	send := &reporting{out: recorded, tr: tr}
+	send := &reporting{out: recorded, tr: built.tr}
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
-		return relayStream(ctx, resp.Body, send, added)
+		return relayStream(ctx, resp.Body, send, built.added)
 	}
 	raw, err := bounded.ReadAll(resp.Body, protocol.MaxFrame)
 	if err != nil {
@@ -185,7 +185,7 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		}
 		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
 	}
-	events, err := geminigenerate.DecodeResponse(added.strip(unwrap(raw)))
+	events, err := geminigenerate.DecodeResponse(built.added.strip(unwrap(raw)))
 	if err != nil {
 		return err
 	}
@@ -205,8 +205,8 @@ func asLLMError(err error) *llm.Error {
 	return nil
 }
 
-func sendGenerate(ctx context.Context, call sdk.Call, s settings, c *protocol.Credential, data credentialData, inner map[string]json.RawMessage) (*http.Response, error) {
-	body, err := envelope(inner, call.Request.Model, data.ProjectID)
+func sendGenerate(ctx context.Context, call sdk.Call, s settings, c *protocol.Credential, data credentialData, built builtBody) (*http.Response, error) {
+	body, err := envelope(built.inner, call.Request.Model, data.ProjectID, built.webSearch)
 	if err != nil {
 		return nil, err
 	}
