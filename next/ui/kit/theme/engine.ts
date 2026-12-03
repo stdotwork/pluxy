@@ -1,9 +1,12 @@
 import {
   DEFAULT_LAYOUT,
   DURATION_TOKENS,
+  isTierLook,
   LAYOUT_OPTIONS,
   type Layout,
   type Theme,
+  TIER_LOOK_TOKENS,
+  type TierLook,
   TOKENS,
   type TokenName,
   tokenProperty,
@@ -19,6 +22,7 @@ export interface Choices {
   appearance: AppearanceChoice;
   layout: Partial<Layout>;
   density?: string;
+  plans?: TierLook;
   css: string;
   safe: boolean;
 }
@@ -66,8 +70,21 @@ export function resolve(theme: Theme, choices: Choices, env: Environment): Resol
     }
   }
 
+  const pick = (defs: (typeof TIER_LOOK_TOKENS)[TierLook]) => {
+    for (const [name, def] of Object.entries(defs) as [TokenName, { light: string; dark?: string }][]) {
+      tokens[name] = appearance === "dark" ? (def.dark ?? def.light) : def.light;
+    }
+  };
+  const themeLook =
+    (appearance === "dark" ? theme.dark?.["tier.look"] : undefined) ?? theme.tokens["tier.look"];
+  if (isTierLook(themeLook)) pick(TIER_LOOK_TOKENS[themeLook]);
+
   Object.assign(tokens, theme.tokens);
   if (appearance === "dark" && theme.dark) Object.assign(tokens, theme.dark);
+  if (choices.plans !== undefined) {
+    pick(TIER_LOOK_TOKENS[choices.plans]);
+    tokens["tier.look"] = choices.plans;
+  }
 
   const warnings: string[] = [];
   if (choices.density !== undefined) {

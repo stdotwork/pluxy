@@ -14,8 +14,6 @@ import {
   forgetWindows,
   Limits,
   Phases,
-  PlanPill,
-  planTier,
   RequestRow,
   SettingRow,
   SettingsSearchContext,
@@ -374,38 +372,15 @@ test("limits are read only for accounts that serve or wait", async () => {
   await w.m.unmount();
 });
 
-test("the plan pill's tier follows the plan word, and there is no pill without a plan", () => {
-  expect(planTier("Max 20x", "pluxy/claude")).toBe("top");
-  expect(planTier("Max 5x", "pluxy/claude")).toBe("high");
-  expect(planTier("Max", "pluxy/claude")).toBe("high");
-  expect(planTier("Pro", "pluxy/claude")).toBe("mid");
-  expect(planTier("Team", "pluxy/claude")).toBe("mid");
-  expect(planTier("Free", "pluxy/claude")).toBe("free");
-  expect(planTier("pro", "pluxy/codex")).toBe("top");
-  expect(planTier("plus", "pluxy/codex")).toBe("mid");
-  expect(planTier("team", "pluxy/codex")).toBe("mid");
-  expect(planTier("enterprise", "pluxy/codex")).toBe("mid");
-  expect(planTier("free", "pluxy/codex")).toBe("free");
-  expect(planTier("Ultra", "pluxy/gemini")).toBe("top");
-  expect(planTier("Pro", "pluxy/gemini")).toBe("mid");
-  expect(planTier("SuperGrok Heavy", "pluxy/xai")).toBe("top");
-  expect(planTier("SuperGrok", "pluxy/xai")).toBe("mid");
-  expect(planTier("paid", "pluxy/openai-compatible")).toBe("top");
-  expect(planTier("free", "pluxy/openai-compatible")).toBe("free");
-  expect(planTier("Max 20x")).toBe("top");
-  expect(planTier("Max 5x")).toBe("high");
-  expect(planTier("Ultra")).toBe("top");
-  expect(planTier("API")).toBe("top");
-  expect(planTier("Pro")).toBe("mid");
-  expect(planTier("Plus", "acme/other")).toBe("mid");
-  expect(planTier("Free")).toBe("free");
-  expect(renderToString(<PlanPill plan=" Max 20x " />)).toBe(
-    '<span class="plan-pill" data-part="plan-pill" data-plan-tier="top">Max 20x</span>',
-  );
+test("a routing row's plan uses the one plan ladder, core's tier first, and there is no pill without a plan", () => {
   const serving = account();
   const limits: QuotaLimit[] = [{ id: "five", window_seconds: 18000, used_percent: 10 }];
-  expect(row(serving, { windows: { state: "read", limits, plan: "Team" } })).toContain(
-    'data-plan-tier="mid"',
+  const team = row(serving, { windows: { state: "read", limits, plan: "Team" } });
+  expect(team).toContain('data-part="plan-pill"');
+  expect(team).toContain('data-tier="30"');
+  expect(team).toContain("Claude Team: a subscription of about US$30 a month");
+  expect(row(serving, { windows: { state: "read", limits, plan: "Team", tier: "200" } })).toContain(
+    'data-tier="200"',
   );
   expect(row(serving, { windows: { state: "read", limits } })).not.toContain("plan-pill");
 });

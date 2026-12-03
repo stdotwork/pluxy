@@ -1,3 +1,16 @@
+import { strings } from "../strings";
+
+const t = strings("tiers", {
+  paid: "{plan}: a subscription of about {price} a month",
+  paidOf: "{service} {plan}: a subscription of about {price} a month",
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: {amount} is a strings() placeholder after a dollar sign, not a template
+  dollars: "US${amount}",
+  api: "{plan}: paid per use, with an API key",
+  apiOf: "{service} {plan}: paid per use, with an API key",
+  free: "{plan}: a free plan",
+  freeOf: "{service} {plan}: a free plan",
+});
+
 export const TIER_STEPS = ["500", "200", "api", "100", "80", "50", "30", "20", "10", "3", "free"] as const;
 
 export type TierStep = (typeof TIER_STEPS)[number];
@@ -38,7 +51,12 @@ interface KnownPlan {
   price: PlanPrice;
 }
 
-export type PlanProvider = "claude" | "chatgpt" | "gemini";
+export type PlanProvider = "claude" | "chatgpt" | "gemini" | "grok";
+
+const ANY_PLAN: readonly KnownPlan[] = [
+  { match: /^free$/, name: "Free", price: 0 },
+  { match: /^(paid|api(\s+key)?)$/, name: "API", price: "api" },
+];
 
 const PLANS: Readonly<Record<PlanProvider, readonly KnownPlan[]>> = {
   claude: [
@@ -47,6 +65,7 @@ const PLANS: Readonly<Record<PlanProvider, readonly KnownPlan[]>> = {
     { match: /^(claude\s+)?max$/, name: "Max", price: 100 },
     { match: /^(claude\s+)?max\s*5x$/, name: "Max 5x", price: 100 },
     { match: /^(claude\s+)?max\s*20x$/, name: "Max 20x", price: 200 },
+    { match: /^(claude\s+)?ultra$/, name: "Ultra", price: 200 },
     { match: /^(claude\s+)?team$/, name: "Team", price: 30 },
     { match: /^api(\s+key)?$/, name: "API", price: "api" },
   ],
@@ -54,13 +73,22 @@ const PLANS: Readonly<Record<PlanProvider, readonly KnownPlan[]>> = {
     { match: /^(chatgpt\s+)?free$/, name: "Free", price: 0 },
     { match: /^(chatgpt\s+)?plus$/, name: "Plus", price: 20 },
     { match: /^(chatgpt\s+)?pro\s*100$/, name: "Pro", price: 100 },
+    { match: /^(chatgpt\s+)?pro\s*500$/, name: "Pro", price: 500 },
     { match: /^(chatgpt\s+)?pro(\s*200)?$/, name: "Pro", price: 200 },
     { match: /^(chatgpt\s+)?team$/, name: "Team", price: 30 },
     { match: /^api(\s+key)?$/, name: "API", price: "api" },
   ],
   gemini: [
     { match: /^free$/, name: "Free", price: 0 },
+    { match: /^(google\s+ai\s+)?pro$/, name: "Pro", price: 20 },
+    { match: /^(google\s+ai\s+)?ultra$/, name: "Ultra", price: 200 },
     { match: /^(paid|api(\s+key)?)$/, name: "API", price: "api" },
+  ],
+  grok: [
+    { match: /^free$/, name: "Free", price: 0 },
+    { match: /^supergrok$/, name: "SuperGrok", price: 30 },
+    { match: /^supergrok\s+heavy$/, name: "SuperGrok Heavy", price: 300 },
+    { match: /^api(\s+key)?$/, name: "API", price: "api" },
   ],
 };
 
@@ -74,6 +102,9 @@ const PROVIDER_ALIASES: Readonly<Record<string, PlanProvider>> = {
   "gemini-cli": "gemini",
   "ai-studio": "gemini",
   aistudio: "gemini",
+  vertex: "gemini",
+  xai: "grok",
+  grok: "grok",
 };
 
 export function planProvider(provider: string): PlanProvider | undefined {
@@ -81,21 +112,51 @@ export function planProvider(provider: string): PlanProvider | undefined {
   return Object.hasOwn(PROVIDER_ALIASES, own) ? PROVIDER_ALIASES[own] : undefined;
 }
 
+const SERVICE: Readonly<Record<PlanProvider, string>> = {
+  claude: "Claude",
+  chatgpt: "ChatGPT",
+  gemini: "Gemini",
+  grok: "Grok",
+};
+
 export interface PlanLook {
   name: string;
   step?: TierStep;
+  about?: string;
 }
 
 const normal = (plan: string) => plan.trim().toLowerCase().replace(/\s+/g, " ");
 
-export function planLook(input: { provider: string; plan: string; price?: PlanPrice }): PlanLook {
+export function planAbout(input: { service?: string; plan: string; price: PlanPrice | TierStep }): string {
+  const { service, plan, price } = input;
+  const vars: Record<string, string> = service ? { service, plan } : { plan };
+  if (price === "api") return t(service ? "apiOf" : "api", vars);
+  if (price === "free" || price === 0) return t(service ? "freeOf" : "free", vars);
+  return t(service ? "paidOf" : "paid", { ...vars, price: dollars(price) });
+}
+
+export const dollars = (amount: number | string): string => t("dollars", { amount });
+
+function looked(args: { name: string; price?: PlanPrice; told?: TierStep; own?: PlanProvider }): PlanLook {
+  const { name, price, told, own } = args;
+  const step = told ?? (price === undefined ? undefined : priceStep(price));
+  if (step === undefined) return { name };
+  const about = planAbout({ service: own && SERVICE[own], plan: name, price: told ?? price ?? step });
+  return { name, step, about };
+}
+
+export function planLook(input: {
+  provider: string;
+  plan: string;
+  price?: PlanPrice;
+  tier?: string;
+}): PlanLook {
   const plan = normal(input.plan);
   const own = planProvider(input.provider);
-  const known = own ? PLANS[own].find((p) => p.match.test(plan)) : undefined;
-  if (known) return { name: known.name, step: priceStep(known.price) };
-  const name = input.plan.trim();
-  if (input.price === undefined) return { name };
-  return { name, step: priceStep(input.price) };
+  const told = isTierStep(input.tier) ? input.tier : undefined;
+  const known = (own ? PLANS[own] : ANY_PLAN).find((p) => p.match.test(plan));
+  if (known) return looked({ name: known.name, price: known.price, told, own });
+  return looked({ name: input.plan.trim(), price: input.price, told, own });
 }
 
 function priceStep(price: PlanPrice): TierStep | undefined {
