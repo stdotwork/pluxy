@@ -158,14 +158,21 @@ export function ModelsPage() {
   const [removeError, setRemoveError] = useState<{ key: string; message: string }>();
   const [writing, setWriting] = useState(writesPending);
   useEffect(() => {
-    if (!writesPending()) return;
-    let live = true;
-    void afterWrites().then(() => {
-      if (!live) return;
+    if (!writesPending()) {
       setWriting(false);
-      core.reload();
-      models.reload();
-    });
+      return;
+    }
+    let live = true;
+    void afterWrites()
+      .then(() => api.coreSettings())
+      .then((r) => {
+        if (!live) return;
+        setWriting(false);
+        models.reload();
+        if (r.status === 401) return unauthorized();
+        if (problem(r) === undefined && r.body) core.read(r.body);
+        else core.reload();
+      });
     return () => {
       live = false;
     };
@@ -213,7 +220,7 @@ export function ModelsPage() {
             if (!fresh.body) return core.reload();
             const index = findPayloadRuleIndex(fresh.body.payload, entry);
             if (index < 0) {
-              core.applied(fresh.body, "payload");
+              core.read(fresh.body);
               setRemoveError({ key: "", message: t("ruleChangedElsewhere") });
               return;
             }
@@ -416,6 +423,7 @@ export function ModelsPage() {
                     else core.reload();
                     models.reload();
                   }}
+                  onRead={core.read}
                   onRefused={core.refused}
                 />
               )}
@@ -434,6 +442,7 @@ export function ModelsPage() {
                     if (body) core.applied(body, "payload");
                     else core.reload();
                   }}
+                  onRead={core.read}
                   onRefused={core.refused}
                 />
               )}
