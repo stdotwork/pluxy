@@ -311,11 +311,9 @@ export function UsageHistory(props: { onImported: () => void }) {
         </Button>
         <input
           ref={input}
-          class="sr-only"
           type="file"
           accept=".jsonl,.json,application/json,application/x-ndjson"
-          tabIndex={-1}
-          aria-hidden="true"
+          hidden
           onChange={(e) => {
             const file = e.currentTarget.files?.[0];
             e.currentTarget.value = "";
