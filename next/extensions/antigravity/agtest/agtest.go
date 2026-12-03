@@ -20,6 +20,8 @@ const Email = "user@example.com"
 
 const Project = "agtest-project"
 
+const ImageData = "/9j/2Q=="
+
 type Request struct {
 	Path   string
 	Header http.Header
@@ -257,6 +259,10 @@ func (s *Server) cloudCode(w http.ResponseWriter, r *http.Request) {
 			StreamText(w, "Hel", "lo")
 			return
 		}
+		if requestType(req.Body) == "image_gen" {
+			JSONImage(w, ImageData)
+			return
+		}
 		JSONText(w, "Hello")
 	default:
 		http.NotFound(w, r)
@@ -339,3 +345,17 @@ const RecordedModels = `{
  "tieredModelIds": {"flashLite": ["gemini-3.1-flash-lite"], "flash": ["gemini-3.8-flash-high"], "pro": ["gemini-4-argon-high"]},
  "deprecatedModelIds": {"gemini-3.5-flash": {"newModelId": "gemini-3.8-flash-high", "oldModelEnum": "MODEL_PLACEHOLDER_M350", "newModelEnum": "MODEL_PLACEHOLDER_M318"}}
 }`
+
+func JSONImage(w http.ResponseWriter, data string) {
+	d, _ := json.Marshal(data)
+	w.Header().Set("Content-Type", "application/json")
+	fmt.Fprintf(w, `{"response":{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/jpeg","data":%s},"thoughtSignature":"agtest-image-sig"}]},"finishReason":"STOP","index":0}],"usageMetadata":%s,"modelVersion":"agtest","responseId":"agtest"},"traceId":"agtest-trace"}`, d, Usage)
+}
+
+func requestType(body []byte) string {
+	var env struct {
+		RequestType string `json:"requestType"`
+	}
+	_ = json.Unmarshal(body, &env)
+	return env.RequestType
+}
