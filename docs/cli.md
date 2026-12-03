@@ -838,10 +838,12 @@ the file `pluxy usage import` reads back, for moving usage history to another co
 Adds the records of a `pluxy usage export --format jsonl` file (`-` reads standard input) to core's
 usage, 500 at a time, and prints how many were imported, how many core already had, and how many were
 older than `usage.keep_days` and left out. Each keeps the cost and time to first token it was recorded
-with. All of them count in `pluxy usage` at once; `pluxy usage events` and the CSV export list only
-the requests of the last `usage.max_age_ms` (a day by default), so they list imported records of that
-time and no older ones. A line that is not a usage record stops it before that batch is sent (exit 2); batches sent
-before it stay imported, and importing the same file again skips them.
+with. They count in `pluxy usage` at once and are in `pluxy usage export --format jsonl`;
+`pluxy usage events` and the CSV export list only requests this core served, so they do not list
+imported records. A line that is not JSON stops it before that batch is sent, and a record core
+refuses (no timestamp, dated ahead of core's clock, a negative count) stops it with that batch
+refused, both with exit 2; batches sent before stay imported, and importing the same file again
+skips them.
 
 ## Logs
 

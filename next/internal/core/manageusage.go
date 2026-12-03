@@ -125,7 +125,9 @@ func (c *Core) handleUsage(m *server.Management) {
 		}
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		w.WriteHeader(http.StatusOK)
-		_ = c.usage.Export(f, w)
+		if err := c.usage.Export(f, w); err != nil {
+			panic(http.ErrAbortHandler)
+		}
 	})
 	m.Handle("POST /usage/import", func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxImportBody))
@@ -151,6 +153,8 @@ func (c *Core) handleUsage(m *server.Management) {
 		switch {
 		case errors.Is(err, usage.ErrMemoryOnly):
 			manage.WriteError(w, http.StatusConflict, "unsupported", err.Error())
+		case errors.Is(err, usage.ErrStoreClosed):
+			manage.WriteError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		case errors.Is(err, usage.ErrInvalidRecord):
 			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		case err != nil:
