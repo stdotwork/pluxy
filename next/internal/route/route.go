@@ -116,6 +116,7 @@ type Request struct {
 	LLM           llm.Request
 	Tenant        string
 	Session       string
+	Parent        string
 	Pin           string
 	Endpoint      bool
 	Count         bool
