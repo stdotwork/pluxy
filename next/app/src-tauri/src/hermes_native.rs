@@ -178,10 +178,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 install(main, "curated", id, &s(&x["versions"][id]))?;
                 let text = enable(app, main, id)?;
                 require(
-                    text.contains("full access to your user account"),
-                    format!(
-                        "the enable confirmation of {id} does not say it has full access: {text}"
-                    ),
+                    text.contains(crate::confirmation::text::RUNS_AS_PROGRAM),
+                    format!("the enable confirmation of {id} does not say it runs as you: {text}"),
                 )?;
             }
             Ok(())

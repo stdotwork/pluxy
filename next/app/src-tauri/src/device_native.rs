@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{AppHandle, Manager, Webview};
 
 static CALLS: AtomicU64 = AtomicU64::new(0);
-const CHOOSER: &str = "Install an extension package on this device";
+const CHOOSER: &str = "Install an add-on on this computer";
 
 pub(super) fn x(args: &[&str]) -> Result<String, String> {
     let out = Command::new("xdotool")

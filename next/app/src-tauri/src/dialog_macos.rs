@@ -236,7 +236,8 @@ pub(crate) fn show(
     let panel = DialogPanel::new(mtm, serial, NSSize::new(width, 100.0), owner.is_none());
     if let Some(t) = &spec.text {
         let h = height(t, inner);
-        if h > MAX_TEXT {
+        let scrolls = h > MAX_TEXT && spec.review.is_none();
+        if scrolls {
             let s = scrolled(
                 mtm,
                 t,
@@ -251,7 +252,7 @@ pub(crate) fn show(
             );
             parts.push((Retained::into_super(Retained::into_super(l)), false));
         }
-        let h = h.min(MAX_TEXT);
+        let h = if scrolls { MAX_TEXT } else { h };
         #[cfg(feature = "native-test")]
         texts.push(t.clone());
         y += h + GAP;

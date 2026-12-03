@@ -35,6 +35,7 @@ func main() {
 		ID:           id,
 		Version:      version,
 		Generate:     generate,
+		Endpoint:     endpoint,
 		CountTokens:  countTokens,
 		LoginMethods: loginMethods,
 		Login:        login,
@@ -154,41 +155,32 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 	if err != nil {
 		return err
 	}
-	inner, tr, added, err := buildBody(call.Request, metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model))
+	meta := metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model)
+	built, err := buildBody(call.Request, meta)
 	if err != nil {
 		return err
 	}
-	body, err := envelope(inner, call.Request.Model, data.ProjectID)
-	if err != nil {
-		return err
-	}
-	stream := call.Request.Stream || streamOnly(call.Request.Model)
-	endpoint := s.BaseURL + "/v1internal:generateContent"
-	if stream {
-		endpoint = s.BaseURL + "/v1internal:streamGenerateContent?alt=sse"
-	}
-	req, err := http.NewRequestWithContext(sdk.WithPayloadRoot(ctx, "request"), http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.AccessToken)
-	req.Header.Set("User-Agent", s.UserAgent)
-
-	resp, err := client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	scope := signatureScope{caller: call.Request.Caller, account: call.Account.ID, model: call.Request.Model, conversation: openingHash(built.inner["contents"])}
+	replayed := replaySignatures(built.inner, scope)
+	resp, err := sendGenerate(ctx, call, s, c, data, built)
+	if refusedSignature(asLLMError(err)) && len(replayed) > 0 {
+		signatures.drop(replayed)
+		if built, err = buildBody(call.Request, meta); err != nil {
+			return err
 		}
-		return &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err)}
+		resp, err = sendGenerate(ctx, call, s, c, data, built)
+	}
+	if err != nil {
+		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return upstreamError(resp, call.Request.Model)
+	recorded := &signatureRecorder{out: out, scope: scope}
+	var send interface{ Send(llm.Event) error } = &reporting{out: recorded, tr: built.tr}
+	if built.webSearch {
+		send = newGroundingLinkRewriter(ctx, send)
 	}
-	send := &reporting{out: out, tr: tr}
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
-		return relayStream(ctx, resp.Body, send, added)
+		return relayStream(ctx, resp.Body, send, built.added)
 	}
 	raw, err := bounded.ReadAll(resp.Body, protocol.MaxFrame)
 	if err != nil {
@@ -197,7 +189,7 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		}
 		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
 	}
-	events, err := geminigenerate.DecodeResponse(added.strip(unwrap(raw)))
+	events, err := geminigenerate.DecodeResponse(built.added.strip(unwrap(raw)))
 	if err != nil {
 		return err
 	}
@@ -207,6 +199,45 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		}
 	}
 	return nil
+}
+
+func asLLMError(err error) *llm.Error {
+	var e *llm.Error
+	if errors.As(err, &e) {
+		return e
+	}
+	return nil
+}
+
+func sendGenerate(ctx context.Context, call sdk.Call, s settings, c *protocol.Credential, data credentialData, built builtBody) (*http.Response, error) {
+	body, err := envelope(built.inner, call.Request.Model, data.ProjectID, built.webSearch)
+	if err != nil {
+		return nil, err
+	}
+	stream := call.Request.Stream || streamOnly(call.Request.Model)
+	endpoint := s.BaseURL + "/v1internal:generateContent"
+	if stream {
+		endpoint = s.BaseURL + "/v1internal:streamGenerateContent?alt=sse"
+	}
+	req, err := http.NewRequestWithContext(sdk.WithPayloadRoot(ctx, "request"), http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.AccessToken)
+	req.Header.Set("User-Agent", s.UserAgent)
+	resp, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err)}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		defer resp.Body.Close()
+		return nil, upstreamError(resp, call.Request.Model)
+	}
+	return resp, nil
 }
 
 func unwrap(raw []byte) []byte {

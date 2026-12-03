@@ -782,17 +782,21 @@ test("Tools lists only the installed tools and Connect asks core to connect one"
   expect(rows(m.root, "tool-row")).toHaveLength(1);
   expect(footLabels(m.root)).toEqual(["Back", "Skip for now"]);
   const row = must(rows(m.root, "tool-row")[0]);
+  expect(row.textContent).toContain("Not connected");
+  expect(row.textContent).not.toContain("~/.claude/settings.json");
+  expect(all(row, "a")).toHaveLength(0);
   await press(buttonIn(row, "Connect"));
   expect(w.sent("POST", "/setup/clients/claude-code/connect")).toHaveLength(1);
   expect(text(m.root)).toContain("Connected. Start Claude Code again so it reads the new settings.");
   expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
 });
 
-test("a tool core cannot connect points to Tools, and the host's toolAction replaces the Connect button", async () => {
+test("a tool core cannot connect points to its page on Tools, and the host's toolAction replaces the Connect button", async () => {
   const init = { accounts: [WORK], picks: [CLAUDE_RUNS], skipped: ["tools"] };
   const by = await mount({ ...init, clients: [client("claude-code", "Claude Code")] });
   await goRail(by.m.root, "tools");
-  expect(attribute(linkIn(screen(by.m.root), "Set up on Tools"), "href")).toBe("#/tools");
+  expect(attribute(linkIn(screen(by.m.root), "Set up on Tools"), "href")).toBe("#/tools/claude-code");
+  expect(attribute(linkIn(screen(by.m.root), "Point any tool at pluxy"), "href")).toBe("#/tools/other");
   restoreDom();
   const host = await mount(
     { ...init, clients: [client("claude-code", "Claude Code", { can_connect: true })] },

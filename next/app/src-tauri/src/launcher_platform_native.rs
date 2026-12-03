@@ -71,11 +71,6 @@ fn same_file(a: &str, b: &Path) -> bool {
     }
 }
 
-fn shown(s: &str) -> String {
-    let j = json!(s).to_string();
-    j[1..j.len() - 1].to_string()
-}
-
 fn dialog_with(app: &AppHandle, needles: &[&str]) -> Result<String, String> {
     let mut last = String::new();
     wait_for(&format!("a native confirmation naming {needles:?}"), || {
@@ -595,7 +590,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     "args": [AGENT, rec], "cwd": managed, "lifetime": "managed",
                     "environment": {"set": {ASKED.0: ASKED.1}},
                 }),
-                &[EXECUTION, "launch", &shown(&s(&named)), "Lifetime: managed"],
+                &[EXECUTION, "launch", &s(&named), "Lifetime: managed"],
                 &[],
                 true,
             )?;
@@ -700,13 +695,13 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let kind_needles = |kind: &str| -> Vec<String> {
         let mut n = vec![
             EXECUTION.to_string(),
-            "\"terminal\"".into(),
-            "\"--with\"".into(),
-            format!("\"{kind}\""),
+            "terminal".into(),
+            "--with".into(),
+            kind.to_string(),
             "Lifetime: detached".into(),
         ];
         if cfg!(target_os = "macos") {
-            n.push("\"--app\"".into());
+            n.push("--app".into());
         }
         n
     };
@@ -717,7 +712,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             &format!("terminal {kind}"),
             (|| {
                 let mut needles = kind_needles(kind);
-                needles.extend([shown(&s(&named)), shown(&s(&dir))]);
+                needles.extend([s(&named), s(&dir)]);
                 let needles: Vec<&str> = needles.iter().map(String::as_str).collect();
                 let v = launch_new(app, main, terminal_input(kind, &dir), &needles, &[], i == 0)?;
                 if i == 0 {
@@ -823,13 +818,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     "program": "pluxy-node-agent", "args": [rec], "cwd": dir,
                     "terminal": "automatic",
                 }),
-                &[
-                    EXECUTION,
-                    "\"powershell\"",
-                    &shown(&s(&node)),
-                    &shown(&s(&script)),
-                    &shown(&s(&dir)),
-                ],
+                &[EXECUTION, "powershell", &s(&node), &s(&script), &s(&dir)],
                 &[],
                 false,
             )?;
@@ -893,7 +882,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 }),
                 &[
                     EXECUTION,
-                    &shown(&s(&agent)),
+                    &s(&agent),
                     ASKED.0,
                     SECRET_NAME,
                     LABEL,
@@ -944,7 +933,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     "args": [AGENT, rec], "cwd": piped, "key": secret, "stdin": "key",
                     "environment": {"set": {"FIXTURE_READ_STDIN": "1"}},
                 }),
-                &[EXECUTION, &shown(&s(&agent)), "stdin", LABEL],
+                &[EXECUTION, &s(&agent), "stdin", LABEL],
                 &[&key],
                 false,
             )?;
@@ -964,7 +953,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             input["key"] = json!(secret);
             input["stdin"] = json!("key");
             let slot = start(main, "launcher_launch", json!({ "launch": input }))?;
-            let text = dialog_with(app, &[EXECUTION, "stdin", LABEL, &shown(&s(&dir))])?;
+            let text = dialog_with(app, &[EXECUTION, "stdin", LABEL, &s(&dir)])?;
             if text.contains(&key) {
                 press("alt+c")?;
                 return Err("the terminal launch's confirmation shows the key".into());
@@ -1024,7 +1013,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 "launcher_launch",
                 json!({ "launch": input("cmd.exe", &[]) }),
             )?;
-            dialog_with(app, &[EXECUTION, "cmd.exe", &shown(&s(&dir))])?;
+            dialog_with(app, &[EXECUTION, "cmd.exe", &s(&dir)])?;
             press("alt+c")?;
             let r = settle(main, &slot)?;
             require(r["ok"] == false, format!("cmd.exe, cancelled: {r}"))

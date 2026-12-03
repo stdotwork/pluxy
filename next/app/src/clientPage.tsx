@@ -1,12 +1,14 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { SetupClient } from "../../ui/kit/api";
+import { StateChip } from "../../ui/kit/base";
 import type { Reply } from "../../ui/kit/host";
+import { sendTestWord, TestLine, toolStateChip, useToolTest } from "../../ui/kit/pages/tool";
 import { ToolMark } from "../../ui/kit/pages/tools";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { toolState } from "../../ui/kit/parts/toolRow";
 import { strings } from "../../ui/kit/strings";
-import { Button, Choices, Notice, StateBadge, useAction, useKit, useLoad } from "../../ui/kit/ui";
+import { Button, Choices, Notice, useAction, useKit, useLoad } from "../../ui/kit/ui";
 import { LAUNCHER } from "./addonItems";
 import { folderWait } from "./clientHelp";
 import { type DeviceCatalog, device } from "./device";
@@ -17,6 +19,7 @@ import { keptTerminal, launcherProblem, useDeviceChanged } from "./startCli";
 import { nativeReply, plainReply, useShown } from "./toolWords";
 
 const t = strings("toolPage", {
+  onThisComputer: "On this computer",
   reading: "Reading {tool}'s settings…",
   unread: "Press Read this file to see how {tool} is set up there.",
   notChecked:
@@ -28,9 +31,11 @@ const t = strings("toolPage", {
   refused: "pluxy will not change {path}, so {tool} stays as it is.",
   why: "Why: {reason}",
   refusedFix: "Fix the file and press Read this file, or put back the copy from before pluxy changed it.",
-  addon: "Changing {tool}'s settings needs the {tool} add-on.",
+  addon: "To connect {tool}, the app needs its {tool} add-on.",
   safeMode: "Safe mode is on, so tool add-ons are paused.",
   readFailed: "Could not read {tool}'s settings. {reason}",
+  tampered:
+    "The {tool} add-on's files changed after it was installed, so the app won't run it. Install it again from Add-ons.",
   stale:
     "Could not read {tool}'s settings again, so what this page shows may be out of date. Nothing is written until they are read. {reason}",
   addonsUnread: "Could not check the {tool} add-on, so nothing is read yet. {reason}",
@@ -38,7 +43,8 @@ const t = strings("toolPage", {
   noPluxy: "Connect waits until the app is connected to pluxy.",
   keyKept: "The key made for {tool} is kept: Connect uses it next time.",
   waiting: "Answer the confirmation window to go on.",
-  done: "Done. If {tool} is running, start it again so it reads the new settings.",
+  doneConnected: "Connected. If {tool} is running, start it again so it reads the new settings.",
+  doneDisconnected: "Disconnected. {tool} is back as it was.",
   keyFailed: "Could not make a key for {tool}. {reason}",
   noBackup: "There is no copy from before pluxy changed this file.",
   unserved:
@@ -50,12 +56,14 @@ const t = strings("toolPage", {
   refreshSuggestions: "Refresh suggestions",
   suggestionsFailed: "Could not read the models pluxy serves. {reason}",
   connect: "Connect {tool}",
-  update: "Update {tool}",
+  update: "Connect again",
   save: "Save",
   disconnect: "Disconnect",
+  notMine:
+    "pluxy did not make these settings, so Disconnect has nothing to put back. To stop {tool} using pluxy, change its settings by hand.",
   readFile: "Read this file",
   restoreBackup: "Restore backup",
-  turnOn: "Turn on add-on",
+  turnOn: "Turn it on",
   openAddons: "Open Add-ons",
   tryAgain: "Try again",
   start: "Start {tool}",
@@ -143,6 +151,28 @@ export const answeredNo = (e: string | undefined) =>
 export const sentence = (s: string) => (s.startsWith("pluxy") ? s : s.charAt(0).toUpperCase() + s.slice(1));
 
 const NOT_APPLIED = "is not applied to these targets";
+const TAMPERED = /changed since (it was|they were) installed/;
+
+export type ToolIntent = "connect" | "disconnect";
+
+function readIntent(): ToolIntent | undefined {
+  const hash = typeof location === "undefined" ? "" : location.hash;
+  const q = hash.indexOf("?");
+  if (q === -1) return undefined;
+  const params = new URLSearchParams(hash.slice(q + 1));
+  const value = params.get("do");
+  if (value !== "connect" && value !== "disconnect") return undefined;
+  params.delete("do");
+  const rest = params.toString();
+  const next = hash.slice(0, q) + (rest ? `?${rest}` : "");
+  try {
+    if (typeof history !== "undefined" && typeof history.replaceState === "function") {
+      const base = `${location.pathname ?? ""}${location.search ?? ""}`;
+      history.replaceState(history.state ?? null, "", `${base}${next}`);
+    }
+  } catch {}
+  return value;
+}
 
 export type AddonState = "loading" | "unread" | "on" | "missing" | "off" | "safe";
 
@@ -310,11 +340,15 @@ export function useToolSetup<P extends ToolPreview>(o: {
   const { preview, readFor, isCurrent } = usePreview<P>(selected);
   const [readingKey, setReadingKey] = useState<string>();
   const [readError, setReadError] = useState<{ key: string; message: string }>();
+  const [initialIntent] = useState(readIntent);
+  const intent = useRef<ToolIntent | undefined>(initialIntent);
+  const intentFor = useRef<string | undefined>(undefined);
   const reads = useRef(0);
   const onRead = useRef(o.onRead);
   onRead.current = o.onRead;
   const load = async () => {
     const key = selected;
+    intentFor.current ??= key;
     const n = ++reads.current;
     setReadingKey(key);
     const r = await readFor(key, () =>
@@ -322,6 +356,7 @@ export function useToolSetup<P extends ToolPreview>(o: {
     );
     if (n === reads.current) setReadingKey(undefined);
     if (!isCurrent(key)) return;
+    if (r.error || key !== intentFor.current || o.env?.selection) intent.current = undefined;
     setReadError(r.error ? { key, message: r.error.message } : undefined);
     if (r.body) onRead.current(r.body);
   };
@@ -361,10 +396,15 @@ export function useToolSetup<P extends ToolPreview>(o: {
     }
   };
   const still = (at: string) => live.current && isCurrent(at);
+  const takeIntent = (): ToolIntent | undefined => {
+    const next = intent.current;
+    intent.current = undefined;
+    return next;
+  };
   const [working, setWorking] = useState<string>();
   const [outside, setOutside] = useState(false);
   const [error, setError] = useState<string>();
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<"connect" | "disconnect" | false>(false);
   const [kept, setKept] = useState(false);
   const busyNow = useRef(false);
   const run = async (name: string, step: () => Promise<string | undefined>) => {
@@ -418,8 +458,9 @@ export function useToolSetup<P extends ToolPreview>(o: {
         setKept(fresh);
         return e;
       }
-      setDone(true);
+      setDone("connect");
       load();
+      if (local) void api.scanSetup();
       return undefined;
     });
   const undo = (op: "clear" | "restore") =>
@@ -430,7 +471,9 @@ export function useToolSetup<P extends ToolPreview>(o: {
       if (!still(at)) return undefined;
       const e = failure(r, (m) => (m.includes(NOT_APPLIED) ? t("noBackup") : m));
       if (e !== undefined) return e;
+      if (op === "clear") setDone("disconnect");
       load();
+      if (local) void api.scanSetup();
       return undefined;
     });
   const write = (name: string, step: (call: ToolCall) => Promise<Reply<unknown>>, after: () => void = load) =>
@@ -502,6 +545,8 @@ export function useToolSetup<P extends ToolPreview>(o: {
     done,
     kept,
     setDone,
+    intent: intent.current,
+    takeIntent,
     connect,
     disconnect: () => undo("clear"),
     restore: () => undo("restore"),
@@ -514,33 +559,54 @@ export type ToolSetup = ReturnType<typeof useToolSetup>;
 export function ToolHead(props: {
   tool?: string;
   name: string;
+  version?: string;
   state?: string;
-  facts: (string | undefined)[];
+  where?: string;
+  path?: string;
+  facts?: (string | undefined)[];
   lines?: ComponentChildren;
   actions?: ComponentChildren;
 }) {
-  const facts = props.facts.filter(Boolean);
+  const chip = props.state ? toolStateChip(props.state) : undefined;
+  const version = props.version ?? props.facts?.[0];
+  const path =
+    props.path ??
+    (props.facts && props.facts.length > 1 ? props.facts.slice(1).filter(Boolean).join(" · ") : undefined);
+  const where = props.where ?? t("onThisComputer");
   return (
-    <header class="tool-head">
-      <div class="tool-head-top">
-        <div class="tool-head-id">
-          {props.tool && <ToolMark id={props.tool} name={props.name} size="large" />}
-          <div class="tool-head-who">
-            <p class="tool-head-name">
-              <strong>{props.name}</strong>
-              {props.state && <StateBadge state={props.state} of="tool" />}
-            </p>
-            {facts.length > 0 && <p class="tool-head-facts">{facts.join(" · ")}</p>}
+    <>
+      <header class="tool-hero" data-part="tool-hero">
+        {props.tool && <ToolMark id={props.tool} name={props.name} size="large" />}
+        <div class="tool-hero-text">
+          <div class="tool-hero-top">
+            <h2 class="tool-hero-name">{props.name}</h2>
+            {version && <span class="tool-hero-version muted mono">{version}</span>}
+            {chip && <StateChip tone={chip.tone}>{chip.word}</StateChip>}
           </div>
+          <p class="tool-hero-where">
+            <span>{where}</span>
+            {path && (
+              <>
+                {" · "}
+                <span class="mono" title={path}>
+                  {path}
+                </span>
+              </>
+            )}
+          </p>
         </div>
-        {props.actions && <div class="tool-head-actions">{props.actions}</div>}
-      </div>
+      </header>
       {props.lines && (
-        <div class="tool-head-lines" role="status">
-          {props.lines}
+        <section class="tool-callout" data-part="tool-callout" data-tone={chip?.tone} role="status">
+          <div class="tool-callout-text">{props.lines}</div>
+        </section>
+      )}
+      {props.actions && (
+        <div class="tool-actions" data-part="tool-actions">
+          {props.actions}
         </div>
       )}
-    </header>
+    </>
   );
 }
 
@@ -564,12 +630,50 @@ export function ToolTop(props: {
   connectLabel?: string;
 }) {
   const { s } = props;
+  const test = useToolTest(s.scan, () => {
+    const keyId = s.key?.client_key?.key_id;
+    return keyId ? { key_id: keyId } : undefined;
+  });
   const shown = useShown();
   const tool = s.name;
   const path = props.paths.map(shown.path).join(", ");
   const held = [...s.blocked, ...(props.held ?? [])];
   const busy = s.busy || !!s.env?.pending;
   const canWrite = s.writable && !!s.core;
+  const intentReady =
+    s.intent === "disconnect"
+      ? !!s.settings
+      : s.intent === "connect"
+        ? !!s.settings && s.served.phase !== "loading"
+        : false;
+  useEffect(() => {
+    if (s.done) test.clear();
+  }, [s.done]);
+  const [armed, setArmed] = useState(false);
+  const [notMine, setNotMine] = useState(false);
+  useEffect(() => {
+    if (intentReady && !armed) setArmed(true);
+  }, [intentReady, armed]);
+  useEffect(() => {
+    if (!armed) return;
+    const action = s.takeIntent();
+    if (!action) return;
+    if (action === "connect") {
+      if (
+        (s.settings?.state === "not-configured" || s.settings?.state === "needs-update") &&
+        canWrite &&
+        held.length === 0
+      ) {
+        void s.connect(props.form());
+      }
+    } else if (action === "disconnect") {
+      if (s.preview?.applied && canWrite) {
+        void s.disconnect();
+      } else if (!s.preview?.applied) {
+        setNotMine(true);
+      }
+    }
+  }, [armed]);
   const lines: ComponentChildren[] = [];
   let actions: ComponentChildren[] = [];
   let state: string | undefined;
@@ -633,7 +737,18 @@ export function ToolTop(props: {
       ),
     );
   } else if (s.failed !== undefined && !s.preview) {
-    if (props.failedRead) {
+    if (TAMPERED.test(s.failed)) {
+      lines.push(
+        <Notice key="failed" tone="danger">
+          {t("tampered", { tool })}
+        </Notice>,
+      );
+      actions.push(
+        <LinkButton key="open" href="#/device" primary>
+          {t("openAddons")}
+        </LinkButton>,
+      );
+    } else if (props.failedRead) {
       lines.push(<p key="failed">{props.failedRead.line}</p>);
       actions.push(props.failedRead.action);
     } else {
@@ -690,7 +805,20 @@ export function ToolTop(props: {
           </Button>,
         );
       }
+      actions.push(
+        <Button
+          key="test"
+          variant={start && s.launcher === "on" ? "quiet" : "primary"}
+          busy={test.busy}
+          onClick={() => void test.run()}
+          disabled={!s.core}
+        >
+          {sendTestWord()}
+        </Button>,
+      );
       if (disconnect) actions.push(disconnect);
+      if (notMine && !s.preview?.applied) lines.push(<p key="not-mine">{t("notMine", { tool })}</p>);
+      if (test.outcome) lines.push(<TestLine key="test" outcome={test.outcome} tool={tool} />);
     } else if (st.state === "needs-update") {
       const address = st.base_url && originOf(st.base_url) !== originOf(s.core) ? st.base_url : undefined;
       lines.push(
@@ -735,7 +863,7 @@ export function ToolTop(props: {
   if (s.done && !s.working) {
     lines.push(
       <Notice key="done" tone="ok">
-        {t("done", { tool })}
+        {t(s.done === "disconnect" ? "doneDisconnected" : "doneConnected", { tool })}
       </Notice>,
     );
   }
@@ -743,8 +871,9 @@ export function ToolTop(props: {
     <ToolHead
       tool={s.scan}
       name={tool}
+      version={props.facts[0]}
       state={state}
-      facts={[...props.facts, path]}
+      path={path}
       lines={lines.length > 0 ? lines : undefined}
       actions={actions.length > 0 ? actions : undefined}
     />
