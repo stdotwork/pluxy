@@ -76,7 +76,10 @@ afterEach(async () => {
   restoreSheets = undefined;
 });
 
+let renders = 0;
+
 function Probe(props: { themes: ThemeState }) {
+  renders++;
   useReportAppearance(props.themes);
   return null;
 }
@@ -129,9 +132,11 @@ test("reports the shown appearance, and whether it follows the system, at start 
     { dark: true, followsSystem: true },
   ]);
 
+  const before = renders;
   await act(async () => {
     themes.set({ appearance: "system" });
   });
   await settle();
   expect(calls).toHaveLength(4);
+  expect(renders).toBe(before);
 });
