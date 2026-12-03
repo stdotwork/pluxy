@@ -61,6 +61,16 @@ describe("a plan's look from its provider and name", () => {
     ["pluxy/gemini", "free", "Free", "free", "Gemini Free: a free plan"],
     ["pluxy/gemini", "paid", "API", "api", "Gemini API: paid per use, with an API key"],
     ["pluxy/gemini", "API", "API", "api", "Gemini API: paid per use, with an API key"],
+    ["pluxy/antigravity", "Free", "Free", "free", "Gemini Free: a free plan"],
+    ["pluxy/antigravity", "Pro", "Pro", "20", "Gemini Pro: a subscription of about US$20 a month"],
+    [
+      "pluxy/antigravity",
+      "Ultra Lite",
+      "Ultra Lite",
+      "100",
+      "Gemini Ultra Lite: a subscription of about US$100 a month",
+    ],
+    ["pluxy/antigravity", "Ultra", "Ultra", "200", "Gemini Ultra: a subscription of about US$200 a month"],
   ];
   for (const [provider, plan, name, step, about] of cases) {
     test(`${provider} "${plan}" shows ${name} on step ${step}`, () => {
