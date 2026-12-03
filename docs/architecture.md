@@ -378,7 +378,8 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 - `go run ./cmd/pluxy-bench -check` fails when added latency or memory passes the budgets in
   `next/cmd/pluxy-bench/budget.go`, which may be lowered but never raised. It also restarts a core
   with every provider installed and fails if any provider runs before a request, or if that core
-  answers `/healthz` slower or idles heavier than the budgets allow beside a core with no packages.
+  answers `/healthz` slower (the fastest of five starts of each) or idles heavier than the budgets
+  allow beside a core with no packages.
   It reads `/proc`, so it runs on Linux only.
 - UI: `next/ui/tests` (unit) and `next/ui/e2e` (Playwright). App: `next/app/tests`, the Rust tests
   in `next/app/src-tauri`, and the native test in `next/app/native`.

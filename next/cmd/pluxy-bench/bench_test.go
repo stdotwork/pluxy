@@ -386,6 +386,30 @@ func TestProviderIdleGates(t *testing.T) {
 	}
 }
 
+func TestProviderHealthzGateTakesEachCasesFastestStart(t *testing.T) {
+	const healthzName = "healthz after exec, every provider installed"
+	starts := func(healthzMS ...float64) IdleSeries {
+		var samples []IdleSample
+		for _, ms := range healthzMS {
+			samples = append(samples, IdleSample{HealthzMS: ms, TreeProcs: 1, RSSMB: 30})
+		}
+		return summarizeIdle(samples)
+	}
+	for _, tc := range []struct {
+		name                string
+		baseline, installed IdleSeries
+		pass                bool
+	}{
+		{"slow moments on the runner", starts(10, 900, 11, 4000, 10), starts(12, 5000, 6000, 7000, 12), true},
+		{"every start slow", starts(10, 10, 10, 10, 10), starts(26, 30, 5000, 27, 26), false},
+	} {
+		rep := &ProviderIdleSummary{Measured: true, Providers: []string{"pluxy/a"}, Starts: 5, Baseline: tc.baseline, Installed: tc.installed}
+		if g := gateByName(t, providerIdleGates(rep), healthzName); g.Passed != tc.pass {
+			t.Errorf("%s: Passed = %v, want %v (%s against %s)", tc.name, g.Passed, tc.pass, g.Value, g.Budget)
+		}
+	}
+}
+
 func TestProviderIdleGatesUnmeasured(t *testing.T) {
 	for _, tc := range []struct {
 		os   string
