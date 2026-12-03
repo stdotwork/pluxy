@@ -138,6 +138,8 @@ export interface ClientTest {
   served_model?: string;
   provider?: string;
   account?: string;
+  account_name?: string;
+  request_id?: string;
   key_id?: string;
   key?: string;
   status: number;
