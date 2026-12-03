@@ -219,6 +219,13 @@ fn sign_out(main: &Webview) -> Result<(), String> {
         .map_err(|_| "could not sign out")?;
     wait_for("sign-out", || {
         eval(main, "window.__rotationSignedOut").filter(|v| v == true)
+    })?;
+    use tauri::Emitter;
+    main.app_handle()
+        .emit_to(tauri::EventTarget::webview(MAIN), "pluxy-connection", ())
+        .map_err(|e| e.to_string())?;
+    wait_for("the window to leave its signed-in shell", || {
+        eval(main, "document.querySelector('[data-part=nav]') === null").filter(|v| v == true)
     })
     .map(|_| ())
 }
