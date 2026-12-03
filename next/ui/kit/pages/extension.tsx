@@ -109,7 +109,7 @@ const t = strings("extension", {
   addPieces: { one: "1 card", other: "{count} cards" },
   addPiecesOn: "{cards}, shown on {where}",
   addThemes: { one: "1 theme", other: "{count} themes" },
-  pickTheme: "Pick it in Themes",
+  pickTheme: "Pick it in Appearance",
   addQuota: "Reads quota for its accounts",
   addClient: "Sets up a coding tool on this computer",
   addKind: "{kind}",
