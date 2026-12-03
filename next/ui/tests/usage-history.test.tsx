@@ -2,7 +2,14 @@ import { afterEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { api } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
-import { historyFileName, historyRecords, UsageHistory } from "../kit/pages/usageHistory";
+import {
+  batchReason,
+  exportPath,
+  exportWindows,
+  historyFileName,
+  historyRecords,
+  UsageHistory,
+} from "../kit/pages/usageHistory";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -124,10 +131,15 @@ test("save writes JSON lines with the local date file name and shows the saved n
     { timestamp: "2026-11-05T01:00:00Z", model: "claude" },
     { timestamp: "2026-11-05T02:00:00Z", model: "gpt" },
   ];
-  const w = world(() => ({ status: 200, body: { events } }));
+  const w = world((call) =>
+    call.path === "/usage" ? { status: 200, body: {} } : { status: 200, body: { events } },
+  );
   const m = await w.mount();
   await press(button(m.root, "Save history"));
-  expect(w.calls).toEqual([{ method: "GET", path: "/usage/export?format=json", body: undefined }]);
+  expect(w.calls).toEqual([
+    { method: "GET", path: "/usage", body: undefined },
+    { method: "GET", path: "/usage/export?format=json", body: undefined },
+  ]);
   const expectedName = historyFileName();
   expect(expectedName).toMatch(/^pluxy-history-\d{4}-\d{2}-\d{2}\.jsonl$/);
   expect(historyFileName(new Date(2026, 10, 5))).toBe("pluxy-history-2026-11-05.jsonl");
@@ -138,6 +150,39 @@ test("save writes JSON lines with the local date file name and shows the saved n
     },
   ]);
   expect(notices(m.root)).toEqual([{ tone: "ok", text: `Saved to /downloads/${expectedName}` }]);
+});
+
+test("exportWindows covers every UTC day from the oldest record with open ends and no overlap", () => {
+  const now = Date.parse("2026-12-03T05:00:00Z");
+  expect(exportWindows(Date.parse("2026-12-01T22:30:00Z"), now)).toEqual([
+    { until: "2026-12-02T00:00:00.000Z" },
+    { since: "2026-12-02T00:00:00.000Z", until: "2026-12-03T00:00:00.000Z" },
+    { since: "2026-12-03T00:00:00.000Z", until: undefined },
+  ]);
+  expect(exportWindows(Date.parse("2026-12-03T01:00:00Z"), now)).toEqual([{ until: undefined }]);
+  expect(exportPath({})).toBe("/usage/export?format=json");
+  expect(exportPath({ since: "2026-12-02T00:00:00.000Z", until: "2026-12-03T00:00:00.000Z" })).toBe(
+    "/usage/export?format=json&since=2026-12-02T00%3A00%3A00.000Z&until=2026-12-03T00%3A00%3A00.000Z",
+  );
+});
+
+test("save reads one day at a time and joins the days in order", async () => {
+  const oldest = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  let day = 0;
+  const w = world((call) => {
+    if (call.path === "/usage") return { status: 200, body: { oldest } };
+    day++;
+    return { status: 200, body: { events: [{ model: `day-${day}` }] } };
+  });
+  const m = await w.mount();
+  await press(button(m.root, "Save history"));
+  const exports = w.calls.filter((c) => c.path.startsWith("/usage/export"));
+  expect(exports.length).toBeGreaterThanOrEqual(3);
+  expect(exports[0]?.path).not.toContain("since=");
+  expect(exports[exports.length - 1]?.path).not.toContain("until=");
+  expect(w.saved[0]?.text).toBe(
+    `${exports.map((_, i) => JSON.stringify({ model: `day-${i + 1}` })).join("\n")}\n`,
+  );
 });
 
 test("save shows a muted notice and writes nothing when history is empty", async () => {
@@ -250,24 +295,58 @@ test("import shows progress while sending batches", async () => {
   expect(w.importedCalls()).toBe(1);
 });
 
-test("a failing second batch stops and names record 501", async () => {
+test("a failing second batch names its records and the file's record number, and keeps the totals so far", async () => {
   let batch = 0;
   const w = world(() => {
     batch++;
-    if (batch === 1) return { status: 200, body: { imported: 500, duplicates: 0, too_old: 0 } };
-    return { status: 400, error: { code: "invalid_request", message: "missing timestamp" } };
+    if (batch === 1) return { status: 200, body: { imported: 120, duplicates: 380, too_old: 0 } };
+    return {
+      status: 400,
+      error: { code: "invalid_request", message: "not a usage record: record 200 has no timestamp" },
+    };
   });
   const m = await w.mount();
   const lines = Array.from({ length: 1200 }, (_, i) => JSON.stringify({ model: `m-${i}` })).join("\n");
   await pickFile(m.root, new File([lines], "history.jsonl"));
   expect(w.calls).toHaveLength(2);
-  expect(w.importedCalls()).toBe(0);
+  expect(w.importedCalls()).toBe(1);
   expect(notices(m.root)).toEqual([
     {
       tone: "danger",
-      text: "Stopped at record 501: missing timestamp. The records before it were added.",
+      text: "Stopped at records 501 to 1000: not a usage record: record 700 has no timestamp. Nothing from record 501 on was added; fix that record and add the file again. Added 120 requests. 380 were already here.",
     },
   ]);
+  expect(batchReason("record 3 has no model and no endpoint", 1000)).toBe(
+    "record 1003 has no model and no endpoint",
+  );
+  expect(batchReason("too large", 500)).toBe("too large");
+});
+
+test("leaving the page mid-import still sends every batch", async () => {
+  const pending: ((reply: Reply<unknown>) => void)[] = [];
+  const w = world(
+    () =>
+      new Promise<Reply<unknown>>((resolve) => {
+        pending.push(resolve);
+      }),
+  );
+  const m = await w.mount();
+  const lines = Array.from({ length: 1200 }, (_, i) => JSON.stringify({ model: `m-${i}` })).join("\n");
+  const input = all(m.root, "input").find((n) => attribute(n, "type") === "file");
+  if (!input) throw new Error("no file input");
+  Object.defineProperty(input, "files", { configurable: true, value: [new File([lines], "history.jsonl")] });
+  await act(async () => {
+    input.dispatchEvent(new Event("change"));
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  });
+  await m.unmount();
+  unmounts.pop();
+  for (let i = 0; i < 3; i++) {
+    pending[i]?.({ status: 200, body: { imported: 500, duplicates: 0, too_old: 0 } });
+    for (let j = 0; j < 10; j++) await Promise.resolve();
+  }
+  expect(w.calls).toHaveLength(3);
+  expect(w.importedCalls()).toBe(0);
 });
 
 test("import handles invalid files, 409 memory-only, and 401", async () => {

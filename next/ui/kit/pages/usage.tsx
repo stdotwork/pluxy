@@ -279,6 +279,8 @@ export function UsagePage() {
   const value = picked ? (address.get(picked) ?? "") : "";
   const filterQuery = picked ? `&${picked}=${encodeURIComponent(value)}` : "";
   const summary = useSummary(`since=${encodeURIComponent(usageSince(range))}&bucket=1h${filterQuery}`);
+  const historyShown = useRef(false);
+  if (summary.phase !== "loading") historyShown.current = true;
   const u = summary.data;
 
   const nameOf = (filter: Picked, name: string, label?: string) =>
@@ -533,7 +535,7 @@ export function UsagePage() {
           </>
         )}
       </Phases>
-      {summary.phase !== "loading" && <UsageHistory onImported={refresh} />}
+      {historyShown.current && <UsageHistory onImported={refresh} />}
     </div>
   );
 }

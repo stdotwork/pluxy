@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
+import type { UsageSummary } from "../api/usage";
 import { useSave } from "../save";
 import { strings } from "../strings";
 import { Button, Notice, type Tone, useKit } from "../ui";
@@ -14,10 +15,13 @@ const t = strings("usage.history", {
   save: "Save history",
   add: "Add history from a file",
   readFailed: "Could not read the history: {reason}",
+  notAHistoryReply: "pluxy's reply was not a history.",
+  reading: "Reading day {done} of {total}…",
   empty: "There is no history to save yet.",
   notHistory: "This file is not a pluxy history file.",
   adding: "Adding {done} of {total}…",
-  stopped: "Stopped at record {first}: {reason}. The records before it were added.",
+  stopped:
+    "Stopped at records {first} to {last}: {reason}. Nothing from record {first} on was added; fix that record and add the file again.",
   memoryOnly:
     "pluxy keeps usage in memory only, so it cannot add history. Turn on saving usage to disk in Settings.",
   added: {
@@ -36,11 +40,17 @@ const t = strings("usage.history", {
 });
 
 const BATCH_SIZE = 500;
+const DAY = 86_400_000;
 
 interface ImportReply {
   imported: number;
   duplicates: number;
   too_old: number;
+}
+
+export interface ExportWindow {
+  since?: string;
+  until?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -50,6 +60,29 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function historyFileName(now = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `pluxy-history-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.jsonl`;
+}
+
+export function exportWindows(oldest: number, now: number): ExportWindow[] {
+  const bounds: string[] = [];
+  for (let day = Math.floor(oldest / DAY) * DAY + DAY; day <= now; day += DAY) {
+    bounds.push(new Date(day).toISOString());
+  }
+  const windows: ExportWindow[] = [{ until: bounds[0] }];
+  bounds.forEach((since, i) => {
+    windows.push({ since, until: bounds[i + 1] });
+  });
+  return windows;
+}
+
+export function exportPath(w: ExportWindow): string {
+  const q = new URLSearchParams({ format: "json" });
+  if (w.since) q.set("since", w.since);
+  if (w.until) q.set("until", w.until);
+  return `/usage/export?${q.toString()}`;
+}
+
+export function batchReason(reason: string, offset: number): string {
+  return reason.replace(/\brecord (\d+)\b/, (_, n: string) => `record ${offset + Number(n)}`);
 }
 
 export function historyRecords(text: string): { records: unknown[] } | { error: "not_history" } {
@@ -87,7 +120,7 @@ export function UsageHistory(props: { onImported: () => void }) {
   const live = useRef(true);
   const [busy, setBusy] = useState<"save" | "import">();
   const [notice, setNotice] = useState<{ tone: Tone; text: string }>();
-  const [progress, setProgress] = useState<{ done: number; total: number }>();
+  const [progress, setProgress] = useState<string>();
 
   useEffect(() => {
     live.current = true;
@@ -96,35 +129,52 @@ export function UsageHistory(props: { onImported: () => void }) {
     };
   }, []);
 
+  const finish = (next?: { tone: Tone; text: string }) => {
+    if (!live.current) return;
+    setProgress(undefined);
+    setBusy(undefined);
+    if (next) setNotice(next);
+  };
+
   const save = async () => {
     if (busy) return;
     setBusy("save");
     setNotice(undefined);
     setProgress(undefined);
     saved.clear();
-    const r = await host.call<{ events: unknown[] }>("GET", "/usage/export?format=json");
+    const summary = await host.call<UsageSummary>("GET", "/usage");
     if (!live.current) return;
-    if (r.status === 401) {
-      setBusy(undefined);
+    if (summary.status === 401) {
+      finish();
       return unauthorized();
     }
-    const reason = problem(r);
-    if (reason !== undefined || !r.body || !Array.isArray(r.body.events)) {
-      setNotice({ tone: "danger", text: t("readFailed", { reason: reason ?? "" }) });
-      setBusy(undefined);
-      return;
+    const summaryProblem = problem(summary);
+    if (summaryProblem !== undefined) {
+      return finish({ tone: "danger", text: t("readFailed", { reason: summaryProblem }) });
     }
-    if (r.body.events.length === 0) {
-      setNotice({ tone: "muted", text: t("empty") });
-      setBusy(undefined);
-      return;
+    const oldest = summary.body?.oldest ? Date.parse(summary.body.oldest) : Number.NaN;
+    const windows = Number.isNaN(oldest) ? [{}] : exportWindows(oldest, Date.now());
+    const events: unknown[] = [];
+    for (const [i, w] of windows.entries()) {
+      if (windows.length > 1) setProgress(t("reading", { done: i + 1, total: windows.length }));
+      const r = await host.call<{ events: unknown[] }>("GET", exportPath(w));
+      if (!live.current) return;
+      if (r.status === 401) {
+        finish();
+        return unauthorized();
+      }
+      const reason = problem(r);
+      if (reason !== undefined || !r.body || !Array.isArray(r.body.events)) {
+        return finish({ tone: "danger", text: t("readFailed", { reason: reason ?? t("notAHistoryReply") }) });
+      }
+      events.push(...r.body.events);
     }
-    const text = `${r.body.events.map((e) => JSON.stringify(e)).join("\n")}\n`;
+    if (events.length === 0) return finish({ tone: "muted", text: t("empty") });
+    const text = `${events.map((e) => JSON.stringify(e)).join("\n")}\n`;
     const name = historyFileName();
+    setProgress(undefined);
     await saved.save(name, text, "application/x-ndjson");
-    if (!live.current) return;
-    if (!host.saveFile) setNotice({ tone: "ok", text: t("savedTo", { count: r.body.events.length, name }) });
-    setBusy(undefined);
+    finish(host.saveFile ? undefined : { tone: "ok", text: t("savedTo", { count: events.length, name }) });
   };
 
   const importFile = async (file: File) => {
@@ -137,61 +187,55 @@ export function UsageHistory(props: { onImported: () => void }) {
     try {
       text = await file.text();
     } catch (e) {
-      if (live.current) {
-        setNotice({
-          tone: "danger",
-          text: t("readFailed", { reason: e instanceof Error ? e.message : String(e) }),
-        });
-        setBusy(undefined);
-      }
-      return;
+      return finish({
+        tone: "danger",
+        text: t("readFailed", { reason: e instanceof Error ? e.message : String(e) }),
+      });
     }
-    if (!live.current) return;
     const parsed = historyRecords(text);
-    if ("error" in parsed) {
-      setNotice({ tone: "danger", text: t("notHistory") });
-      setBusy(undefined);
-      return;
-    }
+    if ("error" in parsed) return finish({ tone: "danger", text: t("notHistory") });
     const { records } = parsed;
     let imported = 0;
     let duplicates = 0;
     let tooOld = 0;
+    const totals = () => {
+      const parts = [t("added", { count: imported })];
+      if (duplicates > 0) parts.push(t("duplicates", { count: duplicates }));
+      if (tooOld > 0) parts.push(t("tooOld", { count: tooOld }));
+      return parts;
+    };
+    const refresh = () => {
+      if (imported > 0 && live.current) props.onImported();
+    };
     for (let offset = 0; offset < records.length; offset += BATCH_SIZE) {
-      setProgress({ done: offset, total: records.length });
+      if (live.current) setProgress(t("adding", { done: offset, total: records.length }));
       const batch = records.slice(offset, offset + BATCH_SIZE);
       const r = await host.call<ImportReply>("POST", "/usage/import", { events: batch });
-      if (!live.current) return;
       if (r.status === 401) {
-        setProgress(undefined);
-        setBusy(undefined);
-        return unauthorized();
+        finish();
+        refresh();
+        if (live.current) unauthorized();
+        return;
       }
       if (r.status === 409 && (!r.error?.code || r.error.code === "unsupported")) {
-        setProgress(undefined);
-        setBusy(undefined);
-        setNotice({ tone: "danger", text: t("memoryOnly") });
-        return;
+        return finish({ tone: "danger", text: t("memoryOnly") });
       }
       const reason = problem(r);
       if (reason !== undefined || !r.body) {
-        setProgress(undefined);
-        setBusy(undefined);
-        setNotice({ tone: "danger", text: t("stopped", { first: offset + 1, reason: reason ?? "" }) });
-        return;
+        const stopped = t("stopped", {
+          first: offset + 1,
+          last: offset + batch.length,
+          reason: batchReason(reason ?? "", offset),
+        });
+        finish({ tone: "danger", text: offset > 0 ? [stopped, ...totals()].join(" ") : stopped });
+        return refresh();
       }
       imported += r.body.imported;
       duplicates += r.body.duplicates;
       tooOld += r.body.too_old;
     }
-    setProgress(undefined);
-    setBusy(undefined);
-    const parts = [t("added", { count: imported })];
-    if (duplicates > 0) parts.push(t("duplicates", { count: duplicates }));
-    if (tooOld > 0) parts.push(t("tooOld", { count: tooOld }));
-    parts.push(t("countsInUsage"));
-    setNotice({ tone: "ok", text: parts.join(" ") });
-    props.onImported();
+    finish({ tone: "ok", text: [...totals(), t("countsInUsage")].join(" ") });
+    refresh();
   };
 
   return (
@@ -221,7 +265,7 @@ export function UsageHistory(props: { onImported: () => void }) {
       </div>
       {progress && (
         <p class="usage-history-progress" role="status">
-          {t("adding", { done: progress.done, total: progress.total })}
+          {progress}
         </p>
       )}
       {saved.notice}
