@@ -146,7 +146,7 @@ func versionClient(proxy string) (*http.Client, error) {
 		}
 		t.Proxy = http.ProxyURL(u)
 	}
-	return &http.Client{Transport: t, CheckRedirect: client.CheckRedirect}, nil
+	return &http.Client{Transport: sdk.Upstream(t), CheckRedirect: client.CheckRedirect}, nil
 }
 
 func fetchVersion(ctx context.Context, key versionKey) (string, bool) {
