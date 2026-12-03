@@ -382,6 +382,13 @@ func newVersionDispatcher(t *testing.T) *versionDispatcher {
 	t.Setenv(protocol.EnvSocket, socket)
 	oldIn, oldOut := os.Stdin, os.Stdout
 	os.Stdin, os.Stdout = inR, outW
+	restored := false
+	restore := func() {
+		if !restored {
+			os.Stdin, os.Stdout, restored = oldIn, oldOut, true
+		}
+	}
+	defer restore()
 
 	done := make(chan error, 1)
 	go func() {
@@ -398,8 +405,31 @@ func newVersionDispatcher(t *testing.T) *versionDispatcher {
 		})
 	}()
 
-	line, err := bufio.NewReader(outR).ReadString('\n')
-	os.Stdin, os.Stdout = oldIn, oldOut
+	type handshake struct {
+		line string
+		err  error
+	}
+	lines := make(chan handshake, 1)
+	go func() {
+		line, err := bufio.NewReader(outR).ReadString('\n')
+		lines <- handshake{line, err}
+	}()
+	var line string
+	select {
+	case h := <-lines:
+		line, err = h.line, h.err
+	case err = <-done:
+		restore()
+		outW.Close()
+		outR.Close()
+		inW.Close()
+		inR.Close()
+		t.Fatalf("sdk.Serve returned before its handshake: %v", err)
+	case <-time.After(10 * time.Second):
+		restore()
+		t.Fatal("no sdk handshake within 10s")
+	}
+	restore()
 	outR.Close()
 	outW.Close()
 	if err != nil || !strings.Contains(line, socket) {
@@ -617,5 +647,39 @@ func TestAppVersionEvictsLeastRecentlyUsedProxy(t *testing.T) {
 	}
 	if got := d.checkVersion(t, proxyURLFor(2), raw); got != "2.31.0" {
 		t.Errorf("proxy 2 after re-pull gave %q, want 2.31.0", got)
+	}
+}
+
+func TestAppVersionStartsNoPullBeyondTheCapWhileAllPull(t *testing.T) {
+	useUnreachableManifest(t)
+	proxy := newManifestProxy(t, "version: 2.31.0\n")
+	proxy.release = make(chan struct{})
+	parsed, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyURLFor := func(i int) string {
+		return fmt.Sprintf("http://u%d:pw@%s", i, parsed.Host)
+	}
+	d := newVersionDispatcher(t)
+	raw := json.RawMessage(`{"base_url":"` + googleBase + `"}`)
+
+	for i := 1; i <= maxVersionEntries; i++ {
+		d.checkVersion(t, proxyURLFor(i), raw)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for proxy.hits.Load() < maxVersionEntries && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := d.checkVersion(t, proxyURLFor(maxVersionEntries+1), raw); got != fallbackVersion {
+		t.Errorf("a proxy past the cap gave %q, want %s", got, fallbackVersion)
+	}
+	pulled.mu.Lock()
+	count := len(pulled.entries)
+	pulled.mu.Unlock()
+	close(proxy.release)
+	pullDone(t)
+	if count != maxVersionEntries || proxy.hits.Load() != maxVersionEntries {
+		t.Errorf("with every slot pulling: %d entries and %d pulls, want %d of each", count, proxy.hits.Load(), maxVersionEntries)
 	}
 }
