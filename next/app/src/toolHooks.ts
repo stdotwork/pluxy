@@ -36,9 +36,9 @@ export function toolHooks(input: ToolHooksInput): {
   const common = {
     extraTools: remote ? undefined : (input.extraTools ?? []),
     isRemote: remote,
-    localPages: remote ? agents.map((a) => ({ name: a.title, page: `tools/${a.id}` })) : undefined,
+    localPages: remote ? agents.map((a) => ({ name: a.title, page: a.id })) : undefined,
     onRefresh: input.onRefresh,
-    notes: remote ? undefined : toolNotes(agents, view),
+    notes: remote ? undefined : toolNotes(view),
     toolConnectable,
   };
   return {

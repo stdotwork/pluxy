@@ -180,6 +180,12 @@ describe("old addresses", () => {
     expect(movedTo("#/tools/claude-code")).toBeUndefined();
     expect(movedTo("")).toBeUndefined();
   });
+
+  test("connected to a pluxy elsewhere, the old tool addresses stay: they are this computer's tool pages", () => {
+    for (const pageId of Object.values(SETUP_CLIENT_PAGES))
+      expect(movedTo(`#/${pageId}`, true)).toBeUndefined();
+    expect(movedTo("#/clients", true)).toBe("#/tools");
+  });
 });
 
 describe("setupOffersNeeded", () => {

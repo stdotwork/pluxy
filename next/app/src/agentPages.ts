@@ -171,7 +171,7 @@ export function toolAction(
   };
 }
 
-export function toolNotes(_agents: Pick<AgentPage, "id" | "package">[], view: AddonView): ToolNotes {
+export function toolNotes(view: AddonView): ToolNotes {
   return () => {
     const addons = h("a", { href: "#/device" }, t("openAddons"));
     if (view.unread || !view.catalog) return {};
@@ -195,13 +195,13 @@ export function setupOffersNeeded(conn: Pick<Connection, "mode" | "target" | "si
   return Boolean(conn.target) && conn.signed_in && conn.mode !== "remote";
 }
 
-export function movedTo(hash: string): string | undefined {
+export function movedTo(hash: string, remote = false): string | undefined {
   const raw = hash.replace(/^#\/?/, "");
   const q = raw.indexOf("?");
   const path = q === -1 ? raw : raw.slice(0, q);
   const query = q === -1 ? "" : raw.slice(q);
   if (path === "easy-mode") return `#/setup${query}`;
   if (path === "clients") return `#/tools${query}`;
-  if (Object.hasOwn(MOVED_PAGES, path)) return `#/${MOVED_PAGES[path]}${query}`;
+  if (!remote && Object.hasOwn(MOVED_PAGES, path)) return `#/${MOVED_PAGES[path]}${query}`;
   return undefined;
 }
