@@ -249,6 +249,11 @@ func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repai
 		}
 		return nil
 	}
+	b := holdBootstrap(out)
+	return b.end(relayEvents(ctx, resp, b, rep))
+}
+
+func relayEvents(ctx context.Context, resp *http.Response, out eventSender, rep *repairs) error {
 	r := sse.NewReader(resp.Body)
 	dec := openairesponses.NewStreamDecoder()
 	defer func() {
@@ -566,7 +571,11 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 		e.Code, e.Scope, e.Status = llm.CodeInvalidRequest, llm.ScopeRequest, http.StatusBadRequest
 	case capacityRefusal(e.Raw):
 		e.Code, e.Scope, e.Status = llm.CodeRateLimit, llm.ScopeModel, http.StatusTooManyRequests
-	case code == "rate_limit_exceeded" || ce.Type == "rate_limit_error":
+	case insufficientQuota(ce):
+		e.Code, e.Scope, e.Status = llm.CodeQuota, llm.ScopeCredential, http.StatusTooManyRequests
+	case overloaded(ce):
+		e.Code, e.Scope, e.Status = llm.CodeUnavailable, llm.ScopeEndpoint, http.StatusServiceUnavailable
+	case rateLimited(ce):
 		e.Code, e.Scope, e.Status = llm.CodeRateLimit, llm.ScopeModel, http.StatusTooManyRequests
 	case isAccountClosed(e.Status, ce):
 		e.Code, e.Scope, e.Retryable = llm.CodeAccountClosed, llm.ScopeCredential, true
@@ -577,6 +586,41 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 		e.Code, e.Scope, e.Status = llm.CodeInvalidRequest, llm.ScopeRequest, http.StatusBadRequest
 	}
 	return e
+}
+
+func isContent(ev llm.Event) bool {
+	return ev.Type != llm.EventResponseStart && ev.Type != llm.EventNative
+}
+
+func refusedBeforeContent(err error) bool {
+	var e *llm.Error
+	if !errors.As(err, &e) || !refusedToRun(e) {
+		return false
+	}
+	e.Retryable = true
+	return true
+}
+
+func refusedToRun(e *llm.Error) bool {
+	if e.Code == llm.CodeInvalidRequest || len(e.Raw) == 0 {
+		return false
+	}
+	ce := errorObject(e.Raw)
+	code := ce.code()
+	return capacityRefusal(e.Raw) || rateLimited(ce) || overloaded(ce) || insufficientQuota(ce) ||
+		ce.Type == "usage_limit_reached" || code == "usage_limit_reached" || code == creditBalanceExhausted
+}
+
+func rateLimited(ce codexError) bool {
+	return ce.code() == "rate_limit_exceeded" || ce.Type == "rate_limit_error"
+}
+
+func overloaded(ce codexError) bool {
+	return ce.code() == "server_is_overloaded" || ce.code() == "slow_down"
+}
+
+func insufficientQuota(ce codexError) bool {
+	return ce.code() == "insufficient_quota" || ce.Type == "insufficient_quota"
 }
 
 // The error object may be in "error", at the top of the body, or in
