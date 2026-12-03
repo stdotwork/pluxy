@@ -1959,6 +1959,19 @@ describe("intent from address query", () => {
     expect(invalidPage.text()).toContain("auto-compact window");
   });
 
+  test("do=connect is dropped when the first read fails: a later read writes nothing", async () => {
+    withHash("#/tools/claude-code?do=connect");
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke);
+    ch.reads[0]?.fail("the file is locked");
+    await settle();
+    await page.click("Try again");
+    ch.pending()?.answer(claudeCode("not-configured"));
+    await settle();
+    expect(applies(ch)).toHaveLength(0);
+    expect(page.canPress("Connect Claude Code")).toBe(true);
+  });
+
   test("do=disconnect calls clear once when applied and shows the Disconnected note", async () => {
     const replaced = withHash("#/tools/claude-code?do=disconnect");
     const ch = channel();
@@ -1970,13 +1983,16 @@ describe("intent from address query", () => {
     expect(page.text()).toContain("Disconnected. Claude Code is back as it was.");
   });
 
-  test("do=disconnect does nothing when preview.applied is false", async () => {
+  test("do=disconnect writes nothing when pluxy did not make the settings, and says so", async () => {
     withHash("#/tools/claude-code?do=disconnect");
     const ch = channel();
-    await mount(() => <ClaudeCodePage />, ch.invoke);
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke);
     ch.reads[0]?.answer(claudeCode("configured", {}, false));
     await settle();
     expect(ch.writes).toEqual([]);
+    expect(page.text()).toContain(
+      "pluxy did not make these settings, so Disconnect has nothing to put back.",
+    );
   });
 });
 
