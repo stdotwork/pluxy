@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,7 +16,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/usage"
@@ -209,6 +209,8 @@ var strategies = map[string]string{
 
 var ErrYAMLConflict = errors.New("unsupported in config.yaml")
 
+var extensionID = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
+
 type SettingsPatch struct {
 	Routing               *RoutingPatch              `json:"routing"`
 	Observability         *ObservabilityPatch        `json:"observability"`
@@ -322,7 +324,7 @@ func (d *Doc) applyModels(m *ModelsPatch) error {
 		return nil
 	}
 	if d.YAML {
-		return fmt.Errorf("%w: a config.yaml has no key for models.catalogue_refresh; only pluxy's own config.json can hold it", ErrYAMLConflict)
+		return fmt.Errorf("%w: a config.yaml has no key for models.catalogue_refresh; only pluxy's JSON config can hold it", ErrYAMLConflict)
 	}
 	return d.Set(Bool(*m.CatalogueRefresh), "models", "catalogue_refresh")
 }
@@ -372,10 +374,10 @@ func (d *Doc) applyModelNames(m map[string]json.RawMessage) error {
 		return nil
 	}
 	if d.YAML {
-		return fmt.Errorf("%w: a config.yaml keeps model aliases and excluded models under oauth.model-alias and oauth.excluded-models, keyed by CLIProxyAPI's channel names; edit them there with PUT /config", ErrYAMLConflict)
+		return fmt.Errorf("%w: a config.yaml keeps model aliases and excluded models under oauth.model-alias and oauth.excluded-models, keyed by CLIProxyAPI's channel names; edit them in config.yaml", ErrYAMLConflict)
 	}
 	for _, id := range slices.Sorted(maps.Keys(m)) {
-		if !host.ValidID(id) {
+		if !extensionID.MatchString(id) {
 			return fmt.Errorf("%w: model_names[%q]: %q is not a package ID of the form publisher/name", ErrInvalid, id, id)
 		}
 		raw := bytes.TrimSpace(m[id])
@@ -567,7 +569,7 @@ func (d *Doc) applyObservability(o *ObservabilityPatch) error {
 		}
 		if n := u.KeepDays; n != nil {
 			if d.YAML {
-				return fmt.Errorf("%w: a config.yaml has no key for observability.usage.keep_days; only pluxy's own config.json can hold it", ErrYAMLConflict)
+				return fmt.Errorf("%w: a config.yaml has no key for observability.usage.keep_days; only pluxy's JSON config can hold it", ErrYAMLConflict)
 			}
 			if *n < 0 || *n > usage.MaxKeepDays {
 				return fmt.Errorf("%w: observability.usage.keep_days must be between 0 (keep everything) and %d", ErrInvalid, usage.MaxKeepDays)

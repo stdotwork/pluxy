@@ -26,7 +26,9 @@ management key. A first start writes nothing, and says so, when pluxy's home has
 desktop app keeps a pluxy of its own. A config with no management key is refused at start, with a
 message that says how to add one.
 
-**Where a call comes from.** A call counts as from this machine when both hold:
+### Where a call comes from
+
+A call counts as from this machine when both hold:
 
 - It arrives from a loopback address (`127.0.0.1`, `::1`), or from the very address it arrived at (a
   program on this machine calling core at a network address core listens on; a source that this
@@ -283,7 +285,7 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `packages.auto_update` | `packages.auto_update` | `true` or `false`: whether core installs verified package updates after the daily check |
 | `token_count_estimate` | `token_count_estimate` | `true` or `false` |
 | `proxy-url` | `proxy_url` | The outbound proxy of every account without its own, shown with `redacted` in place of a user name and password; `""` removes it. Sending the value back as shown keeps the password |
-| `trusted-proxies` | `trusted_proxies` | IP addresses and CIDR ranges of proxies in front of core. A listed proxy's `X-Forwarded-For` decides where a call comes from, so a proxy that forwards `127.0.0.1` makes its calls count as from this computer (see [Where a call comes from](#where-a-call-comes-from)): list only proxies you run. `GET` always shows a list (`[]` when none); `[]` removes the key |
+| `trusted-proxies` | `trusted_proxies` | IP addresses and CIDR ranges of proxies in front of core. A listed proxy's `X-Forwarded-For` (or `X-Real-IP`) decides where a call comes from, so a proxy that forwards `127.0.0.1` makes its calls count as from this computer (see [Where a call comes from](#where-a-call-comes-from)): list only proxies you run. `GET` always shows a list (`[]` when none); `[]` removes the key |
 | `model_names` | `extensions.<id>.model_alias` and `extensions.<id>.excluded_models` | Object keyed by extension ID (`publisher/name`), each `{"model_alias": [...], "excluded_models": [...]}` (`model_alias` entries take `name` and `alias`, with optional `fork` and `display_name`). `GET` lists only extensions with either list set. On `PATCH`, a list present replaces it, `[]` removes it, and `null` for an ID removes both |
 | `payload` | `payload` | The payload rules, all five lists at once; absent when there are none. `null` or `{}` removes them |
 | `management_allow_remote` | `management_allow_remote` (`management.allow-remote` in a `config.yaml`) | `true` or `false`: whether the management API also answers computers other than the one core runs on. A change applies at once |
