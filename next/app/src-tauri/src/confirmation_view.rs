@@ -1,9 +1,10 @@
 use super::*;
-use std::collections::BTreeSet;
 
 #[cfg(any(target_os = "linux", test))]
 const MIDDLE_SCROLL_AFTER: usize = 600;
 const PATH_IN_WORDS: usize = 160;
+const OPERATION_INPUT: &str = ". Input: ";
+const EMPTY_TEXT: &str = "(empty text)";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tone {
@@ -211,8 +212,8 @@ pub(super) fn remembered(exact: &ExactAction) -> String {
     text
 }
 
-fn of(exact: &ExactAction, words: Option<&Words>) -> View {
-    let fallback = Words {
+fn fallback(exact: &ExactAction) -> Words {
+    Words {
         title: text::GO_AHEAD_TITLE.into(),
         summary: exact.what.clone(),
         effects: if exact.native_tool {
@@ -221,7 +222,17 @@ fn of(exact: &ExactAction, words: Option<&Words>) -> View {
             Vec::new()
         },
         ..Words::default()
-    };
+    }
+}
+
+#[cfg(test)]
+pub(super) fn rows_of(exact: &ExactAction, words: Option<&Words>) -> Rows {
+    let fallback = fallback(exact);
+    details(exact, words.unwrap_or(&fallback), words.is_none())
+}
+
+fn of(exact: &ExactAction, words: Option<&Words>) -> View {
+    let fallback = fallback(exact);
     let what_is_summary = words.is_none();
     let words = words.unwrap_or(&fallback);
     let mut effects = Vec::new();
@@ -248,7 +259,7 @@ fn of(exact: &ExactAction, words: Option<&Words>) -> View {
             text: line(&c.text),
         }),
         effects,
-        details: details(exact, words, what_is_summary),
+        details: details(exact, words, what_is_summary).rows,
     }
 }
 
@@ -285,9 +296,9 @@ fn opens_line(l: &ExactLaunch, o: &ExactOpen) -> String {
 }
 
 #[derive(Default)]
-struct Rows {
-    rows: Vec<(&'static str, String)>,
-    shown: BTreeSet<String>,
+pub(super) struct Rows {
+    pub(super) rows: Vec<(&'static str, String)>,
+    pub(super) claims: Vec<(String, Option<usize>)>,
 }
 
 impl Rows {
@@ -295,8 +306,18 @@ impl Rows {
         if value.is_empty() {
             return;
         }
+        let row = self.rows.len();
         self.rows.push((label, value));
-        self.shown.extend(paths.iter().cloned());
+        self.claims
+            .extend(paths.iter().map(|p| (p.clone(), Some(row))));
+    }
+
+    fn shown_in_words(&mut self, path: &str) {
+        self.claims.push((path.into(), None));
+    }
+
+    fn claimed(&self, path: &str) -> bool {
+        self.claims.iter().any(|(p, _)| p == path)
     }
 }
 
@@ -304,11 +325,7 @@ fn at(path: &str) -> Vec<String> {
     vec![path.to_string()]
 }
 
-fn details(
-    exact: &ExactAction,
-    words: &Words,
-    what_is_summary: bool,
-) -> Vec<(&'static str, String)> {
+fn details(exact: &ExactAction, words: &Words, what_is_summary: bool) -> Rows {
     let mut d = Rows::default();
     let executor = &exact.executor;
     match words.add_on.as_deref() {
@@ -375,7 +392,18 @@ fn details(
         );
         d.push(
             text::ROW_ARGUMENTS,
-            lines(&l.argv),
+            lines(
+                &l.argv
+                    .iter()
+                    .map(|a| {
+                        if a.is_empty() {
+                            EMPTY_TEXT.into()
+                        } else {
+                            a.clone()
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+            ),
             &(0..l.argv.len())
                 .map(|i| format!("launch.argv[{i}]"))
                 .collect::<Vec<_>>(),
@@ -467,19 +495,55 @@ fn details(
     );
     d.push(text::ROW_INPUT, lines(&words.input), &[]);
     if exact.environment.is_some() {
-        d.shown.insert("environment".into());
+        d.shown_in_words("environment");
     }
     if what_is_summary || words.request.is_some() {
-        d.shown.insert("what".into());
+        d.shown_in_words("what");
     }
     let rest: Vec<String> = leaves(&serde_json::to_value(exact).unwrap_or_default())
         .into_iter()
-        .filter(|(p, _)| !d.shown.contains(p))
+        .filter(|(p, _)| !d.claimed(p))
         .map(|(p, v)| line(&format!("{p}: {v}")))
         .collect();
     let rest = rest.join("\n");
     d.push(text::ROW_EXACT, rest, &[]);
-    d.rows
+    d
+}
+
+pub(crate) fn operation_what(
+    request: &str,
+    input: &str,
+    secrets: &[String],
+    lifetime: Option<&str>,
+) -> String {
+    let mut what = format!("{request}{OPERATION_INPUT}{input}");
+    if !secrets.is_empty() {
+        what.push_str(&format!(" Secrets: {}.", secrets.join("; ")));
+    }
+    if let Some(l) = lifetime {
+        what.push_str(&format!(" Lifetime: {l}"));
+    }
+    what
+}
+
+#[cfg(test)]
+pub(super) fn operation_shown(words: &Words, what: &str, shown: &str) -> bool {
+    let request = words.request.as_deref().unwrap_or_default();
+    let head = format!("{request}{OPERATION_INPUT}");
+    let tail = operation_what("", "", &words.secrets, words.lifetime.as_deref());
+    let tail = &tail[OPERATION_INPUT.len()..];
+    let Some(input) = what
+        .strip_prefix(&head)
+        .and_then(|rest| rest.strip_suffix(tail))
+    else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(input).is_ok_and(|v| input_lines(&v) == words.input)
+        && std::iter::once(request)
+            .chain(words.input.iter().map(String::as_str))
+            .chain(words.secrets.iter().map(String::as_str))
+            .chain(words.lifetime.as_deref())
+            .all(|s| shown.contains(&line(s)))
 }
 
 pub(crate) fn input_lines(input: &serde_json::Value) -> Vec<String> {
@@ -530,7 +594,7 @@ fn flatten(v: &serde_json::Value, at: String, out: &mut Vec<(String, String)>) {
         Value::Null => out.push((at, "none".into())),
         Value::Bool(b) => out.push((at, b.to_string())),
         Value::Number(n) => out.push((at, n.to_string())),
-        Value::String(s) if s.is_empty() => out.push((at, "(empty text)".into())),
+        Value::String(s) if s.is_empty() => out.push((at, EMPTY_TEXT.into())),
         Value::String(s) => out.push((at, s.clone())),
     }
 }

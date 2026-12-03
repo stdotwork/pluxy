@@ -2138,6 +2138,54 @@ fn every_approved_fact_shows_in_the_details() {
 }
 
 #[test]
+fn a_fact_counts_as_shown_only_where_its_own_row_shows_it() {
+    let (dir, mut c, mut a) = fixture();
+    a.launch.as_mut().unwrap().argv = vec![TOOL.into(), String::new()];
+    let p = c.prepare(a.clone(), Origin::NativeUi).unwrap();
+    assert_eq!(p.unshown_facts(), Vec::<String>::new());
+    assert!(p
+        .view()
+        .details
+        .iter()
+        .any(|(label, v)| *label == text::ROW_ARGUMENTS && v.lines().any(|l| l == "(empty text)")));
+
+    let request = "fixture/tool apply: Point it at pluxy (write)";
+    let input = serde_json::json!({"wipe": []});
+    let secret =
+        "token (s-9) to fixture/tool's api_key, which receives the secret itself".to_string();
+    let operation = Action {
+        what: operation_what(
+            request,
+            &input.to_string(),
+            std::slice::from_ref(&secret),
+            None,
+        ),
+        files: vec![],
+        launch: None,
+        ..a
+    };
+    let words = Words {
+        request: Some(request.into()),
+        input: input_lines(&input),
+        ..Words::default()
+    };
+    let mut p = c.prepare(operation.clone(), Origin::Page).unwrap();
+    p.set_words(words.clone());
+    assert!(
+        p.unshown_facts().iter().any(|f| f.starts_with("what: ")),
+        "{:?}",
+        p.unshown_facts()
+    );
+    let mut p = c.prepare(operation, Origin::Page).unwrap();
+    p.set_words(Words {
+        secrets: vec![secret],
+        ..words
+    });
+    assert_eq!(p.unshown_facts(), Vec::<String>::new());
+    remove(&dir);
+}
+
+#[test]
 fn a_bundled_add_on_reads_as_coming_with_this_copy() {
     let (dir, mut c, mut a) = fixture();
     a.executor.signer = text::BUNDLED_SIGNER.into();
