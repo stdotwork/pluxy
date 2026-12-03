@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/commands"
+	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -223,6 +224,7 @@ func (s *CommandStream) read() (CommandEvent, bool) {
 			return s.end(s.protocolError("sent an error frame without an error")), true
 		}
 		ev := s.redact.Event(llm.Event{Type: llm.EventError, Error: f.Error})
+		ev.Error = scrub.Error(ev.Error)
 		ev.Error.Code, ev.Error.Message = clipText(ev.Error.Code, maxCommandErrorCode), clipText(ev.Error.Message, maxCommandErrorMessage)
 		return s.end(CommandEvent{Type: llm.EventError, Error: ev.Error}), true
 	}

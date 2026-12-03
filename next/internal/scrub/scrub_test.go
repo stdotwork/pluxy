@@ -2,6 +2,7 @@ package scrub
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -39,6 +40,8 @@ func TestTextKeepsWords(t *testing.T) {
 		"password is required",
 		`{"error":{"code":"invalid_api_key","type":"invalid_request_error"}}`,
 		"token: expired",
+		"Incorrect API key provided: password",
+		"100% of 1000000 tokens used; 50%off",
 	} {
 		if got := Text(s); got != s {
 			t.Errorf("Text(%q) = %q, want it unchanged", s, got)
@@ -80,7 +83,13 @@ func TestTextRemovesSecrets(t *testing.T) {
 		{"private_key=PRIVATEKEYSECRET", "private_key=[redacted]", "PRIVATEKEYSECRET"},
 		{"AWS_SECRET_ACCESS_KEY=SUPERSECRET", "AWS_SECRET_ACCESS_KEY=[redacted]", "SUPERSECRET"},
 		{"OPENAI_KEY=SUPERSECRET and more", "OPENAI_KEY=[redacted] and more", "SUPERSECRET"},
-		{"Incorrect API key provided: SUPERSECRET", "Incorrect API key provided: [redacted]", "SUPERSECRET"},
+		{"Incorrect API key provided: SUPERSECRET1", "Incorrect API key provided: [redacted]", "SUPERSECRET"},
+		{"password: [hunter2]", "password: [redacted]", "hunter2"},
+		{`{"password":"[hunter2]"}`, `{"password":"[redacted]"}`, "hunter2"},
+		{"api_key=[Ab3Cd5Ef7Gh9Ij]", "api_key=[redacted]", "Ab3Cd5"},
+		{"https://x.test/cb#access_token=Ab3Cd5Ef7Gh9Ij1K&token_type=Bearer", "https://x.test/cb#access_token=[redacted]&token_type=Bearer", "Ab3Cd5"},
+		{"session_id=Ab3Cd5Ef7Gh9Ij1K and session-id=Zx8Cd5Ef7Gh9Ij1K", "session_id=[redacted] and session-id=[redacted]", "Cd5Ef7"},
+		{"token: 12345678", "token: [redacted]", "12345678"},
 		{"password = correct horse battery staple", "password = [redacted]", "horse"},
 		{`oops: password="abc\"SUPERSECRET"`, `oops: password="[redacted]"`, "SUPERSECRET"},
 		{`{"error":"bad","client_secret":"Zx9-short"}`, `{"error":"bad","client_secret":"[redacted]"}`, "Zx9"},
@@ -169,5 +178,35 @@ func TestTextKeepsAUserNameWithoutPassword(t *testing.T) {
 		if got := Text(s); got != s {
 			t.Errorf("Text(%q) = %q, want it unchanged", s, got)
 		}
+	}
+}
+
+func TestTextFindsEscapedKeys(t *testing.T) {
+	key := "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"
+	var pct, uni strings.Builder
+	for i := 0; i < len(key); i++ {
+		fmt.Fprintf(&pct, "%%%02X", key[i])
+		fmt.Fprintf(&uni, "\\u%04x", key[i])
+	}
+	for _, in := range []string{"bad " + pct.String(), "bad " + uni.String()} {
+		got := Text(in)
+		if got != "bad [redacted]" {
+			t.Errorf("Text(%q) = %q, want the decoded key removed", in, got)
+		}
+		if Text(got) != got {
+			t.Errorf("Text is not stable on %q", got)
+		}
+	}
+	raw := json.RawMessage(`{"message":"bad ` + pct.String() + `","code":"invalid_api_key"}`)
+	if got := string(JSON(raw)); strings.Contains(got, "%73%6B") || !strings.Contains(got, `"code":"invalid_api_key"`) {
+		t.Errorf("JSON(%s) = %s", raw, got)
+	}
+}
+
+func TestErrorBoundsWhatItScans(t *testing.T) {
+	big := strings.Repeat("word ", 3*maxText/5) + "Bearer Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp9Oo8"
+	got := Error(&llm.Error{Message: big, Raw: json.RawMessage(`"` + big + `"`)})
+	if len(got.Message) > maxText || strings.Contains(got.Message, "Zz9Yy8") || got.Raw != nil {
+		t.Fatalf("Error kept %d bytes of message and %d of raw", len(got.Message), len(got.Raw))
 	}
 }

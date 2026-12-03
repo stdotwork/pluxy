@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -22,21 +24,56 @@ var (
 		`|\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_*]{8,}`)
 	opaque     = regexp.MustCompile(`[A-Za-z0-9+/=_-]{32,}`)
 	userinfo   = regexp.MustCompile(`(//)[^\s/?#@:"'<>]*:[^\s/?#@"'<>]+@`)
-	queryValue = regexp.MustCompile(`(?i)([?&](?:[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|sig|signature|credential|code))=)[^&\s#"'<>]+`)
+	queryValue = regexp.MustCompile(`(?i)([?&#;](?:[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|sig|signature|credential|code))=)[^&\s#"'<>]+`)
 	cookieLine = regexp.MustCompile(`(?i)(\b(?:set-)?cookie\s*:\s*)[^\r\n]+`)
 	scheme     = regexp.MustCompile(`(?i)(\b(?:bearer|basic|token|apikey)\s+)([^\s"',;)\]}]+)`)
 	authLine   = regexp.MustCompile(`(?i)(\b(?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?:(bearer|basic|token|apikey)\s+([^\s"']+)|([^\r\n]+))`)
-	passLine   = regexp.MustCompile(`(?i)((?:^|[\s{,(;&?\[])["']?(?:[A-Za-z0-9]+[_.-])*(?:password|passwd|pwd|passphrase|secret)["']?\s*[:=]\s*)([^"'\s\[][^\r\n,;"'}]*)`)
-	labelled   = regexp.MustCompile(`(?i)((?:^|[\s{,(;&?\[])["']?((?:[A-Za-z0-9]+[_.-]|api|access|refresh|client|private|secret|session|auth|id)*(?:key|token|secret|password|passwd|pwd|credentials?|auth|signature|sig|session(?:id)?))["']?(\s+provided)?\s*([:=])\s*)` +
-		`("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:(?:bearer|basic|token|apikey)\s+)?[^\s"',;)\]}=][^\s"',;)\]}]*)`)
+	passLine   = regexp.MustCompile(`(?i)((?:^|[\s{,(;&?\[])["']?(?:[A-Za-z0-9]+[_.-])*(?:password|passwd|pwd|passphrase|secret)["']?\s*[:=]\s*)([^"'\s][^\r\n,;"'}]*)`)
+	labelled   = regexp.MustCompile(`(?i)((?:^|[\s{,(;&?\[])["']?((?:[A-Za-z0-9]+[_.-]|api|access|refresh|client|private|secret|session|auth|id)*(?:key|token|secret|password|passwd|pwd|credentials?|auth|signature|sig|session(?:[_.-]?id)?))["']?(\s+provided)?\s*([:=])\s*)` +
+		`("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\[[^\]\s]*\]|(?:(?:bearer|basic|token|apikey)\s+)?[^\s"',;)\]}=][^\s"',;)\]}]*)`)
 )
 
 var alwaysSecret = []string{"password", "passwd", "pwd", "secret", "authorization", "cookie"}
+
+const maxText = 64 << 10
+
+var escape = regexp.MustCompile(`%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}`)
 
 func Text(s string) string {
 	if s == "" {
 		return s
 	}
+	s = once(s)
+	if !strings.ContainsAny(s, `%\`) {
+		return s
+	}
+	decoded := s
+	for range 3 {
+		next := escape.ReplaceAllStringFunc(decoded, unescape)
+		if next == decoded {
+			break
+		}
+		decoded = next
+	}
+	if decoded == s {
+		return s
+	}
+	if t := once(decoded); t != decoded {
+		return t
+	}
+	return s
+}
+
+func unescape(e string) string {
+	if e[0] == '%' {
+		b, _ := strconv.ParseUint(e[1:], 16, 8)
+		return string([]byte{byte(b)})
+	}
+	r, _ := strconv.ParseUint(e[2:], 16, 32)
+	return string(rune(r))
+}
+
+func once(s string) string {
 	s = userinfo.ReplaceAllString(s, "${1}"+Redacted+"@")
 	s = queryValue.ReplaceAllString(s, "${1}"+Redacted)
 	s = cookieLine.ReplaceAllString(s, "${1}"+Redacted)
@@ -53,7 +90,10 @@ func Error(e *llm.Error) *llm.Error {
 		return nil
 	}
 	c := *e
-	c.Message, c.ProviderCode = Text(c.Message), Text(c.ProviderCode)
+	c.Message, c.ProviderCode = Text(capped(c.Message)), Text(capped(c.ProviderCode))
+	if len(c.Raw) > maxText {
+		c.Raw = nil
+	}
 	c.Raw = JSON(c.Raw)
 	return &c
 }
@@ -105,8 +145,23 @@ func walk(v any, changed *bool) any {
 	return v
 }
 
+func capped(s string) string {
+	if len(s) <= maxText {
+		return s
+	}
+	n := maxText
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+func marker(v string) bool {
+	return strings.HasPrefix(v, Redacted[:len(Redacted)-1])
+}
+
 func secretField(name, value string) bool {
-	if value == "" || value[0] == '[' || !protocol.SecretFieldName(name) {
+	if value == "" || value == Redacted || !protocol.SecretFieldName(name) {
 		return false
 	}
 	return always(strings.ToLower(name)) || looksSecret(value)
@@ -146,17 +201,16 @@ func labelledValue(m string) string {
 	if i := strings.IndexAny(value, " \t"); i > 0 && isScheme(value[:i]) {
 		head += quote + value[:i+1]
 		value = strings.TrimLeft(value[i:], " \t")
-		if value == "" || value[0] == '[' {
+		if value == "" || marker(value) {
 			return m
 		}
 		return head + Redacted + quote
 	}
 	value, tail := trimTail(value)
-	if value == "" || value[0] == '[' {
+	if value == "" || marker(value) {
 		return m
 	}
-	assigned := op == "=" || provided != ""
-	if !always(name) && !looksSecret(value) && !(assigned && len(value) >= 8) {
+	if !always(name) && !looksSecret(value) && !(op == "=" && provided == "" && len(value) >= 8) {
 		return m
 	}
 	return head + quote + Redacted + tail + quote
@@ -166,12 +220,12 @@ func authValue(m string) string {
 	sub := authLine.FindStringSubmatch(m)
 	head, scheme, token, rest := sub[1], sub[2], sub[3], sub[4]
 	if scheme != "" {
-		if strings.HasPrefix(token, "[") {
+		if marker(token) {
 			return m
 		}
 		return head + scheme + " " + Redacted
 	}
-	if strings.HasPrefix(rest, "[") {
+	if marker(rest) {
 		return m
 	}
 	after := ""
@@ -218,7 +272,7 @@ func trimTail(v string) (string, string) {
 }
 
 func looksSecret(v string) bool {
-	if v == "" || v[0] == '[' {
+	if v == "" || marker(v) {
 		return false
 	}
 	if strings.Count(v, "*") >= 2 && len(v) >= 4 {
@@ -227,8 +281,9 @@ func looksSecret(v string) bool {
 	if len(v) < 8 {
 		return false
 	}
-	letters, other, breaks := false, false, false
+	letters, digits, other, breaks := false, true, false, false
 	for _, r := range v {
+		digits = digits && r >= '0' && r <= '9'
 		switch {
 		case unicode.IsLetter(r):
 			letters = true
@@ -238,5 +293,5 @@ func looksSecret(v string) bool {
 			other = true
 		}
 	}
-	return letters && other || len(v) >= 24 && !breaks
+	return digits || letters && other || len(v) >= 24 && !breaks
 }
