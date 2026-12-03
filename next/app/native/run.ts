@@ -1515,8 +1515,8 @@ async function runApp(
       const failure = (steps.get("failed") as { error?: string } | undefined)?.error ?? "no report";
       check(d?.passed === true, `the device catalog check did not complete: ${failure}`);
       check(
-        d?.normal_build?.includes("not configured"),
-        `the normal build did not refuse the curated native tool: ${JSON.stringify(d?.normal_build)}`,
+        d?.normal_build === "unverified",
+        `the normal build did not install the curated native tool as unverified: ${JSON.stringify(d?.normal_build)}`,
       );
       const dg = d?.digests ?? {};
       const served = (label: string | undefined, digest: string | undefined, status: number) =>

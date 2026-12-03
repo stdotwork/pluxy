@@ -10,7 +10,7 @@ use std::{fs, io::Cursor, path::PathBuf};
 
 const PROFILE: bool = cfg!(all(
     feature = "artifact-test-trust",
-    any(feature = "local-build", feature = "native-test")
+    feature = "native-test"
 ));
 
 fn isolated(test: &str) -> bool {
@@ -143,13 +143,10 @@ impl Drop for Fixture {
     }
 }
 
-#[cfg(all(
-    feature = "artifact-test-trust",
-    not(any(feature = "local-build", feature = "native-test"))
-))]
+#[cfg(all(feature = "artifact-test-trust", not(feature = "native-test")))]
 #[test]
-fn a_test_trust_build_neither_local_nor_native_test_refuses_the_profile() {
-    if isolated("a_test_trust_build_neither_local_nor_native_test_refuses_the_profile") {
+fn a_test_trust_build_other_than_native_test_refuses_the_profile() {
+    if isolated("a_test_trust_build_other_than_native_test_refuses_the_profile") {
         return;
     }
     let f = Fixture::new();
@@ -467,10 +464,7 @@ fn artifact_trust_signed_package_and_denial_controls() {
     }
 }
 
-#[cfg(all(
-    feature = "artifact-test-trust",
-    any(feature = "local-build", feature = "native-test")
-))]
+#[cfg(all(feature = "artifact-test-trust", feature = "native-test"))]
 #[test]
 fn artifact_trust_marker_mismatch_and_weak_key_refuse() {
     if isolated("artifact_trust_marker_mismatch_and_weak_key_refuse") {
@@ -608,10 +602,7 @@ fn strict_signature_rejects_small_order_forgery() {
     .unwrap();
 }
 
-#[cfg(all(
-    feature = "artifact-test-trust",
-    any(feature = "local-build", feature = "native-test")
-))]
+#[cfg(all(feature = "artifact-test-trust", feature = "native-test"))]
 #[test]
 fn real_trust_store_lookup_controls() {
     use artifact::PublisherKeys;
@@ -749,51 +740,30 @@ fn updater_gate_passes_only_the_test_package() {
     assert!(error.contains("updater trust not configured"), "{error}");
 }
 
-#[cfg(all(
-    feature = "artifact-test-trust",
-    any(feature = "local-build", feature = "native-test"),
-    target_os = "linux"
-))]
+#[cfg(target_os = "linux")]
 #[test]
-fn local_build_start_trusts_its_add_ons_and_refuses_a_flipped_byte() {
-    use std::os::unix::fs::PermissionsExt;
-    if isolated("local_build_start_trusts_its_add_ons_and_refuses_a_flipped_byte") {
-        return;
-    }
-    let base = PathBuf::from(std::env::var_os("HOME").unwrap());
-    fs::create_dir(&base).unwrap();
+fn a_local_builds_add_ons_come_with_pluxy_and_a_flipped_byte_is_refused() {
+    use pluxy_app::device::{self, Bundled, Trust, BUNDLED};
+    use sha2::{Digest, Sha256};
+    let mut random = [0; 12];
+    getrandom::fill(&mut random).unwrap();
+    let base = std::env::temp_dir().join(format!("pluxy-bundled-{}", artifact::hex(&random)));
     let build = base.join("build");
     let tools = build.join("lib").join("pluxy Local").join("app-tools");
-    fs::create_dir_all(build.join("bin")).unwrap();
     fs::create_dir_all(&tools).unwrap();
-    let executable = |p: &std::path::Path| {
-        fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
-    };
-    let app = build.join("bin").join("pluxy-app-local");
-    fs::write(
-        &app,
-        "#!/bin/sh\nprintf '%s\\n%s\\n' \"$HOME\" \"$PLUXY_TEST_TRUST_NONCE\" >\"$0.ran\"\n",
-    )
-    .unwrap();
-    executable(&app);
-    let real = std::env::var_os("PLUXY_LOCAL_BUILD").map(PathBuf::from);
-    let start = match &real {
-        Some(r) => r.join("start"),
-        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../local-start.sh"),
-    };
-    fs::copy(start, build.join("start")).unwrap();
-    executable(&build.join("start"));
-    match &real {
+    match std::env::var_os("PLUXY_LOCAL_BUILD").map(PathBuf::from) {
         Some(r) => {
             for e in fs::read_dir(r.join("lib").join("pluxy Local").join("app-tools")).unwrap() {
                 let e = e.unwrap();
                 fs::copy(e.path(), tools.join(e.file_name())).unwrap();
             }
         }
-        None => signed_like_package_ts(&base, &tools),
+        None => listed_like_package_ts(&base, &tools),
     }
-    let index: serde_json::Value =
-        serde_json::from_slice(&fs::read(tools.join("index.json")).unwrap()).unwrap();
+    let place = Bundled::place(&build.join("bin").join("pluxy-app-local"), "pluxy Local").unwrap();
+    assert_eq!(place, tools.join("index.json"));
+    let raw = fs::read(&place).unwrap();
+    let index: serde_json::Value = serde_json::from_slice(&raw).unwrap();
     let ids: Vec<String> = index["packages"]
         .as_object()
         .unwrap()
@@ -801,42 +771,22 @@ fn local_build_start_trusts_its_add_ons_and_refuses_a_flipped_byte() {
         .cloned()
         .collect();
     assert!(!ids.is_empty());
-
-    let out = std::process::Command::new(build.join("start"))
-        .env("HOME", &base)
-        .env_remove("XDG_CONFIG_HOME")
-        .env_remove("XDG_DATA_HOME")
-        .env_remove("PLUXY_TEST_TRUST_NONCE")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "start failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let ran = fs::read_to_string(build.join("bin").join("pluxy-app-local.ran")).unwrap();
-    let (home, nonce) = ran.trim_end().split_once('\n').unwrap();
-    assert_eq!(
-        PathBuf::from(home),
-        build.join("home").canonicalize().unwrap()
-    );
-    std::env::set_var("HOME", home);
-    std::env::set_var("PLUXY_TEST_TRUST_NONCE", nonce);
-    let store = TrustStore::load(std::path::Path::new(home)).unwrap();
-    store.require_native().unwrap();
-    let identifier = "dev.pluxy.desktop.local";
-    let dirs = || pluxy_app::device::Dirs {
-        root: PathBuf::from(home)
-            .join(".local/share")
-            .join(identifier)
-            .join("device-packages"),
-        registries: PathBuf::from(home)
-            .join(".config")
-            .join(identifier)
-            .join("device-registries.json"),
+    let dirs = |stamp: &str| device::Dirs {
+        root: base.join("data").join("device-packages"),
+        registries: base.join("config").join("device-registries.json"),
+        bundled: Some(Bundled::new(place.clone(), stamp)),
     };
+    let stamped = dirs(&artifact::hex(&Sha256::digest(&raw)));
+    let none = TrustStore::current();
+    let offered = device::offers(&stamped, &none).unwrap();
+    assert_eq!(offered.len(), 1);
+    assert_eq!(offered[0].name, BUNDLED);
+    for o in &offered[0].packages {
+        assert_eq!((o.trust, &o.refused), (Trust::Bundled, &None), "{}", o.id);
+    }
+    assert!(device::offers(&dirs(""), &none).unwrap().is_empty());
     for id in &ids {
-        pluxy_app::device::stage_from_registry(&dirs(), &store, "local-build", id, None)
+        device::stage_from_registry(&stamped, &none, BUNDLED, id, None)
             .unwrap_or_else(|e| panic!("{id} from this build was refused: {e}"));
     }
     for id in &ids {
@@ -847,20 +797,16 @@ fn local_build_start_trusts_its_add_ons_and_refuses_a_flipped_byte() {
         let at = bytes.len() / 2;
         bytes[at] ^= 1;
         fs::write(&path, &bytes).unwrap();
-        let refused =
-            pluxy_app::device::stage_from_registry(&dirs(), &store, "local-build", id, None)
-                .err()
-                .unwrap_or_else(|| panic!("{id} was installed with one byte of {url} flipped"));
+        let refused = device::stage_from_registry(&stamped, &none, BUNDLED, id, None)
+            .err()
+            .unwrap_or_else(|| panic!("{id} was installed with one byte of {url} flipped"));
         assert!(refused.contains("SHA-256"), "{id}: {refused}");
     }
+    let _ = fs::remove_dir_all(&base);
 }
 
-#[cfg(all(
-    feature = "artifact-test-trust",
-    any(feature = "local-build", feature = "native-test"),
-    target_os = "linux"
-))]
-fn signed_like_package_ts(base: &std::path::Path, tools: &std::path::Path) {
+#[cfg(target_os = "linux")]
+fn listed_like_package_ts(base: &std::path::Path, tools: &std::path::Path) {
     use sha2::{Digest, Sha256};
     let package = base.join("package");
     fs::create_dir(&package).unwrap();
@@ -882,25 +828,10 @@ fn signed_like_package_ts(base: &std::path::Path, tools: &std::path::Path) {
         .success());
     let archive = fs::read(tools.join(url)).unwrap();
     let sha256 = artifact::hex(&Sha256::digest(&archive));
-    let mut seed = [0; 32];
-    getrandom::fill(&mut seed).unwrap();
-    let key = SigningKey::from_bytes(&seed);
-    let key_id = "local-build-00000000-0000-4000-8000-000000000000";
-    let public_key = artifact::hex(key.verifying_key().as_bytes());
-    let descriptor = format!(
-        r#"{{"id":"pluxy/notes","version":"0.1.0","tier":"native","platform":"linux/amd64","size":{},"sha256":"{sha256}"}}"#,
-        archive.len()
-    );
-    let signature = artifact::hex(&key.sign(descriptor.as_bytes()).to_bytes());
-    let index = json!({"registry_version": 0, "packages": {"pluxy/notes": {"tier": "pick", "releases": [{"version": "0.1.0", "artifacts": {"linux/amd64": {"url": url, "sha256": sha256, "size": archive.len(), "key_id": key_id, "public_key": public_key, "descriptor": descriptor, "signature": signature}}}]}}});
+    let index = json!({"registry_version": 0, "packages": {"pluxy/notes": {"tier": "pick", "releases": [{"version": "0.1.0", "artifacts": {"linux/amd64": {"url": url, "sha256": sha256, "size": archive.len()}}}]}}});
     fs::write(
         tools.join("index.json"),
         serde_json::to_vec_pretty(&index).unwrap(),
-    )
-    .unwrap();
-    fs::write(
-        tools.join("publisher.json"),
-        format!("{{\n  \"key_id\": \"{key_id}\",\n  \"public_key\": \"{public_key}\"\n}}\n"),
     )
     .unwrap();
 }

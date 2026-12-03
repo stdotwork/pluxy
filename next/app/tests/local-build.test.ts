@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { buildStage, checkOutDir, LOCAL_RECORD, localVersion, signAppTools, swapIn } from "../package";
+import { buildStage, checkOutDir, copyAppTools, LOCAL_RECORD, localVersion, swapIn } from "../package";
 
 const asUser = test.skipIf(process.getuid?.() === 0);
 
@@ -643,32 +643,35 @@ describe("buildStage", () => {
     }
   }
 
-  test("builds and signs every coding-tool add-on into the stage", async () => {
+  test("builds every coding-tool add-on into the stage, listed as pluxy-pack lists them", async () => {
     const { stage, built, calls } = await planned();
     const programs = toolPrograms();
     expect(programs.length).toBeGreaterThan(0);
     const cargo = calls.find((c) => c.cmd === "cargo" && c.args.includes("--release"));
     expect(cargo?.args.filter((_, i, a) => a[i - 1] === "--bin").sort()).toEqual(programs);
     const tools = join(stage, "lib", "pluxy Local", "app-tools");
-    const publisher = JSON.parse(readFileSync(join(tools, "publisher.json"), "utf8"));
+    expect(existsSync(join(tools, "publisher.json"))).toBe(false);
     const index = JSON.parse(readFileSync(join(tools, "index.json"), "utf8"));
     const ids = programs.map((p) => `pluxy/${p}`).sort();
     expect(Object.keys(index.packages).sort()).toEqual(ids);
     for (const id of ids) {
       const a = index.packages[id].releases[0].artifacts["linux/amd64"];
-      expect(a.key_id).toBe(publisher.key_id);
+      expect(a.key_id).toBeUndefined();
       expect(existsSync(join(tools, a.url))).toBe(true);
     }
     expect(built.addOns).toEqual(ids);
   });
 
-  test("builds the app with the local-build and artifact-test-trust features, beside its core", async () => {
+  test("builds the app with the local-build feature alone, its core, and its add-on list stamped in", async () => {
     const { stage, built, calls } = await planned();
     const tauri = calls.filter((c) => basename(c.cmd) === "tauri");
     expect(tauri).toHaveLength(1);
     const args = tauri[0]?.args ?? [];
-    expect(args[args.indexOf("--features") + 1]).toBe("local-build,artifact-test-trust");
+    expect(args[args.indexOf("--features") + 1]).toBe("local-build");
     expect(tauri[0]?.env?.PLUXY_BUNDLED_CORE).toBe(built.manifest);
+    expect(tauri[0]?.env?.PLUXY_BUNDLED_APP_TOOLS).toBe(
+      join(stage, "lib", "pluxy Local", "app-tools", "index.json"),
+    );
     expect(readFileSync(join(stage, "bin", "pluxy-app-local"), "utf8")).toBe("app program");
     expect(readFileSync(join(stage, "bin", "pluxy"), "utf8")).toBe("core program");
     expect(existsSync(join(stage, "lib", "pluxy Local", "core", "bundled", "index.json"))).toBe(true);
@@ -681,8 +684,6 @@ describe("buildStage", () => {
       readFileSync(join(app, "local-start.sh"), "utf8"),
     );
     expect(lstatSync(join(stage, "start")).mode & 0o777).toBe(0o755);
-    const tools = join(stage, "lib", "pluxy Local", "app-tools");
-    const publisher = JSON.parse(readFileSync(join(tools, "publisher.json"), "utf8"));
     expect(JSON.parse(readFileSync(join(stage, LOCAL_RECORD), "utf8"))).toEqual({
       program: join(outDir, "bin", "pluxy-app-local"),
       identifier: "dev.pluxy.desktop.local",
@@ -691,7 +692,6 @@ describe("buildStage", () => {
       start: join(outDir, "start"),
       app_tools: {
         index: join(outDir, "lib", "pluxy Local", "app-tools", "index.json"),
-        key_id: publisher.key_id,
         packages: built.addOns,
       },
     });
@@ -710,7 +710,7 @@ describe("localVersion", () => {
   });
 });
 
-describe("signAppTools", () => {
+describe("copyAppTools", () => {
   function packed(): { dir: string; archives: Record<string, Buffer> } {
     const dir = tempDir();
     mkdirSync(join(dir, "app-tools"));
@@ -734,63 +734,18 @@ describe("signAppTools", () => {
     return { dir, archives };
   }
 
-  const ed25519 = (hex: string) =>
-    createPublicKey({
-      key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(hex, "hex")]),
-      format: "der",
-      type: "spki",
-    });
-
-  test("signs each archive's descriptor, in the verifier's field order, with a key it names", () => {
+  test("copies each archive and the index byte for byte, adding nothing", () => {
     const { dir, archives } = packed();
     const dest = join(tempDir(), "app-tools");
-    const r = signAppTools(dir, dest);
+    const r = copyAppTools(dir, dest);
     expect(r.packages).toEqual(["pluxy/agent-usage", "pluxy/claude-code"]);
-    expect(r.keyId).toMatch(/^local-build-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-    const publisher = JSON.parse(readFileSync(join(dest, "publisher.json"), "utf8"));
-    expect(Object.keys(publisher)).toEqual(["key_id", "public_key"]);
-    expect(publisher.key_id).toBe(r.keyId);
-    expect(publisher.public_key).toMatch(/^[0-9a-f]{64}$/);
-    expect(readFileSync(join(dest, "publisher.json"), "utf8")).toBe(
-      `{\n  "key_id": "${r.keyId}",\n  "public_key": "${publisher.public_key}"\n}\n`,
-    );
-    const index = JSON.parse(readFileSync(join(dest, "index.json"), "utf8"));
-    expect(index.packages["pluxy/claude-code"].title).toBe("Claude Code");
-    type Artifact = Record<"url" | "sha256" | "key_id" | "public_key" | "descriptor" | "signature", string>;
-    type Listed = { releases: { artifacts: Record<string, Artifact> }[] };
-    for (const [id, p] of Object.entries(index.packages as Record<string, Listed>)) {
-      const a = p.releases[0]?.artifacts["linux/amd64"] as Artifact;
-      const bytes = archives[a.url] as Buffer;
-      expect(readFileSync(join(dest, a.url)).equals(bytes)).toBe(true);
-      expect(a.key_id).toBe(r.keyId);
-      expect(a.public_key).toBe(publisher.public_key);
-      expect(a.descriptor).toBe(
-        `{"id":"${id}","version":"0.1.0","tier":"native","platform":"linux/amd64","size":${bytes.length},"sha256":"${a.sha256}"}`,
-      );
-      expect(
-        verify(null, Buffer.from(a.descriptor), ed25519(a.public_key), Buffer.from(a.signature, "hex")),
-      ).toBe(true);
+    expect(
+      readFileSync(join(dest, "index.json")).equals(readFileSync(join(dir, "app-tools", "index.json"))),
+    ).toBe(true);
+    for (const [url, bytes] of Object.entries(archives)) {
+      expect(readFileSync(join(dest, url)).equals(bytes)).toBe(true);
     }
-    expect(readdirSync(dest).sort()).toEqual(
-      [...Object.keys(archives), "index.json", "publisher.json"].sort(),
-    );
-  });
-
-  test("writes no private key, in PEM or JWK form, into any file", () => {
-    const dest = join(tempDir(), "app-tools");
-    signAppTools(packed().dir, dest);
-    for (const name of readdirSync(dest)) {
-      const text = readFileSync(join(dest, name), "latin1");
-      expect(text).not.toContain("PRIVATE KEY");
-      expect(text).not.toMatch(/"d"\s*:/);
-    }
-  });
-
-  test("makes a new key each time", () => {
-    const { dir } = packed();
-    const a = signAppTools(dir, join(tempDir(), "a"));
-    const b = signAppTools(dir, join(tempDir(), "b"));
-    expect(a.keyId).not.toBe(b.keyId);
+    expect(readdirSync(dest).sort()).toEqual([...Object.keys(archives), "index.json"].sort());
   });
 
   test("refuses an archive whose bytes are not the ones the index lists", () => {
@@ -799,7 +754,7 @@ describe("signAppTools", () => {
     const bytes = Buffer.from(archives[url] as Buffer);
     bytes[100] = (bytes[100] as number) ^ 1;
     writeFileSync(join(dir, "app-tools", url), bytes);
-    expect(() => signAppTools(dir, join(tempDir(), "app-tools"))).toThrow(
+    expect(() => copyAppTools(dir, join(tempDir(), "app-tools"))).toThrow(
       `${url}: its size or SHA-256 differs from the index pluxy-pack wrote`,
     );
   });
@@ -810,7 +765,7 @@ describe("signAppTools", () => {
     const index = JSON.parse(readFileSync(path, "utf8"));
     index.packages["pluxy/agent-usage"].releases[0].artifacts["linux/amd64"].url = "../elsewhere.tar.gz";
     writeFileSync(path, JSON.stringify(index));
-    expect(() => signAppTools(dir, join(tempDir(), "app-tools"))).toThrow(
+    expect(() => copyAppTools(dir, join(tempDir(), "app-tools"))).toThrow(
       "pluxy/agent-usage 0.1.0: its archive is not named as a file beside the index",
     );
   });

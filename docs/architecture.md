@@ -352,9 +352,15 @@ bans.
 
 The native programs in `next/app-tools` (coding-tool setup, session readers, usage parsers, file
 transactions) are started by the app per call over private pipes and stopped 30 seconds after the
-last call; the app never links them. The desktop app builds for use on Linux x86_64 only, and a
-plain build trusts no add-on publisher, so it cannot install the coding-tool add-ons;
-`make app-local` builds one that can ([next/app/README.md](../next/app/README.md)).
+last call; the app never links them. The desktop app builds for use on Linux x86_64 only.
+An add-on gets one of core's three trust tiers (`next/app/src-tauri/src/device_admission.rs`):
+verified when a publisher key the app trusts signed it (none in a plain build), "Comes with
+pluxy" when the add-on list beside the app (`device_bundled.rs`), whose SHA-256 the build stamps
+into the app (`PLUXY_BUNDLED_APP_TOOLS`), lists its archive, and unverified otherwise. Turning on
+a verified or unverified add-on opens a native confirmation bound to the archive's digest; an add-on
+that comes with pluxy turns on without one. Every start of an add-on's program checks its files
+against the digests taken at install and refuses one that changed. `make app-local` builds an app
+that carries the add-ons and their stamped list ([next/app/README.md](../next/app/README.md)).
 
 ## Tests
 
