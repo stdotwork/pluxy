@@ -169,7 +169,8 @@ const rows = (root: FakeNode) =>
 test("which pluxy this is: its version, its commit's first 12 characters, when it was built", async () => {
   const w = world();
   const m = await w.about();
-  const about = card(m.root, "About");
+  expect(all(m.root, "h2").map((h) => h.textContent)).not.toContain("About");
+  const about = all(m.root, "section")[0] as FakeNode;
   const facts = all(about, "div").filter((d) => all(d, "dt").length === 1);
   expect(facts.map((f) => all(f, "dt")[0]?.textContent)).toEqual([
     "Version",
@@ -215,10 +216,11 @@ test("a settings file that is not in use says why", async () => {
     },
   });
   const m = await w.about();
-  expect(card(m.root, "About").textContent).toContain(
+  const about = all(m.root, "section")[0] as FakeNode;
+  expect(about.textContent).toContain(
     "pluxy is not using the latest version of its settings file: line 3: unknown key. It keeps working with the version before.",
   );
-  expect(card(m.root, "About").textContent).not.toContain("using it as it is saved");
+  expect(about.textContent).not.toContain("using it as it is saved");
 });
 
 test("safe mode has its own notice", async () => {
@@ -268,7 +270,7 @@ test("without an address Network says it cannot tell and About omits Address", a
     "This page cannot tell pluxy's address. Tools shows the address pluxy listens on.",
   ]);
   const ab = await w.about();
-  expect(card(ab.root, "About").textContent).not.toContain("Address");
+  expect((all(ab.root, "section")[0] as FakeNode).textContent).not.toContain("Address");
 });
 
 test("Copy puts an address, or a model's name, on the clipboard and says Copied", async () => {
@@ -317,7 +319,7 @@ test("with no model it says so, and leads to Accounts and Extensions", async () 
   const models = card(m.root, "Models your tools can ask for");
   expect(models.textContent).toContain("No models yet");
   expect(models.textContent).toContain(
-    "Models appear once an account is added and its provider's extension runs.",
+    "Models appear once an account is added and its AI service's extension runs.",
   );
   const links = all(models, "a").map((a) => [a.textContent, attribute(a, "href")]);
   expect(links).toEqual([

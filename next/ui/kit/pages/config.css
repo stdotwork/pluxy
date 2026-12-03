@@ -99,7 +99,7 @@
     background: color-mix(in srgb, var(--px-color-bg) 70%, transparent);
   }
   .config-dialog h2 {
-    margin-top: 0;
+    margin: 0 0 calc(var(--s) * 4);
   }
   .config-dialog .actions {
     margin-top: calc(var(--s) * 4);

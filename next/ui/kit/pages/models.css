@@ -89,6 +89,11 @@
     gap: calc(var(--s) * 2);
   }
 
+  .models-list-head {
+    font-size: var(--px-font-size-small);
+    color: var(--px-color-text-muted);
+  }
+
   .models-rule-item {
     display: grid;
     gap: calc(var(--s) * 1);
@@ -131,6 +136,9 @@
   }
 
   @media (max-width: 40em) {
+    .models-list-head {
+      display: none;
+    }
     .models-rename-row,
     .models-payload-model-row,
     .models-payload-field-row {

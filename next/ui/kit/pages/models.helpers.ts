@@ -224,6 +224,13 @@ export function draftToPayloadModel(draft: PayloadModelDraft): PayloadModel {
   };
 }
 
+const MAX_VALUE_SUMMARY = 40;
+
+function summarizePayloadValue(value: unknown, raw: boolean): string {
+  const text = formatPayloadValue(value, raw);
+  return text.length > MAX_VALUE_SUMMARY ? `${text.slice(0, MAX_VALUE_SUMMARY)}…` : text;
+}
+
 export function payloadRuleSummary(
   entry: FlatPayloadRule,
   serviceLabel: (channel: string) => string,
@@ -237,10 +244,13 @@ export function payloadRuleSummary(
     })
     .filter(Boolean);
   const modelsPart = models.length > 0 ? `for ${models.join(", ")}` : "";
+  const raw = isRawPayloadKind(entry.kind);
   const paths =
     entry.kind === "filter"
       ? ((entry.rule as PayloadFilterRule).params ?? [])
-      : Object.keys((entry.rule as PayloadRule).params ?? {});
+      : Object.entries((entry.rule as PayloadRule).params ?? {}).map(
+          ([path, value]) => `${path} = ${summarizePayloadValue(value, raw)}`,
+        );
   const pathsPart = paths.join(", ");
   return [modelsPart, pathsPart].filter(Boolean).join(" · ");
 }

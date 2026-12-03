@@ -247,9 +247,14 @@ test("helpers: summaries for model names and payload rules", () => {
   });
   expect(flat).toHaveLength(2);
   expect(payloadRuleSummary(must(flat[0]), (ch) => (ch === "claude" ? "Claude" : ch))).toBe(
-    "for claude-* on Claude, gemini-2.5-pro · thinking.budget_tokens, temperature",
+    "for claude-* on Claude, gemini-2.5-pro · thinking.budget_tokens = 8192, temperature = 0.5",
   );
   expect(payloadRuleSummary(must(flat[1]), (ch) => ch)).toBe("for gpt-* · metadata");
+  const longVal = "a".repeat(45);
+  const longFlat = flattenPayloadRules({
+    override: [{ models: [{ name: "gpt-*" }], params: { prompt: longVal } }],
+  });
+  expect(payloadRuleSummary(must(longFlat[0]), (ch) => ch)).toBe(`for gpt-* · prompt = ${"a".repeat(40)}…`);
 });
 
 test("helpers: JSON-or-text value parsing and formatting", () => {
@@ -323,6 +328,7 @@ test("Model names: open editor, add rename keeping display_name, save PATCH body
   await press(buttonByText(claudeRow, "Edit"));
   const dialog = must(all(root, "dialog")[0], "dialog");
   expect(dialog.textContent).toContain("Model names for Claude");
+  expect(dialog.textContent).toContain("ModelNew name");
   expect(isDisabled(buttonByText(dialog, "Save"))).toBe(true);
 
   await press(buttonByText(dialog, "Add a rename"));
@@ -369,6 +375,7 @@ test("Model names: hidden patterns add and save", async () => {
   expect(dialog.textContent).toContain("* matches any text.");
 
   await press(buttonByText(dialog, "Add a model to hide"));
+  expect(dialog.textContent).toContain("Pattern");
   const patternInput = inputByLabel(dialog, "Hidden model pattern");
   await typeIn(patternInput, "gemini-*-preview");
   await press(buttonByText(dialog, "Save"));
@@ -396,6 +403,8 @@ test("Changes to requests: add a new payload rule with service channel and JSON-
   await press(buttonByText(root, "Add a rule"));
   const dialog = must(all(root, "dialog")[0], "dialog");
   expect(dialog.textContent).toContain("Change requests");
+  expect(dialog.textContent).toContain("NameAI service");
+  expect(dialog.textContent).toContain("FieldValue");
   expect(isDisabled(buttonByText(dialog, "Save"))).toBe(true);
 
   await typeIn(inputByLabel(dialog, "Model pattern"), "claude-*");
@@ -436,7 +445,7 @@ test("Changes to requests: remove rule with confirm (Keep cancels, Remove saves)
   });
   const { root } = await w.mount();
   const ruleRow = rowByName(root, "Always set");
-  expect(ruleRow.textContent).toContain("for claude-* · temperature");
+  expect(ruleRow.textContent).toContain("for claude-* · temperature = 0.3");
 
   await press(buttonByLabel(ruleRow, "Remove this rule"));
   expect(ruleRow.textContent).toContain("Remove this rule?");

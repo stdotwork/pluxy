@@ -10,7 +10,7 @@ const t = strings("logging", {
   tip: "pluxy's log, request logs and history",
   pluxyLog: "pluxy's log",
   logToFile: "Write pluxy's log to a file",
-  logToFileAbout: "Needed to read pluxy's log on the Logs page.",
+  logToFileAbout: "Needed to read the log under Log.",
   size: "Largest log size (MB)",
   sizeAbout: "Older log files are deleted past this size. 0 means no limit.",
   readLog: "Read the log",
@@ -21,7 +21,7 @@ const t = strings("logging", {
   requestLogAbout:
     "Keeps a full log of every request, not only failed ones. Turn it on only while looking into a problem: the logs grow fast.",
   requestLogNote:
-    "While it is on, the Failed requests tab on Logs lists none: open a request's log from its trace ID.",
+    "While it is on, the Failed requests tab under Log lists none: open a request's log from its trace ID.",
   kept: "Failed requests to keep",
   keptAbout: "How many failed requests keep their full log. 0 keeps all.",
   history: "History",

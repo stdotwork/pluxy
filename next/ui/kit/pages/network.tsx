@@ -20,9 +20,10 @@ const t = strings("network", {
     "On: other computers on your network can send requests to pluxy, with a key from Tools. Off: only this computer can.",
   listen: "Address and port",
   listenAbout:
-    "Where pluxy waits for connections: an address and a port. 127.0.0.1:8317 lets only the computer pluxy runs on connect; 0.0.0.0:8317 lets any computer that can reach it connect. Takes effect the next time pluxy starts.",
+    "Where pluxy waits for connections: an address and a port. 127.0.0.1:8317 lets only the computer pluxy runs on connect; 0.0.0.0:8317 lets any computer that can reach it connect. Used the next time pluxy starts.",
   listenPlaceholder: "0.0.0.0:8317",
   https: "HTTPS",
+  httpsAbout: "Used the next time pluxy starts.",
   useHttps: "Use HTTPS",
   useHttpsAbout:
     "Tools and browsers connect with https:// instead of http://. Needs a certificate and its key, as files on the computer pluxy runs on.",
@@ -48,7 +49,7 @@ const t = strings("network", {
   noAddress: "This page cannot tell pluxy's address. Tools shows the address pluxy listens on.",
   goingOut: "Going out",
   proxy: "Outbound proxy",
-  proxyAbout: "Send pluxy's requests to providers through this proxy. Leave empty to connect directly.",
+  proxyAbout: "Send pluxy's requests to AI services through this proxy. Leave empty to connect directly.",
   proxyPlaceholder: "socks5://user:pass@host:1080",
   trustedProxies: "Trusted proxies",
   trustedProxiesAbout:
@@ -78,7 +79,6 @@ const listenField = (): Field => ({
   about: t("listenAbout"),
   file: { json: "listen", yaml: "server.host and server.port" },
   placeholder: t("listenPlaceholder"),
-  restart: true,
 });
 
 const proxyField = (): Field => ({
@@ -97,7 +97,6 @@ const httpsFields = (httpOnly: boolean): Field[] => [
     name: t("useHttps"),
     about: t("useHttpsAbout"),
     file: { json: "tls.enable", yaml: "server.tls.enable" },
-    restart: true,
     disabled: httpOnly ? t("httpsHttpOnly") : undefined,
   },
   {
@@ -107,7 +106,6 @@ const httpsFields = (httpOnly: boolean): Field[] => [
     about: "",
     file: { json: "tls.cert", yaml: "server.tls.cert" },
     placeholder: t("certPlaceholder"),
-    restart: true,
   },
   {
     key: "tls.key",
@@ -116,7 +114,6 @@ const httpsFields = (httpOnly: boolean): Field[] => [
     about: "",
     file: { json: "tls.key", yaml: "server.tls.key" },
     placeholder: t("keyPlaceholder"),
-    restart: true,
   },
 ];
 
@@ -203,7 +200,7 @@ export function NetworkPage() {
                   ask={ask}
                 />
               </SettingGroup>
-              <SettingGroup title={t("https")}>
+              <SettingGroup title={t("https")} about={t("httpsAbout")}>
                 <FieldRows
                   fields={httpsFields(host.features.has("httpOnly"))}
                   settings={settings}

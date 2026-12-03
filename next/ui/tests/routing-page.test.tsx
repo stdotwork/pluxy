@@ -202,7 +202,7 @@ test("Rules groups the rules in three sections, keeps More closed, and links Sub
   const more = all(page.root, "details").find((d) => text(d, "summary")[0] === "More");
   expect(more).toBeDefined();
   expect(more && attr(more, "open")).toBeUndefined();
-  for (const name of ["Accounts to try per round", "Rest after a provider error (seconds)"])
+  for (const name of ["Accounts to try per round", "Rest after an AI service error (seconds)"])
     expect(more?.textContent).toContain(name);
   expect(more?.textContent).not.toContain("Prefixed accounts answer only prefixed names");
   expect(page.text()).toContain("How a group shares requests");
@@ -210,6 +210,23 @@ test("Rules groups the rules in three sections, keeps More closed, and links Sub
   expect(page.text()).toContain("Subscriptions and API keys");
   const openOrder = all(page.root, "a").find((a) => a.textContent === "Open Order & fallbacks");
   expect(openOrder && attr(openOrder, "href")).toBe("#/settings/routing");
+});
+
+test("Rules rows show JSON or YAML config keys matching the file format", async () => {
+  const json = await mountRules();
+  expect(json.text()).toContain("routing.strategy");
+  expect(json.text()).toContain("routing.session_affinity.enabled");
+  expect(json.text()).toContain("routing.disable_cooling");
+  expect(json.text()).toContain("routing.request_retry");
+  expect(json.text()).toContain("routing.max_wait_ms");
+  expect(json.text()).toContain("routing.max_accounts");
+  expect(json.text()).toContain("routing.transient_error_cooldown_ms");
+  expect(json.text()).toContain("routing.quota_response_mode");
+
+  const yaml = await mountRules({ "GET /config": ok({ format: "yaml", hash: "x", content: "" }) });
+  expect(yaml.text()).toContain("routing.session-affinity");
+  expect(yaml.text()).toContain("routing.cooldown.disable-cooling");
+  expect(yaml.text()).toContain("routing.retry.request-retry");
 });
 
 test("a core on Soonest reset first shows that choice and its sentence", async () => {

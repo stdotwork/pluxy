@@ -1,3 +1,4 @@
+import type { ConfigDocument } from "../api/config";
 import type { CoreSettings, RoutingStrategies, SettingsChange } from "../api/settings";
 import { strings } from "../strings";
 
@@ -15,10 +16,10 @@ const t = strings("routing.rules", {
   soonestResetAbout: "Spends the limit that resets soonest first, so less of it goes unused.",
   fromPackage: "{about} Added by {package}; when it cannot answer in time, pluxy picks the account itself.",
   strategyMissing:
-    "The package that adds this strategy is not installed or is turned off, so pluxy uses {fallback} until it is back.",
+    "The extension that adds this strategy is not installed or is turned off, so pluxy uses {fallback} until it is back.",
   affinity: "Keep a conversation on one account",
   affinityAbout:
-    "Keeps a coding tool's conversation on the account it started on, so the provider's cache keeps working.",
+    "Keeps a coding tool's conversation on the account it started on, so the AI service's cache keeps working.",
   ttl: "Release a quiet conversation after",
   ttlAbout: "How long after its last request a conversation keeps its account, such as 1h or 30m.",
   ttlOff: "Turn on Keep a conversation on one account first.",
@@ -31,11 +32,11 @@ const t = strings("routing.rules", {
   longestWaitAbout: "0 never waits; the request fails at once.",
   rest: "Rest an account after it fails",
   restAbout: "Off: a failed account is tried again at once.",
-  providerError: "Rest after a provider error (seconds)",
+  providerError: "Rest after an AI service error (seconds)",
   providerErrorAbout: "0 uses pluxy's own wait, from 1 second up to a minute; -1 never rests.",
   limitResets: "Show tools when a limit resets",
   limitResetsAbout:
-    'When every account is out until a reset, tools such as Codex show the provider\'s "limit reached" message with its reset time.',
+    'When every account is out until a reset, tools such as Codex show the AI service\'s "limit reached" message with its reset time.',
   notNumber: "Enter a number.",
   notWhole: "Enter a whole number.",
   tooSmall: "Enter {min} or more.",
@@ -47,21 +48,77 @@ export interface RuleDef {
   key: string;
   kind: RuleKind;
   more: boolean;
+  file: Partial<Record<ConfigDocument["format"], string>>;
   min?: number;
   whole?: boolean;
   nullable?: boolean;
 }
 
 export const RULES: readonly RuleDef[] = [
-  { key: "routing.strategy", kind: "strategy", more: false },
-  { key: "routing.session-affinity", kind: "switch", more: false },
-  { key: "routing.session-affinity-ttl", kind: "text", more: true },
-  { key: "routing.retry.request-retry", kind: "number", more: true, min: 0, whole: true, nullable: true },
-  { key: "routing.retry.max-retry-credentials", kind: "number", more: true, min: 0, whole: true },
-  { key: "routing.retry.max-retry-interval", kind: "number", more: true, min: 0 },
-  { key: "routing.cooldown.disable-cooling", kind: "switch", more: true },
-  { key: "routing.cooldown.transient-error-cooldown-seconds", kind: "number", more: true, min: -1 },
-  { key: "routing.cooldown.quota-response-mode", kind: "switch", more: true },
+  {
+    key: "routing.strategy",
+    kind: "strategy",
+    more: false,
+    file: { json: "routing.strategy", yaml: "routing.strategy" },
+  },
+  {
+    key: "routing.session-affinity",
+    kind: "switch",
+    more: false,
+    file: { json: "routing.session_affinity.enabled", yaml: "routing.session-affinity" },
+  },
+  {
+    key: "routing.session-affinity-ttl",
+    kind: "text",
+    more: true,
+    file: { json: "routing.session_affinity.ttl_ms", yaml: "routing.session-affinity-ttl" },
+  },
+  {
+    key: "routing.retry.request-retry",
+    kind: "number",
+    more: true,
+    file: { json: "routing.request_retry", yaml: "routing.retry.request-retry" },
+    min: 0,
+    whole: true,
+    nullable: true,
+  },
+  {
+    key: "routing.retry.max-retry-credentials",
+    kind: "number",
+    more: true,
+    file: { json: "routing.max_accounts", yaml: "routing.retry.max-retry-credentials" },
+    min: 0,
+    whole: true,
+  },
+  {
+    key: "routing.retry.max-retry-interval",
+    kind: "number",
+    more: true,
+    file: { json: "routing.max_wait_ms", yaml: "routing.retry.max-retry-interval" },
+    min: 0,
+  },
+  {
+    key: "routing.cooldown.disable-cooling",
+    kind: "switch",
+    more: true,
+    file: { json: "routing.disable_cooling", yaml: "routing.cooldown.disable-cooling" },
+  },
+  {
+    key: "routing.cooldown.transient-error-cooldown-seconds",
+    kind: "number",
+    more: true,
+    file: {
+      json: "routing.transient_error_cooldown_ms",
+      yaml: "routing.cooldown.transient-error-cooldown-seconds",
+    },
+    min: -1,
+  },
+  {
+    key: "routing.cooldown.quota-response-mode",
+    kind: "switch",
+    more: true,
+    file: { json: "routing.quota_response_mode", yaml: "routing.cooldown.quota-response-mode" },
+  },
 ];
 
 export interface RuleWords {
@@ -164,7 +221,10 @@ export function switchValue(key: string, on: boolean): boolean | string {
 
 export const numberText = (value: unknown) => (typeof value === "number" ? String(value) : "");
 
-export function parseNumber(def: RuleDef, text: string): { value: number | null } | { error: string } {
+export function parseNumber(
+  def: Pick<RuleDef, "min" | "whole" | "nullable">,
+  text: string,
+): { value: number | null } | { error: string } {
   const s = text.trim();
   if (s === "") return def.nullable ? { value: null } : { error: t("notNumber") };
   const n = Number(s);

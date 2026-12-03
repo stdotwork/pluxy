@@ -42,10 +42,25 @@ export function RoutingRulesPage() {
           return (
             <>
               <SettingGroup title={t("choosing")}>
-                <Rule def={ruleDef("routing.strategy")} settings={data} reload={core.reload} />
-                <Rule def={ruleDef("routing.session-affinity")} settings={data} reload={core.reload} />
+                <Rule
+                  def={ruleDef("routing.strategy")}
+                  settings={data}
+                  format={core.format}
+                  reload={core.reload}
+                />
+                <Rule
+                  def={ruleDef("routing.session-affinity")}
+                  settings={data}
+                  format={core.format}
+                  reload={core.reload}
+                />
                 {affinityOn && (
-                  <Rule def={ruleDef("routing.session-affinity-ttl")} settings={data} reload={core.reload} />
+                  <Rule
+                    def={ruleDef("routing.session-affinity-ttl")}
+                    settings={data}
+                    format={core.format}
+                    reload={core.reload}
+                  />
                 )}
                 <SettingRow name={t("mix")} description={t("mixAbout")}>
                   <a class="btn" data-part="button" data-variant="quiet" href="#/settings/routing">
@@ -57,12 +72,19 @@ export function RoutingRulesPage() {
                 <Rule
                   def={ruleDef("routing.cooldown.disable-cooling")}
                   settings={data}
+                  format={core.format}
                   reload={core.reload}
                 />
-                <Rule def={ruleDef("routing.retry.request-retry")} settings={data} reload={core.reload} />
+                <Rule
+                  def={ruleDef("routing.retry.request-retry")}
+                  settings={data}
+                  format={core.format}
+                  reload={core.reload}
+                />
                 <Rule
                   def={ruleDef("routing.retry.max-retry-interval")}
                   settings={data}
+                  format={core.format}
                   reload={core.reload}
                 />
                 <details class="routing-more">
@@ -74,11 +96,13 @@ export function RoutingRulesPage() {
                     <Rule
                       def={ruleDef("routing.retry.max-retry-credentials")}
                       settings={data}
+                      format={core.format}
                       reload={core.reload}
                     />
                     <Rule
                       def={ruleDef("routing.cooldown.transient-error-cooldown-seconds")}
                       settings={data}
+                      format={core.format}
                       reload={core.reload}
                     />
                   </div>
@@ -88,6 +112,7 @@ export function RoutingRulesPage() {
                 <Rule
                   def={ruleDef("routing.cooldown.quota-response-mode")}
                   settings={data}
+                  format={core.format}
                   reload={core.reload}
                 />
               </SettingGroup>

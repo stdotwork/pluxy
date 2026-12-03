@@ -279,7 +279,7 @@ test("each Settings page shows its own rows and each setting's place in the file
     "logs.request_log",
   );
   expect(row(log.root, "Log every request").textContent).toContain(
-    "the Failed requests tab on Logs lists none",
+    "the Failed requests tab under Log lists none",
   );
   expect(row(log.root, "Keep a record of requests").textContent).toContain(
     "Home, Usage and Requests are built from this record. Off: they stop counting new requests.",
@@ -732,9 +732,28 @@ test("remote management and listen rows say what they are in plain words, with t
   const net = await world().network();
   const listen = row(net.root, "Address and port");
   expect(listen.textContent).toContain("0.0.0.0:8317 lets any computer that can reach it connect");
-  expect(listen.textContent).toContain("pluxy uses this the next time it starts.");
+  expect(listen.textContent).toContain("Used the next time pluxy starts.");
+  expect(withClass(listen, "setting-note")).toHaveLength(0);
   expect(withClass(listen, "setting-key")[0]?.textContent).toBe("listen");
   expect(listenField(net.root).value).toBe("127.0.0.1:8317");
+});
+
+test("restart rows show no waiting note when nothing waits, and show it when listen_after_restart is set", async () => {
+  const calm = await world().network();
+  for (const name of ["Address and port", "Use HTTPS", "Certificate file", "Key file"]) {
+    expect(withClass(row(calm.root, name), "setting-note")).toHaveLength(0);
+  }
+  const https = all(calm.root, "section").find((s) => attribute(s, "aria-label") === "HTTPS");
+  expect(https?.textContent).toContain("Used the next time pluxy starts.");
+
+  const waiting = await world(undefined, undefined, false, {
+    settings: { listen: "127.0.0.1:8317", listen_after_restart: "0.0.0.0:9001" },
+  }).network();
+  const notes = withClass(row(waiting.root, "Address and port"), "setting-note");
+  expect(notes).toHaveLength(1);
+  expect(notes[0]?.textContent).toContain(
+    "Saved. pluxy uses it the next time it starts; until then it answers at 127.0.0.1:8317.",
+  );
 });
 
 test("Open to other computers reflects the saved address and toggles 0.0.0.0 / 127.0.0.1 keeping the port", async () => {
