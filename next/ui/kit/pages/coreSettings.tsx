@@ -25,7 +25,7 @@ export interface CoreSettingsState {
   disabled?: string;
   notInUse?: string;
   change: ChangeSetting;
-  applied: (body: CoreSettings) => void;
+  applied: (body: CoreSettings, key: keyof CoreSettings) => void;
   reload: () => void;
   refreshFile: () => void;
   refused: () => void;
@@ -115,9 +115,14 @@ export function useCoreSettings(): CoreSettingsState {
     void loadStatus();
   };
 
-  const applied = (body: CoreSettings) => {
+  const applied = (body: CoreSettings, key: keyof CoreSettings) => {
+    if (!live.current) return;
     sent.current.lastSave = ++sent.current.requests;
-    setSettings({ phase: "ready", data: body, at: Date.now() });
+    setSettings((s) =>
+      s.phase === "loading" || !s.data
+        ? { phase: "ready", data: body, at: Date.now() }
+        : { phase: "ready", data: { ...s.data, [key]: body[key] }, at: Date.now() },
+    );
     void loadFile();
     void loadStatus();
   };
