@@ -24,7 +24,7 @@ var (
 		`|\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_*]{8,}`)
 	opaque     = regexp.MustCompile(`[A-Za-z0-9+/=_-]{32,}`)
 	userinfo   = regexp.MustCompile(`(//)[^\s/?#@:"'<>]*:[^\s/?#@"'<>]+@`)
-	queryValue = regexp.MustCompile(`(?i)([?&#;](?:[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|sig|signature|credential|code|session(?:[_.-]?id)?))=)([^&;\s#"'<>]+)`)
+	queryValue = regexp.MustCompile(`(?i)([?&#;](?:[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|sig|signature|credential|code|session[_.-]?id))=)([^&\s#"'<>]+)`)
 	cookieLine = regexp.MustCompile(`(?i)(\b(?:set-)?cookie\s*:\s*)[^\r\n]+`)
 	scheme     = regexp.MustCompile(`(?i)(\b(?:bearer|basic|token|apikey)\s+)(\[[^\]\s]*\][^\s"',;)}&#]*|[^\s"',;)\]}]+)`)
 	authLine   = regexp.MustCompile(`(?i)(\b(?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?:(bearer|basic|token|apikey)\s+([^\s"']+)|([^\r\n]+))`)
@@ -39,7 +39,11 @@ const maxText = 64 << 10
 
 var escape = regexp.MustCompile(`%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}`)
 
-var escapedWord = regexp.MustCompile(`[^\s"'<>(),]*(?:%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4})[^\s"'<>(),]*`)
+var escapedWord = regexp.MustCompile(`\S*(?:%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4})\S*`)
+
+var nextParam = regexp.MustCompile(`;(?:[A-Za-z0-9_.-]+=|$)`)
+
+var secretStems = []string{"pass", "pwd", "secret", "auth", "token", "key", "sig", "credential", "session"}
 
 func Text(s string) string {
 	if s == "" {
@@ -53,22 +57,29 @@ func Text(s string) string {
 }
 
 func escapedValue(w string) string {
-	decoded := w
-	for range 3 {
-		next := escape.ReplaceAllStringFunc(decoded, unescape)
-		if next == decoded {
-			break
-		}
-		decoded = next
-	}
+	decoded := unescaped(w)
 	t := once(decoded)
 	if t == decoded {
+		if joined := strings.NewReplacer(`"`, "", "'", "", "(", "", ")", "", ",", "").Replace(decoded); once(joined) != joined {
+			return Redacted
+		}
 		return w
 	}
 	if !utf8.ValidString(t) || strings.ContainsFunc(t, unicode.IsControl) || escape.MatchString(t) {
 		return Redacted
 	}
 	return t
+}
+
+func unescaped(s string) string {
+	for range 3 {
+		next := escape.ReplaceAllStringFunc(s, unescape)
+		if next == s {
+			break
+		}
+		s = next
+	}
+	return s
 }
 
 func unescape(e string) string {
@@ -156,11 +167,19 @@ func capped(s string) string {
 	if len(s) <= maxText {
 		return s
 	}
-	i := strings.LastIndexFunc(s[:maxText], func(r rune) bool { return !tokenRune(r) })
+	end := maxText
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	if i := strings.LastIndexFunc(s[:end], unicode.IsSpace); i >= 0 {
+		return s[:i]
+	}
+	i := strings.LastIndexFunc(s[:end], func(r rune) bool { return !tokenRune(r) })
 	if i < 0 {
 		return Redacted
 	}
-	return s[:i]
+	_, n := utf8.DecodeRuneInString(s[i:])
+	return s[:i+n]
 }
 
 func tokenRune(r rune) bool {
@@ -173,11 +192,27 @@ func marker(v string) bool {
 
 func queryParam(m string) string {
 	sub := queryValue.FindStringSubmatch(m)
-	name := strings.ToLower(sub[1])
-	if marker(sub[2]) || strings.HasSuffix(name, "code=") && !looksSecret(sub[2]) {
-		return m
+	head, value, rest := sub[1], sub[2], ""
+	if loc := nextParam.FindStringIndex(value); loc != nil {
+		value, rest = value[:loc[0]], queryValue.ReplaceAllStringFunc(value[loc[0]:], queryParam)
 	}
-	return sub[1] + Redacted
+	if value == "" || marker(value) || plainCode(head) && !looksSecret(value) {
+		return head + value + rest
+	}
+	return head + Redacted + rest
+}
+
+func plainCode(head string) bool {
+	stem, ok := strings.CutSuffix(strings.ToLower(head[1:len(head)-1]), "code")
+	if !ok {
+		return false
+	}
+	for _, w := range secretStems {
+		if strings.Contains(stem, w) {
+			return false
+		}
+	}
+	return true
 }
 
 func secretField(name, value string) bool {
@@ -227,7 +262,7 @@ func labelledValue(m string) string {
 		return head + Redacted + quote
 	}
 	value, tail := trimTail(value)
-	if value == "" || marker(value) {
+	if value == "" || marker(value) || rewritten(value) {
 		return m
 	}
 	if !always(name) && !looksSecret(value) && !(op == "=" && provided == "" && len(value) >= 8) {
@@ -260,10 +295,14 @@ func authValue(m string) string {
 func schemeValue(m string) string {
 	sub := scheme.FindStringSubmatch(m)
 	value, tail := trimTail(sub[2])
-	if value == Redacted || !looksSecret(value) {
+	if value == Redacted || rewritten(value) || !looksSecret(value) {
 		return m
 	}
 	return sub[1] + Redacted + tail
+}
+
+func rewritten(v string) bool {
+	return strings.Index(v, Redacted[:len(Redacted)-1]) > 0
 }
 
 func isScheme(w string) bool {
@@ -292,10 +331,13 @@ func trimTail(v string) (string, string) {
 }
 
 func looksSecret(v string) bool {
+	v = unescaped(v)
+	for len(v) >= 2 && v[0] == '[' && v[len(v)-1] == ']' && !marker(v) {
+		v = v[1 : len(v)-1]
+	}
 	if v == "" || marker(v) {
 		return false
 	}
-	v = strings.TrimSuffix(strings.TrimPrefix(v, "["), "]")
 	if strings.Count(v, "*") >= 2 && len(v) >= 4 {
 		return true
 	}
@@ -310,7 +352,7 @@ func looksSecret(v string) bool {
 		switch {
 		case unicode.IsLetter(r):
 			letters = true
-		case r == '-' || r == '_':
+		case r == '-' || r == '_' || unicode.IsSpace(r):
 			breaks = true
 		default:
 			other = true
