@@ -393,7 +393,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
   }
 
   const name = toolName(client);
-  const status = toolState(client, isUnchecked(client));
+  const status = toolState(client, isUnchecked(client) && client.installed);
   const chip = chipFor(status);
   const remote = !onThisMachine(host.address);
   const where = remote ? t("placePluxy") : t("placeThis");
