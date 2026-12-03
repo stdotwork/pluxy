@@ -818,15 +818,32 @@ After `Trace ID` come `First token` (milliseconds), `Cost (USD)` (requests on AP
 accounts that are not sign-ins) and `Subscription at API prices (USD)`; a cell is empty when the value
 is unknown.
 
+With `--format jsonl` it writes every record core keeps in its usage files (`usage.keep_days`), oldest
+first, one JSON object per line, with every field (cost, price and time to first token included):
+the file `pluxy usage import` reads back, for moving usage history to another core.
+
 | Flag | What it does |
 | --- | --- |
 | `--account <value>` | only this account |
 | `--client-key <value>` | only this client key ID |
 | `--failed <value>` | only failed requests (true) or only successful ones (false) |
+| `--format <value>` | csv, or jsonl for every kept record as JSON lines (default: csv) |
 | `--model <value>` | only this model |
 | `--provider <value>` | only this provider (extension) |
 | `--since <value>` | from this time (RFC 3339) or this long ago (such as 24h or 7d) |
 | `--until <value>` | up to this time (RFC 3339) |
+
+### `pluxy usage import <file>`
+
+Adds the records of a `pluxy usage export --format jsonl` file (`-` reads standard input) to core's
+usage, 500 at a time, and prints how many were imported, how many core already had, and how many were
+older than `usage.keep_days` and left out. Each keeps the cost and time to first token it was recorded
+with. They count in `pluxy usage` at once and are in `pluxy usage export --format jsonl`;
+`pluxy usage events` and the CSV export list only requests this core served, so they do not list
+imported records. A line that is not JSON stops it before that batch is sent, and a record core
+refuses (no timestamp, dated ahead of core's clock, a negative count) stops it with that batch
+refused, both with exit 2; batches sent before stay imported, and importing the same file again
+skips them.
 
 ## Logs
 

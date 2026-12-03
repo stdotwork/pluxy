@@ -146,6 +146,7 @@ func openStore(opts Options, now func() time.Time, writeLine func(day string, li
 		s.summaries = map[string]*daySummaryFile{}
 		s.writeCh = make(chan Event, queueSize)
 		s.flushCh = make(chan chan struct{}, 16)
+		s.importCh = make(chan importJob)
 		s.pruneCh = make(chan struct{}, 1)
 		s.done = make(chan struct{})
 		go s.writerLoop(initialDay)
@@ -207,6 +208,10 @@ func (s *Store) refill() error {
 	for _, day := range days {
 		path := filepath.Join(s.dir, day+daySuffix)
 		err := readDayFile(path, func(e Event) {
+			if e.Seq == 0 {
+				s.markIncomplete(e)
+				return
+			}
 			if e.Seq > s.seq {
 				s.seq = e.Seq
 			} else {
@@ -306,6 +311,10 @@ func (s *Store) refillSeqFromOlderDays(beforeDay string) error {
 	for i := len(older) - 1; i >= 0; i-- {
 		path := filepath.Join(s.dir, older[i]+daySuffix)
 		err := readDayFile(path, func(e Event) {
+			if e.Seq == 0 {
+				s.markIncomplete(e)
+				return
+			}
 			if e.Seq > s.seq {
 				s.seq = e.Seq
 			} else {
@@ -391,6 +400,8 @@ func (s *Store) writerLoop(initialDay string) {
 				}
 			}
 			close(done)
+		case job := <-s.importCh:
+			s.writeImport(w, job)
 		case <-s.pruneCh:
 			w.close()
 			s.prune()
