@@ -90,6 +90,13 @@ describe("rows and their add-ons", () => {
     expect(action(client("claude-code", "configured", false), view)).toEqual({ kind: "none" });
   });
 
+  test("a tool pluxy's core connected is left to the kit's own Disconnect, which undoes it through core", () => {
+    const view = { catalog: on, offers: [] };
+    expect(action({ ...client("claude-code", "configured"), connected_by_pluxy: true }, view)).toEqual({
+      kind: "none",
+    });
+  });
+
   test("a row whose settings pluxy refused gives no Connect button from the app", () => {
     expect(action(client("claude-code", "refused"), { catalog: on, offers: [] })).toEqual({
       kind: "none",

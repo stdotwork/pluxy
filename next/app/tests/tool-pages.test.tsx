@@ -1972,6 +1972,20 @@ describe("intent from address query", () => {
     expect(page.canPress("Connect Claude Code")).toBe(true);
   });
 
+  test("do=connect waits for a saved WSL choice and connects there once", async () => {
+    withHash("#/tools/claude-code?do=connect");
+    const ch = channel({ wsl: { distros: ["Ubuntu"] } });
+    const saved = { wsl: { distro: "Ubuntu", user: "me" } };
+    await mount(() => <ClaudeCodePage />, ch.invoke, SERVED, [], {
+      prefs: { "environment.pluxy/claude-code": JSON.stringify(saved) },
+    });
+    await settle();
+    ch.reads.at(-1)?.answer(claudeCode("not-configured"));
+    await settle();
+    expect(ch.reads[0]?.environment).toEqual(saved);
+    expect(applies(ch)).toHaveLength(1);
+  });
+
   test("do=disconnect calls clear once when applied and shows the Disconnected note", async () => {
     const replaced = withHash("#/tools/claude-code?do=disconnect");
     const ch = channel();
