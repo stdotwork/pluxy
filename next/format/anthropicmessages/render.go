@@ -346,6 +346,16 @@ func citationRange(c llm.Citation, runeLen int) (int, int, bool) {
 	return s, e, true
 }
 
+const maxCitedTextRunes = 150
+
+func citedText(text string, offs []int, c llm.Citation) string {
+	s, e, ok := citationRange(c, len(offs)-1)
+	if !ok {
+		s, e = 0, len(offs)-1
+	}
+	return text[offs[s]:offs[min(e, s+maxCitedTextRunes)]]
+}
+
 func citationObj(c llm.Citation, citedText string) obj {
 	return obj{
 		"type":       "web_search_result_location",
@@ -355,21 +365,25 @@ func citationObj(c llm.Citation, citedText string) obj {
 	}
 }
 
-func streamCitations(text string, citations []llm.Citation) []obj {
+func streamCitations(text string, runesNotKept int, citations []llm.Citation) (out []obj, leftOut bool) {
 	if len(citations) == 0 {
-		return nil
+		return nil, false
 	}
 	offs := runeByteOffsets(text)
-	runeLen := len(offs) - 1
-	out := make([]obj, 0, len(citations))
+	kept := len(offs) - 1
+	out = make([]obj, 0, len(citations))
 	for _, c := range citations {
-		citedText := text
-		if s, e, ok := citationRange(c, runeLen); ok {
-			citedText = text[offs[s]:offs[e]]
+		s, e, ok := citationRange(c, kept+runesNotKept)
+		if !ok {
+			s, e = 0, kept
 		}
-		out = append(out, citationObj(c, citedText))
+		if ok && s >= kept {
+			leftOut = true
+			continue
+		}
+		out = append(out, citationObj(c, text[offs[s]:offs[min(e, kept, s+maxCitedTextRunes)]]))
 	}
-	return out
+	return out, leftOut
 }
 
 func splitCitedText(text string, citations []llm.Citation) []obj {
@@ -386,9 +400,9 @@ func splitCitedText(text string, citations []llm.Citation) []obj {
 	var unranged []any
 	for _, c := range citations {
 		if s, e, ok := citationRange(c, runeLen); ok {
-			ranged = append(ranged, rangedCite{start: s, end: e, cite: citationObj(c, text[offs[s]:offs[e]])})
+			ranged = append(ranged, rangedCite{start: s, end: e, cite: citationObj(c, citedText(text, offs, c))})
 		} else {
-			unranged = append(unranged, citationObj(c, text))
+			unranged = append(unranged, citationObj(c, citedText(text, offs, c)))
 		}
 	}
 	if len(ranged) == 0 {
@@ -458,9 +472,27 @@ type streamBlock struct {
 	index              int
 	held               strings.Builder
 	text               strings.Builder
+	runesNotKept       int
 	signature          string
 	citations          []obj
 	ended              bool
+}
+
+func (blk *streamBlock) keepText(delta string) {
+	room := llm.MaxCitationBytes - blk.text.Len()
+	if blk.runesNotKept == 0 && len(delta) <= room {
+		blk.text.WriteString(delta)
+		return
+	}
+	n := 0
+	if blk.runesNotKept == 0 {
+		n = room
+		for n > 0 && !utf8.RuneStart(delta[n]) {
+			n--
+		}
+		blk.text.WriteString(delta[:n])
+	}
+	blk.runesNotKept += utf8.RuneCountInString(delta[n:])
 }
 
 type StreamWriter struct {
@@ -597,7 +629,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			return nil
 		}
 		if blk.kind == llm.ItemMessage {
-			blk.text.WriteString(ev.Delta)
+			blk.keepText(ev.Delta)
 		}
 		if ev.Index != s.active {
 			blk.held.WriteString(ev.Delta)
@@ -613,12 +645,17 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		blk.signature = b.upstreamData(ev)
 		if len(ev.Citations) > 0 {
 			if blk.kind == llm.ItemMessage {
-				blk.citations = streamCitations(blk.text.String(), b.filterCitations(ev.Citations))
+				var leftOut bool
+				blk.citations, leftOut = streamCitations(blk.text.String(), blk.runesNotKept, b.filterCitations(ev.Citations))
+				if leftOut {
+					b.lose("content.citations", fmt.Sprintf("a citation of text past the first %d MiB of its block is left out", llm.MaxCitationBytes>>20))
+				}
 			} else {
 				b.lose("content.citations", "citations on a non-text block have no place in a Message")
 			}
 		}
 		blk.text.Reset()
+		blk.runesNotKept = 0
 		if ev.Index != s.active {
 			blk.ended = true
 			return nil
@@ -820,13 +857,8 @@ func (a *Aggregator) meterCitations(text string, citations []llm.Citation) {
 		return
 	}
 	offs := runeByteOffsets(text)
-	runeLen := len(offs) - 1
 	for _, c := range citations {
-		citedText := text
-		if s, e, ok := citationRange(c, runeLen); ok {
-			citedText = text[offs[s]:offs[e]]
-		}
-		a.meter.Built(replysize.Text(c.URL) + replysize.Text(c.Title) + replysize.Text(citedText) + citationJSONOverhead)
+		a.meter.Built(replysize.Text(c.URL) + replysize.Text(c.Title) + replysize.Text(citedText(text, offs, c)) + citationJSONOverhead)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -708,6 +709,347 @@ func TestStreamWriterQueuedCitedBlockEmitsCitationsDelta(t *testing.T) {
 		wantDelta := `content_block_delta {"delta":{"citation":{"cited_text":"lo wor","title":"HW","type":"web_search_result_location","url":"https://example.com/hw"},"type":"citations_delta"},"index":1,"type":"content_block_delta"}`
 		if !slices.Contains(lines, wantDelta) {
 			t.Errorf("missing cross-boundary citations_delta:\ngot:\n%s\nwant:\n%s", strings.Join(lines, "\n"), wantDelta)
+		}
+	})
+}
+
+func TestUnencryptedWebSearchHistoryParseAndRepair(t *testing.T) {
+	unencryptedBody := `{"model":"claude-opus-4-6","max_tokens":1024,"messages":[{"role":"user","content":"Search Tokyo"},{"role":"assistant","content":[{"type":"server_tool_use","id":"srvtoolu_0123456789abcdef01234567","name":"web_search","input":{}},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_0123456789abcdef01234567","content":[{"type":"web_search_result","url":"https://example.com/tokyo","title":"Tokyo Guide","page_age":null}]},{"type":"text","text":"Café ","cache_control":{"type":"ephemeral"},"citations":[{"type":"web_search_result_location","url":"https://example.com/tokyo","title":"Tokyo Guide","cited_text":"Café "}]},{"type":"text","text":"東京 🚀","citations":[{"type":"web_search_result_location","url":"https://example.com/tokyo","title":"Tokyo Guide","cited_text":"東京 🚀"},{"type":"web_search_result_location","url":"https://example.com/real","title":"Real","encrypted_index":"IDX_REAL","cited_text":"東京"}]}]},{"role":"user","content":"More?"}]}`
+
+	t.Run("RepairTurns strips unencrypted search blocks and citations with one approximated loss", func(t *testing.T) {
+		out, losses, err := RepairTurns([]byte(unencryptedBody), "claude-opus-4-6")
+		if err != nil {
+			t.Fatalf("RepairTurns: %v", err)
+		}
+		if len(losses) != 1 || losses[0].Kind != llm.LossApproximated {
+			t.Fatalf("losses = %+v, want one LossApproximated", losses)
+		}
+		if !strings.Contains(strings.ToLower(losses[0].Detail), "encrypted") {
+			t.Errorf("loss detail = %q, want mention of encrypted data", losses[0].Detail)
+		}
+		var parsed struct {
+			Messages []struct {
+				Role    string          `json:"role"`
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal(out, &parsed); err != nil {
+			t.Fatalf("unmarshal repaired: %v\n%s", err, out)
+		}
+		if len(parsed.Messages) != 3 {
+			t.Fatalf("messages len = %d, want 3: %s", len(parsed.Messages), out)
+		}
+		var blocks []map[string]any
+		if err := json.Unmarshal(parsed.Messages[1].Content, &blocks); err != nil {
+			t.Fatalf("unmarshal assistant content: %v", err)
+		}
+		if len(blocks) != 2 {
+			t.Fatalf("assistant blocks = %+v, want 2 text blocks", blocks)
+		}
+		if blocks[0]["type"] != "text" || blocks[0]["text"] != "Café " {
+			t.Errorf("block[0] = %+v", blocks[0])
+		}
+		if _, hasCitations := blocks[0]["citations"]; hasCitations {
+			t.Errorf("block[0] still has citations key after all entries were stripped: %+v", blocks[0])
+		}
+		if blocks[0]["cache_control"] == nil {
+			t.Errorf("block[0] lost cache_control: %+v", blocks[0])
+		}
+		cits, _ := blocks[1]["citations"].([]any)
+		if len(cits) != 1 || cits[0].(map[string]any)["encrypted_index"] != "IDX_REAL" {
+			t.Errorf("block[1].citations = %+v, want only IDX_REAL kept", blocks[1]["citations"])
+		}
+	})
+
+	t.Run("RepairTurns leaves real encrypted web search history byte-for-byte unchanged", func(t *testing.T) {
+		encryptedBody := `{"model":"claude-opus-4-6","max_tokens":1024,"messages":[{"role":"user","content":"Search Tokyo"},{"role":"assistant","content":[{"type":"server_tool_use","id":"srvtoolu_real","name":"web_search","input":{"query":"tokyo"}},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_real","content":[{"type":"web_search_result","url":"https://example.com/tokyo","title":"Tokyo Guide","encrypted_content":"ENC1"}]},{"type":"text","text":"東京 🚀","citations":[{"type":"web_search_result_location","url":"https://example.com/tokyo","title":"Tokyo Guide","encrypted_index":"IDX1","cited_text":"東京 🚀"}]}]},{"role":"user","content":"More?"}]}`
+		out, losses, err := RepairTurns([]byte(encryptedBody), "claude-opus-4-6")
+		if err != nil {
+			t.Fatalf("RepairTurns: %v", err)
+		}
+		if len(losses) != 0 {
+			t.Errorf("losses = %+v, want none", losses)
+		}
+		if string(out) != encryptedBody {
+			t.Errorf("encrypted body changed:\ngot:  %s\nwant: %s", out, encryptedBody)
+		}
+	})
+
+	t.Run("ParseRequest keeps real encrypted search and drops only unencrypted pair and citations", func(t *testing.T) {
+		mixedBody := `{"model":"claude-opus-4-6","max_tokens":1024,"messages":[{"role":"user","content":"q"},{"role":"assistant","content":[{"type":"server_tool_use","id":"srvtoolu_real","name":"web_search","input":{"query":"a"}},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_real","content":[{"type":"web_search_result","url":"https://a.example","title":"A","encrypted_content":"ENC_A"}]},{"type":"server_tool_use","id":"srvtoolu_fake","name":"web_search","input":{}},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_fake","content":[{"type":"web_search_result","url":"https://b.example","title":"B","page_age":null}]},{"type":"text","text":"Done","citations":[{"type":"web_search_result_location","url":"https://b.example","title":"B","cited_text":"Done"},{"type":"web_search_result_location","url":"https://a.example","title":"A","encrypted_index":"IDX_A","cited_text":"Done"}]}]},{"role":"user","content":"next"}]}`
+		req, err := ParseRequest([]byte(mixedBody))
+		if err != nil {
+			t.Fatalf("ParseRequest: %v", err)
+		}
+		var nativeIDs []string
+		var assistantText *llm.Part
+		for i := range req.Items {
+			it := &req.Items[i]
+			if it.Type == llm.ItemTypeNative && it.Origin != nil {
+				nativeIDs = append(nativeIDs, string(it.Origin.Raw))
+			}
+			if it.Type == llm.ItemTypeMessage && it.Role == llm.RoleAssistant && len(it.Content) > 0 {
+				assistantText = &it.Content[0]
+			}
+		}
+		if len(nativeIDs) != 2 || !strings.Contains(nativeIDs[0], "srvtoolu_real") || !strings.Contains(nativeIDs[1], "ENC_A") {
+			t.Fatalf("native items = %v, want only srvtoolu_real call and result", nativeIDs)
+		}
+		if assistantText == nil || assistantText.Origin == nil {
+			t.Fatalf("missing assistant text part or origin: %+v", assistantText)
+		}
+		if strings.Contains(string(assistantText.Origin.Raw), "https://b.example") || !strings.Contains(string(assistantText.Origin.Raw), "IDX_A") {
+			t.Errorf("assistant text origin = %s, want only IDX_A citation kept", assistantText.Origin.Raw)
+		}
+	})
+
+	t.Run("error result, empty result, and unmatched server_tool_use stay untouched", func(t *testing.T) {
+		body := `{"model":"claude-opus-4-6","max_tokens":1024,"messages":[{"role":"user","content":"q"},{"role":"assistant","content":[{"type":"server_tool_use","id":"srvtoolu_err","name":"web_search","input":{"query":"e"}},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_err","content":{"type":"web_search_tool_result_error","error_code":"too_many_requests"}},{"type":"server_tool_use","id":"srvtoolu_empty","name":"web_search","input":{"query":"z"}},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_empty","content":[]},{"type":"text","text":"ok"}]},{"role":"user","content":"next"}]}`
+		out, losses, err := RepairTurns([]byte(body), "claude-opus-4-6")
+		if err != nil {
+			t.Fatalf("RepairTurns: %v", err)
+		}
+		if len(losses) != 0 || string(out) != body {
+			t.Errorf("RepairTurns modified error/empty search results: losses=%+v out=%s", losses, out)
+		}
+		req, err := ParseRequest([]byte(body))
+		if err != nil {
+			t.Fatalf("ParseRequest: %v", err)
+		}
+		nativeCount := 0
+		for _, it := range req.Items {
+			if it.Type == llm.ItemTypeNative {
+				nativeCount++
+			}
+		}
+		if nativeCount != 4 {
+			t.Errorf("ParseRequest nativeCount = %d, want 4", nativeCount)
+		}
+	})
+}
+
+func TestCitedTextCappedAt150Runes(t *testing.T) {
+	t.Run("multi-byte rune boundary cap", func(t *testing.T) {
+		text := strings.Repeat("東京🚀", 70)
+		evs := []llm.Event{
+			{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "cap_mb", Model: "gemini-2.5-pro", Format: llm.FormatGeminiGenerate}},
+			{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+			{Type: llm.EventTextDelta, Index: 0, Delta: text},
+			{Type: llm.EventItemEnd, Index: 0, Citations: llm.Citations{
+				{URL: "https://example.com/ranged", Title: "Ranged", StartIndex: intPtr(0), EndIndex: intPtr(200)},
+				{URL: "https://example.com/unranged", Title: "Unranged"},
+			}},
+			{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}},
+		}
+
+		body, losses := aggregateReply(t, evs)
+		if len(losses) != 0 {
+			t.Fatalf("agg losses = %+v, want none", losses)
+		}
+		var reply struct {
+			Content []struct {
+				Text      string `json:"text"`
+				Citations []struct {
+					URL       string `json:"url"`
+					CitedText string `json:"cited_text"`
+				} `json:"citations"`
+			} `json:"content"`
+		}
+		if err := json.Unmarshal(body, &reply); err != nil {
+			t.Fatal(err)
+		}
+		var joined strings.Builder
+		citedCount := 0
+		for _, blk := range reply.Content {
+			joined.WriteString(blk.Text)
+			for _, c := range blk.Citations {
+				citedCount++
+				if !utf8.ValidString(c.CitedText) || utf8.RuneCountInString(c.CitedText) != 150 {
+					t.Errorf("agg citation %s cited_text rune len = %d (valid=%v), want 150", c.URL, utf8.RuneCountInString(c.CitedText), utf8.ValidString(c.CitedText))
+				}
+			}
+		}
+		if joined.String() != text {
+			t.Errorf("agg joined text rune len = %d, want full %d", utf8.RuneCountInString(joined.String()), utf8.RuneCountInString(text))
+		}
+		if citedCount != 2 {
+			t.Errorf("agg citedCount = %d, want 2", citedCount)
+		}
+
+		_, lines, streamLosses := streamReply(t, evs)
+		if len(streamLosses) != 0 {
+			t.Fatalf("stream losses = %+v, want none", streamLosses)
+		}
+		streamCites := 0
+		for _, line := range lines {
+			if !strings.Contains(line, `"citations_delta"`) {
+				continue
+			}
+			_, data, _ := strings.Cut(line, " ")
+			var ev struct {
+				Delta struct {
+					Citation struct {
+						URL       string `json:"url"`
+						CitedText string `json:"cited_text"`
+					} `json:"citation"`
+				} `json:"delta"`
+			}
+			if err := json.Unmarshal([]byte(data), &ev); err != nil {
+				t.Fatal(err)
+			}
+			streamCites++
+			ct := ev.Delta.Citation.CitedText
+			if !utf8.ValidString(ct) || utf8.RuneCountInString(ct) != 150 {
+				t.Errorf("stream citation %s cited_text rune len = %d (valid=%v), want 150", ev.Delta.Citation.URL, utf8.RuneCountInString(ct), utf8.ValidString(ct))
+			}
+		}
+		if streamCites != 2 {
+			t.Errorf("stream citations_delta count = %d, want 2", streamCites)
+		}
+	})
+
+	t.Run("100 KiB block with 2000 unranged citations stays small", func(t *testing.T) {
+		const (
+			blockSize = 100 << 10
+			numCites  = 2000
+			maxBytes  = blockSize + numCites*(150+300)
+		)
+		text := strings.Repeat("a", blockSize)
+		cits := make(llm.Citations, numCites)
+		for i := range numCites {
+			cits[i] = llm.Citation{URL: fmt.Sprintf("https://example.com/%d", i), Title: "Source"}
+		}
+		evs := []llm.Event{
+			{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "cap_big", Model: "gemini-2.5-pro", Format: llm.FormatGeminiGenerate}},
+			{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+			{Type: llm.EventTextDelta, Index: 0, Delta: text},
+			{Type: llm.EventItemEnd, Index: 0, Citations: cits},
+			{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}},
+		}
+
+		a := NewAggregator()
+		for _, ev := range evs {
+			a.Add(ev)
+		}
+		if a.Size() > maxBytes {
+			t.Errorf("Aggregator.Size() = %d, want <= %d", a.Size(), maxBytes)
+		}
+		body, err := a.Response()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(body) > maxBytes {
+			t.Errorf("Aggregator response len = %d, want <= %d", len(body), maxBytes)
+		}
+
+		rawStream, _, streamLosses := streamReply(t, evs)
+		if len(streamLosses) != 0 {
+			t.Fatalf("stream losses = %+v, want none", streamLosses)
+		}
+		if len(rawStream) > maxBytes {
+			t.Errorf("StreamWriter output len = %d, want <= %d", len(rawStream), maxBytes)
+		}
+	})
+}
+
+func TestStreamWriterCapsBufferedTextForCitations(t *testing.T) {
+	prefix := strings.Repeat("a", llm.MaxCitationBytes-10)
+	boundary := "123456789🚀"
+	suffix := strings.Repeat("b", 1000)
+	keptRunes := llm.MaxCitationBytes - 1
+	fullText := prefix + boundary + suffix
+
+	var buf bytes.Buffer
+	w := NewStreamWriter(&buf)
+	for _, ev := range []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "stream_cap", Model: "gemini-2.5-pro", Format: llm.FormatGeminiGenerate}},
+		{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+		{Type: llm.EventTextDelta, Index: 0, Delta: prefix},
+		{Type: llm.EventTextDelta, Index: 0, Delta: boundary},
+		{Type: llm.EventTextDelta, Index: 0, Delta: suffix},
+		{Type: llm.EventItemEnd, Index: 0, Citations: llm.Citations{
+			{URL: "https://example.com/in", Title: "In", StartIndex: intPtr(0), EndIndex: intPtr(10)},
+			{URL: "https://example.com/cross-short", Title: "CrossShort", StartIndex: intPtr(keptRunes - 4), EndIndex: intPtr(keptRunes + 20)},
+			{URL: "https://example.com/cross-long", Title: "CrossLong", StartIndex: intPtr(keptRunes - 200), EndIndex: intPtr(keptRunes + 50)},
+			{URL: "https://example.com/past", Title: "Past", StartIndex: intPtr(keptRunes), EndIndex: intPtr(keptRunes + 20)},
+		}},
+		{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}},
+	} {
+		if err := w.Write(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var streamedText strings.Builder
+	gotCites := map[string]string{}
+	for _, chunk := range strings.Split(strings.TrimSuffix(buf.String(), "\n\n"), "\n\n") {
+		if chunk == "" {
+			continue
+		}
+		parts := strings.SplitN(chunk, "\n", 2)
+		if strings.TrimPrefix(parts[0], "event: ") != "content_block_delta" {
+			continue
+		}
+		var ev struct {
+			Delta struct {
+				Type     string `json:"type"`
+				Text     string `json:"text"`
+				Citation struct {
+					URL       string `json:"url"`
+					CitedText string `json:"cited_text"`
+				} `json:"citation"`
+			} `json:"delta"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(parts[1], "data: ")), &ev); err != nil {
+			t.Fatal(err)
+		}
+		switch ev.Delta.Type {
+		case "text_delta":
+			streamedText.WriteString(ev.Delta.Text)
+		case "citations_delta":
+			gotCites[ev.Delta.Citation.URL] = ev.Delta.Citation.CitedText
+		}
+	}
+
+	if streamedText.String() != fullText {
+		t.Errorf("streamed text len = %d, want full %d unchanged", streamedText.Len(), len(fullText))
+	}
+	if gotCites["https://example.com/in"] != "aaaaaaaaaa" {
+		t.Errorf("in-range citation = %q, want 10 'a's", gotCites["https://example.com/in"])
+	}
+	if gotCites["https://example.com/cross-short"] != "6789" {
+		t.Errorf("short crossing citation = %q, want %q", gotCites["https://example.com/cross-short"], "6789")
+	}
+	if ct := gotCites["https://example.com/cross-long"]; utf8.RuneCountInString(ct) != 150 {
+		t.Errorf("long crossing citation rune len = %d, want 150", utf8.RuneCountInString(ct))
+	}
+	if _, exists := gotCites["https://example.com/past"]; exists {
+		t.Errorf("past-cap citation should have been omitted, got %q", gotCites["https://example.com/past"])
+	}
+	if l, ok := hasLoss(w.Losses(), "content.citations"); !ok || l.Kind != llm.LossDropped {
+		t.Errorf("losses = %+v, want dropped content.citations for past-cap citation", w.Losses())
+	}
+
+	t.Run("crossing citation alone reports no loss", func(t *testing.T) {
+		var buf2 bytes.Buffer
+		w2 := NewStreamWriter(&buf2)
+		for _, ev := range []llm.Event{
+			{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "stream_cross", Model: "gemini-2.5-pro", Format: llm.FormatGeminiGenerate}},
+			{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+			{Type: llm.EventTextDelta, Index: 0, Delta: prefix},
+			{Type: llm.EventTextDelta, Index: 0, Delta: boundary},
+			{Type: llm.EventTextDelta, Index: 0, Delta: suffix},
+			{Type: llm.EventItemEnd, Index: 0, Citations: llm.Citations{
+				{URL: "https://example.com/cross-short", Title: "CrossShort", StartIndex: intPtr(keptRunes - 4), EndIndex: intPtr(keptRunes + 20)},
+			}},
+			{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}},
+		} {
+			if err := w2.Write(ev); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(w2.Losses()) != 0 {
+			t.Errorf("losses = %+v, want none when citation starts inside kept text", w2.Losses())
 		}
 	})
 }

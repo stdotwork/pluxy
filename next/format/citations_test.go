@@ -772,3 +772,109 @@ func TestNextTurnReplayAcrossAllTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestMessagesUnencryptedWebSearchReplay(t *testing.T) {
+	unencrypted := []byte(`{
+		"model": "claude-opus-4-6",
+		"max_tokens": 1024,
+		"messages": [
+			{"role": "user", "content": "Search Tokyo"},
+			{"role": "assistant", "content": [
+				{"type": "server_tool_use", "id": "srvtoolu_0123456789abcdef01234567", "name": "web_search", "input": {}},
+				{"type": "web_search_tool_result", "tool_use_id": "srvtoolu_0123456789abcdef01234567", "content": [
+					{"type": "web_search_result", "url": "https://example.com/tokyo", "title": "Tokyo Guide", "page_age": null}
+				]},
+				{"type": "text", "text": "Café "},
+				{"type": "text", "text": "東京 🚀", "citations": [
+					{"type": "web_search_result_location", "url": "https://example.com/tokyo", "title": "Tokyo Guide", "cited_text": "東京 🚀"}
+				]},
+				{"type": "text", "text": " info"}
+			]},
+			{"role": "user", "content": "Tell me more"}
+		]
+	}`)
+
+	req, err := anthropicmessages.ParseRequest(unencrypted)
+	if err != nil {
+		t.Fatalf("ParseRequest(unencrypted): %v", err)
+	}
+
+	encoders := []struct {
+		name   string
+		encode func(llm.Request) ([]byte, []llm.Loss, error)
+	}{
+		{"gemini", geminigenerate.EncodeRequest},
+		{"responses", openairesponses.EncodeRequest},
+		{"chat", openaichat.EncodeRequest},
+	}
+
+	for _, enc := range encoders {
+		t.Run("unencrypted_to_"+enc.name, func(t *testing.T) {
+			body, losses, err := enc.encode(req)
+			if err != nil {
+				t.Fatalf("encode to %s: %v", enc.name, err)
+			}
+			if len(losses) != 0 {
+				t.Errorf("%s losses = %+v, want none", enc.name, losses)
+			}
+			for _, want := range []string{"Café ", "東京 🚀", " info"} {
+				if !strings.Contains(string(body), want) {
+					t.Errorf("%s body missing assistant text %q: %s", enc.name, want, body)
+				}
+			}
+			for _, unwanted := range []string{"server_tool_use", "web_search_tool_result", "web_search_result_location"} {
+				if strings.Contains(string(body), unwanted) {
+					t.Errorf("%s body leaked %q: %s", enc.name, unwanted, body)
+				}
+			}
+		})
+	}
+
+	encrypted := []byte(`{
+		"model": "claude-opus-4-6",
+		"max_tokens": 1024,
+		"messages": [
+			{"role": "user", "content": "Search Tokyo"},
+			{"role": "assistant", "content": [
+				{"type": "server_tool_use", "id": "srvtoolu_0123456789abcdef01234567", "name": "web_search", "input": {"query": "tokyo"}},
+				{"type": "web_search_tool_result", "tool_use_id": "srvtoolu_0123456789abcdef01234567", "content": [
+					{"type": "web_search_result", "url": "https://example.com/tokyo", "title": "Tokyo Guide", "encrypted_content": "ENC_DATA"}
+				]},
+				{"type": "text", "text": "東京 🚀", "citations": [
+					{"type": "web_search_result_location", "url": "https://example.com/tokyo", "title": "Tokyo Guide", "encrypted_index": "ENC_IDX", "cited_text": "東京 🚀"}
+				]}
+			]},
+			{"role": "user", "content": "Tell me more"}
+		]
+	}`)
+
+	encReq, err := anthropicmessages.ParseRequest(encrypted)
+	if err != nil {
+		t.Fatalf("ParseRequest(encrypted): %v", err)
+	}
+	reencoded, encLosses, err := anthropicmessages.EncodeRequest(encReq)
+	if err != nil {
+		t.Fatalf("EncodeRequest(encrypted): %v", err)
+	}
+	if len(encLosses) != 0 {
+		t.Errorf("EncodeRequest(encrypted) losses = %+v, want none", encLosses)
+	}
+	for _, want := range []string{"server_tool_use", "web_search_tool_result", "ENC_DATA", "ENC_IDX"} {
+		if !strings.Contains(string(reencoded), want) {
+			t.Errorf("encrypted history lost %q on Messages round-trip: %s", want, reencoded)
+		}
+	}
+	for _, enc := range encoders {
+		t.Run("encrypted_to_"+enc.name, func(t *testing.T) {
+			_, losses, err := enc.encode(encReq)
+			if err != nil {
+				t.Fatalf("encode encrypted to %s: %v", enc.name, err)
+			}
+			for _, wantPath := range []string{"messages[1].content[0]", "messages[1].content[1]", "messages[1].content[2].citations"} {
+				if !hasLossPath(losses, wantPath) {
+					t.Errorf("%s losses = %v, want %q preserved for real encrypted blocks", enc.name, lossPaths(losses), wantPath)
+				}
+			}
+		})
+	}
+}
