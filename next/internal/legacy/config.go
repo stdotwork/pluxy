@@ -192,7 +192,7 @@ var rules = map[string]rule{
 	"routing.strategy":                                  {supported, ""},
 	"routing.session-affinity":                          {supported, ""},
 	"routing.session-affinity-ttl":                      {supported, ""},
-	"routing.session-affinity-subagents":                {dropped, "a subagent stays on its session's account, and no need was found to spread subagents over the pool"},
+	"routing.session-affinity-subagents":                {dropped, "Claude Code, Codex and OpenCode subagents send their parent's session ID, so they stay on its account for the same model; no need was found to spread them over the pool"},
 	"routing.session-affinity-rebind-on":                {dropped, "no need found"},
 	"routing.force-model-prefix":                        {supported, ""},
 	"routing.retry.max-retry-credentials":               {supported, ""},

@@ -116,6 +116,7 @@ type Request struct {
 	LLM           llm.Request
 	Tenant        string
 	Session       string
+	Parent        func() string
 	Pin           string
 	Endpoint      bool
 	Count         bool
@@ -332,13 +333,25 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 }
 
 func (r *Router) Generate(ctx context.Context, req Request) Stream {
-	return &call{r: r, ctx: ctx, req: req}
+	conv := conversationOf(req.LLM)
+	derived := false
+	if req.Session == "" && conv.key != "" {
+		req.Session = conv.key
+		derived = true
+	}
+	return &call{r: r, ctx: ctx, req: req, conv: conv, derived: derived}
 }
 
 type call struct {
-	r   *Router
-	ctx context.Context
-	req Request
+	r          *Router
+	ctx        context.Context
+	req        Request
+	conv       conversation
+	derived    bool
+	parent     string
+	parentDone bool
+	pairs      []uint64
+	pairsDone  bool
 
 	started   bool
 	final     *llm.Event
@@ -752,12 +765,8 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 		why = WhyPinned
 	}
 	if r.affinity != nil && c.req.Session != "" {
-		if b, ok := r.affinity.lookup(c.affinityKey(), now); ok {
-			for _, t := range cands {
-				if t.a.ID == b.account && t.model == b.model {
-					return t, cmp.Or(why, WhySession)
-				}
-			}
+		if t, ok := c.affinityTarget(cands, now); ok {
+			return t, cmp.Or(why, WhySession)
 		}
 	}
 	step := cands[0].step
@@ -834,6 +843,64 @@ func (c *call) affinityKey() affinityKey {
 	return affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: c.req.Session}
 }
 
+func (c *call) continuationPairs() []uint64 {
+	if !c.pairsDone {
+		c.pairsDone = true
+		c.pairs = pairs(c.conv, maxContinuationPairs)
+	}
+	return c.pairs
+}
+
+func (c *call) parentSession() string {
+	if !c.parentDone {
+		c.parentDone = true
+		if c.req.Parent != nil {
+			c.parent = c.req.Parent()
+		}
+	}
+	return c.parent
+}
+
+func matchCandidate(cands []target, b binding) (target, bool) {
+	for _, t := range cands {
+		if t.a.ID == b.account && t.model == b.model {
+			return t, true
+		}
+	}
+	return target{}, false
+}
+
+func (c *call) affinityTarget(cands []target, now time.Time) (target, bool) {
+	a := c.r.affinity
+	if b, ok := a.lookup(c.affinityKey(), now); ok {
+		if t, ok := matchCandidate(cands, b); ok {
+			return t, true
+		}
+	}
+	if p := c.parentSession(); p != "" {
+		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: p}, now); ok {
+			if t, ok := matchCandidate(cands, b); ok {
+				return t, true
+			}
+		}
+	}
+	if c.derived && c.conv.hasOpening {
+		if b, ok := a.lookupOpening(openingKey{tenant: c.req.Tenant, model: c.req.LLM.Model, opening: c.conv.opening}, now); ok {
+			if t, ok := matchCandidate(cands, b); ok {
+				return t, true
+			}
+		}
+	}
+	if sess, ok := a.continued(c.req.Tenant, c.req.LLM.Model, c.conv.sys, c.continuationPairs(), now); ok {
+		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: sess}, now); ok {
+			if t, ok := matchCandidate(cands, b); ok {
+				return t, true
+			}
+		}
+	}
+	return target{}, false
+}
+
 func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
 	if c.req.Attempting != nil {
@@ -890,9 +957,17 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	}
 	c.cur, c.at, c.seq = s, t, seq
 	c.req.LLM = llm.Request{Model: c.req.LLM.Model}
-	if r.affinity != nil && c.req.Session != "" {
-		r.affinity.bind(c.affinityKey(), a, t.model, r.now(), r.ttl)
+	c.req.Parent = nil
+	if r.affinity != nil && !c.req.Count {
+		if c.req.Session != "" {
+			r.affinity.bind(c.affinityKey(), a, t.model, c.conv.sys, c.conv.tail, c.conv.hasTail, r.now(), r.ttl)
+		} else if c.conv.hasOpening {
+			r.affinity.recordOpening(openingKey{tenant: c.req.Tenant, model: c.req.LLM.Model, opening: c.conv.opening}, a, t.model, r.now(), r.ttl)
+		}
 	}
+	c.conv.items = nil
+	c.conv.seq = nil
+	c.pairs = nil
 	if ev.Terminal() {
 		c.r.state.success(a, t.model, seq, r.now())
 		c.release()
