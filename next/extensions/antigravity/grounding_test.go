@@ -16,6 +16,8 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
+const officialSearchInstruction = "You are a search engine bot. You will be given a query from a user. Your task is to search the web for relevant information that will help the user. You MUST perform a web search. Do not respond or interact with the user, please respond as if they typed the query into a search bar."
+
 func runGroundingCall(t *testing.T, req llm.Request) ([]byte, []llm.Event) {
 	t.Helper()
 	srv := agtest.New(t)
@@ -98,12 +100,12 @@ func assertWebSearchEnvelope(t *testing.T, sent []byte, wantModel string, wantDo
 		if si.Role != "user" {
 			t.Errorf("systemInstruction.role = %q, want %q", si.Role, "user")
 		}
-		if len(si.Parts) != 1 || si.Parts[0].Text != webSearchInstruction {
-			t.Errorf("systemInstruction.parts = %+v, want only webSearchInstruction", si.Parts)
+		if len(si.Parts) != 1 || si.Parts[0].Text != officialSearchInstruction {
+			t.Errorf("systemInstruction.parts = %+v, want only officialSearchInstruction", si.Parts)
 		}
 	} else {
-		if len(si.Parts) != 2 || si.Parts[0].Text != webSearchInstruction || si.Parts[1].Text != wantClientSystem {
-			t.Errorf("systemInstruction.parts = %+v, want [webSearchInstruction, %q]", si.Parts, wantClientSystem)
+		if len(si.Parts) != 2 || si.Parts[0].Text != officialSearchInstruction || si.Parts[1].Text != wantClientSystem {
+			t.Errorf("systemInstruction.parts = %+v, want [officialSearchInstruction, %q]", si.Parts, wantClientSystem)
 		}
 	}
 }
@@ -216,7 +218,7 @@ func TestClaudeWebSearchIsDroppedAndStaysAgent(t *testing.T) {
 	if _, has := reqMap["tools"]; has {
 		t.Errorf("request.tools = %s, want omitted", reqMap["tools"])
 	}
-	if strings.Contains(string(reqMap["systemInstruction"]), webSearchInstruction) {
+	if strings.Contains(string(reqMap["systemInstruction"]), officialSearchInstruction) {
 		t.Errorf("systemInstruction unexpectedly contains search instruction: %s", reqMap["systemInstruction"])
 	}
 
@@ -271,7 +273,7 @@ func TestImageModelWithWebSearchKeepsImageGenRequestType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sent, _ := runGroundingCall(t, req)
+	sent, events := runGroundingCall(t, req)
 
 	var env map[string]json.RawMessage
 	if err := json.Unmarshal(sent, &env); err != nil {
@@ -282,6 +284,88 @@ func TestImageModelWithWebSearchKeepsImageGenRequestType(t *testing.T) {
 	}
 	if id, _ := stringOf(env["requestId"]); !strings.HasPrefix(id, "image_gen/") {
 		t.Errorf("requestId = %q, want image_gen/ prefix", id)
+	}
+	assertSearchDropped(t, env, events)
+}
+
+func assertSearchDropped(t *testing.T, env map[string]json.RawMessage, events []llm.Event) {
+	t.Helper()
+	reqMap, _ := object(env["request"])
+	if _, has := reqMap["tools"]; has {
+		t.Errorf("request.tools = %s, want omitted", reqMap["tools"])
+	}
+	if strings.Contains(string(reqMap["systemInstruction"]), "search engine bot") {
+		t.Errorf("systemInstruction carries the search instruction: %s", reqMap["systemInstruction"])
+	}
+	for _, l := range lossesOf(events) {
+		if l.Kind == llm.LossDropped && l.Path == "tools[0]" {
+			return
+		}
+	}
+	t.Errorf("losses = %+v, want the web search tool dropped at tools[0]", lossesOf(events))
+}
+
+func TestToolChoiceNoneSendsNoSearch(t *testing.T) {
+	body := `{
+		"model": "gemini-3.8-flash-high",
+		"input": "latest go release",
+		"tool_choice": "none",
+		"tools": [{"type": "web_search"}]
+	}`
+	req, err := openairesponses.ParseRequest([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, events := runGroundingCall(t, req)
+	var env map[string]json.RawMessage
+	if err := json.Unmarshal(sent, &env); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := stringOf(env["requestType"]); got != "agent" {
+		t.Errorf("requestType = %q, want %q", got, "agent")
+	}
+	assertSearchDropped(t, env, events)
+}
+
+func TestSeveralSearchToolsSendOneGoogleSearch(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		tools       string
+		wantTool    string
+		wantCleared bool
+	}{
+		{"all list domains",
+			`[{"type":"web_search_20250305","name":"web_search","allowed_domains":["a.com"]},{"type":"web_search_20260209","name":"web_search_2","allowed_domains":["b.com","a.com"]}]`,
+			`[{"googleSearch":{"enhancedContent":{"imageSearch":{"maxResultCount":5}},"includedDomains":["a.com","b.com"]}}]`, true},
+		{"one lists none",
+			`[{"type":"web_search_20250305","name":"web_search","allowed_domains":["a.com"]},{"type":"web_search_20260209","name":"web_search_2"}]`,
+			`[{"googleSearch":{"enhancedContent":{"imageSearch":{"maxResultCount":5}}}}]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"model":"gemini-3.8-flash-high","max_tokens":1024,"messages":[{"role":"user","content":"latest go release"}],"tools":` + tc.tools + `}`
+			req, err := anthropicmessages.ParseRequest([]byte(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			sent, events := runGroundingCall(t, req)
+			var env map[string]json.RawMessage
+			if err := json.Unmarshal(sent, &env); err != nil {
+				t.Fatal(err)
+			}
+			reqMap, _ := object(env["request"])
+			if !sameJSON(t, string(reqMap["tools"]), tc.wantTool) {
+				t.Errorf("request.tools = %s, want %s", reqMap["tools"], tc.wantTool)
+			}
+			var domainLoss bool
+			for _, l := range lossesOf(events) {
+				if strings.HasSuffix(l.Path, "allowed_domains") {
+					domainLoss = true
+				}
+			}
+			if domainLoss == tc.wantCleared {
+				t.Errorf("allowed_domains loss reported = %v, want %v; losses %+v", domainLoss, !tc.wantCleared, lossesOf(events))
+			}
+		})
 	}
 }
 
