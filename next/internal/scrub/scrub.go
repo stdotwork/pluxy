@@ -24,13 +24,13 @@ var (
 		`|\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_*]{8,}`)
 	opaque     = regexp.MustCompile(`[A-Za-z0-9+/=_-]{32,}`)
 	userinfo   = regexp.MustCompile(`(//)[^\s/?#@:"'<>]*:[^\s/?#@"'<>]+@`)
-	queryValue = regexp.MustCompile(`(?i)([?&#;](?:[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|sig|signature|credential|code))=)[^&\s#"'<>]+`)
+	queryValue = regexp.MustCompile(`(?i)([?&#;](?:[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|sig|signature|credential|code|session(?:[_.-]?id)?))=)([^&;\s#"'<>]+)`)
 	cookieLine = regexp.MustCompile(`(?i)(\b(?:set-)?cookie\s*:\s*)[^\r\n]+`)
-	scheme     = regexp.MustCompile(`(?i)(\b(?:bearer|basic|token|apikey)\s+)([^\s"',;)\]}]+)`)
+	scheme     = regexp.MustCompile(`(?i)(\b(?:bearer|basic|token|apikey)\s+)(\[[^\]\s]*\][^\s"',;)}&#]*|[^\s"',;)\]}]+)`)
 	authLine   = regexp.MustCompile(`(?i)(\b(?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?:(bearer|basic|token|apikey)\s+([^\s"']+)|([^\r\n]+))`)
-	passLine   = regexp.MustCompile(`(?i)((?:^|[\s{,(;&?\[])["']?(?:[A-Za-z0-9]+[_.-])*(?:password|passwd|pwd|passphrase|secret)["']?\s*[:=]\s*)([^"'\s][^\r\n,;"'}]*)`)
-	labelled   = regexp.MustCompile(`(?i)((?:^|[\s{,(;&?\[])["']?((?:[A-Za-z0-9]+[_.-]|api|access|refresh|client|private|secret|session|auth|id)*(?:key|token|secret|password|passwd|pwd|credentials?|auth|signature|sig|session(?:[_.-]?id)?))["']?(\s+provided)?\s*([:=])\s*)` +
-		`("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\[[^\]\s]*\]|(?:(?:bearer|basic|token|apikey)\s+)?[^\s"',;)\]}=][^\s"',;)\]}]*)`)
+	passLine   = regexp.MustCompile(`(?i)((?:^|[\s{,(;&?#\[])["']?(?:[A-Za-z0-9]+[_.-])*(?:password|passwd|pwd|passphrase|secret)["']?\s*[:=]\s*)([^"'\s][^\r\n,;"'}]*)`)
+	labelled   = regexp.MustCompile(`(?i)((?:^|[\s{,(;&?#\[])["']?((?:[A-Za-z0-9]+[_.-]|api|access|refresh|client|private|secret|session|auth|id)*(?:key|token|secret|password|passwd|pwd|credentials?|auth|signature|sig|session(?:[_.-]?id)?))["']?(\s+provided)?\s*([:=])\s*)` +
+		`("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\[[^\]\r\n]*\][^\s"',;)}&#]*|(?:(?:bearer|basic|token|apikey)\s+)?[^\s"',;)\]}=][^\s"',;)\]}]*)`)
 )
 
 var alwaysSecret = []string{"password", "passwd", "pwd", "secret", "authorization", "cookie"}
@@ -38,6 +38,8 @@ var alwaysSecret = []string{"password", "passwd", "pwd", "secret", "authorizatio
 const maxText = 64 << 10
 
 var escape = regexp.MustCompile(`%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}`)
+
+var escapedWord = regexp.MustCompile(`[^\s"'<>(),]*(?:%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4})[^\s"'<>(),]*`)
 
 func Text(s string) string {
 	if s == "" {
@@ -47,7 +49,11 @@ func Text(s string) string {
 	if !strings.ContainsAny(s, `%\`) {
 		return s
 	}
-	decoded := s
+	return escapedWord.ReplaceAllStringFunc(s, escapedValue)
+}
+
+func escapedValue(w string) string {
+	decoded := w
 	for range 3 {
 		next := escape.ReplaceAllStringFunc(decoded, unescape)
 		if next == decoded {
@@ -55,13 +61,14 @@ func Text(s string) string {
 		}
 		decoded = next
 	}
-	if decoded == s {
-		return s
+	t := once(decoded)
+	if t == decoded {
+		return w
 	}
-	if t := once(decoded); t != decoded {
-		return t
+	if !utf8.ValidString(t) || strings.ContainsFunc(t, unicode.IsControl) || escape.MatchString(t) {
+		return Redacted
 	}
-	return s
+	return t
 }
 
 func unescape(e string) string {
@@ -75,7 +82,7 @@ func unescape(e string) string {
 
 func once(s string) string {
 	s = userinfo.ReplaceAllString(s, "${1}"+Redacted+"@")
-	s = queryValue.ReplaceAllString(s, "${1}"+Redacted)
+	s = queryValue.ReplaceAllStringFunc(s, queryParam)
 	s = cookieLine.ReplaceAllString(s, "${1}"+Redacted)
 	s = authLine.ReplaceAllStringFunc(s, authValue)
 	s = passLine.ReplaceAllString(s, "${1}"+Redacted)
@@ -149,15 +156,28 @@ func capped(s string) string {
 	if len(s) <= maxText {
 		return s
 	}
-	n := maxText
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
+	i := strings.LastIndexFunc(s[:maxText], func(r rune) bool { return !tokenRune(r) })
+	if i < 0 {
+		return Redacted
 	}
-	return s[:n]
+	return s[:i]
+}
+
+func tokenRune(r rune) bool {
+	return r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(`_-.+/=~*%\`, r))
 }
 
 func marker(v string) bool {
-	return strings.HasPrefix(v, Redacted[:len(Redacted)-1])
+	return v == Redacted || v == Redacted[:len(Redacted)-1]
+}
+
+func queryParam(m string) string {
+	sub := queryValue.FindStringSubmatch(m)
+	name := strings.ToLower(sub[1])
+	if marker(sub[2]) || strings.HasSuffix(name, "code=") && !looksSecret(sub[2]) {
+		return m
+	}
+	return sub[1] + Redacted
 }
 
 func secretField(name, value string) bool {
@@ -275,15 +295,18 @@ func looksSecret(v string) bool {
 	if v == "" || marker(v) {
 		return false
 	}
+	v = strings.TrimSuffix(strings.TrimPrefix(v, "["), "]")
 	if strings.Count(v, "*") >= 2 && len(v) >= 4 {
 		return true
 	}
 	if len(v) < 8 {
 		return false
 	}
-	letters, digits, other, breaks := false, true, false, false
+	letters, other, breaks, digits := false, false, false, 0
 	for _, r := range v {
-		digits = digits && r >= '0' && r <= '9'
+		if r >= '0' && r <= '9' {
+			digits++
+		}
 		switch {
 		case unicode.IsLetter(r):
 			letters = true
@@ -293,5 +316,5 @@ func looksSecret(v string) bool {
 			other = true
 		}
 	}
-	return digits || letters && other || len(v) >= 24 && !breaks
+	return !letters && digits >= 8 || letters && other || len(v) >= 24 && !breaks
 }

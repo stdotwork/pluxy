@@ -210,3 +210,60 @@ func TestErrorBoundsWhatItScans(t *testing.T) {
 		t.Fatalf("Error kept %d bytes of message and %d of raw", len(got.Message), len(got.Raw))
 	}
 }
+
+func TestTextOnCloseVariants(t *testing.T) {
+	key := "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"
+	var pct strings.Builder
+	for i := 0; i < len(key); i++ {
+		fmt.Fprintf(&pct, "%%%02X", key[i])
+	}
+	four := pct.String()
+	for range 3 {
+		four = strings.ReplaceAll(four, "%", "%25")
+	}
+	for _, c := range []struct{ in, want string }{
+		{"api_key: [redacted]Ab3Cd5Ef7Gh9", "api_key: [redacted]"},
+		{"Bearer [redacted]Ab3Cd5Ef", "Bearer [redacted]"},
+		{"api_key: [Ab3 Cd5 Ef7 Gh9]", "api_key: [redacted]"},
+		{"token: [expired]", "token: [expired]"},
+		{"Bearer [rejected]", "Bearer [rejected]"},
+		{"Incorrect API key provided: [password]", "Incorrect API key provided: [password]"},
+		{"prefix %FF " + pct.String(), "prefix %FF [redacted]"},
+		{"used 100%20complete " + pct.String(), "used 100%20complete [redacted]"},
+		{`C:\u0066older\file ` + pct.String(), `C:\u0066older\file [redacted]`},
+		{"first " + pct.String() + " second " + four, "first [redacted] second " + four},
+		{"https://x.test/cb#session_id=Ab3Cd5Ef7Gh9Ij1K", "https://x.test/cb#session_id=[redacted]"},
+		{"error;code=invalid_api_key and done;unicode=utf-8, see #code=invalid_api_key", "error;code=invalid_api_key and done;unicode=utf-8, see #code=invalid_api_key"},
+		{"https://x.test/cb?code=4/0AX4XfWhAb3Cd5Ef7Gh9&state=xyz", "https://x.test/cb?code=[redacted]&state=xyz"},
+		{"?token=Ab3Cd5Ef7Gh9Ij1K;public=visible", "?token=[redacted];public=visible"},
+		{"token: 1234-5678-9012 and token: +1234567890", "token: [redacted] and token: [redacted]"},
+	} {
+		got := Text(c.in)
+		if got != c.want {
+			t.Errorf("Text(%q)\n got  %q\n want %q", c.in, got, c.want)
+		}
+		if again := Text(got); again != got {
+			t.Errorf("Text is not stable on %q: %q", got, again)
+		}
+	}
+}
+
+func TestErrorDoesNotCutInsideAToken(t *testing.T) {
+	const tok = "Ab3Cd5Ef7Gh9Ij1Kl2Mn4Op6Qr8St0Uv2Wx4Yz6"
+	for keep := 1; keep < len(tok); keep += 7 {
+		msg := strings.Repeat(" ", maxText-keep) + tok + " tail"
+		got := Error(&llm.Error{Message: msg, ProviderCode: msg})
+		for _, s := range []string{got.Message, got.ProviderCode} {
+			if strings.Contains(s, tok[:min(keep, 4)]) || len(s) > maxText {
+				t.Fatalf("with %d bytes of the token before the cut, kept %q (%d bytes)", keep, strings.TrimSpace(s), len(s))
+			}
+		}
+	}
+}
+
+func TestErrorCutsLongPlainTextWithoutHidingIt(t *testing.T) {
+	got := Error(&llm.Error{Message: strings.Repeat("<", 3*maxText)})
+	if !strings.HasPrefix(got.Message, "<<<") || len(got.Message) > maxText {
+		t.Fatalf("message = %.20q… (%d bytes), want the start kept", got.Message, len(got.Message))
+	}
+}
