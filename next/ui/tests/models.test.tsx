@@ -1008,3 +1008,71 @@ test("Models opened again while a removal is still saving waits for it, then sho
   expect(isDisabled(buttonByText(second.root, "Add a rule"))).toBe(false);
   expect(second.root.textContent).not.toContain("a-*");
 });
+
+test("Models opened again during a removal keeps the saved rules even when its opening read answers last", async () => {
+  let releasePatch: (() => void) | undefined;
+  let releaseOpening: (() => void) | undefined;
+  let gets = 0;
+  const before = structuredClone({
+    ...SETTINGS,
+    payload: { override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }] },
+  });
+  const w = world({
+    settings: { payload: before.payload },
+    answer: (c) => {
+      if (c.method === "PATCH" && !releasePatch) {
+        return new Promise<undefined>((resolve) => {
+          releasePatch = () => resolve(undefined);
+        });
+      }
+      if (c.method === "GET" && c.path === "/settings") {
+        gets++;
+        if (gets === 3) {
+          return new Promise<Reply<unknown>>((resolve) => {
+            releaseOpening = () => resolve({ status: 200, body: before });
+          });
+        }
+      }
+      return undefined;
+    },
+  });
+  const first = await w.mount();
+  const row = rowByName(first.root, "Always set");
+  await press(buttonByLabel(row, "Remove this rule"));
+  await press(buttonByText(row, "Remove"));
+  first.unmount();
+
+  const second = await w.mount();
+  expect(releaseOpening).toBeDefined();
+  await act(async () => {
+    releasePatch?.();
+  });
+  await settle();
+  expect(second.root.textContent).not.toContain("a-*");
+  await act(async () => {
+    releaseOpening?.();
+  });
+  await settle();
+  expect(second.root.textContent).not.toContain("a-*");
+  expect(isDisabled(buttonByText(second.root, "Add a rule"))).toBe(false);
+});
+
+test("a rule edit refused because the rule changed shows everything pluxy holds now, switches included", async () => {
+  const w = world({
+    settings: {
+      payload: { default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.2 } }] },
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(rowByName(root, "Fill in when missing"), "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  w.setSettings({
+    payload: { default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.9 } }] },
+    token_count_estimate: false,
+  });
+  await typeIn(inputByLabel(dialog, "Value"), "0.5");
+  await press(buttonByText(dialog, "Save"));
+  await press(buttonByText(dialog, "Cancel"));
+  expect(rowByName(root, "Fill in when missing").textContent).toContain("temperature = 0.9");
+  expect(must(all(rowByName(root, "Estimate token counts"), "input")[0]).checked).toBe(false);
+});
