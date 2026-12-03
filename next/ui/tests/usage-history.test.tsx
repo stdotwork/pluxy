@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { api } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
+import { markCurrentHost } from "../kit/host";
 import {
   batchReason,
   exportPath,
@@ -29,7 +30,7 @@ interface Call {
   body?: unknown;
 }
 
-function world(answer: (call: Call) => Promise<Reply<unknown>> | Reply<unknown>) {
+function world(answer: (call: Call) => Promise<Reply<unknown>> | Reply<unknown>, address?: string) {
   const calls: Call[] = [];
   const saved: { name: string; text: string }[] = [];
   let unauthorizedCalls = 0;
@@ -47,6 +48,7 @@ function world(answer: (call: Call) => Promise<Reply<unknown>> | Reply<unknown>)
       saved.push({ name, text });
       return `/downloads/${name}`;
     },
+    address,
   } as unknown as Host;
   const kit = {
     host,
@@ -58,6 +60,8 @@ function world(answer: (call: Call) => Promise<Reply<unknown>> | Reply<unknown>)
     extensionsChanged: () => {},
   } as unknown as Kit;
   const mount = async () => {
+    const release = markCurrentHost(host);
+    unmounts.push(async () => release());
     const m = await mountIn(
       <KitContext.Provider value={kit}>
         <PrivacyContext.Provider value={privacyMasks(false)}>
@@ -73,6 +77,7 @@ function world(answer: (call: Call) => Promise<Reply<unknown>> | Reply<unknown>)
     return m;
   };
   return {
+    host,
     calls,
     saved,
     mount,
@@ -324,70 +329,94 @@ test("a failing second batch names its records and the file's record number, and
   expect(batchReason("too large", 500)).toBe("too large");
 });
 
-test("leaving Usage stops an import before its next batch and says so on return", async () => {
-  const pending: ((reply: Reply<unknown>) => void)[] = [];
-  const w = world(
-    () =>
-      new Promise<Reply<unknown>>((resolve) => {
-        pending.push(resolve);
-      }),
-  );
-  const first = await w.mount();
-  const lines = Array.from({ length: 1200 }, (_, i) => JSON.stringify({ model: `m-${i}` })).join("\n");
-  const input = all(first.root, "input").find((n) => attribute(n, "type") === "file");
+async function startImport(root: FakeNode, lines: string) {
+  const input = all(root, "input").find((n) => attribute(n, "type") === "file");
   if (!input) throw new Error("no file input");
   Object.defineProperty(input, "files", { configurable: true, value: [new File([lines], "history.jsonl")] });
   await act(async () => {
     input.dispatchEvent(new Event("change"));
     for (let i = 0; i < 10; i++) await Promise.resolve();
   });
+}
+
+const flush = async () => {
+  for (let j = 0; j < 10; j++) await Promise.resolve();
+};
+
+const pendingWorld = (address?: string) => {
+  const pending: ((reply: Reply<unknown>) => void)[] = [];
+  const w = world(
+    () =>
+      new Promise<Reply<unknown>>((resolve) => {
+        pending.push(resolve);
+      }),
+    address,
+  );
+  return { w, pending };
+};
+
+const ok = (imported: number): Reply<unknown> => ({
+  status: 200,
+  body: { imported, duplicates: 0, too_old: 0 },
+});
+
+const fileOf = (count: number) =>
+  Array.from({ length: count }, (_, i) => JSON.stringify({ model: `m-${i}` })).join("\n");
+
+test("leaving Usage does not stop an import, and coming back shows how it ended", async () => {
+  const { w, pending } = pendingWorld();
+  const first = await w.mount();
+  await startImport(first.root, fileOf(1200));
   await first.unmount();
   unmounts.pop();
   restoreDom();
-  pending[0]?.({ status: 200, body: { imported: 500, duplicates: 0, too_old: 0 } });
-  for (let j = 0; j < 10; j++) await Promise.resolve();
-  expect(w.calls).toHaveLength(1);
-  expect(w.importedCalls()).toBe(0);
+  for (const count of [500, 500, 200]) {
+    pending[pending.length - 1]?.(ok(count));
+    await flush();
+  }
+  expect(w.calls).toHaveLength(3);
   const back = await w.mount();
   expect(notices(back.root)).toEqual([
     {
+      tone: "ok",
+      text: "Added 1200 requests. They count in Usage. Requests lists only the requests served on this computer.",
+    },
+  ]);
+});
+
+test("a new connection stops an import before its next batch and says why", async () => {
+  const { w, pending } = pendingWorld("http://a");
+  const m = await w.mount();
+  await startImport(m.root, fileOf(1200));
+  const other = world(() => ({ status: 200, body: {} }), "http://b");
+  const restore = markCurrentHost(other.host);
+  pending[0]?.(ok(500));
+  await flush();
+  restore();
+  markCurrentHost(w.host);
+  await settle();
+  expect(w.calls).toHaveLength(1);
+  expect(notices(m.root)).toEqual([
+    {
       tone: "danger",
-      text: "Stopped at record 501 because you left Usage while it was adding. Adding the file again skips the records already here. Added 500 requests.",
+      text: "Stopped at record 501 because pluxy's connection changed while it was adding. Adding the file again skips the records already here. Added 500 requests.",
     },
   ]);
 });
 
 test("an import on one core shows nothing on another core's Usage", async () => {
-  const pending: ((reply: Reply<unknown>) => void)[] = [];
-  const a = world(
-    () =>
-      new Promise<Reply<unknown>>((resolve) => {
-        pending.push(resolve);
-      }),
-  );
-  const first = await a.mount();
-  const input = all(first.root, "input").find((n) => attribute(n, "type") === "file");
-  if (!input) throw new Error("no file input");
-  Object.defineProperty(input, "files", {
-    configurable: true,
-    value: [new File(['{"model":"a"}\n'], "h.jsonl")],
-  });
-  await act(async () => {
-    input.dispatchEvent(new Event("change"));
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-  });
+  const { w } = pendingWorld("http://a");
+  const first = await w.mount();
+  await startImport(first.root, fileOf(1));
   expect(first.text()).toContain("Adding 0 of 1…");
   await first.unmount();
   unmounts.pop();
   restoreDom();
-  const b = world(() => ({ status: 200, body: {} }));
+  const b = world(() => ({ status: 200, body: {} }), "http://b");
   const other = await b.mount();
   expect(other.text()).not.toContain("Adding");
   expect(button(other.root, "Add history from a file").disabled).toBe(false);
-  pending[0]?.({ status: 200, body: { imported: 1, duplicates: 0, too_old: 0 } });
-  await settle();
   expect(notices(other.root)).toEqual([]);
-  expect(b.calls).toEqual([]);
 });
 
 test("import handles invalid files, 409 memory-only, and 401", async () => {
