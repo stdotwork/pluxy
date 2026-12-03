@@ -46,9 +46,10 @@ test("lists the tools pluxy found, with their state, and warns that there is no 
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "Add an account" })).toHaveAttribute("href", "#/add-account");
   await page.getByText(/^Not found \(/).click();
-  await expect(row(page, "Claude Desktop")).toContainText("pluxy can't see how it's set up");
-  await expect(row(page, "Claude Desktop")).toContainText("In the desktop app");
-  await expect(row(page, "Codex")).toContainText("Not installed");
+  for (const name of ["Claude Desktop", "Codex"]) {
+    await expect(row(page, name)).toContainText("Not installed");
+    await expect(row(page, name).getByRole("button")).toHaveCount(0);
+  }
   const another = row(page, "Another tool");
   await expect(another).toContainText("Any program that speaks the OpenAI, Claude or Gemini API");
   await expect(another.getByRole("link", { name: "Another tool", exact: true })).toHaveAttribute(
@@ -141,7 +142,7 @@ test("clicking a tool row opens its page with by-hand steps", async ({ page }) =
   await expect(steps).toContainText("Start Claude Code again so it reads the new settings.");
   await goTo(page, "Tools");
   await page.getByText(/^Not found \(/).click();
-  await row(page, "OpenCode").getByRole("link", { name: "Set up", exact: true }).click();
+  await row(page, "OpenCode").getByRole("link", { name: "OpenCode", exact: true }).click();
   await expect(page.locator('[data-part="tool-page"]')).toHaveAttribute("data-tool", "opencode");
   await expect(page.locator('[data-part="tool-steps"] pre')).toContainText("<model-id>");
   await expect(

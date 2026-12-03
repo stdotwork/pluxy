@@ -113,7 +113,7 @@ fn row_controls(main: &Webview) -> Option<Value> {
     js(
         main,
         &format!(
-            "const r = {ROW}; if (!r) return null; return {{ buttons: [...r.querySelectorAll('button')].map((b) => b.textContent.trim()), links: [...r.querySelectorAll('a')].map((a) => [a.textContent.trim(), a.getAttribute('href')]) }};"
+            "const r = {ROW}; if (!r) return null; return {{ buttons: [...r.querySelectorAll('button')].map((b) => b.textContent.trim()), links: [...r.querySelectorAll('a:not(.tools-row-link)')].map((a) => [a.textContent.trim(), a.getAttribute('href')]) }};"
         ),
     )
     .filter(|v| !v.is_null())
@@ -308,6 +308,20 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 back == Some(json!(false)),
                 "a page opened from Tools shows the way back to setup",
             )?;
+            confirmation(c, &[PACKAGE, "apply"])?;
+            std::thread::sleep(SETTLE);
+            press("alt+c")?;
+            wait_for("the page to settle the cancelled connect", || {
+                js(
+                    main,
+                    &format!(
+                        "return [...({}?.querySelectorAll('button') ?? [])].some((b) => b.textContent.trim() === {} && !b.disabled);",
+                        within(PAGE),
+                        json!(CONNECT)
+                    ),
+                )
+                .filter(|v| v == true)
+            })?;
             let p = package(main, PACKAGE)?;
             require(
                 p["enabled"] == true && p["authorized"] == true,
@@ -354,7 +368,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             std::thread::sleep(SETTLE);
             press("alt+o")?;
             wait_for("the page to show Claude Code connected", || {
-                text(main, &format!("{page} .tool-head .badge")).filter(|t| t == "Connected")
+                text(main, &format!("{page} [data-part=state-chip]")).filter(|t| t == "Connected")
             })
             .map_err(|e| format!("{e}: {:?}", text(main, page)))?;
             let target = s(&ok(main, "connection_get", json!({}))?["target"]);
