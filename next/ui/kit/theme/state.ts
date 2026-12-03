@@ -427,7 +427,7 @@ export class ThemeState {
     const id = r.theme.id;
     if (this.builtInFiles.has(id)) return { error: BUILT_IN_ID(id) };
     return this.queue(async () => {
-      const file: unknown = JSON.parse(text);
+      const file: unknown = r.file ?? JSON.parse(text);
       const replaced = await this.takesPlaceOf(id, file);
       const put = await this.api.storeTheme(id, file);
       if (!ok(put)) return { error: this.failure(put) ?? `core answered ${put.status}` };
