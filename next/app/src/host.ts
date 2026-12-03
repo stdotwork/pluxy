@@ -217,6 +217,7 @@ export function appHost(
 
 export const privacyGet = () => invoke<boolean>("privacy_get");
 export const privacySet = (on: boolean) => invoke<boolean>("privacy_set", { on });
+export const appearanceSet = (dark: boolean) => invoke<void>("appearance_set", { dark });
 
 export interface StartupPreferences {
   autostart_enabled: boolean;

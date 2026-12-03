@@ -145,6 +145,7 @@ struct App {
     shown: Mutex<Shown>,
     busy: AtomicBool,
     window: Mutex<window::Store>,
+    appearance_dark: Mutex<Option<bool>>,
     has_tray: AtomicBool,
     quitting: AtomicBool,
     key_entry_open: AtomicBool,
@@ -1648,6 +1649,13 @@ fn notify_page_closed(app: &AppHandle, label: &str) {
     if let Some(closed) = closed {
         let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-page", closed);
     }
+}
+
+#[tauri::command]
+fn appearance_set(webview: Webview, state: tauri::State<App>, dark: bool) -> Result<(), String> {
+    trusted(&webview)?;
+    *state.appearance_dark.lock().unwrap() = Some(dark);
+    Ok(())
 }
 
 #[tauri::command]
@@ -3265,6 +3273,7 @@ pub fn run() {
             page_send,
             confirmation_request,
             confirmation_settings,
+            appearance_set,
             updates::release_get,
             updates::release_check,
             updates::release_channel_set,
@@ -3512,6 +3521,7 @@ pub fn run() {
                 shown: Mutex::new(Shown::default()),
                 busy: AtomicBool::new(false),
                 window: Mutex::new(window_prefs),
+                appearance_dark: Mutex::new(None),
                 has_tray: AtomicBool::new(false),
                 quitting: AtomicBool::new(false),
                 key_entry_open: AtomicBool::new(false),
