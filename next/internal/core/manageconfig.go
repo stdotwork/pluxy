@@ -399,6 +399,19 @@ func (c *Core) settingsFor(r *http.Request) settingsView {
 	return v
 }
 
+func (c *Core) staleSettings(base, onDisk string) error {
+	if snap := c.cur.Load(); snap == nil || snap.hash != base {
+		return &editError{http.StatusConflict, "conflict", "the config file changed since these settings were read; read them again"}
+	}
+	c.mu.Lock()
+	desired := c.desired
+	c.mu.Unlock()
+	if desired.Hash == onDisk && desired.Error != "" {
+		return &editError{http.StatusConflict, "conflict", "the config file has a change pluxy could not load, so nothing is saved until it is fixed: " + desired.Error}
+	}
+	return &editError{http.StatusConflict, "conflict", "the config file has a change pluxy has not loaded yet; read the settings again in a moment"}
+}
+
 func docTLS(d *configdoc.Doc) server.TLSFiles {
 	n := d.Get("tls")
 	if d.YAML {
@@ -744,7 +757,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		err := c.WriteConfig("management API: settings", func(cur []byte) ([]byte, error) {
 			if req.BaseHash != "" && req.BaseHash != fileHash(cur) {
-				return nil, &editError{http.StatusConflict, "conflict", "the config file changed since these settings were read; read them again"}
+				return nil, c.staleSettings(req.BaseHash, fileHash(cur))
 			}
 			d, err := configdoc.Parse(cur, c.isYAML())
 			if err != nil {

@@ -866,8 +866,8 @@ func TestSettingsBaseHash(t *testing.T) {
 					"token_count_estimate": false,
 				})
 				rec := manageCall(t, h, http.MethodPatch, "/settings", string(body))
-				if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
-					t.Fatalf("PATCH after disk edit = %d %s, want 409 conflict", rec.Code, rec.Body)
+				if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" || !strings.Contains(rec.Body.String(), "has not loaded yet") {
+					t.Fatalf("PATCH after disk edit = %d %s, want 409 conflict saying the change is not loaded yet", rec.Code, rec.Body)
 				}
 				afterBytes, err := os.ReadFile(path)
 				if err != nil {
@@ -880,6 +880,25 @@ func TestSettingsBaseHash(t *testing.T) {
 					t.Errorf("active revision = %d, want %d", revAfter, revBefore)
 				}
 			})
+		}
+	})
+
+	t.Run("a disk edit that failed to load is named in the conflict", func(t *testing.T) {
+		h, path := startManagementCore(t, initial)
+		snapHash := readSettings(t, h).Hash
+		if err := os.WriteFile(path, []byte(`{not json`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if rec := manageCall(t, h, http.MethodPost, "/reload", ""); rec.Code < 400 {
+			t.Fatalf("POST /reload of a broken file = %d %s, want a refusal", rec.Code, rec.Body)
+		}
+		body, _ := json.Marshal(map[string]any{"base_hash": snapHash, "token_count_estimate": false})
+		rec := manageCall(t, h, http.MethodPatch, "/settings", string(body))
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "a change pluxy could not load") || !strings.Contains(rec.Body.String(), "invalid character") {
+			t.Fatalf("PATCH after a failed load = %d %s, want 409 naming the load error", rec.Code, rec.Body)
+		}
+		if b, _ := os.ReadFile(path); string(b) != `{not json` {
+			t.Errorf("conflicting PATCH changed file:\n%s", b)
 		}
 	})
 
