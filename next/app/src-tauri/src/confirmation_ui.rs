@@ -109,6 +109,14 @@ pub(crate) fn notice(app: &tauri::AppHandle, text: String) {
     });
 }
 
+fn choose_dark(
+    reported: Option<bool>,
+    window: Option<bool>,
+    fallback: impl FnOnce() -> bool,
+) -> bool {
+    reported.or(window).unwrap_or_else(fallback)
+}
+
 pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> {
     let Review {
         view,
@@ -118,7 +126,13 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
         quiet,
         confirm,
     } = begin(app, &id)?;
-    let theme = app
+    let reported = app
+        .state::<crate::App>()
+        .appearance
+        .lock()
+        .unwrap()
+        .map(|a| a.dark);
+    let window_dark = app
         .get_window(crate::WINDOW)
         .and_then(|w| w.theme().ok())
         .map(|t| t == tauri::Theme::Dark);
@@ -128,7 +142,7 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
             &view,
             confirm,
             remember_text.as_deref(),
-            theme.unwrap_or_else(look::prefers_dark),
+            choose_dark(reported, window_dark, look::prefers_dark),
         );
         let gate = std::rc::Rc::new(std::cell::Cell::new(false));
         let delayed = page
@@ -263,4 +277,19 @@ pub(crate) fn settings(app: &tauri::AppHandle) -> Result<(), String> {
         dialog.show_all();
     })
     .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::choose_dark;
+
+    #[test]
+    fn chooses_reported_appearance_before_window_and_fallback() {
+        assert!(choose_dark(Some(true), Some(false), || false));
+        assert!(!choose_dark(Some(false), Some(true), || true));
+        assert!(choose_dark(None, Some(true), || false));
+        assert!(!choose_dark(None, Some(false), || true));
+        assert!(choose_dark(None, None, || true));
+        assert!(!choose_dark(None, None, || false));
+    }
 }

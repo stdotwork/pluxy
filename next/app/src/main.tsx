@@ -12,6 +12,7 @@ import defaultTheme from "../../ui/themes/default.json";
 import paper from "../../ui/themes/paper.json";
 import terminal from "../../ui/themes/terminal.json";
 import { agentPages, movedTo, setupOffersNeeded } from "./agentPages";
+import { useReportAppearance } from "./appearance";
 import { readExtraTools } from "./clientPage";
 import { ConnectionPage } from "./connection";
 import { WHERE } from "./connectionCopy";
@@ -118,6 +119,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     };
   }, []);
   const themes = useMemo(() => new ThemeState(host, document, [defaultTheme, terminal, paper]), [host]);
+  useReportAppearance(themes);
   const agents = useMemo(() => agentPages(), []);
   const [extraTools, setExtraTools] = useState<SetupClient[]>();
   const [applyExtra] = useState(() => newest<SetupClient[]>(setExtraTools));
