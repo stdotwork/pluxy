@@ -32,6 +32,10 @@ func (c *Core) handleUsage(m *server.Management) {
 			writeUsageError(w, err)
 			return
 		}
+		if len(f.ErrorCodes) > 0 {
+			writeUsageError(w, errors.New("error_code filters the request list (usage/events and usage/export), not the totals"))
+			return
+		}
 		by := q.Get("by")
 		switch by {
 		case "", "model", "account", "key", "provider":
@@ -118,15 +122,27 @@ func (c *Core) handleUsage(m *server.Management) {
 		manage.WriteJSON(w, http.StatusOK, management.UsageEventsReply{Enabled: c.Config().Usage.On(), Page: page})
 	})
 	m.Handle("GET /usage/export", func(w http.ResponseWriter, r *http.Request) {
-		f, err := usageFilter(r.URL.Query())
+		q := r.URL.Query()
+		f, err := usageFilter(q)
 		if err != nil {
 			writeUsageError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		w.WriteHeader(http.StatusOK)
-		if err := c.usage.Export(f, w); err != nil {
-			panic(http.ErrAbortHandler)
+		switch format := q.Get("format"); format {
+		case "", "jsonl":
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			w.WriteHeader(http.StatusOK)
+			if err := c.usage.Export(f, w); err != nil {
+				panic(http.ErrAbortHandler)
+			}
+		case "json":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			if err := c.usage.ExportJSON(f, w); err != nil {
+				panic(http.ErrAbortHandler)
+			}
+		default:
+			writeUsageError(w, fmt.Errorf("format %q must be jsonl or json", format))
 		}
 	})
 	m.Handle("POST /usage/import", func(w http.ResponseWriter, r *http.Request) {
@@ -203,6 +219,11 @@ func usageFilter(q url.Values) (usage.Filter, error) {
 			return f, fmt.Errorf("failed %q must be true or false", v)
 		}
 		f.Failed = &b
+	}
+	for code := range strings.SplitSeq(q.Get("error_code"), ",") {
+		if code != "" {
+			f.ErrorCodes = append(f.ErrorCodes, code)
+		}
 	}
 	return f, nil
 }
