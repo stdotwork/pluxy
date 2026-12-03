@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk/payload"
 )
@@ -204,14 +207,31 @@ var strategies = map[string]string{
 	"soonest-reset": "soonest-reset",
 }
 
+var ErrYAMLConflict = errors.New("unsupported in config.yaml")
+
+var extensionID = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
+
 type SettingsPatch struct {
-	Routing               *RoutingPatch       `json:"routing"`
-	Observability         *ObservabilityPatch `json:"observability"`
-	TokenCountEstimate    *bool               `json:"token_count_estimate"`
-	ProxyURL              *string             `json:"proxy-url"`
-	ManagementAllowRemote *bool               `json:"management_allow_remote"`
-	Listen                *string             `json:"listen"`
-	Payload               json.RawMessage     `json:"payload"`
+	Routing               *RoutingPatch              `json:"routing"`
+	Observability         *ObservabilityPatch        `json:"observability"`
+	Models                *ModelsPatch               `json:"models"`
+	Packages              *PackagesPatch             `json:"packages"`
+	TokenCountEstimate    *bool                      `json:"token_count_estimate"`
+	ProxyURL              *string                    `json:"proxy-url"`
+	TrustedProxies        *[]string                  `json:"trusted-proxies"`
+	ModelNames            map[string]json.RawMessage `json:"model_names"`
+	ManagementAllowRemote *bool                      `json:"management_allow_remote"`
+	Listen                *string                    `json:"listen"`
+	Payload               json.RawMessage            `json:"payload"`
+}
+
+type ModelsPatch struct {
+	CatalogueRefresh *bool `json:"catalogue_refresh"`
+}
+
+type PackagesPatch struct {
+	UpdateCheck *bool `json:"update_check"`
+	AutoUpdate  *bool `json:"auto_update"`
 }
 
 type ObservabilityPatch struct {
@@ -227,7 +247,8 @@ type LogsPatch struct {
 }
 
 type UsagePatch struct {
-	UsageStatisticsEnabled *bool `json:"usage-statistics-enabled"`
+	UsageStatisticsEnabled *bool  `json:"usage-statistics-enabled"`
+	KeepDays               *int64 `json:"keep_days"`
 }
 
 type RoutingPatch struct {
@@ -281,7 +302,147 @@ func (d *Doc) ApplySettings(p SettingsPatch) error {
 			return err
 		}
 	}
+	if err := d.applyModels(p.Models); err != nil {
+		return err
+	}
+	if err := d.applyPackages(p.Packages); err != nil {
+		return err
+	}
+	if p.TrustedProxies != nil {
+		if err := d.applyTrustedProxies(*p.TrustedProxies); err != nil {
+			return err
+		}
+	}
+	if err := d.applyModelNames(p.ModelNames); err != nil {
+		return err
+	}
 	return d.applyObservability(p.Observability)
+}
+
+func (d *Doc) applyModels(m *ModelsPatch) error {
+	if m == nil || m.CatalogueRefresh == nil {
+		return nil
+	}
+	if d.YAML {
+		return fmt.Errorf("%w: a config.yaml has no key for models.catalogue_refresh; only pluxy's JSON config can hold it", ErrYAMLConflict)
+	}
+	return d.Set(Bool(*m.CatalogueRefresh), "models", "catalogue_refresh")
+}
+
+func (d *Doc) applyPackages(p *PackagesPatch) error {
+	if p == nil {
+		return nil
+	}
+	if p.UpdateCheck != nil {
+		if err := d.Set(Bool(*p.UpdateCheck), d.place("packages.update_check", "packages.update_check", "")...); err != nil {
+			return err
+		}
+	}
+	if p.AutoUpdate != nil {
+		if err := d.Set(Bool(*p.AutoUpdate), d.place("packages.auto_update", "packages.auto_update", "")...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *Doc) applyTrustedProxies(list []string) error {
+	if len(list) == 0 {
+		if d.YAML {
+			d.Delete("server", "trusted-proxies")
+			d.Delete("trusted-proxies")
+		} else {
+			d.Delete("trusted_proxies")
+		}
+		return nil
+	}
+	items := make([]*yaml.Node, 0, len(list))
+	for i, raw := range list {
+		s := strings.TrimSpace(raw)
+		if _, err := netip.ParsePrefix(s); err != nil {
+			if a, aerr := netip.ParseAddr(s); aerr != nil || a.Zone() != "" {
+				return fmt.Errorf("%w: trusted-proxies[%d] %q is not an IP address or a CIDR range", ErrInvalid, i, raw)
+			}
+		}
+		items = append(items, String(s))
+	}
+	return d.Set(&yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: items}, d.place("trusted_proxies", "server.trusted-proxies", "trusted-proxies")...)
+}
+
+func (d *Doc) applyModelNames(m map[string]json.RawMessage) error {
+	if len(m) == 0 {
+		return nil
+	}
+	if d.YAML {
+		return fmt.Errorf("%w: a config.yaml keeps model aliases and excluded models under oauth.model-alias and oauth.excluded-models, keyed by CLIProxyAPI's channel names; edit them in config.yaml", ErrYAMLConflict)
+	}
+	for _, id := range slices.Sorted(maps.Keys(m)) {
+		if !extensionID.MatchString(id) {
+			return fmt.Errorf("%w: model_names[%q]: %q is not a package ID of the form publisher/name", ErrInvalid, id, id)
+		}
+		raw := bytes.TrimSpace(m[id])
+		if string(raw) == "null" {
+			d.Delete("extensions", id, "model_alias")
+			d.Delete("extensions", id, "excluded_models")
+			d.pruneEmptyExtension(id)
+			continue
+		}
+		var rules struct {
+			ModelAlias     *[]route.ModelAlias `json:"model_alias"`
+			ExcludedModels *[]string           `json:"excluded_models"`
+		}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&rules); err != nil {
+			return fmt.Errorf("%w: model_names[%q]: %v", ErrInvalid, id, err)
+		}
+		if rules.ModelAlias != nil {
+			for i, r := range *rules.ModelAlias {
+				if strings.TrimSpace(r.Name) == "" || strings.TrimSpace(r.Alias) == "" {
+					return fmt.Errorf("%w: model_names[%q].model_alias[%d] needs a name and an alias", ErrInvalid, id, i)
+				}
+			}
+			if len(*rules.ModelAlias) == 0 {
+				d.Delete("extensions", id, "model_alias")
+			} else {
+				b, err := json.Marshal(*rules.ModelAlias)
+				if err != nil {
+					return fmt.Errorf("%w: model_names[%q].model_alias: %v", ErrInvalid, id, err)
+				}
+				var n yaml.Node
+				if err := yaml.Unmarshal(b, &n); err != nil || n.Kind != yaml.DocumentNode || len(n.Content) != 1 {
+					return fmt.Errorf("%w: model_names[%q].model_alias: %v", ErrInvalid, id, err)
+				}
+				if err := d.Set(n.Content[0], "extensions", id, "model_alias"); err != nil {
+					return err
+				}
+			}
+		}
+		if rules.ExcludedModels != nil {
+			if len(*rules.ExcludedModels) == 0 {
+				d.Delete("extensions", id, "excluded_models")
+			} else {
+				items := make([]*yaml.Node, 0, len(*rules.ExcludedModels))
+				for _, s := range *rules.ExcludedModels {
+					items = append(items, String(s))
+				}
+				if err := d.Set(&yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: items}, "extensions", id, "excluded_models"); err != nil {
+					return err
+				}
+			}
+		}
+		d.pruneEmptyExtension(id)
+	}
+	return nil
+}
+
+func (d *Doc) pruneEmptyExtension(id string) {
+	if ext := d.Get("extensions", id); ext != nil && ext.Kind == yaml.MappingNode && len(ext.Content) == 0 {
+		d.Delete("extensions", id)
+	}
+	if exts := d.Get("extensions"); exts != nil && exts.Kind == yaml.MappingNode && len(exts.Content) == 0 {
+		d.Delete("extensions")
+	}
 }
 
 func CheckListen(s string) (host string, port uint16, err error) {
@@ -400,9 +561,22 @@ func (d *Doc) applyObservability(o *ObservabilityPatch) error {
 			}
 		}
 	}
-	if u := o.Usage; u != nil && u.UsageStatisticsEnabled != nil {
-		if err := d.Set(Bool(*u.UsageStatisticsEnabled), d.place("usage.enabled", "observability.usage.usage-statistics-enabled", "usage-statistics-enabled")...); err != nil {
-			return err
+	if u := o.Usage; u != nil {
+		if u.UsageStatisticsEnabled != nil {
+			if err := d.Set(Bool(*u.UsageStatisticsEnabled), d.place("usage.enabled", "observability.usage.usage-statistics-enabled", "usage-statistics-enabled")...); err != nil {
+				return err
+			}
+		}
+		if n := u.KeepDays; n != nil {
+			if d.YAML {
+				return fmt.Errorf("%w: a config.yaml has no key for observability.usage.keep_days; only pluxy's JSON config can hold it", ErrYAMLConflict)
+			}
+			if *n < 0 || *n > usage.MaxKeepDays {
+				return fmt.Errorf("%w: observability.usage.keep_days must be between 0 (keep everything) and %d", ErrInvalid, usage.MaxKeepDays)
+			}
+			if err := d.Set(Int(*n), "usage", "keep_days"); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
