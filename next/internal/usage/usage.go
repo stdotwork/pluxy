@@ -303,18 +303,20 @@ func (s *Store) EventsBefore(f Filter, before uint64, limit int) Page {
 }
 
 type Totals struct {
-	Requests            int64       `json:"total_requests"`
-	Success             int64       `json:"success_count"`
-	Failure             int64       `json:"failure_count"`
-	SuccessRate         float64     `json:"success_rate"`
-	AverageLatencyMS    int64       `json:"average_latency_ms"`
-	AverageTTFTMS       int64       `json:"average_ttft_ms"`
-	Tokens              TokenTotals `json:"tokens"`
-	CostUSD             float64     `json:"cost_usd"`
-	SubscriptionCostUSD float64     `json:"subscription_cost_usd"`
-	Unpriced            int64       `json:"unpriced_requests"`
+	Requests             int64       `json:"total_requests"`
+	Success              int64       `json:"success_count"`
+	Failure              int64       `json:"failure_count"`
+	SuccessRate          float64     `json:"success_rate"`
+	AverageLatencyMS     int64       `json:"average_latency_ms"`
+	AverageTTFTMS        int64       `json:"average_ttft_ms"`
+	TTFTRequests         int64       `json:"ttft_requests"`
+	Tokens               TokenTotals `json:"tokens"`
+	CostUSD              float64     `json:"cost_usd"`
+	SubscriptionCostUSD  float64     `json:"subscription_cost_usd"`
+	Unpriced             int64       `json:"unpriced_requests"`
+	UnpricedSubscription int64       `json:"unpriced_subscription_requests"`
 
-	latency, timed, ttft, ttftCount int64
+	latency, timed, ttft int64
 }
 
 type TokenTotals struct {
@@ -339,7 +341,7 @@ func (t *Totals) add(e *Event) {
 	}
 	if e.TTFTMS != nil {
 		t.ttft += *e.TTFTMS
-		t.ttftCount++
+		t.TTFTRequests++
 	}
 	if e.CostUSD != nil {
 		if e.Subscription() {
@@ -350,6 +352,9 @@ func (t *Totals) add(e *Event) {
 	}
 	if e.CostMissing == MissingPrice {
 		t.Unpriced++
+		if e.Subscription() {
+			t.UnpricedSubscription++
+		}
 	}
 	k := e.Tokens
 	t.Tokens.Input += deref(k.Input)
@@ -372,10 +377,11 @@ func (t *Totals) addRow(r summaryRow) {
 		t.timed += r.Requests
 	}
 	t.ttft += r.TTFTMS
-	t.ttftCount += r.TTFTCount
+	t.TTFTRequests += r.TTFTCount
 	t.CostUSD += r.CostUSD
 	t.SubscriptionCostUSD += r.SubscriptionCostUSD
 	t.Unpriced += r.Unpriced
+	t.UnpricedSubscription += r.UnpricedSubscription
 	t.Tokens.Input += r.Input
 	t.Tokens.Output += r.Output
 	t.Tokens.Reasoning += r.Reasoning
@@ -391,8 +397,8 @@ func (t *Totals) finish() {
 	if t.timed > 0 {
 		t.AverageLatencyMS = t.latency / t.timed
 	}
-	if t.ttftCount > 0 {
-		t.AverageTTFTMS = t.ttft / t.ttftCount
+	if t.TTFTRequests > 0 {
+		t.AverageTTFTMS = t.ttft / t.TTFTRequests
 	}
 	t.CostUSD, t.SubscriptionCostUSD = roundUSD(t.CostUSD), roundUSD(t.SubscriptionCostUSD)
 }
