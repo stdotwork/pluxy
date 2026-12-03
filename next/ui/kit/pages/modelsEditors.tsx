@@ -1,0 +1,568 @@
+import type { ComponentChildren } from "preact";
+import { useContext, useEffect, useId, useRef, useState } from "preact/hooks";
+import { problem } from "../api";
+import type { ModelNamesEntry, PayloadFilterRule, PayloadRule, PayloadRules } from "../api/settings";
+import { matchesSearch, providerName, SettingsSearchContext } from "../parts";
+import { usePrivacy } from "../privacy";
+import { strings } from "../strings";
+import { Button, Choices, Notice, useKit } from "../ui";
+import { ConfigDialog } from "./configDialog";
+import {
+  buildModelNamesPatch,
+  buildPayloadRule,
+  channelOf,
+  extraConditionCount,
+  type FlatPayloadRule,
+  formatPayloadValue,
+  isRawPayloadKind,
+  modelNamesChanged,
+  modelNamesDraft,
+  modelNamesValid,
+  type PayloadChoice,
+  type PayloadFieldDraft,
+  type PayloadKind,
+  type PayloadModelDraft,
+  payloadChoiceOf,
+  payloadModelToDraft,
+  type RenameDraft,
+  savePayloadRule,
+} from "./models.helpers";
+
+const t = strings("models.editors", {
+  modelNamesTitle: "Model names for {service}",
+  renamed: "Renamed",
+  model: "Model",
+  newName: "New name",
+  keepOldName: "Keep the old name too",
+  removeRename: "Remove rename of {model}",
+  addRename: "Add a rename",
+  hidden: "Hidden",
+  hiddenPattern: "Hidden model pattern",
+  hiddenPlaceholder: "gemini-*-preview",
+  hiddenHint: "* matches any text.",
+  removeHidden: "Remove hidden model {pattern}",
+  addHidden: "Add a model to hide",
+  save: "Save",
+  cancel: "Cancel",
+  remove: "Remove",
+  removeRule: "Remove this rule",
+  removeRuleQuestion: "Remove this rule?",
+  keep: "Keep",
+  newRuleTitle: "Change requests",
+  editRuleTitle: "Edit rule",
+  whatItDoes: "What it does",
+  fillIn: "Fill in when missing",
+  alwaysSet: "Always set",
+  removeFields: "Remove",
+  rawJsonHint: "Values are raw JSON text.",
+  forModels: "For models",
+  modelPattern: "Model pattern",
+  modelPatternPlaceholder: "claude-*",
+  aiService: "AI service",
+  anyService: "Any AI service",
+  removeModel: "Remove model",
+  addModel: "Add a model",
+  moreConditions: {
+    one: "Also: {count} more condition, set in Config file.",
+    other: "Also: {count} more conditions, set in Config file.",
+  },
+  fields: "Fields",
+  fieldPath: "Field path",
+  fieldPathPlaceholder: "thinking.budget_tokens",
+  fieldValue: "Value",
+  fieldValuePlaceholder: "8192",
+  removeField: "Remove field",
+  addField: "Add a field",
+});
+
+export function ModelSettingRow(props: {
+  name: ComponentChildren;
+  searchText: string;
+  description?: string;
+  disabled?: ComponentChildren;
+  error?: string;
+  children: ComponentChildren;
+}) {
+  const p = usePrivacy();
+  const id = useId();
+  const search = useContext(SettingsSearchContext);
+  if (search && !matchesSearch(search, props.searchText, props.description)) return null;
+  return (
+    <div class="setting-row" data-part="setting-row" data-disabled={props.disabled ? "" : undefined}>
+      <div class="setting-grid">
+        <div class="setting-about">
+          <span class="setting-name" id={`${id}-name`}>
+            {props.name}
+          </span>
+          {props.description && <span class="setting-description">{props.description}</span>}
+        </div>
+        <div class="setting-control">
+          <fieldset
+            disabled={!!props.disabled}
+            aria-labelledby={`${id}-name`}
+            aria-describedby={props.disabled ? `${id}-why` : undefined}
+          >
+            {props.children}
+          </fieldset>
+          {props.disabled && (
+            <span class="setting-why" id={`${id}-why`}>
+              {typeof props.disabled === "string" ? p.text(props.disabled) : props.disabled}
+            </span>
+          )}
+        </div>
+      </div>
+      {props.error && (
+        <div class="setting-error">
+          <Notice tone="danger">{p.text(props.error)}</Notice>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function RemoveRuleButton(props: { disabled?: boolean; onConfirm: () => Promise<void> | void }) {
+  const [asking, setAsking] = useState(false);
+  const [working, setWorking] = useState(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const askRef = useRef<HTMLButtonElement>(null);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const questionId = useId();
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!moved.current) return;
+    (asking ? keepRef : askRef).current?.focus();
+  }, [asking]);
+  if (!asking) {
+    return (
+      <Button
+        variant="ghost"
+        disabled={props.disabled}
+        busy={working}
+        label={t("removeRule")}
+        buttonRef={askRef}
+        onClick={() => {
+          moved.current = true;
+          setAsking(true);
+        }}
+      >
+        {t("remove")}
+      </Button>
+    );
+  }
+  return (
+    <span class="confirm">
+      <span class="confirm-question" id={questionId}>
+        {t("removeRuleQuestion")}
+      </span>
+      <Button
+        variant="danger"
+        disabled={props.disabled}
+        describedBy={questionId}
+        onClick={() => {
+          setAsking(false);
+          const result = props.onConfirm();
+          if (!(result instanceof Promise)) return;
+          setWorking(true);
+          const ended = () => {
+            if (live.current) setWorking(false);
+          };
+          result.then(ended, ended);
+        }}
+      >
+        {t("remove")}
+      </Button>
+      <Button buttonRef={keepRef} describedBy={questionId} onClick={() => setAsking(false)}>
+        {t("keep")}
+      </Button>
+    </span>
+  );
+}
+
+export function ModelNamesDialog(props: {
+  extension: string;
+  entry: ModelNamesEntry | undefined;
+  suggestions: string[];
+  onClose: () => void;
+  onSaved: () => void;
+  onRefused: () => void;
+}) {
+  const { api, unauthorized } = useKit();
+  const initial = modelNamesDraft(props.entry);
+  const [aliases, setAliases] = useState<RenameDraft[]>(initial.aliases);
+  const [excluded, setExcluded] = useState<string[]>(initial.excluded);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const datalistId = useId();
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  const dirty = modelNamesChanged(props.entry, aliases, excluded);
+  const valid = modelNamesValid(aliases);
+  const canSave = dirty && valid && !saving;
+
+  const updateAlias = (index: number, patch: Partial<RenameDraft>) => {
+    setAliases((list) => list.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  };
+
+  const save = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    setError(undefined);
+    const reply = await api.changeCoreSettings({
+      model_names: buildModelNamesPatch(props.extension, aliases, excluded),
+    });
+    if (!live.current) return;
+    setSaving(false);
+    if (reply.status === 401) return unauthorized();
+    const why = problem(reply);
+    if (why !== undefined) {
+      if (reply.status === 422) props.onRefused();
+      setError(why);
+      return;
+    }
+    props.onSaved();
+  };
+
+  return (
+    <ConfigDialog
+      title={t("modelNamesTitle", { service: providerName(props.extension) })}
+      close={props.onClose}
+    >
+      <div class="models-dialog-body">
+        <datalist id={datalistId}>
+          {props.suggestions.map((id) => (
+            <option key={id} value={id} />
+          ))}
+        </datalist>
+
+        <section class="models-dialog-section">
+          <h3>{t("renamed")}</h3>
+          {aliases.length > 0 && (
+            <div class="models-edit-list">
+              {aliases.map((row, index) => (
+                <div key={index} class="models-rename-row">
+                  <input
+                    type="text"
+                    data-slot="input"
+                    class="mono"
+                    list={datalistId}
+                    aria-label={t("model")}
+                    placeholder={t("model")}
+                    spellcheck={false}
+                    value={row.name}
+                    onInput={(e) => updateAlias(index, { name: e.currentTarget.value })}
+                  />
+                  <input
+                    type="text"
+                    data-slot="input"
+                    class="mono"
+                    aria-label={t("newName")}
+                    placeholder={t("newName")}
+                    spellcheck={false}
+                    value={row.alias}
+                    onInput={(e) => updateAlias(index, { alias: e.currentTarget.value })}
+                  />
+                  <label class="models-fork-check">
+                    <input
+                      type="checkbox"
+                      checked={row.fork}
+                      onChange={(e) => updateAlias(index, { fork: e.currentTarget.checked })}
+                    />
+                    <span>{t("keepOldName")}</span>
+                  </label>
+                  <Button
+                    variant="ghost"
+                    label={t("removeRename", { model: row.name })}
+                    onClick={() => setAliases((list) => list.filter((_, i) => i !== index))}
+                  >
+                    {t("remove")}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div>
+            <Button onClick={() => setAliases((list) => [...list, { name: "", alias: "", fork: false }])}>
+              {t("addRename")}
+            </Button>
+          </div>
+        </section>
+
+        <section class="models-dialog-section">
+          <h3>{t("hidden")}</h3>
+          {excluded.length > 0 && (
+            <div class="models-edit-list">
+              {excluded.map((pattern, index) => (
+                <div key={index} class="models-hidden-row">
+                  <input
+                    type="text"
+                    data-slot="input"
+                    class="mono"
+                    aria-label={t("hiddenPattern")}
+                    placeholder={t("hiddenPlaceholder")}
+                    spellcheck={false}
+                    value={pattern}
+                    onInput={(e) =>
+                      setExcluded((list) =>
+                        list.map((item, i) => (i === index ? e.currentTarget.value : item)),
+                      )
+                    }
+                  />
+                  <Button
+                    variant="ghost"
+                    label={t("removeHidden", { pattern })}
+                    onClick={() => setExcluded((list) => list.filter((_, i) => i !== index))}
+                  >
+                    {t("remove")}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+          <p class="models-dialog-hint">{t("hiddenHint")}</p>
+          <div>
+            <Button onClick={() => setExcluded((list) => [...list, ""])}>{t("addHidden")}</Button>
+          </div>
+        </section>
+
+        {error && <Notice tone="danger">{error}</Notice>}
+
+        <div class="actions">
+          <Button variant="primary" disabled={!canSave} busy={saving} onClick={() => void save()}>
+            {t("save")}
+          </Button>
+          <Button onClick={props.onClose}>{t("cancel")}</Button>
+        </div>
+      </div>
+    </ConfigDialog>
+  );
+}
+
+function initialModels(editing: FlatPayloadRule | undefined): PayloadModelDraft[] {
+  const list = editing?.rule.models ?? [];
+  if (list.length === 0) return [{ name: "", protocol: "", extra: {} }];
+  return list.map(payloadModelToDraft);
+}
+
+function initialFields(editing: FlatPayloadRule | undefined): PayloadFieldDraft[] {
+  if (!editing) return [{ path: "", value: "" }];
+  if (editing.kind === "filter") {
+    const params = (editing.rule as PayloadFilterRule).params ?? [];
+    return params.length > 0 ? params.map((path) => ({ path, value: "" })) : [{ path: "", value: "" }];
+  }
+  const raw = isRawPayloadKind(editing.kind);
+  const entries = Object.entries((editing.rule as PayloadRule).params ?? {});
+  return entries.length > 0
+    ? entries.map(([path, value]) => ({ path, value: formatPayloadValue(value, raw) }))
+    : [{ path: "", value: "" }];
+}
+
+export function PayloadRuleDialog(props: {
+  payload: PayloadRules | undefined;
+  editing: FlatPayloadRule | undefined;
+  services: string[];
+  onClose: () => void;
+  onSaved: () => void;
+  onRefused: () => void;
+}) {
+  const { api, unauthorized } = useKit();
+  const [kind, setKind] = useState<PayloadKind>(props.editing?.kind ?? "default");
+  const [models, setModels] = useState<PayloadModelDraft[]>(() => initialModels(props.editing));
+  const [fields, setFields] = useState<PayloadFieldDraft[]>(() => initialFields(props.editing));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  const serviceOptions: { value: string; label: string }[] = [];
+  const seenChannels = new Set<string>();
+  for (const id of props.services) {
+    const ch = channelOf(id);
+    if (seenChannels.has(ch.toLowerCase())) continue;
+    seenChannels.add(ch.toLowerCase());
+    serviceOptions.push({ value: ch, label: providerName(id) });
+  }
+
+  const raw = isRawPayloadKind(kind);
+  const choice = payloadChoiceOf(kind);
+  const hasModel = models.some((m) => m.name.trim().length > 0);
+  const hasField = fields.some((f) => f.path.trim().length > 0);
+  const canSave = hasModel && hasField && !saving;
+
+  const updateModel = (index: number, patch: Partial<PayloadModelDraft>) => {
+    setModels((list) => list.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  };
+
+  const updateField = (index: number, patch: Partial<PayloadFieldDraft>) => {
+    setFields((list) => list.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  };
+
+  const save = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    setError(undefined);
+    const nextRule = buildPayloadRule(kind, models, fields);
+    const nextPayload = savePayloadRule(
+      props.payload,
+      props.editing ? { kind: props.editing.kind, index: props.editing.index } : undefined,
+      kind,
+      nextRule,
+    );
+    const reply = await api.changeCoreSettings({ payload: nextPayload });
+    if (!live.current) return;
+    setSaving(false);
+    if (reply.status === 401) return unauthorized();
+    const why = problem(reply);
+    if (why !== undefined) {
+      if (reply.status === 422) props.onRefused();
+      setError(why);
+      return;
+    }
+    props.onSaved();
+  };
+
+  return (
+    <ConfigDialog title={props.editing ? t("editRuleTitle") : t("newRuleTitle")} close={props.onClose}>
+      <div class="models-dialog-body">
+        <div class="models-dialog-section">
+          <Choices<PayloadChoice>
+            label={t("whatItDoes")}
+            value={choice}
+            choices={[
+              { value: "default", label: t("fillIn") },
+              { value: "override", label: t("alwaysSet") },
+              { value: "filter", label: t("removeFields") },
+            ]}
+            onChange={(next) => setKind(next)}
+          />
+          {raw && <p class="models-dialog-hint">{t("rawJsonHint")}</p>}
+        </div>
+
+        <section class="models-dialog-section">
+          <h3>{t("forModels")}</h3>
+          <div class="models-edit-list">
+            {models.map((row, index) => {
+              const unknownProto =
+                row.protocol && !seenChannels.has(row.protocol.toLowerCase()) ? row.protocol : undefined;
+              const extraCount = extraConditionCount(row.extra);
+              return (
+                <div key={index} class="models-rule-item">
+                  <div class="models-payload-model-row">
+                    <input
+                      type="text"
+                      data-slot="input"
+                      class="mono"
+                      aria-label={t("modelPattern")}
+                      placeholder={t("modelPatternPlaceholder")}
+                      spellcheck={false}
+                      value={row.name}
+                      onInput={(e) => updateModel(index, { name: e.currentTarget.value })}
+                    />
+                    <select
+                      data-slot="input"
+                      aria-label={t("aiService")}
+                      value={row.protocol}
+                      onChange={(e) => updateModel(index, { protocol: e.currentTarget.value })}
+                    >
+                      <option value="">{t("anyService")}</option>
+                      {serviceOptions.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                      {unknownProto && <option value={unknownProto}>{unknownProto}</option>}
+                    </select>
+                    <Button
+                      variant="ghost"
+                      label={t("removeModel")}
+                      onClick={() => setModels((list) => list.filter((_, i) => i !== index))}
+                    >
+                      {t("remove")}
+                    </Button>
+                  </div>
+                  {extraCount > 0 && (
+                    <p class="models-dialog-hint">{t("moreConditions", { count: extraCount })}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div>
+            <Button onClick={() => setModels((list) => [...list, { name: "", protocol: "", extra: {} }])}>
+              {t("addModel")}
+            </Button>
+          </div>
+        </section>
+
+        <section class="models-dialog-section">
+          <h3>{t("fields")}</h3>
+          <div class="models-edit-list">
+            {fields.map((row, index) => (
+              <div key={index} class={kind === "filter" ? "models-hidden-row" : "models-payload-field-row"}>
+                <input
+                  type="text"
+                  data-slot="input"
+                  class="mono"
+                  aria-label={t("fieldPath")}
+                  placeholder={t("fieldPathPlaceholder")}
+                  spellcheck={false}
+                  value={row.path}
+                  onInput={(e) => updateField(index, { path: e.currentTarget.value })}
+                />
+                {kind !== "filter" && (
+                  <input
+                    type="text"
+                    data-slot="input"
+                    class="mono"
+                    aria-label={t("fieldValue")}
+                    placeholder={t("fieldValuePlaceholder")}
+                    spellcheck={false}
+                    value={row.value}
+                    onInput={(e) => updateField(index, { value: e.currentTarget.value })}
+                  />
+                )}
+                <Button
+                  variant="ghost"
+                  label={t("removeField")}
+                  onClick={() => setFields((list) => list.filter((_, i) => i !== index))}
+                >
+                  {t("remove")}
+                </Button>
+              </div>
+            ))}
+          </div>
+          <div>
+            <Button onClick={() => setFields((list) => [...list, { path: "", value: "" }])}>
+              {t("addField")}
+            </Button>
+          </div>
+        </section>
+
+        {error && <Notice tone="danger">{error}</Notice>}
+
+        <div class="actions">
+          <Button variant="primary" disabled={!canSave} busy={saving} onClick={() => void save()}>
+            {t("save")}
+          </Button>
+          <Button onClick={props.onClose}>{t("cancel")}</Button>
+        </div>
+      </div>
+    </ConfigDialog>
+  );
+}

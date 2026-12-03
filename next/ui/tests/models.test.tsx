@@ -1,0 +1,607 @@
+import { afterEach, expect, test } from "bun:test";
+import { act } from "preact/test-utils";
+import { api, type ServedModel } from "../kit/api";
+import type { ConfigDocument } from "../kit/api/config";
+import type { CoreSettings } from "../kit/api/settings";
+import type { Feature, Host, Method, Reply } from "../kit/host";
+import { ModelsPage } from "../kit/pages/models";
+import {
+  buildModelNamesPatch,
+  buildPayloadRule,
+  channelOf,
+  extraConditionCount,
+  flattenPayloadRules,
+  formatPayloadValue,
+  modelNamesSummary,
+  parsePayloadValue,
+  payloadRuleSummary,
+  removePayloadRule,
+  savePayloadRule,
+} from "../kit/pages/models.helpers";
+import { PrivacyContext, privacyMasks } from "../kit/privacy";
+import { type Kit, KitContext } from "../kit/ui";
+import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+
+const unmounts: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const unmount of unmounts.splice(0)) await unmount();
+  restoreDom();
+});
+
+const SETTINGS: CoreSettings = {
+  routing: {
+    strategy: "round-robin",
+    "session-affinity": false,
+    "session-affinity-ttl": "1h",
+    "force-model-prefix": false,
+    retry: { "request-retry": null, "max-retry-credentials": 0, "max-retry-interval": 0 },
+    cooldown: {
+      "disable-cooling": false,
+      "transient-error-cooldown-seconds": 0,
+      "quota-response-mode": "retryable",
+    },
+  },
+  observability: {
+    logs: {
+      "logging-to-file": false,
+      "logs-max-total-size-mb": 0,
+      "request-log": false,
+      "error-logs-max-files": 10,
+    },
+    usage: { "usage-statistics-enabled": true, keep_days: 90 },
+  },
+  models: { catalogue_refresh: true },
+  packages: { update_check: false, auto_update: false },
+  token_count_estimate: true,
+  "proxy-url": "",
+  "trusted-proxies": [],
+  model_names: {},
+  management_allow_remote: false,
+  listen: "127.0.0.1:8317",
+  tls: { enable: false, cert: "", key: "" },
+  from_this_computer: true,
+};
+
+interface Call {
+  method: Method;
+  path: string;
+  body?: unknown;
+}
+
+function world(
+  opts: {
+    settings?: Partial<CoreSettings>;
+    models?: ServedModel[];
+    format?: ConfigDocument["format"];
+    answer?: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
+  } = {},
+) {
+  const calls: Call[] = [];
+  let current: CoreSettings = structuredClone({ ...SETTINGS, ...opts.settings });
+  const format = opts.format ?? "json";
+  const served = opts.models ?? [];
+  const host = {
+    address: "http://127.0.0.1:8317",
+    call: async (method: Method, path: string, body?: unknown): Promise<Reply<unknown>> => {
+      const call = { method, path, body };
+      calls.push(call);
+      const own = await opts.answer?.(call);
+      if (own) return own;
+      if (method === "GET" && path === "/settings") return { status: 200, body: structuredClone(current) };
+      if (method === "PATCH" && path === "/settings") {
+        const patch = body as Partial<CoreSettings>;
+        if (patch.model_names) {
+          current = { ...current, model_names: { ...current.model_names, ...patch.model_names } };
+        }
+        if ("payload" in patch) {
+          current = { ...current, payload: patch.payload };
+        }
+        return { status: 200, body: structuredClone(current) };
+      }
+      if (method === "GET" && path === "/config")
+        return { status: 200, body: { format, hash: "h1", content: "{}\n" } };
+      if (method === "GET" && path === "/status")
+        return {
+          status: 200,
+          body: {
+            safe_mode: false,
+            desired: { revision: 1, at: "2026-12-01T00:00:00Z" },
+            active: { revision: 1, at: "2026-12-01T00:00:00Z" },
+            extensions: [],
+            version: "dev",
+            commit: "unknown",
+            built: "unknown",
+          },
+        };
+      if (method === "GET" && path === "/models") return { status: 200, body: { models: served } };
+      if (method === "GET" && path === "/accounts") return { status: 200, body: { accounts: [] } };
+      return { status: 404, error: { code: "not_found", message: "no such call" } };
+    },
+    signedIn: () => true,
+    prefs: { get: () => null, set: () => {} },
+    features: new Set<Feature>(),
+  } as unknown as Host;
+  const kit = {
+    host,
+    api: api(host),
+    themes: { resolved: { layout: { tabs: "top" } }, subscribe: () => () => {} },
+    unauthorized: () => {},
+    extensionsChanged: () => {},
+  } as unknown as Kit;
+  const mount = async () => {
+    const m = await mountIn(
+      <KitContext.Provider value={kit}>
+        <PrivacyContext.Provider value={privacyMasks(false)}>
+          <ModelsPage />
+        </PrivacyContext.Provider>
+      </KitContext.Provider>,
+    );
+    unmounts.push(m.unmount);
+    return m;
+  };
+  return {
+    calls,
+    patches: () => calls.filter((c) => c.method === "PATCH" && c.path === "/settings").map((c) => c.body),
+    mount,
+  };
+}
+
+const attr = (n: FakeNode, name: string) => n.attributes.find((a) => a.name === name)?.value;
+const must = <T,>(value: T | undefined, what = "item"): T => {
+  if (value === undefined) throw new Error(`missing ${what}`);
+  return value;
+};
+const descend = (n: FakeNode): FakeNode[] => [n, ...n.childNodes.flatMap(descend)];
+const rowByName = (root: FakeNode, name: string) => {
+  const found = descend(root).find(
+    (n) =>
+      attr(n, "data-part") === "setting-row" &&
+      descend(n).some((c) => attr(c, "class") === "setting-name" && c.textContent === name),
+  );
+  if (!found) throw new Error(`no row ${name}`);
+  return found;
+};
+const buttonByText = (root: FakeNode, text: string) => {
+  const found = all(root, "button").find((b) => b.textContent === text);
+  if (!found) throw new Error(`no button ${text}`);
+  return found;
+};
+const buttonByLabel = (root: FakeNode, label: string) => {
+  const found = all(root, "button").find((b) => attr(b, "aria-label") === label);
+  if (!found) throw new Error(`no button with aria-label ${label}`);
+  return found;
+};
+const inputByLabel = (root: FakeNode, label: string) => {
+  const found = all(root, "input").find((i) => attr(i, "aria-label") === label);
+  if (!found) throw new Error(`no input ${label}`);
+  return found;
+};
+const selectByLabel = (root: FakeNode, label: string) => {
+  const found = all(root, "select").find((s) => attr(s, "aria-label") === label);
+  if (!found) throw new Error(`no select ${label}`);
+  return found;
+};
+const isDisabled = (n: FakeNode) => Boolean((n as unknown as { disabled?: boolean }).disabled);
+
+const press = async (btn: FakeNode) => {
+  await act(async () => {
+    btn.dispatchEvent(new Event("click", { bubbles: true }));
+  });
+  await settle();
+};
+const typeIn = async (input: FakeNode, value: string) => {
+  await act(async () => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const choose = async (el: FakeNode, value: string) => {
+  await act(async () => {
+    el.value = value;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+};
+const flip = async (input: FakeNode, checked: boolean) => {
+  await act(async () => {
+    input.checked = checked;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+};
+
+test("helpers: channelOf mirrors host Channel", () => {
+  expect(channelOf("pluxy/claude")).toBe("claude");
+  expect(channelOf("pluxy/openai-compatible")).toBe("openai");
+  expect(channelOf("acme/my-provider")).toBe("my-provider");
+  expect(channelOf("gemini")).toBe("gemini");
+});
+
+test("helpers: summaries for model names and payload rules", () => {
+  const labels = {
+    renamed: (n: number) => `${n} renamed`,
+    hidden: (n: number) => `${n} hidden`,
+    none: "Nothing changed",
+  };
+  expect(modelNamesSummary(undefined, labels)).toBe("Nothing changed");
+  expect(modelNamesSummary({ model_alias: [], excluded_models: [] }, labels)).toBe("Nothing changed");
+  expect(
+    modelNamesSummary(
+      {
+        model_alias: [
+          { name: "a", alias: "b" },
+          { name: "c", alias: "d" },
+        ],
+        excluded_models: ["*-preview"],
+      },
+      labels,
+    ),
+  ).toBe("2 renamed · 1 hidden");
+
+  const flat = flattenPayloadRules({
+    default: [
+      {
+        models: [{ name: "claude-*", protocol: "claude" }, { name: "gemini-2.5-pro" }],
+        params: { "thinking.budget_tokens": 8192, temperature: 0.5 },
+      },
+    ],
+    filter: [{ models: [{ name: "gpt-*" }], params: ["metadata"] }],
+  });
+  expect(flat).toHaveLength(2);
+  expect(payloadRuleSummary(must(flat[0]), (ch) => (ch === "claude" ? "Claude" : ch))).toBe(
+    "for claude-* on Claude, gemini-2.5-pro · thinking.budget_tokens, temperature",
+  );
+  expect(payloadRuleSummary(must(flat[1]), (ch) => ch)).toBe("for gpt-* · metadata");
+});
+
+test("helpers: JSON-or-text value parsing and formatting", () => {
+  expect(parsePayloadValue("8192", false)).toBe(8192);
+  expect(parsePayloadValue("true", false)).toBe(true);
+  expect(parsePayloadValue("false", false)).toBe(false);
+  expect(parsePayloadValue("null", false)).toBeNull();
+  expect(parsePayloadValue('"hello"', false)).toBe("hello");
+  expect(parsePayloadValue('{"type":"enabled"}', false)).toEqual({ type: "enabled" });
+  expect(parsePayloadValue("[1,2]", false)).toEqual([1, 2]);
+  expect(parsePayloadValue("high", false)).toBe("high");
+  expect(parsePayloadValue('{"a": 1}', true)).toBe('{"a": 1}');
+
+  expect(formatPayloadValue(8192, false)).toBe("8192");
+  expect(formatPayloadValue("high", false)).toBe("high");
+  expect(formatPayloadValue("8192", false)).toBe('"8192"');
+  expect(formatPayloadValue('{"a": 1}', true)).toBe('{"a": 1}');
+});
+
+test("helpers: building PATCH bodies for model names and payload", () => {
+  expect(
+    buildModelNamesPatch(
+      "pluxy/claude",
+      [{ name: " claude-sonnet ", alias: " fast ", fork: true, display_name: "Fast" }],
+      [" *-preview ", ""],
+    ),
+  ).toEqual({
+    "pluxy/claude": {
+      model_alias: [{ name: "claude-sonnet", alias: "fast", fork: true, display_name: "Fast" }],
+      excluded_models: ["*-preview"],
+    },
+  });
+
+  const extra = extraConditionCount({
+    name: "claude-*",
+    headers: { "X-Env": "dev" },
+    "from-protocol": "openai",
+    exist: ["thinking"],
+  });
+  expect(extra).toBe(3);
+
+  const rule = buildPayloadRule(
+    "override",
+    [{ name: "claude-*", protocol: "claude", extra: {} }],
+    [{ path: "temperature", value: "0.2" }],
+  );
+  const added = savePayloadRule(undefined, undefined, "override", rule);
+  expect(added).toEqual({
+    override: [{ models: [{ name: "claude-*", protocol: "claude" }], params: { temperature: 0.2 } }],
+  });
+  expect(removePayloadRule(added, "override", 0)).toEqual({});
+});
+
+test("Model names: open editor, add rename keeping display_name, save PATCH body", async () => {
+  const w = world({
+    models: [
+      { id: "claude-sonnet-4-5", upstream: "claude-sonnet-4-5", extension: "pluxy/claude", accounts: ["a1"] },
+    ],
+    settings: {
+      model_names: {
+        "pluxy/claude": {
+          model_alias: [{ name: "claude-opus-4", alias: "opus", display_name: "Opus" }],
+        },
+      },
+    },
+  });
+  const { root } = await w.mount();
+  const claudeRow = rowByName(root, "Claude");
+  expect(claudeRow.textContent).toContain("1 renamed");
+
+  await press(buttonByText(claudeRow, "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  expect(dialog.textContent).toContain("Model names for Claude");
+  expect(isDisabled(buttonByText(dialog, "Save"))).toBe(true);
+
+  await press(buttonByText(dialog, "Add a rename"));
+  expect(isDisabled(buttonByText(dialog, "Save"))).toBe(true);
+
+  const modelInputs = all(dialog, "input").filter((i) => attr(i, "aria-label") === "Model");
+  const newNameInputs = all(dialog, "input").filter((i) => attr(i, "aria-label") === "New name");
+  const checkboxes = all(dialog, "input").filter((i) => attr(i, "type") === "checkbox");
+
+  await typeIn(must(modelInputs[1]), "claude-sonnet-4-5");
+  await typeIn(must(newNameInputs[1]), "sonnet");
+  await flip(must(checkboxes[1]), true);
+  expect(isDisabled(buttonByText(dialog, "Save"))).toBe(false);
+
+  await press(buttonByText(dialog, "Save"));
+  expect(w.patches()).toEqual([
+    {
+      model_names: {
+        "pluxy/claude": {
+          model_alias: [
+            { name: "claude-opus-4", alias: "opus", display_name: "Opus" },
+            { name: "claude-sonnet-4-5", alias: "sonnet", fork: true },
+          ],
+          excluded_models: [],
+        },
+      },
+    },
+  ]);
+  expect(all(root, "dialog")).toHaveLength(0);
+});
+
+test("Model names: hidden patterns add and save", async () => {
+  const w = world({
+    models: [
+      { id: "gemini-2.5-pro", upstream: "gemini-2.5-pro", extension: "pluxy/gemini", accounts: ["g1"] },
+    ],
+  });
+  const { root } = await w.mount();
+  const geminiRow = rowByName(root, "Gemini");
+  expect(geminiRow.textContent).toContain("Nothing changed");
+
+  await press(buttonByText(geminiRow, "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  expect(dialog.textContent).toContain("* matches any text.");
+
+  await press(buttonByText(dialog, "Add a model to hide"));
+  const patternInput = inputByLabel(dialog, "Hidden model pattern");
+  await typeIn(patternInput, "gemini-*-preview");
+  await press(buttonByText(dialog, "Save"));
+
+  expect(w.patches()).toEqual([
+    {
+      model_names: {
+        "pluxy/gemini": {
+          model_alias: [],
+          excluded_models: ["gemini-*-preview"],
+        },
+      },
+    },
+  ]);
+});
+
+test("Changes to requests: add a new payload rule with service channel and JSON-or-text values", async () => {
+  const w = world({
+    models: [
+      { id: "claude-sonnet-4-5", upstream: "claude-sonnet-4-5", extension: "pluxy/claude", accounts: ["a1"] },
+      { id: "gpt-4o", upstream: "gpt-4o", extension: "pluxy/openai-compatible", accounts: ["a2"] },
+    ],
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(root, "Add a rule"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  expect(dialog.textContent).toContain("Change requests");
+  expect(isDisabled(buttonByText(dialog, "Save"))).toBe(true);
+
+  await typeIn(inputByLabel(dialog, "Model pattern"), "claude-*");
+  await choose(selectByLabel(dialog, "AI service"), "claude");
+  await typeIn(inputByLabel(dialog, "Field path"), "thinking.budget_tokens");
+  await typeIn(inputByLabel(dialog, "Value"), "8192");
+  await press(buttonByText(dialog, "Add a field"));
+
+  const paths = all(dialog, "input").filter((i) => attr(i, "aria-label") === "Field path");
+  const values = all(dialog, "input").filter((i) => attr(i, "aria-label") === "Value");
+  await typeIn(must(paths[1]), "reasoning.effort");
+  await typeIn(must(values[1]), "high");
+
+  expect(isDisabled(buttonByText(dialog, "Save"))).toBe(false);
+  await press(buttonByText(dialog, "Save"));
+
+  expect(w.patches()).toEqual([
+    {
+      payload: {
+        default: [
+          {
+            models: [{ name: "claude-*", protocol: "claude" }],
+            params: { "thinking.budget_tokens": 8192, "reasoning.effort": "high" },
+          },
+        ],
+      },
+    },
+  ]);
+});
+
+test("Changes to requests: remove rule with confirm (Keep cancels, Remove saves)", async () => {
+  const w = world({
+    settings: {
+      payload: {
+        override: [{ models: [{ name: "claude-*" }], params: { temperature: 0.3 } }],
+      },
+    },
+  });
+  const { root } = await w.mount();
+  const ruleRow = rowByName(root, "Always set");
+  expect(ruleRow.textContent).toContain("for claude-* · temperature");
+
+  await press(buttonByLabel(ruleRow, "Remove this rule"));
+  expect(ruleRow.textContent).toContain("Remove this rule?");
+  await press(buttonByText(ruleRow, "Keep"));
+  expect(w.patches()).toHaveLength(0);
+
+  await press(buttonByLabel(ruleRow, "Remove this rule"));
+  await press(buttonByText(ruleRow, "Remove"));
+  expect(w.patches()).toEqual([{ payload: {} }]);
+});
+
+test("Changes to requests: raw rule keeps its kind and sends raw text unchanged", async () => {
+  const w = world({
+    settings: {
+      payload: {
+        "default-raw": [{ models: [{ name: "claude-*" }], params: { thinking: '{"type":"enabled"}' } }],
+      },
+    },
+  });
+  const { root } = await w.mount();
+  const rawRow = rowByName(root, "Fill in when missing (raw JSON)");
+  await press(buttonByText(rawRow, "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  expect(dialog.textContent).toContain("Edit rule");
+  expect(dialog.textContent).toContain("Values are raw JSON text.");
+
+  await typeIn(inputByLabel(dialog, "Value"), '{"type":"enabled","budget_tokens":4096}');
+  await press(buttonByText(dialog, "Save"));
+
+  expect(w.patches()).toEqual([
+    {
+      payload: {
+        "default-raw": [
+          {
+            models: [{ name: "claude-*" }],
+            params: { thinking: '{"type":"enabled","budget_tokens":4096}' },
+          },
+        ],
+      },
+    },
+  ]);
+
+  const rawRowAgain = rowByName(root, "Fill in when missing (raw JSON)");
+  await press(buttonByText(rawRowAgain, "Edit"));
+  const dialog2 = must(all(root, "dialog")[0], "dialog");
+  const overrideRadio = must(
+    all(dialog2, "input").find((i) => attr(i, "type") === "radio" && i.value === "override"),
+    "override radio",
+  );
+  await flip(overrideRadio, true);
+  expect(dialog2.textContent).not.toContain("Values are raw JSON text.");
+  await typeIn(inputByLabel(dialog2, "Value"), "0.7");
+  await press(buttonByText(dialog2, "Save"));
+
+  expect(w.patches()[1]).toEqual({
+    payload: {
+      override: [
+        {
+          models: [{ name: "claude-*" }],
+          params: { thinking: 0.7 },
+        },
+      ],
+    },
+  });
+});
+
+test("Changes to requests: model entry extra conditions are kept unchanged", async () => {
+  const w = world({
+    settings: {
+      payload: {
+        default: [
+          {
+            models: [
+              {
+                name: "claude-*",
+                protocol: "claude",
+                headers: { "X-Team": "core" },
+                "from-protocol": "openai",
+              },
+            ],
+            params: { temperature: 0.2 },
+          },
+        ],
+      },
+    },
+  });
+  const { root } = await w.mount();
+  const ruleRow = rowByName(root, "Fill in when missing");
+  await press(buttonByText(ruleRow, "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  expect(dialog.textContent).toContain("Also: 2 more conditions, set in Config file.");
+
+  await typeIn(inputByLabel(dialog, "Value"), "0.5");
+  await press(buttonByText(dialog, "Save"));
+
+  expect(w.patches()).toEqual([
+    {
+      payload: {
+        default: [
+          {
+            models: [
+              {
+                name: "claude-*",
+                protocol: "claude",
+                headers: { "X-Team": "core" },
+                "from-protocol": "openai",
+              },
+            ],
+            params: { temperature: 0.5 },
+          },
+        ],
+      },
+    },
+  ]);
+});
+
+test("Refusal from core is shown inside the dialog and keeps it open", async () => {
+  const w = world({
+    models: [
+      { id: "claude-sonnet-4-5", upstream: "claude-sonnet-4-5", extension: "pluxy/claude", accounts: ["a1"] },
+    ],
+    answer: (c) =>
+      c.method === "PATCH"
+        ? { status: 400, error: { code: "invalid_request", message: "bad rule path" } }
+        : undefined,
+  });
+  const { root } = await w.mount();
+
+  await press(buttonByText(root, "Add a rule"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Model pattern"), "claude-*");
+  await typeIn(inputByLabel(dialog, "Field path"), "bad..path");
+  await typeIn(inputByLabel(dialog, "Value"), "1");
+  await press(buttonByText(dialog, "Save"));
+
+  expect(all(root, "dialog")).toHaveLength(1);
+  expect(dialog.textContent).toContain("bad rule path");
+});
+
+test("YAML config disables Model names with Config file link, but leaves Changes to requests enabled", async () => {
+  const w = world({
+    format: "yaml",
+    models: [
+      { id: "claude-sonnet-4-5", upstream: "claude-sonnet-4-5", extension: "pluxy/claude", accounts: ["a1"] },
+    ],
+    settings: {
+      payload: {
+        default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.4 } }],
+      },
+    },
+  });
+  const { root } = await w.mount();
+
+  const claudeRow = rowByName(root, "Claude");
+  expect(isDisabled(must(all(claudeRow, "fieldset")[0]))).toBe(true);
+  expect(claudeRow.textContent).toContain(
+    "Your settings file is a CLIProxyAPI config.yaml, which keeps these under its own names. Change them in Config file.",
+  );
+  const link = must(
+    all(claudeRow, "a").find((a) => a.textContent === "Config file"),
+    "Config file link",
+  );
+  expect(attr(link, "href")).toBe("#/settings/config-file");
+
+  const ruleRow = rowByName(root, "Fill in when missing");
+  expect(isDisabled(must(all(ruleRow, "fieldset")[0]))).toBe(false);
+  expect(isDisabled(buttonByText(root, "Add a rule"))).toBe(false);
+});

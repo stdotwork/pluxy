@@ -7,6 +7,40 @@ export interface ModelAlias {
   display_name?: string;
 }
 
+export interface ModelNamesEntry {
+  model_alias?: ModelAlias[];
+  excluded_models?: string[];
+}
+
+export interface PayloadModel {
+  name?: string;
+  protocol?: string;
+  headers?: Record<string, string>;
+  "from-protocol"?: string;
+  match?: Record<string, unknown>[];
+  "not-match"?: Record<string, unknown>[];
+  exist?: string[];
+  "not-exist"?: string[];
+}
+
+export interface PayloadRule {
+  models?: PayloadModel[];
+  params?: Record<string, unknown>;
+}
+
+export interface PayloadFilterRule {
+  models?: PayloadModel[];
+  params?: string[];
+}
+
+export interface PayloadRules {
+  default?: PayloadRule[];
+  "default-raw"?: PayloadRule[];
+  override?: PayloadRule[];
+  "override-raw"?: PayloadRule[];
+  filter?: PayloadFilterRule[];
+}
+
 export interface TLSSettings {
   enable: boolean;
   cert: string;
@@ -44,7 +78,8 @@ export interface CoreSettings {
   token_count_estimate: boolean;
   "proxy-url": string;
   "trusted-proxies": string[];
-  model_names: Record<string, { model_alias?: ModelAlias[]; excluded_models?: string[] }>;
+  model_names: Record<string, ModelNamesEntry>;
+  payload?: PayloadRules;
   management_allow_remote: boolean;
   listen: string;
   listen_after_restart?: string;

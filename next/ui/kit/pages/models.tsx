@@ -1,17 +1,50 @@
-import type { ServedModel } from "../api";
-import { Phases, providerName, StatePane } from "../parts";
+import { useState } from "preact/hooks";
+import { problem, type ServedModel } from "../api";
+import { Phases, ProviderMark, providerName, StatePane } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
-import { strings } from "../strings";
-import { Button, List, PageHead, useKit, useLoad } from "../ui";
+import { rich, strings } from "../strings";
+import { Button, List, Notice, PageHead, useKit, useLoad } from "../ui";
 import { CopyButton } from "./copyButton";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
+import {
+  channelOf,
+  type FlatPayloadRule,
+  flattenPayloadRules,
+  modelNamesSummary,
+  modelServices,
+  type PayloadKind,
+  payloadRuleSummary,
+  removePayloadRule,
+  serviceModelIds,
+} from "./models.helpers";
+import { ModelNamesDialog, ModelSettingRow, PayloadRuleDialog, RemoveRuleButton } from "./modelsEditors";
 import { SettingGroup } from "./settingGroup";
 import { type Field, FieldRows } from "./settingRows";
 
 const t = strings("models", {
   title: "Models",
   tip: "Models your tools can ask for",
+  modelNames: "Model names",
+  modelNamesAbout:
+    "Rename a model, or hide models, for an AI service. This applies to the service's signed-in accounts; an account with an API key keeps its own list in the config file.",
+  renamedCount: { one: "{count} renamed", other: "{count} renamed" },
+  hiddenCount: { one: "{count} hidden", other: "{count} hidden" },
+  nothingChanged: "Nothing changed",
+  noServices: "No AI services installed yet.",
+  yamlModelNames:
+    "Your settings file is a CLIProxyAPI config.yaml, which keeps these under its own names. Change them in {configFile}.",
+  configFile: "Config file",
+  edit: "Edit",
+  payload: "Changes to requests",
+  payloadAbout:
+    "Set, fill in or remove fields in the requests pluxy sends on, for the models you choose. For a setting a provider needs that your tool does not send.",
+  kindDefault: "Fill in when missing",
+  kindDefaultRaw: "Fill in when missing (raw JSON)",
+  kindOverride: "Always set",
+  kindOverrideRaw: "Always set (raw JSON)",
+  kindFilter: "Remove",
+  addRule: "Add a rule",
   naming: "How tools name models",
   prefixed: "Prefixed accounts answer only prefixed names",
   prefixedAbout:
@@ -64,6 +97,21 @@ export function groupModels(models: ServedModel[]): { extension: string; rows: M
     }));
 }
 
+function payloadKindTitle(kind: PayloadKind): string {
+  switch (kind) {
+    case "default":
+      return t("kindDefault");
+    case "default-raw":
+      return t("kindDefaultRaw");
+    case "override":
+      return t("kindOverride");
+    case "override-raw":
+      return t("kindOverrideRaw");
+    case "filter":
+      return t("kindFilter");
+  }
+}
+
 const namingFields = (): Field[] => [
   {
     key: "routing.force-model-prefix",
@@ -82,11 +130,19 @@ const namingFields = (): Field[] => [
 ];
 
 export function ModelsPage() {
-  const { api } = useKit();
+  const { api, unauthorized } = useKit();
   const privacy = usePrivacy();
   const core = useCoreSettings();
   const models = useLoad(api.servedModels);
   const mask = privacy.masker(useAccountLabels(models.data));
+  const [editingService, setEditingService] = useState<string>();
+  const [payloadDialog, setPayloadDialog] = useState<{ editing?: FlatPayloadRule }>();
+  const [removeError, setRemoveError] = useState<{ key: string; message: string }>();
+
+  const yamlDisabled = rich(t("yamlModelNames"), {
+    configFile: <a href="#/settings/config-file">{t("configFile")}</a>,
+  });
+
   return (
     <>
       <PageHead
@@ -104,80 +160,196 @@ export function ModelsPage() {
         }
       />
       <CoreSettingsFrame state={core} search>
-        {(settings) => (
-          <>
-            <SettingGroup title={t("naming")}>
-              <FieldRows
-                fields={namingFields()}
-                settings={settings}
-                format={core.format}
-                disabled={core.disabled}
-                change={core.change}
-                reload={core.reload}
-              />
-            </SettingGroup>
-            <SettingGroup
-              title={t("models")}
-              actions={
-                models.data && models.data.models.length > 0 ? (
-                  <span class="muted">{t("modelCount", { count: models.data.models.length })}</span>
-                ) : undefined
-              }
-            >
-              <Phases
-                load={models}
-                loading={t("loadingModels")}
-                failed={{ title: t("modelsFailed"), help: t("modelsFailedHelp") }}
-                isEmpty={(d) => d.models.length === 0}
-                empty={
-                  <StatePane
-                    kind="empty"
-                    title={t("noModels")}
-                    primary={{ label: t("openAccounts"), href: "#/accounts" }}
-                    secondary={{ label: t("openExtensions"), href: "#/extensions" }}
-                  >
-                    {t("noModelsText")}
-                  </StatePane>
+        {(settings) => {
+          const services = modelServices(models.data?.models, settings.model_names);
+          const rules = flattenPayloadRules(settings.payload);
+          const serviceLabel = (channel: string) => {
+            const match = services.find((id) => channelOf(id).toLowerCase() === channel.toLowerCase());
+            return match ? providerName(match) : providerName(channel);
+          };
+          const modelNamesDisabled = core.disabled ?? (core.format === "yaml" ? yamlDisabled : undefined);
+          const removeRule = async (entry: FlatPayloadRule) => {
+            const key = `${entry.kind}:${entry.index}`;
+            setRemoveError(undefined);
+            const nextPayload = removePayloadRule(settings.payload, entry.kind, entry.index);
+            const reply = await api.changeCoreSettings({ payload: nextPayload });
+            if (reply.status === 401) return unauthorized();
+            const why = problem(reply);
+            if (why !== undefined) {
+              if (reply.status === 422) core.refused();
+              setRemoveError({ key, message: why });
+              return;
+            }
+            core.reload();
+          };
+          return (
+            <>
+              <SettingGroup title={t("modelNames")} about={t("modelNamesAbout")}>
+                {services.length === 0 ? (
+                  <Notice tone="muted">{t("noServices")}</Notice>
+                ) : (
+                  services.map((id) => {
+                    const name = providerName(id);
+                    const description = modelNamesSummary(settings.model_names?.[id], {
+                      renamed: (count) => t("renamedCount", { count }),
+                      hidden: (count) => t("hiddenCount", { count }),
+                      none: t("nothingChanged"),
+                    });
+                    return (
+                      <ModelSettingRow
+                        key={id}
+                        name={
+                          <span class="models-service-name">
+                            <ProviderMark extension={id} size="small" />
+                            <span>{name}</span>
+                          </span>
+                        }
+                        searchText={`${name} ${id}`}
+                        description={description}
+                        disabled={modelNamesDisabled}
+                      >
+                        <Button onClick={() => setEditingService(id)}>{t("edit")}</Button>
+                      </ModelSettingRow>
+                    );
+                  })
+                )}
+              </SettingGroup>
+
+              <SettingGroup title={t("payload")} about={t("payloadAbout")}>
+                {rules.map((entry) => {
+                  const key = `${entry.kind}:${entry.index}`;
+                  const title = payloadKindTitle(entry.kind);
+                  const description = payloadRuleSummary(entry, serviceLabel);
+                  return (
+                    <ModelSettingRow
+                      key={key}
+                      name={title}
+                      searchText={title}
+                      description={description}
+                      disabled={core.disabled}
+                      error={removeError?.key === key ? removeError.message : undefined}
+                    >
+                      <div class="models-row-actions">
+                        <Button onClick={() => setPayloadDialog({ editing: entry })}>{t("edit")}</Button>
+                        <RemoveRuleButton disabled={!!core.disabled} onConfirm={() => removeRule(entry)} />
+                      </div>
+                    </ModelSettingRow>
+                  );
+                })}
+                <div class="setting-piece models-add-piece">
+                  <Button disabled={!!core.disabled} onClick={() => setPayloadDialog({})}>
+                    {t("addRule")}
+                  </Button>
+                </div>
+              </SettingGroup>
+
+              <SettingGroup title={t("naming")}>
+                <FieldRows
+                  fields={namingFields()}
+                  settings={settings}
+                  format={core.format}
+                  disabled={core.disabled}
+                  change={core.change}
+                  reload={core.reload}
+                />
+              </SettingGroup>
+
+              <SettingGroup
+                title={t("models")}
+                actions={
+                  models.data && models.data.models.length > 0 ? (
+                    <span class="muted">{t("modelCount", { count: models.data.models.length })}</span>
+                  ) : undefined
                 }
               >
-                {(d) =>
-                  groupModels(d.models).map((g) => (
-                    <section
-                      key={g.extension}
-                      class="models-group setting-piece"
-                      data-part="model-group"
-                      aria-label={providerName(g.extension)}
+                <Phases
+                  load={models}
+                  loading={t("loadingModels")}
+                  failed={{ title: t("modelsFailed"), help: t("modelsFailedHelp") }}
+                  isEmpty={(d) => d.models.length === 0}
+                  empty={
+                    <StatePane
+                      kind="empty"
+                      title={t("noModels")}
+                      primary={{ label: t("openAccounts"), href: "#/accounts" }}
+                      secondary={{ label: t("openExtensions"), href: "#/extensions" }}
                     >
-                      <h3>
-                        <span>{providerName(g.extension)}</span>
-                        <span class="models-group-id mono">{g.extension}</span>
-                        <span class="models-group-count">{t("modelCount", { count: g.rows.length })}</span>
-                      </h3>
-                      <List<ModelRow>
-                        label={providerName(g.extension)}
-                        items={g.rows}
-                        id={(r) => r.id}
-                        columns={[
-                          {
-                            label: t("model"),
-                            value: (r) => (
-                              <span class="models-model">
-                                <span class="mono">{r.id}</span>
-                                <CopyButton value={r.id} name={t("copyModel", { model: r.id })} />
-                              </span>
-                            ),
-                          },
-                          { label: t("alsoCalled"), value: (r) => r.aliases.join(", "), mono: true },
-                          { label: t("accounts"), value: (r) => r.accounts.map(mask).join(", "), mono: true },
-                        ]}
-                      />
-                    </section>
-                  ))
-                }
-              </Phases>
-            </SettingGroup>
-          </>
-        )}
+                      {t("noModelsText")}
+                    </StatePane>
+                  }
+                >
+                  {(d) =>
+                    groupModels(d.models).map((g) => (
+                      <section
+                        key={g.extension}
+                        class="models-group setting-piece"
+                        data-part="model-group"
+                        aria-label={providerName(g.extension)}
+                      >
+                        <h3>
+                          <span>{providerName(g.extension)}</span>
+                          <span class="models-group-id mono">{g.extension}</span>
+                          <span class="models-group-count">{t("modelCount", { count: g.rows.length })}</span>
+                        </h3>
+                        <List<ModelRow>
+                          label={providerName(g.extension)}
+                          items={g.rows}
+                          id={(r) => r.id}
+                          columns={[
+                            {
+                              label: t("model"),
+                              value: (r) => (
+                                <span class="models-model">
+                                  <span class="mono">{r.id}</span>
+                                  <CopyButton value={r.id} name={t("copyModel", { model: r.id })} />
+                                </span>
+                              ),
+                            },
+                            { label: t("alsoCalled"), value: (r) => r.aliases.join(", "), mono: true },
+                            {
+                              label: t("accounts"),
+                              value: (r) => r.accounts.map(mask).join(", "),
+                              mono: true,
+                            },
+                          ]}
+                        />
+                      </section>
+                    ))
+                  }
+                </Phases>
+              </SettingGroup>
+
+              {editingService && (
+                <ModelNamesDialog
+                  extension={editingService}
+                  entry={settings.model_names?.[editingService]}
+                  suggestions={serviceModelIds(models.data?.models, editingService)}
+                  onClose={() => setEditingService(undefined)}
+                  onSaved={() => {
+                    setEditingService(undefined);
+                    core.reload();
+                    models.reload();
+                  }}
+                  onRefused={core.refused}
+                />
+              )}
+
+              {payloadDialog && (
+                <PayloadRuleDialog
+                  payload={settings.payload}
+                  editing={payloadDialog.editing}
+                  services={services}
+                  onClose={() => setPayloadDialog(undefined)}
+                  onSaved={() => {
+                    setPayloadDialog(undefined);
+                    core.reload();
+                  }}
+                  onRefused={core.refused}
+                />
+              )}
+            </>
+          );
+        }}
       </CoreSettingsFrame>
     </>
   );
