@@ -8,13 +8,11 @@ import { type DeviceCatalog, type DeviceTrust, device } from "./device";
 import { plainReply, useShown } from "./toolWords";
 
 const t = strings("toolRows", {
-  install: "Install add-on",
-  installing: "Installing…",
-  turnOn: "Turn on add-on",
+  connect: "Connect",
+  gettingReady: "Getting {tool} ready…",
   answer: "Answer the confirmation window to go on.",
-  installFailed: "Could not install the add-on. {reason}",
-  turnOnFailed: "Could not turn on the add-on. {reason}",
-  checking: "Checking add-ons…",
+  readyFailed: "Could not get {tool} ready. {reason}",
+  checking: "Checking…",
   settingUp: "Setting up pluxy.",
   backToSetup: "Back to setup",
 });
@@ -92,19 +90,21 @@ export const addonStatus = (pkg: string): AddonStatus => statuses.get(pkg) ?? {}
 
 export function AddonAction(props: {
   tool: string;
+  name?: string;
   pkg: string;
   step: AddonStep;
   registry?: string;
   version?: string;
   trust?: DeviceTrust;
+  primary?: boolean;
   changed: () => void;
   opens?: () => void;
 }) {
   const status = useAddonStatus(props.pkg);
   const shown = useShown();
   const working = status.working;
-  const label =
-    props.step === "install" ? (working === "install" ? t("installing") : t("install")) : t("turnOn");
+  const toolName = props.name ?? props.tool;
+  const label = working ? t("gettingReady", { tool: toolName }) : t("connect");
   const press = () => {
     void setUpAddon(
       props.pkg,
@@ -114,7 +114,7 @@ export function AddonAction(props: {
       props.opens,
     );
   };
-  const failed = status.failed?.step === props.step ? status.failed.reason : undefined;
+  const failed = status.failed?.reason;
   return (
     <>
       <span
@@ -124,7 +124,12 @@ export function AddonAction(props: {
         data-package={props.pkg}
         data-step={props.step}
       >
-        <Button variant="quiet" disabled={!!working} onClick={press}>
+        <Button
+          variant={props.primary ? "primary" : "quiet"}
+          busy={!!working}
+          disabled={!!working}
+          onClick={press}
+        >
           {label}
         </Button>
       </span>
@@ -135,7 +140,8 @@ export function AddonAction(props: {
       )}
       {failed !== undefined && !working && (
         <span class="addon-note" data-part="addon-note" data-tone="danger" role="alert">
-          {t(props.step === "install" ? "installFailed" : "turnOnFailed", {
+          {t("readyFailed", {
+            tool: toolName,
             reason: sentence(shown.text(failed)),
           })}
         </span>

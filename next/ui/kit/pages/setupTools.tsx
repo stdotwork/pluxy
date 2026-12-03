@@ -36,8 +36,13 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const hostNotes = props.options?.notes?.(everyTool);
   const localPages = props.options?.localPages ?? [];
   const done = s.connected.length > 0;
+  const firstConnectId = clients.find((c) =>
+    props.options?.toolConnectable
+      ? props.options.toolConnectable(c)
+      : c.can_connect && c.installed && c.state !== "configured",
+  )?.id;
   const action = (client: SetupClient) => {
-    const custom = props.options?.toolAction?.(client);
+    const custom = props.options?.toolAction?.(client, client.id === firstConnectId);
     if (custom !== undefined && custom !== null && custom !== false && custom !== "") return custom;
     if (client.can_connect && client.installed) {
       return (

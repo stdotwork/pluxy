@@ -53,6 +53,7 @@ const t = strings("setup", {
 
 export interface SetupOptions {
   toolAction?: ToolsOptions["toolAction"];
+  toolConnectable?: ToolsOptions["toolConnectable"];
   extraTools?: SetupClient[];
   isRemote?: boolean;
   localPages?: ToolsOptions["localPages"];

@@ -535,15 +535,23 @@ test("shows the no-accounts warning at the top when there are no accounts", asyn
   expect(attribute(addLink, "href")).toBe("#/add-account");
 });
 
-test("localPage option replaces sections 2-7 under the same hero", async () => {
+test("localPage option replaces the kit view for that tool and falls back when undefined", async () => {
   const w = world();
   const m = await open("#/tools/claude-code", w, {
-    localPage: (id) => <div data-part="local-custom">{`Local view for ${id}`}</div>,
+    localPage: (id) =>
+      id === "claude-code" ? <div data-part="local-custom">{`Local view for ${id}`}</div> : undefined,
   });
-  expect(byPart(m.root, "tool-hero")).toHaveLength(1);
+  expect(byPart(m.root, "tool-hero")).toHaveLength(0);
   expect(byPart(m.root, "local-custom")[0]?.textContent).toBe("Local view for claude-code");
   expect(byPart(m.root, "tool-actions")).toHaveLength(0);
   expect(m.root.textContent).not.toContain("What Connect changes");
+
+  const other = await open("#/tools/opencode", w, {
+    localPage: (id) =>
+      id === "claude-code" ? <div data-part="local-custom">{`Local view for ${id}`}</div> : undefined,
+  });
+  expect(byPart(other.root, "tool-hero")).toHaveLength(1);
+  expect(byPart(other.root, "local-custom")).toHaveLength(0);
 });
 
 test("unknown tool id shows the not-found pane with a link back to Tools", async () => {
