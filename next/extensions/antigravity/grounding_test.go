@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/extensions/antigravity/agtest"
 	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
@@ -455,4 +456,110 @@ func TestGroundedReplyCarriesCitationsAndSources(t *testing.T) {
 	if !found {
 		t.Errorf("rendered Responses output missing url_citation: %s", rendered)
 	}
+}
+
+func TestPulledImageMetadataDrivesEnvelopeAndSearch(t *testing.T) {
+	clock := time.Now()
+	useModelsClock(t, &clock)
+
+	srv := agtest.New(t)
+	srv.ModelsReply = `{
+		"models": {
+			"gemini-3-flash-canvas": {"displayName": "Gemini 3 Flash Canvas"},
+			"gemini-3-flash-reimage": {"displayName": "Gemini 3 Flash Imagery"}
+		},
+		"imageGenerationModelIds": ["gemini-3-flash-canvas"]
+	}`
+	var sent []byte
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, upstream agtest.Request) {
+		sent = upstream.Body
+		agtest.StreamText(w, "ok")
+	}
+	access, refresh := srv.Grant()
+	account := protocol.Account{ID: "pulled-image", Settings: srv.Settings(), Credential: signedIn(access, refresh)}
+	if _, err := listModels(context.Background(), sdk.ModelsCall{Account: account}); err != nil {
+		t.Fatalf("listModels: %v", err)
+	}
+
+	call := func(t *testing.T, req llm.Request) (map[string]json.RawMessage, []llm.Event) {
+		t.Helper()
+		sent = nil
+		var c collect
+		if err := generateTo(context.Background(), sdk.Call{Account: account, Request: req}, &c); err != nil {
+			t.Fatalf("generateTo: %v", err)
+		}
+		var env map[string]json.RawMessage
+		if err := json.Unmarshal(sent, &env); err != nil {
+			t.Fatalf("unmarshal envelope: %v", err)
+		}
+		return env, c.events
+	}
+
+	t.Run("listed model without image in id uses image_gen", func(t *testing.T) {
+		req, err := openairesponses.ParseRequest([]byte(`{
+			"model": "gemini-3-flash-canvas",
+			"input": "draw a cat"
+		}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		env, _ := call(t, req)
+		if got, _ := stringOf(env["requestType"]); got != "image_gen" {
+			t.Errorf("requestType = %q, want %q", got, "image_gen")
+		}
+		if id, _ := stringOf(env["requestId"]); !strings.HasPrefix(id, "image_gen/") || !strings.HasSuffix(id, "/12") {
+			t.Errorf("requestId = %q, want image_gen/<ms>/<uuid>/12", id)
+		}
+	})
+
+	t.Run("listed model without image in id drops web search", func(t *testing.T) {
+		req, err := openairesponses.ParseRequest([]byte(`{
+			"model": "gemini-3-flash-canvas",
+			"input": "draw a cat",
+			"tools": [{"type": "web_search"}]
+		}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		env, events := call(t, req)
+		if got, _ := stringOf(env["requestType"]); got != "image_gen" {
+			t.Errorf("requestType = %q, want %q", got, "image_gen")
+		}
+		if id, _ := stringOf(env["requestId"]); !strings.HasPrefix(id, "image_gen/") {
+			t.Errorf("requestId = %q, want image_gen/ prefix", id)
+		}
+		assertSearchDropped(t, env, events)
+	})
+
+	t.Run("unlisted model with image in id uses agent", func(t *testing.T) {
+		req, err := openairesponses.ParseRequest([]byte(`{
+			"model": "gemini-3-flash-reimage",
+			"input": "describe this"
+		}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		env, _ := call(t, req)
+		if got, _ := stringOf(env["requestType"]); got != "agent" {
+			t.Errorf("requestType = %q, want %q", got, "agent")
+		}
+		if id, _ := stringOf(env["requestId"]); !strings.HasPrefix(id, "agent-") {
+			t.Errorf("requestId = %q, want agent- prefix", id)
+		}
+	})
+
+	t.Run("unlisted model with image in id allows web search", func(t *testing.T) {
+		req, err := openairesponses.ParseRequest([]byte(`{
+			"model": "gemini-3-flash-reimage",
+			"input": "latest go release",
+			"tools": [{"type": "web_search"}]
+		}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		env, _ := call(t, req)
+		if got, _ := stringOf(env["requestType"]); got != "web_search" {
+			t.Errorf("requestType = %q, want %q", got, "web_search")
+		}
+	})
 }

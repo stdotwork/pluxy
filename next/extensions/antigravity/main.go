@@ -210,7 +210,7 @@ func asLLMError(err error) *llm.Error {
 }
 
 func sendGenerate(ctx context.Context, call sdk.Call, s settings, c *protocol.Credential, data credentialData, built builtBody) (*http.Response, error) {
-	body, err := envelope(built.inner, call.Request.Model, data.ProjectID, built.webSearch)
+	body, err := envelope(built.inner, call.Request.Model, data.ProjectID, built.image, built.webSearch)
 	if err != nil {
 		return nil, err
 	}
