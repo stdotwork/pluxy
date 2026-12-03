@@ -362,3 +362,11 @@ func TestOutputImageOverNonStreamedLimitLeftOut(t *testing.T) {
 		t.Errorf("Size after Response = %d MiB, over limit", got>>20)
 	}
 }
+
+func TestOutputImageDataURLUsesTheBaseType(t *testing.T) {
+	png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+	got := makeOutImage(0, &llm.OutputMedia{Kind: llm.MediaImage, MediaType: " Image/PNG; name=a ", Data: png})
+	if want := "data:image/png;base64," + png; got.ImageURL.URL != want {
+		t.Errorf("url = %q, want %q", got.ImageURL.URL, want)
+	}
+}

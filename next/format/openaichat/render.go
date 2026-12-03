@@ -37,11 +37,18 @@ type outImageURL struct {
 	URL string `json:"url"`
 }
 
+func imageBaseType(mediaType string) string {
+	if base, ok := llm.MediaBaseType(mediaType); ok {
+		return base
+	}
+	return strings.TrimSpace(mediaType)
+}
+
 func makeOutImage(index int, m *llm.OutputMedia) outImage {
 	return outImage{
 		Type:     "image_url",
 		Index:    index,
-		ImageURL: outImageURL{URL: "data:" + strings.TrimSpace(m.MediaType) + ";base64," + m.Data},
+		ImageURL: outImageURL{URL: "data:" + imageBaseType(m.MediaType) + ";base64," + m.Data},
 	}
 }
 
@@ -281,8 +288,6 @@ func (s *StreamWriter) loseMedia(m *llm.OutputMedia) {
 		return
 	}
 	switch m.Kind {
-	case llm.MediaImage:
-		s.lose("media.image", "invalid or unsafe output media")
 	case llm.MediaAudio:
 		s.lose("media.audio", "Chat Completions message.audio requires a server-issued id and expires_at")
 	default:
@@ -587,8 +592,6 @@ func (a *Aggregator) loseMedia(m *llm.OutputMedia) {
 		return
 	}
 	switch m.Kind {
-	case llm.MediaImage:
-		a.lose("media.image", "invalid or unsafe output media")
 	case llm.MediaAudio:
 		a.lose("media.audio", "Chat Completions message.audio requires a server-issued id and expires_at")
 	default:
