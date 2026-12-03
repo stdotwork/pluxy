@@ -30,6 +30,8 @@ const t = strings("nav", {
   "view.routing-rules": "Rules",
   "view.logging": "Settings",
   "view.logs": "Log",
+  "view.updates": "Checks",
+  "view.versions": "Versions",
   extensionPages: "From extensions",
   goHint: "G then {key}",
 });
@@ -119,7 +121,15 @@ const SECTIONS: SectionDef[] = [
       { id: "log", page: "logs" },
     ],
   },
-  { id: "updates", group: "core", icon: "download", views: [{ id: "", page: "versions" }] },
+  {
+    id: "updates",
+    group: "core",
+    icon: "download",
+    views: [
+      { id: "", page: "updates" },
+      { id: "app", page: "versions" },
+    ],
+  },
   {
     id: "network",
     group: "connections",
@@ -184,6 +194,8 @@ const VIEW_PAGES = [
   "routing-rules",
   "logging",
   "logs",
+  "updates",
+  "versions",
 ] as const;
 type ViewPage = (typeof VIEW_PAGES)[number];
 const isViewPage = (id: string): id is ViewPage => (VIEW_PAGES as readonly string[]).includes(id);
@@ -314,7 +326,7 @@ const REDIRECTS: [RegExp, string][] = [
   [/^logs$/, "settings/logging/log"],
   [/^system$/, "settings/about"],
   [/^connection$/, "settings/connection"],
-  [/^versions$/, "settings/updates"],
+  [/^versions$/, "settings/updates/app"],
 ];
 
 export function splitHash(hash: string): { path: string; query: string } {

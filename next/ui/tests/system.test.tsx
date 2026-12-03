@@ -47,12 +47,17 @@ const SETTINGS: CoreSettings = {
       "request-log": false,
       "error-logs-max-files": 10,
     },
-    usage: { "usage-statistics-enabled": true },
+    usage: { "usage-statistics-enabled": true, keep_days: 90 },
   },
+  models: { catalogue_refresh: true },
+  packages: { update_check: false, auto_update: false },
   token_count_estimate: true,
   "proxy-url": "",
+  "trusted-proxies": [],
+  model_names: {},
   management_allow_remote: false,
   listen: "127.0.0.1:8317",
+  tls: { enable: false, cert: "", key: "" },
   from_this_computer: true,
 };
 const model = (id: string, extension: string, more: Partial<ServedModel> = {}): ServedModel => ({

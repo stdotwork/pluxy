@@ -50,7 +50,7 @@ test("Settings opens as a modal on General, with its sections in four groups, an
   );
   expect(groups).toEqual([
     { label: "", links: ["General", "Themes"] },
-    { label: "pluxy", links: ["Routing", "Models", "Logs & history"] },
+    { label: "pluxy", links: ["Routing", "Models", "Logs & history", "Updates"] },
     { label: "Connections", links: ["Network", "Keys & access"] },
     { label: "", links: ["Config file", "About"] },
   ]);

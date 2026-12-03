@@ -202,6 +202,11 @@ export const SETTING_ROWS: SettingWords[] = [
     title: "Keep a record of requests",
     keywords: ["usage statistics", "usage recording", "statistics", "record"],
   },
+  {
+    section: "logging",
+    title: "Keep history for (days)",
+    keywords: ["keep days", "history", "retention", "usage"],
+  },
   { section: "logging", title: "Log every request", keywords: ["request log", "debug", "full log"] },
   {
     section: "network",
@@ -228,9 +233,44 @@ export const SETTING_ROWS: SettingWords[] = [
   },
   { section: "network", title: "Outbound proxy", keywords: ["proxy url", "socks5", "http proxy"] },
   {
+    section: "network",
+    title: "Use HTTPS",
+    keywords: ["https", "tls", "ssl", "certificate"],
+  },
+  {
+    section: "network",
+    title: "Trusted proxies",
+    keywords: ["trusted proxies", "x-forwarded-for", "nginx", "caddy", "reverse proxy"],
+  },
+  {
+    section: "models",
+    title: "Prefixed accounts answer only prefixed names",
+    keywords: ["force model prefix", "prefix"],
+  },
+  {
+    section: "models",
+    title: "Estimate token counts",
+    keywords: ["count tokens", "token count"],
+  },
+  {
     section: "models",
     title: "Models your tools can ask for",
     keywords: ["models", "model list", "available models", "model names", "aliases"],
+  },
+  {
+    section: "updates",
+    title: "Check for updates every day",
+    keywords: ["update check", "updates", "extensions"],
+  },
+  {
+    section: "updates",
+    title: "Install verified updates by themselves",
+    keywords: ["auto update", "automatic updates", "extensions"],
+  },
+  {
+    section: "updates",
+    title: "Keep model prices and limits up to date",
+    keywords: ["models.dev", "catalogue", "catalog", "model prices", "update model catalog"],
   },
   {
     section: "about",

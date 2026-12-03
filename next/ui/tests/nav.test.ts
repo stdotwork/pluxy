@@ -121,6 +121,7 @@ describe("Settings", () => {
       ["core", "Routing"],
       ["core", "Models"],
       ["core", "Logs & history"],
+      ["core", "Updates"],
       ["connections", "Network"],
       ["connections", "Keys & access"],
       ["bottom", "Config file"],
@@ -155,6 +156,7 @@ describe("Settings", () => {
       routing: ["routing", "routing-rules"],
       models: ["models"],
       logging: ["logging", "logs"],
+      updates: ["updates"],
       network: ["network"],
       access: ["access"],
       "config-file": ["config"],
@@ -167,6 +169,13 @@ describe("Settings", () => {
     expect(panel.sections.find((s) => s.id === "logging")?.views.map((v) => [v.id, v.label])).toEqual([
       ["", "Settings"],
       ["log", "Log"],
+    ]);
+    expect(panel.sections.find((s) => s.id === "updates")?.views.map((v) => [v.id, v.label])).toEqual([
+      ["", "Checks"],
+    ]);
+    expect(app.sections.find((s) => s.id === "updates")?.views.map((v) => [v.id, v.label])).toEqual([
+      ["", "Checks"],
+      ["app", "Versions"],
     ]);
   });
 
@@ -240,6 +249,8 @@ describe("addresses", () => {
     expect(at("#/settings/routing/rules")).toBe("settings routing/rules");
     expect(at("#/settings/logging/log")).toBe("settings logging/log");
     expect(at("#/settings/logging/log/trace-1")).toBe("settings logging/log +trace-1");
+    expect(at("#/settings/updates")).toBe("settings updates");
+    expect(at("#/settings/updates/app")).toBe("settings updates/app");
     expect(at("#/settings/nowhere")).toBe("settings general");
     expect(at("#/logs/trace-1")).toBe("settings logging/log");
     expect(at("#/device/pluxy/notes/notes")).toBe("extension device/pluxy/notes/notes");
@@ -278,7 +289,7 @@ describe("addresses", () => {
     expect(redirectOf("#/logs")).toBe("#/settings/logging/log");
     expect(redirectOf("#/system")).toBe("#/settings/about");
     expect(redirectOf("#/connection")).toBe("#/settings/connection");
-    expect(redirectOf("#/versions")).toBe("#/settings/updates");
+    expect(redirectOf("#/versions")).toBe("#/settings/updates/app");
   });
 
   test("an address that already names a new place, a page under one, or a trace in the log is left as it is", () => {

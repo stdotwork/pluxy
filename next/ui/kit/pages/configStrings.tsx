@@ -7,8 +7,12 @@ export const configText = strings("config", {
   cancel: "Cancel",
 
   restartNote: "pluxy uses this the next time it starts.",
-  listenWaits:
-    "Saved. pluxy answers at {now} until it starts again, and at {next} from then on. Stop it and start it again to use the new address.",
+  restartNow: "Restart pluxy now",
+  restarting: "Restarting…",
+  listenWaits: "Saved. pluxy uses it the next time it starts; until then it answers at {now}.",
+  tlsWaits: "Saved. pluxy uses it the next time it starts; until then it answers over {now}.",
+  jsonOnly:
+    "Your settings file is a CLIProxyAPI config.yaml, which has no place for this. pluxy keeps it in its own config.json.",
   listenNeedsRemote:
     "Other computers can open this address, but cannot sign in until Let other computers manage pluxy is on.",
   listenInvalid:

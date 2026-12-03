@@ -34,6 +34,20 @@
   .setting-control input.config-number {
     width: 8em;
   }
+  .setting-control .config-list {
+    display: grid;
+    gap: calc(var(--s) * 2);
+    justify-items: end;
+    width: 22em;
+    max-width: 100%;
+  }
+  .setting-control textarea.config-list-input {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 4.5em;
+    resize: vertical;
+    font-family: var(--px-font-mono);
+  }
   .config-hint {
     margin: 0;
   }

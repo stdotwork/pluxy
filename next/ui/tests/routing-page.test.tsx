@@ -44,12 +44,17 @@ const settings = (over: Partial<CoreSettings["routing"]> = {}): CoreSettings => 
       "request-log": false,
       "error-logs-max-files": 10,
     },
-    usage: { "usage-statistics-enabled": true },
+    usage: { "usage-statistics-enabled": true, keep_days: 90 },
   },
+  models: { catalogue_refresh: true },
+  packages: { update_check: false, auto_update: false },
   token_count_estimate: false,
   "proxy-url": "",
+  "trusted-proxies": [],
+  model_names: {},
   management_allow_remote: false,
   listen: "127.0.0.1:8317",
+  tls: { enable: false, cert: "", key: "" },
   from_this_computer: true,
 });
 
@@ -197,12 +202,9 @@ test("Rules groups the rules in three sections, keeps More closed, and links Sub
   const more = all(page.root, "details").find((d) => text(d, "summary")[0] === "More");
   expect(more).toBeDefined();
   expect(more && attr(more, "open")).toBeUndefined();
-  for (const name of [
-    "Accounts to try per round",
-    "Rest after a provider error (seconds)",
-    "Prefixed accounts answer only prefixed names",
-  ])
+  for (const name of ["Accounts to try per round", "Rest after a provider error (seconds)"])
     expect(more?.textContent).toContain(name);
+  expect(more?.textContent).not.toContain("Prefixed accounts answer only prefixed names");
   expect(page.text()).toContain("How a group shares requests");
   expect(page.text()).toContain("Keep a conversation on one account");
   expect(page.text()).toContain("Subscriptions and API keys");

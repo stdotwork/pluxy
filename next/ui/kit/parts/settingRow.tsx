@@ -110,6 +110,7 @@ export function SettingRow(props: {
   name: string;
   description?: string;
   note?: string;
+  noteAction?: ComponentChildren;
   configKey?: string;
   saving?: boolean;
   saved?: boolean;
@@ -130,7 +131,12 @@ export function SettingRow(props: {
             {props.name}
           </span>
           {props.description && <span class="setting-description">{props.description}</span>}
-          {props.note && <span class="setting-note">{props.note}</span>}
+          {props.note && (
+            <span class="setting-note">
+              {props.note}
+              {props.noteAction && <> {props.noteAction}</>}
+            </span>
+          )}
           {props.configKey && <span class="setting-key">{props.configKey}</span>}
         </div>
         <div class="setting-control">
