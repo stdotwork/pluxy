@@ -1,6 +1,7 @@
 use super::*;
 use std::collections::BTreeSet;
 
+#[cfg(any(target_os = "linux", test))]
 const MIDDLE_SCROLL_AFTER: usize = 600;
 const PATH_IN_WORDS: usize = 160;
 
@@ -74,6 +75,7 @@ pub(crate) struct View {
 }
 
 impl View {
+    #[cfg(any(target_os = "linux", test))]
     pub(crate) fn layout(&self) -> Vec<(Part, bool)> {
         let middle =
             self.facts.chars().count() + self.summary.chars().count() > MIDDLE_SCROLL_AFTER;
