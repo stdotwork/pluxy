@@ -11,7 +11,8 @@ import { KitContext } from "../../ui/kit/ui";
 import defaultTheme from "../../ui/themes/default.json";
 import paper from "../../ui/themes/paper.json";
 import terminal from "../../ui/themes/terminal.json";
-import { agentPages, movedTo, setupOffersNeeded } from "./agentPages";
+import { agentPages, listsTools, movedTo, setupOffersNeeded } from "./agentPages";
+import { useReportAppearance } from "./appearance";
 import { readExtraTools } from "./clientPage";
 import { ConnectionPage } from "./connection";
 import { WHERE } from "./connectionCopy";
@@ -134,12 +135,14 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     device.registries().then((r) => setOffers(r.body ?? []));
   }, [offersNeeded]);
   useEffect(loadOffers, [loadOffers]);
-  const [route, setRoute] = useState(() => location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] ?? "");
+  const [onTools, setOnTools] = useState(() => listsTools(location.hash));
+  const remoteRef = useRef(conn.mode === "remote");
+  remoteRef.current = conn.mode === "remote";
   useEffect(() => {
     const here = () => {
-      const to = movedTo(location.hash);
+      const to = movedTo(location.hash, remoteRef.current);
       if (to) location.replace(to);
-      setRoute(location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] ?? "");
+      setOnTools(listsTools(location.hash));
     };
     here();
     window.addEventListener("hashchange", here);
@@ -157,6 +160,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     };
   }, [refreshed]);
   const themes = useMemo(() => new ThemeState(host, document, [defaultTheme, terminal, paper]), [host]);
+  useReportAppearance(themes);
   const agents = useMemo(() => agentPages(), []);
   const [extraTools, setExtraTools] = useState<SetupClient[]>();
   const [applyExtra] = useState(() => newest<SetupClient[]>(setExtraTools));
@@ -175,7 +179,6 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
         .then((rows) => rows.map((r) => r.client)),
     );
   }, [remote, conn.signed_in, host, catalog, applyExtra]);
-  const onTools = route === "tools" || route === "setup";
   useEffect(() => {
     if (onTools) loadExtra();
   }, [onTools, loadExtra]);
@@ -184,7 +187,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     loadOffers();
   }, [loadExtra, loadOffers]);
   const pages: PageDef[] = useMemo(() => {
-    const { tools, setup } = toolHooks({
+    const { tools, setup, tool } = toolHooks({
       conn,
       agents,
       view: { catalog, unread, offers },
@@ -198,8 +201,9 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
         general: { signOut: false, appRows: () => <AppRows connection={shown} /> },
         setup,
         tools,
+        tool,
       }),
-      ...agents,
+      ...(conn.mode === "remote" ? agents : []),
       {
         id: "connection",
         title: WHERE.title,

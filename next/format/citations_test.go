@@ -275,18 +275,27 @@ func TestGeminiToAllFormatsNonASCII(t *testing.T) {
 			}
 
 			msgBody, msgLosses := renderMessagesAgg(t, mode.evs)
-			if strings.Contains(string(msgBody), "citations") || strings.Contains(string(msgBody), "web_search_result_location") {
-				t.Errorf("messages agg unexpectedly emitted citations: %s", msgBody)
+			if len(msgLosses) != 0 {
+				t.Errorf("messages agg losses = %+v, want none", msgLosses)
 			}
-			if len(msgLosses) == 0 {
-				t.Errorf("messages agg reported no losses for dropped citations")
+			if !strings.Contains(string(msgBody), `"server_tool_use"`) ||
+				!strings.Contains(string(msgBody), `"web_search_tool_result"`) ||
+				!strings.Contains(string(msgBody), `"https://example.com/extra"`) ||
+				!strings.Contains(string(msgBody), `"web_search_result_location"`) ||
+				!strings.Contains(string(msgBody), `"cited_text":"東京 🚀"`) ||
+				!strings.Contains(string(msgBody), `"web_search_requests":1`) {
+				t.Errorf("messages agg missing web search blocks or citations: %s", msgBody)
 			}
 			msgSSE, msgStreamLosses := renderMessagesStream(t, mode.evs)
-			if strings.Contains(msgSSE, "citations_delta") {
-				t.Errorf("messages stream unexpectedly emitted citations_delta: %s", msgSSE)
+			if len(msgStreamLosses) != 0 {
+				t.Errorf("messages stream losses = %+v, want none", msgStreamLosses)
 			}
-			if len(msgStreamLosses) == 0 {
-				t.Errorf("messages stream reported no losses for dropped citations")
+			if !strings.Contains(msgSSE, `"citations_delta"`) ||
+				!strings.Contains(msgSSE, `"cited_text":"東京 🚀"`) ||
+				!strings.Contains(msgSSE, `"server_tool_use"`) ||
+				!strings.Contains(msgSSE, `"web_search_tool_result"`) ||
+				!strings.Contains(msgSSE, `"web_search_requests":1`) {
+				t.Errorf("messages stream missing citations_delta or web search blocks:\n%s", msgSSE)
 			}
 		})
 	}
@@ -484,11 +493,16 @@ func TestResponsesToChatGeminiMessages(t *testing.T) {
 			}
 
 			msgBody, msgLosses := renderMessagesAgg(t, mode.evs)
-			if strings.Contains(string(msgBody), "citations") {
-				t.Errorf("messages agg emitted citations: %s", msgBody)
+			for _, l := range msgLosses {
+				if l.Path == "content.citations" || l.Path == "sources" {
+					t.Errorf("messages agg reported citation/source loss: %+v", l)
+				}
 			}
-			if len(msgLosses) == 0 {
-				t.Errorf("messages agg reported no losses")
+			if !strings.Contains(string(msgBody), `"server_tool_use"`) ||
+				!strings.Contains(string(msgBody), `"web_search_tool_result"`) ||
+				!strings.Contains(string(msgBody), `"web_search_result_location"`) ||
+				!strings.Contains(string(msgBody), `"cited_text":"東京"`) {
+				t.Errorf("messages agg missing web search blocks or citations: %s", msgBody)
 			}
 		})
 	}
@@ -569,11 +583,13 @@ func TestChatToResponsesGeminiMessages(t *testing.T) {
 			}
 
 			msgBody, msgLosses := renderMessagesAgg(t, mode.evs)
-			if strings.Contains(string(msgBody), "citations") {
-				t.Errorf("messages agg emitted citations: %s", msgBody)
+			if len(msgLosses) != 0 {
+				t.Errorf("messages agg losses = %+v, want none", msgLosses)
 			}
-			if len(msgLosses) == 0 {
-				t.Errorf("messages agg reported no losses")
+			if !strings.Contains(string(msgBody), `"web_search_result_location"`) ||
+				!strings.Contains(string(msgBody), `"cited_text":"🚀"`) ||
+				strings.Contains(string(msgBody), `"server_tool_use"`) {
+				t.Errorf("messages agg citations mismatch: %s", msgBody)
 			}
 		})
 	}
@@ -754,5 +770,111 @@ func TestNextTurnReplayAcrossAllTargets(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestMessagesUnencryptedWebSearchReplay(t *testing.T) {
+	unencrypted := []byte(`{
+		"model": "claude-opus-4-6",
+		"max_tokens": 1024,
+		"messages": [
+			{"role": "user", "content": "Search Tokyo"},
+			{"role": "assistant", "content": [
+				{"type": "server_tool_use", "id": "srvtoolu_0123456789abcdef01234567", "name": "web_search", "input": {}},
+				{"type": "web_search_tool_result", "tool_use_id": "srvtoolu_0123456789abcdef01234567", "content": [
+					{"type": "web_search_result", "url": "https://example.com/tokyo", "title": "Tokyo Guide", "page_age": null}
+				]},
+				{"type": "text", "text": "Café "},
+				{"type": "text", "text": "東京 🚀", "citations": [
+					{"type": "web_search_result_location", "url": "https://example.com/tokyo", "title": "Tokyo Guide", "cited_text": "東京 🚀"}
+				]},
+				{"type": "text", "text": " info"}
+			]},
+			{"role": "user", "content": "Tell me more"}
+		]
+	}`)
+
+	req, err := anthropicmessages.ParseRequest(unencrypted)
+	if err != nil {
+		t.Fatalf("ParseRequest(unencrypted): %v", err)
+	}
+
+	encoders := []struct {
+		name   string
+		encode func(llm.Request) ([]byte, []llm.Loss, error)
+	}{
+		{"gemini", geminigenerate.EncodeRequest},
+		{"responses", openairesponses.EncodeRequest},
+		{"chat", openaichat.EncodeRequest},
+	}
+
+	for _, enc := range encoders {
+		t.Run("unencrypted_to_"+enc.name, func(t *testing.T) {
+			body, losses, err := enc.encode(req)
+			if err != nil {
+				t.Fatalf("encode to %s: %v", enc.name, err)
+			}
+			if len(losses) != 0 {
+				t.Errorf("%s losses = %+v, want none", enc.name, losses)
+			}
+			for _, want := range []string{"Café ", "東京 🚀", " info"} {
+				if !strings.Contains(string(body), want) {
+					t.Errorf("%s body missing assistant text %q: %s", enc.name, want, body)
+				}
+			}
+			for _, unwanted := range []string{"server_tool_use", "web_search_tool_result", "web_search_result_location"} {
+				if strings.Contains(string(body), unwanted) {
+					t.Errorf("%s body leaked %q: %s", enc.name, unwanted, body)
+				}
+			}
+		})
+	}
+
+	encrypted := []byte(`{
+		"model": "claude-opus-4-6",
+		"max_tokens": 1024,
+		"messages": [
+			{"role": "user", "content": "Search Tokyo"},
+			{"role": "assistant", "content": [
+				{"type": "server_tool_use", "id": "srvtoolu_0123456789abcdef01234567", "name": "web_search", "input": {"query": "tokyo"}},
+				{"type": "web_search_tool_result", "tool_use_id": "srvtoolu_0123456789abcdef01234567", "content": [
+					{"type": "web_search_result", "url": "https://example.com/tokyo", "title": "Tokyo Guide", "encrypted_content": "ENC_DATA"}
+				]},
+				{"type": "text", "text": "東京 🚀", "citations": [
+					{"type": "web_search_result_location", "url": "https://example.com/tokyo", "title": "Tokyo Guide", "encrypted_index": "ENC_IDX", "cited_text": "東京 🚀"}
+				]}
+			]},
+			{"role": "user", "content": "Tell me more"}
+		]
+	}`)
+
+	encReq, err := anthropicmessages.ParseRequest(encrypted)
+	if err != nil {
+		t.Fatalf("ParseRequest(encrypted): %v", err)
+	}
+	reencoded, encLosses, err := anthropicmessages.EncodeRequest(encReq)
+	if err != nil {
+		t.Fatalf("EncodeRequest(encrypted): %v", err)
+	}
+	if len(encLosses) != 0 {
+		t.Errorf("EncodeRequest(encrypted) losses = %+v, want none", encLosses)
+	}
+	for _, want := range []string{"server_tool_use", "web_search_tool_result", "ENC_DATA", "ENC_IDX"} {
+		if !strings.Contains(string(reencoded), want) {
+			t.Errorf("encrypted history lost %q on Messages round-trip: %s", want, reencoded)
+		}
+	}
+	for _, enc := range encoders {
+		t.Run("encrypted_to_"+enc.name, func(t *testing.T) {
+			_, losses, err := enc.encode(encReq)
+			if err != nil {
+				t.Fatalf("encode encrypted to %s: %v", enc.name, err)
+			}
+			for _, wantPath := range []string{"messages[1].content[0]", "messages[1].content[1]", "messages[1].content[2].citations"} {
+				if !hasLossPath(losses, wantPath) {
+					t.Errorf("%s losses = %v, want %q preserved for real encrypted blocks", enc.name, lossPaths(losses), wantPath)
+				}
+			}
+		})
 	}
 }

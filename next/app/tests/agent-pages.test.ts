@@ -5,6 +5,7 @@ import type { VNode } from "preact";
 import type { SetupClient } from "../../ui/kit/api";
 import {
   agentPages,
+  listsTools,
   movedTo,
   type RowAction,
   rowAction,
@@ -75,37 +76,49 @@ describe("rows and their add-ons", () => {
     for (const page of Object.values(SETUP_CLIENT_PAGES)) expect(ids).toContain(page);
   });
 
-  test("with the add-on on, the row opens the tool's page: Open when Connected, else Set up", () => {
+  test("with the add-on on: configured offers Disconnect; not-configured, needs-update and unchecked offer Connect", () => {
     const view = { catalog: on, offers: [] };
     expect(action(client("claude-code", "configured"), view)).toEqual({
-      kind: "link",
+      kind: "disconnect",
       page: "claude-code",
-      label: "Open",
     });
     for (const state of ["not-configured", "needs-update", "unchecked"] as const)
-      expect(action(client("claude-code", state), view)).toMatchObject({ kind: "link", label: "Set up" });
-    expect(action(client("claude-code", "configured", false), view)).toMatchObject({ label: "Set up" });
+      expect(action(client("claude-code", state), view)).toEqual({
+        kind: "connect",
+        page: "claude-code",
+      });
+    expect(action(client("claude-code", "not-configured", false), view)).toEqual({ kind: "none" });
+    expect(action(client("claude-code", "configured", false), view)).toEqual({ kind: "none" });
   });
 
-  test("a row whose settings pluxy refused still leads to its page", () => {
+  test("a tool pluxy's core connected is left to the kit's own buttons, which go through core", () => {
+    const view = { catalog: on, offers: [] };
+    for (const state of ["configured", "needs-update"] as const) {
+      expect(action({ ...client("claude-code", state), connected_by_pluxy: true }, view)).toEqual({
+        kind: "none",
+      });
+    }
+  });
+
+  test("a row whose settings pluxy refused gives no Connect button from the app", () => {
     expect(action(client("claude-code", "refused"), { catalog: on, offers: [] })).toEqual({
-      kind: "link",
-      page: "claude-code",
-      label: "Set up",
+      kind: "none",
     });
   });
 
-  test("an add-on installed but off is turned on; one a registry offers is installed", () => {
+  test("an add-on installed but off or offered by a registry gives Connect with its add-on step", () => {
     const off = catalog(["pluxy/claude-code", false]);
     expect(action(client("claude-code"), { catalog: off, offers: [] })).toEqual({
-      kind: "turn-on",
-      pkg: "pluxy/claude-code",
+      kind: "connect",
       page: "claude-code",
+      pkg: "pluxy/claude-code",
+      step: "enable",
     });
     expect(action(client("codex"), { catalog: on, offers })).toEqual({
-      kind: "install",
-      pkg: "pluxy/codex-setup",
+      kind: "connect",
       page: "codex",
+      pkg: "pluxy/codex-setup",
+      step: "install",
       registry: "curated",
       version: "1.0.0",
       trust: "verified",
@@ -115,7 +128,10 @@ describe("rows and their add-ons", () => {
   test("while the device's add-ons or the registries are read, the row says it is checking", () => {
     expect(action(client("claude-code"), {})).toEqual({ kind: "checking" });
     expect(action(client("codex"), { catalog: on })).toEqual({ kind: "checking" });
-    expect(action(client("claude-code"), { catalog: on })).toMatchObject({ kind: "link" });
+    expect(action(client("claude-code"), { catalog: on })).toEqual({
+      kind: "connect",
+      page: "claude-code",
+    });
   });
 
   test("with no add-on to be had, the app gives no button, and neither for a tool it has no page for", () => {
@@ -124,40 +140,61 @@ describe("rows and their add-ons", () => {
     expect(toolAction(agents, { catalog: on, offers: [] }, () => {})(client("codex"))).toBeUndefined();
   });
 
-  test("in safe mode, or when the add-ons cannot be read, only the page: it says what is needed", () => {
+  test("in safe mode, or when the add-ons cannot be read, the app returns undefined so the kit's own action shows", () => {
     const safe = { ...catalog(["pluxy/claude-code", false]), safe_mode: true };
     for (const view of [
       { catalog: safe, offers },
       { catalog: safe, offers: [] },
       { catalog: on, unread: true, offers },
     ])
-      for (const id of ["claude-code", "codex"])
-        expect(action(client(id), view)).toMatchObject({ kind: "link", page: id });
+      for (const id of ["claude-code", "codex"]) {
+        expect(action(client(id), view)).toEqual({ kind: "none" });
+        expect(toolAction(agents, view, () => {})(client(id))).toBeUndefined();
+      }
   });
 
-  test("the button is a link to the page, quiet, and a checking row shows no button", () => {
+  test("configured renders quiet Disconnect, not-configured renders Connect (primary when first), checking shows Checking", () => {
     const run = toolAction(agents, { catalog: on, offers: [] }, () => {});
-    const link = run(client("claude-code", "configured")) as VNode<{
-      href: string;
+    const disconnect = run(client("claude-code", "configured")) as VNode<{
+      variant: string;
       children: string;
-      "data-variant": string;
     }>;
-    expect(link.type).toBe("a");
-    expect(link.props.href).toBe("#/claude-code");
-    expect(link.props.children).toBe("Open");
-    expect(link.props["data-variant"]).toBe("quiet");
+    expect(disconnect.props.children).toBe("Disconnect");
+    expect(disconnect.props.variant).toBe("quiet");
+    const first = run(client("claude-code", "not-configured"), true) as VNode<{
+      variant: string;
+      children: string;
+    }>;
+    expect(first.props.children).toBe("Connect");
+    expect(first.props.variant).toBe("primary");
+    const second = run(client("claude-code", "not-configured"), false) as VNode<{
+      variant: string;
+      children: string;
+    }>;
+    expect(second.props.children).toBe("Connect");
+    expect(second.props.variant).toBe("quiet");
     expect((toolAction(agents, {}, () => {})(client("pi")) as VNode).type).toBe(Checking);
   });
 });
 
 describe("old addresses", () => {
-  test("Beginner Mode's address goes to the setup and Manage Clients' to Tools", () => {
+  test("Beginner Mode, Manage Clients, and all eight old tool addresses redirect to their new paths", () => {
     expect(movedTo("#/easy-mode")).toBe("#/setup");
     expect(movedTo("#easy-mode")).toBe("#/setup");
     expect(movedTo("#/clients")).toBe("#/tools");
+    for (const [clientId, pageId] of Object.entries(SETUP_CLIENT_PAGES)) {
+      expect(movedTo(`#/${pageId}`)).toBe(`#/tools/${clientId}`);
+      expect(movedTo(`#/${pageId}?do=connect`)).toBe(`#/tools/${clientId}?do=connect`);
+    }
     expect(movedTo("#/tools")).toBeUndefined();
-    expect(movedTo("#/claude-code")).toBeUndefined();
+    expect(movedTo("#/tools/claude-code")).toBeUndefined();
     expect(movedTo("")).toBeUndefined();
+  });
+
+  test("connected to a pluxy elsewhere, the old tool addresses stay: they are this computer's tool pages", () => {
+    for (const pageId of Object.values(SETUP_CLIENT_PAGES))
+      expect(movedTo(`#/${pageId}`, true)).toBeUndefined();
+    expect(movedTo("#/clients", true)).toBe("#/tools");
   });
 });
 
@@ -171,4 +208,13 @@ describe("setupOffersNeeded", () => {
       false,
     );
   });
+});
+
+test("the app reads its own tools again whenever the Tools list or Setup opens, not on a tool's page", () => {
+  for (const hash of ["#/tools", "#/tools/", "#tools", "#/tools?x=1", "#/setup", "#/setup/tools"]) {
+    expect(listsTools(hash)).toBe(true);
+  }
+  for (const hash of ["#/tools/hermes", "#/tools/other", "#/accounts", ""]) {
+    expect(listsTools(hash)).toBe(false);
+  }
 });

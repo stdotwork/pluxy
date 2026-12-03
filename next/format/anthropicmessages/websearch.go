@@ -3,6 +3,7 @@ package anthropicmessages
 import (
 	"cmp"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
@@ -279,4 +280,85 @@ func (h webSearchHistory) blocks(i int, c webSearchCall, owned func(string) bool
 	}
 	result, _ := json.Marshal(map[string]any{"type": "web_search_tool_result", "tool_use_id": id, "content": content})
 	return []json.RawMessage{use, result}, dropped
+}
+
+func unencryptedSearchResult(raw json.RawMessage) (string, bool) {
+	f := readBlock(raw)
+	if f.Type != "web_search_tool_result" {
+		return "", false
+	}
+	var results []struct {
+		Type             string `json:"type"`
+		EncryptedContent string `json:"encrypted_content"`
+	}
+	if json.Unmarshal(f.Content, &results) != nil || len(results) == 0 {
+		return "", false
+	}
+	for _, r := range results {
+		if r.Type != "web_search_result" || strings.TrimSpace(r.EncryptedContent) != "" {
+			return "", false
+		}
+	}
+	return f.ToolUseID, true
+}
+
+func unencryptedWebSearchBlocks(blocks []json.RawMessage) map[int]bool {
+	drop := map[int]bool{}
+	ids := map[string]bool{}
+	for i, b := range blocks {
+		if id, ok := unencryptedSearchResult(b); ok {
+			drop[i] = true
+			if id != "" {
+				ids[id] = true
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return drop
+	}
+	for i, b := range blocks {
+		var call struct {
+			Type string `json:"type"`
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(b, &call) == nil && call.Type == "server_tool_use" && call.Name == "web_search" && ids[call.ID] {
+			drop[i] = true
+		}
+	}
+	return drop
+}
+
+func unencryptedCitation(raw json.RawMessage) bool {
+	var c struct {
+		Type           string `json:"type"`
+		EncryptedIndex string `json:"encrypted_index"`
+	}
+	return json.Unmarshal(raw, &c) == nil && c.Type == "web_search_result_location" && strings.TrimSpace(c.EncryptedIndex) == ""
+}
+
+func withoutUnencryptedCitations(raw json.RawMessage) (json.RawMessage, bool) {
+	m := rawjson.Object(raw)
+	if m == nil || readBlock(raw).Type != "text" {
+		return raw, false
+	}
+	var cites []json.RawMessage
+	if json.Unmarshal(m["citations"], &cites) != nil {
+		return raw, false
+	}
+	n := len(cites)
+	cites = slices.DeleteFunc(cites, unencryptedCitation)
+	if len(cites) == n {
+		return raw, false
+	}
+	if len(cites) == 0 {
+		delete(m, "citations")
+	} else {
+		m["citations"], _ = json.Marshal(cites)
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return raw, false
+	}
+	return b, true
 }

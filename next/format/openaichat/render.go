@@ -27,6 +27,31 @@ type outToolCall struct {
 	} `json:"function"`
 }
 
+type outImage struct {
+	Type     string      `json:"type"`
+	Index    int         `json:"index"`
+	ImageURL outImageURL `json:"image_url"`
+}
+
+type outImageURL struct {
+	URL string `json:"url"`
+}
+
+func imageBaseType(mediaType string) string {
+	if base, ok := llm.MediaBaseType(mediaType); ok {
+		return base
+	}
+	return strings.TrimSpace(mediaType)
+}
+
+func makeOutImage(index int, m *llm.OutputMedia) outImage {
+	return outImage{
+		Type:     "image_url",
+		Index:    index,
+		ImageURL: outImageURL{URL: "data:" + imageBaseType(m.MediaType) + ";base64," + m.Data},
+	}
+}
+
 type outDelta struct {
 	Role             string          `json:"role,omitempty"`
 	Content          *string         `json:"content,omitempty"`
@@ -35,6 +60,7 @@ type outDelta struct {
 	ToolCalls        []outToolCall   `json:"tool_calls,omitempty"`
 	Annotations      json.RawMessage `json:"annotations,omitempty"`
 	Audio            json.RawMessage `json:"audio,omitempty"`
+	Images           []outImage      `json:"images,omitempty"`
 }
 
 type outChoice struct {
@@ -65,6 +91,7 @@ type outMsg struct {
 	ToolCalls        []outToolCall `json:"tool_calls,omitempty"`
 	Annotations      any           `json:"annotations,omitempty"`
 	Audio            any           `json:"audio,omitempty"`
+	Images           []outImage    `json:"images,omitempty"`
 }
 
 type outUsage struct {
@@ -217,6 +244,7 @@ type StreamWriter struct {
 	head         outCompletion
 	up           upstream
 	tools        map[int]int
+	images       int
 	refused      bool
 	cands        map[int]*outCandStream
 	losses       []llm.Loss
@@ -227,6 +255,7 @@ type outCandStream struct {
 	started  bool
 	finished bool
 	tools    map[int]int
+	images   int
 }
 
 func NewStreamWriter(w io.Writer, includeUsage bool) *StreamWriter {
@@ -259,13 +288,21 @@ func (s *StreamWriter) loseMedia(m *llm.OutputMedia) {
 		return
 	}
 	switch m.Kind {
-	case llm.MediaImage:
-		s.lose("media.image", "Chat Completions has no official output image field")
 	case llm.MediaAudio:
 		s.lose("media.audio", "Chat Completions message.audio requires a server-issued id and expires_at")
 	default:
 		s.lose("media", "Chat Completions has no place for this output media")
 	}
+}
+
+func (s *StreamWriter) writeImage(choice int, counter *int, m *llm.OutputMedia) error {
+	if err := llm.ValidOutputMedia(m); err != nil {
+		s.lose("media.image", "invalid or unsafe output media")
+		return nil
+	}
+	idx := *counter
+	*counter++
+	return s.chunk([]outChoice{{Index: choice, Delta: &outDelta{Images: []outImage{makeOutImage(idx, m)}}}}, nil)
 }
 
 func (s *StreamWriter) chunk(choices any, usage any) error {
@@ -352,6 +389,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			}
 			return nil
 		}
+		if ev.Media != nil && ev.Media.Kind == llm.MediaImage {
+			return s.writeImage(0, &s.images, ev.Media)
+		}
 		s.loseMedia(ev.Media)
 		return nil
 	case llm.EventCandidate:
@@ -394,6 +434,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 				return s.chunk([]outChoice{{Index: c.Index, Delta: &outDelta{ToolCalls: []outToolCall{tc}}}}, nil)
 			}
 		case llm.CandidateMedia:
+			if c.Media != nil && c.Media.Kind == llm.MediaImage {
+				return s.writeImage(c.Index, &cs.images, c.Media)
+			}
 			s.loseMedia(c.Media)
 		case llm.CandidateFinish:
 			reason := finishReason(c.Finish)
@@ -474,6 +517,11 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 	return nil
 }
 
+type aggImage struct {
+	media *llm.OutputMedia
+	size  int
+}
+
 type Aggregator struct {
 	head              outCompletion
 	up                upstream
@@ -496,6 +544,8 @@ type Aggregator struct {
 	citedURLs         map[string]bool
 	nativeAnnotations []json.RawMessage
 	audio             *audioAgg
+	images            []*aggImage
+	media             []*aggImage
 	cands             map[int]*outCandAgg
 	losses            []llm.Loss
 	lost              map[string]bool
@@ -509,6 +559,7 @@ type outCandAgg struct {
 	tools     []outToolCall
 	toolArgs  []*strings.Builder
 	toolIdx   map[int]int
+	images    []*aggImage
 	finish    *llm.Finish
 }
 
@@ -541,8 +592,6 @@ func (a *Aggregator) loseMedia(m *llm.OutputMedia) {
 		return
 	}
 	switch m.Kind {
-	case llm.MediaImage:
-		a.lose("media.image", "Chat Completions has no official output image field")
 	case llm.MediaAudio:
 		a.lose("media.audio", "Chat Completions message.audio requires a server-issued id and expires_at")
 	default:
@@ -550,7 +599,31 @@ func (a *Aggregator) loseMedia(m *llm.OutputMedia) {
 	}
 }
 
+func (a *Aggregator) addImage(target *[]*aggImage, m *llm.OutputMedia) {
+	if err := llm.ValidOutputMedia(m); err != nil {
+		a.lose("media.image", "invalid or unsafe output media")
+		return
+	}
+	cp := *m
+	sz := imageSize(&cp)
+	a.meter.Built(sz)
+	img := &aggImage{media: &cp, size: sz}
+	*target = append(*target, img)
+	a.media = append(a.media, img)
+}
+
 func (a *Aggregator) Add(ev llm.Event) {
+	a.add(ev)
+	for a.Size() > llm.MaxNonStreamedReplyBytes && len(a.media) > 0 {
+		img := a.media[len(a.media)-1]
+		a.media = a.media[:len(a.media)-1]
+		a.meter.Built(-img.size)
+		a.lose("media.image", fmt.Sprintf("left out: the reply would pass %d MiB, the limit for a non-streamed reply", llm.MaxNonStreamedReplyBytes>>20))
+		img.media = nil
+	}
+}
+
+func (a *Aggregator) add(ev llm.Event) {
 	a.meter.Built(replysize.Text(ev.Delta))
 	switch ev.Type {
 	case llm.EventResponseStart:
@@ -571,6 +644,10 @@ func (a *Aggregator) Add(ev llm.Event) {
 				a.audio.add(m.Pending, "")
 			}
 			a.audio.add(m.Audio, ev.Media.Data)
+			return
+		}
+		if ev.Media != nil && ev.Media.Kind == llm.MediaImage {
+			a.addImage(&a.images, ev.Media)
 			return
 		}
 		a.loseMedia(ev.Media)
@@ -605,6 +682,10 @@ func (a *Aggregator) Add(ev llm.Event) {
 				ca.toolArgs[i].WriteString(c.Delta)
 			}
 		case llm.CandidateMedia:
+			if c.Media != nil && c.Media.Kind == llm.MediaImage {
+				a.addImage(&ca.images, c.Media)
+				return
+			}
 			a.loseMedia(c.Media)
 		case llm.CandidateFinish:
 			ca.finish = c.Finish
@@ -1000,7 +1081,25 @@ func mergeLogprobs(parts []json.RawMessage) json.RawMessage {
 	return b
 }
 
-const toolCallOverhead = len(`{"id":"","type":"function","function":{"name":"","arguments":""}},`)
+const (
+	toolCallOverhead = len(`{"id":"","type":"function","function":{"name":"","arguments":""}},`)
+	imageOverhead    = len(`{"type":"image_url","index":9999,"image_url":{"url":"data:;base64,"}},`)
+)
+
+func imageSize(m *llm.OutputMedia) int {
+	return replysize.Text(m.MediaType) + replysize.Text(m.Data) + imageOverhead
+}
+
+func buildImages(items []*aggImage) []outImage {
+	var out []outImage
+	for _, it := range items {
+		if it.media == nil {
+			continue
+		}
+		out = append(out, makeOutImage(len(out), it.media))
+	}
+	return out
+}
 
 func (a *Aggregator) Size() int { return a.meter.Size() + a.lossSize }
 
@@ -1029,6 +1128,7 @@ func (a *Aggregator) Response() ([]byte, error) {
 	if a.audio != nil {
 		msg.Audio = a.audio.value()
 	}
+	msg.Images = buildImages(a.images)
 	reason := finishReason(a.finish)
 	if a.up.native && a.refused && a.finish != nil && a.finish.RawReason != "" {
 		reason = a.finish.RawReason
@@ -1058,6 +1158,7 @@ func (a *Aggregator) Response() ([]byte, error) {
 				r := ca.reasoning.String()
 				cm.ReasoningContent = &r
 			}
+			cm.Images = buildImages(ca.images)
 			creason := finishReason(ca.finish)
 			choices = append(choices, outChoice{Index: idx, Message: cm, FinishReason: &creason})
 		}

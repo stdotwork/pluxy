@@ -43,6 +43,7 @@ var (
 )
 
 type modelMeta struct {
+	Pulled            bool
 	MaxOutputTokens   int
 	Thinking          bool
 	ThinkingBudget    int
@@ -130,12 +131,13 @@ func metaFor(accountID, project, baseURL, model string) modelMeta {
 	if found {
 		return m
 	}
+	namedImage := strings.Contains(strings.ToLower(id), "image")
 	for _, c := range catalog {
 		if c.ID == id {
-			return modelMeta{MaxOutputTokens: c.MaxCompletionTokens, Image: slices.Contains(c.OutputModalities, "image")}
+			return modelMeta{MaxOutputTokens: c.MaxCompletionTokens, Image: namedImage || slices.Contains(c.OutputModalities, "image")}
 		}
 	}
-	return modelMeta{}
+	return modelMeta{Image: namedImage}
 }
 
 type listedModel struct {
@@ -250,6 +252,7 @@ func fetchModels(ctx context.Context, s settings, token, project string) *keptLi
 		}
 		kept.models = append(kept.models, m)
 		kept.meta[id] = modelMeta{
+			Pulled:            true,
 			MaxOutputTokens:   m.MaxCompletionTokens,
 			Thinking:          l.SupportsThinking,
 			ThinkingBudget:    l.ThinkingBudget,

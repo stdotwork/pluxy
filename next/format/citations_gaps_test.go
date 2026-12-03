@@ -186,13 +186,7 @@ func TestDeliveredResponsesAnnotationsAreNotReportedLost(t *testing.T) {
 		return map[string][]llm.Loss{"gemini json": gAgg, "gemini stream": gStream, "messages json": mAgg, "messages stream": mStream}
 	}
 	for name, losses := range render(t, decodeResponsesStream(t, annotated(url))) {
-		if strings.HasPrefix(name, "messages") {
-			if !hasLossPath(losses, "content.citations") {
-				t.Errorf("%s: the citation it is not given is not reported lost: %v", name, lossPaths(losses))
-			}
-			continue
-		}
-		if hasLossPath(losses, path) {
+		if hasLossPath(losses, path) || hasLossPath(losses, "content.citations") {
 			t.Errorf("%s: the delivered citation is reported lost: %v", name, lossPaths(losses))
 		}
 	}
@@ -207,10 +201,7 @@ func TestDeliveredResponsesAnnotationsAreNotReportedLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, losses := range render(t, roundTripEvents(t, evs)) {
-		if strings.HasPrefix(name, "messages") {
-			continue
-		}
-		if hasLossPath(losses, path) {
+		if hasLossPath(losses, path) || hasLossPath(losses, "content.citations") {
 			t.Errorf("%s (JSON upstream): the delivered citation is reported lost: %v", name, lossPaths(losses))
 		}
 	}
