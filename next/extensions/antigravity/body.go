@@ -29,6 +29,7 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 	tr := &llm.Translation{To: llm.FormatGeminiGenerate}
 	var body []byte
 	var losses []llm.Loss
+	claude := strings.Contains(strings.ToLower(req.Model), "claude")
 	if n := req.Native; n != nil && n.Format == llm.FormatGeminiGenerate {
 		tr.From, tr.Passthrough = n.Format, true
 		body = n.Body
@@ -41,7 +42,7 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 		if err != nil {
 			return builtBody{}, err
 		}
-		if req.Options.ReasoningEffort != "" {
+		if !claude && req.Options.ReasoningEffort != "" {
 			var applied bool
 			body, applied, err = geminigenerate.ApplyEffort(body, req.Model, req.Options.ReasoningEffort)
 			if err != nil {
@@ -56,7 +57,6 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 	if err := json.Unmarshal(body, &inner); err != nil || inner == nil {
 		return builtBody{}, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the request body is not a JSON object", Scope: llm.ScopeRequest}
 	}
-	claude := strings.Contains(strings.ToLower(req.Model), "claude")
 	delete(inner, "model")
 	delete(inner, "safetySettings")
 	if gen, ok := object(inner["generationConfig"]); ok {
@@ -80,6 +80,9 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 		if changed {
 			inner["generationConfig"], _ = json.Marshal(gen)
 		}
+	}
+	if claude && !tr.Passthrough {
+		losses = applyClaudeThinking(inner, req, meta, losses)
 	}
 	if claude {
 		// Claude on Cloud Code checks function calls against their declarations only in VALIDATED

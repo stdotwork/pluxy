@@ -43,6 +43,7 @@ var (
 )
 
 type modelMeta struct {
+	Pulled            bool
 	MaxOutputTokens   int
 	Thinking          bool
 	ThinkingBudget    int
@@ -250,6 +251,7 @@ func fetchModels(ctx context.Context, s settings, token, project string) *keptLi
 		}
 		kept.models = append(kept.models, m)
 		kept.meta[id] = modelMeta{
+			Pulled:            true,
 			MaxOutputTokens:   m.MaxCompletionTokens,
 			Thinking:          l.SupportsThinking,
 			ThinkingBudget:    l.ThinkingBudget,
