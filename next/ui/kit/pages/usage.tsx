@@ -313,7 +313,10 @@ export function UsagePage() {
     ? [...u[by]].filter((g) => g.total_requests > 0).sort((a, b) => b.total_requests - a.total_requests)
     : [];
   const rest = u && by !== "models" ? remainderOf(u, groups) : undefined;
-  const rows = [...(all ? groups : groups.slice(0, TOP)), ...(rest ? [rest] : [])];
+  const rows = [
+    ...(all ? groups : groups.slice(0, TOP)),
+    ...(rest && (all || groups.length <= TOP) ? [rest] : []),
+  ];
   const total = Math.max(1, u?.total_requests ?? 0);
 
   if (u && !u.enabled) {
@@ -396,6 +399,7 @@ export function UsagePage() {
                 unit={range === "24h" ? "hour" : "day"}
                 range={rangeWord(range)}
                 metric={metric}
+                noPrice={!!u && unpricedOnly(u)}
               />
             </section>
             {u && (speedText(u) || (u.unpriced_requests ?? 0) > 0) && (

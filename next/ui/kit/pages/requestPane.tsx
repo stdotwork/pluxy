@@ -30,6 +30,7 @@ const t = strings("requests.pane", {
   noPriceWhy: "pluxy knows no price for this model",
   noCost: "—",
   noCostWhy: "no tokens were used",
+  costNotRecorded: "pluxy did not record a cost for this request",
   when: "Time",
   from: "From",
   fromPackage: "{name}, an extension",
@@ -63,7 +64,14 @@ export function costTile(e: UsageEvent): { value: string; sub: string; kind: str
     case "unpriced":
       return { value: t("noPrice"), sub: t("noPriceWhy"), kind: cost.kind };
     case "none":
-      return { value: t("noCost"), sub: t("noCostWhy"), kind: cost.kind };
+      return {
+        value: t("noCost"),
+        sub:
+          e.cost_missing !== "no_tokens" && (e.tokens?.input_tokens || e.tokens?.output_tokens)
+            ? t("costNotRecorded")
+            : t("noCostWhy"),
+        kind: cost.kind,
+      };
     default: {
       const _exhaustive: never = cost;
       return _exhaustive;

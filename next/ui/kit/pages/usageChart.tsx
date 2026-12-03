@@ -32,6 +32,9 @@ const t = strings("usage.chart", {
   figuresSpend: "{day}: {charged} paid on API keys, {subscription} covered by subscriptions",
   sumSpend:
     "{charged} paid on API keys in the last {range}, and {subscription} covered by your subscriptions",
+  sumNoPrice: "pluxy knows no price for the models used in the last {range}",
+  figuresNoPrice: "{day}: no price",
+  noPrice: "No price",
 });
 
 export type Metric = "requests" | "through" | "tokens" | "spend";
@@ -52,8 +55,9 @@ const clock = (d: Date) =>
 export const barName = (bar: Bar, unit: "hour" | "day") =>
   unit === "hour" ? `${dayName(bar.start)}, ${clock(bar.start)}` : dayName(bar.start);
 
-export const barFigures = (bar: Bar, unit: "hour" | "day", metric: Metric = "requests") => {
+export const barFigures = (bar: Bar, unit: "hour" | "day", metric: Metric = "requests", noPrice = false) => {
   const day = barName(bar, unit);
+  if (metric === "spend" && noPrice) return t("figuresNoPrice", { day });
   if (metric === "spend")
     return t("figuresSpend", { day, charged: money(bar.cost), subscription: money(bar.subscription) });
   if (metric === "tokens") return t("figuresTokens", { day, tokens: bar.tokens.toLocaleString() });
@@ -84,7 +88,14 @@ const LABEL_CHAR_W = 7;
 const labelFits = (centre: number, label: string, width: number) =>
   centre + (label.length * LABEL_CHAR_W) / 2 <= width;
 
-export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: string; metric?: Metric }) {
+export function UsageChart(props: {
+  bars: Bar[];
+  unit: "hour" | "day";
+  range: string;
+  metric?: Metric;
+  noPrice?: boolean;
+}) {
+  const noPrice = props.noPrice ?? false;
   const { bars, unit } = props;
   const metric = props.metric ?? "requests";
   const last = Math.max(0, bars.length - 1);
@@ -124,18 +135,20 @@ export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: st
   const plotH = H - TOP - BOTTOM;
   const y = (n: number) => TOP + plotH - (n / peak) * plotH;
   const sum =
-    metric === "spend"
-      ? t("sumSpend", { charged: money(charged), subscription: money(subscription), range: props.range })
-      : metric === "tokens"
-        ? t("sumTokens", { tokens: tokens.toLocaleString(), range: props.range })
-        : metric === "through"
-          ? t("sumThrough", {
-              percent: requests === 0 ? "0%" : succeededPercent(requests - failed, requests),
-              range: props.range,
-            })
-          : requests === 1
-            ? t("sumOne", { range: props.range, failed })
-            : t("sum", { requests, range: props.range, failed });
+    metric === "spend" && noPrice
+      ? t("sumNoPrice", { range: props.range })
+      : metric === "spend"
+        ? t("sumSpend", { charged: money(charged), subscription: money(subscription), range: props.range })
+        : metric === "tokens"
+          ? t("sumTokens", { tokens: tokens.toLocaleString(), range: props.range })
+          : metric === "through"
+            ? t("sumThrough", {
+                percent: requests === 0 ? "0%" : succeededPercent(requests - failed, requests),
+                range: props.range,
+              })
+            : requests === 1
+              ? t("sumOne", { range: props.range, failed })
+              : t("sum", { requests, range: props.range, failed });
   const top =
     metric === "through"
       ? "100%"
@@ -157,7 +170,7 @@ export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: st
     <div class="usage-chart" data-part="usage-chart" data-metric={metric}>
       <div class="usage-chart-head">
         <p class="usage-readout" aria-hidden="true">
-          {active ? barFigures(active, unit, metric) : sum}
+          {active ? barFigures(active, unit, metric, noPrice) : sum}
         </p>
         <p class="usage-step">{unit === "hour" ? t("perHour") : t("perDay")}</p>
       </div>
@@ -203,7 +216,7 @@ export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: st
             const firstTop = y(first);
             const secondTop = y(first + second);
             const label = barLabel(b, i, bars.length, unit);
-            const text = barFigures(b, unit, metric);
+            const text = barFigures(b, unit, metric, noPrice);
             return (
               // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: a bar is read, not pressed; it takes focus so the keyboard hears its figures, as chart libraries do
               <g
@@ -340,8 +353,10 @@ export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: st
                   <td class="num">{b.requests.toLocaleString()}</td>
                   <td class="num">{b.failed.toLocaleString()}</td>
                   <td class="num">{b.tokens.toLocaleString()}</td>
-                  <td class="num">{money(b.cost)}</td>
-                  <td class="num">{money(b.subscription)}</td>
+                  <td class="num">{noPrice ? (b.requests > 0 ? t("noPrice") : "—") : money(b.cost)}</td>
+                  <td class="num">
+                    {noPrice ? (b.requests > 0 ? t("noPrice") : "—") : money(b.subscription)}
+                  </td>
                 </tr>
               ))}
             </tbody>
