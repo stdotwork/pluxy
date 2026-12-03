@@ -327,3 +327,49 @@ func TestDecodeChatImagesSizeLimits(t *testing.T) {
 		t.Fatalf("reply-cap losses = %+v, want 1 on choices[0].delta.images", d.Losses())
 	}
 }
+
+func TestDecodeChatImageKeepsCitationRangesOnTheWholeMessage(t *testing.T) {
+	chunk := func(delta string) string {
+		return `{"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":` + delta + `,"finish_reason":null}]}`
+	}
+	evs, losses := decodeStreamForTest(t, []string{
+		chunk(`{"role":"assistant","content":"Paris "}`),
+		chunk(`{"images":[{"type":"image_url","index":0,"image_url":{"url":"data:image/png;base64,` + testImagePNG + `"}}]}`),
+		chunk(`{"content":"tower"}`),
+		chunk(`{"annotations":[{"type":"url_citation","url_citation":{"url":"https://paris.example/","title":"P","start_index":0,"end_index":5}},{"type":"url_citation","url_citation":{"url":"https://tower.example/","title":"T","start_index":6,"end_index":11}}]}`),
+		`{"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+	})
+	if len(losses) != 0 {
+		t.Errorf("losses = %+v, want none", losses)
+	}
+	var text strings.Builder
+	var cites []llm.Citation
+	messages, media := 0, 0
+	for _, ev := range evs {
+		switch ev.Type {
+		case llm.EventItemStart:
+			if ev.Item.Kind == llm.ItemMessage {
+				messages++
+			}
+		case llm.EventTextDelta:
+			text.WriteString(ev.Delta)
+		case llm.EventMedia:
+			media++
+		case llm.EventItemEnd:
+			cites = append(cites, ev.Citations...)
+		}
+	}
+	if messages != 1 || media != 1 || text.String() != "Paris tower" {
+		t.Fatalf("messages=%d media=%d text=%q, want one message %q and one image", messages, media, text.String(), "Paris tower")
+	}
+	want := map[string][2]int{"https://paris.example/": {0, 5}, "https://tower.example/": {6, 11}}
+	if len(cites) != len(want) {
+		t.Fatalf("citations = %+v, want %d", cites, len(want))
+	}
+	for _, c := range cites {
+		r, ok := want[c.URL]
+		if !ok || c.StartIndex == nil || c.EndIndex == nil || *c.StartIndex != r[0] || *c.EndIndex != r[1] {
+			t.Errorf("citation %s = %v..%v, want %v", c.URL, c.StartIndex, c.EndIndex, r)
+		}
+	}
+}
