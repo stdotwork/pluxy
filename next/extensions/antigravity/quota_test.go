@@ -484,32 +484,30 @@ func TestQuotaErrorPriority(t *testing.T) {
 }
 
 func TestQuotaExplicitBaseURL(t *testing.T) {
-	blockExternalHosts(t)
+	seen := blockExternalHosts(t)
 	h1, h2 := agtest.New(t), agtest.New(t)
 	h1.QuotaStatus = 500
 	access, _ := h1.Grant()
 	h2.Grant()
 
-	_, err := readQuota(quotaHostsAccount(map[string]any{
-		"base_url":        h1.URL,
-		"quota_base_urls": []string{h1.URL, h2.URL},
-	}, access))
+	_, err := readQuota(quotaHostsAccount(map[string]any{"base_url": h1.URL}, access))
 	var e *llm.Error
 	if !errors.As(err, &e) || e.Status != 500 {
 		t.Errorf("explicit base_url err = %+v, want 500", err)
 	}
-	if len(h1.Requests()) != 1 || len(h2.Requests()) != 0 {
-		t.Errorf("explicit base_url requests = h1:%d h2:%d, want 1 and 0", len(h1.Requests()), len(h2.Requests()))
+	if len(h1.Requests()) != 1 || len(seen()) != 0 {
+		t.Errorf("explicit base_url: h1 saw %d requests and other hosts %v, want 1 and none", len(h1.Requests()), seen())
 	}
 
 	q, err := readQuota(quotaHostsAccount(map[string]any{
+		"base_url":        h1.URL,
 		"quota_base_urls": []string{h1.URL, h2.URL},
 	}, access))
 	if err != nil {
-		t.Fatalf("without base_url, unexpected err = %v", err)
+		t.Fatalf("with quota_base_urls beside base_url, unexpected err = %v", err)
 	}
 	if len(q.Limits) != 3 || len(h2.Requests()) != 2 {
-		t.Errorf("without base_url: limits=%d h2=%d, want 3 and 2", len(q.Limits), len(h2.Requests()))
+		t.Errorf("with quota_base_urls: limits=%d h2=%d, want 3 and 2", len(q.Limits), len(h2.Requests()))
 	}
 }
 
