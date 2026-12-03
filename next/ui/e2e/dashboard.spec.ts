@@ -411,7 +411,7 @@ test.describe("a core with accounts and requests", () => {
     await expect(week(page).locator("dl")).toHaveCount(0);
   });
 
-  test("it does not repeat the connection card, which is on Tools", async ({ page }) => {
+  test("it does not repeat the connection card, which is on Tools under Another tool", async ({ page }) => {
     await openPanel(page, core);
     await signIn(page, core);
     await expect(verdict(page, "Everything is serving.")).toBeVisible();
@@ -424,8 +424,9 @@ test.describe("a core with accounts and requests", () => {
       .getByRole("link", { name: "Tools", exact: true })
       .click();
     await expect(page.getByRole("heading", { level: 1, name: "Tools" })).toBeVisible();
+    await page.getByRole("link", { name: "Another tool", exact: true }).click();
     await expect(
-      page.getByRole("region", { name: "Address for tools" }).locator('[data-part="connection-card"]'),
+      page.getByRole("region", { name: "Address", exact: true }).locator('[data-part="connection-card"]'),
     ).toContainText(`${core.base}/v1`);
   });
 

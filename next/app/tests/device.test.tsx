@@ -286,6 +286,8 @@ test("bundled and unverified coding-tool add-ons show the right trust badge and 
   expect(m.text()).toContain(
     "Runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in.",
   );
+  expect(m.text()).toContain("No one pluxy trusts has checked this add-on.");
+  expect(m.text()).not.toContain("checked this extension");
 });
 
 test("a coding-tool add-on whose consent no longer fits reads Off and offers Turn on", async () => {

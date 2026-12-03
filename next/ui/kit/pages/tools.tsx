@@ -11,7 +11,6 @@ import {
 import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import {
-  ConnectionCard,
   Phases,
   ProviderMark,
   refreshWord,
@@ -22,7 +21,6 @@ import {
   useShownAfter,
 } from "../parts";
 import { usePrivacy } from "../privacy";
-import { shownPath } from "../save";
 import type { PageDef } from "../shell";
 import { stateText, stateTone } from "../states";
 import { rich, strings } from "../strings";
@@ -51,7 +49,6 @@ import {
   toolKeyName,
   toolMarkKind,
   toolName,
-  toolsAddress,
   withKey,
 } from "./tools.helpers";
 
@@ -60,37 +57,34 @@ const t = strings("tools", {
   title: "Tools",
   tip: "Connect coding tools and manage their keys",
   codingTools: "Coding tools",
-  otherTools: "Other tools ({count})",
+  otherTools: "Not found ({count})",
   looking: "Looking for coding tools…",
-  older: "This pluxy cannot look for coding tools. Use the address and a key below in your tool's settings.",
+  older:
+    "This pluxy cannot look for coding tools. For the address and a key to put in your tool's settings, open {link}.",
   summary: "{installed} installed · {connected} connected · checked {when}",
   summaryUnread: "{installed} installed · {connected} connected",
   elsewhere: "Detected on the computer pluxy runs on.",
-  none: "No coding tools found.",
+  none: "No coding tools found. After you install one, press Refresh.",
   appTools: "Claude Desktop, Grok Build and Hermes Agent are set up from the desktop app.",
   localPages: "Set up a tool on this computer:",
   noAccount: "pluxy has no accounts yet, so a coding tool you set up here will get errors.",
   addAccount: "Add an account",
   setUp: "Set up",
-  byHand: "Set up by hand",
-  hide: "Hide",
   connect: "Connect",
   connectAgain: "Connect again",
   disconnect: "Disconnect",
-  connectHint:
-    "Connect makes a key for {tool} and writes it into {path} on this computer. pluxy keeps a copy of the file as it was, and Disconnect puts it back.",
-  connectHintThere:
-    "Connect makes a key for {tool} and writes it into {path} on the computer pluxy runs on. pluxy keeps a copy of the file as it was, and Disconnect puts it back.",
   connected: "Connected. Start {tool} again so it reads the new settings.",
+  testIt: "Test it",
   disconnectedRestored: "Disconnected. {path} is back as it was.",
   disconnectedMerged: "Disconnected. pluxy took its settings out of {path} and kept the changes made since.",
   disconnectedRemoved: "Disconnected. pluxy removed {path}, which it had made.",
   disconnected: "Disconnected.",
   connectFailed: "Could not connect {tool}. {reason}",
   disconnectFailed: "Could not disconnect {tool}. {reason}",
-  fromApp: "Set up from the desktop app",
+  fromApp: "In the desktop app",
   needsAddOn: "Needs its add-on",
-  unchecked: "pluxy cannot see how {tool} is set up.",
+  anotherTool: "Another tool",
+  anotherToolStatus: "Any program that speaks the OpenAI, Claude or Gemini API",
 
   stepsLoading: "Loading the steps…",
   stepsLabel: "Steps to set up {tool}",
@@ -114,16 +108,6 @@ const t = strings("tools", {
   copy: "Copy",
   copied: "Copied",
   copyFailed: "Could not copy. Select the text and copy it yourself.",
-
-  address: "Address for tools",
-  connectTitle: "Point a tool at pluxy",
-  noAddress: "pluxy's address is not known yet.",
-  key: "Key",
-  keyFor: "Key · {name}",
-  thisComputer: "Only programs on this computer can reach it.",
-  network: "Other computers on your network can reach it too.",
-  otherPrograms: "Another program can use pluxy too: System lists the exact address each kind needs.",
-  otherProgramsLink: "Addresses for other programs",
 
   keys: "Keys",
   keysCount: "Keys ({count})",
@@ -153,11 +137,12 @@ const t = strings("tools", {
   deleteFailed: "Could not delete the key. {reason}",
   noRename: "This pluxy cannot rename keys.",
   renameFailed: "Could not rename the key. {reason}",
-  once: "Show key, in a key's menu, shows it again.",
+  once: "To see a key again, open its … menu and choose Show key.",
 });
 
 export interface ToolsOptions {
-  toolAction?: (client: SetupClient) => ComponentChildren;
+  toolAction?: (client: SetupClient, primary?: boolean) => ComponentChildren;
+  toolConnectable?: (client: SetupClient) => boolean;
   extraTools?: SetupClient[];
   keyOwners?: () => Promise<Map<string, string>>;
   isRemote?: boolean;
@@ -373,7 +358,7 @@ function ToolsSkeleton() {
   );
 }
 
-function Steps(props: {
+export function Steps(props: {
   client: SetupClient;
   made: MadeKeys;
   model?: string;
@@ -541,43 +526,45 @@ function Steps(props: {
   );
 }
 
+export const toolHref = (id: string) => `#/tools/${encodeURIComponent(id)}`;
+
 export function ToolRowItem(props: {
   client: SetupClient;
   unchecked?: boolean;
   action?: ComponentChildren;
   children?: ComponentChildren;
+  link?: boolean;
 }) {
-  const p = usePrivacy();
+  const statusId = useId();
   const c = props.client;
   const state = toolState(c, props.unchecked);
-  const title = state === "unchecked" ? t("unchecked", { tool: c.name }) : undefined;
-  const path = c.config && shownPath(c.config, p.on);
+  const content = (
+    <>
+      <ToolMark id={c.id} name={c.name} />
+      <div class="tools-row-main">
+        <div class="tools-row-top">
+          <span class="tool-name">{c.name}</span>
+          {c.version && <span class="tool-version">{c.version}</span>}
+        </div>
+        <div id={statusId} class="tools-row-status" data-state={state}>
+          <span class="tools-status-dot" data-tone={stateTone(state, "tool")} aria-hidden="true" />
+          <span>{stateText(state, "tool")}</span>
+        </div>
+      </div>
+    </>
+  );
   return (
     <div class="tool-row" data-part="tool-row" data-state={state} data-open={props.children ? "" : undefined}>
       <div class="tools-row-line">
-        <ToolMark id={c.id} name={c.name} />
-        <div class="tools-row-main">
-          <div class="tools-row-top">
-            <span class="tool-name">{c.name}</span>
-            {c.version && <span class="tool-version">{c.version}</span>}
+        {props.link !== false ? (
+          <a class="tools-row-link" href={toolHref(c.id)} aria-label={c.name} aria-describedby={statusId}>
+            {content}
+          </a>
+        ) : (
+          <div class="tools-row-link" data-static="">
+            {content}
           </div>
-          <div class="tools-row-sub">
-            <span
-              class="badge"
-              data-part="badge"
-              data-tone={stateTone(state, "tool")}
-              data-state={state}
-              title={title}
-            >
-              {stateText(state, "tool")}
-            </span>
-            {path && (
-              <span class="tools-row-path mono" title={path}>
-                {path}
-              </span>
-            )}
-          </div>
-        </div>
+        )}
         <span class="tool-action">{props.action}</span>
       </div>
       {props.children && <div class="tool-more">{props.children}</div>}
@@ -588,6 +575,8 @@ export function ToolRowItem(props: {
 export interface RowNote {
   tone: "ok" | "danger";
   text: string;
+  reason?: string;
+  verb?: "connect" | "disconnect";
 }
 
 function disconnectedText(reply: ClientConnection): string {
@@ -608,6 +597,7 @@ export function ConnectButtons(props: {
   client: SetupClient;
   model?: string;
   primary?: boolean;
+  single?: boolean;
   onDone: (note: RowNote) => void;
   onChanged: () => void;
 }) {
@@ -623,6 +613,7 @@ export function ConnectButtons(props: {
     props.onDone({
       tone: "ok",
       text: verb.current === "connect" || !r ? t("connected", { tool }) : disconnectedText(r),
+      verb: verb.current,
     });
     props.onChanged();
   });
@@ -635,6 +626,8 @@ export function ConnectButtons(props: {
         verb.current === "connect"
           ? t("connectFailed", { tool, reason })
           : t("disconnectFailed", { tool, reason }),
+      reason,
+      verb: verb.current,
     });
     props.onChanged();
   }, [action.error]);
@@ -651,18 +644,22 @@ export function ConnectButtons(props: {
     });
   };
   const busy = (which: "connect" | "disconnect") => action.busy && running === which;
+  const showConnect = !byPluxy || props.client.state !== "configured";
+  const showDisconnect = byPluxy && (!props.single || !showConnect);
+  const connectLabel =
+    byPluxy || (props.single && props.client.state === "needs-update") ? t("connectAgain") : t("connect");
   return (
     <>
-      {(!byPluxy || props.client.state !== "configured") && (
+      {showConnect && (
         <Button
           variant={props.primary ? "primary" : undefined}
           busy={busy("connect")}
           onClick={() => run("connect")}
         >
-          {byPluxy ? t("connectAgain") : t("connect")}
+          {connectLabel}
         </Button>
       )}
-      {byPluxy && (
+      {showDisconnect && (
         <Button busy={busy("disconnect")} onClick={() => run("disconnect")}>
           {t("disconnect")}
         </Button>
@@ -671,18 +668,71 @@ export function ConnectButtons(props: {
   );
 }
 
-export function NoteLine(props: { note: RowNote }) {
+export function NoteLine(props: { note: RowNote; testHref?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), [props.note]);
   return (
     <div ref={ref} tabIndex={-1} class="tool-note" data-part="tool-note">
-      <Notice tone={props.note.tone}>{props.note.text}</Notice>
+      <Notice tone={props.note.tone}>
+        {props.note.text}
+        {props.testHref && props.note.tone === "ok" && props.note.verb === "connect" && (
+          <>
+            {" "}
+            <a href={props.testHref}>{t("testIt")}</a>
+          </>
+        )}
+      </Notice>
+    </div>
+  );
+}
+
+function isRowConnectable(
+  client: SetupClient,
+  toolAction?: ToolsOptions["toolAction"],
+  toolConnectable?: ToolsOptions["toolConnectable"],
+): boolean {
+  const custom = toolAction?.(client);
+  const hasCustom = custom !== undefined && custom !== null && custom !== false && custom !== "";
+  if (hasCustom) return toolConnectable?.(client) ?? false;
+  const byPluxy = client.connected_by_pluxy === true;
+  const connect =
+    byPluxy || (client.can_connect === true && client.installed && client.state !== "configured");
+  return connect && (!byPluxy || client.state !== "configured");
+}
+
+function AnotherToolRow() {
+  const statusId = useId();
+  return (
+    <div class="tool-rows tools-another">
+      <div class="tool-row" data-part="tool-row" data-tool="other">
+        <div class="tools-row-line">
+          <a
+            class="tools-row-link tools-row-link-full"
+            href="#/tools/other"
+            aria-label={t("anotherTool")}
+            aria-describedby={statusId}
+          >
+            <span class="tool-mark-tile tool-mark-other" aria-hidden="true">
+              <Icon name="plus" size={14} />
+            </span>
+            <div class="tools-row-main">
+              <div class="tools-row-top">
+                <span class="tool-name">{t("anotherTool")}</span>
+              </div>
+              <div id={statusId} class="tools-row-status">
+                <span>{t("anotherToolStatus")}</span>
+              </div>
+            </div>
+          </a>
+        </div>
+      </div>
     </div>
   );
 }
 
 export interface ToolListProps {
   toolAction?: ToolsOptions["toolAction"];
+  toolConnectable?: ToolsOptions["toolConnectable"];
   extraTools?: SetupClient[];
   localPages?: ToolsOptions["localPages"];
   onRefresh?: () => void;
@@ -694,39 +744,29 @@ export interface ToolListProps {
 export function ToolListView(
   props: ToolListProps & {
     state: ToolsState;
-    made: MadeKeys;
     onKeysChanged?: () => void;
     refresh?: () => unknown;
-    highlightUpdate?: boolean;
+    primaryConnect?: boolean;
   },
 ) {
   const { host } = useKit();
   const { state } = props;
   const setup = state.setup;
-  const [open, setOpen] = useState<string>();
-  const [pickedModels, setPickedModels] = useState<Record<string, string | undefined>>({});
   const [rowNotes, setRowNotes] = useState<Record<string, RowNote | undefined>>({});
   const remote = props.remote ?? !onThisMachine(host.address);
   const rows = {
     toolAction: props.toolAction,
+    toolConnectable: props.toolConnectable,
     extraTools: props.extraTools,
     localPages: props.localPages,
     notes: props.notes,
-    remote,
-    open,
-    setOpen,
-    pickedModels,
-    setPickedModel: (id: string, model: string) => setPickedModels((m) => ({ ...m, [id]: model })),
     rowNotes,
     setRowNote: (id: string, note?: RowNote) => setRowNotes((n) => ({ ...n, [id]: note })),
     onConnected: () => {
       setup.reload();
       props.onKeysChanged?.();
     },
-    made: props.made,
-    onKeysChanged: props.onKeysChanged,
-    refresh: props.refresh,
-    highlightUpdate: props.highlightUpdate,
+    primaryConnect: props.primaryConnect !== false,
   };
   const noAccount = state.accounts.phase === "ready" && state.accounts.data?.accounts.length === 0;
   const account = (
@@ -763,7 +803,9 @@ export function ToolListView(
     if ((setup.phase === "failed" && !data) || (data && !data.scanned_at && state.scanError)) {
       return (
         <div class="tools-card-body">
-          <Notice tone="muted">{t("older")}</Notice>
+          <Notice tone="muted">
+            {rich(t("older"), { link: <a href="#/tools/other">{t("anotherTool")}</a> })}
+          </Notice>
           {!state.older && (
             <div class="actions">
               <Button onClick={data ? state.scan : setup.reload}>{tryAgainWord()}</Button>
@@ -820,94 +862,55 @@ export function ToolListView(
 function ToolRows(props: {
   groups: ToolGroups;
   toolAction?: ToolsOptions["toolAction"];
+  toolConnectable?: ToolsOptions["toolConnectable"];
   extraTools?: SetupClient[];
   localPages?: ToolsOptions["localPages"];
   notes?: ToolNotes;
-  remote: boolean;
-  open?: string;
-  setOpen: (id: string | undefined) => void;
-  pickedModels: Record<string, string | undefined>;
-  setPickedModel: (id: string, model: string) => void;
   rowNotes: Record<string, RowNote | undefined>;
   setRowNote: (id: string, note?: RowNote) => void;
   onConnected: () => void;
   appTools?: boolean;
-  made: MadeKeys;
-  onKeysChanged?: () => void;
-  highlightUpdate?: boolean;
+  primaryConnect: boolean;
 }) {
   const { groups } = props;
   const shown = [...groups.connected, ...groups.installed];
   const notes = props.notes?.([...shown, ...groups.other]);
-  const firstUpdateId = props.highlightUpdate
-    ? shown.find((c) => c.state === "needs-update" && hasPasteText(c) && !props.toolAction?.(c))?.id
+  const firstConnectId = props.primaryConnect
+    ? shown.find((c) => isRowConnectable(c, props.toolAction, props.toolConnectable))?.id
     : undefined;
   const row = (client: SetupClient) => {
-    const custom = props.toolAction?.(client);
+    const custom = props.toolAction?.(client, client.id === firstConnectId);
     const hasCustom = custom !== undefined && custom !== null && custom !== false && custom !== "";
-    const opened = props.open === client.id;
     const byPluxy = !hasCustom && client.connected_by_pluxy === true;
     const connect =
       !hasCustom &&
       (byPluxy || (client.can_connect === true && client.installed && client.state !== "configured"));
     const note = props.rowNotes[client.id];
-    const highlight = !opened && client.id === firstUpdateId;
-    const toggle = (
-      <Button
-        variant={connect ? "ghost" : highlight ? "primary" : "quiet"}
-        onClick={() => props.setOpen(opened ? undefined : client.id)}
-      >
-        {opened ? t("hide") : connect ? t("byHand") : t("setUp")}
-      </Button>
-    );
     const action = hasCustom ? (
       custom
     ) : connect ? (
-      <>
-        <ConnectButtons
-          client={client}
-          model={props.pickedModels[client.id]}
-          primary={client.id === firstUpdateId}
-          onDone={(n) => {
-            props.setRowNote(client.id, n);
-            if (n.tone === "ok") props.setOpen(undefined);
-          }}
-          onChanged={props.onConnected}
-        />
-        {!byPluxy && hasPasteText(client) && toggle}
-      </>
-    ) : !hasPasteText(client) ? (
-      <span class="muted tools-action-note">{props.extraTools ? t("needsAddOn") : t("fromApp")}</span>
+      <ConnectButtons
+        client={client}
+        primary={client.id === firstConnectId}
+        single
+        onDone={(n) => props.setRowNote(client.id, n)}
+        onChanged={props.onConnected}
+      />
+    ) : !client.installed ? null : hasPasteText(client) ? (
+      <a class="btn" data-part="button" data-variant="quiet" href={toolHref(client.id)}>
+        {t("setUp")}
+      </a>
     ) : (
-      toggle
+      <span class="muted tools-action-note">{props.extraTools ? t("needsAddOn") : t("fromApp")}</span>
     );
-    const steps = !hasCustom && hasPasteText(client) && opened;
-    const hint = connect && !byPluxy && !note && !steps;
-    const path = <span class="mono">{client.config}</span>;
     return (
-      <ToolRowItem key={client.id} client={named(client)} unchecked={isUnchecked(client)} action={action}>
-        {(note || hint || steps) && (
-          <>
-            {note && <NoteLine note={note} />}
-            {hint && (
-              <p class="muted tool-hint">
-                {rich(props.remote ? t("connectHintThere") : t("connectHint"), {
-                  tool: toolName(client),
-                  path,
-                })}
-              </p>
-            )}
-            {steps && (
-              <Steps
-                client={client}
-                made={props.made}
-                model={props.pickedModels[client.id]}
-                onModel={(m) => props.setPickedModel(client.id, m)}
-                onKeysChanged={props.onKeysChanged}
-              />
-            )}
-          </>
-        )}
+      <ToolRowItem
+        key={client.id}
+        client={named(client)}
+        unchecked={isUnchecked(client) && client.installed}
+        action={action}
+      >
+        {note && <NoteLine note={note} testHref={toolHref(client.id)} />}
       </ToolRowItem>
     );
   };
@@ -946,6 +949,7 @@ function ToolRows(props: {
           <div class="tool-rows">{groups.other.map(row)}</div>
         </details>
       )}
+      <AnotherToolRow />
       {foot}
     </>
   );
@@ -953,63 +957,15 @@ function ToolRows(props: {
 
 export function ToolList(props: ToolListProps) {
   const state = useToolsState();
-  const made = useMadeKeys();
   const refresh = async () => {
     await state.scan();
     props.onRefresh?.();
   };
-  return <ToolListView {...props} state={state} made={made} refresh={refresh} />;
+  return <ToolListView {...props} state={state} refresh={refresh} />;
 }
 
-function ConnectionSection(props: { state: ToolsState; keys?: ClientKey[]; remote: boolean }) {
-  const { host } = useKit();
+export function FreshKey(props: { value: string; name?: string; onClose: () => void }) {
   const p = usePrivacy();
-  const titleId = useId();
-  const found = props.state.setup.data;
-  const address = toolsAddress(host.address, found);
-  const network = found?.found.core.reachable_from_network;
-  const firstKey = props.keys?.[0];
-  return (
-    <section class="tools-connection" aria-label={t("address")}>
-      {address ? (
-        <ConnectionCard address={address} keys={props.keys} />
-      ) : (
-        <section class="connection-card card" data-part="connection-card" aria-labelledby={titleId}>
-          <header class="side-card-head">
-            <h2 id={titleId}>{t("connectTitle")}</h2>
-          </header>
-          <p class="connection-note">{t("noAddress")}</p>
-          {firstKey && (
-            <div class="connection-field">
-              <div class="connection-label">
-                <span>{firstKey.label ? t("keyFor", { name: p.id(firstKey.label) }) : t("key")}</span>
-              </div>
-              <div class="connection-value">
-                <Icon name="key" size={14} />
-                <code class="mono">{firstKey.masked}</code>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-      <div class="tools-connection-foot">
-        {!props.remote && network !== undefined && (
-          <p class="tools-reach">
-            <span class="tools-reach-dot" data-network={network ? "yes" : "no"} aria-hidden="true" />
-            <span>{network ? t("network") : t("thisComputer")}</span>
-          </p>
-        )}
-        <p class="muted">{t("otherPrograms")}</p>
-        <a class="tools-foot-link" href="#/system">
-          {t("otherProgramsLink")}
-          <Icon name="chevron" size={12} />
-        </a>
-      </div>
-    </section>
-  );
-}
-
-function FreshKey(props: { value: string; name?: string; onClose: () => void }) {
   const { state, copy } = useCopy(props.value);
   const notice = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1025,7 +981,7 @@ function FreshKey(props: { value: string; name?: string; onClose: () => void }) 
         </span>
         <span class="tools-fresh-key">
           <code class="mono" data-part="key-value">
-            {props.value}
+            {p.on ? p.id(props.value) : props.value}
           </code>
           <Button onClick={copy}>{state === "copied" ? t("copied") : t("copy")}</Button>
           <Button onClick={props.onClose}>{t("close")}</Button>
@@ -1143,6 +1099,9 @@ function KeyRow(props: {
     const onFocusIn = (e: Event) => {
       if (!insideMenu(e.target as Node | null)) setMenuOpen(false);
     };
+    const onFocusOut = (e: Event) => {
+      if (!insideMenu((e as FocusEvent).relatedTarget as Node | null)) setMenuOpen(false);
+    };
     const onKeyDown = (e: Event) => {
       if ((e as KeyboardEvent).key === "Escape") {
         setMenuOpen(false);
@@ -1151,10 +1110,12 @@ function KeyRow(props: {
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [menuOpen]);
@@ -1560,10 +1521,10 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
   const clients = state.setup.data?.scanned_at
     ? groupTools(state.setup.data.found.clients, options?.extraTools)
     : undefined;
-  const hasPanelUpdate = Boolean(
+  const hasConnectPrimary = Boolean(
     clients &&
-      [...clients.connected, ...clients.installed].some(
-        (c) => c.state === "needs-update" && hasPasteText(c) && !options?.toolAction?.(c),
+      [...clients.connected, ...clients.installed].some((c) =>
+        isRowConnectable(c, options?.toolAction, options?.toolConnectable),
       ),
   );
   return (
@@ -1578,35 +1539,28 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
         }
       />
       <div class="tools">
-        <div class="tools-cols">
-          <div class="tools-main">
-            <ToolListView
-              toolAction={options?.toolAction}
-              extraTools={options?.extraTools}
-              localPages={options?.localPages}
-              notes={options?.notes}
-              remote={remote}
-              state={state}
-              made={made}
-              onKeysChanged={changed}
-              highlightUpdate={!addingKey}
-            />
-            <KeysSection
-              keys={keys}
-              week={usage.data ? requestsByKey(usage.data.keys) : undefined}
-              made={made}
-              owners={owners}
-              adding={addingKey}
-              setAdding={setAddingKey}
-              primaryAction={!hasPanelUpdate}
-              onChanged={changed}
-            />
-          </div>
-          <aside class="tools-side">
-            <ConnectionSection state={state} keys={keys.data?.keys} remote={remote} />
-            <Slot slot="tools.connection" title={t("fromExtensions")} layout="stack" />
-          </aside>
-        </div>
+        <ToolListView
+          toolAction={options?.toolAction}
+          toolConnectable={options?.toolConnectable}
+          extraTools={options?.extraTools}
+          localPages={options?.localPages}
+          notes={options?.notes}
+          remote={remote}
+          state={state}
+          onKeysChanged={changed}
+          primaryConnect={!addingKey}
+        />
+        <KeysSection
+          keys={keys}
+          week={usage.data ? requestsByKey(usage.data.keys) : undefined}
+          made={made}
+          owners={owners}
+          adding={addingKey}
+          setAdding={setAddingKey}
+          primaryAction={!hasConnectPrimary}
+          onChanged={changed}
+        />
+        <Slot slot="tools.connection" title={t("fromExtensions")} layout="stack" />
       </div>
     </>
   );
