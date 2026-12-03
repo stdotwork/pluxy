@@ -28,24 +28,23 @@ func serveFakeEvents() {
 			case flaw == "exits-after-lost":
 				time.Sleep(time.Millisecond)
 			}
+			if flaw != "no-calls" && ev.Type == protocol.EventQuotaUpdated {
+				if flaw == "reads-0.46" {
+					var q protocol.QuotaReading
+					if json.Unmarshal(ev.Data, &q) == nil {
+						_, _ = sdk.HostFrom(ctx).RefreshQuota(ctx, q.Account)
+						_, _ = sdk.HostFrom(ctx).AccountModels(ctx, q.Account)
+					}
+				}
+				err := sdk.HostFrom(ctx).StatePut(ctx, "last", ev.ID)
+				var le *llm.Error
+				if flaw == "exits-on-denied" && errors.As(err, &le) && le.Code == protocol.CodePermissionDenied {
+					os.Exit(1)
+				}
+			}
 			if f, err := os.OpenFile("handled.tmp", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
 				fmt.Fprintln(f, ev.ID)
 				f.Close()
-			}
-			if flaw == "no-calls" || ev.Type != protocol.EventQuotaUpdated {
-				return
-			}
-			if flaw == "reads-0.46" {
-				var q protocol.QuotaReading
-				if json.Unmarshal(ev.Data, &q) == nil {
-					_, _ = sdk.HostFrom(ctx).RefreshQuota(ctx, q.Account)
-					_, _ = sdk.HostFrom(ctx).AccountModels(ctx, q.Account)
-				}
-			}
-			err := sdk.HostFrom(ctx).StatePut(ctx, "last", ev.ID)
-			var le *llm.Error
-			if flaw == "exits-on-denied" && errors.As(err, &le) && le.Code == protocol.CodePermissionDenied {
-				os.Exit(1)
 			}
 		},
 	})

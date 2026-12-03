@@ -108,15 +108,16 @@ func contributionsHandler(t *testing.T, step *editStep) (http.Handler, *seenRequ
 	return NewHandler(fixedSource{g}), seen, logs
 }
 
-func waitRequestLog(t *testing.T, dir string) {
+func waitRequestLogs(t *testing.T, dir string, n int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if files, _ := filepath.Glob(filepath.Join(dir, "*.log")); len(files) > 0 {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+		if len(files) >= n {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("no request log was written within 5s")
+			t.Fatalf("%d of %d request logs were written within 5s", len(files), n)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -270,7 +271,7 @@ func TestAWebSocketTurnCarriesTheEditedBody(t *testing.T) {
 	if req.Native != nil && bytes.Contains(req.Native.Body, []byte(planted)) {
 		t.Fatalf("native body of the turn kept the planted key: %s", req.Native.Body)
 	}
-	waitRequestLog(t, logs)
+	waitRequestLogs(t, logs, 1)
 	if logged := loggedText(t, logs); strings.Contains(logged, planted) || !strings.Contains(logged, "[removed]") {
 		t.Fatalf("the turn's request log does not hold the edited body:\n%s", logged)
 	}
@@ -310,7 +311,7 @@ func TestAWebSocketTurnsRequestPhaseSeesTheWholeConversation(t *testing.T) {
 		}
 	}
 	c.Close(websocket.StatusNormalClosure, "")
-	waitRequestLog(t, logs)
+	waitRequestLogs(t, logs, 2)
 	step.mu.Lock()
 	defer step.mu.Unlock()
 	if len(step.parsed) != 2 {
@@ -333,7 +334,7 @@ func TestAWebSocketTurnRefusedByAPackageNamesItInTheErrorsHeaders(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer waitRequestLog(t, logs)
+	defer waitRequestLogs(t, logs, 1)
 	defer c.CloseNow()
 	if err := c.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"m","input":[{"role":"user","content":[{"type":"input_text","text":"hello"}]}]}`)); err != nil {
 		t.Fatal(err)
