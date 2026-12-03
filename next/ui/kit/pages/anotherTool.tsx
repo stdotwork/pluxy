@@ -1,0 +1,316 @@
+import { useId, useState } from "preact/hooks";
+import { problem, type ServedModel } from "../api";
+import { Icon } from "../icons";
+import { baseUrlFor, ConnectionCard } from "../parts/connectionCard";
+import { usePrivacy } from "../privacy";
+import type { PageDef } from "../shell";
+import { strings } from "../strings";
+import { Button, Notice, PageHead, useCopy, useKit, useLoad } from "../ui";
+import { onThisMachine } from "./setup.helpers";
+import { FreshKey, type MadeKey } from "./tools";
+import { MODEL_PLACEHOLDER, toolKeyName, toolsAddress } from "./tools.helpers";
+
+const t = strings("anotherTool", {
+  title: "Another tool",
+  lead: "Any program that can use the OpenAI, Claude or Gemini API can send its requests through pluxy. Give it pluxy's address and a key.",
+  address: "Address",
+  connectTitle: "Point a tool at pluxy",
+  noAddress: "pluxy's address is not known yet.",
+  thisComputer: "Only programs on this computer can reach it.",
+  network: "Other computers on your network can reach it too.",
+  otherProgramsLink: "Addresses for other programs",
+  keyHeading: "A key for it",
+  name: "Name",
+  namePlaceholder: "e.g. Gemini CLI on my laptop",
+  makeKey: "Make a key",
+  makeFailed: "Could not make the key. {reason}",
+  existingKey: "Or use a key you have",
+  showInExamples: "Show it in the examples",
+  revealFailed: "Could not read the key. {reason}",
+  examplesHeading: "Examples",
+  examplesLabel: "Examples",
+  geminiCli: "Gemini CLI",
+  geminiNote: "Gemini CLI uses these when it starts. Its model names must be ones your accounts serve.",
+  openaiApi: "OpenAI API",
+  openaiNote: "Most programs that speak the OpenAI API read these two.",
+  claudeApi: "Claude API",
+  claudeNote: "Programs built on Anthropic's SDK read these.",
+  curl: "Test with curl",
+  noModels: "pluxy serves no models yet.",
+  copy: "Copy",
+  copied: "Copied",
+  copyFailed: "Could not copy. Select the text and copy it yourself.",
+  knownTools: "Coding tools pluxy knows, such as Claude Code and Codex, connect in one click on Tools.",
+  backToTools: "Back to Tools",
+});
+
+const KEY_PLACEHOLDER = "<your pluxy key>";
+const ADDRESS_PLACEHOLDER = "<pluxy address>";
+
+type ExampleId = "gemini" | "openai" | "claude" | "curl";
+
+const EXAMPLES: readonly ExampleId[] = ["gemini", "openai", "claude", "curl"];
+
+function exampleLabel(id: ExampleId): string {
+  switch (id) {
+    case "gemini":
+      return t("geminiCli");
+    case "openai":
+      return t("openaiApi");
+    case "claude":
+      return t("claudeApi");
+    case "curl":
+      return t("curl");
+  }
+}
+
+function exampleNote(id: ExampleId, noModels: boolean): string | undefined {
+  switch (id) {
+    case "gemini":
+      return t("geminiNote");
+    case "openai":
+      return t("openaiNote");
+    case "claude":
+      return t("claudeNote");
+    case "curl":
+      return noModels ? t("noModels") : undefined;
+  }
+}
+
+function firstModelId(models: readonly ServedModel[] | undefined): string | undefined {
+  if (!models || models.length === 0) return undefined;
+  const ids = models.map((m) => m.id).filter(Boolean);
+  ids.sort((a, b) => a.localeCompare(b));
+  return ids[0];
+}
+
+function snippetFor(kind: ExampleId, address: string | undefined, key: string, model: string): string {
+  const origin = address ? baseUrlFor(address, "claude") : ADDRESS_PLACEHOLDER;
+  const openaiBase = address ? baseUrlFor(address, "openai") : `${ADDRESS_PLACEHOLDER}/v1`;
+  switch (kind) {
+    case "gemini":
+      return `export GOOGLE_GEMINI_BASE_URL=${origin}\nexport GEMINI_API_KEY=${key}`;
+    case "openai":
+      return `export OPENAI_BASE_URL=${openaiBase}\nexport OPENAI_API_KEY=${key}`;
+    case "claude":
+      return `export ANTHROPIC_BASE_URL=${origin}\nexport ANTHROPIC_AUTH_TOKEN=${key}`;
+    case "curl":
+      return [
+        `curl ${openaiBase}/chat/completions \\`,
+        `  -H "Authorization: Bearer ${key}" \\`,
+        `  -H "Content-Type: application/json" \\`,
+        `  -d '{"model": "${model}", "messages": [{"role": "user", "content": "Hi"}]}'`,
+      ].join("\n");
+  }
+}
+
+function CopyButton(props: { value: string }) {
+  const { state, copy } = useCopy(props.value);
+  return (
+    <>
+      <Button onClick={copy}>{state === "copied" ? t("copied") : t("copy")}</Button>
+      {state === "failed" && <Notice tone="danger">{t("copyFailed")}</Notice>}
+    </>
+  );
+}
+
+export function AnotherToolPage() {
+  const { api, host, unauthorized } = useKit();
+  const p = usePrivacy();
+  const id = useId();
+  const setup = useLoad(api.setup);
+  const keys = useLoad(api.clientKeys);
+  const models = useLoad(api.servedModels);
+
+  const [label, setLabel] = useState("");
+  const [making, setMaking] = useState(false);
+  const [makeError, setMakeError] = useState<string>();
+  const [fresh, setFresh] = useState<MadeKey>();
+
+  const [pickedId, setPickedId] = useState<string>();
+  const [revealing, setRevealing] = useState(false);
+  const [revealError, setRevealError] = useState<string>();
+
+  const [activeKey, setActiveKey] = useState<string>();
+  const [example, setExample] = useState<ExampleId>("gemini");
+
+  const found = setup.data;
+  const address = toolsAddress(host.address, found);
+  const network = found?.found.core.reachable_from_network;
+  const remote = !onThisMachine(host.address);
+
+  const existingKeys = keys.data?.keys ?? [];
+  const selectedId =
+    pickedId && existingKeys.some((k) => k.id === pickedId) ? pickedId : (existingKeys[0]?.id ?? "");
+
+  const served = firstModelId(models.data?.models);
+  const model = served ?? MODEL_PLACEHOLDER;
+  const noModels = !served && models.phase !== "loading";
+
+  const copyKey = activeKey ?? KEY_PLACEHOLDER;
+  const shownKey = activeKey ? (p.on ? p.id(activeKey) : activeKey) : KEY_PLACEHOLDER;
+  const copyText = snippetFor(example, address, copyKey, model);
+  const shownText = snippetFor(example, address, shownKey, model);
+  const note = exampleNote(example, noModels);
+
+  const makeKey = async (e: Event) => {
+    e.preventDefault();
+    if (making) return;
+    setMaking(true);
+    setMakeError(undefined);
+    const reply = await api.addClientKey(label.trim());
+    setMaking(false);
+    if (reply.status === 401) return unauthorized();
+    const why = problem(reply);
+    if (why) return setMakeError(t("makeFailed", { reason: p.text(why) }));
+    if (!reply.body) return;
+    setLabel("");
+    setFresh({
+      id: reply.body.key.id,
+      value: reply.body.value,
+      label: reply.body.key.label,
+    });
+    setActiveKey(reply.body.value);
+    keys.reload();
+  };
+
+  const revealKey = async () => {
+    if (revealing || !selectedId) return;
+    setRevealing(true);
+    setRevealError(undefined);
+    const reply = await api.revealClientKey(selectedId);
+    setRevealing(false);
+    if (reply.status === 401) return unauthorized();
+    const why = problem(reply);
+    if (why) return setRevealError(t("revealFailed", { reason: p.text(why) }));
+    if (!reply.body) return;
+    setFresh(undefined);
+    setActiveKey(reply.body.value);
+  };
+
+  return (
+    <article class="another-tool-page" data-part="another-tool-page">
+      <PageHead title={t("title")} />
+      <p class="another-tool-lead">{t("lead")}</p>
+
+      <section class="another-tool-connection" aria-label={t("address")}>
+        {address ? (
+          <ConnectionCard address={address} />
+        ) : (
+          <section class="connection-card card" data-part="connection-card" aria-labelledby={`${id}-conn`}>
+            <header class="side-card-head">
+              <h2 id={`${id}-conn`}>{t("connectTitle")}</h2>
+            </header>
+            <p class="connection-note">{t("noAddress")}</p>
+          </section>
+        )}
+        <div class="another-tool-connection-foot">
+          {!remote && network !== undefined && (
+            <p class="another-tool-reach">
+              <span class="another-tool-reach-dot" data-network={network ? "yes" : "no"} aria-hidden="true" />
+              <span>{network ? t("network") : t("thisComputer")}</span>
+            </p>
+          )}
+          <a class="another-tool-foot-link" href="#/system">
+            {t("otherProgramsLink")}
+            <Icon name="chevron" size={12} />
+          </a>
+        </div>
+      </section>
+
+      <section class="another-tool-section card" aria-labelledby={`${id}-key`}>
+        <h2 id={`${id}-key`}>{t("keyHeading")}</h2>
+        <form class="another-tool-make" onSubmit={makeKey}>
+          <label class="field another-tool-name" data-part="field">
+            <span class="label">{t("name")}</span>
+            <input
+              type="text"
+              maxLength={64}
+              value={label}
+              placeholder={t("namePlaceholder")}
+              onInput={(e) => setLabel(e.currentTarget.value)}
+            />
+          </label>
+          <Button variant="primary" type="submit" busy={making}>
+            {t("makeKey")}
+          </Button>
+        </form>
+        {makeError && <Notice tone="danger">{makeError}</Notice>}
+        {fresh && (
+          <FreshKey
+            value={fresh.value}
+            name={fresh.label ? p.id(fresh.label) : undefined}
+            onClose={() => setFresh(undefined)}
+          />
+        )}
+        {existingKeys.length > 0 && (
+          <div class="another-tool-existing">
+            <label class="field another-tool-select" data-part="field">
+              <span class="label">{t("existingKey")}</span>
+              <select
+                data-slot="select-trigger"
+                value={selectedId}
+                onChange={(e) => {
+                  setPickedId(e.currentTarget.value);
+                  setRevealError(undefined);
+                }}
+              >
+                {existingKeys.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {toolKeyName(k, undefined, p.id).text}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button busy={revealing} disabled={!selectedId || revealing} onClick={revealKey}>
+              {t("showInExamples")}
+            </Button>
+          </div>
+        )}
+        {revealError && <Notice tone="danger">{revealError}</Notice>}
+      </section>
+
+      <section class="another-tool-section card" aria-labelledby={`${id}-examples`}>
+        <h2 id={`${id}-examples`}>{t("examplesHeading")}</h2>
+        <div class="another-tool-tabs segments" role="radiogroup" aria-label={t("examplesLabel")}>
+          {EXAMPLES.map((item) => (
+            <label key={item} class="segment">
+              <input
+                type="radio"
+                name={`${id}-example`}
+                value={item}
+                checked={example === item}
+                onChange={() => setExample(item)}
+              />
+              <span>{exampleLabel(item)}</span>
+            </label>
+          ))}
+        </div>
+        <div class="tool-file" data-part="another-tool-example" data-example={example}>
+          <div class="tool-file-head">
+            <span>{exampleLabel(example)}</span>
+            <CopyButton value={copyText} />
+          </div>
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long line scrolls sideways, and keys must reach it */}
+          <pre class="tool-text" tabIndex={0}>
+            {shownText}
+          </pre>
+        </div>
+        {note && <p class="muted">{note}</p>}
+      </section>
+
+      <p class="another-tool-back muted">
+        {t("knownTools")} <a href="#/tools">{t("backToTools")}</a>
+      </p>
+    </article>
+  );
+}
+
+export const anotherToolPage = (): PageDef => ({
+  id: "another-tool",
+  dest: "tools",
+  under: "tools",
+  title: t("title"),
+  addresses: ["tools/other"],
+  render: () => <AnotherToolPage />,
+});

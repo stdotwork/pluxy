@@ -948,7 +948,8 @@ export function ToolList(props: ToolListProps) {
   return <ToolListView {...props} state={state} refresh={refresh} />;
 }
 
-function FreshKey(props: { value: string; name?: string; onClose: () => void }) {
+export function FreshKey(props: { value: string; name?: string; onClose: () => void }) {
+  const p = usePrivacy();
   const { state, copy } = useCopy(props.value);
   const notice = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -964,7 +965,7 @@ function FreshKey(props: { value: string; name?: string; onClose: () => void }) 
         </span>
         <span class="tools-fresh-key">
           <code class="mono" data-part="key-value">
-            {props.value}
+            {p.on ? p.id(props.value) : props.value}
           </code>
           <Button onClick={copy}>{state === "copied" ? t("copied") : t("copy")}</Button>
           <Button onClick={props.onClose}>{t("close")}</Button>
