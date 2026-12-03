@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { appHost, type Connection, coreAction, coreRestart, coreStart, sameCore } from "../src/host";
+import {
+  appHost,
+  type Connection,
+  coreAction,
+  coreRestart,
+  coreStart,
+  refreshKind,
+  sameCore,
+} from "../src/host";
 
 const connection = (over: Partial<Connection> = {}): Connection => ({
   signed_in: true,
@@ -214,6 +222,31 @@ test("sameCore ignores status and preference changes on the same core, and notic
   expect(sameCore(base, { ...base, target: "http://127.0.0.1:41001" })).toBe(false);
   expect(sameCore(base, { ...base, signed_in: false })).toBe(false);
   expect(sameCore(base, { ...base, keyring_pending: true })).toBe(false);
+});
+
+test("refreshKind remounts on core changes, shows on same-core refreshes, and updates the host when remembered changes", () => {
+  const base = connection({
+    mode: "managed",
+    target: "http://127.0.0.1:41000",
+    signed_in: true,
+    remembered: false,
+    keyring_pending: false,
+    core: { state: "running", pid: 100, version: "0.1.0", background: false },
+  });
+  expect(refreshKind(base, { ...base, mode: "local" })).toBe("remount");
+  expect(refreshKind(base, { ...base, target: "http://127.0.0.1:41001" })).toBe("remount");
+  expect(refreshKind(base, { ...base, signed_in: false })).toBe("remount");
+  expect(refreshKind(base, { ...base, keyring_pending: true })).toBe("remount");
+  expect(
+    refreshKind(base, {
+      ...base,
+      keyring_pending: undefined,
+      error: "minor",
+      core: { state: "running", pid: 200, version: "0.2.0", background: true },
+    }),
+  ).toBe("show");
+  expect(refreshKind(base, { ...base, remembered: true })).toBe("show-and-host");
+  expect(refreshKind({ ...base, remembered: true }, { ...base, remembered: false })).toBe("show-and-host");
 });
 
 test("managed mode advertises httpOnly, followsCoreAddress and restartCore; local and remote do not", () => {

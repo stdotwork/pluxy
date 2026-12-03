@@ -819,7 +819,8 @@ test("turning remote management off while signed in from another computer asks f
   await settle();
   expect(dialog(root)?.textContent).toContain("Turn off remote management?");
   expect(dialog(root)?.textContent).toContain("You are using pluxy from another computer");
-  expect(dialog(root)?.textContent).toContain("set management_allow_remote to true");
+  expect(dialog(root)?.textContent).toContain("set management_allow_remote to true in its config.json there");
+  expect(dialog(root)?.textContent).toContain("management.allow-remote in a CLIProxyAPI config.yaml");
   expect(patchesIn(w.calls)).toEqual([]);
   await press(buttonIn(dialog(root) as FakeNode, "Turn off"));
   expect(patchesIn(w.calls)).toEqual([{ management_allow_remote: false }]);
@@ -932,7 +933,7 @@ test("a new port asks first when the page is open at the old one", async () => {
   expect(dialog(root)?.textContent).toContain("answers at port 9000");
 });
 
-test("a new port saves without asking when the host follows the core's address", async () => {
+test("a new port saves without asking when the host follows the core's address for an IP or localhost, and warns otherwise", async () => {
   const w = world(() => undefined, ["rotateManagementKey", "followsCoreAddress"], false, {
     address: "http://127.0.0.1:8317",
   });
@@ -941,6 +942,27 @@ test("a new port saves without asking when the host follows the core's address",
   await enter(listenField(root));
   expect(dialog(root)).toBeUndefined();
   expect(patchesIn(w.calls)).toEqual([{ listen: "127.0.0.1:9000" }]);
+
+  await type(listenField(root), "localhost:9001");
+  await enter(listenField(root));
+  expect(dialog(root)).toBeUndefined();
+  expect(patchesIn(w.calls)).toEqual([{ listen: "127.0.0.1:9000" }, { listen: "localhost:9001" }]);
+
+  await type(listenField(root), ":9000");
+  await enter(listenField(root));
+  expect(dialog(root)?.textContent).toContain(
+    "pluxy, as this app runs it, needs an IP address or localhost here, such as 127.0.0.1:9000 or 0.0.0.0:9000. With :9000 it would not start again.",
+  );
+  expect(dialog(root)?.textContent).not.toContain("This page is open at");
+  await press(buttonIn(dialog(root) as FakeNode, "Do not change it"));
+
+  await type(listenField(root), "mybox:8317");
+  await enter(listenField(root));
+  expect(dialog(root)?.textContent).toContain(
+    "pluxy, as this app runs it, needs an IP address or localhost here, such as 127.0.0.1:8317 or 0.0.0.0:8317. With mybox:8317 it would not start again.",
+  );
+  await press(buttonIn(dialog(root) as FakeNode, "Do not change it"));
+  expect(patchesIn(w.calls)).toEqual([{ listen: "127.0.0.1:9000" }, { listen: "localhost:9001" }]);
 });
 
 test("an address other computers can open says they cannot sign in while remote management is off", async () => {

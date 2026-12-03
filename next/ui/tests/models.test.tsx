@@ -824,3 +824,48 @@ test("Changes to requests: empty-name model entries with other conditions are ke
     },
   ]);
 });
+
+test("Model names shows loading while packages load and no service is known", async () => {
+  let resolvePackages!: (reply: Reply<unknown>) => void;
+  const pending = new Promise<Reply<unknown>>((resolve) => {
+    resolvePackages = resolve;
+  });
+  const w = world({
+    answer: (c) => (c.method === "GET" && c.path === "/packages" ? pending : undefined),
+  });
+  const { root } = await w.mount();
+  const group = must(
+    all(root, "section").find((s) => attr(s, "aria-label") === "Model names"),
+    "Model names section",
+  );
+  expect(group.textContent).toContain("Loading AI services…");
+  expect(group.textContent).not.toContain("No AI services installed yet.");
+  await act(async () => {
+    resolvePackages({ status: 200, body: { packages: [] } });
+    await settle();
+  });
+  expect(group.textContent).toContain("No AI services installed yet.");
+  expect(group.textContent).not.toContain("Loading AI services…");
+});
+
+test("Model names shows an error and Try again when packages fail and no service is known", async () => {
+  let fail = true;
+  const w = world({
+    answer: (c) => {
+      if (c.method !== "GET" || c.path !== "/packages") return undefined;
+      if (fail) return { status: 500, error: { code: "internal", message: "extensions unavailable" } };
+      return { status: 200, body: { packages: [{ id: "pluxy/claude", kinds: ["provider"] }] } };
+    },
+  });
+  const { root } = await w.mount();
+  const group = must(
+    all(root, "section").find((s) => attr(s, "aria-label") === "Model names"),
+    "Model names section",
+  );
+  expect(group.textContent).toContain("Could not read the installed AI services: extensions unavailable");
+  expect(group.textContent).not.toContain("No AI services installed yet.");
+  fail = false;
+  await press(buttonByText(group, "Try again"));
+  expect(group.textContent).toContain("Claude");
+  expect(group.textContent).not.toContain("Could not read the installed AI services");
+});

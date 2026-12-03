@@ -3029,7 +3029,7 @@ fn answered(r: Reply) -> Result<(), String> {
 
 const TAILSCALE_OFF: &str = "Tailscale does not carry the connection to this address from this computer, so nothing was sent. Turn Tailscale on here, or connect again to say you trust the network.";
 
-const REMOTE_MANAGEMENT_OFF: &str = "This pluxy answers only the computer it runs on. On that computer, set \"management_allow_remote\": true in pluxy's config.json (run pluxy help there to see where the file is) and save it. It picks the change up by itself, so then just sign in again.";
+const REMOTE_MANAGEMENT_OFF: &str = "This pluxy answers only the computer it runs on. On that computer, open pluxy's panel and turn on Settings › Keys & access › Let other computers manage pluxy, or set \"management_allow_remote\": true in pluxy's config.json (run pluxy help there to see where the file is). pluxy picks the change up by itself, so then just sign in again.";
 
 #[cfg(test)]
 mod tests {
