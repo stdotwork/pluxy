@@ -398,6 +398,13 @@ test("Plan badges marks the look the theme draws in the appearance on screen", a
   await choose(group(), "Ink · theme");
   expect("plans" in w.themes.choices).toBe(false);
   expect(w.themes.resolved.tokens["tier.look"]).toBe("ink");
+
+  await choose(section(m.root, "Light and dark"), "Light");
+  await choose(group(), "Accent");
+  await choose(section(m.root, "Light and dark"), "Dark");
+  expect(w.themes.choices.plans).toBe("accent");
+  expect(w.themes.resolved.tokens["tier.look"]).toBe("accent");
+  expect(checkedWords(group())).toEqual(["Accent"]);
 });
 
 test("Plan badges shows every badge from the top plans down to free, each explained", async () => {
