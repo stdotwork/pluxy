@@ -367,7 +367,9 @@ test("Send a test request shows the ok line with reply and link to Requests", as
           model: "claude-sonnet-4-5",
           served_model: "claude-sonnet-4-5-20250929",
           provider: "claude",
-          account: "Work Claude",
+          account: "acct-1",
+          account_name: "Work Claude",
+          request_id: "trace-42",
           status: 200,
           latency_ms: 1420,
           reply: "Hello from pluxy",
@@ -384,7 +386,7 @@ test("Send a test request shows the ok line with reply and link to Requests", as
   expect(line.textContent).toContain("claude-sonnet-4-5-20250929 answered in 1.4 s through Work Claude.");
   expect(line.textContent).toContain("“Hello from pluxy”");
   const reqLink = all(line, "a").find((a) => a.textContent === "See it in Requests") as FakeNode;
-  expect(attribute(reqLink, "href")).toBe("#/requests");
+  expect(attribute(reqLink, "href")).toBe("#/activity?trace=trace-42");
 });
 
 test("test request failure shows the error and the right fix sentence for each status, and 422 route errors", async () => {

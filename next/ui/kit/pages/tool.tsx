@@ -4,6 +4,7 @@ import { type ClientTest, problem, type SetupClient } from "../api";
 import { StateChip, type Tone } from "../base";
 import { Icon } from "../icons";
 import { StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
+import { requestHref } from "../parts/requestRow";
 import { usePrivacy } from "../privacy";
 import { shownPath } from "../save";
 import type { PageDef } from "../shell";
@@ -145,7 +146,7 @@ function TestLine(props: { outcome: TestOutcome; tool: string }) {
   if (r.ok) {
     const model = r.served_model ?? r.model;
     const seconds = (r.latency_ms / 1000).toFixed(1);
-    const through = r.account ?? r.provider;
+    const through = r.account_name ?? r.account ?? r.provider;
     const headline = through
       ? t("testOkThrough", { model, seconds, through: p.text(through) })
       : t("testOk", { model, seconds });
@@ -155,7 +156,7 @@ function TestLine(props: { outcome: TestOutcome; tool: string }) {
           <span>{headline}</span>
           <span class="tool-test-second">
             {r.reply && <span class="tool-test-reply muted">{`“${p.text(r.reply)}”`}</span>}
-            <a href="#/requests">{t("seeInRequests")}</a>
+            <a href={requestHref(r.request_id)}>{t("seeInRequests")}</a>
           </span>
         </Notice>
       </div>
