@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { api, type ClientKey, type Setup, type SetupClient } from "../kit/api";
 import type { Feature, Host, Method, Reply } from "../kit/host";
-import { ToolList, type ToolsOptions, ToolsPage } from "../kit/pages/tools";
+import { Steps, ToolList, type ToolsOptions, ToolsPage, useMadeKeys } from "../kit/pages/tools";
 import { toolKeyName } from "../kit/pages/tools.helpers";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -235,19 +235,80 @@ const preText = (root: FakeNode) =>
     .map((n) => n.textContent)
     .join("\n");
 
-test("the rows are connected tools first, then installed ones; the others wait under Other tools", async () => {
+test("the rows are connected tools first, then installed ones; the others wait under Not found", async () => {
   const w = world({ clients: [GONE, CLAUDE, client("pi", "Pi", { state: "configured" }), CODEX] });
   const m = await w.mount(<ToolsPage />);
   const names = withPart(m.root, "tool-row").map(
     (r) => descend(r).find((n) => attribute(n, "class") === "tool-name")?.textContent,
   );
-  expect(names).toEqual(["Pi", "Claude Code", "Codex", "OpenCode"]);
+  expect(names).toEqual(["Pi", "Claude Code", "Codex", "OpenCode", "Another tool"]);
   const other = descend(m.root).find((n) => n.localName === "details");
-  expect(other?.textContent).toContain("Other tools (1)");
+  expect(other?.textContent).toContain("Not found (1)");
   expect(other && attribute(other, "open")).toBeUndefined();
   expect(m.text()).toContain("3 installed");
   expect(m.text()).toContain("1 connected");
   expect(m.text()).toContain("checked");
+});
+
+test("every tool row links to #/tools/<id> with its name, shows no path, and keeps the action outside the link", async () => {
+  const w = world({
+    clients: [
+      client("claude-code", "Claude Code", { can_connect: true, config: "~/.claude/settings.json" }),
+      client("opencode", "OpenCode", { installed: false, config: "~/.config/opencode/opencode.json" }),
+    ],
+  });
+  const m = await w.mount(<ToolsPage />);
+  const claude = rowOf(m.root, "Claude Code");
+  const claudeLink = all(claude, "a").find((a) => attribute(a, "class")?.includes("tools-row-link"));
+  expect(claudeLink && attribute(claudeLink, "href")).toBe("#/tools/claude-code");
+  expect(claudeLink && attribute(claudeLink, "aria-label")).toBe("Claude Code");
+  expect(claudeLink && all(claudeLink, "button")).toHaveLength(0);
+  expect(claude.textContent).not.toContain("~/.claude/settings.json");
+
+  const openCode = rowOf(m.root, "OpenCode");
+  const openCodeLink = all(openCode, "a").find((a) => attribute(a, "class")?.includes("tools-row-link"));
+  expect(openCodeLink && attribute(openCodeLink, "href")).toBe("#/tools/opencode");
+  expect(openCodeLink && attribute(openCodeLink, "aria-label")).toBe("OpenCode");
+  expect(openCode.textContent).not.toContain("~/.config/opencode/opencode.json");
+});
+
+test("Another tool is the last row in the card, links to #/tools/other, and has no action button", async () => {
+  const w = world();
+  const m = await w.mount(<ToolsPage />);
+  const rows = withPart(m.root, "tool-row");
+  const last = rows[rows.length - 1] as FakeNode;
+  expect(last.textContent).toContain("Another tool");
+  expect(last.textContent).toContain("Any program that speaks the OpenAI, Claude or Gemini API");
+  const link = all(last, "a")[0] as FakeNode;
+  expect(attribute(link, "href")).toBe("#/tools/other");
+  expect(attribute(link, "aria-label")).toBe("Another tool");
+  expect(all(last, "button")).toHaveLength(0);
+});
+
+test("every state shows its short status sentence and tone dot", async () => {
+  const w = world({
+    clients: [
+      client("pi", "Pi", { state: "configured" }),
+      client("claude-code", "Claude Code", { state: "not-configured" }),
+      client("codex", "Codex CLI", { state: "needs-update" }),
+      client("omp", "Oh My Pi", { state: "refused" }),
+      client("opencode", "OpenCode", { installed: false }),
+      client("claude-desktop", "Claude Desktop", { state: "unchecked" }),
+    ],
+  });
+  const m = await w.mount(<ToolsPage />);
+  const check = (name: string, status: string, tone: string) => {
+    const row = rowOf(m.root, name);
+    expect(row.textContent).toContain(status);
+    const dot = descend(row).find((n) => attribute(n, "class") === "tools-status-dot");
+    expect(dot && attribute(dot, "data-tone")).toBe(tone);
+  };
+  check("Pi", "Connected", "ok");
+  check("Claude Code", "Not connected", "muted");
+  check("Codex", "Points at another address", "warn");
+  check("Oh My Pi", "pluxy can't change its settings", "danger");
+  check("OpenCode", "Not installed", "muted");
+  check("Claude Desktop", "pluxy can't see how it's set up", "muted");
 });
 
 test("core's name Codex CLI reads Codex on the row", async () => {
@@ -257,22 +318,22 @@ test("core's name Codex CLI reads Codex on the row", async () => {
   expect(m.text()).not.toContain("Codex CLI");
 });
 
-test("with no tool installed it says so and opens Other tools", async () => {
+test("with no tool installed it says so and opens Not found", async () => {
   const w = world({ clients: [GONE] });
   const m = await w.mount(<ToolsPage />);
   expect(m.text()).toContain("No coding tools found.");
   const other = descend(m.root).find((n) => n.localName === "details");
   expect(other && attribute(other, "open")).not.toBeUndefined();
-  expect(other?.textContent).toContain("Other tools (1)");
+  expect(other?.textContent).toContain("Not found (1)");
 });
 
-test("a pluxy that has no scan shows one line, and the address and keys still show", async () => {
+test("a pluxy that has no scan shows one line, and keys still show", async () => {
   const w = world({ setup: () => ({ status: 404, error: { code: "not_found", message: "no such call" } }) });
   const m = await w.mount(<ToolsPage />);
   expect(m.text()).toContain(
     "This pluxy cannot look for coding tools. Use the address and a key below in your tool's settings.",
   );
-  expect(m.text()).toContain("Point a tool at pluxy");
+  expect(m.text()).not.toContain("Point a tool at pluxy");
   expect(m.text()).toContain("Keys (1)");
   expect(withPart(m.root, "tool-row")).toHaveLength(0);
   expect(hasButton(m.root, "Try again")).toBe(false);
@@ -367,20 +428,16 @@ test("the summary says the tools were found on the computer pluxy runs on when i
   const w = world();
   const here = await w.mount(<ToolsPage />);
   expect(here.text()).not.toContain("Detected on the computer pluxy runs on.");
-  expect(here.text()).toContain("Only programs on this computer can reach it.");
   const away = await w.mount(<ToolsPage options={{ isRemote: true }} />);
   expect(away.text()).toContain("Detected on the computer pluxy runs on.");
-  expect(away.text()).not.toContain("Only programs on this computer can reach it.");
 });
 
-test("no account: a warning with a link to add one; the steps still open", async () => {
+test("no account: a warning with a link to add one", async () => {
   const w = world({ accounts: 0 });
   const m = await w.mount(<ToolsPage />);
   expect(m.text()).toContain("pluxy has no accounts yet, so a coding tool you set up here will get errors.");
   const link = all(m.root, "a").find((a) => a.textContent === "Add an account");
   expect(link && attribute(link, "href")).toBe("#/add-account");
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  expect(preText(m.root)).toContain("<client-key>");
   const some = await world({ accounts: 2 }).mount(<ToolsPage />);
   expect(some.text()).not.toContain("pluxy has no accounts yet");
 });
@@ -398,22 +455,23 @@ test("ToolList links to Add an account, and with onAddAccount calls it instead",
   expect(own.text()).not.toContain("Keys (");
 });
 
-test("a host's toolAction replaces Set up on its row; the other rows keep Set up", async () => {
+test("a host's toolAction replaces Set up on its row; the other rows keep Set up link", async () => {
   const w = world();
   const options: ToolsOptions = {
     toolAction: (c) => (c.id === "codex" ? <a href="#/codex">Open</a> : undefined),
   };
   const m = await w.mount(<ToolsPage options={options} />);
   expect(all(rowOf(m.root, "Codex"), "a").some((a) => a.textContent === "Open")).toBe(true);
-  expect(hasButton(rowOf(m.root, "Codex"), "Set up")).toBe(false);
-  expect(hasButton(rowOf(m.root, "Claude Code"), "Set up")).toBe(true);
+  expect(all(rowOf(m.root, "Codex"), "a").some((a) => a.textContent === "Set up")).toBe(false);
+  const setupLink = all(rowOf(m.root, "Claude Code"), "a").find((a) => a.textContent === "Set up");
+  expect(setupLink && attribute(setupLink, "href")).toBe("#/tools/claude-code");
 });
 
-test("a tool with no text to paste says it is set up from the desktop app, with no button", async () => {
+test("a tool with no text to paste says In the desktop app, with no button", async () => {
   const w = world({ clients: [CLAUDE, DESKTOP] });
   const m = await w.mount(<ToolsPage />);
   const row = rowOf(m.root, "Claude Desktop");
-  expect(row.textContent).toContain("Set up from the desktop app");
+  expect(row.textContent).toContain("In the desktop app");
   expect(all(row, "button")).toHaveLength(0);
 });
 
@@ -424,19 +482,19 @@ test("in the app (extraTools given) such a row reads Needs its add-on", async ()
   expect(m.text()).not.toContain("are set up from the desktop app.");
 });
 
-test("a row marked unchecked reads Not checked, sits under Other tools and is not counted as installed", async () => {
+test("a row marked unchecked reads pluxy can't see how it's set up, sits under Not found and is not counted as installed", async () => {
   const w = world({ clients: [CLAUDE] });
   const m = await w.mount(
     <ToolsPage options={{ extraTools: [client("hermes", "Hermes Agent", { state: "unchecked" })] }} />,
   );
   const other = descend(m.root).find((n) => n.localName === "details");
-  expect(other?.textContent).toContain("Other tools (1)");
+  expect(other?.textContent).toContain("Not found (1)");
   expect(other?.textContent).toContain("Hermes Agent");
-  expect(other?.textContent).toContain("Not checked");
+  expect(other?.textContent).toContain("pluxy can't see how it's set up");
   expect(m.text()).toContain("1 installed");
   const scanned = await world({ clients: [CLAUDE, DESKTOP] }).mount(<ToolsPage />);
   expect(scanned.text()).toContain("1 installed");
-  expect(rowOf(scanned.root, "Claude Desktop").textContent).toContain("Not checked");
+  expect(rowOf(scanned.root, "Claude Desktop").textContent).toContain("pluxy can't see how it's set up");
 });
 
 test("without extraTools one line says three tools are set up from the app; localPages replace it", async () => {
@@ -485,35 +543,55 @@ test("a host's notes get the tools the page lists and show above and under the l
   expect(seen.sort()).toEqual(["claude-code", "codex"]);
   const text = m.text();
   expect(text.indexOf("Above the list.")).toBeLessThan(text.indexOf("Claude Code"));
-  expect(text.indexOf("Under the list.")).toBeGreaterThan(text.indexOf("Other tools"));
+  expect(text.indexOf("Under the list.")).toBeGreaterThan(text.indexOf("Not found"));
   expect((await w.mount(<ToolsPage />)).text()).not.toContain("the list.");
 });
 
 const CAN = client("claude-code", "Claude Code", { can_connect: true, config: "~/.claude/settings.json" });
 
-test("a tool pluxy can connect offers Connect and Set up by hand, and says what Connect does", async () => {
+test("each row has one action at most per the action table", async () => {
   const w = world({
     clients: [
       CAN,
-      client("codex", "Codex CLI", { can_connect: true, state: "configured", connected_by_pluxy: true }),
-      client("opencode", "OpenCode", { can_connect: true, state: "configured" }),
+      client("codex", "Codex CLI", { can_connect: true, state: "not-configured" }),
+      client("pi", "Pi", { can_connect: true, state: "configured", connected_by_pluxy: true }),
+      client("omp", "Oh My Pi", { can_connect: true, state: "needs-update", connected_by_pluxy: true }),
+      client("opencode", "OpenCode", { state: "not-configured" }),
+      DESKTOP,
     ],
   });
   const m = await w.mount(<ToolsPage />);
+
   const claude = rowOf(m.root, "Claude Code");
-  expect(all(claude, "button").map((b) => b.textContent)).toEqual(["Connect", "Set up by hand"]);
-  expect(claude.textContent).toContain(
-    "Connect makes a key for Claude Code and writes it into ~/.claude/settings.json on this computer. pluxy keeps a copy of the file as it was, and Disconnect puts it back.",
-  );
-  expect(all(rowOf(m.root, "Codex"), "button").map((b) => b.textContent)).toEqual(["Disconnect"]);
-  const byHand = rowOf(m.root, "OpenCode");
-  expect(all(byHand, "button").map((b) => b.textContent)).toEqual(["Set up"]);
-  expect(byHand.textContent).not.toContain("Connect makes a key");
+  expect(all(claude, "button").map((b) => b.textContent)).toEqual(["Connect"]);
+  expect(attribute(buttonIn(claude, "Connect"), "data-variant")).toBe("primary");
+  expect(claude.textContent).not.toContain("Connect makes a key");
+
+  const codex = rowOf(m.root, "Codex");
+  expect(all(codex, "button").map((b) => b.textContent)).toEqual(["Connect"]);
+  expect(attribute(buttonIn(codex, "Connect"), "data-variant")).toBe("quiet");
+
+  const pi = rowOf(m.root, "Pi");
+  expect(all(pi, "button").map((b) => b.textContent)).toEqual(["Disconnect"]);
+  expect(attribute(buttonIn(pi, "Disconnect"), "data-variant")).toBe("quiet");
+
+  const omp = rowOf(m.root, "Oh My Pi");
+  expect(all(omp, "button").map((b) => b.textContent)).toEqual(["Connect again"]);
+
+  const opencode = rowOf(m.root, "OpenCode");
+  expect(all(opencode, "button")).toHaveLength(0);
+  const setupLink = all(opencode, "a").find((a) => a.textContent === "Set up");
+  expect(setupLink && attribute(setupLink, "href")).toBe("#/tools/opencode");
+
+  const desktop = rowOf(m.root, "Claude Desktop");
+  expect(all(desktop, "button")).toHaveLength(0);
+  expect(desktop.textContent).toContain("In the desktop app");
+
   const app = await w.mount(<ToolsPage options={{ toolAction: () => <a href="#/claude-code">Open</a> }} />);
   expect(hasButton(rowOf(app.root, "Claude Code"), "Connect")).toBe(false);
 });
 
-test("Connect sends the row's name for the key, reads the tools and keys again, and says what to do next", async () => {
+test("Connect sends the row's name for the key, reads the tools and keys again, and links to Test it", async () => {
   let connected = false;
   const w = world({
     clients: [CAN],
@@ -559,41 +637,12 @@ test("Connect sends the row's name for the key, reads the tools and keys again, 
   expect(sent.some((c) => c.method === "GET" && c.path === "/client-keys")).toBe(true);
   const row = rowOf(m.root, "Claude Code");
   expect(row.textContent).toContain("Connected. Start Claude Code again so it reads the new settings.");
+  const testLink = all(row, "a").find((a) => a.textContent === "Test it");
+  expect(testLink && attribute(testLink, "href")).toBe("#/tools/claude-code");
   expect(all(row, "button").map((b) => b.textContent)).toEqual(["Disconnect"]);
 });
 
-test("picking a model in Set up by hand sends that model when Connect is pressed", async () => {
-  const w = world({
-    clients: [CAN],
-    models: ["fake-gpt-1", "fake-gpt-mini"],
-    connect: () => ({
-      status: 200,
-      body: {
-        client: { ...CAN, state: "configured", connected_by_pluxy: true },
-        files: [{ path: "~/.claude/settings.json", change: "changed" }],
-        model: "fake-gpt-mini",
-      },
-    }),
-  });
-  const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up by hand"));
-  const pick = all(rowOf(m.root, "Claude Code"), "select")[0];
-  if (!pick) throw new Error("no model picker in Set up by hand");
-  pick.value = "fake-gpt-mini";
-  await act(async () => {
-    pick.dispatchEvent(new Event("change"));
-  });
-  await settle();
-  const before = w.calls.length;
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Connect"));
-  expect(w.calls[before]).toEqual({
-    method: "POST",
-    path: "/setup/clients/claude-code/connect",
-    body: { label: "Claude Code", model: "fake-gpt-mini" },
-  });
-});
-
-test("a refused Connect says why under the row, and Disconnect says what it did to the file", async () => {
+test("a refused Connect says why under the row, and Disconnect says what it did to the file without Test it", async () => {
   const byPluxy = { ...CAN, state: "configured" as const, connected_by_pluxy: true };
   const refused = world({
     clients: [CAN],
@@ -604,7 +653,7 @@ test("a refused Connect says why under the row, and Disconnect says what it did 
   expect(rowOf(m.root, "Claude Code").textContent).toContain(
     "Could not connect Claude Code. ~/.claude is a link.",
   );
-  expect(hasButton(rowOf(m.root, "Claude Code"), "Set up by hand")).toBe(true);
+  expect(all(rowOf(m.root, "Claude Code"), "a").some((a) => a.textContent === "Test it")).toBe(false);
 
   for (const [change, says] of [
     ["restored", "Disconnected. ~/.claude/settings.json is back as it was."],
@@ -631,35 +680,38 @@ test("a refused Connect says why under the row, and Disconnect says what it did 
       w.calls.some((c) => c.method === "POST" && c.path === "/setup/clients/claude-code/disconnect"),
     ).toBe(true);
     expect(rowOf(d.root, "Claude Code").textContent).toContain(says);
+    expect(all(rowOf(d.root, "Claude Code"), "a").some((a) => a.textContent === "Test it")).toBe(false);
   }
 });
 
-test("a tool that needs an update and can be connected has the view's one filled button on Connect", async () => {
+test("a tool that needs an update and can be connected shows one Connect again button", async () => {
   const filled = (root: FakeNode) =>
     all(root, "button")
       .filter((b) => attribute(b, "data-variant") === "primary")
       .map((b) => b.textContent);
   const stale = { ...CAN, state: "needs-update" as const };
   const m = await world({ clients: [stale] }).mount(<ToolsPage />);
-  expect(filled(m.root)).toEqual(["Connect"]);
-  expect(all(rowOf(m.root, "Claude Code"), "button").map((b) => b.textContent)).toEqual([
-    "Connect",
-    "Set up by hand",
-  ]);
-  expect(attribute(buttonIn(rowOf(m.root, "Claude Code"), "Set up by hand"), "data-variant")).toBe("ghost");
+  expect(filled(m.root)).toEqual(["Connect again"]);
+  expect(all(rowOf(m.root, "Claude Code"), "button").map((b) => b.textContent)).toEqual(["Connect again"]);
   const again = await world({ clients: [{ ...stale, connected_by_pluxy: true }] }).mount(<ToolsPage />);
   expect(filled(again.root)).toEqual(["Connect again"]);
-  expect(attribute(buttonIn(rowOf(again.root, "Claude Code"), "Disconnect"), "data-variant")).toBe("quiet");
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up by hand"));
-  expect(filled(m.root)).toEqual(["Connect"]);
+  expect(all(rowOf(again.root, "Claude Code"), "button").map((b) => b.textContent)).toEqual([
+    "Connect again",
+  ]);
 });
 
-test("Set up opens the steps under one row at a time", async () => {
+function StepsHost(props: { client: SetupClient; model?: string; onModel?: (m: string) => void }) {
+  const made = useMadeKeys();
+  return (
+    <Steps client={props.client} made={made} model={props.model} onModel={props.onModel ?? (() => {})} />
+  );
+}
+
+test("Steps renders the three setup steps with file text and model placeholder", async () => {
   const w = world();
-  const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
+  const m = await w.mount(<StepsHost client={CLAUDE} />);
   expect(withPart(m.root, "tool-steps")).toHaveLength(1);
-  expect(rowOf(m.root, "Claude Code").textContent).toContain("Put this in ~/.claude-code/settings.json:");
+  expect(m.text()).toContain("Put this in ~/.claude-code/settings.json:");
   expect(m.text()).toContain("Make a key for Claude Code.");
   expect(m.text()).toContain("Start Claude Code again so it reads the new settings.");
   expect(m.text()).toContain(
@@ -669,136 +721,74 @@ test("Set up opens the steps under one row at a time", async () => {
   expect(m.text()).toContain("Replace <model-id> with a model your accounts serve:");
   const models = all(m.root, "a").find((a) => a.textContent === "Models your tools can ask for");
   expect(models && attribute(models, "href")).toBe("#/system");
-  await press(buttonIn(rowOf(m.root, "Codex"), "Set up"));
-  expect(withPart(m.root, "tool-steps")).toHaveLength(1);
-  expect(withPart(rowOf(m.root, "Claude Code"), "tool-steps")).toHaveLength(0);
-  expect(rowOf(m.root, "Codex").textContent).toContain("Codex reads this at start.");
-  await press(buttonIn(rowOf(m.root, "Codex"), "Hide"));
-  expect(withPart(m.root, "tool-steps")).toHaveLength(0);
 });
 
-test("the steps offer the models pluxy serves with the best match chosen, and picking one asks for the text with it", async () => {
+test("Steps offers the models pluxy serves with the best match chosen, and picking one asks for the text with it", async () => {
   const w = world({ models: ["fake-gpt-1", "fake-gpt-mini"] });
-  const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  const row = rowOf(m.root, "Claude Code");
-  const pick = all(row, "select")[0];
+  let picked = "";
+  const m = await w.mount(
+    <StepsHost
+      client={CLAUDE}
+      onModel={(model) => {
+        picked = model;
+      }}
+    />,
+  );
+  const pick = all(m.root, "select")[0];
   if (!pick) throw new Error("no model picker in the steps");
   expect(all(pick, "option").map((o) => o.textContent)).toEqual(["fake-gpt-1", "fake-gpt-mini"]);
   expect(pick.value).toBe("fake-gpt-1");
-  expect(row.textContent).toContain("Model Claude Code starts with");
-  expect(preText(row)).toContain('"model": "fake-gpt-1"');
+  expect(m.text()).toContain("Model Claude Code starts with");
+  expect(preText(m.root)).toContain('"model": "fake-gpt-1"');
   expect(m.text()).not.toContain("Replace <model-id>");
-  const pastes = () =>
-    w.calls.filter((c) => c.path.startsWith("/setup/clients/claude-code/paste")).map((c) => c.path);
-  expect(pastes()).toEqual(["/setup/clients/claude-code/paste"]);
   pick.value = "fake-gpt-mini";
   await act(async () => {
     pick.dispatchEvent(new Event("change"));
   });
   await settle();
-  expect(pastes()).toEqual([
-    "/setup/clients/claude-code/paste",
-    "/setup/clients/claude-code/paste?model=fake-gpt-mini",
-  ]);
-  expect(preText(rowOf(m.root, "Claude Code"))).toContain('"model": "fake-gpt-mini"');
-  expect(all(rowOf(m.root, "Claude Code"), "select")[0]?.value).toBe("fake-gpt-mini");
+  expect(picked).toBe("fake-gpt-mini");
 });
 
-test("with no model served the steps say so and the text keeps the placeholder", async () => {
+test("Steps with no model served says so and keeps the placeholder", async () => {
   const w = world({ models: [] });
-  const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  const row = rowOf(m.root, "Claude Code");
-  expect(all(row, "select")).toHaveLength(0);
-  expect(row.textContent).toContain(
+  const m = await w.mount(<StepsHost client={CLAUDE} />);
+  expect(all(m.root, "select")).toHaveLength(0);
+  expect(m.text()).toContain(
     "pluxy serves no models yet, so the text below has <model-id> where a model goes.",
   );
-  expect(preText(row)).toContain('"model": "<model-id>"');
+  expect(preText(m.root)).toContain('"model": "<model-id>"');
 });
 
-test("Make key sends the tool's name, puts the key in that row's text only, and names it in Keys", async () => {
+test("Steps Make key sends the tool's name and puts the key in the text", async () => {
   const w = world();
-  const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Make key"));
+  const m = await w.mount(<StepsHost client={CLAUDE} />);
+  await press(buttonIn(m.root, "Make key"));
   expect(posts(w.calls).map((c) => c.body)).toEqual([{ label: "Claude Code" }]);
-  const steps = rowOf(m.root, "Claude Code");
-  expect(preText(steps)).toContain("sk-secret-1");
-  expect(preText(steps)).not.toContain("<client-key>");
-  expect(steps.textContent).toContain("Done. The key is in the text below.");
-  expect(hasButton(steps, "Make key")).toBe(false);
-  expect(
-    keyRows(m.root)
-      .map((r) => r.textContent)
-      .some((t) => t.includes("Claude Code")),
-  ).toBe(true);
-  expect(m.text()).toContain("Copy this key into your tool's settings.");
-  expect(withPart(m.root, "key-value").map((n) => n.textContent)).toEqual(["sk-secret-1"]);
-  await press(buttonIn(rowOf(m.root, "Codex"), "Set up"));
-  expect(preText(rowOf(m.root, "Codex"))).toContain("<client-key>");
-  expect(preText(rowOf(m.root, "Codex"))).not.toContain("sk-secret-1");
-  await press(buttonIn(rowOf(m.root, "Codex"), "Make key"));
-  expect(posts(w.calls).map((c) => c.body)).toEqual([{ label: "Claude Code" }, { label: "Codex" }]);
-  expect(preText(rowOf(m.root, "Codex"))).toContain("sk-secret-2");
-  expect(preText(rowOf(m.root, "Codex"))).not.toContain("sk-secret-1");
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  expect(preText(rowOf(m.root, "Claude Code"))).toContain("sk-secret-1");
-  expect(preText(rowOf(m.root, "Claude Code"))).not.toContain("sk-secret-2");
+  expect(preText(m.root)).toContain("sk-secret-1");
+  expect(preText(m.root)).not.toContain("<client-key>");
+  expect(m.text()).toContain("Done. The key is in the text below.");
+  expect(hasButton(m.root, "Make key")).toBe(false);
 });
 
-test("a key that could not be made says why, and step 1 stays", async () => {
+test("Steps Make key failure says why, and step 1 stays", async () => {
   const w = world({
     make: () => ({ status: 500, error: { code: "internal", message: "the settings file is read-only" } }),
   });
-  const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Make key"));
+  const m = await w.mount(<StepsHost client={CLAUDE} />);
+  await press(buttonIn(m.root, "Make key"));
   expect(m.text()).toContain("Could not make the key. the settings file is read-only");
-  expect(hasButton(rowOf(m.root, "Claude Code"), "Make key")).toBe(true);
-  expect(preText(m.root)).toContain("<client-key>");
-});
-
-test("closing the key's notice takes it out of the text and offers a new key, saying the old one stays", async () => {
-  const w = world();
-  const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Make key"));
-  expect(preText(m.root)).toContain("sk-secret-1");
-  await press(buttonIn(withPart(m.root, "key-notice")[0] as FakeNode, "Close"));
-  expect(withPart(m.root, "key-value")).toHaveLength(0);
-  expect(preText(m.root)).not.toContain("sk-secret-1");
-  expect(preText(m.root)).toContain("<client-key>");
-  expect(m.text()).not.toContain("sk-secret-1");
-  expect(hasButton(rowOf(m.root, "Claude Code"), "Make another key")).toBe(true);
-  expect(rowOf(m.root, "Claude Code").textContent).toContain("pluxy already has a key named Claude Code");
-});
-
-test("deleting the key a row's text holds takes it out of the text", async () => {
-  const w = world({ keys: [{ id: "key-a", masked: "sk-***48" }] });
-  const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Make key"));
-  expect(preText(m.root)).toContain("sk-secret-1");
-  const made = keyRows(m.root).find((r) => r.textContent.includes("Claude Code")) as FakeNode;
-  await openKeyMenu(made);
-  await press(buttonIn(made, "Delete"));
-  await press(buttonIn(made, "Yes, delete"));
-  expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/client-keys/key-1")).toBe(true);
-  expect(m.text()).not.toContain("sk-secret-1");
+  expect(hasButton(m.root, "Make key")).toBe(true);
   expect(preText(m.root)).toContain("<client-key>");
 });
 
 test("the key's value is never given to the host's prefs", async () => {
   const w = world();
   const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Make key"));
   await press(buttonIn(buttonScope(m.root), "New key"));
   const name = all(m.root, "input")[0] as FakeNode;
   await type(name, "Laptop");
   await submit(all(m.root, "form")[0] as FakeNode);
-  expect(m.text()).toContain("sk-secret-2");
+  expect(m.text()).toContain("sk-secret-1");
   expect(JSON.stringify(w.prefs)).not.toContain("sk-secret");
   expect(w.prefs).toEqual([]);
 });
@@ -809,10 +799,9 @@ const buttonScope = (root: FakeNode) => {
   return section;
 };
 
-test("New key asks for a name, sends it, and fills no row's text", async () => {
+test("New key asks for a name, sends it, and shows the key", async () => {
   const w = world();
   const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
   await press(buttonIn(buttonScope(m.root), "New key"));
   const input = all(m.root, "input")[0] as FakeNode;
   expect(attribute(input, "placeholder")).toBe("e.g. Script on my laptop");
@@ -825,10 +814,7 @@ test("New key asks for a name, sends it, and fills no row's text", async () => {
       .map((r) => r.textContent)
       .some((t) => t.includes("Script on my laptop")),
   ).toBe(true);
-  expect(preText(m.root)).toContain("<client-key>");
-  expect(preText(m.root)).not.toContain("sk-secret-1");
   expect(all(m.root, "form")).toHaveLength(0);
-  expect(hasButton(rowOf(m.root, "Claude Code"), "Make key")).toBe(true);
 });
 
 test("a New key that fails keeps the name in the form and says why", async () => {
@@ -1056,33 +1042,11 @@ test("while the keys are read, and when they cannot be, the section says so and 
   expect(m.text()).toContain("No keys.");
 });
 
-test("the address uses ConnectionCard with Copy, reachability and the link to System", async () => {
+test("the address card is not on the Tools page", async () => {
   const w = world();
   const m = await w.mount(<ToolsPage />);
-  const section = descend(m.root).find((n) => attribute(n, "aria-label") === "Address for tools") as FakeNode;
-  expect(withPart(section, "connection-card")).toHaveLength(1);
-  expect(section.textContent).toContain("Point a tool at pluxy");
-  expect(section.textContent).toContain("http://127.0.0.1:8317/v1");
-  expect(section.textContent).toContain("Only programs on this computer can reach it.");
-  expect(section.textContent).toContain(
-    "Another program can use pluxy too: System lists the exact address each kind needs.",
-  );
-  expect(hasButton(section, "Copy")).toBe(true);
-  const system = all(section, "a").find((a) => a.textContent === "Addresses for other programs");
-  expect(system && attribute(system, "href")).toBe("#/system");
-});
-
-test("with no address known yet, the card says so without pointing back to Tools, and keeps the System link", async () => {
-  const w = world({
-    setup: () => ({ status: 404, error: { code: "not_found", message: "no such call" } }),
-  });
-  w.host.address = undefined;
-  const m = await w.mount(<ToolsPage />);
-  const section = descend(m.root).find((n) => attribute(n, "aria-label") === "Address for tools") as FakeNode;
-  expect(section.textContent).toContain("pluxy's address is not known yet.");
-  expect(section.textContent).not.toContain("Tools shows");
-  const system = all(section, "a").find((a) => a.textContent === "Addresses for other programs");
-  expect(system && attribute(system, "href")).toBe("#/system");
+  expect(withPart(m.root, "connection-card")).toHaveLength(0);
+  expect(m.text()).not.toContain("Point a tool at pluxy");
 });
 
 test("every tool row renders a mark beside its name, and the key row menu toggles cleanly", async () => {
@@ -1158,8 +1122,8 @@ test("opening the key menu focuses the first item, Arrow keys move in it, and Ca
 test("a 401 anywhere signs the person out", async () => {
   const w = world({ make: () => ({ status: 401, error: { code: "unauthorized", message: "no" } }) });
   const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Make key"));
+  await press(buttonIn(buttonScope(m.root), "New key"));
+  await submit(all(m.root, "form")[0] as FakeNode);
   expect(w.signedOut.times).toBeGreaterThan(0);
   expect(m.text()).not.toContain("Could not make the key.");
 });
@@ -1175,17 +1139,13 @@ test("no word on the page is one of the words it must not use", async () => {
   const m = await w.mount(
     <ToolsPage options={{ localPages: [{ name: "Claude Code", page: "claude-code" }] }} />,
   );
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Make key"));
   await openKeyMenu(keyRows(m.root)[0] as FakeNode);
   await press(buttonIn(keyRows(m.root)[0] as FakeNode, "Delete"));
   await press(buttonIn(buttonScope(m.root), "New key"));
   const leaves = (node: FakeNode): string[] =>
     node.nodeType === 3 ? [node.textContent] : node.childNodes.flatMap(leaves);
   const text = leaves(m.root).join(" ");
-  const own = text
-    .replaceAll(/~\/[\w./-]+/g, "")
-    .replaceAll(leaves(descend(m.root).find((n) => n.localName === "pre") as FakeNode).join(" "), "");
+  const own = text.replaceAll(/~\/[\w./-]+/g, "");
   for (const banned of [
     /\bconfig\b/i,
     /\bcore\b/i,
@@ -1201,40 +1161,34 @@ test("no word on the page is one of the words it must not use", async () => {
   }
 });
 
-test("a tool that already has a key named for it can use that key or make another", async () => {
+test("Steps with an existing key for the tool can use that key or make another", async () => {
   const w = world({ keys: [{ id: "key-old", masked: "sk-***48", label: "Claude Code" }] });
-  const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  const row = rowOf(m.root, "Claude Code");
-  expect(row.textContent).toContain(
+  const m = await w.mount(<StepsHost client={CLAUDE} />);
+  expect(m.text()).toContain(
     "pluxy already has a key named Claude Code. Use it in the text below, or make a new one.",
   );
-  expect(hasButton(row, "Make key")).toBe(false);
-  await press(buttonIn(row, "Use Claude Code"));
+  expect(hasButton(m.root, "Make key")).toBe(false);
+  await press(buttonIn(m.root, "Use Claude Code"));
   expect(posts(w.calls)).toHaveLength(0);
   expect(w.calls.some((c) => c.method === "POST" && c.path === "/client-keys/key-old/reveal")).toBe(true);
-  expect(preText(rowOf(m.root, "Claude Code"))).toContain("sk-shown-key-old");
+  expect(preText(m.root)).toContain("sk-shown-key-old");
 });
 
-test("Make another key makes a new key when one named for the tool exists", async () => {
+test("Steps Make another key makes a new key when one named for the tool exists", async () => {
   const w = world({ keys: [{ id: "key-old", masked: "sk-***48", label: "Claude Code" }] });
-  const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  const row = rowOf(m.root, "Claude Code");
+  const m = await w.mount(<StepsHost client={CLAUDE} />);
   expect(posts(w.calls)).toHaveLength(0);
-  await press(buttonIn(row, "Make another key"));
+  await press(buttonIn(m.root, "Make another key"));
   expect(posts(w.calls).map((c) => c.body)).toEqual([{ label: "Claude Code" }]);
-  expect(preText(rowOf(m.root, "Claude Code"))).toContain("sk-secret-1");
+  expect(preText(m.root)).toContain("sk-secret-1");
 });
 
-test("a tool with no key of its name still says Make key, with no warning", async () => {
+test("Steps with no key of the tool's name still says Make key, with no warning", async () => {
   const w = world({ keys: [{ id: "key-a", masked: "sk-***48", label: "Codex" }] });
-  const m = await w.mount(<ToolsPage />);
-  await press(buttonIn(rowOf(m.root, "Claude Code"), "Set up"));
-  const row = rowOf(m.root, "Claude Code");
-  expect(hasButton(row, "Make key")).toBe(true);
-  expect(row.textContent).not.toContain("already has a key");
-  expect(hasButton(row, "Make another key")).toBe(false);
+  const m = await w.mount(<StepsHost client={CLAUDE} />);
+  expect(hasButton(m.root, "Make key")).toBe(true);
+  expect(m.text()).not.toContain("already has a key");
+  expect(hasButton(m.root, "Make another key")).toBe(false);
 });
 
 test("Show key, in a key's menu, shows the key with Copy", async () => {

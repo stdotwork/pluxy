@@ -89,6 +89,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
                 client={{ ...client, name: toolName(client) }}
                 unchecked={isUnchecked(client)}
                 action={action(client)}
+                link={false}
               >
                 {note && <NoteLine note={note} />}
               </ToolRowItem>

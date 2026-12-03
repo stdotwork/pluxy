@@ -632,23 +632,26 @@ test("ToolRow says each of the six states, and Not checked only for a row the ho
   expect(of(tool({ installed: false }))).toMatchObject({ word: "Not installed", tone: "muted" });
   expect(of(tool({ state: "configured" }))).toMatchObject({ word: "Connected", tone: "ok" });
   expect(of(tool({ state: "not-configured" }))).toMatchObject({
-    word: "Installed · not connected",
+    word: "Not connected",
     tone: "muted",
   });
-  expect(of(tool({ state: "needs-update" }))).toMatchObject({ word: "Settings need update", tone: "warn" });
+  expect(of(tool({ state: "needs-update" }))).toMatchObject({
+    word: "Points at another address",
+    tone: "warn",
+  });
   expect(of(tool({ state: "refused" }), false, "The file is not JSON.")).toMatchObject({
-    word: "Cannot change settings",
+    word: "pluxy can't change its settings",
     tone: "danger",
     title: "The file is not JSON.",
   });
   expect(of(tool({ name: "Claude Desktop", state: "not-configured" }), true)).toMatchObject({
-    word: "Not checked",
+    word: "pluxy can't see how it's set up",
     tone: "muted",
     title: "pluxy cannot see how Claude Desktop is set up.",
   });
   for (const state of ["configured", "not-configured", "needs-update", "refused"] as const) {
     for (const installed of [true, false])
-      expect(of(tool({ state, installed })).word).not.toBe("Not checked");
+      expect(of(tool({ state, installed })).word).not.toBe("pluxy can't see how it's set up");
   }
 });
 
