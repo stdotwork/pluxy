@@ -909,11 +909,8 @@ fn launch_of(
     })
 }
 
-fn secret_text(target: &str, filled: &[Filled]) -> String {
-    if filled.is_empty() {
-        return String::new();
-    }
-    let each: Vec<String> = filled
+fn secret_lines(target: &str, filled: &[Filled]) -> Vec<String> {
+    filled
         .iter()
         .map(|f| {
             format!(
@@ -928,8 +925,7 @@ fn secret_text(target: &str, filled: &[Filled]) -> String {
                 }
             )
         })
-        .collect();
-    format!(" Secrets: {}.", each.join("; "))
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1013,21 +1009,28 @@ fn authorize(
     } else {
         None
     };
-    let lifetime_text = spawning
-        .as_ref()
-        .map(|(l, ..): &Spawning| format!(" {}", l.review()))
-        .unwrap_or_default();
+    let request = format!(
+        "{} {}: {} ({})",
+        grant.target.id(),
+        grant.op.id,
+        grant.op.description,
+        crate::device::effect_label(effect)
+    );
+    let secret_words = secret_lines(grant.target.id(), filled);
+    let lifetime = spawning.as_ref().map(|(l, ..): &Spawning| {
+        let review = l.review();
+        review
+            .strip_prefix("Lifetime: ")
+            .unwrap_or(review)
+            .to_string()
+    });
     let action = native_action(
         origin,
-        format!(
-            "{} {}: {} ({}). Input: {}{}{}",
-            grant.target.id(),
-            grant.op.id,
-            grant.op.description,
-            crate::device::effect_label(effect),
-            input,
-            secret_text(grant.target.id(), filled),
-            lifetime_text
+        confirmation::operation_what(
+            &request,
+            &input.to_string(),
+            &secret_words,
+            lifetime.as_deref(),
         ),
         executor,
         launch,
@@ -1037,7 +1040,11 @@ fn authorize(
         .launch
         .as_ref()
         .map(|l| (l.executable.as_path(), l.program.as_deref()));
-    let headline = grant.headline(&secrets, &action.chain, program);
+    let mut headline = grant.headline(&secrets, &action.chain, program);
+    headline.request = Some(request);
+    headline.input = confirmation::input_lines(input);
+    headline.secrets = secret_words;
+    headline.lifetime = lifetime;
     let refuse = |e: String| fail("permission", e);
     let st = app.state::<App>();
     let page = preparation != rules::Preparation::Main;
@@ -1060,12 +1067,12 @@ fn authorize(
             .prepare_page(action)
             .map_err(refuse)?;
         let mut p = p;
-        p.set_headline(headline);
+        p.set_words(headline);
         confirmation::page_start(app, p).map_err(refuse)?
     } else if preparation == rules::Preparation::Import {
         let mut c = st.confirmations.lock().unwrap();
         let mut p = c.prepare_import(action).map_err(refuse)?;
-        p.set_headline(headline);
+        p.set_words(headline);
         let id = c.queue(p).map_err(refuse)?;
         drop(c);
         confirmation::request(app, id.clone()).map_err(refuse)?;
@@ -1096,7 +1103,7 @@ fn authorize(
             None => p,
         };
         let mut p = p;
-        p.set_headline(headline);
+        p.set_words(headline);
         let id = c.queue(p).map_err(refuse)?;
         drop(c);
         confirmation::request(app, id.clone()).map_err(refuse)?;

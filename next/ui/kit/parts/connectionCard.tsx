@@ -50,10 +50,18 @@ const SPEAKS: { value: Speaks; mark: string }[] = [
   { value: "gemini", mark: "pluxy/gemini" },
 ];
 
-export function ConnectionCard(props: { address?: string; keys?: ClientKey[]; clients?: SetupClient[] }) {
+export function ConnectionCard(props: {
+  address?: string;
+  keys?: ClientKey[];
+  clients?: SetupClient[];
+  speaks?: Speaks;
+  onSpeaks?: (speaks: Speaks) => void;
+}) {
   const p = usePrivacy();
   const id = useId();
-  const [speaks, setSpeaks] = useState<Speaks>("openai");
+  const [ownSpeaks, setOwnSpeaks] = useState<Speaks>("openai");
+  const speaks = props.speaks ?? ownSpeaks;
+  const setSpeaks = props.onSpeaks ?? setOwnSpeaks;
   const url = props.address ? baseUrlFor(props.address, speaks) : undefined;
   const copy = useCopy(url ?? "");
   const key = props.keys?.[0];

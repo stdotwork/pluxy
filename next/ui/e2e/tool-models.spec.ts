@@ -43,10 +43,16 @@ test("the steps under a tool name a model pluxy serves, and picking another chan
   const claude = page.locator('[data-part="tool-row"]').filter({ hasText: "Claude Code" });
   await expect(claude).toBeAttached();
   if (await claude.isHidden()) {
-    await page.getByText(/^Other tools \(/).click();
+    await page.getByText(/^Not found \(/).click();
   }
-  await claude.getByRole("button", { name: /^Set up( by hand)?$/ }).click();
-  const steps = claude.locator('[data-part="tool-steps"]');
+  await claude.getByRole("link", { name: "Claude Code", exact: true }).click();
+  const toolPage = page.locator('[data-part="tool-page"]');
+  await expect(toolPage).toBeVisible();
+  const byHand = toolPage.locator('[data-part="tool-by-hand"] summary');
+  if ((await byHand.count()) > 0) {
+    await byHand.click();
+  }
+  const steps = toolPage.locator('[data-part="tool-steps"]');
   const picker = steps.getByLabel("Model Claude Code starts with");
   const chosen = await picker.inputValue();
   expect(names).toContain(chosen);
@@ -58,16 +64,16 @@ test("the steps under a tool name a model pluxy serves, and picking another chan
   await picker.selectOption(other);
   await expect(steps.locator("pre")).toContainText(`"model": "${other}"`);
   await expect(steps.locator("pre")).not.toContainText(`"model": "${chosen}"`);
-  const connect = claude.getByRole("button", { name: "Connect", exact: true });
+  const connect = toolPage.getByRole("button", { name: "Connect", exact: true });
   if ((await connect.count()) > 0) {
     await connect.click();
-    await expect(claude).toContainText("Connected. Start Claude Code again so it reads the new settings.");
+    await expect(toolPage).toContainText("Connected. Start Claude Code again so it reads the new settings.");
     const written = readFileSync(join(dirname(core.config), "home", ".claude", "settings.json"), "utf8");
     expect(written).toContain(`"model": "${other}"`);
     expect(written).toContain(`"ANTHROPIC_DEFAULT_HAIKU_MODEL": "${other}"`);
     expect(written).not.toContain("<model-id>");
-    await claude.getByRole("button", { name: "Disconnect", exact: true }).click();
-    await expect(claude).toContainText("Disconnected.");
+    await toolPage.getByRole("button", { name: "Disconnect", exact: true }).click();
+    await expect(toolPage).toContainText("Disconnected.");
   }
 });
 

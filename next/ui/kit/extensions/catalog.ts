@@ -40,9 +40,9 @@ const t = strings("extensions.catalog", {
   "about.bundled": "Made by pluxy and shipped with this copy of pluxy, so it is as trusted as pluxy itself.",
   "about.verified": "The key {signer}, which this pluxy trusts, vouches for it.",
   "about.verifiedOfficial": "pluxy's own key vouches for it.",
-  "about.unverified": "No one pluxy trusts has checked this extension.",
+  "about.unverified": "No one pluxy trusts has checked this {noun}.",
   "about.unverifiedSignedBy":
-    "Its list is signed by {signer}, a key pluxy trusts, but {signer} does not vouch for this extension.",
+    "Its list is signed by {signer}, a key pluxy trusts, but {signer} does not vouch for this {noun}.",
   "about.unverifiedKey": "Its list is signed by a key pluxy does not trust ({key}).",
   "about.revoked": "Its publisher withdrew it: {reason}",
   "can.program": "Runs as its own program on this computer, with your permissions.",
@@ -320,7 +320,9 @@ export function trustLabel(trust: Trust): string {
   }
 }
 
-export function trustAbout(trust: Trust): string {
+export type TrustNoun = "extension" | "add-on";
+
+export function trustAbout(trust: Trust, noun: TrustNoun = "extension"): string {
   switch (trust.tier) {
     case "bundled":
       return t("about.bundled");
@@ -330,9 +332,10 @@ export function trustAbout(trust: Trust): string {
         : t("about.verifiedOfficial");
     case "unverified":
       if (trust.signedBy)
-        return `${t("about.unverified")} ${t("about.unverifiedSignedBy", { signer: trust.signedBy })}`;
-      if (trust.keyId) return `${t("about.unverified")} ${t("about.unverifiedKey", { key: trust.keyId })}`;
-      return t("about.unverified");
+        return `${t("about.unverified", { noun })} ${t("about.unverifiedSignedBy", { signer: trust.signedBy, noun })}`;
+      if (trust.keyId)
+        return `${t("about.unverified", { noun })} ${t("about.unverifiedKey", { key: trust.keyId })}`;
+      return t("about.unverified", { noun });
     case "revoked":
       return t("about.revoked", { reason: trust.reason });
     default: {

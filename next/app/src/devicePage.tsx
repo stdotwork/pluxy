@@ -295,7 +295,7 @@ function AddonDetail(props: { p: DevicePackage; onClose: () => void; onChanged: 
         {tool && p.trust !== "bundled" && !isOn(p) && <p class="muted">{t("toolConfirmAbout")}</p>}
         <p class="addon-line">
           <TrustBadge trust={kitTrust(p.trust, p.active.signer)} />
-          <span class="muted">{trustAbout(kitTrust(p.trust, p.active.signer))}</span>
+          <span class="muted">{trustAbout(kitTrust(p.trust, p.active.signer), "add-on")}</span>
         </p>
         <p class="muted">{sourceText(p)}</p>
         {usesTools && (

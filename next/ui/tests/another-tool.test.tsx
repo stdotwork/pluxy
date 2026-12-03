@@ -1,0 +1,346 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { act } from "preact/test-utils";
+import { api, type ClientKey, type ServedModel, type Setup } from "../kit/api";
+import type { Feature, Host, Method, Reply } from "../kit/host";
+import { buildNav, routeOf } from "../kit/nav";
+import { AnotherToolPage } from "../kit/pages/anotherTool";
+import { corePages } from "../kit/pages/core";
+import { PrivacyContext, prefsPrivacy, privacyMasks } from "../kit/privacy";
+import { type Kit, KitContext } from "../kit/ui";
+import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+
+const unmounts: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const unmount of unmounts.splice(0)) await unmount();
+  restoreDom();
+});
+beforeEach(() => {
+  unmounts.length = 0;
+});
+
+interface Call {
+  method: Method;
+  path: string;
+  body?: unknown;
+}
+
+const model = (id: string): ServedModel => ({
+  id,
+  upstream: id,
+  extension: "pluxy/openai",
+  accounts: ["acc-1"],
+});
+
+function world(
+  init: {
+    address?: string;
+    listen?: string;
+    reachableFromNetwork?: boolean;
+    keys?: ClientKey[];
+    revealed?: Record<string, string>;
+    added?: { id: string; value: string; label?: string };
+    models?: ServedModel[];
+    privacy?: boolean;
+  } = {},
+) {
+  const calls: Call[] = [];
+  let keys: ClientKey[] = init.keys ? [...init.keys] : [];
+  const revealed: Record<string, string> = { ...(init.revealed ?? {}) };
+  const setup: Setup = {
+    first_run: false,
+    scanning: false,
+    scanned_at: "2026-11-20T10:00:00Z",
+    found: {
+      clients: [],
+      sign_ins: [],
+      imports: [],
+      core: {
+        listen: init.listen ?? "127.0.0.1:8317",
+        reachable_from_network: init.reachableFromNetwork ?? false,
+      },
+    },
+    picks: [],
+    pools: [],
+    skipped: [],
+  };
+  const answer = (call: Call): Reply<unknown> => {
+    calls.push(call);
+    const { method, path, body } = call;
+    if (method === "GET" && path === "/setup") return { status: 200, body: setup };
+    if (method === "GET" && path === "/client-keys") return { status: 200, body: { keys } };
+    if (method === "POST" && path === "/client-keys") {
+      const label = (body as { label?: string } | undefined)?.label;
+      const made = init.added ?? { id: "key-new", value: "sk-pluxy-fresh-9999", label };
+      const key: ClientKey = {
+        id: made.id,
+        masked: `${made.value.slice(0, 3)}***${made.value.slice(-2)}`,
+        label: made.label ?? label,
+      };
+      keys = [...keys, key];
+      revealed[made.id] = made.value;
+      return { status: 201, body: { key, value: made.value } };
+    }
+    if (method === "POST" && path.startsWith("/client-keys/") && path.endsWith("/reveal")) {
+      const id = decodeURIComponent(path.slice("/client-keys/".length, -"/reveal".length));
+      const found = keys.find((k) => k.id === id);
+      const value = revealed[id];
+      if (!found || !value) return { status: 404, error: { code: "not_found", message: "not found" } };
+      return { status: 200, body: { key: found, value } };
+    }
+    if (method === "GET" && path === "/models") {
+      return { status: 200, body: { models: init.models ?? [model("gpt-4.1"), model("claude-sonnet-4")] } };
+    }
+    return { status: 404, error: { code: "not_found", message: "not mocked" } };
+  };
+  const host: Host = {
+    address: "address" in init ? init.address : "http://127.0.0.1:8317/",
+    signedIn: () => true,
+    signIn: async () => undefined,
+    signOut: () => {},
+    prefs: { get: () => null, set: () => {} },
+    features: new Set<Feature>(),
+    call: async <T,>(method: Method, path: string, body?: unknown) =>
+      answer({ method, path, body }) as Reply<T>,
+  };
+  const kit = {
+    host,
+    api: api(host),
+    privacy: prefsPrivacy(host),
+    unauthorized: () => {},
+    extensionsChanged: () => {},
+  } as Kit;
+  return { calls, kit, privacyOn: init.privacy ?? false };
+}
+
+async function open(w: ReturnType<typeof world>) {
+  const mounted = await mountIn(
+    <KitContext.Provider value={w.kit}>
+      <PrivacyContext.Provider value={privacyMasks(w.privacyOn)}>
+        <AnotherToolPage />
+      </PrivacyContext.Provider>
+    </KitContext.Provider>,
+  );
+  unmounts.push(mounted.unmount);
+  await settle();
+  return mounted;
+}
+
+const attribute = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
+const descend = (node: FakeNode): FakeNode[] => [node, ...node.childNodes.flatMap(descend)];
+const byPart = (root: FakeNode, part: string) =>
+  descend(root).filter((n) => attribute(n, "data-part") === part);
+
+const button = (root: FakeNode, label: string) => {
+  const buttons = all(root, "button");
+  const found = buttons.find((b) => b.textContent.trim() === label);
+  if (!found) {
+    throw new Error(`no button "${label}"; have: ${buttons.map((b) => b.textContent.trim()).join(", ")}`);
+  }
+  return found;
+};
+
+const radio = (root: FakeNode, value: string) => {
+  const found = all(root, "input").find(
+    (n) => attribute(n, "type") === "radio" && (n.value === value || attribute(n, "value") === value),
+  );
+  if (!found) throw new Error(`no radio "${value}"`);
+  return found;
+};
+
+const click = async (node: FakeNode) => {
+  await act(async () => {
+    node.dispatchEvent(new Event("click"));
+  });
+  await settle();
+};
+
+const pickRadio = async (root: FakeNode, value: string) => {
+  const input = radio(root, value);
+  await act(async () => {
+    input.dispatchEvent(new Event("change"));
+  });
+  await settle();
+};
+
+const snippet = (root: FakeNode) => all(root, "pre")[0]?.textContent ?? "";
+
+test("#/tools/other routes to another-tool under Tools, and #/tools/claude-code routes to tool", () => {
+  const nav = buildNav(corePages());
+  const other = routeOf(nav, "#/tools/other");
+  expect(other?.kind).toBe("under");
+  if (other?.kind === "under") {
+    expect(other.place.place).toBe("tools");
+    expect(other.page.id).toBe("another-tool");
+  }
+  const claude = routeOf(nav, "#/tools/claude-code");
+  expect(claude?.kind).toBe("under");
+  if (claude?.kind === "under") {
+    expect(claude.place.place).toBe("tools");
+    expect(claude.page.id).toBe("tool");
+  }
+});
+
+test("shows address per API, local vs network reach line, and link to Settings › Network", async () => {
+  const local = await open(world({ address: "http://127.0.0.1:8317/", reachableFromNetwork: false }));
+  const card = byPart(local.root, "connection-card")[0] as FakeNode;
+  expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317/v1");
+  expect(local.root.textContent).toContain("Only programs on this computer can reach it.");
+
+  await pickRadio(card, "claude");
+  expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317");
+
+  await pickRadio(card, "gemini");
+  expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317");
+
+  const systemLink = all(local.root, "a").find((a) => a.textContent.includes("Addresses for other programs"));
+  expect(systemLink && attribute(systemLink, "href")).toBe("#/settings/network");
+  const toolsLink = all(local.root, "a").find((a) => a.textContent.trim() === "Back to Tools");
+  expect(toolsLink && attribute(toolsLink, "href")).toBe("#/tools");
+
+  const net = await open(world({ address: "http://127.0.0.1:8317", reachableFromNetwork: true }));
+  expect(net.root.textContent).toContain("Other computers on your network can reach it too.");
+
+  const remote = await open(world({ address: "https://pluxy.example.com", reachableFromNetwork: true }));
+  expect(remote.root.textContent).not.toContain("Only programs on this computer can reach it.");
+  expect(remote.root.textContent).not.toContain("Other computers on your network can reach it too.");
+});
+
+test("shows placeholder before a key is chosen, and Make a key fills every example", async () => {
+  const w = world({
+    address: "http://127.0.0.1:8317/",
+    models: [model("gpt-4.1"), model("claude-sonnet-4")],
+    added: { id: "key-1", value: "sk-pluxy-secret-4242", label: "Gemini CLI on my laptop" },
+  });
+  const m = await open(w);
+
+  expect(snippet(m.root)).toBe(
+    "export OPENAI_BASE_URL=http://127.0.0.1:8317/v1\nexport OPENAI_API_KEY=<your pluxy key>",
+  );
+
+  const nameInput = all(m.root, "input").find((n) => attribute(n, "type") === "text") as FakeNode;
+  await act(async () => {
+    nameInput.value = "Gemini CLI on my laptop";
+    nameInput.dispatchEvent(new Event("input"));
+  });
+  const form = all(m.root, "form")[0] as FakeNode;
+  await act(async () => {
+    form.dispatchEvent(new Event("submit"));
+  });
+  await settle();
+
+  expect(w.calls.some((c) => c.method === "POST" && c.path === "/client-keys")).toBe(true);
+  const post = w.calls.find((c) => c.method === "POST" && c.path === "/client-keys");
+  expect(post?.body).toEqual({ label: "Gemini CLI on my laptop" });
+
+  expect(byPart(m.root, "key-value")[0]?.textContent).toBe("sk-pluxy-secret-4242");
+  expect(snippet(m.root)).toBe(
+    "export OPENAI_BASE_URL=http://127.0.0.1:8317/v1\nexport OPENAI_API_KEY=sk-pluxy-secret-4242",
+  );
+
+  const examplesSection = byPart(m.root, "another-tool-page")[0] as FakeNode;
+  const exampleTabs = descend(examplesSection).find(
+    (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Examples",
+  ) as FakeNode;
+
+  await pickRadio(exampleTabs, "gemini");
+  expect(snippet(m.root)).toBe(
+    "export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8317\nexport GEMINI_API_KEY=sk-pluxy-secret-4242",
+  );
+
+  await pickRadio(exampleTabs, "claude");
+  expect(snippet(m.root)).toBe(
+    "export ANTHROPIC_BASE_URL=http://127.0.0.1:8317\nexport ANTHROPIC_AUTH_TOKEN=sk-pluxy-secret-4242",
+  );
+
+  await pickRadio(exampleTabs, "curl");
+  expect(snippet(m.root)).toContain("curl http://127.0.0.1:8317/v1/chat/completions");
+  expect(snippet(m.root)).toContain('Authorization: Bearer sk-pluxy-secret-4242"');
+  expect(snippet(m.root)).toContain('"model": "claude-sonnet-4"');
+});
+
+test("choosing an existing key reveals only after pressing Show it in the examples", async () => {
+  const w = world({
+    keys: [
+      { id: "key-a", masked: "sk-***11", label: "First" },
+      { id: "key-b", masked: "sk-***22", label: "Second" },
+    ],
+    revealed: {
+      "key-a": "sk-existing-1111",
+      "key-b": "sk-existing-2222",
+    },
+  });
+  const m = await open(w);
+
+  const select = all(m.root, "select")[0] as FakeNode;
+  await act(async () => {
+    select.value = "key-b";
+    select.dispatchEvent(new Event("change"));
+  });
+  await settle();
+
+  expect(w.calls.filter((c) => c.path.endsWith("/reveal"))).toHaveLength(0);
+  expect(snippet(m.root)).toContain("<your pluxy key>");
+  expect(snippet(m.root)).not.toContain("sk-existing-2222");
+
+  await click(button(m.root, "Show it in the examples"));
+
+  expect(w.calls.filter((c) => c.path === "/client-keys/key-b/reveal")).toHaveLength(1);
+  expect(snippet(m.root)).toContain("export OPENAI_API_KEY=sk-existing-2222");
+});
+
+test("the examples follow the API chosen for the address", async () => {
+  const m = await open(world({ address: "http://127.0.0.1:8317" }));
+  const card = byPart(m.root, "connection-card")[0] as FakeNode;
+  expect(attribute(byPart(m.root, "another-tool-example")[0] as FakeNode, "data-example")).toBe("openai");
+  await pickRadio(card, "claude");
+  expect(attribute(byPart(m.root, "another-tool-example")[0] as FakeNode, "data-example")).toBe("claude");
+  expect(snippet(m.root)).toContain("export ANTHROPIC_BASE_URL=http://127.0.0.1:8317");
+  await pickRadio(card, "gemini");
+  expect(snippet(m.root)).toContain("export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8317");
+});
+
+test("curl uses the first served model by name, and <model-id> with note when none", async () => {
+  const withModels = await open(
+    world({ models: [model("o3-mini"), model("claude-opus-4"), model("gpt-4.1")] }),
+  );
+  const tabs1 = descend(withModels.root).find(
+    (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Examples",
+  ) as FakeNode;
+  await pickRadio(tabs1, "curl");
+  expect(snippet(withModels.root)).toContain('"model": "claude-opus-4"');
+  expect(withModels.root.textContent).not.toContain("pluxy serves no models yet.");
+
+  const empty = await open(world({ models: [] }));
+  const tabs2 = descend(empty.root).find(
+    (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Examples",
+  ) as FakeNode;
+  await pickRadio(tabs2, "curl");
+  expect(snippet(empty.root)).toContain('"model": "<model-id>"');
+  expect(empty.root.textContent).toContain("pluxy serves no models yet.");
+});
+
+test("privacy mode masks keys in examples and fresh-key box while leaving placeholder intact", async () => {
+  const w = world({
+    privacy: true,
+    keys: [{ id: "key-a", masked: "sk-***11", label: "Laptop" }],
+    revealed: { "key-a": "sk-secret-value-9876" },
+    added: { id: "key-new", value: "sk-fresh-secret-5432", label: "Work" },
+  });
+  const m = await open(w);
+
+  expect(snippet(m.root)).toContain("<your pluxy key>");
+
+  await click(button(m.root, "Show it in the examples"));
+  expect(snippet(m.root)).not.toContain("sk-secret-value-9876");
+  expect(snippet(m.root)).toContain("sk***76");
+
+  const form = all(m.root, "form")[0] as FakeNode;
+  await act(async () => {
+    form.dispatchEvent(new Event("submit"));
+  });
+  await settle();
+
+  expect(m.root.textContent).not.toContain("sk-fresh-secret-5432");
+  expect(byPart(m.root, "key-value")[0]?.textContent).toBe("sk***32");
+  expect(snippet(m.root)).toContain("sk***32");
+});

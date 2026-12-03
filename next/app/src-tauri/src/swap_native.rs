@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Webview};
 
-const FULL_ACCESS: &str = "full access to your user account";
+const RUNS_AS_PROGRAM: &str = crate::confirmation::text::RUNS_AS_PROGRAM;
 const SLOW_MS: u64 = 20_000;
 
 fn call(main: &Webview, op: &str, input: Value) -> Result<Value, String> {
@@ -38,7 +38,7 @@ fn install(app: &AppHandle, main: &Webview, version: &str, keys: &str) -> Result
     )?;
     let text = dialog_text(app)?;
     require(
-        text.contains(FULL_ACCESS) && text.contains(ID) && text.contains(version),
+        text.contains(RUNS_AS_PROGRAM) && text.contains(ID) && text.contains(version),
         format!("the native confirmation for {version} shows: {text}"),
     )?;
     press(keys)?;
@@ -368,7 +368,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let slot = start(main, "device_rollback", json!({"id": ID}))?;
     let text = dialog_text(app)?;
     require(
-        text.contains(FULL_ACCESS) && text.contains("1.0.0"),
+        text.contains(RUNS_AS_PROGRAM) && text.contains("1.0.0"),
         format!("the rollback's native confirmation shows: {text}"),
     )?;
     press("alt+o")?;

@@ -145,6 +145,7 @@ struct App {
     shown: Mutex<Shown>,
     busy: AtomicBool,
     window: Mutex<window::Store>,
+    appearance: Mutex<Option<Appearance>>,
     has_tray: AtomicBool,
     quitting: AtomicBool,
     key_entry_open: AtomicBool,
@@ -1650,6 +1651,31 @@ fn notify_page_closed(app: &AppHandle, label: &str) {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Appearance {
+    dark: bool,
+    follows_system: bool,
+}
+
+fn appearance_after_window_closed(reported: Option<Appearance>) -> Option<Appearance> {
+    reported.filter(|a| !a.follows_system)
+}
+
+#[tauri::command]
+fn appearance_set(
+    webview: Webview,
+    state: tauri::State<App>,
+    dark: bool,
+    follows_system: bool,
+) -> Result<(), String> {
+    trusted(&webview)?;
+    *state.appearance.lock().unwrap() = Some(Appearance {
+        dark,
+        follows_system,
+    });
+    Ok(())
+}
+
 #[tauri::command]
 fn confirmation_request(webview: Webview, action: String) -> Result<(), String> {
     trusted(&webview)?;
@@ -1837,7 +1863,7 @@ fn native_swap(
 fn ask_native(
     app: &AppHandle,
     what: confirmation::Action,
-    headline: Option<String>,
+    headline: Option<confirmation::Words>,
     id: &str,
 ) -> Result<bool, String> {
     let st = app.state::<App>();
@@ -1845,7 +1871,7 @@ fn ask_native(
         let mut c = st.confirmations.lock().unwrap();
         let mut prepared = c.prepare_main(what)?;
         if let Some(h) = headline {
-            prepared.set_headline(h);
+            prepared.set_words(h);
         }
         c.queue(prepared)?
     };
@@ -1915,7 +1941,7 @@ fn install_wsl(app: &AppHandle, id: &str, platform: &str) -> Result<device::View
         .linux_target(id, platform, &roots)?;
     let c = device::stage_linux(&st.device_dirs, &roots, &target)?;
     let nothing = format!("nothing of {id}'s Linux build for {platform} was installed");
-    match ask_native(app, c.confirmation(), None, id) {
+    match ask_native(app, c.confirmation(), Some(c.words()), id) {
         Ok(true) => {}
         Ok(false) => return Err(format!("the install was cancelled; {nothing}")),
         Err(e) => return Err(format!("{e}; {nothing}")),
@@ -1942,7 +1968,7 @@ fn install_wsl(_app: &AppHandle, id: &str, _platform: &str) -> Result<device::Vi
     ))
 }
 
-pub const CHOOSER: &str = "Install an extension package on this device";
+pub const CHOOSER: &str = "Install an add-on on this computer";
 
 #[cfg(target_os = "linux")]
 fn choose_archive(app: &AppHandle) -> Result<Option<std::path::PathBuf>, String> {
@@ -1962,7 +1988,7 @@ fn choose_archive(app: &AppHandle) -> Result<Option<std::path::PathBuf>, String>
         d.set_local_only(true);
         d.set_modal(true);
         let f = gtk::FileFilter::new();
-        f.set_name(Some("Extension packages (.tar.gz)"));
+        f.set_name(Some("Add-on packages (.tar.gz)"));
         f.add_pattern("*.tar.gz");
         f.add_pattern("*.tgz");
         d.add_filter(f);
@@ -2118,15 +2144,17 @@ async fn device_imports(
             let st = app.state::<App>();
             let roots = trust::TrustStore::current();
             if allowed {
-                let (consent, action) = {
+                let (consent, action, words) = {
                     let c = st.device.lock().unwrap();
                     let consent = c.consent_candidate(&id, &roots)?;
                     let action = c.consent_confirmation(&id, &consent, &roots)?;
-                    (consent, action)
+                    let words = c.consent_words(&id, &consent, &roots)?;
+                    (consent, action, words)
                 };
                 let action = {
                     let mut c = st.confirmations.lock().unwrap();
-                    let prepared = c.prepare_main(action)?;
+                    let mut prepared = c.prepare_main(action)?;
+                    prepared.set_words(words);
                     c.queue(prepared)?
                 };
                 confirmation::request(&app, action.clone())?;
@@ -3263,6 +3291,7 @@ pub fn run() {
             page_send,
             confirmation_request,
             confirmation_settings,
+            appearance_set,
             updates::release_get,
             updates::release_check,
             updates::release_channel_set,
@@ -3510,6 +3539,7 @@ pub fn run() {
                 shown: Mutex::new(Shown::default()),
                 busy: AtomicBool::new(false),
                 window: Mutex::new(window_prefs),
+                appearance: Mutex::new(None),
                 has_tray: AtomicBool::new(false),
                 quitting: AtomicBool::new(false),
                 key_entry_open: AtomicBool::new(false),
@@ -3634,6 +3664,11 @@ pub fn run() {
                     app.state::<App>().programs.cancel_all();
                     app.state::<App>().pages.lock().unwrap().clear();
                     app.state::<App>().notes.lock().unwrap().clear();
+                    {
+                        let state = app.state::<App>();
+                        let mut appearance = state.appearance.lock().unwrap();
+                        *appearance = appearance_after_window_closed(*appearance);
+                    }
                     place::forget_all();
                     eprintln!("pluxy-app: window closed");
                 }
@@ -3672,6 +3707,21 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_window_keeps_a_chosen_appearance_and_drops_one_that_followed_the_system() {
+        let chosen = Appearance {
+            dark: true,
+            follows_system: false,
+        };
+        let system = Appearance {
+            dark: true,
+            follows_system: true,
+        };
+        assert_eq!(appearance_after_window_closed(Some(chosen)), Some(chosen));
+        assert_eq!(appearance_after_window_closed(Some(system)), None);
+        assert_eq!(appearance_after_window_closed(None), None);
+    }
 
     #[test]
     fn a_local_build_says_so_wherever_its_name_shows() {
