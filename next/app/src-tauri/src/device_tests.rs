@@ -425,7 +425,7 @@ fn reserved_native_and_other_packages_are_refused_before_the_store() {
         &serde_json::to_vec(&serde_json::json!({
             "manifest_version": 1, "id": "example/tool", "version": "1",
             "app": {"version": 0, "tier": "native", "host_versions": [0],
-                "programs": {"linux/amd64": "bin/t"},
+                "programs": {platform(): "bin/t"},
                 "operations": [{"id": "x", "description": "d", "input_schema": {}, "output_schema": {}}],
                 "state": {"version": 0, "readable_versions": [0]}}
         }))
