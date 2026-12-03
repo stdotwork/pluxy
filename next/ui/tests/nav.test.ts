@@ -114,52 +114,67 @@ describe("the extension group", () => {
 });
 
 describe("Settings", () => {
-  test("its sections in the panel, grouped: top, Core, Connections, bottom", () => {
+  test("its sections in the panel, grouped: top, pluxy, Connections, bottom", () => {
     expect(panel.sections.map((s) => [s.group, s.label])).toEqual([
       ["top", "General"],
       ["top", "Themes"],
       ["core", "Routing"],
-      ["core", "Client keys"],
-      ["core", "Logging"],
-      ["core", "Config file"],
-      ["connections", "Remote access"],
-      ["bottom", "Diagnostics"],
+      ["core", "Models"],
+      ["core", "Logs & history"],
+      ["core", "Updates"],
+      ["connections", "Network"],
+      ["connections", "Keys & access"],
+      ["bottom", "Config file"],
       ["bottom", "About"],
     ]);
     expect(SETTINGS_GROUPS).toEqual(["top", "core", "connections", "bottom"]);
   });
 
-  test("the app adds where pluxy runs to Connections and Updates to the bottom", () => {
+  test("the app adds Updates to pluxy and where pluxy runs to Connections", () => {
     expect(app.sections.map((s) => s.label)).toEqual([
       "General",
       "Themes",
       "Routing",
-      "Client keys",
-      "Logging",
-      "Config file",
-      "Remote access",
-      "Where pluxy runs",
+      "Models",
+      "Logs & history",
       "Updates",
-      "Diagnostics",
+      "Network",
+      "Keys & access",
+      "Where pluxy runs",
+      "Config file",
       "About",
     ]);
   });
 
-  test("each section hosts today's page, the config page focused on its part", () => {
-    const hosts = Object.fromEntries(
-      panel.sections.map((s) => [s.id, s.views.map((v) => `${v.page.id}${v.focus ? `:${v.focus}` : ""}`)]),
-    );
+  test("each section hosts its own page, and multi-view sections name their views", () => {
+    const hosts = Object.fromEntries(panel.sections.map((s) => [s.id, s.views.map((v) => v.page.id)]));
     expect(hosts).toEqual({
       general: ["settings"],
       themes: ["themes"],
-      routing: ["routing"],
-      "client-keys": ["config:keys"],
-      logging: ["config:logging"],
-      "config-file": ["config:source"],
-      "remote-access": ["config:network"],
-      diagnostics: ["system:diagnostics", "logs"],
-      about: ["system:about"],
+      routing: ["routing", "routing-rules"],
+      models: ["models"],
+      logging: ["logging", "logs"],
+      updates: ["updates"],
+      network: ["network"],
+      access: ["access"],
+      "config-file": ["config"],
+      about: ["about"],
     });
+    expect(panel.sections.find((s) => s.id === "routing")?.views.map((v) => [v.id, v.label])).toEqual([
+      ["", "Order & fallbacks"],
+      ["rules", "Rules"],
+    ]);
+    expect(panel.sections.find((s) => s.id === "logging")?.views.map((v) => [v.id, v.label])).toEqual([
+      ["", "Settings"],
+      ["log", "Log"],
+    ]);
+    expect(panel.sections.find((s) => s.id === "updates")?.views.map((v) => [v.id, v.label])).toEqual([
+      ["", "Checks"],
+    ]);
+    expect(app.sections.find((s) => s.id === "updates")?.views.map((v) => [v.id, v.label])).toEqual([
+      ["", "Checks"],
+      ["app", "Versions"],
+    ]);
   });
 
   test("a page meant for Settings that no section names gets a section of its own at the bottom", () => {
@@ -228,10 +243,14 @@ describe("addresses", () => {
     expect(at("#/extensions?view=add&q=clock")).toBe("place extensions");
     expect(at("#/extensions/acme/sunset-themes")).toBe("under extensions: extension");
     expect(at("#/settings")).toBe("settings general");
-    expect(at("#/settings/diagnostics/log")).toBe("settings diagnostics/log");
-    expect(at("#/settings/diagnostics/log/trace-1")).toBe("settings diagnostics/log +trace-1");
+    expect(at("#/settings/routing")).toBe("settings routing");
+    expect(at("#/settings/routing/rules")).toBe("settings routing/rules");
+    expect(at("#/settings/logging/log")).toBe("settings logging/log");
+    expect(at("#/settings/logging/log/trace-1")).toBe("settings logging/log +trace-1");
+    expect(at("#/settings/updates")).toBe("settings updates");
+    expect(at("#/settings/updates/app")).toBe("settings updates/app");
     expect(at("#/settings/nowhere")).toBe("settings general");
-    expect(at("#/logs/trace-1")).toBe("settings diagnostics/log");
+    expect(at("#/logs/trace-1")).toBe("settings logging/log");
     expect(at("#/device/pluxy/notes/notes")).toBe("extension device/pluxy/notes/notes");
     expect(at("#/nowhere")).toBe("place home");
   });
@@ -249,17 +268,26 @@ describe("addresses", () => {
     expect(redirectOf("#/activity?trace=t1")).toBe("#/requests?trace=t1");
     expect(redirectOf("#/activity/usage?account=a")).toBe("#/usage?account=a");
     expect(redirectOf("#/settings")).toBe("#/settings/general");
+    expect(redirectOf("#/settings/client-keys")).toBe("#/settings/access");
+    expect(redirectOf("#/settings/client-keys/extra?account=a")).toBe("#/settings/access?account=a");
+    expect(redirectOf("#/settings/remote-access")).toBe("#/settings/network");
+    expect(redirectOf("#/settings/remote-access?account=a")).toBe("#/settings/network?account=a");
+    expect(redirectOf("#/settings/diagnostics/log")).toBe("#/settings/logging/log");
+    expect(redirectOf("#/settings/diagnostics")).toBe("#/settings/about");
+    expect(redirectOf("#/settings/diagnostics/extra")).toBe("#/settings/about");
     expect(redirectOf("#/themes")).toBe("#/settings/themes");
     expect(redirectOf("#/routing")).toBe("#/settings/routing");
-    expect(redirectOf("#/config")).toBe("#/settings/remote-access");
-    expect(redirectOf("#/config/network")).toBe("#/settings/remote-access");
+    expect(redirectOf("#/config")).toBe("#/settings/network");
+    expect(redirectOf("#/config/network")).toBe("#/settings/network");
     expect(redirectOf("#/config/logging")).toBe("#/settings/logging");
-    expect(redirectOf("#/config/advanced")).toBe("#/settings/client-keys");
+    expect(redirectOf("#/config/advanced")).toBe("#/settings/access");
+    expect(redirectOf("#/config/keys")).toBe("#/settings/access");
+    expect(redirectOf("#/config/connectivity")).toBe("#/settings/access");
     expect(redirectOf("#/config/source?account=acc_1")).toBe("#/settings/config-file?account=acc_1");
-    expect(redirectOf("#/logs")).toBe("#/settings/diagnostics/log");
-    expect(redirectOf("#/system")).toBe("#/settings/diagnostics");
+    expect(redirectOf("#/logs")).toBe("#/settings/logging/log");
+    expect(redirectOf("#/system")).toBe("#/settings/about");
     expect(redirectOf("#/connection")).toBe("#/settings/connection");
-    expect(redirectOf("#/versions")).toBe("#/settings/updates");
+    expect(redirectOf("#/versions")).toBe("#/settings/updates/app");
   });
 
   test("an address that already names a new place, a page under one, or a trace in the log is left as it is", () => {
@@ -345,25 +373,29 @@ describe("settings search", () => {
 
   test("finds them by the words CLIProxyAPI and EasyCLIProxyAPI use, and by plain synonyms", () => {
     for (const query of [
-      "routing strategy",
-      "round-robin",
       "fill first",
       "session affinity",
       "disable cooling",
       "retry",
       "cooldown",
+      "paid credits",
     ])
-      expect(firstHref(query)).toBe("#/settings/routing");
-    expect(firstHref("client api keys")).toBe("#/settings/client-keys");
-    expect(firstHref("logs viewer")).toBe("#/settings/diagnostics");
+      expect(firstHref(query)).toBe("#/settings/routing/rules");
+    expect(firstHref("routing strategy")).toBe("#/settings/routing");
+    expect(firstHref("round-robin")).toBe("#/settings/routing");
+    expect(firstHref("client api keys")).toBe("#/settings/access");
+    expect(firstHref("logs viewer")).toBe("#/settings/logging");
     expect(firstHref("config panel")).toBe("#/settings/config-file");
-    expect(firstHref("remote management")).toBe("#/settings/remote-access");
+    expect(firstHref("remote management")).toBe("#/settings/access");
+    expect(firstHref("allow lan")).toBe("#/settings/network");
+    expect(firstHref("model list")).toBe("#/settings/models");
+    expect(firstHref("start at boot")).toBe("#/settings/about");
   });
 
   test("a row that matches as well as its section comes first", () => {
     expect(findSettings("session affinity", settings)[0]).toMatchObject({
       label: "Keep a conversation on one account",
-      href: "#/settings/routing",
+      href: "#/settings/routing/rules",
     });
   });
 

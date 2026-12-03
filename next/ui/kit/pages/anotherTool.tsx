@@ -219,7 +219,7 @@ export function AnotherToolPage() {
               <span>{network ? t("network") : t("thisComputer")}</span>
             </p>
           )}
-          <a class="another-tool-foot-link" href="#/system">
+          <a class="another-tool-foot-link" href="#/settings/network">
             {t("otherProgramsLink")}
             <Icon name="chevron" size={12} />
           </a>

@@ -1,51 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  configAddress,
-  findAccount,
-  HIDDEN,
-  hideSecrets,
-  parseConfigAddress,
-} from "../kit/pages/configSource.helpers";
-
-test("the old tabs' addresses open the Settings tab where their settings now are", () => {
-  expect(parseConfigAddress("#/config")).toEqual({ tab: "settings" });
-  expect(parseConfigAddress("#/config/")).toEqual({ tab: "settings" });
-  expect(parseConfigAddress("#/config/common")).toEqual({ tab: "settings", section: "network" });
-  expect(parseConfigAddress("#/config/network")).toEqual({ tab: "settings", section: "network" });
-  expect(parseConfigAddress("#/config/logging")).toEqual({ tab: "settings", section: "logging" });
-  expect(parseConfigAddress("#/config/connectivity")).toEqual({ tab: "settings", section: "keys" });
-  expect(parseConfigAddress("#/config/advanced")).toEqual({ tab: "settings", section: "keys" });
-  expect(parseConfigAddress("#/config/source")).toEqual({ tab: "source" });
-  expect(parseConfigAddress("#/config/nope")).toEqual({ tab: "settings" });
-  expect(parseConfigAddress("#/configuration")).toBeUndefined();
-  expect(parseConfigAddress("#/routing")).toBeUndefined();
-});
-
-test("parseConfigAddress still reads the account the settings file opens at", () => {
-  expect(parseConfigAddress("#/config/source?account=alpha-1")).toEqual({
-    tab: "source",
-    account: "alpha-1",
-  });
-  expect(parseConfigAddress("#/config/source?account=a%20b%2Fc")).toEqual({
-    tab: "source",
-    account: "a b/c",
-  });
-  expect(parseConfigAddress("#/config/source?account=%E0%A4%A")).toEqual({
-    tab: "source",
-    account: "%E0%A4%A",
-  });
-  expect(parseConfigAddress("#/config/source?account=")).toEqual({ tab: "source" });
-});
-
-test("configAddress writes what parseConfigAddress reads; Settings keeps the plain address", () => {
-  expect(configAddress("settings")).toBe("#/config");
-  expect(configAddress("source")).toBe("#/config/source");
-  expect(configAddress("source", "alpha-1")).toBe("#/config/source?account=alpha-1");
-  expect(configAddress("source", "a b/c")).toBe("#/config/source?account=a%20b%2Fc");
-  for (const [tab, account] of [["settings"], ["source"], ["source", "a b/c"]] as const) {
-    expect(parseConfigAddress(configAddress(tab, account))).toEqual(account ? { tab, account } : { tab });
-  }
-});
+import { findAccount, HIDDEN, hideSecrets } from "../kit/pages/configSource.helpers";
 
 const at = (content: string, id: string) => {
   const found = findAccount(content, id);

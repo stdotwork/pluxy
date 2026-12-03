@@ -252,7 +252,7 @@ fn shown_choice(app: &AppHandle) -> Option<String> {
 }
 
 fn save_choice(app: &AppHandle, choice: &str) -> bool {
-    goto(app, "connection", "[data-part=window-preferences]")
+    goto(app, "settings/general", "[data-part=window-preferences]")
         && click(
             app,
             &format!("[data-part=window-preferences] input[type=radio][value={choice}]"),
@@ -438,7 +438,7 @@ fn first(c: &mut Checks, app: &AppHandle) {
         "web processes run while the window is open",
     );
     c.check(
-        goto(app, "connection", "[data-part=window-preferences]")
+        goto(app, "settings/general", "[data-part=window-preferences]")
             && within(5, || shown_choice(app)).as_deref() == Some("minimize-to-tray"),
         format!(
             "the close choice is Keep in the tray at first: {:?}",
@@ -578,7 +578,7 @@ fn second(c: &mut Checks, app: &AppHandle) {
         ),
     );
     c.check(
-        goto(app, "connection", "[data-part=window-preferences]")
+        goto(app, "settings/general", "[data-part=window-preferences]")
             && within(5, || shown_choice(app)).as_deref() == Some("exit"),
         format!(
             "the settings show the remembered Quit: {:?}",
@@ -686,7 +686,7 @@ fn no_tray_ask(c: &mut Checks, app: &AppHandle) {
 fn no_tray(c: &mut Checks, app: &AppHandle) {
     c.check(shell_ready(app, 60), "the window shows the app's shell");
     c.check(
-        goto(app, "connection", "[data-part=window-preferences]")
+        goto(app, "settings/general", "[data-part=window-preferences]")
             && within(5, || {
                 (main_eval(
                     app,

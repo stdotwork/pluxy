@@ -1,0 +1,27 @@
+@layer kit {
+  .about-facts .facts {
+    gap: 0;
+  }
+  .about-facts .facts > div {
+    grid-template-columns: minmax(7em, 11em) minmax(0, 1fr);
+    align-items: center;
+    gap: calc(var(--s) * 4);
+    min-height: 44px;
+    padding: calc(var(--s) * 2) calc(var(--s) * 4);
+    border-bottom: var(--px-shape-border) solid var(--px-color-border);
+  }
+  .about-facts .facts > div:last-child {
+    border-bottom: 0;
+  }
+  .about-facts .facts dt {
+    color: var(--px-color-text);
+    font-weight: var(--px-font-weight-medium);
+  }
+  .about-address,
+  .about-command {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+}

@@ -10,24 +10,28 @@ const t = strings("nav", {
   "place.tools": "Tools",
   "place.extensions": "Extensions",
   settings: "Settings",
-  "group.core": "Core",
+  "group.core": "pluxy",
   "group.connections": "Connections",
   "section.general": "General",
   "section.themes": "Themes",
   "section.routing": "Routing",
-  "section.client-keys": "Client keys",
-  "section.logging": "Logging",
-  "section.config-file": "Config file",
-  "section.remote-access": "Remote access",
+  "section.models": "Models",
+  "section.logging": "Logs & history",
   "section.updates": "Updates",
-  "section.diagnostics": "Diagnostics",
+  "section.network": "Network",
+  "section.access": "Keys & access",
+  "section.config-file": "Config file",
   "section.about": "About",
   "view.tools": "Coding tools",
   "view.launcher": "Launcher",
   "view.extensions": "On pluxy",
   "view.device": "On this computer",
-  "view.system": "System",
+  "view.routing": "Order & fallbacks",
+  "view.routing-rules": "Rules",
+  "view.logging": "Settings",
   "view.logs": "Log",
+  "view.updates": "Checks",
+  "view.versions": "Versions",
   extensionPages: "From extensions",
   goHint: "G then {key}",
 });
@@ -77,13 +81,13 @@ const SECTION_IDS = [
   "general",
   "themes",
   "routing",
-  "client-keys",
+  "models",
   "logging",
-  "config-file",
-  "remote-access",
-  "connection",
   "updates",
-  "diagnostics",
+  "network",
+  "access",
+  "connection",
+  "config-file",
   "about",
 ] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
@@ -92,34 +96,50 @@ interface SectionDef {
   id: SectionId;
   group: SettingsGroup;
   icon: IconName;
-  views: { id: string; page: string; focus?: string }[];
+  views: { id: string; page: string }[];
 }
 
 const SECTIONS: SectionDef[] = [
   { id: "general", group: "top", icon: "settings", views: [{ id: "", page: "settings" }] },
   { id: "themes", group: "top", icon: "appearance", views: [{ id: "", page: "themes" }] },
-  { id: "routing", group: "core", icon: "routing", views: [{ id: "", page: "routing" }] },
-  { id: "client-keys", group: "core", icon: "key", views: [{ id: "", page: "config", focus: "keys" }] },
-  { id: "logging", group: "core", icon: "log", views: [{ id: "", page: "config", focus: "logging" }] },
-  { id: "config-file", group: "core", icon: "file", views: [{ id: "", page: "config", focus: "source" }] },
   {
-    id: "remote-access",
-    group: "connections",
-    icon: "globe",
-    views: [{ id: "", page: "config", focus: "network" }],
-  },
-  { id: "connection", group: "connections", icon: "computer", views: [{ id: "", page: "connection" }] },
-  { id: "updates", group: "bottom", icon: "download", views: [{ id: "", page: "versions" }] },
-  {
-    id: "diagnostics",
-    group: "bottom",
-    icon: "pulse",
+    id: "routing",
+    group: "core",
+    icon: "routing",
     views: [
-      { id: "", page: "system", focus: "diagnostics" },
+      { id: "", page: "routing" },
+      { id: "rules", page: "routing-rules" },
+    ],
+  },
+  { id: "models", group: "core", icon: "extensions", views: [{ id: "", page: "models" }] },
+  {
+    id: "logging",
+    group: "core",
+    icon: "log",
+    views: [
+      { id: "", page: "logging" },
       { id: "log", page: "logs" },
     ],
   },
-  { id: "about", group: "bottom", icon: "info", views: [{ id: "", page: "system", focus: "about" }] },
+  {
+    id: "updates",
+    group: "core",
+    icon: "download",
+    views: [
+      { id: "", page: "updates" },
+      { id: "app", page: "versions" },
+    ],
+  },
+  {
+    id: "network",
+    group: "connections",
+    icon: "globe",
+    views: [{ id: "", page: "network" }],
+  },
+  { id: "access", group: "connections", icon: "key", views: [{ id: "", page: "access" }] },
+  { id: "connection", group: "connections", icon: "computer", views: [{ id: "", page: "connection" }] },
+  { id: "config-file", group: "bottom", icon: "file", views: [{ id: "", page: "config" }] },
+  { id: "about", group: "bottom", icon: "info", views: [{ id: "", page: "about" }] },
 ];
 
 export const SETUP_PAGE = "setup";
@@ -129,7 +149,6 @@ export interface View {
   label: string;
   page: PageDef;
   address: string;
-  focus?: string;
 }
 
 export interface PlaceEntry {
@@ -165,7 +184,18 @@ export interface Nav {
   setup?: PageDef;
 }
 
-const VIEW_PAGES = ["tools", "launcher", "extensions", "device", "system", "logs"] as const;
+const VIEW_PAGES = [
+  "tools",
+  "launcher",
+  "extensions",
+  "device",
+  "routing",
+  "routing-rules",
+  "logging",
+  "logs",
+  "updates",
+  "versions",
+] as const;
 type ViewPage = (typeof VIEW_PAGES)[number];
 const isViewPage = (id: string): id is ViewPage => (VIEW_PAGES as readonly string[]).includes(id);
 const viewLabel = (page: PageDef): string =>
@@ -212,7 +242,6 @@ export function buildNav(pages: PageDef[]): Nav {
           label: viewLabel(page),
           page,
           address: sectionAddress(def.id, v.id),
-          focus: v.focus,
         });
     }
     const first = views[0];
@@ -282,16 +311,20 @@ const REDIRECTS: [RegExp, string][] = [
   [/^activity$/, "requests"],
   [/^activity\/usage$/, "usage"],
   [/^settings$/, "settings/general"],
+  [/^settings\/client-keys(?:\/.*)?$/, "settings/access"],
+  [/^settings\/remote-access(?:\/.*)?$/, "settings/network"],
+  [/^settings\/diagnostics\/log(?:\/.*)?$/, "settings/logging/log"],
+  [/^settings\/diagnostics(?:\/.*)?$/, "settings/about"],
   [/^themes$/, "settings/themes"],
   [/^routing$/, "settings/routing"],
   [/^config\/source(?:\/.*)?$/, "settings/config-file"],
   [/^config\/logging(?:\/.*)?$/, "settings/logging"],
-  [/^config\/(?:connectivity|advanced|keys)(?:\/.*)?$/, "settings/client-keys"],
-  [/^config(?:\/.*)?$/, "settings/remote-access"],
-  [/^logs$/, "settings/diagnostics/log"],
-  [/^system$/, "settings/diagnostics"],
+  [/^config\/(?:connectivity|advanced|keys)(?:\/.*)?$/, "settings/access"],
+  [/^config(?:\/.*)?$/, "settings/network"],
+  [/^logs$/, "settings/logging/log"],
+  [/^system$/, "settings/about"],
   [/^connection$/, "settings/connection"],
-  [/^versions$/, "settings/updates"],
+  [/^versions$/, "settings/updates/app"],
 ];
 
 export function splitHash(hash: string): { path: string; query: string } {

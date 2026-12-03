@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useSuggestionsShown } from "../extensions/slot";
 import { SettingRow, useSavedTick } from "../parts";
 import { usePrivacyOn } from "../privacy";
@@ -10,6 +11,7 @@ const t = strings("general", {
   title: "General",
   tip: "Look, hiding names and signing out",
   look: "Look",
+  thisApp: "This app",
   privacy: "Privacy",
   thisBrowser: "This browser",
   appearance: "Appearance",
@@ -32,6 +34,7 @@ const t = strings("general", {
 
 export interface GeneralOptions {
   signOut?: boolean;
+  appRows?: () => ComponentChildren;
 }
 
 function Appearance() {
@@ -78,6 +81,9 @@ export function GeneralPage(props: { options?: GeneralOptions }) {
         <SettingGroup title={t("look")}>
           <Appearance />
         </SettingGroup>
+        {props.options?.appRows && (
+          <SettingGroup title={t("thisApp")}>{props.options.appRows()}</SettingGroup>
+        )}
         <SettingGroup title={t("privacy")}>
           <SettingRow name={t("hideNames")} description={t("hideNamesAbout")} saved={saved.saved}>
             <Switch

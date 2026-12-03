@@ -21,12 +21,21 @@ import { type DeviceCatalog, type DeviceRegistry, device, newest } from "./devic
 import { DevicePage, devicePage } from "./devicePage";
 import { FirstLaunch, NotRunning } from "./firstLaunch";
 import { connectionMenu, connectionStatus } from "./frameStatus";
-import { appHost, type Connection, connectionGet, privacyGet, privacySet } from "./host";
+import {
+  appHost,
+  backgroundGet,
+  type Connection,
+  connectionGet,
+  privacyGet,
+  privacySet,
+  refreshKind,
+} from "./host";
 import { launcherPage } from "./launcherPage";
 import { NativeExtensionPage } from "./nativePage";
+import { createStartupStore, StartupStoreContext } from "./startup";
 import { toolHooks } from "./toolHooks";
 import { updatesPage } from "./updates";
-import { ClosePrompt } from "./window";
+import { AppRows, ClosePrompt } from "./window";
 
 function brand(c: Connection): string {
   return c.mode === "remote" && c.target ? `pluxy · ${new URL(c.target).host}` : "pluxy";
@@ -64,12 +73,42 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   const [conn, setConn] = useState(props.initial);
   const [shown, setShown] = useState(props.initial);
   const [generation, setGeneration] = useState(0);
-  const changed = (c: Connection) => {
+  const latest = useRef(props.initial);
+  const startup = useMemo(() => createStartupStore(), []);
+  const changed = useCallback((c: Connection) => {
+    latest.current = c;
     setConn(c);
     setShown(c);
     setGeneration((n) => n + 1);
-  };
-  const host = useMemo(() => appHost(conn, changed, setShown), [conn]);
+  }, []);
+  const refreshed = useCallback(
+    (c: Connection) => {
+      const kind = refreshKind(latest.current, c);
+      if (kind === "remount") {
+        changed(c);
+        return;
+      }
+      setShown(c);
+      if (kind === "show-and-host") {
+        latest.current = c;
+        setConn(c);
+      }
+    },
+    [changed],
+  );
+  const host = useMemo(() => appHost(conn, changed, refreshed), [conn, changed, refreshed]);
+  const [keepsRunning, setKeepsRunning] = useState(false);
+  useEffect(() => {
+    if (conn.mode !== "managed") return;
+    let live = true;
+    backgroundGet().then(
+      (v) => live && setKeepsRunning(v.state !== "hidden"),
+      () => live && setKeepsRunning(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [conn.mode]);
   const [catalog, setCatalog] = useState<DeviceCatalog>();
   const [unread, setUnread] = useState(false);
   const [applyDevice] = useState(() =>
@@ -110,7 +149,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     return () => window.removeEventListener("hashchange", here);
   }, []);
   useEffect(() => {
-    const refresh = () => connectionGet().then(changed, () => {});
+    const refresh = () => connectionGet().then(refreshed, () => {});
     const off = listen("pluxy-connection", refresh);
     if (props.initial.keyring_pending) off.then(refresh, refresh);
     return () => {
@@ -119,7 +158,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
         () => {},
       );
     };
-  }, []);
+  }, [refreshed]);
   const themes = useMemo(() => new ThemeState(host, document, [defaultTheme, terminal, paper]), [host]);
   useReportAppearance(themes);
   const agents = useMemo(() => agentPages(), []);
@@ -157,7 +196,13 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       onRefresh,
     });
     return [
-      ...corePages({ general: { signOut: false }, setup, tools, tool }),
+      ...corePages({
+        about: { startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden" },
+        general: { signOut: false, appRows: () => <AppRows connection={shown} /> },
+        setup,
+        tools,
+        tool,
+      }),
       ...(conn.mode === "remote" ? agents : []),
       {
         id: "connection",
@@ -172,7 +217,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       launcherPage(),
       ...devicePages(catalog),
     ];
-  }, [conn, shown, catalog, unread, offers, extraTools, loadDevice, onRefresh, agents]);
+  }, [conn, shown, catalog, unread, offers, extraTools, loadDevice, onRefresh, agents, keepsRunning]);
 
   if (!conn.target || !conn.signed_in || conn.keyring_pending) {
     const kit = {
@@ -191,29 +236,33 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       );
     return (
       <KitContext.Provider value={kit}>
-        <NotRunning
-          connection={shown}
-          onChange={changed}
-          themes={themes}
-          brand={brand(conn)}
-          safeMode={catalog?.safe_mode}
-          device={<DevicePage onChanged={loadDevice} />}
-        />
+        <StartupStoreContext.Provider value={startup}>
+          <NotRunning
+            connection={shown}
+            onChange={changed}
+            themes={themes}
+            brand={brand(conn)}
+            safeMode={catalog?.safe_mode}
+            device={<DevicePage onChanged={loadDevice} />}
+          />
+        </StartupStoreContext.Provider>
       </KitContext.Provider>
     );
   }
   return (
-    <Shell
-      key={generation}
-      host={host}
-      themes={themes}
-      privacy={privacy}
-      pages={pages}
-      status={connectionStatus(shown)}
-      switcher={<CoreSwitcher connection={shown} items={connectionMenu(shown, changed)} />}
-      extensionPages
-      extensionPage={NativeExtensionPage}
-    />
+    <StartupStoreContext.Provider value={startup}>
+      <Shell
+        key={generation}
+        host={host}
+        themes={themes}
+        privacy={privacy}
+        pages={pages}
+        status={connectionStatus(shown)}
+        switcher={<CoreSwitcher connection={shown} items={connectionMenu(shown, changed)} />}
+        extensionPages
+        extensionPage={NativeExtensionPage}
+      />
+    </StartupStoreContext.Provider>
   );
 }
 

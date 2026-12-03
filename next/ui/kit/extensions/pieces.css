@@ -22,7 +22,8 @@
 
   .slot-hide,
   .slot-more,
-  .slot-offer-link {
+  .slot-offer-link,
+  .slot-undo {
     display: inline-flex;
     align-items: center;
     min-height: 24px;
@@ -39,7 +40,8 @@
 
   .slot-hide:hover,
   .slot-more:hover,
-  .slot-offer-link:hover {
+  .slot-offer-link:hover,
+  .slot-undo:hover {
     color: var(--px-color-text);
   }
 
@@ -468,6 +470,24 @@
     margin: 0;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
+  }
+
+  .slot-hidden {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: calc(var(--b-s) * 2);
+    margin: 0;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .slot-hidden a {
+    color: inherit;
+  }
+
+  .slot-undo {
+    text-decoration: underline;
   }
 
   .slot-consent-can {

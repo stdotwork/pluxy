@@ -813,7 +813,8 @@ describe("the page", () => {
     expect(parts(page.root, "slot-suggestion")).toHaveLength(3);
     expect(page.calls).toContain("GET /pieces?slot=home.card");
     await page.click(button(page.root, "Hide suggestions"));
-    expect(parts(page.root, "slot")).toHaveLength(0);
+    expect(parts(page.root, "slot-suggestion")).toHaveLength(0);
+    expect(parts(page.root, "slot-hidden")).toHaveLength(1);
     expect(page.prefs.get("extension-suggestions")).toBe("hidden");
     await page.unmount();
     const again = await mount([good], { prefs: page.prefs });

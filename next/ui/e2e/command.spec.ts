@@ -264,14 +264,14 @@ test("what was opened is offered first the next time", async ({ page }) => {
   await open(page);
   await page.keyboard.type("system");
   await page.keyboard.press("Enter");
-  await expect(pageTitle(page)).toHaveText("Diagnostics");
+  await expect(pageTitle(page)).toHaveText("About");
   await page.keyboard.press("Control+k");
   await expect(menu(page).getByRole("group", { name: "Recent" })).toBeVisible();
-  await expect(rows(page).first()).toContainText("Diagnostics");
+  await expect(rows(page).first()).toContainText("About");
   await page.reload();
   await expect(page.locator('[data-part="settings"]')).toBeVisible();
   await open(page);
-  await expect(rows(page).first()).toContainText("Diagnostics");
+  await expect(rows(page).first()).toContainText("About");
 });
 
 test("Switch to dark appearance changes the appearance, and the menu then offers to switch back", async ({

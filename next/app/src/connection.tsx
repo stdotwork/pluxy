@@ -8,7 +8,6 @@ import {
   leaves,
   paneOf,
   plainError,
-  quitStops,
   stateHeading,
   WHERE,
   whoRuns,
@@ -25,8 +24,8 @@ import {
   keyEntry,
   type Versions,
 } from "./host";
-import { StartupRows } from "./startup";
-import { CloseRow, useWindowPrefs } from "./window";
+import { CoreStartRows } from "./startup";
+import { AppRows } from "./window";
 
 const VERSIONS = {
   title: "Versions of pluxy on this computer",
@@ -253,14 +252,20 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
   );
 }
 
-function ThisApp(props: { connection: Connection }) {
-  const managed = props.connection.mode === "managed";
-  const window = useWindowPrefs();
+function StartingPluxy() {
   return (
     <section class="where-section" aria-labelledby="where-app">
       <h2 id="where-app">{WHERE.thisApp}</h2>
-      <StartupRows managed={managed} tray={window.prefs?.tray} />
-      <CloseRow quitStops={quitStops(props.connection)} window={window} />
+      <CoreStartRows />
+    </section>
+  );
+}
+
+function ThisApp(props: { connection: Connection }) {
+  return (
+    <section class="where-section" aria-labelledby="where-this-app">
+      <h2 id="where-this-app">{WHERE.app}</h2>
+      <AppRows connection={props.connection} />
     </section>
   );
 }
@@ -523,7 +528,11 @@ function Advanced(props: { connection: Connection; onChange: (c: Connection) => 
   );
 }
 
-export function ConnectionPage(props: { connection: Connection; onChange: (c: Connection) => void }) {
+export function ConnectionPage(props: {
+  connection: Connection;
+  onChange: (c: Connection) => void;
+  appRows?: boolean;
+}) {
   const c = props.connection;
   return (
     <>
@@ -531,7 +540,8 @@ export function ConnectionPage(props: { connection: Connection; onChange: (c: Co
       <div class="where" data-mode={c.mode}>
         <Now connection={c} onChange={props.onChange} />
         <Where connection={c} onChange={props.onChange} />
-        <ThisApp connection={c} />
+        {c.mode === "managed" && <StartingPluxy />}
+        {props.appRows && <ThisApp connection={c} />}
         <Advanced connection={c} onChange={props.onChange} />
       </div>
     </>

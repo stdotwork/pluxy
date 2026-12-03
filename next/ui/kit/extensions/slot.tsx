@@ -4,7 +4,7 @@ import type { Piece, PieceContext, SlotReply, SlotSuggestion } from "../api/piec
 import { Button } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
-import { strings } from "../strings";
+import { rich, strings } from "../strings";
 import { useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import { useInstaller } from "./consent";
 import { PieceCard } from "./pieces";
@@ -20,6 +20,9 @@ const t = strings("extensions.slot", {
   hide: "Hide suggestions",
   hidden: "Suggestions hidden",
   hiddenWhere: "Turn them back on in Settings › General.",
+  hiddenNote: "Suggestions hidden. Show them again in {link}.",
+  generalLink: "Settings › General",
+  undo: "Undo",
   extension: "Extension",
   bundled: "Comes with pluxy",
   verified: "Verified",
@@ -199,9 +202,15 @@ export function Slot(props: {
   const loaded = useSlot(props.slot, props.context);
   const { toasts } = useKit();
   const [shown, setShown] = useSuggestionsShown();
+  const [justHidden, setJustHidden] = useState(false);
+  const undo = () => {
+    setJustHidden(false);
+    setShown(true);
+  };
   const hide = () => {
+    setJustHidden(true);
     setShown(false);
-    toasts?.show({ kind: "undo", title: t("hidden"), body: t("hiddenWhere"), undo: () => setShown(true) });
+    toasts?.show({ kind: "undo", title: t("hidden"), body: t("hiddenWhere"), undo });
   };
   const [now, setNow] = useState(() => Date.now());
   usePoll(() => setNow(Date.now()), 30_000);
@@ -209,7 +218,9 @@ export function Slot(props: {
   const pieces = reply?.pieces ?? [];
   const { offers, more, offline } =
     shown && props.suggest !== false ? offersOf(props.slot, reply) : NO_OFFERS;
-  if (pieces.length === 0 && offers.length === 0) return null;
+  const hiddenNote = justHidden && !shown;
+  if (pieces.length === 0 && offers.length === 0 && !hiddenNote) return null;
+  const hasCards = pieces.length > 0 || offers.length > 0;
   const title = pieces.length > 0 ? props.title : (props.offerTitle ?? props.title);
   return (
     <section
@@ -219,7 +230,7 @@ export function Slot(props: {
       data-layout={props.layout ?? "cards"}
       aria-label={title ?? props.slot}
     >
-      {(title || offers.length > 0) && (
+      {hasCards && (title || offers.length > 0) && (
         <header class="slot-head">
           {title && <h2 class="slot-title">{title}</h2>}
           {props.head}
@@ -231,30 +242,44 @@ export function Slot(props: {
         </header>
       )}
       {offline && offers.length > 0 && <p class="slot-offline">{t("offline")}</p>}
-      <ul class="slot-grid">
-        {pieces.map((p) => (
-          <li key={`${p.package}/${p.id}`} class="slot-piece">
-            <PieceCard
-              piece={p}
-              now={now}
-              showPackage={props.context?.package === undefined}
-              detail={props.context?.package !== undefined}
-            />
-          </li>
-        ))}
-        {offers.map((o) =>
-          o.kind === "registry" ? (
-            <RegistryOffer key={o.suggestion.id} suggestion={o.suggestion} onInstalled={loaded.reload} />
-          ) : (
-            <OfflineOffer key={o.suggestion.id} suggestion={o.suggestion} />
-          ),
-        )}
-      </ul>
+      {hasCards && (
+        <ul class="slot-grid">
+          {pieces.map((p) => (
+            <li key={`${p.package}/${p.id}`} class="slot-piece">
+              <PieceCard
+                piece={p}
+                now={now}
+                showPackage={props.context?.package === undefined}
+                detail={props.context?.package !== undefined}
+              />
+            </li>
+          ))}
+          {offers.map((o) =>
+            o.kind === "registry" ? (
+              <RegistryOffer key={o.suggestion.id} suggestion={o.suggestion} onInstalled={loaded.reload} />
+            ) : (
+              <OfflineOffer key={o.suggestion.id} suggestion={o.suggestion} />
+            ),
+          )}
+        </ul>
+      )}
       {offers.length > 0 && (
         <a class="slot-more" href={`#/extensions?slot=${encodeURIComponent(props.slot)}`}>
           {more > 0 ? t("moreCount", { count: more }) : t("more")}
           <Icon name="chevron" size={12} />
         </a>
+      )}
+      {hiddenNote && (
+        <p class="slot-hidden" data-part="slot-hidden" role="status">
+          <span>
+            {rich(t("hiddenNote"), {
+              link: <a href="#/settings/general">{t("generalLink")}</a>,
+            })}
+          </span>
+          <button type="button" class="slot-undo" onClick={undo}>
+            {t("undo")}
+          </button>
+        </p>
       )}
     </section>
   );

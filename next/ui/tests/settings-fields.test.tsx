@@ -1,0 +1,503 @@
+import { afterEach, expect, test } from "bun:test";
+import type { ComponentChildren } from "preact";
+import { act } from "preact/test-utils";
+import { api } from "../kit/api";
+import type { ConfigDocument } from "../kit/api/config";
+import type { CoreSettings } from "../kit/api/settings";
+import type { Feature, Host, Method, Reply } from "../kit/host";
+import { accessWarning } from "../kit/pages/configAccess.rules";
+import { LoggingPage } from "../kit/pages/logging";
+import { ModelsPage } from "../kit/pages/models";
+import { NetworkPage } from "../kit/pages/network";
+import { UpdatesPage } from "../kit/pages/updates";
+import { PrivacyContext, privacyMasks } from "../kit/privacy";
+import { type Kit, KitContext } from "../kit/ui";
+import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+
+const unmounts: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const unmount of unmounts.splice(0)) await unmount();
+  restoreDom();
+});
+
+const SETTINGS: CoreSettings = {
+  routing: {
+    strategy: "round-robin",
+    "session-affinity": false,
+    "session-affinity-ttl": "1h",
+    "force-model-prefix": false,
+    retry: { "request-retry": null, "max-retry-credentials": 0, "max-retry-interval": 0 },
+    cooldown: {
+      "disable-cooling": false,
+      "transient-error-cooldown-seconds": 0,
+      "quota-response-mode": "retryable",
+    },
+  },
+  observability: {
+    logs: {
+      "logging-to-file": false,
+      "logs-max-total-size-mb": 0,
+      "request-log": false,
+      "error-logs-max-files": 10,
+    },
+    usage: { "usage-statistics-enabled": true, keep_days: 90 },
+  },
+  models: { catalogue_refresh: true },
+  packages: { update_check: false, auto_update: false },
+  token_count_estimate: true,
+  "proxy-url": "",
+  "trusted-proxies": [],
+  model_names: {},
+  management_allow_remote: false,
+  listen: "127.0.0.1:8317",
+  tls: { enable: false, cert: "", key: "" },
+  from_this_computer: true,
+};
+
+interface Call {
+  method: Method;
+  path: string;
+  body?: unknown;
+}
+
+function world(
+  opts: {
+    settings?: Partial<CoreSettings>;
+    format?: ConfigDocument["format"];
+    features?: Feature[];
+    address?: string;
+    restartCore?: () => Promise<void>;
+    answer?: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
+  } = {},
+) {
+  const calls: Call[] = [];
+  const base = (): CoreSettings => structuredClone({ ...SETTINGS, ...opts.settings });
+  const format = opts.format ?? "json";
+  const host = {
+    address: opts.address ?? "http://127.0.0.1:8317",
+    restartCore: opts.restartCore,
+    call: async (method: Method, path: string, body?: unknown): Promise<Reply<unknown>> => {
+      const call = { method, path, body };
+      calls.push(call);
+      const own = await opts.answer?.(call);
+      if (own) return own;
+      if (method === "GET" && path === "/settings") return { status: 200, body: base() };
+      if (method === "PATCH" && path === "/settings") return { status: 200, body: base() };
+      if (method === "GET" && path === "/config")
+        return { status: 200, body: { format, hash: "h1", content: "{}\n" } };
+      if (method === "GET" && path === "/status")
+        return {
+          status: 200,
+          body: {
+            safe_mode: false,
+            desired: { revision: 1, at: "2026-12-01T00:00:00Z" },
+            active: { revision: 1, at: "2026-12-01T00:00:00Z" },
+            extensions: [],
+            version: "dev",
+            commit: "unknown",
+            built: "unknown",
+          },
+        };
+      if (method === "GET" && path === "/models") return { status: 200, body: { models: [] } };
+      if (method === "GET" && path === "/accounts") return { status: 200, body: { accounts: [] } };
+      return { status: 404, error: { code: "not_found", message: "no such call" } };
+    },
+    signedIn: () => true,
+    prefs: { get: () => null, set: () => {} },
+    features: new Set<Feature>(opts.features ?? []),
+  } as unknown as Host;
+  const kit = {
+    host,
+    api: api(host),
+    themes: { resolved: { layout: { tabs: "top" } }, subscribe: () => () => {} },
+    unauthorized: () => {},
+    extensionsChanged: () => {},
+  } as unknown as Kit;
+  const mount = async (ui: ComponentChildren) => {
+    const m = await mountIn(
+      <KitContext.Provider value={kit}>
+        <PrivacyContext.Provider value={privacyMasks(false)}>{ui}</PrivacyContext.Provider>
+      </KitContext.Provider>,
+    );
+    unmounts.push(m.unmount);
+    return m;
+  };
+  return {
+    calls,
+    patches: () => calls.filter((c) => c.method === "PATCH" && c.path === "/settings").map((c) => c.body),
+    logging: () => mount(<LoggingPage />),
+    updates: () => mount(<UpdatesPage />),
+    network: () => mount(<NetworkPage />),
+    models: () => mount(<ModelsPage />),
+  };
+}
+
+const attr = (n: FakeNode, name: string) => n.attributes.find((a) => a.name === name)?.value;
+const descend = (n: FakeNode): FakeNode[] => [n, ...n.childNodes.flatMap(descend)];
+const row = (root: FakeNode, name: string) => {
+  const found = descend(root).find(
+    (n) =>
+      attr(n, "data-part") === "setting-row" &&
+      descend(n).some((c) => attr(c, "class") === "setting-name" && c.textContent === name),
+  );
+  if (!found) throw new Error(`no row ${name}`);
+  return found;
+};
+const inputOf = (root: FakeNode, label: string) => {
+  const found = all(row(root, label), "input")[0];
+  if (!found) throw new Error(`no input ${label}`);
+  return found;
+};
+const textareaOf = (root: FakeNode, label: string) => {
+  const found = all(row(root, label), "textarea")[0];
+  if (!found) throw new Error(`no textarea ${label}`);
+  return found;
+};
+const fieldsetOf = (r: FakeNode) => all(r, "fieldset")[0] as FakeNode;
+const isDisabled = (n: FakeNode) => Boolean((n as unknown as { disabled?: boolean }).disabled);
+const buttonIn = (r: FakeNode, text: string) => all(r, "button").find((b) => b.textContent === text);
+
+const flip = async (input: FakeNode, checked: boolean) => {
+  await act(async () => {
+    input.checked = checked;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle();
+};
+const typeIn = async (input: FakeNode, value: string) => {
+  await act(async () => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const blur = async (input: FakeNode) => {
+  await act(async () => {
+    input.dispatchEvent(new Event("blur"));
+  });
+  await settle();
+};
+const press = async (btn: FakeNode) => {
+  await act(async () => {
+    btn.dispatchEvent(new Event("click", { bubbles: true }));
+  });
+  await settle();
+};
+
+const YAML_REASON =
+  "Your settings file is a CLIProxyAPI config.yaml, which has no place for this. pluxy keeps it in its own config.json.";
+
+test("Logging: Keep history for (days) reads, saves, disables when usage is off, and disables on yaml", async () => {
+  const w = world();
+  const { root } = await w.logging();
+  const days = inputOf(root, "Keep history for (days)");
+  expect(days.value).toBe("90");
+  await typeIn(days, "30");
+  await blur(days);
+  expect(w.patches()).toEqual([{ observability: { usage: { keep_days: 30 } } }]);
+
+  const off = world({
+    settings: {
+      observability: {
+        ...SETTINGS.observability,
+        usage: { "usage-statistics-enabled": false, keep_days: 90 },
+      },
+    },
+  });
+  const { root: offRoot } = await off.logging();
+  const offRow = row(offRoot, "Keep history for (days)");
+  expect(isDisabled(fieldsetOf(offRow))).toBe(true);
+  expect(offRow.textContent).toContain("Turn on Keep a record of requests first.");
+
+  const yaml = world({ format: "yaml" });
+  const { root: yamlRoot } = await yaml.logging();
+  const yamlRow = row(yamlRoot, "Keep history for (days)");
+  expect(isDisabled(fieldsetOf(yamlRow))).toBe(true);
+  expect(yamlRow.textContent).toContain(YAML_REASON);
+});
+
+test("Updates: extension switches and model catalogue switch read, save, disable until check is on, and handle yaml / 409", async () => {
+  const w = world();
+  const { root } = await w.updates();
+  const autoRow = row(root, "Install verified updates by themselves");
+  expect(isDisabled(fieldsetOf(autoRow))).toBe(true);
+  expect(autoRow.textContent).toContain("Turn on Check for updates every day first.");
+
+  const checkBox = inputOf(root, "Check for updates every day");
+  expect(checkBox.checked).toBe(false);
+  await flip(checkBox, true);
+  expect(w.patches()).toEqual([{ packages: { update_check: true } }]);
+
+  const catBox = inputOf(root, "Keep model prices and limits up to date");
+  expect(catBox.checked).toBe(true);
+  await flip(catBox, false);
+  expect(w.patches()[1]).toEqual({ models: { catalogue_refresh: false } });
+
+  const wOn = world({ settings: { packages: { update_check: true, auto_update: false } } });
+  const { root: onRoot } = await wOn.updates();
+  const autoBox = inputOf(onRoot, "Install verified updates by themselves");
+  expect(isDisabled(fieldsetOf(row(onRoot, "Install verified updates by themselves")))).toBe(false);
+  await flip(autoBox, true);
+  expect(wOn.patches()).toEqual([{ packages: { auto_update: true } }]);
+
+  const yaml = world({ format: "yaml" });
+  const { root: yamlRoot } = await yaml.updates();
+  const yamlCat = row(yamlRoot, "Keep model prices and limits up to date");
+  expect(isDisabled(fieldsetOf(yamlCat))).toBe(true);
+  expect(yamlCat.textContent).toContain(YAML_REASON);
+
+  const conflict = world({
+    answer: (c) =>
+      c.method === "PATCH"
+        ? { status: 409, error: { code: "conflict", message: "config.yaml cannot store this" } }
+        : undefined,
+  });
+  const { root: cRoot } = await conflict.updates();
+  await flip(inputOf(cRoot, "Keep model prices and limits up to date"), false);
+  expect(row(cRoot, "Keep model prices and limits up to date").textContent).toContain(
+    "config.yaml cannot store this",
+  );
+});
+
+test("Network HTTPS: reads and saves tls fields, shows tls_after_restart values and pending note, handles refusal and httpOnly", async () => {
+  const noFiles = world({ settings: { tls: { enable: false, cert: "/a.pem", key: "" } } });
+  const { root: nfRoot } = await noFiles.network();
+  const noFilesRow = row(nfRoot, "Use HTTPS");
+  expect(isDisabled(fieldsetOf(noFilesRow))).toBe(true);
+  expect(noFilesRow.textContent).toContain("Set the certificate file and the key file first.");
+
+  const w = world({
+    settings: { tls: { enable: false, cert: "/a.pem", key: "/b.pem" } },
+    answer: (c) => {
+      if (c.method === "PATCH" && c.path === "/settings") {
+        return {
+          status: 400,
+          error: { code: "invalid_request", message: "the certificate and key do not load" },
+        };
+      }
+      return undefined;
+    },
+  });
+  const { root } = await w.network();
+  await flip(inputOf(root, "Use HTTPS"), true);
+  expect(w.patches()).toHaveLength(0);
+  const confirm = buttonIn(all(root, "dialog")[0] as FakeNode, "Turn on HTTPS") as FakeNode;
+  await press(confirm);
+  expect(w.patches()).toEqual([{ tls: { enable: true } }]);
+  expect(row(root, "Use HTTPS").textContent).toContain("the certificate and key do not load");
+
+  const wCert = world();
+  const { root: certRoot } = await wCert.network();
+  await typeIn(inputOf(certRoot, "Certificate file"), "/etc/pluxy/cert.pem");
+  await blur(inputOf(certRoot, "Certificate file"));
+  await typeIn(inputOf(certRoot, "Key file"), "/etc/pluxy/key.pem");
+  await blur(inputOf(certRoot, "Key file"));
+  expect(wCert.patches()).toEqual([
+    { tls: { cert: "/etc/pluxy/cert.pem" } },
+    { tls: { key: "/etc/pluxy/key.pem" } },
+  ]);
+
+  const pending = world({
+    settings: {
+      tls: { enable: false, cert: "", key: "" },
+      tls_after_restart: { enable: true, cert: "/a.pem", key: "/b.pem" },
+    },
+  });
+  const { root: pRoot } = await pending.network();
+  expect(inputOf(pRoot, "Use HTTPS").checked).toBe(true);
+  expect(inputOf(pRoot, "Certificate file").value).toBe("/a.pem");
+  expect(inputOf(pRoot, "Key file").value).toBe("/b.pem");
+  expect(row(pRoot, "Use HTTPS").textContent).toContain("Saved. Until pluxy restarts, it answers over http.");
+
+  const pendingHttps = world({
+    settings: {
+      tls: { enable: true, cert: "/a.pem", key: "/b.pem" },
+      tls_after_restart: { enable: false, cert: "", key: "" },
+    },
+  });
+  const { root: phRoot } = await pendingHttps.network();
+  expect(row(phRoot, "Use HTTPS").textContent).toContain(
+    "Saved. Until pluxy restarts, it answers over https.",
+  );
+
+  const httpOnly = world({ features: ["httpOnly"] });
+  const { root: hRoot } = await httpOnly.network();
+  const httpsRow = row(hRoot, "Use HTTPS");
+  expect(isDisabled(fieldsetOf(httpsRow))).toBe(true);
+  expect(httpsRow.textContent).toContain(
+    "This app reaches the pluxy it runs over http://, so HTTPS can be turned on only for a pluxy you connect to.",
+  );
+});
+
+test("Network HTTPS: warns on scheme change, skips warning when scheme matches, disables cert/key while on, and lets httpOnly turn HTTPS off", async () => {
+  expect(
+    accessWarning("tls.enable", true, { fromThisComputer: true, reachedAt: "http://127.0.0.1:8317" }),
+  ).toEqual({
+    title: "Turn on HTTPS?",
+    body: [
+      "This page is open at 127.0.0.1:8317. After pluxy next starts it answers only over https://, so open this page at https://127.0.0.1:8317 then. Tools set up with an http:// address need it changed too.",
+    ],
+    yes: "Turn on HTTPS",
+    no: "Keep it off",
+  });
+  expect(
+    accessWarning("tls.enable", false, { fromThisComputer: true, reachedAt: "https://127.0.0.1:8317" }),
+  ).toEqual({
+    title: "Turn off HTTPS?",
+    body: [
+      "This page is open at 127.0.0.1:8317. After pluxy next starts it answers only over http://, so open this page at http://127.0.0.1:8317 then. Tools set up with an https:// address need it changed too.",
+    ],
+    yes: "Turn off HTTPS",
+    no: "Keep it on",
+  });
+  expect(
+    accessWarning("tls.enable", true, { fromThisComputer: true, reachedAt: "https://127.0.0.1:8317" }),
+  ).toBeUndefined();
+  expect(
+    accessWarning("tls.enable", false, { fromThisComputer: true, reachedAt: "http://127.0.0.1:8317" }),
+  ).toBeUndefined();
+  expect(accessWarning("tls.enable", true, { fromThisComputer: true })).toBeUndefined();
+
+  const on = world({
+    address: "https://127.0.0.1:8317",
+    settings: { tls: { enable: true, cert: "/a.pem", key: "/b.pem" } },
+  });
+  const { root: onRoot } = await on.network();
+  for (const name of ["Certificate file", "Key file"]) {
+    const r = row(onRoot, name);
+    expect(isDisabled(fieldsetOf(r))).toBe(true);
+    expect(r.textContent).toContain(
+      "Turn off Use HTTPS to change these files. pluxy checks the certificate and key together.",
+    );
+  }
+
+  await flip(inputOf(onRoot, "Use HTTPS"), false);
+  expect(on.patches()).toHaveLength(0);
+  const dialog = all(onRoot, "dialog")[0] as FakeNode;
+  expect(dialog.textContent).toContain("Turn off HTTPS?");
+  await press(buttonIn(dialog, "Keep it on") as FakeNode);
+  expect(on.patches()).toHaveLength(0);
+
+  await flip(inputOf(onRoot, "Use HTTPS"), false);
+  await press(buttonIn(all(onRoot, "dialog")[0] as FakeNode, "Turn off HTTPS") as FakeNode);
+  expect(on.patches()).toEqual([{ tls: { enable: false } }]);
+
+  const httpOnlyOn = world({
+    features: ["httpOnly"],
+    address: "http://127.0.0.1:8317",
+    settings: { tls: { enable: true, cert: "/a.pem", key: "/b.pem" } },
+  });
+  const { root: hoRoot } = await httpOnlyOn.network();
+  expect(isDisabled(fieldsetOf(row(hoRoot, "Use HTTPS")))).toBe(false);
+  await flip(inputOf(hoRoot, "Use HTTPS"), false);
+  expect(httpOnlyOn.patches()).toEqual([{ tls: { enable: false } }]);
+});
+
+test("Network Trusted proxies: textarea drops empty lines, Save button tracks dirty state, and refusal keeps text", async () => {
+  const w = world({
+    settings: { "trusted-proxies": ["10.0.0.0/8"] },
+    answer: (c) =>
+      c.method === "PATCH"
+        ? {
+            status: 200,
+            body: { ...SETTINGS, "trusted-proxies": (c.body as Record<string, string[]>)["trusted-proxies"] },
+          }
+        : undefined,
+  });
+  const { root } = await w.network();
+  const r = row(root, "Trusted proxies");
+  const area = textareaOf(root, "Trusted proxies");
+  expect(area.value).toBe("10.0.0.0/8");
+  const save = buttonIn(r, "Save") as FakeNode;
+  expect(isDisabled(save)).toBe(true);
+
+  await typeIn(area, "10.0.0.0/8\n\n  192.168.0.0/16  \n");
+  expect(isDisabled(save)).toBe(false);
+  await press(save);
+  expect(w.patches()).toEqual([{ "trusted-proxies": ["10.0.0.0/8", "192.168.0.0/16"] }]);
+  expect(area.value).toBe("10.0.0.0/8\n192.168.0.0/16");
+  expect(isDisabled(save)).toBe(true);
+
+  const refused = world({
+    answer: (c) =>
+      c.method === "PATCH"
+        ? { status: 400, error: { code: "invalid_request", message: "not a valid IP or CIDR" } }
+        : undefined,
+  });
+  const { root: refRoot } = await refused.network();
+  const refArea = textareaOf(refRoot, "Trusted proxies");
+  await typeIn(refArea, "not-an-ip");
+  await blur(refArea);
+  expect(refused.patches()).toEqual([{ "trusted-proxies": ["not-an-ip"] }]);
+  expect(row(refRoot, "Trusted proxies").textContent).toContain("not a valid IP or CIDR");
+  expect(refArea.value).toBe("not-an-ip");
+
+  const lost = world({
+    answer: (c) => (c.method === "PATCH" ? { status: 0 } : undefined),
+  });
+  const { root: lostRoot } = await lost.network();
+  const lostArea = textareaOf(lostRoot, "Trusted proxies");
+  await typeIn(lostArea, "10.0.0.0/8");
+  await press(buttonIn(row(lostRoot, "Trusted proxies"), "Save") as FakeNode);
+  expect(row(lostRoot, "Trusted proxies").textContent).toContain(
+    "pluxy did not answer, so this may or may not be saved. Press Save to send it again.",
+  );
+});
+
+test("Restart button appears only when host.restartCore is set, shows Restarting… and reloads settings", async () => {
+  const noRestart = world({
+    settings: {
+      listen_after_restart: "0.0.0.0:8317",
+      tls_after_restart: { enable: true, cert: "/a.pem", key: "/b.pem" },
+    },
+  });
+  const { root: noRoot } = await noRestart.network();
+  expect(row(noRoot, "Address and port").textContent).toContain(
+    "Saved. Until pluxy restarts, it answers at 127.0.0.1:8317.",
+  );
+  expect(row(noRoot, "Open to other computers").textContent).not.toContain("Saved. pluxy uses it");
+  expect(buttonIn(noRoot, "Restart pluxy now")).toBeUndefined();
+
+  let finish: (() => void) | undefined;
+  let restarted = 0;
+  const withRestart = world({
+    settings: { listen_after_restart: "0.0.0.0:8317" },
+    restartCore: () => {
+      restarted++;
+      return new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    },
+  });
+  const { root } = await withRestart.network();
+  const getsBefore = withRestart.calls.filter((c) => c.method === "GET" && c.path === "/settings").length;
+  const btn = buttonIn(row(root, "Address and port"), "Restart pluxy now") as FakeNode;
+  expect(btn).toBeDefined();
+  await act(async () => {
+    btn.dispatchEvent(new Event("click", { bubbles: true }));
+  });
+  expect(restarted).toBe(1);
+  expect(row(root, "Address and port").textContent).toContain("Restarting…");
+  await act(async () => {
+    finish?.();
+  });
+  await settle();
+  const getsAfter = withRestart.calls.filter((c) => c.method === "GET" && c.path === "/settings").length;
+  expect(getsAfter).toBeGreaterThan(getsBefore);
+});
+
+test("Models: How tools name models group reads and saves force-model-prefix and token_count_estimate", async () => {
+  const w = world();
+  const { root } = await w.models();
+  expect(
+    all(root, "h2")
+      .slice(0, 4)
+      .map((h) => h.textContent),
+  ).toEqual(["Model names", "Changes to requests", "How tools name models", "Models your tools can ask for"]);
+  const prefix = inputOf(root, "Prefixed accounts answer only prefixed names");
+  const tokens = inputOf(root, "Estimate token counts");
+  expect(prefix.checked).toBe(false);
+  expect(tokens.checked).toBe(true);
+  await flip(prefix, true);
+  await flip(tokens, false);
+  expect(w.patches()).toEqual([{ routing: { "force-model-prefix": true } }, { token_count_estimate: false }]);
+});

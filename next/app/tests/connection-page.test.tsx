@@ -13,6 +13,8 @@ import type {
   Versions,
   WindowPreferences,
 } from "../src/host";
+import { CoreStartRows, createStartupStore, StartupStoreContext } from "../src/startup";
+import { AppRows } from "../src/window";
 import { all, type FakeNode, installDocument, restoreDom, settle } from "./fakeDom";
 
 afterEach(() => {
@@ -769,6 +771,7 @@ const remote = view({
   remembered: true,
 });
 const page = (c: Connection) => <ConnectionPage connection={c} onChange={noop} />;
+const appRows = (c: Connection) => <AppRows connection={c} />;
 const settings = (over: Handlers = {}): Handlers => ({
   startup_get: startup(),
   background_get: { state: "off" } satisfies Background,
@@ -809,13 +812,11 @@ test("Where pluxy runs for the app's own pluxy: its state, who runs it, one acti
   expect(m.text()).toContain("http://127.0.0.1:41000");
   expect(m.text()).toContain("0.1.0");
   expect(m.text()).toContain("This app runs pluxy and stops it when you quit the app.");
+  expect(m.text()).toContain("Starting pluxy");
   expect(m.labels()).toContain("Restart pluxy");
   expect(rows(m).map((r) => r.name)).toEqual([
-    "Open at sign-in",
-    "Start in the tray",
     "Start pluxy with the app",
     "Keep pluxy running when the app is closed",
-    "When you close the window",
   ]);
   for (const word of ["Core", "Silent launch", "Launch at startup", "Minimize to tray", "Exit app"])
     expect(m.text()).not.toContain(word);
@@ -823,14 +824,12 @@ test("Where pluxy runs for the app's own pluxy: its state, who runs it, one acti
   expect(m.commands("core_restart")).toEqual([{}]);
 });
 
-test("for a pluxy the app only connects to, the rows that do nothing are not drawn, and its action is Sign out", async () => {
+test("for a pluxy the app only connects to, Starting pluxy is not drawn, and its action is Sign out", async () => {
   const m = await mount(page(remote), settings());
-  expect(rows(m).map((r) => r.name)).toEqual(["Open at sign-in", "When you close the window"]);
+  expect(rows(m).map((r) => r.name)).toEqual([]);
+  expect(m.text()).not.toContain("Starting pluxy");
   expect(m.text()).toContain("Connected to pluxy.example");
   expect(m.text()).toContain("Over https.");
-  expect(m.text()).toContain(
-    "pluxy keeps running either way; this only decides whether the app stays in the tray.",
-  );
   expect(m.labels()).not.toContain("Restart pluxy");
   const local = await mount(
     page(
@@ -840,6 +839,12 @@ test("for a pluxy the app only connects to, the rows that do nothing are not dra
   );
   expect(local.text()).toContain("Connected to pluxy on this computer");
   expect(local.text()).toContain("It runs on its own; the app only connects to it.");
+  expect(local.text()).not.toContain("Starting pluxy");
+  const generalRemote = await mount(appRows(remote), settings());
+  expect(rows(generalRemote).map((r) => r.name)).toEqual(["Open at sign-in", "When you close the window"]);
+  expect(generalRemote.text()).toContain(
+    "pluxy keeps running either way; this only decides whether the app stays in the tray.",
+  );
 });
 
 test("a failed action's message sits beside it and the page keeps its fields", async () => {
@@ -894,19 +899,25 @@ test("Where pluxy runs keeps showing the native side's own message when signed i
 });
 
 test("each row is disabled until the native side has answered, and none shows a value nobody read", async () => {
-  const m = await mount(page(running), {
-    startup_get: never,
-    background_get: never,
-    window_get: never,
-    core_versions: versions(),
-  });
+  const m = await mount(
+    <>
+      {appRows(running)}
+      {page(running)}
+    </>,
+    {
+      startup_get: never,
+      background_get: never,
+      window_get: never,
+      core_versions: versions(),
+    },
+  );
   const shown = rows(m);
   expect(shown.map((r) => r.name)).toEqual([
     "Open at sign-in",
     "Start in the tray",
+    "When you close the window",
     "Start pluxy with the app",
     "Keep pluxy running when the app is closed",
-    "When you close the window",
   ]);
   for (const r of shown) {
     expect(all(r.node, "input")).toEqual([]);
@@ -921,12 +932,12 @@ test("a setting that cannot be read says so on its row, with a way to try again"
 });
 
 test("Start in the tray is off until Open at sign-in is on, and the row says why", async () => {
-  const m = await mount(page(running), settings());
+  const m = await mount(appRows(running), settings());
   const tray = row(m, "Start in the tray");
   expect(tray.node.textContent).toContain("Turn on Open at sign-in first.");
   expect(tray.node.textContent).toContain("At sign-in, starts in the tray instead of opening this window.");
   expect(all(tray.node, "fieldset").some((f) => f.disabled)).toBe(true);
-  const on = await mount(page(running), settings({ startup_get: startup({ autostart_enabled: true }) }));
+  const on = await mount(appRows(running), settings({ startup_get: startup({ autostart_enabled: true }) }));
   const enabled = row(on, "Start in the tray");
   expect(enabled.node.textContent).not.toContain("Turn on Open at sign-in first.");
   expect(all(enabled.node, "fieldset").some((f) => f.disabled)).toBe(false);
@@ -934,7 +945,7 @@ test("Start in the tray is off until Open at sign-in is on, and the row says why
 
 test("with no tray, Start in the tray and the close choice say why they are off", async () => {
   const m = await mount(
-    page(running),
+    appRows(running),
     settings({ startup_get: startup({ autostart_enabled: true }), window_get: windowPrefs({ tray: false }) }),
   );
   const tray = row(m, "Start in the tray");
@@ -944,7 +955,7 @@ test("with no tray, Start in the tray and the close choice say why they are off"
     "This desktop has no tray, so closing the window quits the app. It asks first, because that stops pluxy.",
   );
   expect(all(close.node, "fieldset").some((f) => f.disabled)).toBe(true);
-  const other = await mount(page(remote), settings({ window_get: windowPrefs({ tray: false }) }));
+  const other = await mount(appRows(remote), settings({ window_get: windowPrefs({ tray: false }) }));
   const closeOther = row(other, "When you close the window");
   expect(closeOther.node.textContent).toContain(
     "This desktop has no tray, so closing the window quits the app.",
@@ -955,7 +966,7 @@ test("with no tray, Start in the tray and the close choice say why they are off"
 test("a setting saves when it is changed, with no Save button, and turning Open at sign-in off turns the tray choice off", async () => {
   let saved = startup({ autostart_enabled: true, silent_start_enabled: true });
   const m = await mount(
-    page(running),
+    appRows(running),
     settings({
       startup_get: () => saved,
       startup_set: (args: Record<string, unknown> | undefined) => {
@@ -972,6 +983,38 @@ test("a setting saves when it is changed, with no Save button, and turning Open 
   expect(m.commands("startup_set")).toEqual([
     {
       preferences: { autostart_enabled: false, silent_start_enabled: false, start_core_on_launch: true },
+    },
+  ]);
+});
+
+test("shared startup store: saving a row in General does not get undone when saving a row in Starting pluxy", async () => {
+  let saved = startup({ autostart_enabled: false, silent_start_enabled: false, start_core_on_launch: true });
+  const store = createStartupStore();
+  const m = await mount(
+    <StartupStoreContext.Provider value={store}>
+      <AppRows connection={running} />
+      <CoreStartRows />
+    </StartupStoreContext.Provider>,
+    settings({
+      startup_get: () => saved,
+      startup_set: (args: Record<string, unknown> | undefined) => {
+        saved = { ...saved, ...(args?.preferences as object) };
+        return saved;
+      },
+    }),
+  );
+  const signIn = all(row(m, "Open at sign-in").node, "input")[0] as FakeNode;
+  signIn.checked = true;
+  await m.fire(signIn, "change");
+  const withApp = all(row(m, "Start pluxy with the app").node, "input")[0] as FakeNode;
+  withApp.checked = false;
+  await m.fire(withApp, "change");
+  expect(m.commands("startup_set")).toEqual([
+    {
+      preferences: { autostart_enabled: true, silent_start_enabled: false, start_core_on_launch: true },
+    },
+    {
+      preferences: { autostart_enabled: true, silent_start_enabled: false, start_core_on_launch: false },
     },
   ]);
 });
@@ -995,7 +1038,7 @@ test("a failed startup save puts the control back and shows the reason under the
 test("the close choice saves on change, and a failed save goes back with the reason", async () => {
   let fail = false;
   const m = await mount(
-    page(running),
+    appRows(running),
     settings({
       window_set: (args: Record<string, unknown> | undefined) => {
         if (fail) return Promise.reject("window settings could not be written");
@@ -1024,13 +1067,8 @@ test("the close choice saves on change, and a failed save goes back with the rea
 });
 
 test("a local build offers no Open at sign-in: one line says it opens with its start, and Start in the tray is not drawn", async () => {
-  const m = await mount(page(running), settings({ startup_get: startup({ sign_in: false }) }));
-  expect(rows(m).map((r) => r.name)).toEqual([
-    "Open at sign-in",
-    "Start pluxy with the app",
-    "Keep pluxy running when the app is closed",
-    "When you close the window",
-  ]);
+  const m = await mount(appRows(running), settings({ startup_get: startup({ sign_in: false }) }));
+  expect(rows(m).map((r) => r.name)).toEqual(["Open at sign-in", "When you close the window"]);
   const signIn = row(m, "Open at sign-in");
   expect(signIn.node.textContent).toContain(
     "This local build opens only with its start command, not at sign-in.",
@@ -1108,7 +1146,10 @@ test("while pluxy runs in the background, the page says quitting leaves it runni
     { target: "http://127.0.0.1:41000", signed_in: true },
   );
   const m = await mount(
-    page(background),
+    <>
+      {appRows(background)}
+      {page(background)}
+    </>,
     settings({ background_get: { state: "on", logs: "journalctl --user -u pluxy.service" } }),
   );
   expect(m.text()).toContain("pluxy runs in the background and keeps running when you quit the app.");
@@ -1125,7 +1166,10 @@ test("while pluxy runs in the background, the page says quitting leaves it runni
 });
 
 test("another program owning the sign-in entry shows as a warning under Open at sign-in", async () => {
-  const m = await mount(page(running), settings({ startup_get: startup({ registration_conflict: true }) }));
+  const m = await mount(
+    appRows(running),
+    settings({ startup_get: startup({ registration_conflict: true }) }),
+  );
   expect(m.text()).toContain("Another program owns the sign-in entry, so the app leaves it alone.");
 });
 
@@ -1215,4 +1259,51 @@ test("no setting row or button says core, the old names, or Save", async () => {
     expect(m.text()).not.toContain(old);
   expect(m.text()).toContain("Release list");
   expect(m.text()).toContain("Your own pluxy program");
+});
+
+test("ConnectionPage with appRows shows This app after Starting pluxy and shares the startup store", async () => {
+  let saved = startup({ autostart_enabled: false, silent_start_enabled: false, start_core_on_launch: true });
+  const store = createStartupStore();
+  const m = await mount(
+    <StartupStoreContext.Provider value={store}>
+      <ConnectionPage connection={running} onChange={noop} appRows />
+    </StartupStoreContext.Provider>,
+    settings({
+      startup_get: () => saved,
+      startup_set: (args: Record<string, unknown> | undefined) => {
+        saved = { ...saved, ...(args?.preferences as object) };
+        return saved;
+      },
+    }),
+  );
+  const headings = all(m.root, "h2").map((h) => h.textContent);
+  expect(headings.indexOf("This app")).toBeGreaterThan(headings.indexOf("Starting pluxy"));
+  expect(rows(m).map((r) => r.name)).toContain("Open at sign-in");
+  expect(rows(m).map((r) => r.name)).toContain("Start in the tray");
+  expect(rows(m).map((r) => r.name)).toContain("When you close the window");
+
+  const signIn = all(row(m, "Open at sign-in").node, "input")[0] as FakeNode;
+  signIn.checked = true;
+  await m.fire(signIn, "change");
+  const withApp = all(row(m, "Start pluxy with the app").node, "input")[0] as FakeNode;
+  withApp.checked = false;
+  await m.fire(withApp, "change");
+  expect(m.commands("startup_set")).toEqual([
+    {
+      preferences: { autostart_enabled: true, silent_start_enabled: false, start_core_on_launch: true },
+    },
+    {
+      preferences: { autostart_enabled: true, silent_start_enabled: false, start_core_on_launch: false },
+    },
+  ]);
+
+  const without = await mount(page(running), settings());
+  expect(all(without.root, "h2").map((h) => h.textContent)).not.toContain("This app");
+
+  const other = await mount(<ConnectionPage connection={remote} onChange={noop} appRows />, settings());
+  const otherHeadings = all(other.root, "h2").map((h) => h.textContent);
+  expect(otherHeadings).not.toContain("Starting pluxy");
+  expect(otherHeadings).toContain("This app");
+  expect(rows(other).map((r) => r.name)).toContain("Open at sign-in");
+  expect(rows(other).map((r) => r.name)).toContain("When you close the window");
 });

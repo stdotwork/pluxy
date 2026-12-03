@@ -11,9 +11,6 @@
     overflow-wrap: anywhere;
     user-select: all;
   }
-  .config-settings {
-    min-width: 0;
-  }
   .config-key-said {
     display: grid;
   }
@@ -36,6 +33,20 @@
   }
   .setting-control input.config-number {
     width: 8em;
+  }
+  .setting-control .config-list {
+    display: grid;
+    gap: calc(var(--s) * 2);
+    justify-items: end;
+    width: 22em;
+    max-width: 100%;
+  }
+  .setting-control textarea.config-list-input {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 4.5em;
+    resize: vertical;
+    font-family: var(--px-font-mono);
   }
   .config-hint {
     margin: 0;
@@ -88,7 +99,7 @@
     background: color-mix(in srgb, var(--px-color-bg) 70%, transparent);
   }
   .config-dialog h2 {
-    margin-top: 0;
+    margin: 0 0 calc(var(--s) * 4);
   }
   .config-dialog .actions {
     margin-top: calc(var(--s) * 4);

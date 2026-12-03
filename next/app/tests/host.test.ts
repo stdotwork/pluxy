@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { appHost, type Connection, coreAction, coreRestart, coreStart } from "../src/host";
+import {
+  appHost,
+  type Connection,
+  coreAction,
+  coreRestart,
+  coreStart,
+  refreshKind,
+  sameCore,
+} from "../src/host";
 
 const connection = (over: Partial<Connection> = {}): Connection => ({
   signed_in: true,
@@ -190,5 +198,95 @@ test("an upload hands the file's bytes to core_upload with the path in a header,
     status: 0,
     error: { code: "unavailable", message: "only the app's window may call this" },
   });
+  Reflect.deleteProperty(globalThis, "window");
+});
+
+test("sameCore ignores status and preference changes on the same core, and notices when the core changes", () => {
+  const base = connection({
+    mode: "managed",
+    target: "http://127.0.0.1:41000",
+    signed_in: true,
+    keyring_pending: false,
+    core: { state: "running", pid: 100, version: "0.1.0", background: false },
+  });
+  expect(
+    sameCore(base, {
+      ...base,
+      keyring_pending: undefined,
+      remembered: true,
+      error: "minor",
+      core: { state: "running", pid: 200, version: "0.2.0", background: true },
+    }),
+  ).toBe(true);
+  expect(sameCore(base, { ...base, mode: "local" })).toBe(false);
+  expect(sameCore(base, { ...base, target: "http://127.0.0.1:41001" })).toBe(false);
+  expect(sameCore(base, { ...base, signed_in: false })).toBe(false);
+  expect(sameCore(base, { ...base, keyring_pending: true })).toBe(false);
+});
+
+test("refreshKind remounts on core changes, shows on same-core refreshes, and updates the host when remembered changes", () => {
+  const base = connection({
+    mode: "managed",
+    target: "http://127.0.0.1:41000",
+    signed_in: true,
+    remembered: false,
+    keyring_pending: false,
+    core: { state: "running", pid: 100, version: "0.1.0", background: false },
+  });
+  expect(refreshKind(base, { ...base, mode: "local" })).toBe("remount");
+  expect(refreshKind(base, { ...base, target: "http://127.0.0.1:41001" })).toBe("remount");
+  expect(refreshKind(base, { ...base, signed_in: false })).toBe("remount");
+  expect(refreshKind(base, { ...base, keyring_pending: true })).toBe("remount");
+  expect(
+    refreshKind(base, {
+      ...base,
+      keyring_pending: undefined,
+      error: "minor",
+      core: { state: "running", pid: 200, version: "0.2.0", background: true },
+    }),
+  ).toBe("show");
+  expect(refreshKind(base, { ...base, remembered: true })).toBe("show-and-host");
+  expect(refreshKind({ ...base, remembered: true }, { ...base, remembered: false })).toBe("show-and-host");
+});
+
+test("managed mode advertises httpOnly, followsCoreAddress and restartCore; local and remote do not", () => {
+  const managed = appHost(connection({ mode: "managed", target: "http://127.0.0.1:41000" }), () => {});
+  expect(managed.features.has("httpOnly")).toBe(true);
+  expect(managed.features.has("followsCoreAddress")).toBe(true);
+  expect(managed.restartCore).toBeDefined();
+
+  for (const mode of ["local", "remote"] as const) {
+    const host = appHost(connection({ mode, target: "https://pluxy.example" }), () => {});
+    expect(host.features.has("httpOnly")).toBe(false);
+    expect(host.features.has("followsCoreAddress")).toBe(false);
+    expect(host.restartCore).toBeUndefined();
+  }
+});
+
+test("restartCore calls core_restart, refreshes on success, and throws a plain error on failure", async () => {
+  const refreshed: Connection[] = [];
+  const next = connection({ mode: "managed", target: "http://127.0.0.1:41000" });
+  nativeAnswers((cmd) => (cmd === "core_restart" ? Promise.resolve(next) : Promise.resolve(null)));
+  const host = appHost(
+    next,
+    () => {},
+    (c) => refreshed.push(c),
+  );
+  await host.restartCore?.();
+  expect(refreshed).toEqual([next]);
+
+  nativeAnswers((cmd) =>
+    cmd === "core_restart"
+      ? Promise.resolve({ ...next, error: "the app is quitting" })
+      : Promise.resolve(null),
+  );
+  await expect(host.restartCore?.()).rejects.toThrow("The app is quitting.");
+  expect(refreshed).toHaveLength(1);
+
+  nativeAnswers((cmd) =>
+    cmd === "core_restart" ? Promise.reject("the app is quitting") : Promise.resolve(null),
+  );
+  await expect(host.restartCore?.()).rejects.toThrow("The app is quitting.");
+  expect(refreshed).toHaveLength(1);
   Reflect.deleteProperty(globalThis, "window");
 });

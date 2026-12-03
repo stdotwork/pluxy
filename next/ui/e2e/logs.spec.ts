@@ -147,7 +147,7 @@ test("a log that is not written to a file leads to the setting, or turns it on",
     "#/config/logging",
   );
   await page.getByRole("link", { name: "Logging settings", exact: true }).click();
-  await expect(page.locator("#logging h2")).toBeInViewport();
+  await expect(page.getByRole("heading", { level: 2, name: "pluxy's log", exact: true })).toBeInViewport();
   await expect(
     page.getByRole("switch", { name: "Write pluxy's log to a file", exact: true }),
   ).not.toBeChecked();
@@ -214,7 +214,7 @@ test("a trace ID in the address opens that request's log, with file logging off"
   await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
     `Trace ID: ${trace}`,
   );
-  await expect(page.locator('[data-part="settings-link"][href="#/settings/diagnostics"]')).toHaveAttribute(
+  await expect(page.locator('[data-part="settings-link"][href="#/settings/logging"]')).toHaveAttribute(
     "aria-current",
     "page",
   );

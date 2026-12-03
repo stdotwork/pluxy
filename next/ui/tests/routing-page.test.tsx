@@ -4,6 +4,7 @@ import { type Account, api } from "../kit/api";
 import type { CoreSettings } from "../kit/api/settings";
 import type { Host, Method, Reply } from "../kit/host";
 import { RoutingPage } from "../kit/pages/routing";
+import { RoutingRulesPage } from "../kit/pages/routingRulesPage";
 import { forgetWindows } from "../kit/parts";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -43,12 +44,17 @@ const settings = (over: Partial<CoreSettings["routing"]> = {}): CoreSettings => 
       "request-log": false,
       "error-logs-max-files": 10,
     },
-    usage: { "usage-statistics-enabled": true },
+    usage: { "usage-statistics-enabled": true, keep_days: 90 },
   },
+  models: { catalogue_refresh: true },
+  packages: { update_check: false, auto_update: false },
   token_count_estimate: false,
   "proxy-url": "",
+  "trusted-proxies": [],
+  model_names: {},
   management_allow_remote: false,
   listen: "127.0.0.1:8317",
+  tls: { enable: false, cert: "", key: "" },
   from_this_computer: true,
 });
 
@@ -62,7 +68,7 @@ interface Call {
   body?: unknown;
 }
 
-async function mount(answers: Record<string, Answer> = {}) {
+async function mount(answers: Record<string, Answer> = {}, view: "order" | "rules" = "order") {
   const calls: Call[] = [];
   const base: Record<string, Answer> = {
     "GET /accounts": ok({
@@ -96,12 +102,13 @@ async function mount(answers: Record<string, Answer> = {}) {
   } as unknown as Kit;
   const page = await mountIn(
     <KitContext.Provider value={kit}>
-      <RoutingPage />
+      {view === "rules" ? <RoutingRulesPage /> : <RoutingPage />}
     </KitContext.Provider>,
   );
   const changes = () => calls.filter((c) => c.method !== "GET").map((c) => ({ ...c }));
   return { ...page, calls, changes };
 }
+const mountRules = (answers: Record<string, Answer> = {}) => mount(answers, "rules");
 
 const attr = (n: FakeNode, name: string) => n.attributes.find((a) => a.name === name)?.value;
 const byLabel = (root: FakeNode, tag: string, label: string) => {
@@ -156,9 +163,8 @@ test("when nothing can be read the page says so once, with core's error under De
 });
 
 test("one section that cannot be read says so beside the others that work", async () => {
-  const page = await mount({ "GET /chains": hiccup, "GET /settings": hiccup });
+  const page = await mount({ "GET /chains": hiccup });
   expect(page.text()).toContain("Could not read the fallbacks.");
-  expect(page.text()).toContain("Could not read the rules.");
   expect(text(page.root, "h3")).toContain("Claude");
   expect(page.text()).not.toContain("No fallbacks yet");
 });
@@ -186,34 +192,51 @@ test("providers with one account are named in one line under the order of the ot
   expect(page.text()).toContain("Priority 0");
 });
 
-test("More rules is closed, and holds the eight rules the first two leave out", async () => {
-  const page = await mount();
-  const more = all(page.root, "details").find((d) => text(d, "summary")[0] === "More rules");
+test("Rules groups the rules in three sections, keeps More closed, and links Subscriptions and API keys to Order & fallbacks", async () => {
+  const page = await mountRules();
+  expect(text(page.root, "h2")).toEqual([
+    "Choosing an account",
+    "When an account fails",
+    "When every account is out",
+  ]);
+  const more = all(page.root, "details").find((d) => text(d, "summary")[0] === "More");
   expect(more).toBeDefined();
   expect(more && attr(more, "open")).toBeUndefined();
-  for (const name of [
-    "Release a quiet conversation after",
-    "Extra rounds when every account fails",
-    "Accounts to try per round",
-    "Longest wait for a free account (seconds)",
-    "Rest an account after it fails",
-    "Rest after a provider error (seconds)",
-    "Show tools when a limit resets",
-    "Prefixed accounts answer only prefixed names",
-  ])
+  for (const name of ["Accounts to try per round", "Rest after an AI service error (seconds)"])
     expect(more?.textContent).toContain(name);
+  expect(more?.textContent).not.toContain("Prefixed accounts answer only prefixed names");
   expect(page.text()).toContain("How a group shares requests");
   expect(page.text()).toContain("Keep a conversation on one account");
+  expect(page.text()).toContain("Subscriptions and API keys");
+  const openOrder = all(page.root, "a").find((a) => a.textContent === "Open Order & fallbacks");
+  expect(openOrder && attr(openOrder, "href")).toBe("#/settings/routing");
+});
+
+test("Rules rows show JSON or YAML config keys matching the file format", async () => {
+  const json = await mountRules();
+  expect(json.text()).toContain("routing.strategy");
+  expect(json.text()).toContain("routing.session_affinity.enabled");
+  expect(json.text()).toContain("routing.disable_cooling");
+  expect(json.text()).toContain("routing.request_retry");
+  expect(json.text()).toContain("routing.max_wait_ms");
+  expect(json.text()).toContain("routing.max_accounts");
+  expect(json.text()).toContain("routing.transient_error_cooldown_ms");
+  expect(json.text()).toContain("routing.quota_response_mode");
+
+  const yaml = await mountRules({ "GET /config": ok({ format: "yaml", hash: "x", content: "" }) });
+  expect(yaml.text()).toContain("routing.session-affinity");
+  expect(yaml.text()).toContain("routing.cooldown.disable-cooling");
+  expect(yaml.text()).toContain("routing.retry.request-retry");
 });
 
 test("a core on Soonest reset first shows that choice and its sentence", async () => {
-  const page = await mount({ "GET /settings": ok(settings({ strategy: "soonest-reset" })) });
+  const page = await mountRules({ "GET /settings": ok(settings({ strategy: "soonest-reset" })) });
   expect(page.text()).toContain("Soonest reset first");
   expect(page.text()).toContain("Spends the limit that resets soonest first, so less of it goes unused.");
 });
 
 test("Rest an account after it fails sends the inverse of disable-cooling", async () => {
-  const page = await mount();
+  const page = await mountRules();
   const box = toggle(page.root, "Rest an account after it fails");
   expect(box.checked).toBe(true);
   await flip(box);
@@ -225,7 +248,7 @@ test("Rest an account after it fails sends the inverse of disable-cooling", asyn
 });
 
 test("Show tools when a limit resets is the usage-limit quota response", async () => {
-  const page = await mount();
+  const page = await mountRules();
   const box = toggle(page.root, "Show tools when a limit resets");
   expect(box.checked).toBe(false);
   await flip(box);
@@ -237,7 +260,7 @@ test("Show tools when a limit resets is the usage-limit quota response", async (
 test("a core that already shows the limit message reads the switch on, and off sends retryable", async () => {
   const on = settings();
   on.routing.cooldown["quota-response-mode"] = "usage-limit";
-  const page = await mount({ "GET /settings": ok(on) });
+  const page = await mountRules({ "GET /settings": ok(on) });
   const box = toggle(page.root, "Show tools when a limit resets");
   expect(box.checked).toBe(true);
   await flip(box);
@@ -247,7 +270,7 @@ test("a core that already shows the limit message reads the switch on, and off s
 test("Extra rounds shows Automatic when empty, and emptying it sends null", async () => {
   const set = settings();
   set.routing.retry["request-retry"] = 3;
-  const page = await mount({ "GET /settings": ok(set) });
+  const page = await mountRules({ "GET /settings": ok(set) });
   const input = byLabel(page.root, "input", "Extra rounds when every account fails");
   expect(attr(input, "placeholder")).toBe("Automatic");
   await enter(input, "");
@@ -255,23 +278,23 @@ test("Extra rounds shows Automatic when empty, and emptying it sends null", asyn
 });
 
 test("a number below its lowest value is refused before anything is sent, and the saved value comes back", async () => {
-  const page = await mount();
+  const page = await mountRules();
   const input = byLabel(page.root, "input", "Accounts to try per round");
   await enter(input, "-3");
   expect(page.changes()).toEqual([]);
   expect(page.text()).toContain("Enter 0 or more.");
 });
 
-test("the release time is off, with the reason, until a conversation is kept on one account", async () => {
-  const page = await mount();
-  expect(page.text()).toContain("Turn on Keep a conversation on one account first.");
+test("the release time is shown only while Keep a conversation on one account is on", async () => {
+  const page = await mountRules();
+  expect(page.text()).not.toContain("Release a quiet conversation after");
   const on = settings({ "session-affinity": true });
-  const again = await mount({ "GET /settings": ok(on) });
-  expect(again.text()).not.toContain("Turn on Keep a conversation on one account first.");
+  const again = await mountRules({ "GET /settings": ok(on) });
+  expect(again.text()).toContain("Release a quiet conversation after");
 });
 
 test("a rule that core refuses goes back to the saved value with core's message", async () => {
-  const page = await mount({
+  const page = await mountRules({
     "PATCH /settings": { status: 400, error: { code: "bad", message: "no such strategy" } },
   });
   const box = toggle(page.root, "Keep a conversation on one account");
@@ -601,7 +624,6 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
   );
   expect(live.text()).toContain("a1");
   expect(live.text()).toContain("claude-opus-4-7");
-  expect(live.text()).toContain("How a group shares requests");
 
   failRefresh = true;
   await act(async () => {
@@ -612,7 +634,6 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
   expect(all(live.root, "button").filter((b) => b.textContent === "Try again")).toHaveLength(1);
   expect(live.text()).toContain("a1");
   expect(live.text()).toContain("claude-opus-4-7");
-  expect(live.text()).toContain("How a group shares requests");
 
   failRefresh = false;
   calls.length = 0;
@@ -684,7 +705,7 @@ test("settings-file note collapses to one header link when every account in a pr
 });
 
 test("saving a rule shows a Saved tick beside it", async () => {
-  const page = await mount();
+  const page = await mountRules();
   const box = toggle(page.root, "Keep a conversation on one account");
   await flip(box);
   expect(page.text()).toContain("Saved");
