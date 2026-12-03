@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { SetupClient } from "../../ui/kit/api";
 import { StateChip, type Tone } from "../../ui/kit/base";
 import type { Reply } from "../../ui/kit/host";
+import { sendTestWord, TestLine, useToolTest } from "../../ui/kit/pages/tool";
 import { ToolMark } from "../../ui/kit/pages/tools";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { toolState } from "../../ui/kit/parts/toolRow";
@@ -645,6 +646,10 @@ export function ToolTop(props: {
   connectLabel?: string;
 }) {
   const { s } = props;
+  const test = useToolTest(s.scan, () => {
+    const keyId = s.key?.client_key?.key_id;
+    return keyId ? { key_id: keyId } : undefined;
+  });
   const shown = useShown();
   const tool = s.name;
   const path = props.paths.map(shown.path).join(", ");
@@ -810,7 +815,19 @@ export function ToolTop(props: {
           </Button>,
         );
       }
+      actions.push(
+        <Button
+          key="test"
+          variant={start && s.launcher === "on" ? "quiet" : "primary"}
+          busy={test.busy}
+          onClick={() => void test.run()}
+          disabled={!s.core}
+        >
+          {sendTestWord()}
+        </Button>,
+      );
       if (disconnect) actions.push(disconnect);
+      if (test.outcome) lines.push(<TestLine key="test" outcome={test.outcome} tool={tool} />);
     } else if (st.state === "needs-update") {
       const address = st.base_url && originOf(st.base_url) !== originOf(s.core) ? st.base_url : undefined;
       lines.push(

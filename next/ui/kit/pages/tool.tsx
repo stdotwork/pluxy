@@ -131,7 +131,35 @@ function fixSentence(result: ClientTest, tool: string): string | undefined {
   return undefined;
 }
 
-function TestLine(props: { outcome: TestOutcome; tool: string }) {
+export function useToolTest(id: string, body?: () => { key_id?: string; model?: string } | undefined) {
+  const { api, unauthorized } = useKit();
+  const p = usePrivacy();
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<TestOutcome>();
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    setOutcome(undefined);
+    const reply = await api.testClient(id, body?.());
+    setBusy(false);
+    if (reply.status === 401) return unauthorized();
+    const why = problem(reply);
+    if (why !== undefined) {
+      setOutcome({ kind: "error", message: p.text(why) });
+      return;
+    }
+    if (!reply.body?.result) {
+      setOutcome({ kind: "error", message: t("testMissing") });
+      return;
+    }
+    setOutcome({ kind: "result", result: reply.body.result });
+  };
+  return { busy, outcome, run, clear: () => setOutcome(undefined) };
+}
+
+export const sendTestWord = () => t("sendTest");
+
+export function TestLine(props: { outcome: TestOutcome; tool: string }) {
   const p = usePrivacy();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), [props.outcome]);
@@ -341,7 +369,7 @@ function ToolCallout(props: {
 }
 
 function ToolView(props: { id: string }) {
-  const { api, host, unauthorized } = useKit();
+  const { host } = useKit();
   const p = usePrivacy();
   const state = useToolsState();
   const made = useMadeKeys();
@@ -349,8 +377,7 @@ function ToolView(props: { id: string }) {
   const [pasteModel, setPasteModel] = useState<string>();
   const [note, setNote] = useState<RowNote>();
   const [lastConnectReason, setLastConnectReason] = useState<string>();
-  const [testBusy, setTestBusy] = useState(false);
-  const [testOutcome, setTestOutcome] = useState<TestOutcome>();
+  const test = useToolTest(props.id);
   const stepsRef = useRef<HTMLElement>(null);
   const seen = useSeenAt(state.setup.data);
 
@@ -430,25 +457,6 @@ function ToolView(props: { id: string }) {
     />
   );
 
-  const runTest = async () => {
-    if (testBusy) return;
-    setTestBusy(true);
-    setTestOutcome(undefined);
-    const reply = await api.testClient(client.id);
-    setTestBusy(false);
-    if (reply.status === 401) return unauthorized();
-    const why = problem(reply);
-    if (why !== undefined) {
-      setTestOutcome({ kind: "error", message: p.text(why) });
-      return;
-    }
-    if (!reply.body?.result) {
-      setTestOutcome({ kind: "error", message: t("testMissing") });
-      return;
-    }
-    setTestOutcome({ kind: "result", result: reply.body.result });
-  };
-
   const scrollToSteps = () => {
     stepsRef.current?.scrollIntoView?.({ behavior: "smooth" });
   };
@@ -510,14 +518,14 @@ function ToolView(props: { id: string }) {
         <div class="tool-actions" data-part="tool-actions">
           {canConnect && !connectInCallout && connectButtons}
           {status === "configured" && (
-            <Button variant={byPluxy ? "quiet" : "primary"} busy={testBusy} onClick={runTest}>
+            <Button variant={byPluxy ? "quiet" : "primary"} busy={test.busy} onClick={() => void test.run()}>
               {t("sendTest")}
             </Button>
           )}
         </div>
       )}
       {note && <NoteLine note={note} />}
-      {testOutcome && <TestLine outcome={testOutcome} tool={name} />}
+      {test.outcome && <TestLine outcome={test.outcome} tool={name} />}
       {canCoreConnect && (
         <ChangesSection
           client={client}
