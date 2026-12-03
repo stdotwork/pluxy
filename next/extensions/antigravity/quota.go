@@ -54,54 +54,38 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		winHost   string
 		winBody   []byte
 		winLimits []protocol.QuotaLimit
-		emptyHost string
-		emptyBody []byte
-		prioErr   error
-		lastErr   error
+		firstErr  error
 	)
 	for _, host := range s.quotaHosts() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		status, body, err := cloudCode(ctx, host+"/v1internal:retrieveUserQuotaSummary", c.AccessToken, h, map[string]string{"project": data.ProjectID})
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			lastErr = err
-			continue
-		}
-		if status != http.StatusOK {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			e := quotaFailure(status, body)
-			if (status == http.StatusForbidden || status == http.StatusNotFound) && prioErr == nil {
-				prioErr = e
-			}
-			lastErr = e
-			continue
+		if err == nil && status != http.StatusOK {
+			err = quotaFailure(status, body)
 		}
 		var summary quotaSummary
-		if err := json.Unmarshal(body, &summary); err != nil {
-			lastErr = &llm.Error{Code: llm.CodeUpstream, Message: "Cloud Code's quota reply is not JSON", Scope: llm.ScopeEndpoint, Status: status}
+		if err == nil && json.Unmarshal(body, &summary) != nil {
+			err = &llm.Error{Code: llm.CodeUpstream, Message: "Cloud Code's quota reply is not JSON", Scope: llm.ScopeEndpoint, Status: status}
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
 			continue
 		}
-		if limits := summary.limits(); len(limits) > 0 {
-			winHost, winBody, winLimits = host, body, limits
+		if winHost == "" || len(summary.Groups) > 0 {
+			winHost, winBody, winLimits = host, body, summary.limits()
+		}
+		if len(summary.Groups) > 0 {
 			break
 		}
-		emptyHost, emptyBody = host, body
 	}
 	if winHost == "" {
-		switch {
-		case emptyHost != "":
-			winHost, winBody = emptyHost, emptyBody
-		case prioErr != nil:
-			return nil, prioErr
-		default:
-			return nil, lastErr
-		}
+		return nil, firstErr
 	}
 	q := &protocol.Quota{Limits: winLimits}
 	raw := map[string]json.RawMessage{"usage": winBody}
