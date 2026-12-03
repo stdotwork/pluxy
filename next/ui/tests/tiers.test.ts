@@ -178,3 +178,14 @@ describe("a plan's step from core and its explanation", () => {
     ]);
   });
 });
+
+test("the explanation keeps a plan's own price when core's tier agrees, and takes the tier when it does not", () => {
+  expect(planLook({ provider: "pluxy/xai", plan: "SuperGrok Heavy", tier: "200" }).about).toBe(
+    "Grok SuperGrok Heavy: a subscription of about US$300 a month",
+  );
+  expect(planLook({ provider: "pluxy/xai", plan: "SuperGrok Heavy", tier: "100" })).toEqual({
+    name: "SuperGrok Heavy",
+    step: "100",
+    about: "Grok SuperGrok Heavy: a subscription of about US$100 a month",
+  });
+});

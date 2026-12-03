@@ -139,9 +139,11 @@ export const dollars = (amount: number | string): string => t("dollars", { amoun
 
 function looked(args: { name: string; price?: PlanPrice; told?: TierStep; own?: PlanProvider }): PlanLook {
   const { name, price, told, own } = args;
-  const step = told ?? (price === undefined ? undefined : priceStep(price));
+  const guessed = price === undefined ? undefined : priceStep(price);
+  const step = told ?? guessed;
   if (step === undefined) return { name };
-  const about = planAbout({ service: own && SERVICE[own], plan: name, price: told ?? price ?? step });
+  const shown = price !== undefined && guessed === step ? price : step;
+  const about = planAbout({ service: own && SERVICE[own], plan: name, price: shown });
   return { name, step, about };
 }
 
