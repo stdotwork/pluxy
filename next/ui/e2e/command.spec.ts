@@ -191,11 +191,12 @@ test("typing finds places, settings sections and their rows, with what was found
 }) => {
   await open(page);
   await page.keyboard.type("them");
-  await expect(rows(page).first()).toContainText("Themes");
+  await expect(rows(page).first()).toContainText("Theme");
+  await expect(rows(page).first()).toContainText("Settings › Appearance");
   await expect(rows(page).first().locator("mark")).toHaveText("Them");
   await expect(menu(page).getByRole("group", { name: "Settings" })).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(pageTitle(page)).toHaveText("Themes");
+  await expect(pageTitle(page)).toHaveText("Appearance");
 
   await open(page);
   await page.keyboard.type("order");
@@ -398,7 +399,7 @@ for (const width of [800, 540]) {
     expect((m?.x ?? 0) + (m?.width ?? 0)).toBeLessThanOrEqual(width);
     await page.keyboard.type("themes");
     await page.keyboard.press("Enter");
-    await expect(pageTitle(page)).toHaveText("Themes");
+    await expect(pageTitle(page)).toHaveText("Appearance");
   });
 }
 
