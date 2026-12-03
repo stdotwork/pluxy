@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, Webview};
 static CALLS: AtomicU64 = AtomicU64::new(0);
 const DIALOG: &str = crate::confirmation::text::CONFIRM_TITLE;
 const FULL_ACCESS: &str = "full access to your user account";
-const RUNS_AS_YOU: &str = "Runs as you, with your permissions.";
+const RUNS_AS_YOU: &str = "Runs as its own program on this computer, as you.";
 const TOOL: &str = if cfg!(windows) { "tool.exe" } else { "tool" };
 
 #[cfg(not(target_os = "linux"))]
@@ -244,6 +244,24 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     f.write_all(bytes).map_err(|e| e.to_string())
 }
 
+fn unverified(app: &AppHandle, main: &Webview, registry: &str, id: &str) -> Result<Value, String> {
+    ok(main, "device_install", install(registry, id))?;
+    let p = listed(main, id)?.ok_or_else(|| format!("{id} from {registry} is not listed"))?;
+    require(
+        p["trust"] == "unverified"
+            && p["tier"] == "native"
+            && p["enabled"] == false
+            && p["authorized"] == false,
+        format!("{id} from {registry}: {p}"),
+    )?;
+    ok(main, "device_remove", json!({"id": id}))?;
+    require(
+        store(app)?.is_empty(),
+        format!("the store after removing {id}: {:?}", store(app)?),
+    )?;
+    Ok(p["trust"].clone())
+}
+
 fn web_control(app: &AppHandle, main: &Webview, registry: &str, page: &str) -> Result<(), String> {
     ok(main, "device_install", install(registry, "example/page"))?;
     let p = listed(main, "example/page")?.ok_or("example/page is not listed")?;
@@ -278,22 +296,44 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         format!("a fresh device catalog: {list}"),
     )?;
 
-    out["untrusted_index"] = json!(refused(
+    ok(main, "device_install", install("untrusted", "pluxy/tool"))?;
+    let p = listed(main, "pluxy/tool")?.ok_or("pluxy/tool from untrusted is not listed")?;
+    require(
+        p["trust"] == "unverified" && p["enabled"] == false && p["authorized"] == false,
+        format!("pluxy/tool from untrusted: {p}"),
+    )?;
+    let slot = start(
         main,
-        "device_install",
-        install("untrusted", "pluxy/tool"),
-        "not curated",
-    )?);
-    out["unsigned_lookalike"] = json!(refused(
-        main,
-        "device_install",
-        install("untrusted", "example/native"),
-        "native",
-    )?);
+        "device_enable",
+        json!({"id": "pluxy/tool", "enabled": true}),
+    )?;
+    let text = dialog_text(app)?;
+    require(
+        text.starts_with("Turn on the ")
+            && text.contains("It is unverified: no one pluxy trusts has checked it.")
+            && text.contains("pluxy's keys and every account's sign-in"),
+        format!("the unverified confirmation shows: {text}"),
+    )?;
+    press("alt+c")?;
+    let r = settle(main, &slot)?;
+    require(
+        r["ok"] == false && r["error"].as_str().is_some_and(|e| e.contains("cancelled")),
+        format!("cancelled unverified enable: {r}"),
+    )?;
+    let p = listed(main, "pluxy/tool")?.ok_or("pluxy/tool from untrusted is gone")?;
+    require(
+        p["enabled"] == false && p["authorized"] == false,
+        format!("pluxy/tool from untrusted after cancel: {p}"),
+    )?;
+    out["untrusted_index"] = json!(admitted(app, "pluxy/tool")
+        .err()
+        .ok_or("a cancelled unverified tool is admitted")?);
+    ok(main, "device_remove", json!({"id": "pluxy/tool"}))?;
     require(
         store(app)?.is_empty(),
-        "a refused package reached the store",
+        format!("the store after removing pluxy/tool: {:?}", store(app)?),
     )?;
+    out["unsigned_lookalike"] = unverified(app, main, "untrusted", "example/native")?;
     web_control(app, main, "untrusted", &page)?;
 
     out["forged"] = json!(refused(
@@ -314,22 +354,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
 
     write_private(&roots_file, br#"{"roots":[]}"#)?;
-    out["no_roots"] = json!(refused(
-        main,
-        "device_install",
-        install("curated", "pluxy/tool"),
-        "not configured",
-    )?);
+    out["no_roots"] = unverified(app, main, "curated", "pluxy/tool")?;
     web_control(app, main, "curated", &page)?;
     write_private(&roots_file, &roots)?;
 
     std::fs::remove_file(&marker_file).map_err(|e| e.to_string())?;
-    out["normal_profile"] = json!(refused(
-        main,
-        "device_install",
-        install("curated", "pluxy/tool"),
-        "not configured",
-    )?);
+    out["normal_profile"] = unverified(app, main, "curated", "pluxy/tool")?;
     web_control(app, main, "curated", &page)?;
     write_private(&marker_file, &marker)?;
     require(
@@ -341,7 +371,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let p = listed(main, "pluxy/tool")?.ok_or("pluxy/tool is not listed")?;
     require(
         p["active"]["sha256"] == tool
-            && p["trust"] == "curated"
+            && p["trust"] == "verified"
             && p["tier"] == "native"
             && p["enabled"] == false
             && p["authorized"] == false
@@ -436,14 +466,14 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             && a.program() == store_dir.join("bin").join(TOOL)
             && a.program().is_file()
             && a.program_sha256() == digest("program")
-            && a.signed().source == curated
-            && a.signed().publisher == "pluxy"
-            && a.signed().key_id == digest("key_id")
+            && a.signed().is_some_and(|s| {
+                s.source == curated && s.publisher == "pluxy" && s.key_id == digest("key_id")
+            })
             && a.public_key() == digest("public_key")
             && a.operations().first().map(|o| o.id.as_str()) == Some("inspect"),
         format!("the admitted record: {a:?}"),
     )?;
-    out["admitted"] = json!({"sha256": a.sha256(), "program": a.program(), "program_sha256": a.program_sha256(), "source": a.signed().source, "key_id": a.signed().key_id});
+    out["admitted"] = json!({"sha256": a.sha256(), "program": a.program(), "program_sha256": a.program_sha256(), "source": a.signed().map(|s| &s.source), "key_id": a.signed().map(|s| &s.key_id)});
 
     out["source_change"] = json!(refused(
         main,
@@ -456,7 +486,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let p = listed(main, "pluxy/tool")?.ok_or("pluxy/tool from mirror is not listed")?;
     require(
         p["source"]["name"] == "mirror"
-            && p["trust"] == "curated"
+            && p["trust"] == "verified"
             && p["enabled"] == false
             && p["authorized"] == false,
         format!("pluxy/tool from mirror: {p}"),

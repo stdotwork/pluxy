@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 const (
@@ -24,6 +27,7 @@ const (
 	versionKeep        = 6 * time.Hour
 	versionRetryGap    = time.Minute
 	maxManifest        = 4 << 10
+	maxVersionEntries  = 32
 )
 
 var (
@@ -32,12 +36,23 @@ var (
 	semver      = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
-var pulled struct {
-	mu       sync.Mutex
+type versionKey struct {
+	proxy   string
+	updater string
+}
+
+type versionEntry struct {
 	version  string
 	at       time.Time
 	failedAt time.Time
+	lastUsed uint64
 	pulling  bool
+}
+
+var pulled struct {
+	mu      sync.Mutex
+	entries map[versionKey]*versionEntry
+	seq     uint64
 }
 
 func userAgentFor(version string) string {
@@ -53,45 +68,100 @@ func pullsVersion(baseURL string) bool {
 	return err == nil && strings.HasSuffix(strings.ToLower(u.Hostname()), ".googleapis.com")
 }
 
-func appVersion(baseURL string) string {
-	if !pullsVersion(baseURL) {
-		return fallbackVersion
+func appVersion(ctx context.Context, baseURL, updaterURL string) string {
+	target := updaterURL
+	if target == "" {
+		if !pullsVersion(baseURL) {
+			return fallbackVersion
+		}
+		target = manifestURL
 	}
+	info, _ := sdk.UpstreamInfo(ctx)
+	key := versionKey{proxy: info.ProxyURL, updater: target}
+
 	pulled.mu.Lock()
 	defer pulled.mu.Unlock()
-	now := versionNow()
-	stale := pulled.version == "" || now.Sub(pulled.at) >= versionRefresh
-	if stale && !pulled.pulling && now.Sub(pulled.failedAt) >= versionRetryGap {
-		pulled.pulling = true
-		go pullVersion()
+	if pulled.entries == nil {
+		pulled.entries = map[versionKey]*versionEntry{}
 	}
-	if pulled.version != "" && now.Sub(pulled.at) < versionKeep {
-		return pulled.version
+	pulled.seq++
+	e := pulled.entries[key]
+	if e == nil {
+		if len(pulled.entries) >= maxVersionEntries && !evictIdle() {
+			return fallbackVersion
+		}
+		e = &versionEntry{}
+		pulled.entries[key] = e
+	}
+	e.lastUsed = pulled.seq
+	now := versionNow()
+	stale := e.version == "" || now.Sub(e.at) >= versionRefresh
+	if stale && !e.pulling && now.Sub(e.failedAt) >= versionRetryGap {
+		e.pulling = true
+		go pullVersion(key, e)
+	}
+	if e.version != "" && now.Sub(e.at) < versionKeep {
+		return e.version
 	}
 	return fallbackVersion
 }
 
-func pullVersion() {
-	v, ok := fetchVersion(context.Background())
+func evictIdle() bool {
+	var oldest *versionKey
+	var oldestSeq uint64
+	for k, e := range pulled.entries {
+		if !e.pulling && (oldest == nil || e.lastUsed < oldestSeq) {
+			oldest, oldestSeq = &k, e.lastUsed
+		}
+	}
+	if oldest == nil {
+		return false
+	}
+	delete(pulled.entries, *oldest)
+	return true
+}
+
+func pullVersion(key versionKey, e *versionEntry) {
+	v, ok := fetchVersion(context.Background(), key)
 	pulled.mu.Lock()
 	defer pulled.mu.Unlock()
 	if ok {
-		pulled.version, pulled.at, pulled.failedAt = v, versionNow(), time.Time{}
+		e.version, e.at, e.failedAt = v, versionNow(), time.Time{}
 	} else {
-		pulled.failedAt = versionNow()
+		e.failedAt = versionNow()
 	}
-	pulled.pulling = false
+	e.pulling = false
 }
 
-func fetchVersion(ctx context.Context) (string, bool) {
+func versionClient(proxy string) (*http.Client, error) {
+	t := &http.Transport{
+		DialContext:         (&net.Dialer{Timeout: versionPullTimeout}).DialContext,
+		TLSHandshakeTimeout: versionPullTimeout,
+		DisableKeepAlives:   true,
+	}
+	if proxy != "" {
+		u, err := protocol.ParseProxyURL(proxy)
+		if err != nil {
+			return nil, err
+		}
+		t.Proxy = http.ProxyURL(u)
+	}
+	return &http.Client{Transport: sdk.Upstream(t), CheckRedirect: client.CheckRedirect}, nil
+}
+
+func fetchVersion(ctx context.Context, key versionKey) (string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, versionPullTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, manifestURL, nil)
+	c, err := versionClient(key.proxy)
+	if err != nil {
+		return "", false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, key.updater, nil)
 	if err != nil {
 		return "", false
 	}
 	req.Header.Set("User-Agent", "electron-builder")
-	resp, err := client.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		return "", false
 	}

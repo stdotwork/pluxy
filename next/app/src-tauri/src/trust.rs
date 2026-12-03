@@ -10,10 +10,10 @@ pub const PROFILE_FILE: &str = ".pluxy-test-trust-roots.json";
 pub const COMPILED_TEST_TRUST: bool = cfg!(feature = "artifact-test-trust");
 pub const PROFILE_TRUST: bool = cfg!(all(
     feature = "artifact-test-trust",
-    any(feature = "local-build", feature = "native-test")
+    feature = "native-test"
 ));
 pub const NO_PROFILE: &str =
-    "this build loads no test trust profile: only a local build or a native-test build does";
+    "this build loads no test trust profile: only a native-test build does";
 pub const PRODUCTION_TRUST_MUST_BE_EMPTY: &str =
     "this build takes no production trust: its publisher roots and updater key must stay empty";
 pub const PRODUCTION_TRUST: &str = include_str!("../trust/production.json");

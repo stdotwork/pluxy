@@ -17,7 +17,7 @@ import (
 )
 
 func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
-	s, err := readSettings(call.Account.Settings)
+	s, err := readSettings(ctx, call.Account.Settings)
 	if err != nil {
 		return nil, err
 	}

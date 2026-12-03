@@ -347,7 +347,22 @@ test("an account in the address is asked of core by its ID, whichever ID the add
     account: "work",
     key_id: "k1",
     failed: "true",
+    error_code: "",
   });
+});
+
+test("a failure reason in the address asks core for every error code of that reason, and implies Failed", () => {
+  const filters = filtersOf(new URLSearchParams("reason=auth&model=m"));
+  expect(filters.failed).toBe(true);
+  expect(filters.reason).toBe("auth");
+  expect(coreFilters(filters).error_code).toBe("auth,permission");
+  expect(queryOf(filters)).toBe("failed=1&reason=auth&model=m");
+  expect(queryOf({ ...filters, failed: false })).toBe("model=m");
+  expect(filtersOf(new URLSearchParams("reason=nonsense")).reason).toBeUndefined();
+  expect(filtersOf(new URLSearchParams("reason=nonsense")).failed).toBe(false);
+  expect(coreFilters(filtersOf(new URLSearchParams("reason=providerStopped"))).error_code).toBe(
+    "extension_crashed,extension_protocol,extension_unavailable",
+  );
 });
 
 const page = (id: string, dest: PageDef["dest"]): PageDef => ({

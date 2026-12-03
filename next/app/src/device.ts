@@ -74,10 +74,12 @@ export interface AccessList {
   warning?: string | null;
 }
 
+export type DeviceTrust = "verified" | "bundled" | "unverified";
+
 export interface DevicePackage {
   id: string;
   enabled: boolean;
-  trust: "curated" | "unverified";
+  trust: DeviceTrust;
   tier: "web" | "native";
   authorized: boolean;
   imports_allowed: boolean;
@@ -95,6 +97,7 @@ export interface DeviceCatalog {
 export interface DeviceOffer {
   id: string;
   versions: string[];
+  trust: DeviceTrust;
   refused?: string;
 }
 

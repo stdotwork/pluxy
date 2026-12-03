@@ -62,6 +62,24 @@ fn main() {
     };
     std::fs::write(out.join("bundled_core.json"), bundled)
         .expect("write the bundled core's manifest");
+    println!("cargo:rerun-if-env-changed=PLUXY_BUNDLED_APP_TOOLS");
+    let tools = match std::env::var_os("PLUXY_BUNDLED_APP_TOOLS").filter(|v| !v.is_empty()) {
+        Some(path) => {
+            println!(
+                "cargo:rerun-if-changed={}",
+                std::path::Path::new(&path).display()
+            );
+            let bytes =
+                std::fs::read(&path).expect("PLUXY_BUNDLED_APP_TOOLS names no readable file");
+            Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        }
+        None => String::new(),
+    };
+    std::fs::write(out.join("bundled_app_tools.txt"), tools)
+        .expect("write the bundled add-on list's digest");
     println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
     let (config, files) = build_config::merged(
         &std::env::current_dir().unwrap(),

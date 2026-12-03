@@ -244,12 +244,18 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             &std::fs::read(Path::new(&dir).join("expect.json")).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
-        out["normal_build"] = json!(refused(
+        ok(
             main,
             "device_install",
             json!({"registry": "curated", "id": "pluxy/tool", "version": "1.0.0"}),
-            "not configured",
-        )?);
+        )?;
+        let t = listed(main, "pluxy/tool")?.ok_or("pluxy/tool is not listed")?;
+        require(
+            t["trust"] == "unverified" && t["enabled"] == false && t["authorized"] == false,
+            format!("pluxy/tool from the curated registry in a normal build: {t}"),
+        )?;
+        out["normal_build"] = t["trust"].clone();
+        ok(main, "device_remove", json!({"id": "pluxy/tool"}))?;
         ok(
             main,
             "device_install",

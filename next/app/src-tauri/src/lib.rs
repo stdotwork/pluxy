@@ -1759,13 +1759,11 @@ fn device_changed_as(
 fn device_commit(app: &AppHandle, c: device::Candidate) -> Result<device::View, String> {
     let id = c.id.clone();
     #[cfg(native_stack)]
-    if app
-        .state::<App>()
-        .device
-        .lock()
-        .unwrap()
-        .swaps(&id, &c.release)
-    {
+    if app.state::<App>().device.lock().unwrap().swaps(
+        &id,
+        &c.release,
+        &trust::TrustStore::current(),
+    ) {
         return native_swap(app, &id, |catalog, roots| catalog.swap_update(c, roots));
     }
     device_changed(app, &id, |catalog| catalog.commit(c))
@@ -1797,7 +1795,9 @@ fn native_swap(
             action.what
         );
         let headline = swap.admitted().update_headline(&from);
-        if !ask_native(app, action, Some(headline), id)? {
+        if swap.admitted().trust() != device::Trust::Bundled
+            && !ask_native(app, action, Some(headline), id)?
+        {
             return Err("the update was cancelled".to_string());
         }
         swap.verify()?;
@@ -2074,15 +2074,17 @@ fn native_enable(app: &AppHandle, id: &str) -> Result<device::View, String> {
     let st = app.state::<App>();
     let candidate =
         device::native_candidate_unlocked(&st.device, id, &trust::TrustStore::current())?;
-    match ask_native(
-        app,
-        candidate.confirmation(),
-        Some(candidate.enable_headline()),
-        id,
-    ) {
-        Ok(true) => {}
-        Ok(false) => return Err(format!("native enable cancelled; {id} stays disabled")),
-        Err(e) => return Err(format!("{e}; {id} stays disabled")),
+    if candidate.trust() != device::Trust::Bundled {
+        match ask_native(
+            app,
+            candidate.confirmation(),
+            Some(candidate.enable_headline()),
+            id,
+        ) {
+            Ok(true) => {}
+            Ok(false) => return Err(format!("native enable cancelled; {id} stays disabled")),
+            Err(e) => return Err(format!("{e}; {id} stays disabled")),
+        }
     }
     let now = device::native_candidate_unlocked(&st.device, id, &trust::TrustStore::current())?;
     if now != candidate {
@@ -2527,7 +2529,7 @@ async fn device_rollback(webview: Webview, id: String) -> Result<device::View, S
                 let c = st.device.lock().unwrap();
                 c.get(&id)
                     .and_then(|p| p.last_good.as_ref())
-                    .is_some_and(|r| c.swaps(&id, r))
+                    .is_some_and(|r| c.swaps(&id, r, &trust::TrustStore::current()))
             };
             if swaps {
                 return native_swap(&app, &id, |c, roots| c.swap_rollback(&id, roots));
@@ -3368,6 +3370,10 @@ pub fn run() {
             let device_dirs = device::Dirs {
                 root: app.path().app_data_dir()?.join("device-packages"),
                 registries: config.join("device-registries.json"),
+                bundled: std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| device::Bundled::place(&exe, &app.package_info().name))
+                    .map(device::Bundled::stamped),
             };
             let safe_mode = std::env::args().skip(1).any(|a| a == "--safe-mode");
             let catalog = device::Catalog::open(

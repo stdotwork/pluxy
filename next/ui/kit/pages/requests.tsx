@@ -3,6 +3,7 @@ import { type ClientKey, type Package, problem, type UsageEvent } from "../api";
 import { Icon } from "../icons";
 import {
   keyName,
+  ProviderMark,
   providerName,
   requestSource,
   StaleNotice,
@@ -11,10 +12,11 @@ import {
   tryAgainWord,
   useNaming,
 } from "../parts";
+import { exactMoney, money, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
-import { failureWord } from "../states";
+import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord, failureWord } from "../states";
 import { rich, strings } from "../strings";
 import { Button, Choices, Empty, MasterDetail, Notice, PageHead, TableFrame, useKit, useLoad } from "../ui";
 import {
@@ -24,6 +26,7 @@ import {
   csvName,
   csvOf,
   detourOf,
+  FIND_PAGE,
   type Filters,
   filtersOf,
   hasFilters,
@@ -33,6 +36,7 @@ import {
   readDownTo,
   readNewest,
   SAVE_LIMIT,
+  shortCount,
   traceMode,
   useAddressQuery,
   whyOf,
@@ -54,7 +58,7 @@ const t = strings("requests", {
   everyProvider: "Every provider",
   everyAccount: "Every account",
   everyModel: "Every model",
-  everyKey: "Every key",
+  everyKey: "Every tool or key",
   loading: "Reading requests…",
   failedTitle: "Could not read the requests.",
   noRecent: "No recent requests.",
@@ -64,6 +68,7 @@ const t = strings("requests", {
   usage: "Usage",
   noMatch: "No requests match.",
   end: "That is every request pluxy keeps, back to {when}.",
+  endMatching: "That is every matching request pluxy keeps, back to {when}.",
   endToday: "{time} today",
   endYesterday: "yesterday {time}",
   endUsage: "Usage counts older ones.",
@@ -79,19 +84,44 @@ const t = strings("requests", {
   saveFailed: "Could not read the requests to save. Try again.",
   list: "Requests",
   colTime: "Time",
-  colModel: "Model",
-  colAccount: "Account",
-  colKey: "Key",
-  extension: "Extension",
+  colRequest: "Request",
   colTokens: "Tokens",
-  colTaken: "Time taken",
+  colCost: "Cost",
+  colTaken: "Took",
   colResult: "Result",
+  extension: "Extension",
+  noAccount: "No account took it",
+  noPrice: "No price",
+  notCharged: "{amount} at API prices, covered by your subscription",
+  charged: "{amount}, charged to an API key",
+  costNote:
+    "Grey costs are covered by your subscriptions: what the request would cost at API prices. You are not billed per request for them.",
+  firstToken: "First token after {time}",
+  reasons: "Why they failed",
+  everyReason: "Every reason",
+  reasonCount: "{reason} {count}",
+  auth: "Sign-in or key refused",
+  reasonsFrom: "Counted over the last {count} failed requests pluxy keeps.",
   succeeded: "Succeeded",
   provider: "Provider",
   account: "Account",
   model: "Model",
-  keyKind: "Key",
+  keyKind: "Tool or key",
 });
+
+const reasonLabel = (group: FailureGroup) => (group === "auth" ? t("auth") : failureGroupWord(group));
+
+export function reasonCounts(events: UsageEvent[]): { group: FailureGroup; count: number }[] {
+  const counts = new Map<FailureGroup, number>();
+  for (const e of events) {
+    const group = e.failed ? failureGroupOf(e.error_code) : undefined;
+    if (group) counts.set(group, (counts.get(group) ?? 0) + 1);
+  }
+  return FAILURE_GROUPS.flatMap((group) => {
+    const count = counts.get(group) ?? 0;
+    return count > 0 ? [{ group, count }] : [];
+  }).sort((a, b) => b.count - a.count);
+}
 
 const SHOW = 50;
 
@@ -150,6 +180,20 @@ export function RequestsPage() {
   const [wasSaved, setWasSaved] = useState(false);
 
   const coreFilter = () => coreFilters(filters, accounts.data?.accounts);
+  const everyFailed = filters.failed ? queryOf({ ...filters, reason: undefined }) : "";
+  const [failedSeen, setFailedSeen] = useState<{ key: string; events: UsageEvent[] }>();
+
+  useEffect(() => {
+    if (!everyFailed || accounts.phase === "loading") return;
+    let live = true;
+    const all = coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts);
+    void api.usageEventsBefore(all, 0, FIND_PAGE).then((r) => {
+      if (live && r.body) setFailedSeen({ key: everyFailed, events: r.body.events });
+    });
+    return () => {
+      live = false;
+    };
+  }, [everyFailed, revision, accounts.phase]);
 
   useEffect(() => {
     if (accounts.phase === "loading") return;
@@ -306,6 +350,11 @@ export function RequestsPage() {
   const oldest = summary.data?.oldest ? Date.parse(summary.data.oldest) : Number.NaN;
   const usageOlder = !!last && !Number.isNaN(oldest) && oldest < Date.parse(last.timestamp);
   const opened = shown?.rows.find((e) => e.seq === open);
+  const seen = failedSeen && failedSeen.key === everyFailed ? failedSeen.events : undefined;
+  const reasons = seen ? reasonCounts(seen) : [];
+  if (filters.reason && !reasons.some((r) => r.group === filters.reason))
+    reasons.push({ group: filters.reason, count: 0 });
+  const subscriptionCosts = shown?.rows.some((e) => requestCost(e).kind === "subscription") ?? false;
 
   const table = (rows: UsageEvent[]) => (
     <TableFrame>
@@ -313,13 +362,12 @@ export function RequestsPage() {
         <thead>
           <tr>
             <th scope="col">{t("colTime")}</th>
-            <th scope="col">{t("colModel")}</th>
-            <th scope="col">{t("colAccount")}</th>
-            <th scope="col" class="req-key">
-              {t("colKey")}
-            </th>
+            <th scope="col">{t("colRequest")}</th>
             <th scope="col" class="num req-tokens">
               {t("colTokens")}
+            </th>
+            <th scope="col" class="num req-cost">
+              {t("colCost")}
             </th>
             <th scope="col" class="num req-taken">
               {t("colTaken")}
@@ -330,7 +378,7 @@ export function RequestsPage() {
         {byDay(rows).flatMap((d) => [
           <tbody class="activity-day" key={`day-${d.day}`}>
             <tr>
-              <th scope="colgroup" colSpan={7}>
+              <th scope="colgroup" colSpan={6}>
                 <h2 class="activity-day-heading">{d.day}</h2>
               </th>
             </tr>
@@ -402,6 +450,7 @@ export function RequestsPage() {
         <MasterDetail
           list={
             <div class="activity-list">
+              {subscriptionCosts && <p class="req-cost-note">{t("costNote")}</p>}
               {table(shown.rows)}
               <p class="activity-end">
                 {shown.more ? (
@@ -409,9 +458,9 @@ export function RequestsPage() {
                     {t("showOlder")}
                   </Button>
                 ) : (
-                  !hasFilters(filters) && (
+                  last && (
                     <>
-                      {t("end", { when: last ? endWhen(last.timestamp) : "" })}
+                      {t(hasFilters(filters) ? "endMatching" : "end", { when: endWhen(last.timestamp) })}
                       {usageOlder && (
                         <>
                           {" "}
@@ -454,7 +503,11 @@ export function RequestsPage() {
               {t("refresh")}
             </Button>
             <span title={recordOff ? recordOffReason() : undefined}>
-              <Button onClick={save} disabled={recordOff || saving || (reading && !shown)} busy={saving}>
+              <Button
+                onClick={save}
+                disabled={recordOff || saving || (reading && !shown) || shown?.rows.length === 0}
+                busy={saving}
+              >
                 {t("save")}
               </Button>
             </span>
@@ -500,9 +553,67 @@ export function RequestsPage() {
           )}
         </div>
       )}
+      {!recordOff && filters.failed && reasons.length > 0 && (
+        // biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons, not a form field set
+        <div class="reason-chips" role="group" aria-label={t("reasons")} data-part="failure-reasons">
+          <span class="reason-chips-label" aria-hidden="true">
+            {t("reasons")}
+          </span>
+          <button
+            type="button"
+            class="reason-chip"
+            aria-pressed={!filters.reason}
+            onClick={() => setFilters({ ...filters, reason: undefined })}
+          >
+            {t("everyReason")}
+          </button>
+          {reasons.map((r) => (
+            <button
+              type="button"
+              key={r.group}
+              class="reason-chip"
+              data-reason={r.group}
+              aria-pressed={filters.reason === r.group}
+              onClick={() => setFilters({ ...filters, reason: r.group })}
+            >
+              {reasonLabel(r.group)}
+              {r.count > 0 && <span class="reason-count">{r.count.toLocaleString()}</span>}
+            </button>
+          ))}
+          {seen && seen.length >= FIND_PAGE && (
+            <span class="reason-chips-note">{t("reasonsFrom", { count: seen.length.toLocaleString() })}</span>
+          )}
+        </div>
+      )}
       {body()}
     </div>
   );
+}
+
+function CostCell(props: { event: UsageEvent }) {
+  const cost = requestCost(props.event);
+  switch (cost.kind) {
+    case "charged":
+      return <span title={t("charged", { amount: exactMoney(cost.usd) })}>{money(cost.usd)}</span>;
+    case "subscription":
+      return (
+        <span
+          class="req-cost-sub"
+          data-cost="subscription"
+          title={t("notCharged", { amount: exactMoney(cost.usd) })}
+        >
+          {money(cost.usd)}
+        </span>
+      );
+    case "unpriced":
+      return <span class="req-cost-none">{t("noPrice")}</span>;
+    case "none":
+      return null;
+    default: {
+      const _exhaustive: never = cost;
+      return _exhaustive;
+    }
+  }
 }
 
 function RequestLine(props: {
@@ -531,6 +642,7 @@ function RequestLine(props: {
         hourCycle: "h23",
       });
   const total = e.tokens?.total_tokens;
+  const took = timeTaken(e.latency_ms);
   return (
     <tbody class="activity-request" data-trace={e.id}>
       <tr
@@ -555,27 +667,47 @@ function RequestLine(props: {
             </time>
           </button>
         </td>
-        <td class="req-model" title={model}>
-          {model}
-        </td>
-        <td class="req-account" title={account}>
-          <div class="req-account-box">
-            <span class="req-account-name">{account}</span>
-            {detour && <WordChip title={note}>{detour}</WordChip>}
+        <td class="req-what">
+          <div class="req-line">
+            {source && (
+              <>
+                <span class="req-source" data-part="request-source" title={source.name}>
+                  {source.name}
+                </span>
+                {source.kind === "package" && <WordChip>{t("extension")}</WordChip>}
+                <span class="req-arrow">
+                  <Icon name="arrow" size={12} />
+                </span>
+              </>
+            )}
+            <span class="req-model" title={model}>
+              {model}
+            </span>
+          </div>
+          <div class="req-line req-sub">
+            {account ? (
+              <>
+                <ProviderMark extension={e.provider} size="small" />
+                <span class="req-account-name" title={account}>
+                  {account}
+                </span>
+                {detour && <WordChip title={note}>{detour}</WordChip>}
+              </>
+            ) : (
+              <span class="req-account-none">{t("noAccount")}</span>
+            )}
           </div>
         </td>
-        <td class="req-key" title={source?.name}>
-          {source?.kind === "package" ? (
-            <div class="req-account-box">
-              <span class="req-account-name">{source.name}</span>
-              <WordChip>{t("extension")}</WordChip>
-            </div>
-          ) : (
-            source?.name
-          )}
+        <td class="num req-tokens">{total === undefined ? "" : shortCount(total)}</td>
+        <td class="num req-cost">
+          <CostCell event={e} />
         </td>
-        <td class="num req-tokens">{total === undefined ? "" : total.toLocaleString()}</td>
-        <td class="num req-taken">{timeTaken(e.latency_ms)}</td>
+        <td
+          class="num req-taken"
+          title={e.ttft_ms !== undefined ? t("firstToken", { time: timeTaken(e.ttft_ms) }) : undefined}
+        >
+          {took}
+        </td>
         <td class="req-result-cell">
           {e.failed ? (
             <span class="req-result" data-result="failed">
