@@ -86,7 +86,7 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await openFilter(page);
   await page.getByLabel("Every account", { exact: true }).selectOption({ label: "usage-second" });
   await expect(rows(page)).toHaveCount(1);
-  await page.getByLabel("Every key", { exact: true }).selectOption({ label: "Claude Code" });
+  await page.getByLabel("Every tool or key", { exact: true }).selectOption({ label: "Claude Code" });
   await expect(rows(page)).toHaveCount(1);
   const hash = new URL(page.url()).hash;
   expect(hash).toMatch(/^#\/requests\?account=usage-second&key=/);
@@ -94,18 +94,18 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await page.reload();
   await expect(rows(page)).toHaveCount(1);
   await expect(page.getByRole("button", { name: /^Account: usage-second/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Key: Claude Code/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Tool or key: Claude Code/ })).toBeVisible();
   await openFilter(page);
   await expect(page.getByLabel("Every account", { exact: true }).locator("option:checked")).toHaveText(
     "usage-second",
   );
-  await expect(page.getByLabel("Every key", { exact: true }).locator("option:checked")).toHaveText(
+  await expect(page.getByLabel("Every tool or key", { exact: true }).locator("option:checked")).toHaveText(
     "Claude Code",
   );
   await page.keyboard.press("Escape");
   await expect(page.locator(".filter-panel")).toHaveCount(0);
-  await page.getByRole("button", { name: /^Key: Claude Code/ }).click();
-  await expect(page.getByRole("button", { name: /^Key: Claude Code/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Tool or key: Claude Code/ }).click();
+  await expect(page.getByRole("button", { name: /^Tool or key: Claude Code/ })).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe("#/requests?account=usage-second");
 });
 
@@ -269,9 +269,14 @@ test("the Usage tiles are the chart's tabs: the chart shows the figure that is c
   );
   await tiles.getByRole("radio", { name: /^Tokens/ }).check();
   await expect(bars.last()).toHaveAttribute("aria-label", /: [\d,]+ tokens$/);
-  const time = tiles.locator(".usage-tile[data-static]");
-  await expect(time).toContainText("Avg time");
-  await expect(time.getByRole("radio")).toHaveCount(0);
+  await tiles.getByRole("radio", { name: /^Paid/ }).check();
+  await expect(page.locator('[data-part="usage-chart"]')).toHaveAttribute("data-metric", "spend");
+  await expect(bars.last()).toHaveAttribute(
+    "aria-label",
+    /: <?\$[\d.,]+ paid on API keys, <?\$[\d.,]+ covered by subscriptions$/,
+  );
+  await expect(tiles.getByRole("radio")).toHaveCount(4);
+  await tiles.getByRole("radio", { name: /^Tokens/ }).check();
   await tiles.getByRole("radio", { name: /^Tokens/ }).focus();
   await page.keyboard.press("ArrowUp");
   await expect(tiles.getByRole("radio", { name: /^Went through/ })).toBeChecked();
@@ -476,14 +481,14 @@ test("a narrow Requests list keeps the detour chip visible and shrinks the accou
   await page.goto(`${core.base}/panel/#/activity`);
   const listWidth = await page.locator(".activity-list").evaluate((el) => el.getBoundingClientRect().width);
   expect(listWidth).toBeLessThanOrEqual(520);
-  const chip = rows(page).first().locator(".req-account-box .word-chip");
+  const chip = rows(page).first().locator(".req-sub .word-chip");
   await expect(chip).toBeVisible();
   await expect(chip).toHaveText("via backup");
   const layout = await rows(page)
     .first()
     .evaluate((tr) => {
       const name = tr.querySelector<HTMLElement>(".req-account-name");
-      const chipEl = tr.querySelector<HTMLElement>(".req-account-box .word-chip");
+      const chipEl = tr.querySelector<HTMLElement>(".req-sub .word-chip");
       return {
         nameShrunk: name ? name.scrollWidth > name.clientWidth : false,
         chipFits: chipEl ? chipEl.scrollWidth <= chipEl.clientWidth + 1 : false,

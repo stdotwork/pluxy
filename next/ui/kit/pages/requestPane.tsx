@@ -2,41 +2,49 @@ import type { ClientKey } from "../api/config";
 import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
 import { Slot } from "../extensions/slot";
-import { accountHref, providerName, requestSource, timeTaken } from "../parts";
+import { accountHref, ProviderMark, providerName, requestSource, timeTaken } from "../parts";
+import { exactMoney, money, priceText, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
 import { Detail, Facts, TraceId } from "../ui";
 import { decisionOf, shortCount, whyOf } from "./activity";
 import { WordChip } from "./activityChips";
+import { entryHref } from "./extensions";
 import { NoServeHelp } from "./requestNoServe";
 
 const t = strings("requests.pane", {
   fromExtensions: "From extensions",
   succeeded: "Succeeded",
   tiles: "The request in figures",
-  time: "Time taken",
+  time: "Took",
+  firstTokenAfter: "first words after {time}",
   tokens: "Tokens",
   tokensTo: "{input} → {output}",
-  tries: "Tries",
-  step: "Fallback step",
+  tokensCached: "sent → received · {cached} from cache",
+  tokensInOut: "sent → received",
+  cost: "Cost",
+  costCharged: "charged to the API key",
+  costSubscription: "at API prices, covered by your subscription",
+  noPrice: "No price",
+  noPriceWhy: "pluxy knows no price for this model",
+  noCost: "—",
+  noCostWhy: "no tokens were used",
   when: "Time",
+  from: "From",
+  fromPackage: "{name}, an extension",
   account: "Account",
   provider: "Provider",
   modelUsed: "Model used",
-  key: "Key",
-  madeBy: "Made by",
-  madeByPackage: "{name}, an extension",
-  path: "Path",
-  tokenCounts: "in {input}, out {output}, cached {cached}",
+  path: "API route",
+  tokenDetail: "Tokens in detail",
+  tokenParts: "{input} sent, {output} received",
+  tokenCache: "{cached} of the sent read from cache",
+  tokenWrite: "{written} written to cache",
+  tokenReasoning: "{reasoning} of the received spent thinking",
+  price: "Price",
   trace: "Trace",
-  firstToken: "First token",
-  cost: "Cost",
-  costPaid: "{usd}",
-  costSubscription: "{usd} at API prices, not charged to the subscription",
-  noPrice: "No known price for this model",
   attempts: "Attempts",
-  why: "Why this account",
   notTried: "pluxy did not try:",
   order: "Order & fallback",
   openAccount: "Open {account}",
@@ -45,14 +53,33 @@ const t = strings("requests.pane", {
 
 const n = (v: number | undefined) => (v ?? 0).toLocaleString();
 
-const dollars = (v: number) =>
-  `$${v >= 1 ? v.toFixed(2) : v.toLocaleString("en-US", { maximumFractionDigits: 6 })}`;
-
-function costOf(e: UsageEvent): string | undefined {
-  if (e.cost_usd !== undefined)
-    return t(e.account_kind === "oauth" ? "costSubscription" : "costPaid", { usd: dollars(e.cost_usd) });
-  return e.cost_missing === "no_price" ? t("noPrice") : undefined;
+export function costTile(e: UsageEvent): { value: string; sub: string; kind: string } {
+  const cost = requestCost(e);
+  switch (cost.kind) {
+    case "charged":
+      return { value: money(cost.usd), sub: t("costCharged"), kind: cost.kind };
+    case "subscription":
+      return { value: money(cost.usd), sub: t("costSubscription"), kind: cost.kind };
+    case "unpriced":
+      return { value: t("noPrice"), sub: t("noPriceWhy"), kind: cost.kind };
+    case "none":
+      return { value: t("noCost"), sub: t("noCostWhy"), kind: cost.kind };
+    default: {
+      const _exhaustive: never = cost;
+      return _exhaustive;
+    }
+  }
 }
+
+function tokenDetail(tokens: UsageEvent["tokens"]): string {
+  const parts = [t("tokenParts", { input: n(tokens.input_tokens), output: n(tokens.output_tokens) })];
+  if (tokens.cached_tokens) parts.push(t("tokenCache", { cached: n(tokens.cached_tokens) }));
+  if (tokens.cache_creation_tokens) parts.push(t("tokenWrite", { written: n(tokens.cache_creation_tokens) }));
+  if (tokens.reasoning_tokens) parts.push(t("tokenReasoning", { reasoning: n(tokens.reasoning_tokens) }));
+  return parts.join(" · ");
+}
+
+const shownPath = (e: UsageEvent) => (e.endpoint && !e.package ? e.endpoint : undefined);
 
 export function RequestPane(props: {
   event: UsageEvent;
@@ -79,40 +106,28 @@ export function RequestPane(props: {
   const full = Number.isNaN(when.getTime()) ? e.timestamp : when.toLocaleString();
   const reported = tokens.input_tokens !== undefined || tokens.output_tokens !== undefined;
   const lines = decision ? story.rest : story.lines;
+  const cost = costTile(e);
+  const path = shownPath(e);
   return (
     <Detail title={model} onClose={props.onClose}>
       <div class="request-chips">
-        {e.provider && <span class="request-provider">{providerName(e.provider)}</span>}
-        {account && <span class="request-account-name">{account}</span>}
+        {e.provider && (
+          <span class="request-provider">
+            <ProviderMark extension={e.provider} size="small" />
+            {providerName(e.provider)}
+          </span>
+        )}
+        {account && e.account && (
+          <a class="request-account-name" href={accountHref(props.idOf(e.account))}>
+            {account}
+          </a>
+        )}
         {e.failed ? (
           <WordChip tone="danger">{failureWord(e)}</WordChip>
         ) : (
           <WordChip>{t("succeeded")}</WordChip>
         )}
       </div>
-      <dl class="request-tiles" aria-label={t("tiles")}>
-        <div>
-          <dt>{t("time")}</dt>
-          <dd>{took}</dd>
-        </div>
-        <div>
-          <dt>{t("tokens")}</dt>
-          <dd>
-            {reported
-              ? t("tokensTo", {
-                  input: shortCount(tokens.input_tokens ?? 0),
-                  output: shortCount(tokens.output_tokens ?? 0),
-                })
-              : "—"}
-          </dd>
-        </div>
-        <div>
-          <dt>{e.chain_step && e.chain_step > 1 ? t("step") : t("tries")}</dt>
-          <dd>
-            {e.chain_step && e.chain_step > 1 ? e.chain_step : (e.attempts ?? Math.max(1, tried.length))}
-          </dd>
-        </div>
-      </dl>
       <div class="request-story" data-part="request-story">
         {decision && <p class="request-decision">{decision}</p>}
         {lines.map((line) => (
@@ -143,6 +158,66 @@ export function RequestPane(props: {
           </p>
         )}
       </div>
+      {story.next?.kind === "account" && (
+        <p class="request-next">
+          <a
+            class="btn"
+            data-part="button"
+            data-slot="button"
+            data-variant="primary"
+            href={accountHref(props.idOf(story.next.account))}
+          >
+            <span class="btn-label">{t("openAccount", { account: name(story.next.account) })}</span>
+          </a>
+        </p>
+      )}
+      {story.next?.kind === "log" && e.id && (
+        <p class="request-next">
+          <a
+            class="btn"
+            data-part="button"
+            data-slot="button"
+            data-variant="primary"
+            href={`#/logs/${encodeURIComponent(e.id)}`}
+          >
+            <span class="btn-label">{t("openLog")}</span>
+          </a>
+        </p>
+      )}
+      {(e.account || reported) && (
+        <dl class="request-tiles" aria-label={t("tiles")}>
+          <div>
+            <dt>{t("time")}</dt>
+            <dd>{took}</dd>
+            {e.ttft_ms !== undefined && (
+              <dd class="request-tile-sub">{t("firstTokenAfter", { time: timeTaken(e.ttft_ms) })}</dd>
+            )}
+          </div>
+          <div>
+            <dt>{t("tokens")}</dt>
+            <dd>
+              {reported
+                ? t("tokensTo", {
+                    input: shortCount(tokens.input_tokens ?? 0),
+                    output: shortCount(tokens.output_tokens ?? 0),
+                  })
+                : "—"}
+            </dd>
+            {reported && (
+              <dd class="request-tile-sub">
+                {tokens.cached_tokens
+                  ? t("tokensCached", { cached: shortCount(tokens.cached_tokens) })
+                  : t("tokensInOut")}
+              </dd>
+            )}
+          </div>
+          <div data-cost={cost.kind}>
+            <dt>{t("cost")}</dt>
+            <dd title={e.cost_usd !== undefined ? exactMoney(e.cost_usd) : undefined}>{cost.value}</dd>
+            <dd class="request-tile-sub">{cost.sub}</dd>
+          </div>
+        </dl>
+      )}
       {tried.length > 1 && (
         <div class="request-attempts">
           <h3>{t("attempts")}</h3>
@@ -172,7 +247,15 @@ export function RequestPane(props: {
       <Facts
         rows={[
           [t("when"), full],
-          [t("account"), e.account && <a href={accountHref(e.account)}>{account}</a>],
+          [
+            t("from"),
+            source?.kind === "package" ? (
+              <a href={entryHref(source.id)}>{t("fromPackage", { name: source.name })}</a>
+            ) : (
+              source?.name
+            ),
+          ],
+          [t("account"), e.account && <a href={accountHref(props.idOf(e.account))}>{account}</a>],
           [t("provider"), e.provider && providerName(e.provider)],
           [
             t("modelUsed"),
@@ -180,21 +263,9 @@ export function RequestPane(props: {
               <span class="mono">{p.text(e.served_model)}</span>
             ) : undefined,
           ],
-          [t("key"), source?.kind === "key" ? source.name : undefined],
-          [t("madeBy"), source?.kind === "package" ? t("madeByPackage", { name: source.name }) : undefined],
-          [t("path"), e.endpoint && <span class="mono">{e.endpoint}</span>],
-          [
-            t("tokens"),
-            reported
-              ? t("tokenCounts", {
-                  input: n(tokens.input_tokens),
-                  output: n(tokens.output_tokens),
-                  cached: n(tokens.cached_tokens),
-                })
-              : undefined,
-          ],
-          [t("firstToken"), e.ttft_ms !== undefined ? timeTaken(e.ttft_ms) : undefined],
-          [t("cost"), costOf(e)],
+          [t("path"), path && <span class="mono">{path}</span>],
+          [t("tokenDetail"), reported ? tokenDetail(tokens) : undefined],
+          [t("price"), e.price ? priceText(e.price) : undefined],
           [
             t("trace"),
             e.id && (
@@ -206,45 +277,6 @@ export function RequestPane(props: {
           ],
         ]}
       />
-      {story.next?.kind === "account" && (
-        <p class="request-next">
-          <a
-            class="btn"
-            data-part="button"
-            data-slot="button"
-            data-variant="primary"
-            href={accountHref(props.idOf(story.next.account))}
-          >
-            <span class="btn-label">{t("openAccount", { account: name(story.next.account) })}</span>
-          </a>
-        </p>
-      )}
-      {story.next?.kind === "log" && e.id && (
-        <p class="request-next">
-          <a
-            class="btn"
-            data-part="button"
-            data-slot="button"
-            data-variant="primary"
-            href={`#/logs/${encodeURIComponent(e.id)}`}
-          >
-            <span class="btn-label">{t("openLog")}</span>
-          </a>
-        </p>
-      )}
-      {!e.failed && e.account && (
-        <p class="request-next">
-          <a
-            class="btn"
-            data-part="button"
-            data-slot="button"
-            data-variant="quiet"
-            href={accountHref(props.idOf(e.account))}
-          >
-            <span class="btn-label">{t("openAccount", { account: name(e.account, e.account_name) })}</span>
-          </a>
-        </p>
-      )}
       {e.id && (
         <Slot slot="request.detail" context={{ request: e.id }} title={t("fromExtensions")} layout="stack" />
       )}

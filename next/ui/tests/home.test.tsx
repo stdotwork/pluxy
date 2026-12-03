@@ -374,8 +374,8 @@ describe("the last seven days", () => {
       { ...event("a", 200, "", "2026-12-01T00:00:00Z"), failed: false },
     ]);
     expect(groups.map((g) => [g.model, g.count, g.href])).toEqual([
-      ["a", 2, "#/requests?failed=1&model=a"],
-      ["b", 1, "#/requests?failed=1&model=b"],
+      ["a", 2, "#/requests?failed=1&reason=rate_limit&model=a"],
+      ["b", 1, "#/requests?failed=1&reason=not_found&model=b"],
     ]);
   });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { money } from "../parts/cost";
 import { strings } from "../strings";
 import { Button, TableFrame } from "../ui";
 import { type Bar, shortCount, succeededPercent } from "./activity";
@@ -26,9 +27,14 @@ const t = strings("usage.chart", {
   hour: "Hour",
   requests: "Requests",
   tokens: "Tokens",
+  charged: "Paid on API keys",
+  subscription: "Covered by subscriptions",
+  figuresSpend: "{day}: {charged} paid on API keys, {subscription} covered by subscriptions",
+  sumSpend:
+    "{charged} paid on API keys in the last {range}, and {subscription} covered by your subscriptions",
 });
 
-export type Metric = "requests" | "through" | "tokens";
+export type Metric = "requests" | "through" | "tokens" | "spend";
 
 const DEFAULT_W = 600;
 const MIN_W = 280;
@@ -48,6 +54,8 @@ export const barName = (bar: Bar, unit: "hour" | "day") =>
 
 export const barFigures = (bar: Bar, unit: "hour" | "day", metric: Metric = "requests") => {
   const day = barName(bar, unit);
+  if (metric === "spend")
+    return t("figuresSpend", { day, charged: money(bar.cost), subscription: money(bar.subscription) });
   if (metric === "tokens") return t("figuresTokens", { day, tokens: bar.tokens.toLocaleString() });
   if (metric === "through") {
     if (bar.requests === 0) return t("figuresNone", { day });
@@ -70,6 +78,11 @@ export function barLabel(bar: Bar, index: number, count: number, unit: "hour" | 
     ? bar.start.toLocaleDateString(undefined, { day: "numeric", month: "short" })
     : undefined;
 }
+
+const LABEL_CHAR_W = 7;
+
+const labelFits = (centre: number, label: string, width: number) =>
+  centre + (label.length * LABEL_CHAR_W) / 2 <= width;
 
 export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: string; metric?: Metric }) {
   const { bars, unit } = props;
@@ -98,24 +111,42 @@ export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: st
   const requests = bars.reduce((n, b) => n + b.requests, 0);
   const failed = bars.reduce((n, b) => n + b.failed, 0);
   const tokens = bars.reduce((n, b) => n + b.tokens, 0);
+  const charged = bars.reduce((n, b) => n + b.cost, 0);
+  const subscription = bars.reduce((n, b) => n + b.subscription, 0);
+  const height = (b: Bar) =>
+    metric === "tokens" ? b.tokens : metric === "spend" ? b.cost + b.subscription : b.requests;
   const peak =
-    metric === "through" ? 1 : Math.max(1, ...bars.map((b) => (metric === "tokens" ? b.tokens : b.requests)));
+    metric === "through"
+      ? 1
+      : metric === "spend"
+        ? Math.max(0.01, ...bars.map(height))
+        : Math.max(1, ...bars.map(height));
   const plotH = H - TOP - BOTTOM;
-  const slot = (W - LEFT) / bars.length;
-  const barW = Math.min(slot * 0.7, 28);
   const y = (n: number) => TOP + plotH - (n / peak) * plotH;
   const sum =
-    metric === "tokens"
-      ? t("sumTokens", { tokens: tokens.toLocaleString(), range: props.range })
-      : metric === "through"
-        ? t("sumThrough", {
-            percent: requests === 0 ? "0%" : succeededPercent(requests - failed, requests),
-            range: props.range,
-          })
-        : requests === 1
-          ? t("sumOne", { range: props.range, failed })
-          : t("sum", { requests, range: props.range, failed });
-  const top = metric === "through" ? "100%" : metric === "tokens" ? shortCount(peak) : peak.toLocaleString();
+    metric === "spend"
+      ? t("sumSpend", { charged: money(charged), subscription: money(subscription), range: props.range })
+      : metric === "tokens"
+        ? t("sumTokens", { tokens: tokens.toLocaleString(), range: props.range })
+        : metric === "through"
+          ? t("sumThrough", {
+              percent: requests === 0 ? "0%" : succeededPercent(requests - failed, requests),
+              range: props.range,
+            })
+          : requests === 1
+            ? t("sumOne", { range: props.range, failed })
+            : t("sum", { requests, range: props.range, failed });
+  const top =
+    metric === "through"
+      ? "100%"
+      : metric === "tokens"
+        ? shortCount(peak)
+        : metric === "spend"
+          ? money(peak)
+          : peak.toLocaleString();
+  const left = Math.max(LEFT, top.length * LABEL_CHAR_W + 6);
+  const slot = (W - left) / bars.length;
+  const barW = Math.min(slot * 0.7, 28);
   const move = (to: number) => {
     const i = Math.max(0, Math.min(bars.length - 1, to));
     setStop(i);
@@ -140,25 +171,35 @@ export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: st
           aria-label={sum}
           onMouseLeave={() => setShown(undefined)}
         >
-          <line class="chart-grid" x1={LEFT} x2={W} y1={y(peak)} y2={y(peak)} />
-          <line class="chart-grid chart-grid-mid" x1={LEFT} x2={W} y1={y(peak / 2)} y2={y(peak / 2)} />
-          <line class="chart-axis" x1={LEFT} x2={W} y1={y(0)} y2={y(0)} />
-          <text class="chart-label" x={LEFT - 6} y={y(peak)} text-anchor="end" dominant-baseline="middle">
+          <line class="chart-grid" x1={left} x2={W} y1={y(peak)} y2={y(peak)} />
+          <line class="chart-grid chart-grid-mid" x1={left} x2={W} y1={y(peak / 2)} y2={y(peak / 2)} />
+          <line class="chart-axis" x1={left} x2={W} y1={y(0)} y2={y(0)} />
+          <text class="chart-label" x={left - 6} y={y(peak)} text-anchor="end" dominant-baseline="middle">
             {top}
           </text>
           {bars.map((b, i) => {
-            const x = LEFT + i * slot + (slot - barW) / 2;
+            const x = left + i * slot + (slot - barW) / 2;
             const ok = b.requests - b.failed;
             const first =
-              metric === "tokens" ? b.tokens : metric === "through" ? (b.requests ? ok / b.requests : 0) : ok;
+              metric === "tokens"
+                ? b.tokens
+                : metric === "spend"
+                  ? b.cost
+                  : metric === "through"
+                    ? b.requests
+                      ? ok / b.requests
+                      : 0
+                    : ok;
             const second =
               metric === "tokens"
                 ? 0
-                : metric === "through"
-                  ? b.requests
-                    ? b.failed / b.requests
-                    : 0
-                  : b.failed;
+                : metric === "spend"
+                  ? b.subscription
+                  : metric === "through"
+                    ? b.requests
+                      ? b.failed / b.requests
+                      : 0
+                    : b.failed;
             const firstTop = y(first);
             const secondTop = y(first + second);
             const label = barLabel(b, i, bars.length, unit);
@@ -198,10 +239,10 @@ export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: st
                 }}
               >
                 <title>{text}</title>
-                <rect class="chart-hit" x={LEFT + i * slot} y={TOP} width={slot} height={plotH} />
+                <rect class="chart-hit" x={left + i * slot} y={TOP} width={slot} height={plotH} />
                 {first > 0 && (
                   <rect
-                    data-outcome="success"
+                    data-outcome={metric === "spend" ? "charged" : "success"}
                     x={x}
                     y={firstTop}
                     width={barW}
@@ -211,7 +252,7 @@ export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: st
                 )}
                 {second > 0 && (
                   <rect
-                    data-outcome="failure"
+                    data-outcome={metric === "spend" ? "subscription" : "failure"}
                     x={x}
                     y={secondTop}
                     width={barW}
@@ -222,9 +263,9 @@ export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: st
                 {label && (
                   <text
                     class="chart-label"
-                    x={i === bars.length - 1 && i > 0 ? W : x + barW / 2}
+                    x={labelFits(x + barW / 2, label, W) ? x + barW / 2 : W}
                     y={H - 6}
-                    text-anchor={i === bars.length - 1 && i > 0 ? "end" : "middle"}
+                    text-anchor={labelFits(x + barW / 2, label, W) ? "middle" : "end"}
                   >
                     {label}
                   </text>
@@ -236,7 +277,18 @@ export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: st
       </div>
       <div class="usage-chart-foot">
         <p class="chart-legend">
-          {metric === "tokens" ? (
+          {metric === "spend" ? (
+            <>
+              <span>
+                <i class="chart-swatch" data-outcome="charged" aria-hidden="true" />
+                {t("charged")}
+              </span>
+              <span>
+                <i class="chart-swatch" data-outcome="subscription" aria-hidden="true" />
+                {t("subscription")}
+              </span>
+            </>
+          ) : metric === "tokens" ? (
             <span>
               <i class="chart-swatch" data-outcome="success" aria-hidden="true" />
               {t("tokensLegend")}
@@ -273,15 +325,23 @@ export function UsageChart(props: { bars: Bar[]; unit: "hour" | "day"; range: st
                 <th scope="col" class="num">
                   {t("tokens")}
                 </th>
+                <th scope="col" class="num">
+                  {t("charged")}
+                </th>
+                <th scope="col" class="num">
+                  {t("subscription")}
+                </th>
               </tr>
             </thead>
             <tbody>
-              {[...bars].reverse().map((b) => (
+              {bars.map((b) => (
                 <tr key={b.start.getTime()}>
                   <th scope="row">{barName(b, unit)}</th>
                   <td class="num">{b.requests.toLocaleString()}</td>
                   <td class="num">{b.failed.toLocaleString()}</td>
                   <td class="num">{b.tokens.toLocaleString()}</td>
+                  <td class="num">{money(b.cost)}</td>
+                  <td class="num">{money(b.subscription)}</td>
                 </tr>
               ))}
             </tbody>
