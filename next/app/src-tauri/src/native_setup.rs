@@ -293,7 +293,10 @@ fn first(c: &mut Checks, app: &AppHandle) {
     );
     let confirmed = super::vault::dialog_with(
         app,
-        &["pluxy/claude-code", "full access to your user account"],
+        &[
+            "pluxy/claude-code",
+            crate::confirmation::text::RUNS_AS_PROGRAM,
+        ],
     )
     .and_then(|t| {
         if !t.starts_with("Turn on the ") {

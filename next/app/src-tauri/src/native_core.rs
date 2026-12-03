@@ -249,18 +249,15 @@ pub(super) fn act(
 }
 
 fn shown_what(texts: &[String]) -> Option<String> {
-    texts
-        .iter()
-        .find_map(|t| {
-            t.match_indices('{').find_map(|(i, _)| {
-                let v = serde_json::Deserializer::from_str(&t[i..])
-                    .into_iter::<Value>()
-                    .next()?
-                    .ok()?;
-                v["what"].as_str().map(String::from)
-            })
+    let all = texts.join("\n");
+    all.lines()
+        .skip_while(|l| *l != crate::confirmation::text::GO_AHEAD_TITLE)
+        .skip(1)
+        .find(|l| {
+            !l.is_empty() && *l != crate::confirmation::text::GO_AHEAD && !l.starts_with("• ")
         })
-        .or_else(|| texts.iter().find(|t| t.contains(ADOPT_QUESTION)).cloned())
+        .map(String::from)
+        .or_else(|| all.contains(ADOPT_QUESTION).then(|| all.clone()))
 }
 
 const ADOPT_QUESTION: &str = "Run this program as pluxy?";
@@ -535,14 +532,13 @@ mod tests {
 
     #[test]
     fn only_the_actions_what_counts() {
-        let review = serde_json::to_string_pretty(&serde_json::json!({
-            "what": "Install core 1.2.0 from C:\\Users\\x\\core.tar.gz (SHA-256 aaa)",
-            "chain": [{"id": "pluxy app", "digest": "ccc"}],
-            "executor": {"digest": "bbb", "contract": "core 9.9.9"},
-            "files": [{"selected": "C:\\other\\core.tar.gz"}],
-        }))
-        .unwrap();
-        let texts = vec![format!("Confirm this action?\n{review}\nConfirm\nCancel")];
+        let texts = vec![
+            "Go ahead with this?".to_string(),
+            "Install core 1.2.0 from C:\\Users\\x\\core.tar.gz (SHA-256 aaa)".to_string(),
+            "Runs: pluxy app (ccc)\nExecutor: bbb, core 9.9.9\nFile: C:\\other\\core.tar.gz"
+                .to_string(),
+            "Cancel\nConfirm".to_string(),
+        ];
         let what = shown_what(&texts).expect("the action's what");
         for shown in ["1.2.0", "C:\\Users\\x\\core.tar.gz", "aaa"] {
             assert!(what.contains(shown), "{shown} not in {what}");
@@ -553,6 +549,11 @@ mod tests {
                 "{elsewhere} taken from outside what"
             );
         }
+        let effects_first = vec![
+            "Go ahead with this?\n\nIf you go ahead, it:\n• Runs as you".to_string(),
+            "Install core 1.2.0 from C:\\Users\\x\\core.tar.gz (SHA-256 aaa)".to_string(),
+        ];
+        assert_eq!(shown_what(&effects_first), Some(texts[1].clone()));
         assert_eq!(shown_what(&["Confirm\nCancel".to_string()]), None);
     }
 }

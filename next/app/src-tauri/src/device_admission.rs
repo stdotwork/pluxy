@@ -305,7 +305,7 @@ impl Admitted {
                 Basis::Verified(s) => {
                     format!("{} key {} ({})", s.publisher, s.key_id, s.public_key)
                 }
-                Basis::Bundled => "none: it comes with this copy of pluxy".into(),
+                Basis::Bundled => crate::confirmation::text::BUNDLED_SIGNER.into(),
                 Basis::Unverified => "none: unverified".into(),
             },
             contract: format!(
@@ -357,57 +357,140 @@ impl Admitted {
 
 impl Admitted {
     #[cfg(native_stack)]
-    pub fn enable_headline(&self) -> String {
-        self.headline(format!(
-            "Turn on the {} add-on.",
-            crate::confirmation::one_line(self.name())
-        ))
+    pub(crate) fn enable_headline(&self) -> crate::confirmation::Words {
+        self.turn_on_words(
+            format!("Turn on the add-on \u{201c}{}\u{201d}?", self.name()),
+            Vec::new(),
+        )
     }
 
     #[cfg(native_stack)]
-    pub fn update_headline(&self, from: &str) -> String {
-        use crate::confirmation::one_line;
-        self.headline(format!(
-            "Update the {} add-on from {} to {}. {} keeps working until {} is ready.",
-            one_line(self.name()),
-            one_line(from),
-            one_line(&self.version),
-            one_line(from),
-            one_line(&self.version)
-        ))
+    pub(crate) fn update_headline(&self, from: &str) -> crate::confirmation::Words {
+        self.turn_on_words(
+            format!(
+                "Update the add-on \u{201c}{}\u{201d} from {from} to {}?",
+                self.name(),
+                self.version
+            ),
+            vec![format!(
+                "Keeps {from} working until {} is ready.",
+                self.version
+            )],
+        )
     }
 
     #[cfg(native_stack)]
-    fn headline(&self, first: String) -> String {
-        use crate::confirmation::one_line;
-        let mut s = first;
-        s.push_str(&match &self.basis {
-            Basis::Verified(signed) => format!(
-                "\n\nIt runs as you on this computer, with full access to your user account. It is verified: signed by {} and installed from {}.",
-                one_line(&signed.publisher),
-                one_line(&self.source.name)
+    pub(crate) fn facts(&self) -> Vec<String> {
+        let from = if self.source.kind == "local" {
+            format!("from the file {}", self.source.name)
+        } else {
+            format!("from the {} list", self.source.name)
+        };
+        vec![format!("version {}", self.version), from]
+    }
+
+    #[cfg(native_stack)]
+    pub(crate) fn trust_callout(&self) -> Option<crate::confirmation::Callout> {
+        use crate::confirmation::{Callout, Tone};
+        match &self.basis {
+            Basis::Verified(signed) => Some(Callout {
+                tone: Tone::Muted,
+                text: format!("Signed by {}.", signed.publisher),
+            }),
+            Basis::Bundled => None,
+            Basis::Unverified => Some(Callout {
+                tone: Tone::Warn,
+                text: crate::confirmation::text::UNVERIFIED.into(),
+            }),
+        }
+    }
+
+    #[cfg(native_stack)]
+    pub(crate) fn about(&self) -> String {
+        if self.title.is_empty() {
+            format!("{}, version {}", self.id, self.version)
+        } else {
+            format!("{} ({}), version {}", self.title, self.id, self.version)
+        }
+    }
+
+    #[cfg(native_stack)]
+    fn effect_lines(&self) -> Vec<String> {
+        [
+            (
+                "write",
+                "Changes files on this computer when you ask it to. Each change asks you first.",
             ),
-            Basis::Bundled => "\n\nIt runs as you on this computer, with full access to your user account. It comes with this copy of pluxy.".into(),
-            Basis::Unverified => format!(
-                "\n\nIt is unverified: no one pluxy trusts has checked it. It runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in. It was installed from {}.",
-                if self.source.kind == "local" {
-                    format!("the file {}", one_line(&self.source.name))
-                } else {
-                    format!("the {} list", one_line(&self.source.name))
-                }
+            (
+                "launch",
+                "Starts programs when you ask it to. Each start asks you first.",
             ),
-        });
+            (
+                "disclose",
+                "Reads content on this computer and shows it when you ask it to. Each time asks you first.",
+            ),
+            (
+                "read",
+                "Reads from this computer when you ask it to, without asking each time.",
+            ),
+        ]
+        .into_iter()
+        .filter(|(effect, _)| self.operations.iter().any(|o| o.effect == *effect))
+        .map(|(_, line)| line.to_string())
+        .collect()
+    }
+
+    #[cfg(native_stack)]
+    fn turn_on_words(&self, title: String, first: Vec<String>) -> crate::confirmation::Words {
+        let mut effects = first;
+        effects.push(crate::confirmation::text::RUNS_AS_PROGRAM.into());
+        effects.extend(self.effect_lines());
         if !self.imports.is_empty() {
-            let uses: Vec<String> = self.imports.iter().map(|i| one_line(&i.package)).collect();
-            s.push_str(&format!(
-                "\n\nIt also uses these add-ons: {}.",
-                uses.join(", ")
-            ));
+            let uses: Vec<&str> = self.imports.iter().map(|i| i.package.as_str()).collect();
+            effects.push(format!("Uses these add-ons: {}.", uses.join(", ")));
         }
-        if !self.summary.is_empty() {
-            s.push_str(&format!("\n\n{}", one_line(&self.summary)));
+        crate::confirmation::Words {
+            title,
+            facts: self.facts(),
+            summary: crate::confirmation::add_on_says(&self.summary),
+            callout: self.trust_callout(),
+            effects,
+            add_on: Some(self.about()),
+            can_do: self
+                .operations
+                .iter()
+                .map(|o| {
+                    format!(
+                        "{}: {} ({})",
+                        o.id,
+                        o.description,
+                        imports::effect_label(&o.effect)
+                    )
+                })
+                .collect(),
+            uses: imports::uses_lines(&self.imports),
+            jobs: self
+                .produces
+                .iter()
+                .map(|p| {
+                    format!(
+                        "Makes {} jobs (schema {}) with {}",
+                        p.kind, p.schema, p.operation
+                    )
+                })
+                .chain(self.consumes.iter().map(|c| {
+                    let schemas: Vec<String> = c.schema.iter().map(i64::to_string).collect();
+                    format!(
+                        "Takes {} jobs (schemas {}) into {}",
+                        c.kind,
+                        schemas.join(", "),
+                        c.deliver
+                    )
+                }))
+                .collect(),
+            program_file: true,
+            ..Default::default()
         }
-        s
     }
 }
 
@@ -869,6 +952,35 @@ impl LinuxCandidate {
             files: vec![],
             launch: None,
             environment: None,
+        }
+    }
+
+    #[cfg(native_stack)]
+    pub(crate) fn words(&self) -> crate::confirmation::Words {
+        use crate::confirmation::{Callout, Tone};
+        let r = &self.candidate.release;
+        let s = &self.target.signed;
+        crate::confirmation::Words {
+            title: format!("Install the Linux build of {} for WSL?", self.target.id),
+            facts: vec![
+                format!("version {}", r.version),
+                format!("for {}", self.target.platform),
+                format!("from the {} list", self.target.source.name),
+            ],
+            summary: crate::confirmation::add_on_says(&r.summary),
+            callout: Some(Callout {
+                tone: Tone::Muted,
+                text: format!("Signed by {}.", s.publisher),
+            }),
+            effects: vec![
+                format!(
+                    "Installs its Linux build for {}, to run it in WSL.",
+                    self.target.platform
+                ),
+                crate::confirmation::text::RUNS_AS_YOU.into(),
+            ],
+            add_on: Some(format!("{}, version {}", self.target.id, r.version)),
+            ..Default::default()
         }
     }
 }

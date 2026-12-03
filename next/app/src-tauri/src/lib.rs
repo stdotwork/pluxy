@@ -1837,7 +1837,7 @@ fn native_swap(
 fn ask_native(
     app: &AppHandle,
     what: confirmation::Action,
-    headline: Option<String>,
+    headline: Option<confirmation::Words>,
     id: &str,
 ) -> Result<bool, String> {
     let st = app.state::<App>();
@@ -1845,7 +1845,7 @@ fn ask_native(
         let mut c = st.confirmations.lock().unwrap();
         let mut prepared = c.prepare_main(what)?;
         if let Some(h) = headline {
-            prepared.set_headline(h);
+            prepared.set_words(h);
         }
         c.queue(prepared)?
     };
@@ -1915,7 +1915,7 @@ fn install_wsl(app: &AppHandle, id: &str, platform: &str) -> Result<device::View
         .linux_target(id, platform, &roots)?;
     let c = device::stage_linux(&st.device_dirs, &roots, &target)?;
     let nothing = format!("nothing of {id}'s Linux build for {platform} was installed");
-    match ask_native(app, c.confirmation(), None, id) {
+    match ask_native(app, c.confirmation(), Some(c.words()), id) {
         Ok(true) => {}
         Ok(false) => return Err(format!("the install was cancelled; {nothing}")),
         Err(e) => return Err(format!("{e}; {nothing}")),
@@ -2118,15 +2118,17 @@ async fn device_imports(
             let st = app.state::<App>();
             let roots = trust::TrustStore::current();
             if allowed {
-                let (consent, action) = {
+                let (consent, action, words) = {
                     let c = st.device.lock().unwrap();
                     let consent = c.consent_candidate(&id, &roots)?;
                     let action = c.consent_confirmation(&id, &consent, &roots)?;
-                    (consent, action)
+                    let words = c.consent_words(&id, &consent, &roots)?;
+                    (consent, action, words)
                 };
                 let action = {
                     let mut c = st.confirmations.lock().unwrap();
-                    let prepared = c.prepare_main(action)?;
+                    let mut prepared = c.prepare_main(action)?;
+                    prepared.set_words(words);
                     c.queue(prepared)?
                 };
                 confirmation::request(&app, action.clone())?;

@@ -27,6 +27,7 @@ const ROW: i32 = 2000;
 const CHECK: i32 = 3000;
 const SECRET: i32 = 3001;
 const MAX_HEIGHT: i32 = 330;
+const REVIEW_MIN: i32 = 80;
 
 struct State {
     hwnd: HWND,
@@ -115,6 +116,14 @@ fn lines(text: &str, width: i32) -> i32 {
 }
 
 fn layout(spec: &Spec) -> Layout {
+    let review = spec.review.as_ref().map(|_| {
+        let preferred = ((spec.area.1 / 1.6) as i32).max(150);
+        (MAX_HEIGHT - layout_with(spec, 0).height).clamp(REVIEW_MIN, preferred)
+    });
+    layout_with(spec, review.unwrap_or(0))
+}
+
+fn layout_with(spec: &Spec, review: i32) -> Layout {
     let wide_kind = spec.review.is_some() || !spec.rows.is_empty();
     let width = if wide_kind { 380 } else { 260 };
     let inner = width - 2 * MARGIN;
@@ -129,9 +138,8 @@ fn layout(spec: &Spec) -> Layout {
         y += h + 6;
     }
     if spec.review.is_some() {
-        let h = ((spec.area.1 / 1.6) as i32).max(150);
-        l.review = Some((y, h));
-        y += h + 6;
+        l.review = Some((y, review));
+        y += review + 6;
     }
     if spec.value.is_some() {
         l.value = Some(y);
