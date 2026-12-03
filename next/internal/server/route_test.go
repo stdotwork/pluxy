@@ -3,6 +3,8 @@ package server
 import (
 	"net/http/httptest"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 func TestTenantFollowsTheClientKey(t *testing.T) {
@@ -32,7 +34,7 @@ func TestTenantFollowsTheClientKey(t *testing.T) {
 	}
 }
 
-func TestSessionKeyReadsPromptCacheKeyAsUnmarshalDoes(t *testing.T) {
+func TestSessionKeyReadsPromptCacheKey(t *testing.T) {
 	for body, want := range map[string]string{
 		"{\"model\":\"m\",\"prompt_cache_key\":\"k1\",\"messages\":[]}":        "k1",
 		"{\"messages\":[{\"content\":\"x\"}], \"prompt_cache_key\" : \"k2\" }": "k2",
@@ -51,13 +53,58 @@ func TestSessionKeyReadsPromptCacheKeyAsUnmarshalDoes(t *testing.T) {
 	} {
 		r := httptest.NewRequest("POST", "/v1/messages", nil)
 		got, parent := sessionKey(r, []byte(body))
-		if got != want || parent != "" {
-			t.Errorf("sessionKey(%s) = (%q, %q), want (%q, \"\")", body, got, parent, want)
+		if got != want || parent != nil {
+			t.Errorf("sessionKey(%s) = (%q, %v), want (%q, nil)", body, got, parent != nil, want)
 		}
 	}
 	r := httptest.NewRequest("POST", "/v1/messages", nil)
 	r.Header.Set("Session-Id", "s1")
-	if got, parent := sessionKey(r, []byte("{\"prompt_cache_key\":\"k\"}")); got != "s1" || parent != "" {
-		t.Errorf("a session header gave (%q, %q), want (\"s1\", \"\")", got, parent)
+	if got, parent := sessionKey(r, []byte("{\"prompt_cache_key\":\"k\"}")); got != "s1" || parent != nil {
+		t.Errorf("a session header gave (%q, %v), want (\"s1\", nil)", got, parent != nil)
 	}
+}
+
+func TestRouteRequestParent(t *testing.T) {
+	body := []byte(`{"metadata":{"user_id":"{\"session_id\":\"new-sess\",\"parent_session_id\":\"old-sess\"}"}}`)
+
+	t.Run("claude code header reads parent lazily", func(t *testing.T) {
+		r := httptest.NewRequest("POST", "/v1/messages", nil)
+		r.Header.Set("X-Claude-Code-Session-Id", "new-sess")
+		rr := routeRequest(r, llm.Request{Model: "m"}, body)
+		if rr.Session != "new-sess" {
+			t.Fatalf("Session = %q, want new-sess", rr.Session)
+		}
+		if rr.Parent == nil {
+			t.Fatal("Parent = nil, want non-nil closure")
+		}
+		if got := rr.Parent(); got != "old-sess" {
+			t.Errorf("Parent() = %q, want old-sess", got)
+		}
+	})
+
+	t.Run("codex header skips parent", func(t *testing.T) {
+		r := httptest.NewRequest("POST", "/v1/responses", nil)
+		r.Header.Set("Session-Id", "codex-thread")
+		rr := routeRequest(r, llm.Request{Model: "m"}, body)
+		if rr.Session != "codex-thread" {
+			t.Fatalf("Session = %q, want codex-thread", rr.Session)
+		}
+		if rr.Parent != nil {
+			t.Errorf("Parent != nil, want nil")
+		}
+	})
+
+	t.Run("body-only claude metadata provides parent", func(t *testing.T) {
+		r := httptest.NewRequest("POST", "/v1/messages", nil)
+		rr := routeRequest(r, llm.Request{Model: "m"}, body)
+		if rr.Session != "new-sess" {
+			t.Fatalf("Session = %q, want new-sess", rr.Session)
+		}
+		if rr.Parent == nil {
+			t.Fatal("Parent = nil, want non-nil closure")
+		}
+		if got := rr.Parent(); got != "old-sess" {
+			t.Errorf("Parent() = %q, want old-sess", got)
+		}
+	})
 }

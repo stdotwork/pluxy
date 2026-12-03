@@ -183,6 +183,14 @@ func TestSessionKey(t *testing.T) {
 			body: `{"metadata":{"user_id":"user_abc_account_def_session_"}}`,
 		},
 		{
+			name: "legacy metadata user_id without user_ prefix ignored",
+			body: `{"metadata":{"user_id":"other_abc_account_def_session_0b6f1111"}}`,
+		},
+		{
+			name: "legacy metadata user_id without _account_ before _session_ ignored",
+			body: `{"metadata":{"user_id":"user_abc_session_0b6f1111"}}`,
+		},
+		{
 			name:     "control char in header skipped to next header",
 			headers:  map[string]string{"X-Claude-Code-Session-Id": "bad\x07id", "Session-Id": "good-id"},
 			wantSess: "good-id",
@@ -236,7 +244,11 @@ func TestSessionKey(t *testing.T) {
 			for k, v := range tc.headers {
 				r.Header.Set(k, v)
 			}
-			gotSess, gotParent := sessionKey(r, []byte(tc.body))
+			gotSess, parentFn := sessionKey(r, []byte(tc.body))
+			gotParent := ""
+			if parentFn != nil {
+				gotParent = parentFn()
+			}
 			if gotSess != tc.wantSess || gotParent != tc.wantParent {
 				t.Errorf("sessionKey() = (%q, %q), want (%q, %q)", gotSess, gotParent, tc.wantSess, tc.wantParent)
 			}

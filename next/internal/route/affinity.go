@@ -9,6 +9,7 @@ type affinity struct {
 	mu       sync.Mutex
 	bindings map[affinityKey]binding
 	tails    map[tailKey]tailEntry
+	openings map[openingKey]openingEntry
 	since    map[string]uint64
 	revs     map[string]uint64
 }
@@ -34,12 +35,27 @@ type tailEntry struct {
 	shared  bool
 }
 
-const maxBindings = 100_000
+type openingKey struct {
+	tenant, model string
+	opening       uint64
+}
+
+type openingEntry struct {
+	account string
+	model   string
+	expires time.Time
+}
+
+const (
+	maxBindings = 100_000
+	maxOpenings = 10_000
+)
 
 func newAffinity() *affinity {
 	return &affinity{
 		bindings: map[affinityKey]binding{},
 		tails:    map[tailKey]tailEntry{},
+		openings: map[openingKey]openingEntry{},
 		since:    map[string]uint64{},
 		revs:     map[string]uint64{},
 	}
@@ -132,6 +148,38 @@ func (f *affinity) continued(tenant, model string, sys uint64, pairs []uint64, n
 	return "", false
 }
 
+func (f *affinity) recordOpening(k openingKey, a *Account, model string, now time.Time, ttl time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if a.gen < f.since[a.ID] || a.rev < f.revs[a.ID] {
+		return
+	}
+	if _, ok := f.openings[k]; !ok && len(f.openings) >= maxOpenings {
+		for okKey, e := range f.openings {
+			if !e.expires.After(now) {
+				delete(f.openings, okKey)
+			}
+		}
+		if len(f.openings) >= maxOpenings {
+			for okKey := range f.openings {
+				delete(f.openings, okKey)
+				break
+			}
+		}
+	}
+	f.openings[k] = openingEntry{account: a.ID, model: model, expires: now.Add(ttl)}
+}
+
+func (f *affinity) lookupOpening(k openingKey, now time.Time) (binding, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e, ok := f.openings[k]
+	if !ok || !e.expires.After(now) {
+		return binding{}, false
+	}
+	return binding{account: e.account, model: e.model, expires: e.expires}, true
+}
+
 func (f *affinity) retain(keep, changed map[string]bool, gen uint64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -142,6 +190,11 @@ func (f *affinity) retain(keep, changed map[string]bool, gen uint64) {
 		if !keep[b.account] {
 			f.dropTail(k.session, b)
 			delete(f.bindings, k)
+		}
+	}
+	for k, e := range f.openings {
+		if !keep[e.account] {
+			delete(f.openings, k)
 		}
 	}
 }
@@ -156,6 +209,11 @@ func (f *affinity) unbind(revs map[string]uint64) {
 		if _, ok := revs[b.account]; ok {
 			f.dropTail(k.session, b)
 			delete(f.bindings, k)
+		}
+	}
+	for k, e := range f.openings {
+		if _, ok := revs[e.account]; ok {
+			delete(f.openings, k)
 		}
 	}
 }
