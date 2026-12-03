@@ -2,6 +2,9 @@ use super::*;
 use gtk::prelude::*;
 use tauri::Manager;
 
+#[path = "confirmation_look.rs"]
+mod look;
+
 fn text_view(text: &str) -> gtk::ScrolledWindow {
     text_view_of(text, 320)
 }
@@ -18,20 +21,6 @@ fn text_view_of(text: &str, height: i32) -> gtk::ScrolledWindow {
     scroll.add(&label);
     scroll
 }
-
-fn review_view(review: &str, details: &str) -> gtk::Box {
-    let words = wrapped(review, WORDS_WIDTH_CHARS, WORDS_MAX_HEIGHT);
-    let heading = gtk::Label::new(Some(text::DETAILS));
-    heading.set_xalign(0.0);
-    let b = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    b.set_border_width(8);
-    b.pack_start(&words, false, false, 0);
-    b.pack_start(&heading, false, false, 4);
-    b.pack_start(&text_view_of(details, 200), true, true, 0);
-    b
-}
-const WORDS_WIDTH_CHARS: i32 = 72;
-const WORDS_MAX_HEIGHT: i32 = 240;
 
 /// A wrapped label with no width of its own asks for its height at one word a line, taller than
 /// any screen. A scrolled area does not take its text's height here by itself.
@@ -122,64 +111,51 @@ pub(crate) fn notice(app: &tauri::AppHandle, text: String) {
 
 pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> {
     let Review {
-        review,
-        details,
+        view,
         remember: remember_text,
         summary,
         page,
         quiet,
         confirm,
     } = begin(app, &id)?;
+    let theme = app
+        .get_window(crate::WINDOW)
+        .and_then(|w| w.theme().ok())
+        .map(|t| t == tauri::Theme::Dark);
     let handle = app.clone();
     app.run_on_main_thread(move || {
-        let dialog = gtk::Dialog::with_buttons(
-            Some(text::CONFIRM_TITLE),
-            None::<&gtk::Window>,
-            gtk::DialogFlags::MODAL,
-            &[
-                (text::CANCEL, gtk::ResponseType::Cancel),
-                (confirm, gtk::ResponseType::Accept),
-            ],
+        let look::Built { dialog, remember } = look::dialog(
+            &view,
+            confirm,
+            remember_text.as_deref(),
+            theme.unwrap_or_else(look::prefers_dark),
         );
-        dialog.set_default_response(gtk::ResponseType::Cancel);
-        if page {
-            let ready = std::rc::Rc::new(std::cell::Cell::new(false));
-            let gate = ready.clone();
-            let confirm = dialog
-                .widget_for_response(gtk::ResponseType::Accept)
-                .unwrap();
+        let gate = std::rc::Rc::new(std::cell::Cell::new(false));
+        let delayed = page
+            .then(|| dialog.widget_for_response(gtk::ResponseType::Accept))
+            .flatten();
+        if let Some(confirm) = &delayed {
             confirm.set_sensitive(false);
-            dialog.connect_map(move |d| {
-                if let Some(cancel) = d.widget_for_response(gtk::ResponseType::Cancel) {
-                    cancel.grab_focus();
-                }
-                #[cfg(feature = "native-test")]
-                super::native::PAGE_MAPPED_DISABLED
-                    .store(!confirm.is_sensitive(), std::sync::atomic::Ordering::SeqCst);
-                if !gate.replace(true) {
-                    let weak = confirm.downgrade();
-                    gtk::glib::timeout_add_local_once(Duration::from_secs(1), move || {
-                        if let Some(button) = weak.upgrade() {
-                            button.set_sensitive(true);
-                        }
-                    });
-                }
-            });
         }
-        match &details {
-            Some(details) => {
-                dialog
-                    .content_area()
-                    .pack_start(&review_view(&review, details), true, true, 8)
+        dialog.connect_map(move |d| {
+            if let Some(cancel) = d.widget_for_response(gtk::ResponseType::Cancel) {
+                cancel.grab_focus();
             }
-            None => dialog
-                .content_area()
-                .pack_start(&text_view(&review), true, true, 8),
-        }
-        let remember = gtk::CheckButton::with_mnemonic(remember_text.as_deref().unwrap_or(""));
-        if remember_text.is_some() {
-            dialog.content_area().pack_start(&remember, false, false, 8);
-        }
+            let Some(confirm) = &delayed else {
+                return;
+            };
+            #[cfg(feature = "native-test")]
+            super::native::PAGE_MAPPED_DISABLED
+                .store(!confirm.is_sensitive(), std::sync::atomic::Ordering::SeqCst);
+            if !gate.replace(true) {
+                let weak = confirm.downgrade();
+                gtk::glib::timeout_add_local_once(Duration::from_secs(1), move || {
+                    if let Some(button) = weak.upgrade() {
+                        button.set_sensitive(true);
+                    }
+                });
+            }
+        });
         let app = handle.clone();
         let expires = dialog.downgrade();
         let completed = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -225,10 +201,8 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
             }
         });
         dialog.show_all();
-        if page {
-            if let Some(cancel) = dialog.widget_for_response(gtk::ResponseType::Cancel) {
-                cancel.grab_focus();
-            }
+        if let Some(cancel) = dialog.widget_for_response(gtk::ResponseType::Cancel) {
+            cancel.grab_focus();
         }
     })
     .map_err(|e| e.to_string())

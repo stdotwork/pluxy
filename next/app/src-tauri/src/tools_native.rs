@@ -12,7 +12,7 @@ const PACKAGE: &str = "pluxy/claude-code";
 const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture Claude Code key";
 const CONNECT: &str = "Connect Claude Code";
-const FULL_ACCESS: &str = "full access to your user account";
+const RUNS_AS_PROGRAM: &str = crate::confirmation::text::RUNS_AS_PROGRAM;
 const ADDON: &str = "[data-part=addon-action][data-row=claude-code]";
 const NOTE: &str = "[data-part=addon-note]";
 const PAGE: &str = ".tool-page[data-tool=claude-code]";
@@ -227,7 +227,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         (|| {
             wait_step(main, "install")?;
             click(main, ADDON, "Connect")?;
-            let t = confirmation(c, &[PACKAGE, FULL_ACCESS])?;
+            let t = confirmation(c, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(
                 t.starts_with("Turn on the "),
                 format!("the confirmation Connect opened: {t}"),
@@ -263,7 +263,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 package(main, PACKAGE)?["enabled"] == false,
                 "the package is on while the confirmation is open",
             )?;
-            let still = dialog_with(c.app, &[PACKAGE, FULL_ACCESS])?;
+            let still = dialog_with(c.app, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(!still.is_empty(), "the confirmation closed by itself")?;
             press("alt+c")?;
             wait_step(main, "enable")?;
@@ -285,7 +285,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         "native",
         (|| {
             click(main, ADDON, "Connect")?;
-            let t = confirmation(c, &[PACKAGE, FULL_ACCESS])?;
+            let t = confirmation(c, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(
                 t.starts_with("Turn on the "),
                 format!("the turn-on confirmation: {t}"),

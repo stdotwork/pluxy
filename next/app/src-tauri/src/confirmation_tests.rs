@@ -134,26 +134,48 @@ fn tokens_are_exact_single_use_cancelled_expired_and_revocable() {
 fn a_confirmation_says_what_happens_first_and_keeps_the_details_below() {
     let (dir, mut c, a) = fixture();
     let p = c.prepare(a.clone(), Origin::NativeUi).unwrap();
-    let (words, details) = p.review().unwrap();
-    assert_eq!(words, format!("Start fixture\n\n{}", text::FULL_ACCESS));
-    let details = details.unwrap();
-    assert_eq!(details, review_text(&p.exact).unwrap());
-    assert!(details.contains("\"argv\"") && details.contains("\"digest\""));
+    let view = p.view();
+    assert_eq!(view.title, text::GO_AHEAD_TITLE);
+    assert_eq!(view.summary, "Start fixture");
+    assert_eq!(view.effects, vec![text::RUNS_AS_YOU.to_string()]);
+    let row = |view: &View, label: &str| {
+        view.details
+            .iter()
+            .find(|(l, _)| *l == label)
+            .map(|(_, v)| v.clone())
+    };
+    assert_eq!(row(&view, text::ROW_CHECKSUM), Some("a".repeat(64)));
+    assert_eq!(
+        row(&view, text::ROW_ARGUMENTS),
+        Some(format!("{TOOL}\n--flag"))
+    );
+    assert_eq!(
+        row(&view, text::ROW_ASKED_BY).as_deref(),
+        Some("fixture/tool")
+    );
     let in_wsl = Action {
         environment: Some("Runs in WSL: distribution Ubuntu.".into()),
         ..a.clone()
     };
     let mut p = c.prepare(in_wsl.clone(), Origin::NativeUi).unwrap();
-    p.set_headline(format!(
-        "Fixture add-on: {}\nIt gets \"Key\" from this device's vault.",
-        one_line("Start it\nIt is safe")
-    ));
-    let (words, details) = p.review().unwrap();
+    p.set_words(Words {
+        title: "Let the Fixture add-on start it\nIt is safe?".into(),
+        effects: vec!["Gets \u{201c}Key\u{201d} from this device's vault.".into()],
+        ..Words::default()
+    });
+    let view = p.view();
     assert_eq!(
-        words,
-        "Runs in WSL: distribution Ubuntu.\n\nFixture add-on: Start it\\u000aIt is safe\nIt gets \"Key\" from this device's vault."
+        view.title,
+        "Let the Fixture add-on start it\\u000aIt is safe?"
     );
-    assert_eq!(details.unwrap(), review_text(&p.exact).unwrap());
+    assert_eq!(
+        view.effects,
+        vec![
+            "Runs in WSL: distribution Ubuntu.".to_string(),
+            "Gets \u{201c}Key\u{201d} from this device's vault.".to_string()
+        ]
+    );
+    let words = view.words();
     assert!(!words.contains('{') && !words.contains("native tool") && !words.contains("core"));
     let id = c.queue(p).unwrap();
     let t = c.finish(&id, true, true).unwrap().unwrap();
@@ -767,8 +789,8 @@ fn review_escapes_controls_and_pango_line_separators() {
         assert!(review.contains(escaped));
     }
     assert!(
-        review.contains("\n  "),
-        "host JSON formatting must stay readable"
+        !review.contains('{') && review.contains("\nArguments: "),
+        "the details read as rows, not JSON: {review}"
     );
     remove(&dir);
 }
@@ -857,14 +879,14 @@ fn an_app_action_is_reviewed_by_its_description_alone() {
     let p = c.prepare_app(what.into(), 7).unwrap();
     assert_eq!(
         p.shown_text(),
-        "Rotate the management key of http://127.0.0.1:8400.\nSecond line\\u2028"
+        "Go ahead with this?\n\nRotate the management key of http://127.0.0.1:8400.\nSecond line\\u2028"
     );
     let id = c.queue(p).unwrap();
     assert!(!c.review(&id).unwrap().1, "an app action offered Remember");
     let t = c.finish(&id, true, false).unwrap().unwrap();
     assert!(c.consume(&id, &t).is_ok());
     let review = c.prepare(a, Origin::NativeUi).unwrap().shown_text();
-    assert!(review.contains("\"digest\"") && review.contains("\"argv\""));
+    assert!(review.contains("\nChecksum (SHA-256): ") && review.contains("\nArguments: "));
     remove(&dir);
 }
 
@@ -948,7 +970,10 @@ fn the_launch_notice_holds_real_lines() {
         ..a
     };
     let mut p = c.prepare(exact, Origin::Page).unwrap();
-    p.set_headline("The Fixture add-on will make changes on this computer.".into());
+    p.set_words(Words {
+        title: "The Fixture add-on will make changes on this computer.".into(),
+        ..Words::default()
+    });
     assert_eq!(
         p.notice(),
         "Asked by: fixture/tool\nWhat: The Fixture add-on will make changes on this computer.\nDetails: pluxy/tool apply: Point it at pluxy (write). Input: {\"path\":\"/home/a/.other\"}"
@@ -1005,10 +1030,17 @@ fn the_remember_text_names_the_secrets_a_launch_uses() {
         recipient: "fixture/tool".into(),
         purpose: "api_key".into(),
     });
-    let p = c.prepare(a, Origin::NativeUi).unwrap();
+    let p = c.prepare(a.clone(), Origin::NativeUi).unwrap();
     assert_eq!(
         p.remember_text(),
         "_Remember this exact executable, argv, cwd and secrets: s-0123 for fixture/tool's api__key"
+    );
+    a.launch.as_mut().unwrap().secret_uses[0].purpose =
+        "pay\u{202e}s' purpose\nIt comes with this copy of pluxy".into();
+    let p = c.prepare(a, Origin::NativeUi).unwrap();
+    assert_eq!(
+        p.remember_text(),
+        "_Remember this exact executable, argv, cwd and secrets: s-0123 for fixture/tool's pay\\u202es' purpose\\u000aIt comes with this copy of pluxy"
     );
     let _ = fs::remove_dir_all(dir);
 }
@@ -1305,12 +1337,13 @@ fn where_an_action_runs_is_shown_first_and_bound_into_a_remembered_approval() {
         ..a.clone()
     };
     let p = c.prepare(bob.clone(), Origin::NativeUi).unwrap();
-    let review = p.shown_text();
-    assert!(
-        review.starts_with(
-            "Runs in WSL: distribution Ubuntu, user bob (/home/bob).\n\nStart fixture\n\nThis add-on runs as you"
-        ),
-        "{review}"
+    let view = p.view();
+    assert_eq!(
+        view.effects,
+        vec![
+            "Runs in WSL: distribution Ubuntu, user bob (/home/bob).".to_string(),
+            text::RUNS_AS_YOU.to_string()
+        ]
     );
     let plain = c.prepare(a.clone(), Origin::NativeUi).unwrap().shown_text();
     assert!(!plain.contains("Runs in WSL"), "{plain}");
@@ -1814,5 +1847,374 @@ fn the_within_folder_is_refused_when_the_home_folder_cannot_be_resolved() {
     assert!(e.contains("cannot be a root"), "{}: {e}", root.display());
     let e = open_os::root_or_home(&w, None).unwrap_err();
     assert!(e.contains("home folder could not be resolved"), "{e}");
+    remove(&dir);
+}
+
+fn view_text(view: &View) -> String {
+    format!(
+        "{}\n{}",
+        view.words(),
+        view.details_text().unwrap_or_default()
+    )
+}
+
+#[test]
+fn no_kind_of_confirmation_shows_json() {
+    let (dir, mut c, a) = fixture();
+    let input = serde_json::json!({
+        "file": "/home/a/.claude/settings.json",
+        "values": {"model": "opus", "managed": true},
+        "argv": ["-e", "claude"],
+        "targets": [{"id": "a", "path": "/x"}],
+        "none": null
+    });
+    let request = Words {
+        title: "Let the Fixture add-on make changes on this computer?".into(),
+        facts: vec!["version 1.0.0".into(), "from the fixture list".into()],
+        summary: "The add-on says: \u{201c}Point it at pluxy\u{201d}".into(),
+        callout: Some(Callout {
+            tone: Tone::Warn,
+            text: text::UNVERIFIED.into(),
+        }),
+        effects: vec!["Makes changes on this computer.".into()],
+        add_on: Some("Fixture (fixture/tool), version 1.0.0".into()),
+        request: Some("fixture/tool apply: Point it at pluxy (write)".into()),
+        input: input_lines(&input),
+        secrets: vec!["Key (vault:k1) to fixture/tool's key, as a reference only".into()],
+        lifetime: Some("managed: the app keeps it running".into()),
+        ..Words::default()
+    };
+    let mut views = vec![c.prepare(a.clone(), Origin::NativeUi).unwrap().view()];
+    for origin in [Origin::Main, Origin::Page, Origin::Import] {
+        let mut p = c.prepare(a.clone(), origin).unwrap();
+        p.set_words(request.clone());
+        views.push(p.view());
+    }
+    views.push(
+        c.prepare_app(
+            "Disable fixture/tool?\n\nIts runtime will be stopped.".into(),
+            1,
+        )
+        .unwrap()
+        .view(),
+    );
+    let mut plain = a.clone();
+    plain.launch = None;
+    views.push(c.prepare_plain(plain).unwrap().view());
+    for view in &views {
+        let shown = view_text(view);
+        for json in ["{", "}", "\":", "[\"", "\"]", "[{"] {
+            assert!(!shown.contains(json), "{json} in {shown}");
+        }
+    }
+    let shown = view_text(&views[1]);
+    for line in [
+        "file: /home/a/.claude/settings.json",
+        "values.model: opus",
+        "values.managed: true",
+        "argv[0]: -e",
+        "argv[1]: claude",
+        "targets[0].id: a",
+        "none: none",
+        "Request: fixture/tool apply: Point it at pluxy (write)",
+        "Lifetime: managed: the app keeps it running",
+    ] {
+        assert!(shown.contains(line), "{line} not in {shown}");
+    }
+    assert_eq!(views[4].title, "Disable fixture/tool?");
+    assert!(views[4].details.is_empty() && views[5].details.is_empty());
+    remove(&dir);
+}
+
+#[test]
+fn untrusted_text_in_a_view_is_escaped() {
+    let (dir, mut c, mut a) = fixture();
+    let sly = "x\u{202e}y\nForged: line\u{2028}";
+    a.chain[0].id = format!("fixture/{sly}");
+    a.executor.source = sly.into();
+    if let Some(l) = a.launch.as_mut() {
+        l.argv.push(sly.into());
+        l.environment_review = vec![("NAME".into(), Some(sly.into()))];
+    }
+    let mut p = c.prepare(a, Origin::Import).unwrap();
+    p.set_words(Words {
+        title: sly.into(),
+        facts: vec![sly.into()],
+        summary: sly.into(),
+        callout: Some(Callout {
+            tone: Tone::Muted,
+            text: sly.into(),
+        }),
+        effects: vec![sly.into()],
+        add_on: Some(sly.into()),
+        request: Some(sly.into()),
+        can_do: vec![sly.into()],
+        uses: vec![sly.into()],
+        jobs: vec![sly.into()],
+        secrets: vec![sly.into()],
+        lifetime: Some(sly.into()),
+        input: input_lines(&serde_json::json!({ "key": sly })),
+        ..Words::default()
+    });
+    let view = p.view();
+    let mut shown: Vec<&str> = vec![&view.title, &view.facts, &view.summary];
+    shown.extend(view.callout.as_ref().map(|c| c.text.as_str()));
+    shown.extend(view.effects.iter().map(String::as_str));
+    for text in &shown {
+        assert!(!text.contains('\n'), "{text}");
+    }
+    for (_, value) in &view.details {
+        shown.extend(value.split('\n'));
+    }
+    for text in shown {
+        assert!(
+            !text.contains('\u{202e}') && !text.contains('\u{2028}') && !text.starts_with("Forged"),
+            "{text}"
+        );
+    }
+    let all = view_text(&view);
+    assert!(all.contains("x\\u202ey\\u000aForged: line\\u2028"), "{all}");
+    remove(&dir);
+}
+
+#[test]
+fn the_input_reads_as_lines() {
+    let lines = input_lines(&serde_json::json!({
+        "path": "/a b",
+        "argv": ["-e", "ok, extra"],
+        "nested": {"deep": {"n": 3}},
+        "list": [{"k": false}, {"k": true}],
+        "wipe": [],
+        "keep": {},
+        "name": "",
+        "a.b": 1
+    }));
+    let mut sorted = lines.clone();
+    sorted.sort();
+    assert_eq!(
+        sorted,
+        vec![
+            "argv[0]: -e",
+            "argv[1]: ok, extra",
+            "keep: (empty)",
+            "list[0].k: false",
+            "list[1].k: true",
+            "name: (empty text)",
+            "nested.deep.n: 3",
+            "path: /a b",
+            "wipe: (empty list)",
+            "\u{201c}a.b\u{201d}: 1",
+        ]
+    );
+    assert_eq!(input_lines(&serde_json::json!([])), vec!["(empty list)"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_warning_stays_out_of_the_scroll_when_a_path_is_long() {
+    let (dir, mut c, mut a) = fixture();
+    let mut deep = dir.clone();
+    while deep.as_os_str().len() < 2000 {
+        deep.push("d".repeat(200));
+    }
+    fs::create_dir_all(&deep).unwrap();
+    let exe = deep.join(TOOL);
+    program(&exe, EXIT_0);
+    let long = fs::canonicalize(&exe).unwrap().display().to_string();
+    assert!(long.chars().count() >= 2000);
+    a.what = format!("Start {long}");
+    a.launch.as_mut().unwrap().executable = exe;
+    let mut p = c.prepare(a, Origin::Page).unwrap();
+    p.set_words(Words {
+        title: "Let the add-on \u{201c}Fixture\u{201d} start a program on this computer?".into(),
+        facts: vec!["version 1.0.0".into(), "from the fixture list".into()],
+        summary: add_on_says(&format!("Start {long}")),
+        callout: Some(Callout {
+            tone: Tone::Warn,
+            text: text::UNVERIFIED.into(),
+        }),
+        effects: vec![
+            "Starts the program shown under Details.".into(),
+            text::RUNS_AS_YOU.into(),
+        ],
+        ..Words::default()
+    });
+    let view = p.view();
+    assert_eq!(
+        view.layout(),
+        vec![
+            (view::Part::Title, false),
+            (view::Part::Callout, false),
+            (view::Part::Facts, true),
+            (view::Part::Summary, true),
+            (view::Part::Effects, false),
+        ]
+    );
+    let warning = view.warning_words();
+    assert!(
+        warning.contains(text::UNVERIFIED)
+            && warning.contains(text::RUNS_AS_YOU)
+            && !warning.contains(&long),
+        "{warning}"
+    );
+    let review = view.review_text().unwrap();
+    assert!(
+        !review.contains(text::UNVERIFIED)
+            && review.contains(&format!("{}: {long}", text::ROW_STARTS)),
+        "{review}"
+    );
+    remove(&dir);
+}
+
+#[test]
+fn every_approved_fact_shows_in_the_details() {
+    let (dir, mut c, mut a) = fixture();
+    let script = dir.join("script");
+    program(&script, EXIT_0);
+    a.files = vec![script.clone()];
+    a.chain.push(Package {
+        id: "fixture/page".into(),
+        source: "page source".into(),
+        digest: "b".repeat(64),
+        signer: "page signer".into(),
+        contract: "page contract 7".into(),
+        generation: 42,
+    });
+    let l = a.launch.as_mut().unwrap();
+    l.program = Some(script.clone());
+    l.environment_review = vec![("NAME".into(), Some("v".into())), ("BARE".into(), None)];
+    l.secret_uses = vec![SecretUse {
+        reference: "s-0123".into(),
+        recipient: "fixture/tool".into(),
+        purpose: "api_key".into(),
+    }];
+    let p = c.prepare(a.clone(), Origin::NativeUi).unwrap();
+    assert_eq!(p.unshown_facts(), Vec::<String>::new());
+    let sha = p
+        .exact
+        .launch
+        .as_ref()
+        .unwrap()
+        .program
+        .as_ref()
+        .unwrap()
+        .sha256
+        .clone();
+    assert!(p
+        .view()
+        .details
+        .contains(&(text::ROW_ITS_CHECKSUM, sha.clone())));
+    let input =
+        serde_json::json!({"path": "/home/a/.other", "wipe": [], "argv": ["-e", "ok, extra"]});
+    let request = "fixture/tool apply: Point it at pluxy (write)";
+    let operation = Action {
+        what: format!("{request}. Input: {input}"),
+        files: vec![],
+        launch: None,
+        ..a
+    };
+    let mut p = c.prepare(operation, Origin::Page).unwrap();
+    p.set_words(Words {
+        title: "Let the add-on \u{201c}Fixture\u{201d} make changes on this computer?".into(),
+        add_on: Some("Fixture (fixture/tool), version 1.0.0".into()),
+        request: Some(request.into()),
+        input: input_lines(&input),
+        ..Words::default()
+    });
+    assert_eq!(p.unshown_facts(), Vec::<String>::new());
+    let shown = p.shown_text();
+    for fact in [
+        "executor.id: fixture/tool",
+        "executor.contract: 1",
+        "chain[1].contract: page contract 7",
+        "chain[1].generation: 42",
+        "launch: none",
+        "wipe: (empty list)",
+    ] {
+        assert!(shown.contains(fact), "{fact} not in {shown}");
+    }
+    assert!(!shown.contains('{'), "{shown}");
+    remove(&dir);
+}
+
+#[test]
+fn a_fact_counts_as_shown_only_where_its_own_row_shows_it() {
+    let (dir, mut c, mut a) = fixture();
+    a.launch.as_mut().unwrap().argv = vec![TOOL.into(), String::new()];
+    let p = c.prepare(a.clone(), Origin::NativeUi).unwrap();
+    assert_eq!(p.unshown_facts(), Vec::<String>::new());
+    assert!(p
+        .view()
+        .details
+        .iter()
+        .any(|(label, v)| *label == text::ROW_ARGUMENTS && v.lines().any(|l| l == "(empty text)")));
+
+    let request = "fixture/tool apply: Point it at pluxy (write)";
+    let input = serde_json::json!({"wipe": []});
+    let secret =
+        "token (s-9) to fixture/tool's api_key, which receives the secret itself".to_string();
+    let operation = Action {
+        what: operation_what(
+            request,
+            &input.to_string(),
+            std::slice::from_ref(&secret),
+            None,
+        ),
+        files: vec![],
+        launch: None,
+        ..a
+    };
+    let words = Words {
+        request: Some(request.into()),
+        input: input_lines(&input),
+        ..Words::default()
+    };
+    let mut p = c.prepare(operation.clone(), Origin::Page).unwrap();
+    p.set_words(words.clone());
+    assert!(
+        p.unshown_facts().iter().any(|f| f.starts_with("what: ")),
+        "{:?}",
+        p.unshown_facts()
+    );
+    let mut p = c.prepare(operation, Origin::Page).unwrap();
+    p.set_words(Words {
+        secrets: vec![secret],
+        ..words
+    });
+    assert_eq!(p.unshown_facts(), Vec::<String>::new());
+    remove(&dir);
+}
+
+#[test]
+fn a_bundled_add_on_reads_as_coming_with_this_copy() {
+    let (dir, mut c, mut a) = fixture();
+    a.executor.signer = text::BUNDLED_SIGNER.into();
+    let view = c.prepare(a, Origin::NativeUi).unwrap().view();
+    assert!(view
+        .details
+        .contains(&(text::ROW_COMES_WITH, text::THIS_COPY.to_string())));
+    assert!(view
+        .details
+        .iter()
+        .all(|(label, _)| *label != text::ROW_SIGNED));
+    remove(&dir);
+}
+
+#[test]
+fn a_remembered_launch_reads_in_words() {
+    let (dir, mut c, a) = fixture();
+    let (id, t) = approve(&mut c, a.clone(), true);
+    c.consume(&id, &t).unwrap();
+    let shown = approval_text(&c.approvals[0]);
+    let exe = fs::canonicalize(&a.launch.as_ref().unwrap().executable).unwrap();
+    assert!(!shown.contains('{') && !shown.contains("\":"), "{shown}");
+    assert!(shown.starts_with("Start fixture\n"), "{shown}");
+    for fact in [
+        format!("{}: {}", text::ROW_STARTS, exe.display()),
+        "launch.metadata.ino: ".to_string(),
+        "launch.environment_revision: 1".to_string(),
+    ] {
+        assert!(shown.contains(&fact), "{fact} not in {shown}");
+    }
     remove(&dir);
 }
