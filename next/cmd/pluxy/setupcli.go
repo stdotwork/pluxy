@@ -204,8 +204,8 @@ func runClientTest(x *invocation) error {
 		name := x.cell(cmpOr(core.ClientToolName(res.Tool), res.Tool))
 		model := x.cell(cmpOr(res.ServedModel, res.Model))
 		secs := float64(res.LatencyMS) / 1000
-		if res.Account != "" {
-			x.printf("%s: %s answered in %.1f s through %s.\n", name, model, secs, x.cell(res.Account))
+		if res.AccountName != "" {
+			x.printf("%s: %s answered in %.1f s through %s.\n", name, model, secs, x.cell(res.AccountName))
 		} else {
 			x.printf("%s: %s answered in %.1f s.\n", name, model, secs)
 		}

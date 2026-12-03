@@ -146,3 +146,34 @@ func TestToolTestErrors(t *testing.T) {
 		t.Errorf("unserved model result = %+v", res)
 	}
 }
+
+func TestToolTestNamesTheAccountWithExplainOff(t *testing.T) {
+	connectHome(t)
+	r := startEchoCore(t, func(doc map[string]any) {
+		doc["routing"] = map[string]any{"explain": false}
+		ext := doc["extension"].(map[string]any)
+		accounts := ext["accounts"].([]any)
+		accounts[0].(map[string]any)["models"] = []string{"claude-sonnet-5-5"}
+	})
+	h := r.core.Management()
+	keys := clientKeys(t, h)
+	if len(keys) == 0 {
+		t.Fatal("no client keys")
+	}
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/test",
+		`{"key_id":"`+keys[0].ID+`","model":"claude-sonnet-5-5"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("test = %d %s", rec.Code, rec.Body)
+	}
+	if rec.Header().Get("X-Pluxy-Account") != "" {
+		t.Fatalf("management reply carries routing headers: %v", rec.Header())
+	}
+	var reply management.ClientTestReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	res := reply.Result
+	if !res.OK || res.Account == "" || res.AccountName == "" || res.Provider != echoFakeID || res.RequestID == "" {
+		t.Errorf("account, provider or request id missing with explain off: %+v", res)
+	}
+}

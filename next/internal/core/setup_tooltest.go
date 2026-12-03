@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,9 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -255,10 +258,14 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+key)
 
+	finished := c.events.Subscribe([]string{management.EventRequestFinished}, "")
+	defer finished.Close()
 	rec := &toolTestRecorder{}
 	start := time.Now()
 	server.WithClientIP(c.Config, server.NewHandler(c)).ServeHTTP(rec, req)
 	latency := time.Since(start).Milliseconds()
+	trace := rec.Header().Get(server.TraceHeader)
+	record := toolTestRecord(ctx, finished, trace)
 
 	status := rec.status
 	if status == 0 {
@@ -270,9 +277,11 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 		Tool:        id,
 		API:         api,
 		Model:       model,
-		ServedModel: rec.Header().Get("X-Pluxy-Model"),
-		Provider:    rec.Header().Get("X-Pluxy-Provider"),
-		Account:     rec.Header().Get("X-Pluxy-Account"),
+		ServedModel: cmp.Or(rec.Header().Get(server.ModelHeader), record.ServedModel, record.UpstreamModel),
+		Provider:    cmp.Or(rec.Header().Get(server.ProviderHeader), record.Provider),
+		Account:     record.Account,
+		AccountName: cmp.Or(record.AccountName, record.Account),
+		RequestID:   trace,
 		KeyID:       kv.ID,
 		Key:         kv.Masked,
 		Status:      status,
@@ -288,6 +297,32 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 		res.Error = truncateRunes(strings.TrimSpace(errText), toolTestErrorLimit)
 	}
 	return res, nil
+}
+
+const toolTestRecordWait = 2 * time.Second
+
+func toolTestRecord(ctx context.Context, finished *events.Subscription, trace string) usage.Event {
+	if trace == "" {
+		return usage.Event{}
+	}
+	wait := time.NewTimer(toolTestRecordWait)
+	defer wait.Stop()
+	for {
+		select {
+		case ev, ok := <-finished.Events():
+			if !ok {
+				return usage.Event{}
+			}
+			var rec usage.Event
+			if json.Unmarshal(ev.Data, &rec) == nil && rec.ID == trace {
+				return rec
+			}
+		case <-wait.C:
+			return usage.Event{}
+		case <-ctx.Done():
+			return usage.Event{}
+		}
+	}
 }
 
 func extractToolTestReply(api string, body []byte) string {
