@@ -26,7 +26,6 @@ export interface CoreSettingsState {
   notInUse?: string;
   change: ChangeSetting;
   applied: (body: CoreSettings, key: keyof CoreSettings) => void;
-  read: (body: CoreSettings) => void;
   reload: () => void;
   refreshFile: () => void;
   refused: () => void;
@@ -63,14 +62,20 @@ export function useCoreSettings(): CoreSettingsState {
     };
   }, []);
 
-  const sent = useRef({ requests: 0, lastSave: 0 });
-  const loadSettings = async () => {
+  const sent = useRef({ requests: 0, lastSave: 0, latestLoad: 0, settled: 0 });
+  const loadSettings = async (): Promise<void> => {
     setSettings((s) => (s.phase === "failed" && !s.data ? { phase: "loading" } : s));
     const n = ++sent.current.requests;
+    sent.current.latestLoad = n;
     const r = await api.coreSettings();
     if (!live.current) return;
     if (r.status === 401) return unauthorized();
-    if (sent.current.lastSave > n) return;
+    if (n < sent.current.settled) return;
+    sent.current.settled = n;
+    if (sent.current.lastSave > n) {
+      if (sent.current.latestLoad === n) return loadSettings();
+      return;
+    }
     const why = problem(r);
     if (why === undefined && r.body) return setSettings({ phase: "ready", data: r.body, at: Date.now() });
     setSettings((s) => ({
@@ -128,14 +133,6 @@ export function useCoreSettings(): CoreSettingsState {
     void loadStatus();
   };
 
-  const read = (body: CoreSettings) => {
-    if (!live.current) return;
-    sent.current.lastSave = ++sent.current.requests;
-    setSettings({ phase: "ready", data: body, at: Date.now() });
-    void loadFile();
-    void loadStatus();
-  };
-
   const change: ChangeSetting = async (key, value) => {
     sent.current.lastSave = ++sent.current.requests;
     const reply = await api.changeCoreSettings(nest(key, value));
@@ -176,7 +173,6 @@ export function useCoreSettings(): CoreSettingsState {
     notInUse,
     change,
     applied,
-    read,
     reload,
     refreshFile,
     refused,

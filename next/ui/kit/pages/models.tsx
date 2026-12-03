@@ -163,16 +163,12 @@ export function ModelsPage() {
       return;
     }
     let live = true;
-    void afterWrites()
-      .then(() => api.coreSettings())
-      .then((r) => {
-        if (!live) return;
-        setWriting(false);
-        models.reload();
-        if (r.status === 401) return unauthorized();
-        if (problem(r) === undefined && r.body) core.read(r.body);
-        else core.reload();
-      });
+    void afterWrites().then(() => {
+      if (!live) return;
+      setWriting(false);
+      models.reload();
+      core.reload();
+    });
     return () => {
       live = false;
     };
@@ -220,7 +216,7 @@ export function ModelsPage() {
             if (!fresh.body) return core.reload();
             const index = findPayloadRuleIndex(fresh.body.payload, entry);
             if (index < 0) {
-              core.read(fresh.body);
+              core.reload();
               setRemoveError({ key: "", message: t("ruleChangedElsewhere") });
               return;
             }
@@ -423,7 +419,6 @@ export function ModelsPage() {
                     else core.reload();
                     models.reload();
                   }}
-                  onRead={core.read}
                   onRefused={core.refused}
                 />
               )}
@@ -442,7 +437,6 @@ export function ModelsPage() {
                     if (body) core.applied(body, "payload");
                     else core.reload();
                   }}
-                  onRead={core.read}
                   onRefused={core.refused}
                 />
               )}
