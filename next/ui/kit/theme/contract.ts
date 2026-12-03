@@ -16,7 +16,7 @@ export interface TokenDef {
 const TOP_TIER = {
   fg: {
     light: "color-mix(in srgb, var(--px-tier-hue) 72%, var(--px-color-text))",
-    dark: "color-mix(in srgb, var(--px-tier-hue) 62%, var(--px-color-text))",
+    dark: "color-mix(in srgb, var(--px-tier-hue) 50%, var(--px-color-text))",
   },
   bg: {
     light:
@@ -59,7 +59,7 @@ const mix = (colour: string, share: number, base = "transparent") =>
 
 const metalTop: LookStep = {
   fg: {
-    light: mix(GOLD.hue, 62, "var(--px-color-text)"),
+    light: mix(GOLD.hue, 48, "var(--px-color-text)"),
     dark: mix(GOLD.darkHue, 78, "var(--px-color-text)"),
   },
   bg: {
@@ -81,7 +81,7 @@ const METAL: Record<TierSteps, LookStep> = {
   api: metalTop,
   "100": {
     fg: {
-      light: mix(SILVER.hue, 70, "var(--px-color-text)"),
+      light: mix(SILVER.hue, 50, "var(--px-color-text)"),
       dark: mix(SILVER.darkHue, 80, "var(--px-color-text)"),
     },
     bg: {
