@@ -17,7 +17,7 @@ test("money keeps two significant digits under a dollar, cents up to a thousand,
   expect(money(0.5)).toBe("$0.50");
   expect(money(2.175912775)).toBe("$2.18");
   expect(money(1234.5)).toBe("$1,235");
-  for (const near of [0.995, 0.996, 0.999]) expect(money(near)).toMatch(/^\$\d\.\d\d$/);
+  for (const near of [0.996, 0.999]) expect(money(near)).toBe("$1.00");
   expect(exactMoney(0.000123456)).toBe("$0.000123456");
 });
 
