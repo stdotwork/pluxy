@@ -81,6 +81,7 @@ const t = strings("models.editors", {
   addField: "Add a field",
   ruleChangedElsewhere:
     "This rule was changed elsewhere since you opened it. Close this and open it again to see it as it is now.",
+  noSettings: "pluxy sent no settings back. Try again.",
   modelNamesChangedElsewhere:
     "The model names for {service} were changed elsewhere since you opened this. Close it and open it again to see them.",
 });
@@ -131,11 +132,23 @@ export function ModelSettingRow(props: {
 }
 
 let turn: Promise<void> = Promise.resolve();
+let queued = 0;
 
 export function inTurn(write: () => Promise<void>): Promise<void> {
-  const mine = turn.then(write, write);
+  queued++;
+  const mine = turn.then(write, write).finally(() => {
+    queued--;
+  });
   turn = mine.catch(() => {});
   return mine;
+}
+
+export function writesPending(): boolean {
+  return queued > 0;
+}
+
+export function afterWrites(): Promise<void> {
+  return turn;
 }
 
 export function RemoveRuleButton(props: { disabled?: boolean; onConfirm: () => Promise<void> | void }) {
@@ -208,7 +221,7 @@ export function ModelNamesDialog(props: {
   suggestions: string[];
   onClose: () => void;
   onSaved: (body: CoreSettings | undefined) => void;
-  onFresh: (body: CoreSettings) => void;
+  onFresh: (body: CoreSettings | undefined) => void;
   onRefused: () => void;
 }) {
   const { api, unauthorized } = useKit();
@@ -254,7 +267,7 @@ export function ModelNamesDialog(props: {
     const readWhy = problem(fresh);
     if (readWhy !== undefined || !fresh.body) {
       setSaving(false);
-      setError(readWhy ?? "");
+      setError(readWhy ?? t("noSettings"));
       return;
     }
     if (!sameJson(openedEntry.current, fresh.body.model_names?.[props.extension])) {
@@ -268,7 +281,7 @@ export function ModelNamesDialog(props: {
       model_names: buildModelNamesPatch(props.extension, aliases, excluded),
     });
     if (!live.current) {
-      if (reply.body && problem(reply) === undefined) props.onFresh(reply.body);
+      if (problem(reply) === undefined) props.onFresh(reply.body);
       return;
     }
     setSaving(false);
@@ -428,7 +441,7 @@ export function PayloadRuleDialog(props: {
   services: string[];
   onClose: () => void;
   onSaved: (body: CoreSettings | undefined) => void;
-  onFresh: (body: CoreSettings) => void;
+  onFresh: (body: CoreSettings | undefined) => void;
   onRefused: () => void;
 }) {
   const { api, unauthorized } = useKit();
@@ -487,7 +500,7 @@ export function PayloadRuleDialog(props: {
     const readWhy = problem(fresh);
     if (readWhy !== undefined || !fresh.body) {
       setSaving(false);
-      setError(readWhy ?? "");
+      setError(readWhy ?? t("noSettings"));
       return;
     }
     let target: { kind: PayloadKind; index: number } | undefined;
@@ -506,7 +519,7 @@ export function PayloadRuleDialog(props: {
     const nextPayload = savePayloadRule(fresh.body.payload, target, nextRule);
     const reply = await api.changeCoreSettings({ payload: nextPayload });
     if (!live.current) {
-      if (reply.body && problem(reply) === undefined) props.onFresh(reply.body);
+      if (problem(reply) === undefined) props.onFresh(reply.body);
       return;
     }
     setSaving(false);

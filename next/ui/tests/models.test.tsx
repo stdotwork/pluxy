@@ -97,6 +97,9 @@ function world(
         if ("payload" in patch) {
           current = { ...current, payload: patch.payload };
         }
+        if (patch.token_count_estimate !== undefined) {
+          current = { ...current, token_count_estimate: patch.token_count_estimate };
+        }
         return { status: 200, body: structuredClone(current) };
       }
       if (method === "GET" && path === "/config")
@@ -940,4 +943,68 @@ test("a rule save answered with no body closes the dialog and reads the settings
   await press(buttonByText(dialog, "Save"));
   expect(all(root, "dialog")).toHaveLength(0);
   expect(reads()).toBeGreaterThan(before + 1);
+});
+
+test("a rule save that finishes after its dialog closed changes only the rules, not a switch saved meanwhile", async () => {
+  let release: (() => void) | undefined;
+  const w = world({
+    answer: (c) => {
+      if (c.method !== "PATCH" || release) return undefined;
+      const patch = c.body as Partial<CoreSettings>;
+      w.setSettings({ payload: patch.payload });
+      const before = structuredClone({ ...SETTINGS, payload: patch.payload, token_count_estimate: true });
+      return new Promise<Reply<unknown>>((resolve) => {
+        release = () => resolve({ status: 200, body: before });
+      });
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(root, "Add a rule"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Model pattern"), "b-*");
+  await typeIn(inputByLabel(dialog, "Field path"), "temperature");
+  await typeIn(inputByLabel(dialog, "Value"), "0.3");
+  await press(buttonByText(dialog, "Save"));
+  await press(buttonByText(dialog, "Cancel"));
+
+  await flip(must(all(rowByName(root, "Estimate token counts"), "input")[0]), false);
+  await settle();
+  expect(must(all(rowByName(root, "Estimate token counts"), "input")[0]).checked).toBe(false);
+
+  await act(async () => {
+    release?.();
+  });
+  await settle();
+  expect(must(all(rowByName(root, "Estimate token counts"), "input")[0]).checked).toBe(false);
+  expect(rowByName(root, "Fill in when missing").textContent).toContain("b-*");
+});
+
+test("Models opened again while a removal is still saving waits for it, then shows the rules as saved", async () => {
+  let release: (() => void) | undefined;
+  const w = world({
+    settings: {
+      payload: { override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }] },
+    },
+    answer: (c) => {
+      if (c.method !== "PATCH" || release) return undefined;
+      return new Promise<undefined>((resolve) => {
+        release = () => resolve(undefined);
+      });
+    },
+  });
+  const first = await w.mount();
+  const row = rowByName(first.root, "Always set");
+  await press(buttonByLabel(row, "Remove this rule"));
+  await press(buttonByText(row, "Remove"));
+  expect(release).toBeDefined();
+  first.unmount();
+
+  const second = await w.mount();
+  expect(isDisabled(buttonByText(second.root, "Add a rule"))).toBe(true);
+  await act(async () => {
+    release?.();
+  });
+  await settle();
+  expect(isDisabled(buttonByText(second.root, "Add a rule"))).toBe(false);
+  expect(second.root.textContent).not.toContain("a-*");
 });

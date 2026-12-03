@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { problem, type ServedModel } from "../api";
 import { Phases, ProviderMark, providerName, StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
@@ -20,11 +20,13 @@ import {
   serviceModelIds,
 } from "./models.helpers";
 import {
+  afterWrites,
   inTurn,
   ModelNamesDialog,
   ModelSettingRow,
   PayloadRuleDialog,
   RemoveRuleButton,
+  writesPending,
 } from "./modelsEditors";
 import { SettingGroup } from "./settingGroup";
 import { type Field, FieldRows } from "./settingRows";
@@ -154,7 +156,20 @@ export function ModelsPage() {
   const [editingService, setEditingService] = useState<string>();
   const [payloadDialog, setPayloadDialog] = useState<{ editing?: FlatPayloadRule }>();
   const [removeError, setRemoveError] = useState<{ key: string; message: string }>();
-  const [writing, setWriting] = useState(false);
+  const [writing, setWriting] = useState(writesPending);
+  useEffect(() => {
+    if (!writesPending()) return;
+    let live = true;
+    void afterWrites().then(() => {
+      if (!live) return;
+      setWriting(false);
+      core.reload();
+      models.reload();
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const yamlDisabled = rich(t("yamlModelNames"), {
     configFile: <a href="#/settings/config-file">{t("configFile")}</a>,
@@ -198,7 +213,7 @@ export function ModelsPage() {
             if (!fresh.body) return core.reload();
             const index = findPayloadRuleIndex(fresh.body.payload, entry);
             if (index < 0) {
-              core.applied(fresh.body);
+              core.applied(fresh.body, "payload");
               setRemoveError({ key: "", message: t("ruleChangedElsewhere") });
               return;
             }
@@ -211,7 +226,7 @@ export function ModelsPage() {
               setRemoveError({ key, message: why });
               return;
             }
-            if (reply.body) core.applied(reply.body);
+            if (reply.body) core.applied(reply.body, "payload");
             else core.reload();
           };
           const removeRule = async (entry: FlatPayloadRule) => {
@@ -392,11 +407,15 @@ export function ModelsPage() {
                   onClose={() => setEditingService(undefined)}
                   onSaved={(body) => {
                     setEditingService(undefined);
-                    if (body) core.applied(body);
+                    if (body) core.applied(body, "model_names");
                     else core.reload();
                     models.reload();
                   }}
-                  onFresh={core.applied}
+                  onFresh={(body) => {
+                    if (body) core.applied(body, "model_names");
+                    else core.reload();
+                    models.reload();
+                  }}
                   onRefused={core.refused}
                 />
               )}
@@ -408,10 +427,13 @@ export function ModelsPage() {
                   onClose={() => setPayloadDialog(undefined)}
                   onSaved={(body) => {
                     setPayloadDialog(undefined);
-                    if (body) core.applied(body);
+                    if (body) core.applied(body, "payload");
                     else core.reload();
                   }}
-                  onFresh={core.applied}
+                  onFresh={(body) => {
+                    if (body) core.applied(body, "payload");
+                    else core.reload();
+                  }}
                   onRefused={core.refused}
                 />
               )}
