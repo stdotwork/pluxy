@@ -23,11 +23,11 @@ var defaultQuotaHosts = []string{
 }
 
 func (s settings) quotaHosts() []string {
-	if s.BaseURLSet {
-		return []string{s.BaseURL}
-	}
 	if len(s.QuotaBaseURLs) > 0 {
 		return s.QuotaBaseURLs
+	}
+	if s.BaseURLSet {
+		return []string{s.BaseURL}
 	}
 	return defaultQuotaHosts
 }
