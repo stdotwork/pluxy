@@ -1,0 +1,283 @@
+package server
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/llm"
+)
+
+type keepOpenCore struct {
+	*requestsCore
+	writeHeaders atomic.Int64
+}
+
+type writeHeaderCounter struct {
+	http.ResponseWriter
+	n *atomic.Int64
+}
+
+func (w writeHeaderCounter) WriteHeader(status int) {
+	w.n.Add(1)
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w writeHeaderCounter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func newKeepOpenCore(t *testing.T, everyMS int64) *keepOpenCore {
+	t.Helper()
+	c := &keepOpenCore{requestsCore: newRequestsCore(t)}
+	c.g.Config.Routing.NonstreamKeepaliveMS = &everyMS
+	h := NewHandler(fixedSource{c.g})
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(writeHeaderCounter{w, &c.writeHeaders}, r)
+	}))
+	t.Cleanup(s.Close)
+	c.URL = s.URL
+	return c
+}
+
+func (c *keepOpenCore) reply(t *testing.T, path, body string, pre, post []llm.Event) (*http.Response, string) {
+	t.Helper()
+	h := c.holding(pre, post)
+	close(h.release)
+	resp, err := c.post(context.Background(), path, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.waitEmpty(t)
+	return resp, string(b)
+}
+
+func (c *keepOpenCore) heldReply(t *testing.T, path, body string, pre, post []llm.Event) (*http.Response, string) {
+	t.Helper()
+	h := c.holding(pre, post)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resp, err := c.post(ctx, path, body)
+	if err != nil {
+		t.Fatalf("nothing was sent while the upstream was silent: %v", err)
+	}
+	defer resp.Body.Close()
+	r := bufio.NewReader(resp.Body)
+	for range 3 {
+		if line, err := r.ReadString('\n'); err != nil || line != "\n" {
+			t.Fatalf("filler line %q, %v", line, err)
+		}
+	}
+	close(h.release)
+	rest, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.waitEmpty(t)
+	return resp, strings.TrimLeft(string(rest), "\n")
+}
+
+func replyJSON(t *testing.T, body string) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		t.Fatalf("not JSON: %v: %q", err, body)
+	}
+	delete(m, "created")
+	delete(m, "created_at")
+	delete(m, "completed_at")
+	return m
+}
+
+const heldMessagesBody = `{"model":"m1","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`
+
+var wholeReply = slices.Concat(replyStart, replyEnd)
+
+func TestNonStreamedKeepAliveHoldsASlowReplyOpen(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, body string
+		pre, post        []llm.Event
+	}{
+		{"chat, no event yet", "/v1/chat/completions", heldChatBody, nil, wholeReply},
+		{"chat, reply begun", "/v1/chat/completions", heldChatBody, replyStart, replyEnd},
+		{"messages", "/v1/messages", heldMessagesBody, nil, wholeReply},
+		{"gemini", "/v1beta/models/m1:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, nil, wholeReply},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, fast := newKeepOpenCore(t, 60_000).reply(t, tc.path, tc.body, tc.pre, tc.post)
+			c := newKeepOpenCore(t, 20)
+			resp, slow := c.heldReply(t, tc.path, tc.body, tc.pre, tc.post)
+			if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/json" || resp.Header.Get(TraceHeader) == "" {
+				t.Errorf("status %d, headers %v", resp.StatusCode, resp.Header)
+			}
+			if got, want := replyJSON(t, slow), replyJSON(t, fast); !reflect.DeepEqual(got, want) {
+				t.Errorf("held reply\n %v\nwant the fast one\n %v", got, want)
+			}
+			if n := c.writeHeaders.Load(); n != 1 {
+				t.Errorf("WriteHeader was called %d times", n)
+			}
+			if e := c.lastEvent(t); e.Failed || e.Status != http.StatusOK {
+				t.Errorf("usage event %+v", e)
+			}
+		})
+	}
+}
+
+func TestNonStreamedKeepAliveLeavesAFastReplyAsItWas(t *testing.T) {
+	start := slices.Clone(replyStart)
+	start[0].Response = &llm.ResponseInfo{ID: "r1", Model: "gpt-test", Headers: map[string]string{"x-ratelimit-remaining-requests": "7"}}
+	var replies []string
+	var headers []http.Header
+	for _, every := range []int64{0, 60_000} {
+		resp, body := newKeepOpenCore(t, every).reply(t, "/v1/chat/completions", heldChatBody, start, replyEnd)
+		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "{") {
+			t.Fatalf("status %d, body %q", resp.StatusCode, body)
+		}
+		replyJSON(t, body)
+		h := resp.Header.Clone()
+		for _, varies := range []string{"Date", TraceHeader, PinHeader} {
+			if h.Get(varies) == "" {
+				t.Errorf("no %s header: %v", varies, h)
+			}
+			h.Del(varies)
+		}
+		replies, headers = append(replies, withoutCreated(body)), append(headers, h)
+	}
+	if replies[0] != replies[1] || !reflect.DeepEqual(headers[0], headers[1]) {
+		t.Errorf("without keep-alive %q %v\nwith it %q %v", replies[0], headers[0], replies[1], headers[1])
+	}
+	if headers[1].Get("x-ratelimit-remaining-requests") != "7" || headers[1].Get(ProviderHeader) != "test-ext" {
+		t.Errorf("headers %v", headers[1])
+	}
+}
+
+func withoutCreated(body string) string {
+	before, after, found := strings.Cut(body, `"created":`)
+	if !found {
+		return body
+	}
+	return before + strings.TrimLeft(after, "0123456789")
+}
+
+func TestNonStreamedKeepAliveErrorAfterTheReplyBegan(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, body, kind string
+		pre                    []llm.Event
+	}{
+		{"chat, first event", "/v1/chat/completions", heldChatBody, "", nil},
+		{"chat, later event", "/v1/chat/completions", heldChatBody, "", replyStart},
+		{"messages, first event", "/v1/messages", heldMessagesBody, "error", nil},
+		{"messages, later event", "/v1/messages", heldMessagesBody, "error", replyStart},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newKeepOpenCore(t, 20)
+			resp, body := c.heldReply(t, tc.path, tc.body, tc.pre, replyRefused)
+			if resp.StatusCode != http.StatusOK {
+				t.Errorf("status %d", resp.StatusCode)
+			}
+			got := replyJSON(t, body)
+			e, _ := got["error"].(map[string]any)
+			if e == nil || e["message"] != "refused by the test" || e["type"] != "invalid_request_error" {
+				t.Errorf("body %s", body)
+			}
+			if kind, _ := got["type"].(string); kind != tc.kind {
+				t.Errorf("type %q, want %q: %s", kind, tc.kind, body)
+			}
+			if n := c.writeHeaders.Load(); n != 1 {
+				t.Errorf("WriteHeader was called %d times", n)
+			}
+			if ev := c.lastEvent(t); !ev.Failed || ev.Status != http.StatusOK || ev.ErrorCode != llm.CodeInvalidRequest {
+				t.Errorf("usage event %+v", ev)
+			}
+		})
+	}
+}
+
+func TestNonStreamedKeepAliveErrorBeforeTheIntervalKeepsItsStatus(t *testing.T) {
+	c := newKeepOpenCore(t, 60_000)
+	limited := []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeRequest, Status: 429, RetryAfterMS: 2000, Message: "slow down"}}}
+	resp, body := c.reply(t, "/v1/chat/completions", heldChatBody, nil, limited)
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "2" || !strings.HasPrefix(body, "{") {
+		t.Errorf("status %d, headers %v, body %q", resp.StatusCode, resp.Header, body)
+	}
+	if ev := c.lastEvent(t); !ev.Failed || ev.Status != http.StatusTooManyRequests {
+		t.Errorf("usage event %+v", ev)
+	}
+}
+
+func TestNonStreamedKeepAliveClientGoingAwayCancels(t *testing.T) {
+	c := newKeepOpenCore(t, 20)
+	c.holding(nil, wholeReply)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resp, err := c.post(ctx, "/v1/chat/completions", heldChatBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if line, err := bufio.NewReader(resp.Body).ReadString('\n'); err != nil || line != "\n" {
+		t.Fatalf("filler line %q, %v", line, err)
+	}
+	cancel()
+	c.waitEmpty(t)
+	if ev := c.lastEvent(t); !ev.Failed || ev.ErrorCode != llm.CodeCancelled || ev.Status != http.StatusOK {
+		t.Errorf("usage event %+v", ev)
+	}
+}
+
+func TestNonStreamedKeepAliveSendsNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, contentType, start string
+		everyMS                        int64
+	}{
+		{"turned off", heldChatBody, "application/json", "{", 0},
+		{"streamed request", heldChatStreamBody, "text/event-stream", "data: ", 10},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newKeepOpenCore(t, tc.everyMS)
+			h := c.holding(nil, wholeReply)
+			type result struct {
+				resp *http.Response
+				err  error
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			done := make(chan result, 1)
+			go func() {
+				resp, err := c.post(ctx, "/v1/chat/completions", tc.body)
+				done <- result{resp, err}
+			}()
+			waitEntered(t, h, 1)
+			select {
+			case r := <-done:
+				t.Fatalf("a reply began while the upstream was silent: %+v", r)
+			case <-time.After(150 * time.Millisecond):
+			}
+			close(h.release)
+			r := <-done
+			if r.err != nil {
+				t.Fatal(r.err)
+			}
+			defer r.resp.Body.Close()
+			b, err := io.ReadAll(r.resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.resp.Header.Get("Content-Type") != tc.contentType || !strings.HasPrefix(string(b), tc.start) {
+				t.Errorf("headers %v, body %q", r.resp.Header, b)
+			}
+		})
+	}
+}

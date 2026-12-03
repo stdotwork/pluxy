@@ -1734,3 +1734,31 @@ func TestRemovedAccountLosesSessionBindings(t *testing.T) {
 	h.run(s1)
 	h.wantAttempts("a", "b")
 }
+
+func TestNonstreamKeepalive(t *testing.T) {
+	ms := func(v int64) *int64 { return &v }
+	for _, tc := range []struct {
+		set  *int64
+		want time.Duration
+		bad  bool
+	}{
+		{set: nil, want: 15 * time.Second},
+		{set: ms(0), want: 0},
+		{set: ms(250), want: 250 * time.Millisecond},
+		{set: ms(maxTimeoutMS), want: 30 * 24 * time.Hour},
+		{set: ms(-1), bad: true},
+		{set: ms(maxTimeoutMS + 1), bad: true},
+	} {
+		c := Config{NonstreamKeepaliveMS: tc.set}
+		err := c.Validate()
+		if tc.bad {
+			if err == nil || !strings.Contains(err.Error(), "routing.nonstream_keepalive_ms") {
+				t.Errorf("%d: Validate() = %v, want a refusal naming the setting", *tc.set, err)
+			}
+			continue
+		}
+		if err != nil || c.NonstreamKeepalive() != tc.want {
+			t.Errorf("%v: interval %v, %v, want %v", tc.set, c.NonstreamKeepalive(), err, tc.want)
+		}
+	}
+}
