@@ -5,6 +5,7 @@
   "description": "Warm and roomy, with the navigation on top and lists as cards.",
   "appearance": "both",
   "tokens": {
+    "tier.look": "metal",
     "color.bg": "#f6f1e7",
     "color.surface": "#fffdf8",
     "color.surface-raised": "#efe7d8",

@@ -36,6 +36,186 @@ const TOP_TIER = {
   },
 } as const satisfies Record<string, TokenDef>;
 
+export const TIER_LOOKS = ["accent", "metal", "ink"] as const;
+export type TierLook = (typeof TIER_LOOKS)[number];
+
+export function isTierLook(value: unknown): value is TierLook {
+  return (TIER_LOOKS as readonly unknown[]).includes(value);
+}
+
+const TIER_PARTS = ["fg", "bg", "border", "weight", "ornament", "sheen"] as const;
+type TierPart = (typeof TIER_PARTS)[number];
+type TierSteps = "500" | "200" | "api" | "100" | "80" | "50" | "30" | "20" | "10" | "3" | "free";
+type TierTokenName = `tier.${TierSteps}.${TierPart}`;
+type LookStep = Partial<Record<TierPart, TokenDef>>;
+
+const metal = (hue: string, darkHue: string) => ({ hue, darkHue });
+const GOLD = metal("#b8860b", "#e8c25a");
+const SILVER = metal("#7d8796", "#b9c2cf");
+const BRONZE = metal("#a0612f", "#d0915e");
+
+const mix = (colour: string, share: number, base = "transparent") =>
+  `color-mix(in srgb, ${colour} ${share}%, ${base})`;
+
+const metalTop: LookStep = {
+  fg: {
+    light: mix(GOLD.hue, 62, "var(--px-color-text)"),
+    dark: mix(GOLD.darkHue, 78, "var(--px-color-text)"),
+  },
+  bg: {
+    light: `linear-gradient(135deg, ${mix(GOLD.hue, 26)}, ${mix(GOLD.hue, 10)})`,
+    dark: `linear-gradient(135deg, ${mix(GOLD.darkHue, 30)}, ${mix(GOLD.darkHue, 12)})`,
+  },
+  border: { light: mix(GOLD.hue, 60), dark: mix(GOLD.darkHue, 55) },
+  weight: { light: "600" },
+  ornament: {
+    light: `linear-gradient(120deg, ${GOLD.hue}, ${mix(GOLD.hue, 35, "white")} 50%, ${GOLD.hue})`,
+    dark: `linear-gradient(120deg, ${GOLD.darkHue}, ${mix(GOLD.darkHue, 40, "white")} 50%, ${GOLD.darkHue})`,
+  },
+  sheen: { light: mix("white", 75), dark: mix("white", 40) },
+};
+
+const METAL: Record<TierSteps, LookStep> = {
+  "500": metalTop,
+  "200": metalTop,
+  api: metalTop,
+  "100": {
+    fg: {
+      light: mix(SILVER.hue, 70, "var(--px-color-text)"),
+      dark: mix(SILVER.darkHue, 80, "var(--px-color-text)"),
+    },
+    bg: {
+      light: `linear-gradient(135deg, ${mix(SILVER.hue, 24)}, ${mix(SILVER.hue, 8)})`,
+      dark: `linear-gradient(135deg, ${mix(SILVER.darkHue, 26)}, ${mix(SILVER.darkHue, 10)})`,
+    },
+    border: { light: mix(SILVER.hue, 55), dark: mix(SILVER.darkHue, 45) },
+    weight: { light: "600" },
+    ornament: {
+      light: `linear-gradient(120deg, ${SILVER.hue}, ${mix(SILVER.hue, 30, "white")} 50%, ${SILVER.hue})`,
+      dark: `linear-gradient(120deg, ${SILVER.darkHue}, ${mix(SILVER.darkHue, 40, "white")} 50%, ${SILVER.darkHue})`,
+    },
+    sheen: { light: "transparent" },
+  },
+  "80": {
+    fg: {
+      light: mix(SILVER.hue, 60, "var(--px-color-text)"),
+      dark: mix(SILVER.darkHue, 70, "var(--px-color-text)"),
+    },
+    bg: { light: mix(SILVER.hue, 14), dark: mix(SILVER.darkHue, 16) },
+    border: { light: mix(SILVER.hue, 40), dark: mix(SILVER.darkHue, 32) },
+    weight: { light: "500" },
+    ornament: { light: "none" },
+    sheen: { light: "transparent" },
+  },
+  "50": {
+    fg: {
+      light: mix(BRONZE.hue, 62, "var(--px-color-text)"),
+      dark: mix(BRONZE.darkHue, 72, "var(--px-color-text)"),
+    },
+    bg: { light: mix(BRONZE.hue, 14), dark: mix(BRONZE.darkHue, 18) },
+    border: { light: mix(BRONZE.hue, 40), dark: mix(BRONZE.darkHue, 34) },
+    weight: { light: "500" },
+    ornament: { light: "none" },
+    sheen: { light: "transparent" },
+  },
+  "30": {
+    fg: {
+      light: mix(BRONZE.hue, 48, "var(--px-color-text)"),
+      dark: mix(BRONZE.darkHue, 56, "var(--px-color-text)"),
+    },
+    bg: { light: mix(BRONZE.hue, 9), dark: mix(BRONZE.darkHue, 12) },
+    border: { light: "transparent" },
+    weight: { light: "500" },
+    ornament: { light: "none" },
+    sheen: { light: "transparent" },
+  },
+  "20": {
+    fg: {
+      light: mix(BRONZE.hue, 30, "var(--px-color-text)"),
+      dark: mix(BRONZE.darkHue, 36, "var(--px-color-text)"),
+    },
+    bg: { light: mix(BRONZE.hue, 5), dark: mix(BRONZE.darkHue, 8) },
+    border: { light: "transparent" },
+    weight: { light: "500" },
+    ornament: { light: "none" },
+    sheen: { light: "transparent" },
+  },
+  "10": {
+    fg: { light: mix("var(--px-color-text-muted)", 45, "var(--px-color-text)") },
+    bg: { light: "transparent" },
+    border: { light: mix("var(--px-color-text)", 16) },
+    weight: { light: "500" },
+    ornament: { light: "none" },
+    sheen: { light: "transparent" },
+  },
+  "3": {
+    fg: { light: "var(--px-color-text-muted)" },
+    bg: { light: "transparent" },
+    border: { light: mix("var(--px-color-text)", 10) },
+    weight: { light: "500" },
+    ornament: { light: "none" },
+    sheen: { light: "transparent" },
+  },
+  free: {
+    fg: { light: "var(--px-color-text-muted)" },
+    bg: { light: "transparent" },
+    border: { light: "transparent" },
+    weight: { light: "500" },
+    ornament: { light: "none" },
+    sheen: { light: "transparent" },
+  },
+};
+
+const inkStep = (fill: number, line: number, text: string, weight = "500"): LookStep => ({
+  fg: { light: text },
+  bg: { light: fill === 0 ? "transparent" : mix("var(--px-color-text)", fill) },
+  border: { light: line === 0 ? "transparent" : mix("var(--px-color-text)", line) },
+  weight: { light: weight },
+  ornament: { light: "none" },
+  sheen: { light: "transparent" },
+});
+
+const inkTop: LookStep = {
+  fg: { light: "var(--px-color-bg)" },
+  bg: { light: "var(--px-color-text)" },
+  border: { light: "var(--px-color-text)" },
+  weight: { light: "600" },
+  ornament: { light: "none" },
+  sheen: { light: mix("var(--px-color-bg)", 45), dark: mix("var(--px-color-bg)", 35) },
+};
+
+const INK: Record<TierSteps, LookStep> = {
+  "500": inkTop,
+  "200": inkTop,
+  api: inkTop,
+  "100": {
+    fg: { light: "var(--px-color-bg)" },
+    bg: { light: mix("var(--px-color-text)", 72, "var(--px-color-bg)") },
+    border: { light: "transparent" },
+    weight: { light: "600" },
+    ornament: { light: "none" },
+    sheen: { light: "transparent" },
+  },
+  "80": inkStep(18, 34, "var(--px-color-text)", "600"),
+  "50": inkStep(12, 24, "var(--px-color-text)"),
+  "30": inkStep(9, 0, "var(--px-color-text)"),
+  "20": inkStep(6, 0, mix("var(--px-color-text-muted)", 30, "var(--px-color-text)")),
+  "10": inkStep(0, 18, mix("var(--px-color-text-muted)", 45, "var(--px-color-text)")),
+  "3": inkStep(0, 10, "var(--px-color-text-muted)"),
+  free: inkStep(0, 0, "var(--px-color-text-muted)"),
+};
+
+function lookTokens(look: Record<TierSteps, LookStep>): Partial<Record<TokenName, TokenDef>> {
+  const out: Partial<Record<TokenName, TokenDef>> = {};
+  for (const [step, parts] of Object.entries(look) as [TierSteps, LookStep][]) {
+    for (const [part, def] of Object.entries(parts) as [TierPart, TokenDef][]) {
+      const name: TierTokenName = `tier.${step}.${part}`;
+      if (isToken(name)) out[name] = def;
+    }
+  }
+  return out;
+}
+
 /** Every token and its defaults. */
 export const TOKENS = {
   "color.bg": { light: "#fcfcfc", dark: "#111113" },
@@ -100,31 +280,6 @@ export const TOKENS = {
   "color.provider-codex": { light: "#5b5ff5", dark: "#8b93ff" },
   "color.provider-gemini": { light: "#3186ff", dark: "#5b9dff" },
   "color.provider-kimi": { light: "#1783ff", dark: "#4ea1ff" },
-  "color.plan-top": {
-    light:
-      "linear-gradient(135deg, color-mix(in srgb, var(--px-color-warning) 20%, var(--px-color-surface)), color-mix(in srgb, var(--px-color-warning) 40%, var(--px-color-surface)))",
-    dark: "linear-gradient(135deg, color-mix(in srgb, var(--px-color-warning) 26%, var(--px-color-surface)), color-mix(in srgb, var(--px-color-warning) 14%, var(--px-color-surface)))",
-  },
-  "color.plan-top-text": {
-    light: "color-mix(in srgb, var(--px-color-warning) 35%, var(--px-color-text))",
-    dark: "color-mix(in srgb, var(--px-color-warning) 55%, var(--px-color-text))",
-  },
-  "color.plan-top-border": {
-    light: "color-mix(in srgb, var(--px-color-warning) 55%, var(--px-color-surface))",
-    dark: "color-mix(in srgb, var(--px-color-warning) 40%, var(--px-color-surface))",
-  },
-  "color.plan-high": {
-    light:
-      "linear-gradient(180deg, var(--px-color-surface), color-mix(in srgb, var(--px-color-text) 10%, var(--px-color-surface)))",
-    dark: "linear-gradient(180deg, color-mix(in srgb, var(--px-color-text) 18%, var(--px-color-surface)), color-mix(in srgb, var(--px-color-text) 8%, var(--px-color-surface)))",
-  },
-  "color.plan-high-text": { light: "var(--px-color-text)" },
-  "color.plan-high-border": {
-    light: "color-mix(in srgb, var(--px-color-text) 24%, var(--px-color-surface))",
-  },
-  "color.plan-mid-text": { light: "var(--px-color-text)" },
-  "color.plan-mid-border": { light: "var(--px-color-input-border)" },
-  "color.plan-free-text": { light: "var(--px-color-secondary-label)" },
   "color.diff-add": { light: "var(--px-color-ok)" },
   "color.diff-remove": { light: "var(--px-color-danger)" },
   "color.nav": { light: "var(--px-color-chrome)" },
@@ -228,6 +383,7 @@ export const TOKENS = {
     light: "color-mix(in srgb, var(--px-tone-muted) 8%, transparent)",
     dark: "color-mix(in srgb, var(--px-tone-muted) 16%, transparent)",
   },
+  "tier.look": { light: "accent" },
   "tier.hue": { light: "var(--px-color-accent)" },
   "tier.500.fg": TOP_TIER.fg,
   "tier.500.bg": TOP_TIER.bg,
@@ -396,6 +552,16 @@ export const TOKENS = {
   "meter.mid-below": { light: "70" },
   "meter.low-below": { light: "30" },
 } as const satisfies Record<string, TokenDef>;
+
+const stepTokens = (): Partial<Record<TokenName, TokenDef>> =>
+  Object.fromEntries(Object.entries(TOKENS).filter(([name]) => /^tier\.[^.]+\.[a-z]+$/.test(name)));
+
+/** Each plan-badge look's tier tokens. */
+export const TIER_LOOK_TOKENS: Readonly<Record<TierLook, Partial<Record<TokenName, TokenDef>>>> = {
+  accent: stepTokens(),
+  metal: lookTokens(METAL),
+  ink: lookTokens(INK),
+};
 
 /** Tokens that hold a length of time: reduced motion sets each to 0ms. */
 export const DURATION_TOKENS = ["motion.duration", "motion.duration-menu", "motion.duration-slow"] as const;
@@ -634,6 +800,7 @@ export function tokenValueProblem(name: string, value: unknown): string | undefi
     const n = Number(value);
     if (!Number.isFinite(n) || n < 0.5 || n > 2) return "must be a number from 0.5 to 2";
   }
+  if (name === "tier.look" && !isTierLook(value)) return `must be one of ${TIER_LOOKS.join(", ")}`;
   if (PERCENT_TOKENS.has(name)) {
     const n = Number(value);
     if (value.trim() === "" || !Number.isFinite(n) || n < 0 || n > 100)
