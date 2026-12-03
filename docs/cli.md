@@ -351,6 +351,15 @@ Point a client tool on core's machine at core: core writes its settings with a k
 
 Put back a client tool's settings as they were before pluxy client connect.
 
+### `pluxy client test <tool>`
+
+Send one small request through core the way a connected coding tool would. Prints the model that answered, the latency, the account and the reply text; exits 1 when the test request fails.
+
+| Flag | What it does |
+| --- | --- |
+| `--key-id <value>` | client key ID from pluxy key list to send |
+| `--model <value>` | the model to ask (default: the tool's configured model, else the best match) |
+
 ## Accounts
 
 ### `pluxy account methods`

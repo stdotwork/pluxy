@@ -174,7 +174,63 @@ func setupCommands() []command {
 			summary: "put back a client tool's settings as they were before pluxy client connect",
 			run:     func(x *invocation) error { return runClientConnect(x, "disconnect") },
 		},
+		{
+			words:    "client test",
+			args:     []string{"tool"},
+			routes:   []string{"POST /setup/clients/{id}/test"},
+			summary:  "send one small request through core the way a connected coding tool would",
+			readOnly: true,
+			flags: func(fs *flag.FlagSet, o *opts) {
+				fs.StringVar(&o.model, "model", "", "the model to ask (default: the tool's configured model, else the best match)")
+				fs.StringVar(&o.keyID, "key-id", "", "client key ID from pluxy key list to send")
+			},
+			run: runClientTest,
+		},
 	}
+}
+
+func runClientTest(x *invocation) error {
+	tool := x.args[0]
+	var body any
+	if x.opts.model != "" || x.opts.keyID != "" {
+		body = management.ClientTestRequest{KeyID: x.opts.keyID, Model: x.opts.model}
+	}
+	var r management.ClientTestReply
+	err := x.call(http.MethodPost, "/setup/clients/"+url.PathEscape(tool)+"/test", nil, body, &r, func() {
+		res := r.Result
+		if !res.OK {
+			return
+		}
+		name := x.cell(cmpOr(core.ClientToolName(res.Tool), res.Tool))
+		model := x.cell(cmpOr(res.ServedModel, res.Model))
+		secs := float64(res.LatencyMS) / 1000
+		if res.Account != "" {
+			x.printf("%s: %s answered in %.1f s through %s.\n", name, model, secs, x.cell(res.Account))
+		} else {
+			x.printf("%s: %s answered in %.1f s.\n", name, model, secs)
+		}
+		if res.Reply != "" {
+			if stdoutIsTerminal(x.stdout) {
+				_ = writeEscapedText(x.stdout, []byte(res.Reply))
+				x.printf("\n")
+			} else {
+				x.printf("%s\n", res.Reply)
+			}
+		}
+	})
+	if err == nil && !r.Result.OK {
+		res := r.Result
+		name := cmpOr(core.ClientToolName(res.Tool), res.Tool)
+		if name == "" {
+			name = tool
+		}
+		msg := fmt.Sprintf("%s: the test request failed (%d)", name, res.Status)
+		if res.Error != "" {
+			msg += ": " + res.Error
+		}
+		return errors.New(msg)
+	}
+	return err
 }
 
 func runClientConnect(x *invocation, verb string) error {

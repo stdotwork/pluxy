@@ -708,4 +708,5 @@ func (c *Core) handleConnect(m *server.Management) {
 		v, err := c.DisconnectClient(r.PathValue("id"))
 		reply(w, v, err)
 	})
+	c.handleToolTest(m)
 }
