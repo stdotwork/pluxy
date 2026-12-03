@@ -1,9 +1,11 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -19,6 +21,7 @@ const (
 	maxUsageBuckets  = 1440
 	defaultUsagePage = 100
 	maxUsagePage     = 1000
+	maxImportBody    = 16 << 20
 )
 
 func (c *Core) handleUsage(m *server.Management) {
@@ -113,6 +116,52 @@ func (c *Core) handleUsage(m *server.Management) {
 			}
 		}
 		manage.WriteJSON(w, http.StatusOK, management.UsageEventsReply{Enabled: c.Config().Usage.On(), Page: page})
+	})
+	m.Handle("GET /usage/export", func(w http.ResponseWriter, r *http.Request) {
+		f, err := usageFilter(r.URL.Query())
+		if err != nil {
+			writeUsageError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		w.WriteHeader(http.StatusOK)
+		if err := c.usage.Export(f, w); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+	})
+	m.Handle("POST /usage/import", func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxImportBody))
+		if err != nil {
+			var tooBig *http.MaxBytesError
+			if errors.As(err, &tooBig) {
+				manage.WriteError(w, http.StatusRequestEntityTooLarge, "invalid_request", fmt.Sprintf("request body is over %d MiB: send the records in smaller batches", maxImportBody>>20))
+				return
+			}
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body: "+err.Error())
+			return
+		}
+		var body management.UsageImport
+		if err := json.Unmarshal(raw, &body); err != nil {
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body must be {\"events\": [usage records]}: "+err.Error())
+			return
+		}
+		if len(body.Events) > maxUsagePage {
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("at most %d records per request", maxUsagePage))
+			return
+		}
+		res, err := c.usage.Import(body.Events)
+		switch {
+		case errors.Is(err, usage.ErrMemoryOnly):
+			manage.WriteError(w, http.StatusConflict, "unsupported", err.Error())
+		case errors.Is(err, usage.ErrStoreClosed):
+			manage.WriteError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
+		case errors.Is(err, usage.ErrInvalidRecord):
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		case err != nil:
+			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		default:
+			manage.WriteJSON(w, http.StatusOK, res)
+		}
 	})
 }
 
