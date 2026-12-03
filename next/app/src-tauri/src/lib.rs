@@ -145,6 +145,7 @@ struct App {
     shown: Mutex<Shown>,
     busy: AtomicBool,
     window: Mutex<window::Store>,
+    appearance: Mutex<Option<Appearance>>,
     has_tray: AtomicBool,
     quitting: AtomicBool,
     key_entry_open: AtomicBool,
@@ -1648,6 +1649,31 @@ fn notify_page_closed(app: &AppHandle, label: &str) {
     if let Some(closed) = closed {
         let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-page", closed);
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Appearance {
+    dark: bool,
+    follows_system: bool,
+}
+
+fn appearance_after_window_closed(reported: Option<Appearance>) -> Option<Appearance> {
+    reported.filter(|a| !a.follows_system)
+}
+
+#[tauri::command]
+fn appearance_set(
+    webview: Webview,
+    state: tauri::State<App>,
+    dark: bool,
+    follows_system: bool,
+) -> Result<(), String> {
+    trusted(&webview)?;
+    *state.appearance.lock().unwrap() = Some(Appearance {
+        dark,
+        follows_system,
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -3265,6 +3291,7 @@ pub fn run() {
             page_send,
             confirmation_request,
             confirmation_settings,
+            appearance_set,
             updates::release_get,
             updates::release_check,
             updates::release_channel_set,
@@ -3512,6 +3539,7 @@ pub fn run() {
                 shown: Mutex::new(Shown::default()),
                 busy: AtomicBool::new(false),
                 window: Mutex::new(window_prefs),
+                appearance: Mutex::new(None),
                 has_tray: AtomicBool::new(false),
                 quitting: AtomicBool::new(false),
                 key_entry_open: AtomicBool::new(false),
@@ -3636,6 +3664,11 @@ pub fn run() {
                     app.state::<App>().programs.cancel_all();
                     app.state::<App>().pages.lock().unwrap().clear();
                     app.state::<App>().notes.lock().unwrap().clear();
+                    {
+                        let state = app.state::<App>();
+                        let mut appearance = state.appearance.lock().unwrap();
+                        *appearance = appearance_after_window_closed(*appearance);
+                    }
                     place::forget_all();
                     eprintln!("pluxy-app: window closed");
                 }
@@ -3674,6 +3707,21 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_window_keeps_a_chosen_appearance_and_drops_one_that_followed_the_system() {
+        let chosen = Appearance {
+            dark: true,
+            follows_system: false,
+        };
+        let system = Appearance {
+            dark: true,
+            follows_system: true,
+        };
+        assert_eq!(appearance_after_window_closed(Some(chosen)), Some(chosen));
+        assert_eq!(appearance_after_window_closed(Some(system)), None);
+        assert_eq!(appearance_after_window_closed(None), None);
+    }
 
     #[test]
     fn a_local_build_says_so_wherever_its_name_shows() {

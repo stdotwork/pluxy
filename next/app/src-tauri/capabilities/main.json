@@ -36,6 +36,7 @@
     "allow-page-send",
     "allow-confirmation-request",
     "allow-confirmation-settings",
+    "allow-appearance-set",
     "allow-release-get",
     "allow-release-check",
     "allow-release-channel-set",
