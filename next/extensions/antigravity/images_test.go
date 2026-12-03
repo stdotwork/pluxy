@@ -329,3 +329,61 @@ func TestAntigravityImagesBlockedPromptNamesTheReason(t *testing.T) {
 		t.Fatalf("error message = %q, want the block reason PROHIBITED_CONTENT", e.Message)
 	}
 }
+
+func TestAntigravityImagesUsesPulledImageList(t *testing.T) {
+	ext, srv, acct := imageTestExtension(t)
+	srv.ModelsReply = `{
+		"models": {
+			"canvas-1": {"displayName": "Canvas 1"},
+			"gemini-image-reader": {"displayName": "Gemini Image Reader"}
+		},
+		"imageGenerationModelIds": ["canvas-1"]
+	}`
+	if _, err := ext.Models(context.Background(), acct); err != nil {
+		t.Fatalf("ext.Models: %v", err)
+	}
+
+	t.Run("listed model without image in id is accepted", func(t *testing.T) {
+		events := imageEvents(t, ext, acct, "canvas-1", llm.FormatOpenAIImagesGenerations,
+			`{"model":"canvas-1","prompt":"draw a lighthouse"}`)
+		reply := decodeImagesReply(t, events)
+		if len(reply.Data) != 1 || reply.Data[0].B64JSON != agtest.ImageData {
+			t.Fatalf("reply = %+v, want %q", reply, agtest.ImageData)
+		}
+		var genReqs []agtest.Request
+		for _, r := range srv.Requests() {
+			if r.Path == "/v1internal:generateContent" {
+				genReqs = append(genReqs, r)
+			}
+		}
+		if len(genReqs) != 1 {
+			t.Fatalf("generateContent requests = %d, want 1", len(genReqs))
+		}
+		var env struct {
+			Model       string `json:"model"`
+			RequestType string `json:"requestType"`
+		}
+		if err := json.Unmarshal(genReqs[0].Body, &env); err != nil {
+			t.Fatal(err)
+		}
+		if env.Model != "canvas-1" || env.RequestType != "image_gen" {
+			t.Errorf("envelope = %+v, want model=canvas-1 requestType=image_gen", env)
+		}
+	})
+
+	t.Run("unlisted model with image in id is refused", func(t *testing.T) {
+		before := len(srv.Requests())
+		events := imageEvents(t, ext, acct, "gemini-image-reader", llm.FormatOpenAIImagesGenerations,
+			`{"model":"gemini-image-reader","prompt":"draw a lighthouse"}`)
+		if len(events) != 1 || events[0].Type != llm.EventError || events[0].Error == nil {
+			t.Fatalf("events = %+v, want one error", events)
+		}
+		e := events[0].Error
+		if e.Code != llm.CodeUnsupported || e.Status != http.StatusBadRequest || e.Scope != llm.ScopeCredential || !e.Retryable {
+			t.Errorf("error = %+v, want unsupported 400 credential retryable", e)
+		}
+		if got := len(srv.Requests()); got != before {
+			t.Errorf("refused call reached upstream (%d -> %d requests)", before, got)
+		}
+	})
+}
