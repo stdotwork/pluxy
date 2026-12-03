@@ -1426,6 +1426,43 @@ test("CAS: a 409 that is not a newer file reads the file and pluxy's status agai
   expect(dialog.textContent).toContain("a change pluxy could not load");
 });
 
+test("CAS: a save cancelled while its PATCH is out and then refused reads everything again, so the page shows why", async () => {
+  let release: (() => void) | undefined;
+  const w = world({
+    settings: {
+      payload: { override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }] },
+    },
+    answer: (c) => {
+      if (c.method !== "PATCH") return undefined;
+      return new Promise((resolve) => {
+        release = () =>
+          resolve({
+            status: 409,
+            error: { code: "conflict", message: "the config file has a change pluxy could not load" },
+          });
+      });
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(root, "Add a rule"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Model pattern"), "b-*");
+  await typeIn(inputByLabel(dialog, "Field path"), "temperature");
+  await typeIn(inputByLabel(dialog, "Value"), "0.3");
+  await press(buttonByText(dialog, "Save"));
+  await press(buttonByText(dialog, "Cancel"));
+  const reads = (path: string) => w.calls.filter((c) => c.method === "GET" && c.path === path).length;
+  const statusBefore = reads("/status");
+  const fileBefore = reads("/config");
+  await act(async () => {
+    release?.();
+  });
+  await settle();
+  expect(w.patches()).toHaveLength(1);
+  expect(reads("/status")).toBe(statusBefore + 1);
+  expect(reads("/config")).toBe(fileBefore + 1);
+});
+
 test("CAS: a save cancelled while its PATCH is out still lands when an unrelated change refuses it once", async () => {
   let release: (() => void) | undefined;
   const w = world({
