@@ -70,6 +70,17 @@ describe("Install add-on and Turn on add-on", () => {
     expect(m.commands("device_enable")).toHaveLength(1);
   });
 
+  test("Turn on add-on for a bundled add-on shows no confirmation window note while turning on", async () => {
+    const m = await mount(
+      <AddonAction tool="codex" pkg="t/enable-bundled" step="enable" trust="bundled" changed={() => {}} />,
+      { device_enable: never },
+    );
+    await m.click("Turn on add-on");
+    expect(m.commands("device_enable")).toEqual([{ id: "t/enable-bundled", enabled: true }]);
+    expect(m.text()).not.toContain("Answer the confirmation window");
+    expect(m.button("Turn on add-on").disabled).toBe(true);
+  });
+
   test("a failed install or turn-on says why in one line and can be pressed again", async () => {
     const m = await mount(install("t/install-2"), {
       device_install: () => Promise.reject("registry unreachable"),
@@ -305,7 +316,12 @@ describe("the lines around the list", () => {
   });
 
   test("no such line when every tool has its add-on or is offered one", async () => {
-    const offers = [{ name: "curated", packages: [{ id: "pluxy/codex-setup", versions: ["1.0.0"] }] }];
+    const offers = [
+      {
+        name: "curated",
+        packages: [{ id: "pluxy/codex-setup", versions: ["1.0.0"], trust: "verified" as const }],
+      },
+    ];
     expect(notes({ catalog: on, offers })?.below).toBeUndefined();
   });
 

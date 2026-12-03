@@ -78,7 +78,7 @@ const files = (approved: boolean) =>
 const tool = pkg({
   id: "pluxy/claude-code",
   enabled: false,
-  trust: "curated",
+  trust: "verified",
   tier: "native",
   active: release({ tier: "native" }),
 });
@@ -90,7 +90,7 @@ const catalog = (packages: DevicePackage[], over: Record<string, unknown> = {}) 
 const offered = (over: Partial<DeviceRegistry> = {}): DeviceRegistry => ({
   name: "pluxy",
   url: "https://example.com/index.json",
-  packages: [{ id: "pluxy/codex-setup", versions: ["1.0.0"] }],
+  packages: [{ id: "pluxy/codex-setup", versions: ["1.0.0"], trust: "verified" }],
   ...over,
 });
 const page = (handlers: Record<string, unknown> = {}) =>
@@ -179,17 +179,22 @@ test("a publisher the person did not approve hides Choose a file…, and one the
 });
 
 test("Everything these sources offer is installed. is said only when no source failed", async () => {
-  const done = pkg({ id: "pluxy/codex-setup", source: { kind: "registry", name: "pluxy" } });
+  const done = pkg({
+    id: "pluxy/codex-setup",
+    source: { kind: "registry", name: "pluxy", index: "https://example.com/index.json" },
+  });
   const clean = await page({
     device_list: catalog([done]),
-    device_registries: [offered({ packages: [{ id: "pluxy/codex-setup", versions: ["1.0.0"] }] })],
+    device_registries: [
+      offered({ packages: [{ id: "pluxy/codex-setup", versions: ["1.0.0"], trust: "verified" }] }),
+    ],
   });
   expect(clean.text()).toContain("Everything these sources offer is installed.");
   restoreDom();
   const broken = await page({
     device_list: catalog([done]),
     device_registries: [
-      offered({ packages: [{ id: "pluxy/codex-setup", versions: ["1.0.0"] }] }),
+      offered({ packages: [{ id: "pluxy/codex-setup", versions: ["1.0.0"], trust: "verified" }] }),
       offered({ name: "mirror", error: "connection refused", packages: [] }),
     ],
   });
@@ -202,22 +207,28 @@ test("an offer says Install, Update to {v}, or Blocked with its reason in view",
     device_list: catalog([
       pkg({
         id: "pluxy/older",
-        source: { kind: "registry", name: "pluxy" },
+        source: { kind: "registry", name: "pluxy", index: "https://example.com/index.json" },
         active: release({ version: "1.0.0" }),
       }),
     ]),
     device_registries: [
       offered({
         packages: [
-          { id: "pluxy/codex-setup", versions: ["1.0.0"] },
-          { id: "pluxy/older", versions: ["1.1.0"] },
-          { id: "pluxy/reserved", versions: ["2.0.0"], refused: "Its publisher is reserved." },
+          { id: "pluxy/codex-setup", versions: ["1.0.0"], trust: "bundled" },
+          { id: "pluxy/older", versions: ["1.1.0"], trust: "verified" },
+          {
+            id: "pluxy/reserved",
+            versions: ["2.0.0"],
+            trust: "unverified",
+            refused: "Its publisher is reserved.",
+          },
         ],
       }),
     ],
   });
   expect(m.has("Install")).toBe(true);
   expect(m.has("Update to 1.1.0")).toBe(true);
+  expect(m.text()).toContain("Comes with pluxy");
   expect(m.text()).toContain("Blocked");
   expect(m.text()).toContain("Its publisher is reserved.");
 });
@@ -229,7 +240,10 @@ test("Turn on for a coding-tool add-on shows nothing when the person cancels in 
   });
   await open(m, "pluxy/claude-code");
   expect(m.text()).toContain("Coding-tool add-on");
-  expect(m.text()).toContain("Runs as you, with your permissions.");
+  expect(m.text()).toContain("Runs as its own program on this computer, as you.");
+  expect(m.text()).toContain(
+    "Turning it on opens a confirmation window that says who made it and what it can do.",
+  );
   await m.click("Turn on");
   expect(m.commands("device_enable")).toEqual([{ id: "pluxy/claude-code", enabled: true }]);
   expect(m.text()).not.toContain("cancelled");
@@ -242,6 +256,36 @@ test("Turn on for a coding-tool add-on shows nothing when the person cancels in 
   await open(refused, "pluxy/claude-code");
   await refused.click("Turn on");
   expect(refused.text()).toContain("changed while it was being confirmed");
+});
+
+test("bundled and unverified coding-tool add-ons show the right trust badge and program lines", async () => {
+  const bundled = pkg({
+    id: "pluxy/bundled-tool",
+    enabled: false,
+    trust: "bundled",
+    tier: "native",
+    active: release({ tier: "native" }),
+  });
+  const unverified = pkg({
+    id: "other/unverified-tool",
+    enabled: false,
+    trust: "unverified",
+    tier: "native",
+    active: release({ tier: "native" }),
+  });
+  const m = await page({ device_list: catalog([bundled, unverified]) });
+  expect(m.text()).toContain("Comes with pluxy");
+  await open(m, "pluxy/bundled-tool");
+  expect(m.text()).toContain("Runs as its own program on this computer, as you.");
+  expect(m.text()).not.toContain("Turning it on opens a confirmation window");
+  expect(m.text()).not.toContain("It could read your files");
+  await open(m, "other/unverified-tool");
+  expect(m.text()).toContain(
+    "Turning it on opens a confirmation window that says who made it and what it can do.",
+  );
+  expect(m.text()).toContain(
+    "Runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in.",
+  );
 });
 
 test("Remove asks first, in the page, and removes only after Yes, remove", async () => {

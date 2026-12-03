@@ -436,14 +436,14 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             && a.program() == store_dir.join("bin").join(TOOL)
             && a.program().is_file()
             && a.program_sha256() == digest("program")
-            && a.signed().source == curated
-            && a.signed().publisher == "pluxy"
-            && a.signed().key_id == digest("key_id")
+            && a.signed().is_some_and(|s| {
+                s.source == curated && s.publisher == "pluxy" && s.key_id == digest("key_id")
+            })
             && a.public_key() == digest("public_key")
             && a.operations().first().map(|o| o.id.as_str()) == Some("inspect"),
         format!("the admitted record: {a:?}"),
     )?;
-    out["admitted"] = json!({"sha256": a.sha256(), "program": a.program(), "program_sha256": a.program_sha256(), "source": a.signed().source, "key_id": a.signed().key_id});
+    out["admitted"] = json!({"sha256": a.sha256(), "program": a.program(), "program_sha256": a.program_sha256(), "source": a.signed().map(|s| &s.source), "key_id": a.signed().map(|s| &s.key_id)});
 
     out["source_change"] = json!(refused(
         main,
