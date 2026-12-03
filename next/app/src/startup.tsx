@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { createContext } from "preact";
+import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { SettingRow, useSetting } from "../../ui/kit/parts";
 import { Button, Notice, Switch } from "../../ui/kit/ui";
 import {
@@ -97,60 +98,137 @@ function KeepRunningRow() {
   );
 }
 
-export function StartupRows(props: { managed: boolean; tray?: boolean }) {
-  const [view, setView] = useState<StartupView>();
-  const [readError, setReadError] = useState<string>();
-  const live = useRef(true);
-  const load = () => {
-    setReadError(undefined);
-    startupGet().then(
-      (v) => live.current && setView(v),
-      (e) => live.current && setReadError(String(e)),
-    );
+export interface StartupSnapshot {
+  view?: StartupView;
+  readError?: string;
+  saving?: keyof StartupPreferences;
+  pending?: StartupView;
+  saveError?: string;
+  touched?: keyof StartupPreferences;
+}
+
+export interface StartupStore {
+  snapshot(): StartupSnapshot;
+  subscribe(listener: () => void): () => void;
+  load(): void;
+  save(key: keyof StartupPreferences, value: boolean): void;
+}
+
+export function createStartupStore(): StartupStore {
+  let state: StartupSnapshot = {};
+  let version = 0;
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const fn of listeners) fn();
   };
+  return {
+    snapshot: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    load() {
+      if (state.saving !== undefined) return;
+      const v = ++version;
+      state = { ...state, readError: undefined };
+      notify();
+      startupGet().then(
+        (view) => {
+          if (v !== version) return;
+          state = { ...state, view, readError: undefined };
+          notify();
+        },
+        (e) => {
+          if (v !== version) return;
+          state = { ...state, readError: String(e) };
+          notify();
+        },
+      );
+    },
+    save(key, value) {
+      const base = state.pending ?? state.view;
+      if (!base) return;
+      const next: StartupView = { ...base, [key]: value };
+      if (key === "autostart_enabled" && !value) next.silent_start_enabled = false;
+      const v = ++version;
+      state = { ...state, saving: key, pending: next, touched: key, saveError: undefined };
+      notify();
+      startupSet(preferencesOf(next)).then(
+        (reply) => {
+          state =
+            v === version
+              ? { ...state, view: reply, saving: undefined, pending: undefined, saveError: undefined }
+              : { ...state, view: reply };
+          notify();
+        },
+        (e) => {
+          if (v !== version) return;
+          state = { ...state, saving: undefined, pending: undefined, saveError: String(e) };
+          notify();
+        },
+      );
+    },
+  };
+}
+
+export const StartupStoreContext = createContext<StartupStore | undefined>(undefined);
+
+function useStartup() {
+  const shared = useContext(StartupStoreContext);
+  const local = useMemo(() => createStartupStore(), []);
+  const store = shared ?? local;
+  const [snap, setSnap] = useState(() => store.snapshot());
   useEffect(() => {
-    live.current = true;
-    load();
-    return () => {
-      live.current = false;
-    };
-  }, []);
-  const [touched, setTouched] = useState<keyof StartupPreferences>();
-  const saving = useSetting<StartupView | undefined>(view, async (next) => {
-    if (!next) return undefined;
-    const reply = await startupSet(preferencesOf(next));
-    if (live.current) setView(reply);
-    return undefined;
-  });
-  const shown = saving.saving ? saving.value : view;
-  const change = (key: keyof StartupPreferences, value: boolean) => {
-    if (!shown) return;
-    setTouched(key);
-    const next = { ...shown, [key]: value };
-    if (key === "autostart_enabled" && !value) next.silent_start_enabled = false;
-    void saving.set(next);
+    const update = () => setSnap(store.snapshot());
+    const off = store.subscribe(update);
+    update();
+    store.load();
+    return off;
+  }, [store]);
+  return {
+    snap,
+    load: () => store.load(),
+    save: (key: keyof StartupPreferences, value: boolean) => store.save(key, value),
   };
-  const row = (key: keyof StartupPreferences, name: string, description: string, disabled?: string) => (
+}
+
+function startupRow(
+  s: ReturnType<typeof useStartup>,
+  key: keyof StartupPreferences,
+  name: string,
+  description: string,
+  disabled?: string,
+) {
+  const { snap } = s;
+  const shown = snap.saving !== undefined ? snap.pending : snap.view;
+  return (
     <SettingRow
       name={name}
       description={description}
-      saving={saving.saving && touched === key}
+      saving={snap.saving === key}
       error={
-        readError !== undefined
-          ? STARTUP.notRead.replace("{error}", readError)
-          : touched === key
-            ? saving.error
+        snap.readError !== undefined
+          ? STARTUP.notRead.replace("{error}", snap.readError)
+          : snap.touched === key
+            ? snap.saveError
             : undefined
       }
       disabled={disabled}
     >
       {shown ? (
-        <Switch label={name} checked={shown[key]} onChange={(v) => change(key, v)} />
+        <Switch label={name} checked={shown[key]} onChange={(v) => s.save(key, v)} />
       ) : (
-        <Unread error={readError} retry={load} />
+        <Unread error={snap.readError} retry={s.load} />
       )}
     </SettingRow>
   );
+}
+
+export function AppStartRows(props: { managed: boolean; tray?: boolean }) {
+  const s = useStartup();
+  const shown = s.snap.saving !== undefined ? s.snap.pending : s.snap.view;
   const trayReason =
     props.tray === false
       ? STARTUP.noTray
@@ -161,16 +239,26 @@ export function StartupRows(props: { managed: boolean; tray?: boolean }) {
   return (
     <>
       {signIn ? (
-        row("autostart_enabled", STARTUP.signIn, STARTUP.signInAbout)
+        startupRow(s, "autostart_enabled", STARTUP.signIn, STARTUP.signInAbout)
       ) : (
         <SettingRow name={STARTUP.signIn} description={STARTUP.localBuild}>
           {null}
         </SettingRow>
       )}
       {shown?.registration_conflict && <Notice tone="warn">{STARTUP.conflict}</Notice>}
-      {props.managed && signIn && row("silent_start_enabled", STARTUP.tray, STARTUP.trayAbout, trayReason)}
-      {props.managed && row("start_core_on_launch", STARTUP.withApp, STARTUP.withAppAbout)}
-      {props.managed && <KeepRunningRow />}
+      {props.managed &&
+        signIn &&
+        startupRow(s, "silent_start_enabled", STARTUP.tray, STARTUP.trayAbout, trayReason)}
+    </>
+  );
+}
+
+export function CoreStartRows() {
+  const s = useStartup();
+  return (
+    <>
+      {startupRow(s, "start_core_on_launch", STARTUP.withApp, STARTUP.withAppAbout)}
+      <KeepRunningRow />
     </>
   );
 }

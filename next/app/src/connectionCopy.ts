@@ -346,7 +346,7 @@ export const WHERE = {
   now: "Now",
   where: "Where",
   thereTitle: "Connect to a pluxy that is already running",
-  thisApp: "This app",
+  thisApp: "Starting pluxy",
   advanced: "Versions and advanced",
   runningHere: "Running on this computer",
   connectedTo: "Connected to {host}",

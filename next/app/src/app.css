@@ -251,13 +251,23 @@
   }
 
   .where-section > .setting-row,
-  .where-section > .notice,
-  .where-section > [data-part="window-preferences"] {
+  .where-section > .notice {
     align-self: stretch;
   }
 
-  .where-section > [data-part="window-preferences"]:last-child > .setting-row {
+  .setting-group-card > [data-part="window-preferences"] > .setting-row {
+    padding: calc(var(--s) * 3) calc(var(--s) * 4);
+    min-height: 52px;
+    border-bottom: var(--px-shape-border) solid var(--px-color-border);
+  }
+
+  .setting-group-card > [data-part="window-preferences"]:last-child > .setting-row {
     border-bottom: 0;
+  }
+
+  .setting-group-card > [data-part="window-preferences"] > .setting-row .setting-grid {
+    padding: 0;
+    align-items: center;
   }
 
   .where-section > .setting-row:last-child {
