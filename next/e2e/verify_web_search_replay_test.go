@@ -19,7 +19,7 @@ func startClaudeWebSearchFailoverCore(t *testing.T, srv *claudetest.Server, keyA
 		"listen":         "127.0.0.1:0",
 		"management_key": managementKeyHash,
 		"client_keys":    []string{clientKey},
-		"routing":        map[string]any{"strategy": "round-robin"},
+		"routing":        map[string]any{"strategy": "round-robin", "session_affinity": map[string]any{"enabled": false}},
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json"),
 			"accounts": []any{
