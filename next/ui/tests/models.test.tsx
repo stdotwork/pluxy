@@ -74,11 +74,19 @@ function world(
     models?: ServedModel[];
     packages?: { id: string; kinds?: string[] }[];
     format?: ConfigDocument["format"];
+    hash?: boolean;
     answer?: (call: Call) => Reply<unknown> | Promise<Reply<unknown> | undefined> | undefined;
   } = {},
 ) {
   const calls: Call[] = [];
-  let current: CoreSettings = structuredClone({ ...SETTINGS, ...opts.settings });
+  const withHash = opts.hash ?? true;
+  let revision = 1;
+  const hashOf = (n: number) => `sha256:${n}`;
+  let current: CoreSettings = structuredClone({
+    ...SETTINGS,
+    ...opts.settings,
+    ...(withHash ? { hash: hashOf(revision) } : {}),
+  });
   const format = opts.format ?? "json";
   const served = opts.models ?? [];
   const host = {
@@ -90,7 +98,13 @@ function world(
       if (own) return own;
       if (method === "GET" && path === "/settings") return { status: 200, body: structuredClone(current) };
       if (method === "PATCH" && path === "/settings") {
-        const patch = body as Partial<CoreSettings>;
+        const patch = body as Partial<CoreSettings> & { base_hash?: string };
+        if (patch.base_hash !== undefined && patch.base_hash !== current.hash) {
+          return {
+            status: 409,
+            error: { code: "conflict", message: "settings changed since you read them" },
+          };
+        }
         if (patch.model_names) {
           current = { ...current, model_names: { ...current.model_names, ...patch.model_names } };
         }
@@ -99,6 +113,10 @@ function world(
         }
         if (patch.token_count_estimate !== undefined) {
           current = { ...current, token_count_estimate: patch.token_count_estimate };
+        }
+        if (withHash) {
+          revision++;
+          current = { ...current, hash: hashOf(revision) };
         }
         return { status: 200, body: structuredClone(current) };
       }
@@ -148,8 +166,14 @@ function world(
   return {
     calls,
     patches: () => calls.filter((c) => c.method === "PATCH" && c.path === "/settings").map((c) => c.body),
+    settings: () => structuredClone(current),
     setSettings: (next: Partial<CoreSettings>) => {
-      current = structuredClone({ ...current, ...next });
+      if (withHash) revision++;
+      current = structuredClone({
+        ...current,
+        ...next,
+        ...(withHash ? { hash: hashOf(revision) } : {}),
+      });
     },
     mount,
   };
@@ -364,6 +388,7 @@ test("Model names: open editor, add rename keeping display_name, save PATCH body
           excluded_models: [],
         },
       },
+      base_hash: "sha256:1",
     },
   ]);
   expect(all(root, "dialog")).toHaveLength(0);
@@ -397,6 +422,7 @@ test("Model names: hidden patterns add and save", async () => {
           excluded_models: ["gemini-*-preview"],
         },
       },
+      base_hash: "sha256:1",
     },
   ]);
 });
@@ -440,6 +466,7 @@ test("Changes to requests: add a new payload rule with service channel and JSON-
           },
         ],
       },
+      base_hash: "sha256:1",
     },
   ]);
 });
@@ -463,7 +490,7 @@ test("Changes to requests: remove rule with confirm (Keep cancels, Remove saves)
 
   await press(buttonByLabel(ruleRow, "Remove this rule"));
   await press(buttonByText(ruleRow, "Remove"));
-  expect(w.patches()).toEqual([{ payload: {} }]);
+  expect(w.patches()).toEqual([{ payload: {}, base_hash: "sha256:1" }]);
 });
 
 test("Changes to requests: raw rule sends raw text while unchanged and moves to the plain kind when its choice changes", async () => {
@@ -494,6 +521,7 @@ test("Changes to requests: raw rule sends raw text while unchanged and moves to 
           },
         ],
       },
+      base_hash: "sha256:1",
     },
   ]);
 
@@ -518,6 +546,7 @@ test("Changes to requests: raw rule sends raw text while unchanged and moves to 
         },
       ],
     },
+    base_hash: "sha256:2",
   });
 });
 
@@ -567,6 +596,7 @@ test("Changes to requests: model entry extra conditions are kept unchanged", asy
           },
         ],
       },
+      base_hash: "sha256:1",
     },
   ]);
 });
@@ -677,14 +707,17 @@ test("Changes to requests: while one rule's removal is saving, no other rule can
   });
   await settle();
   expect(w.patches()).toEqual([
-    { payload: { override: [{ models: [{ name: "b-*" }], params: { temperature: 0.2 } }] } },
+    {
+      payload: { override: [{ models: [{ name: "b-*" }], params: { temperature: 0.2 } }] },
+      base_hash: "sha256:1",
+    },
   ]);
   expect(rules()).toHaveLength(1);
   expect(isDisabled(buttonByLabel(must(rules()[0]), "Remove this rule"))).toBe(false);
 
   await press(buttonByLabel(must(rules()[0]), "Remove this rule"));
   await press(buttonByText(must(rules()[0]), "Remove"));
-  expect(w.patches()[1]).toEqual({ payload: {} });
+  expect(w.patches()[1]).toEqual({ payload: {}, base_hash: "sha256:2" });
   expect(rules()).toHaveLength(0);
 });
 
@@ -833,6 +866,7 @@ test("Changes to requests: empty-name model entries with other conditions are ke
           },
         ],
       },
+      base_hash: "sha256:1",
     },
   ]);
 });
@@ -923,8 +957,12 @@ test("Changes to requests: a rule saved and then cancelled still finishes before
         default: [{ models: [{ name: "b-*" }], params: { temperature: 0.3 } }],
         override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }],
       },
+      base_hash: "sha256:1",
     },
-    { payload: { default: [{ models: [{ name: "b-*" }], params: { temperature: 0.3 } }] } },
+    {
+      payload: { default: [{ models: [{ name: "b-*" }], params: { temperature: 0.3 } }] },
+      base_hash: "sha256:2",
+    },
   ]);
 });
 
@@ -1155,4 +1193,369 @@ test("editing a rule in place keeps its row, so its Edit button is still there t
   expect(all(root, "dialog")).toHaveLength(0);
   expect(row().textContent).toContain("0.8");
   expect(descend(root)).toContain(edit);
+});
+
+test("CAS: each of the three whole-value writes sends base_hash equal to the read before it", async () => {
+  const w = world({
+    models: [
+      { id: "claude-sonnet-4-5", upstream: "claude-sonnet-4-5", extension: "pluxy/claude", accounts: ["a1"] },
+    ],
+    settings: {
+      payload: { default: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }] },
+    },
+  });
+  const { root } = await w.mount();
+
+  await press(buttonByText(rowByName(root, "Claude"), "Edit"));
+  const namesDialog = must(all(root, "dialog")[0], "dialog");
+  await press(buttonByText(namesDialog, "Add a model to hide"));
+  await typeIn(inputByLabel(namesDialog, "Hidden model pattern"), "*-preview");
+  await press(buttonByText(namesDialog, "Save"));
+
+  await press(buttonByText(rowByName(root, "Fill in when missing"), "Edit"));
+  const ruleDialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(ruleDialog, "Value"), "0.4");
+  await press(buttonByText(ruleDialog, "Save"));
+
+  const row = rowByName(root, "Fill in when missing");
+  await press(buttonByLabel(row, "Remove this rule"));
+  await press(buttonByText(row, "Remove"));
+
+  expect(w.patches().map((p) => (p as { base_hash?: string }).base_hash)).toEqual([
+    "sha256:1",
+    "sha256:2",
+    "sha256:3",
+  ]);
+});
+
+test("CAS: another client changes the same rule between read and PATCH, so nothing is overwritten and the page shows the newer value", async () => {
+  let raced = false;
+  const w = world({
+    settings: {
+      payload: { default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.2 } }] },
+    },
+    answer: (c) => {
+      if (c.method === "PATCH" && !raced) {
+        raced = true;
+        w.setSettings({
+          payload: { default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.9 } }] },
+        });
+      }
+      return undefined;
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(rowByName(root, "Fill in when missing"), "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Value"), "0.5");
+  await press(buttonByText(dialog, "Save"));
+
+  expect(w.patches()).toHaveLength(1);
+  expect(w.settings().payload).toEqual({
+    default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.9 } }],
+  });
+  expect(all(root, "dialog")).toHaveLength(1);
+  expect(dialog.textContent).toContain(
+    "This rule was changed elsewhere since you opened it. Close this and open it again to see it as it is now.",
+  );
+  expect(isDisabled(buttonByText(dialog, "Save"))).toBe(true);
+  await press(buttonByText(dialog, "Cancel"));
+  expect(rowByName(root, "Fill in when missing").textContent).toContain("temperature = 0.9");
+});
+
+test("CAS: another client changes the same service's model names between read and PATCH, so nothing is overwritten and the page shows the newer value", async () => {
+  let raced = false;
+  const w = world({
+    models: [
+      { id: "claude-sonnet-4-5", upstream: "claude-sonnet-4-5", extension: "pluxy/claude", accounts: ["a1"] },
+    ],
+    settings: {
+      model_names: {
+        "pluxy/claude": { model_alias: [{ name: "claude-opus-4", alias: "opus" }] },
+      },
+    },
+    answer: (c) => {
+      if (c.method === "PATCH" && !raced) {
+        raced = true;
+        w.setSettings({
+          model_names: {
+            "pluxy/claude": {
+              model_alias: [
+                { name: "claude-opus-4", alias: "big" },
+                { name: "claude-sonnet-4-5", alias: "fast" },
+              ],
+            },
+          },
+        });
+      }
+      return undefined;
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(rowByName(root, "Claude"), "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await press(buttonByText(dialog, "Add a model to hide"));
+  await typeIn(inputByLabel(dialog, "Hidden model pattern"), "*-preview");
+  await press(buttonByText(dialog, "Save"));
+
+  expect(w.patches()).toHaveLength(1);
+  expect(w.settings().model_names["pluxy/claude"]).toEqual({
+    model_alias: [
+      { name: "claude-opus-4", alias: "big" },
+      { name: "claude-sonnet-4-5", alias: "fast" },
+    ],
+  });
+  expect(all(root, "dialog")).toHaveLength(1);
+  expect(dialog.textContent).toContain(
+    "The model names for Claude were changed elsewhere since you opened this. Close it and open it again to see them.",
+  );
+  expect(isDisabled(buttonByText(dialog, "Save"))).toBe(true);
+  await press(buttonByText(dialog, "Cancel"));
+  expect(rowByName(root, "Claude").textContent).toContain("2 renamed");
+});
+
+test("CAS: another client changes the same rule between removal read and PATCH, so nothing is overwritten and the list shows the newer value", async () => {
+  let raced = false;
+  const w = world({
+    settings: {
+      payload: { default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.2 } }] },
+    },
+    answer: (c) => {
+      if (c.method === "PATCH" && !raced) {
+        raced = true;
+        w.setSettings({
+          payload: { default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.8 } }] },
+        });
+      }
+      return undefined;
+    },
+  });
+  const { root } = await w.mount();
+  const row = rowByName(root, "Fill in when missing");
+  await press(buttonByLabel(row, "Remove this rule"));
+  await press(buttonByText(row, "Remove"));
+
+  expect(w.patches()).toHaveLength(1);
+  expect(w.settings().payload).toEqual({
+    default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.8 } }],
+  });
+  expect(rowByName(root, "Fill in when missing").textContent).toContain("temperature = 0.8");
+  expect(root.textContent).toContain(
+    "This rule was changed elsewhere since you opened it. The list now shows it as it is.",
+  );
+});
+
+test("CAS: another client changes something else between read and PATCH, so the save retries and keeps both changes", async () => {
+  let raced = false;
+  const w = world({
+    settings: {
+      payload: { default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.2 } }] },
+      token_count_estimate: true,
+    },
+    answer: (c) => {
+      if (c.method === "PATCH" && !raced) {
+        raced = true;
+        w.setSettings({ token_count_estimate: false });
+      }
+      return undefined;
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(rowByName(root, "Fill in when missing"), "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Value"), "0.5");
+  await press(buttonByText(dialog, "Save"));
+
+  expect(w.patches()).toHaveLength(2);
+  expect(w.patches().map((p) => (p as { base_hash?: string }).base_hash)).toEqual(["sha256:1", "sha256:2"]);
+  expect(all(root, "dialog")).toHaveLength(0);
+  expect(w.settings().payload).toEqual({
+    default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.5 } }],
+  });
+  expect(w.settings().token_count_estimate).toBe(false);
+  expect(rowByName(root, "Fill in when missing").textContent).toContain("temperature = 0.5");
+});
+
+test("CAS: a 409 whose re-read has the same hash shows core's message and is sent once", async () => {
+  const w = world({
+    settings: {
+      payload: { default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.2 } }] },
+    },
+    answer: (c) =>
+      c.method === "PATCH"
+        ? { status: 409, error: { code: "conflict", message: "config.yaml cannot store this value" } }
+        : undefined,
+  });
+  const { root } = await w.mount();
+  const reads = () => w.calls.filter((c) => c.method === "GET" && c.path === "/settings").length;
+  await press(buttonByText(rowByName(root, "Fill in when missing"), "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Value"), "0.5");
+  const readsBefore = reads();
+  await press(buttonByText(dialog, "Save"));
+
+  expect(w.patches()).toHaveLength(1);
+  expect(reads()).toBe(readsBefore + 2);
+  expect(all(root, "dialog")).toHaveLength(1);
+  expect(dialog.textContent).toContain("config.yaml cannot store this value");
+});
+
+test("CAS: a 409 that is not a newer file reads the file and pluxy's status again, so the page can say why", async () => {
+  const w = world({
+    settings: {
+      payload: { default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.2 } }] },
+    },
+    answer: (c) =>
+      c.method === "PATCH"
+        ? {
+            status: 409,
+            error: { code: "conflict", message: "the config file has a change pluxy could not load" },
+          }
+        : undefined,
+  });
+  const { root } = await w.mount();
+  const reads = (path: string) => w.calls.filter((c) => c.method === "GET" && c.path === path).length;
+  await press(buttonByText(rowByName(root, "Fill in when missing"), "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Value"), "0.5");
+  const statusBefore = reads("/status");
+  const fileBefore = reads("/config");
+  await press(buttonByText(dialog, "Save"));
+  expect(reads("/status")).toBe(statusBefore + 1);
+  expect(reads("/config")).toBe(fileBefore + 1);
+  expect(dialog.textContent).toContain("a change pluxy could not load");
+});
+
+test("CAS: a save cancelled while its PATCH is out and then refused reads everything again, so the page shows why", async () => {
+  let release: (() => void) | undefined;
+  const w = world({
+    settings: {
+      payload: { override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }] },
+    },
+    answer: (c) => {
+      if (c.method !== "PATCH") return undefined;
+      return new Promise((resolve) => {
+        release = () =>
+          resolve({
+            status: 409,
+            error: { code: "conflict", message: "the config file has a change pluxy could not load" },
+          });
+      });
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(root, "Add a rule"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Model pattern"), "b-*");
+  await typeIn(inputByLabel(dialog, "Field path"), "temperature");
+  await typeIn(inputByLabel(dialog, "Value"), "0.3");
+  await press(buttonByText(dialog, "Save"));
+  await press(buttonByText(dialog, "Cancel"));
+  const reads = (path: string) => w.calls.filter((c) => c.method === "GET" && c.path === path).length;
+  const statusBefore = reads("/status");
+  const fileBefore = reads("/config");
+  await act(async () => {
+    release?.();
+  });
+  await settle();
+  expect(w.patches()).toHaveLength(1);
+  expect(reads("/status")).toBe(statusBefore + 1);
+  expect(reads("/config")).toBe(fileBefore + 1);
+});
+
+test("CAS: a save cancelled while its PATCH is out still lands when an unrelated change refuses it once", async () => {
+  let release: (() => void) | undefined;
+  const w = world({
+    settings: {
+      payload: { override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }] },
+    },
+    answer: (c) => {
+      if (c.method !== "PATCH" || release) return undefined;
+      return new Promise<undefined>((resolve) => {
+        release = () => resolve(undefined);
+      });
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(root, "Add a rule"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Model pattern"), "b-*");
+  await typeIn(inputByLabel(dialog, "Field path"), "temperature");
+  await typeIn(inputByLabel(dialog, "Value"), "0.3");
+  await press(buttonByText(dialog, "Save"));
+  await press(buttonByText(dialog, "Cancel"));
+  expect(all(root, "dialog")).toHaveLength(0);
+  w.setSettings({ token_count_estimate: false });
+  await act(async () => {
+    release?.();
+  });
+  await settle();
+  expect(w.patches()).toHaveLength(2);
+  expect(w.patches()[1]).toEqual({
+    payload: {
+      default: [{ models: [{ name: "b-*" }], params: { temperature: 0.3 } }],
+      override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }],
+    },
+    base_hash: "sha256:2",
+  });
+  expect(rowByName(root, "Fill in when missing").textContent).toContain("b-*");
+});
+
+test("CAS: a save that keeps losing stops after 3 sends and shows core's message", async () => {
+  let toggle = false;
+  const w = world({
+    settings: {
+      payload: { default: [{ models: [{ name: "claude-*" }], params: { temperature: 0.2 } }] },
+    },
+    answer: (c) => {
+      if (c.method === "PATCH") {
+        toggle = !toggle;
+        w.setSettings({ token_count_estimate: toggle });
+      }
+      return undefined;
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(rowByName(root, "Fill in when missing"), "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Value"), "0.5");
+  await press(buttonByText(dialog, "Save"));
+
+  expect(w.patches()).toHaveLength(3);
+  expect(w.patches().map((p) => (p as { base_hash?: string }).base_hash)).toEqual([
+    "sha256:1",
+    "sha256:2",
+    "sha256:3",
+  ]);
+  expect(all(root, "dialog")).toHaveLength(1);
+  expect(dialog.textContent).toContain("settings changed since you read them");
+});
+
+test("CAS: a read with no hash sends no base_hash, while a read with a hash sends it", async () => {
+  const noHash = world({ hash: false });
+  const m1 = await noHash.mount();
+  await press(buttonByText(m1.root, "Add a rule"));
+  const d1 = must(all(m1.root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(d1, "Model pattern"), "a-*");
+  await typeIn(inputByLabel(d1, "Field path"), "temperature");
+  await typeIn(inputByLabel(d1, "Value"), "0.2");
+  await press(buttonByText(d1, "Save"));
+  expect(noHash.patches()).toHaveLength(1);
+  expect("base_hash" in (noHash.patches()[0] as Record<string, unknown>)).toBe(false);
+  await m1.unmount();
+
+  const withHash = world();
+  const m2 = await withHash.mount();
+  await press(buttonByText(m2.root, "Add a rule"));
+  const d2 = must(all(m2.root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(d2, "Model pattern"), "b-*");
+  await typeIn(inputByLabel(d2, "Field path"), "temperature");
+  await typeIn(inputByLabel(d2, "Value"), "0.3");
+  await press(buttonByText(d2, "Save"));
+  expect(withHash.patches()).toEqual([
+    {
+      payload: { default: [{ models: [{ name: "b-*" }], params: { temperature: 0.3 } }] },
+      base_hash: "sha256:1",
+    },
+  ]);
 });

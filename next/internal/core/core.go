@@ -64,6 +64,7 @@ type Revision = management.Revision
 type snapshot struct {
 	server.Generation
 	revision uint64
+	hash     string
 	fileTLS  server.TLSFiles
 	exts     map[string]*host.Managed
 	loaded   map[string]string
@@ -453,7 +454,7 @@ func (c *Core) transact(force bool, why string, change func(packages.State), str
 	}
 	var next *snapshot
 	if err == nil {
-		next, err = c.prepare(rev, b, prev, pkgs, strict)
+		next, err = c.prepare(rev, hash, b, prev, pkgs, strict)
 	}
 	if err == nil && change != nil {
 		if err = packages.SaveState(c.pkgDir, pkgs); err != nil {
@@ -552,7 +553,7 @@ type extensionSpec struct {
 	pkg      *packages.Installed
 }
 
-func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State, strict map[string]bool) (*snapshot, error) {
+func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs packages.State, strict map[string]bool) (*snapshot, error) {
 	cfg, err := server.ParseConfig(b, c.opts.ConfigPath)
 	if err != nil {
 		return nil, err
@@ -564,7 +565,7 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 	}
 	c.keepTLS(cfg, prev)
 
-	next := &snapshot{revision: rev, fileTLS: fileTLS, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
+	next := &snapshot{revision: rev, hash: hash, fileTLS: fileTLS, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
 	want := map[string]extensionSpec{}
 	if cfg.Extension.Manifest != "" {
 		m, err := host.LoadManifest(cfg.Extension.Manifest)

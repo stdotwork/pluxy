@@ -18,7 +18,10 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-const keeperID = "pluxy/cache-keeper"
+const (
+	keeperID           = "pluxy/cache-keeper"
+	windowPieceRefresh = 15 * time.Second
+)
 
 type windowAccounts struct {
 	id, pkg, logOn, logOff string
@@ -155,7 +158,7 @@ func TestTheCacheKeeperStartsAWindowAfterItsReset(t *testing.T) {
 		t.Fatalf("PATCH the cache keeper's settings: %d %v", code, reply)
 	}
 
-	waitUntil(t, "the first reading", 15*time.Second, func() bool { return oneWindow(t, base, "on").Badge != "" })
+	waitUntil(t, "the first reading", windowPieceRefresh+15*time.Second, func() bool { return oneWindow(t, base, "on").Badge != "" })
 	if time.Now().Before(w.reset) {
 		if it := oneWindow(t, base, "on"); it.Badge != "Running" || it.Title != "5-hour limit" {
 			t.Fatalf("before the reset, the piece shows %+v", it)
