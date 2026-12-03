@@ -255,9 +255,17 @@ match.
   `next/internal/route/route.go` leave it out of every pick, chain step, strategy, model list and
   background quota read, while quota reads on demand and account checks still reach it. `GET /route`
   and a chain step that names it show it in `left_out` as `quota_only`.
-- Session affinity keeps a conversation on one account (the first of `X-Claude-Code-Session-Id`,
-  `Session-Id`, `X-Session-Id`, `X-Session-Affinity`, or the body's `prompt_cache_key`), per client
-  key and model, for 1 hour after the last request. It is on by default in a JSON config.
+- Session affinity keeps a conversation on one account, per client key and model, for 1 hour after
+  the last request; it is on by default in a JSON config. The session key is the first of the
+  headers `X-Claude-Code-Session-Id`, `Session-Id`, `Session_id`, `X-Session-Id`,
+  `X-Session-Affinity`, then the body's `prompt_cache_key`, Claude Code's `metadata.user_id`,
+  `session_id`, `sessionId`, `conversation` and `conversation_id` (`sessionKey` in
+  `next/internal/server/route.go`). A request with none gets a key derived from the start of its
+  system prompt and its first user message (`next/internal/route/conversation.go`). A conversation
+  with no binding yet starts on the account of its parent session (Claude Code's
+  `parent_session_id` after `/clear`), or of the conversation whose last two turns it carries
+  (a compacted one). The bound account is used while it can serve; otherwise the conversation
+  moves and is bound where it was served.
 - Blocks on an account or model with more than 30 seconds left, and bans, are saved in
   `state/routing.json` and read back at start; endpoint blocks are not saved. A ban is an account
   routing took out after three refusals in a row (`next/internal/route/takeout.go`), with its class
