@@ -202,7 +202,7 @@ func resolveGroundingRedirect(callCtx context.Context, c *http.Client, raw strin
 		return raw
 	}
 	target, err := url.Parse(loc)
-	if err != nil || target.Host == "" || (target.Scheme != "https" && target.Scheme != "http") {
+	if err != nil || target.Host == "" || target.User != nil || (target.Scheme != "https" && target.Scheme != "http") {
 		return raw
 	}
 	return target.String()
