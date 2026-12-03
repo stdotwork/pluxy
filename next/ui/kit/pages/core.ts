@@ -10,6 +10,7 @@ import { homePage } from "./home";
 import { logsPage } from "./logs";
 import { requestsPage } from "./requests";
 import { routingPage } from "./routing";
+import { routingRulesPage } from "./routingRulesPage";
 import { type SetupOptions, setupPage } from "./setup";
 import { systemPage } from "./system";
 import { themesPage } from "./themes";
@@ -28,6 +29,7 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   accountPage(),
   addAccountPage(),
   routingPage(),
+  routingRulesPage(),
   requestsPage(),
   usageTabPage(),
   toolsPage(options?.tools),

@@ -1,0 +1,115 @@
+import { Icon } from "../icons";
+import { SettingRow, StatePane, tryAgainWord } from "../parts";
+import type { PageDef } from "../shell";
+import { strings } from "../strings";
+import { PageHead, useKit, useLoad } from "../ui";
+import { RULES, type RuleDef, settingAt } from "./routing.rules";
+import { Rule } from "./routingRules";
+import { SettingGroup, SettingsColumn } from "./settingGroup";
+
+const t = strings("routing.rulesPage", {
+  title: "Rules",
+  loading: "Loading the rules…",
+  failed: "Could not read the rules.",
+  choosing: "Choosing an account",
+  failing: "When an account fails",
+  out: "When every account is out",
+  more: "More",
+  mix: "Subscriptions and API keys",
+  mixAbout:
+    "pluxy never mixes them. For each model, your subscriptions answer and the same service's API keys wait aside, or the other way round when you have only keys. To use an API key once subscriptions run out, add a fallback.",
+  openOrder: "Open Order & fallbacks",
+});
+
+const BY_KEY = new Map<string, RuleDef>(RULES.map((def) => [def.key, def]));
+
+function ruleDef(key: string): RuleDef {
+  const def = BY_KEY.get(key);
+  if (!def) throw new Error(`unknown routing rule: ${key}`);
+  return def;
+}
+
+export function RoutingRulesPage() {
+  const { api } = useKit();
+  const settings = useLoad(api.coreSettings);
+  const data = settings.data;
+  const affinityOn = data !== undefined && settingAt(data, "routing.session-affinity") === true;
+
+  return (
+    <>
+      <PageHead title={t("title")} />
+      {settings.phase === "loading" ? (
+        <StatePane kind="loading" title={t("loading")} />
+      ) : data === undefined ? (
+        <StatePane
+          kind="failed"
+          title={t("failed")}
+          details={settings.error}
+          primary={{ label: tryAgainWord(), onClick: settings.reload }}
+        />
+      ) : (
+        <SettingsColumn search>
+          <SettingGroup title={t("choosing")}>
+            <Rule def={ruleDef("routing.strategy")} settings={data} reload={settings.reload} />
+            <Rule def={ruleDef("routing.session-affinity")} settings={data} reload={settings.reload} />
+            {affinityOn && (
+              <Rule def={ruleDef("routing.session-affinity-ttl")} settings={data} reload={settings.reload} />
+            )}
+            <SettingRow name={t("mix")} description={t("mixAbout")}>
+              <a class="btn" data-part="button" data-variant="quiet" href="#/settings/routing">
+                {t("openOrder")}
+              </a>
+            </SettingRow>
+          </SettingGroup>
+          <SettingGroup title={t("failing")}>
+            <Rule
+              def={ruleDef("routing.cooldown.disable-cooling")}
+              settings={data}
+              reload={settings.reload}
+            />
+            <Rule def={ruleDef("routing.retry.request-retry")} settings={data} reload={settings.reload} />
+            <Rule
+              def={ruleDef("routing.retry.max-retry-interval")}
+              settings={data}
+              reload={settings.reload}
+            />
+            <details class="routing-more">
+              <summary>
+                <Icon name="chevron" size={14} />
+                {t("more")}
+              </summary>
+              <div class="routing-more-list">
+                <Rule
+                  def={ruleDef("routing.retry.max-retry-credentials")}
+                  settings={data}
+                  reload={settings.reload}
+                />
+                <Rule
+                  def={ruleDef("routing.cooldown.transient-error-cooldown-seconds")}
+                  settings={data}
+                  reload={settings.reload}
+                />
+                <Rule def={ruleDef("routing.force-model-prefix")} settings={data} reload={settings.reload} />
+              </div>
+            </details>
+          </SettingGroup>
+          <SettingGroup title={t("out")}>
+            <Rule
+              def={ruleDef("routing.cooldown.quota-response-mode")}
+              settings={data}
+              reload={settings.reload}
+            />
+          </SettingGroup>
+        </SettingsColumn>
+      )}
+    </>
+  );
+}
+
+export const routingRulesPage = (): PageDef => ({
+  id: "routing-rules",
+  dest: "settings",
+  kind: "topic",
+  title: t("title"),
+  render: () => <RoutingRulesPage />,
+});

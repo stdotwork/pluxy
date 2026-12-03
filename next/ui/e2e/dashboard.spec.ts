@@ -376,7 +376,7 @@ test.describe("a core with accounts and requests", () => {
     await expect(page.getByRole("heading", { name: "Why requests failed" })).toHaveCount(0);
     await expect(page.locator('[data-part="home-status"]')).not.toContainText("requests in 7 days");
     await page.getByRole("link", { name: "Turn it on in Settings", exact: true }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Logging" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Logs & history" })).toBeVisible();
     await expect(
       page.getByRole("switch", { name: "Keep a record of requests", exact: true }),
     ).toBeInViewport();

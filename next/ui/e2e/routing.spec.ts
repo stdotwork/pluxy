@@ -136,10 +136,12 @@ test("a sole account of the first group cannot go up and one of the last cannot 
 test("weight shows only under Split by weight, saves on Enter once, and Escape cancels", async ({ page }) => {
   await open(page);
   await expect(page.getByRole("button", { name: /^Change .*'s weight$/ })).toHaveCount(0);
+  await settingsModal(page).getByRole("tab", { name: "Rules", exact: true }).click();
   await page
     .getByRole("combobox", { name: "How a group shares requests", exact: true })
     .selectOption("weighted-round-robin");
   await expect.poll(async () => (await settings()).routing.strategy).toBe("weighted-round-robin");
+  await settingsModal(page).getByRole("tab", { name: "Order & fallbacks", exact: true }).click();
   await expect(weightButton(page, "route-edit")).toHaveText("Weight 1");
   const patches: string[] = [];
   page.on("request", (r) => {
@@ -321,13 +323,18 @@ test("a settings file that is a config.yaml shows the notice at once", async ({ 
   await expect(page.getByRole("button", { name: "+ Add a fallback" })).toHaveCount(0);
 });
 
-test("More rules is closed at first; a rule saves at once, and a refused one goes back with core's message", async ({
+test("More is closed at first; a rule saves at once, and a refused one goes back with core's message", async ({
   page,
 }) => {
   await open(page);
+  await goTo(page, "Rules");
   const more = page.locator("details.routing-more");
   await expect(more).not.toHaveAttribute("open", "");
-  await expect(page.getByRole("switch", { name: "Rest an account after it fails" })).toBeHidden();
+  await expect(page.getByRole("spinbutton", { name: "Accounts to try per round", exact: true })).toBeHidden();
+  await expect(page.getByRole("link", { name: "Open Order & fallbacks", exact: true })).toHaveAttribute(
+    "href",
+    "#/settings/routing",
+  );
   await page
     .getByRole("combobox", { name: "How a group shares requests", exact: true })
     .selectOption("soonest-reset");
@@ -339,7 +346,6 @@ test("More rules is closed at first; a rule saves at once, and a refused one goe
   await expect(page.getByRole("combobox", { name: "How a group shares requests", exact: true })).toHaveValue(
     "soonest-reset",
   );
-  await more.locator("summary").click();
   const rest = page.getByRole("switch", { name: "Rest an account after it fails" });
   await expect(rest).toBeChecked();
   await rest.click();
@@ -370,6 +376,7 @@ test("a rule's switch shows the rule's name once, so its sentence keeps the row'
   page,
 }) => {
   await open(page);
+  await goTo(page, "Rules");
   await page.locator("details.routing-more summary").click();
   const rules = page.locator('.routing-rule-item[data-kind="switch"]');
   await expect(rules).not.toHaveCount(0);
@@ -390,6 +397,7 @@ test("a rule's switch shows the rule's name once, so its sentence keeps the row'
 
 test("a number rule checks itself and saves on Enter", async ({ page }) => {
   await open(page);
+  await goTo(page, "Rules");
   await page.locator("details.routing-more summary").click();
   const perRound = page.getByRole("spinbutton", { name: "Accounts to try per round", exact: true });
   await perRound.fill("-3");
@@ -574,7 +582,7 @@ for (const size of [
     const overflow = await page.evaluate(() =>
       [
         document.documentElement,
-        ...document.querySelectorAll("main, .routing-layout, .order, .fallback-editor"),
+        ...document.querySelectorAll("main, .routing-main, .order, .fallback-editor"),
       ].map((el) => el.scrollWidth - el.clientWidth),
     );
     expect(

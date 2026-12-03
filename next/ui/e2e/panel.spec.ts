@@ -364,8 +364,8 @@ test("a narrow window shows the sidebar as a rail of icons, whatever the theme s
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   }
-  await goTo(page, "Diagnostics");
-  await expect(page).toHaveURL(/#\/settings\/diagnostics$/);
+  await goTo(page, "About");
+  await expect(page).toHaveURL(/#\/settings\/about$/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 });
 
@@ -407,7 +407,7 @@ test("the header names the place, shows its one action, and the way back from a 
   await expect(page).toHaveURL(/#\/accounts$/);
 });
 
-test("the status row says where pluxy runs, shows its address on hover, and opens Remote access", async ({
+test("the status row says where pluxy runs, shows its address on hover, and opens Network", async ({
   page,
 }) => {
   await open(page);
@@ -420,8 +420,8 @@ test("the status row says where pluxy runs, shows its address on hover, and open
   const row = status.getByRole("link", { name: `Running, ${host}`, exact: true });
   await expect(row).toHaveAttribute("title", `Running · ${host} · ${core.base}`);
   await row.click();
-  await expect(page).toHaveURL(/#\/settings\/remote-access$/);
-  await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Remote access");
+  await expect(page).toHaveURL(/#\/settings\/network$/);
+  await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Network");
 });
 
 test("a change of page opens the new page at its top; a change inside a page keeps the place", async ({
