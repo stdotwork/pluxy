@@ -454,6 +454,7 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 	})
 	mux.Handle(strings.TrimSuffix(panel.Prefix, "/"), ui)
 	mux.Handle(panel.Prefix, ui)
+	mux.Handle("GET /{$}", http.RedirectHandler(panel.Prefix, http.StatusFound))
 	mux.Handle("/", server.NewHandler(c))
 	tlsConfig, err := cfg.TLSConfig()
 	if err != nil {
