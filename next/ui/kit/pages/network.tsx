@@ -5,11 +5,10 @@ import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { List, Notice, PageHead, Switch, useKit } from "../ui";
 import { accessWarning, isLoopback, parseListen, type Reach, type Warning } from "./configAccess.rules";
-import { configText } from "./configStrings";
 import { CopyButton } from "./copyButton";
 import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { SettingGroup } from "./settingGroup";
-import { type Field, FieldRow, FieldRows, ListRow, RestartCoreButton, useWarningDialog } from "./settingRows";
+import { type Field, FieldRow, FieldRows, ListRow, useWarningDialog } from "./settingRows";
 
 const t = strings("network", {
   title: "Network",
@@ -29,6 +28,7 @@ const t = strings("network", {
     "Tools and browsers connect with https:// instead of http://. Needs a certificate and its key, as files on the computer pluxy runs on.",
   httpsHttpOnly:
     "This app reaches the pluxy it runs over http://, so HTTPS can be turned on only for a pluxy you connect to.",
+  httpsNeedsFiles: "Set the certificate file and the key file first.",
   certFile: "Certificate file",
   certPlaceholder: "/etc/pluxy/cert.pem",
   keyFile: "Key file",
@@ -90,14 +90,21 @@ const proxyField = (): Field => ({
   placeholder: t("proxyPlaceholder"),
 });
 
-const httpsFields = (httpOnly: boolean): Field[] => [
+function httpsSwitchDisabled(settings: CoreSettings, httpOnly: boolean): string | undefined {
+  if (httpOnly) return t("httpsHttpOnly");
+  const tls = settings.tls_after_restart ?? settings.tls;
+  if (!tls?.enable && (!tls?.cert || !tls?.key)) return t("httpsNeedsFiles");
+  return undefined;
+}
+
+const httpsFields = (settings: CoreSettings, httpOnly: boolean): Field[] => [
   {
     key: "tls.enable",
     kind: "switch",
     name: t("useHttps"),
     about: t("useHttpsAbout"),
     file: { json: "tls.enable", yaml: "server.tls.enable" },
-    disabled: httpOnly ? t("httpsHttpOnly") : undefined,
+    disabled: httpsSwitchDisabled(settings, httpOnly),
   },
   {
     key: "tls.cert",
@@ -129,7 +136,6 @@ function OpenToOtherComputersRow(props: {
   settings: CoreSettings;
   disabled?: string;
   change: ChangeSetting;
-  reload: () => void;
   reach: Reach;
   ask: (warning: Warning) => Promise<boolean>;
 }) {
@@ -147,13 +153,10 @@ function OpenToOtherComputersRow(props: {
     if (warning && !(await props.ask(warning))) return redraw((n) => n + 1);
     void s.set(on);
   };
-  const waiting = props.settings.listen_after_restart;
   return (
     <SettingRow
       name={t("openToOthers")}
       description={t("openToOthersAbout")}
-      note={waiting ? configText("listenWaits", { now: props.settings.listen }) : undefined}
-      noteAction={waiting ? <RestartCoreButton reload={props.reload} /> : undefined}
       saving={s.saving}
       saved={s.saved}
       error={s.error}
@@ -185,7 +188,6 @@ export function NetworkPage() {
                   settings={settings}
                   disabled={core.disabled}
                   change={core.change}
-                  reload={core.reload}
                   reach={reach}
                   ask={ask}
                 />
@@ -202,7 +204,7 @@ export function NetworkPage() {
               </SettingGroup>
               <SettingGroup title={t("https")} about={t("httpsAbout")}>
                 <FieldRows
-                  fields={httpsFields(host.features.has("httpOnly"))}
+                  fields={httpsFields(settings, host.features.has("httpOnly"))}
                   settings={settings}
                   format={core.format}
                   disabled={core.disabled}

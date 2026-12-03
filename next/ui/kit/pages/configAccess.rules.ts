@@ -39,7 +39,7 @@ const text = {
   offBody:
     "You are using pluxy from another computer. Once this is off, pluxy answers only the computer it runs on: this computer is signed out and cannot sign in again.",
   offBack:
-    "To turn it back on, open pluxy's settings file on the computer pluxy runs on and set management_allow_remote to true.",
+    "To turn it back on, open pluxy's panel on the computer pluxy runs on and turn on Settings › Keys & access › Let other computers manage pluxy, or set management_allow_remote to true in its settings file there.",
   offYes: "Turn off",
   offNo: "Keep it on",
   listenTitle: "Change the address pluxy listens on?",
