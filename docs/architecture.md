@@ -258,17 +258,19 @@ match.
 - Session affinity keeps a conversation on one account, per client key and model, for 1 hour after
   the last request; it is on by default in a JSON config. The session key is the first of the
   headers `X-Claude-Code-Session-Id`, `Session-Id`, `Session_id`, `X-Session-Id`,
-  `X-Session-Affinity`, then the body's `prompt_cache_key`, Claude Code's `metadata.user_id`,
-  `session_id`, `sessionId`, `conversation` and `conversation_id` (`sessionKey` in
-  `next/internal/server/route.go`). A request with none that continues a chat (it carries a reply)
-  gets a key derived from the start of its system prompt, its first user message and the first
-  reply (`next/internal/route/conversation.go`); a one-turn request with none is not bound, so
-  one-shot requests still rotate, but it leaves a hint (at most 10 000) that the chat's second
-  request starts on the same account. A conversation with no binding yet starts on the account of
-  its parent session (Claude Code's `parent_session_id` after `/clear`), or of the conversation
-  whose earlier request ended with two items it carries (a compacted one keeps its recent turns).
-  The bound account is used while it can serve; otherwise the conversation moves and is bound
-  where it was served.
+  `X-Session-Affinity`, then the body's `prompt_cache_key`, the `session_id` inside Claude Code's
+  `metadata.user_id`, `session_id`, `sessionId`, `conversation` and `conversation_id` (`sessionKey`
+  in `next/internal/server/route.go`). A request with none that carries a reply gets a key derived
+  from the start of its system prompt, its messages up to the first reply, and that reply
+  (`next/internal/route/conversation.go`), so requests that open with the same examples share one.
+  A request with none and no reply yet is not bound: the routing strategy places it, and it leaves
+  a hint (one per opening, the latest wins, at most 10 000) where the chat's next request starts.
+  A conversation with no binding of its own starts, in this order, on the account of its parent
+  session (Claude Code's `parent_session_id` after `/clear`), of its opening's hint (derived keys
+  only), or of the conversation whose earlier request ended with two items it carries (a compacted
+  chat that keeps its recent turns); the first of these that can serve wins. The bound account is
+  used while it can serve; otherwise the conversation moves and is bound where it was served. Token
+  counts follow the bindings but never change them.
 - Blocks on an account or model with more than 30 seconds left, and bans, are saved in
   `state/routing.json` and read back at start; endpoint blocks are not saved. A ban is an account
   routing took out after three refusals in a row (`next/internal/route/takeout.go`), with its class
