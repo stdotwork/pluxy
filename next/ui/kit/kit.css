@@ -26,7 +26,9 @@
 @import "./pages/accounts.css";
 @import "./pages/addAccount.css";
 @import "./pages/routing.css";
-@import "./pages/system.css";
+@import "./pages/about.css";
+@import "./pages/models.css";
+@import "./pages/network.css";
 @import "./pages/accountTools.css";
 @import "./pages/accountSettings.css";
 @import "./pages/setup.css";

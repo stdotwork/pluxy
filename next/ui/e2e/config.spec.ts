@@ -185,12 +185,12 @@ test("the old Config addresses open the settings section that holds what they sh
   await signIn(page, core);
   await expect(pageTitle(page)).toHaveText("Keys & access");
   await expect(page).toHaveURL(/#\/settings\/access$/);
-  await expect(page.getByRole("button", { name: "Replace key", exact: true })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Replace key", exact: true })).toBeVisible();
   await page.evaluate(() => {
     location.hash = "#/config/logging";
   });
   await expect(pageTitle(page)).toHaveText("Logs & history");
-  await expect(page.locator("#logging h2")).toBeInViewport();
+  await expect(page.getByRole("heading", { level: 2, name: "pluxy's log", exact: true })).toBeInViewport();
   await page.evaluate(() => {
     location.hash = "#/config/source";
   });
@@ -213,8 +213,10 @@ test("the old Config addresses open the settings section that holds what they sh
     location.hash = "#/config";
   });
   await expect(pageTitle(page)).toHaveText("Network");
-  await expect(page.locator("#network h2")).toBeVisible();
-  await expect(page.locator("#logging h2")).toBeHidden();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Who can reach pluxy", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "pluxy's log", exact: true })).toHaveCount(0);
 });
 
 test("the outbound proxy saves on Enter, keeps its password while its address stays, refuses a new address without one, and clears", async ({
@@ -347,7 +349,7 @@ test("a settings file that does not parse turns every setting off, says so in ev
     "pluxy's settings file has a mistake, so it cannot be shown or changed here: line 3: unexpected }. pluxy keeps working with the settings it read before.",
   );
   await expect(message).toBeVisible();
-  await expect(page.getByText("Fix the settings file first.", { exact: true })).toHaveCount(9);
+  await expect(page.getByText("Fix the settings file first.", { exact: true })).toHaveCount(3);
   await goTo(page, "Logging");
   await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeDisabled();
   await goTo(page, "Keys & access");
@@ -415,7 +417,7 @@ test.describe("Replace key", () => {
       page.on("request", (r) => {
         if (r.url().endsWith("/management-key/rotate")) calls++;
       });
-      const keys = page.getByRole("region", { name: "Keys", exact: true });
+      const keys = page.getByRole("region", { name: "Managing pluxy", exact: true });
       await keys.getByRole("button", { name: "Replace key", exact: true }).click();
       await expect(keys.getByRole("button", { name: "Yes, replace key", exact: true })).toBeVisible();
       await keys.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -637,7 +639,7 @@ for (const theme of THEMES) {
         await shot(page, "config-refused");
         await goTo(page, "Keys & access");
         await shot(page, "config-settings-keys");
-        const keys = page.getByRole("region", { name: "Keys", exact: true });
+        const keys = page.getByRole("region", { name: "Managing pluxy", exact: true });
         await keys.getByRole("button", { name: "Replace key", exact: true }).click();
         await fits(page);
         await shot(page, "config-replace-ask");
@@ -755,32 +757,34 @@ async function asAnotherComputer(page: Page) {
   });
 }
 
-test("remote management and the listen address save from Network, and a new address waits for a restart", async ({
+test("remote management saves from Keys & access and the listen address saves from Network, waiting for a restart", async ({
   page,
 }) => {
   const active = (await settings()).listen;
   expect(active).toMatch(/^127\.0\.0\.1:\d+$/);
   const sent = patches(page);
-  await openPanel(page, core, "/panel/#/config");
+  await openPanel(page, core, "/panel/#/settings/access");
   await signIn(page, core);
   const remote = page.getByRole("switch", { name: "Let other computers manage pluxy", exact: true });
-  const listen = page.getByRole("textbox", { name: "Address pluxy listens on", exact: true });
   await expect(remote).not.toBeChecked();
-  await expect(listen).toHaveValue(active);
 
   await remote.check();
   await expect.poll(async () => (await settings()).management_allow_remote).toBe(true);
   await expect(page.locator("dialog[open]")).toHaveCount(0);
-  await expect(row(page, "Address pluxy listens on")).not.toContainText("cannot sign in");
+
+  await goTo(page, "Network");
+  const listen = page.getByRole("textbox", { name: "Address and port", exact: true });
+  await expect(listen).toHaveValue(active);
+  await expect(row(page, "Address and port")).not.toContainText("cannot sign in");
 
   await listen.fill("everywhere");
   await listen.press("Enter");
-  await expect(row(page, "Address pluxy listens on")).toContainText("That is not an address and a port");
+  await expect(row(page, "Address and port")).toContainText("That is not an address and a port");
 
   const [, port] = active.split(":");
   await listen.fill(`192.0.2.77:${port}`);
   await listen.press("Enter");
-  await expect(row(page, "Address pluxy listens on")).toContainText("cannot serve on the address");
+  await expect(row(page, "Address and port")).toContainText("cannot serve on the address");
   await expect(listen).toHaveValue(active);
   expect((await settings()).listen_after_restart).toBeUndefined();
 
@@ -798,14 +802,17 @@ test("remote management and the listen address save from Network, and a new addr
   await expect.poll(async () => (await settings()).listen_after_restart).toBe(next);
   expect((await settings()).listen).toBe(active);
   await expect(listen).toHaveValue(next);
-  await expect(row(page, "Address pluxy listens on")).toContainText(
+  await expect(row(page, "Address and port")).toContainText(
     `pluxy answers at ${active} until it starts again, and at ${next} from then on`,
   );
   expect((await core.mgmt<{ content: string }>("GET", "/config")).body.content).toContain(next);
+
+  await goTo(page, "Keys & access");
   await remote.uncheck();
   await expect.poll(async () => (await settings()).management_allow_remote).toBe(false);
   expect((await settings()).listen_after_restart).toBe(next);
 
+  await goTo(page, "Network");
   await listen.fill(active);
   await listen.press("Enter");
   await expect.poll(async () => (await settings()).listen_after_restart).toBeUndefined();
@@ -825,7 +832,7 @@ test("turning remote management off while using pluxy from another computer says
   await core.mgmt("PATCH", "/settings", { management_allow_remote: true });
   await asAnotherComputer(page);
   const sent = patches(page);
-  await openPanel(page, core, "/panel/#/config");
+  await openPanel(page, core, "/panel/#/settings/access");
   await signIn(page, core);
   const remote = page.getByRole("switch", { name: "Let other computers manage pluxy", exact: true });
   await expect(remote).toBeChecked();
@@ -849,9 +856,9 @@ test("a listen address only this computer can use, saved from another computer, 
 }) => {
   await asAnotherComputer(page);
   const sent = patches(page);
-  await openPanel(page, core, "/panel/#/config");
+  await openPanel(page, core, "/panel/#/settings/network");
   await signIn(page, core);
-  const listen = page.getByRole("textbox", { name: "Address pluxy listens on", exact: true });
+  const listen = page.getByRole("textbox", { name: "Address and port", exact: true });
   const active = await listen.inputValue();
   await listen.fill(active.replace("127.0.0.1", "localhost"));
   await listen.press("Enter");

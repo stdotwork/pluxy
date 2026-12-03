@@ -1,0 +1,13 @@
+@layer kit {
+  .setting-group-card > .table-frame {
+    margin: calc(var(--s) * 2) calc(var(--s) * 3);
+  }
+  .network-url {
+    display: inline-block;
+    max-width: min(24em, 100%);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+}

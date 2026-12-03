@@ -11,9 +11,6 @@
     overflow-wrap: anywhere;
     user-select: all;
   }
-  .config-settings {
-    min-width: 0;
-  }
   .config-key-said {
     display: grid;
   }

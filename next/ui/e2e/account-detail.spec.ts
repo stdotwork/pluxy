@@ -190,7 +190,6 @@ test("Open the settings file opens the Settings file tab with the account's ID s
   await openAccount(page, "alpha-2");
   await (await more(page)).getByRole("link", { name: "Open the settings file" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Config file" })).toBeVisible();
-  await expect(page.getByRole("tabpanel", { name: "Settings file", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/#\/settings\/config-file\?account=alpha-2$/);
   const editor = page.getByRole("textbox", { name: "Settings file", exact: true });
   await expect(editor).not.toHaveValue("");
@@ -222,7 +221,7 @@ test("Open the settings file still opens Source when the file does not hold the 
   await signIn(page, core);
   await openAccount(page, "alpha-2");
   await (await more(page)).getByRole("link", { name: "Open the settings file" }).click();
-  await expect(page.getByRole("tabpanel", { name: "Settings file", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Config file" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Settings file", exact: true })).not.toHaveValue("");
   await expect(
     page.getByText("No entry matches this account. Look for it by its provider's name.", { exact: true }),

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, goToId, openPanel, pageTitle, signIn, useCore } from "./support";
+import { goTo, openPanel, pageTitle, signIn, useCore } from "./support";
 
 test.setTimeout(300_000);
 const core = useCore();
@@ -16,7 +16,7 @@ const SHOTS = process.env.PANEL_SHOTS_DIR;
 
 const addresses = (page: Page) => page.getByRole("region", { name: "Addresses for other programs" });
 
-test("About shows the build, and Diagnostics the served models and the addresses for other programs", async ({
+test("About shows the build and service command, Models the served models, and Network the addresses for other programs", async ({
   page,
 }) => {
   await openPanel(page, core);
@@ -32,11 +32,11 @@ test("About shows the build, and Diagnostics the served models and the addresses
   await expect(about).toContainText("Settings file");
   await expect(about).toContainText("pluxy is using it as it is saved.");
   await expect(about).toContainText(core.base);
-  await expect(page.getByRole("region", { name: "Models your tools can ask for" })).toBeHidden();
+  await expect(page.getByText("Start with the computer", { exact: true })).toBeVisible();
+  await expect(page.getByText("pluxy service install", { exact: true })).toBeVisible();
 
-  await goToId(page, "system");
-  await expect(pageTitle(page)).toHaveText("Diagnostics");
-  await expect(page.getByRole("region", { name: "About" })).toBeHidden();
+  await goTo(page, "Models");
+  await expect(pageTitle(page)).toHaveText("Models");
   const models = page.getByRole("region", { name: "Models your tools can ask for" });
   const alpha = models.locator('[data-part="model-group"]').filter({ hasText: "test/alpha" });
   await expect(alpha.getByText("alpha-model", { exact: true })).toBeVisible();
@@ -51,6 +51,8 @@ test("About shows the build, and Diagnostics the served models and the addresses
   await again;
   await expect(alpha.getByText("alpha-model", { exact: true })).toBeVisible();
 
+  await goTo(page, "Network");
+  await expect(pageTitle(page)).toHaveText("Network");
   const rows = addresses(page).locator('[data-part="item"]');
   await expect(rows).toHaveText([
     new RegExp(`^OpenAI API${core.base}/v1`),
@@ -68,11 +70,12 @@ test("Copy puts an address and a model's name on the clipboard", async ({ page, 
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openPanel(page, core);
   await signIn(page, core);
-  await goToId(page, "system");
+  await goTo(page, "Network");
   const copy = addresses(page).getByRole("button", { name: `Copy ${core.base}/backend-api/codex` });
   await copy.click();
   await expect(copy).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${core.base}/backend-api/codex`);
+  await goTo(page, "Models");
   await page.getByRole("button", { name: "Copy alpha-model", exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("alpha-model");
 });
@@ -87,7 +90,7 @@ test("a model list core cannot give says so and offers Try again", async ({ page
       body: JSON.stringify({ error: { code: "internal", message: "no model list today" } }),
     }),
   );
-  await goToId(page, "system");
+  await goTo(page, "Models");
   const models = page.getByRole("region", { name: "Models your tools can ask for" });
   await expect(models).toContainText("Could not read the models");
   await expect(models).not.toContainText("No models yet");
@@ -131,7 +134,7 @@ for (const theme of THEMES) {
             .filter((b) => b.getBoundingClientRect().height > 0)
             .filter((b) => b.getBoundingClientRect().height < control - 0.5)
             .map((b) => `${b.textContent}: ${b.getBoundingClientRect().height} < ${control}`);
-          const broken = [...document.querySelectorAll<HTMLElement>(".system-url")]
+          const broken = [...document.querySelectorAll<HTMLElement>(".network-url")]
             .filter(
               (u) =>
                 u.getBoundingClientRect().height >
@@ -145,19 +148,22 @@ for (const theme of THEMES) {
         expect(wrong).toEqual([]);
       };
 
-      test(`System fits: ${where}`, async ({ page, context }) => {
+      test(`Models and Network addresses fit: ${where}`, async ({ page, context }) => {
         await context.grantPermissions(["clipboard-read", "clipboard-write"]);
         await open(page);
-        await goToId(page, "system");
+        await goTo(page, "Models");
         await expect(page.getByText("alpha-model", { exact: true })).toBeVisible();
+        await fits(page);
+        await shot(page, "models");
+        await page.getByRole("button", { name: "Copy alpha-model", exact: true }).click();
+        await shot(page, "models-copied");
+        await goTo(page, "Network");
         await expect(addresses(page).locator('[data-part="item"]')).toHaveCount(5);
         await fits(page);
-        await shot(page, "system");
-        await page.getByRole("button", { name: "Copy alpha-model", exact: true }).click();
-        await shot(page, "system-copied");
+        await shot(page, "network");
       });
 
-      test(`System's other states fit: ${where}`, async ({ page }) => {
+      test(`About and Models other states fit: ${where}`, async ({ page }) => {
         const status = await core.mgmt<{ desired: object }>("GET", "/status");
         await page.route("**/v0/management/status", (route) =>
           route.fulfill({
@@ -170,11 +176,14 @@ for (const theme of THEMES) {
         );
         await page.route("**/v0/management/models", (route) => route.fulfill({ json: { models: [] } }));
         await open(page);
-        await goToId(page, "system");
-        await expect(page.getByText("No models yet", { exact: true })).toBeVisible();
+        await goTo(page, "About");
         await expect(page.getByText("pluxy was started in safe mode", { exact: false })).toBeVisible();
         await fits(page);
-        await shot(page, "system-empty-safe-mode");
+        await shot(page, "about-safe-mode");
+        await goTo(page, "Models");
+        await expect(page.getByText("No models yet", { exact: true })).toBeVisible();
+        await fits(page);
+        await shot(page, "models-empty");
         await page.unroute("**/v0/management/models");
         await page.route("**/v0/management/models", (route) =>
           route.fulfill({
@@ -186,7 +195,7 @@ for (const theme of THEMES) {
         await page.getByRole("button", { name: "Refresh", exact: true }).click();
         await expect(page.getByText("Could not read the models", { exact: true })).toBeVisible();
         await fits(page);
-        await shot(page, "system-models-failed");
+        await shot(page, "models-failed");
       });
     }
   }

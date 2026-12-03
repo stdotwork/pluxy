@@ -1,0 +1,123 @@
+import { Phases, SettingRow } from "../parts";
+import { usePrivacy } from "../privacy";
+import type { PageDef } from "../shell";
+import { strings } from "../strings";
+import { Button, Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
+import { CopyButton } from "./copyButton";
+import { SettingGroup, SettingsColumn } from "./settingGroup";
+
+const t = strings("about", {
+  title: "About",
+  tip: "Version, address and starting with the computer",
+  safeMode:
+    "pluxy was started in safe mode, so no extension runs and every request fails. Start pluxy again normally to leave it.",
+  about: "About",
+  version: "Version",
+  built: "Built",
+  address: "Address",
+  settingsFile: "Settings file",
+  inUse: "pluxy is using it as it is saved.",
+  notInUse:
+    "pluxy is not using the latest version of its settings file: {error}. It keeps working with the version before.",
+  unknown: "Unknown",
+  loadingAbout: "Loading version…",
+  aboutFailed: "Could not read pluxy's version",
+  aboutFailedHelp: "Check that pluxy is still running, then try again.",
+  copyUrl: "Copy {url}",
+  refresh: "Refresh",
+  startWithComputer: "Start with the computer",
+  startWithComputerAbout:
+    "pluxy starts again after this computer restarts only when it runs as a service. On the computer pluxy runs on, run this once:",
+  copyCommand: "Copy {command}",
+});
+
+const SERVICE_INSTALL = "pluxy service install";
+
+export interface AboutOptions {
+  serviceHint?: boolean;
+}
+
+export function AboutPage(props: { options?: AboutOptions }) {
+  const { api, host } = useKit();
+  const privacy = usePrivacy();
+  const status = useLoad(api.status);
+  const s = status.data;
+  return (
+    <>
+      <PageHead
+        title={t("title")}
+        actions={
+          <Button disabled={status.loading} onClick={status.reload}>
+            {t("refresh")}
+          </Button>
+        }
+      />
+      <SettingsColumn search>
+        {s?.safe_mode && <Notice tone="warn">{t("safeMode")}</Notice>}
+        <SettingGroup title={t("about")}>
+          <Phases
+            load={status}
+            loading={t("loadingAbout")}
+            failed={{ title: t("aboutFailed"), help: t("aboutFailedHelp") }}
+            isEmpty={() => false}
+            empty={null}
+          >
+            {(d) => (
+              <div class="about-facts">
+                <Facts
+                  rows={[
+                    [
+                      t("version"),
+                      <>
+                        <span class="mono">{d.version}</span>
+                        {d.commit && d.commit !== "unknown" && (
+                          <>
+                            {" "}
+                            <span class="mono muted">{d.commit.slice(0, 12)}</span>
+                          </>
+                        )}
+                      </>,
+                    ],
+                    [t("built"), when(d.built, "exact") ?? t("unknown")],
+                    [
+                      t("address"),
+                      host.address && (
+                        <span class="about-address">
+                          <span class="mono">{host.address}</span>
+                          <CopyButton value={host.address} name={t("copyUrl", { url: host.address })} />
+                        </span>
+                      ),
+                    ],
+                    [
+                      t("settingsFile"),
+                      d.desired.error ? privacy.text(t("notInUse", { error: d.desired.error })) : t("inUse"),
+                    ],
+                  ]}
+                />
+              </div>
+            )}
+          </Phases>
+        </SettingGroup>
+        {props.options?.serviceHint !== false && (
+          <SettingGroup>
+            <SettingRow name={t("startWithComputer")} description={t("startWithComputerAbout")}>
+              <span class="about-command">
+                <code class="mono">{SERVICE_INSTALL}</code>
+                <CopyButton value={SERVICE_INSTALL} name={t("copyCommand", { command: SERVICE_INSTALL })} />
+              </span>
+            </SettingRow>
+          </SettingGroup>
+        )}
+      </SettingsColumn>
+    </>
+  );
+}
+
+export const aboutPage = (options?: AboutOptions): PageDef => ({
+  id: "about",
+  dest: "settings",
+  kind: "topic",
+  title: t("title"),
+  tip: t("tip"),
+  render: () => <AboutPage options={options} />,
+});
