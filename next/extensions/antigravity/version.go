@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 const (
@@ -24,6 +25,7 @@ const (
 	versionKeep        = 6 * time.Hour
 	versionRetryGap    = time.Minute
 	maxManifest        = 4 << 10
+	maxVersionEntries  = 32
 )
 
 var (
@@ -32,12 +34,24 @@ var (
 	semver      = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
-var pulled struct {
-	mu       sync.Mutex
+type versionKey struct {
+	proxy   string
+	updater string
+}
+
+type versionEntry struct {
 	version  string
 	at       time.Time
 	failedAt time.Time
+	lastUsed uint64
 	pulling  bool
+}
+
+var pulled struct {
+	mu       sync.Mutex
+	entries  map[versionKey]*versionEntry
+	seq      uint64
+	inFlight int
 }
 
 func userAgentFor(version string) string {
@@ -53,40 +67,76 @@ func pullsVersion(baseURL string) bool {
 	return err == nil && strings.HasSuffix(strings.ToLower(u.Hostname()), ".googleapis.com")
 }
 
-func appVersion(baseURL string) string {
-	if !pullsVersion(baseURL) {
-		return fallbackVersion
+func appVersion(ctx context.Context, baseURL, updaterURL string) string {
+	target := updaterURL
+	if target == "" {
+		if !pullsVersion(baseURL) {
+			return fallbackVersion
+		}
+		target = manifestURL
 	}
+	info, _ := sdk.UpstreamInfo(ctx)
+	key := versionKey{proxy: info.ProxyURL, updater: target}
+
 	pulled.mu.Lock()
 	defer pulled.mu.Unlock()
-	now := versionNow()
-	stale := pulled.version == "" || now.Sub(pulled.at) >= versionRefresh
-	if stale && !pulled.pulling && now.Sub(pulled.failedAt) >= versionRetryGap {
-		pulled.pulling = true
-		go pullVersion()
+	if pulled.entries == nil {
+		pulled.entries = map[versionKey]*versionEntry{}
 	}
-	if pulled.version != "" && now.Sub(pulled.at) < versionKeep {
-		return pulled.version
+	pulled.seq++
+	e := pulled.entries[key]
+	if e == nil {
+		if len(pulled.entries) >= maxVersionEntries {
+			evictLRU()
+		}
+		e = &versionEntry{}
+		pulled.entries[key] = e
+	}
+	e.lastUsed = pulled.seq
+	now := versionNow()
+	stale := e.version == "" || now.Sub(e.at) >= versionRefresh
+	if stale && !e.pulling && now.Sub(e.failedAt) >= versionRetryGap {
+		e.pulling = true
+		pulled.inFlight++
+		go pullVersion(context.WithoutCancel(sdk.Uncaptured(ctx)), key, e)
+	}
+	if e.version != "" && now.Sub(e.at) < versionKeep {
+		return e.version
 	}
 	return fallbackVersion
 }
 
-func pullVersion() {
-	v, ok := fetchVersion(context.Background())
-	pulled.mu.Lock()
-	defer pulled.mu.Unlock()
-	if ok {
-		pulled.version, pulled.at, pulled.failedAt = v, versionNow(), time.Time{}
-	} else {
-		pulled.failedAt = versionNow()
+func evictLRU() {
+	var oldestKey versionKey
+	var oldestSeq uint64
+	first := true
+	for k, e := range pulled.entries {
+		if first || e.lastUsed < oldestSeq {
+			oldestKey, oldestSeq, first = k, e.lastUsed, false
+		}
 	}
-	pulled.pulling = false
+	if !first {
+		delete(pulled.entries, oldestKey)
+	}
 }
 
-func fetchVersion(ctx context.Context) (string, bool) {
+func pullVersion(ctx context.Context, key versionKey, e *versionEntry) {
+	v, ok := fetchVersion(ctx, key.updater)
+	pulled.mu.Lock()
+	defer pulled.mu.Unlock()
+	pulled.inFlight--
+	if ok {
+		e.version, e.at, e.failedAt = v, versionNow(), time.Time{}
+	} else {
+		e.failedAt = versionNow()
+	}
+	e.pulling = false
+}
+
+func fetchVersion(ctx context.Context, target string) (string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, versionPullTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, manifestURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return "", false
 	}
