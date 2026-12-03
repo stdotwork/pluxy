@@ -96,34 +96,47 @@ pub struct Grant {
 
 impl Grant {
     #[cfg(native_stack)]
-    pub fn headline(
+    pub(crate) fn headline(
         &self,
         secrets: &[(&str, bool)],
         chain: &[crate::confirmation::Package],
         program: Option<(&std::path::Path, Option<&std::path::Path>)>,
-    ) -> String {
-        use crate::confirmation::one_line;
-        let name = one_line(self.target.name());
-        let what = match (self.op.effect.as_str(), program) {
-            ("launch", Some((executable, Some(runs)))) => format!(
-                "start {} on this computer, in {}",
-                one_line(&runs.display().to_string()),
-                one_line(&executable.display().to_string())
+    ) -> crate::confirmation::Words {
+        let name = self.target.name();
+        let (what, does) = match (self.op.effect.as_str(), program) {
+            ("launch", Some((executable, Some(runs)))) => {
+                let place = format!(
+                    "{} on this computer, in {}",
+                    runs.display(),
+                    executable.display()
+                );
+                (format!("start {place}"), format!("Starts {place}."))
+            }
+            ("launch", Some((executable, None))) => {
+                let place = format!("{} on this computer", executable.display());
+                (format!("start {place}"), format!("Starts {place}."))
+            }
+            ("launch", None) => (
+                "start a program on this computer".into(),
+                "Starts a program on this computer.".into(),
             ),
-            ("launch", Some((executable, None))) => format!(
-                "start {} on this computer",
-                one_line(&executable.display().to_string())
+            ("disclose", _) => (
+                "read content on this computer and show it".into(),
+                "Reads content on this computer and shows it.".into(),
             ),
-            ("launch", None) => "start a program on this computer".into(),
-            ("disclose", _) => "read content on this computer and show it".into(),
-            ("read", _) => "read from this computer".into(),
-            _ => "make changes on this computer".into(),
+            ("read", _) => (
+                "read from this computer".into(),
+                "Reads from this computer.".into(),
+            ),
+            _ => (
+                "make changes on this computer".into(),
+                "Makes changes on this computer.".into(),
+            ),
         };
-        let mut s = format!("The {name} add-on will {what}.");
+        let mut effects = vec![does];
         for (label, value) in secrets {
-            s.push_str(&format!(
-                "\nIt gets \"{}\" from this device's vault{}.",
-                one_line(label),
+            effects.push(format!(
+                "Gets \u{201c}{label}\u{201d} from this device's vault{}.",
                 if *value {
                     ""
                 } else {
@@ -132,19 +145,24 @@ impl Grant {
             ));
         }
         if self.op.effect == "launch" {
-            s.push_str("\nThe details below name its arguments and folder.");
+            effects.push("Runs with the arguments and in the folder shown under Details.".into());
         }
+        effects.push(crate::confirmation::text::RUNS_AS_YOU.into());
+        let mut facts = self.target.facts();
         if chain.first().map(|p| p.id.as_str()) != Some(super::admission::main_window().id.as_str())
         {
-            let ids: Vec<String> = chain.iter().map(|p| one_line(&p.id)).collect();
-            s.push_str(&format!("\nAsked by: {}.", ids.join(" → ")));
+            let ids: Vec<&str> = chain.iter().map(|p| p.id.as_str()).collect();
+            facts.push(format!("asked by {}", ids.join(" → ")));
         }
-        s.push_str(&format!("\n{}", crate::confirmation::text::FULL_ACCESS));
-        s.push_str(&format!(
-            "\n\nThe add-on says: \u{201c}{}\u{201d}",
-            one_line(&self.op.description)
-        ));
-        s
+        crate::confirmation::Words {
+            title: format!("Let the {name} add-on {what}?"),
+            facts,
+            summary: format!("The add-on says: \u{201c}{}\u{201d}", self.op.description),
+            callout: self.target.trust_callout(),
+            effects,
+            add_on: Some(self.target.about()),
+            ..Default::default()
+        }
     }
 }
 
@@ -308,6 +326,26 @@ pub(super) fn import_decls(id: &str, app: &App) -> Result<Vec<ImportDecl>, Strin
 }
 
 #[cfg_attr(not(native_stack), allow(dead_code))]
+#[cfg(native_stack)]
+pub(super) fn uses_lines(imports: &[ImportDecl]) -> Vec<String> {
+    imports
+        .iter()
+        .map(|i| {
+            let mut line = format!("{}: {}", i.package, i.operations.join(", "));
+            if !i.required {
+                line.push_str(" (optional)");
+            }
+            if !i.secrets.is_empty() {
+                line.push_str(&format!(
+                    ", passing secret references to {}",
+                    i.secrets.join(", ")
+                ));
+            }
+            line
+        })
+        .collect()
+}
+
 pub(super) fn listing(imports: &[ImportDecl]) -> String {
     if imports.is_empty() {
         return String::new();
@@ -504,6 +542,66 @@ impl Catalog {
             files: vec![],
             launch: None,
             environment: None,
+        })
+    }
+
+    #[cfg(native_stack)]
+    pub(crate) fn consent_words(
+        &self,
+        id: &str,
+        c: &Consent,
+        roots: &dyn Roots,
+    ) -> Result<crate::confirmation::Words, String> {
+        use crate::confirmation::{Callout, Tone};
+        let p = self
+            .packages
+            .get(id)
+            .ok_or_else(|| format!("{id} is not installed on this device"))?;
+        let mut can_do = Vec::new();
+        let mut uses = Vec::new();
+        for t in &c.targets {
+            let (a, _) = self.admitted_record(&t.id, roots)?;
+            uses.push(a.about());
+            for op in &t.operations {
+                let d = a.operations.iter().find(|o| o.id == *op);
+                can_do.push(format!(
+                    "{} {} {op}: {} ({})",
+                    t.id,
+                    a.version,
+                    d.map_or("", |d| d.description.as_str()),
+                    effect_label(d.map_or("write", |d| d.effect.as_str()))
+                ));
+            }
+        }
+        let name = if p.active.title.is_empty() {
+            id
+        } else {
+            p.active.title.as_str()
+        };
+        Ok(crate::confirmation::Words {
+            title: format!("Let {name} use other add-ons?"),
+            facts: vec![
+                format!("version {}", p.active.version),
+                format!("from the {} list", p.source.name),
+            ],
+            summary: p.active.summary.clone(),
+            callout: Some(Callout {
+                tone: Tone::Muted,
+                text: format!("Signed by {}.", c.publisher),
+            }),
+            effects: vec![
+                "Calls the operations listed under Details, of add-ons that run as you, with full access to your user account.".into(),
+                "Gets each read answered without asking you again.".into(),
+                "Asks you first for each change, each start and each call that shows content.".into(),
+            ],
+            add_on: Some(if name == id {
+                format!("{id}, version {}", p.active.version)
+            } else {
+                format!("{name} ({id}), version {}", p.active.version)
+            }),
+            can_do,
+            uses,
+            ..Default::default()
         })
     }
 

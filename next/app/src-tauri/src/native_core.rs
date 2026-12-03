@@ -249,18 +249,13 @@ pub(super) fn act(
 }
 
 fn shown_what(texts: &[String]) -> Option<String> {
-    texts
-        .iter()
-        .find_map(|t| {
-            t.match_indices('{').find_map(|(i, _)| {
-                let v = serde_json::Deserializer::from_str(&t[i..])
-                    .into_iter::<Value>()
-                    .next()?
-                    .ok()?;
-                v["what"].as_str().map(String::from)
-            })
-        })
-        .or_else(|| texts.iter().find(|t| t.contains(ADOPT_QUESTION)).cloned())
+    let all = texts.join("\n");
+    all.lines()
+        .skip_while(|l| *l != crate::confirmation::text::GO_AHEAD_TITLE)
+        .skip(1)
+        .find(|l| !l.is_empty())
+        .map(String::from)
+        .or_else(|| all.contains(ADOPT_QUESTION).then(|| all.clone()))
 }
 
 const ADOPT_QUESTION: &str = "Run this program as pluxy?";
