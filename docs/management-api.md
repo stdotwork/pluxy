@@ -119,7 +119,7 @@ address, so one client's wrong keys block all of them.
   | Status | Codes | Meaning |
   | --- | --- | --- |
   | 400 | `invalid_request` | The request does not parse, lacks a required member, or names a field or value the call does not take |
-  | 400 | `file_required`, `invalid_json`, `invalid_service_account`, `project_id_missing` | `POST /vertex/import` did not get a usable service account key |
+  | 400 | `file_required` | `POST /vertex/import` did not get a usable service account key: no file, or (with a code the provider names, such as the Gemini provider's invalid_json, invalid_service_account or project_id_missing) a file it refuses |
   | 401 | `unauthorized` | No key, or the wrong key |
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
   | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine |

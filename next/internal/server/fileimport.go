@@ -14,6 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const fileImportWait = 45 * time.Second
@@ -129,7 +130,7 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 			return
 		}
 		if l.State != cred.LoginDone {
-			writeFileLoginFailure(w, l, fa.AuthCode)
+			writeFileLoginFailure(w, l, fa)
 			return
 		}
 		reply := map[string]any{}
@@ -156,13 +157,13 @@ func writeFileRefusal(w http.ResponseWriter, e *llm.Error) {
 	}
 }
 
-func writeFileLoginFailure(w http.ResponseWriter, l cred.LoginView, authCode string) {
+func writeFileLoginFailure(w http.ResponseWriter, l cred.LoginView, fa *protocol.FileAccount) {
 	e := l.Error
 	switch {
 	case e == nil:
 		writeManagementError(w, http.StatusInternalServerError, llm.CodeInternal, fmt.Sprintf("the login ended %s", l.State))
-	case e.Code == llm.CodeAuth && authCode != "":
-		writeManagementError(w, http.StatusBadRequest, authCode, strings.ReplaceAll(authCode, "_", " ")+": "+e.Message)
+	case e.Code == llm.CodeAuth && fa.AuthCode != "":
+		writeManagementError(w, http.StatusBadRequest, fa.AuthCode, strings.ReplaceAll(fa.AuthCode, "_", " ")+": "+e.Message)
 	case e.Code == llm.CodeAuth:
 		writeManagementError(w, http.StatusBadRequest, llm.CodeAuth, e.Message)
 	case e.Code == llm.CodeInvalidRequest:
