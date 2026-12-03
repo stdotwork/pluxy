@@ -22,6 +22,9 @@ const t = strings("usage.history", {
   adding: "Adding {done} of {total}…",
   stopped:
     "Stopped at records {first} to {last}: {reason}. Nothing from record {first} on was added; fix that record and add the file again.",
+  stoppedUnsure:
+    "Stopped at records {first} to {last}: {reason}. Some of these may have been added; adding the file again skips the ones already here.",
+  unreadableReply: "pluxy's reply could not be read",
   memoryOnly:
     "pluxy keeps usage in memory only, so it cannot add history. Turn on saving usage to disk in Settings.",
   added: {
@@ -46,6 +49,25 @@ interface ImportReply {
   imported: number;
   duplicates: number;
   too_old: number;
+}
+
+interface ImportView {
+  busy: boolean;
+  progress?: string;
+  notice?: { tone: Tone; text: string };
+}
+
+let lastImport: ImportView = { busy: false };
+const importWatchers = new Set<(view: ImportView) => void>();
+let refreshUsage: (() => void) | undefined;
+
+function publishImport(view: ImportView) {
+  lastImport = view;
+  for (const watch of importWatchers) watch(view);
+}
+
+export function resetHistoryImport() {
+  publishImport({ busy: false });
 }
 
 export interface ExportWindow {
@@ -118,29 +140,43 @@ export function UsageHistory(props: { onImported: () => void }) {
   const headingId = useId();
   const input = useRef<HTMLInputElement>(null);
   const live = useRef(true);
-  const [busy, setBusy] = useState<"save" | "import">();
-  const [notice, setNotice] = useState<{ tone: Tone; text: string }>();
-  const [progress, setProgress] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<{ tone: Tone; text: string }>();
+  const [saveProgress, setSaveProgress] = useState<string>();
+  const [importView, setImportView] = useState(lastImport);
+  const onImported = useRef(props.onImported);
+  onImported.current = props.onImported;
 
   useEffect(() => {
     live.current = true;
+    const refresh = () => onImported.current();
+    refreshUsage = refresh;
+    importWatchers.add(setImportView);
+    setImportView(lastImport);
     return () => {
       live.current = false;
+      if (refreshUsage === refresh) refreshUsage = undefined;
+      importWatchers.delete(setImportView);
     };
   }, []);
 
+  const busy = saving || importView.busy;
+  const notice = saveNotice ?? importView.notice;
+  const progress = saveProgress ?? importView.progress;
+
   const finish = (next?: { tone: Tone; text: string }) => {
     if (!live.current) return;
-    setProgress(undefined);
-    setBusy(undefined);
-    if (next) setNotice(next);
+    setSaveProgress(undefined);
+    setSaving(false);
+    if (next) setSaveNotice(next);
   };
 
   const save = async () => {
     if (busy) return;
-    setBusy("save");
-    setNotice(undefined);
-    setProgress(undefined);
+    setSaving(true);
+    setSaveNotice(undefined);
+    setSaveProgress(undefined);
+    if (lastImport.notice) publishImport({ busy: false });
     saved.clear();
     const summary = await host.call<UsageSummary>("GET", "/usage");
     if (!live.current) return;
@@ -156,7 +192,7 @@ export function UsageHistory(props: { onImported: () => void }) {
     const windows = Number.isNaN(oldest) ? [{}] : exportWindows(oldest, Date.now());
     const events: unknown[] = [];
     for (const [i, w] of windows.entries()) {
-      if (windows.length > 1) setProgress(t("reading", { done: i + 1, total: windows.length }));
+      if (windows.length > 1) setSaveProgress(t("reading", { done: i + 1, total: windows.length }));
       const r = await host.call<{ events: unknown[] }>("GET", exportPath(w));
       if (!live.current) return;
       if (r.status === 401) {
@@ -172,28 +208,28 @@ export function UsageHistory(props: { onImported: () => void }) {
     if (events.length === 0) return finish({ tone: "muted", text: t("empty") });
     const text = `${events.map((e) => JSON.stringify(e)).join("\n")}\n`;
     const name = historyFileName();
-    setProgress(undefined);
+    setSaveProgress(undefined);
     await saved.save(name, text, "application/x-ndjson");
     finish(host.saveFile ? undefined : { tone: "ok", text: t("savedTo", { count: events.length, name }) });
   };
 
   const importFile = async (file: File) => {
     if (busy) return;
-    setBusy("import");
-    setNotice(undefined);
-    setProgress(undefined);
+    setSaveNotice(undefined);
     saved.clear();
+    publishImport({ busy: true });
+    const done = (notice: { tone: Tone; text: string }) => publishImport({ busy: false, notice });
     let text: string;
     try {
       text = await file.text();
     } catch (e) {
-      return finish({
+      return done({
         tone: "danger",
         text: t("readFailed", { reason: e instanceof Error ? e.message : String(e) }),
       });
     }
     const parsed = historyRecords(text);
-    if ("error" in parsed) return finish({ tone: "danger", text: t("notHistory") });
+    if ("error" in parsed) return done({ tone: "danger", text: t("notHistory") });
     const { records } = parsed;
     let imported = 0;
     let duplicates = 0;
@@ -205,36 +241,37 @@ export function UsageHistory(props: { onImported: () => void }) {
       return parts;
     };
     const refresh = () => {
-      if (imported > 0 && live.current) props.onImported();
+      if (imported > 0) refreshUsage?.();
     };
     for (let offset = 0; offset < records.length; offset += BATCH_SIZE) {
-      if (live.current) setProgress(t("adding", { done: offset, total: records.length }));
+      publishImport({ busy: true, progress: t("adding", { done: offset, total: records.length }) });
       const batch = records.slice(offset, offset + BATCH_SIZE);
       const r = await host.call<ImportReply>("POST", "/usage/import", { events: batch });
       if (r.status === 401) {
-        finish();
+        publishImport({ busy: false });
         refresh();
         if (live.current) unauthorized();
         return;
       }
       if (r.status === 409 && (!r.error?.code || r.error.code === "unsupported")) {
-        return finish({ tone: "danger", text: t("memoryOnly") });
+        return done({ tone: "danger", text: t("memoryOnly") });
       }
       const reason = problem(r);
       if (reason !== undefined || !r.body) {
-        const stopped = t("stopped", {
+        const refused = r.status === 400 && r.error?.code === "invalid_request";
+        const stopped = t(refused ? "stopped" : "stoppedUnsure", {
           first: offset + 1,
           last: offset + batch.length,
-          reason: batchReason(reason ?? "", offset),
+          reason: reason ? batchReason(reason, offset) : t("unreadableReply"),
         });
-        finish({ tone: "danger", text: offset > 0 ? [stopped, ...totals()].join(" ") : stopped });
+        done({ tone: "danger", text: offset > 0 ? [stopped, ...totals()].join(" ") : stopped });
         return refresh();
       }
       imported += r.body.imported;
       duplicates += r.body.duplicates;
       tooOld += r.body.too_old;
     }
-    finish({ tone: "ok", text: [...totals(), t("countsInUsage")].join(" ") });
+    done({ tone: "ok", text: [...totals(), t("countsInUsage")].join(" ") });
     refresh();
   };
 
@@ -243,10 +280,10 @@ export function UsageHistory(props: { onImported: () => void }) {
       <h2 id={headingId}>{t("title")}</h2>
       <p class="usage-history-note">{t("lead")}</p>
       <div class="usage-history-actions">
-        <Button onClick={save} busy={busy === "save"} disabled={busy !== undefined}>
+        <Button onClick={save} busy={saving} disabled={busy}>
           {t("save")}
         </Button>
-        <Button onClick={() => input.current?.click()} busy={busy === "import"} disabled={busy !== undefined}>
+        <Button onClick={() => input.current?.click()} busy={importView.busy} disabled={busy}>
           {t("add")}
         </Button>
         <input

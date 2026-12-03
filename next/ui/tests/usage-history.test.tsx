@@ -8,6 +8,7 @@ import {
   exportWindows,
   historyFileName,
   historyRecords,
+  resetHistoryImport,
   UsageHistory,
 } from "../kit/pages/usageHistory";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
@@ -18,6 +19,7 @@ const unmounts: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
   for (const unmount of unmounts.splice(0)) await unmount();
+  resetHistoryImport();
   restoreDom();
 });
 
@@ -381,4 +383,79 @@ test("import handles invalid files, 409 memory-only, and 401", async () => {
   const c = await unauth.mount();
   await pickFile(c.root, new File(['{"model":"a"}\n'], "history.jsonl"));
   expect(unauth.unauthorizedCalls()).toBe(1);
+});
+
+test("a batch whose outcome core did not confirm says some records may have been added", async () => {
+  let batch = 0;
+  const w = world(() => {
+    batch++;
+    if (batch === 1) return { status: 200, body: { imported: 500, duplicates: 0, too_old: 0 } };
+    return { status: 500, error: { code: "internal", message: "disk full" } };
+  });
+  const m = await w.mount();
+  const lines = Array.from({ length: 1200 }, (_, i) => JSON.stringify({ model: `m-${i}` })).join("\n");
+  await pickFile(m.root, new File([lines], "history.jsonl"));
+  expect(notices(m.root)).toEqual([
+    {
+      tone: "danger",
+      text: "Stopped at records 501 to 1000: disk full. Some of these may have been added; adding the file again skips the ones already here. Added 500 requests.",
+    },
+  ]);
+});
+
+test("an import reply with no body says it could not be read", async () => {
+  const w = world(() => ({ status: 200 }));
+  const m = await w.mount();
+  await pickFile(m.root, new File(['{"model":"a"}\n'], "history.jsonl"));
+  expect(notices(m.root)).toEqual([
+    {
+      tone: "danger",
+      text: "Stopped at records 1 to 1: pluxy's reply could not be read. Some of these may have been added; adding the file again skips the ones already here.",
+    },
+  ]);
+});
+
+test("coming back to Usage shows an import still running, then how it ended", async () => {
+  const pending: ((reply: Reply<unknown>) => void)[] = [];
+  const w = world(
+    () =>
+      new Promise<Reply<unknown>>((resolve) => {
+        pending.push(resolve);
+      }),
+  );
+  const first = await w.mount();
+  const lines = Array.from({ length: 1200 }, (_, i) => JSON.stringify({ model: `m-${i}` })).join("\n");
+  const input = all(first.root, "input").find((n) => attribute(n, "type") === "file");
+  if (!input) throw new Error("no file input");
+  Object.defineProperty(input, "files", { configurable: true, value: [new File([lines], "history.jsonl")] });
+  await act(async () => {
+    input.dispatchEvent(new Event("change"));
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  });
+  await first.unmount();
+  unmounts.pop();
+  restoreDom();
+  const back = await w.mount();
+  expect(back.text()).toContain("Adding 0 of 1200…");
+  expect(button(back.root, "Add history from a file").disabled).toBe(true);
+  await act(async () => {
+    pending[0]?.({ status: 200, body: { imported: 500, duplicates: 0, too_old: 0 } });
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  });
+  await act(async () => {
+    pending[1]?.({
+      status: 400,
+      error: { code: "invalid_request", message: "not a usage record: record 3 has no timestamp" },
+    });
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  });
+  await settle();
+  expect(notices(back.root)).toEqual([
+    {
+      tone: "danger",
+      text: "Stopped at records 501 to 1000: not a usage record: record 503 has no timestamp. Nothing from record 501 on was added; fix that record and add the file again. Added 500 requests.",
+    },
+  ]);
+  expect(button(back.root, "Add history from a file").disabled).toBe(false);
+  expect(w.importedCalls()).toBe(1);
 });
