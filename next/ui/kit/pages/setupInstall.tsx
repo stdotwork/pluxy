@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { type Package, problem, type SetupPick } from "../api";
 import { useInstaller } from "../extensions/consent";
 import { Icon } from "../icons";
@@ -139,7 +139,10 @@ export function InstallStep(props: { nav: SetupNav }) {
   const ticked = all.filter((p) => isTicked(p, s.choices, s.results));
   const installedAny = all.some((p) => isInstalled(p, s.results));
   const providerInstalled = [...main, ...rest].some((p) => isInstalled(p, s.results));
-  const installer = useInstaller<Package | undefined>(() => props.nav.next());
+  const othersLeft = useRef(false);
+  const installer = useInstaller<Package | undefined>(() => {
+    if (!othersLeft.current) props.nav.next();
+  });
   const install = async (ids = ticked.map((p) => p.id)) => {
     if (busy || installer.busy || ids.length === 0) return;
     setBusy(true);
@@ -157,7 +160,12 @@ export function InstallStep(props: { nav: SetupNav }) {
     if (!gate) return;
     installer.ask(
       installAttempt(api, pick.id, gate, (reply) => {
-        if (reply.body) s.setResults(withResults(s.results, reply.body.results));
+        if (!reply.body) return;
+        const next = withResults(s.results, reply.body.results);
+        s.setResults(next);
+        othersLeft.current = all.some(
+          (p) => p.id !== pick.id && isTicked(p, s.choices, next) && next[p.id] !== undefined,
+        );
       }),
       gate,
     );
