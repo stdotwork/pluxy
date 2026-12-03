@@ -684,11 +684,8 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 				}
 			}
 		}
-		if imgs := decodeChatImages(ch.Delta.Images, "choices[0].delta.images", &d.mediaBytes, &d.losses); len(imgs) > 0 {
-			d.flushThink(&out)
-			for _, img := range imgs {
-				out = append(out, llm.Event{Type: llm.EventMedia, Media: img})
-			}
+		for _, img := range decodeChatImages(ch.Delta.Images, "choices[0].delta.images", &d.mediaBytes, &d.losses) {
+			out = append(out, llm.Event{Type: llm.EventMedia, Media: img})
 		}
 		if len(ch.Delta.ToolCalls) > 0 {
 			d.flushThink(&out)
@@ -972,23 +969,11 @@ func (d *StreamDecoder) decodeOtherChoice(ch streamChoice, out *[]llm.Event) {
 			})
 		}
 	}
-	if imgs := decodeChatImages(ch.Delta.Images, fmt.Sprintf("choices[%d].delta.images", ch.Index), &d.mediaBytes, &d.losses); len(imgs) > 0 {
-		for _, p := range oc.think.flush() {
-			kind := llm.CandidateTextDelta
-			if p.reasoning {
-				kind = llm.CandidateReasoningDelta
-			}
-			*out = append(*out, llm.Event{
-				Type:      llm.EventCandidate,
-				Candidate: &llm.CandidateEvent{Index: ch.Index, Kind: kind, Delta: p.text},
-			})
-		}
-		for _, img := range imgs {
-			*out = append(*out, llm.Event{
-				Type:      llm.EventCandidate,
-				Candidate: &llm.CandidateEvent{Index: ch.Index, Kind: llm.CandidateMedia, Media: img},
-			})
-		}
+	for _, img := range decodeChatImages(ch.Delta.Images, fmt.Sprintf("choices[%d].delta.images", ch.Index), &d.mediaBytes, &d.losses) {
+		*out = append(*out, llm.Event{
+			Type:      llm.EventCandidate,
+			Candidate: &llm.CandidateEvent{Index: ch.Index, Kind: llm.CandidateMedia, Media: img},
+		})
 	}
 	if len(ch.Delta.ToolCalls) > 0 {
 		for _, p := range oc.think.flush() {

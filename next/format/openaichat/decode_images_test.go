@@ -373,3 +373,36 @@ func TestDecodeChatImageKeepsCitationRangesOnTheWholeMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeChatImageLeavesThinkTagsToTheText(t *testing.T) {
+	chunk := func(index int, delta string) string {
+		return fmt.Sprintf(`{"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":%d,"delta":%s,"finish_reason":null}]}`, index, delta)
+	}
+	image := `{"images":[{"type":"image_url","index":0,"image_url":{"url":"data:image/png;base64,` + testImagePNG + `"}}]}`
+	for _, tc := range []struct {
+		name   string
+		chunks []string
+	}{
+		{"image before the think block", []string{chunk(0, `{"role":"assistant"}`), chunk(0, image), chunk(0, `{"content":"<think>secret</think>Hello"}`)}},
+		{"image inside the think block", []string{chunk(0, `{"role":"assistant","content":"<think>sec"}`), chunk(0, image), chunk(0, `{"content":"ret</think>Hello"}`)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			evs, _ := decodeStreamForTest(t, append(tc.chunks, `{"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`))
+			var reasoning, text strings.Builder
+			media := 0
+			for _, ev := range evs {
+				switch ev.Type {
+				case llm.EventReasoningDelta:
+					reasoning.WriteString(ev.Delta)
+				case llm.EventTextDelta:
+					text.WriteString(ev.Delta)
+				case llm.EventMedia:
+					media++
+				}
+			}
+			if reasoning.String() != "secret" || text.String() != "Hello" || media != 1 {
+				t.Errorf("reasoning=%q text=%q media=%d, want secret, Hello and one image", reasoning.String(), text.String(), media)
+			}
+		})
+	}
+}
