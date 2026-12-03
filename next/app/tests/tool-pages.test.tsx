@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { VNode } from "preact";
@@ -215,7 +215,7 @@ describe("Connect and its key", () => {
         (tool.read("not-configured") as { targets: unknown }).targets,
       );
       expect(page.text()).toContain(
-        `Done. If ${tool.name} is running, start it again so it reads the new settings.`,
+        `Connected. If ${tool.name} is running, start it again so it reads the new settings.`,
       );
       expect(ch.reads.length).toBe(2);
     });
@@ -297,7 +297,7 @@ describe("the head, by state", () => {
     },
   ];
   for (const [what, found, mode, word, line] of [
-    ["installed", scanned(true), "local", "Installed · not connected", undefined],
+    ["installed", scanned(true), "local", "Not connected", undefined],
     [
       "not installed",
       scanned(false),
@@ -341,13 +341,13 @@ describe("the head, by state", () => {
       const page = await mount(tool.page, ch.invoke);
       ch.reads[0]?.answer(refusedRead(tool, "it is not JSON"));
       await settle();
-      expect(page.text()).toContain("Cannot change settings");
+      expect(page.text()).toContain("Can't change");
       expect(page.text()).toContain(`so ${tool.name} stays as it is.`);
       expect(page.text()).toContain("Why: it is not JSON");
       expect(page.canPress("Read this file")).toBe(true);
       expect(page.canPress("Restore backup")).toBe(true);
       expect(page.hasButton(`Connect ${tool.name}`)).toBe(false);
-      expect(page.hasButton(`Update ${tool.name}`)).toBe(false);
+      expect(page.hasButton("Connect again")).toBe(false);
       expect(page.hasButton("Disconnect")).toBe(false);
     }
   });
@@ -364,16 +364,37 @@ describe("the head, by state", () => {
     expect(page.text()).toContain("There is no copy from before pluxy changed this file.");
   });
 
-  test("settings that point elsewhere say where, with Update", async () => {
+  test("settings that point elsewhere say where, with Connect again", async () => {
     const ch = channel();
     const page = await mount(() => <ClaudeCodePage />, ch.invoke);
     ch.reads[0]?.answer(claudeCode("needs-update", { base_url: "http://127.0.0.1:9999" }, true));
     await settle();
+    expect(page.text()).toContain("Points elsewhere");
     expect(page.text()).toContain(
       "Claude Code's settings point at http://127.0.0.1:9999, not at this pluxy.",
     );
-    expect(page.canPress("Update Claude Code")).toBe(true);
+    expect(page.canPress("Connect again")).toBe(true);
     expect(page.canPress("Disconnect")).toBe(true);
+  });
+
+  test("tampered add-on read error says files changed and links to Add-ons without showing the path", async () => {
+    for (const reason of [
+      "/home/me/.local/share/pluxy/addons/pluxy/claude-code changed since it was installed",
+      "files in /tmp/addon changed since they were installed",
+    ]) {
+      const ch = channel();
+      const page = await mount(() => <ClaudeCodePage />, ch.invoke);
+      ch.reads[0]?.fail(reason);
+      await settle();
+      expect(page.text()).toContain(
+        "The Claude Code add-on's files changed after it was installed, so the app won't run it. Install it again from Add-ons.",
+      );
+      expect(page.text()).not.toContain("/home/me/.local/share/pluxy");
+      expect(page.text()).not.toContain("/tmp/addon");
+      expect(page.text()).not.toContain("Could not read Claude Code's settings.");
+      const openAddons = all(page.root, "a").find((a) => a.textContent === "Open Add-ons");
+      expect(openAddons?.getAttribute("href")).toBe("#/device");
+    }
   });
 
   test("Claude Desktop honours applied: Disconnect only when pluxy changed the files", async () => {
@@ -498,19 +519,19 @@ describe("the head, by state", () => {
 });
 
 describe("the add-on first", () => {
-  test("an add-on that is off says so and offers Turn on add-on, before any read", async () => {
+  test("an add-on that is off says so and offers Turn it on, before any read", async () => {
     const catalog = catalogOf(ADDONS.map((id) => ({ id, enabled: id !== "pluxy/claude-code" })));
     const ch = channel({ catalog });
     const page = await mount(() => <ClaudeCodePage />, ch.invoke);
     expect(ch.reads).toEqual([]);
-    expect(page.text()).toContain("Changing Claude Code's settings needs the Claude Code add-on.");
-    await page.click("Turn on add-on");
+    expect(page.text()).toContain("To connect Claude Code, the app needs its Claude Code add-on.");
+    await page.click("Turn it on");
     expect(ch.calls.filter((c) => c.cmd === "device_enable").map((c) => c.args)).toEqual([
       { id: "pluxy/claude-code", enabled: true },
     ]);
   });
 
-  test("answering No to Turn on add-on on a tool page stops quietly", async () => {
+  test("answering No to Turn it on on a tool page stops quietly", async () => {
     const catalog = catalogOf(ADDONS.map((id) => ({ id, enabled: id !== "pluxy/claude-code" })));
     const ch = channel({ catalog });
     const invoke = (cmd: string, args?: Record<string, unknown>) =>
@@ -518,10 +539,10 @@ describe("the add-on first", () => {
         ? Promise.reject("native enable cancelled; pluxy/claude-code stays disabled")
         : ch.invoke(cmd, args);
     const page = await mount(() => <ClaudeCodePage />, invoke);
-    await page.click("Turn on add-on");
+    await page.click("Turn it on");
     expect(page.text()).not.toContain("native enable cancelled");
     expect(page.text()).not.toContain("stays disabled");
-    expect(page.canPress("Turn on add-on")).toBe(true);
+    expect(page.canPress("Turn it on")).toBe(true);
   });
 
   test("a missing add-on links to Add-ons and reads nothing", async () => {
@@ -530,9 +551,9 @@ describe("the add-on first", () => {
     });
     const page = await mount(() => <CodexPage />, ch.invoke);
     expect(ch.reads).toEqual([]);
-    expect(page.text()).toContain("Changing Codex's settings needs the Codex add-on.");
+    expect(page.text()).toContain("To connect Codex, the app needs its Codex add-on.");
     expect(page.text()).toContain("Open Add-ons");
-    expect(page.hasButton("Turn on add-on")).toBe(false);
+    expect(page.hasButton("Turn it on")).toBe(false);
   });
 
   test("safe mode says tool add-ons are paused and reads nothing", async () => {
@@ -1271,7 +1292,7 @@ describe("privacy mode", () => {
       const { ch, page } = await privately(tool);
       ch.reads[0]?.answer(alice(refusedRead(tool, "/home/me/settings is not JSON (alice@example.com)")));
       await settle();
-      expect(page.text()).toContain("Cannot change settings");
+      expect(page.text()).toContain("Can't change");
       expect(page.text()).toContain("pluxy will not change …/");
       expect(page.text()).not.toContain("alice");
     });
@@ -1518,12 +1539,12 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
   const rest = TOOLS.slice(3);
 
   for (const tool of rest) {
-    test(`${tool.name}: an add-on that is off says so and offers Turn on add-on, before any read`, async () => {
+    test(`${tool.name}: an add-on that is off says so and offers Turn it on, before any read`, async () => {
       const ch = channel({ catalog: catalogOf(ADDONS.map((id) => ({ id, enabled: id !== tool.pkg }))) });
       const page = await mount(tool.page, ch.invoke);
       expect(ch.reads).toEqual([]);
-      expect(page.text()).toContain(`Changing ${tool.name}'s settings needs the ${tool.name} add-on.`);
-      expect(page.canPress("Turn on add-on")).toBe(true);
+      expect(page.text()).toContain(`To connect ${tool.name}, the app needs its ${tool.name} add-on.`);
+      expect(page.canPress("Turn it on")).toBe(true);
       expect(page.text()).not.toContain(MORE);
     });
 
@@ -1628,7 +1649,7 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     await page.type("Models file", "/home/me/omp/models.yml");
     await page.type("Settings file", "/home/me/omp/config.yml");
     await settle();
-    const head = all(page.root, "header").find((h) => h.getAttribute("class") === "tool-head");
+    const head = all(page.root, "header").find((h) => h.getAttribute("class") === "tool-hero");
     expect(head?.textContent).toContain("/home/me/omp/models.yml, /home/me/omp/config.yml");
     expect(head?.textContent).not.toContain(".omp/agent");
   });
@@ -1876,6 +1897,85 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     await page.click("Uninstall plugin");
     await page.click("Yes, uninstall plugin");
     expect(op(ch, "uninstall")?.args.input).toEqual({ targets: pi("needs-update").targets, plugin: null });
+  });
+});
+
+describe("intent from address query", () => {
+  const withHash = (hash: string) => {
+    const replaced: string[] = [];
+    Object.defineProperty(globalThis, "location", {
+      configurable: true,
+      value: { hash, pathname: "/", search: "" },
+    });
+    Object.defineProperty(globalThis, "history", {
+      configurable: true,
+      value: {
+        state: null,
+        replaceState: (_state: unknown, _title: string, url: string) => {
+          replaced.push(url);
+          const idx = url.indexOf("#");
+          if (idx >= 0) (globalThis.location as { hash: string }).hash = url.slice(idx);
+        },
+      },
+    });
+    return replaced;
+  };
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, "location");
+    Reflect.deleteProperty(globalThis, "history");
+  });
+
+  test("do=connect strips the query, writes once with served models, and shows the Connected note", async () => {
+    const replaced = withHash("#/tools/claude-code?do=connect");
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["gpt-6.1-sol"]);
+    expect(replaced).toEqual(["/#/tools/claude-code"]);
+    ch.reads[0]?.answer(claudeCode("not-configured"));
+    await settle();
+    expect(applies(ch)).toHaveLength(1);
+    expect(applies(ch)[0]?.input.opus).toBe("gpt-6.1-sol");
+    expect(page.text()).toContain(
+      "Connected. If Claude Code is running, start it again so it reads the new settings.",
+    );
+  });
+
+  test("do=connect does not write when fields are held or pluxy is not connected", async () => {
+    withHash("#/tools/claude-code?do=connect");
+    const blocked = channel({ signedIn: false });
+    const blockedPage = await mount(() => <ClaudeCodePage />, blocked.invoke);
+    blocked.reads[0]?.answer(claudeCode("not-configured"));
+    await settle();
+    expect(applies(blocked)).toHaveLength(0);
+    expect(blockedPage.text()).toContain("Connect waits until the app is connected to pluxy.");
+
+    withHash("#/tools/claude-code?do=connect");
+    const invalid = channel();
+    const invalidPage = await mount(() => <ClaudeCodePage />, invalid.invoke);
+    invalid.reads[0]?.answer(claudeCode("needs-update", { max_context_tokens: 50 }));
+    await settle();
+    expect(applies(invalid)).toHaveLength(0);
+    expect(invalidPage.text()).toContain("auto-compact window");
+  });
+
+  test("do=disconnect calls clear once when applied and shows the Disconnected note", async () => {
+    const replaced = withHash("#/tools/claude-code?do=disconnect");
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke);
+    expect(replaced).toEqual(["/#/tools/claude-code"]);
+    ch.reads[0]?.answer(claudeCode("configured", {}, true));
+    await settle();
+    expect(ch.writes.map((w) => w.op)).toEqual(["clear"]);
+    expect(page.text()).toContain("Disconnected. Claude Code is back as it was.");
+  });
+
+  test("do=disconnect does nothing when preview.applied is false", async () => {
+    withHash("#/tools/claude-code?do=disconnect");
+    const ch = channel();
+    await mount(() => <ClaudeCodePage />, ch.invoke);
+    ch.reads[0]?.answer(claudeCode("configured", {}, false));
+    await settle();
+    expect(ch.writes).toEqual([]);
   });
 });
 

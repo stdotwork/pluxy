@@ -145,7 +145,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     loadOffers();
   }, [loadExtra, loadOffers]);
   const pages: PageDef[] = useMemo(() => {
-    const { tools, setup } = toolHooks({
+    const { tools, setup, tool } = toolHooks({
       conn,
       agents,
       view: { catalog, unread, offers },
@@ -154,8 +154,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       onRefresh,
     });
     return [
-      ...corePages({ general: { signOut: false }, setup, tools }),
-      ...agents,
+      ...corePages({ general: { signOut: false }, setup, tools, tool }),
       {
         id: "connection",
         title: WHERE.title,

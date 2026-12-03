@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type ClientTest, problem, type SetupClient } from "../api";
 import { StateChip, type Tone } from "../base";
@@ -340,7 +340,7 @@ function ToolCallout(props: {
   );
 }
 
-function ToolView(props: { id: string; options?: ToolPageOptions }) {
+function ToolView(props: { id: string }) {
   const { api, host, unauthorized } = useKit();
   const p = usePrivacy();
   const state = useToolsState();
@@ -454,7 +454,6 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
   };
 
   const showActions = !appOnly && ((canConnect && !connectInCallout) || status === "configured");
-  const local = props.options?.localPage?.(client.id);
 
   return (
     <article
@@ -492,78 +491,74 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
           </p>
         </div>
       </header>
-      {local !== undefined ? (
-        local
-      ) : (
-        <>
-          <ToolCallout
-            client={client}
-            tool={name}
-            state={status}
-            tone={chip.tone}
-            path={path}
-            where={where}
-            canConnect={canConnect}
-            hasSteps={hasSteps}
-            refusedReason={lastConnectReason}
-            scanBusy={state.scanBusy}
-            onScan={() => void state.scan()}
-            onScrollSteps={scrollToSteps}
-            connectActions={connectInCallout ? connectButtons : undefined}
-          />
-          {showActions && (
-            <div class="tool-actions" data-part="tool-actions">
-              {canConnect && !connectInCallout && connectButtons}
-              {status === "configured" && (
-                <Button variant={byPluxy ? "quiet" : "primary"} busy={testBusy} onClick={runTest}>
-                  {t("sendTest")}
-                </Button>
-              )}
-            </div>
+      <ToolCallout
+        client={client}
+        tool={name}
+        state={status}
+        tone={chip.tone}
+        path={path}
+        where={where}
+        canConnect={canConnect}
+        hasSteps={hasSteps}
+        refusedReason={lastConnectReason}
+        scanBusy={state.scanBusy}
+        onScan={() => void state.scan()}
+        onScrollSteps={scrollToSteps}
+        connectActions={connectInCallout ? connectButtons : undefined}
+      />
+      {showActions && (
+        <div class="tool-actions" data-part="tool-actions">
+          {canConnect && !connectInCallout && connectButtons}
+          {status === "configured" && (
+            <Button variant={byPluxy ? "quiet" : "primary"} busy={testBusy} onClick={runTest}>
+              {t("sendTest")}
+            </Button>
           )}
-          {note && <NoteLine note={note} />}
-          {testOutcome && <TestLine outcome={testOutcome} tool={name} />}
-          {canCoreConnect && (
-            <ChangesSection
-              client={client}
-              tool={name}
-              model={pickedModel}
-              onModel={setPickedModel}
-              onPasteModel={setPasteModel}
-            />
-          )}
-          {hasSteps &&
-            (canCoreConnect ? (
-              <details class="tool-by-hand card" data-part="tool-by-hand">
-                <summary>
-                  <span class="tool-by-hand-chevron" aria-hidden="true">
-                    <Icon name="chevron" size={14} />
-                  </span>
-                  <span>{t("byHandInstead")}</span>
-                </summary>
-                <div class="tool-by-hand-body">
-                  <h2 id="tool-by-hand" class="sr-only">
-                    {t("byHandHeading")}
-                  </h2>
-                  <Steps client={client} made={made} model={pickedModel} onModel={setPickedModel} />
-                </div>
-              </details>
-            ) : (
-              <section ref={stepsRef} class="tool-section card" aria-labelledby="tool-by-hand">
-                <h2 id="tool-by-hand">{t("byHandHeading")}</h2>
-                <Steps client={client} made={made} model={pickedModel} onModel={setPickedModel} />
-              </section>
-            ))}
-          {appOnly && <p class="tool-app-only muted">{t("appOnly", { tool: name, where })}</p>}
-        </>
+        </div>
       )}
+      {note && <NoteLine note={note} />}
+      {testOutcome && <TestLine outcome={testOutcome} tool={name} />}
+      {canCoreConnect && (
+        <ChangesSection
+          client={client}
+          tool={name}
+          model={pickedModel}
+          onModel={setPickedModel}
+          onPasteModel={setPasteModel}
+        />
+      )}
+      {hasSteps &&
+        (canCoreConnect ? (
+          <details class="tool-by-hand card" data-part="tool-by-hand">
+            <summary>
+              <span class="tool-by-hand-chevron" aria-hidden="true">
+                <Icon name="chevron" size={14} />
+              </span>
+              <span>{t("byHandInstead")}</span>
+            </summary>
+            <div class="tool-by-hand-body">
+              <h2 id="tool-by-hand" class="sr-only">
+                {t("byHandHeading")}
+              </h2>
+              <Steps client={client} made={made} model={pickedModel} onModel={setPickedModel} />
+            </div>
+          </details>
+        ) : (
+          <section ref={stepsRef} class="tool-section card" aria-labelledby="tool-by-hand">
+            <h2 id="tool-by-hand">{t("byHandHeading")}</h2>
+            <Steps client={client} made={made} model={pickedModel} onModel={setPickedModel} />
+          </section>
+        ))}
+      {appOnly && <p class="tool-app-only muted">{t("appOnly", { tool: name, where })}</p>}
     </article>
   );
 }
 
 export function ToolPage(props: { options?: ToolPageOptions }) {
   const id = useAddress();
-  return <ToolView key={id} id={id} options={props.options} />;
+  const local = id ? props.options?.localPage?.(id) : undefined;
+  if (local !== undefined) return <Fragment key={id}>{local}</Fragment>;
+  return <ToolView key={id} id={id} />;
 }
 
 export const toolPage = (options?: ToolPageOptions): PageDef => ({

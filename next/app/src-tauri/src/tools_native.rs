@@ -203,7 +203,11 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 old == Some(json!(false)),
                 "Tools still names Beginner Mode or Manage Clients",
             )?;
-            for (from, to) in [("#/easy-mode", "#/setup"), ("#/clients", "#/tools")] {
+            for (from, to) in [
+                ("#/easy-mode", "#/setup"),
+                ("#/clients", "#/tools"),
+                ("#/claude-code", "#/tools/claude-code"),
+            ] {
                 main.eval(format!("location.hash = '{from}'"))
                     .map_err(|e| e.to_string())?;
                 until(
@@ -214,7 +218,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             }
             main.eval("location.hash = '#/tools'")
                 .map_err(|e| e.to_string())?;
-            wait_row(main, &["Install add-on"], &[])
+            wait_row(main, &["Connect"], &[])
         })(),
     )?;
 
@@ -222,11 +226,11 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         "clients",
         (|| {
             wait_step(main, "install")?;
-            click(main, ADDON, "Install add-on")?;
+            click(main, ADDON, "Connect")?;
             let t = confirmation(c, &[PACKAGE, FULL_ACCESS])?;
             require(
                 t.starts_with("Turn on the "),
-                format!("the confirmation Install add-on opened: {t}"),
+                format!("the confirmation Connect opened: {t}"),
             )?;
             let p = package(main, PACKAGE)?;
             require(
@@ -263,7 +267,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             require(!still.is_empty(), "the confirmation closed by itself")?;
             press("alt+c")?;
             wait_step(main, "enable")?;
-            wait_row(main, &["Turn on add-on"], &[])?;
+            wait_row(main, &["Connect"], &[])?;
             let said = js(
                 main,
                 &format!("return {ROW}?.textContent.includes('Could not') ?? null;"),
@@ -280,7 +284,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     step(
         "native",
         (|| {
-            click(main, ADDON, "Turn on add-on")?;
+            click(main, ADDON, "Connect")?;
             let t = confirmation(c, &[PACKAGE, FULL_ACCESS])?;
             require(
                 t.starts_with("Turn on the "),
@@ -292,7 +296,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 main,
                 "Claude Code's page",
                 &format!(
-                    "return location.hash === '#/claude-code' && {} !== null && document.querySelector('[data-part=page-title]')?.textContent === 'Claude Code';",
+                    "return location.hash === '#/tools/claude-code' && {} !== null && document.querySelector('[data-part=page-title]')?.textContent === 'Claude Code';",
                     within(PAGE)
                 ),
             )?;
@@ -432,7 +436,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 "Claude Code's page to close",
                 &format!("return {} === null;", within(page)),
             )?;
-            main.eval("location.hash = '#/claude-code'")
+            main.eval("location.hash = '#/tools/claude-code'")
                 .map_err(|e| e.to_string())?;
             until(
                 main,
