@@ -35,6 +35,7 @@ func main() {
 		ID:           id,
 		Version:      version,
 		Generate:     generate,
+		Endpoint:     endpoint,
 		CountTokens:  countTokens,
 		LoginMethods: loginMethods,
 		Login:        login,
