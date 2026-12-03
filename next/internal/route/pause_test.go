@@ -1,0 +1,185 @@
+package route
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/llm"
+)
+
+func serverError() script {
+	return fail(llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint, Message: "upstream returned 500 Internal Server Error"})
+}
+
+func unreachable() script {
+	return fail(llm.Error{Code: llm.CodeUnavailable, Retryable: true, Scope: llm.ScopeEndpoint, Message: "upstream unreachable: dial tcp: connection refused"})
+}
+
+func noBlocks(cfg Config) Config {
+	cfg.TransientErrorCooldownMS = -1
+	return cfg
+}
+
+func pausedAfter(n int) *int { return &n }
+
+func (h *harness) failing(ids []string, n int, reply func() script) {
+	h.t.Helper()
+	for range n {
+		for _, id := range ids {
+			h.on(id, reply())
+		}
+		evs := h.run(h.req("m"))
+		if last := evs[len(evs)-1]; last.Type != llm.EventError {
+			h.t.Fatalf("request served: %+v", last)
+		}
+	}
+	for _, id := range ids {
+		h.on(id, ok())
+	}
+}
+
+func wantPaused(t *testing.T, evs []llm.Event) *llm.Error {
+	t.Helper()
+	e := evs[len(evs)-1].Error
+	if e == nil || e.ProviderCode != ProviderPaused || e.Status != 503 || e.Code != llm.CodeUnavailable || e.RetryAfterMS <= 0 {
+		t.Fatalf("got %+v, want the provider_paused error", evs[len(evs)-1])
+	}
+	return e
+}
+
+func TestProviderPausedAfterFiveFailuresInARow(t *testing.T) {
+	routed := []Account{{ID: "a", Extension: "pluxy/x", Settings: []byte(`{"base_url":"https://up.example"}`)},
+		{ID: "b", Extension: "pluxy/x", Settings: []byte(`{"base_url":"https://up.example"}`)}}
+	h := newHarness(t, noBlocks(Config{}), routed...)
+	h.failing([]string{"a", "b"}, 5, serverError)
+	h.wantAttempts("a", "b", "a", "b", "a")
+	e := wantPaused(t, h.run(h.req("m")))
+	if e.RetryAfterMS != time.Minute.Milliseconds() || !strings.Contains(e.Message, "failed 5 times in a row") || !strings.Contains(e.Message, "500") {
+		t.Errorf("paused error = %+v, want a minute and the cause", e)
+	}
+	if len(h.attempts) != 5 {
+		t.Errorf("attempts = %v, want none while paused", h.attempts)
+	}
+	for _, id := range []string{"a", "b"} {
+		got := h.r.state.Health(Account{ID: id}, h.now, Hold{})
+		if got.State != HealthCooling || got.Until == nil || got.Until.Sub(h.now) != time.Minute || !strings.Contains(got.Why, "paused") {
+			t.Errorf("health of %s = %+v, want cooling for a minute, paused", id, got)
+		}
+		rt := h.r.state.Runtime(Account{ID: id}, h.now)
+		if len(rt.Cooldowns) != 1 || rt.Cooldowns[0].Scope != ScopeProvider || !rt.CooldownUntil.Equal(h.now.Add(time.Minute)) {
+			t.Errorf("runtime of %s = %+v, want one provider cooldown", id, rt)
+		}
+	}
+}
+
+func TestRequestErrorsNeverPauseAProvider(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{}), accts("a")...)
+	h.failing([]string{"a"}, 8, func() script {
+		return fail(llm.Error{Code: llm.CodeInvalidRequest, Status: 400, Scope: llm.ScopeRequest, Message: "bad request"})
+	})
+	h.failing([]string{"a"}, 8, func() script {
+		return fail(llm.Error{Code: llm.CodeRateLimit, Status: 429, Scope: llm.ScopeModel})
+	})
+	h.now = h.now.Add(time.Hour)
+	h.runOK("m")
+}
+
+func TestAnAnswerResetsTheCount(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{}), accts("a")...)
+	h.failing([]string{"a"}, 4, serverError)
+	h.runOK("m")
+	h.failing([]string{"a"}, 4, serverError)
+	h.on("a", fail(llm.Error{Code: llm.CodeInvalidRequest, Status: 400, Scope: llm.ScopeRequest}), ok())
+	h.run(h.req("m"))
+	h.failing([]string{"a"}, 4, serverError)
+	h.runOK("m")
+}
+
+func TestAPausedProviderIsTriedAgainByOneRequest(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{}), accts("a", "b")...)
+	h.failing([]string{"a", "b"}, 5, serverError)
+	h.now = h.now.Add(time.Minute)
+	var during []llm.Event
+	h.onAttempt = func(string) {
+		h.onAttempt = nil
+		during = h.run(h.req("m"))
+	}
+	h.on("a", serverError(), ok())
+	h.on("b", serverError(), ok())
+	h.run(h.req("m"))
+	wantPaused(t, during)
+	e := wantPaused(t, h.run(h.req("m")))
+	if e.RetryAfterMS != 2*time.Minute.Milliseconds() || !strings.Contains(e.Message, "failed 6 times in a row") {
+		t.Errorf("after a failed try: %+v, want two minutes and the sixth failure counted", e)
+	}
+	h.on("a", ok())
+	h.on("b", ok())
+	h.now = h.now.Add(2 * time.Minute)
+	h.runOK("m")
+	h.runOK("m")
+	h.runOK("m")
+	if got := h.r.state.Health(Account{ID: "a"}, h.now, Hold{}); got.State != HealthOK {
+		t.Errorf("health after the provider answered = %+v", got)
+	}
+}
+
+func TestAProviderPausesOnlyItsOwnUpstream(t *testing.T) {
+	other := Account{ID: "c", Settings: []byte(`{"base_url": "https://elsewhere.example"}`)}
+	same := Account{ID: "d", Settings: []byte(`{"base_url":"https://up.example", "model_level_cooling": true}`)}
+	first := Account{ID: "a", Settings: []byte(`{ "base_url" : "https://up.example" }`)}
+	h := newHarness(t, noBlocks(Config{Strategy: StrategyFillFirst}), first, same, other)
+	h.failing([]string{"a"}, 5, serverError)
+	h.runOK("m")
+	h.wantAttempts("a", "a", "a", "a", "a", "c")
+	if got := h.r.state.Health(same, h.now, Hold{}); got.State != HealthCooling {
+		t.Errorf("an account of the same upstream: %+v, want it paused too", got)
+	}
+}
+
+func TestPausingCanBeTurnedOff(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{PauseProviderAfter: pausedAfter(0)}), accts("a")...)
+	h.failing([]string{"a"}, 10, serverError)
+	h.runOK("m")
+}
+
+func TestClearingAnAccountEndsItsProvidersPause(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{}), accts("a")...)
+	h.failing([]string{"a"}, 5, serverError)
+	if n := h.r.state.Reset(Account{ID: "a"}, h.now); n != 1 {
+		t.Errorf("reset cleared %d, want the pause", n)
+	}
+	h.runOK("m")
+}
+
+func TestProviderAttemptsAreCappedPerRequest(t *testing.T) {
+	ids := []string{"a", "b", "c", "d", "e"}
+	h := newHarness(t, noBlocks(Config{PauseProviderAfter: pausedAfter(0)}), accts(ids...)...)
+	for _, id := range ids {
+		h.on(id, unreachable())
+	}
+	h.run(h.req("m"))
+	h.wantAttempts("a", "b", "c")
+
+	h = newHarness(t, noBlocks(Config{PauseProviderAfter: pausedAfter(0), MaxProviderAttempts: pausedAfter(0)}), accts(ids...)...)
+	for _, id := range ids {
+		h.on(id, unreachable())
+	}
+	h.run(h.req("m"))
+	h.wantAttempts(ids...)
+
+	h = newHarness(t, noBlocks(Config{}), accts(ids...)...)
+	for _, id := range ids[:4] {
+		h.on(id, rateLimited(time.Minute))
+	}
+	h.runOK("m")
+	h.wantAttempts(ids...)
+}
+
+func TestPauseSettingsAreChecked(t *testing.T) {
+	for _, cfg := range []Config{{PauseProviderAfter: pausedAfter(-1)}, {MaxProviderAttempts: pausedAfter(-1)}} {
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("%+v validated", cfg)
+		}
+	}
+}
