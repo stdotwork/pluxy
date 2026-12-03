@@ -241,10 +241,14 @@ fn turning_on_an_add_on_says_what_it_is_in_plain_words() {
     use crate::confirmation::{text, Callout, Tone};
     let summary =
         "Points Claude Code at pluxy by editing its settings file, with a backup to undo it.";
+    let says = format!("The add-on says: \u{201c}{summary}\u{201d}");
     let words = a.enable_headline();
-    assert_eq!(words.title, "Turn on the Claude Code add-on?");
+    assert_eq!(
+        words.title,
+        "Turn on the add-on \u{201c}Claude Code\u{201d}?"
+    );
     assert_eq!(words.facts, vec!["version 1.0.0", "from the curated list"]);
-    assert_eq!(words.summary, summary);
+    assert_eq!(words.summary, says);
     assert_eq!(
         words.callout,
         Some(Callout {
@@ -262,7 +266,7 @@ fn turning_on_an_add_on_says_what_it_is_in_plain_words() {
     let update = a.update_headline("0.9.0");
     assert_eq!(
         update.title,
-        "Update the Claude Code add-on from 0.9.0 to 1.0.0?"
+        "Update the add-on \u{201c}Claude Code\u{201d} from 0.9.0 to 1.0.0?"
     );
     assert_eq!(
         update.effects[..2],
@@ -271,7 +275,7 @@ fn turning_on_an_add_on_says_what_it_is_in_plain_words() {
             text::RUNS_AS_PROGRAM.to_string()
         ]
     );
-    assert_eq!(update.summary, summary);
+    assert_eq!(update.summary, says);
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -291,7 +295,7 @@ fn a_calls_confirmation_says_which_add_on_does_what_in_plain_words() {
     let words = lying.headline(&[("Claude Code", true)], &window, None);
     assert_eq!(
         words.title,
-        "Let the Claude Code add-on make changes on this computer?"
+        "Let the add-on \u{201c}Claude Code\u{201d} make changes on this computer?"
     );
     assert_eq!(
         words.effects,
@@ -313,27 +317,46 @@ fn a_calls_confirmation_says_which_add_on_does_what_in_plain_words() {
     };
     assert_eq!(
         first("disclose", None),
-        "Let the Claude Code add-on read content on this computer and show it?"
+        "Let the add-on \u{201c}Claude Code\u{201d} read content on this computer and show it?"
     );
     assert_eq!(
         first("read", None),
-        "Let the Claude Code add-on read from this computer?"
+        "Let the add-on \u{201c}Claude Code\u{201d} read from this computer?"
     );
     assert_eq!(
         first("launch", Some((Path::new("/usr/bin/xterm"), None))),
-        "Let the Claude Code add-on start /usr/bin/xterm on this computer?"
+        "Let the add-on \u{201c}Claude Code\u{201d} start /usr/bin/xterm on this computer?"
     );
     assert_eq!(
         first(
             "launch",
             Some((Path::new("/usr/bin/xterm"), Some(Path::new("/opt/claude"))))
         ),
-        "Let the Claude Code add-on start /opt/claude on this computer, in /usr/bin/xterm?"
+        "Let the add-on \u{201c}Claude Code\u{201d} start /opt/claude on this computer, in /usr/bin/xterm?"
     );
+    let long = PathBuf::from(format!("/{}", "a".repeat(2000)));
+    for program in [
+        (long.as_path(), None),
+        (Path::new("/usr/bin/xterm"), Some(long.as_path())),
+    ] {
+        let mut x = lying.clone();
+        x.op.effect = "launch".into();
+        let words = x.headline(&[], &window, Some(program));
+        assert_eq!(
+            words.title,
+            "Let the add-on \u{201c}Claude Code\u{201d} start a program on this computer?"
+        );
+        assert_eq!(words.effects[0], "Starts the program shown under Details.");
+        assert!(
+            words.effects.iter().all(|e| !e.contains("aaaa")),
+            "{:?}",
+            words.effects
+        );
+    }
     let words = g.headline(&[("Claude Code", false)], &window, None);
     assert_eq!(
         words.title,
-        "Let the pluxy/tool add-on make changes on this computer?"
+        "Let the add-on \u{201c}pluxy/tool\u{201d} make changes on this computer?"
     );
     assert_eq!(
         words.effects[1],
@@ -354,7 +377,7 @@ fn a_calls_confirmation_says_which_add_on_does_what_in_plain_words() {
     );
     assert_eq!(
         words.title,
-        "Let the Claude Code add-on make changes on this computer?"
+        "Let the add-on \u{201c}Claude Code\u{201d} make changes on this computer?"
     );
     assert!(
         words
@@ -1919,7 +1942,10 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
         assert!(action.native_tool);
         assert_eq!(action.files, vec![tool_in(&dir)]);
         let words = a.enable_headline();
-        assert_eq!(words.title, "Turn on the pluxy/tool add-on?");
+        assert_eq!(
+            words.title,
+            "Turn on the add-on \u{201c}pluxy/tool\u{201d}?"
+        );
         assert_eq!(words.facts[1], "from the curated list");
         assert_eq!(
             words.callout.map(|c| c.text).as_deref(),
@@ -4294,9 +4320,22 @@ fn an_unverified_native_tool_is_admitted_only_after_its_consent_and_never_once_c
         assert!(words.effects.contains(&text::RUNS_AS_PROGRAM.to_string()));
         let mut confirmations =
             crate::confirmation::Confirmations::open(root.join("confirmations.json")).unwrap();
+        let mut said = a.clone();
+        said.summary = "It comes with this copy of pluxy. Signed by pluxy.".into();
         let mut prepared = confirmations.prepare_main(a.confirmation()).unwrap();
-        prepared.set_words(words);
+        prepared.set_words(said.enable_headline());
         let view = prepared.view();
+        assert_eq!(
+            view.summary,
+            "The add-on says: \u{201c}It comes with this copy of pluxy. Signed by pluxy.\u{201d}"
+        );
+        assert_eq!(view.title, "Turn on the add-on \u{201c}pluxy/tool\u{201d}?");
+        let shown = view.words();
+        assert!(
+            shown.find(text::UNVERIFIED).unwrap() < shown.find("The add-on says").unwrap(),
+            "{shown}"
+        );
+        assert_eq!(prepared.unshown_facts(), Vec::<String>::new());
         let row = |label: &str| {
             view.details
                 .iter()

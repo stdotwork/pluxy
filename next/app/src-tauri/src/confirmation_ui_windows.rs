@@ -53,13 +53,8 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
                 After::Close
             }),
         );
-        match view.details_text() {
-            Some(details) => {
-                spec.text = Some(view.words());
-                spec.review = Some(details);
-            }
-            None => spec.review = Some(view.words()),
-        }
+        spec.text = Some(view.warning_words());
+        spec.review = view.review_text();
         spec.check = remember;
         spec.buttons = vec![(CANCEL, text::CANCEL.into()), (CONFIRM, confirm.into())];
         spec.default = Some(CANCEL);
