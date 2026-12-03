@@ -17,6 +17,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/catalogue"
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -305,4 +306,14 @@ func TestCatalogueRefreshUsesStateAge(t *testing.T) {
 			t.Fatalf("refreshes after one successful stale refresh = %d, want 1", got)
 		}
 	})
+}
+
+func TestCatalogueOfGivesNothingForAnExtensionThatDoesNotRun(t *testing.T) {
+	t.Parallel()
+	if got := catalogueOf(nil, "pluxy/claude"); got != nil {
+		t.Errorf("nil extensions: %+v", got)
+	}
+	if got := catalogueOf(map[string]*host.Managed{"pluxy/other": nil}, "pluxy/claude"); got != nil {
+		t.Errorf("absent extension: %+v", got)
+	}
 }

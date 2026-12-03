@@ -41,6 +41,7 @@ func main() {
 		Refresh:      refresh,
 		Models:       models,
 		Quota:        quota,
+		Catalogue:    &protocol.Catalogue{Providers: []string{"meta"}},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "meta:", err)

@@ -27,7 +27,12 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 46
+const Minor = 47
+
+// DeclaresMinor is the minor version that adds what a provider declares in describe in place of
+// core knowing it by its ID: Info's Catalogue, PayloadChannel, ModelLists and KeepsLiteOutput,
+// and login methods that take a credential file (LoginMethod.File, the login_file operation).
+const DeclaresMinor = 47
 
 // MaxFrame is the largest frame either side may send.
 const MaxFrame = 64 << 20
@@ -71,6 +76,10 @@ const (
 	// connection per program start, which carries the package's settings to the program now and
 	// whenever they change.
 	OpAttach = "attach"
+	// OpLoginFile reads a credential file for a login method that takes one (LoginMethod.File,
+	// minor version 47), without signing in or reaching the network: the extension answers with
+	// the account a login with the file adds (FileAccount).
+	OpLoginFile = "login_file"
 )
 
 const (
@@ -104,6 +113,8 @@ const (
 	// TypeConfigure is a frame core sends on the attach connection when the package's settings
 	// change (minor version 39), with all of them in Settings. It has no reply.
 	TypeConfigure = "configure"
+	// TypeLoginFileResult answers a login_file call (minor version 47).
+	TypeLoginFileResult = "login_file.result"
 )
 
 const (
@@ -278,6 +289,38 @@ type Info struct {
 	// Commands are the names of the commands the program runs (minor version 45); present when
 	// Operations includes command.
 	Commands []string `json:"commands,omitempty"`
+	// Catalogue names where core's model catalogue finds the metadata and prices of the
+	// extension's models (minor version 47); nil: nowhere.
+	Catalogue *Catalogue `json:"catalogue,omitempty"`
+	// PayloadChannel is the protocol name payload rules match the extension's calls by (minor
+	// version 47); empty: the last part of its ID.
+	PayloadChannel string `json:"payload_channel,omitempty"`
+	// ModelLists are the native formats of client model lists the extension writes (minor
+	// version 47), such as codex.models: core sends a client's request for one to the first
+	// account of an extension that lists its format.
+	ModelLists []string `json:"model_lists,omitempty"`
+	// KeepsLiteOutput says a Responses-lite turn the extension serves keeps the output of its
+	// final event as the extension sent it (minor version 47); otherwise core fills an empty
+	// output from the turn's finished items.
+	KeepsLiteOutput bool `json:"keeps_lite_output,omitempty"`
+}
+
+// Catalogue names models.dev providers (minor version 47) by their keys in
+// https://models.dev/api.json.
+type Catalogue struct {
+	// Providers are searched in order for an account's models.
+	Providers []string `json:"providers,omitempty"`
+	// When replaces Providers for an account whose settings hold a member: the first entry
+	// whose Setting is a top-level member of the account's settings, other than null, wins.
+	When []CatalogueWhen `json:"when,omitempty"`
+	// Any says the extension's accounts may serve any provider's models: core searches every
+	// provider its catalogue keeps, and prices none of them.
+	Any bool `json:"any,omitempty"`
+}
+
+type CatalogueWhen struct {
+	Setting   string   `json:"setting"`
+	Providers []string `json:"providers"`
 }
 
 const (
@@ -297,6 +340,36 @@ type LoginMethod struct {
 	Kind   string       `json:"kind"`
 	Label  string       `json:"label,omitempty"`
 	Inputs []LoginInput `json:"inputs,omitempty"`
+	// File, when set, says the method also takes a credential file (minor version 47).
+	File *LoginFile `json:"file,omitempty"`
+}
+
+// LoginFile is how a login method takes a credential file: core reads the file with a
+// login_file call, then logs in with the method.
+type LoginFile struct {
+	// Import names the management route that takes the file: "vertex" is POST /vertex/import.
+	Import string `json:"import"`
+	// Input is the method's input that gets the file's content.
+	Input string `json:"input"`
+	// Options are the method's other inputs, taken from the route's form fields or query
+	// parameters of the same names.
+	Options []string `json:"options,omitempty"`
+}
+
+// FileAccount answers a login_file call: the account a login with the file adds.
+type FileAccount struct {
+	// ID is the account's ID. When an account by that ID belongs to the extension, core calls
+	// login_file again with that account and, unless the extension refuses it, signs it in again.
+	ID string `json:"id"`
+	// Settings are a new account's settings; they never hold a secret.
+	Settings json.RawMessage `json:"settings,omitempty"`
+	// Label names a new account for people.
+	Label string `json:"label,omitempty"`
+	// Reply holds what core's reply to the import adds, by name; not secret.
+	Reply map[string]string `json:"reply,omitempty"`
+	// AuthCode is the code of core's reply when the login is refused (an error with code auth):
+	// a 400 whose message starts with the code's words. Empty: the login's own error.
+	AuthCode string `json:"auth_code,omitempty"`
 }
 
 type LoginInput struct {
@@ -532,6 +605,7 @@ type Reply struct {
 	Grant      *Grant       `json:"grant,omitempty"`
 	Models     *ModelList   `json:"models,omitempty"`
 	Check      *CheckResult `json:"check,omitempty"`
+	File       *FileAccount `json:"file,omitempty"`
 	Quota      *Quota       `json:"quota,omitempty"`
 	Diagnostic *Diagnostic  `json:"diagnostic,omitempty"`
 }

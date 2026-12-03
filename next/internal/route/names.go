@@ -82,11 +82,11 @@ func (a *Account) checkNames() error {
 }
 
 type Name struct {
-	Public      string
-	Upstream    string
-	Base        string
-	DisplayName string
-	NonCodex    bool
+	Public         string
+	Upstream       string
+	Base           string
+	DisplayName    string
+	OtherExtension bool
 }
 
 func (a *Account) Names(catalog []string, forcePrefix bool) []Name {
