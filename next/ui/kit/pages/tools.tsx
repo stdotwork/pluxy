@@ -63,7 +63,7 @@ const t = strings("tools", {
   summary: "{installed} installed · {connected} connected · checked {when}",
   summaryUnread: "{installed} installed · {connected} connected",
   elsewhere: "Detected on the computer pluxy runs on.",
-  none: "No coding tools found.",
+  none: "No coding tools found. After you install one, press Refresh.",
   appTools: "Claude Desktop, Grok Build and Hermes Agent are set up from the desktop app.",
   localPages: "Set up a tool on this computer:",
   noAccount: "pluxy has no accounts yet, so a coding tool you set up here will get errors.",
@@ -885,7 +885,7 @@ function ToolRows(props: {
         onDone={(n) => props.setRowNote(client.id, n)}
         onChanged={props.onConnected}
       />
-    ) : hasPasteText(client) ? (
+    ) : !client.installed ? null : hasPasteText(client) ? (
       <a class="btn" data-part="button" data-variant="quiet" href={toolHref(client.id)}>
         {t("setUp")}
       </a>
@@ -893,7 +893,12 @@ function ToolRows(props: {
       <span class="muted tools-action-note">{props.extraTools ? t("needsAddOn") : t("fromApp")}</span>
     );
     return (
-      <ToolRowItem key={client.id} client={named(client)} unchecked={isUnchecked(client)} action={action}>
+      <ToolRowItem
+        key={client.id}
+        client={named(client)}
+        unchecked={isUnchecked(client) && client.installed}
+        action={action}
+      >
         {note && <NoteLine note={note} testHref={toolHref(client.id)} />}
       </ToolRowItem>
     );

@@ -327,6 +327,21 @@ test("with no tool installed it says so and opens Not found", async () => {
   expect(other?.textContent).toContain("Not found (1)");
 });
 
+test("a tool that is not installed reads Not installed and its row has no button, even when pluxy cannot read its settings", async () => {
+  const w = world({
+    clients: [GONE, client("hermes", "Hermes Agent", { installed: false, state: "unchecked" })],
+  });
+  const m = await w.mount(<ToolsPage />);
+  for (const name of ["OpenCode", "Hermes Agent"]) {
+    const row = rowOf(m.root, name);
+    expect(row.textContent).toContain("Not installed");
+    expect(row.textContent).not.toContain("pluxy can't see how it's set up");
+    expect(
+      descend(row).filter((n) => n.localName === "button" || attribute(n, "data-part") === "button"),
+    ).toHaveLength(0);
+  }
+});
+
 test("a pluxy that has no scan shows one line, and keys still show", async () => {
   const w = world({ setup: () => ({ status: 404, error: { code: "not_found", message: "no such call" } }) });
   const m = await w.mount(<ToolsPage />);
