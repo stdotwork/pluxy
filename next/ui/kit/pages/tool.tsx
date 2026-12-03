@@ -191,7 +191,7 @@ export function TestLine(props: { outcome: TestOutcome; tool: string }) {
       </div>
     );
   }
-  const reason = r.error ? p.text(r.error) : t("testAnswered", { status: r.status });
+  const reason = r.error ? p.text(r.error).replace(/[.\s]+$/, "") : t("testAnswered", { status: r.status });
   const fix = fixSentence(r, props.tool);
   return (
     <div ref={ref} tabIndex={-1} role="status" class="tool-test-line" data-part="tool-test-line">

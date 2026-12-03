@@ -74,6 +74,10 @@
     background: color-mix(in srgb, var(--px-color-card) 40%, transparent);
   }
 
+  .tool-callout:has(> .tool-callout-text:empty) {
+    display: none;
+  }
+
   .tool-callout[data-tone="good"] {
     border-color: color-mix(in srgb, var(--px-tone-good) 35%, var(--px-color-border));
     background: color-mix(in srgb, var(--px-tone-good) 6%, transparent);

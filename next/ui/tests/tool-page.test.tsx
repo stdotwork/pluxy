@@ -446,6 +446,11 @@ test("test request failure shows the error and the right fix sentence for each s
       error: "boom",
       notFix: "Connect it again",
     },
+    {
+      status: 502,
+      error: "the upstream said no.",
+      notFix: "no..",
+    },
   ];
   for (const c of cases) {
     const w = world({
@@ -468,7 +473,7 @@ test("test request failure shows the error and the right fix sentence for each s
     const m = await open("#/tools/claude-code", w);
     await click(button(m.root, "Send a test request"));
     const line = byPart(m.root, "tool-test-line")[0] as FakeNode;
-    const expectedReason = c.error ?? `pluxy answered ${c.status}`;
+    const expectedReason = (c.error ?? `pluxy answered ${c.status}`).replace(/\.$/, "");
     expect(line.textContent).toContain(`The test request failed: ${expectedReason}.`);
     if (c.fix) expect(line.textContent).toContain(c.fix);
     if (c.notFix) expect(line.textContent).not.toContain(c.notFix);
