@@ -222,6 +222,13 @@ describe("Connect and its key", () => {
     });
   }
 
+  test("after Connect and Disconnect, core looks for the tools again so Tools is not stale", async () => {
+    const { page } = await opened(TOOLS[0] as Tool, "not-configured");
+    expect(page.scans()).toBe(0);
+    await page.click("Connect Claude Code");
+    expect(page.scans()).toBe(1);
+  });
+
   test("a key bound to this add-on and this pluxy is used again, with no new key", async () => {
     const bound = {
       id: "mine",
@@ -2054,6 +2061,35 @@ describe("Send a test request", () => {
     ch.reads[0]?.answer(claudeCode("not-configured"));
     await settle();
     expect(page.text()).not.toContain("Send a test request");
+  });
+});
+
+describe("a test line from before", () => {
+  test("goes away once the tool is connected or disconnected again", async () => {
+    const ch = channel({ secrets: [bound("pluxy/claude-code")] });
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, SERVED, [], {
+      testClient: () => ({
+        status: 200,
+        body: {
+          result: {
+            ok: false,
+            tool: "claude-code",
+            api: "messages",
+            model: "opus",
+            status: 404,
+            error: "no account serves opus",
+            latency_ms: 10,
+          },
+        },
+      }),
+    });
+    ch.reads[0]?.answer(claudeCode("configured", {}, true));
+    await settle();
+    await page.click("Send a test request");
+    expect(page.text()).toContain("no account serves opus");
+    await page.click("Disconnect");
+    await settle();
+    expect(page.text()).not.toContain("no account serves opus");
   });
 });
 
