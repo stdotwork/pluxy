@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"reflect"
 	"slices"
@@ -198,6 +199,8 @@ func TestListModelsLimits(t *testing.T) {
 }
 
 func TestListModelsKeepsLastList(t *testing.T) {
+	clock := time.Now()
+	useModelsClock(t, &clock)
 	srv := agtest.New(t)
 	access, refresh := srv.Grant()
 	account := protocol.Account{ID: "keep", Settings: srv.Settings(), Credential: signedIn(access, refresh)}
@@ -227,6 +230,7 @@ func TestListModelsKeepsLastList(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"models": map[string]any{}})
 		return true
 	}
+	clock = clock.Add(lastModelRetry)
 	if got := list(); len(got) != 0 {
 		t.Errorf("list after an empty reply %v, want none", got)
 	}
@@ -234,8 +238,7 @@ func TestListModelsKeepsLastList(t *testing.T) {
 
 func TestListModelsDropsOldLists(t *testing.T) {
 	clock := time.Now()
-	modelsNow = func() time.Time { return clock }
-	t.Cleanup(func() { modelsNow = time.Now })
+	useModelsClock(t, &clock)
 
 	srv := agtest.New(t)
 	access, refresh := srv.Grant()
@@ -257,10 +260,15 @@ func TestListModelsDropsOldLists(t *testing.T) {
 	clock = clock.Add(2 * time.Minute)
 	call("other")
 	lastMu.Lock()
-	kept := len(lastModels)
+	var kept []string
+	for k, v := range lastModels {
+		if v.pulled {
+			kept = append(kept, strings.SplitN(k, "\x00", 2)[0])
+		}
+	}
 	lastMu.Unlock()
-	if kept != 1 {
-		t.Errorf("%d kept lists, want old-a's only", kept)
+	if !slices.Equal(kept, []string{"old-a"}) {
+		t.Errorf("pulled lists kept for %v, want old-a's only", kept)
 	}
 	if got := call("old-b"); len(got) != len(catalog) {
 		t.Errorf("old-b after lastModelsTTL unused: %d models, want the %d built-in ones", len(got), len(catalog))
@@ -268,5 +276,136 @@ func TestListModelsDropsOldLists(t *testing.T) {
 	clock = clock.Add(lastModelsTTL + time.Minute)
 	if got := call("old-a"); len(got) != len(catalog) {
 		t.Errorf("list after lastModelsTTL unused: %d models, want the %d built-in ones", len(got), len(catalog))
+	}
+}
+
+func useModelsClock(t *testing.T, clock *time.Time) {
+	t.Helper()
+	reset := func() {
+		lastMu.Lock()
+		lastModels = map[string]*keptList{}
+		lastMu.Unlock()
+	}
+	reset()
+	modelsNow = func() time.Time { return *clock }
+	t.Cleanup(func() {
+		modelsNow = time.Now
+		reset()
+	})
+}
+
+func TestListModelsReadsTheRecordedReply(t *testing.T) {
+	clock := time.Now()
+	useModelsClock(t, &clock)
+	srv := agtest.New(t)
+	srv.ModelsReply = agtest.RecordedModels
+	ids, list := modelIDs(t, srv, "recorded", 0, "")
+	want := []string{"claude-opus-4-6-thinking", "claude-opus-5-5-high", "gemini-3.1-flash-image", "gemini-3.1-flash-lite",
+		"gemini-3.8-flash-high", "gemini-3.8-flash-low", "gemini-4-argon-high", "gpt-oss-120b-medium"}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("models %v, want %v (no internal or deprecated models, no models/ prefix)", ids, want)
+	}
+	byID := map[string]protocol.Model{}
+	for _, m := range list.Models {
+		byID[m.ID] = m
+	}
+	if got := byID["gemini-3.1-flash-image"].OutputModalities; !slices.Contains(got, "image") {
+		t.Errorf("image model output modalities %v, want image", got)
+	}
+	if got := byID["claude-opus-5-5-high"]; got.MaxCompletionTokens != 128000 || got.ContextLength != 1000000 {
+		t.Errorf("claude-opus-5-5-high limits %d/%d, want 1000000/128000", got.ContextLength, got.MaxCompletionTokens)
+	}
+
+	meta := func(model string) modelMeta {
+		return metaFor("recorded", agtest.Project, srv.URL, model)
+	}
+	if got := meta("claude-opus-4-6-thinking"); got.MaxOutputTokens != 64000 || !got.Thinking || got.WebSearch || got.Image {
+		t.Errorf("claude-opus-4-6-thinking meta %+v", got)
+	}
+	if got := meta("gemini-3.8-flash-low"); got.ThinkingBudget != 1000 || got.MinThinkingBudget != 32 || !got.Thinking {
+		t.Errorf("gemini-3.8-flash-low meta %+v, want budget 1000, minimum 32", got)
+	}
+	if got := meta("GEMINI-3.1-FLASH-LITE"); !got.WebSearch {
+		t.Errorf("gemini-3.1-flash-lite meta %+v, want web search from webSearchModelIds", got)
+	}
+	if got := meta("gemini-3.1-flash-image"); !got.Image {
+		t.Errorf("gemini-3.1-flash-image meta %+v, want image from imageGenerationModelIds", got)
+	}
+	if got := metaFor("someone-else", agtest.Project, srv.URL, "claude-opus-5-5-high"); got.MaxOutputTokens != 128000 {
+		t.Errorf("an account with no pulled list gets %+v, want the built-in list's 128000", got)
+	}
+}
+
+func TestListModelsBacksOffAfterAFailure(t *testing.T) {
+	clock := time.Now()
+	useModelsClock(t, &clock)
+	jitter = func() float64 { return 1 }
+	t.Cleanup(func() { jitter = rand.Float64 })
+
+	srv := agtest.New(t)
+	asks := 0
+	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != modelsPath {
+			return false
+		}
+		asks++
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return true
+	}
+	access, refresh := srv.Grant()
+	call := func() *protocol.ModelList {
+		l, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{ID: "backoff", Settings: srv.Settings(), Credential: signedIn(access, refresh)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	for i, wait := range []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 30 * time.Minute, 30 * time.Minute} {
+		if l := call(); l.From != protocol.ModelListFromExtension || asks != i+1 {
+			t.Fatalf("failure %d: list from %q after %d asks, want the built-in list after %d", i+1, l.From, asks, i+1)
+		}
+		clock = clock.Add(wait - time.Second)
+		call()
+		if asks != i+1 {
+			t.Fatalf("asked again %s after failure %d, want to wait %s", wait-time.Second, i+1, wait)
+		}
+		clock = clock.Add(time.Second)
+	}
+	srv.Answer = nil
+	if l := call(); l.From != protocol.ModelListFromAccount {
+		t.Errorf("after the upstream recovered the list is from %q, want the account", l.From)
+	}
+	clock = clock.Add(time.Second)
+	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == modelsPath {
+			asks++
+		}
+		return false
+	}
+	before := asks
+	call()
+	if asks != before+1 {
+		t.Errorf("a pull right after a good one was held back; a success must clear the wait")
+	}
+}
+
+func TestListModelsKeepsABoundedNumberOfLists(t *testing.T) {
+	clock := time.Now()
+	useModelsClock(t, &clock)
+	srv := agtest.New(t)
+	access, refresh := srv.Grant()
+	for i := range maxKeptLists + 10 {
+		clock = clock.Add(time.Second)
+		if _, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{ID: fmt.Sprintf("acct-%d", i), Settings: srv.Settings(), Credential: signedIn(access, refresh)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lastMu.Lock()
+	n := len(lastModels)
+	_, first := lastModels[listKey("acct-0", agtest.Project, srv.URL)]
+	_, last := lastModels[listKey(fmt.Sprintf("acct-%d", maxKeptLists+9), agtest.Project, srv.URL)]
+	lastMu.Unlock()
+	if n != maxKeptLists || first || !last {
+		t.Errorf("%d lists kept (first %v, last %v), want %d with the oldest gone", n, first, last, maxKeptLists)
 	}
 }
