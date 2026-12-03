@@ -686,8 +686,6 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		}
 		if imgs := decodeChatImages(ch.Delta.Images, "choices[0].delta.images", &d.mediaBytes, &d.losses); len(imgs) > 0 {
 			d.flushThink(&out)
-			d.closeItem(&d.reasoning, &out)
-			d.closeItem(&d.text, &out)
 			for _, img := range imgs {
 				out = append(out, llm.Event{Type: llm.EventMedia, Media: img})
 			}
