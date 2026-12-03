@@ -100,8 +100,8 @@ export function rowAction(
   if (!view.catalog) return { kind: "checking" };
   const [item] = items([agent.package], view.catalog, view.offers);
   if (!item) return view.offers ? { kind: "none" } : { kind: "checking" };
-  if (client.state === "configured")
-    return client.connected_by_pluxy ? { kind: "none" } : { kind: "disconnect", page };
+  if (client.connected_by_pluxy) return { kind: "none" };
+  if (client.state === "configured") return { kind: "disconnect", page };
   if (client.state === "refused") return { kind: "none" };
   if (item.state === "enabled") return { kind: "connect", page };
   if (item.state === "installed")
@@ -194,6 +194,11 @@ export function toolNotes(view: AddonView): ToolNotes {
 
 export function setupOffersNeeded(conn: Pick<Connection, "mode" | "target" | "signed_in">): boolean {
   return Boolean(conn.target) && conn.signed_in && conn.mode !== "remote";
+}
+
+export function listsTools(hash: string): boolean {
+  const path = (hash.replace(/^#\/?/, "").split("?")[0] ?? "").replace(/\/$/, "");
+  return path === "tools" || path.split("/")[0] === "setup";
 }
 
 export function movedTo(hash: string, remote = false): string | undefined {

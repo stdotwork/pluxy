@@ -227,6 +227,10 @@ describe("Connect and its key", () => {
     expect(page.scans()).toBe(0);
     await page.click("Connect Claude Code");
     expect(page.scans()).toBe(1);
+    const on = await opened(TOOLS[0] as Tool, "configured", {}, true);
+    await on.page.click("Disconnect");
+    expect(on.ch.writes.map((w) => w.op)).toEqual(["clear"]);
+    expect(on.page.scans()).toBe(1);
   });
 
   test("a key bound to this add-on and this pluxy is used again, with no new key", async () => {
@@ -1979,7 +1983,7 @@ describe("intent from address query", () => {
     expect(page.canPress("Connect Claude Code")).toBe(true);
   });
 
-  test("do=connect waits for a saved WSL choice and connects there once", async () => {
+  test("do=connect writes nothing when the page is set to WSL, since the Tools row described this computer", async () => {
     withHash("#/tools/claude-code?do=connect");
     const ch = channel({ wsl: { distros: ["Ubuntu"] } });
     const saved = { wsl: { distro: "Ubuntu", user: "me" } };
@@ -1990,7 +1994,21 @@ describe("intent from address query", () => {
     ch.reads.at(-1)?.answer(claudeCode("not-configured"));
     await settle();
     expect(ch.reads[0]?.environment).toEqual(saved);
-    expect(applies(ch)).toHaveLength(1);
+    expect(applies(ch)).toHaveLength(0);
+  });
+
+  test("do=disconnect writes nothing when the page is set to WSL", async () => {
+    withHash("#/tools/claude-code?do=disconnect");
+    const ch = channel({ wsl: { distros: ["Ubuntu"] } });
+    const saved = { wsl: { distro: "Ubuntu", user: "me" } };
+    await mount(() => <ClaudeCodePage />, ch.invoke, SERVED, [], {
+      prefs: { "environment.pluxy/claude-code": JSON.stringify(saved) },
+    });
+    await settle();
+    ch.reads.at(-1)?.answer(claudeCode("configured", {}, true));
+    await settle();
+    expect(ch.reads[0]?.environment).toEqual(saved);
+    expect(ch.writes).toEqual([]);
   });
 
   test("do=disconnect calls clear once when applied and shows the Disconnected note", async () => {

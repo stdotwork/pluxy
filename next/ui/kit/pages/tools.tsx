@@ -60,7 +60,7 @@ const t = strings("tools", {
   otherTools: "Not found ({count})",
   looking: "Looking for coding tools…",
   older:
-    "This pluxy cannot look for coding tools. For the address and a key to put in your tool's settings, open",
+    "This pluxy cannot look for coding tools. For the address and a key to put in your tool's settings, open {link}.",
   summary: "{installed} installed · {connected} connected · checked {when}",
   summaryUnread: "{installed} installed · {connected} connected",
   elsewhere: "Detected on the computer pluxy runs on.",
@@ -804,7 +804,7 @@ export function ToolListView(
       return (
         <div class="tools-card-body">
           <Notice tone="muted">
-            {t("older")} <a href="#/tools/other">{t("anotherTool")}</a>
+            {rich(t("older"), { link: <a href="#/tools/other">{t("anotherTool")}</a> })}
           </Notice>
           {!state.older && (
             <div class="actions">
