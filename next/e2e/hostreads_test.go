@@ -74,7 +74,7 @@ func TestAPackageRefreshesQuotaListsModelsAndSendsANativeRequest(t *testing.T) {
 	cfg["extension"] = provider
 	base, _, logs := runCoreArgs(t, cfg, noWatch...)
 	env := []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
-	if res := runCLIIn(t, binDir, env, "ext", "install", "--unverified", "./testreader"); res.code != 0 || !strings.Contains(res.stdout, "pluxy-test/reader ") {
+	if res := runCLIInAgreeing(t, binDir, env, "ext", "install", "./testreader"); res.code != 0 || !strings.Contains(res.stdout, "pluxy-test/reader ") {
 		t.Fatalf("installing the reader: %s", res)
 	}
 	got := readerReports(t, logs, "quota.refresh", "quota.refresh nope", "accounts.models")

@@ -5,8 +5,6 @@ import (
 	"cmp"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -85,11 +83,6 @@ func missingPermissions(asked, listed []string) []string {
 		}
 	}
 	return out
-}
-
-func manifestDigest(manifest []byte) string {
-	sum := sha256.Sum256(manifest)
-	return hex.EncodeToString(sum[:])
 }
 
 func (g *Gate) describe(manifest []byte) {

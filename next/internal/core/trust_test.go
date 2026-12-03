@@ -349,7 +349,7 @@ func TestFolderInstallNeedsConsentThroughTheAPI(t *testing.T) {
 	}
 }
 
-func TestFolderInstallWithAnotherManifestThanTheGateShowedIsRefused(t *testing.T) {
+func TestFolderInstallWithOtherFilesThanTheGateShowedIsRefused(t *testing.T) {
 	h := startTrustCore(t, Options{})
 	folder := themeFolder(t)
 	source := map[string]any{"kind": "folder", "path": folder}
@@ -360,19 +360,18 @@ func TestFolderInstallWithAnotherManifestThanTheGateShowedIsRefused(t *testing.T
 	}
 	var gate management.GateReply
 	decodeReply(t, rec, &gate)
-	if gate.Gate.SHA256 != sha256Of([]byte(sourceTheme)) {
-		t.Fatalf("gate sha256 = %q, want the manifest's %s", gate.Gate.SHA256, sha256Of([]byte(sourceTheme)))
+	if len(gate.Gate.SHA256) != 64 || gate.Gate.SHA256 == sha256Of([]byte(sourceTheme)) {
+		t.Fatalf("gate sha256 = %q, want the digest of the folder's contents, not of its manifest %s", gate.Gate.SHA256, sha256Of([]byte(sourceTheme)))
 	}
 
-	asking := strings.Replace(sourceTheme, `"contributes"`, `"permissions": ["notify"], "contributes"`, 1)
-	if asking == sourceTheme {
-		t.Fatal("the manifest was not changed")
-	}
-	writeTestFile(t, filepath.Join(folder, "pluxy-extension.json"), asking)
+	writeTestFile(t, filepath.Join(folder, "themes", "dusk.json"), `{"name": "Dusk", "changed": true}`)
 
 	rec = h.call(t, http.MethodPost, "/packages", map[string]any{"source": source, "allow_unverified": true, "expect_sha256": gate.Gate.SHA256})
 	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
-		t.Fatalf("a changed manifest with the gate's digest: %d %s, want 409 conflict", rec.Code, rec.Body)
+		t.Fatalf("a changed file with the gate's digest: %d %s, want 409 conflict", rec.Code, rec.Body)
+	}
+	if body := rec.Body.String(); strings.Contains(body, gate.Gate.SHA256) || !strings.Contains(body, "Nothing was installed") {
+		t.Errorf("conflict body = %s, want plain words and no digest", body)
 	}
 	if got := h.packages(t); len(got) != 0 {
 		t.Fatalf("a refused install left %+v", got)
@@ -381,10 +380,15 @@ func TestFolderInstallWithAnotherManifestThanTheGateShowedIsRefused(t *testing.T
 		t.Errorf("a refused install staged %v", left)
 	}
 
-	writeTestFile(t, filepath.Join(folder, "pluxy-extension.json"), sourceTheme)
+	writeTestFile(t, filepath.Join(folder, "themes", "dusk.json"), `{"name": "Dusk"}`)
 	rec = h.call(t, http.MethodPost, "/packages", map[string]any{"source": source, "allow_unverified": true, "expect_sha256": gate.Gate.SHA256})
 	if rec.Code != http.StatusOK {
-		t.Fatalf("the manifest the gate showed: %d %s", rec.Code, rec.Body)
+		t.Fatalf("the files the gate showed: %d %s", rec.Code, rec.Body)
+	}
+	var reply management.PackageReply
+	decodeReply(t, rec, &reply)
+	if reply.Package.SHA256 != gate.Gate.SHA256 {
+		t.Errorf("installed sha256 = %q, gate showed %q", reply.Package.SHA256, gate.Gate.SHA256)
 	}
 }
 
@@ -458,6 +462,9 @@ func TestUploadWithAnotherFilesDigestIsRefusedBeforeAnythingIsUnpacked(t *testin
 	rec = h.call(t, http.MethodPost, "/packages/upload?allow_unverified=true&expect_sha256="+gate.Gate.SHA256, b)
 	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
 		t.Fatalf("B with A's digest: %d %s, want 409 conflict", rec.Code, rec.Body)
+	}
+	if body := rec.Body.String(); strings.Contains(body, gate.Gate.SHA256) || !strings.Contains(body, "uploaded package file") || !strings.Contains(body, "Nothing was installed") {
+		t.Errorf("conflict body = %s, want plain words about the uploaded file and no digest", body)
 	}
 	if got := h.packages(t); len(got) != 0 {
 		t.Fatalf("a refused upload left %+v", got)

@@ -59,7 +59,7 @@ func TestExtDevReloadsOnlyTheFolderItWatches(t *testing.T) {
 	}
 	env := append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 
-	if r := runCLIIn(t, work, env, "ext", "install", "--unverified", testPackageID(t, "test/other", "1.0.0")); r.code != 0 {
+	if r := runCLIInAgreeing(t, work, env, "ext", "install", testPackageID(t, "test/other", "1.0.0")); r.code != 0 {
 		t.Fatalf("installing the other package: %s", r)
 	}
 	if r := runCLIIn(t, work, env, "ext", "new", "my-provider", "--kind", "provider", "--sdk", next); r.code != 0 || !strings.Contains(r.stdout, "pluxy ext dev .") {

@@ -306,8 +306,8 @@ pluxy ext install ./key-stop
 pluxy status
 ```
 
-A package from a folder is unverified, so `pluxy ext install` asks `Install it? [y/N]` first; answer
-`y`. From then on, a request whose text holds a PEM private key is refused with status 400 and the
+A package from a folder is unverified, so `pluxy ext install` shows what core read from the folder, with its digest, and asks `Install it? [y/N]` first; answer
+`y`, and core installs what was shown. Without a terminal, run it once to read the digest, then again with `--sha256 <digest>` ([cli.md](cli.md#installing-an-unverified-package-without-a-terminal)). From then on, a request whose text holds a PEM private key is refused with status 400 and the
 message `Private key stop refused this request: the request holds a private key; remove it and send
 again`, in every client format, before it reaches any account, and the reply names the package in
 its `X-Pluxy-Refused-By` header. Every upstream request carries `X-Acme-Client: pluxy`.
@@ -399,8 +399,8 @@ pluxy ext install .
 pluxy status
 ```
 
-A package from a folder is unverified, so `pluxy ext install` asks `Install it? [y/N]` first; answer
-`y`. From then on, a request whose last message holds `db.prod.acme.internal` is refused with status 403
+A package from a folder is unverified, so `pluxy ext install` shows what core read from the folder, with its digest, and asks `Install it? [y/N]` first; answer
+`y`, and core installs what was shown. Without a terminal, run it once to read the digest, then again with `--sha256 <digest>` ([cli.md](cli.md#installing-an-unverified-package-without-a-terminal)). From then on, a request whose last message holds `db.prod.acme.internal` is refused with status 403
 and the message `Production stop refused this request: this request names the production database;
 use staging`, in every client format, before it reaches any account; the reply names the package in
 its `X-Pluxy-Refused-By` header. Core keeps the program running while the package is
@@ -902,7 +902,7 @@ including every account's sign-in and pluxy's local key, which lets it manage pl
 keeps only a hash of the management key, but a program running as you can also write a new key into
 the config). So core installs one only when the
 install says a person agreed: `pluxy ext install` shows what the package is and asks, or takes
-`--unverified`; the management API needs `allow_unverified`. Sign your own registries with your
+`--unverified` on a terminal or `--sha256 <digest>` with the digest it showed; the management API needs `allow_unverified` and the gate's `expect_sha256`. Sign your own registries with your
 own key and trust it with `pluxy ext keys add` to have your packages show as verified.
 
 A registry can revoke a release by listing it under `revoked` in its index and signing it again
@@ -926,7 +926,7 @@ pluxy ext update             # check now and install every update offered
 pluxy ext update acme/themes # only this package
 ```
 
-`pluxy ext list` shows `(update: <version>)` beside a package with an update offered. An update goes through the same steps and the same consent as an install: when the new release is unverified, `pluxy ext update` asks, and exits 6 without a terminal unless `--unverified` is given. Core never starts a package whose files changed after install, and an update does not change that.
+`pluxy ext list` shows `(update: <version>)` beside a package with an update offered. An update goes through the same steps and the same consent as an install: when the new release is unverified, `pluxy ext update` asks, and exits 6 without a terminal unless the digest it shows is given with `--sha256`. Core never starts a package whose files changed after install, and an update does not change that.
 
 When an install replaces a version, core keeps the old version's files as the package's previous version, one per package. `pluxy ext rollback acme/themes` switches back to it, and the package then has no previous version. When an enabled package's program is quarantined after repeated crashes within 10 minutes of its install and it has a previous version that no revocation core knows of covers, core rolls back on its own; `pluxy ext list` then shows `rolled back from <version>` with the reason. Core does not roll back to a previous version whose files are missing or changed since it was installed, or that a revocation core knows of covers. `pluxy ext rollback` first reads the previous version's index for revocations; the automatic rollback reads none and goes by those core already knows of. The version a package was rolled back from is not offered as an update again; the next newer release is.
 

@@ -105,7 +105,7 @@ func startCommandRig(t *testing.T, idleStopMS int, folders ...string) *commandRi
 	r := &commandRig{t: t, dir: dir, base: base, logs: logs, client: &mgmt.Client{URL: base, Key: managementKey},
 		env: []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}}
 	for _, f := range folders {
-		res := runCLIIn(t, binDir, append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, r.env...), "ext", "install", "--unverified", "./"+f)
+		res := runCLIInAgreeing(t, binDir, append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, r.env...), "ext", "install", "./"+f)
 		if res.code != 0 || !strings.Contains(res.stdout, f+" ") && !strings.Contains(res.stdout, "installed") {
 			t.Fatalf("installing %s: %s", f, res)
 		}

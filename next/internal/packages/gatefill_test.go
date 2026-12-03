@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -53,45 +54,98 @@ func TestFolderGateSaysWhatTheManifestAsksFor(t *testing.T) {
 		!slices.Equal(g.Kinds, []string{KindProvider}) || !slices.Equal(g.Permissions, []string{"config.read", "config.write", "notify", "usage.read"}) {
 		t.Errorf("gate = %+v", g)
 	}
-	if g.Source.Kind != SourceFolder || g.Source.Path != dir || g.Tier != TierUnverified || g.Notice != UnverifiedNotice || g.SHA256 != digest([]byte(askingManifest())) {
-		t.Errorf("gate = %+v, want the folder source, unverified, and the manifest's digest", g)
+	if g.Source.Kind != SourceFolder || g.Source.Path != dir || g.Tier != TierUnverified || g.Notice != UnverifiedNotice || g.SHA256 != folderDigest(t, dir) {
+		t.Errorf("gate = %+v, want the folder source, unverified, and the digest of the folder's contents", g)
+	}
+	if g.SHA256 == digest([]byte(askingManifest())) {
+		t.Errorf("gate sha256 = %q is the manifest's digest, want the folder's", g.SHA256)
 	}
 	nothingInstalled(t, root)
 }
 
-func TestFolderInstallRefusesAManifestThatIsNotTheOneAgreedTo(t *testing.T) {
-	dir := askingFolder(t)
-	in, root := installer(t, "")
-	_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
-	agreed := gateOf(t, err).SHA256
-	if agreed != digest([]byte(askingManifest())) {
-		t.Fatalf("gate sha256 = %q", agreed)
-	}
-	changed := strings.Replace(askingManifest(), `"notify"`, `"notify","accounts.read"`, 1)
-	if changed == askingManifest() {
-		t.Fatal("the manifest was not changed")
-	}
-	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), []byte(changed), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err = in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}, AllowUnverified: true, ExpectSHA256: agreed})
-	if !errors.Is(err, ErrConflict) {
-		t.Fatalf("a changed manifest: %v, want ErrConflict", err)
-	}
-	nothingInstalled(t, root)
-
-	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), []byte(askingManifest()), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}, AllowUnverified: true, ExpectSHA256: agreed})
+func folderDigest(t *testing.T, dir string) string {
+	t.Helper()
+	sum, err := copyPackage(dir, filepath.Join(t.TempDir(), "copy"))
 	if err != nil {
-		t.Fatalf("the manifest the gate showed: %v", err)
+		t.Fatal(err)
 	}
-	s.Discard()
+	return sum
 }
 
-func TestFolderGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {
-	huge := `{"manifest_version": 0, "id": "test/ext", "version": "1.0.0", "protocol": [0], "programs": {"` + Platform + `": "bin/ext"}}` + strings.Repeat(" ", maxGateManifest)
+func TestHashPackageGivesTheDigestOfCopyPackage(t *testing.T) {
+	dir := askingFolder(t)
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "copy")
+	copied, err := copyPackage(dir, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashed, err := hashPackage(dir)
+	if err != nil || hashed != copied {
+		t.Fatalf("hashPackage = %q, %v; copyPackage = %q", hashed, err, copied)
+	}
+	if _, err := os.Lstat(filepath.Join(dst, ".git")); !os.IsNotExist(err) {
+		t.Errorf(".git was copied: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bin", "ext"), []byte("#!/bin/sh\necho changed\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := hashPackage(dir); err != nil || changed == hashed {
+		t.Errorf("after changing a program: %q, %v, want another digest than %q", changed, err, hashed)
+	}
+}
+
+func TestFolderInstallRefusesAFolderThatIsNotTheOneAgreedTo(t *testing.T) {
+	for name, change := range map[string]struct{ file, body string }{
+		"the program":  {"bin/ext", "#!/bin/sh\necho changed\n"},
+		"a page":       {"ui/index.html", "<p>changed</p>"},
+		"the manifest": {"pluxy-extension.json", strings.Replace(askingManifest(), `"notify"`, `"notify","accounts.read"`, 1)},
+		"a new file":   {"extra.txt", "new"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := askingFolder(t)
+			in, root := installer(t, "")
+			_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+			agreed := gateOf(t, err).SHA256
+			original, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(change.file)))
+			if string(original) == change.body {
+				t.Fatal("the file was not changed")
+			}
+			if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(change.file)), []byte(change.body), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			_, err = in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}, AllowUnverified: true, ExpectSHA256: agreed})
+			if !errors.Is(err, ErrConflict) {
+				t.Fatalf("a changed folder: %v, want ErrConflict", err)
+			}
+			if msg := err.Error(); strings.Contains(msg, agreed) || !strings.Contains(msg, "Nothing was installed") || !strings.Contains(msg, dir) {
+				t.Errorf("message = %q, want plain words naming the folder and no digest", msg)
+			}
+			nothingInstalled(t, root)
+
+			if original == nil {
+				os.Remove(filepath.Join(dir, filepath.FromSlash(change.file)))
+			} else if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(change.file)), original, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			s, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}, AllowUnverified: true, ExpectSHA256: agreed})
+			if err != nil {
+				t.Fatalf("the folder the gate showed: %v", err)
+			}
+			defer s.Discard()
+			if s.SHA256 != agreed {
+				t.Errorf("staged sha256 = %q, the gate showed %q", s.SHA256, agreed)
+			}
+		})
+	}
+}
+
+func TestFolderGateIsRefusedForAFolderThatCannotBeInstalled(t *testing.T) {
 	linked := t.TempDir()
 	if err := os.WriteFile(filepath.Join(linked, "real.json"), []byte(askingManifest()), 0o644); err != nil {
 		t.Fatal(err)
@@ -99,12 +153,49 @@ func TestFolderGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {
 	if err := os.Symlink(filepath.Join(linked, "real.json"), filepath.Join(linked, "pluxy-extension.json")); err != nil {
 		t.Skipf("no symbolic links: %v", err)
 	}
+	leaving := askingFolder(t)
+	if err := os.Symlink(filepath.Join(t.TempDir(), "nowhere"), filepath.Join(leaving, "out")); err != nil {
+		t.Skipf("no symbolic links: %v", err)
+	}
 	cases := map[string]string{
-		"no manifest":      writeFolder(t, map[string]string{"bin/ext": "x"}),
+		"no manifest":               writeFolder(t, map[string]string{"bin/ext": "x"}),
+		"a manifest that is a link": linked,
+		"a link that leaves it":     leaving,
+		"not a folder":              filepath.Join(t.TempDir(), "missing"),
+	}
+	for name, dir := range cases {
+		in, root := installer(t, "")
+		_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+		var gate *UnverifiedError
+		if errors.As(err, &gate) || !errors.Is(err, ErrRefused) {
+			t.Errorf("%s: %v, want the refusal and no gate", name, err)
+		}
+		nothingInstalled(t, root)
+	}
+}
+
+func TestFolderGateRefusesAFolderWithTooManyEntries(t *testing.T) {
+	dir := askingFolder(t)
+	for i := 0; i <= maxEntries; i++ {
+		if err := os.WriteFile(filepath.Join(dir, "f"+strconv.Itoa(i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in, root := installer(t, "")
+	_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+	var gate *UnverifiedError
+	if errors.As(err, &gate) || !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "more than") {
+		t.Fatalf("a folder with %d entries: %v, want the refusal and no gate", maxEntries+3, err)
+	}
+	nothingInstalled(t, root)
+}
+
+func TestFolderGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {
+	huge := `{"manifest_version": 0, "id": "test/ext", "version": "1.0.0", "protocol": [0], "programs": {"` + Platform + `": "bin/ext"}}` + strings.Repeat(" ", maxGateManifest)
+	cases := map[string]string{
 		"not JSON":         writeFolder(t, map[string]string{"pluxy-extension.json": "{nope"}),
 		"invalid manifest": writeFolder(t, map[string]string{"pluxy-extension.json": `{"manifest_version": 2, "id": "test/ext", "version": "1.0.0"}`}),
 		"over 1 MiB":       writeFolder(t, map[string]string{"pluxy-extension.json": huge}),
-		"a link":           linked,
 	}
 	for name, dir := range cases {
 		in, root := installer(t, "")

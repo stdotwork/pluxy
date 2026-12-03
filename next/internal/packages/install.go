@@ -104,8 +104,12 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 			}
 			u.Gate.describe(raw)
 		case src.Kind == SourceFolder:
+			sum, err := hashPackage(src.Path)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", (&Staged{Installed: Installed{ID: src.ID, Version: req.Version, Source: src}}).what(), err)
+			}
+			u.Gate.SHA256 = sum
 			if raw := readFolderManifest(src.Path); raw != nil {
-				u.Gate.SHA256 = manifestDigest(raw)
 				u.Gate.describe(raw)
 			}
 		}
@@ -123,11 +127,21 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 	s := &Staged{in: in, dir: dir, allow: req.AllowUnverified, expect: req.ExpectSHA256, Installed: Installed{ID: src.ID, Version: req.Version, Source: src, Tier: TierUnverified, Trial: req.Trial}}
 	if err := s.fetch(ctx, req); err != nil {
 		s.Discard()
+		var changed *changedError
+		if errors.As(err, &changed) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%s: %w", s.what(), err)
 	}
 	s.Source.ID = s.ID
 	return s, nil
 }
+
+type changedError struct{ msg string }
+
+func (e *changedError) Error() string { return e.msg }
+
+func (e *changedError) Is(target error) bool { return target == ErrConflict }
 
 func (s *Staged) what() string {
 	id := s.ID
@@ -166,7 +180,7 @@ func (s *Staged) fetch(ctx context.Context, req Request) error {
 	case SourceFile:
 		s.SHA256 = req.Upload.sha256
 		if s.expect != "" && s.SHA256 != s.expect {
-			return fmt.Errorf("%w: the uploaded file has the digest %s, not the %s that was agreed to; look at it again before installing", ErrConflict, s.SHA256, s.expect)
+			return &changedError{"the uploaded package file is not the one you were shown: it changed after that. Nothing was installed; look at it again before installing"}
 		}
 		return s.fromArchive(req.Upload.path, pkg, nil)
 	case SourceFolder:
@@ -207,7 +221,7 @@ func (s *Staged) fromIndex(ctx context.Context, version, pkg string) error {
 	}
 	entry := ix.Packages[s.ID]
 	if s.expect != "" && art.SHA256 != s.expect {
-		return fmt.Errorf("%w: %s now offers %s %s with the digest %s, not the %s that was agreed to; look at it again before installing", ErrConflict, reg.Name, s.ID, rel.Version, art.SHA256, s.expect)
+		return &changedError{fmt.Sprintf("registry %s now offers %s %s with other files than the ones you were shown. Nothing was installed; look at it again before installing", reg.Name, s.ID, rel.Version)}
 	}
 	s.Tier, s.Signer = ix.TierOf(s.ID)
 	if s.Tier == TierUnverified && !s.allow {
@@ -325,11 +339,8 @@ func (s *Staged) fromFolder(src, pkg, expect string) error {
 	if err != nil {
 		return err
 	}
-	if expect != "" {
-		raw := readFolderManifest(pkg)
-		if raw == nil || manifestDigest(raw) != expect {
-			return fmt.Errorf("%w: the folder's %s is not the one that was agreed to (digest %s); look at it again before installing", ErrConflict, host.ManifestFile, expect)
-		}
+	if expect != "" && sum != expect {
+		return &changedError{fmt.Sprintf("the files in folder %s are not the ones you were shown: they changed after that. Nothing was installed; look at it again before installing", src)}
 	}
 	s.SHA256 = sum
 	return s.check(pkg, nil)

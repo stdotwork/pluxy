@@ -81,7 +81,7 @@ func TestThemePackageInstallsAndGoesWithCoreRunning(t *testing.T) {
 		t.Fatalf("registry entry: %+v", p)
 	}
 
-	if r := runCLI(t, env, "ext", "install", "--unverified", "acme/themes"); r.code != 0 || !strings.Contains(r.stdout, "acme/themes 1.0.0 installed from registry test: active, Unverified") {
+	if r := runCLIAgreeing(t, env, "ext", "install", "acme/themes"); r.code != 0 || !strings.Contains(r.stdout, "acme/themes 1.0.0 installed from registry test: active, Unverified") {
 		t.Fatalf("ext install: %s", r)
 	}
 	var pkgs mgmt.PackagesReply
@@ -179,7 +179,7 @@ func TestSelectedPackageThemeIsClearedWhenItsPackageFailsAtStart(t *testing.T) {
 	t.Run("first start", func(t *testing.T) {
 		base, _ := runCoreFile(t, path)
 		env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
-		if r := runCLI(t, env, "ext", "install", "--unverified", "acme/themes"); r.code != 0 {
+		if r := runCLIAgreeing(t, env, "ext", "install", "acme/themes"); r.code != 0 {
 			t.Fatalf("ext install: %s", r)
 		}
 		if r := runCLI(t, env, "theme", "set", "acme/themes/dusk"); r.code != 0 {

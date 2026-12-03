@@ -1192,6 +1192,19 @@ func TestSetupStopsSuggestingProvidersThePersonPassedOver(t *testing.T) {
 		}
 	})
 
+	t.Run("a request whose every pick carries a consent declines nothing", func(t *testing.T) {
+		h := startDeclinedHarness(t)
+		h.apply(map[string]any{
+			"picks":    []string{"pluxy/gemini"},
+			"consents": []map[string]string{{"id": "pluxy/gemini", "expect_sha256": strings.Repeat("a", 64)}},
+		})
+		for id, state := range pickStates(h.setup()) {
+			if state == "declined" {
+				t.Errorf("%s is declined after a consent for another pick", id)
+			}
+		}
+	})
+
 	t.Run("the update check alone declines nothing", func(t *testing.T) {
 		h := startDeclinedHarness(t)
 		h.apply(map[string]any{"picks": []string{}, "update_check": true})

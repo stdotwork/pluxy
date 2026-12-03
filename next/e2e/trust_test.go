@@ -205,7 +205,7 @@ func TestSignedRegistryShowsVerifiedAndRevokesAnInstalledPackage(t *testing.T) {
 	if regs := registriesOf(t, base); len(regs) != 1 || !strings.Contains(regs[0].Error, "does not match its signature") || len(regs[0].Packages) != 0 {
 		t.Fatalf("registries with a tampered index: %+v", regs)
 	}
-	if r := runCLI(t, env, "ext", "install", "--unverified", "acme/themes"); r.code == 0 || !strings.Contains(r.stderr, "signature") {
+	if r := runCLIAgreeing(t, env, "ext", "install", "acme/themes"); r.code == 0 || !strings.Contains(r.stderr, "signature") {
 		t.Fatalf("ext install from a tampered index: %s", r)
 	}
 }
