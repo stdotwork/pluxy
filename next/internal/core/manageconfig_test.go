@@ -2,15 +2,24 @@ package core
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"log"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -538,6 +547,132 @@ func TestManageSettingsExtendedJSONAndYAML(t *testing.T) {
 		}
 		if after, _ := os.ReadFile(path); string(after) != string(before) {
 			t.Errorf("yaml 409 changed file:\n%s", after)
+		}
+	})
+}
+
+func writeSelfSignedPair(t *testing.T, certPath, keyPath string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "pluxy-test"},
+		DNSNames:     []string{"localhost"},
+		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kb, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kb}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func getSettings(t *testing.T, h http.Handler) management.Settings {
+	t.Helper()
+	rec := manageCall(t, h, http.MethodGet, "/settings", "")
+	var s management.Settings
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &s) != nil {
+		t.Fatalf("GET /settings = %d %s", rec.Code, rec.Body)
+	}
+	return s
+}
+
+func TestSettingsSaveTLSForARestartAndValidatePair(t *testing.T) {
+	h, path := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+	dir := filepath.Dir(path)
+	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	writeSelfSignedPair(t, certPath, keyPath)
+	otherCert, otherKey := filepath.Join(dir, "other-cert.pem"), filepath.Join(dir, "other-key.pem")
+	writeSelfSignedPair(t, otherCert, otherKey)
+
+	if s := getSettings(t, h); s.TLS.Enable || s.TLS.Cert != "" || s.TLS.Key != "" || s.TLSAfterRestart != nil {
+		t.Fatalf("settings at the start = %+v", s)
+	}
+
+	before, _ := os.ReadFile(path)
+	for name, body := range map[string]string{
+		"missing cert and key": `{"tls": {"enable": true}}`,
+		"missing files":        `{"tls": {"enable": true, "cert": "missing.pem", "key": "missing.key"}}`,
+		"mismatched pair":      `{"tls": {"enable": true, "cert": "cert.pem", "key": "other-key.pem"}}`,
+	} {
+		rec := manageCall(t, h, http.MethodPatch, "/settings", body)
+		if rec.Code != http.StatusBadRequest || errorCodeOf(t, rec) != "invalid_request" {
+			t.Errorf("%s: %d %s, want 400 invalid_request", name, rec.Code, rec.Body)
+		}
+		if name != "missing cert and key" && !strings.Contains(rec.Body.String(), ".pem") {
+			t.Errorf("%s: error does not name the file: %s", name, rec.Body)
+		}
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Errorf("a refused tls change wrote the file:\n%s", after)
+	}
+
+	rec := manageCall(t, h, http.MethodPatch, "/settings", `{"tls": {"enable": true, "cert": "cert.pem", "key": "key.pem"}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH tls enable = %d %s", rec.Code, rec.Body)
+	}
+	s := getSettings(t, h)
+	if s.TLS.Enable || s.TLSAfterRestart == nil || !s.TLSAfterRestart.Enable || s.TLSAfterRestart.Cert != certPath || s.TLSAfterRestart.Key != keyPath {
+		t.Errorf("after saving tls: running %+v, after restart %+v", s.TLS, s.TLSAfterRestart)
+	}
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), `"cert":"cert.pem"`) {
+		t.Errorf("the file does not hold the tls config:\n%s", b)
+	}
+
+	rec = manageCall(t, h, http.MethodPatch, "/settings", `{"management_allow_remote": true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH another setting with tls waiting = %d %s", rec.Code, rec.Body)
+	}
+	if s := getSettings(t, h); !s.ManagementAllowRemote || s.TLS.Enable || s.TLSAfterRestart == nil || !s.TLSAfterRestart.Enable {
+		t.Errorf("settings after another patch = %+v", s)
+	}
+
+	rec = manageCall(t, h, http.MethodPatch, "/settings", `{"tls": {"enable": false}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH tls disable = %d %s", rec.Code, rec.Body)
+	}
+	if s := getSettings(t, h); s.TLS.Enable || s.TLSAfterRestart != nil {
+		t.Errorf("after turning tls back off: running %+v, after restart %+v", s.TLS, s.TLSAfterRestart)
+	}
+
+	t.Run("yaml", func(t *testing.T) {
+		yamlDir := t.TempDir()
+		yamlPath := filepath.Join(yamlDir, "config.yaml")
+		writeSelfSignedPair(t, filepath.Join(yamlDir, "cert.pem"), filepath.Join(yamlDir, "key.pem"))
+		src := "server:\n  host: 127.0.0.1\n  port: 0\naccess:\n  api-keys: [fake-client-key-1]\nmanagement:\n  secret-key: mgmt-key\n"
+		if err := os.WriteFile(yamlPath, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Start(Options{ConfigPath: yamlPath, SafeMode: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.Stop)
+		yh := c.Management()
+
+		rec := manageCall(t, yh, http.MethodPatch, "/settings", `{"tls": {"enable": true, "cert": "cert.pem", "key": "key.pem"}}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("yaml PATCH tls = %d %s", rec.Code, rec.Body)
+		}
+		ys := getSettings(t, yh)
+		if ys.TLS.Enable || ys.TLSAfterRestart == nil || !ys.TLSAfterRestart.Enable || ys.TLSAfterRestart.Cert != filepath.Join(yamlDir, "cert.pem") {
+			t.Errorf("yaml settings = %+v", ys)
 		}
 	})
 }

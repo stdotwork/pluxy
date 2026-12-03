@@ -175,17 +175,99 @@ func TestTLSListener(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp, body = do(tlsClient(renewed.pool), http.MethodPost, "/v0/management/reload", managementKey, "")
-	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "tls cannot change") {
-		t.Errorf("reload turning TLS off: %d %s, want 422 naming tls", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("reload turning TLS off: %d %s, want 200", resp.StatusCode, body)
+	}
+	resp, body = do(tlsClient(renewed.pool), http.MethodGet, "/v0/management/settings", managementKey, "")
+	var set struct {
+		TLS struct {
+			Enable bool   `json:"enable"`
+			Cert   string `json:"cert"`
+			Key    string `json:"key"`
+		} `json:"tls"`
+		TLSAfterRestart *struct {
+			Enable bool   `json:"enable"`
+			Cert   string `json:"cert"`
+			Key    string `json:"key"`
+		} `json:"tls_after_restart"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &set) != nil || !set.TLS.Enable || set.TLSAfterRestart == nil || set.TLSAfterRestart.Enable {
+		t.Errorf("settings after reload turning TLS off: %d %s", resp.StatusCode, body)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/models", nil)
 	req.Header.Set("Authorization", "Bearer "+clientKey)
 	if resp, err := tlsClient(renewed.pool).Do(req); err != nil || resp.StatusCode != http.StatusOK {
-		t.Errorf("after the refused reload: %v %v", resp, err)
+		t.Errorf("after the reload with TLS waiting: %v %v", resp, err)
 	} else {
 		resp.Body.Close()
+	}
+}
+
+func TestSettingsEnableTLSAfterRestart(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	cfg := map[string]any{
+		"listen":         "127.0.0.1:0",
+		"client_keys":    []string{clientKey},
+		"management_key": managementKeyHash,
+	}
+	b, _ := json.Marshal(cfg)
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base, _, stop, err := startCoreEnv(t, nil, filepath.Join(binDir, "pluxy"), append([]string{"-config", path}, noWatch...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	do := func(client *http.Client, url, method, key, body string) (*http.Response, string) {
+		t.Helper()
+		req, err := http.NewRequest(method, url, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, url, err)
+		}
+		defer resp.Body.Close()
+		out, _ := io.ReadAll(resp.Body)
+		return resp, string(out)
+	}
+
+	before, _ := os.ReadFile(path)
+	resp, body := do(http.DefaultClient, base+"/v0/management/settings", http.MethodPatch, managementKey, `{"tls":{"enable":true,"cert":"missing.pem","key":"missing.key"}}`)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "invalid_request") {
+		t.Fatalf("PATCH bad tls = %d %s, want 400 invalid_request", resp.StatusCode, body)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Fatalf("bad PATCH wrote the config file")
+	}
+
+	cert := newTestCert(t, "pluxy-after-restart")
+	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	cert.write(t, certPath, keyPath)
+
+	resp, body = do(http.DefaultClient, base+"/v0/management/settings", http.MethodPatch, managementKey, `{"tls":{"enable":true,"cert":"cert.pem","key":"key.pem"}}`)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"tls_after_restart"`) {
+		t.Fatalf("PATCH good tls = %d %s, want 200 with tls_after_restart", resp.StatusCode, body)
+	}
+	if resp, body := do(http.DefaultClient, base+"/v0/management/status", http.MethodGet, managementKey, ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("plain HTTP after PATCH tls = %d %s", resp.StatusCode, body)
+	}
+	stop()
+
+	httpsBase, _ := runCoreFile(t, path, noWatch...)
+	if !strings.HasPrefix(httpsBase, "https://") {
+		t.Fatalf("restarted core reported %s, want https://", httpsBase)
+	}
+	resp, body = do(tlsClient(cert.pool), httpsBase+"/v0/management/settings", http.MethodGet, managementKey, "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"enable":true`) || strings.Contains(body, `"tls_after_restart"`) {
+		t.Fatalf("settings after restart = %d %s", resp.StatusCode, body)
 	}
 }
 

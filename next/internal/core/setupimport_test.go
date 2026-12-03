@@ -493,7 +493,7 @@ func TestSetupImportDryRunRefusesWhatTheImportRefuses(t *testing.T) {
 	cfgPath := filepath.Join(dir, "config.json")
 	writeTestFile(t, cfgPath, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"fake-mgmt-key"}`)
 	cpa := t.TempDir()
-	writeTestFile(t, filepath.Join(cpa, "config.yaml"), "tls: {enable: true, cert: c.pem, key: k.pem}\n")
+	writeTestFile(t, filepath.Join(cpa, "config.yaml"), "drop_policy: bogus\n")
 	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
 	if err != nil {
 		t.Fatal(err)
@@ -506,7 +506,7 @@ func TestSetupImportDryRunRefusesWhatTheImportRefuses(t *testing.T) {
 	var bodies []string
 	for _, dry := range []bool{true, false} {
 		code, _, body := importCall(t, c, "fake-mgmt-key", management.SetupImportRequest{Config: filepath.Join(cpa, "config.yaml"), DryRun: dry})
-		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "tls cannot change while core runs") {
+		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "drop_policy must be") {
 			t.Errorf("dry %v: %d %s", dry, code, body)
 		}
 		bodies = append(bodies, body)
