@@ -1208,6 +1208,154 @@ func TestApplySettingsListenAndAllowRemote(t *testing.T) {
 	})
 }
 
+func TestApplySettingsTLS(t *testing.T) {
+	patch := SettingsPatch{TLS: &TLSPatch{Enable: flag(true), Cert: str(" /etc/pluxy/cert.pem "), Key: str(" /etc/pluxy/key.pem ")}}
+	t.Run("json", func(t *testing.T) {
+		cfg := loads(t, edited(t, editJSON, false, func(d *Doc) error { return d.ApplySettings(patch) }), false)
+		if !cfg.TLS.Enable || cfg.TLS.Cert != "/etc/pluxy/cert.pem" || cfg.TLS.Key != "/etc/pluxy/key.pem" {
+			t.Errorf("tls = %+v", cfg.TLS)
+		}
+	})
+	for name, src := range map[string]string{
+		"v8":           editYAMLV8,
+		"older layout": editYAMLOld + "tls:\n  enable: false\n",
+	} {
+		t.Run("yaml "+name, func(t *testing.T) {
+			got := edited(t, src, true, func(d *Doc) error { return d.ApplySettings(patch) })
+			cfg := loads(t, got, true)
+			if !cfg.TLS.Enable || cfg.TLS.Cert != "/etc/pluxy/cert.pem" || cfg.TLS.Key != "/etc/pluxy/key.pem" {
+				t.Errorf("tls = %+v in\n%s", cfg.TLS, got)
+			}
+			if strings.Count(got, "tls:") != 1 {
+				t.Errorf("tls written twice:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestApplySettingsExtendedJSON(t *testing.T) {
+	proxies := []string{" 127.0.0.1 ", "10.0.0.0/8", "::1"}
+	keep := int64(30)
+	got := edited(t, editJSON, false, func(d *Doc) error {
+		return d.ApplySettings(SettingsPatch{
+			Models:         &ModelsPatch{CatalogueRefresh: flag(false)},
+			Packages:       &PackagesPatch{UpdateCheck: flag(true), AutoUpdate: flag(true)},
+			Observability:  &ObservabilityPatch{Usage: &UsagePatch{KeepDays: &keep}},
+			TrustedProxies: &proxies,
+			ModelNames: map[string]json.RawMessage{
+				"pluxy/claude": json.RawMessage(`{"model_alias":[{"name":"claude-sonnet-4-5","alias":"sonnet","fork":true,"display_name":"Sonnet"}],"excluded_models":["claude-3-*"]}`),
+			},
+		})
+	})
+	cfg := loads(t, got, false)
+	if cfg.Models.CatalogueRefreshOn() || !cfg.Packages.UpdateCheck || !cfg.Packages.AutoUpdate || cfg.Usage.KeepDaysValue() != 30 {
+		t.Fatalf("loaded = models:%v packages:%+v keep_days:%d in\n%s", cfg.Models.CatalogueRefreshOn(), cfg.Packages, cfg.Usage.KeepDaysValue(), got)
+	}
+	if !slices.Equal(cfg.TrustedProxies, []string{"127.0.0.1", "10.0.0.0/8", "::1"}) {
+		t.Fatalf("trusted_proxies = %q", cfg.TrustedProxies)
+	}
+	ext := cfg.Extensions["pluxy/claude"]
+	if len(ext.ModelAlias) != 1 || ext.ModelAlias[0].Alias != "sonnet" || !ext.ModelAlias[0].Fork || ext.ModelAlias[0].DisplayName != "Sonnet" || !slices.Equal(ext.ExcludedModels, []string{"claude-3-*"}) {
+		t.Fatalf("extensions[pluxy/claude] = %+v", ext)
+	}
+
+	empty := []string{}
+	zero := int64(0)
+	got = edited(t, got, false, func(d *Doc) error {
+		return d.ApplySettings(SettingsPatch{
+			Observability:  &ObservabilityPatch{Usage: &UsagePatch{KeepDays: &zero}},
+			TrustedProxies: &empty,
+			ModelNames: map[string]json.RawMessage{
+				"pluxy/claude": json.RawMessage(`{"excluded_models":[]}`),
+			},
+		})
+	})
+	cfg = loads(t, got, false)
+	if cfg.Usage.KeepDaysValue() != 0 || len(cfg.TrustedProxies) != 0 || strings.Contains(got, "trusted_proxies") {
+		t.Fatalf("after clearing proxies and keep_days=0: keep=%d proxies=%q\n%s", cfg.Usage.KeepDaysValue(), cfg.TrustedProxies, got)
+	}
+	if ext := cfg.Extensions["pluxy/claude"]; len(ext.ModelAlias) != 1 || len(ext.ExcludedModels) != 0 {
+		t.Fatalf("clearing excluded_models only: %+v", ext)
+	}
+
+	got = edited(t, got, false, func(d *Doc) error {
+		return d.ApplySettings(SettingsPatch{
+			ModelNames: map[string]json.RawMessage{
+				"pluxy/claude": json.RawMessage(`null`),
+			},
+		})
+	})
+	cfg = loads(t, got, false)
+	if len(cfg.Extensions) != 0 || strings.Contains(got, `"extensions"`) {
+		t.Fatalf("null model_names should remove both and prune empty extensions:\n%s", got)
+	}
+
+	neg := int64(-1)
+	tooHigh := int64(1000001)
+	badIP := []string{"127.0.0.1", "not-an-ip"}
+	zoned := []string{"fe80::1%eth0"}
+	for name, patch := range map[string]struct {
+		p    SettingsPatch
+		want string
+	}{
+		"negative keep_days":      {SettingsPatch{Observability: &ObservabilityPatch{Usage: &UsagePatch{KeepDays: &neg}}}, "keep_days"},
+		"too large keep_days":     {SettingsPatch{Observability: &ObservabilityPatch{Usage: &UsagePatch{KeepDays: &tooHigh}}}, "keep_days"},
+		"bad trusted proxy":       {SettingsPatch{TrustedProxies: &badIP}, "not-an-ip"},
+		"zoned trusted proxy":     {SettingsPatch{TrustedProxies: &zoned}, "fe80::1%eth0"},
+		"bad extension id":        {SettingsPatch{ModelNames: map[string]json.RawMessage{"claude": json.RawMessage(`{"excluded_models":["a"]}`)}}, "publisher/name"},
+		"missing alias":           {SettingsPatch{ModelNames: map[string]json.RawMessage{"pluxy/claude": json.RawMessage(`{"model_alias":[{"name":"m"}]}`)}}, "needs a name and an alias"},
+		"missing name":            {SettingsPatch{ModelNames: map[string]json.RawMessage{"pluxy/claude": json.RawMessage(`{"model_alias":[{"alias":"a"}]}`)}}, "needs a name and an alias"},
+		"unknown model_names key": {SettingsPatch{ModelNames: map[string]json.RawMessage{"pluxy/claude": json.RawMessage(`{"nope":[]}`)}}, `unknown field "nope"`},
+	} {
+		d := mustParse(t, editJSON, false)
+		err := d.ApplySettings(patch.p)
+		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), patch.want) {
+			t.Errorf("%s: err = %v, want ErrInvalid holding %q", name, err, patch.want)
+		}
+	}
+}
+
+func TestApplySettingsExtendedYAML(t *testing.T) {
+	proxies := []string{"127.0.0.1", "10.0.0.0/8"}
+	for name, src := range map[string]string{
+		"v8":           editYAMLV8,
+		"older layout": editYAMLOld + "trusted-proxies:\n  - 192.168.1.1\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := edited(t, src, true, func(d *Doc) error {
+				return d.ApplySettings(SettingsPatch{
+					Packages:       &PackagesPatch{UpdateCheck: flag(true), AutoUpdate: flag(true)},
+					TrustedProxies: &proxies,
+				})
+			})
+			cfg := loads(t, got, true)
+			if !cfg.Packages.UpdateCheck || !cfg.Packages.AutoUpdate || !slices.Equal(cfg.TrustedProxies, proxies) {
+				t.Fatalf("loaded = packages:%+v proxies:%q in\n%s", cfg.Packages, cfg.TrustedProxies, got)
+			}
+			empty := []string{}
+			got = edited(t, got, true, func(d *Doc) error {
+				return d.ApplySettings(SettingsPatch{TrustedProxies: &empty})
+			})
+			cfg = loads(t, got, true)
+			if len(cfg.TrustedProxies) != 0 || strings.Contains(got, "trusted-proxies") {
+				t.Fatalf("after clearing trusted-proxies:\n%s", got)
+			}
+		})
+	}
+
+	keep := int64(14)
+	for name, patch := range map[string]SettingsPatch{
+		"models.catalogue_refresh":      {Models: &ModelsPatch{CatalogueRefresh: flag(false)}},
+		"observability.usage.keep_days": {Observability: &ObservabilityPatch{Usage: &UsagePatch{KeepDays: &keep}}},
+		"model_names":                   {ModelNames: map[string]json.RawMessage{"pluxy/claude": json.RawMessage(`{"excluded_models":["a"]}`)}},
+	} {
+		d := mustParse(t, editYAMLV8, true)
+		if err := d.ApplySettings(patch); !errors.Is(err, ErrYAMLConflict) {
+			t.Errorf("%s on yaml: err = %v, want ErrYAMLConflict", name, err)
+		}
+	}
+}
+
 func TestParseJSONErrorsSayWhere(t *testing.T) {
 	for name, c := range map[string]struct{ src, want string }{
 		"a comma where a key goes": {"{\n  \"a\": 1,\n  ,\n  \"b\": 2\n}\n", "not valid JSON at line 3, column 3: invalid character ','"},

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -327,10 +328,38 @@ func settings(cfg *server.Config) settingsView {
 	}
 	v.SessionAffinity = r.AffinityOn()
 	v.SessionAffinityTTL = shortDuration(r.AffinityTTL())
-	return settingsView{TokenCountEstimate: cfg.TokenCountEstimateOn(), ProxyURL: proxyurl.Redact(cfg.ProxyURL), Payload: cfg.Payload, ManagementAllowRemote: cfg.ManagementAllowRemote, Listen: cfg.Listen, Routing: v, Observability: observabilityView{
-		Logs: logsView{LoggingToFile: cfg.Logs.ToFile, LogsMaxTotalSizeMB: cfg.Logs.MaxTotalSizeMB,
-			RequestLog: cfg.Logs.RequestLog, ErrorLogsMaxFiles: cfg.Logs.ErrorLogs()},
-		Usage: usageView{UsageStatisticsEnabled: cfg.Usage.On()}}}
+	trusted := slices.Clone(cfg.TrustedProxies)
+	if trusted == nil {
+		trusted = []string{}
+	}
+	modelNames := map[string]management.ModelNameRules{}
+	for id, x := range cfg.Extensions {
+		if len(x.ModelAlias) == 0 && len(x.ExcludedModels) == 0 {
+			continue
+		}
+		modelNames[id] = management.ModelNameRules{
+			ModelAlias:     slices.Clone(x.ModelAlias),
+			ExcludedModels: slices.Clone(x.ExcludedModels),
+		}
+	}
+	return settingsView{
+		Models:                management.ModelsSettings{CatalogueRefresh: cfg.Models.CatalogueRefreshOn()},
+		Packages:              management.PackagesSettings{UpdateCheck: cfg.Packages.UpdateCheck, AutoUpdate: cfg.Packages.AutoUpdate},
+		TokenCountEstimate:    cfg.TokenCountEstimateOn(),
+		ProxyURL:              proxyurl.Redact(cfg.ProxyURL),
+		TrustedProxies:        trusted,
+		ModelNames:            modelNames,
+		Payload:               cfg.Payload,
+		ManagementAllowRemote: cfg.ManagementAllowRemote,
+		Listen:                cfg.Listen,
+		TLS:                   tlsView(cfg.TLS),
+		Routing:               v,
+		Observability: observabilityView{
+			Logs: logsView{LoggingToFile: cfg.Logs.ToFile, LogsMaxTotalSizeMB: cfg.Logs.MaxTotalSizeMB,
+				RequestLog: cfg.Logs.RequestLog, ErrorLogsMaxFiles: cfg.Logs.ErrorLogs()},
+			Usage: usageView{UsageStatisticsEnabled: cfg.Usage.On(), KeepDays: cfg.Usage.KeepDaysValue()},
+		},
+	}
 }
 
 func shortDuration(d time.Duration) string {
@@ -344,16 +373,42 @@ func shortDuration(d time.Duration) string {
 	return s
 }
 
+func tlsView(t server.TLSFiles) management.TLSSettings {
+	return management.TLSSettings{Enable: t.Enable, Cert: t.Cert, Key: t.Key}
+}
+
 func (c *Core) settingsFor(r *http.Request) settingsView {
-	v := settings(c.Config())
+	snap := c.cur.Load()
+	v := settings(snap.Config)
 	v.FromThisComputer = server.FromThisMachine(r)
 	v.Listen, _ = c.setupCoreTarget()
+	if snap.fileTLS != snap.Config.TLS {
+		t := tlsView(snap.fileTLS)
+		v.TLSAfterRestart = &t
+	}
 	if b, err := os.ReadFile(c.opts.ConfigPath); err == nil {
-		if file, err := server.ParseConfig(b, c.opts.ConfigPath); err == nil && file.Listen != c.Config().Listen && file.Listen != v.Listen {
+		if file, err := server.ParseConfig(b, c.opts.ConfigPath); err == nil && file.Listen != snap.Config.Listen && file.Listen != v.Listen {
 			v.ListenAfterRestart = file.Listen
 		}
 	}
 	return v
+}
+
+func checkTLSConfig(doc []byte, configPath string) error {
+	cfg, err := server.ParseConfig(doc, configPath)
+	if err != nil {
+		if strings.Contains(err.Error(), "tls.") {
+			return err
+		}
+		return nil
+	}
+	if !cfg.TLS.Enable {
+		return nil
+	}
+	if _, err := tls.LoadX509KeyPair(cfg.TLS.Cert, cfg.TLS.Key); err != nil {
+		return fmt.Errorf("tls: cannot load certificate %q and key %q: %w", cfg.TLS.Cert, cfg.TLS.Key, err)
+	}
+	return nil
 }
 
 func checkListenAddress(listen string) error {
@@ -414,6 +469,9 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		if now, _ := c.setupCoreTarget(); cfg.Listen != c.Config().Listen && cfg.Listen != now {
 			notices = append(notices, fmt.Sprintf("listen %q is used the next time pluxy starts; until then it keeps serving on %q", cfg.Listen, now))
+		}
+		if (cfg.TLS.Enable || c.Config().TLS.Enable) && cfg.TLS != c.Config().TLS {
+			notices = append(notices, "tls is used the next time pluxy starts; until then it keeps serving with the running tls")
 		}
 		manage.WriteJSON(w, http.StatusOK, map[string]any{"valid": true, "notices": notices})
 	})
@@ -677,12 +735,28 @@ func (c *Core) handleConfig(m *server.Management) {
 				return
 			}
 		}
-		err := c.WriteConfig("management API: settings", c.edit(func(d *configdoc.Doc) error {
-			if err := d.ApplySettings(p); err != nil {
-				return &editError{http.StatusBadRequest, "invalid_request", err.Error()}
+		err := c.WriteConfig("management API: settings", func(cur []byte) ([]byte, error) {
+			d, err := configdoc.Parse(cur, c.isYAML())
+			if err != nil {
+				return nil, err
 			}
-			return nil
-		}))
+			if err := d.ApplySettings(p); err != nil {
+				if errors.Is(err, configdoc.ErrYAMLConflict) {
+					return nil, &editError{http.StatusConflict, "conflict", strings.TrimPrefix(err.Error(), configdoc.ErrYAMLConflict.Error()+": ")}
+				}
+				return nil, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
+			}
+			out, err := d.Bytes()
+			if err != nil {
+				return nil, err
+			}
+			if p.TLS != nil {
+				if err := checkTLSConfig(out, c.opts.ConfigPath); err != nil {
+					return nil, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
+				}
+			}
+			return out, nil
+		})
 		if err != nil {
 			c.writeChangeError(w, err)
 			return
