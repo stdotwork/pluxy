@@ -404,9 +404,9 @@ test("Models: How tools name models group reads and saves force-model-prefix and
   const { root } = await w.models();
   expect(
     all(root, "h2")
-      .slice(0, 2)
+      .slice(0, 4)
       .map((h) => h.textContent),
-  ).toEqual(["How tools name models", "Models your tools can ask for"]);
+  ).toEqual(["Model names", "Changes to requests", "How tools name models", "Models your tools can ask for"]);
   const prefix = inputOf(root, "Prefixed accounts answer only prefixed names");
   const tokens = inputOf(root, "Estimate token counts");
   expect(prefix.checked).toBe(false);

@@ -244,6 +244,33 @@ export const SETTING_ROWS: SettingWords[] = [
   },
   {
     section: "models",
+    title: "Model names",
+    keywords: [
+      "model alias",
+      "aliases",
+      "oauth model alias",
+      "rename model",
+      "excluded models",
+      "model disablement",
+      "hide model",
+      "disable model",
+    ],
+  },
+  {
+    section: "models",
+    title: "Changes to requests",
+    keywords: [
+      "payload",
+      "payload rules",
+      "default rules",
+      "override rules",
+      "filter rules",
+      "request body",
+      "inject parameters",
+    ],
+  },
+  {
+    section: "models",
     title: "Prefixed accounts answer only prefixed names",
     keywords: ["force model prefix", "prefix"],
   },
