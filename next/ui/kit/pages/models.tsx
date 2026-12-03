@@ -289,7 +289,7 @@ export function ModelsPage() {
 
               <SettingGroup title={t("payload")} about={t("payloadAbout")}>
                 {rules.map((entry) => {
-                  const key = `${entry.kind}:${entry.index}`;
+                  const key = ruleKey(entry);
                   const title = payloadKindTitle(entry.kind);
                   const description = payloadRuleSummary(entry, serviceLabel);
                   return (

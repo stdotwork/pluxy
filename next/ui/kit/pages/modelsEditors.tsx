@@ -231,6 +231,7 @@ export function ModelNamesDialog(props: {
   const [excluded, setExcluded] = useState<string[]>(initial.excluded);
   const [saving, setSaving] = useState(false);
   const [stale, setStale] = useState(false);
+  const saveStarted = useRef(false);
   const [error, setError] = useState<string>();
   const datalistId = useId();
   const live = useRef(true);
@@ -250,10 +251,13 @@ export function ModelNamesDialog(props: {
   };
 
   const save = async () => {
-    if (!canSave) return;
+    if (!canSave || saveStarted.current) return;
+    saveStarted.current = true;
     setSaving(true);
     setError(undefined);
-    await inTurn(send);
+    await inTurn(send).finally(() => {
+      saveStarted.current = false;
+    });
   };
 
   const send = async () => {
@@ -450,6 +454,7 @@ export function PayloadRuleDialog(props: {
   const [fields, setFields] = useState<PayloadFieldDraft[]>(() => initialFields(props.editing));
   const [saving, setSaving] = useState(false);
   const [stale, setStale] = useState(false);
+  const saveStarted = useRef(false);
   const [error, setError] = useState<string>();
   const live = useRef(true);
   useEffect(() => {
@@ -483,10 +488,13 @@ export function PayloadRuleDialog(props: {
   };
 
   const save = async () => {
-    if (!canSave) return;
+    if (!canSave || saveStarted.current) return;
+    saveStarted.current = true;
     setSaving(true);
     setError(undefined);
-    await inTurn(send);
+    await inTurn(send).finally(() => {
+      saveStarted.current = false;
+    });
   };
 
   const send = async () => {
