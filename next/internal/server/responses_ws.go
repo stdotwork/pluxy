@@ -433,7 +433,8 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		turn.mode, turn.session, turn.responseID = m, on, ""
 		s.mu.Unlock()
 	}
-	rr := route.Request{LLM: sessReq, Tenant: tenant(s.r), Session: sessionKey(s.r, nativeBody), Pin: strings.TrimSpace(s.r.Header.Get(PinHeader))}
+	session, parent := sessionKey(s.r, nativeBody)
+	rr := route.Request{LLM: sessReq, Tenant: tenant(s.r), Session: session, Parent: parent, Pin: strings.TrimSpace(s.r.Header.Get(PinHeader))}
 	if rr.Pin == "" {
 		rr.Pin = s.pinned
 	}

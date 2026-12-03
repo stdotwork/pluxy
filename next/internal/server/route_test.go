@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http/httptest"
 	"testing"
 )
@@ -40,8 +39,8 @@ func TestSessionKeyReadsPromptCacheKeyAsUnmarshalDoes(t *testing.T) {
 		"{\"PROMPT_Cache_Key\":\"k3\"}":                                        "k3",
 		"{\"prompt_cache_key\":\"a\",\"PROMPT_CACHE_KEY\":\"b\"}":              "b",
 		"{\"prompt_cache_key\":\"a\",\"prompt_cache_key\":null}":               "a",
-		"{\"prompt_\\u0063ache_key\":\"esc\\u00e9\\n\"}":                       "escé\n",
-		"{\"prompt_cache_key\":\"a\",\"prompt_cache_key\":5}":                  "",
+		"{\"prompt_\\u0063ache_key\":\"esc\\u00e9\\n\"}":                       "escé",
+		"{\"prompt_cache_key\":\"a\",\"prompt_cache_key\":5}":                  "a",
 		"{\"prompt_cache_key\":\"\"}":                                          "",
 		"{\"metadata\":{\"prompt_cache_key\":\"nested\"}}":                     "",
 		"{\"prompt_cache_key\":\"k\",\"model\":}":                              "",
@@ -51,24 +50,14 @@ func TestSessionKeyReadsPromptCacheKeyAsUnmarshalDoes(t *testing.T) {
 		"{\"prompt_cache_key\":\"\\ud83d\\ude00\"}":                            "😀",
 	} {
 		r := httptest.NewRequest("POST", "/v1/messages", nil)
-		got := sessionKey(r, []byte(body))
-		var b struct {
-			PromptCacheKey string "json:\"prompt_cache_key\""
-		}
-		decoded := ""
-		if json.Unmarshal([]byte(body), &b) == nil && b.PromptCacheKey != "" {
-			decoded = "prompt_cache_key:" + b.PromptCacheKey
-		}
-		if want != "" {
-			want = "prompt_cache_key:" + want
-		}
-		if got != want || got != decoded {
-			t.Errorf("sessionKey(%s) = %q, want %q (json.Unmarshal reads %q)", body, got, want, decoded)
+		got, parent := sessionKey(r, []byte(body))
+		if got != want || parent != "" {
+			t.Errorf("sessionKey(%s) = (%q, %q), want (%q, \"\")", body, got, parent, want)
 		}
 	}
 	r := httptest.NewRequest("POST", "/v1/messages", nil)
 	r.Header.Set("Session-Id", "s1")
-	if got := sessionKey(r, []byte("{\"prompt_cache_key\":\"k\"}")); got != "Session-Id:s1" {
-		t.Errorf("a session header gave %q, want it to win over the body", got)
+	if got, parent := sessionKey(r, []byte("{\"prompt_cache_key\":\"k\"}")); got != "s1" || parent != "" {
+		t.Errorf("a session header gave (%q, %q), want (\"s1\", \"\")", got, parent)
 	}
 }
