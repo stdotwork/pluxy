@@ -48,7 +48,7 @@ type keptList struct {
 
 func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {
 	list := &protocol.ModelList{OwnedBy: "antigravity"}
-	s, err := readSettings(call.Account.Settings)
+	s, err := readSettings(ctx, call.Account.Settings)
 	if err != nil {
 		return nil, err
 	}
