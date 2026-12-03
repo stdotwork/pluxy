@@ -1092,31 +1092,21 @@ test("two quick clicks on Save add the rule once", async () => {
   expect(w.patches()).toHaveLength(1);
 });
 
-test("a Remove question left open stays with its own rule when another rule moves away", async () => {
-  const w = world({
-    settings: {
-      payload: {
-        override: [
-          { models: [{ name: "a-*" }], params: { temperature: 0.1 } },
-          { models: [{ name: "b-*" }], params: { temperature: 0.2 } },
-        ],
-      },
-    },
-  });
+const ruleRow = (root: FakeNode, text: string) =>
+  must(
+    descend(root).find((n) => attr(n, "data-part") === "setting-row" && (n.textContent ?? "").includes(text)),
+    text,
+  );
+
+test("an open Remove question closes when the rules change, so it never lands on a matching rule", async () => {
+  const same = { models: [{ name: "a-*" }], params: { temperature: 0.1 } };
+  const w = world({ settings: { payload: { override: [same, structuredClone(same)] } } });
   const { root } = await w.mount();
-  const rowOf = (name: string) =>
-    must(
-      descend(root).find(
-        (n) =>
-          attr(n, "data-part") === "setting-row" &&
-          (n.textContent ?? "").includes(name) &&
-          n.textContent !== null,
-      ),
-      name,
-    );
-  await press(buttonByLabel(rowOf("a-*"), "Remove this rule"));
-  expect(all(rowOf("a-*"), "button").some((b) => b.textContent === "Keep")).toBe(true);
-  await press(buttonByText(rowOf("a-*"), "Edit"));
+  const keeps = () => all(root, "button").filter((b) => b.textContent === "Keep");
+  const firstRow = () => ruleRow(root, "a-*");
+  await press(buttonByLabel(firstRow(), "Remove this rule"));
+  expect(keeps()).toHaveLength(1);
+  await press(buttonByText(firstRow(), "Edit"));
   const dialog = must(all(root, "dialog")[0], "dialog");
   const fillRadio = must(
     all(dialog, "input").find((i) => attr(i, "type") === "radio" && i.value === "default"),
@@ -1125,6 +1115,44 @@ test("a Remove question left open stays with its own rule when another rule move
   await flip(fillRadio, true);
   await press(buttonByText(dialog, "Save"));
   expect(all(root, "dialog")).toHaveLength(0);
-  const bRow = rowOf("b-*");
-  expect(all(bRow, "button").some((b) => b.textContent === "Keep")).toBe(false);
+  expect(keeps()).toHaveLength(0);
+});
+
+test("a Remove question closed by a refresh gives focus back to its Remove button", async () => {
+  const w = world({
+    settings: { payload: { override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }] } },
+  });
+  const { root } = await w.mount();
+  const row = () => ruleRow(root, "a-*");
+  await press(buttonByLabel(row(), "Remove this rule"));
+  const keep = buttonByText(row(), "Keep");
+  expect(keep.ownerDocument.activeElement).toBe(keep);
+  w.setSettings({
+    payload: {
+      override: [
+        { models: [{ name: "a-*" }], params: { temperature: 0.1 } },
+        { models: [{ name: "b-*" }], params: { temperature: 0.2 } },
+      ],
+    },
+  });
+  await press(buttonByText(root, "Refresh"));
+  const remove = buttonByLabel(row(), "Remove this rule");
+  expect(all(row(), "button").some((b) => b.textContent === "Keep")).toBe(false);
+  expect(remove.ownerDocument.activeElement).toBe(remove);
+});
+
+test("editing a rule in place keeps its row, so its Edit button is still there to take focus back", async () => {
+  const w = world({
+    settings: { payload: { default: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }] } },
+  });
+  const { root } = await w.mount();
+  const row = () => ruleRow(root, "a-*");
+  const edit = buttonByText(row(), "Edit");
+  await press(edit);
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Value"), "0.8");
+  await press(buttonByText(dialog, "Save"));
+  expect(all(root, "dialog")).toHaveLength(0);
+  expect(row().textContent).toContain("0.8");
+  expect(descend(root)).toContain(edit);
 });

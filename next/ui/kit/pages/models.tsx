@@ -289,12 +289,11 @@ export function ModelsPage() {
 
               <SettingGroup title={t("payload")} about={t("payloadAbout")}>
                 {rules.map((entry) => {
-                  const key = ruleKey(entry);
                   const title = payloadKindTitle(entry.kind);
                   const description = payloadRuleSummary(entry, serviceLabel);
                   return (
                     <ModelSettingRow
-                      key={key}
+                      key={`${entry.kind}:${entry.index}`}
                       name={title}
                       searchText={title}
                       description={description}
@@ -307,6 +306,7 @@ export function ModelsPage() {
                         </Button>
                         <RemoveRuleButton
                           disabled={!!core.disabled || writing}
+                          rules={JSON.stringify(settings.payload ?? null)}
                           onConfirm={() => removeRule(entry)}
                         />
                       </div>

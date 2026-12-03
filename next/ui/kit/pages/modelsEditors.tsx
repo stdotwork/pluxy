@@ -151,7 +151,11 @@ export function afterWrites(): Promise<void> {
   return turn;
 }
 
-export function RemoveRuleButton(props: { disabled?: boolean; onConfirm: () => Promise<void> | void }) {
+export function RemoveRuleButton(props: {
+  disabled?: boolean;
+  rules: string;
+  onConfirm: () => Promise<void> | void;
+}) {
   const [asking, setAsking] = useState(false);
   const [working, setWorking] = useState(false);
   const live = useRef(true);
@@ -169,6 +173,14 @@ export function RemoveRuleButton(props: { disabled?: boolean; onConfirm: () => P
     if (!moved.current) return;
     (asking ? keepRef : askRef).current?.focus();
   }, [asking]);
+  const shownRules = useRef(props.rules);
+  useEffect(() => {
+    if (shownRules.current === props.rules) return;
+    shownRules.current = props.rules;
+    if (!asking) return;
+    moved.current = keepRef.current?.parentNode?.contains(document.activeElement) ?? false;
+    setAsking(false);
+  }, [props.rules]);
   if (!asking) {
     return (
       <Button
