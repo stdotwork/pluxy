@@ -36,14 +36,42 @@ type importJob struct {
 }
 
 func (s *Store) Export(f Filter, w io.Writer) error {
-	write := func(e Event) error {
+	return s.export(f, func(e Event) error {
 		b, err := json.Marshal(e)
 		if err != nil {
 			return err
 		}
 		_, err = w.Write(append(b, '\n'))
 		return err
+	})
+}
+
+func (s *Store) ExportJSON(f Filter, w io.Writer) error {
+	if _, err := io.WriteString(w, `{"events":[`); err != nil {
+		return err
 	}
+	first := true
+	if err := s.export(f, func(e Event) error {
+		b, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+		if !first {
+			if _, err := w.Write([]byte{','}); err != nil {
+				return err
+			}
+		}
+		first = false
+		_, err = w.Write(b)
+		return err
+	}); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, "]}\n")
+	return err
+}
+
+func (s *Store) export(f Filter, write func(Event) error) error {
 	if s.dir == "" {
 		s.mu.Lock()
 		s.expire()
