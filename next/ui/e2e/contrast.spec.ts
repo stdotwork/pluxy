@@ -139,13 +139,13 @@ for (const theme of THEMES) {
       expect(agendaLow).toEqual([]);
     });
 
-    test(`segment labels, theme names and setting words are readable on the Themes page: ${name}`, async ({
+    test(`segment labels, theme names and setting words are readable on the Appearance page: ${name}`, async ({
       page,
     }) => {
       expect((await core.mgmt("PUT", "/themes/me/broken", { name: "Broken Thing" })).status).toBe(200);
       try {
         await open(page, theme, appearance);
-        await goTo(page, "Themes");
+        await goTo(page, "Appearance");
         const spans = page.locator(".segment span");
         expect(await spans.count()).toBeGreaterThan(0);
         await expect(page.locator(".theme-card[data-unusable] .theme-about")).toBeVisible();

@@ -168,7 +168,7 @@ for (const theme of THEMES) {
             ".account-word",
             ".account-provider",
             ".account-reason",
-            ".plan-pill",
+            '[data-part="plan-pill"]',
             ".limit-name",
             ".limit-left",
             ".limit-reset",
