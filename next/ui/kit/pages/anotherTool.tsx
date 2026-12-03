@@ -1,7 +1,7 @@
 import { useId, useState } from "preact/hooks";
 import { problem, type ServedModel } from "../api";
 import { Icon } from "../icons";
-import { baseUrlFor, ConnectionCard } from "../parts/connectionCard";
+import { baseUrlFor, ConnectionCard, type Speaks } from "../parts/connectionCard";
 import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
@@ -49,7 +49,7 @@ const ADDRESS_PLACEHOLDER = "<pluxy address>";
 
 type ExampleId = "gemini" | "openai" | "claude" | "curl";
 
-const EXAMPLES: readonly ExampleId[] = ["gemini", "openai", "claude", "curl"];
+const EXAMPLES: readonly ExampleId[] = ["openai", "claude", "gemini", "curl"];
 
 function exampleLabel(id: ExampleId): string {
   switch (id) {
@@ -132,7 +132,8 @@ export function AnotherToolPage() {
   const [revealError, setRevealError] = useState<string>();
 
   const [activeKey, setActiveKey] = useState<string>();
-  const [example, setExample] = useState<ExampleId>("gemini");
+  const [speaks, setSpeaks] = useState<Speaks>("openai");
+  const [example, setExample] = useState<ExampleId>("openai");
 
   const found = setup.data;
   const address = toolsAddress(host.address, found);
@@ -195,7 +196,14 @@ export function AnotherToolPage() {
 
       <section class="another-tool-connection" aria-label={t("address")}>
         {address ? (
-          <ConnectionCard address={address} />
+          <ConnectionCard
+            address={address}
+            speaks={speaks}
+            onSpeaks={(s) => {
+              setSpeaks(s);
+              setExample(s);
+            }}
+          />
         ) : (
           <section class="connection-card card" data-part="connection-card" aria-labelledby={`${id}-conn`}>
             <header class="side-card-head">

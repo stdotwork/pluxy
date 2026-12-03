@@ -214,7 +214,7 @@ test("shows placeholder before a key is chosen, and Make a key fills every examp
   const m = await open(w);
 
   expect(snippet(m.root)).toBe(
-    "export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8317\nexport GEMINI_API_KEY=<your pluxy key>",
+    "export OPENAI_BASE_URL=http://127.0.0.1:8317/v1\nexport OPENAI_API_KEY=<your pluxy key>",
   );
 
   const nameInput = all(m.root, "input").find((n) => attribute(n, "type") === "text") as FakeNode;
@@ -234,7 +234,7 @@ test("shows placeholder before a key is chosen, and Make a key fills every examp
 
   expect(byPart(m.root, "key-value")[0]?.textContent).toBe("sk-pluxy-secret-4242");
   expect(snippet(m.root)).toBe(
-    "export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8317\nexport GEMINI_API_KEY=sk-pluxy-secret-4242",
+    "export OPENAI_BASE_URL=http://127.0.0.1:8317/v1\nexport OPENAI_API_KEY=sk-pluxy-secret-4242",
   );
 
   const examplesSection = byPart(m.root, "another-tool-page")[0] as FakeNode;
@@ -242,9 +242,9 @@ test("shows placeholder before a key is chosen, and Make a key fills every examp
     (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Examples",
   ) as FakeNode;
 
-  await pickRadio(exampleTabs, "openai");
+  await pickRadio(exampleTabs, "gemini");
   expect(snippet(m.root)).toBe(
-    "export OPENAI_BASE_URL=http://127.0.0.1:8317/v1\nexport OPENAI_API_KEY=sk-pluxy-secret-4242",
+    "export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8317\nexport GEMINI_API_KEY=sk-pluxy-secret-4242",
   );
 
   await pickRadio(exampleTabs, "claude");
@@ -285,7 +285,18 @@ test("choosing an existing key reveals only after pressing Show it in the exampl
   await click(button(m.root, "Show it in the examples"));
 
   expect(w.calls.filter((c) => c.path === "/client-keys/key-b/reveal")).toHaveLength(1);
-  expect(snippet(m.root)).toContain("export GEMINI_API_KEY=sk-existing-2222");
+  expect(snippet(m.root)).toContain("export OPENAI_API_KEY=sk-existing-2222");
+});
+
+test("the examples follow the API chosen for the address", async () => {
+  const m = await open(world({ address: "http://127.0.0.1:8317" }));
+  const card = byPart(m.root, "connection-card")[0] as FakeNode;
+  expect(attribute(byPart(m.root, "another-tool-example")[0] as FakeNode, "data-example")).toBe("openai");
+  await pickRadio(card, "claude");
+  expect(attribute(byPart(m.root, "another-tool-example")[0] as FakeNode, "data-example")).toBe("claude");
+  expect(snippet(m.root)).toContain("export ANTHROPIC_BASE_URL=http://127.0.0.1:8317");
+  await pickRadio(card, "gemini");
+  expect(snippet(m.root)).toContain("export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8317");
 });
 
 test("curl uses the first served model by name, and <model-id> with note when none", async () => {
