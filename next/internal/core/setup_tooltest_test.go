@@ -182,6 +182,11 @@ func TestToolTestUsesTheModelClaudeCodeSends(t *testing.T) {
 	for _, c := range []struct{ settings, want string }{
 		{`{"model": "opus", "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model"}}`, "alpha-model"},
 		{`{"model": "opus[1m]", "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model[1m]"}}`, "alpha-model"},
+		{`{"model": "sonnet", "env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "alpha-model[1m]"}}`, "alpha-model"},
+		{`{"model": "opus [1m]", "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model"}}`, "alpha-model"},
+		{`{"model": "Opus", "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model"}}`, "alpha-model"},
+		{`{"model": "best", "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model"}}`, "alpha-model"},
+		{`{"model": "opus", "env": {"ANTHROPIC_MODEL": "pinned-model", "ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model"}}`, "pinned-model"},
 		{`{"model": "opusplan", "env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "beta-model"}}`, "beta-model"},
 		{`{"model": "haiku"}`, "haiku"},
 		{`{"model": "gpt-6.1-sol"}`, "gpt-6.1-sol"},
