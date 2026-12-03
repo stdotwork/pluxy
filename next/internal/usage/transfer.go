@@ -187,7 +187,7 @@ func checkImported(e Event, now time.Time) error {
 	case e.Timestamp.IsZero():
 		return errors.New("has no timestamp")
 	case e.Timestamp.After(now.Add(maxFutureSkew)):
-		return fmt.Errorf("is dated %s, in the future", e.Timestamp.Format(time.RFC3339))
+		return fmt.Errorf("is dated %s, more than %s ahead of this core's clock (%s)", e.Timestamp.Format(time.RFC3339), maxFutureSkew, now.UTC().Format(time.RFC3339))
 	case strings.TrimSpace(e.Model) == "" && strings.TrimSpace(e.Endpoint) == "":
 		return errors.New("has no model and no endpoint")
 	case e.LatencyMS < 0 || (e.TTFTMS != nil && *e.TTFTMS < 0):

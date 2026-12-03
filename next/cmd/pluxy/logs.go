@@ -384,14 +384,18 @@ var usageImportCommand = command{words: "usage import", args: []string{"file"}, 
 		}
 		var total management.UsageImported
 		var batch []usage.Event
+		var batchLines []int
 		send := func() error {
 			if len(batch) == 0 {
 				return nil
 			}
 			var r management.UsageImported
 			if _, err := x.client.Call(x.ctx, http.MethodPost, "/usage/import", nil, management.UsageImport{Events: batch}, &r); err != nil {
+				x.eprintf("pluxy: core refused the batch of lines %d to %d of %s (its record 1 is line %d); %d records were imported before it\n",
+					batchLines[0], batchLines[len(batchLines)-1], x.args[0], batchLines[0], total.Imported)
 				return err
 			}
+			batchLines = batchLines[:0]
 			total.Imported += r.Imported
 			total.Duplicates += r.Duplicates
 			total.TooOld += r.TooOld
@@ -407,6 +411,7 @@ var usageImportCommand = command{words: "usage import", args: []string{"file"}, 
 					return usageError{fmt.Sprintf("%s line %d is not a usage record: %v", x.args[0], line, jerr)}
 				}
 				batch = append(batch, e)
+				batchLines = append(batchLines, line)
 				if len(batch) == usageImportBatch {
 					if err := send(); err != nil {
 						return err
