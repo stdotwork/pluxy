@@ -50,6 +50,7 @@ func main() {
 	firstRun := flag.Bool("first-run", false, "start core as a new install: nothing installed, no accounts, a PATH of its own")
 	cpa := flag.Bool("cpa", false, "with -first-run: put a CLIProxyAPI setup (a config.yaml and three auth files, all made up) in the home folder")
 	pool := flag.Bool("pool", false, "fill core with a realistic pool: three providers, plan tiers, subscriptions and API keys, a week of usage from three coding tools (not with -demo, -first-run or -prepare)")
+	store := flag.Bool("store", false, "fill the Extensions page: a signed registry (test, whose key core trusts), an unsigned one (community) and the bundled one with packages to find, try and install, three install sources on disk (folder, package file, git repository; printed under \"store\"), sunset-themes installed with an update offered, jo/count installed unverified and pluxy/quota-alerts installed (not with -first-run or -prepare)")
 	commands := flag.Bool("commands", false, "also install pluxy/example-count, whose command example-count the panel's command palette lists and runs (not with -first-run or -prepare)")
 	demoMode := flag.Bool("demo", false, "fill core with accounts in every state, usage and request logs (not with -first-run or -prepare)")
 	listen := flag.String("listen", "127.0.0.1:0", "the address core listens on (default: a random free port on loopback)")
@@ -67,7 +68,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "panelcore: -commands installs a package into a running core: it does not go with -first-run or -prepare")
 		os.Exit(2)
 	}
-	for name, on := range map[string]bool{"-demo": *demoMode, "-pool": *pool, "-pieces": *pieces} {
+	for name, on := range map[string]bool{"-demo": *demoMode, "-pool": *pool, "-pieces": *pieces, "-store": *store} {
 		if on && (*firstRun || *prepare != "") {
 			fmt.Fprintf(os.Stderr, "panelcore: %s fills a running core with data: it does not go with -first-run or -prepare\n", name)
 			os.Exit(2)
@@ -91,9 +92,9 @@ func main() {
 		err = prepareOnly(*prepare)
 	case *firstRun:
 		testPackages = []pkg{firstRunPackage}
-		err = serve(*withTLS, true, *cpa, false, false, false, false, *listen, *keyFile)
+		err = serve(*withTLS, true, *cpa, false, false, false, false, false, *listen, *keyFile)
 	default:
-		err = serve(*withTLS, false, false, *demoMode, *pool, *pieces, *commands, *listen, *keyFile)
+		err = serve(*withTLS, false, false, *demoMode, *pool, *pieces, *store, *commands, *listen, *keyFile)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "panelcore:", err)
@@ -132,7 +133,7 @@ func prepareOnly(dir string) error {
 	return err
 }
 
-func serve(withTLS, firstRun, cpa, demo, pool, pieces, commands bool, listen, keyFile string) error {
+func serve(withTLS, firstRun, cpa, demo, pool, pieces, store, commands bool, listen, keyFile string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -164,12 +165,23 @@ func serve(withTLS, firstRun, cpa, demo, pool, pieces, commands bool, listen, ke
 		testPackages = append(testPackages, count)
 	}
 	var packed []packedPackage
-	if pieces {
-		guard, err := packSecretGuard(root, dir)
-		if err != nil {
+	var storeCfg *storeSetup
+	if pieces || store {
+		names := []string{"secret-guard"}
+		if store {
+			names = storeBundled
+		}
+		if packed, err = packExtensions(root, dir, names...); err != nil {
 			return err
 		}
-		packed = append(packed, guard)
+		for i := range packed {
+			packed[i].install = (pieces && packed[i].id == "pluxy/secret-guard") || (store && packed[i].id == "pluxy/quota-alerts")
+		}
+	}
+	if store {
+		if storeCfg, err = prepareStore(root, dir); err != nil {
+			return err
+		}
 	}
 	index, err := writeRegistry(dir, "registry", testext, filepath.Join(root, "ui"), packed)
 	if err != nil {
@@ -198,7 +210,7 @@ func serve(withTLS, firstRun, cpa, demo, pool, pieces, commands bool, listen, ke
 		}
 		setup = &demoSetup{now: time.Now(), keys: keys, pool: pool}
 	}
-	cfgPath, err := writeConfig(dir, clientKey, mgmtKey, listen, withTLS, firstRun, setup)
+	cfgPath, err := writeConfig(dir, clientKey, mgmtKey, listen, withTLS, firstRun, setup, storeCfg)
 	if err != nil {
 		return err
 	}
@@ -214,6 +226,9 @@ func serve(withTLS, firstRun, cpa, demo, pool, pieces, commands bool, listen, ke
 	env, err := coreEnv(dir, firstRun)
 	if err != nil {
 		return err
+	}
+	if store {
+		env = append(env, storeGitFileEnv)
 	}
 	if cpa {
 		if err := writeCPASetup(filepath.Join(dir, "home")); err != nil {
@@ -240,7 +255,15 @@ func serve(withTLS, firstRun, cpa, demo, pool, pieces, commands bool, listen, ke
 			return err
 		}
 		for _, p := range packed {
+			if !p.install {
+				continue
+			}
 			if err := installPackage(base, mgmtKey, p.id); err != nil {
+				return err
+			}
+		}
+		if storeCfg != nil {
+			if err := installStorePackages(base, mgmtKey); err != nil {
 				return err
 			}
 		}
@@ -257,7 +280,10 @@ func serve(withTLS, firstRun, cpa, demo, pool, pieces, commands bool, listen, ke
 		stopRunning := startDemoRunning(ctx, base, setup.keys)
 		defer stopRunning()
 	}
-	ready := map[string]string{"base": base, "key": mgmtKey, "client_key": clientKey, "config": cfgPath}
+	ready := map[string]any{"base": base, "key": mgmtKey, "client_key": clientKey, "config": cfgPath}
+	if storeCfg != nil {
+		ready["store"] = storeCfg.sources
+	}
 	if withTLS {
 		tlsBase, caFile, closeTLS, err := serveTLS(dir, base)
 		if err != nil {
@@ -530,58 +556,59 @@ func writeLocal(dir, testext string) (string, error) {
 }
 
 type packedPackage struct {
-	id    string
-	offer json.RawMessage
-	files map[string][]byte
+	id      string
+	offer   json.RawMessage
+	files   map[string][]byte
+	install bool
 }
 
-func packSecretGuard(root, dir string) (packedPackage, error) {
-	const id = "pluxy/secret-guard"
+func packExtensions(root, dir string, names ...string) ([]packedPackage, error) {
 	tool := filepath.Join(dir, "pluxy-pack"+exe)
 	if err := buildBinary(root, tool, "./cmd/pluxy-pack"); err != nil {
-		return packedPackage{}, err
+		return nil, err
 	}
-	out := filepath.Join(dir, "secret-guard-pack")
-	cmd := exec.Command(tool, "-out", out, "-extensions", "secret-guard")
+	out := filepath.Join(dir, "packed-"+strings.Join(names, "-"))
+	cmd := exec.Command(tool, "-out", out, "-extensions", strings.Join(names, ","))
 	cmd.Dir = root
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
-		return packedPackage{}, fmt.Errorf("packing secret-guard: %w", err)
+		return nil, fmt.Errorf("packing %s: %w", strings.Join(names, ", "), err)
 	}
 	bundled := filepath.Join(out, "bundled")
 	b, err := os.ReadFile(filepath.Join(bundled, "index.json"))
 	if err != nil {
-		return packedPackage{}, err
+		return nil, err
 	}
 	var ix struct {
 		Packages map[string]json.RawMessage `json:"packages"`
 	}
 	if err := json.Unmarshal(b, &ix); err != nil {
-		return packedPackage{}, err
+		return nil, err
 	}
-	offer, ok := ix.Packages[id]
-	if !ok {
-		return packedPackage{}, fmt.Errorf("pluxy-pack's index does not list %s", id)
-	}
-	var listed struct {
-		Releases []struct {
-			Artifacts map[string]struct {
-				URL string `json:"url"`
-			} `json:"artifacts"`
-		} `json:"releases"`
-	}
-	if err := json.Unmarshal(offer, &listed); err != nil {
-		return packedPackage{}, err
-	}
-	files := map[string][]byte{}
-	for _, r := range listed.Releases {
-		for _, a := range r.Artifacts {
-			if files[a.URL], err = os.ReadFile(filepath.Join(bundled, a.URL)); err != nil {
-				return packedPackage{}, err
+	var packed []packedPackage
+	for _, id := range slices.Sorted(maps.Keys(ix.Packages)) {
+		offer := ix.Packages[id]
+		var listed struct {
+			Releases []struct {
+				Artifacts map[string]struct {
+					URL string `json:"url"`
+				} `json:"artifacts"`
+			} `json:"releases"`
+		}
+		if err := json.Unmarshal(offer, &listed); err != nil {
+			return nil, err
+		}
+		files := map[string][]byte{}
+		for _, r := range listed.Releases {
+			for _, a := range r.Artifacts {
+				if files[a.URL], err = os.ReadFile(filepath.Join(bundled, a.URL)); err != nil {
+					return nil, err
+				}
 			}
 		}
+		packed = append(packed, packedPackage{id: id, offer: offer, files: files})
 	}
-	return packedPackage{id: id, offer: offer, files: files}, nil
+	return packed, nil
 }
 
 func writeRegistry(dir, folder, testext, uiRoot string, packed []packedPackage) (string, error) {
@@ -779,7 +806,7 @@ func randomKey() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-func writeConfig(dir, clientKey, mgmtKey, listen string, remote, firstRun bool, demo *demoSetup) (string, error) {
+func writeConfig(dir, clientKey, mgmtKey, listen string, remote, firstRun bool, demo *demoSetup, store *storeSetup) (string, error) {
 	cfg := map[string]any{
 		"listen":          listen,
 		"client_keys":     []string{clientKey},
@@ -816,6 +843,9 @@ func writeConfig(dir, clientKey, mgmtKey, listen string, remote, firstRun bool, 
 		}
 	case demo != nil:
 		demoConfig(cfg, demo)
+	}
+	if store != nil {
+		store.configure(cfg)
 	}
 	if remote {
 		cfg["management_allow_remote"] = true

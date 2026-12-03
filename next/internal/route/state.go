@@ -83,44 +83,49 @@ type State struct {
 	keyMu  sync.RWMutex
 	pubKey []byte
 
-	mu          sync.Mutex
-	seq         uint64
-	scopes      map[scopeKey]*scopeState
-	models      int
-	active      map[string]int
-	affinity    *affinity
-	rotation    *rotation
-	lastSweep   time.Time
-	gens        uint64
-	since       map[scopeKey]uint64
-	revs        map[string]uint64
-	last        map[string]lastFailure
-	running     map[uint64]struct{}
-	order       seqHeap
-	rand        func() float64
-	checkEvery  time.Duration
-	bans        map[string]banState
-	banLevels   map[string]banLevel
-	unbannedSeq map[string]uint64
-	changes     chan struct{}
-	observer    atomic.Pointer[func()]
-	wakes       chan struct{}
-	usage       map[string]usageReading
-	read        map[string]time.Time
-	wanted      map[string]time.Time
-	quotas      map[string]QuotaReading
-	vmSessions  *sessions
+	mu           sync.Mutex
+	seq          uint64
+	scopes       map[scopeKey]*scopeState
+	models       int
+	active       map[string]int
+	affinity     *affinity
+	rotation     *rotation
+	lastSweep    time.Time
+	gens         uint64
+	since        map[scopeKey]uint64
+	revs         map[string]uint64
+	last         map[string]lastFailure
+	running      map[uint64]struct{}
+	order        seqHeap
+	rand         func() float64
+	checkEvery   time.Duration
+	bans         map[string]banState
+	banLevels    map[string]banLevel
+	unbannedSeq  map[string]uint64
+	changes      chan struct{}
+	observer     atomic.Pointer[func()]
+	wakes        chan struct{}
+	usage        map[string]usageReading
+	read         map[string]time.Time
+	wanted       map[string]time.Time
+	quotas       map[string]QuotaReading
+	vmSessions   *sessions
+	streaks      map[string]*streak
+	takeOutAfter int
 }
 
 type banState struct {
-	why    string
-	mark   uint64
-	at     time.Time
-	reason *llm.Error
-	check  time.Time
-	level  int
-	pass   bool
-	probe  uint64
+	class       string
+	why         string
+	mark        uint64
+	at          time.Time
+	reason      *llm.Error
+	check       time.Time
+	level       int
+	pass        bool
+	probe       uint64
+	count       int
+	first, last time.Time
 }
 
 type seqHeap []uint64
@@ -245,7 +250,7 @@ func NewState() *State {
 	return &State{scopes: map[scopeKey]*scopeState{}, active: map[string]int{}, affinity: newAffinity(), rotation: newRotation(),
 		since: map[scopeKey]uint64{}, revs: map[string]uint64{}, last: map[string]lastFailure{}, running: map[uint64]struct{}{}, rand: rand.Float64,
 		bans: map[string]banState{}, banLevels: map[string]banLevel{}, unbannedSeq: map[string]uint64{}, usage: map[string]usageReading{},
-		quotas: map[string]QuotaReading{}, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}
+		quotas: map[string]QuotaReading{}, streaks: map[string]*streak{}, takeOutAfter: defaultTakeOutAfter, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}
 }
 
 func (s *State) RetainBans(known func(id string) bool) {
@@ -294,22 +299,28 @@ func (s *State) IsBanned(id string) bool {
 	return ok && !ban.pass
 }
 
-func (s *State) banReason(id string) *llm.Error {
+func (s *State) banReason(id string) (*llm.Error, string, time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.bans[id].reason
+	ban := s.bans[id]
+	return ban.reason, ban.class, ban.check
 }
 
 func (s *State) Unban(id string) bool {
 	s.mu.Lock()
 	ban, wasBanned := s.bans[id]
 	if !wasBanned {
+		if st := s.streaks[id]; st != nil && st.count > 0 {
+			delete(s.streaks, id)
+			s.notify()
+		}
 		s.mu.Unlock()
 		return false
 	}
 	delete(s.bans, id)
 	delete(s.banLevels, id)
 	delete(s.last, id)
+	delete(s.streaks, id)
 	for k := range s.scopes {
 		if k.kind != scopeEndpoint && k.id == id {
 			s.drop(k)
@@ -384,6 +395,11 @@ func (s *State) Retain(prevRouter, nextRouter *Router, same func(old, cur *Accou
 			delete(s.usage, id)
 		}
 	}
+	for id := range s.streaks {
+		if !kept[id] {
+			delete(s.streaks, id)
+		}
+	}
 	for id := range s.read {
 		if !kept[id] {
 			delete(s.read, id)
@@ -438,6 +454,7 @@ func (s *State) restart(old, fresh []*Account, kept map[string]bool) {
 		delete(s.last, id)
 		delete(s.usage, id)
 		delete(s.read, id)
+		delete(s.streaks, id)
 	}
 	s.mu.Unlock()
 	for _, a := range fresh {
@@ -474,6 +491,7 @@ func (s *State) forget(id string) {
 	delete(s.last, id)
 	delete(s.usage, id)
 	delete(s.read, id)
+	delete(s.streaks, id)
 	s.revs[id]++
 	rev := s.revs[id]
 	s.mu.Unlock()
@@ -516,34 +534,8 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 	if e == nil {
 		return
 	}
-	if e.Code == llm.CodeAccountClosed {
-		s.mu.Lock()
-		if s.stale(scopeKey{kind: scopeCredential, id: a.ID}, a) || (seq > 0 && seq <= s.unbannedSeq[a.ID]) {
-			s.mu.Unlock()
-			return
-		}
-		if ban, banned := s.bans[a.ID]; banned {
-			if seq > 0 && ban.probe == seq {
-				s.rearmBan(a.ID, ban, ban.level+1, now)
-			}
-			s.mu.Unlock()
-			return
-		}
-		why := strings.TrimSpace(e.Message)
-		if why == "" {
-			why = "the provider closed or suspended the account"
-		}
-		level := s.banLevelFor(a.ID, now)
-		s.bans[a.ID] = banState{why: why, mark: seq, at: now.UTC(), reason: e, level: level, check: now.Add(s.banCheckAfter(level))}
-		s.last[a.ID] = lastFailure{at: now, mark: seq, err: e}
-		for k := range s.scopes {
-			if k.kind != scopeEndpoint && k.id == a.ID {
-				s.drop(k)
-			}
-		}
-		s.notify()
-		s.mu.Unlock()
-		log.Printf("error: routing: account %s banned: %s", LogName(a.ID, a.Name), singleLine(why))
+	if class := outClass(e); class != "" {
+		s.accountFailure(a, class, seq, e, now)
 		return
 	}
 	kind, scope, fixed, base, max := classify(e)
@@ -575,10 +567,18 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		return
 	}
 	if ban, banned := s.bans[a.ID]; banned {
-		if seq > 0 && ban.probe == seq {
+		switch {
+		case seq == 0 || ban.probe != seq:
+			return
+		case accepted(e):
+			s.autoUnban(a.ID, ban, "the provider answered a request it was let try with a usage limit", now)
+		default:
 			s.rearmBan(a.ID, ban, ban.level, now)
+			return
 		}
-		return
+	}
+	if accepted(e) {
+		s.streakOK(a.ID, seq)
 	}
 	st := s.scopes[key]
 	if st != nil && st.won > seq {
@@ -688,6 +688,7 @@ func (s *State) success(a *Account, model string, seq uint64, now time.Time) {
 		}
 		s.autoUnban(a.ID, ban, "a request it was let try succeeded", now)
 	}
+	s.streakOK(a.ID, seq)
 	if l, ok := s.last[a.ID]; ok && l.mark < seq && !s.stale(scopeKey{kind: scopeCredential, id: a.ID}, a) {
 		delete(s.last, a.ID)
 		s.notify()

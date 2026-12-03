@@ -69,6 +69,11 @@ func TestExhaustedWithNoAccountComingBack(t *testing.T) {
 
 	h = newHarness(t, Config{}, accts("a")...)
 	h.on("a", fail(llm.Error{Code: llm.CodeAccountClosed, Status: 403, Retryable: true, Scope: llm.ScopeCredential}))
+	for range h.r.state.takeOutAfter - 1 {
+		if e := lastError(t, h.run(h.req("m"))); e.Exhausted != nil {
+			t.Fatalf("a failure before a is taken out: %+v, want no exhausted mark: a still serves", e.Exhausted)
+		}
+	}
 	wantExhausted(t, lastError(t, h.run(h.req("m"))), h.now, 0, true)
 	wantExhausted(t, lastError(t, h.run(h.req("m"))), h.now, 0, true)
 

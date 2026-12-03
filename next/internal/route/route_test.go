@@ -536,12 +536,14 @@ func TestScopes(t *testing.T) {
 	h.now = h.now.Add(2 * time.Minute)
 	h.on("c", fail(llm.Error{Code: llm.CodeAuth, Status: 401, Retryable: true, Scope: llm.ScopeCredential}))
 	h.on("a", ok())
-	h.run(Request{LLM: llm.Request{Model: "m1"}, Pin: "c"})
-	evs := h.run(Request{LLM: llm.Request{Model: "m2"}, Pin: "c"})
-	if e := evs[0].Error; e == nil || e.ProviderCode != "model_cooldown" {
-		t.Errorf("got %+v, want model_cooldown", evs[0])
+	for range h.r.state.takeOutAfter {
+		h.run(Request{LLM: llm.Request{Model: "m1"}, Pin: "c"})
 	}
-	h.wantAttempts("c")
+	evs := h.run(Request{LLM: llm.Request{Model: "m2"}, Pin: "c"})
+	if e := evs[0].Error; e == nil || e.ProviderCode != "account_signed_out" {
+		t.Errorf("got %+v, want account_signed_out: c's key was refused on every model", evs[0])
+	}
+	h.wantAttempts("c", "c", "c")
 }
 
 func TestRateLimitWithoutScopeBlocksTheModel(t *testing.T) {
@@ -1300,6 +1302,7 @@ func TestUsageLimitSkipsBannedAccounts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, Config{Strategy: StrategyFillFirst, Chains: chain},
 				Account{ID: "banned", Extension: "pluxy/codex"}, Account{ID: "quota", Extension: "pluxy/openai-compatible"})
+			h.takeOutOnFirstFailure()
 			h.on("banned", closed)
 			h.on("quota", usageLimited(tc.reset))
 			reset := h.now.Add(tc.reset)
@@ -1320,6 +1323,7 @@ func TestUsageLimitIgnoresABannedAccountsLeftoverEndpointBlock(t *testing.T) {
 	chain := map[string][]Step{"m": {{Model: "m", Provider: "pluxy/codex"}, {Model: "m", Provider: "pluxy/openai-compatible"}}}
 	h := newHarness(t, Config{Strategy: StrategyFillFirst, Chains: chain},
 		Account{ID: "banned", Extension: "pluxy/codex"}, Account{ID: "quota", Extension: "pluxy/openai-compatible"})
+	h.takeOutOnFirstFailure()
 	banned := h.r.accounts[0]
 	h.r.state.failure(banned, "m", 0, &llm.Error{Code: llm.CodeQuota, Scope: llm.ScopeEndpoint, RetryAfterMS: time.Minute.Milliseconds()}, h.now, 0)
 	h.r.state.failure(banned, "m", 0, &llm.Error{Code: llm.CodeAccountClosed, Message: "suspended"}, h.now, 0)
@@ -1341,6 +1345,7 @@ func TestUsageLimitIgnoresABannedAccountsLeftoverEndpointBlock(t *testing.T) {
 
 func TestUsageLimitNeedsAnAccountThatCanServe(t *testing.T) {
 	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a")...)
+	h.takeOutOnFirstFailure()
 	a := h.r.accounts[0]
 	h.onAttempt = func(string) {
 		h.r.state.failure(a, "m", 0, &llm.Error{Code: llm.CodeAccountClosed, Message: "suspended"}, h.now, 0)

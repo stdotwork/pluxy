@@ -51,7 +51,11 @@ const guard: SlotSuggestion = {
   permissions: [],
 };
 
-function world(replies: (SlotReply | "fails")[], prefs = new Map<string, string>()) {
+function world(
+  replies: (SlotReply | "fails")[],
+  prefs = new Map<string, string>(),
+  gated = new Set<string>(),
+) {
   const calls: Call[] = [];
   let read = 0;
   const stream: { on?: (e: CoreEvent) => void } = {};
@@ -65,7 +69,30 @@ function world(replies: (SlotReply | "fails")[], prefs = new Map<string, string>
           return { status: 500, error: { code: "internal", message: "core failed" } } as Reply<T>;
         return { status: 200, body: r } as Reply<T>;
       }
-      if (method === "POST" && path === "/packages") return { status: 201, body: {} } as Reply<T>;
+      if (method === "POST" && path === "/packages") {
+        const sent = body as { id: string; version?: string; allow_unverified?: boolean };
+        if (gated.has(sent.id) && !sent.allow_unverified) {
+          const g = {
+            id: sent.id,
+            version: "0.1.0",
+            source: { kind: "registry", registry: "bundled", id: sent.id },
+            title: "Secret guard",
+            kinds: ["rules", "piece"],
+            permissions: [],
+            sha256: "cd".repeat(32),
+            tier: "unverified",
+            notice: "It runs as you.",
+          };
+          const error = { code: "unverified", message: `${sent.id} is unverified` };
+          return { status: 409, error, details: { error, gate: g } } as Reply<T>;
+        }
+        return {
+          status: 201,
+          body: {
+            package: { id: sent.id, version: sent.version ?? "0.1.0", enabled: true, state: "active" },
+          },
+        } as Reply<T>;
+      }
       return { status: 404, error: { code: "not_found", message: "no such call" } } as Reply<T>;
     },
     signedIn: () => true,
@@ -157,10 +184,50 @@ test("a piece that sent bad data says so, and the other pieces still draw", asyn
   const m = await w.mount();
   const states = parts(m.root, "piece").map((n) => attr(n, "data-state"));
   expect(states).toEqual(["bad", "bad", "ok"]);
-  expect(m.text()).toContain("This piece sent bad data.");
-  expect(m.text()).toContain("items[0].tone must be one of …");
+  const problems = parts(m.root, "piece-bad");
+  expect(problems.map((p) => p.textContent)).toEqual([
+    "Secret guard couldn't show this card. See why",
+    "Secret guard couldn't show this card. See why",
+  ]);
+  expect(problems.map((p) => attr(all(p, "a")[0] as FakeNode, "href"))).toEqual([
+    "#/extensions/test/pieces",
+    "#/extensions/pluxy/secret-guard",
+  ]);
+  expect(m.text()).not.toContain("items[0].tone must be one of …");
+  expect(m.text()).not.toContain("For the extension's author");
+  expect(m.text()).toContain("3");
+});
+
+test("on the extension's own page a bad card says why, for its author", async () => {
+  const w = world([
+    {
+      slot: "extension.detail",
+      pieces: [
+        piece({
+          package: "test/pieces",
+          id: "broken",
+          title: "Broken",
+          bad: "items[0].tone must be one of …",
+        }),
+        piece({ package: "test/pieces", id: "odd", data: { value: "three", label: "x" } }),
+      ],
+      suggestions: [],
+    },
+  ]);
+  const m = await w.mount(
+    <Slot slot="extension.detail" context={{ package: "test/pieces" }} suggest={false} />,
+  );
+  const problems = parts(m.root, "piece-bad");
+  expect(problems).toHaveLength(2);
+  expect(problems.every((p) => attr(p, "data-detail") !== undefined)).toBe(true);
+  expect(m.text()).toContain("This card got data it can't show.");
+  expect(m.text()).toContain(
+    "pluxy left the card out and kept the page working. For the extension's author: items[0].tone must be one of …",
+  );
   expect(m.text()).not.toContain("one of ….");
-  expect(m.text()).toContain("The extension's author can fix it: the data is not a stat.");
+  expect(m.text()).toContain("For the extension's author: the data is not a stat.");
+  expect(m.text()).not.toContain("couldn't show this card");
+  expect(all(m.root, "a")).toHaveLength(0);
 });
 
 test("a piece whose program failed shows why, and keeps its last reading when it has one", async () => {
@@ -256,28 +323,37 @@ test("a suggestion installs from its registry at the version shown, and the slot
 });
 
 test("an unverified suggestion asks first, and installs bound to the release it showed", async () => {
-  const w = world([
-    {
-      slot: "home.card",
-      pieces: [],
-      suggestions: [{ ...guard, tier: "unverified", notice: "It runs as you." }],
-    },
-  ]);
+  const w = world(
+    [
+      {
+        slot: "home.card",
+        pieces: [],
+        suggestions: [{ ...guard, tier: "unverified", notice: "It runs as you." }],
+      },
+    ],
+    new Map(),
+    new Set(["pluxy/secret-guard"]),
+  );
   const m = await w.mount();
   await w.click(button(m.root, "Install"));
-  expect(w.calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  expect(w.calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([
+    { id: "pluxy/secret-guard", registry: "bundled", version: "0.1.0", enable: true },
+  ]);
   expect(m.text()).toContain("Install Secret guard?");
-  expect(m.text()).toContain("It runs as you.");
+  expect(m.text()).toContain("by pluxy · version 0.1.0 · from the bundled list");
+  expect(m.text()).toContain("No one pluxy trusts has checked this extension.");
+  expect(m.text()).toContain("If you go ahead, it:");
+  expect(m.text()).toContain("Runs as a program on this computer, as you.");
   expect(m.text()).not.toContain("No key pluxy trusts has vouched");
   expect(m.text()).not.toContain("It asks for");
   await w.click(button(m.root, "Install anyway"));
-  expect(w.calls.find((c) => c.method === "POST")?.body).toEqual({
+  expect(w.calls.filter((c) => c.method === "POST")[1]?.body).toEqual({
     id: "pluxy/secret-guard",
     registry: "bundled",
     version: "0.1.0",
     enable: true,
     allow_unverified: true,
-    expect_sha256: "ab".repeat(32),
+    expect_sha256: "cd".repeat(32),
   });
 });
 

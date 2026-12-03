@@ -109,13 +109,15 @@ export function browserHost(options?: {
       return { status: 400, error: { code: "invalid_request", message: `bad management path ${path}` } };
     }
     const headers: Record<string, string> = { Authorization: `Bearer ${withKey}` };
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const raw = body instanceof Blob;
+    if (raw) headers["Content-Type"] = "application/gzip";
+    else if (body !== undefined) headers["Content-Type"] = "application/json";
     let resp: Response;
     try {
       resp = await fetch(API + path, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: raw ? body : body === undefined ? undefined : JSON.stringify(body),
         credentials: "omit",
         cache: "no-store",
         redirect: "error",
@@ -139,7 +141,9 @@ export function browserHost(options?: {
       json = undefined;
     }
     const err = (json as { error?: { code: string; message: string } } | undefined)?.error;
-    return resp.ok ? { status: resp.status, body: json as T } : { status: resp.status, error: err };
+    return resp.ok
+      ? { status: resp.status, body: json as T }
+      : { status: resp.status, error: err, ...(json === undefined ? {} : { details: json }) };
   }
 
   function keyOtherThan(rejected: string | null, signal: AbortSignal): Promise<boolean> {
@@ -396,6 +400,10 @@ export function browserHost(options?: {
       } finally {
         rotations.delete(rotation);
       }
+    },
+    async upload<T>(path: string, data: Blob) {
+      if (!key) return { status: 401, error: { code: "unauthorized", message: "not signed in" } };
+      return call<T>("POST", path, data, key, rotations);
     },
     stream,
     signedIn: () => key !== null,

@@ -264,7 +264,7 @@ func TestBannedAccountIsNamedInTheError(t *testing.T) {
 	var last explainBody
 	var raw []byte
 	var status int
-	for range 2 {
+	for range 4 {
 		resp := postPath(t, context.Background(), base, "/v1/messages", clientKey, body)
 		raw, _ = io.ReadAll(resp.Body)
 		resp.Body.Close()
@@ -279,7 +279,7 @@ func TestBannedAccountIsNamedInTheError(t *testing.T) {
 		t.Errorf("after the ban: status %d, body %s, want the ban's 403 and the provider's words", status, raw)
 	}
 	p := last.Error.Pluxy
-	if calls.Load() != 1 || len(p.Tried) != 0 || len(p.LeftOut) != 1 || p.LeftOut[0].State != "banned" || p.LeftOut[0].Account != ids["me@example.com"] {
+	if calls.Load() != 3 || len(p.Tried) != 0 || len(p.LeftOut) != 1 || p.LeftOut[0].State != "banned" || p.LeftOut[0].Account != ids["me@example.com"] {
 		t.Errorf("after the ban: upstream calls %d, status %d, pluxy %s", calls.Load(), status, mustJSON(p))
 	}
 }

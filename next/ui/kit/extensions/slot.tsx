@@ -1,12 +1,12 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { problem } from "../api";
 import type { Piece, PieceContext, SlotReply, SlotSuggestion } from "../api/pieces";
-import { Button, Dialog } from "../base";
+import { Button } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { strings } from "../strings";
 import { useCoreEvents, useKit, useLoad, usePoll } from "../ui";
+import { useInstaller } from "./consent";
 import { PieceCard } from "./pieces";
 import { offlineSuggestions, type Slot as SlotId, SUGGESTIONS_SHOWN, type Suggestion } from "./slots";
 
@@ -25,12 +25,7 @@ const t = strings("extensions.slot", {
   verified: "Verified",
   verifiedBy: "Verified by {signer}",
   unverified: "Unverified",
-  consentTitle: "Install {name}?",
-  consentLead: "No key pluxy trusts has vouched for this package.",
-  consentCan: "It asks for: {what}.",
   offline: "pluxy could not read its extension lists, so these are only ideas to look for in Extensions.",
-  consentConfirm: "Install anyway",
-  cancel: "Cancel",
   failed: "Could not install {name}: {reason}",
 });
 
@@ -108,53 +103,15 @@ export function offersOf(slot: SlotId, reply: SlotReply | undefined): Offers {
   };
 }
 
-function Consent(props: { suggestion: SlotSuggestion; onCancel: () => void; onConfirm: () => void }) {
-  const s = props.suggestion;
-  const can = s.permissions ?? [];
-  return (
-    <Dialog
-      open
-      onClose={props.onCancel}
-      title={t("consentTitle", { name: s.title })}
-      description={s.notice ?? t("consentLead")}
-      actions={
-        <>
-          <Button variant="ghost" onClick={props.onCancel}>
-            {t("cancel")}
-          </Button>
-          <Button variant="primary" onClick={props.onConfirm}>
-            {t("consentConfirm")}
-          </Button>
-        </>
-      }
-    >
-      {can.length > 0 && <p class="slot-consent-can">{t("consentCan", { what: can.join(", ") })}</p>}
-    </Dialog>
-  );
-}
-
 function RegistryOffer(props: { suggestion: SlotSuggestion; onInstalled: () => void }) {
-  const { api, unauthorized, extensionsChanged } = useKit();
+  const { api } = useKit();
   const s = props.suggestion;
-  const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const install = async (consent: boolean) => {
-    setAsking(false);
-    setBusy(true);
-    setError(undefined);
-    const r = await api.installSuggested(s, consent);
-    setBusy(false);
-    if (r.status === 401) return unauthorized();
-    const p = problem(r);
-    if (p !== undefined) {
-      setError(t("failed", { name: s.title, reason: p }));
-      return;
-    }
-    extensionsChanged();
-    props.onInstalled();
-  };
-  const start = () => (s.tier === "unverified" ? setAsking(true) : install(false));
+  const installer = useInstaller(() => props.onInstalled());
+  const busy = installer.busy;
+  const error =
+    installer.error === undefined ? undefined : t("failed", { name: s.title, reason: installer.error });
+  const start = () =>
+    installer.start({ mode: "install", name: s.title, run: (consent) => api.installSuggested(s, consent) });
   return (
     <li class="slot-offer" data-part="slot-suggestion" data-package={s.id} data-busy={busy ? "" : undefined}>
       <span class="slot-offer-kind">
@@ -177,7 +134,7 @@ function RegistryOffer(props: { suggestion: SlotSuggestion; onInstalled: () => v
           {error}
         </p>
       )}
-      {asking && <Consent suggestion={s} onCancel={() => setAsking(false)} onConfirm={() => install(true)} />}
+      {installer.dialog}
     </li>
   );
 }
@@ -277,7 +234,12 @@ export function Slot(props: {
       <ul class="slot-grid">
         {pieces.map((p) => (
           <li key={`${p.package}/${p.id}`} class="slot-piece">
-            <PieceCard piece={p} now={now} showPackage={props.context?.package === undefined} />
+            <PieceCard
+              piece={p}
+              now={now}
+              showPackage={props.context?.package === undefined}
+              detail={props.context?.package !== undefined}
+            />
           </li>
         ))}
         {offers.map((o) =>
@@ -289,7 +251,7 @@ export function Slot(props: {
         )}
       </ul>
       {offers.length > 0 && (
-        <a class="slot-more" href="#/extensions">
+        <a class="slot-more" href={`#/extensions?slot=${encodeURIComponent(props.slot)}`}>
           {more > 0 ? t("moreCount", { count: more }) : t("more")}
           <Icon name="chevron" size={12} />
         </a>

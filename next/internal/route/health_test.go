@@ -439,7 +439,7 @@ func TestSavedBlocksOfEveryKind(t *testing.T) {
 	changes := h.r.state.Changes()
 	long := strings.Repeat("é", 200)
 	h.on("a", rateLimited(6831*time.Second))
-	h.on("b", fail(llm.Error{Code: llm.CodeAuth, Status: 401, Retryable: true, Scope: llm.ScopeCredential, Message: "Incorrect API key provided"}))
+	h.on("b", fail(llm.Error{Code: llm.CodeAuth, Status: 401, Retryable: true, Scope: llm.ScopeModel, Message: "Incorrect API key provided"}))
 	h.on("c", fail(llm.Error{Code: llm.CodeNotFound, Status: 404, Retryable: true, Scope: llm.ScopeModel, Message: long}))
 	h.on("d", rateLimited(20*time.Second))
 	h.runOK("m")
@@ -461,7 +461,7 @@ func TestSavedBlocksOfEveryKind(t *testing.T) {
 	want := []SavedBlock{
 		{Account: "a", Scope: "credential", Kind: "rate_limit", Until: h.now.Add(6831 * time.Second).UTC(), Source: SourceProvider,
 			Error: &SavedError{Code: llm.CodeRateLimit, Status: 429, At: &at}},
-		{Account: "b", Scope: "credential", Kind: "cooldown", Until: h.now.Add(30 * time.Minute).UTC(), Source: SourceBackoff,
+		{Account: "b", Scope: "model", Model: "m", Kind: "cooldown", Until: h.now.Add(30 * time.Minute).UTC(), Source: SourceBackoff,
 			Error: &SavedError{Code: llm.CodeAuth, Status: 401, Message: "Incorrect API key provided", At: &at}},
 		{Account: "c", Scope: "model", Model: "m", Kind: "cooldown", Until: h.now.Add(12 * time.Hour).UTC(), Source: SourceBackoff,
 			Error: &SavedError{Code: llm.CodeNotFound, Status: 404, Message: strings.Repeat("é", 128), At: &at}},
@@ -480,7 +480,7 @@ func TestSavedBlocksOfEveryKind(t *testing.T) {
 		health                                string
 	}{
 		{"a", "credential", "", "rate_limit", llm.CodeRateLimit, "", 6831 * time.Second, HealthCooling},
-		{"b", "credential", "", "cooldown", llm.CodeAuth, "Incorrect API key provided", 30 * time.Minute, HealthCooling},
+		{"b", "model", "m", "cooldown", llm.CodeAuth, "Incorrect API key provided", 30 * time.Minute, HealthCooling},
 		{"c", "model", "m", "cooldown", llm.CodeNotFound, strings.Repeat("é", 128), 12 * time.Hour, HealthOK},
 	} {
 		rt := h2.r.state.Runtime(Account{ID: w.id}, h2.now)
@@ -499,7 +499,7 @@ func TestSavedBlocksOfEveryKind(t *testing.T) {
 			t.Errorf("%s after the restart: health %+v, want %s", w.id, got, w.health)
 		}
 	}
-	if got := h2.healthOf("b"); got.Why != "Incorrect API key provided" {
+	if got := h2.healthOf("b"); got.Why != "model m: Incorrect API key provided" {
 		t.Errorf("b after the restart: health %+v, want the provider's words", got)
 	}
 	if rt := h2.r.state.Runtime(Account{ID: "d"}, h2.now); len(rt.Cooldowns) != 0 || rt.LastError != nil {
@@ -661,6 +661,7 @@ func TestCheckSkipsAccountsThatDoNotRoute(t *testing.T) {
 
 func TestBannedAccountScenario6AndPersistence(t *testing.T) {
 	h := newHarness(t, Config{Strategy: StrategyFillFirst, DisableCooling: true}, accts("a", "b")...)
+	h.takeOutOnFirstFailure()
 	h.on("a",
 		ok(),
 		script{start(), {Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Status: 429, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: time.Hour.Milliseconds()}}},
@@ -758,6 +759,7 @@ func TestBannedAccountScenario6AndPersistence(t *testing.T) {
 func TestAccountClosedSiblingRule(t *testing.T) {
 	t.Run("credential scope bans and moves on to sibling", func(t *testing.T) {
 		h := newHarness(t, Config{}, accts("a", "b")...)
+		h.takeOutOnFirstFailure()
 		h.on("a", fail(llm.Error{Code: llm.CodeAccountClosed, Status: 400, Retryable: true, Scope: llm.ScopeCredential, Message: "This organization has been disabled."}))
 		h.on("b", ok())
 		h.runOK("m")
@@ -768,6 +770,7 @@ func TestAccountClosedSiblingRule(t *testing.T) {
 	})
 	t.Run("request scope bans and stops before sibling", func(t *testing.T) {
 		h := newHarness(t, Config{}, accts("a", "b")...)
+		h.takeOutOnFirstFailure()
 		h.on("a", fail(llm.Error{Code: llm.CodeAccountClosed, Status: 403, Retryable: true, Scope: llm.ScopeRequest, Message: "Account suspended for this request's content."}))
 		h.on("b", ok())
 		evs := h.run(h.req("m"))
@@ -784,6 +787,7 @@ func TestAccountClosedSiblingRule(t *testing.T) {
 
 func TestEveryAccountBannedAnswersWithTheBan(t *testing.T) {
 	h := newHarness(t, Config{}, accts("a")...)
+	h.takeOutOnFirstFailure()
 	h.on("a", fail(llm.Error{Code: llm.CodeAccountClosed, Status: 403, Retryable: true, Scope: llm.ScopeCredential, Message: "Your account has been suspended."}))
 	first := h.run(h.req("m"))
 	if last := first[len(first)-1]; last.Error == nil || last.Error.Code != llm.CodeAccountClosed {
@@ -802,6 +806,7 @@ func TestEveryAccountBannedAnswersWithTheBan(t *testing.T) {
 
 func TestBanSurvivesLeavingRouterSettingsChangeAndRetain(t *testing.T) {
 	h := newHarness(t, Config{}, accts("a", "b")...)
+	h.takeOutOnFirstFailure()
 	h.on("a", fail(llm.Error{Code: llm.CodeAccountClosed, Status: 400, Retryable: true, Scope: llm.ScopeCredential, Message: "This organization has been disabled."}))
 	h.on("b", ok())
 	h.runOK("m")

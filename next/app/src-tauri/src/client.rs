@@ -10,6 +10,14 @@ pub const MANAGEMENT: &str = "/v0/management";
 const MAX_REPLY: u64 = 16 << 20;
 const EVENT_STREAM_STALL: Duration = Duration::from_secs(75);
 pub const MAX_BODY: usize = 4 << 20;
+pub const MAX_UPLOAD: usize = 512 << 20;
+
+#[derive(Clone, Copy)]
+pub enum Payload<'a> {
+    Empty,
+    Json(&'a Value),
+    Gzip(&'a [u8]),
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ApiError {
@@ -24,6 +32,8 @@ pub struct Reply {
     pub body: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<ApiError>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<Value>,
 }
 
 impl Reply {
@@ -35,6 +45,7 @@ impl Reply {
                 code: code.into(),
                 message: message.into(),
             }),
+            details: None,
         }
     }
 }
@@ -570,7 +581,11 @@ impl Client {
     }
 
     pub fn call(&self, key: &str, method: &str, path: &str, body: Option<&Value>) -> Reply {
-        self.send(key, method, path, body, None)
+        self.send(key, method, path, Payload::from(body), None)
+    }
+
+    pub fn upload(&self, key: &str, path: &str, data: &[u8]) -> Reply {
+        self.send(key, "POST", path, Payload::Gzip(data), None)
     }
 
     pub fn client_key_status(&self, key: &str) -> Result<u16, &'static str> {
@@ -594,7 +609,7 @@ impl Client {
         body: Option<&Value>,
         limit: Duration,
     ) -> Reply {
-        self.send(key, method, path, body, Some(limit))
+        self.send(key, method, path, Payload::from(body), Some(limit))
     }
 
     pub fn open_event_stream(&self, key: &str, path: &str) -> Result<ureq::Body, Reply> {
@@ -642,15 +657,16 @@ impl Client {
             status,
             body: None,
             error,
+            details: None,
         })
     }
 
-    fn send(
+    pub fn send(
         &self,
         key: &str,
         method: &str,
         path: &str,
-        body: Option<&Value>,
+        payload: Payload,
         limit: Option<Duration>,
     ) -> Reply {
         fn within<B>(
@@ -673,13 +689,15 @@ impl Client {
         }
         let url = format!("{}{MANAGEMENT}{path}", self.base);
         let before = self.tls_done.load(Ordering::SeqCst);
-        let encoded = match body {
-            Some(b) => match serde_json::to_vec(b) {
-                Ok(v) if v.len() <= MAX_BODY => Some(v),
+        let encoded: Option<(std::borrow::Cow<[u8]>, &str)> = match payload {
+            Payload::Json(b) => match serde_json::to_vec(b) {
+                Ok(v) if v.len() <= MAX_BODY => Some((v.into(), "application/json")),
                 Ok(_) => return Reply::failed(413, "too_large", "the request is too large"),
                 Err(e) => return Reply::failed(400, "invalid_request", e.to_string()),
             },
-            None => None,
+            Payload::Gzip(d) if d.len() <= MAX_UPLOAD => Some((d.into(), "application/gzip")),
+            Payload::Gzip(_) => return Reply::failed(413, "too_large", "the file is too large"),
+            Payload::Empty => None,
         };
         let result = match method {
             "GET" => within(self.agent.get(&url), limit, key).call(),
@@ -704,7 +722,9 @@ impl Client {
                     key,
                 );
                 match encoded {
-                    Some(b) => req.header("Content-Type", "application/json").send(&b[..]),
+                    Some((b, content_type)) => {
+                        req.header("Content-Type", content_type).send(&b[..])
+                    }
                     None => req.send_empty(),
                 }
             }
@@ -734,6 +754,7 @@ impl Client {
                 status,
                 body: json,
                 error: None,
+                details: None,
             };
         }
         let error = json
@@ -744,7 +765,14 @@ impl Client {
             status,
             body: None,
             error,
+            details: json,
         }
+    }
+}
+
+impl<'a> From<Option<&'a Value>> for Payload<'a> {
+    fn from(body: Option<&'a Value>) -> Self {
+        body.map_or(Payload::Empty, Payload::Json)
     }
 }
 
@@ -955,6 +983,119 @@ mod tests {
             assert_eq!(taken.status, 200, "{bind}: {taken:?}");
             assert!(got[1] > 0, "{bind}");
         }
+    }
+
+    fn answer_once(
+        status_line: &'static str,
+        reply: &'static str,
+    ) -> (String, std::thread::JoinHandle<(String, Vec<u8>)>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut got = Vec::new();
+            let mut buf = [0u8; 4096];
+            let split = loop {
+                if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break at + 4;
+                }
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0, "the request ended before its head did");
+                got.extend_from_slice(&buf[..n]);
+            };
+            let head = String::from_utf8(got[..split].to_vec()).unwrap();
+            let length: usize = head
+                .lines()
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length: ")?
+                        .parse()
+                        .ok()
+                })
+                .unwrap_or(0);
+            while got.len() < split + length {
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0, "the request ended before its body did");
+                got.extend_from_slice(&buf[..n]);
+            }
+            write!(
+                stream,
+                "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
+            (head, got[split..split + length].to_vec())
+        });
+        (base, server)
+    }
+
+    #[test]
+    fn a_failed_reply_keeps_the_whole_json_body_as_details() {
+        let reply = r#"{"error":{"code":"unverified","message":"not verified"},"gate":{"kinds":["provider"]}}"#;
+        let (base, server) = answer_once("409 Conflict", reply);
+        let r = Client::new(&base, None).call("k", "POST", "/packages/install", None);
+        server.join().unwrap();
+        assert_eq!(r.status, 409);
+        assert_eq!(r.body, None);
+        assert_eq!(r.error.unwrap().code, "unverified");
+        assert_eq!(
+            r.details,
+            Some(serde_json::json!({
+                "error": {"code": "unverified", "message": "not verified"},
+                "gate": {"kinds": ["provider"]},
+            }))
+        );
+        let serialized = serde_json::to_value(Reply::failed(400, "x", "y")).unwrap();
+        assert!(serialized.get("details").is_none());
+    }
+
+    #[test]
+    fn a_successful_reply_has_no_details() {
+        let (base, server) = answer_once("200 OK", r#"{"ok":true}"#);
+        let r = Client::new(&base, None).call("k", "GET", "/status", None);
+        server.join().unwrap();
+        assert_eq!(r.body, Some(serde_json::json!({"ok": true})));
+        assert_eq!(r.details, None);
+    }
+
+    #[test]
+    fn an_upload_sends_the_bytes_as_gzip() {
+        let data: Vec<u8> = (0..=255u8).cycle().take(100_000).collect();
+        let (base, server) = answer_once("200 OK", r#"{"id":"p"}"#);
+        let r = Client::new(&base, None).upload("k", "/packages/upload?enable=true", &data);
+        let (head, body) = server.join().unwrap();
+        assert!(
+            head.starts_with("POST /v0/management/packages/upload?enable=true HTTP/1.1\r\n"),
+            "{head}"
+        );
+        let head = head.to_ascii_lowercase();
+        assert!(
+            head.contains("content-type: application/gzip\r\n"),
+            "{head}"
+        );
+        assert!(head.contains("authorization: bearer k\r\n"), "{head}");
+        assert_eq!(body, data);
+        assert_eq!(r.status, 200);
+        assert_eq!(r.body, Some(serde_json::json!({"id": "p"})));
+    }
+
+    #[test]
+    fn a_refused_upload_keeps_details_and_a_bad_path_sends_nothing() {
+        let (base, server) = answer_once(
+            "409 Conflict",
+            r#"{"error":{"code":"unverified","message":"m"},"gate":{}}"#,
+        );
+        let c = Client::new(&base, None);
+        let r = c.upload("k", "/packages/upload", b"x");
+        server.join().unwrap();
+        assert_eq!(r.status, 409);
+        assert!(r.details.is_some_and(|d| d.get("gate").is_some()));
+        let refused = Client::new("http://127.0.0.1:1", None).upload("k", "/../panel", b"x");
+        assert_eq!(refused.status, 400);
     }
 
     #[test]

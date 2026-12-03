@@ -368,9 +368,11 @@ test("Extensions: with none installed, it says so and the list on offer is still
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Extensions");
-  const empty = page.getByRole("main").locator('[data-part="state-pane"][data-kind="empty"]').first();
-  await expect(empty).toContainText("No extensions yet");
-  await expect(empty).toContainText("pluxy needs one for each provider you use.");
-  const offers = page.getByRole("region", { name: "Available to install", exact: true });
+  const empty = page.getByRole("main").locator('[data-part="empty"]');
+  await expect(empty).toContainText("Nothing installed yet");
+  await expect(empty).toContainText("Pick one below, or add one from a link or a file.");
+  await expect(page.getByRole("tab", { name: /^Installed 0$/ })).toBeVisible();
+  await page.getByRole("tab", { name: /^Add more/ }).click();
+  const offers = page.getByRole("region", { name: /^Add more/ });
   await expect(offers.getByRole("button", { name: /^Install / }).first()).toBeVisible();
 });

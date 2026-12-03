@@ -116,6 +116,9 @@ func TestBannedAccountIsLeftOut(t *testing.T) {
 	if e.Explain == nil || len(e.Explain.Tried) != 1 || e.Explain.Tried[0].Result != llm.CodeAccountClosed {
 		t.Fatalf("first request: %+v", e.Explain)
 	}
+	for range h.r.state.takeOutAfter - 1 {
+		h.run(h.req("m"))
+	}
 	e = lastError(t, h.run(h.req("m")))
 	if e.Explain == nil || len(e.Explain.Tried) != 0 || len(e.Explain.LeftOut) != 1 || e.Explain.LeftOut[0].State != HealthBanned {
 		t.Errorf("second request: %+v", e.Explain)
