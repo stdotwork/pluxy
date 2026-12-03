@@ -454,7 +454,7 @@ Core gives every package a tier when it reads its registry, and keeps it on the 
 
 Core installs an `unverified` package only when the install asks for it with `allow_unverified`
 (see the management API's `POST /packages`), after a person has seen what it is; the CLI asks, or
-takes `--unverified`. Whatever its tier, core refuses to start a package whose files changed since
+takes `--unverified` on a terminal or `--sha256 <digest>`, the digest it showed. Whatever its tier, core refuses to start a package whose files changed since
 it was installed ([architecture.md](architecture.md)).
 
 ### Revocation

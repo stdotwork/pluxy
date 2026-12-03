@@ -124,7 +124,7 @@ func (r *routerRig) start() {
 func (r *routerRig) install(folder, id string) {
 	r.t.Helper()
 	cliEnv := append([]string{"HOME=" + r.t.TempDir(), "PATH=" + os.Getenv("PATH")}, r.env...)
-	res := runCLIIn(r.t, binDir, cliEnv, "ext", "install", "--unverified", "./"+folder)
+	res := runCLIInAgreeing(r.t, binDir, cliEnv, "ext", "install", "./"+folder)
 	if res.code != 0 || !strings.Contains(res.stdout, id+" ") || !strings.Contains(res.stdout, "active") {
 		r.t.Fatalf("installing %s: %s", id, res)
 	}

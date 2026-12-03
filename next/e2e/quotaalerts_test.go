@@ -31,7 +31,7 @@ func TestQuotaAlertsWarnsAndFillsItsHomeCardOnceInstalled(t *testing.T) {
 		t.Fatalf("before the install home.card holds %+v and suggests %+v; want no piece and Quota alerts suggested", card.Pieces, card.Suggestions)
 	}
 
-	r := runCLI(t, env, "ext", "install", "--unverified", "pluxy/quota-alerts")
+	r := runCLIAgreeing(t, env, "ext", "install", "pluxy/quota-alerts")
 	if r.code != 0 || !strings.Contains(r.stdout, "pluxy/quota-alerts ") {
 		t.Fatalf("installing Quota alerts from a packed registry: %s", r)
 	}

@@ -67,7 +67,7 @@ func cacheKeeperCore(t *testing.T, extension map[string]any) (string, []string) 
 		t.Fatalf("the packed index lists the cache keeper as %+v; want it titled, a hook, suggested at setup", p)
 	}
 	base, env := secretGuardCore(t, filepath.Join(out, "bundled", "index.json"), extension)
-	r := runCLI(t, env, "ext", "install", "--unverified", "pluxy/cache-keeper")
+	r := runCLIAgreeing(t, env, "ext", "install", "pluxy/cache-keeper")
 	if r.code != 0 || !strings.Contains(r.stdout, "pluxy/cache-keeper ") {
 		t.Fatalf("installing the cache keeper from a packed registry: %s", r)
 	}

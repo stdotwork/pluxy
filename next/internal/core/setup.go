@@ -25,6 +25,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/cpa"
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -475,13 +476,37 @@ func (c *Core) StartSetupScan(ctx context.Context) management.Setup {
 	return s
 }
 
-func (c *Core) ApplySetup(ctx context.Context, picks []string, allowUnverified bool) management.SetupApplyReply {
-	if len(picks) > 0 {
+var consentDigestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func checkSetupConsents(picks []string, consents []management.SetupConsent) error {
+	seen := make(map[string]bool, len(consents))
+	for i, cn := range consents {
+		switch {
+		case !slices.Contains(picks, cn.ID):
+			return fmt.Errorf("consents[%d]: id %q is not one of picks", i, cn.ID)
+		case seen[cn.ID]:
+			return fmt.Errorf("consents[%d]: id %q has more than one consent", i, cn.ID)
+		case !consentDigestPattern.MatchString(cn.ExpectSHA256):
+			return fmt.Errorf("consents[%d] (%s): expect_sha256 must be 64 lowercase hex characters", i, cn.ID)
+		case cn.Version != "" && !host.ValidVersion(cn.Version):
+			return fmt.Errorf("consents[%d] (%s): version %q is not a valid version", i, cn.ID, cn.Version)
+		}
+		seen[cn.ID] = true
+	}
+	return nil
+}
+
+func (c *Core) ApplySetup(ctx context.Context, picks []string, allowUnverified bool, consents []management.SetupConsent) management.SetupApplyReply {
+	if len(picks) > len(consents) {
 		c.recordDeclinedPicks(ctx, picks)
 	}
 	results := make([]management.SetupApplyResult, 0, len(picks))
 	for _, id := range picks {
-		v, err := c.Install(ctx, InstallRequest{ID: id, Enable: true, AllowUnverified: allowUnverified})
+		req := InstallRequest{ID: id, Enable: true, AllowUnverified: allowUnverified}
+		if i := slices.IndexFunc(consents, func(cn management.SetupConsent) bool { return cn.ID == id }); i >= 0 {
+			req.AllowUnverified, req.Version, req.ExpectSHA256 = true, consents[i].Version, consents[i].ExpectSHA256
+		}
+		v, err := c.Install(ctx, req)
 		if err != nil {
 			res := management.SetupApplyResult{
 				ID:     id,
@@ -572,6 +597,10 @@ func (c *Core) handleSetup(m *server.Management) {
 			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "picks must name at least one package, or update_check must be given")
 			return
 		}
+		if err := checkSetupConsents(req.Picks, req.Consents); err != nil {
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
 		if req.UpdateCheck != nil {
 			if err := c.SetUpdateCheck(*req.UpdateCheck); err != nil {
 				c.writeChangeError(w, err)
@@ -580,7 +609,7 @@ func (c *Core) handleSetup(m *server.Management) {
 		}
 		reply := management.SetupApplyReply{Results: []management.SetupApplyResult{}}
 		if len(req.Picks) > 0 {
-			reply = c.ApplySetup(r.Context(), req.Picks, req.AllowUnverified)
+			reply = c.ApplySetup(r.Context(), req.Picks, req.AllowUnverified, req.Consents)
 		}
 		if req.UpdateCheck != nil {
 			on := c.Config().Packages.UpdateCheck

@@ -315,7 +315,12 @@ func TestCLISetupAndClientShow(t *testing.T) {
 		t.Errorf("client show --key-id stderr: %q, want it to start %q", r.stderr, want)
 	}
 
-	r = runCLI(t, cliEnv, "setup", "--yes", "--unverified", "--json")
+	r = runCLI(t, cliEnv, "setup", "--yes", "--json")
+	var shown mgmt.SetupApplyReply
+	if r.code != 1 || json.Unmarshal([]byte(r.stdout), &shown) != nil || len(shown.Results) == 0 || shown.Results[0].Status != "unverified" || shown.Results[0].Gate == nil || len(shown.Results[0].Gate.SHA256) != 64 {
+		t.Fatalf("pluxy setup --yes --json before consent: %s", r)
+	}
+	r = runCLI(t, cliEnv, "setup", "--yes", "--sha256", shown.Results[0].Gate.SHA256, "--json")
 	var reply mgmt.SetupApplyReply
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &reply) != nil || len(reply.Results) == 0 || reply.Results[0].ID != "pluxy/claude" || reply.Results[0].Status != "done" {
 		t.Errorf("pluxy setup --yes --json: %s", r)
@@ -327,8 +332,8 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	if r = runCLI(t, cliEnv, "setup", "apply", "--yes"); r.code != 0 || r.stdout != "no suggested picks to apply\n" || r.stderr != addAccount {
 		t.Errorf("pluxy setup apply --yes with nothing suggested: %s", r)
 	}
-	if r = runCLI(t, cliEnv, "setup", "apply", "--unverified", "--pick", "pluxy/openai-compatible"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/openai-compatible  done") ||
-		r.stderr != "Next: add an account with pluxy account add <provider> (pluxy account methods lists the providers and their ways to sign in).\n" {
+	if r = runCLIAgreeing(t, cliEnv, "setup", "apply", "--pick", "pluxy/openai-compatible"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/openai-compatible  done") ||
+		!strings.HasSuffix(r.stderr, "Next: add an account with pluxy account add <provider> (pluxy account methods lists the providers and their ways to sign in).\n") {
 		t.Errorf("pluxy setup apply --pick: %s", r)
 	}
 	r = runCLI(t, cliEnv, "setup", "apply", "--yes", "--json")

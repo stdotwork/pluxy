@@ -72,10 +72,10 @@ func TestTryKeepAndSearchFromTheCLI(t *testing.T) {
 	}
 
 	r = runCLI(t, env, "ext", "try", "acme/themes")
-	if r.code != 6 || !strings.Contains(r.stderr, "is unverified and was not tried: run again with --unverified to try it anyway") {
+	if r.code != 6 || !strings.Contains(r.stderr, "is unverified and was not tried: run again with --sha256") {
 		t.Fatalf("ext try without consent: %s", r)
 	}
-	r = runCLI(t, env, "ext", "try", "--unverified", "acme/themes")
+	r = runCLIAgreeing(t, env, "ext", "try", "acme/themes")
 	if r.code != 0 || !strings.Contains(r.stdout, "acme/themes 1.0.0 is on trial from registry test: active, Unverified") || !strings.Contains(r.stdout, "pluxy ext keep acme/themes keeps it") {
 		t.Fatalf("ext try --unverified: %s", r)
 	}
@@ -85,7 +85,7 @@ func TestTryKeepAndSearchFromTheCLI(t *testing.T) {
 	if r := runCLI(t, env, "ext", "keep", "acme/themes"); r.code != 0 || !strings.Contains(r.stdout, "acme/themes 1.0.0 is installed from registry test and stays when core stops") {
 		t.Fatalf("ext keep: %s", r)
 	}
-	if r := runCLI(t, env, "ext", "try", "--unverified", "acme/themes"); r.code != 6 || !strings.Contains(r.stderr, "cannot be tried") {
+	if r := runCLIAgreeing(t, env, "ext", "try", "acme/themes"); r.code != 6 || !strings.Contains(r.stderr, "cannot be tried") {
 		t.Fatalf("ext try over the kept package: %s", r)
 	}
 

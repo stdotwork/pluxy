@@ -32,6 +32,7 @@ type fakeWalk struct {
 	bodies      map[string][]map[string]any
 	names       []string
 	running     []string
+	gates       map[string]map[string]any
 }
 
 func walkPick(id, kind, title string, suggested, installed bool, because string) map[string]any {
@@ -106,7 +107,15 @@ func (f *fakeWalk) serve(w http.ResponseWriter, r *http.Request) {
 		write(map[string]any{"first_run": f.firstRun, "skipped": f.skipped, "found": map[string]any{}, "picks": []any{}, "pools": []any{}})
 	case call == "POST /setup/apply":
 		results := []any{}
+		consents, _ := body["consents"].([]any)
 		for _, id := range body["picks"].([]any) {
+			if gate, ok := f.gates[id.(string)]; ok && !slices.ContainsFunc(consents, func(c any) bool {
+				m := c.(map[string]any)
+				return m["id"] == id && m["expect_sha256"] == gate["sha256"] && m["version"] == gate["version"]
+			}) {
+				results = append(results, map[string]any{"id": id, "status": "unverified", "gate": gate})
+				continue
+			}
 			if p := f.pick(id.(string)); p != nil {
 				p["installed"] = true
 			}
@@ -255,6 +264,32 @@ func TestSetupWalkFullFreshSetup(t *testing.T) {
 	}
 	if f.called("POST /setup/skip") != 0 {
 		t.Errorf("a skip was recorded: %v", f.sent("POST /setup/skip"))
+	}
+}
+
+func TestSetupWalkAsksBeforeInstallingAnUnverifiedPickAndSendsItsDigest(t *testing.T) {
+	const digest = "5b5f1d0c5b0a4a9a8f4e8d5d3c9d3a1f0e7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d"
+	for answer, installs := range map[string]int{"y": 2, "n": 1} {
+		t.Run(answer, func(t *testing.T) {
+			f := freshWalk(t)
+			f.gates = map[string]map[string]any{"pluxy/claude": {"id": "pluxy/claude", "version": "1.0.0", "source": map[string]any{"kind": "registry", "registry": "home"},
+				"sha256": digest, "tier": "unverified", "permissions": []string{}, "notice": "It runs as you."}}
+			out, errOut, _ := f.walk("\n" + answer + "\n")
+			wantAll(t, "stderr", errOut, "pluxy/claude 1.0.0 from registry home is unverified.", "Digest: "+digest, "Install it? [y/N]: ")
+			got := f.sent("POST /setup/apply")
+			if len(got) != installs {
+				t.Fatalf("install requests = %v, want %d\nstdout:\n%s\nstderr:\n%s", got, installs, out, errOut)
+			}
+			if first := got[0]; first["allow_unverified"] != nil || first["consents"] != nil {
+				t.Errorf("first request = %v, want no consent", first)
+			}
+			if installs == 2 {
+				consents, _ := got[1]["consents"].([]any)
+				if len(consents) != 1 || consents[0].(map[string]any)["expect_sha256"] != digest || consents[0].(map[string]any)["version"] != "1.0.0" {
+					t.Errorf("second request = %v, want the consent for the digest shown", got[1])
+				}
+			}
+		})
 	}
 }
 

@@ -698,9 +698,18 @@ type SetupPool struct {
 }
 
 type SetupApplyRequest struct {
-	Picks           []string `json:"picks"`
-	AllowUnverified bool     `json:"allow_unverified,omitempty"`
-	UpdateCheck     *bool    `json:"update_check,omitempty"`
+	Picks           []string       `json:"picks"`
+	AllowUnverified bool           `json:"allow_unverified,omitempty"`
+	Consents        []SetupConsent `json:"consents,omitempty"`
+	UpdateCheck     *bool          `json:"update_check,omitempty"`
+}
+
+// SetupConsent agrees to install one unverified pick: the release its gate
+// showed, and only while the package's digest is still ExpectSHA256.
+type SetupConsent struct {
+	ID           string `json:"id"`
+	Version      string `json:"version,omitempty"`
+	ExpectSHA256 string `json:"expect_sha256"`
 }
 
 type SetupSkipRequest struct {

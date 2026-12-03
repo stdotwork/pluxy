@@ -721,8 +721,9 @@ func TestGateCarriesTheFilesShownAndConsentIsBoundToThem(t *testing.T) {
 	}
 	r.in.Registries[0].URL = newTrustedRegistry(t, swapped, 1, Package{Kinds: []string{KindProvider}}, nil).index
 	_, err = r.in.Fetch(context.Background(), shown)
-	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), digest(swapped)) || !strings.Contains(err.Error(), gate.Gate.SHA256) {
-		t.Fatalf("consent after the index offers other files: %v, want a conflict naming both digests", err)
+	if !errors.Is(err, ErrConflict) || !strings.HasPrefix(err.Error(), "registry test now offers test/ext 1.0.0 ") || !strings.Contains(err.Error(), "Nothing was installed") ||
+		strings.Contains(err.Error(), digest(swapped)) || strings.Contains(err.Error(), gate.Gate.SHA256) {
+		t.Fatalf("consent after the index offers other files: %v, want a plain conflict naming the registry and release, with no digest", err)
 	}
 	nothingInstalled(t, r.root)
 
