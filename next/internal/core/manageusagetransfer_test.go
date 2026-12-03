@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -187,5 +188,100 @@ func TestUsageImportRouteAnswers409WhenUsageIsKeptInMemoryOnly(t *testing.T) {
 	memory.Add(event)
 	if exp := usageMgmtRequest(t, c, http.MethodGet, "/usage/export", nil); exp.Code != http.StatusOK || strings.Count(exp.Body.String(), "\n") != 1 {
 		t.Errorf("memory-only export: %d %q", exp.Code, exp.Body)
+	}
+}
+
+func TestUsageExportJSONFormatAndErrorCodeFilter(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	c := startTestCoreWithUsage(t, nil)
+	okEvent := transferRouteRecord(now.AddDate(0, 0, -2), "m-ok", 100, 1.0)
+	authEvent := transferRouteRecord(now.AddDate(0, 0, -1), "m-auth", 200, 0.5)
+	authEvent.Failed = true
+	authEvent.ErrorCode = "auth"
+	permEvent := transferRouteRecord(now.AddDate(0, 0, -1).Add(time.Minute), "m-perm", 300, 0.25)
+	permEvent.Failed = true
+	permEvent.ErrorCode = "permission"
+	rateEvent := transferRouteRecord(now.AddDate(0, 0, -1).Add(2*time.Minute), "m-rate", 400, 0.1)
+	rateEvent.Failed = true
+	rateEvent.ErrorCode = "rate_limit"
+
+	if rec := usageMgmtRequest(t, c, http.MethodPost, "/usage/import", importBody(t, []usage.Event{okEvent, authEvent, permEvent, rateEvent})); rec.Code != http.StatusOK {
+		t.Fatalf("import: %d %s", rec.Code, rec.Body)
+	}
+
+	parseJSONL := func(body string) []usage.Event {
+		t.Helper()
+		var out []usage.Event
+		for line := range strings.SplitSeq(strings.TrimSuffix(body, "\n"), "\n") {
+			if line == "" {
+				continue
+			}
+			var e usage.Event
+			if err := json.Unmarshal([]byte(line), &e); err != nil {
+				t.Fatalf("unmarshal jsonl %q: %v", line, err)
+			}
+			out = append(out, e)
+		}
+		return out
+	}
+
+	expDefault := usageMgmtRequest(t, c, http.MethodGet, "/usage/export", nil)
+	expJSONL := usageMgmtRequest(t, c, http.MethodGet, "/usage/export?format=jsonl", nil)
+	expJSON := usageMgmtRequest(t, c, http.MethodGet, "/usage/export?format=json", nil)
+	if expDefault.Code != http.StatusOK || expDefault.Header().Get("Content-Type") != "application/x-ndjson" {
+		t.Fatalf("default export: status %d ct %q", expDefault.Code, expDefault.Header().Get("Content-Type"))
+	}
+	if expJSONL.Code != http.StatusOK || expJSONL.Header().Get("Content-Type") != "application/x-ndjson" {
+		t.Fatalf("jsonl export: status %d ct %q", expJSONL.Code, expJSONL.Header().Get("Content-Type"))
+	}
+	if expJSON.Code != http.StatusOK || expJSON.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("json export: status %d ct %q body=%s", expJSON.Code, expJSON.Header().Get("Content-Type"), expJSON.Body)
+	}
+	if expDefault.Body.String() != expJSONL.Body.String() {
+		t.Fatalf("format=jsonl differed from default export")
+	}
+
+	wantEvents := parseJSONL(expDefault.Body.String())
+	var gotJSON management.UsageImport
+	if err := json.Unmarshal(expJSON.Body.Bytes(), &gotJSON); err != nil {
+		t.Fatalf("unmarshal json export %s: %v", expJSON.Body, err)
+	}
+	if !reflect.DeepEqual(gotJSON.Events, wantEvents) {
+		t.Fatalf("format=json events differ from jsonl:\ngot:  %+v\nwant: %+v", gotJSON.Events, wantEvents)
+	}
+
+	filteredJSONL := usageMgmtRequest(t, c, http.MethodGet, "/usage/export?error_code=,auth,,permission,", nil)
+	filteredJSON := usageMgmtRequest(t, c, http.MethodGet, "/usage/export?format=json&error_code=auth,permission", nil)
+	if filteredJSONL.Code != http.StatusOK || filteredJSON.Code != http.StatusOK {
+		t.Fatalf("filtered export: jsonl=%d json=%d", filteredJSONL.Code, filteredJSON.Code)
+	}
+	filteredWant := parseJSONL(filteredJSONL.Body.String())
+	var filteredGot management.UsageImport
+	if err := json.Unmarshal(filteredJSON.Body.Bytes(), &filteredGot); err != nil {
+		t.Fatalf("unmarshal filtered json %s: %v", filteredJSON.Body, err)
+	}
+	if len(filteredWant) != 2 || filteredWant[0].Model != "m-auth" || filteredWant[1].Model != "m-perm" || !reflect.DeepEqual(filteredGot.Events, filteredWant) {
+		t.Fatalf("filtered export mismatch: jsonl=%+v json=%+v", filteredWant, filteredGot.Events)
+	}
+
+	emptyJSON := usageMgmtRequest(t, c, http.MethodGet, "/usage/export?format=json&error_code=quota", nil)
+	if emptyJSON.Code != http.StatusOK || emptyJSON.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("empty json export: status %d ct %q body=%s", emptyJSON.Code, emptyJSON.Header().Get("Content-Type"), emptyJSON.Body)
+	}
+	var emptyParsed management.UsageImport
+	if err := json.Unmarshal(emptyJSON.Body.Bytes(), &emptyParsed); err != nil || emptyParsed.Events == nil || len(emptyParsed.Events) != 0 {
+		t.Fatalf("empty json export %q (%v), want empty non-nil events slice", emptyJSON.Body, err)
+	}
+
+	reimport := usageMgmtRequest(t, c, http.MethodPost, "/usage/import", expJSON.Body.Bytes())
+	var dup management.UsageImported
+	if err := json.Unmarshal(reimport.Body.Bytes(), &dup); reimport.Code != http.StatusOK || err != nil || dup != (usage.ImportResult{Duplicates: 4}) {
+		t.Fatalf("re-import of format=json body: status %d body=%s err=%v", reimport.Code, reimport.Body, err)
+	}
+
+	bad := usageMgmtRequest(t, c, http.MethodGet, "/usage/export?format=csv", nil)
+	if bad.Code != http.StatusBadRequest || !strings.Contains(bad.Body.String(), `"invalid_request"`) ||
+		!strings.Contains(bad.Body.String(), "jsonl") || !strings.Contains(bad.Body.String(), "json") {
+		t.Fatalf("bad format: status %d body=%s, want 400 invalid_request naming jsonl and json", bad.Code, bad.Body)
 	}
 }

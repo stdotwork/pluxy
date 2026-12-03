@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -157,6 +158,71 @@ func TestManageUsageRangesByKeyAndBefore(t *testing.T) {
 	code, raw = callUsageMgmt(t, c, fmt.Sprintf("/usage/events?before=%d&limit=2", page1.Next), &page2)
 	if code != http.StatusOK || len(page2.Events) != 1 || page2.More || page2.Events[0].Model != "today-0" {
 		t.Fatalf("GET /usage/events?before=%d&limit=2: code=%d page=%+v body=%s", page1.Next, code, page2, raw)
+	}
+}
+
+func TestManageUsageErrorCodeFilter(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	c := startTestCoreWithUsage(t, nil)
+	c.usage.Add(usage.Event{Timestamp: now, Model: "m-ok"})
+	c.usage.Add(usage.Event{Timestamp: now.Add(time.Second), Model: "m-auth", Failed: true, ErrorCode: "auth"})
+	c.usage.Add(usage.Event{Timestamp: now.Add(2 * time.Second), Model: "m-perm", Failed: true, ErrorCode: "permission"})
+	c.usage.Add(usage.Event{Timestamp: now.Add(3 * time.Second), Model: "m-custom", Failed: true, ErrorCode: "pkg_custom"})
+
+	modelsOf := func(path string) []string {
+		t.Helper()
+		var reply management.UsageEventsReply
+		code, raw := callUsageMgmt(t, c, path, &reply)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s: status %d: %s", path, code, raw)
+		}
+		var out []string
+		for _, e := range reply.Events {
+			out = append(out, e.Model)
+		}
+		return out
+	}
+
+	if got := fmt.Sprint(modelsOf("/usage/events?error_code=auth")); got != "[m-auth]" {
+		t.Fatalf("single error_code: got %s, want [m-auth]", got)
+	}
+	if got := fmt.Sprint(modelsOf("/usage/events?error_code=auth,permission")); got != "[m-auth m-perm]" {
+		t.Fatalf("multiple error_code: got %s, want [m-auth m-perm]", got)
+	}
+	if got := fmt.Sprint(modelsOf("/usage/events?error_code=,auth,,pkg_custom,")); got != "[m-auth m-custom]" {
+		t.Fatalf("empty pieces: got %s, want [m-auth m-custom]", got)
+	}
+	if got := fmt.Sprint(modelsOf("/usage/events?error_code=,,,")); got != "[m-ok m-auth m-perm m-custom]" {
+		t.Fatalf("only commas: got %s, want all events", got)
+	}
+	if got := modelsOf("/usage/events?error_code=AUTH"); len(got) != 0 {
+		t.Fatalf("case mismatch: got %v, want empty", got)
+	}
+	if got := modelsOf("/usage/events?error_code=quota"); len(got) != 0 {
+		t.Fatalf("no match: got %v, want empty", got)
+	}
+
+	code, raw := callUsageMgmt(t, c, "/usage?error_code=x", nil)
+	if code != http.StatusBadRequest {
+		t.Fatalf("GET /usage?error_code=x: status %d, want 400: %s", code, raw)
+	}
+	var errBody struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &errBody); err != nil {
+		t.Fatalf("GET /usage?error_code=x: unmarshal %s: %v", raw, err)
+	}
+	wantMsg := "error_code filters the request list (usage/events and usage/export), not the totals"
+	if errBody.Error.Code != "invalid_request" || errBody.Error.Message != wantMsg {
+		t.Fatalf("GET /usage?error_code=x: got code=%q message=%q, want invalid_request / %q", errBody.Error.Code, errBody.Error.Message, wantMsg)
+	}
+
+	code, raw = callUsageMgmt(t, c, "/usage?error_code=,,", nil)
+	if code != http.StatusOK || !strings.Contains(string(raw), `"total_requests":4`) {
+		t.Fatalf("GET /usage?error_code=,,: status %d: %s", code, raw)
 	}
 }
 

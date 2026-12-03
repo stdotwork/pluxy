@@ -92,13 +92,15 @@ type Filter struct {
 	Account      string
 	KeyID        string
 	Failed       *bool
+	ErrorCodes   []string
 }
 
 func (f Filter) match(e *Event) bool {
 	return (f.Since.IsZero() || !e.Timestamp.Before(f.Since)) && (f.Until.IsZero() || e.Timestamp.Before(f.Until)) &&
 		(f.Model == "" || f.Model == e.Model) && (f.Provider == "" || f.Provider == e.Provider) &&
 		(f.Account == "" || f.Account == e.Account) && (f.KeyID == "" || f.KeyID == e.KeyID) &&
-		(f.Failed == nil || *f.Failed == e.Failed)
+		(f.Failed == nil || *f.Failed == e.Failed) &&
+		(len(f.ErrorCodes) == 0 || (e.ErrorCode != "" && slices.Contains(f.ErrorCodes, e.ErrorCode)))
 }
 
 type Store struct {
@@ -622,7 +624,8 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 }
 
 func (f Filter) matchSummaryRow(r summaryRow, hourStart, hourEnd time.Time) bool {
-	return (f.Since.IsZero() || hourEnd.After(f.Since)) &&
+	return len(f.ErrorCodes) == 0 &&
+		(f.Since.IsZero() || hourEnd.After(f.Since)) &&
 		(f.Until.IsZero() || hourStart.Before(f.Until)) &&
 		(f.Model == "" || f.Model == r.Model) &&
 		(f.Provider == "" || f.Provider == r.Provider) &&

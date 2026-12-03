@@ -364,3 +364,34 @@ func TestEventJSONLeavesOutWhatWasNotMeasured(t *testing.T) {
 		t.Errorf("%s: a measured zero must be kept", b)
 	}
 }
+
+func TestFilterErrorCodes(t *testing.T) {
+	s, c := newTestStore(t, 100, time.Hour)
+	s.Add(Event{Timestamp: c.now(), Model: "m1"})
+	s.Add(Event{Timestamp: c.now(), Model: "m2", Failed: true, ErrorCode: "auth"})
+	s.Add(Event{Timestamp: c.now(), Model: "m3", Failed: true, ErrorCode: "permission"})
+	s.Add(Event{Timestamp: c.now(), Model: "m4", Failed: true, ErrorCode: "rate_limit"})
+	s.Add(Event{Timestamp: c.now(), Model: "m5", Failed: true})
+
+	if got := fmt.Sprint(seqs(s.Events(Filter{ErrorCodes: []string{"auth"}}, 0, 10))); got != "[2]" {
+		t.Fatalf("single error code: got %s, want [2]", got)
+	}
+	if got := fmt.Sprint(seqs(s.Events(Filter{ErrorCodes: []string{"auth", "permission"}}, 0, 10))); got != "[2 3]" {
+		t.Fatalf("multiple error codes: got %s, want [2 3]", got)
+	}
+	if got := seqs(s.Events(Filter{ErrorCodes: []string{"AUTH"}}, 0, 10)); len(got) != 0 {
+		t.Fatalf("case mismatch: got %v, want empty", got)
+	}
+	if got := seqs(s.Events(Filter{ErrorCodes: []string{"quota"}}, 0, 10)); len(got) != 0 {
+		t.Fatalf("no match: got %v, want empty", got)
+	}
+	if got := fmt.Sprint(seqs(s.Events(Filter{}, 0, 10))); got != "[1 2 3 4 5]" {
+		t.Fatalf("empty filter: got %s, want [1 2 3 4 5]", got)
+	}
+
+	hour := c.now().Truncate(time.Hour)
+	row := summaryRow{summaryKey: summaryKey{Hour: hour.Hour(), Model: "m2", Failed: true}, Requests: 1}
+	if (Filter{ErrorCodes: []string{"auth"}}).matchSummaryRow(row, hour, hour.Add(time.Hour)) {
+		t.Fatal("matchSummaryRow matched a filter with ErrorCodes")
+	}
+}
