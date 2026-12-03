@@ -262,6 +262,9 @@ test("the reasons say what happened and when it is back", () => {
   expect(r(account({ cooldowns: [{ scope: "account", kind: "cooldown", until: two }] }))).toMatch(
     /^Claude kept failing\. Trying again /,
   );
+  expect(r(account({ cooldowns: [{ scope: "provider", kind: "cooldown", until: two }] }))).toBe(
+    `Claude kept failing, so pluxy stopped sending to it. Trying again ${when}.`,
+  );
   expect(r(account({ health: { state: "exhausted", until: two } }))).toMatch(
     /^Its limit is used up\. Back .+, in 2h\.$/,
   );

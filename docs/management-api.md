@@ -1355,6 +1355,9 @@ same lists in its own log line for the error.
 - When no account that serves the model can take the request for more than 5 minutes, or none can until
   a person acts, the error says `X-Should-Retry: false` and has no `Retry-After`, so a client stops
   instead of retrying; a shorter wait keeps `Retry-After`.
+- When the accounts that could serve the request wait only because pluxy paused their provider's
+  failing upstream ([`routing.pause_provider_after`](config.md#routing)), the error is a 503 with
+  code `provider_paused` and `Retry-After` at the time pluxy tries the upstream again.
 - When every account for the request is out of quota until a reset the upstream named, the error says
   when quota returns, unless `routing.quota_response_mode` is `retryable`: `resets_at` (Unix seconds)
   and `reset_seconds` in the error object, in every client format. An account the provider closed

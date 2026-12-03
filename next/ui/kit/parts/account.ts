@@ -26,6 +26,8 @@ const t = strings("parts.account", {
   refusedAgain: "{provider} refused its sign-in. Trying again {when}.",
   failing: "{provider} kept failing.",
   failingAgain: "{provider} kept failing. Trying again {when}.",
+  paused: "{provider} kept failing, so pluxy stopped sending to it.",
+  pausedAgain: "{provider} kept failing, so pluxy stopped sending to it. Trying again {when}.",
   modelCooling: "Cooling down on {model}, back in {duration}.",
   modelsCooling: "Cooling down on {count} models, back in {duration}.",
   youTurnedItOff: "You turned it off.",
@@ -77,7 +79,7 @@ export interface Condition {
   kind: ConditionKind;
   group: Group;
   until?: number;
-  block?: { kind: string; code?: string };
+  block?: { kind: string; code?: string; scope: string };
   resting: { model: string; until: number }[];
 }
 
@@ -121,7 +123,7 @@ export function accountCondition(a: Account, running?: ReadonlySet<string>, now 
       kind: "cooling",
       group: "waiting",
       until: block.until,
-      block: { kind: block.c.kind, code: block.c.error?.code },
+      block: { kind: block.c.kind, code: block.c.error?.code, scope: block.c.scope },
       resting,
     };
   }
@@ -216,6 +218,8 @@ export function accountReason(a: Account, c: Condition, now = Date.now()): strin
     case "exhausted":
       return back ? t("limitUsedUpBack", back) : t("limitUsedUp");
     case "cooling": {
+      if (c.block?.scope === "provider")
+        return back ? t("pausedAgain", { provider, when: back.when }) : t("paused", { provider });
       if (c.block?.kind === "rate_limit")
         return back ? t("rateLimitedBack", { provider, ...back }) : t("rateLimited", { provider });
       const refused = c.block?.code === "auth" || c.block?.code === "permission";
