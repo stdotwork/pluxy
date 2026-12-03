@@ -41,21 +41,22 @@ pub(super) fn state_readable(id: &str, from: &Release, to: &Release) -> Result<(
 }
 
 impl Catalog {
-    pub fn swaps(&self, id: &str, r: &Release) -> bool {
+    pub fn swaps(&self, id: &str, r: &Release, roots: &dyn Roots) -> bool {
         !self.safe_mode
             && r.tier == "native"
             && self
                 .packages
                 .get(id)
                 .is_some_and(|p| p.active.tier == "native" && p.authorized())
+            && self.admitted_record(id, roots).is_ok()
     }
 
-    fn swapping(&self, id: &str) -> Result<&Package, String> {
+    fn swapping(&self, id: &str, roots: &dyn Roots) -> Result<&Package, String> {
         let p = self
             .packages
             .get(id)
             .ok_or_else(|| format!("{id} is not installed on this device"))?;
-        if !self.swaps(id, &p.active) {
+        if !self.swaps(id, &p.active, roots) {
             return Err(format!("{id} is not an enabled native tool"));
         }
         Ok(p)
@@ -69,7 +70,7 @@ impl Catalog {
         rollback: bool,
         roots: &dyn Roots,
     ) -> Result<Swap, String> {
-        let p = self.swapping(id)?;
+        let p = self.swapping(id, roots)?;
         state_readable(id, &p.active, &release)?;
         let (admitted, _) = self.release_record(id, p, &release, roots)?;
         self.dependencies(id, &admitted.imports, roots)?;
@@ -98,7 +99,7 @@ impl Catalog {
 
     fn swap_update_inner(&mut self, c: &Candidate, roots: &dyn Roots) -> Result<Swap, String> {
         let id = &c.id;
-        let p = self.swapping(id)?;
+        let p = self.swapping(id, roots)?;
         if !p.source.same(&c.source) {
             return Err(format!(
                 "{id} is installed from {} {}; remove it first to install it from {} {}",
@@ -120,7 +121,7 @@ impl Catalog {
     }
 
     pub fn swap_rollback(&mut self, id: &str, roots: &dyn Roots) -> Result<Swap, String> {
-        let p = self.swapping(id)?;
+        let p = self.swapping(id, roots)?;
         let last = p
             .last_good
             .clone()
@@ -141,7 +142,7 @@ impl Catalog {
 
     fn current(&self, s: &Swap, roots: &dyn Roots) -> Result<&Package, String> {
         let id = &s.id;
-        let p = self.swapping(id)?;
+        let p = self.swapping(id, roots)?;
         if (&p.active.sha256, p.active.installed_at) != (&s.from.0, s.from.1)
             || (s.rollback && p.last_good.as_ref() != Some(&s.release))
         {

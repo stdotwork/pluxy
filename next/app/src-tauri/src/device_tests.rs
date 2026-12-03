@@ -2983,12 +2983,12 @@ fn an_enabled_native_tool_is_swapped_only_once_the_swap_commits() {
         |v: &str| stage_from_registry(&d, &roots, "curated", "pluxy/tool", Some(v)).unwrap();
     c.commit(stage("1.0.0")).unwrap();
     let a = candidate(&c, "pluxy/tool", &roots).unwrap();
-    assert!(!c.swaps("pluxy/tool", &stage("1.1.0").release));
+    assert!(!c.swaps("pluxy/tool", &stage("1.1.0").release, &roots));
     c.admit_checked(&a, &roots).unwrap();
     let v1 = c.admitted("pluxy/tool", &roots).unwrap();
 
     let u = stage("1.1.0");
-    assert!(c.swaps("pluxy/tool", &u.release));
+    assert!(c.swaps("pluxy/tool", &u.release, &roots));
     let sha2 = u.release.sha256.clone();
     let s = c.swap_update(u, &roots).unwrap();
     assert_eq!(
@@ -3474,7 +3474,7 @@ impl WslIndex {
 fn install_enabled(c: &mut Catalog, id: &str, version: &str, roots: &dyn Roots) {
     let d = c.dirs.clone();
     let staged = stage_from_registry(&d, roots, "curated", id, Some(version)).unwrap();
-    if c.swaps(id, &staged.release) {
+    if c.swaps(id, &staged.release, roots) {
         let s = c.swap_update(staged, roots).unwrap();
         c.commit_swap(s, roots).unwrap();
         return;
@@ -4330,6 +4330,7 @@ fn a_tool_this_app_was_built_with_comes_with_pluxy_and_only_while_the_list_still
         (v.trust, v.enabled, v.authorized),
         (Trust::Unverified, true, false)
     );
+    assert!(!c.swaps("pluxy/tool", &c.get("pluxy/tool").unwrap().active, &NoRoots));
     let again = candidate(&c, "pluxy/tool", &NoRoots).unwrap();
     assert_eq!(again.trust(), Trust::Unverified);
     c.admit_checked(&again, &NoRoots).unwrap();

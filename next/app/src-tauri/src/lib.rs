@@ -1759,13 +1759,11 @@ fn device_changed_as(
 fn device_commit(app: &AppHandle, c: device::Candidate) -> Result<device::View, String> {
     let id = c.id.clone();
     #[cfg(native_stack)]
-    if app
-        .state::<App>()
-        .device
-        .lock()
-        .unwrap()
-        .swaps(&id, &c.release)
-    {
+    if app.state::<App>().device.lock().unwrap().swaps(
+        &id,
+        &c.release,
+        &trust::TrustStore::current(),
+    ) {
         return native_swap(app, &id, |catalog, roots| catalog.swap_update(c, roots));
     }
     device_changed(app, &id, |catalog| catalog.commit(c))
@@ -2531,7 +2529,7 @@ async fn device_rollback(webview: Webview, id: String) -> Result<device::View, S
                 let c = st.device.lock().unwrap();
                 c.get(&id)
                     .and_then(|p| p.last_good.as_ref())
-                    .is_some_and(|r| c.swaps(&id, r))
+                    .is_some_and(|r| c.swaps(&id, r, &trust::TrustStore::current()))
             };
             if swaps {
                 return native_swap(&app, &id, |c, roots| c.swap_rollback(&id, roots));
