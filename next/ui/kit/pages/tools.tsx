@@ -59,7 +59,8 @@ const t = strings("tools", {
   codingTools: "Coding tools",
   otherTools: "Not found ({count})",
   looking: "Looking for coding tools…",
-  older: "This pluxy cannot look for coding tools. Use the address and a key below in your tool's settings.",
+  older:
+    "This pluxy cannot look for coding tools. Another tool has the address and a key to put in your tool's settings.",
   summary: "{installed} installed · {connected} connected · checked {when}",
   summaryUnread: "{installed} installed · {connected} connected",
   elsewhere: "Detected on the computer pluxy runs on.",
@@ -525,7 +526,7 @@ export function Steps(props: {
   );
 }
 
-const toolHref = (id: string) => `#/tools/${encodeURIComponent(id)}`;
+export const toolHref = (id: string) => `#/tools/${encodeURIComponent(id)}`;
 
 export function ToolRowItem(props: {
   client: SetupClient;
@@ -802,7 +803,9 @@ export function ToolListView(
     if ((setup.phase === "failed" && !data) || (data && !data.scanned_at && state.scanError)) {
       return (
         <div class="tools-card-body">
-          <Notice tone="muted">{t("older")}</Notice>
+          <Notice tone="muted">
+            {t("older")} <a href="#/tools/other">{t("anotherTool")}</a>
+          </Notice>
           {!state.older && (
             <div class="actions">
               <Button onClick={data ? state.scan : setup.reload}>{tryAgainWord()}</Button>

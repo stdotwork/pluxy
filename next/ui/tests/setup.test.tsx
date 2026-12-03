@@ -791,11 +791,12 @@ test("Tools lists only the installed tools and Connect asks core to connect one"
   expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
 });
 
-test("a tool core cannot connect points to Tools, and the host's toolAction replaces the Connect button", async () => {
+test("a tool core cannot connect points to its page on Tools, and the host's toolAction replaces the Connect button", async () => {
   const init = { accounts: [WORK], picks: [CLAUDE_RUNS], skipped: ["tools"] };
   const by = await mount({ ...init, clients: [client("claude-code", "Claude Code")] });
   await goRail(by.m.root, "tools");
-  expect(attribute(linkIn(screen(by.m.root), "Set up on Tools"), "href")).toBe("#/tools");
+  expect(attribute(linkIn(screen(by.m.root), "Set up on Tools"), "href")).toBe("#/tools/claude-code");
+  expect(attribute(linkIn(screen(by.m.root), "Open Another tool"), "href")).toBe("#/tools/other");
   restoreDom();
   const host = await mount(
     { ...init, clients: [client("claude-code", "Claude Code", { can_connect: true })] },
