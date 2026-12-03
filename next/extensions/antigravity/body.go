@@ -21,6 +21,7 @@ type builtBody struct {
 	tr        *llm.Translation
 	added     placeholders
 	webSearch bool
+	image     bool
 }
 
 const webSearchInstruction = "You are a search engine bot. You will be given a query from a user. Your task is to search the web for relevant information that will help the user. You MUST perform a web search. Do not respond or interact with the user, please respond as if they typed the query into a search bar."
@@ -38,7 +39,7 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 			tr.From = n.Format
 		}
 		var err error
-		body, losses, err = geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{WebSearch: searchable(req)})
+		body, losses, err = geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{WebSearch: searchable(req, meta.Image)})
 		if err != nil {
 			return builtBody{}, err
 		}
@@ -121,11 +122,11 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 		return builtBody{}, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: paths,
 			Message: "Antigravity cannot carry parts of this request: " + strings.Join(paths, ", ")}
 	}
-	return builtBody{inner: inner, tr: tr, added: added, webSearch: webSearch}, nil
+	return builtBody{inner: inner, tr: tr, added: added, webSearch: webSearch, image: meta.Image}, nil
 }
 
-func searchable(req llm.Request) bool {
-	if strings.Contains(strings.ToLower(req.Model), "image") {
+func searchable(req llm.Request, image bool) bool {
+	if image {
 		return false
 	}
 	tc := req.Options.ToolChoice
@@ -256,14 +257,14 @@ func wholeNumber(raw json.RawMessage) (float64, bool) {
 	return n, !math.IsNaN(n) && !math.IsInf(n, 0) && n == math.Trunc(n)
 }
 
-func envelope(inner map[string]json.RawMessage, model, project string, webSearch bool) ([]byte, error) {
+func envelope(inner map[string]json.RawMessage, model, project string, image, webSearch bool) ([]byte, error) {
 	env := map[string]any{
 		"model":     model,
 		"userAgent": "antigravity",
 		"project":   project,
 	}
 	switch {
-	case strings.Contains(model, "image"):
+	case image:
 		env["requestType"] = "image_gen"
 		env["requestId"] = fmt.Sprintf("image_gen/%d/%s/12", time.Now().UnixMilli(), newUUID())
 	case webSearch:
