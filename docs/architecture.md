@@ -66,6 +66,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `home` | Finds pluxy's home folder |
 | `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
 | `secretshapes` | The table of secret shapes both redactors are tested against |
+| `scrub` | Removes secret values (tokens and keys by shape, labelled values) from provider error text and keeps its words |
 | `tokenest` | Core's own token count estimate |
 | `proxyurl`, `upheader` | Validation of outbound proxy URLs and upstream headers |
 | `lint` | Source lints run as `go test` (`make lint`): each flags a hand-written form that has a shared helper, against an allowlist that may only shrink |
@@ -294,7 +295,10 @@ match.
   counts and WebSocket warmups are not recorded. The meter also runs, without storing, when usage statistics are off and a stream listens: `Generation.Finished` (set by core, `internal/core/requestevents.go`) then publishes each record as `request.finished`, and with no listener the request path does one nil check and one atomic load.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
-  needs a redaction test against `next/internal/secretshapes/shapes.go`.
+  needs a redaction test against `next/internal/secretshapes/shapes.go`. Provider error text is also
+  scrubbed of secret shapes by `next/internal/scrub` where it enters core (`host.normalizeEvent`)
+  and where core keeps or serves it (routing's summaries and saved state, saved sign-in refusals,
+  `GET /logs`, notifications); a new place that keeps or serves it uses `scrub.Text`.
 
 ## The management API, the CLI, the panel and the app
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -109,8 +110,36 @@ func (c *Core) loadRouting(r *routing) {
 		_, ok := c.account(s, id)
 		return ok
 	}
+	secrets := c.accountSecrets()
+	for _, b := range doc.Blocks {
+		if b.Error != nil {
+			b.Error.Message = protocol.RemovePieces(scrub.Text(b.Error.Message), secrets...)
+		}
+	}
+	for i := range doc.Bans {
+		doc.Bans[i].Why = protocol.RemovePieces(scrub.Text(doc.Bans[i].Why), secrets...)
+		if e := doc.Bans[i].Error; e != nil {
+			e.Message = protocol.RemovePieces(scrub.Text(e.Message), secrets...)
+		}
+	}
 	c.state.Load(doc.Blocks, time.Now(), known)
 	c.state.LoadBans(doc.Bans, time.Now(), known)
+}
+
+func (c *Core) accountSecrets() []string {
+	var out []string
+	add := func(a route.Account, cr *protocol.Credential) {
+		out = append(out, protocol.AccountSecrets(protocol.Account{Settings: a.Settings, Credential: cr, ProxyURL: a.ProxyURL, Headers: a.Headers})...)
+	}
+	if s := c.cur.Load(); s != nil && s.Config != nil {
+		for _, a := range s.Config.Accounts() {
+			add(a, a.Credential)
+		}
+	}
+	for _, r := range c.creds.Records() {
+		add(r.Account, &r.Credential)
+	}
+	return out
 }
 
 func (c *Core) runRouting(ctx context.Context, r *routing) {

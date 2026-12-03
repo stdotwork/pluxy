@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/stdotwork/pluxy/next/internal/logfile"
+	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
@@ -69,6 +70,9 @@ func (c *Core) handleLogs(m *server.Management) {
 		if err != nil {
 			writeLogsError(w, err)
 			return
+		}
+		for i, l := range lines.Lines {
+			lines.Lines[i] = scrub.Text(l)
 		}
 		manage.WriteJSON(w, http.StatusOK, lines)
 	})
