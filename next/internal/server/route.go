@@ -49,7 +49,7 @@ func tenant(r *http.Request) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func sessionKey(r *http.Request, body []byte) (session, parent string) {
+func sessionKey(r *http.Request, body []byte) (session string, parent func() string) {
 	from := ""
 	for _, h := range sessionHeaders {
 		if k := normalizeSessionID(r.Header.Get(h)); k != "" {
@@ -57,20 +57,26 @@ func sessionKey(r *http.Request, body []byte) (session, parent string) {
 			break
 		}
 	}
-	if session != "" && from != claudeCodeSessionHeader {
-		return session, ""
+	if session != "" {
+		if from != claudeCodeSessionHeader {
+			return session, nil
+		}
+		return session, func() string {
+			_, p := bodySession(body)
+			if p == "" || p == session {
+				return ""
+			}
+			return p
+		}
 	}
 	bodySess, bodyParent := bodySession(body)
-	if session == "" {
-		session = bodySess
+	if bodySess == "" {
+		return "", nil
 	}
-	if session == "" {
-		return "", ""
+	if bodyParent == "" || bodyParent == bodySess {
+		return bodySess, nil
 	}
-	if bodyParent != "" && bodyParent != session {
-		parent = bodyParent
-	}
-	return session, parent
+	return bodySess, func() string { return bodyParent }
 }
 
 func normalizeSessionID(s string) string {
@@ -222,9 +228,11 @@ func parseClaudeUserID(raw string) (session, parent string) {
 		}
 		return session, parent
 	}
-	if i := strings.LastIndex(s, "_session_"); i >= 0 {
-		if id := s[i+len("_session_"):]; isHexOrDash(id) {
-			return id, ""
+	if strings.HasPrefix(s, "user_") {
+		if i := strings.LastIndex(s, "_session_"); i >= 0 && strings.Contains(s[:i], "_account_") {
+			if id := s[i+len("_session_"):]; isHexOrDash(id) {
+				return id, ""
+			}
 		}
 	}
 	return "", ""

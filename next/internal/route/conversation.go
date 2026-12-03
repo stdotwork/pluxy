@@ -16,12 +16,14 @@ const (
 )
 
 type conversation struct {
-	sys     uint64
-	key     string
-	tail    uint64
-	hasTail bool
-	items   []llm.Item
-	seq     []int
+	sys        uint64
+	opening    uint64
+	hasOpening bool
+	key        string
+	tail       uint64
+	hasTail    bool
+	items      []llm.Item
+	seq        []int
 }
 
 func writeUint64(h *maphash.Hash, v uint64) {
@@ -53,7 +55,6 @@ func itemPrint(it llm.Item) uint64 {
 	h.SetSeed(printSeed)
 	writeString(&h, it.Type)
 	writeString(&h, it.Role)
-	writeString(&h, it.CallID)
 	writeString(&h, it.Name)
 	writeString(&h, it.Arguments)
 	writeBool(&h, it.Custom)
@@ -102,6 +103,7 @@ func conversationOf(req llm.Request) conversation {
 	}
 
 	firstUser := -1
+	reply := -1
 	var seq []int
 	if len(req.Items) > 0 {
 		seq = make([]int, 0, len(req.Items))
@@ -117,11 +119,14 @@ func conversationOf(req llm.Request) conversation {
 			writePrefix(it.Text)
 			continue
 		}
-		if it.Type == llm.ItemTypeReasoning {
+		if it.Type == llm.ItemTypeReasoning || it.Type == llm.ItemTypeNative {
 			continue
 		}
-		if firstUser < 0 && it.Type == llm.ItemTypeMessage && it.Role == llm.RoleUser {
+		isUser := it.Type == llm.ItemTypeMessage && it.Role == llm.RoleUser
+		if firstUser < 0 && isUser {
 			firstUser = i
+		} else if firstUser >= 0 && reply < 0 && !isUser {
+			reply = i
 		}
 		seq = append(seq, i)
 	}
@@ -132,16 +137,22 @@ func conversationOf(req llm.Request) conversation {
 		seq:   seq,
 	}
 	if firstUser >= 0 {
-		var kh maphash.Hash
-		kh.SetSeed(printSeed)
-		writeUint64(&kh, c.sys)
-		writeUint64(&kh, itemPrint(req.Items[firstUser]))
-		var raw [8]byte
-		binary.BigEndian.PutUint64(raw[:], kh.Sum64())
-		var buf [len("derived:") + 16]byte
-		copy(buf[:], "derived:")
-		hex.Encode(buf[len("derived:"):], raw[:])
-		c.key = string(buf[:])
+		firstPrint := itemPrint(req.Items[firstUser])
+		c.opening = pairHash(c.sys, firstPrint)
+		c.hasOpening = true
+		if reply >= 0 {
+			var kh maphash.Hash
+			kh.SetSeed(printSeed)
+			writeUint64(&kh, c.sys)
+			writeUint64(&kh, firstPrint)
+			writeUint64(&kh, itemPrint(req.Items[reply]))
+			var raw [8]byte
+			binary.BigEndian.PutUint64(raw[:], kh.Sum64())
+			var buf [len("derived:") + 16]byte
+			copy(buf[:], "derived:")
+			hex.Encode(buf[len("derived:"):], raw[:])
+			c.key = string(buf[:])
+		}
 	}
 	if n := len(seq); n >= 2 {
 		c.tail = pairHash(itemPrint(req.Items[seq[n-2]]), itemPrint(req.Items[seq[n-1]]))

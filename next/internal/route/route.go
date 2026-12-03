@@ -116,7 +116,7 @@ type Request struct {
 	LLM           llm.Request
 	Tenant        string
 	Session       string
-	Parent        string
+	Parent        func() string
 	Pin           string
 	Endpoint      bool
 	Count         bool
@@ -334,19 +334,24 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 
 func (r *Router) Generate(ctx context.Context, req Request) Stream {
 	conv := conversationOf(req.LLM)
-	if req.Session == "" {
+	derived := false
+	if req.Session == "" && conv.key != "" {
 		req.Session = conv.key
+		derived = true
 	}
-	return &call{r: r, ctx: ctx, req: req, conv: conv}
+	return &call{r: r, ctx: ctx, req: req, conv: conv, derived: derived}
 }
 
 type call struct {
-	r         *Router
-	ctx       context.Context
-	req       Request
-	conv      conversation
-	pairs     []uint64
-	pairsDone bool
+	r          *Router
+	ctx        context.Context
+	req        Request
+	conv       conversation
+	derived    bool
+	parent     string
+	parentDone bool
+	pairs      []uint64
+	pairsDone  bool
 
 	started   bool
 	final     *llm.Event
@@ -850,18 +855,35 @@ func (c *call) continuationPairs() []uint64 {
 	return c.pairs
 }
 
+func (c *call) parentSession() string {
+	if !c.parentDone {
+		c.parentDone = true
+		if c.req.Parent != nil {
+			c.parent = c.req.Parent()
+		}
+	}
+	return c.parent
+}
+
 func (c *call) affinityBinding(now time.Time) (binding, bool) {
 	a := c.r.affinity
 	if b, ok := a.lookup(c.affinityKey(), now); ok {
 		return b, true
 	}
-	if c.req.Parent != "" {
-		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: c.req.Parent}, now); ok {
+	if p := c.parentSession(); p != "" {
+		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: p}, now); ok {
+			return b, true
+		}
+	}
+	if c.derived && c.conv.hasOpening {
+		if b, ok := a.lookupOpening(openingKey{tenant: c.req.Tenant, model: c.req.LLM.Model, opening: c.conv.opening}, now); ok {
 			return b, true
 		}
 	}
 	if sess, ok := a.continued(c.req.Tenant, c.req.LLM.Model, c.conv.sys, c.continuationPairs(), now); ok {
-		return a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: sess}, now)
+		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: sess}, now); ok {
+			return b, true
+		}
 	}
 	return binding{}, false
 }
@@ -922,8 +944,13 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	}
 	c.cur, c.at, c.seq = s, t, seq
 	c.req.LLM = llm.Request{Model: c.req.LLM.Model}
-	if r.affinity != nil && c.req.Session != "" {
-		r.affinity.bind(c.affinityKey(), a, t.model, c.conv.sys, c.conv.tail, c.conv.hasTail, r.now(), r.ttl)
+	c.req.Parent = nil
+	if r.affinity != nil {
+		if c.req.Session != "" {
+			r.affinity.bind(c.affinityKey(), a, t.model, c.conv.sys, c.conv.tail, c.conv.hasTail && !c.req.Count, r.now(), r.ttl)
+		} else if c.conv.hasOpening && !c.req.Count {
+			r.affinity.recordOpening(openingKey{tenant: c.req.Tenant, model: c.req.LLM.Model, opening: c.conv.opening}, a, t.model, r.now(), r.ttl)
+		}
 	}
 	c.conv.items = nil
 	c.conv.seq = nil
