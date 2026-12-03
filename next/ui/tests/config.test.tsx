@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../kit/api";
 import type { CoreSettings } from "../kit/api/settings";
 import type { Feature, Host, Method, Reply } from "../kit/host";
-import { ConfigPage } from "../kit/pages/config";
-import * as configSettings from "../kit/pages/configSettings";
+import { AccessPage } from "../kit/pages/access";
+import { ConfigPage, configAccount } from "../kit/pages/config";
+import { LoggingPage } from "../kit/pages/logging";
+import { NetworkPage } from "../kit/pages/network";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -14,7 +17,7 @@ beforeEach(() => {
   Object.defineProperty(globalThis, "location", {
     configurable: true,
     writable: true,
-    value: { hash: "#/config", href: "http://panel/#/config" },
+    value: { hash: "#/settings/config-file", href: "http://panel/#/settings/config-file" },
   });
   Object.defineProperty(globalThis, "history", {
     configurable: true,
@@ -75,6 +78,15 @@ const STATUS: Reply<unknown> = {
     built: "unknown",
   },
 };
+const CLIENT_KEYS: Reply<unknown> = {
+  status: 200,
+  body: {
+    keys: [
+      { id: "k1", label: "Claude Code", preview: "sk-1", created_at: "2026-11-27T00:00:00Z" },
+      { id: "k2", label: "Codex", preview: "sk-2", created_at: "2026-11-27T00:00:00Z" },
+    ],
+  },
+};
 
 interface Call {
   method: Method;
@@ -101,6 +113,7 @@ function world(
       if (method === "PATCH" && path === "/settings") return { status: 200, body: current() };
       if (method === "GET" && path === "/config") return DOC;
       if (method === "GET" && path === "/status") return STATUS;
+      if (method === "GET" && path === "/client-keys") return CLIENT_KEYS;
       return { status: 404, error: { code: "not_found", message: "no such call" } };
     },
     signedIn: () => true,
@@ -114,18 +127,22 @@ function world(
     unauthorized: () => {},
     extensionsChanged: () => {},
   } as unknown as Kit;
-  const mount = async () => {
+  const mount = async (ui: ComponentChildren) => {
     const m = await mountIn(
       <KitContext.Provider value={kit}>
-        <PrivacyContext.Provider value={privacyMasks(privacy)}>
-          <ConfigPage />
-        </PrivacyContext.Provider>
+        <PrivacyContext.Provider value={privacyMasks(privacy)}>{ui}</PrivacyContext.Provider>
       </KitContext.Provider>,
     );
     unmounts.push(m.unmount);
     return m;
   };
-  return { calls, mount };
+  return {
+    calls,
+    config: () => mount(<ConfigPage />),
+    network: () => mount(<NetworkPage />),
+    access: () => mount(<AccessPage />),
+    logging: () => mount(<LoggingPage />),
+  };
 }
 
 const attribute = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
@@ -190,44 +207,102 @@ function held() {
 }
 
 const patchesIn = (calls: Call[]) => calls.filter((c) => c.method === "PATCH").map((c) => c.body);
+const FROM_ELSEWHERE = { from_this_computer: false, management_allow_remote: true };
+const dialog = (root: FakeNode) => withPart(root, "dialog")[0];
+const remoteSwitch = (root: FakeNode) =>
+  all(row(root, "Let other computers manage pluxy"), "input")[0] as FakeNode;
+const openSwitch = (root: FakeNode) => all(row(root, "Open to other computers"), "input")[0] as FakeNode;
+const listenField = (root: FakeNode) => all(row(root, "Address and port"), "input")[0] as FakeNode;
 
-test("the tabs are exactly Settings and Settings file", async () => {
-  const { root } = await world().mount();
-  expect(tabs(root)).toEqual(["Settings", "Settings file"]);
+test("Config file has no tabs and opens the settings file editor directly", async () => {
+  const { root } = await world().config();
+  expect(tabs(root)).toEqual([]);
+  expect(all(root, "textarea")).toHaveLength(1);
 });
 
-test("the Settings tab has no routing or token-count row, and shows each setting's place in the file", async () => {
-  const { root } = await world().mount();
-  expect(rowNames(root)).toEqual([
-    "Outbound proxy",
-    "Account order, retries and cooldowns",
-    "Let other computers manage pluxy",
-    "Address pluxy listens on",
-    "Write pluxy's log to a file",
-    "Largest log size (MB)",
-    "Failed requests to keep",
-    "Keep a record of requests",
-    "Log every request",
+test("configAccount reads the account query parameter", () => {
+  expect(configAccount("?account=alpha-1")).toBe("alpha-1");
+  expect(configAccount("?account=a%20b%2Fc")).toBe("a b/c");
+  expect(configAccount("?account=%E0%A4%A")).toBe("%E0%A4%A");
+  expect(configAccount("?account=")).toBeUndefined();
+  expect(configAccount("")).toBeUndefined();
+});
+
+test("each Settings page shows its own rows and each setting's place in the file", async () => {
+  const net = await world().network();
+  expect(rowNames(net.root)).toEqual(["Open to other computers", "Address and port", "Outbound proxy"]);
+  expect(withClass(row(net.root, "Address and port"), "setting-key")[0]?.textContent).toBe("listen");
+  expect(withClass(row(net.root, "Outbound proxy"), "setting-key")[0]?.textContent).toBe("proxy_url");
+
+  const acc = await world().access();
+  expect(rowNames(acc.root)).toEqual([
     "Keys for coding tools",
+    "Let other computers manage pluxy",
     "Management key",
   ]);
-  const text = root.textContent;
-  expect(text).not.toContain("routing.");
-  expect(text).not.toContain("token_count_estimate");
-  expect(text).not.toContain("Estimate token counts");
-  expect(text).not.toContain("Save changes");
-  expect(withClass(row(root, "Log every request"), "setting-key")[0]?.textContent).toBe("logs.request_log");
-  expect(withClass(row(root, "Management key"), "setting-key")[0]?.textContent).toBe("management_key");
-  const links = all(root, "a").map((a) => [a.textContent, attribute(a, "href")]);
-  expect(links).toContainEqual(["Open Order & fallback", "#/routing"]);
-  expect(links).toContainEqual(["Open Tools", "#/tools"]);
-  expect(row(root, "Log every request").textContent).toContain("the Failed requests tab on Logs lists none");
+  expect(withClass(row(acc.root, "Let other computers manage pluxy"), "setting-key")[0]?.textContent).toBe(
+    "management_allow_remote",
+  );
+  expect(withClass(row(acc.root, "Management key"), "setting-key")[0]?.textContent).toBe("management_key");
+  expect(row(acc.root, "Keys for coding tools").textContent).toContain(
+    "2 keys. Each coding tool you connect gets its own key; they are made and removed in Tools.",
+  );
+  expect(all(acc.root, "a").map((a) => [a.textContent, attribute(a, "href")])).toContainEqual([
+    "Open Tools",
+    "#/tools",
+  ]);
+
+  const log = await world().logging();
+  expect(rowNames(log.root)).toEqual([
+    "Write pluxy's log to a file",
+    "Largest log size (MB)",
+    "Read the log",
+    "Log every request",
+    "Failed requests to keep",
+    "Keep a record of requests",
+  ]);
+  expect(withClass(row(log.root, "Log every request"), "setting-key")[0]?.textContent).toBe(
+    "logs.request_log",
+  );
+  expect(row(log.root, "Log every request").textContent).toContain(
+    "the Failed requests tab on Logs lists none",
+  );
+  expect(row(log.root, "Keep a record of requests").textContent).toContain(
+    "Home, Usage and Requests are built from this record. Off: they stop counting new requests.",
+  );
+  expect(all(log.root, "a").map((a) => [a.textContent, attribute(a, "href")])).toContainEqual([
+    "Open the log",
+    "#/settings/logging/log",
+  ]);
+});
+
+test("Keys for coding tools uses singular for 1 key and falls back when keys cannot be read", async () => {
+  const one = await world((c) =>
+    c.path === "/client-keys"
+      ? {
+          status: 200,
+          body: {
+            keys: [{ id: "k1", label: "Claude", preview: "sk-1", created_at: "2026-11-27T00:00:00Z" }],
+          },
+        }
+      : undefined,
+  ).access();
+  expect(row(one.root, "Keys for coding tools").textContent).toContain(
+    "1 key. Each coding tool you connect gets its own key; they are made and removed in Tools.",
+  );
+
+  const failed = await world((c) => (c.path === "/client-keys" ? { status: 500 } : undefined)).access();
+  const desc = row(failed.root, "Keys for coding tools").textContent;
+  expect(desc).toContain(
+    "Each coding tool you connect gets its own key; they are made and removed in Tools.",
+  );
+  expect(desc).not.toContain("0 keys.");
 });
 
 test("a row change sends one PATCH with only that field, says Saving… and then shows what core holds", async () => {
   const patch = held();
   const w = world((c) => (c.method === "PATCH" ? patch.reply : undefined));
-  const { root } = await w.mount();
+  const { root } = await w.logging();
   const before = w.calls.length;
   const input = all(row(root, "Log every request"), "input")[0] as FakeNode;
   await toggle(input, true);
@@ -253,7 +328,7 @@ test("a refused PATCH puts the row back with core's reason", async () => {
       ? { status: 400, error: { code: "invalid_request", message: "no such proxy" } }
       : undefined,
   );
-  const { root } = await w.mount();
+  const { root } = await w.logging();
   const input = all(row(root, "Write pluxy's log to a file"), "input")[0] as FakeNode;
   await toggle(input, true);
   await settle();
@@ -265,7 +340,7 @@ test("a refused PATCH puts the row back with core's reason", async () => {
 
 test("a number the field refuses goes back without calling core", async () => {
   const w = world();
-  const { root } = await w.mount();
+  const { root } = await w.logging();
   const before = w.calls.length;
   const input = all(row(root, "Failed requests to keep"), "input")[0] as FakeNode;
   await type(input, "2.5");
@@ -278,17 +353,14 @@ test("a number the field refuses goes back without calling core", async () => {
 
 test("an untouched proxy address is never sent, and a new one is sent alone on Enter", async () => {
   const w = world();
-  const { root } = await w.mount();
+  const { root } = await w.network();
   const before = w.calls.length;
   const input = all(row(root, "Outbound proxy"), "input")[0] as FakeNode;
   expect(input.value).toBe("socks5://proxy.example:1080");
   await blur(input);
   expect(w.calls.slice(before).filter((c) => c.method === "PATCH")).toHaveLength(0);
   await type(input, "");
-  await act(async () => {
-    input.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter" }));
-  });
-  await settle();
+  await enter(input);
   expect(w.calls.slice(before).filter((c) => c.method === "PATCH")).toEqual([
     { method: "PATCH", path: "/settings", body: { "proxy-url": "" } },
   ]);
@@ -296,13 +368,10 @@ test("an untouched proxy address is never sent, and a new one is sent alone on E
 
 test("a saved proxy shows its address and a saved password apart; a new address without its own is not sent", async () => {
   const w = world();
-  const { root } = await w.mount();
+  const { root } = await w.network();
   const input = all(row(root, "Outbound proxy"), "input")[0] as FakeNode;
   expect(input.value).toBe("socks5://proxy.example:1080");
   expect(row(root, "Outbound proxy").textContent).toContain("Saved with a password.");
-  expect(row(root, "Outbound proxy").textContent).not.toContain(
-    "A saved password stays unless you type a new one.",
-  );
   await type(input, "socks5://new.example:1080");
   await enter(input);
   expect(patchesIn(w.calls)).toEqual([]);
@@ -321,7 +390,7 @@ test("a saved proxy shows its address and a saved password apart; a new address 
 test("a saved proxy turned off with empty, direct or none is sent, though it has no password of its own", async () => {
   for (const off of ["direct", "none", ""]) {
     const w = world();
-    const { root } = await w.mount();
+    const { root } = await w.network();
     const input = all(row(root, "Outbound proxy"), "input")[0] as FakeNode;
     await type(input, off);
     await enter(input);
@@ -336,7 +405,7 @@ test("a saved proxy turned off with empty, direct or none is sent, though it has
 test("text typed while a row's save is on its way stays when the reply comes", async () => {
   const patch = held();
   const w = world((c) => (c.method === "PATCH" ? patch.reply : undefined));
-  const { root } = await w.mount();
+  const { root } = await w.network();
   const input = all(row(root, "Outbound proxy"), "input")[0] as FakeNode;
   await type(input, "http://a:1@first.example:8080");
   await enter(input);
@@ -352,7 +421,7 @@ test("text typed while a row's save is on its way stays when the reply comes", a
 
 test("a row's save with no answer keeps the text and says it may or may not be saved", async () => {
   const w = world((c) => (c.method === "PATCH" ? { status: 0 } : undefined));
-  const { root } = await w.mount();
+  const { root } = await w.network();
   const input = all(row(root, "Outbound proxy"), "input")[0] as FakeNode;
   await type(input, "socks5://carol:pw@other.example:1080");
   await enter(input);
@@ -372,7 +441,7 @@ test("replies from two rows that come back in reverse order leave both rows as s
   const w = world((c) =>
     c.method !== "PATCH" ? undefined : logs(c)?.["request-log"] !== undefined ? first.reply : second.reply,
   );
-  const { root } = await w.mount();
+  const { root } = await w.logging();
   await toggle(all(row(root, "Log every request"), "input")[0] as FakeNode, true);
   await settle();
   await toggle(all(row(root, "Write pluxy's log to a file"), "input")[0] as FakeNode, true);
@@ -407,7 +476,7 @@ test("a save refused with 422 after the page loaded reads the file again, and a 
       };
     return undefined;
   });
-  const { root } = await w.mount();
+  const { root } = await w.logging();
   expect(root.textContent).not.toContain("pluxy's settings file has a mistake");
   await toggle(all(row(root, "Log every request"), "input")[0] as FakeNode, true);
   await settle();
@@ -420,8 +489,8 @@ test("a save refused with 422 after the page loaded reads the file again, and a 
   expect(row(root, "Write pluxy's log to a file").textContent).toContain("Fix the settings file first.");
 });
 
-test("a settings file that does not parse turns every setting off and says so on both tabs", async () => {
-  const w = world((c) =>
+test("a settings file that does not parse turns settings off on settings pages and hides the editor on Config file", async () => {
+  const broken = (c: Call) =>
     c.path === "/config" && c.method === "GET"
       ? {
           status: 422,
@@ -431,41 +500,25 @@ test("a settings file that does not parse turns every setting off and says so on
               "the config file does not parse, so it cannot be shown with its secrets hidden: line 3: unexpected }",
           },
         }
-      : undefined,
-  );
-  const { root } = await w.mount();
+      : undefined;
   const message =
     "pluxy's settings file has a mistake, so it cannot be shown or changed here: line 3: unexpected }. pluxy keeps working with the settings it read before.";
-  expect(root.textContent).toContain(message);
-  const linkRows = ["Account order, retries and cooldowns", "Keys for coding tools"];
-  for (const name of linkRows) {
-    const r = row(root, name);
-    expect((all(r, "fieldset")[0] as FakeNode).disabled).toBe(false);
-    expect(r.textContent).not.toContain("Fix the settings file first.");
-    expect(all(r, "a")).toHaveLength(1);
-  }
-  const settingRows = rows(root).filter(
-    (r) => !linkRows.includes(withClass(r, "setting-name")[0]?.textContent ?? ""),
-  );
-  expect(settingRows.map((r) => withClass(r, "setting-name")[0]?.textContent)).toEqual([
-    "Outbound proxy",
-    "Let other computers manage pluxy",
-    "Address pluxy listens on",
-    "Write pluxy's log to a file",
-    "Largest log size (MB)",
-    "Failed requests to keep",
-    "Keep a record of requests",
-    "Log every request",
-    "Management key",
-  ]);
-  for (const r of settingRows) {
+
+  const acc = await world(broken).access();
+  expect(acc.root.textContent).toContain(message);
+  const link = row(acc.root, "Keys for coding tools");
+  expect((all(link, "fieldset")[0] as FakeNode).disabled).toBe(false);
+  expect(link.textContent).not.toContain("Fix the settings file first.");
+  for (const name of ["Let other computers manage pluxy", "Management key"]) {
+    const r = row(acc.root, name);
     expect((all(r, "fieldset")[0] as FakeNode).disabled).toBe(true);
     expect(r.textContent).toContain("Fix the settings file first.");
   }
-  await press(buttonIn(root, "Settings file"));
-  expect(root.textContent).toContain(message);
-  expect(all(root, "textarea")).toHaveLength(0);
-  expect(hasButton(root, "Try again")).toBe(true);
+
+  const cfg = await world(broken).config();
+  expect(cfg.root.textContent).toContain(message);
+  expect(all(cfg.root, "textarea")).toHaveLength(0);
+  expect(hasButton(cfg.root, "Try again")).toBe(true);
 });
 
 test("a newer settings file pluxy refused is said on the page", async () => {
@@ -481,7 +534,7 @@ test("a newer settings file pluxy refused is said on the page", async () => {
         }
       : undefined,
   );
-  const { root } = await w.mount();
+  const { root } = await w.network();
   expect(root.textContent).toContain(
     "pluxy is not using the latest version of its settings file: listen: port in use. It keeps working with the version before.",
   );
@@ -491,8 +544,7 @@ test("a check that finds a mistake with no words still says there is one", async
   const w = world((c) =>
     c.path === "/config/validate" ? { status: 200, body: { valid: false, error: "" } } : undefined,
   );
-  const { root } = await w.mount();
-  await press(buttonIn(root, "Settings file"));
+  const { root } = await w.config();
   await press(buttonIn(root, "Check for mistakes"));
   expect(root.textContent).toContain("There is a mistake in the file.");
 });
@@ -503,8 +555,7 @@ test("a check that finds a mistake says the line and the column core gave, witho
   const w = world((c) =>
     c.path === "/config/validate" ? { status: 200, body: { valid: false, error } } : undefined,
   );
-  const { root } = await w.mount();
-  await press(buttonIn(root, "Settings file"));
+  const { root } = await w.config();
   await press(buttonIn(root, "Check for mistakes"));
   expect(root.textContent).toContain(
     "There is a mistake: not valid JSON at line 3, column 2: invalid character ',' looking for beginning of object key string",
@@ -513,7 +564,7 @@ test("a check that finds a mistake says the line and the column core gave, witho
 });
 
 test("the log size says that 0 means no limit", async () => {
-  const { root } = await world().mount();
+  const { root } = await world().logging();
   expect(row(root, "Largest log size (MB)").textContent).toContain("0 means no limit");
 });
 
@@ -523,8 +574,7 @@ test("a save refused because the file changed keeps the edits in the editor", as
       ? { status: 409, error: { code: "conflict", message: "the config file changed" } }
       : undefined,
   );
-  const { root } = await w.mount();
-  await press(buttonIn(root, "Settings file"));
+  const { root } = await w.config();
   expect(hasButton(root, "Review and save")).toBe(false);
   const editor = all(root, "textarea")[0] as FakeNode;
   await type(editor, `${FILE}// edited\n`);
@@ -542,8 +592,7 @@ test("a save refused because the file changed keeps the edits in the editor", as
 test("the review hides a newly typed key or password, also in privacy mode, and still shows the line changed", async () => {
   for (const privacy of [false, true]) {
     const w = world(undefined, ["rotateManagementKey"], privacy);
-    const { root } = await w.mount();
-    await press(buttonIn(root, "Settings file"));
+    const { root } = await w.config();
     const typed =
       '{\n  "management_key": "brand-new-key-0123456789",\n  "proxy_url": "http://bob:hunter2pass@proxy.example:3128",\n' +
       '  "client_keys": ["sk-client-abcdef123456"],\n  "logs": {}\n}\n';
@@ -563,39 +612,26 @@ test("the review hides a newly typed key or password, also in privacy mode, and 
   }
 });
 
-test("switching tabs with edits in the file asks first, and Stay keeps them", async () => {
-  const w = world();
-  const { root } = await w.mount();
-  await press(buttonIn(root, "Settings file"));
-  await type(all(root, "textarea")[0] as FakeNode, "edited");
-  await press(buttonIn(root, "Settings"));
-  expect(root.textContent).toContain("You have edits that are not saved. Leave and lose them?");
-  await press(buttonIn(root, "Stay"));
-  expect((all(root, "textarea")[0] as FakeNode).value).toBe("edited");
-  await press(buttonIn(root, "Settings"));
-  await press(buttonIn(root, "Leave"));
-  expect(rowNames(root)).toContain("Log every request");
-});
-
 test("Replace key calls nothing until Yes, replace key, then shows the new key once", async () => {
   const w = world((c) =>
     c.path === "/management-key/rotate" ? { status: 200, body: { value: "new-key-123" } } : undefined,
   );
-  const { root } = await w.mount();
-  await press(buttonIn(root, "Replace key"));
+  const first = await w.access();
+  await press(buttonIn(first.root, "Replace key"));
   expect(w.calls.filter((c) => c.path === "/management-key/rotate")).toHaveLength(0);
-  expect(hasButton(root, "Cancel")).toBe(true);
-  await press(buttonIn(root, "Cancel"));
-  await press(buttonIn(root, "Replace key"));
-  await press(buttonIn(root, "Yes, replace key"));
+  expect(hasButton(first.root, "Cancel")).toBe(true);
+  await press(buttonIn(first.root, "Cancel"));
+  await press(buttonIn(first.root, "Replace key"));
+  await press(buttonIn(first.root, "Yes, replace key"));
   expect(w.calls.filter((c) => c.path === "/management-key/rotate")).toHaveLength(1);
-  const notice = withPart(root, "key-notice")[0] as FakeNode;
+  const notice = withPart(first.root, "key-notice")[0] as FakeNode;
   expect(notice.textContent).toContain("New management key");
   expect(notice.textContent).toContain("This browser already uses it. Copy it now: it is not shown again.");
   expect(withPart(notice, "key-value")[0]?.textContent).toBe("new-key-123");
-  await press(buttonIn(root, "Settings file"));
-  await press(buttonIn(root, "Settings"));
-  expect(root.textContent).not.toContain("new-key-123");
+  unmounts.splice(unmounts.indexOf(first.unmount), 1);
+  await first.unmount();
+  const second = await w.access();
+  expect(second.root.textContent).not.toContain("new-key-123");
 });
 
 test("in the app, Replace key asks nothing on the page, says the app showed the key in its own window, and never shows it", async () => {
@@ -603,7 +639,7 @@ test("in the app, Replace key asks nothing on the page, says the app showed the 
     (c) => (c.path === "/management-key/rotate" ? { status: 200, body: { kept: "device" } } : undefined),
     ["rotateManagementKey", "confirmsKeyReplacement"],
   );
-  const { root } = await w.mount();
+  const { root } = await w.access();
   await press(buttonIn(root, "Replace key"));
   expect(hasButton(root, "Yes, replace key")).toBe(false);
   expect(w.calls.filter((c) => c.path === "/management-key/rotate")).toHaveLength(1);
@@ -613,7 +649,7 @@ test("in the app, Replace key asks nothing on the page, says the app showed the 
 
 test("no answer to Replace key says what to do, and the button stays off", async () => {
   const w = world((c) => (c.path === "/management-key/rotate" ? { status: 0 } : undefined));
-  const { root } = await w.mount();
+  const { root } = await w.access();
   await press(buttonIn(root, "Replace key"));
   await press(buttonIn(root, "Yes, replace key"));
   expect(root.textContent).toContain(
@@ -622,22 +658,22 @@ test("no answer to Replace key says what to do, and the button stays off", async
   expect((buttonIn(root, "Replace key") as FakeNode).disabled).toBe(true);
 });
 
-test("a Replace key reply that comes after leaving Config is shown on coming back", async () => {
+test("a Replace key reply that comes after leaving Keys & access is shown on coming back", async () => {
   const rotate = held();
   const w = world((c) => (c.path === "/management-key/rotate" ? rotate.reply : undefined));
-  const first = await w.mount();
+  const first = await w.access();
   await press(buttonIn(first.root, "Replace key"));
   await press(buttonIn(first.root, "Yes, replace key"));
   unmounts.splice(unmounts.indexOf(first.unmount), 1);
   await first.unmount();
   rotate.answer({ status: 200, body: { value: "late-key-456" } });
   await settle();
-  const again = await w.mount();
+  const again = await w.access();
   const notice = withPart(again.root, "key-notice")[0] as FakeNode;
   expect(withPart(notice, "key-value")[0]?.textContent).toBe("late-key-456");
   unmounts.splice(unmounts.indexOf(again.unmount), 1);
   await again.unmount();
-  const third = await w.mount();
+  const third = await w.access();
   expect(third.root.textContent).not.toContain("late-key-456");
 });
 
@@ -649,7 +685,7 @@ test("a refusal from the app before anything was replaced shows its reason and R
         : undefined,
     ["rotateManagementKey", "confirmsKeyReplacement"],
   );
-  const { root } = await w.mount();
+  const { root } = await w.access();
   await press(buttonIn(root, "Replace key"));
   expect(row(root, "Management key").parentNode?.textContent).toContain("finish native key entry first");
   expect(root.textContent).not.toContain("pluxy did not answer");
@@ -657,7 +693,7 @@ test("a refusal from the app before anything was replaced shows its reason and R
 });
 
 test("a host that cannot replace the key says how to do it instead", async () => {
-  const { root } = await world(undefined, []).mount();
+  const { root } = await world(undefined, []).access();
   const r = row(root, "Management key");
   expect((all(r, "fieldset")[0] as FakeNode).disabled).toBe(true);
   expect(r.textContent).toContain(
@@ -665,41 +701,79 @@ test("a host that cannot replace the key says how to do it instead", async () =>
   );
 });
 
-test("pluxy not answering puts a pane with Try again on the Settings tab, and the file tab stays reachable", async () => {
+test("pluxy not answering puts a pane with Try again on a settings page", async () => {
   const w = world((c) => (c.path === "/settings" && c.method === "GET" ? { status: 0 } : undefined));
-  const { root } = await w.mount();
+  const { root } = await w.network();
   expect(root.textContent).toContain("Could not read pluxy's settings");
   expect(hasButton(root, "Try again")).toBe(true);
-  expect(tabs(root)).toEqual(["Settings", "Settings file"]);
 });
 
-test("changeSetting is no longer exported from configSettings", () => {
-  expect("changeSetting" in configSettings).toBe(false);
-  expect("settingsChange" in configSettings).toBe(false);
-});
-
-const FROM_ELSEWHERE = { from_this_computer: false, management_allow_remote: true };
-const dialog = (root: FakeNode) => withPart(root, "dialog")[0];
-const remoteSwitch = (root: FakeNode) =>
-  all(row(root, "Let other computers manage pluxy"), "input")[0] as FakeNode;
-const listenField = (root: FakeNode) => all(row(root, "Address pluxy listens on"), "input")[0] as FakeNode;
-
-test("the two rows say what they are in plain words, with their place in the file", async () => {
-  const { root } = await world().mount();
-  const remote = row(root, "Let other computers manage pluxy");
+test("remote management and listen rows say what they are in plain words, with their place in the file", async () => {
+  const acc = await world().access();
+  const remote = row(acc.root, "Let other computers manage pluxy");
   expect(remote.textContent).toContain("only the computer pluxy runs on can");
   expect(remote.textContent).toContain("Takes effect at once");
   expect(withClass(remote, "setting-key")[0]?.textContent).toBe("management_allow_remote");
-  const listen = row(root, "Address pluxy listens on");
+
+  const net = await world().network();
+  const listen = row(net.root, "Address and port");
   expect(listen.textContent).toContain("0.0.0.0:8317 lets any computer that can reach it connect");
-  expect(listen.textContent).toContain("Takes effect the next time pluxy starts");
+  expect(listen.textContent).toContain("pluxy uses this the next time it starts.");
   expect(withClass(listen, "setting-key")[0]?.textContent).toBe("listen");
-  expect(listenField(root).value).toBe("127.0.0.1:8317");
+  expect(listenField(net.root).value).toBe("127.0.0.1:8317");
+});
+
+test("Open to other computers reflects the saved address and toggles 0.0.0.0 / 127.0.0.1 keeping the port", async () => {
+  const closed = world(undefined, undefined, false, { settings: { listen: "127.0.0.1:9123" } });
+  const m1 = await closed.network();
+  expect(openSwitch(m1.root).checked).toBe(false);
+  await toggle(openSwitch(m1.root), true);
+  await settle();
+  expect(patchesIn(closed.calls)).toEqual([{ listen: "0.0.0.0:9123" }]);
+
+  const emptyHost = world(undefined, undefined, false, { settings: { listen: ":8443" } });
+  const m2 = await emptyHost.network();
+  expect(openSwitch(m2.root).checked).toBe(true);
+  await toggle(openSwitch(m2.root), false);
+  await settle();
+  expect(patchesIn(emptyHost.calls)).toEqual([{ listen: "127.0.0.1:8443" }]);
+
+  const waiting = world(undefined, undefined, false, {
+    settings: { listen: "127.0.0.1:8317", listen_after_restart: "0.0.0.0:9001" },
+  });
+  const m3 = await waiting.network();
+  expect(openSwitch(m3.root).checked).toBe(true);
+  await toggle(openSwitch(m3.root), false);
+  await settle();
+  expect(patchesIn(waiting.calls)).toEqual([{ listen: "127.0.0.1:9001" }]);
+});
+
+test("turning Open to other computers off from another computer asks first, and saves only on confirm", async () => {
+  const w = world(() => undefined, undefined, false, {
+    settings: { ...FROM_ELSEWHERE, listen: "0.0.0.0:8317" },
+    address: "http://10.0.0.2:8317",
+  });
+  const { root } = await w.network();
+  expect(openSwitch(root).checked).toBe(true);
+  await toggle(openSwitch(root), false);
+  await settle();
+  expect(dialog(root)?.textContent).toContain("Change the address pluxy listens on?");
+  expect(dialog(root)?.textContent).toContain("answer only on the computer it runs on");
+  expect(patchesIn(w.calls)).toEqual([]);
+  await press(buttonIn(dialog(root) as FakeNode, "Do not change it"));
+  expect(dialog(root)).toBeUndefined();
+  expect(patchesIn(w.calls)).toEqual([]);
+  expect(openSwitch(root).checked).toBe(true);
+
+  await toggle(openSwitch(root), false);
+  await settle();
+  await press(buttonIn(dialog(root) as FakeNode, "Save the address"));
+  expect(patchesIn(w.calls)).toEqual([{ listen: "127.0.0.1:8317" }]);
 });
 
 test("turning remote management on from this computer saves at once, with no question", async () => {
   const w = world();
-  const { root } = await w.mount();
+  const { root } = await w.access();
   await toggle(remoteSwitch(root), true);
   await settle();
   expect(dialog(root)).toBeUndefined();
@@ -708,11 +782,11 @@ test("turning remote management on from this computer saves at once, with no que
 
 test("turning remote management off while signed in from another computer asks first, and saves nothing until yes", async () => {
   const w = world(() => undefined, undefined, false, { settings: FROM_ELSEWHERE });
-  const { root } = await w.mount();
+  const { root } = await w.access();
   await toggle(remoteSwitch(root), false);
   await settle();
   expect(dialog(root)?.textContent).toContain("Turn off remote management?");
-  expect(dialog(root)?.textContent).toContain("you are using pluxy from another computer".replace("y", "Y"));
+  expect(dialog(root)?.textContent).toContain("You are using pluxy from another computer");
   expect(dialog(root)?.textContent).toContain("set management_allow_remote to true");
   expect(patchesIn(w.calls)).toEqual([]);
   await press(buttonIn(dialog(root) as FakeNode, "Turn off"));
@@ -721,7 +795,7 @@ test("turning remote management off while signed in from another computer asks f
 
 test("Keep it on sends nothing and the switch stays on", async () => {
   const w = world(() => undefined, undefined, false, { settings: FROM_ELSEWHERE });
-  const { root } = await w.mount();
+  const { root } = await w.access();
   await toggle(remoteSwitch(root), false);
   await settle();
   await press(buttonIn(dialog(root) as FakeNode, "Keep it on"));
@@ -732,7 +806,7 @@ test("Keep it on sends nothing and the switch stays on", async () => {
 
 test("turning remote management off from the computer pluxy runs on asks nothing", async () => {
   const w = world(() => undefined, undefined, false, { settings: { management_allow_remote: true } });
-  const { root } = await w.mount();
+  const { root } = await w.access();
   await toggle(remoteSwitch(root), false);
   await settle();
   expect(dialog(root)).toBeUndefined();
@@ -742,11 +816,11 @@ test("turning remote management off from the computer pluxy runs on asks nothing
 test("a listen address is sent alone on Enter, and a new one says it waits for a restart", async () => {
   const waiting = { ...SETTINGS, listen_after_restart: "0.0.0.0:8317" };
   const w = world((c) => (c.method === "PATCH" ? { status: 200, body: waiting } : undefined));
-  const { root } = await w.mount();
+  const { root } = await w.network();
   await type(listenField(root), "0.0.0.0:8317");
   await enter(listenField(root));
   expect(patchesIn(w.calls)).toEqual([{ listen: "0.0.0.0:8317" }]);
-  const r = row(root, "Address pluxy listens on");
+  const r = row(root, "Address and port");
   expect(listenField(root).value).toBe("0.0.0.0:8317");
   expect(r.textContent).toContain(
     "pluxy answers at 127.0.0.1:8317 until it starts again, and at 0.0.0.0:8317 from then on",
@@ -755,12 +829,12 @@ test("a listen address is sent alone on Enter, and a new one says it waits for a
 
 test("text that is not an address and a port is not sent, and says what to type", async () => {
   const w = world();
-  const { root } = await w.mount();
+  const { root } = await w.network();
   for (const bad of ["everywhere", "8317", "0.0.0.0:99999"]) {
     await type(listenField(root), bad);
     await enter(listenField(root));
     expect(patchesIn(w.calls)).toEqual([]);
-    expect(row(root, "Address pluxy listens on").textContent).toContain("That is not an address and a port");
+    expect(row(root, "Address and port").textContent).toContain("That is not an address and a port");
   }
 });
 
@@ -769,7 +843,7 @@ test("text typed just after a save's reply is kept: the reply does not put the f
   const w = world((c) => (c.method === "PATCH" ? refusal.reply : undefined), undefined, false, {
     address: "http://127.0.0.1:8317",
   });
-  const { root } = await w.mount();
+  const { root } = await w.network();
   await type(listenField(root), "192.0.2.77:8317");
   await enter(listenField(root));
   expect(patchesIn(w.calls)).toEqual([{ listen: "192.0.2.77:8317" }]);
@@ -787,7 +861,7 @@ test("an address only this computer can use, saved from another computer, asks f
     settings: { ...FROM_ELSEWHERE, listen: "0.0.0.0:8317" },
     address: "http://10.0.0.2:8317",
   });
-  const { root } = await w.mount();
+  const { root } = await w.network();
   await type(listenField(root), "127.0.0.1:8317");
   await enter(listenField(root));
   expect(dialog(root)?.textContent).toContain("Change the address pluxy listens on?");
@@ -807,7 +881,7 @@ test("an address that is not the one the page was reached at asks first; the pag
     settings: { ...FROM_ELSEWHERE, listen: "10.0.0.2:8317" },
     address: "http://10.0.0.2:8317",
   });
-  const { root } = await w.mount();
+  const { root } = await w.network();
   await type(listenField(root), "192.168.1.9:8317");
   await enter(listenField(root));
   expect(dialog(root)?.textContent).toContain("You reached pluxy at 10.0.0.2:8317");
@@ -821,7 +895,7 @@ test("an address that is not the one the page was reached at asks first; the pag
 
 test("a new port asks first when the page is open at the old one", async () => {
   const w = world(() => undefined, undefined, false, { address: "http://127.0.0.1:8317" });
-  const { root } = await w.mount();
+  const { root } = await w.network();
   await type(listenField(root), "127.0.0.1:9000");
   await enter(listenField(root));
   expect(dialog(root)?.textContent).toContain("This page is open at 127.0.0.1:8317");
@@ -831,14 +905,14 @@ test("a new port asks first when the page is open at the old one", async () => {
 test("an address other computers can open says they cannot sign in while remote management is off", async () => {
   const { root } = await world(() => undefined, undefined, false, {
     settings: { listen: "0.0.0.0:8317", management_allow_remote: false },
-  }).mount();
-  expect(row(root, "Address pluxy listens on").textContent).toContain(
+  }).network();
+  expect(row(root, "Address and port").textContent).toContain(
     "cannot sign in until Let other computers manage pluxy is on",
   );
   const on = await world(() => undefined, undefined, false, {
     settings: { listen: "0.0.0.0:8317", management_allow_remote: true },
-  }).mount();
-  expect(row(on.root, "Address pluxy listens on").textContent).not.toContain("cannot sign in");
+  }).network();
+  expect(row(on.root, "Address and port").textContent).not.toContain("cannot sign in");
 });
 
 test("a saved address that waits for a restart still says other computers cannot sign in while remote management is off", async () => {
@@ -848,8 +922,8 @@ test("a saved address that waits for a restart still says other computers cannot
       listen_after_restart: "0.0.0.0:8317",
       management_allow_remote: false,
     },
-  }).mount();
-  const text = row(root, "Address pluxy listens on").textContent;
+  }).network();
+  const text = row(root, "Address and port").textContent;
   expect(text).toContain("from then on");
   expect(text).toContain("cannot sign in until Let other computers manage pluxy is on");
 });

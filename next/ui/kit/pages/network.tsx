@@ -1,0 +1,204 @@
+import { useState } from "preact/hooks";
+import type { CoreSettings } from "../api/settings";
+import { SettingRow, useSetting } from "../parts";
+import type { PageDef } from "../shell";
+import { rich, strings } from "../strings";
+import { List, Notice, PageHead, Switch, useKit } from "../ui";
+import { accessWarning, isLoopback, parseListen, type Reach, type Warning } from "./configAccess.rules";
+import { CopyButton } from "./copyButton";
+import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSettings";
+import { SettingGroup } from "./settingGroup";
+import { type Field, FieldRow, useWarningDialog } from "./settingRows";
+
+const t = strings("network", {
+  title: "Network",
+  tip: "Who can reach pluxy, base URLs and outbound proxy",
+  whoCanReach: "Who can reach pluxy",
+  openToOthers: "Open to other computers",
+  openToOthersAbout:
+    "On: other computers on your network can send requests to pluxy, with a key from Tools. Off: only this computer can.",
+  listen: "Address and port",
+  listenAbout:
+    "Where pluxy waits for connections: an address and a port. 127.0.0.1:8317 lets only the computer pluxy runs on connect; 0.0.0.0:8317 lets any computer that can reach it connect. Takes effect the next time pluxy starts.",
+  listenPlaceholder: "0.0.0.0:8317",
+  addresses: "Addresses for other programs",
+  addressesText:
+    "Coding tools are set up in {tools}. Other programs take the base URL for the API they speak and a key from Tools.",
+  tools: "Tools",
+  speaks: "What it speaks",
+  baseUrl: "Base URL",
+  copy: "Copy",
+  copyUrl: "Copy {url}",
+  openai: "OpenAI API",
+  claude: "Anthropic (Claude) API",
+  gemini: "Gemini API",
+  codexKey: "Codex with an API key",
+  codexChatgpt: "Codex signed in with ChatGPT",
+  noAddress: "This page cannot tell pluxy's address. Tools shows the address pluxy listens on.",
+  goingOut: "Going out",
+  proxy: "Outbound proxy",
+  proxyAbout: "Send pluxy's requests to providers through this proxy. Leave empty to connect directly.",
+  proxyPlaceholder: "socks5://user:pass@host:1080",
+});
+
+export interface ProgramAddress {
+  id: string;
+  name: string;
+  url: string;
+}
+
+export function programAddresses(origin: string): ProgramAddress[] {
+  return [
+    { id: "openai", name: t("openai"), url: `${origin}/v1` },
+    { id: "claude", name: t("claude"), url: origin },
+    { id: "gemini", name: t("gemini"), url: origin },
+    { id: "codex-key", name: t("codexKey"), url: `${origin}/v1` },
+    { id: "codex-chatgpt", name: t("codexChatgpt"), url: `${origin}/backend-api/codex` },
+  ];
+}
+
+const listenField = (): Field => ({
+  key: "listen",
+  kind: "text",
+  name: t("listen"),
+  about: t("listenAbout"),
+  file: { json: "listen", yaml: "server.host and server.port" },
+  placeholder: t("listenPlaceholder"),
+  restart: true,
+});
+
+const proxyField = (): Field => ({
+  key: "proxy-url",
+  kind: "text",
+  name: t("proxy"),
+  about: t("proxyAbout"),
+  file: { json: "proxy_url", yaml: "requests.proxy-url" },
+  placeholder: t("proxyPlaceholder"),
+});
+
+function OpenToOtherComputersRow(props: {
+  settings: CoreSettings;
+  disabled?: string;
+  change: ChangeSetting;
+  reach: Reach;
+  ask: (warning: Warning) => Promise<boolean>;
+}) {
+  const saved = props.settings.listen_after_restart ?? props.settings.listen ?? "";
+  const parsed = parseListen(saved);
+  const open = parsed ? !isLoopback(parsed.host) : false;
+  const port = parsed?.port ?? 8317;
+  const s = useSetting(open, (on: boolean) =>
+    props.change("listen", `${on ? "0.0.0.0" : "127.0.0.1"}:${port}`),
+  );
+  const [, redraw] = useState(0);
+  const toggle = async (on: boolean) => {
+    const next = `${on ? "0.0.0.0" : "127.0.0.1"}:${port}`;
+    const warning = accessWarning("listen", next, props.reach);
+    if (warning && !(await props.ask(warning))) return redraw((n) => n + 1);
+    void s.set(on);
+  };
+  return (
+    <SettingRow
+      name={t("openToOthers")}
+      description={t("openToOthersAbout")}
+      saving={s.saving}
+      saved={s.saved}
+      error={s.error}
+      disabled={props.disabled}
+    >
+      <Switch label={t("openToOthers")} checked={s.value} onChange={(on) => void toggle(on)} />
+    </SettingRow>
+  );
+}
+
+export function NetworkPage() {
+  const { host } = useKit();
+  const core = useCoreSettings();
+  const { ask, dialog } = useWarningDialog();
+  return (
+    <>
+      <PageHead title={t("title")} />
+      <CoreSettingsFrame state={core} search>
+        {(settings) => {
+          const reach: Reach = {
+            fromThisComputer: settings.from_this_computer !== false,
+            reachedAt: host.address,
+          };
+          const warning = (key: string, value: unknown) => accessWarning(key, value, reach);
+          return (
+            <>
+              <SettingGroup title={t("whoCanReach")}>
+                <OpenToOtherComputersRow
+                  settings={settings}
+                  disabled={core.disabled}
+                  change={core.change}
+                  reach={reach}
+                  ask={ask}
+                />
+                <FieldRow
+                  field={listenField()}
+                  settings={settings}
+                  format={core.format}
+                  disabled={core.disabled}
+                  change={core.change}
+                  warning={warning}
+                  ask={ask}
+                />
+              </SettingGroup>
+              <SettingGroup
+                title={t("addresses")}
+                about={rich(t("addressesText"), { tools: <a href="#/tools">{t("tools")}</a> })}
+              >
+                {host.address ? (
+                  <List<ProgramAddress>
+                    label={t("addresses")}
+                    items={programAddresses(host.address)}
+                    id={(a) => a.id}
+                    columns={[
+                      { label: t("speaks"), value: (a) => a.name },
+                      {
+                        label: t("baseUrl"),
+                        value: (a) => (
+                          <span class="network-url mono" title={a.url}>
+                            {a.url}
+                          </span>
+                        ),
+                      },
+                      {
+                        label: t("copy"),
+                        value: (a) => <CopyButton value={a.url} name={t("copyUrl", { url: a.url })} />,
+                      },
+                    ]}
+                  />
+                ) : (
+                  <Notice tone="muted">{t("noAddress")}</Notice>
+                )}
+              </SettingGroup>
+              <SettingGroup title={t("goingOut")}>
+                <FieldRow
+                  field={proxyField()}
+                  settings={settings}
+                  format={core.format}
+                  disabled={core.disabled}
+                  change={core.change}
+                  warning={warning}
+                  ask={ask}
+                />
+              </SettingGroup>
+              {dialog}
+            </>
+          );
+        }}
+      </CoreSettingsFrame>
+    </>
+  );
+}
+
+export const networkPage = (): PageDef => ({
+  id: "network",
+  dest: "settings",
+  kind: "topic",
+  title: t("title"),
+  tip: t("tip"),
+  render: () => <NetworkPage />,
+});

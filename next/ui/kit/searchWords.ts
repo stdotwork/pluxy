@@ -73,7 +73,16 @@ export const SECTION_WORDS: Record<string, string[]> = {
     "failover",
     "fallback",
   ],
-  access: ["client api keys", "api keys", "access keys", "access key", "manage keys", "management key"],
+  models: ["model list", "available models", "model names", "aliases"],
+  access: [
+    "client api keys",
+    "api keys",
+    "access keys",
+    "access key",
+    "manage keys",
+    "management key",
+    "remote management",
+  ],
   logging: [
     "logging to file",
     "enable logging to file",
@@ -177,6 +186,11 @@ export const SETTING_ROWS: SettingWords[] = [
     keywords: ["management password", "admin key", "secret", "rotate key", "replace key"],
   },
   {
+    section: "access",
+    title: "Let other computers manage pluxy",
+    keywords: ["remote management", "allow remote", "remote access"],
+  },
+  {
     section: "logging",
     title: "Write pluxy's log to a file",
     keywords: ["logging to file", "enable logging to file", "log file"],
@@ -191,24 +205,37 @@ export const SETTING_ROWS: SettingWords[] = [
   { section: "logging", title: "Log every request", keywords: ["request log", "debug", "full log"] },
   {
     section: "network",
-    title: "Address pluxy listens on",
+    title: "Open to other computers",
+    keywords: ["allow lan", "lan", "local network", "0.0.0.0", "external access"],
+  },
+  {
+    section: "network",
+    title: "Address and port",
     keywords: ["port", "host", "listen", "bind", "8317", "listening port"],
+  },
+  {
+    section: "network",
+    title: "Addresses for other programs",
+    keywords: [
+      "base url",
+      "endpoint",
+      "api url",
+      "api base url",
+      "openai api",
+      "anthropic api",
+      "gemini api",
+    ],
   },
   { section: "network", title: "Outbound proxy", keywords: ["proxy url", "socks5", "http proxy"] },
   {
-    section: "network",
-    title: "Let other computers manage pluxy",
-    keywords: ["remote management", "allow remote", "remote access", "lan"],
-  },
-  {
-    section: "about",
+    section: "models",
     title: "Models your tools can ask for",
-    keywords: ["models", "model list", "available models"],
+    keywords: ["models", "model list", "available models", "model names", "aliases"],
   },
   {
     section: "about",
-    title: "Addresses for other programs",
-    keywords: ["base url", "api base url", "endpoint", "openai api", "anthropic api", "gemini api"],
+    title: "Start with the computer",
+    keywords: ["start at boot", "service", "systemd", "autostart"],
   },
   {
     section: "logging",

@@ -68,6 +68,7 @@ describe("what it lists", () => {
       "Themes",
       "Routing",
       "Rules",
+      "Models",
       "Logs & history",
       "Log",
       "Network",

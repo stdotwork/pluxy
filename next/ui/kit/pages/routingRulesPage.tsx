@@ -1,11 +1,12 @@
 import { Icon } from "../icons";
-import { SettingRow, StatePane, tryAgainWord } from "../parts";
+import { SettingRow } from "../parts";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { PageHead, useKit, useLoad } from "../ui";
+import { PageHead } from "../ui";
+import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { RULES, type RuleDef, settingAt } from "./routing.rules";
 import { Rule } from "./routingRules";
-import { SettingGroup, SettingsColumn } from "./settingGroup";
+import { SettingGroup } from "./settingGroup";
 
 const t = strings("routing.rulesPage", {
   title: "Rules",
@@ -30,78 +31,71 @@ function ruleDef(key: string): RuleDef {
 }
 
 export function RoutingRulesPage() {
-  const { api } = useKit();
-  const settings = useLoad(api.coreSettings);
-  const data = settings.data;
-  const affinityOn = data !== undefined && settingAt(data, "routing.session-affinity") === true;
+  const core = useCoreSettings();
 
   return (
     <>
       <PageHead title={t("title")} />
-      {settings.phase === "loading" ? (
-        <StatePane kind="loading" title={t("loading")} />
-      ) : data === undefined ? (
-        <StatePane
-          kind="failed"
-          title={t("failed")}
-          details={settings.error}
-          primary={{ label: tryAgainWord(), onClick: settings.reload }}
-        />
-      ) : (
-        <SettingsColumn search>
-          <SettingGroup title={t("choosing")}>
-            <Rule def={ruleDef("routing.strategy")} settings={data} reload={settings.reload} />
-            <Rule def={ruleDef("routing.session-affinity")} settings={data} reload={settings.reload} />
-            {affinityOn && (
-              <Rule def={ruleDef("routing.session-affinity-ttl")} settings={data} reload={settings.reload} />
-            )}
-            <SettingRow name={t("mix")} description={t("mixAbout")}>
-              <a class="btn" data-part="button" data-variant="quiet" href="#/settings/routing">
-                {t("openOrder")}
-              </a>
-            </SettingRow>
-          </SettingGroup>
-          <SettingGroup title={t("failing")}>
-            <Rule
-              def={ruleDef("routing.cooldown.disable-cooling")}
-              settings={data}
-              reload={settings.reload}
-            />
-            <Rule def={ruleDef("routing.retry.request-retry")} settings={data} reload={settings.reload} />
-            <Rule
-              def={ruleDef("routing.retry.max-retry-interval")}
-              settings={data}
-              reload={settings.reload}
-            />
-            <details class="routing-more">
-              <summary>
-                <Icon name="chevron" size={14} />
-                {t("more")}
-              </summary>
-              <div class="routing-more-list">
+      <CoreSettingsFrame state={core} search loadingTitle={t("loading")} failedTitle={t("failed")}>
+        {(data) => {
+          const affinityOn = settingAt(data, "routing.session-affinity") === true;
+          return (
+            <>
+              <SettingGroup title={t("choosing")}>
+                <Rule def={ruleDef("routing.strategy")} settings={data} reload={core.reload} />
+                <Rule def={ruleDef("routing.session-affinity")} settings={data} reload={core.reload} />
+                {affinityOn && (
+                  <Rule def={ruleDef("routing.session-affinity-ttl")} settings={data} reload={core.reload} />
+                )}
+                <SettingRow name={t("mix")} description={t("mixAbout")}>
+                  <a class="btn" data-part="button" data-variant="quiet" href="#/settings/routing">
+                    {t("openOrder")}
+                  </a>
+                </SettingRow>
+              </SettingGroup>
+              <SettingGroup title={t("failing")}>
                 <Rule
-                  def={ruleDef("routing.retry.max-retry-credentials")}
+                  def={ruleDef("routing.cooldown.disable-cooling")}
                   settings={data}
-                  reload={settings.reload}
+                  reload={core.reload}
                 />
+                <Rule def={ruleDef("routing.retry.request-retry")} settings={data} reload={core.reload} />
                 <Rule
-                  def={ruleDef("routing.cooldown.transient-error-cooldown-seconds")}
+                  def={ruleDef("routing.retry.max-retry-interval")}
                   settings={data}
-                  reload={settings.reload}
+                  reload={core.reload}
                 />
-                <Rule def={ruleDef("routing.force-model-prefix")} settings={data} reload={settings.reload} />
-              </div>
-            </details>
-          </SettingGroup>
-          <SettingGroup title={t("out")}>
-            <Rule
-              def={ruleDef("routing.cooldown.quota-response-mode")}
-              settings={data}
-              reload={settings.reload}
-            />
-          </SettingGroup>
-        </SettingsColumn>
-      )}
+                <details class="routing-more">
+                  <summary>
+                    <Icon name="chevron" size={14} />
+                    {t("more")}
+                  </summary>
+                  <div class="routing-more-list">
+                    <Rule
+                      def={ruleDef("routing.retry.max-retry-credentials")}
+                      settings={data}
+                      reload={core.reload}
+                    />
+                    <Rule
+                      def={ruleDef("routing.cooldown.transient-error-cooldown-seconds")}
+                      settings={data}
+                      reload={core.reload}
+                    />
+                    <Rule def={ruleDef("routing.force-model-prefix")} settings={data} reload={core.reload} />
+                  </div>
+                </details>
+              </SettingGroup>
+              <SettingGroup title={t("out")}>
+                <Rule
+                  def={ruleDef("routing.cooldown.quota-response-mode")}
+                  settings={data}
+                  reload={core.reload}
+                />
+              </SettingGroup>
+            </>
+          );
+        }}
+      </CoreSettingsFrame>
     </>
   );
 }

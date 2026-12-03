@@ -1,0 +1,193 @@
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { problem } from "../api";
+import type { ConfigDocument } from "../api/config";
+import type { CoreSettings } from "../api/settings";
+import type { Reply } from "../host";
+import { StaleNotice, StatePane } from "../parts";
+import { usePrivacy } from "../privacy";
+import { Button, Notice, useKit } from "../ui";
+import { fileError, configText as t } from "./configStrings";
+import { nest, settingAt } from "./routing.rules";
+import { SettingsColumn, SettingsSearchScope } from "./settingGroup";
+
+export type ChangeSetting = (key: string, value: unknown) => Promise<Reply<CoreSettings>>;
+
+export type SettingsLoad =
+  | { phase: "loading" }
+  | { phase: "ready"; data: CoreSettings; at: number }
+  | { phase: "failed"; error: string; data?: CoreSettings; at?: number };
+
+export interface CoreSettingsState {
+  settings: SettingsLoad;
+  format?: ConfigDocument["format"];
+  fileBroken?: string;
+  disabled?: string;
+  notInUse?: string;
+  change: ChangeSetting;
+  reload: () => void;
+  refreshFile: () => void;
+  refused: () => void;
+}
+
+function withSetting(settings: CoreSettings, key: string, value: unknown): CoreSettings {
+  const [first, ...rest] = key.split(".");
+  const at = settings as unknown as Record<string, unknown>;
+  const inner = rest.length
+    ? withSetting((at[first as string] ?? {}) as CoreSettings, rest.join("."), value)
+    : value;
+  return { ...at, [first as string]: inner } as unknown as CoreSettings;
+}
+
+function PaneCard(props: Parameters<typeof StatePane>[0]) {
+  return (
+    <div class="setting-group-card" data-part="setting-card">
+      <StatePane {...props} />
+    </div>
+  );
+}
+
+export function useCoreSettings(): CoreSettingsState {
+  const { api, unauthorized } = useKit();
+  const [settings, setSettings] = useState<SettingsLoad>({ phase: "loading" });
+  const [format, setFormat] = useState<ConfigDocument["format"]>();
+  const [fileBroken, setFileBroken] = useState<string>();
+  const [notInUse, setNotInUse] = useState<string>();
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  const sent = useRef({ requests: 0, lastSave: 0 });
+  const loadSettings = async () => {
+    setSettings((s) => (s.phase === "failed" && !s.data ? { phase: "loading" } : s));
+    const n = ++sent.current.requests;
+    const r = await api.coreSettings();
+    if (!live.current) return;
+    if (r.status === 401) return unauthorized();
+    if (sent.current.lastSave > n) return;
+    const why = problem(r);
+    if (why === undefined && r.body) return setSettings({ phase: "ready", data: r.body, at: Date.now() });
+    setSettings((s) => ({
+      phase: "failed",
+      error: why ?? "",
+      data: s.phase === "loading" ? undefined : s.data,
+      at: s.phase === "loading" ? undefined : s.at,
+    }));
+  };
+
+  const loadFile = async () => {
+    const r = await api.config();
+    if (!live.current) return;
+    if (r.status === 401) return unauthorized();
+    if (r.status === 422 || r.error?.code === "invalid_config") {
+      setFormat(undefined);
+      setFileBroken(fileError(r.error?.message ?? ""));
+    } else if (r.status >= 200 && r.status < 300 && r.body) {
+      setFormat(r.body.format);
+      setFileBroken(undefined);
+    }
+  };
+
+  const loadStatus = async () => {
+    const r = await api.status();
+    if (!live.current) return;
+    if (r.status === 401) return unauthorized();
+    if (!r.body?.desired || !r.body?.active) return;
+    const { desired, active } = r.body;
+    setNotInUse(desired.revision !== active.revision && desired.error ? desired.error : undefined);
+  };
+
+  const reload = () => {
+    void Promise.all([loadSettings(), loadFile(), loadStatus()]);
+  };
+
+  const refreshFile = () => {
+    void loadFile();
+  };
+
+  const refused = () => {
+    void loadFile();
+    void loadStatus();
+  };
+
+  const change: ChangeSetting = async (key, value) => {
+    sent.current.lastSave = ++sent.current.requests;
+    const reply = await api.changeCoreSettings(nest(key, value));
+    if (!live.current) return reply;
+    if (reply.status >= 200 && reply.status < 300 && reply.body) {
+      const held = settingAt(reply.body, key);
+      const waiting = reply.body.listen_after_restart;
+      setSettings((s) =>
+        s.phase === "loading" || !s.data
+          ? s
+          : {
+              phase: "ready",
+              data: {
+                ...withSetting(s.data, key, held),
+                ...(key === "listen" ? { listen_after_restart: waiting } : {}),
+              },
+              at: Date.now(),
+            },
+      );
+      void loadFile();
+      void loadStatus();
+    } else if (reply.status === 422) refused();
+    return reply;
+  };
+
+  useEffect(() => {
+    reload();
+  }, []);
+
+  const disabled = fileBroken !== undefined ? t("fixFileFirst") : undefined;
+  return { settings, format, fileBroken, disabled, notInUse, change, reload, refreshFile, refused };
+}
+
+export function CoreSettingsFrame(props: {
+  state: CoreSettingsState;
+  search?: boolean;
+  class?: string;
+  loadingTitle?: string;
+  failedTitle?: string;
+  children: (settings: CoreSettings) => ComponentChildren;
+}) {
+  const p = usePrivacy();
+  const { settings, fileBroken, notInUse, reload } = props.state;
+  return (
+    <SettingsColumn class={props.class}>
+      {fileBroken !== undefined && (
+        <Notice tone="danger">
+          {t("fileBroken", { error: p.text(fileBroken) })} <Button onClick={reload}>{t("tryAgain")}</Button>
+        </Notice>
+      )}
+      {notInUse && (
+        <Notice tone="warn">{t("notInUse", { error: p.text(notInUse.replace(/\.$/, "")) })}</Notice>
+      )}
+      {settings.phase === "loading" ? (
+        <PaneCard kind="loading" title={props.loadingTitle ?? t("loadingSettings")} />
+      ) : !settings.data ? (
+        <PaneCard
+          kind="failed"
+          title={props.failedTitle ?? t("settingsFailed")}
+          details={settings.phase === "failed" ? settings.error : undefined}
+          primary={{ label: t("tryAgain"), onClick: reload }}
+        />
+      ) : (
+        <>
+          {settings.phase === "failed" && (
+            <StaleNotice at={settings.at} error={settings.error} onRetry={reload} />
+          )}
+          {props.search ? (
+            <SettingsSearchScope>{props.children(settings.data)}</SettingsSearchScope>
+          ) : (
+            props.children(settings.data)
+          )}
+        </>
+      )}
+    </SettingsColumn>
+  );
+}

@@ -1,8 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
+import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
-import { api, type ServedModel, type Status } from "../kit/api";
+import { api, type CoreSettings, type ServedModel, type Status } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
-import { groupModels, programAddresses, SystemPage } from "../kit/pages/system";
+import { type AboutOptions, AboutPage } from "../kit/pages/about";
+import { groupModels, ModelsPage } from "../kit/pages/models";
+import { NetworkPage, programAddresses } from "../kit/pages/network";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -24,6 +27,34 @@ const status = (more: Partial<Status> = {}): Status => ({
   built: "2026-11-20T10:00:00Z",
   ...more,
 });
+const SETTINGS: CoreSettings = {
+  routing: {
+    strategy: "round-robin",
+    "session-affinity": false,
+    "session-affinity-ttl": "1h",
+    "force-model-prefix": false,
+    retry: { "request-retry": null, "max-retry-credentials": 0, "max-retry-interval": 0 },
+    cooldown: {
+      "disable-cooling": false,
+      "transient-error-cooldown-seconds": 0,
+      "quota-response-mode": "retryable",
+    },
+  },
+  observability: {
+    logs: {
+      "logging-to-file": false,
+      "logs-max-total-size-mb": 0,
+      "request-log": false,
+      "error-logs-max-files": 10,
+    },
+    usage: { "usage-statistics-enabled": true },
+  },
+  token_count_estimate: true,
+  "proxy-url": "",
+  management_allow_remote: false,
+  listen: "127.0.0.1:8317",
+  from_this_computer: true,
+};
 const model = (id: string, extension: string, more: Partial<ServedModel> = {}): ServedModel => ({
   id,
   upstream: id,
@@ -63,6 +94,8 @@ function world(init: Init = {}) {
       if (path === "/status") return init.status ?? { status: 200, body: status() };
       if (path === "/models") return init.models ?? { status: 200, body: { models: MODELS } };
       if (path === "/accounts") return { status: 200, body: { accounts: [{ id: "acc_1" }] } };
+      if (path === "/settings") return { status: 200, body: SETTINGS };
+      if (path === "/config") return { status: 200, body: { format: "json", hash: "h1", content: "{}\n" } };
       return { status: 404 };
     },
     signedIn: () => true,
@@ -77,18 +110,22 @@ function world(init: Init = {}) {
     unauthorized: () => {},
     extensionsChanged: () => {},
   } as unknown as Kit;
-  const mount = async () => {
+  const mount = async (ui: ComponentChildren) => {
     const m = await mountIn(
       <KitContext.Provider value={kit}>
-        <PrivacyContext.Provider value={privacyMasks(init.privacy ?? false)}>
-          <SystemPage />
-        </PrivacyContext.Provider>
+        <PrivacyContext.Provider value={privacyMasks(init.privacy ?? false)}>{ui}</PrivacyContext.Provider>
       </KitContext.Provider>,
     );
     unmounts.push(m.unmount);
     return m;
   };
-  return { calls, copied, mount };
+  return {
+    calls,
+    copied,
+    about: (options?: AboutOptions) => mount(<AboutPage options={options} />),
+    models: () => mount(<ModelsPage />),
+    network: () => mount(<NetworkPage />),
+  };
 }
 
 const attribute = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
@@ -126,7 +163,7 @@ const rows = (root: FakeNode) =>
 
 test("which pluxy this is: its version, its commit's first 12 characters, when it was built", async () => {
   const w = world();
-  const m = await w.mount();
+  const m = await w.about();
   const about = card(m.root, "About");
   const facts = all(about, "div").filter((d) => all(d, "dt").length === 1);
   expect(facts.map((f) => all(f, "dt")[0]?.textContent)).toEqual([
@@ -136,13 +173,31 @@ test("which pluxy this is: its version, its commit's first 12 characters, when i
     "Settings file",
   ]);
   expect(about.textContent).toContain(`0.1.0 ${COMMIT.slice(0, 12)}`);
-  expect(about.textContent).not.toContain(COMMIT.slice(0, 13));
+  expect(about.textContent).not.toContain(COMMIT.slice(13));
   expect(all(about, "time")).toHaveLength(1);
   expect(about.textContent).toContain("http://127.0.0.1:8317");
   expect(about.textContent).toContain("pluxy is using it as it is saved.");
   expect(about.textContent).not.toContain("In use");
   for (const gone of ["Connection status", "Config revision", "Safe mode", "Core version"])
     expect(m.text()).not.toContain(gone);
+});
+
+test("About shows Start with the computer with pluxy service install and a copy button, unless serviceHint is false", async () => {
+  const w = world();
+  const m = await w.about();
+  expect(m.text()).toContain("Start with the computer");
+  expect(m.text()).toContain(
+    "pluxy starts again after this computer restarts only when it runs as a service. On the computer pluxy runs on, run this once:",
+  );
+  expect(all(m.root, "code").map((c) => c.textContent)).toContain("pluxy service install");
+  const copy = buttonIn(m.root, "Copy", "Copy pluxy service install");
+  await press(copy);
+  expect(w.copied).toEqual(["pluxy service install"]);
+  expect(copy.textContent).toBe("Copied");
+
+  const withoutHint = await world().about({ serviceHint: false });
+  expect(withoutHint.text()).not.toContain("Start with the computer");
+  expect(withoutHint.text()).not.toContain("pluxy service install");
 });
 
 test("a settings file that is not in use says why", async () => {
@@ -154,7 +209,7 @@ test("a settings file that is not in use says why", async () => {
       }),
     },
   });
-  const m = await w.mount();
+  const m = await w.about();
   expect(card(m.root, "About").textContent).toContain(
     "pluxy is not using the latest version of its settings file: line 3: unknown key. It keeps working with the version before.",
   );
@@ -163,11 +218,11 @@ test("a settings file that is not in use says why", async () => {
 
 test("safe mode has its own notice", async () => {
   const w = world({ status: { status: 200, body: status({ safe_mode: true }) } });
-  const m = await w.mount();
+  const m = await w.about();
   expect(notices(m.root)).toEqual([
     "pluxy was started in safe mode, so no extension runs and every request fails. Start pluxy again normally to leave it.",
   ]);
-  const calm = await world().mount();
+  const calm = await world().about();
   expect(notices(calm.root)).toEqual([]);
 });
 
@@ -180,7 +235,7 @@ test("the five addresses for other programs, for http://127.0.0.1:8317", async (
     ["Codex signed in with ChatGPT", "http://127.0.0.1:8317/backend-api/codex"],
   ]);
   const w = world();
-  const m = await w.mount();
+  const m = await w.network();
   const addresses = card(m.root, "Addresses for other programs");
   expect(rows(addresses)).toEqual([
     ["OpenAI API", "http://127.0.0.1:8317/v1", "Copy"],
@@ -194,37 +249,39 @@ test("the five addresses for other programs, for http://127.0.0.1:8317", async (
   );
   const tools = all(addresses, "a").find((a) => a.textContent === "Tools");
   expect(attribute(tools as FakeNode, "href")).toBe("#/tools");
-  const url = descend(addresses).find((n) => attribute(n, "class")?.includes("system-url"));
+  const url = descend(addresses).find((n) => attribute(n, "class")?.includes("network-url"));
   expect(attribute(url as FakeNode, "title")).toBe("http://127.0.0.1:8317/v1");
   expect(m.text()).not.toContain("chatgpt_base_url");
 });
 
-test("without an address the page says it cannot tell, and shows no rows", async () => {
+test("without an address Network says it cannot tell and About omits Address", async () => {
   const w = world({ address: null });
-  const m = await w.mount();
-  const addresses = card(m.root, "Addresses for other programs");
+  const net = await w.network();
+  const addresses = card(net.root, "Addresses for other programs");
   expect(rows(addresses)).toEqual([]);
   expect(notices(addresses)).toEqual([
     "This page cannot tell pluxy's address. Tools shows the address pluxy listens on.",
   ]);
-  expect(card(m.root, "About").textContent).not.toContain("Address");
+  const ab = await w.about();
+  expect(card(ab.root, "About").textContent).not.toContain("Address");
 });
 
 test("Copy puts an address, or a model's name, on the clipboard and says Copied", async () => {
   const w = world();
-  const m = await w.mount();
-  const addresses = card(m.root, "Addresses for other programs");
+  const net = await w.network();
+  const addresses = card(net.root, "Addresses for other programs");
   const copy = buttonIn(addresses, "Copy", "Copy http://127.0.0.1:8317/backend-api/codex");
   await press(copy);
   expect(w.copied).toEqual(["http://127.0.0.1:8317/backend-api/codex"]);
   expect(copy.textContent).toBe("Copied");
-  await press(buttonIn(m.root, "Copy", "Copy gpt-5"));
+  const mod = await w.models();
+  await press(buttonIn(mod.root, "Copy", "Copy gpt-5"));
   expect(w.copied).toEqual(["http://127.0.0.1:8317/backend-api/codex", "gpt-5"]);
 });
 
 test("models are grouped by provider, each with Copy, its other names and its accounts", async () => {
   const w = world();
-  const m = await w.mount();
+  const m = await w.models();
   const models = card(m.root, "Models your tools can ask for");
   expect(models.textContent).toContain("3 models");
   const groups = all(models, "section").filter((s) => attribute(s, "data-part") === "model-group");
@@ -238,7 +295,7 @@ test("models are grouped by provider, each with Copy, its other names and its ac
 
 test("with names hidden the accounts of a model are masked", async () => {
   const w = world({ privacy: true });
-  const m = await w.mount();
+  const m = await w.models();
   expect(m.text()).not.toContain("alice@example.com");
 });
 
@@ -251,7 +308,7 @@ test("groupModels folds the names served for one upstream model into one row", (
 
 test("with no model it says so, and leads to Accounts and Extensions", async () => {
   const w = world({ models: { status: 200, body: { models: [] } } });
-  const m = await w.mount();
+  const m = await w.models();
   const models = card(m.root, "Models your tools can ask for");
   expect(models.textContent).toContain("No models yet");
   expect(models.textContent).toContain(
@@ -266,7 +323,7 @@ test("with no model it says so, and leads to Accounts and Extensions", async () 
 
 test("models that cannot be read say so, never that there are none, and Try again reads them", async () => {
   const failing = world({ models: { status: 500, error: { code: "internal", message: "no list today" } } });
-  const m = await failing.mount();
+  const m = await failing.models();
   const models = card(m.root, "Models your tools can ask for");
   expect(models.textContent).toContain("Could not read the models");
   expect(models.textContent).not.toContain("No models yet");
@@ -276,11 +333,14 @@ test("models that cannot be read say so, never that there are none, and Try agai
   expect(failing.calls.filter((c) => c === "GET /models").length).toBe(before + 1);
 });
 
-test("Refresh reads the status and the models again", async () => {
+test("Refresh reads status on About and models on Models", async () => {
   const w = world();
-  const m = await w.mount();
+  const ab = await w.about();
   expect(w.calls.filter((c) => c === "GET /status")).toHaveLength(1);
-  await press(buttonIn(m.root, "Refresh"));
+  await press(buttonIn(ab.root, "Refresh"));
   expect(w.calls.filter((c) => c === "GET /status")).toHaveLength(2);
+  const mod = await w.models();
+  expect(w.calls.filter((c) => c === "GET /models")).toHaveLength(1);
+  await press(buttonIn(mod.root, "Refresh"));
   expect(w.calls.filter((c) => c === "GET /models")).toHaveLength(2);
 });

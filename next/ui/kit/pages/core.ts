@@ -1,4 +1,6 @@
 import type { PageDef } from "../shell";
+import { type AboutOptions, aboutPage } from "./about";
+import { accessPage } from "./access";
 import { accountPage } from "./account";
 import { accountsPage } from "./accounts";
 import { addAccountPage } from "./addAccount";
@@ -7,17 +9,20 @@ import { extensionPage } from "./extension";
 import { extensionsPage } from "./extensions";
 import { type GeneralOptions, generalPage } from "./general";
 import { homePage } from "./home";
+import { loggingPage } from "./logging";
 import { logsPage } from "./logs";
+import { modelsPage } from "./models";
+import { networkPage } from "./network";
 import { requestsPage } from "./requests";
 import { routingPage } from "./routing";
 import { routingRulesPage } from "./routingRulesPage";
 import { type SetupOptions, setupPage } from "./setup";
-import { systemPage } from "./system";
 import { themesPage } from "./themes";
 import { type ToolsOptions, toolsPage } from "./tools";
 import { usageTabPage } from "./usage";
 
 export interface CorePageOptions {
+  about?: AboutOptions;
   general?: GeneralOptions;
   setup?: SetupOptions;
   tools?: ToolsOptions;
@@ -35,10 +40,14 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   toolsPage(options?.tools),
   generalPage(options?.general),
   themesPage(),
+  networkPage(),
+  accessPage(),
+  loggingPage(),
+  modelsPage(),
+  aboutPage(options?.about),
   configPage(),
   extensionsPage(),
   extensionPage(),
   logsPage(),
-  systemPage(),
   setupPage(options?.setup),
 ];

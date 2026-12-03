@@ -1,0 +1,50 @@
+@layer kit {
+  .models-model {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+  .models-group h3 {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--s) * 2);
+    align-items: baseline;
+    margin: 0 0 calc(var(--s) * 2);
+  }
+  .models-group-id,
+  .models-group-count {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    font-weight: normal;
+  }
+  .setting-group-card > .models-group {
+    display: grid;
+    gap: calc(var(--s) * 2);
+  }
+  .setting-group-card > .models-group + .models-group {
+    margin-top: 0;
+  }
+  .models-group .table {
+    table-layout: fixed;
+  }
+  .models-group th[scope="col"]:first-child {
+    width: 45%;
+  }
+  .models-group td,
+  .models-group th[scope="row"] {
+    overflow-wrap: anywhere;
+  }
+
+  @container (max-width: 36em) {
+    .models-group .table {
+      table-layout: auto;
+    }
+    .models-group th[scope="col"]:first-child {
+      width: auto;
+    }
+    .models-group td:last-child {
+      min-width: 9em;
+    }
+  }
+}

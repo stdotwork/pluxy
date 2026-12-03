@@ -119,6 +119,7 @@ describe("Settings", () => {
       ["top", "General"],
       ["top", "Themes"],
       ["core", "Routing"],
+      ["core", "Models"],
       ["core", "Logs & history"],
       ["connections", "Network"],
       ["connections", "Keys & access"],
@@ -133,6 +134,7 @@ describe("Settings", () => {
       "General",
       "Themes",
       "Routing",
+      "Models",
       "Logs & history",
       "Updates",
       "Network",
@@ -143,7 +145,7 @@ describe("Settings", () => {
     ]);
   });
 
-  test("each section hosts today's page, the config page focused on its part, and multi-view sections name their views", () => {
+  test("each section hosts its own page, and multi-view sections name their views", () => {
     const hosts = Object.fromEntries(
       panel.sections.map((s) => [s.id, s.views.map((v) => `${v.page.id}${v.focus ? `:${v.focus}` : ""}`)]),
     );
@@ -151,11 +153,12 @@ describe("Settings", () => {
       general: ["settings"],
       themes: ["themes"],
       routing: ["routing", "routing-rules"],
-      logging: ["config:logging", "logs"],
-      network: ["config:network"],
-      access: ["config:keys"],
-      "config-file": ["config:source"],
-      about: ["system:about"],
+      models: ["models"],
+      logging: ["logging", "logs"],
+      network: ["network"],
+      access: ["access"],
+      "config-file": ["config"],
+      about: ["about"],
     });
     expect(panel.sections.find((s) => s.id === "routing")?.views.map((v) => [v.id, v.label])).toEqual([
       ["", "Order & fallbacks"],
@@ -374,7 +377,10 @@ describe("settings search", () => {
     expect(firstHref("client api keys")).toBe("#/settings/access");
     expect(firstHref("logs viewer")).toBe("#/settings/logging");
     expect(firstHref("config panel")).toBe("#/settings/config-file");
-    expect(firstHref("remote management")).toBe("#/settings/network");
+    expect(firstHref("remote management")).toBe("#/settings/access");
+    expect(firstHref("allow lan")).toBe("#/settings/network");
+    expect(firstHref("model list")).toBe("#/settings/models");
+    expect(firstHref("start at boot")).toBe("#/settings/about");
   });
 
   test("a row that matches as well as its section comes first", () => {

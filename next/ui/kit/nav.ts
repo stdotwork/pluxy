@@ -15,6 +15,7 @@ const t = strings("nav", {
   "section.general": "General",
   "section.themes": "Themes",
   "section.routing": "Routing",
+  "section.models": "Models",
   "section.logging": "Logs & history",
   "section.updates": "Updates",
   "section.network": "Network",
@@ -27,7 +28,7 @@ const t = strings("nav", {
   "view.device": "On this computer",
   "view.routing": "Order & fallbacks",
   "view.routing-rules": "Rules",
-  "view.config": "Settings",
+  "view.logging": "Settings",
   "view.logs": "Log",
   extensionPages: "From extensions",
   goHint: "G then {key}",
@@ -78,6 +79,7 @@ const SECTION_IDS = [
   "general",
   "themes",
   "routing",
+  "models",
   "logging",
   "updates",
   "network",
@@ -107,12 +109,13 @@ const SECTIONS: SectionDef[] = [
       { id: "rules", page: "routing-rules" },
     ],
   },
+  { id: "models", group: "core", icon: "extensions", views: [{ id: "", page: "models" }] },
   {
     id: "logging",
     group: "core",
     icon: "log",
     views: [
-      { id: "", page: "config", focus: "logging" },
+      { id: "", page: "logging" },
       { id: "log", page: "logs" },
     ],
   },
@@ -121,12 +124,12 @@ const SECTIONS: SectionDef[] = [
     id: "network",
     group: "connections",
     icon: "globe",
-    views: [{ id: "", page: "config", focus: "network" }],
+    views: [{ id: "", page: "network" }],
   },
-  { id: "access", group: "connections", icon: "key", views: [{ id: "", page: "config", focus: "keys" }] },
+  { id: "access", group: "connections", icon: "key", views: [{ id: "", page: "access" }] },
   { id: "connection", group: "connections", icon: "computer", views: [{ id: "", page: "connection" }] },
-  { id: "config-file", group: "bottom", icon: "file", views: [{ id: "", page: "config", focus: "source" }] },
-  { id: "about", group: "bottom", icon: "info", views: [{ id: "", page: "system", focus: "about" }] },
+  { id: "config-file", group: "bottom", icon: "file", views: [{ id: "", page: "config" }] },
+  { id: "about", group: "bottom", icon: "info", views: [{ id: "", page: "about" }] },
 ];
 
 export const SETUP_PAGE = "setup";
@@ -179,7 +182,7 @@ const VIEW_PAGES = [
   "device",
   "routing",
   "routing-rules",
-  "config",
+  "logging",
   "logs",
 ] as const;
 type ViewPage = (typeof VIEW_PAGES)[number];

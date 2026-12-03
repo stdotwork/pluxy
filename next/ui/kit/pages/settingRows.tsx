@@ -4,25 +4,32 @@ import type { ConfigDocument } from "../api/config";
 import type { CoreSettings } from "../api/settings";
 import type { Reply } from "../host";
 import { SettingRow, useSetting } from "../parts";
-import { Button, Switch, useKit } from "../ui";
-import { accessWarning, isLoopback, parseListen, type Warning } from "./configAccess.rules";
+import { Button, Switch } from "../ui";
+import { isLoopback, parseListen, type Warning } from "./configAccess.rules";
 import { ConfigDialog } from "./configDialog";
-import { ManagementKey, type ReplaceKey } from "./configKeys";
 import { configText as t } from "./configStrings";
+import type { ChangeSetting } from "./coreSettings";
 import { parseNumber, settingAt } from "./routing.rules";
-import { SettingGroup } from "./settingGroup";
-import { type Field, fields, managementKeyFile } from "./settingsFields";
 
-export type ChangeSetting = (key: string, value: unknown) => Promise<Reply<CoreSettings>>;
+export interface Field {
+  key: string;
+  kind: "switch" | "number" | "text";
+  name: string;
+  about: string;
+  file: Record<ConfigDocument["format"], string>;
+  placeholder?: string;
+  note?: string;
+  restart?: boolean;
+}
 
-interface RowProps {
+export interface RowProps {
   field: Field;
   settings: CoreSettings;
   format?: ConfigDocument["format"];
   disabled?: string;
   change: ChangeSetting;
-  warning: (key: string, value: unknown) => Warning | undefined;
-  ask: (warning: Warning) => Promise<boolean>;
+  warning?: (key: string, value: unknown) => Warning | undefined;
+  ask?: (warning: Warning) => Promise<boolean>;
 }
 
 const PROXY = "proxy-url";
@@ -48,11 +55,12 @@ function Row(
   },
 ) {
   const f = props.field;
+  const note = props.note ?? f.note ?? (f.restart ? t("restartNote") : undefined);
   return (
     <SettingRow
       name={f.name}
       description={f.about}
-      note={props.note ?? f.note}
+      note={note}
       configKey={props.format && f.file[props.format]}
       saving={props.saving}
       saved={props.saved}
@@ -64,13 +72,13 @@ function Row(
   );
 }
 
-function SwitchRow(props: RowProps) {
+export function SwitchRow(props: RowProps) {
   const f = props.field;
   const s = useSetting(settingAt(props.settings, f.key) === true, (on: boolean) => props.change(f.key, on));
   const [, redraw] = useState(0);
   const change = async (on: boolean) => {
-    const warning = props.warning(f.key, on);
-    if (warning && !(await props.ask(warning))) return redraw((n) => n + 1);
+    const warning = props.warning?.(f.key, on);
+    if (warning && props.ask && !(await props.ask(warning))) return redraw((n) => n + 1);
     void s.set(on);
   };
   return (
@@ -80,7 +88,17 @@ function SwitchRow(props: RowProps) {
   );
 }
 
-function FieldRow(props: RowProps) {
+export function listenNote(settings: CoreSettings): string | undefined {
+  const waiting = settings.listen_after_restart;
+  const notes: string[] = [];
+  if (waiting) notes.push(t("listenWaits", { now: settings.listen, next: waiting }));
+  const next = parseListen(waiting ?? settings.listen ?? "");
+  if (next && !isLoopback(next.host) && settings.management_allow_remote === false)
+    notes.push(t("listenNeedsRemote"));
+  return notes.length ? notes.join(" ") : undefined;
+}
+
+export function FieldRow(props: RowProps) {
   const f = props.field;
   const waiting = f.key === LISTEN ? props.settings.listen_after_restart : undefined;
   const saved = waiting ?? String(settingAt(props.settings, f.key) ?? "");
@@ -144,8 +162,8 @@ function FieldRow(props: RowProps) {
         setRound((n) => n + 1);
       });
     };
-    const warning = props.warning(f.key, typed);
-    if (!warning) return send();
+    const warning = props.warning?.(f.key, typed);
+    if (!warning || !props.ask) return send();
     void props.ask(warning).then((go) => {
       if (go) return send();
       base.current = shownValue;
@@ -187,17 +205,7 @@ function FieldRow(props: RowProps) {
   );
 }
 
-function listenNote(settings: CoreSettings): string | undefined {
-  const waiting = settings.listen_after_restart;
-  const notes: string[] = [];
-  if (waiting) notes.push(t("listenWaits", { now: settings.listen, next: waiting }));
-  const next = parseListen(waiting ?? settings.listen ?? "");
-  if (next && !isLoopback(next.host) && settings.management_allow_remote === false)
-    notes.push(t("listenNeedsRemote"));
-  return notes.length ? notes.join(" ") : undefined;
-}
-
-function FieldRows(props: Omit<RowProps, "field"> & { fields: Field[] }) {
+export function FieldRows(props: Omit<RowProps, "field"> & { fields: Field[] }) {
   return (
     <>
       {props.fields.map((field) =>
@@ -211,7 +219,7 @@ function FieldRows(props: Omit<RowProps, "field"> & { fields: Field[] }) {
   );
 }
 
-function LinkRow(props: { name: string; about: string; label: string; href: string }) {
+export function LinkRow(props: { name: string; about: string; label: string; href: string }) {
   return (
     <SettingRow name={props.name} description={props.about}>
       <a class="btn" data-part="button" data-variant="quiet" href={props.href}>
@@ -221,66 +229,28 @@ function LinkRow(props: { name: string; about: string; label: string; href: stri
   );
 }
 
-export function ConfigSettings(props: {
-  settings: CoreSettings;
-  format?: ConfigDocument["format"];
-  disabled?: string;
-  change: ChangeSetting;
-  keys: ReplaceKey;
-}) {
-  const f = fields();
-  const { host } = useKit();
+export function useWarningDialog() {
   const [asking, setAsking] = useState<{ warning: Warning; answer: (go: boolean) => void }>();
   const ask = (warning: Warning) =>
     new Promise<boolean>((answer) => {
       setAsking({ warning, answer });
     });
-  const reach = { fromThisComputer: props.settings.from_this_computer !== false, reachedAt: host.address };
-  const rows = {
-    settings: props.settings,
-    format: props.format,
-    disabled: props.disabled,
-    change: props.change,
-    warning: (key: string, value: unknown) => accessWarning(key, value, reach),
-    ask,
-  };
   const close = (go: boolean) => {
     asking?.answer(go);
     setAsking(undefined);
   };
-  return (
-    <div class="settings-groups config-settings">
-      <SettingGroup id="network" title={t("network")}>
-        <FieldRows {...rows} fields={f.network} />
-        <LinkRow name={t("routing")} about={t("routingAbout")} label={t("openRouting")} href="#/routing" />
-      </SettingGroup>
-      <SettingGroup id="access" title={t("access")}>
-        <FieldRows {...rows} fields={f.access} />
-      </SettingGroup>
-      <SettingGroup id="logging" title={t("logging")}>
-        <FieldRows {...rows} fields={f.logging} />
-      </SettingGroup>
-      <SettingGroup id="keys" title={t("keys")}>
-        <LinkRow name={t("clientKeys")} about={t("clientKeysAbout")} label={t("openTools")} href="#/tools" />
-        <ManagementKey
-          state={props.keys}
-          configKey={props.format && managementKeyFile[props.format]}
-          disabled={props.disabled}
-        />
-      </SettingGroup>
-      {asking && (
-        <ConfigDialog title={asking.warning.title} close={() => close(false)}>
-          {asking.warning.body.map((paragraph) => (
-            <p key={paragraph}>{paragraph}</p>
-          ))}
-          <div class="actions">
-            <Button variant="danger" onClick={() => close(true)}>
-              {asking.warning.yes}
-            </Button>
-            <Button onClick={() => close(false)}>{asking.warning.no}</Button>
-          </div>
-        </ConfigDialog>
-      )}
-    </div>
-  );
+  const dialog = asking ? (
+    <ConfigDialog title={asking.warning.title} close={() => close(false)}>
+      {asking.warning.body.map((paragraph) => (
+        <p key={paragraph}>{paragraph}</p>
+      ))}
+      <div class="actions">
+        <Button variant="danger" onClick={() => close(true)}>
+          {asking.warning.yes}
+        </Button>
+        <Button onClick={() => close(false)}>{asking.warning.no}</Button>
+      </div>
+    </ConfigDialog>
+  ) : null;
+  return { ask, dialog };
 }
