@@ -1073,12 +1073,15 @@ plain word; the value of an `Authorization` header and of a cookie; a URL's user
 the value of a query or fragment parameter named like a key, token, secret, password, signature or
 code; and the value after a name such as `api_key`, `access_token`, `session_id`, `client_secret` or
 `password`, followed by `:` or `=`, or after "provided:" (`Incorrect API key provided: [redacted]`),
-when it looks like a key: a masked value, 8 or more digits, 8 or more characters mixing letters with
-digits or symbols, or 24 or more letters with no word break. After `=`, any value of 8 or more
+when it looks like a key: a masked value, 8 or more digits and no letters, 8 or more characters
+mixing letters with digits or symbols, or 24 or more letters with no word break (one pair of
+brackets around the value aside). After `=` (but not after "provided"), any value of 8 or more
 characters goes, and a password's or secret's value always goes; a shorter value, or a plain word
-after `:`, stays. The same holds for text spelled with percent or `\u` escapes. In `raw`, a string
-under a key named like a secret goes on the same terms. Of an error over 64 KiB, core keeps the
-first 64 KiB of the message and drops `raw`. The same rule runs on what core keeps or shows of a
+after `:` or "provided:", stays. A word spelled with percent or `\u` escapes is read with them
+decoded, up to three times, and goes whole when it holds a secret. In `raw`, a string under a key
+named like a secret goes on the same terms. Of a `message` or `provider_code` over 64 KiB, core
+keeps what comes before the last character that cannot be part of a token within the first 64 KiB,
+so a cut never leaves part of one; a `raw` over 64 KiB is dropped. The same rule runs on what core keeps or shows of a
 provider's words: an account's health and saved routing state, a saved sign-in refusal (also when
 core loads a file written before), the lines `GET /logs` serves, and the title and body of a
 `notify` [host call](#host-calls).
