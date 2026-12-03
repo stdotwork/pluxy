@@ -46,10 +46,41 @@ type openingEntry struct {
 	expires time.Time
 }
 
-const (
+var (
 	maxBindings = 100_000
 	maxOpenings = 10_000
 )
+
+const evictSample = 64
+
+func evictOne[K comparable, V any](m map[K]V, expired func(V) bool, onDelete func(K, V)) {
+	var firstK K
+	var firstV V
+	haveFirst := false
+	seen := 0
+	for k, v := range m {
+		if !haveFirst {
+			firstK, firstV, haveFirst = k, v, true
+		}
+		if expired(v) {
+			if onDelete != nil {
+				onDelete(k, v)
+			}
+			delete(m, k)
+			return
+		}
+		seen++
+		if seen >= evictSample {
+			break
+		}
+	}
+	if haveFirst {
+		if onDelete != nil {
+			onDelete(firstK, firstV)
+		}
+		delete(m, firstK)
+	}
+}
 
 func newAffinity() *affinity {
 	return &affinity{
@@ -65,7 +96,12 @@ func (f *affinity) lookup(k affinityKey, now time.Time) (binding, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	b, ok := f.bindings[k]
-	if !ok || !b.expires.After(now) {
+	if !ok {
+		return binding{}, false
+	}
+	if !b.expires.After(now) {
+		f.dropTail(k.session, b)
+		delete(f.bindings, k)
 		return binding{}, false
 	}
 	return b, true
@@ -88,15 +124,9 @@ func (f *affinity) bind(k affinityKey, a *Account, model string, sys, tail uint6
 	}
 	prev, hadPrev := f.bindings[k]
 	if !hadPrev && len(f.bindings) >= maxBindings {
-		for key, b := range f.bindings {
-			if !b.expires.After(now) {
-				f.dropTail(key.session, b)
-				delete(f.bindings, key)
-			}
-		}
-		if len(f.bindings) >= maxBindings {
-			return
-		}
+		evictOne(f.bindings, func(b binding) bool { return !b.expires.After(now) }, func(key affinityKey, b binding) {
+			f.dropTail(key.session, b)
+		})
 	}
 	exp := now.Add(ttl)
 	b := binding{account: a.ID, model: model, expires: exp}
@@ -122,14 +152,7 @@ func (f *affinity) bind(k affinityKey, a *Account, model string, sys, tail uint6
 			return
 		}
 	} else if !ok && len(f.tails) >= maxBindings {
-		for tk, te := range f.tails {
-			if !te.expires.After(now) {
-				delete(f.tails, tk)
-			}
-		}
-		if len(f.tails) >= maxBindings {
-			return
-		}
+		evictOne(f.tails, func(e tailEntry) bool { return !e.expires.After(now) }, nil)
 	}
 	f.tails[b.tail] = tailEntry{session: k.session, expires: exp}
 }
@@ -141,7 +164,14 @@ func (f *affinity) continued(tenant, model string, sys uint64, pairs []uint64, n
 	for _, p := range pairs {
 		k.pair = p
 		e, ok := f.tails[k]
-		if ok && !e.shared && e.expires.After(now) {
+		if !ok {
+			continue
+		}
+		if !e.expires.After(now) {
+			delete(f.tails, k)
+			continue
+		}
+		if !e.shared {
 			return e.session, true
 		}
 	}
@@ -155,10 +185,7 @@ func (f *affinity) recordOpening(k openingKey, a *Account, model string, now tim
 		return
 	}
 	if _, ok := f.openings[k]; !ok && len(f.openings) >= maxOpenings {
-		for old := range f.openings {
-			delete(f.openings, old)
-			break
-		}
+		evictOne(f.openings, func(e openingEntry) bool { return !e.expires.After(now) }, nil)
 	}
 	f.openings[k] = openingEntry{account: a.ID, model: model, expires: now.Add(ttl)}
 }
@@ -167,7 +194,11 @@ func (f *affinity) lookupOpening(k openingKey, now time.Time) (binding, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	e, ok := f.openings[k]
-	if !ok || !e.expires.After(now) {
+	if !ok {
+		return binding{}, false
+	}
+	if !e.expires.After(now) {
+		delete(f.openings, k)
 		return binding{}, false
 	}
 	return binding{account: e.account, model: e.model, expires: e.expires}, true

@@ -49,6 +49,8 @@ func tenant(r *http.Request) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+var scanBodySession = bodySession
+
 func sessionKey(r *http.Request, body []byte) (session string, parent func() string) {
 	from := ""
 	for _, h := range sessionHeaders {
@@ -62,14 +64,14 @@ func sessionKey(r *http.Request, body []byte) (session string, parent func() str
 			return session, nil
 		}
 		return session, func() string {
-			_, p := bodySession(body)
+			_, p := scanBodySession(body)
 			if p == "" || p == session {
 				return ""
 			}
 			return p
 		}
 	}
-	bodySess, bodyParent := bodySession(body)
+	bodySess, bodyParent := scanBodySession(body)
 	if bodySess == "" {
 		return "", nil
 	}

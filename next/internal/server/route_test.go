@@ -68,6 +68,14 @@ func TestRouteRequestParent(t *testing.T) {
 	body := []byte(`{"metadata":{"user_id":"{\"session_id\":\"new-sess\",\"parent_session_id\":\"old-sess\"}"}}`)
 
 	t.Run("claude code header reads parent lazily", func(t *testing.T) {
+		orig := scanBodySession
+		t.Cleanup(func() { scanBodySession = orig })
+		scans := 0
+		scanBodySession = func(b []byte) (string, string) {
+			scans++
+			return orig(b)
+		}
+
 		r := httptest.NewRequest("POST", "/v1/messages", nil)
 		r.Header.Set("X-Claude-Code-Session-Id", "new-sess")
 		rr := routeRequest(r, llm.Request{Model: "m"}, body)
@@ -77,8 +85,14 @@ func TestRouteRequestParent(t *testing.T) {
 		if rr.Parent == nil {
 			t.Fatal("Parent = nil, want non-nil closure")
 		}
+		if scans != 0 {
+			t.Fatalf("bodySession called %d times before Parent(), want 0", scans)
+		}
 		if got := rr.Parent(); got != "old-sess" {
 			t.Errorf("Parent() = %q, want old-sess", got)
+		}
+		if scans != 1 {
+			t.Errorf("bodySession called %d times after Parent(), want 1", scans)
 		}
 	})
 
