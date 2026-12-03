@@ -15,7 +15,6 @@
     }
   }
 
-  /* The page is two columns while its own width allows, not the window's: a theme may narrow it. */
   .routing-page {
     container-type: inline-size;
     display: grid;
@@ -29,30 +28,18 @@
     opacity: 0.6;
   }
 
-  .routing-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 19rem);
-    align-items: start;
-    gap: calc(var(--s) * 5);
-  }
-
   .routing-fallbacks {
     container-type: inline-size;
   }
 
-  .routing-main,
-  .routing-rules-pane {
+  .routing-main {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: calc(var(--s) * 6);
     min-width: 0;
   }
 
-  .routing-rules-pane {
-    gap: calc(var(--s) * 3);
-  }
-
-  .routing-layout h2 {
+  .routing-main h2 {
     margin: 0;
     font-size: var(--px-font-size-title);
     font-weight: var(--px-font-weight-strong);
@@ -75,13 +62,12 @@
 
   .routing-skeleton {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 19rem);
+    grid-template-columns: minmax(0, 1fr);
     gap: calc(var(--s) * 5);
     align-items: start;
   }
 
-  .routing-skeleton-main,
-  .routing-skeleton-side {
+  .routing-skeleton-main {
     display: grid;
     gap: calc(var(--s) * 4);
   }
@@ -99,10 +85,6 @@
 
   .routing-skeleton .skeleton-fallbacks {
     height: calc(var(--s) * 28);
-  }
-
-  .routing-skeleton .skeleton-rules {
-    height: calc(var(--s) * 44);
   }
 
   /* ---- Account order ------------------------------------------------------------------------ */
@@ -687,12 +669,6 @@
     margin: 0;
   }
 
-  .routing-rules.card {
-    gap: 0;
-    padding: 0;
-    overflow: hidden;
-  }
-
   .routing-rule-item .setting-row {
     padding-block: calc(var(--s) * 3);
   }
@@ -816,13 +792,6 @@
 
   .routing-more-list .routing-rule-item:last-child .setting-row {
     border-bottom: 0;
-  }
-
-  @container (max-width: 60em) {
-    .routing-layout,
-    .routing-skeleton {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
 
   @container (max-width: 36em) {

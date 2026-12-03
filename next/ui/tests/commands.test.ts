@@ -67,17 +67,21 @@ describe("what it lists", () => {
       "General",
       "Themes",
       "Routing",
-      "Client keys",
-      "Logging",
-      "Config file",
-      "Remote access",
-      "Diagnostics",
+      "Rules",
+      "Logs & history",
       "Log",
+      "Network",
+      "Keys & access",
+      "Config file",
       "About",
     ]);
+    expect(sections.find((c) => c.label === "Rules")).toMatchObject({
+      hint: "Routing",
+      href: "#/settings/routing/rules",
+    });
     expect(sections.find((c) => c.label === "Log")).toMatchObject({
-      hint: "Diagnostics",
-      href: "#/settings/diagnostics/log",
+      hint: "Logs & history",
+      href: "#/settings/logging/log",
     });
     expect(sections.every((c) => c.kind === "setting")).toBe(true);
   });
@@ -87,7 +91,7 @@ describe("what it lists", () => {
     expect(row).toMatchObject({
       kind: "setting",
       hint: "Settings › Routing",
-      href: "#/settings/routing",
+      href: "#/settings/routing/rules",
       target: "Keep a conversation on one account",
     });
   });
@@ -230,16 +234,10 @@ describe("what the menu shows", () => {
     expect(firstLabel("oauth login")).toBe("Add an account");
     expect(firstLabel("plugin store")).toBe("Extensions");
     expect(firstLabel("agent configuration")).toBe("Tools");
-    expect(firstLabel("client api keys")).toBe("Client keys");
-    expect(firstLabel("logs viewer")).toBe("Diagnostics");
-    for (const query of [
-      "routing strategy",
-      "round-robin",
-      "fill first",
-      "session affinity",
-      "disable cooling",
-      "retry",
-    ])
+    expect(firstLabel("client api keys")).toBe("Keys & access");
+    expect(firstLabel("logs viewer")).toBe("Logs & history");
+    expect(first("routing strategy")?.href).toBe("#/settings/routing");
+    for (const query of ["round-robin", "fill first", "session affinity", "disable cooling", "retry"])
       expect(first(query)?.href).toBe("#/settings/routing");
     const quota = arrange("quota management", all, []).flatMap((g) => g.items);
     expect(labels(quota).slice(0, 2)).toEqual(["Home", "Accounts"]);

@@ -9,7 +9,6 @@ import {
   nest,
   numberText,
   parseNumber,
-  RULES,
   type RuleDef,
   ruleWords,
   settingAt,
@@ -21,7 +20,6 @@ import {
 } from "./routing.rules";
 
 const t = strings("routing.rulesPane", {
-  more: "More rules",
   moreStrategies: "More ways to choose an account",
   saved: "Saved",
 });
@@ -67,7 +65,7 @@ function SavedTick(props: { shown: boolean }) {
   );
 }
 
-function SwitchRule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
+export function SwitchRule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
   const { def } = props;
   const words = ruleWords(def.key);
   const { save, saved } = useSave(props.reload);
@@ -86,7 +84,7 @@ function SwitchRule(props: { def: RuleDef; settings: CoreSettings; reload: () =>
   );
 }
 
-function StrategyRule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
+export function StrategyRule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
   const { def } = props;
   const words = ruleWords(def.key);
   const { save, saved } = useSave(props.reload);
@@ -124,7 +122,7 @@ function StrategyRule(props: { def: RuleDef; settings: CoreSettings; reload: () 
   );
 }
 
-function FieldRule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
+export function FieldRule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
   const { def } = props;
   const words = ruleWords(def.key);
   const { save, saved } = useSave(props.reload);
@@ -191,29 +189,8 @@ function FieldRule(props: { def: RuleDef; settings: CoreSettings; reload: () => 
   );
 }
 
-function Rule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
+export function Rule(props: { def: RuleDef; settings: CoreSettings; reload: () => void }) {
   const Row =
     props.def.kind === "strategy" ? StrategyRule : props.def.kind === "switch" ? SwitchRule : FieldRule;
   return <Row {...props} />;
-}
-
-export function Rules(props: { settings: CoreSettings; reload: () => void }) {
-  return (
-    <div class="routing-rules card">
-      {RULES.filter((d) => !d.more).map((def) => (
-        <Rule key={def.key} def={def} settings={props.settings} reload={props.reload} />
-      ))}
-      <details class="routing-more">
-        <summary>
-          <Icon name="chevron" size={14} />
-          {t("more")}
-        </summary>
-        <div class="routing-more-list">
-          {RULES.filter((d) => d.more).map((def) => (
-            <Rule key={def.key} def={def} settings={props.settings} reload={props.reload} />
-          ))}
-        </div>
-      </details>
-    </div>
-  );
 }
