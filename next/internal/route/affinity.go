@@ -8,6 +8,7 @@ import (
 type affinity struct {
 	mu       sync.Mutex
 	bindings map[affinityKey]binding
+	tails    map[tailKey]tailEntry
 	since    map[string]uint64
 	revs     map[string]uint64
 }
@@ -18,12 +19,30 @@ type binding struct {
 	account string
 	model   string
 	expires time.Time
+	tail    tailKey
+	hasTail bool
+}
+
+type tailKey struct {
+	tenant, model string
+	sys, pair     uint64
+}
+
+type tailEntry struct {
+	session string
+	expires time.Time
+	shared  bool
 }
 
 const maxBindings = 100_000
 
 func newAffinity() *affinity {
-	return &affinity{bindings: map[affinityKey]binding{}, since: map[string]uint64{}, revs: map[string]uint64{}}
+	return &affinity{
+		bindings: map[affinityKey]binding{},
+		tails:    map[tailKey]tailEntry{},
+		since:    map[string]uint64{},
+		revs:     map[string]uint64{},
+	}
 }
 
 func (f *affinity) lookup(k affinityKey, now time.Time) (binding, bool) {
@@ -36,16 +55,26 @@ func (f *affinity) lookup(k affinityKey, now time.Time) (binding, bool) {
 	return b, true
 }
 
-func (f *affinity) bind(k affinityKey, a *Account, model string, now time.Time, ttl time.Duration) {
+func (f *affinity) dropTail(session string, b binding) {
+	if !b.hasTail {
+		return
+	}
+	if e, ok := f.tails[b.tail]; ok && !e.shared && e.session == session {
+		delete(f.tails, b.tail)
+	}
+}
+
+func (f *affinity) bind(k affinityKey, a *Account, model string, sys, tail uint64, hasTail bool, now time.Time, ttl time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if a.gen < f.since[a.ID] || a.rev < f.revs[a.ID] {
 		return
 	}
-	account := a.ID
-	if _, ok := f.bindings[k]; !ok && len(f.bindings) >= maxBindings {
+	prev, hadPrev := f.bindings[k]
+	if !hadPrev && len(f.bindings) >= maxBindings {
 		for key, b := range f.bindings {
 			if !b.expires.After(now) {
+				f.dropTail(key.session, b)
 				delete(f.bindings, key)
 			}
 		}
@@ -53,7 +82,54 @@ func (f *affinity) bind(k affinityKey, a *Account, model string, now time.Time, 
 			return
 		}
 	}
-	f.bindings[k] = binding{account: account, model: model, expires: now.Add(ttl)}
+	exp := now.Add(ttl)
+	b := binding{account: a.ID, model: model, expires: exp}
+	if hasTail {
+		b.tail = tailKey{tenant: k.tenant, model: k.model, sys: sys, pair: tail}
+		b.hasTail = true
+	}
+	f.bindings[k] = b
+
+	if hadPrev && prev.hasTail && (!hasTail || prev.tail != b.tail) {
+		f.dropTail(k.session, prev)
+	}
+	if !hasTail {
+		return
+	}
+	if e, ok := f.tails[b.tail]; ok && e.expires.After(now) {
+		if e.shared || e.session != k.session {
+			e.shared = true
+			if exp.After(e.expires) {
+				e.expires = exp
+			}
+			f.tails[b.tail] = e
+			return
+		}
+	} else if !ok && len(f.tails) >= maxBindings {
+		for tk, te := range f.tails {
+			if !te.expires.After(now) {
+				delete(f.tails, tk)
+			}
+		}
+		if len(f.tails) >= maxBindings {
+			return
+		}
+	}
+	f.tails[b.tail] = tailEntry{session: k.session, expires: exp}
+}
+
+func (f *affinity) continued(tenant, model string, sys uint64, pairs []uint64, now time.Time) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := tailKey{tenant: tenant, model: model, sys: sys}
+	for _, p := range pairs {
+		k.pair = p
+		e, ok := f.tails[k]
+		if ok && !e.shared && e.expires.After(now) {
+			return e.session, true
+		}
+	}
+	return "", false
 }
 
 func (f *affinity) retain(keep, changed map[string]bool, gen uint64) {
@@ -64,6 +140,7 @@ func (f *affinity) retain(keep, changed map[string]bool, gen uint64) {
 	}
 	for k, b := range f.bindings {
 		if !keep[b.account] {
+			f.dropTail(k.session, b)
 			delete(f.bindings, k)
 		}
 	}
@@ -77,6 +154,7 @@ func (f *affinity) unbind(revs map[string]uint64) {
 	}
 	for k, b := range f.bindings {
 		if _, ok := revs[b.account]; ok {
+			f.dropTail(k.session, b)
 			delete(f.bindings, k)
 		}
 	}
