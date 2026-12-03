@@ -226,7 +226,7 @@ func TestQuotaSummaryLimits(t *testing.T) {
 func TestLoginGrantCarriesIdentity(t *testing.T) {
 	srv := agtest.New(t)
 	access, rt := srv.Grant()
-	set, _ := readSettings(srv.Settings())
+	set, _ := readSettings(context.Background(), srv.Settings())
 	g, err := finishLogin(context.Background(), set, &tokenResponse{AccessToken: access, RefreshToken: rt, ExpiresIn: 3600})
 	if err != nil {
 		t.Fatal(err)
