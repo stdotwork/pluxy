@@ -765,12 +765,8 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 		why = WhyPinned
 	}
 	if r.affinity != nil && c.req.Session != "" {
-		if b, ok := c.affinityBinding(now); ok {
-			for _, t := range cands {
-				if t.a.ID == b.account && t.model == b.model {
-					return t, cmp.Or(why, WhySession)
-				}
-			}
+		if t, ok := c.affinityTarget(cands, now); ok {
+			return t, cmp.Or(why, WhySession)
 		}
 	}
 	step := cands[0].step
@@ -865,27 +861,44 @@ func (c *call) parentSession() string {
 	return c.parent
 }
 
-func (c *call) affinityBinding(now time.Time) (binding, bool) {
+func matchCandidate(cands []target, b binding) (target, bool) {
+	for _, t := range cands {
+		if t.a.ID == b.account && t.model == b.model {
+			return t, true
+		}
+	}
+	return target{}, false
+}
+
+func (c *call) affinityTarget(cands []target, now time.Time) (target, bool) {
 	a := c.r.affinity
 	if b, ok := a.lookup(c.affinityKey(), now); ok {
-		return b, true
+		if t, ok := matchCandidate(cands, b); ok {
+			return t, true
+		}
 	}
 	if p := c.parentSession(); p != "" {
 		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: p}, now); ok {
-			return b, true
+			if t, ok := matchCandidate(cands, b); ok {
+				return t, true
+			}
 		}
 	}
 	if c.derived && c.conv.hasOpening {
 		if b, ok := a.lookupOpening(openingKey{tenant: c.req.Tenant, model: c.req.LLM.Model, opening: c.conv.opening}, now); ok {
-			return b, true
+			if t, ok := matchCandidate(cands, b); ok {
+				return t, true
+			}
 		}
 	}
 	if sess, ok := a.continued(c.req.Tenant, c.req.LLM.Model, c.conv.sys, c.continuationPairs(), now); ok {
 		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: sess}, now); ok {
-			return b, true
+			if t, ok := matchCandidate(cands, b); ok {
+				return t, true
+			}
 		}
 	}
-	return binding{}, false
+	return target{}, false
 }
 
 func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
@@ -945,10 +958,10 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	c.cur, c.at, c.seq = s, t, seq
 	c.req.LLM = llm.Request{Model: c.req.LLM.Model}
 	c.req.Parent = nil
-	if r.affinity != nil {
+	if r.affinity != nil && !c.req.Count {
 		if c.req.Session != "" {
-			r.affinity.bind(c.affinityKey(), a, t.model, c.conv.sys, c.conv.tail, c.conv.hasTail && !c.req.Count, r.now(), r.ttl)
-		} else if c.conv.hasOpening && !c.req.Count {
+			r.affinity.bind(c.affinityKey(), a, t.model, c.conv.sys, c.conv.tail, c.conv.hasTail, r.now(), r.ttl)
+		} else if c.conv.hasOpening {
 			r.affinity.recordOpening(openingKey{tenant: c.req.Tenant, model: c.req.LLM.Model, opening: c.conv.opening}, a, t.model, r.now(), r.ttl)
 		}
 	}

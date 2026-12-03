@@ -124,9 +124,9 @@ func conversationOf(req llm.Request) conversation {
 		}
 		isUser := it.Type == llm.ItemTypeMessage && it.Role == llm.RoleUser
 		if firstUser < 0 && isUser {
-			firstUser = i
+			firstUser = len(seq)
 		} else if firstUser >= 0 && reply < 0 && !isUser {
-			reply = i
+			reply = len(seq)
 		}
 		seq = append(seq, i)
 	}
@@ -137,17 +137,22 @@ func conversationOf(req llm.Request) conversation {
 		seq:   seq,
 	}
 	if firstUser >= 0 {
-		firstPrint := itemPrint(req.Items[firstUser])
-		c.opening = pairHash(c.sys, firstPrint)
+		end := len(seq)
+		if reply >= 0 {
+			end = reply
+		}
+		var oh maphash.Hash
+		oh.SetSeed(printSeed)
+		writeUint64(&oh, c.sys)
+		for _, idx := range seq[firstUser:end] {
+			writeUint64(&oh, itemPrint(req.Items[idx]))
+		}
+		c.opening = oh.Sum64()
 		c.hasOpening = true
 		if reply >= 0 {
-			var kh maphash.Hash
-			kh.SetSeed(printSeed)
-			writeUint64(&kh, c.sys)
-			writeUint64(&kh, firstPrint)
-			writeUint64(&kh, itemPrint(req.Items[reply]))
+			writeUint64(&oh, itemPrint(req.Items[seq[reply]]))
 			var raw [8]byte
-			binary.BigEndian.PutUint64(raw[:], kh.Sum64())
+			binary.BigEndian.PutUint64(raw[:], oh.Sum64())
 			var buf [len("derived:") + 16]byte
 			copy(buf[:], "derived:")
 			hex.Encode(buf[len("derived:"):], raw[:])

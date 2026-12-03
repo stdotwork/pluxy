@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -320,7 +321,7 @@ func TestNativeItemsSkipped(t *testing.T) {
 	}
 }
 
-func TestCountRequestRecordsNoTailOrOpening(t *testing.T) {
+func TestCountRequestWritesNoAffinity(t *testing.T) {
 	h := newHarness(t, Config{}, accts("a", "b")...)
 	var whys []string
 	run := func(req Request) {
@@ -345,10 +346,326 @@ func TestCountRequestRecordsNoTailOrOpening(t *testing.T) {
 	}
 
 	run(Request{LLM: llm.Request{Model: "m"}, Tenant: "t", Session: "s1"})
-	if whys[4] != WhySession {
-		t.Errorf("count request lost session binding: whys = %v", whys)
+	if whys[4] == WhySession {
+		t.Errorf("count request bound session: whys = %v", whys)
 	}
 	h.wantAttempts("a", "b", "a", "b", "a")
+}
+
+func TestCountOnBoundChatKeepsTail(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b")...)
+	var whys []string
+	run := func(req Request) {
+		req.Attempting = func(at Attempt) { whys = append(whys, at.Why) }
+		h.run(req)
+	}
+	turn := chatReq(sysMsg("sys"), userMsg("u1"), assistantMsg("a1"), userMsg("u2"))
+	run(turn)
+	countTurn := turn
+	countTurn.Count = true
+	run(countTurn)
+	run(chatReq(sysMsg("sys"), userMsg("sum"), assistantMsg("a1"), userMsg("u2"), userMsg("next")))
+	h.wantAttempts("a", "a", "a")
+	if whys[1] != WhySession {
+		t.Errorf("count request missed existing binding: whys = %v", whys)
+	}
+	if whys[2] != WhySession {
+		t.Errorf("compacted chat missed after count: whys = %v", whys)
+	}
+}
+
+type geminiPart struct {
+	Text string `json:"text"`
+}
+
+type geminiContent struct {
+	Role  string       `json:"role"`
+	Parts []geminiPart `json:"parts"`
+}
+
+func geminiChatReq(t *testing.T, sys string, contents ...geminiContent) Request {
+	t.Helper()
+	payload := struct {
+		SystemInstruction geminiContent   `json:"systemInstruction"`
+		Contents          []geminiContent `json:"contents"`
+	}{
+		SystemInstruction: geminiContent{Parts: []geminiPart{{Text: sys}}},
+		Contents:          contents,
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := geminigenerate.ParseRequest("m", false, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Request{LLM: req, Tenant: "t"}
+}
+
+func gMsg(role, text string) geminiContent {
+	return geminiContent{Role: role, Parts: []geminiPart{{Text: text}}}
+}
+
+func TestGeminiCLIOpeningAndCompaction(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b", "c")...)
+	var whys []string
+	run := func(req Request) {
+		req.Attempting = func(at Attempt) { whys = append(whys, at.Why) }
+		h.run(req)
+	}
+
+	const (
+		sys = "You are Gemini CLI."
+		env = "This is the Gemini CLI. Date: 2026-04-01. OS: linux. Workspace: /work/pluxy"
+		ack = "Got it. Thanks for the additional context!"
+	)
+
+	c1t1 := geminiChatReq(t, sys, gMsg("user", env), gMsg("user", "fix auth"))
+	c2t1 := geminiChatReq(t, sys, gMsg("user", env), gMsg("user", "add metrics"))
+	c1t2 := geminiChatReq(t, sys, gMsg("user", env), gMsg("user", "fix auth"), gMsg("model", "checking auth"), gMsg("user", "check token.go"))
+	c2t2 := geminiChatReq(t, sys, gMsg("user", env), gMsg("user", "add metrics"), gMsg("model", "adding metrics"), gMsg("user", "use prom"))
+
+	if conversationOf(c1t2.LLM).key == conversationOf(c2t2.LLM).key {
+		t.Fatal("two Gemini CLI chats in the same project got the same derived key")
+	}
+
+	run(c1t1)
+	run(c2t1)
+	run(c1t2)
+	run(c2t2)
+
+	c3t1 := geminiChatReq(t, sys, gMsg("user", env), gMsg("user", "write docs"))
+	run(c3t1)
+
+	c1Compact := geminiChatReq(t, sys,
+		gMsg("user", env),
+		gMsg("user", "summary of chat 1"),
+		gMsg("model", ack),
+		gMsg("model", "checking auth"),
+		gMsg("user", "check token.go"),
+		gMsg("user", "continue auth"),
+	)
+	c2Compact := geminiChatReq(t, sys,
+		gMsg("user", env),
+		gMsg("user", "summary of chat 2"),
+		gMsg("model", ack),
+		gMsg("model", "adding metrics"),
+		gMsg("user", "use prom"),
+		gMsg("user", "continue metrics"),
+	)
+	run(c1Compact)
+	run(c2Compact)
+
+	h.wantAttempts("a", "b", "a", "b", "c", "a", "b")
+	if whys[1] == WhySession || whys[4] == WhySession {
+		t.Errorf("new chat in same project inherited another chat's opening: whys = %v", whys)
+	}
+	if whys[2] != WhySession || whys[3] != WhySession {
+		t.Errorf("turn 2 missed opening hint: whys = %v", whys)
+	}
+	if whys[5] != WhySession || whys[6] != WhySession {
+		t.Errorf("compacted chat missed its account by tail: whys = %v", whys)
+	}
+}
+
+func TestDeadOpeningHintFallsThroughToTail(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b", "c")...)
+	var whys []string
+	run := func(req Request) {
+		req.Attempting = func(at Attempt) { whys = append(whys, at.Why) }
+		h.run(req)
+	}
+
+	run(chatReq(sysMsg("sys"), userMsg("summary")))
+	run(chatReq(sysMsg("sys"), userMsg("chat"), assistantMsg("r1"), userMsg("q2")))
+
+	h.on("a", rateLimited(time.Hour))
+	pinA := h.req("m")
+	pinA.Pin = "a"
+	h.run(pinA)
+
+	run(chatReq(sysMsg("sys"), userMsg("summary"), assistantMsg("r1"), userMsg("q2"), userMsg("next")))
+
+	h.wantAttempts("a", "b", "a", "b")
+	if whys[2] != WhySession {
+		t.Errorf("compacted request with cooling opening hint missed tail match: whys = %v", whys)
+	}
+}
+
+func TestExplicitSessionDoesNotUseOpening(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b")...)
+	var whys []string
+	run := func(req Request) {
+		req.Attempting = func(at Attempt) { whys = append(whys, at.Why) }
+		h.run(req)
+	}
+
+	run(chatReq(sysMsg("sys"), userMsg("open")))
+	explicit := chatReq(sysMsg("sys"), userMsg("open"), assistantMsg("r"), userMsg("q"))
+	explicit.Session = "explicit-1"
+	run(explicit)
+
+	h.wantAttempts("a", "b")
+	if whys[1] == WhySession {
+		t.Errorf("explicit session used opening hint: whys = %v", whys)
+	}
+}
+
+func TestRecordOpeningIgnoresChangedAccount(t *testing.T) {
+	t.Run("reload", func(t *testing.T) {
+		h := newHarness(t, Config{}, accts("a", "b")...)
+		old := h.r
+		h.onAttempt = func(id string) {
+			if id == "a" && h.r == old {
+				h.reload(Config{}, withSettings(Account{ID: "a"}, `{"x":1}`), Account{ID: "b", Priority: 1})
+			}
+		}
+		h.runOn(old, chatReq(sysMsg("sys"), userMsg("open")))
+		h.onAttempt = nil
+		h.attempts = nil
+
+		var why string
+		turn2 := chatReq(sysMsg("sys"), userMsg("open"), assistantMsg("r"), userMsg("q"))
+		turn2.Attempting = func(at Attempt) { why = at.Why }
+		h.run(turn2)
+		h.wantAttempts("b")
+		if why == WhySession {
+			t.Errorf("changed account kept opening after reload: why = %q", why)
+		}
+	})
+
+	t.Run("SetAccounts", func(t *testing.T) {
+		h := newHarness(t, Config{}, accts("a", "b")...)
+		h.onAttempt = func(id string) {
+			if id == "a" {
+				h.onAttempt = nil
+				h.setAccounts(withSettings(Account{ID: "a"}, `{"x":1}`), Account{ID: "b", Priority: 1})
+			}
+		}
+		h.run(chatReq(sysMsg("sys"), userMsg("open")))
+		h.attempts = nil
+
+		var why string
+		turn2 := chatReq(sysMsg("sys"), userMsg("open"), assistantMsg("r"), userMsg("q"))
+		turn2.Attempting = func(at Attempt) { why = at.Why }
+		h.run(turn2)
+		h.wantAttempts("b")
+		if why == WhySession {
+			t.Errorf("changed account kept opening after SetAccounts: why = %q", why)
+		}
+	})
+}
+
+func TestAffinityCapsEvictAndStayBounded(t *testing.T) {
+	defer func(b, o int) {
+		maxBindings = b
+		maxOpenings = o
+	}(maxBindings, maxOpenings)
+	maxBindings = 4
+	maxOpenings = 4
+
+	f := newAffinity()
+	a := &Account{ID: "a"}
+	t0 := time.Unix(1_700_000_000, 0)
+	ttl := time.Minute
+
+	f.bind(affinityKey{tenant: "t", model: "m", session: "s0"}, a, "m", 1, 100, true, t0, ttl)
+	for i := 1; i < 4; i++ {
+		f.bind(affinityKey{tenant: "t", model: "m", session: fmt.Sprintf("s%d", i)}, a, "m", 1, uint64(100+i), true, t0.Add(30*time.Second), ttl)
+	}
+
+	t1 := t0.Add(61 * time.Second)
+	f.bind(affinityKey{tenant: "t", model: "m", session: "s4"}, a, "m", 1, 104, true, t1, ttl)
+	if len(f.bindings) > maxBindings || len(f.tails) > maxBindings {
+		t.Fatalf("maps exceeded cap %d: bindings=%d tails=%d", maxBindings, len(f.bindings), len(f.tails))
+	}
+	if _, ok := f.bindings[affinityKey{tenant: "t", model: "m", session: "s0"}]; ok {
+		t.Error("expired binding s0 was not evicted when full")
+	}
+	if _, ok := f.tails[tailKey{tenant: "t", model: "m", sys: 1, pair: 100}]; ok {
+		t.Error("expired binding s0's tail was not dropped on eviction")
+	}
+	for _, s := range []string{"s1", "s2", "s3", "s4"} {
+		if _, ok := f.lookup(affinityKey{tenant: "t", model: "m", session: s}, t1); !ok {
+			t.Errorf("binding %s missing after evicting expired entry", s)
+		}
+	}
+
+	f.bind(affinityKey{tenant: "t", model: "m", session: "s5"}, a, "m", 1, 105, true, t1, ttl)
+	if len(f.bindings) > maxBindings || len(f.tails) > maxBindings {
+		t.Fatalf("maps exceeded cap %d after live eviction: bindings=%d tails=%d", maxBindings, len(f.bindings), len(f.tails))
+	}
+	if _, ok := f.lookup(affinityKey{tenant: "t", model: "m", session: "s5"}, t1); !ok {
+		t.Error("new binding s5 refused when map was full of live entries")
+	}
+
+	f2 := newAffinity()
+	f2.tails[tailKey{tenant: "t", model: "m", sys: 1, pair: 1}] = tailEntry{session: "old", expires: t0.Add(ttl)}
+	for i := 2; i <= 4; i++ {
+		f2.tails[tailKey{tenant: "t", model: "m", sys: 1, pair: uint64(i)}] = tailEntry{session: fmt.Sprintf("live%d", i), expires: t0.Add(30*time.Second + ttl)}
+	}
+	f2.bind(affinityKey{tenant: "t", model: "m", session: "new1"}, a, "m", 1, 5, true, t1, ttl)
+	if len(f2.tails) > maxBindings {
+		t.Fatalf("tails exceeded cap %d: got %d", maxBindings, len(f2.tails))
+	}
+	if _, ok := f2.tails[tailKey{tenant: "t", model: "m", sys: 1, pair: 1}]; ok {
+		t.Error("expired tail was not evicted when tails map was full")
+	}
+	for _, p := range []uint64{2, 3, 4, 5} {
+		if _, ok := f2.tails[tailKey{tenant: "t", model: "m", sys: 1, pair: p}]; !ok {
+			t.Errorf("tail %d missing after evicting expired tail", p)
+		}
+	}
+	f2.bind(affinityKey{tenant: "t", model: "m", session: "new2"}, a, "m", 1, 6, true, t1, ttl)
+	if len(f2.tails) > maxBindings {
+		t.Fatalf("tails exceeded cap %d after live eviction: got %d", maxBindings, len(f2.tails))
+	}
+	if _, ok := f2.tails[tailKey{tenant: "t", model: "m", sys: 1, pair: 6}]; !ok {
+		t.Error("new tail refused when tails map was full of live entries")
+	}
+
+	f3 := newAffinity()
+	f3.recordOpening(openingKey{tenant: "t", model: "m", opening: 1}, a, "m", t0, ttl)
+	for i := 2; i <= 4; i++ {
+		f3.recordOpening(openingKey{tenant: "t", model: "m", opening: uint64(i)}, a, "m", t0.Add(30*time.Second), ttl)
+	}
+	f3.recordOpening(openingKey{tenant: "t", model: "m", opening: 5}, a, "m", t1, ttl)
+	if len(f3.openings) > maxOpenings {
+		t.Fatalf("openings exceeded cap %d: got %d", maxOpenings, len(f3.openings))
+	}
+	if _, ok := f3.openings[openingKey{tenant: "t", model: "m", opening: 1}]; ok {
+		t.Error("expired opening was not evicted when full")
+	}
+	for _, o := range []uint64{2, 3, 4, 5} {
+		if _, ok := f3.lookupOpening(openingKey{tenant: "t", model: "m", opening: o}, t1); !ok {
+			t.Errorf("opening %d missing after evicting expired opening", o)
+		}
+	}
+	f3.recordOpening(openingKey{tenant: "t", model: "m", opening: 6}, a, "m", t1, ttl)
+	if len(f3.openings) > maxOpenings {
+		t.Fatalf("openings exceeded cap %d after live eviction: got %d", maxOpenings, len(f3.openings))
+	}
+	if _, ok := f3.lookupOpening(openingKey{tenant: "t", model: "m", opening: 6}, t1); !ok {
+		t.Error("new opening refused when openings map was full of live entries")
+	}
+
+	t2 := t1.Add(2 * ttl)
+	if _, ok := f.lookup(affinityKey{tenant: "t", model: "m", session: "s5"}, t2); ok {
+		t.Error("lookup returned expired binding")
+	}
+	if _, exists := f.bindings[affinityKey{tenant: "t", model: "m", session: "s5"}]; exists {
+		t.Error("lookup did not delete expired binding")
+	}
+	if _, exists := f.tails[tailKey{tenant: "t", model: "m", sys: 1, pair: 105}]; exists {
+		t.Error("lookup did not drop expired binding's tail")
+	}
+	if _, ok := f3.lookupOpening(openingKey{tenant: "t", model: "m", opening: 6}, t2); ok {
+		t.Error("lookupOpening returned expired opening")
+	}
+	if _, exists := f3.openings[openingKey{tenant: "t", model: "m", opening: 6}]; exists {
+		t.Error("lookupOpening did not delete expired opening")
+	}
 }
 
 func TestAccountRemovedDropsOpeningsAndTails(t *testing.T) {
