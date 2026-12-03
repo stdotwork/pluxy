@@ -379,10 +379,50 @@ func TestQuotaSkipsEmptyGroups(t *testing.T) {
 			t.Errorf("limits = %d, want 0", len(q.Limits))
 		}
 	})
+
+	t.Run("groups whose limits are all used up end the search", func(t *testing.T) {
+		blockExternalHosts(t)
+		h1, h2 := agtest.New(t), agtest.New(t)
+		h1.QuotaSummary = `{"groups":[{"displayName":"Gemini Models","buckets":[{"bucketId":"gemini-5h","window":"5h","resetTime":"2026-12-03T15:00:00Z"}]}]}`
+		access, _ := h1.Grant()
+		h2.Grant()
+
+		if _, err := readQuota(quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL},
+		}, access)); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(h2.Requests()); n != 0 {
+			t.Errorf("h2 requests = %d, want none once h1 answered with groups", n)
+		}
+	})
+
+	t.Run("the first empty reply is kept", func(t *testing.T) {
+		blockExternalHosts(t)
+		h1, h2 := agtest.New(t), agtest.New(t)
+		h1.QuotaSummary = `{"groups":[]}`
+		h1.PaidTier = "g1-pro-tier"
+		h2.QuotaSummary = `{"groups":[]}`
+		access, _ := h1.Grant()
+		h2.Grant()
+
+		q, err := readQuota(quotaHostsAccount(map[string]any{
+			"quota_base_urls": []string{h1.URL, h2.URL},
+		}, access))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q.Plan != "Pro" {
+			t.Errorf("plan = %q, want Pro from the first host", q.Plan)
+		}
+		if reqs := h2.Requests(); len(reqs) != 1 {
+			t.Errorf("h2 requests = %d, want only its quota summary", len(reqs))
+		}
+	})
 }
 
 func TestQuotaErrorPriority(t *testing.T) {
-	t.Run("404 over 500", func(t *testing.T) {
+	t.Run("the first host's error when none answers", func(t *testing.T) {
 		blockExternalHosts(t)
 		h1, h2, h3 := agtest.New(t), agtest.New(t), agtest.New(t)
 		h1.QuotaStatus = 404
@@ -404,7 +444,7 @@ func TestQuotaErrorPriority(t *testing.T) {
 		}
 	})
 
-	t.Run("403 over 500", func(t *testing.T) {
+	t.Run("a later host's 403 does not replace the first host's error", func(t *testing.T) {
 		blockExternalHosts(t)
 		h1, h2, h3 := agtest.New(t), agtest.New(t), agtest.New(t)
 		h1.QuotaStatus = 500
@@ -418,8 +458,8 @@ func TestQuotaErrorPriority(t *testing.T) {
 			"quota_base_urls": []string{h1.URL, h2.URL, h3.URL},
 		}, access))
 		var e *llm.Error
-		if !errors.As(err, &e) || e.Status != 403 || e.Code != llm.CodePermission || e.Scope != llm.ScopeCredential {
-			t.Errorf("err = %+v, want 403 permission credential error", err)
+		if !errors.As(err, &e) || e.Status != 500 || e.Code == llm.CodePermission {
+			t.Errorf("err = %+v, want the first host's 500", err)
 		}
 	})
 
@@ -454,8 +494,8 @@ func TestQuotaErrorPriority(t *testing.T) {
 			"quota_base_urls": []string{h1.URL, h2.URL},
 		}, access))
 		var e *llm.Error
-		if !errors.As(err, &e) || e.Code != llm.CodeUnavailable || !e.Retryable || !strings.Contains(e.Message, h2.URL) {
-			t.Errorf("err = %+v, want retryable unavailable error from last host %s", err, h2.URL)
+		if !errors.As(err, &e) || e.Code != llm.CodeUnavailable || !e.Retryable || !strings.Contains(e.Message, h1.URL) {
+			t.Errorf("err = %+v, want retryable unavailable error from the first host %s", err, h1.URL)
 		}
 	})
 
