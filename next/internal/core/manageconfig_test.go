@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -675,4 +676,75 @@ func TestSettingsSaveTLSForARestartAndValidatePair(t *testing.T) {
 			t.Errorf("yaml settings = %+v", ys)
 		}
 	})
+}
+
+func TestConfigTLSValidationAndReload(t *testing.T) {
+	h, path := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+	dir := filepath.Dir(path)
+	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	writeSelfSignedPair(t, certPath, keyPath)
+	otherCert, otherKey := filepath.Join(dir, "other-cert.pem"), filepath.Join(dir, "other-key.pem")
+	writeSelfSignedPair(t, otherCert, otherKey)
+
+	badDoc := `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","tls":{"enable":true,"cert":"missing.pem","key":"missing.key"}}`
+	mismatchDoc := `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","tls":{"enable":true,"cert":"cert.pem","key":"other-key.pem"}}`
+	goodDoc := `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","tls":{"enable":true,"cert":"cert.pem","key":"key.pem"}}`
+
+	before, _ := os.ReadFile(path)
+	for name, doc := range map[string]string{"missing files": badDoc, "mismatched pair": mismatchDoc} {
+		payload, _ := json.Marshal(map[string]string{"content": doc})
+		rec := manageCall(t, h, http.MethodPost, "/config/validate", string(payload))
+		var val struct {
+			Valid bool   `json:"valid"`
+			Error string `json:"error"`
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &val) != nil || val.Valid || !strings.Contains(val.Error, ".pem") {
+			t.Errorf("%s validate: %d %s", name, rec.Code, rec.Body)
+		}
+		rec = manageCall(t, h, http.MethodPut, "/config", string(payload))
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), ".pem") {
+			t.Errorf("%s PUT /config: %d %s, want 422", name, rec.Code, rec.Body)
+		}
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Errorf("refused PUT /config wrote the file:\n%s", after)
+	}
+
+	goodPayload, _ := json.Marshal(map[string]string{"content": goodDoc})
+	rec := manageCall(t, h, http.MethodPost, "/config/validate", string(goodPayload))
+	var val struct {
+		Valid   bool     `json:"valid"`
+		Notices []string `json:"notices"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &val) != nil || !val.Valid || !slices.ContainsFunc(val.Notices, func(s string) bool { return strings.Contains(s, "tls") }) {
+		t.Fatalf("good validate: %d %s", rec.Code, rec.Body)
+	}
+
+	if err := os.WriteFile(path, []byte(badDoc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec = manageCall(t, h, http.MethodPost, "/reload", "")
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("reload bad tls = %d %s, want 422", rec.Code, rec.Body)
+	}
+	rec = manageCall(t, h, http.MethodGet, "/status", "")
+	var st struct {
+		Desired struct {
+			Error string `json:"error"`
+		} `json:"desired"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &st) != nil || !strings.Contains(st.Desired.Error, "missing.pem") {
+		t.Fatalf("status after bad hand-edited tls: %d %s", rec.Code, rec.Body)
+	}
+	if s := getSettings(t, h); s.TLS.Enable || s.TLSAfterRestart != nil {
+		t.Errorf("settings after bad reload = %+v", s)
+	}
+
+	rec = manageCall(t, h, http.MethodPut, "/config", string(goodPayload))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /config good tls = %d %s", rec.Code, rec.Body)
+	}
+	if s := getSettings(t, h); s.TLS.Enable || s.TLSAfterRestart == nil || !s.TLSAfterRestart.Enable || s.TLSAfterRestart.Cert != certPath || s.TLSAfterRestart.Key != keyPath {
+		t.Errorf("settings after PUT good tls: running %+v, after restart %+v", s.TLS, s.TLSAfterRestart)
+	}
 }

@@ -2,9 +2,11 @@ package server
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -61,6 +63,20 @@ func (c *CertFiles) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, erro
 		}
 	}
 	return c.cur, nil
+}
+
+func (t TLSFiles) Check() error {
+	if !t.Enable {
+		return nil
+	}
+	cert, key := strings.TrimSpace(t.Cert), strings.TrimSpace(t.Key)
+	if cert == "" || key == "" {
+		return errors.New("tls.enable needs tls.cert and tls.key")
+	}
+	if _, err := tls.LoadX509KeyPair(cert, key); err != nil {
+		return fmt.Errorf("tls: cannot load certificate %q and key %q: %w", cert, key, err)
+	}
+	return nil
 }
 
 func (c *Config) TLSConfig() (*tls.Config, error) {
