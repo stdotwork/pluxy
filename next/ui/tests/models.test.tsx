@@ -1076,3 +1076,83 @@ test("a rule edit refused because the rule changed shows everything pluxy holds 
   expect(rowByName(root, "Fill in when missing").textContent).toContain("temperature = 0.9");
   expect(must(all(rowByName(root, "Estimate token counts"), "input")[0]).checked).toBe(false);
 });
+
+test("an older settings read that answers after a newer one failed is dropped, so a removed rule does not come back", async () => {
+  let releasePatch: (() => void) | undefined;
+  let releaseOpening: (() => void) | undefined;
+  let gets = 0;
+  const before = structuredClone({
+    ...SETTINGS,
+    payload: { override: [{ models: [{ name: "a-*" }], params: { temperature: 0.1 } }] },
+  });
+  const w = world({
+    settings: { payload: before.payload },
+    answer: (c) => {
+      if (c.method === "PATCH" && !releasePatch) {
+        return new Promise<undefined>((resolve) => {
+          releasePatch = () => resolve(undefined);
+        });
+      }
+      if (c.method === "GET" && c.path === "/settings") {
+        gets++;
+        if (gets === 3) {
+          return new Promise<Reply<unknown>>((resolve) => {
+            releaseOpening = () => resolve({ status: 200, body: before });
+          });
+        }
+        if (gets === 4) return { status: 500, error: { code: "internal", message: "pluxy stumbled" } };
+      }
+      return undefined;
+    },
+  });
+  const first = await w.mount();
+  const row = rowByName(first.root, "Always set");
+  await press(buttonByLabel(row, "Remove this rule"));
+  await press(buttonByText(row, "Remove"));
+  first.unmount();
+
+  const second = await w.mount();
+  await act(async () => {
+    releasePatch?.();
+  });
+  await settle();
+  await act(async () => {
+    releaseOpening?.();
+  });
+  await settle();
+  expect(second.root.textContent).not.toContain("a-*");
+});
+
+test("a switch saved while a settings read is out keeps its new value, and the page still reads what pluxy holds", async () => {
+  let releaseRead: (() => void) | undefined;
+  let gets = 0;
+  const w = world({
+    answer: (c) => {
+      if (c.method === "GET" && c.path === "/settings") {
+        gets++;
+        if (gets === 2) {
+          const snapshot = structuredClone({
+            ...SETTINGS,
+            payload: { default: [{ models: [{ name: "x-*" }], params: { temperature: 0.4 } }] },
+          });
+          return new Promise<Reply<unknown>>((resolve) => {
+            releaseRead = () => resolve({ status: 200, body: snapshot });
+          });
+        }
+      }
+      return undefined;
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(root, "Refresh"));
+  expect(releaseRead).toBeDefined();
+  w.setSettings({ payload: { default: [{ models: [{ name: "x-*" }], params: { temperature: 0.4 } }] } });
+  await flip(must(all(rowByName(root, "Estimate token counts"), "input")[0]), false);
+  await settle();
+  await act(async () => {
+    releaseRead?.();
+  });
+  await settle();
+  expect(must(all(rowByName(root, "Estimate token counts"), "input")[0]).checked).toBe(false);
+  expect(rowByName(root, "Fill in when missing").textContent).toContain("x-*");
+});

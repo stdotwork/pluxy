@@ -222,7 +222,6 @@ export function ModelNamesDialog(props: {
   onClose: () => void;
   onSaved: (body: CoreSettings | undefined) => void;
   onFresh: (body: CoreSettings | undefined) => void;
-  onRead: (body: CoreSettings) => void;
   onRefused: () => void;
 }) {
   const { api, unauthorized } = useKit();
@@ -273,7 +272,7 @@ export function ModelNamesDialog(props: {
     }
     if (!sameJson(openedEntry.current, fresh.body.model_names?.[props.extension])) {
       setSaving(false);
-      props.onRead(fresh.body);
+      props.onFresh(undefined);
       setStale(true);
       setError(t("modelNamesChangedElsewhere", { service: providerName(props.extension) }));
       return;
@@ -443,7 +442,6 @@ export function PayloadRuleDialog(props: {
   onClose: () => void;
   onSaved: (body: CoreSettings | undefined) => void;
   onFresh: (body: CoreSettings | undefined) => void;
-  onRead: (body: CoreSettings) => void;
   onRefused: () => void;
 }) {
   const { api, unauthorized } = useKit();
@@ -510,7 +508,7 @@ export function PayloadRuleDialog(props: {
       const index = findPayloadRuleIndex(fresh.body.payload, props.editing);
       if (index < 0) {
         setSaving(false);
-        props.onRead(fresh.body);
+        props.onFresh(undefined);
         setStale(true);
         setError(t("ruleChangedElsewhere"));
         return;
