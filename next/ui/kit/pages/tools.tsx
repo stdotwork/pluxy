@@ -523,7 +523,7 @@ function Steps(props: {
               {rich(t("model"), {
                 placeholder: <span class="mono">{MODEL_PLACEHOLDER}</span>,
               })}{" "}
-              <a href="#/system">{t("models")}</a>
+              <a href="#/settings/models">{t("models")}</a>
             </p>
           )}
           {data.note && <p class="muted">{p.text(data.note)}</p>}
@@ -1000,7 +1000,7 @@ function ConnectionSection(props: { state: ToolsState; keys?: ClientKey[]; remot
           </p>
         )}
         <p class="muted">{t("otherPrograms")}</p>
-        <a class="tools-foot-link" href="#/system">
+        <a class="tools-foot-link" href="#/settings/network">
           {t("otherProgramsLink")}
           <Icon name="chevron" size={12} />
         </a>

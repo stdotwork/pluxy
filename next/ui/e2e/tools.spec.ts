@@ -130,7 +130,7 @@ test("Set up by hand opens three steps, one row at a time, and Hide closes them"
   await expect(row(page, "OpenCode").locator("pre")).toContainText("<model-id>");
   await expect(
     row(page, "OpenCode").getByRole("link", { name: "Models your tools can ask for" }),
-  ).toHaveAttribute("href", "#/system");
+  ).toHaveAttribute("href", "#/settings/models");
   await row(page, "OpenCode").getByRole("button", { name: "Hide", exact: true }).click();
   await expect(page.locator('[data-part="tool-steps"]')).toHaveCount(0);
 });
@@ -264,7 +264,7 @@ test("the address uses ConnectionCard with Copy and says who can reach it", asyn
   await address.getByRole("button", { name: "Copy", exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(core.base);
   const systemLink = address.getByRole("link", { name: "Addresses for other programs" });
-  await expect(systemLink).toHaveAttribute("href", "#/system");
+  await expect(systemLink).toHaveAttribute("href", "#/settings/network");
   expect(await systemLink.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe("none");
   await expect(systemLink.locator("svg")).toHaveCount(1);
 });
