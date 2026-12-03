@@ -561,6 +561,9 @@ func TestGroundingRedirectCapAndInvalidLocations(t *testing.T) {
 		case "/grounding-api-redirect/bad-scheme":
 			w.Header().Set("Location", "javascript:alert(1)")
 			w.WriteHeader(http.StatusFound)
+		case "/grounding-api-redirect/credentials":
+			w.Header().Set("Location", "https://user:secret@example.com/")
+			w.WriteHeader(http.StatusFound)
 		default:
 			idx := strings.TrimPrefix(r.URL.Path, "/grounding-api-redirect/")
 			w.Header().Set("Location", "https://example.com/"+idx)
@@ -607,26 +610,28 @@ func TestGroundingRedirectCapAndInvalidLocations(t *testing.T) {
 		}
 	})
 
-	t.Run("ignores non-http and relative Location", func(t *testing.T) {
+	t.Run("ignores non-http, relative and credential-carrying Location", func(t *testing.T) {
 		hits.Store(0)
 		relLink := redirectSrv.URL + "/grounding-api-redirect/relative"
 		badLink := redirectSrv.URL + "/grounding-api-redirect/bad-scheme"
+		credLink := redirectSrv.URL + "/grounding-api-redirect/credentials"
 		reply := groundedReplyJSON(
 			[]map[string]any{
 				{"web": map[string]any{"uri": relLink, "title": "Rel"}},
 				{"web": map[string]any{"uri": badLink, "title": "Bad"}},
+				{"web": map[string]any{"uri": credLink, "title": "Cred"}},
 			},
 			[]map[string]any{
 				{
 					"segment":               map[string]any{"startIndex": 0, "endIndex": 11, "text": "Hello world"},
-					"groundingChunkIndices": []int{0, 1},
+					"groundingChunkIndices": []int{0, 1, 2},
 				},
 			},
 		)
 		events := runGroundedReply(t, webSearchRequest(t), reply)
 		_, sources := collectCitationsAndSources(events)
-		if len(sources) != 2 || sources[0].URL != relLink || sources[1].URL != badLink {
-			t.Errorf("sources = %+v, want unchanged [%s, %s]", sources, relLink, badLink)
+		if len(sources) != 3 || sources[0].URL != relLink || sources[1].URL != badLink || sources[2].URL != credLink {
+			t.Errorf("sources = %+v, want unchanged [%s, %s, %s]", sources, relLink, badLink, credLink)
 		}
 	})
 }
