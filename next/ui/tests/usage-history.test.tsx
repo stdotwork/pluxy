@@ -324,7 +324,7 @@ test("a failing second batch names its records and the file's record number, and
   expect(batchReason("too large", 500)).toBe("too large");
 });
 
-test("leaving the page mid-import still sends every batch", async () => {
+test("leaving Usage stops an import before its next batch and says so on return", async () => {
   const pending: ((reply: Reply<unknown>) => void)[] = [];
   const w = world(
     () =>
@@ -332,23 +332,62 @@ test("leaving the page mid-import still sends every batch", async () => {
         pending.push(resolve);
       }),
   );
-  const m = await w.mount();
+  const first = await w.mount();
   const lines = Array.from({ length: 1200 }, (_, i) => JSON.stringify({ model: `m-${i}` })).join("\n");
-  const input = all(m.root, "input").find((n) => attribute(n, "type") === "file");
+  const input = all(first.root, "input").find((n) => attribute(n, "type") === "file");
   if (!input) throw new Error("no file input");
   Object.defineProperty(input, "files", { configurable: true, value: [new File([lines], "history.jsonl")] });
   await act(async () => {
     input.dispatchEvent(new Event("change"));
     for (let i = 0; i < 10; i++) await Promise.resolve();
   });
-  await m.unmount();
+  await first.unmount();
   unmounts.pop();
-  for (let i = 0; i < 3; i++) {
-    pending[i]?.({ status: 200, body: { imported: 500, duplicates: 0, too_old: 0 } });
-    for (let j = 0; j < 10; j++) await Promise.resolve();
-  }
-  expect(w.calls).toHaveLength(3);
+  restoreDom();
+  pending[0]?.({ status: 200, body: { imported: 500, duplicates: 0, too_old: 0 } });
+  for (let j = 0; j < 10; j++) await Promise.resolve();
+  expect(w.calls).toHaveLength(1);
   expect(w.importedCalls()).toBe(0);
+  const back = await w.mount();
+  expect(notices(back.root)).toEqual([
+    {
+      tone: "danger",
+      text: "Stopped at record 501 because you left Usage while it was adding. Adding the file again skips the records already here. Added 500 requests.",
+    },
+  ]);
+});
+
+test("an import on one core shows nothing on another core's Usage", async () => {
+  const pending: ((reply: Reply<unknown>) => void)[] = [];
+  const a = world(
+    () =>
+      new Promise<Reply<unknown>>((resolve) => {
+        pending.push(resolve);
+      }),
+  );
+  const first = await a.mount();
+  const input = all(first.root, "input").find((n) => attribute(n, "type") === "file");
+  if (!input) throw new Error("no file input");
+  Object.defineProperty(input, "files", {
+    configurable: true,
+    value: [new File(['{"model":"a"}\n'], "h.jsonl")],
+  });
+  await act(async () => {
+    input.dispatchEvent(new Event("change"));
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  });
+  expect(first.text()).toContain("Adding 0 of 1…");
+  await first.unmount();
+  unmounts.pop();
+  restoreDom();
+  const b = world(() => ({ status: 200, body: {} }));
+  const other = await b.mount();
+  expect(other.text()).not.toContain("Adding");
+  expect(button(other.root, "Add history from a file").disabled).toBe(false);
+  pending[0]?.({ status: 200, body: { imported: 1, duplicates: 0, too_old: 0 } });
+  await settle();
+  expect(notices(other.root)).toEqual([]);
+  expect(b.calls).toEqual([]);
 });
 
 test("import handles invalid files, 409 memory-only, and 401", async () => {
