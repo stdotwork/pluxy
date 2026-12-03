@@ -2,10 +2,13 @@ package usage
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,9 +19,10 @@ import (
 var (
 	ErrMemoryOnly    = errors.New("usage is kept in memory only, so there are no usage files to import into")
 	ErrInvalidRecord = errors.New("not a usage record")
+	ErrStoreClosed   = errors.New("usage: the store is closed")
 )
 
-const maxFutureSkew = 24 * time.Hour
+const maxFutureSkew = 5 * time.Minute
 
 type ImportResult struct {
 	Imported   int `json:"imported"`
@@ -104,13 +108,8 @@ func (s *Store) Import(events []Event) (ImportResult, error) {
 	}
 	now := s.now()
 	for i, e := range events {
-		switch {
-		case e.Timestamp.IsZero():
-			return res, fmt.Errorf("%w: record %d has no timestamp", ErrInvalidRecord, i+1)
-		case e.Timestamp.After(now.Add(maxFutureSkew)):
-			return res, fmt.Errorf("%w: record %d is dated %s, in the future", ErrInvalidRecord, i+1, e.Timestamp.Format(time.RFC3339))
-		case strings.TrimSpace(e.Model) == "" && strings.TrimSpace(e.Endpoint) == "":
-			return res, fmt.Errorf("%w: record %d has no model and no endpoint", ErrInvalidRecord, i+1)
+		if err := checkImported(e, now); err != nil {
+			return res, fmt.Errorf("%w: record %d %s", ErrInvalidRecord, i+1, err)
 		}
 	}
 	nowUTC := now.UTC()
@@ -126,18 +125,16 @@ func (s *Store) Import(events []Event) (ImportResult, error) {
 			res.TooOld++
 			continue
 		}
+		e.Seq = 0
 		byDay[day] = append(byDay[day], e)
 	}
+
+	s.importMu.Lock()
+	defer s.importMu.Unlock()
 	s.flushWriter()
 	var fresh []Event
-	for _, day := range slices.Sorted(func(yield func(string) bool) {
-		for d := range byDay {
-			if !yield(d) {
-				return
-			}
-		}
-	}) {
-		seen := map[string]bool{}
+	for _, day := range slices.Sorted(maps.Keys(byDay)) {
+		seen := map[[sha256.Size]byte]bool{}
 		if err := readDayFile(filepath.Join(s.dir, day+daySuffix), func(e Event) { seen[recordKey(e)] = true }); err != nil {
 			return res, err
 		}
@@ -159,54 +156,57 @@ func (s *Store) Import(events []Event) (ImportResult, error) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return res, errors.New("usage: the store is closed")
+		return res, ErrStoreClosed
 	}
-	s.expire()
-	cutoffAge := now.Add(-s.maxAge)
-	for i := range fresh {
-		e := &fresh[i]
-		e.recorded = e.Timestamp.Add(time.Duration(e.LatencyMS) * time.Millisecond)
-		if e.recorded.Before(cutoffAge) {
-			e.Seq = 0
-			if e.Timestamp.UTC().Format(dayLayout) == today {
-				if s.incompleteDay == nil {
-					s.incompleteDay = map[string]bool{}
-				}
-				s.incompleteDay[today] = true
+	for _, e := range fresh {
+		if e.Timestamp.UTC().Format(dayLayout) == today {
+			if s.incompleteDay == nil {
+				s.incompleteDay = map[string]bool{}
 			}
-			continue
+			s.incompleteDay[today] = true
+			break
 		}
-		s.seq++
-		e.Seq = s.seq
-		if s.n > 0 {
-			if last := s.ring[(s.head+s.n-1)%len(s.ring)].recorded; e.recorded.Before(last) {
-				e.recorded = last
-			}
-		}
-		s.appendRing(*e, true)
 	}
-	s.queuedSeq.Store(s.seq)
 	s.mu.Unlock()
 
 	job := importJob{events: fresh, done: make(chan error, 1)}
 	select {
 	case s.importCh <- job:
 	case <-s.done:
-		return res, errors.New("usage: the store is closed")
+		return res, ErrStoreClosed
 	}
-	select {
-	case err := <-job.done:
-		if err != nil {
-			return res, err
-		}
-	case <-s.done:
-		return res, errors.New("usage: the store closed during the import")
+	if err := <-job.done; err != nil {
+		return res, err
 	}
 	res.Imported = len(fresh)
 	return res, nil
 }
 
+func checkImported(e Event, now time.Time) error {
+	switch {
+	case e.Timestamp.IsZero():
+		return errors.New("has no timestamp")
+	case e.Timestamp.After(now.Add(maxFutureSkew)):
+		return fmt.Errorf("is dated %s, in the future", e.Timestamp.Format(time.RFC3339))
+	case strings.TrimSpace(e.Model) == "" && strings.TrimSpace(e.Endpoint) == "":
+		return errors.New("has no model and no endpoint")
+	case e.LatencyMS < 0 || (e.TTFTMS != nil && *e.TTFTMS < 0):
+		return errors.New("has a negative time")
+	case e.CostUSD != nil && (*e.CostUSD < 0 || math.IsNaN(*e.CostUSD) || math.IsInf(*e.CostUSD, 0)):
+		return errors.New("has a negative or unreadable cost")
+	}
+	for _, n := range []*int64{e.Tokens.Input, e.Tokens.Output, e.Tokens.Reasoning, e.Tokens.Cached, e.Tokens.CacheWrite, e.Tokens.Total} {
+		if n != nil && *n < 0 {
+			return errors.New("has a negative token count")
+		}
+	}
+	return nil
+}
+
 func (s *Store) writeImport(w *dayWriter, job importJob) {
+	prune := w.prune
+	w.prune = nil
+	defer func() { w.prune = prune }()
 	var first error
 	for _, e := range job.events {
 		if err := s.writeEvent(w, e); err != nil {
@@ -217,8 +217,8 @@ func (s *Store) writeImport(w *dayWriter, job importJob) {
 	job.done <- first
 }
 
-func recordKey(e Event) string {
+func recordKey(e Event) [sha256.Size]byte {
 	e.Seq, e.AccountName = 0, ""
 	b, _ := json.Marshal(e)
-	return string(b)
+	return sha256.Sum256(b)
 }

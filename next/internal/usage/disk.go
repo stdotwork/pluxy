@@ -208,6 +208,10 @@ func (s *Store) refill() error {
 	for _, day := range days {
 		path := filepath.Join(s.dir, day+daySuffix)
 		err := readDayFile(path, func(e Event) {
+			if e.Seq == 0 {
+				s.markIncomplete(e)
+				return
+			}
 			if e.Seq > s.seq {
 				s.seq = e.Seq
 			} else {
@@ -307,6 +311,10 @@ func (s *Store) refillSeqFromOlderDays(beforeDay string) error {
 	for i := len(older) - 1; i >= 0; i-- {
 		path := filepath.Join(s.dir, older[i]+daySuffix)
 		err := readDayFile(path, func(e Event) {
+			if e.Seq == 0 {
+				s.markIncomplete(e)
+				return
+			}
 			if e.Seq > s.seq {
 				s.seq = e.Seq
 			} else {

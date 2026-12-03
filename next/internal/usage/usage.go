@@ -118,6 +118,7 @@ type Store struct {
 	writeCh         chan Event
 	flushCh         chan chan struct{}
 	importCh        chan importJob
+	importMu        sync.Mutex
 	pruneCh         chan struct{}
 	done            chan struct{}
 	closed          bool

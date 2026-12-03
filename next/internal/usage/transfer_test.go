@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -145,9 +146,8 @@ func TestExportThenImportKeepsEveryRecordItsCostAndTimeToFirstToken(t *testing.T
 		t.Fatalf("imported records differ\n got %+v\nwant %+v", got, want)
 	}
 	for i, e := range got {
-		recent := !e.Timestamp.Add(time.Duration(e.LatencyMS) * time.Millisecond).Before(transferNow.Add(-DefaultMaxAge))
-		if recent != (e.Seq != 0) {
-			t.Errorf("record %d at %s has seq %d: want a seq only for a record within usage.max_age", i, e.Timestamp, e.Seq)
+		if e.Seq != 0 {
+			t.Errorf("record %d has seq %d: an imported record keeps seq 0", i, e.Seq)
 		}
 	}
 	if got[0].CostUSD == nil || got[0].TTFTMS == nil || *got[0].TTFTMS != 120 || got[0].AccountKind != KindSubscription || got[0].Price == nil {
@@ -230,7 +230,11 @@ func TestImportRefusesAnInvalidRecordAndWritesNothing(t *testing.T) {
 	good := transferEvent(transferDay(-1, 9), "m1", "api", i64(5), 10, 10)
 	for name, bad := range map[string]Event{
 		"no timestamp":               {Model: "m1"},
-		"more than a day ahead":      {Timestamp: transferNow.Add(25 * time.Hour), Model: "m1"},
+		"ahead of the clock":         {Timestamp: transferNow.Add(6 * time.Minute), Model: "m1"},
+		"negative latency":           {Timestamp: transferDay(-1, 8), Model: "m1", LatencyMS: -1},
+		"negative time to first":     {Timestamp: transferDay(-1, 8), Model: "m1", TTFTMS: i64(-1)},
+		"negative tokens":            {Timestamp: transferDay(-1, 8), Model: "m1", Tokens: Tokens{Output: i64(-3)}},
+		"negative cost":              {Timestamp: transferDay(-1, 8), Model: "m1", CostUSD: f64(-0.5)},
 		"neither model nor endpoint": {Timestamp: transferDay(-1, 8), Model: " ", Endpoint: ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -254,12 +258,12 @@ func TestImportRefusesAnInvalidRecordAndWritesNothing(t *testing.T) {
 	}
 }
 
-func TestImportAcceptsARecordWithOnlyAnEndpointOrOnlyAModelAndOneLessThanADayAhead(t *testing.T) {
+func TestImportAcceptsARecordWithOnlyAnEndpointOrOnlyAModelAndOneAFewMinutesAhead(t *testing.T) {
 	dst := openTransferStore(t, t.TempDir(), nil)
 	res, err := dst.Import([]Event{
 		{Timestamp: transferDay(-1, 8), Endpoint: "/v1/models"},
 		{Timestamp: transferDay(-1, 9), Model: "m1"},
-		{Timestamp: transferNow.Add(23 * time.Hour), Model: "m1"},
+		{Timestamp: transferNow.Add(4 * time.Minute), Model: "m1"},
 	})
 	if err != nil || res.Imported != 3 {
 		t.Errorf("import %+v, %v, want 3 imported", res, err)
@@ -446,21 +450,85 @@ func TestImportedRecordsSurviveCloseAndReopenAndKeepSeqsUnique(t *testing.T) {
 	}
 }
 
-func TestImportListsRecentRecordsAndLosesNothingOnAFreshStore(t *testing.T) {
+func TestImportedRecordsAreNotListedAndLoseNothing(t *testing.T) {
 	s := openTransferStore(t, t.TempDir(), nil)
 	if res, err := s.Import(transferRecords()); err != nil || res.Imported != 6 {
 		t.Fatalf("import %+v, %v", res, err)
 	}
 	page := s.Events(Filter{}, 0, 100)
-	if page.Lost {
-		t.Errorf("a fresh store that only imported records says some were lost")
+	if page.Lost || len(page.Events) != 0 {
+		t.Errorf("a store that only imported records lists %d of them, lost %v; want none listed and nothing lost", len(page.Events), page.Lost)
 	}
-	var listed []string
-	for _, e := range page.Events {
-		listed = append(listed, e.Timestamp.Format(time.RFC3339))
+	if tot := transferTotals(s, Filter{}); tot.Requests != 6 {
+		t.Errorf("totals count %d requests, want the 6 imported", tot.Requests)
 	}
-	want := []string{transferDay(0, 8).Format(time.RFC3339), transferDay(0, 9).Format(time.RFC3339)}
-	if !slices.Equal(listed, want) {
-		t.Fatalf("listed %v, want the records within usage.max_age %v", listed, want)
+}
+
+func TestTwoImportsAtOnceWriteEachRecordOnce(t *testing.T) {
+	dir := t.TempDir()
+	s := openTransferStore(t, dir, nil)
+	var wg sync.WaitGroup
+	results := make([]ImportResult, 4)
+	for i := range results {
+		wg.Go(func() {
+			res, err := s.Import(transferRecords())
+			if err != nil {
+				t.Error(err)
+			}
+			results[i] = res
+		})
+	}
+	wg.Wait()
+	imported := 0
+	for _, r := range results {
+		imported += r.Imported
+	}
+	if imported != 6 {
+		t.Errorf("imported %d records over 4 concurrent imports of the same 6, want 6: %+v", imported, results)
+	}
+	if got := decodeLines(t, exportLines(t, s, Filter{})); len(got) != 6 {
+		t.Errorf("the files hold %d records, want 6", len(got))
+	}
+}
+
+func TestARestartKeepsLiveSeqsAfterAnImportIntoTheirDays(t *testing.T) {
+	dir := t.TempDir()
+	c := &clock{t: transferNow}
+	s, err := openStore(Options{Dir: dir}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var live []uint64
+	for h := range 3 {
+		live = append(live, s.Add(transferEvent(transferNow.Add(-time.Duration(h+1)*time.Hour), "live", "api", nil, 1, 1)))
+	}
+	if _, err := s.Import([]Event{
+		transferEvent(transferDay(-1, 14), "old", "api", nil, 1, 1),
+		transferEvent(transferDay(-1, 2), "old", "api", nil, 1, 1),
+		transferEvent(transferDay(0, 1), "old", "api", nil, 1, 1),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = openStore(Options{Dir: dir}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	var seqs []uint64
+	for _, e := range s.Events(Filter{}, 0, 100).Events {
+		if e.Model != "live" {
+			t.Errorf("an imported record is listed after a restart: %+v", e)
+		}
+		seqs = append(seqs, e.Seq)
+	}
+	slices.Sort(live)
+	if !slices.Equal(seqs, live) {
+		t.Errorf("live seqs after a restart %v, want %v", seqs, live)
+	}
+	if tot := transferTotals(s, Filter{}); tot.Requests != 6 {
+		t.Errorf("totals count %d requests after a restart, want 6", tot.Requests)
 	}
 }
