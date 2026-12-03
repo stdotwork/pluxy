@@ -527,14 +527,16 @@ func TestBannedAccountKeepsTheProvider(t *testing.T) {
 	m := []ModelEntry{{Name: "m"}}
 	h := newChainHarness(t, Config{}, Account{ID: "p1", Extension: "P", Models: m, Priority: 1}, Account{ID: "q1", Extension: "Q", Models: m})
 	h.on("p1", fail(llm.Error{Code: llm.CodeAccountClosed, Status: 403, Retryable: true, Scope: llm.ScopeCredential}))
-	h.run(h.req("m", ""))
+	for range h.r.state.takeOutAfter {
+		h.run(h.req("m", ""))
+	}
 	evs := h.run(h.req("m", ""))
 	e := evs[len(evs)-1].Error
 	if e == nil || e.Explain == nil {
 		t.Fatalf("got %+v, want an error that explains", evs[len(evs)-1])
 	}
-	if !slices.Equal(h.attempts, []string{"p1"}) {
-		t.Errorf("attempts %v, want p1 once and never q1", h.attempts)
+	if !slices.Equal(h.attempts, []string{"p1", "p1", "p1"}) {
+		t.Errorf("attempts %v, want p1 until it is taken out and never q1", h.attempts)
 	}
 	if l := e.Explain.LeftOut; len(l) != 1 || l[0].State != HealthBanned {
 		t.Errorf("left_out = %+v, want p1 banned", l)

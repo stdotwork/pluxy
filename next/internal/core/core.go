@@ -878,6 +878,9 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	if prev != nil {
 		next.Router.CarryLists(prev.Router, sameAccountAndCred)
 		c.state.Retain(prev.Router, next.Router, sameAccount)
+		for _, id := range rekeyed(prev.Router.Accounts(), next.Router.Accounts()) {
+			c.state.Unban(id)
+		}
 		known := func(id string) bool { _, ok := c.account(next, id); return ok }
 		c.state.RetainBans(known)
 		c.state.RetainQuotas(known)
@@ -1079,6 +1082,21 @@ func (c *Core) takenByConfig(id string) bool {
 
 func sameAccount(old, cur *route.Account) bool {
 	return old.Extension == cur.Extension && sameJSON(old.Settings, cur.Settings)
+}
+
+func rekeyed(prev, next []route.Account) []string {
+	var out []string
+	for i := range next {
+		cur := &next[i]
+		if cur.Credential == nil {
+			continue
+		}
+		j := slices.IndexFunc(prev, func(a route.Account) bool { return a.ID == cur.ID })
+		if j >= 0 && prev[j].Credential != nil && !reflect.DeepEqual(prev[j].Credential, cur.Credential) {
+			out = append(out, cur.ID)
+		}
+	}
+	return out
 }
 
 func sameAccountAndCred(old, cur *route.Account) bool {

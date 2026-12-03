@@ -263,3 +263,58 @@ test("a fix is offered only where it can work: no Check now for a used-up API ke
   ]);
   expect(fix("login-quota")).toEqual(["Use for requests", "useForRequests"]);
 });
+
+test("an account pluxy took out says how often it was refused and when pluxy tries it again", () => {
+  const failures = (code: string) => ({ count: 3, since: at(-10), last: at(-1), code, status: 401 });
+  const list = [
+    account("key", {
+      kind: "api_key",
+      health: { state: "needs_login", next_check: at(30), failures: failures("auth"), action: "new_key" },
+    }),
+    account("sub", {
+      kind: "oauth",
+      health: { state: "needs_login", next_check: at(30), failures: failures("auth"), action: "sign_in" },
+    }),
+    account("credit", {
+      kind: "api_key",
+      health: {
+        state: "banned",
+        next_check: at(60),
+        failures: failures("permission"),
+        action: "check_provider",
+      },
+    }),
+    account("shut", {
+      kind: "oauth",
+      health: { state: "banned", next_check: at(60), failures: failures("account_closed") },
+    }),
+  ];
+  const said = (id: string) => {
+    const s = lineOf(list, id).status;
+    return [s.word, s.sentence, s.fix?.label];
+  };
+  expect(said("key")).toEqual([
+    "Key refused",
+    `Claude no longer accepts its key. It was refused 3 times in a row. pluxy tries it again at ${clockText(Date.parse(at(30)), NOW)}.`,
+    "Enter a new key",
+  ]);
+  expect(said("sub")).toEqual([
+    "Signed out",
+    `Claude ended its sign-in. It was refused 3 times in a row. pluxy tries it again at ${clockText(Date.parse(at(30)), NOW)}.`,
+    "Sign in again",
+  ]);
+  expect(said("credit")).toEqual([
+    "Refused",
+    `Claude refused the account. It was refused 3 times in a row. pluxy checks again at ${clockText(Date.parse(at(60)), NOW)}.`,
+    "Turn back on",
+  ]);
+  const waiting = account("waiting", {
+    kind: "api_key",
+    health: { state: "needs_login", failures: failures("auth"), action: "new_key" },
+  });
+  expect(lineOf([waiting], "waiting").status.sentence).toBe(
+    "Claude no longer accepts its key. It was refused 3 times in a row. pluxy tries it again when a request needs it.",
+  );
+  expect(said("shut")[0]).toBe("Closed");
+  expect(said("shut")[1]).toStartWith("Claude closed or suspended it. It was refused 3 times in a row.");
+});

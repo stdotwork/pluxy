@@ -510,17 +510,21 @@ var commands = []command{
 		run: func(x *invocation) error {
 			var r management.AccountsReply
 			return x.call(http.MethodGet, "/accounts", nil, nil, &r, func() {
-				rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "SOURCE", "HEALTH", "UNTIL", "WHY"}}
+				rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "SOURCE", "HEALTH", "UNTIL", "WHY", "FIX"}}
 				for _, a := range r.Accounts {
 					health := dash(a.Health.State)
 					if a.Health.Source == management.SourceUnverified {
 						health += " (unverified)"
 					}
 					until := "-"
-					if a.Health.Until != nil {
+					switch {
+					case a.Health.Until != nil:
 						until = a.Health.Until.Local().Format(time.DateTime)
+					case a.Health.NextCheck != nil:
+						until = "tries again " + a.Health.NextCheck.Local().Format(time.DateTime)
 					}
-					rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), a.Source, health, until, dash(a.Health.Why)})
+					rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), a.Source, health, until,
+						healthWhy(a.Health), healthFix(a.ID, a.Health.Action)})
 				}
 				x.table(rows)
 			})
@@ -1228,6 +1232,40 @@ func packageVerb(verb, summary string) command {
 				x.printf("%s %sd: %s\n", x.cell(r.Package.ID), verb, x.cell(r.Package.State))
 			})
 		}}
+}
+
+func healthWhy(h management.Health) string {
+	why := dash(h.Why)
+	f := h.Failures
+	if f == nil || f.Count == 0 {
+		return why
+	}
+	if f.Said != "" && h.Why == "" {
+		why = f.Said
+	}
+	times := "once"
+	if f.Count > 1 {
+		times = fmt.Sprintf("%d times in a row", f.Count)
+	}
+	return fmt.Sprintf("%s (failed %s, since %s)", why, times, f.Since.Local().Format(time.DateTime))
+}
+
+func healthFix(id, action string) string {
+	switch action {
+	case management.ActionSignIn:
+		return "sign in again: pluxy account login " + id
+	case management.ActionNewKey:
+		return "enter a new key: pluxy account login " + id
+	case management.ActionEditConfig:
+		return "change its key in the config file"
+	case management.ActionCheckProvider:
+		return "fix it with the provider, then: pluxy account enable " + id
+	case management.ActionTurnOn:
+		return "pluxy account enable " + id
+	case management.ActionWait:
+		return "wait, or: pluxy account clear " + id
+	}
+	return "-"
 }
 
 func accountSwitch(verb string, disabled bool, summary string) command {

@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, type Frame, type Page, test } from "@playwright/test";
-import { goTo } from "./support";
+import { extensionRow, extensionState, goTo, openDetails } from "./support";
 
 let core: ChildProcess | undefined;
 let base = "";
@@ -287,7 +287,8 @@ test("the panel draws an extension's settings form from its schema, and saves th
   await signIn(page);
   await goTo(page, "Extensions");
   await expect(page.getByRole("heading", { level: 1, name: "Extensions" })).toBeVisible();
-  await page.getByRole("button", { name: /test\/alpha/ }).click();
+  await extensionRow(page, "test/alpha").getByRole("link").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Alpha" })).toBeVisible();
   const form = page.getByRole("form", { name: "Settings of test/alpha" });
   await expect(form).toBeVisible();
   const greeting = form.getByRole("textbox", { name: "Greeting" });
@@ -318,7 +319,7 @@ test("the panel draws an extension's settings form from its schema, and saves th
   expect(JSON.stringify(saved)).not.toContain("fake-export-token");
 
   await page.reload();
-  await page.getByRole("button", { name: /test\/alpha/ }).click();
+  await expect(form).toBeVisible();
   await expect(greeting).toHaveValue("from the form");
   await expect(interval).toHaveValue("120");
   await expect(form.getByRole("combobox", { name: "Unit" })).toHaveValue("requests");
@@ -341,57 +342,58 @@ async function packageState(id: string) {
 test("a person turns an extension on and off, removes it, and installs it again", async ({ page }) => {
   await signIn(page);
   await goTo(page, "Extensions");
-  const installed = page.getByRole("region", { name: "Installed", exact: true });
-  const offers = page.getByRole("region", { name: "Available to install", exact: true });
-  const row = installed.getByRole("button", { name: /test\/beta/ });
-  await expect(row).toContainText("Turned off");
-  await expect(offers.getByText("Every extension on offer is installed.")).toBeVisible();
+  const row = extensionRow(page, "test/beta");
+  await expect(extensionState(row)).toHaveText("Turned off");
+  await row.getByRole("link").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Beta" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/extensions\/test\/beta$/);
 
-  await row.click();
-  const detail = page.getByRole("complementary", { name: "Details: test/beta" });
-  await expect(detail.getByText("Installed from")).toBeVisible();
-  await expect(detail.getByText("Checksum")).toBeVisible();
-  await detail.getByRole("button", { name: "Turn on", exact: true }).click();
-  await expect(row).toContainText("Idle");
+  await openDetails(page);
+  await expect(page.getByText("Installed from")).toBeVisible();
+  await expect(page.getByText("Checksum")).toBeVisible();
+
+  await page.getByRole("button", { name: "Turn on", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Turn off", exact: true })).toBeVisible();
   expect((await packageState("test/beta"))?.enabled).toBe(true);
-  await expect(
-    detail.getByText("Its accounts stop taking requests until you turn it on again."),
-  ).toBeVisible();
-  await expect(detail.getByText("Requests now")).toBeVisible();
 
-  await detail.getByRole("button", { name: "Turn off", exact: true }).click();
-  await expect(row).toContainText("Turned off");
+  await page.getByRole("button", { name: "Turn off", exact: true }).click();
+  const toast = page.getByRole("status").filter({ hasText: "Beta is turned off" });
+  await expect(toast).toContainText("Its accounts stop taking requests until you turn it back on.");
   expect((await packageState("test/beta"))?.enabled).toBe(false);
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "Turn off", exact: true })).toBeVisible();
+  expect((await packageState("test/beta"))?.enabled).toBe(true);
 
-  await detail.getByRole("button", { name: "Remove", exact: true }).click();
-  await detail.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(await packageState("test/beta")).toBeDefined();
-  await detail.getByRole("button", { name: "Remove", exact: true }).click();
-  await detail.getByRole("button", { name: "Yes, remove", exact: true }).click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await page.getByRole("button", { name: "Yes, remove", exact: true }).click();
+  await expect(page).toHaveURL(/#\/extensions$/);
   await expect(row).toHaveCount(0);
-  await expect(detail).toHaveCount(0);
   expect(await packageState("test/beta")).toBeUndefined();
 
-  const offer = offers.getByRole("button", { name: "Install test/beta" });
-  await expect(offer).toBeVisible();
-  await offer.click();
-  await expect(installed.getByRole("button", { name: /test\/beta/ })).toContainText("Idle");
+  await page.getByRole("tab", { name: /^Add more/ }).click();
+  await page.getByRole("button", { name: "Install Beta", exact: true }).click();
+  await page.getByRole("tab", { name: /^Installed/ }).click();
+  await expect(extensionState(row)).toHaveText("On");
   expect((await packageState("test/beta"))?.enabled).toBe(true);
   await shot(page, "extensions.png");
 });
 
-test("with no list to install from, the page says why and leads to the settings file", async ({ page }) => {
+test("with no list to install from, the page says why and still offers adding one by hand", async ({
+  page,
+}) => {
   await page.route("**/v0/management/registries", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     await route.fulfill({ json: { registries: [] } });
   });
   await signIn(page);
   await goTo(page, "Extensions");
-  const offers = page.getByRole("region", { name: "Available to install", exact: true });
-  await expect(offers).toContainText("This pluxy has no list to install extensions from.");
-  await expect(offers).toContainText(
-    "A pluxy built from source has none until one is added to its settings file.",
-  );
-  await offers.getByRole("link", { name: "Open the settings file" }).click();
-  await expect(page).toHaveURL(/#\/settings\/config-file/);
+  await page.getByRole("tab", { name: /^Add more/ }).click();
+  const empty = page.getByRole("main").locator('[data-part="empty"]');
+  await expect(empty).toContainText("pluxy reads no extension lists");
+  await expect(empty).toContainText("You can still add an extension from a link, a folder or a file.");
+  await empty.getByRole("button", { name: "Add from a link, folder or file" }).click();
+  await expect(page.getByRole("dialog", { name: "Add an extension" })).toBeVisible();
 });

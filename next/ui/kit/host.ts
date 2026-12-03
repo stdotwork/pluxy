@@ -6,6 +6,7 @@ export interface Reply<T> {
   status: number;
   body?: T;
   error?: { code: string; message: string };
+  details?: unknown;
 }
 
 export interface StreamEnd {
@@ -27,6 +28,7 @@ export interface Host {
   features: ReadonlySet<Feature>;
   address?: string;
   saveFile?(name: string, text: string): Promise<string>;
+  upload?<T>(path: string, data: Blob): Promise<Reply<T>>;
   stream?(path: string, body: unknown, on: (line: unknown) => void, signal: AbortSignal): Promise<StreamEnd>;
   events?(
     types: readonly string[],

@@ -894,8 +894,8 @@ account's `proxy_url` sent back as `GET /accounts` shows it keeps its password.
 | `ok` | Serving | |
 | `cooling` | A short block: a rate limit or a failing endpoint | When `until` passes, or a request succeeds |
 | `exhausted` | A usage window ran out | At its reset (`until`), or sooner when a check or any usage reading finds it has room |
-| `needs_login` | The provider refused the sign-in | When the account signs in again |
-| `banned` | The provider closed or suspended the account | When a check at `next_check` finds it works again, or when a person enables it or signs in again |
+| `needs_login` | The provider refused the sign-in or key: it refused to renew the sign-in, or refused requests three times in a row | When the account signs in again or gets a new key; one routing took out also when its sign-in renews, or when a try at `next_check` works |
+| `banned` | The provider closed or suspended the account, or refused it (no credit, no access) three times in a row | When a check at `next_check` finds it works again, or when a person enables it or signs in again |
 | `disabled` | Turned off by a person | When a person enables it |
 | `broken` | Its credential file cannot be read; `why` names the file | When the file is fixed or replaced and core restarts, or the account is removed |
 
@@ -906,8 +906,23 @@ window length over 31 days raises nothing); such a block is held 30 minutes and 
 When several blocks hold the account, an `exhausted` one decides, then the one that ends last.
 `next_check` is when core next reads the account's usage from its provider; absent when no check is
 due. For a `banned` account it is when core next checks whether the provider took the account back
-(an hour after the ban, then 2, 4, 8, 16 and 24 hours after each failed check, see
-[config.md](config.md#routing)); absent while the account waits for a request to try it.
+(an hour after the ban, then 2, 4, 8, 16 and 24 hours after each failed check), and for a
+`needs_login` account routing took out, when it next tries the sign-in (30 minutes after, then 1, 2,
+4 and 8 hours after each failed try); see [config.md](config.md#routing). It is absent while the
+account waits for a request to try it.
+
+`failures` is the evidence of refusals in a row: `count`, `since` (the first), `last`, and the last
+refusal's `code`, `status` and `said` (the provider's words, with anything that looks like a secret
+removed). An `ok` account has it after one or two refusals; three take the account out. `action` is
+the one thing that fixes the account: `sign_in` (sign in again), `new_key` (enter a new key),
+`edit_config` (change the account's key in the config), `check_provider` (fix the account with its
+provider, then turn it back on), `wait` (it comes back by itself, or clear its cooldown) or `turn_on`.
+
+```json
+{"state": "needs_login", "why": "Invalid API key", "source": "provider", "next_check": "2026-11-19T12:30:00Z",
+ "failures": {"count": 3, "since": "2026-11-19T11:58:10Z", "last": "2026-11-19T12:00:00Z", "code": "auth",
+              "status": 401, "said": "Invalid API key"}, "action": "new_key"}
+```
 
 Each entry of `cooldowns` is one live block, latest end first: `scope` (`credential` for the whole
 account, `model` with its `model`, or `endpoint`, which covers every account that names the same

@@ -42,10 +42,12 @@ func TestPatchConfigAccountUnban(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := r.Generate(context.Background(), route.Request{LLM: llm.Request{Model: "m"}})
-	for ev := s.Next(); !ev.Terminal(); ev = s.Next() {
+	for range 3 {
+		s := r.Generate(context.Background(), route.Request{LLM: llm.Request{Model: "m"}})
+		for ev := s.Next(); !ev.Terminal(); ev = s.Next() {
+		}
+		s.Close()
 	}
-	s.Close()
 	if !state.IsBanned("cfg-acct") {
 		t.Fatal("cfg-acct was not banned by account_closed")
 	}

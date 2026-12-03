@@ -1151,6 +1151,42 @@ async fn core_call(
 }
 
 #[tauri::command]
+async fn core_upload(
+    webview: Webview,
+    state: tauri::State<'_, App>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<client::Reply, String> {
+    trusted(&webview)?;
+    let path = request
+        .headers()
+        .get("x-pluxy-path")
+        .and_then(|v| v.to_str().ok())
+        .ok_or("no management path was given")?
+        .to_string();
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err("the file must be sent as raw bytes".into());
+    };
+    if let Some(problem) = client::path_problem(&path) {
+        return Ok(client::Reply::failed(400, "invalid_request", problem));
+    }
+    if client::native_only(&path) {
+        return Ok(client::Reply::failed(
+            403,
+            "native_only",
+            "the management key is rotated only by the app itself: use Replace key on the Config page",
+        ));
+    }
+    let data = data.clone();
+    let caller = state.conn.grab().caller();
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        caller.upload_or_retry(&path, &data, || app.state::<App>().conn.grab().caller())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn core_events_open(
     webview: Webview,
     state: tauri::State<'_, App>,
@@ -1269,6 +1305,7 @@ fn rotate(app: &AppHandle) -> client::Reply {
                 status: 204,
                 body: None,
                 error: None,
+                details: None,
             }
         }
         Err(e) => return client::Reply::failed(409, "not_confirmed", e),
@@ -1298,6 +1335,7 @@ fn rotate(app: &AppHandle) -> client::Reply {
                 status: 200,
                 body: Some(body),
                 error,
+                details: None,
             }
         }
     }
@@ -3206,6 +3244,7 @@ pub fn run() {
             core_stop,
             core_restart,
             core_call,
+            core_upload,
             core_events_open,
             core_events_close,
             core_versions,
