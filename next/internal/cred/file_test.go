@@ -179,3 +179,40 @@ func TestCreatePrivate(t *testing.T) {
 		t.Errorf("mode %v, want %v", info.Mode().Perm(), private.FileMode)
 	}
 }
+
+func TestLoadRemovesTheRecordsOwnSecretsAndSecretShapesFromItsReason(t *testing.T) {
+	const key = "Qx7Rv2Lm9Tz4Wp8Ys3"
+	const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0LXVzZXIifQ.c2lnbmF0dXJlLXZhbHVlLTAxMjM0NTY3"
+	dir := filepath.Join(t.TempDir(), "credentials")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r := recordFor("acct")
+	r.Credential = protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}
+	r.Reason = "Incorrect API key provided: " + key + "; also Bearer " + jwt
+	writeRecordFile(t, filepath.Join(dir, "acct.json"), r)
+	store, err := openStore(t, FileBackend{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := store.Get("acct")
+	if !ok {
+		t.Fatal("acct was not loaded")
+	}
+	if strings.Contains(got.Reason, key) || strings.Contains(got.Reason, "eyJhbGci") || strings.Contains(got.Reason, "c2lnbmF0") {
+		t.Errorf("reason %q still holds a secret", got.Reason)
+	}
+	if !strings.Contains(got.Reason, "Incorrect API key provided:") {
+		t.Errorf("reason %q lost the provider's words", got.Reason)
+	}
+	r.Reason = "Incorrect API key provided: sk-proj-" + key + ". Find your key on the provider's page."
+	writeRecordFile(t, filepath.Join(dir, "acct.json"), r)
+	store.Close()
+	store, err = openStore(t, FileBackend{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := store.Get("acct"); got.Reason != "Incorrect API key provided: [redacted]. Find your key on the provider's page." {
+		t.Errorf("reason = %q, want the sentence kept whole around the removed key", got.Reason)
+	}
+}

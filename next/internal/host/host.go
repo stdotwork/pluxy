@@ -22,6 +22,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
+	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/protocol/nativeonly"
@@ -1126,10 +1127,9 @@ func (e *Extension) normalizeEvent(ev llm.Event) llm.Event {
 	if ev.Type != llm.EventError || ev.Error == nil {
 		return ev
 	}
+	ev.Error = scrub.Error(ev.Error)
 	if e.info.ProtocolMinor < AccountClosedMinor && ev.Error.Code == llm.CodeAccountClosed {
-		errCopy := *ev.Error
-		errCopy.Code = llm.CodePermission
-		ev.Error = &errCopy
+		ev.Error.Code = llm.CodePermission
 	}
 	return ev
 }

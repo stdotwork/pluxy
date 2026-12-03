@@ -135,7 +135,7 @@ func commandsFake(mode string) {
 					out(protocol.TypeCommandOut, "partial\n")
 				case "commands-raw-error":
 					out(protocol.TypeCommandOut, "before ")
-					_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUnsupported, Message: "no such command, " + commandSecret}}})
+					_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUnsupported, Message: "no such command, " + commandSecret + ", key sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"}}})
 				case "commands-raw-error-long":
 					_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: &llm.Error{Code: strings.Repeat("c", 300), Message: strings.Repeat("<", 300000)}}})
 				case "commands-raw-error-nil":
@@ -424,7 +424,7 @@ func TestACommandErrorFrameEndsTheRunAndIsScrubbed(t *testing.T) {
 	t.Cleanup(ext.Stop)
 	ext.held.addSettings("a-1", secretsCredential([]string{commandSecret}))
 	res := runCommand(t, ext, "echo")
-	if res.failure == nil || res.failure.Code != llm.CodeUnsupported || strings.Contains(res.failure.Message, commandSecret) || !strings.Contains(res.failure.Message, "no such command") || res.out != "before " {
+	if res.failure == nil || res.failure.Code != llm.CodeUnsupported || strings.Contains(res.failure.Message, commandSecret) || strings.Contains(res.failure.Message, "Ab3dEf6h") || !strings.Contains(res.failure.Message, "no such command") || res.out != "before " {
 		t.Errorf("result %+v, want the program's error, scrubbed, after its output", res)
 	}
 }
