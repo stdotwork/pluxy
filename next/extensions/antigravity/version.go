@@ -87,8 +87,8 @@ func appVersion(ctx context.Context, baseURL, updaterURL string) string {
 	pulled.seq++
 	e := pulled.entries[key]
 	if e == nil {
-		if len(pulled.entries) >= maxVersionEntries {
-			evictLRU()
+		if len(pulled.entries) >= maxVersionEntries && !evictIdle() {
+			return fallbackVersion
 		}
 		e = &versionEntry{}
 		pulled.entries[key] = e
@@ -106,18 +106,19 @@ func appVersion(ctx context.Context, baseURL, updaterURL string) string {
 	return fallbackVersion
 }
 
-func evictLRU() {
-	var oldestKey versionKey
+func evictIdle() bool {
+	var oldest *versionKey
 	var oldestSeq uint64
-	first := true
 	for k, e := range pulled.entries {
-		if first || e.lastUsed < oldestSeq {
-			oldestKey, oldestSeq, first = k, e.lastUsed, false
+		if !e.pulling && (oldest == nil || e.lastUsed < oldestSeq) {
+			oldest, oldestSeq = &k, e.lastUsed
 		}
 	}
-	if !first {
-		delete(pulled.entries, oldestKey)
+	if oldest == nil {
+		return false
 	}
+	delete(pulled.entries, *oldest)
+	return true
 }
 
 func pullVersion(key versionKey, e *versionEntry) {
