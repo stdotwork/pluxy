@@ -209,11 +209,18 @@ fn notice_fits(app: &tauri::AppHandle) -> Result<(), String> {
 fn words_fit(app: &tauri::AppHandle, main: &Webview, a: &Action) -> Result<(), String> {
     use gtk::prelude::*;
     let mut p = prepare(app, a)?;
-    p.set_headline(format!(
-        "The fixture add-on will make changes on this computer.\n{}\n\nThe add-on says: \u{201c}{}\u{201d}",
-        text::FULL_ACCESS,
-        "Write the fixture's settings file, keeping a backup to undo it. ".repeat(60)
-    ));
+    p.set_words(Words {
+        title: "Let the fixture add-on make changes on this computer?".into(),
+        summary: format!(
+            "The add-on says: \u{201c}{}\u{201d}",
+            "Write the fixture's settings file, keeping a backup to undo it. ".repeat(60)
+        ),
+        effects: vec![
+            "Makes changes on this computer.".into(),
+            text::RUNS_AS_YOU.into(),
+        ],
+        ..Words::default()
+    });
     let id = app
         .state::<crate::App>()
         .confirmations

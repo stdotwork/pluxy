@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager, Webview};
 
 static CALLS: AtomicU64 = AtomicU64::new(0);
 const DIALOG: &str = crate::confirmation::text::CONFIRM_TITLE;
-const FULL_ACCESS: &str = "full access to your user account";
+const RUNS_AS_PROGRAM: &str = crate::confirmation::text::RUNS_AS_PROGRAM;
 const RUNS_AS_YOU: &str = "Runs as its own program on this computer, as you.";
 const TOOL: &str = if cfg!(windows) { "tool.exe" } else { "tool" };
 
@@ -310,7 +310,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let text = dialog_text(app)?;
     require(
         text.starts_with("Turn on the ")
-            && text.contains("It is unverified: no one pluxy trusts has checked it.")
+            && text.contains(crate::confirmation::text::UNVERIFIED)
             && text.contains("pluxy's keys and every account's sign-in"),
         format!("the unverified confirmation shows: {text}"),
     )?;
@@ -407,17 +407,13 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     let text = dialog_text(app)?;
     require(
-        text.contains(FULL_ACCESS) && text.contains("pluxy/tool") && text.contains(&tool),
+        text.contains(RUNS_AS_PROGRAM) && text.contains("pluxy/tool") && text.contains(&tool),
         format!("the native confirmation shows: {text}"),
     )?;
-    let details = text.find(if cfg!(target_os = "linux") {
-        "\nDetails\n{"
-    } else {
-        "\n{"
-    });
+    let details = text.find(&format!("\n{}", crate::confirmation::text::ROW_ADD_ON));
     require(
         text.starts_with("Turn on the ")
-            && details.is_some_and(|at| text[..at].contains(FULL_ACCESS)),
+            && details.is_some_and(|at| text[..at].contains(RUNS_AS_PROGRAM)),
         format!("the native confirmation does not say first what it turns on: {text}"),
     )?;
     out["dialog"] = json!(text.lines().next().unwrap_or_default());
