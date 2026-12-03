@@ -260,12 +260,15 @@ match.
   headers `X-Claude-Code-Session-Id`, `Session-Id`, `Session_id`, `X-Session-Id`,
   `X-Session-Affinity`, then the body's `prompt_cache_key`, Claude Code's `metadata.user_id`,
   `session_id`, `sessionId`, `conversation` and `conversation_id` (`sessionKey` in
-  `next/internal/server/route.go`). A request with none gets a key derived from the start of its
-  system prompt and its first user message (`next/internal/route/conversation.go`). A conversation
-  with no binding yet starts on the account of its parent session (Claude Code's
-  `parent_session_id` after `/clear`), or of the conversation whose last two turns it carries
-  (a compacted one). The bound account is used while it can serve; otherwise the conversation
-  moves and is bound where it was served.
+  `next/internal/server/route.go`). A request with none that continues a chat (it carries a reply)
+  gets a key derived from the start of its system prompt, its first user message and the first
+  reply (`next/internal/route/conversation.go`); a one-turn request with none is not bound, so
+  one-shot requests still rotate, but it leaves a hint (at most 10 000) that the chat's second
+  request starts on the same account. A conversation with no binding yet starts on the account of
+  its parent session (Claude Code's `parent_session_id` after `/clear`), or of the conversation
+  whose earlier request ended with two items it carries (a compacted one keeps its recent turns).
+  The bound account is used while it can serve; otherwise the conversation moves and is bound
+  where it was served.
 - Blocks on an account or model with more than 30 seconds left, and bans, are saved in
   `state/routing.json` and read back at start; endpoint blocks are not saved. A ban is an account
   routing took out after three refusals in a row (`next/internal/route/takeout.go`), with its class
