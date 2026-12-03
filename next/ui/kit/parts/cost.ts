@@ -3,8 +3,12 @@ import { strings } from "../strings";
 
 const t = strings("parts.cost", {
   under: "<{amount}",
-  perMillion: "{input} in · {output} out per million tokens",
-  perMillionCache: "{input} in · {output} out · {cached} cached per million tokens",
+  perMillion: "{rates} per million tokens",
+  rateIn: "{rate} in",
+  rateOut: "{rate} out",
+  rateCached: "{rate} cached",
+  rateCacheWrite: "{rate} cache writes",
+  rateReasoning: "{rate} thinking",
   above: "the rate for prompts over {tokens} tokens",
   from: "from {source}",
 });
@@ -27,7 +31,8 @@ export function money(amount: number): string {
   if (amount < SMALLEST) return t("under", { amount: smallMoney(SMALLEST) });
   if (amount >= 1000) return whole.format(amount);
   if (amount >= 1) return cents.format(amount);
-  return smallMoney(amount);
+  const shown = smallMoney(amount);
+  return shown.includes(".") ? shown : cents.format(amount);
 }
 
 export const exactMoney = (amount: number): string => exact.format(amount);
@@ -47,14 +52,11 @@ export function requestCost(e: Pick<UsageEvent, "cost_usd" | "cost_missing" | "a
 }
 
 export function priceText(p: AppliedPrice): string {
-  const base =
-    p.cache_read !== undefined
-      ? t("perMillionCache", {
-          input: rate.format(p.input),
-          output: rate.format(p.output),
-          cached: rate.format(p.cache_read),
-        })
-      : t("perMillion", { input: rate.format(p.input), output: rate.format(p.output) });
+  const rates = [t("rateIn", { rate: rate.format(p.input) }), t("rateOut", { rate: rate.format(p.output) })];
+  if (p.cache_read !== undefined) rates.push(t("rateCached", { rate: rate.format(p.cache_read) }));
+  if (p.cache_write !== undefined) rates.push(t("rateCacheWrite", { rate: rate.format(p.cache_write) }));
+  if (p.reasoning !== undefined) rates.push(t("rateReasoning", { rate: rate.format(p.reasoning) }));
+  const base = t("perMillion", { rates: rates.join(" · ") });
   const tier = p.above_tokens ? `, ${t("above", { tokens: p.above_tokens.toLocaleString() })}` : "";
   return `${base}${tier}, ${t("from", { source: p.source })}`;
 }

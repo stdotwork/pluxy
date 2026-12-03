@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
 import type { UsageGroup, UsageSummary } from "../kit/api/usage";
 import type { UsageEvent } from "../kit/api/usageEvents";
+import { localDays } from "../kit/pages/activity";
+import { costTile } from "../kit/pages/requestPane";
 import { reasonCounts } from "../kit/pages/requests";
 import { remainderOf } from "../kit/pages/usage";
+import { barFigures } from "../kit/pages/usageChart";
 import { exactMoney, money, priceText, requestCost } from "../kit/parts/cost";
 import { failureGroupCodes, failureGroupOf, failureReason, failureWord } from "../kit/states";
 
@@ -14,6 +17,7 @@ test("money keeps two significant digits under a dollar, cents up to a thousand,
   expect(money(0.5)).toBe("$0.50");
   expect(money(2.175912775)).toBe("$2.18");
   expect(money(1234.5)).toBe("$1,235");
+  for (const near of [0.995, 0.996, 0.999]) expect(money(near)).toMatch(/^\$\d\.\d\d$/);
   expect(exactMoney(0.000123456)).toBe("$0.000123456");
 });
 
@@ -121,4 +125,40 @@ test("the breakdown's last row holds the requests no group names, so the rows ad
   expect(
     remainderOf(summary(26), [group("a", 20, 3, 700, 0.1), group("b", 6, 1, 200, 0.05)]),
   ).toBeUndefined();
+});
+
+test("the price line names cache-write and thinking rates when the price has them", () => {
+  expect(
+    priceText({ model: "m", source: "models.dev", input: 3, output: 15, cache_write: 3.75, reasoning: 60 }),
+  ).toBe("$3.00 in · $15.00 out · $3.75 cache writes · $60.00 thinking per million tokens, from models.dev");
+});
+
+test("a request with tokens but no recorded cost does not say no tokens were used", () => {
+  const old = { account: "a", tokens: { input_tokens: 100, output_tokens: 50 } } as UsageEvent;
+  expect(costTile(old).sub).toBe("pluxy did not record a cost for this request");
+  const empty = { account: "a", cost_missing: "no_tokens", tokens: {} } as UsageEvent;
+  expect(costTile(empty).sub).toBe("no tokens were used");
+});
+
+test("a spend bar in a range with no known price says so instead of $0.00", () => {
+  const bar = { start: new Date(2026, 11, 3), requests: 4, failed: 0, tokens: 400, cost: 0, subscription: 0 };
+  expect(barFigures(bar, "day", "spend", true)).toMatch(/: no price$/);
+  expect(barFigures(bar, "day", "spend")).toMatch(/: \$0\.00 paid on API keys/);
+});
+
+test("an hourly bucket that starts before the first local day counts in that day", () => {
+  const now = new Date(2026, 11, 3, 12);
+  const firstDay = new Date(2026, 10, 27);
+  const bucket = {
+    start: new Date(firstDay.getTime() - 30 * 60_000).toISOString(),
+    requests: 2,
+    failure_count: 0,
+    total_tokens: 10,
+    cost_usd: 5,
+    subscription_cost_usd: 1,
+  };
+  const bars = localDays([bucket], 7, now);
+  expect(bars[0]?.start.getTime()).toBe(firstDay.getTime());
+  expect(bars[0]?.cost).toBe(5);
+  expect(bars[0]?.requests).toBe(2);
 });

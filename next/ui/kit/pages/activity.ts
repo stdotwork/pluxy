@@ -454,8 +454,9 @@ export function localDays(series: UsageBucket[], days: number, now = new Date())
       subscription: 0,
     });
   }
+  const first = bars[0]?.start.getTime() ?? 0;
   for (const b of series) {
-    const at = new Date(b.start);
+    const at = new Date(Math.max(Date.parse(b.start), first));
     const day = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
     const bar = bars.find((x) => x.start.getTime() === day);
     if (!bar) continue;
