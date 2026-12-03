@@ -175,7 +175,10 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 	}
 	defer resp.Body.Close()
 	recorded := &signatureRecorder{out: out, scope: scope}
-	send := &reporting{out: recorded, tr: built.tr}
+	var send interface{ Send(llm.Event) error } = &reporting{out: recorded, tr: built.tr}
+	if built.webSearch {
+		send = newGroundingLinkRewriter(ctx, send)
+	}
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayStream(ctx, resp.Body, send, built.added)
 	}
