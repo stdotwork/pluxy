@@ -288,6 +288,23 @@ test("bundled and unverified coding-tool add-ons show the right trust badge and 
   );
 });
 
+test("a coding-tool add-on whose consent no longer fits reads Off and offers Turn on", async () => {
+  const stale = pkg({
+    id: "pluxy/claude-code",
+    enabled: true,
+    authorized: false,
+    trust: "unverified",
+    tier: "native",
+    active: release({ tier: "native" }),
+  });
+  const m = await page({ device_list: catalog([stale]), device_enable: catalog([]) });
+  await open(m, "pluxy/claude-code");
+  expect(m.has("Turn off")).toBe(false);
+  expect(m.text()).toContain("Turning it on opens a confirmation window");
+  await m.click("Turn on");
+  expect(m.commands("device_enable")).toEqual([{ id: "pluxy/claude-code", enabled: true }]);
+});
+
 test("Remove asks first, in the page, and removes only after Yes, remove", async () => {
   const m = await page({ device_list: catalog([pkg()]), device_remove: catalog([]) });
   await open(m, "example/notes");

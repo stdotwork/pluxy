@@ -130,8 +130,10 @@ export function kitTrust(trust: DeviceTrust, signer?: DeviceSigner | null): Trus
 const unverifiedProgramAbout = () =>
   canDo({ kinds: [], permissions: [], trust: { tier: "unverified" }, known: true })[0];
 
+const isOn = (p: DevicePackage) => p.enabled && (p.tier !== "native" || p.authorized);
+
 const stateBadge = (p: DevicePackage) =>
-  p.enabled ? <Badge tone="ok">{t("on")}</Badge> : <Badge tone="muted">{t("off")}</Badge>;
+  isOn(p) ? <Badge tone="ok">{t("on")}</Badge> : <Badge tone="muted">{t("off")}</Badge>;
 
 function technicalFacts(r: DeviceRelease, p: DevicePackage): [string, ComponentChildren][] {
   return [
@@ -290,7 +292,7 @@ function AddonDetail(props: { p: DevicePackage; onClose: () => void; onChanged: 
             ? unverifiedProgramAbout()
             : t(tool ? "toolKindAbout" : "pageKindAbout")}
         </p>
-        {tool && p.trust !== "bundled" && !p.enabled && <p class="muted">{t("toolConfirmAbout")}</p>}
+        {tool && p.trust !== "bundled" && !isOn(p) && <p class="muted">{t("toolConfirmAbout")}</p>}
         <p class="addon-line">
           <TrustBadge trust={kitTrust(p.trust, p.active.signer)} />
           <span class="muted">{trustAbout(kitTrust(p.trust, p.active.signer))}</span>
@@ -305,11 +307,11 @@ function AddonDetail(props: { p: DevicePackage; onClose: () => void; onChanged: 
       {(act.error ?? remove.error) && <Notice tone="danger">{act.error ?? remove.error}</Notice>}
       <div class="actions">
         <Button
-          variant={p.enabled ? "quiet" : "primary"}
+          variant={isOn(p) ? "quiet" : "primary"}
           disabled={act.busy}
-          onClick={() => act.run(askFirst(() => device.setEnabled(p.id, !p.enabled)))}
+          onClick={() => act.run(askFirst(() => device.setEnabled(p.id, !isOn(p))))}
         >
-          {p.enabled ? t("turnOff") : t("turnOn")}
+          {isOn(p) ? t("turnOff") : t("turnOn")}
         </Button>
         {usesTools && p.trust === "verified" && (
           <Button
@@ -506,7 +508,7 @@ export function DevicePage(props: { onChanged: () => void }) {
                 )}
                 {chosen && (
                   <AddonDetail
-                    key={`${chosen.id} ${chosen.active.sha256} ${chosen.enabled} ${chosen.imports_allowed} ${chosen.active.signer?.approved}`}
+                    key={`${chosen.id} ${chosen.active.sha256} ${chosen.enabled} ${chosen.authorized} ${chosen.imports_allowed} ${chosen.active.signer?.approved}`}
                     p={chosen}
                     onClose={() => setSelected(undefined)}
                     onChanged={changed}
