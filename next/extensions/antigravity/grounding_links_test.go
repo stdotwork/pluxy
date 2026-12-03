@@ -564,6 +564,21 @@ func TestGroundingRedirectCapAndInvalidLocations(t *testing.T) {
 		case "/grounding-api-redirect/credentials":
 			w.Header().Set("Location", "https://user:secret@example.com/")
 			w.WriteHeader(http.StatusFound)
+		case "/grounding-api-redirect/script-with-host":
+			w.Header().Set("Location", "javascript://example.com/%0Aalert(1)")
+			w.WriteHeader(http.StatusFound)
+		case "/grounding-api-redirect/no-host":
+			w.Header().Set("Location", "https:///x")
+			w.WriteHeader(http.StatusFound)
+		case "/grounding-api-redirect/plain-http":
+			w.Header().Set("Location", "http://example.com/plain")
+			w.WriteHeader(http.StatusFound)
+		case "/grounding-api-redirect/not-a-redirect":
+			w.Header().Set("Location", "https://example.com/ok-but-200")
+			w.WriteHeader(http.StatusOK)
+		case "/grounding-api-redirect/too-long":
+			w.Header().Set("Location", "https://example.com/"+strings.Repeat("a", maxGroundingTargetLen))
+			w.WriteHeader(http.StatusFound)
 		default:
 			idx := strings.TrimPrefix(r.URL.Path, "/grounding-api-redirect/")
 			w.Header().Set("Location", "https://example.com/"+idx)
@@ -610,28 +625,92 @@ func TestGroundingRedirectCapAndInvalidLocations(t *testing.T) {
 		}
 	})
 
-	t.Run("ignores non-http, relative and credential-carrying Location", func(t *testing.T) {
+	t.Run("keeps the link unless Location is an absolute https URL of sane length", func(t *testing.T) {
 		hits.Store(0)
-		relLink := redirectSrv.URL + "/grounding-api-redirect/relative"
-		badLink := redirectSrv.URL + "/grounding-api-redirect/bad-scheme"
-		credLink := redirectSrv.URL + "/grounding-api-redirect/credentials"
-		reply := groundedReplyJSON(
-			[]map[string]any{
-				{"web": map[string]any{"uri": relLink, "title": "Rel"}},
-				{"web": map[string]any{"uri": badLink, "title": "Bad"}},
-				{"web": map[string]any{"uri": credLink, "title": "Cred"}},
+		var links []string
+		var chunks []map[string]any
+		var indices []int
+		for i, name := range []string{"relative", "bad-scheme", "credentials", "script-with-host", "no-host", "plain-http", "not-a-redirect", "too-long"} {
+			link := redirectSrv.URL + "/grounding-api-redirect/" + name
+			links = append(links, link)
+			chunks = append(chunks, map[string]any{"web": map[string]any{"uri": link, "title": name}})
+			indices = append(indices, i)
+		}
+		reply := groundedReplyJSON(chunks, []map[string]any{
+			{
+				"segment":               map[string]any{"startIndex": 0, "endIndex": 11, "text": "Hello world"},
+				"groundingChunkIndices": indices,
 			},
-			[]map[string]any{
-				{
-					"segment":               map[string]any{"startIndex": 0, "endIndex": 11, "text": "Hello world"},
-					"groundingChunkIndices": []int{0, 1, 2},
-				},
-			},
-		)
+		})
 		events := runGroundedReply(t, webSearchRequest(t), reply)
+		if got := int(hits.Load()); got != len(links) {
+			t.Errorf("redirect lookups = %d, want %d", got, len(links))
+		}
 		_, sources := collectCitationsAndSources(events)
-		if len(sources) != 3 || sources[0].URL != relLink || sources[1].URL != badLink || sources[2].URL != credLink {
-			t.Errorf("sources = %+v, want unchanged [%s, %s, %s]", sources, relLink, badLink, credLink)
+		if len(sources) != len(links) {
+			t.Fatalf("sources = %+v, want %d", sources, len(links))
+		}
+		for i, link := range links {
+			if sources[i].URL != link {
+				t.Errorf("source[%d] = %q, want unchanged %q", i, sources[i].URL, link)
+			}
 		}
 	})
+}
+
+func TestGroundingLookupsStayUnderTheIdleLimit(t *testing.T) {
+	useGroundingRedirectTimeout(t, time.Second)
+	hanging := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	t.Cleanup(hanging.Close)
+	useGroundingRedirectServer(t, hanging)
+	link := hanging.URL + "/grounding-api-redirect/slow"
+	gm := map[string]any{
+		"groundingChunks": []any{map[string]any{"web": map[string]any{"uri": link, "title": "Slow"}}},
+		"groundingSupports": []any{map[string]any{
+			"segment":               map[string]any{"startIndex": 0, "endIndex": 11, "text": "Hello world"},
+			"groundingChunkIndices": []int{0},
+		}},
+	}
+	chunk := func(resp map[string]any) []byte {
+		raw, _ := json.Marshal(map[string]any{"response": resp})
+		return []byte("data: " + string(raw) + "\n\n")
+	}
+	srv := agtest.New(t)
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, upstream agtest.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fl := w.(http.Flusher)
+		_, _ = w.Write(chunk(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"role": "model", "parts": []any{map[string]any{"text": "Hello world"}}}}}}))
+		fl.Flush()
+		_, _ = w.Write(chunk(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"role": "model", "parts": []any{}}, "finishReason": "STOP", "groundingMetadata": gm}}}))
+		fl.Flush()
+		time.Sleep(50 * time.Millisecond)
+		_, _ = w.Write(chunk(map[string]any{"usageMetadata": map[string]any{"promptTokenCount": 5, "candidatesTokenCount": 2}}))
+		fl.Flush()
+	}
+	socket := startGenerateDispatcher(t)
+	access, refresh := srv.Grant()
+	req := webSearchRequest(t)
+	req.Stream = true
+	conn, err := net.Dial("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	idle := int64(300)
+	call := protocol.Call{Type: protocol.TypeCall, ID: "g", Op: protocol.OpGenerate,
+		Account: &protocol.Account{ID: "a", Settings: srv.Settings(), Credential: signedIn(access, refresh), Timeouts: &protocol.Timeouts{IdleMS: &idle}},
+		Request: &req}
+	if err := protocol.WriteFrame(conn, call); err != nil {
+		t.Fatal(err)
+	}
+	var last llm.Event
+	for !last.Terminal() {
+		last = llm.Event{}
+		if err := protocol.ReadFrame(conn, &last); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if last.Type == llm.EventError {
+		t.Errorf("reply failed after its text was streamed: %+v", last.Error)
+	}
 }
