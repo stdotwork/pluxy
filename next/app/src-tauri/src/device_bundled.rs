@@ -1,5 +1,4 @@
 use super::*;
-use std::sync::{Arc, OnceLock};
 
 pub const BUNDLED: &str = "pluxy";
 
@@ -11,7 +10,6 @@ type Listing = BTreeSet<(String, String, String, String)>;
 pub struct Bundled {
     index: PathBuf,
     digest: String,
-    listed: Arc<OnceLock<Result<Listing, String>>>,
 }
 
 impl Bundled {
@@ -19,7 +17,6 @@ impl Bundled {
         Bundled {
             index,
             digest: digest.trim().to_ascii_lowercase(),
-            listed: Arc::default(),
         }
     }
 
@@ -44,24 +41,21 @@ impl Bundled {
     }
 
     pub(super) fn registry(&self) -> Option<Registry> {
-        (self.index.is_absolute() && self.index.is_file()).then(|| Registry {
+        (self.index.is_absolute() && self.read().is_ok()).then(|| Registry {
             name: BUNDLED.into(),
             url: self.url(),
         })
     }
 
     pub fn lists(&self, id: &str, version: &str, platform: &str, sha256: &str) -> bool {
-        self.listed
-            .get_or_init(|| self.read())
-            .as_ref()
-            .is_ok_and(|l| {
-                l.contains(&(
-                    id.into(),
-                    version.into(),
-                    platform.into(),
-                    sha256.to_ascii_lowercase(),
-                ))
-            })
+        self.read().is_ok_and(|l| {
+            l.contains(&(
+                id.into(),
+                version.into(),
+                platform.into(),
+                sha256.to_ascii_lowercase(),
+            ))
+        })
     }
 
     fn read(&self) -> Result<Listing, String> {

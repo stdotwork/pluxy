@@ -59,7 +59,7 @@ impl Registration {
             schema: p.schema,
             source: a.signed().map_or_else(|| a.origin(), |s| s.source.clone()),
             signer: RegistrationSigner {
-                publisher: a.id.split('/').next().unwrap_or_default().into(),
+                publisher: a.signed().map(|s| s.publisher.clone()).unwrap_or_default(),
                 key_id: a.signed().map(|s| s.key_id.clone()).unwrap_or_default(),
             },
         }

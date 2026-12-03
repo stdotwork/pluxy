@@ -26,6 +26,7 @@ import {
   type DevicePackage,
   type DeviceRegistry,
   type DeviceRelease,
+  type DeviceSigner,
   type DeviceTrust,
   device,
 } from "./device";
@@ -119,9 +120,10 @@ function sourceText(p: DevicePackage): string {
   return t("fromSource", { source: p.source.index ? `${p.source.name} (${p.source.index})` : p.source.name });
 }
 
-export function kitTrust(trust: DeviceTrust): Trust {
+export function kitTrust(trust: DeviceTrust, signer?: DeviceSigner | null): Trust {
   if (trust === "bundled") return { tier: "bundled" };
-  if (trust === "verified") return { tier: "verified", official: true };
+  if (trust === "verified")
+    return { tier: "verified", signer: signer?.publisher, official: signer?.publisher === "pluxy" };
   return { tier: "unverified" };
 }
 
@@ -290,8 +292,8 @@ function AddonDetail(props: { p: DevicePackage; onClose: () => void; onChanged: 
         </p>
         {tool && p.trust !== "bundled" && !p.enabled && <p class="muted">{t("toolConfirmAbout")}</p>}
         <p class="addon-line">
-          <TrustBadge trust={kitTrust(p.trust)} />
-          <span class="muted">{trustAbout(kitTrust(p.trust))}</span>
+          <TrustBadge trust={kitTrust(p.trust, p.active.signer)} />
+          <span class="muted">{trustAbout(kitTrust(p.trust, p.active.signer))}</span>
         </p>
         <p class="muted">{sourceText(p)}</p>
         {usesTools && (

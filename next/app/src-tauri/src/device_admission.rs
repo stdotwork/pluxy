@@ -105,6 +105,13 @@ impl Admission {
         }
     }
 
+    fn fits(&self, basis: &Basis) -> bool {
+        let live = basis.trust();
+        (self.trust != Trust::Bundled || live == Trust::Bundled)
+            && (self.trust != Trust::Verified || live == Trust::Verified)
+            && self.public_key == basis.signed().map_or("", |s| s.public_key.as_str())
+    }
+
     fn names(&self, r: &Release) -> bool {
         self.sha256 == r.sha256
             && self.installed_at == r.installed_at
@@ -115,7 +122,7 @@ impl Admission {
                         && s.key_id == self.key_id
                 }
                 (Trust::Verified, None) => false,
-                (_, signed) => signed.is_none(),
+                _ => true,
             }
     }
 }
@@ -183,6 +190,12 @@ impl Package {
                 .admission
                 .as_ref()
                 .is_some_and(|a| a.names(&self.active))
+    }
+
+    pub fn authorized_by(&self, basis: &Basis) -> bool {
+        self.authorized()
+            && (self.active.tier != "native"
+                || self.admission.as_ref().is_some_and(|a| a.fits(basis)))
     }
 }
 
@@ -625,13 +638,7 @@ impl Catalog {
         if r.tier != "native" {
             return Err(format!("{id} is not a native tool"));
         }
-        let basis = if r.signed.is_some() {
-            Basis::Verified(p.curated_signature_for(id, r, roots, platform)?.clone())
-        } else if self.bundled_lists(id, r, platform) {
-            Basis::Bundled
-        } else {
-            Basis::Unverified
-        };
+        let basis = self.basis_for(id, p, r, roots, platform);
         if !r.host_versions.contains(&HOST_CONTRACT) {
             return Err(format!(
                 "{id} {} needs app host contract {:?}; this app speaks host contract {HOST_CONTRACT}",
@@ -761,10 +768,10 @@ impl Catalog {
                 a.version
             ));
         }
-        if (admission.trust == Trust::Verified && a.trust() != Trust::Verified)
-            || admission.public_key != a.public_key()
-            || admission.host_contract != a.host_contract
-        {
+        if admission.trust == Trust::Verified && a.trust() != Trust::Verified {
+            p.curated_signature(id, roots)?;
+        }
+        if !admission.fits(&a.basis) || admission.host_contract != a.host_contract {
             return Err(format!(
                 "{id}'s signing key or host contract changed since it was confirmed; enable it again"
             ));
@@ -1056,6 +1063,7 @@ impl Catalog {
             .ok_or_else(|| {
                 format!("{id}'s Linux build for {platform} is not installed: install it for WSL")
             })?;
+        p.curated_signature_for(id, r, roots, platform)?;
         let (a, tree) = self.release_record_for(id, p, r, roots, platform)?;
         let signers = a.basis.signed().zip(active.basis.signed());
         if !signers.is_some_and(|(a, b)| same_signer(a, b)) {

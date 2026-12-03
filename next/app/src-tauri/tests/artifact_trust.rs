@@ -784,9 +784,7 @@ fn a_local_builds_add_ons_come_with_pluxy_and_a_flipped_byte_is_refused() {
     for o in &offered[0].packages {
         assert_eq!((o.trust, &o.refused), (Trust::Bundled, &None), "{}", o.id);
     }
-    for o in &device::offers(&dirs(""), &none).unwrap()[0].packages {
-        assert_eq!(o.trust, Trust::Unverified, "{}", o.id);
-    }
+    assert!(device::offers(&dirs(""), &none).unwrap().is_empty());
     for id in &ids {
         device::stage_from_registry(&stamped, &none, BUNDLED, id, None)
             .unwrap_or_else(|e| panic!("{id} from this build was refused: {e}"));
