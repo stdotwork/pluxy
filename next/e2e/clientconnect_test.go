@@ -18,7 +18,9 @@ import (
 func TestClientConnect(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	env := isolatedSetupEnv(home, t.TempDir())
+	fakeBin := t.TempDir()
+	writeFakeTool(t, fakeBin, "codex", "sleep 1\necho 0.1.0")
+	env := isolatedSetupEnv(home, fakeBin)
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	cfg, _ := json.Marshal(map[string]any{
 		"listen":         "127.0.0.1:0",
@@ -101,10 +103,7 @@ func TestClientConnect(t *testing.T) {
 	raw, _ := json.Marshal(conn)
 	secretFree("the connect reply", string(raw))
 
-	s, err := client.Setup(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := waitForSetupScan(t, client)
 	i := slices.IndexFunc(s.Found.Clients, func(c mgmt.SetupClient) bool { return c.ID == "claude-code" })
 	if i < 0 || s.Found.Clients[i].State != mgmt.ClientStateConfigured || !s.Found.Clients[i].ConnectedByPluxy || !s.Found.Clients[i].CanConnect {
 		t.Errorf("GET /setup's claude-code after connect: %+v", s.Found.Clients)
