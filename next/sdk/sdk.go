@@ -78,6 +78,25 @@ type ModelsCall struct {
 // list for. An *llm.Error is sent as it is, any other error as code internal.
 type ModelsHandler func(ctx context.Context, call ModelsCall) (*protocol.ModelList, error)
 
+type LoginFileCall struct {
+	ID string
+	// Account is the extension's account whose ID the file's account has, with its settings and
+	// its credential's kind only, when core asks again about an account that exists; nil before.
+	Account *protocol.Account
+	// Method is one of Extension.LoginMethods whose File is set.
+	Method string
+	// Input holds the file's content under the method's File.Input, and the options a person gave
+	// by their names.
+	Input map[string]string
+}
+
+// LoginFileHandler reads a credential file for a login method that takes one (protocol minor
+// version 47), without signing in or reaching the network, and returns the account a login with
+// it adds. Refuse a file with code invalid_request: its ProviderCode is the code of core's reply,
+// and a Status of 409 makes it a conflict. An *llm.Error is sent as it is, any other error as
+// code internal.
+type LoginFileHandler func(ctx context.Context, call LoginFileCall) (*protocol.FileAccount, error)
+
 type CheckCall struct {
 	ID      string
 	Account protocol.Account
@@ -156,6 +175,15 @@ type Extension struct {
 	CountTokens Handler
 	// Models, when set, lists an account's models (protocol minor version 3).
 	Models ModelsHandler
+	// LoginFile, when set, reads the credential files of the login methods whose File is set
+	// (protocol minor version 47).
+	LoginFile LoginFileHandler
+	// Catalogue, PayloadChannel, ModelLists and KeepsLiteOutput are reported in describe
+	// (protocol minor version 47), as protocol.Info says.
+	Catalogue       *protocol.Catalogue
+	PayloadChannel  string
+	ModelLists      []string
+	KeepsLiteOutput bool
 	// Check, when set, checks an account without generating anything (protocol minor version
 	// 4). Core calls it when it starts, and when a reload or a login adds or changes an account.
 	Check CheckHandler
@@ -249,6 +277,9 @@ func (ext Extension) operations() []string {
 	}
 	if ext.Check != nil {
 		ops = append(ops, protocol.OpCheck)
+	}
+	if ext.LoginFile != nil {
+		ops = append(ops, protocol.OpLoginFile)
 	}
 	if ext.Endpoint != nil {
 		ops = append(ops, protocol.OpEndpoint)
@@ -383,7 +414,8 @@ func (s *server) handle(conn net.Conn) {
 			Info: &protocol.Info{
 				ID: s.ext.ID, Version: s.ext.Version, Protocol: protocol.Version, ProtocolMinor: protocol.Minor,
 				Operations: s.ext.operations(), LoginMethods: s.ext.LoginMethods, NativeParser: format.ParserVersion,
-				Commands: s.ext.commandNames(),
+				Commands: s.ext.commandNames(), Catalogue: s.ext.Catalogue, PayloadChannel: s.ext.PayloadChannel,
+				ModelLists: s.ext.ModelLists, KeepsLiteOutput: s.ext.KeepsLiteOutput,
 			},
 		})
 	case protocol.OpGenerate:
@@ -402,6 +434,8 @@ func (s *server) handle(conn net.Conn) {
 		s.models(conn, call)
 	case protocol.OpCheck:
 		s.check(conn, call)
+	case protocol.OpLoginFile:
+		s.loginFile(conn, call)
 	case protocol.OpQuota:
 		s.quota(conn, call)
 	case protocol.OpAttach:
@@ -987,6 +1021,46 @@ func (s *server) check(conn net.Conn, call protocol.Call) {
 		reply = protocol.Reply{Event: errorEvent(ctx, err)}
 	}
 	writeResult(conn, reply)
+}
+
+func (s *server) loginFile(conn net.Conn, call protocol.Call) {
+	ctx, cancel, ok := s.begin(conn)
+	if !ok {
+		return
+	}
+	defer cancel()
+	go func() {
+		_, _ = io.Copy(io.Discard, conn)
+		cancel()
+	}()
+	c := LoginFileCall{ID: call.ID, Account: call.Account}
+	if call.Login != nil {
+		c.Method, c.Input = call.Login.Method, call.Login.Input
+	}
+	var res *protocol.FileAccount
+	var err error
+	if s.ext.LoginFile == nil {
+		err = &llm.Error{Code: llm.CodeUnsupported, Message: "this extension reads no credential files", Scope: llm.ScopeRequest}
+	} else {
+		res, err = runLoginFile(ctx, s.ext.LoginFile, c)
+	}
+	if err == nil && res == nil {
+		err = &llm.Error{Code: llm.CodeInternal, Message: "the extension read the file into no account"}
+	}
+	reply := protocol.Reply{Event: llm.Event{Type: protocol.TypeLoginFileResult}, File: res}
+	if err != nil {
+		reply = protocol.Reply{Event: errorEvent(ctx, err)}
+	}
+	writeResult(conn, reply)
+}
+
+func runLoginFile(ctx context.Context, h LoginFileHandler, c LoginFileCall) (res *protocol.FileAccount, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = &llm.Error{Code: llm.CodeInternal, Message: fmt.Sprintf("the extension panicked: %v", r)}
+		}
+	}()
+	return h(ctx, c)
 }
 
 func runCheck(ctx context.Context, h CheckHandler, c CheckCall) (res *protocol.CheckResult, err error) {

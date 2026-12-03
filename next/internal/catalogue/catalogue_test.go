@@ -14,6 +14,17 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/usage"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+var (
+	anthropicDecl = &protocol.Catalogue{Providers: []string{"anthropic"}}
+	openaiDecl    = &protocol.Catalogue{Providers: []string{"openai"}}
+	moonshotDecl  = &protocol.Catalogue{Providers: []string{"moonshotai"}}
+	xaiDecl       = &protocol.Catalogue{Providers: []string{"xai"}}
+	metaDecl      = &protocol.Catalogue{Providers: []string{"meta"}}
+	geminiDecl    = &protocol.Catalogue{Providers: []string{"google"}, When: []protocol.CatalogueWhen{{Setting: "vertex", Providers: []string{"google-vertex"}}}}
+	anyDecl       = &protocol.Catalogue{Any: true}
 )
 
 func TestEmbeddedSnapshotCoversBuiltinLists(t *testing.T) {
@@ -21,15 +32,17 @@ func TestEmbeddedSnapshotCoversBuiltinLists(t *testing.T) {
 	cat := New(Options{})
 
 	files := []struct {
-		path, extension, settings string
+		path     string
+		decl     *protocol.Catalogue
+		settings string
 	}{
-		{"../../extensions/claude/models.json", "pluxy/claude", ""},
-		{"../../extensions/codex/models.json", "pluxy/codex", ""},
-		{"../../extensions/gemini/models.json", "pluxy/gemini", ""},
-		{"../../extensions/gemini/vertex-models.json", "pluxy/gemini", `{"vertex":{}}`},
-		{"../../extensions/kimi/models.json", "pluxy/kimi", ""},
-		{"../../extensions/xai/models.json", "pluxy/xai", ""},
-		{"../../extensions/meta/models.json", "pluxy/meta", ""},
+		{"../../extensions/claude/models.json", anthropicDecl, ""},
+		{"../../extensions/codex/models.json", openaiDecl, ""},
+		{"../../extensions/gemini/models.json", geminiDecl, ""},
+		{"../../extensions/gemini/vertex-models.json", geminiDecl, `{"vertex":{}}`},
+		{"../../extensions/kimi/models.json", moonshotDecl, ""},
+		{"../../extensions/xai/models.json", xaiDecl, ""},
+		{"../../extensions/meta/models.json", metaDecl, ""},
 	}
 
 	wantMissing := map[string]bool{
@@ -65,7 +78,7 @@ func TestEmbeddedSnapshotCoversBuiltinLists(t *testing.T) {
 			t.Fatalf("%s: extracted 0 model IDs", file.path)
 		}
 		for _, id := range ids {
-			m, ok := cat.LookupFor(file.extension, json.RawMessage(file.settings), id)
+			m, ok := cat.LookupFor(file.decl, json.RawMessage(file.settings), id)
 			if !ok {
 				if wantMissing[id] {
 					seenMissing[id] = true
@@ -212,7 +225,7 @@ func TestCatalogueRefresh(t *testing.T) {
 	if err := cat.Refresh(context.Background()); err != nil {
 		t.Fatalf("Refresh (200): %v", err)
 	}
-	m, ok := cat.LookupFor("pluxy/codex", nil, "gpt-refresh-test")
+	m, ok := cat.LookupFor(openaiDecl, nil, "gpt-refresh-test")
 	if !ok {
 		t.Fatalf("gpt-refresh-test missing after 200 refresh")
 	}
@@ -224,7 +237,7 @@ func TestCatalogueRefresh(t *testing.T) {
 		!slices.Equal(m.Capabilities.ReasoningLevels, []string{"low", "medium", "high"}) {
 		t.Errorf("capabilities = %+v", m.Capabilities)
 	}
-	if m, ok := cat.LookupFor("pluxy/codex", nil, "gpt-status-only-deprecated"); !ok || m.Capabilities == nil || m.Capabilities.DeprecatedAt != 0 {
+	if m, ok := cat.LookupFor(openaiDecl, nil, "gpt-status-only-deprecated"); !ok || m.Capabilities == nil || m.Capabilities.DeprecatedAt != 0 {
 		t.Errorf("status-only deprecated model = %+v, present=%v; want no deprecated_at (models.dev has no such field)", m, ok)
 	}
 	savedAfter200, err := os.ReadFile(statePath)
@@ -243,7 +256,7 @@ func TestCatalogueRefresh(t *testing.T) {
 	if err != nil || string(savedAfter304) != string(savedAfter200) {
 		t.Errorf("state file changed on 304")
 	}
-	if _, ok := cat.LookupFor("pluxy/codex", nil, "gpt-refresh-test"); !ok {
+	if _, ok := cat.LookupFor(openaiDecl, nil, "gpt-refresh-test"); !ok {
 		t.Errorf("gpt-refresh-test lost after 304")
 	}
 
@@ -255,7 +268,7 @@ func TestCatalogueRefresh(t *testing.T) {
 	if err != nil || string(savedAfter500) != string(savedAfter200) {
 		t.Errorf("state file changed on 500")
 	}
-	if _, ok := cat.LookupFor("pluxy/codex", nil, "gpt-refresh-test"); !ok {
+	if _, ok := cat.LookupFor(openaiDecl, nil, "gpt-refresh-test"); !ok {
 		t.Errorf("gpt-refresh-test lost after 500")
 	}
 
@@ -268,7 +281,7 @@ func TestCatalogueRefresh(t *testing.T) {
 		if err != nil || string(savedAfterEmpty) != string(savedAfter200) {
 			t.Errorf("state file changed on empty mode %d", mCode)
 		}
-		if _, ok := cat.LookupFor("pluxy/codex", nil, "gpt-refresh-test"); !ok {
+		if _, ok := cat.LookupFor(openaiDecl, nil, "gpt-refresh-test"); !ok {
 			t.Errorf("gpt-refresh-test lost after empty mode %d", mCode)
 		}
 	}
@@ -281,7 +294,7 @@ func TestCatalogueRefresh(t *testing.T) {
 	if err != nil || string(savedAfterUnknown) != string(savedAfter200) {
 		t.Error("state file changed on a payload with no kept provider")
 	}
-	if _, ok := cat.LookupFor("pluxy/codex", nil, "gpt-refresh-test"); !ok {
+	if _, ok := cat.LookupFor(openaiDecl, nil, "gpt-refresh-test"); !ok {
 		t.Error("gpt-refresh-test lost after an unknown-provider payload")
 	}
 
@@ -294,7 +307,7 @@ func TestCatalogueRefresh(t *testing.T) {
 	if err := fastCat.Refresh(context.Background()); err == nil {
 		t.Errorf("Refresh (timeout): expected error, got nil")
 	}
-	if _, ok := fastCat.LookupFor("pluxy/codex", nil, "gpt-refresh-test"); !ok {
+	if _, ok := fastCat.LookupFor(openaiDecl, nil, "gpt-refresh-test"); !ok {
 		t.Errorf("reloaded catalogue from statePath missing gpt-refresh-test after timeout")
 	}
 }
@@ -302,7 +315,7 @@ func TestCatalogueRefresh(t *testing.T) {
 func TestLookupForUsesTheExtensionsProviders(t *testing.T) {
 	cat := New(Options{})
 
-	gemini, ok := cat.LookupFor("pluxy/gemini", nil, "gemini-4-argon")
+	gemini, ok := cat.LookupFor(geminiDecl, nil, "gemini-4-argon")
 	if !ok {
 		t.Fatal("gemini-4-argon missing from the Gemini API catalogue")
 	}
@@ -310,7 +323,7 @@ func TestLookupForUsesTheExtensionsProviders(t *testing.T) {
 		t.Errorf("Gemini API gemini-4-argon max output = %d, want 32768", gemini.MaxCompletionTokens)
 	}
 
-	vertex, ok := cat.LookupFor("pluxy/gemini", json.RawMessage(`{"vertex":{}}`), "gemini-4-argon")
+	vertex, ok := cat.LookupFor(geminiDecl, json.RawMessage(`{"vertex":{}}`), "gemini-4-argon")
 	if !ok {
 		t.Fatal("gemini-4-argon missing from the Vertex catalogue")
 	}
@@ -318,19 +331,76 @@ func TestLookupForUsesTheExtensionsProviders(t *testing.T) {
 		t.Errorf("Vertex gemini-4-argon max output = %d, want 65536", vertex.MaxCompletionTokens)
 	}
 
-	if _, ok := cat.LookupFor("pluxy/devin", nil, "devin/gpt-6-luna"); ok {
+	if _, ok := cat.LookupFor(nil, nil, "devin/gpt-6-luna"); ok {
 		t.Error("devin/gpt-6-luna found in another provider's models.dev section")
 	}
 
-	if _, ok := cat.LookupFor("pluxy/openai-compatible", nil, "gpt-6-luna"); !ok {
+	if _, ok := cat.LookupFor(anyDecl, nil, "gpt-6-luna"); !ok {
 		t.Error("openai-compatible name-only lookup did not find gpt-6-luna")
+	}
+}
+
+func TestProvidersForFollowsTheDeclaration(t *testing.T) {
+	t.Parallel()
+	decl := &protocol.Catalogue{
+		Providers: []string{"plain"},
+		When: []protocol.CatalogueWhen{
+			{Setting: "first", Providers: []string{"first"}},
+			{Setting: "second", Providers: []string{"second"}},
+		},
+	}
+	cases := []struct {
+		name     string
+		decl     *protocol.Catalogue
+		settings string
+		want     []string
+	}{
+		{"nil declaration", nil, `{"first":{}}`, nil},
+		{"any", &protocol.Catalogue{Any: true, Providers: []string{"plain"}}, `{"first":{}}`, keptProviders},
+		{"plain providers without settings", decl, ``, []string{"plain"}},
+		{"plain providers with other settings", decl, `{"other":{}}`, []string{"plain"}},
+		{"when matching", decl, `{"first":{}}`, []string{"first"}},
+		{"first matching when wins", decl, `{"second":{},"first":{}}`, []string{"first"}},
+		{"later when", decl, `{"second":1}`, []string{"second"}},
+		{"when with a null value", decl, `{"first":null}`, []string{"plain"}},
+		{"null skips to the next when", decl, `{"first":null,"second":{}}`, []string{"second"}},
+		{"setting nested deeper does not match", decl, `{"x":{"first":{}}}`, []string{"plain"}},
+		{"settings that are not an object", decl, `[1]`, []string{"plain"}},
+	}
+	for _, c := range cases {
+		if got := providersFor(c.decl, json.RawMessage(c.settings)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: providers %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLookupForAndPriceForFindNothingWithoutADeclaration(t *testing.T) {
+	t.Parallel()
+	cat := New(Options{})
+	if _, ok := cat.LookupFor(nil, nil, "claude-sonnet-5-5"); ok {
+		t.Error("a nil declaration found a model")
+	}
+	if _, ok := cat.LookupFor(anthropicDecl, nil, "claude-sonnet-5-5"); !ok {
+		t.Fatal("claude-sonnet-5-5 is gone from the snapshot")
+	}
+	if _, ok := cat.LookupFor(anyDecl, nil, "claude-sonnet-5-5"); !ok {
+		t.Error("an Any declaration did not search every kept provider")
+	}
+	if p, ok := cat.PriceFor(nil, nil, "claude-sonnet-5-5"); ok {
+		t.Errorf("a nil declaration priced a model: %+v", p)
+	}
+	if p, ok := cat.PriceFor(anyDecl, nil, "claude-sonnet-5-5"); ok {
+		t.Errorf("an Any declaration priced a model: %+v", p)
+	}
+	if _, ok := cat.PriceFor(anthropicDecl, nil, "claude-sonnet-5-5"); !ok {
+		t.Fatal("claude-sonnet-5-5 has no price")
 	}
 }
 
 func TestPriceForFindsTheEmbeddedSnapshotsPrice(t *testing.T) {
 	t.Parallel()
 	cat := New(Options{})
-	p, ok := cat.PriceFor("pluxy/claude", nil, "claude-sonnet-5-5")
+	p, ok := cat.PriceFor(anthropicDecl, nil, "claude-sonnet-5-5")
 	if !ok {
 		t.Fatal("claude-sonnet-5-5 has no price")
 	}
@@ -343,7 +413,7 @@ func TestPriceForFindsTheEmbeddedSnapshotsPrice(t *testing.T) {
 func TestPriceForFindsTheBaseModelOfADatedOrOneMillionContextForm(t *testing.T) {
 	t.Parallel()
 	cat := New(Options{})
-	base, _ := cat.PriceFor("pluxy/claude", nil, "claude-sonnet-5-5")
+	base, _ := cat.PriceFor(anthropicDecl, nil, "claude-sonnet-5-5")
 	for _, id := range []string{
 		"claude-sonnet-5-5-20260101",
 		"claude-sonnet-5-5[1m]",
@@ -352,12 +422,12 @@ func TestPriceForFindsTheBaseModelOfADatedOrOneMillionContextForm(t *testing.T) 
 		" claude-sonnet-5-5 ",
 		"models/claude-sonnet-5-5",
 	} {
-		p, ok := cat.PriceFor("pluxy/claude", nil, id)
+		p, ok := cat.PriceFor(anthropicDecl, nil, id)
 		if !ok || p.Model != base.Model || p.Input != base.Input || p.Output != base.Output {
 			t.Errorf("%q: price %+v, found %v", id, p, ok)
 		}
 	}
-	if p, ok := cat.PriceFor("pluxy/claude", nil, "claude-haiku-4-5-20251001"); !ok || p.Input != 1 || p.Output != 5 {
+	if p, ok := cat.PriceFor(anthropicDecl, nil, "claude-haiku-4-5-20251001"); !ok || p.Input != 1 || p.Output != 5 {
 		t.Errorf("claude-haiku-4-5-20251001: price %+v, found %v", p, ok)
 	}
 }
@@ -365,22 +435,25 @@ func TestPriceForFindsTheBaseModelOfADatedOrOneMillionContextForm(t *testing.T) 
 func TestPriceForGivesNoPriceWhereThereIsNoneToGive(t *testing.T) {
 	t.Parallel()
 	cat := New(Options{})
-	cases := []struct{ extension, model string }{
-		{"pluxy/openai-compatible", "claude-sonnet-5-5"},
-		{"pluxy/openai-compatible", "gpt-6-sol"},
-		{"pluxy/claude", "claude-no-such-model"},
-		{"pluxy/claude", ""},
-		{"pluxy/claude", "  "},
-		{"pluxy/xai", "grok-imagine-image"},
-		{"pluxy/no-such-extension", "claude-sonnet-5-5"},
-		{"pluxy/codex", "claude-sonnet-5-5"},
+	cases := []struct {
+		decl  *protocol.Catalogue
+		model string
+	}{
+		{anyDecl, "claude-sonnet-5-5"},
+		{anyDecl, "gpt-6-sol"},
+		{anthropicDecl, "claude-no-such-model"},
+		{anthropicDecl, ""},
+		{anthropicDecl, "  "},
+		{xaiDecl, "grok-imagine-image"},
+		{nil, "claude-sonnet-5-5"},
+		{openaiDecl, "claude-sonnet-5-5"},
 	}
 	for _, c := range cases {
-		if p, ok := cat.PriceFor(c.extension, nil, c.model); ok {
-			t.Errorf("%s %q: price %+v", c.extension, c.model, p)
+		if p, ok := cat.PriceFor(c.decl, nil, c.model); ok {
+			t.Errorf("%+v %q: price %+v", c.decl, c.model, p)
 		}
 	}
-	if _, ok := cat.LookupFor("pluxy/xai", nil, "grok-imagine-image"); !ok {
+	if _, ok := cat.LookupFor(xaiDecl, nil, "grok-imagine-image"); !ok {
 		t.Fatal("grok-imagine-image is gone from the snapshot, so it no longer shows a model without a cost")
 	}
 }
@@ -388,7 +461,7 @@ func TestPriceForGivesNoPriceWhereThereIsNoneToGive(t *testing.T) {
 func TestPriceForReadsContextTiersAndHandsOutACopy(t *testing.T) {
 	t.Parallel()
 	cat := New(Options{})
-	p, ok := cat.PriceFor("pluxy/codex", nil, "gpt-6-sol")
+	p, ok := cat.PriceFor(openaiDecl, nil, "gpt-6-sol")
 	if !ok || p.Input != 2 || p.Output != 10 || len(p.Tiers) != 1 {
 		t.Fatalf("price %+v, found %v", p, ok)
 	}
@@ -397,7 +470,7 @@ func TestPriceForReadsContextTiersAndHandsOutACopy(t *testing.T) {
 		t.Fatalf("tier %+v", tier)
 	}
 	p.Tiers[0].Above = 1
-	if again, _ := cat.PriceFor("pluxy/codex", nil, "gpt-6-sol"); again.Tiers[0].Above != 272000 {
+	if again, _ := cat.PriceFor(openaiDecl, nil, "gpt-6-sol"); again.Tiers[0].Above != 272000 {
 		t.Fatalf("a caller changed the catalogue's tier: %+v", again.Tiers)
 	}
 }
@@ -405,16 +478,16 @@ func TestPriceForReadsContextTiersAndHandsOutACopy(t *testing.T) {
 func TestPriceForUsesTheVertexProviderForAVertexAccount(t *testing.T) {
 	t.Parallel()
 	cat := New(Options{})
-	if _, ok := cat.PriceFor("pluxy/gemini", nil, "gemini-3.1-pro-preview"); !ok {
+	if _, ok := cat.PriceFor(geminiDecl, nil, "gemini-3.1-pro-preview"); !ok {
 		t.Error("Gemini API price missing")
 	}
-	if p, ok := cat.PriceFor("pluxy/gemini", json.RawMessage(`{"vertex":{}}`), "gemini-3.1-pro-preview"); !ok || p.Input != 2 {
+	if p, ok := cat.PriceFor(geminiDecl, json.RawMessage(`{"vertex":{}}`), "gemini-3.1-pro-preview"); !ok || p.Input != 2 {
 		t.Errorf("Vertex price %+v, found %v", p, ok)
 	}
-	if _, ok := cat.PriceFor("pluxy/gemini", nil, "claude-haiku-5-5@default"); ok {
+	if _, ok := cat.PriceFor(geminiDecl, nil, "claude-haiku-5-5@default"); ok {
 		t.Error("a Gemini API account got a Vertex-only model's price")
 	}
-	if _, ok := cat.PriceFor("pluxy/gemini", json.RawMessage(`{"vertex":{}}`), "claude-haiku-5-5@default"); !ok {
+	if _, ok := cat.PriceFor(geminiDecl, json.RawMessage(`{"vertex":{}}`), "claude-haiku-5-5@default"); !ok {
 		t.Error("Vertex-only model has no price for a Vertex account")
 	}
 }
@@ -447,7 +520,7 @@ func TestRefreshReplacesPricesAndTheStateFileKeepsThem(t *testing.T) {
 	t.Cleanup(srv.Close)
 	statePath := filepath.Join(t.TempDir(), "catalogue.json")
 	cat := New(Options{StatePath: statePath, URL: srv.URL})
-	if before, _ := cat.PriceFor("pluxy/claude", nil, "claude-sonnet-5-5"); before.Input != 2 {
+	if before, _ := cat.PriceFor(anthropicDecl, nil, "claude-sonnet-5-5"); before.Input != 2 {
 		t.Fatalf("before the refresh: %+v", before)
 	}
 	if err := cat.Refresh(context.Background()); err != nil {
@@ -456,7 +529,7 @@ func TestRefreshReplacesPricesAndTheStateFileKeepsThem(t *testing.T) {
 
 	check := func(label string, c *Catalogue) {
 		t.Helper()
-		p, ok := c.PriceFor("pluxy/claude", nil, "claude-sonnet-5-5")
+		p, ok := c.PriceFor(anthropicDecl, nil, "claude-sonnet-5-5")
 		if !ok || p.Input != 7 || p.Output != 21 || p.CacheRead == nil || *p.CacheRead != 0.7 || p.CacheWrite != nil ||
 			p.Reasoning == nil || *p.Reasoning != 30 {
 			t.Fatalf("%s: price %+v, found %v", label, p, ok)
@@ -466,14 +539,14 @@ func TestRefreshReplacesPricesAndTheStateFileKeepsThem(t *testing.T) {
 			t.Fatalf("%s: tiers %+v, want the one valid context tier", label, p.Tiers)
 		}
 		for _, id := range []string{"claude-refresh-free", "claude-refresh-no-output", "claude-refresh-negative"} {
-			if p, ok := c.PriceFor("pluxy/claude", nil, id); ok {
+			if p, ok := c.PriceFor(anthropicDecl, nil, id); ok {
 				t.Errorf("%s: %s priced %+v", label, id, p)
 			}
 		}
-		if p, ok := c.PriceFor("pluxy/claude", nil, "claude-refresh-new"); !ok || p.Input != 0 || p.Output != 0 {
+		if p, ok := c.PriceFor(anthropicDecl, nil, "claude-refresh-new"); !ok || p.Input != 0 || p.Output != 0 {
 			t.Errorf("%s: a free model: price %+v, found %v", label, p, ok)
 		}
-		if p, ok := c.PriceFor("pluxy/claude", nil, "claude-haiku-4-5"); !ok || p.Input != 1 {
+		if p, ok := c.PriceFor(anthropicDecl, nil, "claude-haiku-4-5"); !ok || p.Input != 1 {
 			t.Errorf("%s: a model the refresh did not mention lost its embedded price: %+v, found %v", label, p, ok)
 		}
 	}

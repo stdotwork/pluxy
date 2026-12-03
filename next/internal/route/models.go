@@ -764,7 +764,7 @@ func (r *Router) ModelNames(ctx context.Context, extension string) []Name {
 			if base, ok := names[steps[t.step].Model]; ok && base.Upstream == t.model {
 				n = base
 			}
-			n.Public, n.NonCodex = name, other
+			n.Public, n.OtherExtension = name, other
 			out = append(out, n)
 		}
 	}

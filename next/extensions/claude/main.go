@@ -47,6 +47,7 @@ func main() {
 		Models:       listModels,
 		Check:        check,
 		Quota:        quota,
+		Catalogue:    &protocol.Catalogue{Providers: []string{"anthropic"}},
 		Endpoint:     endpoint,
 	})
 	if err != nil {

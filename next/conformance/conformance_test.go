@@ -56,6 +56,9 @@ func TestMain(m *testing.M) {
 	case "quota-reader-settings":
 		serveFakeQuotaReader(true)
 		return
+	case "login-file":
+		serveFakeLoginFile(os.Getenv("PLUXY_CONFORMANCE_LOGIN_FILE_FLAW"))
+		return
 	}
 	os.Exit(m.Run())
 }

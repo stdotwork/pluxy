@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -31,11 +32,9 @@ func clientHeaders(ctx context.Context) http.Header {
 	return c.headers
 }
 
-func Channel(id string) string {
-	if id == "pluxy/openai-compatible" {
-		return "openai"
-	}
-	return id[strings.LastIndexByte(id, '/')+1:]
+func (e *Extension) payloadChannel() string {
+	id := e.manifest.ID
+	return cmp.Or(e.info.PayloadChannel, id[strings.LastIndexByte(id, '/')+1:])
 }
 
 func FromProtocol(format string) string {
@@ -71,7 +70,7 @@ func (e *Extension) payload(ctx context.Context, req llm.Request, minor int) (*p
 	if s := req.Options.ThinkingSuffix; requested != "" && s != "" {
 		requested += "(" + s + ")"
 	}
-	in := payload.Input{Model: req.Model, RequestedModel: requested, Protocol: Channel(e.manifest.ID), Headers: client.headers}
+	in := payload.Input{Model: req.Model, RequestedModel: requested, Protocol: e.payloadChannel(), Headers: client.headers}
 	if req.Native != nil {
 		in.FromProtocol = FromProtocol(req.Native.Format)
 	}
