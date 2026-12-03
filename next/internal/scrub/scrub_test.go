@@ -293,6 +293,11 @@ func TestTextOnSecretNamesEndingInCodeAndOnPlainPhrases(t *testing.T) {
 		{"the access token http://user:Sup3rSecret@example.com/v1 is closed", "the access token http://[redacted]@example.com/v1 is closed"},
 		{"api_key=http://user:Sup3rSecret@example.com/v1 failed", "api_key=http://[redacted]@example.com/v1 failed"},
 		{"bad %73%6B-pr,%6F%6A-Ab3dEf6hIj9k", "bad [redacted]"},
+		{"invalid session token [redacted]… (truncated)", "invalid session token [redacted]… (truncated)"},
+		{"api_key=[redacted]… (truncated)", "api_key=[redacted]… (truncated)"},
+		{"password: [redacted]…", "password: [redacted]…"},
+		{"password: [redacted]… (truncated)", "password: [redacted]… (truncated)"},
+		{"password: [redacted]Ab3Cd5Ef7Gh9 more", "password: [redacted]"},
 		{`bad sk-p"%72oj-Ab3dEf6hIj9k`, "bad [redacted]"},
 	} {
 		got := Text(c.in)

@@ -96,7 +96,7 @@ func once(s string) string {
 	s = queryValue.ReplaceAllStringFunc(s, queryParam)
 	s = cookieLine.ReplaceAllString(s, "${1}"+Redacted)
 	s = authLine.ReplaceAllStringFunc(s, authValue)
-	s = passLine.ReplaceAllString(s, "${1}"+Redacted)
+	s = passLine.ReplaceAllStringFunc(s, passValue)
 	s = labelled.ReplaceAllStringFunc(s, labelledValue)
 	s = scheme.ReplaceAllStringFunc(s, schemeValue)
 	s = tokenShape.ReplaceAllString(s, Redacted)
@@ -262,13 +262,23 @@ func labelledValue(m string) string {
 		return head + Redacted + quote
 	}
 	value, tail := trimTail(value)
-	if value == "" || marker(value) || rewritten(value) {
+	if value == "" || marker(value) || rewritten(value) || strings.HasPrefix(value, Redacted) && !looksSecret(value) {
 		return m
 	}
 	if !always(name) && !looksSecret(value) && !(op == "=" && provided == "" && len(value) >= 8) {
 		return m
 	}
 	return head + quote + Redacted + tail + quote
+}
+
+func passValue(m string) string {
+	sub := passLine.FindStringSubmatch(m)
+	if rest, ok := strings.CutPrefix(sub[2], Redacted); ok {
+		if word, _, _ := strings.Cut(rest, " "); !looksSecret(word) {
+			return m
+		}
+	}
+	return sub[1] + Redacted
 }
 
 func authValue(m string) string {
@@ -337,6 +347,9 @@ func looksSecret(v string) bool {
 	}
 	if v == "" || marker(v) {
 		return false
+	}
+	if rest, ok := strings.CutPrefix(v, Redacted); ok {
+		return looksSecret(rest)
 	}
 	if strings.Count(v, "*") >= 2 && len(v) >= 4 {
 		return true
