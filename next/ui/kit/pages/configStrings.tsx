@@ -21,6 +21,7 @@ export const configText = strings("config", {
   proxyNeedsLogin:
     "The saved password belongs to the old address. Type the new address with its user name and password, such as socks5://user:pass@host:1080. For a proxy with no password, empty the field and save first.",
   noAnswerRow: "pluxy did not answer, so this may or may not be saved. Press Enter to send it again.",
+  noAnswerList: "pluxy did not answer, so this may or may not be saved. Press Save to send it again.",
   fixFileFirst: "Fix the settings file first.",
   loadingSettings: "Loading settings…",
   settingsFailed: "Could not read pluxy's settings",

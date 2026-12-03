@@ -62,7 +62,7 @@ const settled = (page: Page) => expect(page.locator(".order")).not.toHaveAttribu
 async function open(page: Page) {
   await openPanel(page, core);
   await signIn(page, core);
-  await goTo(page, "Order & fallback");
+  await goTo(page, "Order & fallbacks");
   await expect(page.getByRole("region", { name: "Alpha", exact: true })).toBeVisible();
   await settled(page);
 }

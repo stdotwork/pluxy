@@ -147,9 +147,7 @@ describe("Settings", () => {
   });
 
   test("each section hosts its own page, and multi-view sections name their views", () => {
-    const hosts = Object.fromEntries(
-      panel.sections.map((s) => [s.id, s.views.map((v) => `${v.page.id}${v.focus ? `:${v.focus}` : ""}`)]),
-    );
+    const hosts = Object.fromEntries(panel.sections.map((s) => [s.id, s.views.map((v) => v.page.id)]));
     expect(hosts).toEqual({
       general: ["settings"],
       themes: ["themes"],

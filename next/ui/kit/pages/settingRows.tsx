@@ -336,7 +336,7 @@ export function ListRow(props: RowProps) {
     });
   };
   return (
-    <Row {...props} saving={s.saving} saved={s.saved} error={lost ? t("noAnswerRow") : s.error}>
+    <Row {...props} saving={s.saving} saved={s.saved} error={lost ? t("noAnswerList") : s.error}>
       <div class="config-list">
         <textarea
           aria-label={f.name}

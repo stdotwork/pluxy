@@ -152,7 +152,7 @@ test("privacy mode masks identities, survives a reload, reaches extension pages 
   await expect(detail).toContainText(`ask ${EMAIL_MASKED} about ${AMP_MASKED}`);
   await expectMasked(page);
 
-  await goTo(page, "Order & fallback");
+  await goTo(page, "Order & fallbacks");
   const twinDown = page.getByRole("button", { name: `Move ${TWIN_MASKED} down a group`, exact: true });
   await expect(twinDown).toHaveCount(2);
   await twinDown.nth(1).focus();

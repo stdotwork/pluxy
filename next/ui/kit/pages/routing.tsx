@@ -21,8 +21,8 @@ import { Fallbacks } from "./routingFallbacks";
 import { AccountOrder } from "./routingOrder";
 
 const t = strings("routing", {
-  title: "Order & fallback",
-  tab: "Order & fallback",
+  title: "Order & fallbacks",
+  tab: "Order & fallbacks",
   tip: "Which account goes first, and what to try when none can answer",
   updated: "Updated {when}",
   loading: "Loading the order…",

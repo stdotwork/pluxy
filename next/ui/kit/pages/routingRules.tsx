@@ -16,7 +16,6 @@ import {
   strategies,
   switchOn,
   switchValue,
-  ttlOffWhy,
   withPackageStrategies,
 } from "./routing.rules";
 
@@ -159,9 +158,6 @@ export function FieldRule(props: RuleProps) {
       commit();
     }
   };
-  const off =
-    def.key === "routing.session-affinity-ttl" &&
-    settingAt(props.settings, "routing.session-affinity") !== true;
   return (
     <div class="routing-rule-item" data-kind={def.kind}>
       <SettingRow
@@ -170,7 +166,6 @@ export function FieldRule(props: RuleProps) {
         configKey={props.format && def.file[props.format]}
         saving={s.saving}
         error={s.error}
-        disabled={off ? ttlOffWhy() : undefined}
       >
         <span class="routing-control-wrap">
           {def.kind === "number" ? (
