@@ -15,7 +15,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-func buildBody(req llm.Request) (map[string]json.RawMessage, *llm.Translation, placeholders, error) {
+func buildBody(req llm.Request, meta modelMeta) (map[string]json.RawMessage, *llm.Translation, placeholders, error) {
 	tr := &llm.Translation{To: llm.FormatGeminiGenerate}
 	var body []byte
 	var losses []llm.Loss
@@ -56,6 +56,10 @@ func buildBody(req llm.Request) (map[string]json.RawMessage, *llm.Translation, p
 			changed = true
 			losses = append(losses, llm.Loss{Kind: llm.LossApproximated, Path: "max_output_tokens", Detail: "Cloud Code's Gemini models write up to their own limit"})
 		}
+		if claude && capOutput(gen, meta.MaxOutputTokens) {
+			changed = true
+			losses = append(losses, llm.Loss{Kind: llm.LossApproximated, Path: "max_output_tokens", Detail: fmt.Sprintf("capped at the model's limit of %d tokens", meta.MaxOutputTokens)})
+		}
 		if changed {
 			inner["generationConfig"], _ = json.Marshal(gen)
 		}
@@ -87,6 +91,21 @@ func buildBody(req llm.Request) (map[string]json.RawMessage, *llm.Translation, p
 			Message: "Antigravity cannot carry parts of this request: " + strings.Join(paths, ", ")}
 	}
 	return inner, tr, added, nil
+}
+
+func capOutput(gen map[string]json.RawMessage, limit int) bool {
+	var asked int
+	if limit <= 0 || json.Unmarshal(gen["maxOutputTokens"], &asked) != nil || asked <= limit {
+		return false
+	}
+	gen["maxOutputTokens"], _ = json.Marshal(limit)
+	tc, ok := object(gen["thinkingConfig"])
+	var budget int
+	if ok && json.Unmarshal(tc["thinkingBudget"], &budget) == nil && budget >= limit {
+		tc["thinkingBudget"], _ = json.Marshal(limit - 1)
+		gen["thinkingConfig"], _ = json.Marshal(tc)
+	}
+	return true
 }
 
 func envelope(inner map[string]json.RawMessage, model, project string) ([]byte, error) {

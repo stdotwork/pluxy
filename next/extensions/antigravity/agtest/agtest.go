@@ -40,6 +40,7 @@ type Server struct {
 	ProfileStatus int
 	Answer        func(w http.ResponseWriter, r *http.Request) bool
 	Models        map[string]map[string]any
+	ModelsReply   string
 	TotalTokens   int64
 
 	mu       sync.Mutex
@@ -235,6 +236,11 @@ func (s *Server) cloudCode(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"name": "operations/onboard", "done": true,
 			"response": map[string]any{"cloudaicompanionProject": map[string]string{"id": Project}}})
 	case "/v1internal:fetchAvailableModels":
+		if s.ModelsReply != "" {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, s.ModelsReply)
+			return
+		}
 		models := s.Models
 		if models == nil {
 			models = map[string]map[string]any{"gemini-3.8-flash-high": {}, "claude-sonnet-5-5-high": {}}
@@ -297,3 +303,39 @@ func JSONText(w http.ResponseWriter, text string) {
 	w.Header().Set("Content-Type", "application/json")
 	fmt.Fprintf(w, `{"response":{"candidates":[{"content":{"role":"model","parts":[{"text":%s}]},"finishReason":"STOP","index":0}],"usageMetadata":%s,"modelVersion":"agtest","responseId":"agtest"},"traceId":"agtest-trace"}`, t, Usage)
 }
+
+// RecordedModels is a fetchAvailableModels reply in the shape Cloud Code gave Antigravity 2.34
+// clients in October and November 2026, as published captures show it: model keys that may carry
+// "models/", per-model limits and thinking budgets, and the role lists beside models.
+const RecordedModels = `{
+ "models": {
+  "gemini-3.8-flash-high": {"displayName": "Gemini 3.8 Flash (High)", "model": "MODEL_PLACEHOLDER_M318", "apiProvider": "API_PROVIDER_GOOGLE_GEMINI", "modelProvider": "MODEL_PROVIDER_GOOGLE",
+   "maxTokens": 1048576, "maxOutputTokens": 65536, "supportsThinking": true, "thinkingBudget": -1, "minThinkingBudget": 32, "thinkingLevel": 3, "supportsImages": true, "supportsVideo": true, "recommended": true,
+   "quotaInfo": {"remainingFraction": 0.82, "resetTime": "2026-12-03T15:00:00Z"}},
+  "gemini-3.8-flash-low": {"displayName": "Gemini 3.8 Flash (Low)", "model": "MODEL_PLACEHOLDER_M316", "apiProvider": "API_PROVIDER_GOOGLE_GEMINI",
+   "maxTokens": 1048576, "maxOutputTokens": 65536, "supportsThinking": true, "thinkingBudget": 1000, "minThinkingBudget": 32, "thinkingLevel": 1, "supportsImages": true, "supportsVideo": true},
+  "models/gemini-4-argon-high": {"displayName": "Gemini 4 Argon (High)", "model": "MODEL_PLACEHOLDER_M418", "apiProvider": "API_PROVIDER_GOOGLE_GEMINI",
+   "maxTokens": 1048576, "maxOutputTokens": 65536, "supportsThinking": true, "thinkingBudget": -1, "thinkingLevel": 3, "supportsImages": true, "supportsVideo": true, "tagTitle": "New"},
+  "claude-opus-5-5-high": {"displayName": "Claude Opus 5.5 (High)", "model": "MODEL_PLACEHOLDER_M501", "apiProvider": "API_PROVIDER_ANTHROPIC_VERTEX", "modelProvider": "MODEL_PROVIDER_ANTHROPIC",
+   "vertexModelId": "claude-opus-5-5@default", "maxTokens": 1000000, "maxOutputTokens": 128000, "supportsThinking": true, "supportsAdaptiveThinking": true, "thinkingLevel": 3, "supportsImages": true},
+  "claude-opus-4-6-thinking": {"displayName": "Claude Opus 4.6 (Thinking)", "model": "MODEL_PLACEHOLDER_M26", "apiProvider": "API_PROVIDER_ANTHROPIC_VERTEX",
+   "maxTokens": 200000, "maxOutputTokens": 64000, "supportsThinking": true, "supportsImages": true,
+   "quotaInfo": {"remainingFraction": 0.9999013, "resetTime": "2026-12-04T11:19:05.594771Z"}},
+  "gpt-oss-120b-medium": {"displayName": "GPT-OSS 120B (Medium)", "model": "MODEL_PLACEHOLDER_M201", "apiProvider": "API_PROVIDER_OPENAI_VERTEX",
+   "vertexModelId": "openai/gpt-oss-120b-maas", "maxTokens": 131072, "maxOutputTokens": 32768, "supportsThinking": true},
+  "gemini-3.1-flash-image": {"displayName": "Gemini 3.1 Flash Image", "model": "MODEL_PLACEHOLDER_M330", "apiProvider": "API_PROVIDER_GOOGLE_GEMINI", "tokenizerType": "LLAMA_WITH_SPECIAL"},
+  "gemini-3.1-flash-lite": {"displayName": "Gemini 3.1 Flash Lite", "model": "MODEL_PLACEHOLDER_M331", "apiProvider": "API_PROVIDER_GOOGLE_GEMINI", "maxTokens": 1048576, "maxOutputTokens": 65536},
+  "gemini-3.5-flash": {"displayName": "Gemini 3.5 Flash", "model": "MODEL_PLACEHOLDER_M350", "apiProvider": "API_PROVIDER_GOOGLE_GEMINI", "maxTokens": 1048576, "maxOutputTokens": 65536},
+  "chat_20706": {"maxTokens": 16384, "tokenizerType": "LLAMA_WITH_SPECIAL", "quotaInfo": {"remainingFraction": 1}, "model": "MODEL_CHAT_20706", "apiProvider": "API_PROVIDER_INTERNAL", "isInternal": true}
+ },
+ "defaultAgentModelId": "gemini-4-argon-high",
+ "agentModelSorts": [{"displayName": "Recommended", "groups": [{"modelIds": ["gemini-4-argon-high", "gemini-3.8-flash-high", "gemini-3.8-flash-low", "claude-opus-5-5-high", "gpt-oss-120b-medium"]}]}],
+ "commandModelIds": ["gemini-3-flash"],
+ "tabModelIds": ["chat_20706"],
+ "imageGenerationModelIds": ["gemini-3.1-flash-image"],
+ "mqueryModelIds": ["gemini-3.1-flash-lite"],
+ "webSearchModelIds": ["gemini-3.1-flash-lite"],
+ "commitMessageModelIds": ["gemini-3.1-flash-lite"],
+ "tieredModelIds": {"flashLite": ["gemini-3.1-flash-lite"], "flash": ["gemini-3.8-flash-high"], "pro": ["gemini-4-argon-high"]},
+ "deprecatedModelIds": {"gemini-3.5-flash": {"newModelId": "gemini-3.8-flash-high", "oldModelEnum": "MODEL_PLACEHOLDER_M350", "newModelEnum": "MODEL_PLACEHOLDER_M318"}}
+}`
