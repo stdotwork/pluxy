@@ -192,15 +192,21 @@ func TestGeminiImageToAllFormats(t *testing.T) {
 				}
 			}
 
-			rBody, _, rAL, rSL, _ := renderResponses(t, evs)
-			if !hasLoss(rAL, "media.image") || !hasLoss(rSL, "media.image") {
-				t.Errorf("gemini->responses missing media.image loss: %+v / %+v", rAL, rSL)
+			rBody, rSSE, rAL, rSL, rSize := renderResponses(t, evs)
+			if len(rAL) != 0 || len(rSL) != 0 {
+				t.Errorf("gemini->responses unexpected losses: %+v / %+v", rAL, rSL)
 			}
-			if strings.Contains(string(rBody), "image_generation_call") {
-				t.Errorf("gemini->responses invented an image item: %s", rBody)
+			if rSize < len(samplePNG) {
+				t.Errorf("gemini->responses aggregator size %d < media bytes %d", rSize, len(samplePNG))
 			}
-			if b, a := strings.Index(string(rBody), "Before."), strings.Index(string(rBody), "After."); b < 0 || a < b {
-				t.Errorf("gemini->responses text out of order: %s", rBody)
+			if !strings.Contains(string(rBody), `"image_generation_call"`) || !strings.Contains(string(rBody), samplePNG) {
+				t.Errorf("gemini->responses missing image_generation_call: %s", rBody)
+			}
+			if !strings.Contains(rSSE, "event: response.image_generation_call.completed") || !strings.Contains(rSSE, samplePNG) {
+				t.Errorf("gemini->responses SSE missing image_generation_call: %s", rSSE)
+			}
+			if b, m, a := strings.Index(string(rBody), "Before."), strings.Index(string(rBody), `"image_generation_call"`), strings.Index(string(rBody), "After."); !(b >= 0 && m > b && a > m) {
+				t.Errorf("gemini->responses items out of order: %s", rBody)
 			}
 
 			cBody, cSSE, cAL, cSL, _ := renderChat(t, evs)
@@ -448,11 +454,12 @@ func TestMediaOnlyReply(t *testing.T) {
 	evs = roundTripMediaEvents(t, evs)
 
 	rBody, rSSE, rAL, rSL, _ := renderResponses(t, evs)
-	if strings.Contains(string(rBody), "image_generation_call") || strings.Contains(rSSE, "image_generation_call") {
-		t.Errorf("media-only reply invented an image item: body=%s", rBody)
+	if !strings.Contains(string(rBody), `"image_generation_call"`) || !strings.Contains(string(rBody), samplePNG) ||
+		!strings.Contains(rSSE, "event: response.image_generation_call.completed") || !strings.Contains(rSSE, samplePNG) {
+		t.Errorf("media-only reply lost its image for a Responses client: body=%s sse=%s", rBody, rSSE)
 	}
-	if !hasLoss(rAL, "media.image") || !hasLoss(rSL, "media.image") {
-		t.Errorf("media-only reply missing media.image loss: %+v / %+v", rAL, rSL)
+	if len(rAL) != 0 || len(rSL) != 0 {
+		t.Errorf("media-only reply unexpected losses: %+v / %+v", rAL, rSL)
 	}
 	gBody, _, _, _, _ := renderGemini(t, evs)
 	if !strings.Contains(string(gBody), samplePNG) {

@@ -238,9 +238,15 @@ func TestGeminiToAllFormatsNonASCII(t *testing.T) {
 		{"stream", streamEvs},
 	} {
 		t.Run(mode.name, func(t *testing.T) {
-			respAgg, _ := renderResponsesAgg(t, mode.evs)
+			respAgg, respAggLosses := renderResponsesAgg(t, mode.evs)
+			if len(respAggLosses) != 0 {
+				t.Errorf("responses agg losses = %+v, want none", respAggLosses)
+			}
 			out := respAgg["output"].([]any)
-			msg := out[0].(map[string]any)
+			if len(out) != 2 || out[0].(map[string]any)["type"] != "web_search_call" || out[1].(map[string]any)["type"] != "message" {
+				t.Fatalf("responses agg output = %+v, want [web_search_call, message]", out)
+			}
+			msg := out[1].(map[string]any)
 			content := msg["content"].([]any)[0].(map[string]any)
 			anns := content["annotations"].([]any)
 			if len(anns) != 1 {
@@ -254,9 +260,15 @@ func TestGeminiToAllFormatsNonASCII(t *testing.T) {
 				t.Errorf("responses agg annotation = %+v, want start=5 end=9", ann)
 			}
 
-			respSSE, _ := renderResponsesStream(t, mode.evs)
+			respSSE, respStreamLosses := renderResponsesStream(t, mode.evs)
+			if len(respStreamLosses) != 0 {
+				t.Errorf("responses stream losses = %+v, want none", respStreamLosses)
+			}
 			if !strings.Contains(respSSE, "event: response.output_text.annotation.added") {
 				t.Errorf("responses stream missing annotation.added:\n%s", respSSE)
+			}
+			if !strings.Contains(respSSE, "event: response.web_search_call.completed") {
+				t.Errorf("responses stream missing web_search_call.completed:\n%s", respSSE)
 			}
 			if !strings.Contains(respSSE, `"start_index":5`) || !strings.Contains(respSSE, `"end_index":9`) {
 				t.Errorf("responses stream wrong rune offsets:\n%s", respSSE)

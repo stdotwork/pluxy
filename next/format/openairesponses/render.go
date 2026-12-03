@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -56,46 +57,56 @@ func upstreamEvent(raw json.RawMessage) string {
 }
 
 type item struct {
-	kind       string
-	id         string
-	callID     string
-	name       string
-	text       strings.Builder
-	done       bool
-	opaque     string
-	citations  []llm.Citation
-	out        int
-	query      string
-	input      strings.Builder
-	streamed   bool
-	status     string
-	results    json.RawMessage
-	hasResults bool
-	ref        *clienttools.Ref
-	decoder    clienttools.InputDecoder
-	finalInput string
-	inputWhole bool
-	inputRead  bool
+	kind         string
+	id           string
+	callID       string
+	name         string
+	text         strings.Builder
+	done         bool
+	opaque       string
+	citations    []llm.Citation
+	out          int
+	query        string
+	input        strings.Builder
+	streamed     bool
+	status       string
+	results      json.RawMessage
+	hasResults   bool
+	ref          *clienttools.Ref
+	decoder      clienttools.InputDecoder
+	finalInput   string
+	inputWhole   bool
+	inputRead    bool
+	media        *llm.OutputMedia
+	outputFormat string
+	sources      []string
 }
 
 type builder struct {
-	req      llm.Request
-	id       string
-	created  int64
-	items    map[int]*item
-	order    []*item
-	nextOut  int
-	search   searches
-	messages int
-	reasons  int
-	finish   *llm.Finish
-	usage    *llm.Usage
-	losses   []llm.Loss
-	lost     map[string]bool
-	lossSize int
-	upFormat string
-	refs     map[string]clienttools.Ref
-	refsRead bool
+	req        llm.Request
+	id         string
+	created    int64
+	items      map[int]*item
+	order      []*item
+	nextOut    int
+	search     searches
+	messages   int
+	reasons    int
+	finish     *llm.Finish
+	usage      *llm.Usage
+	losses     []llm.Loss
+	lost       map[string]bool
+	lossSize   int
+	mediaBytes int
+	upFormat   string
+	refs       map[string]clienttools.Ref
+	refsRead   bool
+}
+
+func randID(prefix string) string {
+	var x [12]byte
+	_, _ = rand.Read(x[:])
+	return prefix + hex.EncodeToString(x[:])
 }
 
 func newBuilder(req llm.Request) *builder {
@@ -105,9 +116,7 @@ func newBuilder(req llm.Request) *builder {
 func (b *builder) start(r *llm.ResponseInfo) {
 	b.id = r.ID
 	if b.id == "" {
-		var x [12]byte
-		_, _ = rand.Read(x[:])
-		b.id = "resp_" + hex.EncodeToString(x[:])
+		b.id = randID("resp_")
 	}
 	b.created = r.Created
 	if b.created == 0 {
@@ -170,6 +179,73 @@ func (b *builder) open(idx int, s *llm.ItemStart) *item {
 	return it
 }
 
+const (
+	itemImageGeneration = "image_generation_call"
+	imageItemOverhead   = len(`{"id":"","type":"image_generation_call","status":"completed","output_format":"","result":""},`)
+)
+
+func imageOutputFormat(mediaType string) string {
+	base, ok := llm.MediaBaseType(mediaType)
+	if !ok {
+		return ""
+	}
+	sub, _ := strings.CutPrefix(base, "image/")
+	if sub == "jpg" {
+		return "jpeg"
+	}
+	return sub
+}
+
+func imageItem(it *item, added bool) obj {
+	o := obj{
+		"id":            it.id,
+		"type":          itemImageGeneration,
+		"status":        "completed",
+		"output_format": it.outputFormat,
+	}
+	if added {
+		o["status"] = "in_progress"
+		return o
+	}
+	o["result"] = it.media.Data
+	return o
+}
+
+func imageItemSize(it *item) int {
+	return replysize.Text(it.id) + replysize.Text(it.outputFormat) + replysize.Text(it.media.Data) + imageItemOverhead
+}
+
+func (b *builder) addImage(m *llm.OutputMedia) *item {
+	if m == nil {
+		return nil
+	}
+	if m.Kind != llm.MediaImage {
+		b.loseMedia(m)
+		return nil
+	}
+	if err := llm.ValidOutputMedia(m); err != nil {
+		b.lose("media.image", "invalid or unsafe output media")
+		return nil
+	}
+	if b.mediaBytes+len(m.Data) > llm.MaxOutputMediaReplyBytes {
+		b.lose("media.image", fmt.Sprintf("left out: output media passed %d MiB, the per-reply limit", llm.MaxOutputMediaReplyBytes>>20))
+		return nil
+	}
+	mc := *m
+	b.mediaBytes += len(mc.Data)
+	it := &item{
+		kind:         itemImageGeneration,
+		id:           randID("ig_"),
+		out:          b.nextOut,
+		done:         true,
+		media:        &mc,
+		outputFormat: imageOutputFormat(mc.MediaType),
+	}
+	b.nextOut++
+	b.order = append(b.order, it)
+	return it
+}
+
 func (b *builder) loseMedia(m *llm.OutputMedia) {
 	if m != nil {
 		b.lose("media."+m.Kind, "a Response has no safe place for this generated media")
@@ -216,28 +292,12 @@ func urlAnnotations(citations []llm.Citation, text string) []any {
 	return out
 }
 
-func (b *builder) reportUncitedSources(sources []llm.Source) {
-	if len(sources) == 0 || b.upFormat == format || b.upFormat == llm.FormatAnthropicMessages {
-		return
-	}
-	cited := map[string]bool{}
-	for _, it := range b.order {
-		for _, c := range it.citations {
-			cited[c.URL] = true
-		}
-	}
-	for _, s := range sources {
-		if llm.ValidCitationURL(s.URL) && !cited[s.URL] {
-			b.lose("sources", "uncited web search sources have no place in a Response")
-			return
-		}
-	}
-}
-
 func (b *builder) doneItem(it *item, final bool) obj {
 	switch it.kind {
 	case itemWebSearch:
 		return searchItem(it, false)
+	case itemImageGeneration:
+		return imageItem(it, false)
 	case llm.ItemMessage:
 		text := it.text.String()
 		return obj{"id": it.id, "type": "message", "status": b.itemStatus(), "role": "assistant", "content": []any{textPart(text, urlAnnotations(it.citations, text))}}
@@ -636,8 +696,20 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		s.pending = append(s.pending, ev.Index)
 		return nil
 	case llm.EventMedia:
-		b.loseMedia(ev.Media)
-		return nil
+		if err := s.searchesDone(b.readySearches()); err != nil {
+			return err
+		}
+		it := b.addImage(ev.Media)
+		if it == nil {
+			return nil
+		}
+		if err := s.emit("response.output_item.added", obj{"output_index": it.out, "item": imageItem(it, true)}); err != nil {
+			return err
+		}
+		if err := s.emit("response.image_generation_call.completed", obj{"output_index": it.out, "item_id": it.id}); err != nil {
+			return err
+		}
+		return s.emit("response.output_item.done", obj{"output_index": it.out, "item": imageItem(it, false)})
 	case llm.EventCandidate:
 		b.lose("candidates", "Responses has no place for candidates after the first")
 		return nil
@@ -657,7 +729,6 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		return nil
 	case llm.EventFinish:
 		b.finish, b.usage = ev.Finish, ev.Usage
-		b.reportUncitedSources(ev.Sources)
 		if b.upFormat != format && len(ev.CodeExecutions) > 0 {
 			b.lose("code_execution", "code execution results have no safe representation in a Response without an OpenAI container_id")
 			for _, ce := range ev.CodeExecutions {
@@ -672,6 +743,17 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		}
 		if e := b.undelivered(); e != nil {
 			return s.emit("error", errorFields(e))
+		}
+		if it := b.addSourceSearch(ev.Sources, false); it != nil {
+			if err := s.emit("response.output_item.added", obj{"output_index": it.out, "item": searchItem(it, true)}); err != nil {
+				return err
+			}
+			if err := s.emit("response.web_search_call.completed", obj{"output_index": it.out, "item_id": it.id}); err != nil {
+				return err
+			}
+			if err := s.emit("response.output_item.done", obj{"output_index": it.out, "item": searchItem(it, false)}); err != nil {
+				return err
+			}
 		}
 		typ := "response.completed"
 		if b.incomplete() {
@@ -825,9 +907,12 @@ func (c *CustomCallCheck) Check(ev llm.Event) error {
 }
 
 type Aggregator struct {
-	b     *builder
-	final json.RawMessage
-	meter replysize.Meter
+	b          *builder
+	final      json.RawMessage
+	meter      replysize.Meter
+	media      []*item
+	slack      int
+	slackReady bool
 }
 
 func NewAggregator(req llm.Request) *Aggregator {
@@ -837,6 +922,37 @@ func NewAggregator(req llm.Request) *Aggregator {
 func (a *Aggregator) Losses() []llm.Loss { return a.b.losses }
 
 func (a *Aggregator) Add(ev llm.Event) {
+	a.add(ev)
+	a.trimMedia()
+}
+
+func (a *Aggregator) envelopeSlack() int {
+	if !a.slackReady {
+		n := 1 << 10
+		for k, v := range echo(a.b.req) {
+			n += len(k) + len(v) + 4
+		}
+		a.slack, a.slackReady = n, true
+	}
+	return a.slack
+}
+
+func (a *Aggregator) trimMedia() {
+	if len(a.final) > 0 || len(a.media) == 0 {
+		return
+	}
+	slack := a.envelopeSlack()
+	for a.Size()+slack > llm.MaxNonStreamedReplyBytes && len(a.media) > 0 {
+		it := a.media[len(a.media)-1]
+		a.media = a.media[:len(a.media)-1]
+		a.meter.Built(-imageItemSize(it))
+		a.b.mediaBytes -= len(it.media.Data)
+		it.done, it.media = false, nil
+		a.b.lose("media.image", fmt.Sprintf("left out: the reply would pass %d MiB, the limit for a non-streamed reply", llm.MaxNonStreamedReplyBytes>>20))
+	}
+}
+
+func (a *Aggregator) add(ev llm.Event) {
 	b := a.b
 	a.meter.Built(replysize.Text(ev.Delta))
 	switch ev.Type {
@@ -873,8 +989,12 @@ func (a *Aggregator) Add(ev llm.Event) {
 			}
 		}
 	case llm.EventMedia:
-		if b.upFormat != format {
-			b.loseMedia(ev.Media)
+		if len(a.final) > 0 {
+			return
+		}
+		if it := b.addImage(ev.Media); it != nil {
+			a.meter.Built(imageItemSize(it))
+			a.media = append(a.media, it)
 		}
 	case llm.EventCandidate:
 		if b.upFormat != format {
@@ -891,7 +1011,6 @@ func (a *Aggregator) Add(ev llm.Event) {
 		}
 	case llm.EventFinish:
 		b.finish, b.usage = ev.Finish, ev.Usage
-		b.reportUncitedSources(ev.Sources)
 		if b.upFormat != format && len(ev.CodeExecutions) > 0 {
 			b.lose("code_execution", "code execution results have no safe representation in a Response without an OpenAI container_id")
 			for _, ce := range ev.CodeExecutions {
@@ -902,6 +1021,9 @@ func (a *Aggregator) Add(ev llm.Event) {
 			}
 		}
 		b.endSearches()
+		if it := b.addSourceSearch(ev.Sources, true); it != nil {
+			a.meter.Built(sourceSearchSize(it))
+		}
 		if b.upFormat == format {
 			a.setFinal(finalResponse(ev.Raw))
 		}

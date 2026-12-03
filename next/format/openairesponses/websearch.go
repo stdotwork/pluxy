@@ -2,9 +2,11 @@ package openairesponses
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
+	"github.com/stdotwork/pluxy/next/format/internal/replysize"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -129,8 +131,76 @@ func (b *builder) endSearches() []*item {
 	return ended
 }
 
+const (
+	sourceSearchOverhead = len(`{"id":"","type":"web_search_call","status":"completed","action":{"type":"search","sources":[]}},`)
+	sourceEntryOverhead  = len(`{"type":"url","url":""},`)
+)
+
+func uniqueSourceURLs(sources []llm.Source) []string {
+	if len(sources) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(sources))
+	var urls []string
+	for _, s := range sources {
+		if !llm.ValidCitationURL(s.URL) || seen[s.URL] {
+			continue
+		}
+		seen[s.URL] = true
+		urls = append(urls, s.URL)
+	}
+	return urls
+}
+
+func (b *builder) addSourceSearch(sources []llm.Source, beforeMessage bool) *item {
+	if b.upFormat == format || b.upFormat == llm.FormatAnthropicMessages {
+		return nil
+	}
+	urls := uniqueSourceURLs(sources)
+	if len(urls) == 0 {
+		return nil
+	}
+	it := &item{
+		kind:    itemWebSearch,
+		id:      randID("ws_"),
+		out:     b.nextOut,
+		status:  "completed",
+		done:    true,
+		sources: urls,
+	}
+	b.nextOut++
+	if beforeMessage {
+		if idx := slices.IndexFunc(b.order, func(x *item) bool { return x.kind == llm.ItemMessage }); idx >= 0 {
+			b.order = slices.Insert(b.order, idx, it)
+			return it
+		}
+	}
+	b.order = append(b.order, it)
+	return it
+}
+
+func sourceSearchSize(it *item) int {
+	n := replysize.Text(it.id) + sourceSearchOverhead
+	for _, u := range it.sources {
+		n += replysize.Text(u) + sourceEntryOverhead
+	}
+	return n
+}
+
 func searchItem(it *item, added bool) obj {
-	o := obj{"id": it.id, "type": "web_search_call", "status": it.status, "action": obj{"type": "search", "query": it.query}}
+	action := obj{"type": "search"}
+	if len(it.sources) > 0 {
+		if !added {
+			srcs := make([]any, len(it.sources))
+			for i, u := range it.sources {
+				srcs[i] = obj{"type": "url", "url": u}
+			}
+			action["sources"] = srcs
+		}
+	} else {
+		action["query"] = it.query
+	}
+	o := obj{"id": it.id, "type": itemWebSearch, "status": it.status, "action": action}
 	if added {
 		o["status"] = "in_progress"
 		return o
