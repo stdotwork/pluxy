@@ -2358,7 +2358,7 @@ A virtual model's call has `"kind": "model"` and a `model` object:
 | `model.prompt` | Only for a model that declares `needs: ["prompt"]`: the text of the request's last user message, at most 16 KiB. |
 
 A session is the client key, the model name and the session key core uses for [session
-affinity](config.md) (a session header or the body's `prompt_cache_key`). Core keeps a session's
+affinity](config.md) (the session ID the client sends, or the one core derives from the conversation). Core keeps a session's
 `state`, `previous` and `failed` for an hour after its last request, and at most 10 000 sessions.
 A token count (`count_tokens`) is routed too, but does not change what core keeps.
 
