@@ -291,11 +291,11 @@ pub struct Prepared {
     opens: Option<(OpenTarget, OpenTarget)>,
     windowless: bool,
     confirm: &'static str,
-    headline: Option<String>,
+    words: Option<Words>,
 }
 impl Prepared {
-    pub(crate) fn set_headline(&mut self, text: String) {
-        self.headline = Some(text);
+    pub(crate) fn set_words(&mut self, words: Words) {
+        self.words = Some(words);
     }
     fn check(&self) -> Result<(), String> {
         for f in &self.files {
@@ -353,10 +353,10 @@ impl Prepared {
             .map(|l| l.environment_revision.as_str())
     }
     pub(crate) fn notice(&self) -> String {
-        let what = match &self.headline {
-            Some(h) => format!(
+        let what = match &self.words {
+            Some(w) => format!(
                 "{}\n{}: {}",
-                escape_lines(h),
+                escape_lines(&w.text()),
                 text::DETAILS,
                 escape_format_characters(&self.exact.what)
             ),
@@ -372,51 +372,14 @@ impl Prepared {
     }
     #[cfg(test)]
     pub(crate) fn shown_text(&self) -> String {
-        match self.review().unwrap() {
-            (words, Some(details)) => format!("{words}\n\n{}\n{details}", text::DETAILS),
-            (words, None) => words,
+        let view = self.view();
+        match view.details_text() {
+            Some(details) => format!("{}\n\n{}\n{details}", view.words(), text::DETAILS),
+            None => view.words(),
         }
     }
-    pub fn review(&self) -> Result<(String, Option<String>), String> {
-        if self.own || self.plain {
-            return Ok((escape_lines(&self.exact.what), None));
-        }
-        let details = review_text(&self.exact)?;
-        let mut s = match &self.headline {
-            Some(h) => escape_lines(h),
-            None => {
-                let mut s = escape_format_characters(&self.exact.what);
-                if self.exact.native_tool {
-                    s.push_str(&format!("\n\n{}", text::FULL_ACCESS));
-                }
-                s
-            }
-        };
-        if let Some(l) = &self.exact.launch {
-            if let Some(o) = &l.opens {
-                #[cfg(target_os = "linux")]
-                let line = format!(
-                    "Opens the file {} ({}, inside {}) with {}.",
-                    o.file.canonical.display(),
-                    o.content_type,
-                    o.within.canonical.display(),
-                    l.executable.canonical.display()
-                );
-                #[cfg(not(target_os = "linux"))]
-                let line = open_os::review_line(
-                    &o.file.canonical,
-                    &o.content_type,
-                    &o.within.canonical,
-                    &l.executable.canonical,
-                );
-                let line = escape_format_characters(&line);
-                s.insert_str(0, &format!("{line}\n\n"));
-            }
-        }
-        if let Some(line) = &self.exact.environment {
-            s.insert_str(0, &format!("{}\n\n", escape_format_characters(line)));
-        }
-        Ok((s, Some(details)))
+    pub(crate) fn view(&self) -> View {
+        view::build(self)
     }
 }
 #[cfg(target_os = "linux")]
@@ -615,9 +578,6 @@ fn format_character(ch: char) -> bool {
     {
         crate::format_chars::is_format(ch)
     }
-}
-pub(crate) fn one_line(value: &str) -> String {
-    escape_format_characters(value)
 }
 pub(crate) fn escape_format_characters(text: &str) -> String {
     let mut out = String::new();
@@ -1155,7 +1115,7 @@ impl Confirmations {
             own: false,
             plain: false,
             confirm: text::CONFIRM,
-            headline: None,
+            words: None,
             exact: ExactAction {
                 what: action.what,
                 chain: action.chain,
@@ -1291,8 +1251,7 @@ impl Confirmations {
             p.shown.get_or_insert_with(Instant::now);
         }
     }
-    #[allow(clippy::type_complexity)]
-    pub(crate) fn review(&mut self, id: &str) -> Result<((String, Option<String>), bool), String> {
+    pub(crate) fn review(&mut self, id: &str) -> Result<(View, bool), String> {
         self.prune();
         let p = self.pending.get(id).ok_or("no fresh prepared action")?;
         if p.reviewed {
@@ -1300,7 +1259,7 @@ impl Confirmations {
         }
         p.prepared.check()?;
         Ok((
-            p.prepared.review()?,
+            p.prepared.view(),
             p.prepared.exact.launch.is_some() && !self.persistence_blocked,
         ))
     }
@@ -1454,8 +1413,33 @@ pub(crate) mod text {
     pub(crate) const SETTINGS_TITLE: &str = "pluxy remembered launches";
     pub(crate) const NOTICE_TITLE: &str = "pluxy notice";
     pub(crate) const DETAILS: &str = "Details";
-    pub(crate) const FULL_ACCESS: &str =
-        "This add-on runs as you, with full access to your user account.";
+    pub(crate) const GO_AHEAD: &str = "If you go ahead, it:";
+    pub(crate) const GO_AHEAD_TITLE: &str = "Go ahead with this?";
+    pub(crate) const RUNS_AS_YOU: &str = "Runs as you, with full access to your user account.";
+    pub(crate) const RUNS_AS_PROGRAM: &str = "Runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in.";
+    pub(crate) const UNVERIFIED: &str = "No one pluxy trusts has checked this add-on.";
+    pub(crate) const ROW_ADD_ON: &str = "Add-on";
+    pub(crate) const ROW_REQUEST: &str = "Request";
+    pub(crate) const ROW_FROM: &str = "Installed from";
+    pub(crate) const ROW_CHECKSUM: &str = "Checksum (SHA-256)";
+    pub(crate) const ROW_SIGNED: &str = "Signed by";
+    pub(crate) const ROW_PROGRAM: &str = "Program";
+    pub(crate) const ROW_FILES: &str = "Files";
+    pub(crate) const ROW_ASKED_BY: &str = "Asked by";
+    pub(crate) const ROW_CAN_DO: &str = "What it can do";
+    pub(crate) const ROW_USES: &str = "Uses";
+    pub(crate) const ROW_JOBS: &str = "Jobs";
+    pub(crate) const ROW_STARTS: &str = "Starts";
+    pub(crate) const ROW_STARTS_CHECKSUM: &str = "Its checksum (SHA-256)";
+    pub(crate) const ROW_ARGUMENTS: &str = "Arguments";
+    pub(crate) const ROW_FOLDER: &str = "Folder";
+    pub(crate) const ROW_RUNS_IN_IT: &str = "Runs in it";
+    pub(crate) const ROW_OPENS: &str = "Opens";
+    pub(crate) const ROW_THROUGH: &str = "Through";
+    pub(crate) const ROW_ENVIRONMENT: &str = "Environment";
+    pub(crate) const ROW_SECRETS: &str = "Secrets";
+    pub(crate) const ROW_LIFETIME: &str = "Lifetime";
+    pub(crate) const ROW_INPUT: &str = "Input";
     pub(crate) const ASKED_BY: &str = "Asked by";
     pub(crate) const WHAT: &str = "What";
     pub(crate) const RESULT: &str = "Result";
@@ -1582,8 +1566,7 @@ pub(crate) mod text {
 }
 
 pub(crate) struct Review {
-    pub review: String,
-    pub details: Option<String>,
+    pub view: View,
     pub remember: Option<String>,
     pub summary: String,
     pub page: bool,
@@ -1594,15 +1577,14 @@ pub(crate) struct Review {
 pub(crate) fn begin(app: &tauri::AppHandle, id: &str) -> Result<Review, String> {
     let st = app.state::<crate::App>();
     let mut c = st.confirmations.lock().unwrap();
-    let ((review, details), launch) = c.review(id)?;
+    let (view, launch) = c.review(id)?;
     if !c.showing.insert(id.to_string()) {
         return Err("confirmation already showing".into());
     }
     c.shown(id);
     let pending = c.pending.get(id).unwrap();
     Ok(Review {
-        review,
-        details,
+        view,
         remember: (launch && !pending.page).then(|| pending.prepared.remember_text()),
         summary: pending.prepared.notice(),
         page: pending.page,
@@ -1775,6 +1757,10 @@ mod ui;
 #[path = "confirmation_ui_macos.rs"]
 mod ui;
 pub(crate) use ui::{notice, notice as ui_notice, request, settings};
+
+#[path = "confirmation_view.rs"]
+mod view;
+pub(crate) use view::{input_lines, Callout, Tone, View, Words};
 
 #[cfg(test)]
 #[path = "confirmation_tests.rs"]

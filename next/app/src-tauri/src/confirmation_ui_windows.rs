@@ -27,13 +27,13 @@ pub(crate) fn notice(app: &tauri::AppHandle, text: String) {
 
 pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> {
     let Review {
-        review,
-        details,
+        view,
         remember,
         summary,
         page,
         quiet,
         confirm,
+        ..
     } = begin(app, &id)?;
     let handle = app.clone();
     app.run_on_main_thread(move || {
@@ -53,12 +53,12 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
                 After::Close
             }),
         );
-        match details {
+        match view.details_text() {
             Some(details) => {
-                spec.text = Some(review);
+                spec.text = Some(view.words());
                 spec.review = Some(details);
             }
-            None => spec.review = Some(review),
+            None => spec.review = Some(view.words()),
         }
         spec.check = remember;
         spec.buttons = vec![(CANCEL, text::CANCEL.into()), (CONFIRM, confirm.into())];

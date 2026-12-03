@@ -639,7 +639,10 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         (|| {
             let launch = expect["launch"].clone();
             let argv = launch["argv"].clone();
-            let executable = launch["executable"].to_string();
+            let executable = launch["executable"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
             let rx = clicked(app, TARGET, "launch", launch.clone())?;
             let text = dialog_text(app)?;
             require(
