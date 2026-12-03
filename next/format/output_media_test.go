@@ -439,6 +439,81 @@ func TestChatAudioToAllFormats(t *testing.T) {
 	}
 }
 
+func TestChatImageToGemini(t *testing.T) {
+	pngURL := "data:image/png;base64," + samplePNG
+	nonStreamBody := fmt.Sprintf(`{"id":"chatcmpl-img","object":"chat.completion","created":1,"model":"openrouter/image-model","choices":[{"index":0,"message":{"role":"assistant","content":"Before.","images":[{"type":"image_url","index":0,"image_url":{"url":%q}}]},"finish_reason":"stop"}]}`, pngURL)
+	streamChunks := []string{
+		`{"id":"chatcmpl-img","object":"chat.completion.chunk","created":1,"model":"openrouter/image-model","choices":[{"index":0,"delta":{"role":"assistant","content":"Before."},"finish_reason":null}]}`,
+		fmt.Sprintf(`{"id":"chatcmpl-img","object":"chat.completion.chunk","created":1,"model":"openrouter/image-model","choices":[{"index":0,"delta":{"images":[{"type":"image_url","index":0,"image_url":{"url":%q}}]},"finish_reason":null}]}`, pngURL),
+		`{"id":"chatcmpl-img","object":"chat.completion.chunk","created":1,"model":"openrouter/image-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+		`[DONE]`,
+	}
+
+	for _, stream := range []bool{false, true} {
+		name := "nonstream"
+		if stream {
+			name = "stream"
+		}
+		t.Run(name, func(t *testing.T) {
+			var evs []llm.Event
+			if !stream {
+				e, losses, err := openaichat.DecodeResponseLosses([]byte(nonStreamBody))
+				if err != nil || len(losses) != 0 {
+					t.Fatalf("decode: err=%v losses=%+v", err, losses)
+				}
+				evs = roundTripMediaEvents(t, e)
+			} else {
+				d := openaichat.NewStreamDecoder()
+				for _, ch := range streamChunks {
+					e, err := d.Decode([]byte(ch))
+					if err != nil {
+						t.Fatalf("stream decode: %v", err)
+					}
+					evs = append(evs, e...)
+				}
+				end, err := d.Close()
+				if err != nil || len(d.Losses()) != 0 {
+					t.Fatalf("stream close: err=%v losses=%+v", err, d.Losses())
+				}
+				evs = roundTripMediaEvents(t, append(evs, end...))
+			}
+
+			gBody, gSSE, gAL, gSL, gSize := renderGemini(t, evs)
+			if len(gAL) != 0 || len(gSL) != 0 {
+				t.Errorf("chat->gemini losses: %+v / %+v", gAL, gSL)
+			}
+			if gSize < len(samplePNG) {
+				t.Errorf("gemini aggregator size %d < %d", gSize, len(samplePNG))
+			}
+			var gResp struct {
+				Candidates []struct {
+					Content struct {
+						Parts []struct {
+							Text       string `json:"text"`
+							InlineData *struct {
+								MimeType string `json:"mimeType"`
+								Data     string `json:"data"`
+							} `json:"inlineData"`
+						} `json:"parts"`
+					} `json:"content"`
+				} `json:"candidates"`
+			}
+			if err := json.Unmarshal(gBody, &gResp); err != nil {
+				t.Fatalf("unmarshal gemini: %v", err)
+			}
+			parts := gResp.Candidates[0].Content.Parts
+			if len(parts) != 2 || parts[0].Text != "Before." || parts[1].InlineData == nil || parts[1].InlineData.MimeType != "image/png" || parts[1].InlineData.Data != samplePNG {
+				t.Errorf("gemini parts wrong: %s", gBody)
+			}
+			beforeIdx := strings.Index(gSSE, "Before.")
+			mediaIdx := strings.Index(gSSE, `"inlineData"`)
+			if !(beforeIdx >= 0 && mediaIdx > beforeIdx && strings.Contains(gSSE, samplePNG)) {
+				t.Errorf("gemini SSE wrong: before=%d media=%d\n%s", beforeIdx, mediaIdx, gSSE)
+			}
+		})
+	}
+}
+
 func TestMediaOnlyReply(t *testing.T) {
 	body := fmt.Sprintf(`{"responseId":"gm1","modelVersion":"gemini-2.5-flash-image","candidates":[{"index":0,"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":%q}}]},"finishReason":"STOP"}]}`, samplePNG)
 	evs, losses, err := geminigenerate.DecodeResponseLosses([]byte(body))
