@@ -187,7 +187,7 @@ test("sign-in says why core refused it, and keeps the words for the cases it alr
   };
   const off = await asked(403, error("remote_disabled", "remote management is off: ..."));
   expect(off).toBe(
-    'This pluxy answers only the computer it runs on. On that computer, set "management_allow_remote": true in pluxy\'s config.json (run pluxy help there to see where the file is) and save it. It picks the change up by itself, so then just sign in again.',
+    "This pluxy answers only the computer it runs on. On that computer, open pluxy's panel and turn on Settings › Keys & access › Let other computers manage pluxy, or set \"management_allow_remote\": true in pluxy's config.json (run pluxy help there to see where the file is). pluxy picks the change up by itself, so then just sign in again.",
   );
   expect(
     await asked(

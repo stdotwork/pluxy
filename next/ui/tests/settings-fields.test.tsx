@@ -257,12 +257,19 @@ test("Updates: extension switches and model catalogue switch read, save, disable
 });
 
 test("Network HTTPS: reads and saves tls fields, shows tls_after_restart values and pending note, handles refusal and httpOnly", async () => {
+  const noFiles = world({ settings: { tls: { enable: false, cert: "/a.pem", key: "" } } });
+  const { root: nfRoot } = await noFiles.network();
+  const noFilesRow = row(nfRoot, "Use HTTPS");
+  expect(isDisabled(fieldsetOf(noFilesRow))).toBe(true);
+  expect(noFilesRow.textContent).toContain("Set the certificate file and the key file first.");
+
   const w = world({
+    settings: { tls: { enable: false, cert: "/a.pem", key: "/b.pem" } },
     answer: (c) => {
       if (c.method === "PATCH" && c.path === "/settings") {
         return {
           status: 400,
-          error: { code: "invalid_request", message: "tls.cert and tls.key are required" },
+          error: { code: "invalid_request", message: "the certificate and key do not load" },
         };
       }
       return undefined;
@@ -271,7 +278,7 @@ test("Network HTTPS: reads and saves tls fields, shows tls_after_restart values 
   const { root } = await w.network();
   await flip(inputOf(root, "Use HTTPS"), true);
   expect(w.patches()).toEqual([{ tls: { enable: true } }]);
-  expect(row(root, "Use HTTPS").textContent).toContain("tls.cert and tls.key are required");
+  expect(row(root, "Use HTTPS").textContent).toContain("the certificate and key do not load");
 
   const wCert = world();
   const { root: certRoot } = await wCert.network();
@@ -366,9 +373,10 @@ test("Restart button appears only when host.restartCore is set, shows Restarting
     },
   });
   const { root: noRoot } = await noRestart.network();
-  expect(row(noRoot, "Open to other computers").textContent).toContain(
+  expect(row(noRoot, "Address and port").textContent).toContain(
     "Saved. pluxy uses it the next time it starts; until then it answers at 127.0.0.1:8317.",
   );
+  expect(row(noRoot, "Open to other computers").textContent).not.toContain("Saved. pluxy uses it");
   expect(buttonIn(noRoot, "Restart pluxy now")).toBeUndefined();
 
   let finish: (() => void) | undefined;
