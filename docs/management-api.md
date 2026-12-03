@@ -552,8 +552,11 @@ CLIProxyAPI setup on core's machine and replies with the import report below.
 - The config's settings, client keys, API-key accounts, aliases and chains go into core's config
   file in one change, and the auth folder's accounts into its credential store. `listen` stays as it
   is, since it cannot change while core runs, and so does the management key (plain or a bcrypt
-  hash), which is not brought: core keeps its own. A `management.allow-remote: true` is brought as
-  `management_allow_remote`. An account or chain core already has, by ID or name, stays as it is.
+  hash), which is not brought: core keeps its own. A `server.tls` with `enable: true` is brought
+  only when its certificate and key files load (reported as changed and saved for the next start when it differs from the TLS core runs);
+  when they do not load, core keeps its own `tls` and reports why. A `management.allow-remote: true`
+  is brought as `management_allow_remote`. An account or chain core already has, by ID or name, stays
+  as it is.
 - 400 `invalid_request` for a path that is not absolute or a file that cannot be read; 422 `refused`
   for a file core refuses (the message has the file's secrets taken out) or a credential store inside
   the auth folder; 409 `conflict` for an import that is not a dry run into a core that runs on a

@@ -386,8 +386,8 @@ The pages listener stays plain HTTP whatever `tls` says.
 | `cert` | string | none | Certificate file (PEM, certificate first, then its chain). Required with `enable`. |
 | `key` | string | none | Private key file (PEM). Required with `enable`. |
 
-Core does not start when the files do not load. A change to `tls` while core runs is saved and used
-at the next start; see [Reloading](#reloading).
+Core does not start when the files do not load. A change to `tls` while core runs is refused when
+the files do not load, and otherwise saved and used at the next start; see [Reloading](#reloading).
 
 ### `usage`
 
@@ -465,7 +465,8 @@ shown as failed; the rest of the config loads.
 Everything applies on reload except:
 
 - `listen` and `tls`: the rest of the file applies, core keeps serving on its current address and
-  with its running TLS, logs that the new one waits, and takes it at the next start;
+  with its running TLS, logs that the new one waits, and takes it at the next start (a `tls` change
+  whose files do not load is refused and the running config stays);
 - `credentials_dir`, `packages.dir` and `extension_pages.listen`: a reload that changes one is
   refused and the running config stays.
 
