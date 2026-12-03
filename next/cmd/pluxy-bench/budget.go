@@ -287,7 +287,7 @@ func providerIdleGates(p *ProviderIdleSummary) []GateResult {
 	}
 
 	maxExt := p.Installed.Extensions.Max
-	healthzMax := BudgetProviderHealthzRatio*p.Baseline.HealthzMS.Median + BudgetProviderHealthzSlackMS
+	healthzMax := BudgetProviderHealthzRatio*p.Baseline.HealthzMS.Min + BudgetProviderHealthzSlackMS
 	rssMax := p.Baseline.RSSMB.Median + BudgetProviderIdleRSSOverBaselineMB
 	return []GateResult{
 		{
@@ -300,10 +300,10 @@ func providerIdleGates(p *ProviderIdleSummary) []GateResult {
 		},
 		{
 			Name:   healthzName,
-			Value:  fmt.Sprintf("%.2f ms (%.2f..%.2f), baseline %.2f ms", p.Installed.HealthzMS.Median, p.Installed.HealthzMS.Min, p.Installed.HealthzMS.Max, p.Baseline.HealthzMS.Median),
+			Value:  fmt.Sprintf("%.2f ms fastest of %d starts (median %.2f, slowest %.2f), baseline fastest %.2f ms", p.Installed.HealthzMS.Min, p.Starts, p.Installed.HealthzMS.Median, p.Installed.HealthzMS.Max, p.Baseline.HealthzMS.Min),
 			Budget: fmt.Sprintf("<= %.2f ms (%.1fx baseline + %.0f ms)", healthzMax, BudgetProviderHealthzRatio, BudgetProviderHealthzSlackMS),
-			Passed: p.Installed.HealthzMS.Median <= healthzMax,
-			RawVal: p.Installed.HealthzMS.Median,
+			Passed: p.Installed.HealthzMS.Min <= healthzMax,
+			RawVal: p.Installed.HealthzMS.Min,
 			RawMax: healthzMax,
 		},
 		{
