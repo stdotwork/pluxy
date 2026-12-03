@@ -241,7 +241,7 @@ The basic and routing settings by name.
 
 ### `pluxy settings set <name=value>...`
 
-Change settings by the names `pluxy settings` prints, such as `observability.logs.logging-to-file=true`; a value is read as JSON when it is JSON (`true`, `3`, `null`, `{...}`), else as text. Give at least one pair; a word without `=` exits 2. A name given twice, or also as the start of another (`routing=1` with `routing.strategy=x`), exits 2 and sends nothing. It prints the settings afterwards as `pluxy settings` does; core's refusal of a name or value is exit 2. Core answers the change as [`PATCH /settings`](management-api.md#settings) does.
+Change settings by the names `pluxy settings` prints, such as `observability.logs.logging-to-file=true`; a value is read as JSON when it is JSON (`true`, `3`, `null`, `{...}`), else as text. Give at least one pair; a word without `=` exits 2. A name given twice, or also as the start of another (`routing=1` with `routing.strategy=x`), exits 2 and sends nothing. It prints the settings afterwards as `pluxy settings` does; core's refusal of a name or value is exit 2, and of a setting a CLIProxyAPI `config.yaml` has no place for (409 `conflict`) exit 6. Core answers the change as [`PATCH /settings`](management-api.md#settings) does.
 
 ## Setup and coding tools
 
