@@ -95,12 +95,11 @@ export function rowAction(
 ): RowAction {
   const page = toolPage(client, agents);
   const agent = agents.find((a) => a.id === page);
-  if (!page || !agent || !client.installed) return { kind: "none" };
+  if (!page || !agent || !client.installed || client.connected_by_pluxy) return { kind: "none" };
   if (view.unread || view.catalog?.safe_mode) return { kind: "none" };
   if (!view.catalog) return { kind: "checking" };
   const [item] = items([agent.package], view.catalog, view.offers);
   if (!item) return view.offers ? { kind: "none" } : { kind: "checking" };
-  if (client.connected_by_pluxy) return { kind: "none" };
   if (client.state === "configured") return { kind: "disconnect", page };
   if (client.state === "refused") return { kind: "none" };
   if (item.state === "enabled") return { kind: "connect", page };

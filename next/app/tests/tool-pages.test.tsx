@@ -233,6 +233,12 @@ describe("Connect and its key", () => {
     expect(on.page.scans()).toBe(1);
   });
 
+  test("connected to a pluxy elsewhere, a write on this computer does not ask that pluxy to look again", async () => {
+    const { page } = await opened(TOOLS[0] as Tool, "not-configured", { mode: "remote" });
+    await page.click("Connect Claude Code");
+    expect(page.scans()).toBe(0);
+  });
+
   test("a key bound to this add-on and this pluxy is used again, with no new key", async () => {
     const bound = {
       id: "mine",
@@ -1995,6 +2001,16 @@ describe("intent from address query", () => {
     await settle();
     expect(ch.reads[0]?.environment).toEqual(saved);
     expect(applies(ch)).toHaveLength(0);
+  });
+
+  test("do=connect still connects when WSL is there but the page is set to this computer", async () => {
+    withHash("#/tools/claude-code?do=connect");
+    const ch = channel({ wsl: { distros: ["Ubuntu"] } });
+    await mount(() => <ClaudeCodePage />, ch.invoke, SERVED);
+    await settle();
+    ch.reads.at(-1)?.answer(claudeCode("not-configured"));
+    await settle();
+    expect(applies(ch)).toHaveLength(1);
   });
 
   test("do=disconnect writes nothing when the page is set to WSL", async () => {
