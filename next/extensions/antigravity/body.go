@@ -37,7 +37,7 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 			tr.From = n.Format
 		}
 		var err error
-		body, losses, err = geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{WebSearch: true})
+		body, losses, err = geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{WebSearch: searchable(req)})
 		if err != nil {
 			return builtBody{}, err
 		}
@@ -121,51 +121,84 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 	return builtBody{inner: inner, tr: tr, added: added, webSearch: webSearch}, nil
 }
 
+func searchable(req llm.Request) bool {
+	if strings.Contains(strings.ToLower(req.Model), "image") {
+		return false
+	}
+	tc := req.Options.ToolChoice
+	return tc == nil || tc.Mode != llm.ToolChoiceNone
+}
+
 func applyWebSearch(raw json.RawMessage, reqTools []llm.Tool) (json.RawMessage, bool, []string) {
 	var tools []map[string]json.RawMessage
 	if json.Unmarshal(raw, &tools) != nil {
 		return raw, false, nil
 	}
-	var domains []string
-	var cleared []string
-	for i, t := range reqTools {
-		if t.Type != llm.ToolWebSearch || t.WebSearch == nil || t.WebSearch.Disabled || len(t.WebSearch.AllowedDomains) == 0 {
+	var kept []map[string]json.RawMessage
+	var search map[string]json.RawMessage
+	for _, tool := range tools {
+		gsRaw, ok := tool["googleSearch"]
+		if !ok {
+			kept = append(kept, tool)
 			continue
 		}
-		domains = append(domains, t.WebSearch.AllowedDomains...)
+		if search != nil {
+			continue
+		}
+		if search, ok = object(gsRaw); !ok {
+			search = map[string]json.RawMessage{}
+		}
+		kept = append(kept, tool)
+	}
+	if search == nil {
+		return raw, false, nil
+	}
+	if _, has := search["enhancedContent"]; !has {
+		search["enhancedContent"] = json.RawMessage(`{"imageSearch":{"maxResultCount":5}}`)
+	}
+	domains, cleared := searchDomains(reqTools)
+	if len(domains) > 0 {
+		search["includedDomains"], _ = json.Marshal(domains)
+	}
+	for _, tool := range kept {
+		if _, ok := tool["googleSearch"]; ok {
+			tool["googleSearch"], _ = json.Marshal(search)
+		}
+	}
+	out, err := json.Marshal(kept)
+	if err != nil {
+		return raw, false, nil
+	}
+	return out, true, cleared
+}
+
+func searchDomains(reqTools []llm.Tool) ([]string, []string) {
+	var domains, cleared []string
+	seen := map[string]bool{}
+	for i, t := range reqTools {
+		if t.Type != llm.ToolWebSearch || t.WebSearch != nil && t.WebSearch.Disabled {
+			continue
+		}
+		if t.WebSearch == nil || len(t.WebSearch.AllowedDomains) == 0 {
+			return nil, nil
+		}
+		for _, d := range t.WebSearch.AllowedDomains {
+			if !seen[d] {
+				seen[d] = true
+				domains = append(domains, d)
+			}
+		}
 		p := fmt.Sprintf("tools[%d]", i)
 		if t.Origin != nil && t.Origin.Path != "" {
 			p = t.Origin.Path
 		}
-		cleared = append(cleared, p+".allowed_domains", p+".filters.allowed_domains")
-	}
-	found := false
-	for _, tool := range tools {
-		gsRaw, ok := tool["googleSearch"]
-		if !ok {
-			continue
+		if t.Origin != nil && t.Origin.Format == llm.FormatOpenAIResponses {
+			cleared = append(cleared, p+".filters.allowed_domains")
+		} else {
+			cleared = append(cleared, p+".allowed_domains")
 		}
-		found = true
-		gs, ok := object(gsRaw)
-		if !ok {
-			gs = map[string]json.RawMessage{}
-		}
-		if _, has := gs["enhancedContent"]; !has {
-			gs["enhancedContent"] = json.RawMessage(`{"imageSearch":{"maxResultCount":5}}`)
-		}
-		if len(domains) > 0 {
-			gs["includedDomains"], _ = json.Marshal(domains)
-		}
-		tool["googleSearch"], _ = json.Marshal(gs)
 	}
-	if !found {
-		return raw, false, nil
-	}
-	out, err := json.Marshal(tools)
-	if err != nil {
-		return raw, true, cleared
-	}
-	return out, true, cleared
+	return domains, cleared
 }
 
 func prependSystemInstruction(inner map[string]json.RawMessage, text string) {
@@ -232,7 +265,6 @@ func envelope(inner map[string]json.RawMessage, model, project string, webSearch
 		env["requestId"] = fmt.Sprintf("image_gen/%d/%s/12", time.Now().UnixMilli(), newUUID())
 	case webSearch:
 		env["requestType"] = "web_search"
-		delete(inner, "sessionId")
 	default:
 		env["requestType"] = "agent"
 		env["requestId"] = "agent-" + newUUID()
