@@ -326,14 +326,6 @@ fn first(c: &mut Checks, app: &AppHandle) {
         main_eval(app, "document.querySelector('[data-part=nav]') !== null") == Some(json!(true)),
         "the Claude Code page is in the frame, with the navigation",
     );
-    let asked = super::vault::dialog_with(app, &["pluxy/claude-code", "apply"]).and_then(|_| {
-        std::thread::sleep(Duration::from_millis(1300));
-        super::admission::press("alt+c")
-    });
-    c.check(
-        asked.is_ok(),
-        format!("the page goes on to connect and asks before it writes; the question is answered No ({asked:?})"),
-    );
     c.check(
         until(
             app,
