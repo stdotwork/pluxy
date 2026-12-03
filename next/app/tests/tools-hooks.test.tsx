@@ -320,7 +320,7 @@ describe("toolHooks", () => {
     }
     expect(tools.localPages).toBe(setup.localPages);
     expect(tools.localPages).toHaveLength(8);
-    expect(tools.localPages?.map((p) => p.page).sort()).toEqual(agents.map((a) => `tools/${a.id}`).sort());
+    expect(tools.localPages?.map((p) => p.page).sort()).toEqual(agents.map((a) => a.id).sort());
     expect(tools.localPages?.every((p) => p.name.length > 0)).toBe(true);
     for (const a of agents) expect(tool.localPage?.(a.id)).toBeUndefined();
   });

@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { render } from "preact";
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, type SetupClient } from "../../ui/kit/api";
 import type { Reply } from "../../ui/kit/host";
 import { corePages } from "../../ui/kit/pages/core";
@@ -97,9 +97,11 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   }, [offersNeeded]);
   useEffect(loadOffers, [loadOffers]);
   const [route, setRoute] = useState(() => location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] ?? "");
+  const remoteRef = useRef(conn.mode === "remote");
+  remoteRef.current = conn.mode === "remote";
   useEffect(() => {
     const here = () => {
-      const to = movedTo(location.hash);
+      const to = movedTo(location.hash, remoteRef.current);
       if (to) location.replace(to);
       setRoute(location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] ?? "");
     };
@@ -157,6 +159,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     });
     return [
       ...corePages({ general: { signOut: false }, setup, tools, tool }),
+      ...(conn.mode === "remote" ? agents : []),
       {
         id: "connection",
         title: WHERE.title,
