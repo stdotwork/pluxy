@@ -12,7 +12,7 @@ const PACKAGE: &str = "pluxy/claude-code";
 const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture Claude Code key";
 const CONNECT: &str = "Connect Claude Code";
-const FULL_ACCESS: &str = "full access to your user account";
+const RUNS_AS_PROGRAM: &str = crate::confirmation::text::RUNS_AS_PROGRAM;
 const ADDON: &str = "[data-part=addon-action][data-row=claude-code]";
 const NOTE: &str = "[data-part=addon-note]";
 const PAGE: &str = ".tool-page[data-tool=claude-code]";
@@ -113,7 +113,7 @@ fn row_controls(main: &Webview) -> Option<Value> {
     js(
         main,
         &format!(
-            "const r = {ROW}; if (!r) return null; return {{ buttons: [...r.querySelectorAll('button')].map((b) => b.textContent.trim()), links: [...r.querySelectorAll('a')].map((a) => [a.textContent.trim(), a.getAttribute('href')]) }};"
+            "const r = {ROW}; if (!r) return null; return {{ buttons: [...r.querySelectorAll('button')].map((b) => b.textContent.trim()), links: [...r.querySelectorAll('a:not(.tools-row-link)')].map((a) => [a.textContent.trim(), a.getAttribute('href')]) }};"
         ),
     )
     .filter(|v| !v.is_null())
@@ -203,7 +203,11 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 old == Some(json!(false)),
                 "Tools still names Beginner Mode or Manage Clients",
             )?;
-            for (from, to) in [("#/easy-mode", "#/setup"), ("#/clients", "#/tools")] {
+            for (from, to) in [
+                ("#/easy-mode", "#/setup"),
+                ("#/clients", "#/tools"),
+                ("#/claude-code", "#/tools/claude-code"),
+            ] {
                 main.eval(format!("location.hash = '{from}'"))
                     .map_err(|e| e.to_string())?;
                 until(
@@ -214,7 +218,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             }
             main.eval("location.hash = '#/tools'")
                 .map_err(|e| e.to_string())?;
-            wait_row(main, &["Install add-on"], &[])
+            wait_row(main, &["Connect"], &[])
         })(),
     )?;
 
@@ -222,11 +226,11 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         "clients",
         (|| {
             wait_step(main, "install")?;
-            click(main, ADDON, "Install add-on")?;
-            let t = confirmation(c, &[PACKAGE, FULL_ACCESS])?;
+            click(main, ADDON, "Connect")?;
+            let t = confirmation(c, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(
                 t.starts_with("Turn on the "),
-                format!("the confirmation Install add-on opened: {t}"),
+                format!("the confirmation Connect opened: {t}"),
             )?;
             let p = package(main, PACKAGE)?;
             require(
@@ -259,11 +263,11 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 package(main, PACKAGE)?["enabled"] == false,
                 "the package is on while the confirmation is open",
             )?;
-            let still = dialog_with(c.app, &[PACKAGE, FULL_ACCESS])?;
+            let still = dialog_with(c.app, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(!still.is_empty(), "the confirmation closed by itself")?;
             press("alt+c")?;
             wait_step(main, "enable")?;
-            wait_row(main, &["Turn on add-on"], &[])?;
+            wait_row(main, &["Connect"], &[])?;
             let said = js(
                 main,
                 &format!("return {ROW}?.textContent.includes('Could not') ?? null;"),
@@ -280,8 +284,8 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     step(
         "native",
         (|| {
-            click(main, ADDON, "Turn on add-on")?;
-            let t = confirmation(c, &[PACKAGE, FULL_ACCESS])?;
+            click(main, ADDON, "Connect")?;
+            let t = confirmation(c, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(
                 t.starts_with("Turn on the "),
                 format!("the turn-on confirmation: {t}"),
@@ -292,7 +296,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 main,
                 "Claude Code's page",
                 &format!(
-                    "return location.hash === '#/claude-code' && {} !== null && document.querySelector('[data-part=page-title]')?.textContent === 'Claude Code';",
+                    "return location.hash === '#/tools/claude-code' && {} !== null && document.querySelector('[data-part=page-title]')?.textContent === 'Claude Code';",
                     within(PAGE)
                 ),
             )?;
@@ -304,6 +308,20 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 back == Some(json!(false)),
                 "a page opened from Tools shows the way back to setup",
             )?;
+            confirmation(c, &[PACKAGE, "apply"])?;
+            std::thread::sleep(SETTLE);
+            press("alt+c")?;
+            wait_for("the page to settle the cancelled connect", || {
+                js(
+                    main,
+                    &format!(
+                        "return [...({}?.querySelectorAll('button') ?? [])].some((b) => b.textContent.trim() === {} && !b.disabled);",
+                        within(PAGE),
+                        json!(CONNECT)
+                    ),
+                )
+                .filter(|v| v == true)
+            })?;
             let p = package(main, PACKAGE)?;
             require(
                 p["enabled"] == true && p["authorized"] == true,
@@ -350,7 +368,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             std::thread::sleep(SETTLE);
             press("alt+o")?;
             wait_for("the page to show Claude Code connected", || {
-                text(main, &format!("{page} .tool-head .badge")).filter(|t| t == "Connected")
+                text(main, &format!("{page} [data-part=state-chip]")).filter(|t| t == "Connected")
             })
             .map_err(|e| format!("{e}: {:?}", text(main, page)))?;
             let target = s(&ok(main, "connection_get", json!({}))?["target"]);
@@ -432,7 +450,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 "Claude Code's page to close",
                 &format!("return {} === null;", within(page)),
             )?;
-            main.eval("location.hash = '#/claude-code'")
+            main.eval("location.hash = '#/tools/claude-code'")
                 .map_err(|e| e.to_string())?;
             until(
                 main,

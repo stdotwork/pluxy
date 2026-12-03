@@ -562,8 +562,12 @@ settings file, so the client key never leaves core.
   When no key is found, the file's key is not one core holds, or the tool is one whose settings
   core does not read a key from: 422 `invalid_request`.
 - **Model.** When `model` is given, core checks it as `paste` does (400 `invalid_request` when
-  invalid). Otherwise core reads the model from the tool's settings file (Claude Code: `model`,
-  else `env.ANTHROPIC_MODEL`, else `env.ANTHROPIC_DEFAULT_SONNET_MODEL`; Codex: `model`), else
+  invalid). Otherwise core reads the model from the tool's settings file (Claude Code:
+  `env.ANTHROPIC_MODEL`, else `model`; its names `opus` and `best`, `sonnet` and `opusplan`,
+  `haiku`, and `fable`, in any letter case, become `env.ANTHROPIC_DEFAULT_OPUS_MODEL`, `_SONNET_`,
+  `_HAIKU_` or `_FABLE_` when that is set, and are sent as written when it is not; with neither set,
+  `env.ANTHROPIC_DEFAULT_SONNET_MODEL`. A trailing `[1m]` and the space before it are dropped, as
+  Claude Code does. Codex: `model`.) Else core
   picks the best match as `GET /setup/clients/{tool}/paste` does. When no model can be chosen: 422
   `invalid_request`.
 - **Request.** `claude-code` and `claude-desktop` call `POST /v1/messages` (`api`: `messages`);

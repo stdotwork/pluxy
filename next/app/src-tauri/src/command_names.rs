@@ -26,6 +26,7 @@ pub const COMMANDS: &[&str] = &[
     "page_send",
     "confirmation_request",
     "confirmation_settings",
+    "appearance_set",
     "release_get",
     "release_check",
     "release_channel_set",
