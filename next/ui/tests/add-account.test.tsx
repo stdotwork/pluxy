@@ -1239,10 +1239,12 @@ test("the end card names the plan in a plan pill when the account carries one or
   });
   const first = await carried.mount(<AddAccountPage />);
   await begin(first.root, "Claude subscription");
-  expect(first.text()).toContain("Added studio-max (Claude, Max 20x)");
+  const max = "Claude Max 20x: a subscription of about US$200 a month";
+  expect(first.text()).toContain(`Added studio-max (Claude, Max 20x${max})`);
   const pill = must(withAttr(first.root, "data-part", "plan-pill")[0], "plan pill");
-  expect(pill.textContent).toBe("Max 20x");
-  expect(attr(pill, "data-plan-tier")).toBe("top");
+  expect(pill.childNodes.map((n) => n.textContent)).toEqual(["Max 20x", max]);
+  expect(attr(pill, "title")).toBe(max);
+  expect(attr(pill, "data-tier")).toBe("200");
   forgetWindows();
   restoreDom();
 
@@ -1262,8 +1264,50 @@ test("the end card names the plan in a plan pill when the account carries one or
   expect(fetched.calls.some((c) => c.method === "GET" && c.path === "/accounts/acc_1a2b3c4d/quota")).toBe(
     true,
   );
-  expect(second.text()).toContain("Added work-pro (Claude, Pro)");
+  const pro = "Claude Pro: a subscription of about US$20 a month";
+  expect(second.text()).toContain(`Added work-pro (Claude, Pro${pro})`);
   const proPill = must(withAttr(second.root, "data-part", "plan-pill")[0], "plan pill");
-  expect(proPill.textContent).toBe("Pro");
-  expect(attr(proPill, "data-plan-tier")).toBe("mid");
+  expect(proPill.childNodes.map((n) => n.textContent)).toEqual(["Pro", pro]);
+  expect(attr(proPill, "title")).toBe(pro);
+  expect(attr(proPill, "data-tier")).toBe("20");
+});
+
+test("the end card's plan pill takes core's tier, from the account and from a quota read", async () => {
+  const carried = world({
+    accounts: [
+      account({
+        label: "studio-max",
+        quota: {
+          quota: { plan: "Pro", plan_tier: "100", limits: [] },
+          fetched_at: new Date().toISOString(),
+        },
+      }),
+    ],
+    reply: loginDone,
+  });
+  const first = await carried.mount(<AddAccountPage />);
+  await begin(first.root, "Claude subscription");
+  const pill = must(withAttr(first.root, "data-part", "plan-pill")[0], "plan pill");
+  expect(attr(pill, "data-tier")).toBe("100");
+  forgetWindows();
+  restoreDom();
+
+  jest.useFakeTimers();
+  const fetched = world({
+    accounts: [account({ label: "work-pro" })],
+    reply: (c) => {
+      if (c.method === "GET" && c.path === "/accounts/acc_1a2b3c4d/quota") {
+        return ok({
+          quota: { plan: "Pro", plan_tier: "80", limits: [] },
+          fetched_at: new Date().toISOString(),
+        });
+      }
+      return loginDone(c);
+    },
+  });
+  const second = await fetched.mount(<AddAccountPage />);
+  await begin(second.root, "Claude subscription");
+  await advance(50);
+  const read = must(withAttr(second.root, "data-part", "plan-pill")[0], "plan pill");
+  expect(attr(read, "data-tier")).toBe("80");
 });

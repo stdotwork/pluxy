@@ -767,3 +767,67 @@ describe("T3 Code themes", () => {
     ]);
   });
 });
+
+describe("plan badge looks", () => {
+  const choose = (c: Partial<Choices>): Choices => ({ ...DEFAULT_CHOICES, ...c });
+  const accentBg =
+    "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 24%, transparent), color-mix(in srgb, var(--px-tier-hue) 11%, transparent))";
+  const metalBg =
+    "linear-gradient(135deg, color-mix(in srgb, #b8860b 26%, transparent), color-mix(in srgb, #b8860b 10%, transparent))";
+  const metalDarkBg =
+    "linear-gradient(135deg, color-mix(in srgb, #e8c25a 30%, transparent), color-mix(in srgb, #e8c25a 12%, transparent))";
+  const metal = ok({ ...base, tokens: { "tier.look": "metal" } }).theme;
+  const ownBg = ok({ ...base, tokens: { "tier.look": "metal", "tier.200.bg": "#123456" } }).theme;
+  const tokensOf = (theme: typeof metal, c: Partial<Choices> = {}) => resolve(theme, choose(c), env).tokens;
+
+  test("a theme's tier.look sets that look's tier tokens", () => {
+    const tokens = tokensOf(metal);
+    expect(tokens["tier.look"]).toBe("metal");
+    expect(tokens["tier.200.bg"]).toBe(metalBg);
+    expect(tokens["tier.100.border"]).toBe("color-mix(in srgb, #7d8796 55%, transparent)");
+    expect(tokens["tier.50.bg"]).toBe("color-mix(in srgb, #a0612f 14%, transparent)");
+  });
+
+  test("a theme's own tier token wins over its look", () => {
+    const tokens = tokensOf(ownBg);
+    expect(tokens["tier.200.bg"]).toBe("#123456");
+    expect(tokens["tier.200.border"]).toBe("color-mix(in srgb, #b8860b 60%, transparent)");
+    expect(tokens["tier.500.bg"]).toBe(metalBg);
+  });
+
+  test("the person's pick wins over the theme's look and its own tier tokens", () => {
+    expect(tokensOf(ownBg)["tier.200.border"]).toBe("color-mix(in srgb, #b8860b 60%, transparent)");
+    const tokens = tokensOf(ownBg, { plans: "ink" });
+    expect(tokens["tier.look"]).toBe("ink");
+    expect(tokens["tier.200.bg"]).toBe("var(--px-color-text)");
+    expect(tokens["tier.200.fg"]).toBe("var(--px-color-bg)");
+  });
+
+  test("picking accent on a metal theme brings back the defaults", () => {
+    expect(tokensOf(metal)["tier.200.bg"]).toBe(metalBg);
+    const tokens = tokensOf(ownBg, { plans: "accent" });
+    expect(tokens["tier.look"]).toBe("accent");
+    expect(tokens["tier.200.bg"]).toBe(accentBg);
+    expect(tokens["tier.100.border"]).toBe("color-mix(in srgb, var(--px-tier-hue) 28%, transparent)");
+  });
+
+  test("dark uses the look's dark values, for the theme's look and the person's pick", () => {
+    expect(tokensOf(metal, { appearance: "dark" })["tier.200.bg"]).toBe(metalDarkBg);
+    const plain = ok(base).theme;
+    expect(tokensOf(plain, { appearance: "dark", plans: "metal" })["tier.200.bg"]).toBe(metalDarkBg);
+    expect(tokensOf(plain, { appearance: "light", plans: "metal" })["tier.200.bg"]).toBe(metalBg);
+  });
+
+  test("a theme can pick another look for dark", () => {
+    const split = ok({ ...base, tokens: { "tier.look": "metal" }, dark: { "tier.look": "ink" } }).theme;
+    expect(tokensOf(split)["tier.200.bg"]).toBe(metalBg);
+    expect(tokensOf(split, { appearance: "dark" })["tier.200.bg"]).toBe("var(--px-color-text)");
+  });
+
+  test("a tier.look that is not a look is refused with a warning, and the default is kept", () => {
+    const r = ok({ ...base, tokens: { "tier.look": "neon" } });
+    expect(r.warnings).toEqual(["tokens: tier.look must be one of accent, metal, ink; the default is kept"]);
+    expect(tokensOf(r.theme)["tier.look"]).toBe("accent");
+    expect(tokensOf(r.theme)["tier.200.bg"]).toBe(accentBg);
+  });
+});

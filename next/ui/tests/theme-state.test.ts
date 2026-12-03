@@ -372,3 +372,24 @@ test("a key core refuses signs the person out when they act, not when the state 
   expect(await themes.select("pluxy/terminal")).toBeDefined();
   expect(signedOut).toBe(1);
 });
+
+test("the plan badge pick is kept on this device and read back", () => {
+  const s = setup();
+  s.state().set({ plans: "ink" });
+  expect(JSON.parse(s.kept.get("choices") ?? "{}")).toMatchObject({ plans: "ink" });
+  const again = s.state();
+  expect(again.choices.plans).toBe("ink");
+  expect(again.resolved.tokens["tier.look"]).toBe("ink");
+});
+
+test("clearing the plan badge pick removes it, here and for the next ThemeState", () => {
+  const s = setup();
+  s.state().set({ plans: "metal" });
+  const themes = s.state();
+  expect(themes.choices.plans).toBe("metal");
+  themes.set({ plans: undefined });
+  expect("plans" in themes.choices).toBe(false);
+  expect(themes.resolved.tokens["tier.look"]).toBe("accent");
+  expect(JSON.parse(s.kept.get("choices") ?? "{}")).not.toHaveProperty("plans");
+  expect(s.state().choices.plans).toBeUndefined();
+});
