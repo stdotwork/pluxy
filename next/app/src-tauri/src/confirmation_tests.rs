@@ -2069,7 +2069,11 @@ fn the_warning_stays_out_of_the_scroll_when_a_path_is_long() {
 #[test]
 fn every_approved_fact_shows_in_the_details() {
     let (dir, mut c, mut a) = fixture();
-    let script = dir.join("script");
+    let script = dir.join(if cfg!(windows) {
+        "script.exe"
+    } else {
+        "script"
+    });
     program(&script, EXIT_0);
     a.files = vec![script.clone()];
     a.chain.push(Package {
