@@ -782,6 +782,9 @@ test("Tools lists only the installed tools and Connect asks core to connect one"
   expect(rows(m.root, "tool-row")).toHaveLength(1);
   expect(footLabels(m.root)).toEqual(["Back", "Skip for now"]);
   const row = must(rows(m.root, "tool-row")[0]);
+  expect(row.textContent).toContain("Not connected");
+  expect(row.textContent).not.toContain("~/.claude/settings.json");
+  expect(all(row, "a")).toHaveLength(0);
   await press(buttonIn(row, "Connect"));
   expect(w.sent("POST", "/setup/clients/claude-code/connect")).toHaveLength(1);
   expect(text(m.root)).toContain("Connected. Start Claude Code again so it reads the new settings.");
