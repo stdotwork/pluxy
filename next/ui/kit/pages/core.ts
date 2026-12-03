@@ -13,6 +13,7 @@ import { routingPage } from "./routing";
 import { type SetupOptions, setupPage } from "./setup";
 import { systemPage } from "./system";
 import { themesPage } from "./themes";
+import { type ToolPageOptions, toolPage } from "./tool";
 import { type ToolsOptions, toolsPage } from "./tools";
 import { usageTabPage } from "./usage";
 
@@ -20,6 +21,7 @@ export interface CorePageOptions {
   general?: GeneralOptions;
   setup?: SetupOptions;
   tools?: ToolsOptions;
+  tool?: ToolPageOptions;
 }
 
 export const corePages = (options?: CorePageOptions): PageDef[] => [
@@ -31,6 +33,7 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   requestsPage(),
   usageTabPage(),
   toolsPage(options?.tools),
+  toolPage(options?.tool),
   generalPage(options?.general),
   themesPage(),
   configPage(),

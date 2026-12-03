@@ -373,7 +373,7 @@ function ToolsSkeleton() {
   );
 }
 
-function Steps(props: {
+export function Steps(props: {
   client: SetupClient;
   made: MadeKeys;
   model?: string;
@@ -588,6 +588,7 @@ export function ToolRowItem(props: {
 export interface RowNote {
   tone: "ok" | "danger";
   text: string;
+  reason?: string;
 }
 
 function disconnectedText(reply: ClientConnection): string {
@@ -635,6 +636,7 @@ export function ConnectButtons(props: {
         verb.current === "connect"
           ? t("connectFailed", { tool, reason })
           : t("disconnectFailed", { tool, reason }),
+      reason,
     });
     props.onChanged();
   }, [action.error]);
