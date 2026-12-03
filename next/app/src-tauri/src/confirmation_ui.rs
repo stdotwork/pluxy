@@ -126,7 +126,12 @@ pub(crate) fn request(app: &tauri::AppHandle, id: String) -> Result<(), String> 
         quiet,
         confirm,
     } = begin(app, &id)?;
-    let reported = *app.state::<crate::App>().appearance_dark.lock().unwrap();
+    let reported = app
+        .state::<crate::App>()
+        .appearance
+        .lock()
+        .unwrap()
+        .map(|a| a.dark);
     let window_dark = app
         .get_window(crate::WINDOW)
         .and_then(|w| w.theme().ok())
