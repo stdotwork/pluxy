@@ -155,7 +155,9 @@ export function UsageChart(props: {
       : metric === "tokens"
         ? shortCount(peak)
         : metric === "spend"
-          ? money(peak)
+          ? noPrice
+            ? "—"
+            : money(peak)
           : peak.toLocaleString();
   const left = Math.max(LEFT, top.length * LABEL_CHAR_W + 6);
   const slot = (W - left) / bars.length;
