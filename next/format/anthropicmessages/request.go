@@ -414,12 +414,19 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 	if len(blocks) == 0 {
 		return []llm.Item{{Type: llm.ItemTypeMessage, Role: head.Role, Origin: messageOrigin()}}, nil
 	}
+	var leftOut map[int]bool
+	if head.Role == llm.RoleAssistant {
+		leftOut = unencryptedWebSearchBlocks(blocks)
+	}
 	for i, rb := range blocks {
 		bp := fmt.Sprintf("%s.content[%d]", path, i)
 		bm := rawjson.Object(rb)
 		var b block
 		if bm == nil || rawjson.Unmarshal(rb, &b) != nil {
 			return nil, fmt.Errorf("content[%d] must be an object", i)
+		}
+		if leftOut[i] {
+			continue
 		}
 		item := func(it llm.Item) {
 			items = append(items, it)
@@ -451,6 +458,9 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 			it.Origin = rawjson.Origin(format, bp, bm, modelled, nil)
 			item(it)
 		case b.Type == "text" || b.Type == "image" || b.Type == "document":
+			if head.Role == llm.RoleAssistant {
+				rb, _ = withoutUnencryptedCitations(rb)
+			}
 			p, err := parsePart(rb, bp)
 			if err != nil {
 				return nil, fmt.Errorf("content[%d]: %v", i, err)
