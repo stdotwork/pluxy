@@ -112,6 +112,11 @@ export const SETTING_ROWS: SettingWords[] = [
     title: "Hide names",
     keywords: ["privacy", "mask", "e-mail", "email", "screen share", "streaming", "names hidden"],
   },
+  {
+    section: "general",
+    title: "Suggest extensions",
+    keywords: ["hide suggestions", "show suggestions", "suggested extensions", "greyed cards"],
+  },
   { section: "general", title: "Sign out", keywords: ["log out", "logout", "forget key"] },
   {
     section: "general",

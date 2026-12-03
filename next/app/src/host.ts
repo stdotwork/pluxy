@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { flushSync } from "preact/compat";
 import { type CoreEvent, isCoreEvent } from "../../ui/kit/events";
 import type { Feature, Host, Method, Reply } from "../../ui/kit/host";
+import { plainError } from "./connectionCopy";
 
 export type Mode = "managed" | "local" | "remote";
 
@@ -92,6 +93,15 @@ export const coreStart = () => invoke<Connection>("core_start");
 export const coreStop = () => invoke<Connection>("core_stop");
 export const coreAction = (c: Connection) => (c.core?.state === "running" ? coreRestart : coreStart);
 
+export function sameCore(a: Connection, b: Connection): boolean {
+  return (
+    a.mode === b.mode &&
+    a.target === b.target &&
+    a.signed_in === b.signed_in &&
+    Boolean(a.keyring_pending) === Boolean(b.keyring_pending)
+  );
+}
+
 type EventMessage = { kind: "event"; event: unknown } | { kind: "ended"; why: string | null };
 
 export function coreEvents(
@@ -161,6 +171,7 @@ export function appHost(
   let signed = conn.signed_in;
   const features = new Set<Feature>(["rotateManagementKey", "confirmsKeyReplacement"]);
   if (conn.mode === "local" || conn.mode === "remote") features.add("signOut");
+  if (conn.mode === "managed") features.add("httpOnly");
   return {
     async call<T>(method: Method, path: string, body?: unknown): Promise<Reply<T>> {
       try {
@@ -210,6 +221,19 @@ export function appHost(
     },
     features,
     address: conn.target?.replace(/\/+$/, "") || undefined,
+    restartCore:
+      conn.mode === "managed"
+        ? async () => {
+            let next: Connection;
+            try {
+              next = await coreRestart();
+            } catch (e) {
+              throw new Error(plainError(String(e)));
+            }
+            if (next.error) throw new Error(plainError(next.error) ?? next.error);
+            refreshed(next);
+          }
+        : undefined,
     saveFile: (name, text) => invoke<string>("file_save", { name, text }),
     events: coreEvents,
   };

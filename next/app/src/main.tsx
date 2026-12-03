@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { render } from "preact";
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, type SetupClient } from "../../ui/kit/api";
 import type { Reply } from "../../ui/kit/host";
 import { corePages } from "../../ui/kit/pages/core";
@@ -20,12 +20,13 @@ import { type DeviceCatalog, type DeviceRegistry, device, newest } from "./devic
 import { DevicePage, devicePage } from "./devicePage";
 import { FirstLaunch, NotRunning } from "./firstLaunch";
 import { connectionMenu, connectionStatus } from "./frameStatus";
-import { appHost, type Connection, connectionGet, privacyGet, privacySet } from "./host";
+import { appHost, type Connection, connectionGet, privacyGet, privacySet, sameCore } from "./host";
 import { launcherPage } from "./launcherPage";
 import { NativeExtensionPage } from "./nativePage";
+import { createStartupStore, StartupStoreContext } from "./startup";
 import { toolHooks } from "./toolHooks";
 import { updatesPage } from "./updates";
-import { ClosePrompt } from "./window";
+import { AppRows, ClosePrompt } from "./window";
 
 function brand(c: Connection): string {
   return c.mode === "remote" && c.target ? `pluxy · ${new URL(c.target).host}` : "pluxy";
@@ -63,12 +64,30 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   const [conn, setConn] = useState(props.initial);
   const [shown, setShown] = useState(props.initial);
   const [generation, setGeneration] = useState(0);
-  const changed = (c: Connection) => {
+  const latest = useRef(props.initial);
+  const startup = useMemo(() => createStartupStore(), []);
+  const changed = useCallback((c: Connection) => {
+    latest.current = c;
     setConn(c);
     setShown(c);
     setGeneration((n) => n + 1);
-  };
-  const host = useMemo(() => appHost(conn, changed, setShown), [conn]);
+  }, []);
+  const refreshed = useCallback(
+    (c: Connection) => {
+      const prev = latest.current;
+      if (!sameCore(prev, c)) {
+        changed(c);
+        return;
+      }
+      setShown(c);
+      if (prev.remembered !== c.remembered) {
+        latest.current = c;
+        setConn(c);
+      }
+    },
+    [changed],
+  );
+  const host = useMemo(() => appHost(conn, changed, refreshed), [conn, changed, refreshed]);
   const [catalog, setCatalog] = useState<DeviceCatalog>();
   const [unread, setUnread] = useState(false);
   const [applyDevice] = useState(() =>
@@ -107,7 +126,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     return () => window.removeEventListener("hashchange", here);
   }, []);
   useEffect(() => {
-    const refresh = () => connectionGet().then(changed, () => {});
+    const refresh = () => connectionGet().then(refreshed, () => {});
     const off = listen("pluxy-connection", refresh);
     if (props.initial.keyring_pending) off.then(refresh, refresh);
     return () => {
@@ -116,7 +135,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
         () => {},
       );
     };
-  }, []);
+  }, [refreshed]);
   const themes = useMemo(() => new ThemeState(host, document, [defaultTheme, terminal, paper]), [host]);
   const agents = useMemo(() => agentPages(), []);
   const [extraTools, setExtraTools] = useState<SetupClient[]>();
@@ -154,7 +173,12 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       onRefresh,
     });
     return [
-      ...corePages({ general: { signOut: false }, setup, tools }),
+      ...corePages({
+        about: { serviceHint: conn.mode !== "managed" },
+        general: { signOut: false, appRows: () => <AppRows connection={shown} /> },
+        setup,
+        tools,
+      }),
       ...agents,
       {
         id: "connection",
@@ -200,17 +224,19 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     );
   }
   return (
-    <Shell
-      key={generation}
-      host={host}
-      themes={themes}
-      privacy={privacy}
-      pages={pages}
-      status={connectionStatus(shown)}
-      switcher={<CoreSwitcher connection={shown} items={connectionMenu(shown, changed)} />}
-      extensionPages
-      extensionPage={NativeExtensionPage}
-    />
+    <StartupStoreContext.Provider value={startup}>
+      <Shell
+        key={generation}
+        host={host}
+        themes={themes}
+        privacy={privacy}
+        pages={pages}
+        status={connectionStatus(shown)}
+        switcher={<CoreSwitcher connection={shown} items={connectionMenu(shown, changed)} />}
+        extensionPages
+        extensionPage={NativeExtensionPage}
+      />
+    </StartupStoreContext.Provider>
   );
 }
 
