@@ -275,18 +275,27 @@ func TestGeminiToAllFormatsNonASCII(t *testing.T) {
 			}
 
 			msgBody, msgLosses := renderMessagesAgg(t, mode.evs)
-			if strings.Contains(string(msgBody), "citations") || strings.Contains(string(msgBody), "web_search_result_location") {
-				t.Errorf("messages agg unexpectedly emitted citations: %s", msgBody)
+			if len(msgLosses) != 0 {
+				t.Errorf("messages agg losses = %+v, want none", msgLosses)
 			}
-			if len(msgLosses) == 0 {
-				t.Errorf("messages agg reported no losses for dropped citations")
+			if !strings.Contains(string(msgBody), `"server_tool_use"`) ||
+				!strings.Contains(string(msgBody), `"web_search_tool_result"`) ||
+				!strings.Contains(string(msgBody), `"https://example.com/extra"`) ||
+				!strings.Contains(string(msgBody), `"web_search_result_location"`) ||
+				!strings.Contains(string(msgBody), `"cited_text":"東京 🚀"`) ||
+				!strings.Contains(string(msgBody), `"web_search_requests":1`) {
+				t.Errorf("messages agg missing web search blocks or citations: %s", msgBody)
 			}
 			msgSSE, msgStreamLosses := renderMessagesStream(t, mode.evs)
-			if strings.Contains(msgSSE, "citations_delta") {
-				t.Errorf("messages stream unexpectedly emitted citations_delta: %s", msgSSE)
+			if len(msgStreamLosses) != 0 {
+				t.Errorf("messages stream losses = %+v, want none", msgStreamLosses)
 			}
-			if len(msgStreamLosses) == 0 {
-				t.Errorf("messages stream reported no losses for dropped citations")
+			if !strings.Contains(msgSSE, `"citations_delta"`) ||
+				!strings.Contains(msgSSE, `"cited_text":"東京 🚀"`) ||
+				!strings.Contains(msgSSE, `"server_tool_use"`) ||
+				!strings.Contains(msgSSE, `"web_search_tool_result"`) ||
+				!strings.Contains(msgSSE, `"web_search_requests":1`) {
+				t.Errorf("messages stream missing citations_delta or web search blocks:\n%s", msgSSE)
 			}
 		})
 	}
@@ -484,11 +493,16 @@ func TestResponsesToChatGeminiMessages(t *testing.T) {
 			}
 
 			msgBody, msgLosses := renderMessagesAgg(t, mode.evs)
-			if strings.Contains(string(msgBody), "citations") {
-				t.Errorf("messages agg emitted citations: %s", msgBody)
+			for _, l := range msgLosses {
+				if l.Path == "content.citations" || l.Path == "sources" {
+					t.Errorf("messages agg reported citation/source loss: %+v", l)
+				}
 			}
-			if len(msgLosses) == 0 {
-				t.Errorf("messages agg reported no losses")
+			if !strings.Contains(string(msgBody), `"server_tool_use"`) ||
+				!strings.Contains(string(msgBody), `"web_search_tool_result"`) ||
+				!strings.Contains(string(msgBody), `"web_search_result_location"`) ||
+				!strings.Contains(string(msgBody), `"cited_text":"東京"`) {
+				t.Errorf("messages agg missing web search blocks or citations: %s", msgBody)
 			}
 		})
 	}
@@ -569,11 +583,13 @@ func TestChatToResponsesGeminiMessages(t *testing.T) {
 			}
 
 			msgBody, msgLosses := renderMessagesAgg(t, mode.evs)
-			if strings.Contains(string(msgBody), "citations") {
-				t.Errorf("messages agg emitted citations: %s", msgBody)
+			if len(msgLosses) != 0 {
+				t.Errorf("messages agg losses = %+v, want none", msgLosses)
 			}
-			if len(msgLosses) == 0 {
-				t.Errorf("messages agg reported no losses")
+			if !strings.Contains(string(msgBody), `"web_search_result_location"`) ||
+				!strings.Contains(string(msgBody), `"cited_text":"🚀"`) ||
+				strings.Contains(string(msgBody), `"server_tool_use"`) {
+				t.Errorf("messages agg citations mismatch: %s", msgBody)
 			}
 		})
 	}
