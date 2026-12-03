@@ -493,7 +493,7 @@ func TestSetupImportDryRunRefusesWhatTheImportRefuses(t *testing.T) {
 	cfgPath := filepath.Join(dir, "config.json")
 	writeTestFile(t, cfgPath, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"fake-mgmt-key"}`)
 	cpa := t.TempDir()
-	writeTestFile(t, filepath.Join(cpa, "config.yaml"), "tls: {enable: true, cert: c.pem, key: k.pem}\n")
+	writeTestFile(t, filepath.Join(cpa, "config.yaml"), "drop_policy: bogus\n")
 	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
 	if err != nil {
 		t.Fatal(err)
@@ -506,7 +506,7 @@ func TestSetupImportDryRunRefusesWhatTheImportRefuses(t *testing.T) {
 	var bodies []string
 	for _, dry := range []bool{true, false} {
 		code, _, body := importCall(t, c, "fake-mgmt-key", management.SetupImportRequest{Config: filepath.Join(cpa, "config.yaml"), DryRun: dry})
-		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "tls cannot change while core runs") {
+		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "drop_policy must be") {
 			t.Errorf("dry %v: %d %s", dry, code, body)
 		}
 		bodies = append(bodies, body)
@@ -517,6 +517,85 @@ func TestSetupImportDryRunRefusesWhatTheImportRefuses(t *testing.T) {
 	if after, err := os.ReadFile(cfgPath); err != nil || !bytes.Equal(before, after) {
 		t.Errorf("the refused import changed core's config: %v", err)
 	}
+}
+
+func TestSetupImportTLS(t *testing.T) {
+	t.Run("unloadable kept as is", func(t *testing.T) {
+		setTestHome(t)
+		dir := t.TempDir()
+		cfgPath := filepath.Join(dir, "config.json")
+		writeTestFile(t, cfgPath, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"fake-mgmt-key"}`)
+		cpa := t.TempDir()
+		writeTestFile(t, filepath.Join(cpa, "config.yaml"), "server:\n  tls:\n    enable: true\n    cert: missing.pem\n    key: missing.key\n")
+		c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Stop()
+
+		req := management.SetupImportRequest{Config: filepath.Join(cpa, "config.yaml"), DryRun: true}
+		code, dry, body := importCall(t, c, "fake-mgmt-key", req)
+		if code != http.StatusOK {
+			t.Fatalf("dry run: %d %s", code, body)
+		}
+		req.DryRun = false
+		code, real, body := importCall(t, c, "fake-mgmt-key", req)
+		if code != http.StatusOK {
+			t.Fatalf("import: %d %s", code, body)
+		}
+		if !reflect.DeepEqual(dry.Brought, real.Brought) || !reflect.DeepEqual(dry.Changed, real.Changed) || !reflect.DeepEqual(dry.NotBrought, real.NotBrought) {
+			t.Errorf("dry and real differ:\ndry  %+v\nreal %+v", dry, real)
+		}
+		if !slices.ContainsFunc(real.NotBrought, func(r management.ImportRow) bool {
+			return r.What == "server.tls.enable" && strings.Contains(r.Why, "missing.pem")
+		}) {
+			t.Errorf("not_brought = %+v, want server.tls.enable naming missing.pem", real.NotBrought)
+		}
+		if b, _ := os.ReadFile(cfgPath); strings.Contains(string(b), "missing.pem") {
+			t.Errorf("unloadable tls was written to config:\n%s", b)
+		}
+		if c.Config().TLS.Enable || c.cur.Load().fileTLS.Enable {
+			t.Errorf("tls changed: running %+v, file %+v", c.Config().TLS, c.cur.Load().fileTLS)
+		}
+	})
+
+	t.Run("loadable waits for restart", func(t *testing.T) {
+		setTestHome(t)
+		dir := t.TempDir()
+		cfgPath := filepath.Join(dir, "config.json")
+		writeTestFile(t, cfgPath, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"fake-mgmt-key"}`)
+		cpa := t.TempDir()
+		certPath, keyPath := filepath.Join(cpa, "cert.pem"), filepath.Join(cpa, "key.pem")
+		writeSelfSignedPair(t, certPath, keyPath)
+		writeTestFile(t, filepath.Join(cpa, "config.yaml"), "server:\n  tls:\n    enable: true\n    cert: cert.pem\n    key: key.pem\n")
+		c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Stop()
+
+		req := management.SetupImportRequest{Config: filepath.Join(cpa, "config.yaml"), DryRun: true}
+		code, dry, body := importCall(t, c, "fake-mgmt-key", req)
+		if code != http.StatusOK {
+			t.Fatalf("dry run: %d %s", code, body)
+		}
+		req.DryRun = false
+		code, real, body := importCall(t, c, "fake-mgmt-key", req)
+		if code != http.StatusOK {
+			t.Fatalf("import: %d %s", code, body)
+		}
+		if !reflect.DeepEqual(dry.Brought, real.Brought) || !reflect.DeepEqual(dry.Changed, real.Changed) || !reflect.DeepEqual(dry.NotBrought, real.NotBrought) {
+			t.Errorf("dry and real differ:\ndry  %+v\nreal %+v", dry, real)
+		}
+		if !slices.ContainsFunc(real.Changed, func(r management.ImportRow) bool {
+			return r.What == "server.tls.enable" && strings.Contains(r.Why, "next time pluxy starts")
+		}) {
+			t.Errorf("changed = %+v, want server.tls.enable waiting for restart", real.Changed)
+		}
+		if c.Config().TLS.Enable || !c.cur.Load().fileTLS.Enable || c.cur.Load().fileTLS.Cert != certPath || c.cur.Load().fileTLS.Key != keyPath {
+			t.Errorf("tls after import: running %+v, file %+v", c.Config().TLS, c.cur.Load().fileTLS)
+		}
+	})
 }
 
 func TestSetupImportAuthDirRow(t *testing.T) {

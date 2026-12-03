@@ -290,6 +290,7 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `payload` | `payload` | The payload rules, all five lists at once; absent when there are none. `null` or `{}` removes them |
 | `management_allow_remote` | `management_allow_remote` (`management.allow-remote` in a `config.yaml`) | `true` or `false`: whether the management API also answers computers other than the one core runs on. A change applies at once |
 | `listen` | `listen` (`server.host` and `server.port` in a `config.yaml`) | The address core serves on, as `host:port`; the host may be empty or `0.0.0.0` for every address. A new address must be an address and a port on a host this computer has (else 400); it is written to the file and used the next time core starts. Until then `GET` shows the running address as `listen` (the port core picked, for a config that listens on port 0) and the new one as `listen_after_restart` |
+| `tls` | `tls` (`server.tls` in a `config.yaml`) | HTTPS for `listen`: `{"enable": false, "cert": "", "key": ""}`. When `enable` would be `true`, `cert` and `key` must both be set and load as a certificate and key pair (else 400; relative paths are relative to the config file's folder); turning it off needs no files. A change is written to the file and used the next time core starts; until then `GET` shows the running TLS as `tls` and the new one as `tls_after_restart` |
 | `from_this_computer` | | Read only: `true` when the call came from the computer core runs on |
 
 There is no setting name for `max_attempts`, `quota_refresh_ms` or `explain`: change those in the
@@ -297,7 +298,8 @@ document with `PUT /config`.
 
 In a `config.yaml`, `payload` is at `requests.payload` (or at `payload` when the file has only that),
 `proxy-url` at `requests.proxy-url` (or `proxy-url`), `trusted-proxies` at `server.trusted-proxies`
-(or `trusted-proxies`), and `packages.update_check` and `packages.auto_update` under `packages`.
+(or `trusted-proxies`), `tls` at `server.tls` (or `tls`), and `packages.update_check` and
+`packages.auto_update` under `packages`.
 `routing.timeouts` has no name in a `config.yaml`: a `PATCH` that sets it there is refused with 400
 `invalid_request`, and `null` changes nothing there. `models.catalogue_refresh`,
 `observability.usage.keep_days` and `model_names` cannot be written to a `config.yaml` (`model_names`
@@ -597,8 +599,11 @@ CLIProxyAPI setup on core's machine and replies with the import report below.
 - The config's settings, client keys, API-key accounts, aliases and chains go into core's config
   file in one change, and the auth folder's accounts into its credential store. `listen` stays as it
   is, since it cannot change while core runs, and so does the management key (plain or a bcrypt
-  hash), which is not brought: core keeps its own. A `management.allow-remote: true` is brought as
-  `management_allow_remote`. An account or chain core already has, by ID or name, stays as it is.
+  hash), which is not brought: core keeps its own. A `server.tls` with `enable: true` is brought
+  only when its certificate and key files load (reported as changed and saved for the next start when it differs from the TLS core runs);
+  when they do not load, core keeps its own `tls` and reports why. A `management.allow-remote: true`
+  is brought as `management_allow_remote`. An account or chain core already has, by ID or name, stays
+  as it is.
 - 400 `invalid_request` for a path that is not absolute or a file that cannot be read; 422 `refused`
   for a file core refuses (the message has the file's secrets taken out) or a credential store inside
   the auth folder; 409 `conflict` for an import that is not a dry run into a core that runs on a

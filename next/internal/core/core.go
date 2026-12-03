@@ -64,6 +64,7 @@ type Revision = management.Revision
 type snapshot struct {
 	server.Generation
 	revision uint64
+	fileTLS  server.TLSFiles
 	exts     map[string]*host.Managed
 	loaded   map[string]string
 	themes   []packageTheme
@@ -515,18 +516,32 @@ func (c *Core) keepListen(cfg *server.Config, prev *snapshot) {
 	cfg.Listen = prev.Config.Listen
 }
 
+func tlsChanged(a, b server.TLSFiles) bool {
+	return (a.Enable || b.Enable) && a != b
+}
+
+func (c *Core) keepTLS(cfg *server.Config, prev *snapshot) {
+	if prev == nil || !tlsChanged(cfg.TLS, prev.Config.TLS) {
+		return
+	}
+	log.Printf("config: tls waits for a restart; core keeps serving with the running tls")
+	cfg.TLS = prev.Config.TLS
+}
+
 func (c *Core) fixed(cfg *server.Config, prev *snapshot) error {
 	if prev != nil && cfg.ExtensionPages.Listen != prev.Config.ExtensionPages.Listen {
 		return fmt.Errorf("config: extension_pages.listen cannot change while core runs (%q to %q); restart core to apply it", prev.Config.ExtensionPages.Listen, cfg.ExtensionPages.Listen)
-	}
-	if prev != nil && cfg.TLS != prev.Config.TLS {
-		return errors.New("config: tls cannot change while core runs; restart core to apply it (a renewed certificate in the same files is read without a restart)")
 	}
 	if prev != nil && cfg.CredentialsDir != prev.Config.CredentialsDir {
 		return fmt.Errorf("config: credentials_dir cannot change while core runs (%q to %q); restart core to apply it", prev.Config.CredentialsDir, cfg.CredentialsDir)
 	}
 	if cfg.Packages.Dir != c.pkgDir {
 		return fmt.Errorf("config: packages.dir cannot change while core runs (%q to %q); restart core to apply it", c.pkgDir, cfg.Packages.Dir)
+	}
+	if prev != nil && tlsChanged(cfg.TLS, prev.Config.TLS) {
+		if err := cfg.TLS.Check(); err != nil {
+			return fmt.Errorf("config: the tls for the next start does not load (%w); while it does not, no config change is saved: fix its files, or turn tls off (tls.enable false)", err)
+		}
 	}
 	return nil
 }
@@ -542,12 +557,14 @@ func (c *Core) prepare(rev uint64, b []byte, prev *snapshot, pkgs packages.State
 	if err != nil {
 		return nil, err
 	}
+	fileTLS := cfg.TLS
 	c.keepListen(cfg, prev)
 	if err := c.fixed(cfg, prev); err != nil {
 		return nil, err
 	}
+	c.keepTLS(cfg, prev)
 
-	next := &snapshot{revision: rev, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
+	next := &snapshot{revision: rev, fileTLS: fileTLS, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
 	want := map[string]extensionSpec{}
 	if cfg.Extension.Manifest != "" {
 		m, err := host.LoadManifest(cfg.Extension.Manifest)

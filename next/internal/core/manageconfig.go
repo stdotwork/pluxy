@@ -351,6 +351,7 @@ func settings(cfg *server.Config) settingsView {
 		Payload:               cfg.Payload,
 		ManagementAllowRemote: cfg.ManagementAllowRemote,
 		Listen:                cfg.Listen,
+		TLS:                   tlsView(cfg.TLS),
 		Routing:               v,
 		Observability: observabilityView{
 			Logs: logsView{LoggingToFile: cfg.Logs.ToFile, LogsMaxTotalSizeMB: cfg.Logs.MaxTotalSizeMB,
@@ -371,16 +372,40 @@ func shortDuration(d time.Duration) string {
 	return s
 }
 
+func tlsView(t server.TLSFiles) management.TLSSettings {
+	return management.TLSSettings{Enable: t.Enable, Cert: t.Cert, Key: t.Key}
+}
+
 func (c *Core) settingsFor(r *http.Request) settingsView {
-	v := settings(c.Config())
+	snap := c.cur.Load()
+	v := settings(snap.Config)
 	v.FromThisComputer = server.FromThisMachine(r)
 	v.Listen, _ = c.setupCoreTarget()
+	if snap.fileTLS != snap.Config.TLS {
+		t := tlsView(snap.fileTLS)
+		v.TLSAfterRestart = &t
+	}
 	if b, err := os.ReadFile(c.opts.ConfigPath); err == nil {
-		if file, err := server.ParseConfig(b, c.opts.ConfigPath); err == nil && file.Listen != c.Config().Listen && file.Listen != v.Listen {
+		if file, err := server.ParseConfig(b, c.opts.ConfigPath); err == nil && file.Listen != snap.Config.Listen && file.Listen != v.Listen {
 			v.ListenAfterRestart = file.Listen
 		}
 	}
 	return v
+}
+
+func docTLS(d *configdoc.Doc) server.TLSFiles {
+	n := d.Get("tls")
+	if d.YAML {
+		if s := d.Get("server", "tls"); s != nil {
+			n = s
+		}
+	}
+	if n == nil {
+		return server.TLSFiles{}
+	}
+	var t server.TLSFiles
+	_ = n.Decode(&t)
+	return t
 }
 
 func checkListenAddress(listen string) error {
@@ -441,6 +466,9 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		if now, _ := c.setupCoreTarget(); cfg.Listen != c.Config().Listen && cfg.Listen != now {
 			notices = append(notices, fmt.Sprintf("listen %q is used the next time pluxy starts; until then it keeps serving on %q", cfg.Listen, now))
+		}
+		if tlsChanged(cfg.TLS, c.Config().TLS) {
+			notices = append(notices, "tls is used the next time pluxy starts; until then it keeps serving with the running tls")
 		}
 		manage.WriteJSON(w, http.StatusOK, map[string]any{"valid": true, "notices": notices})
 	})
@@ -704,15 +732,34 @@ func (c *Core) handleConfig(m *server.Management) {
 				return
 			}
 		}
-		err := c.WriteConfig("management API: settings", c.edit(func(d *configdoc.Doc) error {
+		err := c.WriteConfig("management API: settings", func(cur []byte) ([]byte, error) {
+			d, err := configdoc.Parse(cur, c.isYAML())
+			if err != nil {
+				return nil, err
+			}
 			if err := d.ApplySettings(p); err != nil {
 				if errors.Is(err, configdoc.ErrYAMLConflict) {
-					return &editError{http.StatusConflict, "conflict", strings.TrimPrefix(err.Error(), configdoc.ErrYAMLConflict.Error()+": ")}
+					return nil, &editError{http.StatusConflict, "conflict", strings.TrimPrefix(err.Error(), configdoc.ErrYAMLConflict.Error()+": ")}
 				}
-				return &editError{http.StatusBadRequest, "invalid_request", err.Error()}
+				return nil, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
 			}
-			return nil
-		}))
+			out, err := d.Bytes()
+			if err != nil {
+				return nil, err
+			}
+			if p.TLS != nil {
+				if cfg, err := server.ParseConfig(out, c.opts.ConfigPath); err == nil {
+					if err := cfg.TLS.Check(); err != nil {
+						return nil, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
+					}
+				} else if t := docTLS(d); t.Enable && (strings.TrimSpace(t.Cert) == "" || strings.TrimSpace(t.Key) == "") {
+					if err := t.Check(); err != nil {
+						return nil, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
+					}
+				}
+			}
+			return out, nil
+		})
 		if err != nil {
 			c.writeChangeError(w, err)
 			return

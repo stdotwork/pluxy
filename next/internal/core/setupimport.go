@@ -34,6 +34,8 @@ type importPlan struct {
 	skipped    map[string]bool
 	chainsKept []string
 	block      extBlock
+	tlsBrought server.TLSFiles
+	tlsErr     error
 }
 
 type extBlock struct {
@@ -282,6 +284,23 @@ func (c *Core) importRows(led *legacy.Ledger, p *importPlan) {
 	for _, name := range p.chainsKept {
 		led.Add(legacy.NotBrought, "", legacy.Row{What: "routing.chains." + name, Why: "core already has a chain by this name, which it keeps"})
 	}
+	tlsKeys := []string{"server.tls.enable", "server.tls.cert", "server.tls.key", "tls.enable", "tls.cert", "tls.key"}
+	if p.tlsErr != nil {
+		for _, k := range tlsKeys {
+			led.Update(legacy.ConfigItem(k), func(list *int, row *legacy.Row) {
+				*list = legacy.NotBrought
+				row.As = ""
+				row.Why = "not brought: " + p.tlsErr.Error()
+			})
+		}
+	} else if p.tlsBrought.Enable && tlsChanged(p.tlsBrought, c.Config().TLS) {
+		for _, k := range tlsKeys {
+			led.Update(legacy.ConfigItem(k), func(list *int, row *legacy.Row) {
+				*list = legacy.Changed
+				row.Why = "saved in pluxy's config; core keeps serving with its running tls and uses the new tls the next time pluxy starts"
+			})
+		}
+	}
 }
 
 func plural(n int, one, many string) string {
@@ -332,6 +351,19 @@ func (c *Core) mergeImport(d *configdoc.Doc, p *importPlan) error {
 		v := cfg[k]
 		switch k {
 		case "listen":
+		case "tls":
+			m, _ := v.(map[string]any)
+			t := server.TLSFiles{Enable: m["enable"] == true}
+			t.Cert, _ = m["cert"].(string)
+			t.Key, _ = m["key"].(string)
+			if err := t.Check(); err != nil {
+				p.tlsErr = err
+				continue
+			}
+			p.tlsBrought = t
+			if err := setFields(d, v, k); err != nil {
+				return err
+			}
 		case "client_keys":
 			keys, err := d.ClientKeys()
 			if err != nil {
