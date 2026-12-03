@@ -177,3 +177,20 @@ func TestToolTestNamesTheAccountWithExplainOff(t *testing.T) {
 		t.Errorf("account, provider or request id missing with explain off: %+v", res)
 	}
 }
+
+func TestToolTestUsesTheModelClaudeCodeSends(t *testing.T) {
+	for _, c := range []struct{ settings, want string }{
+		{`{"model": "opus", "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model"}}`, "alpha-model"},
+		{`{"model": "opus[1m]", "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model[1m]"}}`, "alpha-model"},
+		{`{"model": "opusplan", "env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "beta-model"}}`, "beta-model"},
+		{`{"model": "haiku"}`, "haiku"},
+		{`{"model": "gpt-6.1-sol"}`, "gpt-6.1-sol"},
+		{`{"env": {"ANTHROPIC_MODEL": "fable", "ANTHROPIC_DEFAULT_FABLE_MODEL": "gamma-model"}}`, "gamma-model"},
+		{`{"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "beta-model"}}`, "beta-model"},
+		{`{}`, ""},
+	} {
+		if got := claudeModel([]byte(c.settings)); got != c.want {
+			t.Errorf("claudeModel(%s) = %q, want %q", c.settings, got, c.want)
+		}
+	}
+}
