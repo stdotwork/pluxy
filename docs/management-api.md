@@ -365,6 +365,7 @@ only on `POST /setup/scan`.
 | `GET /setup/clients/{tool}/paste` | What to paste into a coding tool's config to point it at this core; see [Client paste text](#client-paste-text) |
 | `POST /setup/clients/{tool}/connect` | Points Claude Code or Codex on core's machine at core; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
 | `POST /setup/clients/{tool}/disconnect` | Puts back what `connect` changed and removes the key it made; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
+| `POST /setup/clients/{tool}/test` | Sends one small request through core's own client API the way the coding tool would; see [Test a coding tool](#test-a-coding-tool) |
 
 `found`:
 
@@ -541,6 +542,52 @@ The reply to connect and disconnect has:
 
 Core keeps each connect's record, the files as they were among it, in `state/tools/<id>.json`,
 readable by core's user alone, and logs which files it changed, never a key.
+
+### Test a coding tool
+
+`POST /setup/clients/{tool}/test` sends one small, non-streamed request through core's own client
+API, the way the coding tool would (with the tool's client key, its model and its API shape), and
+reports what happened. The request is a real client request: it is routed, counted in usage and
+shown in `GET /requests`. Core never sends the request to the address written in the tool's
+settings file, so the client key never leaves core.
+
+- `{tool}` is any coding tool `found.clients` lists (`claude-code`, `codex`, `opencode`, `pi`,
+  `omp`, `claude-desktop`, `grok-build`, `hermes`) or an alias `GET /setup/clients/{tool}/paste`
+  takes, in any letter case. Unknown tool: 404 `not_found`.
+- Optional JSON body: `{"key_id": "<client key id>", "model": "<model name>"}`.
+- **Key.** When `key_id` is given, core uses that client key (404 `not_found` when core holds no
+  key with that ID). Otherwise, for `claude-code` and `codex`, core reads the key from the tool's
+  settings file on core's machine (under the same file checks as `connect`: 422 `refused` for a
+  link, another user's file or a file over 2 MiB), and requires it to be a client key core holds.
+  When no key is found, the file's key is not one core holds, or the tool is one whose settings
+  core does not read a key from: 422 `invalid_request`.
+- **Model.** When `model` is given, core checks it as `paste` does (400 `invalid_request` when
+  invalid). Otherwise core reads the model from the tool's settings file (Claude Code: `model`,
+  else `env.ANTHROPIC_MODEL`, else `env.ANTHROPIC_DEFAULT_SONNET_MODEL`; Codex: `model`), else
+  picks the best match as `GET /setup/clients/{tool}/paste` does. When no model can be chosen: 422
+  `invalid_request`.
+- **Request.** `claude-code` and `claude-desktop` call `POST /v1/messages` (`api`: `messages`);
+  `codex` calls `POST /v1/responses` (`api`: `responses`); every other tool calls
+  `POST /v1/chat/completions` (`api`: `chat`). The test has a 60-second limit and ends when the
+  management call is cancelled.
+
+Replies 200 `{"result": {...}}` whether the test request succeeded or not:
+
+| Member | Meaning |
+| --- | --- |
+| `ok` | True when the client API answered with a 2xx HTTP status |
+| `tool` | The tool's canonical ID |
+| `api` | `messages`, `responses` or `chat` |
+| `model` | The model asked for |
+| `served_model` | The model that answered, when core knows it |
+| `provider` | The AI service that answered, when routing chose one |
+| `account`, `account_name` | The account that answered and its name, when routing chose one |
+| `request_id` | The request's trace ID (its `X-CPA-TRACE-ID` reply header), to find it in Requests and the logs |
+| `key_id`, `key` | The client key's ID and masked form as `GET /client-keys` shows it; never the key's value |
+| `status` | The client API's HTTP status |
+| `latency_ms` | Round-trip time in milliseconds |
+| `reply` | The answer's text when `ok` is true, at most 200 characters |
+| `error` | The error message when `ok` is false, at most 300 characters |
 
 ### Import
 

@@ -1,0 +1,179 @@
+package core
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+func TestToolTestClaudeCodeAfterConnect(t *testing.T) {
+	home := connectHome(t)
+	r := startEchoCore(t, func(doc map[string]any) {
+		doc["listen"] = "127.0.0.1:8317"
+		ext := doc["extension"].(map[string]any)
+		accounts := ext["accounts"].([]any)
+		accounts[0].(map[string]any)["models"] = []string{"claude-sonnet-5-5", "gpt-6.1-codex"}
+	})
+	h := r.core.Management()
+
+	code, conn, body := connectCall(t, h, "connect", "claude-code")
+	if code != http.StatusOK || conn.Key == nil {
+		t.Fatalf("connect claude-code = %d %s", code, body)
+	}
+	settingsBytes, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawKey := claudeToken(settingsBytes)
+	if rawKey == "" {
+		t.Fatalf("no key written to settings.json:\n%s", settingsBytes)
+	}
+
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/test", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /setup/clients/claude-code/test = %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), rawKey) {
+		t.Fatalf("reply body contains raw client key:\n%s", rec.Body)
+	}
+	var reply management.ClientTestReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatalf("reply %s: %v", rec.Body, err)
+	}
+	res := reply.Result
+	if !res.OK || res.Tool != "claude-code" || res.API != "messages" || res.Model != "claude-sonnet-5-5" ||
+		res.ServedModel != "claude-sonnet-5-5" || res.Status != http.StatusOK || res.Account == "" || res.Provider != echoFakeID ||
+		res.KeyID != conn.Key.ID || res.Key != conn.Key.Masked || res.Reply == "" || res.Error != "" {
+		t.Errorf("unexpected result: %+v", res)
+	}
+}
+
+func TestToolTestWithKeyIDAndAPIFormats(t *testing.T) {
+	connectHome(t)
+	r := startEchoCore(t, func(doc map[string]any) {
+		ext := doc["extension"].(map[string]any)
+		accounts := ext["accounts"].([]any)
+		accounts[0].(map[string]any)["models"] = []string{"gpt-6.1-codex", "claude-sonnet-5-5"}
+	})
+	h := r.core.Management()
+	keys := clientKeys(t, h)
+	if len(keys) == 0 {
+		t.Fatal("no client keys")
+	}
+	rawKey := r.core.Config().ClientKeys[0]
+
+	for _, tc := range []struct {
+		tool      string
+		wantTool  string
+		wantAPI   string
+		wantModel string
+	}{
+		{"opencode", "opencode", "chat", "claude-sonnet-5-5"},
+		{"codex", "codex", "responses", "gpt-6.1-codex"},
+		{"claude", "claude-code", "messages", "claude-sonnet-5-5"},
+	} {
+		reqBody, _ := json.Marshal(management.ClientTestRequest{KeyID: keys[0].ID})
+		rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/test", string(reqBody))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d %s", tc.tool, rec.Code, rec.Body)
+		}
+		if strings.Contains(rec.Body.String(), rawKey) {
+			t.Fatalf("%s: reply body contains raw client key:\n%s", tc.tool, rec.Body)
+		}
+		var reply management.ClientTestReply
+		if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+			t.Fatalf("%s: decode: %v", tc.tool, err)
+		}
+		res := reply.Result
+		if !res.OK || res.Tool != tc.wantTool || res.API != tc.wantAPI || res.Model != tc.wantModel ||
+			res.KeyID != keys[0].ID || res.Key != keys[0].Masked || res.Status != http.StatusOK || res.Reply == "" {
+			t.Errorf("%s: got %+v", tc.tool, res)
+		}
+	}
+}
+
+func TestToolTestErrors(t *testing.T) {
+	connectHome(t)
+	r := startEchoCore(t, nil)
+	h := r.core.Management()
+	keys := clientKeys(t, h)
+	rawKey := r.core.Config().ClientKeys[0]
+
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/not-a-tool/test", "")
+	if rec.Code != http.StatusNotFound || errorCodeOf(t, rec) != "not_found" {
+		t.Errorf("unknown tool = %d %s, want 404 not_found", rec.Code, rec.Body)
+	}
+
+	rec = manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/test", "")
+	if rec.Code != http.StatusUnprocessableEntity || errorCodeOf(t, rec) != "invalid_request" {
+		t.Errorf("claude-code without settings = %d %s, want 422 invalid_request", rec.Code, rec.Body)
+	}
+
+	rec = manageCall(t, h, http.MethodPost, "/setup/clients/opencode/test", "")
+	if rec.Code != http.StatusUnprocessableEntity || errorCodeOf(t, rec) != "invalid_request" {
+		t.Errorf("opencode without key_id = %d %s, want 422 invalid_request", rec.Code, rec.Body)
+	}
+
+	rec = manageCall(t, h, http.MethodPost, "/setup/clients/opencode/test", `{"key_id":"no-such-key"}`)
+	if rec.Code != http.StatusNotFound || errorCodeOf(t, rec) != "not_found" {
+		t.Errorf("unknown key_id = %d %s, want 404 not_found", rec.Code, rec.Body)
+	}
+
+	rec = manageCall(t, h, http.MethodPost, "/setup/clients/opencode/test", `{"key_id":"`+keys[0].ID+`","model":"bad\nmodel"}`)
+	if rec.Code != http.StatusBadRequest || errorCodeOf(t, rec) != "invalid_request" {
+		t.Errorf("bad model = %d %s, want 400 invalid_request", rec.Code, rec.Body)
+	}
+
+	reqBody, _ := json.Marshal(management.ClientTestRequest{KeyID: keys[0].ID, Model: "no-account-serves-this"})
+	rec = manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/test", string(reqBody))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unserved model = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), rawKey) {
+		t.Fatalf("failure reply body contains raw client key:\n%s", rec.Body)
+	}
+	var reply management.ClientTestReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	res := reply.Result
+	if res.OK || res.Status < 400 || res.Error == "" || res.Model != "no-account-serves-this" || res.KeyID != keys[0].ID || res.Key != keys[0].Masked {
+		t.Errorf("unserved model result = %+v", res)
+	}
+}
+
+func TestToolTestNamesTheAccountWithExplainOff(t *testing.T) {
+	connectHome(t)
+	r := startEchoCore(t, func(doc map[string]any) {
+		doc["routing"] = map[string]any{"explain": false}
+		ext := doc["extension"].(map[string]any)
+		accounts := ext["accounts"].([]any)
+		accounts[0].(map[string]any)["models"] = []string{"claude-sonnet-5-5"}
+	})
+	h := r.core.Management()
+	keys := clientKeys(t, h)
+	if len(keys) == 0 {
+		t.Fatal("no client keys")
+	}
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/test",
+		`{"key_id":"`+keys[0].ID+`","model":"claude-sonnet-5-5"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("test = %d %s", rec.Code, rec.Body)
+	}
+	if rec.Header().Get("X-Pluxy-Account") != "" {
+		t.Fatalf("management reply carries routing headers: %v", rec.Header())
+	}
+	var reply management.ClientTestReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	res := reply.Result
+	if !res.OK || res.Account == "" || res.AccountName == "" || res.Provider != echoFakeID || res.RequestID == "" {
+		t.Errorf("account, provider or request id missing with explain off: %+v", res)
+	}
+}

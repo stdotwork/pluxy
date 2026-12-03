@@ -18,7 +18,13 @@ export interface UsageGroup {
   failure_count: number;
   success_rate: number;
   average_latency_ms?: number;
+  average_ttft_ms?: number;
+  ttft_requests?: number;
   tokens?: UsageTokenTotals;
+  cost_usd?: number;
+  subscription_cost_usd?: number;
+  unpriced_requests?: number;
+  unpriced_subscription_requests?: number;
 }
 
 export interface UsageBucket {
@@ -26,6 +32,8 @@ export interface UsageBucket {
   requests: number;
   failure_count: number;
   total_tokens: number;
+  cost_usd?: number;
+  subscription_cost_usd?: number;
 }
 
 export interface UsageSummary extends Omit<UsageGroup, "name" | "provider"> {

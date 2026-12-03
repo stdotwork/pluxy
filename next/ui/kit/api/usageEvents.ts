@@ -38,6 +38,21 @@ export interface UsageEvent {
   tokens: UsageTokens;
   cost_usd?: number;
   cost_missing?: "no_price" | "no_tokens";
+  price?: AppliedPrice;
+}
+
+export interface PriceRates {
+  input: number;
+  output: number;
+  cache_read?: number;
+  cache_write?: number;
+  reasoning?: number;
+}
+
+export interface AppliedPrice extends PriceRates {
+  model: string;
+  source: string;
+  above_tokens?: number;
 }
 
 export interface UsageTried {
@@ -64,7 +79,7 @@ export interface UsageEventsReply {
 }
 
 export type UsageFilters = Partial<
-  Record<"since" | "model" | "provider" | "account" | "key_id" | "failed", string>
+  Record<"since" | "model" | "provider" | "account" | "key_id" | "failed" | "error_code", string>
 >;
 
 const filtered = (filters: UsageFilters, query: URLSearchParams) => {

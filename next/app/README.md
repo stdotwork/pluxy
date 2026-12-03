@@ -99,10 +99,11 @@ make app-local LOCAL=/some/folder     # builds into another folder
 
 It builds only into a new or empty folder or an earlier local build, and its last lines say how to
 start it. Start it with `<folder>/start`: that runs the app in a home folder of its own
-(`<folder>/home`) and trusts the add-ons it carries. `start --real-home` runs it on your own home
+(`<folder>/home`). The build stamps the SHA-256 of its add-on list into the app, so the add-ons it
+carries show as "Comes with pluxy" and turn on without a confirmation. `start --real-home` runs it on your own home
 folder instead. `local-start.sh` is the source of `start`; the build's identity is
 `dev.pluxy.desktop.local`, it never updates itself, and the release validator refuses it.
 
 The folder holds `start`, `bin/pluxy-app-local` (the app), `bin/pluxy` (the core),
 `lib/pluxy Local/core/bundled` (the bundled registry of every provider extension),
-`lib/pluxy Local/app-tools` (the signed add-ons and their index), `home/` and `local-build.json`.
+`lib/pluxy Local/app-tools` (the add-ons and their list), `home/` and `local-build.json`.

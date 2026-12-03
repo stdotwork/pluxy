@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { createHash, generateKeyPairSync, type KeyObject, randomBytes, randomUUID, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -19,7 +19,6 @@ import {
 } from "node:fs";
 import { arch, homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { hex, publicHex } from "./native/admission";
 import { appImageHeader, type Pin, pinnedBytes, runtimeBytes } from "./native/appimage";
 import { release as coreRelease } from "./native/core-steps";
 import { signUpdate, updaterKey } from "./native/minisign";
@@ -542,11 +541,10 @@ const LOCAL = {
 const LOCAL_NAME = "pluxy (local build)";
 export const LOCAL_RECORD = "local-build.json";
 
-export function signAppTools(packed: string, dest: string): { packages: string[]; keyId: string } {
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  const keyId = `local-build-${randomUUID()}`;
+export function copyAppTools(packed: string, dest: string): { packages: string[] } {
   const from = join(packed, "app-tools");
-  const index = JSON.parse(readFileSync(join(from, "index.json"), "utf8")) as {
+  const raw = readFileSync(join(from, "index.json"));
+  const index = JSON.parse(raw.toString("utf8")) as {
     packages: Record<
       string,
       { releases: { version: string; artifacts: Record<string, Record<string, unknown>> }[] }
@@ -555,7 +553,7 @@ export function signAppTools(packed: string, dest: string): { packages: string[]
   mkdirSync(dest, { recursive: true });
   for (const [id, p] of Object.entries(index.packages)) {
     for (const r of p.releases) {
-      for (const [platform, a] of Object.entries(r.artifacts)) {
+      for (const a of Object.values(r.artifacts)) {
         const url = a.url as string;
         if (typeof url !== "string" || basename(url) !== url) {
           throw new Error(`${id} ${r.version}: its archive is not named as a file beside the index`);
@@ -565,36 +563,15 @@ export function signAppTools(packed: string, dest: string): { packages: string[]
         if (sha256 !== a.sha256 || bytes.length !== a.size) {
           throw new Error(`${url}: its size or SHA-256 differs from the index pluxy-pack wrote`);
         }
-        a.key_id = keyId;
-        a.public_key = publicHex(publicKey);
-        const descriptor = descriptorOf(id, r.version, platform, bytes.length, sha256);
-        a.descriptor = descriptor;
-        a.signature = signed(descriptor, privateKey);
         writeFileSync(join(dest, url), bytes);
       }
     }
   }
-  writeFileSync(join(dest, "index.json"), `${JSON.stringify(index, null, 2)}\n`);
-  writeFileSync(
-    join(dest, "publisher.json"),
-    `${JSON.stringify({ key_id: keyId, public_key: publicHex(publicKey) }, null, 2)}\n`,
-  );
-  return { packages: Object.keys(index.packages).sort(), keyId };
+  writeFileSync(join(dest, "index.json"), raw);
+  return { packages: Object.keys(index.packages).sort() };
 }
 
-function descriptorOf(id: string, version: string, platform: string, size: number, sha256: string): string {
-  return JSON.stringify({ id, version, tier: "native", platform, size, sha256 });
-}
-
-function signed(descriptor: string, key: KeyObject): string {
-  return hex(sign(null, Buffer.from(descriptor, "utf8"), key));
-}
-
-async function localTools(
-  work: string,
-  dest: string,
-  run: Runner,
-): Promise<{ packages: string[]; keyId: string }> {
+async function localTools(work: string, dest: string, run: Runner): Promise<{ packages: string[] }> {
   const tools = join(next, "app-tools");
   const names: string[] = [];
   for (const folder of readdirSync(tools).sort()) {
@@ -614,7 +591,7 @@ async function localTools(
     ["run", "./cmd/pluxy-pack", "-out", packed, "-app-tools", programs, "-platforms", "linux/amd64"],
     next,
   );
-  return signAppTools(packed, dest);
+  return copyAppTools(packed, dest);
 }
 
 export function localVersion(): string {
@@ -936,19 +913,13 @@ export async function buildStage(
   writeFileSync(overlay, JSON.stringify({ ...LOCAL, version }));
   await stop.run(
     tauri,
-    [
-      "build",
-      "--ci",
-      "--no-bundle",
-      "--features",
-      "local-build,artifact-test-trust",
-      "--config",
-      overlay,
-      "--",
-      "--locked",
-    ],
+    ["build", "--ci", "--no-bundle", "--features", "local-build", "--config", overlay, "--", "--locked"],
     app,
-    { ...(process.env as Record<string, string>), PLUXY_BUNDLED_CORE: core.manifest },
+    {
+      ...(process.env as Record<string, string>),
+      PLUXY_BUNDLED_CORE: core.manifest,
+      PLUXY_BUNDLED_APP_TOOLS: join(lib, "app-tools", "index.json"),
+    },
   );
   const bin = join(stage, "bin");
   mkdirSync(bin);
@@ -973,7 +944,6 @@ export async function buildStage(
         start: join(outDir, "start"),
         app_tools: {
           index: join(outDir, "lib", LOCAL.productName, "app-tools", "index.json"),
-          key_id: tools.keyId,
           packages: tools.packages,
         },
       },

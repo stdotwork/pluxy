@@ -22,7 +22,7 @@ import {
 } from "../parts/account";
 import type { Windows } from "../parts/hooks";
 import { isQuotaOnly } from "../parts/quotaOnly";
-import { failureWord } from "../states";
+import { failureGroupOf, failureWord } from "../states";
 import { strings } from "../strings";
 import { servingKind } from "./routing.helpers";
 
@@ -603,6 +603,8 @@ export function failureGroups(events: UsageEvent[]): FailureGroup[] {
     const at = Date.parse(e.timestamp);
     const had = out.get(key);
     const q = new URLSearchParams({ failed: "1" });
+    const reason = failureGroupOf(e.error_code);
+    if (reason) q.set("reason", reason);
     if (model) q.set("model", model);
     out.set(key, {
       word,

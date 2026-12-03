@@ -74,7 +74,7 @@ var authClient = &http.Client{
 }
 
 func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*protocol.Grant, error) {
-	set, err := readSettings(call.Account.Settings)
+	set, err := readSettings(ctx, call.Account.Settings)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +246,7 @@ func listenCallback(h http.HandlerFunc) (stop func()) {
 }
 
 func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, error) {
-	set, err := readSettings(call.Account.Settings)
+	set, err := readSettings(ctx, call.Account.Settings)
 	if err != nil {
 		return nil, err
 	}

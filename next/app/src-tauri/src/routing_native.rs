@@ -415,7 +415,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             install(main, "untrusted", VIEWER, "1.0.0")?;
             let g = package_view(main, GUIDE)?;
             require(
-                g["trust"] == "curated" && g["enabled"] == true,
+                g["trust"] == "verified" && g["enabled"] == true,
                 format!("the guide: {g}"),
             )?;
             let v = package_view(main, VIEWER)?;

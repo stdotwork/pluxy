@@ -811,6 +811,33 @@ type ClientPasteFile struct {
 	Content string `json:"content"`
 }
 
+type ClientTestRequest struct {
+	KeyID string `json:"key_id,omitempty"`
+	Model string `json:"model,omitempty"`
+}
+
+type ClientTestResult struct {
+	OK          bool   `json:"ok"`
+	Tool        string `json:"tool"`
+	API         string `json:"api"`
+	Model       string `json:"model"`
+	ServedModel string `json:"served_model,omitempty"`
+	Provider    string `json:"provider,omitempty"`
+	Account     string `json:"account,omitempty"`
+	AccountName string `json:"account_name,omitempty"`
+	RequestID   string `json:"request_id,omitempty"`
+	KeyID       string `json:"key_id"`
+	Key         string `json:"key"`
+	Status      int    `json:"status"`
+	LatencyMS   int64  `json:"latency_ms"`
+	Reply       string `json:"reply,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+type ClientTestReply struct {
+	Result ClientTestResult `json:"result"`
+}
+
 type ThemeSummary struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`

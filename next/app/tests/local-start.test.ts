@@ -34,9 +34,6 @@ function tempDir(): string {
   return dir;
 }
 
-const keyId = "local-build-00000000-0000-4000-8000-000000000000";
-const publicKey = "ab".repeat(32);
-
 function buildAt(name = "build"): string {
   const build = join(tempDir(), name);
   const tools = join(build, "lib", "pluxy Local", "app-tools");
@@ -50,10 +47,6 @@ function buildAt(name = "build"): string {
   );
   chmodSync(join(build, "bin", "pluxy-app-local"), 0o755);
   writeFileSync(join(tools, "index.json"), '{"registry_version":0,"packages":{}}\n');
-  writeFileSync(
-    join(tools, "publisher.json"),
-    `${JSON.stringify({ key_id: keyId, public_key: publicKey }, null, 2)}\n`,
-  );
   return build;
 }
 
@@ -84,7 +77,7 @@ function homeAt(mode = 0o700): string {
 const instead = ", or run start without --real-home to use the build's own home folder.";
 
 describe("start", () => {
-  test("runs the app in the build's own home folder, private, with the add-ons trusted from there", () => {
+  test("runs the app in the build's own home folder, private, and writes nothing there itself", () => {
     const build = buildAt();
     const elsewhere = homeAt();
     const r = start(build, elsewhere, ["--some-flag"]);
@@ -97,42 +90,16 @@ describe("start", () => {
     expect(env?.XDG_DATA_HOME).toBe(join(home, ".local", "share"));
     expect(env?.XDG_CACHE_HOME).toBe(join(home, ".cache"));
     expect(env?.XDG_STATE_HOME).toBe(join(home, ".local", "state"));
-    expect(env?.PLUXY_TEST_TRUST_NONCE).toMatch(/^[0-9a-f]{64}$/);
+    expect(env?.PLUXY_TEST_TRUST_NONCE).toBeUndefined();
     expect(readFileSync(join(build, "bin", "pluxy-app-local.args"), "utf8")).toBe("--some-flag\n");
     expect(statSync(home).mode & 0o777).toBe(0o700);
-    const index = join(build, "lib", "pluxy Local", "app-tools", "index.json");
-    expect(JSON.parse(readFileSync(join(home, ".pluxy-test-trust-roots.json"), "utf8"))).toEqual({
-      roots: [{ kind: "test", publisher: "pluxy", source: index, key_id: keyId, public_key: publicKey }],
-      updater: null,
-    });
-    expect(JSON.parse(readFileSync(join(home, ".pluxy-test-trust-profile.json"), "utf8"))).toEqual({
-      format: 1,
-      home,
-      purpose: "pluxy-artifact-test-trust",
-      nonce: env?.PLUXY_TEST_TRUST_NONCE,
-    });
-    for (const f of [".pluxy-test-trust-roots.json", ".pluxy-test-trust-profile.json"]) {
-      expect(statSync(join(home, f)).mode & 0o077).toBe(0);
-    }
-    expect(
-      JSON.parse(
-        readFileSync(join(home, ".config", "dev.pluxy.desktop.local", "device-registries.json"), "utf8"),
-      ),
-    ).toEqual({ version: 0, registries: [{ name: "local-build", url: index }] });
+    expect(readdirSync(home)).toEqual([]);
     expect(readdirSync(elsewhere)).toEqual([]);
   });
 
-  test("keeps the nonce across starts, so an app already running keeps its trust", () => {
+  asUser("--real-home runs the app on your own home folder, and says first what it writes", () => {
     const build = buildAt();
-    expect(start(build, homeAt()).status).toBe(0);
-    const first = ran(build)?.PLUXY_TEST_TRUST_NONCE;
-    expect(start(build, homeAt()).status).toBe(0);
-    expect(ran(build)?.PLUXY_TEST_TRUST_NONCE).toBe(first);
-  });
-
-  asUser("--real-home runs the app on a home folder only you can open, and says first what it writes", () => {
-    const build = buildAt();
-    const home = homeAt(0o700);
+    const home = homeAt(0o755);
     const r = start(build, home, ["--real-home"]);
     expect(r.status).toBe(0);
     const config = join(home, ".config", "dev.pluxy.desktop.local");
@@ -141,11 +108,8 @@ describe("start", () => {
       [
         `start: starting pluxy (local build) on your own home folder, ${home}.`,
         "It writes:",
-        `  ${home}/.pluxy-test-trust-profile.json`,
-        `  ${home}/.pluxy-test-trust-roots.json`,
-        "      the trust profile: this build's add-on signing key, for its add-on index only",
         `  ${config}/`,
-        "      the app's settings, with device-registries.json naming this build's add-ons",
+        "      the app's settings",
         `  ${data}/`,
         "      the app's data: its pluxy, providers, installed add-ons, and the backups the tool pages keep",
         "and, only when you confirm Connect, Disconnect or Restore backup on a tool's page, that tool's own",
@@ -153,7 +117,6 @@ describe("start", () => {
         "this build's pluxy, away from any other pluxy it used.",
         "To remove it: press Disconnect on each tool page you connected (its backups are in the app's data),",
         "quit the app, then:",
-        `  rm -f '${home}/.pluxy-test-trust-profile.json' '${home}/.pluxy-test-trust-roots.json'`,
         `  rm -rf '${config}' '${data}'`,
         "",
       ].join("\n"),
@@ -161,8 +124,7 @@ describe("start", () => {
     const env = ran(build);
     expect(env?.HOME).toBe(home);
     expect(env?.XDG_CONFIG_HOME).toBeUndefined();
-    expect(existsSync(join(home, ".pluxy-test-trust-roots.json"))).toBe(true);
-    expect(existsSync(join(config, "device-registries.json"))).toBe(true);
+    expect(readdirSync(home)).toEqual([]);
     expect(existsSync(join(build, "home"))).toBe(false);
   });
 
@@ -181,20 +143,6 @@ describe("start", () => {
     expect(ran(build)).toBeUndefined();
     if (folder) expect(readdirSync(home)).toEqual(before);
   }
-
-  asUser("--real-home refuses a home folder other users can open, naming the fix", () => {
-    for (const mode of [0o755, 0o750, 0o701]) {
-      const build = buildAt();
-      const home = homeAt(mode);
-      const shown = mode.toString(8);
-      refused(
-        build,
-        home,
-        ["--real-home"],
-        `not starting: other users can open your home folder ${home} (mode ${shown}). The add-ons are trusted only from a home only you can open: run chmod 700 '${home}'${instead}`,
-      );
-    }
-  });
 
   asUser("--real-home refuses a home folder that is a link, even to a private folder", () => {
     const build = buildAt();
@@ -274,26 +222,9 @@ describe("start", () => {
     },
   );
 
-  test("leaves an add-on source file that lists other sources as it is, and says what to add", () => {
-    const build = buildAt();
-    const config = join(build, "home", ".config", "dev.pluxy.desktop.local");
-    mkdirSync(config, { recursive: true });
-    const file = join(config, "device-registries.json");
-    const other = '{"version":0,"registries":[{"name":"mine","url":"/somewhere/index.json"}]}\n';
-    writeFileSync(file, other);
-    const r = start(build, homeAt());
-    const index = join(build, "lib", "pluxy Local", "app-tools", "index.json");
-    expect(r.stderr).toBe(
-      `start: this build's add-ons will not show in Add-ons: ${file} lists other add-on sources. Add {"name":"local-build","url":"${index}"} to its "registries", then start again.\n`,
-    );
-    expect(r.status).toBe(0);
-    expect(readFileSync(file, "utf8")).toBe(other);
-    expect(ran(build)).toBeDefined();
-  });
-
   test("refuses a build whose add-ons are missing, before writing anything", () => {
     const build = buildAt();
-    rmSync(join(build, "lib", "pluxy Local", "app-tools", "publisher.json"));
+    rmSync(join(build, "lib", "pluxy Local", "app-tools", "index.json"));
     refused(
       build,
       homeAt(),
@@ -346,37 +277,16 @@ describe("start", () => {
         const data = join(more.XDG_DATA_HOME ?? join(home, ".local", "share"), "dev.pluxy.desktop.local");
         mkdirSync(data, { recursive: true });
         writeFileSync(join(data, "cores"), "");
-        expect(existsSync(join(config, "device-registries.json"))).toBe(true);
+        mkdirSync(config, { recursive: true });
+        writeFileSync(join(config, "window.json"), "");
         const commands = r.stderr.split("\n").filter((l) => l.startsWith("  rm "));
-        expect(commands).toHaveLength(2);
+        expect(commands).toHaveLength(1);
         inert(runPrinted(commands));
-        for (const gone of [
-          join(home, ".pluxy-test-trust-profile.json"),
-          join(home, ".pluxy-test-trust-roots.json"),
-          config,
-          data,
-        ]) {
+        for (const gone of [config, data]) {
           expect(existsSync(gone)).toBe(false);
         }
         expect(readFileSync(join(home, "keep"), "utf8")).toBe("mine");
       }
-    },
-  );
-
-  asUser(
-    "--real-home's chmod for a home others can open is one quoted word: run, it fixes that folder only",
-    () => {
-      const build = buildAt();
-      const home = join(tempDir(), hostile);
-      mkdirSync(home);
-      chmodSync(home, 0o755);
-      const r = start(build, home, ["--real-home"]);
-      expect(r.status).toBe(1);
-      const command = /: run (chmod 700 '.*'), or run start/.exec(r.stderr)?.[1];
-      expect(command).toBe(`chmod 700 '${home.replaceAll("'", "'\\''")}'`);
-      inert(runPrinted([command as string]));
-      expect(statSync(home).mode & 0o777).toBe(0o700);
-      expect(ran(build)).toBeUndefined();
     },
   );
 
@@ -413,64 +323,8 @@ describe("start", () => {
       expect(r.status).toBe(0);
       const config = join(home, ".config", "dev.pluxy.desktop.local");
       const data = join(home, ".local", "share", "dev.pluxy.desktop.local");
+      expect(r.stderr).toContain(`  ${config}/\n`);
       expect(r.stderr).toContain(`  rm -rf '${config}' '${data}'\n`);
-      expect(existsSync(join(config, "device-registries.json"))).toBe(true);
     },
   );
-
-  function withSources(text: (index: string) => string) {
-    const build = buildAt();
-    const index = join(build, "lib", "pluxy Local", "app-tools", "index.json");
-    const config = join(build, "home", ".config", "dev.pluxy.desktop.local");
-    mkdirSync(config, { recursive: true });
-    const file = join(config, "device-registries.json");
-    writeFileSync(file, text(index));
-    const r = start(build, homeAt());
-    expect(r.status).toBe(0);
-    expect(readFileSync(file, "utf8")).toBe(text(index));
-    expect(ran(build)).toBeDefined();
-    return { said: r.stderr, file, index };
-  }
-
-  test("reads the add-on source file's registries as JSON: the index named only in other fields is not a source", () => {
-    const r = withSources((index) =>
-      JSON.stringify({
-        version: 0,
-        note: index,
-        registries: [{ name: index, url: "/elsewhere/index.json", mirror: { url: index } }],
-        old: { registries: [{ name: "local-build", url: index }] },
-      }),
-    );
-    expect(r.said).toBe(
-      `start: this build's add-ons will not show in Add-ons: ${r.file} lists other add-on sources. Add {"name":"local-build","url":"${r.index}"} to its "registries", then start again.\n`,
-    );
-  });
-
-  test("says nothing when one of the file's registries has the build's index as its url, however the file is laid out", () => {
-    for (const text of [
-      (index: string) =>
-        `${JSON.stringify(
-          {
-            version: 0,
-            registries: [
-              { name: "mine", url: "https://example.invalid/index.json" },
-              { url: index, name: "here" },
-            ],
-          },
-          null,
-          2,
-        )}\n`,
-      (index: string) =>
-        `{"registries":[{"name":"local-build","url":"${index.replaceAll("/", "\\/")}"}],"version":0}`,
-    ]) {
-      expect(withSources(text).said).toBe("");
-    }
-  });
-
-  test("says so when the add-on source file is not JSON", () => {
-    const r = withSources((index) => `{"version":0,"registries":[{"name":"local-build","url":"${index}"}`);
-    expect(r.said).toBe(
-      `start: this build's add-ons will not show in Add-ons: ${r.file} cannot be read as JSON. Fix it or move it away, then start again.\n`,
-    );
-  });
 });

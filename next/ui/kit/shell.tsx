@@ -11,7 +11,7 @@ import type { PageDef } from "./destinations";
 import { createEventHub } from "./events";
 import { ExtensionPage, type ExtensionPageProps } from "./extensions/page";
 import { Focus, FocusBarContext, FocusedContext, FocusGround } from "./focus";
-import type { Host, Reply } from "./host";
+import { type Host, markCurrentHost, type Reply } from "./host";
 import { Icon } from "./icons";
 import {
   buildNav,
@@ -362,6 +362,7 @@ export function Shell(props: {
     }),
     [props.host],
   );
+  useEffect(() => markCurrentHost(host), [host]);
   useEffect(() => {
     document.documentElement.dataset.panelAnimations =
       host.prefs.get(PANEL_ANIMATIONS_PREF) === "on" ? "on" : "off";
