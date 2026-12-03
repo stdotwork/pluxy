@@ -50,6 +50,12 @@ func TestSessionKey(t *testing.T) {
 			wantParent: "7c1e0000-1111-2222-3333-444444444444",
 		},
 		{
+			name:     "another tool's session header leaves the body unread",
+			headers:  map[string]string{"Session-Id": "codex-thread"},
+			body:     `{"metadata":{"user_id":"{\"session_id\":\"new-sess\",\"parent_session_id\":\"old-sess\"}"}}`,
+			wantSess: "codex-thread",
+		},
+		{
 			name:       "claude code clear body only with parent_session_id",
 			body:       `{"metadata":{"user_id":"{\"session_id\":\"new-sess\",\"parent_session_id\":\"old-sess\"}"}}`,
 			wantSess:   "new-sess",
