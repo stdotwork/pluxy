@@ -1,9 +1,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { SetupClient } from "../../ui/kit/api";
-import { StateChip, type Tone } from "../../ui/kit/base";
+import { StateChip } from "../../ui/kit/base";
 import type { Reply } from "../../ui/kit/host";
-import { sendTestWord, TestLine, useToolTest } from "../../ui/kit/pages/tool";
+import { sendTestWord, TestLine, toolStateChip, useToolTest } from "../../ui/kit/pages/tool";
 import { ToolMark } from "../../ui/kit/pages/tools";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { toolState } from "../../ui/kit/parts/toolRow";
@@ -20,12 +20,6 @@ import { nativeReply, plainReply, useShown } from "./toolWords";
 
 const t = strings("toolPage", {
   onThisComputer: "On this computer",
-  stateConnected: "Connected",
-  stateNotConnected: "Not connected",
-  stateNeedsUpdate: "Points elsewhere",
-  stateRefused: "Can't change",
-  stateNotInstalled: "Not installed",
-  stateUnchecked: "Not checked",
   reading: "Reading {tool}'s settings…",
   unread: "Press Read this file to see how {tool} is set up there.",
   notChecked:
@@ -65,6 +59,8 @@ const t = strings("toolPage", {
   update: "Connect again",
   save: "Save",
   disconnect: "Disconnect",
+  notMine:
+    "pluxy did not make these settings, so Disconnect has nothing to put back. To stop {tool} using pluxy, change its settings by hand.",
   readFile: "Read this file",
   restoreBackup: "Restore backup",
   turnOn: "Turn it on",
@@ -176,23 +172,6 @@ function readIntent(): ToolIntent | undefined {
     }
   } catch {}
   return value;
-}
-
-function chipFor(state: string): { word: string; tone: Tone } {
-  switch (state) {
-    case "configured":
-      return { word: t("stateConnected"), tone: "good" };
-    case "not-configured":
-      return { word: t("stateNotConnected"), tone: "muted" };
-    case "needs-update":
-      return { word: t("stateNeedsUpdate"), tone: "warn" };
-    case "refused":
-      return { word: t("stateRefused"), tone: "bad" };
-    case "not_installed":
-      return { word: t("stateNotInstalled"), tone: "muted" };
-    default:
-      return { word: t("stateUnchecked"), tone: "muted" };
-  }
 }
 
 export type AddonState = "loading" | "unread" | "on" | "missing" | "off" | "safe";
@@ -361,6 +340,9 @@ export function useToolSetup<P extends ToolPreview>(o: {
   const { preview, readFor, isCurrent } = usePreview<P>(selected);
   const [readingKey, setReadingKey] = useState<string>();
   const [readError, setReadError] = useState<{ key: string; message: string }>();
+  const [initialIntent] = useState(readIntent);
+  const intent = useRef<ToolIntent | undefined>(initialIntent);
+  const intentFor = useRef(selected);
   const reads = useRef(0);
   const onRead = useRef(o.onRead);
   onRead.current = o.onRead;
@@ -373,6 +355,7 @@ export function useToolSetup<P extends ToolPreview>(o: {
     );
     if (n === reads.current) setReadingKey(undefined);
     if (!isCurrent(key)) return;
+    if (r.error || key !== intentFor.current) intent.current = undefined;
     setReadError(r.error ? { key, message: r.error.message } : undefined);
     if (r.body) onRead.current(r.body);
   };
@@ -412,8 +395,6 @@ export function useToolSetup<P extends ToolPreview>(o: {
     }
   };
   const still = (at: string) => live.current && isCurrent(at);
-  const [initialIntent] = useState(readIntent);
-  const intent = useRef<ToolIntent | undefined>(initialIntent);
   const takeIntent = (): ToolIntent | undefined => {
     const next = intent.current;
     intent.current = undefined;
@@ -583,7 +564,7 @@ export function ToolHead(props: {
   lines?: ComponentChildren;
   actions?: ComponentChildren;
 }) {
-  const chip = props.state ? chipFor(props.state) : undefined;
+  const chip = props.state ? toolStateChip(props.state) : undefined;
   const version = props.version ?? props.facts?.[0];
   const path =
     props.path ??
@@ -663,6 +644,7 @@ export function ToolTop(props: {
         ? !!s.settings && s.served.phase !== "loading"
         : false;
   const [armed, setArmed] = useState(false);
+  const [notMine, setNotMine] = useState(false);
   useEffect(() => {
     if (intentReady && !armed) setArmed(true);
   }, [intentReady, armed]);
@@ -681,6 +663,8 @@ export function ToolTop(props: {
     } else if (action === "disconnect") {
       if (s.preview?.applied && canWrite) {
         void s.disconnect();
+      } else if (!s.preview?.applied) {
+        setNotMine(true);
       }
     }
   }, [armed]);
@@ -827,6 +811,7 @@ export function ToolTop(props: {
         </Button>,
       );
       if (disconnect) actions.push(disconnect);
+      if (notMine && !s.preview?.applied) lines.push(<p key="not-mine">{t("notMine", { tool })}</p>);
       if (test.outcome) lines.push(<TestLine key="test" outcome={test.outcome} tool={tool} />);
     } else if (st.state === "needs-update") {
       const address = st.base_url && originOf(st.base_url) !== originOf(s.core) ? st.base_url : undefined;
