@@ -305,6 +305,10 @@ describe("trust words", () => {
     expect(trustAbout({ tier: "unverified", keyId: "ed25519:abcd" })).toBe(
       "No one pluxy trusts has checked this extension. Its list is signed by a key pluxy does not trust (ed25519:abcd).",
     );
+    expect(trustAbout({ tier: "unverified" }, "add-on")).toBe("No one pluxy trusts has checked this add-on.");
+    expect(trustAbout({ tier: "unverified", signedBy: "acme-co" }, "add-on")).toBe(
+      "No one pluxy trusts has checked this add-on. Its list is signed by acme-co, a key pluxy trusts, but acme-co does not vouch for this add-on.",
+    );
     expect(trustAbout({ tier: "revoked", reason: "leaked keys" })).toBe(
       "Its publisher withdrew it: leaked keys",
     );

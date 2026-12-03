@@ -1,0 +1,594 @@
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { act } from "preact/test-utils";
+import { api, type ClientTest, type Setup, type SetupClient } from "../kit/api";
+import type { Feature, Host, Method, Reply } from "../kit/host";
+import { buildNav, routeOf } from "../kit/nav";
+import { corePages } from "../kit/pages/core";
+import { ToolPage, type ToolPageOptions, toolAddress } from "../kit/pages/tool";
+import { PrivacyContext, prefsPrivacy, privacyMasks } from "../kit/privacy";
+import { type Kit, KitContext } from "../kit/ui";
+import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+
+const originalLocation = globalThis.location;
+
+afterEach(() => {
+  restoreDom();
+  Object.defineProperty(globalThis, "location", {
+    value: originalLocation,
+    configurable: true,
+    writable: true,
+  });
+  if (jest.isFakeTimers()) {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  }
+});
+const unmounts: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const unmount of unmounts.splice(0)) await unmount();
+});
+beforeEach(() => {
+  unmounts.length = 0;
+});
+
+const client = (id: string, name: string, more: Partial<SetupClient> = {}): SetupClient => ({
+  id,
+  name,
+  installed: true,
+  version: "1.2.3",
+  config: `~/.${id}/settings.json`,
+  state: "not-configured",
+  ...more,
+});
+
+const CLAUDE = client("claude-code", "Claude Code", {
+  config: "~/.claude/settings.json",
+  can_connect: true,
+});
+const OPENCODE = client("opencode", "OpenCode", {
+  config: "~/.config/opencode/opencode.json",
+});
+const DESKTOP = client("claude-desktop", "Claude Desktop", {
+  config: "~/.config/Claude/claude_desktop_config.json",
+  state: "unchecked",
+});
+
+const SCANNED = "2026-11-20T10:00:00Z";
+
+interface Call {
+  method: Method;
+  path: string;
+  body?: unknown;
+}
+
+function world(
+  init: {
+    clients?: SetupClient[];
+    accounts?: number;
+    address?: string;
+    privacy?: boolean;
+    models?: string[];
+    baseUrl?: string;
+    connect?: (call: Call) => Reply<unknown> | undefined;
+    test?: (call: Call) => Reply<{ result: ClientTest }> | Reply<unknown> | undefined;
+    setup?: (call: Call) => Reply<unknown> | undefined;
+  } = {},
+) {
+  const calls: Call[] = [];
+  let clients = init.clients ?? [CLAUDE, OPENCODE, DESKTOP];
+  const setup = (): Setup => ({
+    first_run: false,
+    scanning: false,
+    scanned_at: SCANNED,
+    found: {
+      clients,
+      sign_ins: [],
+      imports: [],
+      core: { listen: "127.0.0.1:8317", reachable_from_network: false },
+    },
+    picks: [],
+    pools: [],
+    skipped: [],
+  });
+  const answer = (call: Call): Reply<unknown> => {
+    calls.push(call);
+    const { method, path } = call;
+    if (method === "GET" && path === "/setup") return init.setup?.(call) ?? { status: 200, body: setup() };
+    if (method === "POST" && path === "/setup/scan") return { status: 200, body: setup() };
+    if (method === "POST" && /^\/setup\/clients\/[^/]+\/(connect|disconnect)$/.test(path)) {
+      return init.connect?.(call) ?? { status: 404, error: { code: "not_found", message: "no such call" } };
+    }
+    if (method === "POST" && /^\/setup\/clients\/[^/]+\/test$/.test(path)) {
+      return init.test?.(call) ?? { status: 404, error: { code: "not_found", message: "no such call" } };
+    }
+    if (method === "GET" && path.startsWith("/setup/clients/")) {
+      const id = path.split("/")[3] ?? "";
+      if (!["claude-code", "codex", "opencode", "pi", "omp"].includes(id)) {
+        return { status: 404, error: { code: "not_found", message: "no settings to paste" } };
+      }
+      const models = init.models ?? [];
+      const asked = new URLSearchParams(path.split("?")[1] ?? "").get("model") || models[0];
+      const target = clients.find((c) => c.id === id);
+      const baseUrl = init.baseUrl ?? "http://127.0.0.1:8317";
+      return {
+        status: 200,
+        body: {
+          tool: id,
+          name: target?.name ?? id,
+          base_url: baseUrl,
+          key: "<client-key>",
+          files: [
+            {
+              path: target?.config ?? `~/.${id}/settings.json`,
+              content: `{"url": "${baseUrl}", "key": "<client-key>", "model": "${asked ?? "<model-id>"}"}`,
+            },
+          ],
+          model: asked,
+          models,
+        },
+      };
+    }
+    if (method === "GET" && path === "/client-keys") {
+      return { status: 200, body: { keys: [{ id: "key-a", masked: "sk-***48" }] } };
+    }
+    if (method === "GET" && path === "/accounts") {
+      return {
+        status: 200,
+        body: { accounts: Array.from({ length: init.accounts ?? 1 }, (_, i) => ({ id: `acc-${i}` })) },
+      };
+    }
+    return { status: 404, error: { code: "not_found", message: "not mocked" } };
+  };
+  const host: Host = {
+    address: init.address ?? "http://127.0.0.1:8317",
+    signedIn: () => true,
+    signIn: async () => undefined,
+    signOut: () => {},
+    prefs: { get: () => null, set: () => {} },
+    features: new Set<Feature>(),
+    call: async <T,>(method: Method, path: string, body?: unknown) =>
+      answer({ method, path, body }) as Reply<T>,
+  };
+  const kit = {
+    host,
+    api: api(host),
+    privacy: prefsPrivacy(host),
+    unauthorized: () => {},
+    extensionsChanged: () => {},
+  } as Kit;
+  return {
+    calls,
+    kit,
+    privacyOn: init.privacy ?? false,
+    setClients: (next: SetupClient[]) => {
+      clients = next;
+    },
+  };
+}
+
+async function open(hash: string, w: ReturnType<typeof world>, options?: ToolPageOptions) {
+  Object.defineProperty(globalThis, "location", {
+    value: { hash },
+    configurable: true,
+    writable: true,
+  });
+  const mounted = await mountIn(
+    <KitContext.Provider value={w.kit}>
+      <PrivacyContext.Provider value={privacyMasks(w.privacyOn)}>
+        <ToolPage options={options} />
+      </PrivacyContext.Provider>
+    </KitContext.Provider>,
+  );
+  unmounts.push(mounted.unmount);
+  await settle();
+  return mounted;
+}
+
+const attribute = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
+const descend = (node: FakeNode): FakeNode[] => [node, ...node.childNodes.flatMap(descend)];
+const byPart = (root: FakeNode, part: string) =>
+  descend(root).filter((n) => attribute(n, "data-part") === part);
+const buttons = (root: FakeNode) => all(root, "button");
+const button = (root: FakeNode, label: string) => {
+  const found = buttons(root).find((b) => b.textContent.trim() === label);
+  if (!found) {
+    throw new Error(
+      `no button "${label}"; have: ${buttons(root)
+        .map((b) => b.textContent.trim())
+        .join(", ")}`,
+    );
+  }
+  return found;
+};
+const click = async (node: FakeNode) => {
+  await act(async () => {
+    node.dispatchEvent(new Event("click"));
+  });
+  await settle();
+};
+
+test("toolAddress reads #/tools/<id>, ignores #/tools/other, and corePages registers toolPage under Tools", () => {
+  expect(toolAddress("#/tools/claude-code")).toBe("claude-code");
+  expect(toolAddress("#/tools/claude-code?foo=1")).toBe("claude-code");
+  expect(toolAddress("#/tools/other")).toBeUndefined();
+  expect(toolAddress("#/tools")).toBeUndefined();
+  expect(toolAddress("#/accounts/acc-1")).toBeUndefined();
+
+  const nav = buildNav(corePages());
+  const route = routeOf(nav, "#/tools/claude-code");
+  expect(route?.kind).toBe("under");
+  if (route?.kind === "under") {
+    expect(route.place.place).toBe("tools");
+    expect(route.page.id).toBe("tool");
+  }
+});
+
+test("hero shows the chip word and tone for every tool state, plus version and location", async () => {
+  const cases: { client: SetupClient; word: string; tone: string }[] = [
+    {
+      client: client("claude-code", "Claude Code", {
+        state: "configured",
+        can_connect: true,
+        connected_by_pluxy: true,
+      }),
+      word: "Connected",
+      tone: "good",
+    },
+    {
+      client: client("claude-code", "Claude Code", { state: "not-configured", can_connect: true }),
+      word: "Not connected",
+      tone: "muted",
+    },
+    {
+      client: client("claude-code", "Claude Code", { state: "needs-update", can_connect: true }),
+      word: "Points elsewhere",
+      tone: "warn",
+    },
+    {
+      client: client("claude-code", "Claude Code", { state: "refused", can_connect: true }),
+      word: "Can't change",
+      tone: "bad",
+    },
+    {
+      client: client("claude-code", "Claude Code", { installed: false, can_connect: true }),
+      word: "Not installed",
+      tone: "muted",
+    },
+    {
+      client: client("claude-desktop", "Claude Desktop", { state: "unchecked" }),
+      word: "Not checked",
+      tone: "muted",
+    },
+  ];
+  for (const c of cases) {
+    const w = world({ clients: [c.client] });
+    const m = await open(`#/tools/${c.client.id}`, w);
+    const chip = byPart(m.root, "state-chip")[0] as FakeNode;
+    expect(chip.textContent).toBe(c.word);
+    expect(attribute(chip, "data-tone")).toBe(c.tone);
+    const hero = byPart(m.root, "tool-hero")[0];
+    expect(hero?.textContent).toContain("1.2.3");
+    expect(hero?.textContent).toContain("On this computer");
+    expect(hero?.textContent).toContain(c.client.config);
+    await m.unmount();
+  }
+
+  const remoteWorld = world({ address: "http://192.168.1.20:8317" });
+  const rm = await open("#/tools/claude-code", remoteWorld);
+  expect(byPart(rm.root, "tool-hero")[0]?.textContent).toContain("On the computer pluxy runs on");
+});
+
+test("changes list names base_url, path and model from paste, and model select changes what Connect sends", async () => {
+  const w = world({
+    models: ["claude-sonnet-4-5", "claude-opus-4-5"],
+    baseUrl: "http://127.0.0.1:8317",
+    connect: (call) => ({
+      status: 200,
+      body: {
+        client: { ...CLAUDE, state: "configured", connected_by_pluxy: true },
+        files: [{ path: "~/.claude/settings.json", change: "changed" }],
+        model: (call.body as { model?: string } | undefined)?.model,
+      },
+    }),
+  });
+  const m = await open("#/tools/claude-code", w);
+  const text = m.root.textContent;
+  expect(text).toContain("What Connect changes");
+  expect(text).toContain(
+    "Writes pluxy's address, http://127.0.0.1:8317, and a key into ~/.claude/settings.json.",
+  );
+  expect(text).toContain("Makes a key named “Claude Code” for it, so its requests show under that name.");
+  expect(text).toContain("Starts Claude Code with claude-sonnet-4-5.");
+  expect(text).toContain("Takes effect the next time you start Claude Code.");
+  expect(text).toContain("Keeps a copy of ~/.claude/settings.json as it was. Disconnect puts it back.");
+
+  const select = all(m.root, "select")[0] as FakeNode;
+  expect(select).toBeDefined();
+  select.value = "claude-opus-4-5";
+  await act(async () => {
+    select.dispatchEvent(new Event("change"));
+  });
+  await settle();
+  expect(m.root.textContent).toContain("Starts Claude Code with claude-opus-4-5.");
+
+  await click(button(m.root, "Connect"));
+  const connectCall = w.calls.find((c) => c.path === "/setup/clients/claude-code/connect");
+  expect(connectCall?.body).toEqual({ label: "Claude Code", model: "claude-opus-4-5" });
+  expect(m.root.textContent).toContain("Connected. Start Claude Code again so it reads the new settings.");
+  expect(w.calls.some((c) => c.path === "/setup/clients/claude-code/test")).toBe(false);
+});
+
+test("changes list shows the no-models sentence when paste has no model", async () => {
+  const w = world({ models: [] });
+  const m = await open("#/tools/claude-code", w);
+  expect(m.root.textContent).toContain(
+    "pluxy serves no models yet, so Claude Code keeps the model it picks itself.",
+  );
+  const changesSection = all(m.root, "section").find((s) => s.textContent.includes("What Connect changes"));
+  expect(all(changesSection as FakeNode, "select")).toHaveLength(0);
+});
+
+test("Disconnect is offered only when connected_by_pluxy, and Test button variant adjusts", async () => {
+  const byPluxy = world({
+    clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: true }],
+    models: ["claude-sonnet-4-5", "claude-opus-4-5"],
+  });
+  const m1 = await open("#/tools/claude-code", byPluxy);
+  expect(byPart(m1.root, "tool-callout")).toHaveLength(0);
+  expect(m1.root.textContent).toContain("What pluxy changed");
+  expect(m1.root.textContent).toContain(
+    "Claude Code sends its own key, so its requests show under its name.",
+  );
+  expect(buttons(m1.root).map((b) => b.textContent.trim())).toContain("Disconnect");
+  expect(attribute(button(m1.root, "Send a test request"), "data-variant")).toBe("quiet");
+  await m1.unmount();
+
+  const outside = world({
+    clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: false }],
+  });
+  const m2 = await open("#/tools/claude-code", outside);
+  expect(byPart(m2.root, "tool-callout")[0]?.textContent).toContain(
+    "Claude Code already sends its requests to pluxy. It was set up outside this page, so pluxy has no copy to put back; Disconnect is not offered.",
+  );
+  expect(buttons(m2.root).map((b) => b.textContent.trim())).not.toContain("Disconnect");
+  expect(attribute(button(m2.root, "Send a test request"), "data-variant")).toBe("primary");
+});
+
+test("Send a test request shows the ok line with reply and link to Requests", async () => {
+  const w = world({
+    clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: true }],
+    test: () => ({
+      status: 200,
+      body: {
+        result: {
+          ok: true,
+          tool: "claude-code",
+          api: "messages",
+          model: "claude-sonnet-4-5",
+          served_model: "claude-sonnet-4-5-20250929",
+          provider: "claude",
+          account: "acct-1",
+          account_name: "Work Claude",
+          request_id: "trace-42",
+          status: 200,
+          latency_ms: 1420,
+          reply: "Hello from pluxy",
+        },
+      },
+    }),
+  });
+  const m = await open("#/tools/claude-code", w);
+  await click(button(m.root, "Send a test request"));
+  const testCall = w.calls.find((c) => c.path === "/setup/clients/claude-code/test");
+  expect(testCall?.body).toBeUndefined();
+  const line = byPart(m.root, "tool-test-line")[0] as FakeNode;
+  expect(attribute(line, "role")).toBe("status");
+  expect(line.textContent).toContain("claude-sonnet-4-5-20250929 answered in 1.4 s through Work Claude.");
+  expect(line.textContent).toContain("“Hello from pluxy”");
+  const reqLink = all(line, "a").find((a) => a.textContent === "See it in Requests") as FakeNode;
+  expect(attribute(reqLink, "href")).toBe("#/activity?trace=trace-42");
+});
+
+test("with privacy on, the test line masks the account's name", async () => {
+  const w = world({
+    clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: true }],
+    privacy: true,
+    test: () => ({
+      status: 200,
+      body: {
+        result: {
+          ok: true,
+          tool: "claude-code",
+          api: "messages",
+          model: "claude-sonnet-4-5",
+          account_name: "Work Claude",
+          status: 200,
+          latency_ms: 1420,
+        },
+      },
+    }),
+  });
+  const m = await open("#/tools/claude-code", w);
+  await click(button(m.root, "Send a test request"));
+  const line = byPart(m.root, "tool-test-line")[0] as FakeNode;
+  expect(line.textContent).toContain("answered in 1.4 s through");
+  expect(line.textContent).not.toContain("Work Claude");
+});
+
+test("test request failure shows the error and the right fix sentence for each status, and 422 route errors", async () => {
+  const cases: { status: number; error?: string; fix?: string; notFix?: string }[] = [
+    {
+      status: 401,
+      error: "unauthorized",
+      fix: "Claude Code's key is not one pluxy accepts. Connect it again to give it a new one.",
+    },
+    {
+      status: 403,
+      fix: "Claude Code's key is not one pluxy accepts. Connect it again to give it a new one.",
+    },
+    {
+      status: 404,
+      error: "model not found",
+      fix: "No account serves claude-sonnet-4-5. Pick another model and connect again.",
+    },
+    {
+      status: 429,
+      error: "rate limited",
+      fix: "Every account that serves claude-sonnet-4-5 is busy or out of quota right now. Try again later.",
+    },
+    {
+      status: 503,
+      error: "unavailable",
+      fix: "Every account that serves claude-sonnet-4-5 is busy or out of quota right now. Try again later.",
+    },
+    {
+      status: 500,
+      error: "boom",
+      notFix: "Connect it again",
+    },
+    {
+      status: 502,
+      error: "the upstream said no.",
+      notFix: "no..",
+    },
+  ];
+  for (const c of cases) {
+    const w = world({
+      clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: true }],
+      test: () => ({
+        status: 200,
+        body: {
+          result: {
+            ok: false,
+            tool: "claude-code",
+            api: "messages",
+            model: "claude-sonnet-4-5",
+            status: c.status,
+            latency_ms: 300,
+            error: c.error,
+          },
+        },
+      }),
+    });
+    const m = await open("#/tools/claude-code", w);
+    await click(button(m.root, "Send a test request"));
+    const line = byPart(m.root, "tool-test-line")[0] as FakeNode;
+    const expectedReason = (c.error ?? `pluxy answered ${c.status}`).replace(/\.$/, "");
+    expect(line.textContent).toContain(`The test request failed: ${expectedReason}.`);
+    if (c.fix) expect(line.textContent).toContain(c.fix);
+    if (c.notFix) expect(line.textContent).not.toContain(c.notFix);
+    await m.unmount();
+  }
+
+  const w422 = world({
+    clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: true }],
+    privacy: true,
+    test: () => ({
+      status: 422,
+      error: { code: "unprocessable", message: "no key found for alice@example.com" },
+    }),
+  });
+  const m422 = await open("#/tools/claude-code", w422);
+  await click(button(m422.root, "Send a test request"));
+  const line422 = byPart(m422.root, "tool-test-line")[0] as FakeNode;
+  expect(line422.textContent).toContain("no key found for");
+  expect(line422.textContent).not.toContain("alice@example.com");
+});
+
+test("refused callout shows default reason, then failed Connect reason, and Look again rescans", async () => {
+  const w = world({
+    clients: [{ ...CLAUDE, state: "refused", can_connect: true }],
+    connect: () => ({
+      status: 422,
+      error: { code: "refused", message: "settings.json is a symbolic link" },
+    }),
+  });
+  const m = await open("#/tools/claude-code", w);
+  const callout = byPart(m.root, "tool-callout")[0] as FakeNode;
+  expect(attribute(callout, "data-tone")).toBe("bad");
+  expect(callout.textContent).toContain("pluxy won't change ~/.claude/settings.json.");
+  expect(callout.textContent).toContain(
+    "pluxy found something in it that it does not change, such as a link or another user's file.",
+  );
+  expect(callout.textContent).toContain("Fix the file, then press Look again.");
+
+  await click(button(m.root, "Connect"));
+  expect(byPart(m.root, "tool-callout")[0]?.textContent).toContain("settings.json is a symbolic link");
+
+  await click(button(m.root, "Look again"));
+  expect(w.calls.some((c) => c.method === "POST" && c.path === "/setup/scan")).toBe(true);
+});
+
+test("by-hand steps are open when the tool cannot be connected by core, and behind details when it can", async () => {
+  const w = world({ clients: [CLAUDE, OPENCODE] });
+
+  const mClaude = await open("#/tools/claude-code", w);
+  const details = all(mClaude.root, "details").find((d) => attribute(d, "data-part") === "tool-by-hand");
+  expect(details).toBeDefined();
+  expect(all(details as FakeNode, "summary")[0]?.textContent).toContain("Set it up by hand instead");
+  await mClaude.unmount();
+
+  const mOpenCode = await open("#/tools/opencode", w);
+  expect(all(mOpenCode.root, "details")).toHaveLength(0);
+  expect(all(mOpenCode.root, "h2").map((h) => h.textContent)).toContain("Set it up by hand");
+  expect(byPart(mOpenCode.root, "tool-steps")).toHaveLength(1);
+});
+
+test("needs-update callout offers Set it up again for by-hand tools and Connect for connectable tools", async () => {
+  const w1 = world({ clients: [{ ...OPENCODE, state: "needs-update" }] });
+  const m1 = await open("#/tools/opencode", w1);
+  const c1 = byPart(m1.root, "tool-callout")[0] as FakeNode;
+  expect(c1.textContent).toContain("OpenCode's settings point at another address, not at this pluxy.");
+  expect(buttons(c1).map((b) => b.textContent.trim())).toContain("Set it up again");
+  await m1.unmount();
+
+  const w2 = world({ clients: [{ ...CLAUDE, state: "needs-update" }] });
+  const m2 = await open("#/tools/claude-code", w2);
+  const c2 = byPart(m2.root, "tool-callout")[0] as FakeNode;
+  expect(buttons(c2).map((b) => b.textContent.trim())).toContain("Connect");
+});
+
+test("app-only tool shows the desktop app line and no actions", async () => {
+  const w = world({ clients: [DESKTOP] });
+  const m = await open("#/tools/claude-desktop", w);
+  expect(m.root.textContent).toContain("Claude Desktop is set up from the desktop app on this computer.");
+  expect(byPart(m.root, "tool-actions")).toHaveLength(0);
+  expect(buttons(m.root)).toHaveLength(0);
+});
+
+test("shows the no-accounts warning at the top when there are no accounts", async () => {
+  const w = world({ accounts: 0 });
+  const m = await open("#/tools/claude-code", w);
+  expect(m.root.textContent).toContain(
+    "pluxy has no accounts yet, so a coding tool you set up here will get errors.",
+  );
+  const addLink = all(m.root, "a").find((a) => a.textContent === "Add an account") as FakeNode;
+  expect(attribute(addLink, "href")).toBe("#/add-account");
+});
+
+test("localPage option replaces the kit view for that tool and falls back when undefined", async () => {
+  const w = world();
+  const m = await open("#/tools/claude-code", w, {
+    localPage: (id) =>
+      id === "claude-code" ? <div data-part="local-custom">{`Local view for ${id}`}</div> : undefined,
+  });
+  expect(byPart(m.root, "tool-hero")).toHaveLength(0);
+  expect(byPart(m.root, "local-custom")[0]?.textContent).toBe("Local view for claude-code");
+  expect(byPart(m.root, "tool-actions")).toHaveLength(0);
+  expect(m.root.textContent).not.toContain("What Connect changes");
+
+  const other = await open("#/tools/opencode", w, {
+    localPage: (id) =>
+      id === "claude-code" ? <div data-part="local-custom">{`Local view for ${id}`}</div> : undefined,
+  });
+  expect(byPart(other.root, "tool-hero")).toHaveLength(1);
+  expect(byPart(other.root, "local-custom")).toHaveLength(0);
+});
+
+test("unknown tool id shows the not-found pane with a link back to Tools", async () => {
+  const w = world();
+  const m = await open("#/tools/nonexistent", w);
+  expect(m.root.textContent).toContain("No tool called nonexistent.");
+  const back = all(m.root, "a").find((a) => a.textContent === "Back to Tools") as FakeNode;
+  expect(attribute(back, "href")).toBe("#/tools");
+});

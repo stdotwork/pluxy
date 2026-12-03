@@ -270,7 +270,7 @@ fn first(c: &mut Checks, app: &AppHandle) {
         ),
     );
     let (ok, row) = {
-        let want = json!({ "links": [], "buttons": ["Install add-on"] });
+        let want = json!({ "links": [], "buttons": ["Connect"] });
         let row = within(20, || {
             let r = tool_row(app);
             (r == want).then_some(r)
@@ -280,16 +280,16 @@ fn first(c: &mut Checks, app: &AppHandle) {
     };
     c.check(
         ok,
-        format!("Claude Code's row on Tools offers Install add-on and nothing else ({row})"),
+        format!("Claude Code's row on Tools offers Connect and nothing else ({row})"),
     );
     shot("tool");
     c.check(
         until(
             app,
             10,
-            &format!("(() => {{ const b = [...({TOOL_ROW}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Install add-on'); if (!b || b.disabled) return false; b.click(); return true; }})()"),
+            &format!("(() => {{ const b = [...({TOOL_ROW}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Connect'); if (!b || b.disabled) return false; b.click(); return true; }})()"),
         ),
-        "Install add-on is pressed",
+        "Connect is pressed",
     );
     let confirmed = super::vault::dialog_with(
         app,
@@ -307,13 +307,13 @@ fn first(c: &mut Checks, app: &AppHandle) {
     });
     c.check(
         confirmed.is_ok(),
-        format!("Install add-on goes on to the turn-on confirmation, which says first \"Turn on the\", names pluxy/claude-code and is answered ({confirmed:?})"),
+        format!("Connect goes on to the turn-on confirmation, which says first \"Turn on the\", names pluxy/claude-code and is answered ({confirmed:?})"),
     );
 
     let tool_page = until(
         app,
         30,
-        "location.hash === '#/claude-code' && document.querySelector('[data-tool=claude-code]') !== null && document.querySelector('[data-part=page-title]')?.textContent === 'Claude Code'",
+        "location.hash === '#/tools/claude-code' && document.querySelector('[data-tool=claude-code]') !== null && document.querySelector('[data-part=page-title]')?.textContent === 'Claude Code'",
     );
     c.check(
         tool_page,
@@ -346,12 +346,12 @@ fn first(c: &mut Checks, app: &AppHandle) {
             page(app)
         ),
     );
-    let _ = main_eval(app, "(location.hash = '#/claude-code', true)");
+    let _ = main_eval(app, "(location.hash = '#/tools/claude-code', true)");
     c.check(
         until(
             app,
             30,
-            "location.hash === '#/claude-code' && document.querySelector('[data-tool=claude-code]') !== null && document.querySelector('[data-part=setup-return]') === null",
+            "location.hash === '#/tools/claude-code' && document.querySelector('[data-tool=claude-code]') !== null && document.querySelector('[data-part=setup-return]') === null",
         ),
         format!("the Claude Code page opened by its address has no way back to setup ({})", page(app)),
     );

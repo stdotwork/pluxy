@@ -20,11 +20,11 @@ const t = strings("states", {
   stopped: "Stopped",
   failed: "Failed",
   connected: "Connected",
-  notConnected: "Installed · not connected",
-  needsUpdate: "Settings need update",
-  cannotChange: "Cannot change settings",
+  notConnected: "Not connected",
+  needsUpdate: "Points at another address",
+  cannotChange: "pluxy can't change its settings",
   notInstalled: "Not installed",
-  notChecked: "Not checked",
+  notChecked: "pluxy can't see how it's set up",
 });
 
 export type StateTone = "ok" | "warn" | "danger" | "muted";

@@ -31,6 +31,8 @@
 @import "./pages/accountSettings.css";
 @import "./pages/setup.css";
 @import "./pages/tools.css";
+@import "./pages/tool.css";
+@import "./pages/anotherTool.css";
 
 @import "./base/base.css";
 @import "./base/button.css";

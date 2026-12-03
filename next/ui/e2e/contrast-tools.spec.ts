@@ -43,7 +43,7 @@ for (const theme of THEMES) {
       ).toBe("0.6");
 
       const parts = page.locator(
-        ".tools-fade[data-stale] .tool-name, .tools-fade[data-stale] .tool-version, .tools-fade[data-stale] .badge, .tools-fade[data-stale] .tools-row-path, .tools-foot-link",
+        ".tools-fade[data-stale] .tool-name, .tools-fade[data-stale] .tool-version, .tools-fade[data-stale] .tools-row-status",
       );
       await expect(parts.first()).toBeVisible();
       const measured = await measureContrast(parts);

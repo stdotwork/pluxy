@@ -55,11 +55,26 @@ func main() {
 	demoMode := flag.Bool("demo", false, "fill core with accounts in every state, usage and request logs (not with -first-run or -prepare)")
 	listen := flag.String("listen", "127.0.0.1:0", "the address core listens on (default: a random free port on loopback)")
 	keyFile := flag.String("key-file", "", "read core's management key from this file when non-empty, or write the generated key to it (mode 0600)")
+	tools := flag.String("tools", "", "give core a PATH of its own holding stand-ins for these coding tools, comma separated (claude, codex, opencode), or none for an empty one; without it core sees this PATH (with -first-run: claude)")
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		fmt.Println(fakeClaudeVersion + " (Claude Code)")
+		fmt.Println(standInVersion(filepath.Base(os.Args[0])))
 		return
 	}
 	flag.Parse()
+	if *tools != "" {
+		standIns = []string{}
+		for _, name := range strings.Split(*tools, ",") {
+			name = strings.TrimSpace(name)
+			if name == "none" || name == "" {
+				continue
+			}
+			if !slices.Contains(standInNames, name) {
+				fmt.Fprintf(os.Stderr, "panelcore: -tools takes %s or none, not %q\n", strings.Join(standInNames, ", "), name)
+				os.Exit(2)
+			}
+			standIns = append(standIns, name)
+		}
+	}
 	if *demoMode && *pool {
 		fmt.Fprintln(os.Stderr, "panelcore: -demo and -pool each fill core with data of their own: use one")
 		os.Exit(2)
@@ -497,6 +512,20 @@ var firstRunPackage = pkg{
 
 const fakeClaudeVersion = "2.4.1"
 
+var standInNames = []string{"claude", "codex", "opencode"}
+
+var standIns []string
+
+func standInVersion(program string) string {
+	switch strings.TrimSuffix(program, exe) {
+	case "codex":
+		return "codex-cli 0.173.0"
+	case "opencode":
+		return "2.4.4"
+	}
+	return fakeClaudeVersion + " (Claude Code)"
+}
+
 func coreEnv(dir string, firstRun bool) ([]string, error) {
 	home := filepath.Join(dir, "home")
 	if err := os.Mkdir(home, 0o700); err != nil {
@@ -505,10 +534,14 @@ func coreEnv(dir string, firstRun bool) ([]string, error) {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
 		k = strings.ToUpper(k) // Windows names are not case-sensitive
-		return k == "HOME" || k == "USERPROFILE" || strings.HasPrefix(k, "XDG_") || (firstRun && k == "PATH")
+		return k == "HOME" || k == "USERPROFILE" || strings.HasPrefix(k, "XDG_") || ((firstRun || standIns != nil) && k == "PATH")
 	})
 	env = append(env, "HOME="+home, "USERPROFILE="+home)
-	if !firstRun {
+	tools := standIns
+	if tools == nil && firstRun {
+		tools = []string{"claude"}
+	}
+	if tools == nil {
 		return env, nil
 	}
 	bin := filepath.Join(dir, "bin")
@@ -523,8 +556,10 @@ func coreEnv(dir string, firstRun bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(bin, "claude"+exe), prog, 0o755); err != nil {
-		return nil, err
+	for _, name := range tools {
+		if err := os.WriteFile(filepath.Join(bin, name+exe), prog, 0o755); err != nil {
+			return nil, err
+		}
 	}
 	return append(env, "PATH="+bin), nil
 }

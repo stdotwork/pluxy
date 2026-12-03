@@ -432,17 +432,27 @@ export async function mount(
   invoke: Channel["invoke"],
   served: string[] | (() => string[]) = SERVED,
   found: unknown[] = [],
-  o: { privacy?: boolean } = {},
+  o: {
+    privacy?: boolean;
+    testClient?: (id: string, body?: unknown) => unknown;
+    prefs?: Record<string, string>;
+  } = {},
 ) {
   const document = installWindow(invoke);
+  const scans: number[] = [];
   const kit = {
-    host: { prefs: { get: () => null, set: () => {} } },
+    host: { prefs: { get: (k: string) => o.prefs?.[k] ?? null, set: () => {} } },
     api: {
       servedModels: async () => ({
         status: 200,
         body: { models: (typeof served === "function" ? served() : served).map((id) => ({ id })) },
       }),
       setup: async () => ({ status: 200, body: { found: { clients: found } } }),
+      testClient: async (id: string, body?: unknown) => o.testClient?.(id, body),
+      scanSetup: async () => {
+        scans.push(Date.now());
+        return { status: 202 };
+      },
     },
     unauthorized: () => {},
     extensionsChanged: () => {},
@@ -475,6 +485,7 @@ export async function mount(
   const button = (label: string) => buttons(label).find((b) => !b.disabled) ?? buttons(label)[0];
   return {
     root,
+    scans: () => scans.length,
     text: () => root.textContent,
     shown: (label: string) => field(label).value,
     leave: async () => {

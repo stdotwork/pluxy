@@ -130,6 +130,24 @@ export interface ClientPaste {
   models?: string[];
 }
 
+export interface ClientTest {
+  ok: boolean;
+  tool: string;
+  api: "messages" | "responses" | "chat";
+  model: string;
+  served_model?: string;
+  provider?: string;
+  account?: string;
+  account_name?: string;
+  request_id?: string;
+  key_id?: string;
+  key?: string;
+  status: number;
+  latency_ms: number;
+  reply?: string;
+  error?: string;
+}
+
 export interface ImportRow {
   what: string;
   name?: string;
@@ -201,4 +219,14 @@ export const setupApi = (host: Host) => ({
   },
   disconnectClient: (id: string) =>
     host.call<ClientConnection>("POST", `/setup/clients/${one(id)}/disconnect`),
+  testClient: (id: string, body?: { key_id?: string; model?: string }) => {
+    const payload: { key_id?: string; model?: string } = {};
+    if (body?.key_id) payload.key_id = body.key_id;
+    if (body?.model) payload.model = body.model;
+    return host.call<{ result: ClientTest }>(
+      "POST",
+      `/setup/clients/${one(id)}/test`,
+      Object.keys(payload).length > 0 ? payload : undefined,
+    );
+  },
 });

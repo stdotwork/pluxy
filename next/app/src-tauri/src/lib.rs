@@ -1968,7 +1968,7 @@ fn install_wsl(_app: &AppHandle, id: &str, _platform: &str) -> Result<device::Vi
     ))
 }
 
-pub const CHOOSER: &str = "Install an extension package on this device";
+pub const CHOOSER: &str = "Install an add-on on this computer";
 
 #[cfg(target_os = "linux")]
 fn choose_archive(app: &AppHandle) -> Result<Option<std::path::PathBuf>, String> {
@@ -1988,7 +1988,7 @@ fn choose_archive(app: &AppHandle) -> Result<Option<std::path::PathBuf>, String>
         d.set_local_only(true);
         d.set_modal(true);
         let f = gtk::FileFilter::new();
-        f.set_name(Some("Extension packages (.tar.gz)"));
+        f.set_name(Some("Add-on packages (.tar.gz)"));
         f.add_pattern("*.tar.gz");
         f.add_pattern("*.tgz");
         d.add_filter(f);
