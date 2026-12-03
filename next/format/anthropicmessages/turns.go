@@ -78,7 +78,7 @@ func RepairTurns(body []byte, model string) ([]byte, []llm.Loss, error) {
 		msgs = append(msgs, om)
 	}
 	e := &encoder{}
-	out, err := e.repairTurns(msgs, model)
+	out, err := e.repairTurns(e.leaveOutUnencryptedWebSearch(msgs), model)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -102,6 +102,41 @@ func RepairTurns(body []byte, model string) ([]byte, []llm.Loss, error) {
 	}
 	out2, err := json.Marshal(m)
 	return out2, e.losses, err
+}
+
+func (e *encoder) leaveOutUnencryptedWebSearch(msgs []*outMessage) []*outMessage {
+	out := make([]*outMessage, 0, len(msgs))
+	leftOut := false
+	for _, m := range msgs {
+		if m.role == llm.RoleAssistant {
+			drop := unencryptedWebSearchBlocks(m.content)
+			var content []json.RawMessage
+			var paths []string
+			changed := false
+			for j, b := range m.content {
+				if drop[j] {
+					changed = true
+					continue
+				}
+				if kept, ok := withoutUnencryptedCitations(b); ok {
+					b, changed = kept, true
+				}
+				content, paths = append(content, b), append(paths, m.paths[j])
+			}
+			if changed {
+				leftOut = true
+				m.content, m.paths, m.changed = content, paths, true
+				if len(content) == 0 {
+					continue
+				}
+			}
+		}
+		out = append(out, m)
+	}
+	if leftOut {
+		e.lose(llm.LossApproximated, "messages", "web search history without Anthropic's encrypted data was left out")
+	}
+	return out
 }
 
 func (e *encoder) repairTurns(msgs []*outMessage, model string) ([]*outMessage, error) {
