@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -56,9 +57,16 @@ func buildBody(req llm.Request, meta modelMeta) (map[string]json.RawMessage, *ll
 			changed = true
 			losses = append(losses, llm.Loss{Kind: llm.LossApproximated, Path: "max_output_tokens", Detail: "Cloud Code's Gemini models write up to their own limit"})
 		}
-		if claude && capOutput(gen, meta.MaxOutputTokens) {
-			changed = true
-			losses = append(losses, llm.Loss{Kind: llm.LossApproximated, Path: "max_output_tokens", Detail: fmt.Sprintf("capped at the model's limit of %d tokens", meta.MaxOutputTokens)})
+		if claude {
+			capped, budget := capOutput(gen, meta.MaxOutputTokens)
+			if capped {
+				changed = true
+				losses = append(losses, llm.Loss{Kind: llm.LossApproximated, Path: "max_output_tokens", Detail: fmt.Sprintf("capped at the model's limit of %d tokens", meta.MaxOutputTokens)})
+			}
+			if budget {
+				losses = append(losses, llm.Loss{Kind: llm.LossApproximated, Path: "generationConfig.thinkingConfig.thinkingBudget",
+					Detail: fmt.Sprintf("lowered to %d, below the output limit of %d tokens, as Claude requires", meta.MaxOutputTokens-1, meta.MaxOutputTokens)})
+			}
 		}
 		if changed {
 			inner["generationConfig"], _ = json.Marshal(gen)
@@ -93,19 +101,40 @@ func buildBody(req llm.Request, meta modelMeta) (map[string]json.RawMessage, *ll
 	return inner, tr, added, nil
 }
 
-func capOutput(gen map[string]json.RawMessage, limit int) bool {
-	var asked int
-	if limit <= 0 || json.Unmarshal(gen["maxOutputTokens"], &asked) != nil || asked <= limit {
-		return false
+func capOutput(gen map[string]json.RawMessage, limit int) (capped, budgetMoved bool) {
+	asked, ok := wholeNumber(gen["maxOutputTokens"])
+	if limit <= 0 || !ok || asked <= float64(limit) {
+		return false, false
 	}
 	gen["maxOutputTokens"], _ = json.Marshal(limit)
 	tc, ok := object(gen["thinkingConfig"])
-	var budget int
-	if ok && json.Unmarshal(tc["thinkingBudget"], &budget) == nil && budget >= limit {
+	if budget, isNumber := wholeNumber(tc["thinkingBudget"]); ok && isNumber && budget >= float64(limit) {
 		tc["thinkingBudget"], _ = json.Marshal(limit - 1)
 		gen["thinkingConfig"], _ = json.Marshal(tc)
+		return true, true
 	}
-	return true
+	return true, false
+}
+
+func wholeNumber(raw json.RawMessage) (float64, bool) {
+	var v any
+	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil {
+		return 0, false
+	}
+	var n float64
+	switch x := v.(type) {
+	case float64:
+		n = x
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
+		if err != nil {
+			return 0, false
+		}
+		n = f
+	default:
+		return 0, false
+	}
+	return n, !math.IsNaN(n) && !math.IsInf(n, 0) && n == math.Trunc(n)
 }
 
 func envelope(inner map[string]json.RawMessage, model, project string) ([]byte, error) {

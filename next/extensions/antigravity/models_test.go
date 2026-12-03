@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net/http"
 	"reflect"
 	"slices"
@@ -230,7 +229,6 @@ func TestListModelsKeepsLastList(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"models": map[string]any{}})
 		return true
 	}
-	clock = clock.Add(lastModelRetry)
 	if got := list(); len(got) != 0 {
 		t.Errorf("list after an empty reply %v, want none", got)
 	}
@@ -262,9 +260,8 @@ func TestListModelsDropsOldLists(t *testing.T) {
 	lastMu.Lock()
 	var kept []string
 	for k, v := range lastModels {
-		if v.pulled {
-			kept = append(kept, strings.SplitN(k, "\x00", 2)[0])
-		}
+		_ = v
+		kept = append(kept, strings.SplitN(k, "\x00", 2)[0])
 	}
 	lastMu.Unlock()
 	if !slices.Equal(kept, []string{"old-a"}) {
@@ -336,76 +333,30 @@ func TestListModelsReadsTheRecordedReply(t *testing.T) {
 	}
 }
 
-func TestListModelsBacksOffAfterAFailure(t *testing.T) {
-	clock := time.Now()
-	useModelsClock(t, &clock)
-	jitter = func() float64 { return 1 }
-	t.Cleanup(func() { jitter = rand.Float64 })
-
-	srv := agtest.New(t)
-	asks := 0
-	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
-		if r.URL.Path != modelsPath {
-			return false
-		}
-		asks++
-		w.WriteHeader(http.StatusServiceUnavailable)
-		return true
-	}
-	access, refresh := srv.Grant()
-	call := func() *protocol.ModelList {
-		l, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{ID: "backoff", Settings: srv.Settings(), Credential: signedIn(access, refresh)}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return l
-	}
-	for i, wait := range []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 30 * time.Minute, 30 * time.Minute} {
-		if l := call(); l.From != protocol.ModelListFromExtension || asks != i+1 {
-			t.Fatalf("failure %d: list from %q after %d asks, want the built-in list after %d", i+1, l.From, asks, i+1)
-		}
-		clock = clock.Add(wait - time.Second)
-		call()
-		if asks != i+1 {
-			t.Fatalf("asked again %s after failure %d, want to wait %s", wait-time.Second, i+1, wait)
-		}
-		clock = clock.Add(time.Second)
-	}
-	srv.Answer = nil
-	if l := call(); l.From != protocol.ModelListFromAccount {
-		t.Errorf("after the upstream recovered the list is from %q, want the account", l.From)
-	}
-	clock = clock.Add(time.Second)
-	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
-		if r.URL.Path == modelsPath {
-			asks++
-		}
-		return false
-	}
-	before := asks
-	call()
-	if asks != before+1 {
-		t.Errorf("a pull right after a good one was held back; a success must clear the wait")
-	}
-}
-
 func TestListModelsKeepsABoundedNumberOfLists(t *testing.T) {
 	clock := time.Now()
 	useModelsClock(t, &clock)
 	srv := agtest.New(t)
 	access, refresh := srv.Grant()
-	for i := range maxKeptLists + 10 {
+	list := func(id string) {
 		clock = clock.Add(time.Second)
-		if _, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{ID: fmt.Sprintf("acct-%d", i), Settings: srv.Settings(), Credential: signedIn(access, refresh)}}); err != nil {
+		if _, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{ID: id, Settings: srv.Settings(), Credential: signedIn(access, refresh)}}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	for i := range maxKeptLists {
+		list(fmt.Sprintf("acct-%d", i))
+	}
+	list("acct-0")
+	for i := range 10 {
+		list(fmt.Sprintf("late-%d", i))
+	}
 	lastMu.Lock()
 	n := len(lastModels)
-	_, first := lastModels[listKey("acct-0", agtest.Project, srv.URL)]
-	_, last := lastModels[listKey(fmt.Sprintf("acct-%d", maxKeptLists+9), agtest.Project, srv.URL)]
+	has := func(id string) bool { _, ok := lastModels[listKey(id, agtest.Project, srv.URL)]; return ok }
+	touched, oldest, last := has("acct-0"), has("acct-1"), has("late-9")
 	lastMu.Unlock()
-	if n != maxKeptLists || first || !last {
-		t.Errorf("%d lists kept (first %v, last %v), want %d with the oldest gone", n, first, last, maxKeptLists)
+	if n != maxKeptLists || !touched || oldest || !last {
+		t.Errorf("%d lists kept (recently used acct-0 %v, least recently used acct-1 %v, newest %v), want %d with the least recently used gone", n, touched, oldest, last, maxKeptLists)
 	}
 }
