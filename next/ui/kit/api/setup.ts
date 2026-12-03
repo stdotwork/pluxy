@@ -1,5 +1,5 @@
 import type { Host } from "../host";
-import type { Package } from "./packages";
+import type { Gate, Package } from "./packages";
 import { one } from "./path";
 
 export type SetupClientState = "not-configured" | "configured" | "needs-update" | "refused" | "unchecked";
@@ -110,6 +110,13 @@ export interface SetupApplyResult {
   status: "done" | "error" | "unverified";
   package?: Package;
   error?: string;
+  gate?: Gate;
+}
+
+export interface SetupConsent {
+  id: string;
+  version?: string;
+  expect_sha256: string;
 }
 
 export interface ClientPaste {
@@ -161,11 +168,11 @@ export interface SwitchReport {
 export const setupApi = (host: Host) => ({
   setup: () => host.call<Setup>("GET", "/setup"),
   scanSetup: () => host.call<Setup>("POST", "/setup/scan"),
-  applySetup: (picks: string[], allowUnverified = false) =>
+  applySetup: (picks: string[], o: { consents?: SetupConsent[] } = {}) =>
     host.call<{ results: SetupApplyResult[] }>(
       "POST",
       "/setup/apply",
-      allowUnverified ? { picks, allow_unverified: true } : { picks },
+      o.consents && o.consents.length > 0 ? { picks, consents: o.consents } : { picks },
     ),
   setUpdateCheck: (on: boolean) =>
     host.call<{ results: SetupApplyResult[]; update_check?: boolean }>("POST", "/setup/apply", {

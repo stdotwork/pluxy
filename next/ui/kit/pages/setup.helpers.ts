@@ -1,19 +1,26 @@
 import type {
   Account,
   Api,
+  Gate,
+  Installed,
   Package,
   Setup,
   SetupApplyResult,
   SetupClient,
+  SetupConsent,
   SetupImport,
   SetupPick,
 } from "../api";
+import type { Attempt } from "../extensions/consent";
 import type { Reply } from "../host";
 import { accountCondition, isQuotaOnly } from "../parts";
 
 export type Choices = Record<string, boolean>;
 
-export type Results = Record<string, { status: "done" | "error" | "unverified"; error?: string }>;
+export type Results = Record<
+  string,
+  { status: "done" | "error" | "unverified"; error?: string; gate?: Gate }
+>;
 
 export const MAIN_KINDS: readonly { id: string; title: string; phrase?: string; account?: string }[] = [
   { id: "pluxy/claude", title: "Claude" },
@@ -69,7 +76,7 @@ export function isTicked(pick: SetupPick, choices: Choices, results: Results): b
 
 export function withResults(results: Results, reply: SetupApplyResult[]): Results {
   const next = { ...results };
-  for (const r of reply) next[r.id] = { status: r.status, error: r.error };
+  for (const r of reply) next[r.id] = { status: r.status, error: r.error, gate: r.gate };
   return next;
 }
 
@@ -77,10 +84,45 @@ export async function start(
   api: Pick<Api, "applySetup">,
   ids: string[],
   results: Results,
-  allowUnverified = false,
+  consents: SetupConsent[] = [],
 ): Promise<{ reply: Reply<{ results: SetupApplyResult[] }>; results: Results }> {
-  const reply = await api.applySetup(ids, allowUnverified);
+  const reply = await api.applySetup(ids, { consents });
   return { reply, results: reply.body ? withResults(results, reply.body.results) : results };
+}
+
+export function settleApply(
+  reply: Reply<{ results: SetupApplyResult[] }>,
+  id: string,
+): Installed<Package | undefined> {
+  const result = reply.body?.results.find((r) => r.id === id);
+  if (!result) return { kind: "failed", reply };
+  if (result.status === "done") return { kind: "done", package: result.package };
+  if (result.status === "unverified" && result.gate) return { kind: "gate", gate: result.gate };
+  return {
+    kind: "failed",
+    reply: { status: 422, error: { code: result.status, message: result.error ?? "" } },
+  };
+}
+
+export function installAttempt(
+  api: Pick<Api, "applySetup">,
+  id: string,
+  gate: Gate,
+  after: (reply: Reply<{ results: SetupApplyResult[] }>) => void,
+): Attempt<Package | undefined> {
+  return {
+    mode: "install",
+    name: gate.title,
+    cannotBind: !gate.sha256,
+    run: async (consent) => {
+      const consents: SetupConsent[] = consent?.sha256
+        ? [{ id, ...(consent.version ? { version: consent.version } : {}), expect_sha256: consent.sha256 }]
+        : [];
+      const reply = await api.applySetup([id], { consents });
+      after(reply);
+      return settleApply(reply, id);
+    },
+  };
 }
 
 export function scanState(setup: Setup): "first" | "again" | "never" | "done" {

@@ -20,6 +20,9 @@ const t = strings("extensions.consent", {
   tryConfirm: "Try anyway",
   updateConfirm: "Update anyway",
   cancel: "Cancel",
+  close: "Close",
+  cannotBind:
+    "pluxy has no checksum for this package, so it cannot install exactly what you were shown from here. Install it from the Extensions page.",
   working: "Working…",
   failed: "Could not finish: {reason}",
 });
@@ -31,10 +34,11 @@ export interface Consent {
   version?: string;
 }
 
-export interface Attempt {
+export interface Attempt<P = Package> {
   mode: Mode;
   name?: string;
-  run: (consent?: Consent) => Promise<Installed>;
+  cannotBind?: boolean;
+  run: (consent?: Consent) => Promise<Installed<P>>;
 }
 
 export function ConsentDialog(props: {
@@ -43,6 +47,7 @@ export function ConsentDialog(props: {
   name?: string;
   busy: boolean;
   error?: string;
+  cannotBind?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -70,15 +75,17 @@ export function ConsentDialog(props: {
       actions={
         <>
           <Button variant="ghost" onClick={props.onCancel} disabled={props.busy}>
-            {t("cancel")}
+            {props.cannotBind ? t("close") : t("cancel")}
           </Button>
-          <Button variant="primary" busy={props.busy} disabled={props.busy} onClick={props.onConfirm}>
-            {props.mode === "try"
-              ? t("tryConfirm")
-              : props.mode === "update"
-                ? t("updateConfirm")
-                : t("installConfirm")}
-          </Button>
+          {!props.cannotBind && (
+            <Button variant="primary" busy={props.busy} disabled={props.busy} onClick={props.onConfirm}>
+              {props.mode === "try"
+                ? t("tryConfirm")
+                : props.mode === "update"
+                  ? t("updateConfirm")
+                  : t("installConfirm")}
+            </Button>
+          )}
         </>
       }
     >
@@ -96,6 +103,11 @@ export function ConsentDialog(props: {
             <li key={line}>{line}</li>
           ))}
         </ul>
+        {props.cannotBind && (
+          <p class="ext-consent-error" role="alert">
+            {t("cannotBind")}
+          </p>
+        )}
         {props.error && (
           <p class="ext-consent-error" role="alert">
             {t("failed", { reason: props.error })}
@@ -106,16 +118,16 @@ export function ConsentDialog(props: {
   );
 }
 
-type Phase =
+type Phase<P> =
   | { kind: "idle" }
-  | { kind: "busy"; attempt: Attempt }
-  | { kind: "asking"; attempt: Attempt; gate: Gate; busy: boolean; error?: string }
+  | { kind: "busy"; attempt: Attempt<P> }
+  | { kind: "asking"; attempt: Attempt<P>; gate: Gate; busy: boolean; error?: string }
   | { kind: "failed"; message: string };
 
-export function useInstaller(done: (p: Package, mode: Mode) => void) {
+export function useInstaller<P = Package>(done: (p: P, mode: Mode) => void) {
   const { unauthorized, extensionsChanged } = useKit();
-  const [phase, setPhase] = useState<Phase>({ kind: "idle" });
-  const finish = (r: Installed, attempt: Attempt, asked?: Gate) => {
+  const [phase, setPhase] = useState<Phase<P>>({ kind: "idle" });
+  const finish = (r: Installed<P>, attempt: Attempt<P>, asked?: Gate) => {
     if (r.kind === "done") {
       setPhase({ kind: "idle" });
       extensionsChanged();
@@ -135,7 +147,8 @@ export function useInstaller(done: (p: Package, mode: Mode) => void) {
     if (asked) setPhase({ kind: "asking", attempt, gate: asked, busy: false, error: message });
     else setPhase({ kind: "failed", message });
   };
-  const start = async (attempt: Attempt) => {
+  const ask = (attempt: Attempt<P>, gate: Gate) => setPhase({ kind: "asking", attempt, gate, busy: false });
+  const start = async (attempt: Attempt<P>) => {
     setPhase({ kind: "busy", attempt });
     finish(await attempt.run(), attempt);
   };
@@ -154,6 +167,7 @@ export function useInstaller(done: (p: Package, mode: Mode) => void) {
         name={phase.attempt.name}
         busy={phase.busy}
         error={phase.error}
+        cannotBind={phase.attempt.cannotBind}
         onCancel={cancel}
         onConfirm={confirm}
       />
@@ -161,6 +175,7 @@ export function useInstaller(done: (p: Package, mode: Mode) => void) {
   const busyMode = phase.kind === "busy" ? phase.attempt.mode : undefined;
   return {
     start,
+    ask,
     dialog,
     busy: phase.kind === "busy" || (phase.kind === "asking" && phase.busy),
     busyMode,
