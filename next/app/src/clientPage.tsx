@@ -356,7 +356,7 @@ export function useToolSetup<P extends ToolPreview>(o: {
     );
     if (n === reads.current) setReadingKey(undefined);
     if (!isCurrent(key)) return;
-    if (r.error || key !== intentFor.current) intent.current = undefined;
+    if (r.error || key !== intentFor.current || o.env?.selection) intent.current = undefined;
     setReadError(r.error ? { key, message: r.error.message } : undefined);
     if (r.body) onRead.current(r.body);
   };
@@ -460,7 +460,7 @@ export function useToolSetup<P extends ToolPreview>(o: {
       }
       setDone("connect");
       load();
-      void api.scanSetup();
+      if (local) void api.scanSetup();
       return undefined;
     });
   const undo = (op: "clear" | "restore") =>
@@ -473,7 +473,7 @@ export function useToolSetup<P extends ToolPreview>(o: {
       if (e !== undefined) return e;
       if (op === "clear") setDone("disconnect");
       load();
-      void api.scanSetup();
+      if (local) void api.scanSetup();
       return undefined;
     });
   const write = (name: string, step: (call: ToolCall) => Promise<Reply<unknown>>, after: () => void = load) =>

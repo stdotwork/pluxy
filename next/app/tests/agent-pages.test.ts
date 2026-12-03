@@ -5,6 +5,7 @@ import type { VNode } from "preact";
 import type { SetupClient } from "../../ui/kit/api";
 import {
   agentPages,
+  listsTools,
   movedTo,
   type RowAction,
   rowAction,
@@ -90,11 +91,13 @@ describe("rows and their add-ons", () => {
     expect(action(client("claude-code", "configured", false), view)).toEqual({ kind: "none" });
   });
 
-  test("a tool pluxy's core connected is left to the kit's own Disconnect, which undoes it through core", () => {
+  test("a tool pluxy's core connected is left to the kit's own buttons, which go through core", () => {
     const view = { catalog: on, offers: [] };
-    expect(action({ ...client("claude-code", "configured"), connected_by_pluxy: true }, view)).toEqual({
-      kind: "none",
-    });
+    for (const state of ["configured", "needs-update"] as const) {
+      expect(action({ ...client("claude-code", state), connected_by_pluxy: true }, view)).toEqual({
+        kind: "none",
+      });
+    }
   });
 
   test("a row whose settings pluxy refused gives no Connect button from the app", () => {
@@ -205,4 +208,13 @@ describe("setupOffersNeeded", () => {
       false,
     );
   });
+});
+
+test("the app reads its own tools again whenever the Tools list or Setup opens, not on a tool's page", () => {
+  for (const hash of ["#/tools", "#/tools/", "#tools", "#/tools?x=1", "#/setup", "#/setup/tools"]) {
+    expect(listsTools(hash)).toBe(true);
+  }
+  for (const hash of ["#/tools/hermes", "#/tools/other", "#/accounts", ""]) {
+    expect(listsTools(hash)).toBe(false);
+  }
 });

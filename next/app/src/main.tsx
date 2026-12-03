@@ -11,7 +11,7 @@ import { KitContext } from "../../ui/kit/ui";
 import defaultTheme from "../../ui/themes/default.json";
 import paper from "../../ui/themes/paper.json";
 import terminal from "../../ui/themes/terminal.json";
-import { agentPages, movedTo, setupOffersNeeded } from "./agentPages";
+import { agentPages, listsTools, movedTo, setupOffersNeeded } from "./agentPages";
 import { useReportAppearance } from "./appearance";
 import { readExtraTools } from "./clientPage";
 import { ConnectionPage } from "./connection";
@@ -96,14 +96,14 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     device.registries().then((r) => setOffers(r.body ?? []));
   }, [offersNeeded]);
   useEffect(loadOffers, [loadOffers]);
-  const [route, setRoute] = useState(() => location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] ?? "");
+  const [onTools, setOnTools] = useState(() => listsTools(location.hash));
   const remoteRef = useRef(conn.mode === "remote");
   remoteRef.current = conn.mode === "remote";
   useEffect(() => {
     const here = () => {
       const to = movedTo(location.hash, remoteRef.current);
       if (to) location.replace(to);
-      setRoute(location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] ?? "");
+      setOnTools(listsTools(location.hash));
     };
     here();
     window.addEventListener("hashchange", here);
@@ -140,7 +140,6 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
         .then((rows) => rows.map((r) => r.client)),
     );
   }, [remote, conn.signed_in, host, catalog, applyExtra]);
-  const onTools = route === "tools" || route === "setup";
   useEffect(() => {
     if (onTools) loadExtra();
   }, [onTools, loadExtra]);
