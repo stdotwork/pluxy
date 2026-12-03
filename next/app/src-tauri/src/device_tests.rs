@@ -4213,7 +4213,7 @@ fn an_unverified_native_tool_is_admitted_only_after_its_consent_and_never_once_c
     {
         let words = a.enable_headline();
         assert!(
-            words.contains("It is unverified: no one pluxy trusts has checked it. It runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in. It was installed from pluxy."),
+            words.contains("It is unverified: no one pluxy trusts has checked it. It runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in. It was installed from the pluxy list."),
             "{words}"
         );
         let action = a.confirmation();

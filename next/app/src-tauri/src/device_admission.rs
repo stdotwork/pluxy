@@ -377,7 +377,11 @@ impl Admitted {
             Basis::Bundled => "\n\nIt runs as you on this computer, with full access to your user account. It comes with this copy of pluxy.".into(),
             Basis::Unverified => format!(
                 "\n\nIt is unverified: no one pluxy trusts has checked it. It runs as a program on this computer, as you. It could read your files, including pluxy's keys and every account's sign-in. It was installed from {}.",
-                one_line(&self.source.name)
+                if self.source.kind == "local" {
+                    format!("the file {}", one_line(&self.source.name))
+                } else {
+                    format!("the {} list", one_line(&self.source.name))
+                }
             ),
         });
         if !self.imports.is_empty() {

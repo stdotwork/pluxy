@@ -283,9 +283,12 @@ function AddonDetail(props: { p: DevicePackage; onClose: () => void; onChanged: 
         <p>
           <strong>{t(tool ? "toolKind" : "pageKind")}</strong>
         </p>
-        <p class="muted">{t(tool ? "toolKindAbout" : "pageKindAbout")}</p>
-        {tool && p.trust !== "bundled" && <p class="muted">{t("toolConfirmAbout")}</p>}
-        {tool && p.trust === "unverified" && <p class="muted">{unverifiedProgramAbout()}</p>}
+        <p class="muted">
+          {tool && p.trust === "unverified"
+            ? unverifiedProgramAbout()
+            : t(tool ? "toolKindAbout" : "pageKindAbout")}
+        </p>
+        {tool && p.trust !== "bundled" && !p.enabled && <p class="muted">{t("toolConfirmAbout")}</p>}
         <p class="addon-line">
           <TrustBadge trust={kitTrust(p.trust)} />
           <span class="muted">{trustAbout(kitTrust(p.trust))}</span>
