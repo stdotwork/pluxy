@@ -14,8 +14,10 @@ import (
 
 const PinHeader = "X-Pluxy-Account"
 
+const claudeCodeSessionHeader = "X-Claude-Code-Session-Id"
+
 var sessionHeaders = []string{
-	"X-Claude-Code-Session-Id",
+	claudeCodeSessionHeader,
 	"Session-Id",
 	"Session_id",
 	"X-Session-Id",
@@ -48,11 +50,15 @@ func tenant(r *http.Request) string {
 }
 
 func sessionKey(r *http.Request, body []byte) (session, parent string) {
+	from := ""
 	for _, h := range sessionHeaders {
 		if k := normalizeSessionID(r.Header.Get(h)); k != "" {
-			session = k
+			session, from = k, h
 			break
 		}
+	}
+	if session != "" && from != claudeCodeSessionHeader {
+		return session, ""
 	}
 	bodySess, bodyParent := bodySession(body)
 	if session == "" {
