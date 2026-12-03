@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
@@ -48,10 +50,9 @@ type versionEntry struct {
 }
 
 var pulled struct {
-	mu       sync.Mutex
-	entries  map[versionKey]*versionEntry
-	seq      uint64
-	inFlight int
+	mu      sync.Mutex
+	entries map[versionKey]*versionEntry
+	seq     uint64
 }
 
 func userAgentFor(version string) string {
@@ -97,8 +98,7 @@ func appVersion(ctx context.Context, baseURL, updaterURL string) string {
 	stale := e.version == "" || now.Sub(e.at) >= versionRefresh
 	if stale && !e.pulling && now.Sub(e.failedAt) >= versionRetryGap {
 		e.pulling = true
-		pulled.inFlight++
-		go pullVersion(context.WithoutCancel(sdk.Uncaptured(ctx)), key, e)
+		go pullVersion(key, e)
 	}
 	if e.version != "" && now.Sub(e.at) < versionKeep {
 		return e.version
@@ -120,11 +120,10 @@ func evictLRU() {
 	}
 }
 
-func pullVersion(ctx context.Context, key versionKey, e *versionEntry) {
-	v, ok := fetchVersion(ctx, key.updater)
+func pullVersion(key versionKey, e *versionEntry) {
+	v, ok := fetchVersion(context.Background(), key)
 	pulled.mu.Lock()
 	defer pulled.mu.Unlock()
-	pulled.inFlight--
 	if ok {
 		e.version, e.at, e.failedAt = v, versionNow(), time.Time{}
 	} else {
@@ -133,15 +132,35 @@ func pullVersion(ctx context.Context, key versionKey, e *versionEntry) {
 	e.pulling = false
 }
 
-func fetchVersion(ctx context.Context, target string) (string, bool) {
+func versionClient(proxy string) (*http.Client, error) {
+	t := &http.Transport{
+		DialContext:         (&net.Dialer{Timeout: versionPullTimeout}).DialContext,
+		TLSHandshakeTimeout: versionPullTimeout,
+		DisableKeepAlives:   true,
+	}
+	if proxy != "" {
+		u, err := protocol.ParseProxyURL(proxy)
+		if err != nil {
+			return nil, err
+		}
+		t.Proxy = http.ProxyURL(u)
+	}
+	return &http.Client{Transport: t, CheckRedirect: client.CheckRedirect}, nil
+}
+
+func fetchVersion(ctx context.Context, key versionKey) (string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, versionPullTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	c, err := versionClient(key.proxy)
+	if err != nil {
+		return "", false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, key.updater, nil)
 	if err != nil {
 		return "", false
 	}
 	req.Header.Set("User-Agent", "electron-builder")
-	resp, err := client.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		return "", false
 	}
