@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -394,21 +393,19 @@ func (c *Core) settingsFor(r *http.Request) settingsView {
 	return v
 }
 
-func checkTLSConfig(doc []byte, configPath string) error {
-	cfg, err := server.ParseConfig(doc, configPath)
-	if err != nil {
-		if strings.Contains(err.Error(), "tls.") {
-			return err
+func docTLS(d *configdoc.Doc) server.TLSFiles {
+	n := d.Get("tls")
+	if d.YAML {
+		if s := d.Get("server", "tls"); s != nil {
+			n = s
 		}
-		return nil
 	}
-	if !cfg.TLS.Enable {
-		return nil
+	if n == nil {
+		return server.TLSFiles{}
 	}
-	if _, err := tls.LoadX509KeyPair(cfg.TLS.Cert, cfg.TLS.Key); err != nil {
-		return fmt.Errorf("tls: cannot load certificate %q and key %q: %w", cfg.TLS.Cert, cfg.TLS.Key, err)
-	}
-	return nil
+	var t server.TLSFiles
+	_ = n.Decode(&t)
+	return t
 }
 
 func checkListenAddress(listen string) error {
@@ -470,7 +467,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		if now, _ := c.setupCoreTarget(); cfg.Listen != c.Config().Listen && cfg.Listen != now {
 			notices = append(notices, fmt.Sprintf("listen %q is used the next time pluxy starts; until then it keeps serving on %q", cfg.Listen, now))
 		}
-		if (cfg.TLS.Enable || c.Config().TLS.Enable) && cfg.TLS != c.Config().TLS {
+		if tlsChanged(cfg.TLS, c.Config().TLS) {
 			notices = append(notices, "tls is used the next time pluxy starts; until then it keeps serving with the running tls")
 		}
 		manage.WriteJSON(w, http.StatusOK, map[string]any{"valid": true, "notices": notices})
@@ -751,8 +748,14 @@ func (c *Core) handleConfig(m *server.Management) {
 				return nil, err
 			}
 			if p.TLS != nil {
-				if err := checkTLSConfig(out, c.opts.ConfigPath); err != nil {
-					return nil, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
+				if cfg, err := server.ParseConfig(out, c.opts.ConfigPath); err == nil {
+					if err := cfg.TLS.Check(); err != nil {
+						return nil, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
+					}
+				} else if t := docTLS(d); t.Enable && (strings.TrimSpace(t.Cert) == "" || strings.TrimSpace(t.Key) == "") {
+					if err := t.Check(); err != nil {
+						return nil, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
+					}
 				}
 			}
 			return out, nil
