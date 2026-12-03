@@ -36,3 +36,14 @@ export interface Host {
     ended: (why?: string) => void,
   ): () => void;
 }
+
+let currentHost: Host | undefined;
+
+export function markCurrentHost(host: Host): () => void {
+  currentHost = host;
+  return () => {
+    if (currentHost === host) currentHost = undefined;
+  };
+}
+
+export const isCurrentHost = (host: Host) => currentHost === host;

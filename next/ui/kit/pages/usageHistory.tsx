@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { UsageSummary } from "../api/usage";
-import type { Host } from "../host";
+import { type Host, isCurrentHost } from "../host";
 import { useSave } from "../save";
 import { strings } from "../strings";
 import { Button, Notice, type Tone, useKit } from "../ui";
@@ -26,7 +26,10 @@ const t = strings("usage.history", {
   stoppedUnsure:
     "Stopped at records {first} to {last}: {reason}. Some of these may have been added; adding the file again skips the ones already here.",
   unreadableReply: "pluxy's reply could not be read",
-  left: "Stopped at record {first} because you left Usage while it was adding. Adding the file again skips the records already here.",
+  connectionChanged:
+    "Stopped at record {first} because pluxy's connection changed while it was adding. Adding the file again skips the records already here.",
+  signInAgain:
+    "Stopped at record {first}: pluxy asked to sign in again. Adding the file again skips the records already here.",
   memoryOnly:
     "pluxy keeps usage in memory only, so it cannot add history. Turn on saving usage to disk in Settings.",
   added: {
@@ -54,34 +57,32 @@ interface ImportReply {
 }
 
 interface ImportView {
-  host?: Host;
   busy: boolean;
   progress?: string;
   notice?: { tone: Tone; text: string };
 }
 
-interface Section {
-  refresh: () => void;
-  unauthorized: () => void;
-}
-
 const IDLE: ImportView = { busy: false };
-let lastImport: ImportView = IDLE;
-const importWatchers = new Set<(view: ImportView) => void>();
-const sections = new Map<Host, Set<Section>>();
+const imports = new Map<string, ImportView>();
+const importWatchers = new Set<() => void>();
+const refreshers = new Map<string, Set<() => void>>();
 
-function publishImport(view: ImportView) {
-  lastImport = view;
-  for (const watch of importWatchers) watch(view);
+const coreOf = (host: Host) => host.address ?? "";
+
+const importOf = (core: string) => imports.get(core) ?? IDLE;
+
+function publishImport(core: string, view: ImportView) {
+  imports.set(core, view);
+  for (const watch of importWatchers) watch();
 }
 
-function sectionFor(host: Host): Section | undefined {
-  for (const section of sections.get(host) ?? []) return section;
-  return undefined;
+function refreshUsage(core: string) {
+  for (const refresh of refreshers.get(core) ?? []) refresh();
 }
 
 export function resetHistoryImport() {
-  publishImport(IDLE);
+  imports.clear();
+  for (const watch of importWatchers) watch();
 }
 
 export interface ExportWindow {
@@ -157,28 +158,27 @@ export function UsageHistory(props: { onImported: () => void }) {
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<{ tone: Tone; text: string }>();
   const [saveProgress, setSaveProgress] = useState<string>();
-  const [lastSeen, setLastSeen] = useState(lastImport);
-  const importView = lastSeen.host === host ? lastSeen : IDLE;
+  const core = coreOf(host);
+  const [importView, setImportView] = useState(() => importOf(core));
   const onImported = useRef(props.onImported);
   onImported.current = props.onImported;
-  const signIn = useRef(unauthorized);
-  signIn.current = unauthorized;
 
   useEffect(() => {
     live.current = true;
-    const section: Section = { refresh: () => onImported.current(), unauthorized: () => signIn.current() };
-    const mine = sections.get(host) ?? new Set<Section>();
-    mine.add(section);
-    sections.set(host, mine);
-    importWatchers.add(setLastSeen);
-    setLastSeen(lastImport);
+    const watch = () => setImportView(importOf(core));
+    const refresh = () => onImported.current();
+    const mine = refreshers.get(core) ?? new Set<() => void>();
+    mine.add(refresh);
+    refreshers.set(core, mine);
+    importWatchers.add(watch);
+    watch();
     return () => {
       live.current = false;
-      mine.delete(section);
-      if (mine.size === 0) sections.delete(host);
-      importWatchers.delete(setLastSeen);
+      mine.delete(refresh);
+      if (mine.size === 0) refreshers.delete(core);
+      importWatchers.delete(watch);
     };
-  }, [host]);
+  }, [core]);
 
   const busy = saving || importView.busy;
   const notice = saveNotice ?? importView.notice;
@@ -196,7 +196,7 @@ export function UsageHistory(props: { onImported: () => void }) {
     setSaving(true);
     setSaveNotice(undefined);
     setSaveProgress(undefined);
-    if (lastImport.host === host && lastImport.notice) publishImport(IDLE);
+    if (importOf(core).notice) publishImport(core, IDLE);
     saved.clear();
     const summary = await host.call<UsageSummary>("GET", "/usage");
     if (!live.current) return;
@@ -237,8 +237,8 @@ export function UsageHistory(props: { onImported: () => void }) {
     if (busy) return;
     setSaveNotice(undefined);
     saved.clear();
-    publishImport({ host, busy: true });
-    const done = (notice: { tone: Tone; text: string }) => publishImport({ host, busy: false, notice });
+    publishImport(core, { busy: true });
+    const done = (notice: { tone: Tone; text: string }) => publishImport(core, { busy: false, notice });
     let text: string;
     try {
       text = await file.text();
@@ -261,20 +261,19 @@ export function UsageHistory(props: { onImported: () => void }) {
       return parts;
     };
     const refresh = () => {
-      if (imported > 0) sectionFor(host)?.refresh();
+      if (imported > 0 && isCurrentHost(host)) refreshUsage(core);
     };
+    const stop = (why: "connectionChanged" | "signInAgain", offset: number) =>
+      done({ tone: "danger", text: [t(why, { first: offset + 1 }), ...totals()].join(" ") });
     for (let offset = 0; offset < records.length; offset += BATCH_SIZE) {
-      if (!sectionFor(host)) {
-        const left = t("left", { first: offset + 1 });
-        return done({ tone: "danger", text: [left, ...totals()].join(" ") });
-      }
-      publishImport({ host, busy: true, progress: t("adding", { done: offset, total: records.length }) });
+      if (!isCurrentHost(host)) return stop("connectionChanged", offset);
+      publishImport(core, { busy: true, progress: t("adding", { done: offset, total: records.length }) });
       const batch = records.slice(offset, offset + BATCH_SIZE);
       const r = await host.call<ImportReply>("POST", "/usage/import", { events: batch });
       if (r.status === 401) {
-        publishImport(IDLE);
+        stop("signInAgain", offset);
         refresh();
-        sectionFor(host)?.unauthorized();
+        if (isCurrentHost(host)) unauthorized();
         return;
       }
       if (r.status === 409 && (!r.error?.code || r.error.code === "unsupported")) {
