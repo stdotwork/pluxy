@@ -102,6 +102,13 @@ export function sameCore(a: Connection, b: Connection): boolean {
   );
 }
 
+export type RefreshKind = "remount" | "show" | "show-and-host";
+
+export function refreshKind(prev: Connection, next: Connection): RefreshKind {
+  if (!sameCore(prev, next)) return "remount";
+  return prev.remembered !== next.remembered ? "show-and-host" : "show";
+}
+
 type EventMessage = { kind: "event"; event: unknown } | { kind: "ended"; why: string | null };
 
 export function coreEvents(

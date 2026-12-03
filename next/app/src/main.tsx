@@ -20,7 +20,7 @@ import { type DeviceCatalog, type DeviceRegistry, device, newest } from "./devic
 import { DevicePage, devicePage } from "./devicePage";
 import { FirstLaunch, NotRunning } from "./firstLaunch";
 import { connectionMenu, connectionStatus } from "./frameStatus";
-import { appHost, type Connection, connectionGet, privacyGet, privacySet, sameCore } from "./host";
+import { appHost, type Connection, connectionGet, privacyGet, privacySet, refreshKind } from "./host";
 import { launcherPage } from "./launcherPage";
 import { NativeExtensionPage } from "./nativePage";
 import { createStartupStore, StartupStoreContext } from "./startup";
@@ -74,13 +74,13 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   }, []);
   const refreshed = useCallback(
     (c: Connection) => {
-      const prev = latest.current;
-      if (!sameCore(prev, c)) {
+      const kind = refreshKind(latest.current, c);
+      if (kind === "remount") {
         changed(c);
         return;
       }
       setShown(c);
-      if (prev.remembered !== c.remembered) {
+      if (kind === "show-and-host") {
         latest.current = c;
         setConn(c);
       }
@@ -212,14 +212,16 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       );
     return (
       <KitContext.Provider value={kit}>
-        <NotRunning
-          connection={shown}
-          onChange={changed}
-          themes={themes}
-          brand={brand(conn)}
-          safeMode={catalog?.safe_mode}
-          device={<DevicePage onChanged={loadDevice} />}
-        />
+        <StartupStoreContext.Provider value={startup}>
+          <NotRunning
+            connection={shown}
+            onChange={changed}
+            themes={themes}
+            brand={brand(conn)}
+            safeMode={catalog?.safe_mode}
+            device={<DevicePage onChanged={loadDevice} />}
+          />
+        </StartupStoreContext.Provider>
       </KitContext.Provider>
     );
   }

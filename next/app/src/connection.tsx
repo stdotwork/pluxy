@@ -25,6 +25,7 @@ import {
   type Versions,
 } from "./host";
 import { CoreStartRows } from "./startup";
+import { AppRows } from "./window";
 
 const VERSIONS = {
   title: "Versions of pluxy on this computer",
@@ -256,6 +257,15 @@ function StartingPluxy() {
     <section class="where-section" aria-labelledby="where-app">
       <h2 id="where-app">{WHERE.thisApp}</h2>
       <CoreStartRows />
+    </section>
+  );
+}
+
+function ThisApp(props: { connection: Connection }) {
+  return (
+    <section class="where-section" aria-labelledby="where-this-app">
+      <h2 id="where-this-app">{WHERE.app}</h2>
+      <AppRows connection={props.connection} />
     </section>
   );
 }
@@ -518,7 +528,11 @@ function Advanced(props: { connection: Connection; onChange: (c: Connection) => 
   );
 }
 
-export function ConnectionPage(props: { connection: Connection; onChange: (c: Connection) => void }) {
+export function ConnectionPage(props: {
+  connection: Connection;
+  onChange: (c: Connection) => void;
+  appRows?: boolean;
+}) {
   const c = props.connection;
   return (
     <>
@@ -527,6 +541,7 @@ export function ConnectionPage(props: { connection: Connection; onChange: (c: Co
         <Now connection={c} onChange={props.onChange} />
         <Where connection={c} onChange={props.onChange} />
         {c.mode === "managed" && <StartingPluxy />}
+        {props.appRows && <ThisApp connection={c} />}
         <Advanced connection={c} onChange={props.onChange} />
       </div>
     </>

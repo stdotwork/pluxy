@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import { problem, type ServedModel } from "../api";
-import { Phases, ProviderMark, providerName, StatePane } from "../parts";
+import { Phases, ProviderMark, providerName, StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
@@ -33,6 +33,8 @@ const t = strings("models", {
   hiddenCount: { one: "{count} hidden", other: "{count} hidden" },
   nothingChanged: "Nothing changed",
   noServices: "No AI services installed yet.",
+  loadingServices: "Loading AI services…",
+  servicesFailed: "Could not read the installed AI services: {error}",
   yamlModelNames:
     "Your settings file is a CLIProxyAPI config.yaml, which keeps these under its own names. Change them in {configFile}.",
   configFile: "Config file",
@@ -207,7 +209,16 @@ export function ModelsPage() {
           return (
             <>
               <SettingGroup title={t("modelNames")} about={t("modelNamesAbout")}>
-                {services.length === 0 ? (
+                {services.length === 0 && packages.phase === "loading" ? (
+                  <StatePane kind="loading" title={t("loadingServices")} />
+                ) : services.length === 0 && packages.phase === "failed" ? (
+                  <Notice tone="danger">
+                    {t("servicesFailed", { error: privacy.text(packages.error) })}{" "}
+                    <Button disabled={packages.loading} onClick={packages.reload}>
+                      {tryAgainWord()}
+                    </Button>
+                  </Notice>
+                ) : services.length === 0 ? (
                   <Notice tone="muted">{t("noServices")}</Notice>
                 ) : (
                   services.map((id) => {

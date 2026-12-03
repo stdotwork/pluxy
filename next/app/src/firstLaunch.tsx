@@ -302,7 +302,7 @@ export function NotRunning(props: {
       page={route}
     >
       {route === "connection" ? (
-        <ConnectionPage connection={c} onChange={props.onChange} />
+        <ConnectionPage connection={c} onChange={props.onChange} appRows />
       ) : route === "device" ? (
         props.device
       ) : (

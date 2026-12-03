@@ -1260,3 +1260,50 @@ test("no setting row or button says core, the old names, or Save", async () => {
   expect(m.text()).toContain("Release list");
   expect(m.text()).toContain("Your own pluxy program");
 });
+
+test("ConnectionPage with appRows shows This app after Starting pluxy and shares the startup store", async () => {
+  let saved = startup({ autostart_enabled: false, silent_start_enabled: false, start_core_on_launch: true });
+  const store = createStartupStore();
+  const m = await mount(
+    <StartupStoreContext.Provider value={store}>
+      <ConnectionPage connection={running} onChange={noop} appRows />
+    </StartupStoreContext.Provider>,
+    settings({
+      startup_get: () => saved,
+      startup_set: (args: Record<string, unknown> | undefined) => {
+        saved = { ...saved, ...(args?.preferences as object) };
+        return saved;
+      },
+    }),
+  );
+  const headings = all(m.root, "h2").map((h) => h.textContent);
+  expect(headings.indexOf("This app")).toBeGreaterThan(headings.indexOf("Starting pluxy"));
+  expect(rows(m).map((r) => r.name)).toContain("Open at sign-in");
+  expect(rows(m).map((r) => r.name)).toContain("Start in the tray");
+  expect(rows(m).map((r) => r.name)).toContain("When you close the window");
+
+  const signIn = all(row(m, "Open at sign-in").node, "input")[0] as FakeNode;
+  signIn.checked = true;
+  await m.fire(signIn, "change");
+  const withApp = all(row(m, "Start pluxy with the app").node, "input")[0] as FakeNode;
+  withApp.checked = false;
+  await m.fire(withApp, "change");
+  expect(m.commands("startup_set")).toEqual([
+    {
+      preferences: { autostart_enabled: true, silent_start_enabled: false, start_core_on_launch: true },
+    },
+    {
+      preferences: { autostart_enabled: true, silent_start_enabled: false, start_core_on_launch: false },
+    },
+  ]);
+
+  const without = await mount(page(running), settings());
+  expect(all(without.root, "h2").map((h) => h.textContent)).not.toContain("This app");
+
+  const other = await mount(<ConnectionPage connection={remote} onChange={noop} appRows />, settings());
+  const otherHeadings = all(other.root, "h2").map((h) => h.textContent);
+  expect(otherHeadings).not.toContain("Starting pluxy");
+  expect(otherHeadings).toContain("This app");
+  expect(rows(other).map((r) => r.name)).toContain("Open at sign-in");
+  expect(rows(other).map((r) => r.name)).toContain("When you close the window");
+});

@@ -22,6 +22,8 @@ function isEverything(host: string): boolean {
 
 const isIp = (host: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
 
+const canFollow = (host: string) => isIp(host) || host === "localhost";
+
 export interface Warning {
   title: string;
   body: string[];
@@ -40,7 +42,7 @@ const text = {
   offBody:
     "You are using pluxy from another computer. Once this is off, pluxy answers only the computer it runs on: this computer is signed out and cannot sign in again.",
   offBack:
-    "To turn it back on, open pluxy's panel on the computer pluxy runs on and turn on Settings › Keys & access › Let other computers manage pluxy, or set management_allow_remote to true in its settings file there.",
+    "To turn it back on, open pluxy's panel on the computer pluxy runs on and turn on Settings › Keys & access › Let other computers manage pluxy, or set management_allow_remote to true in its config.json there (management.allow-remote in a CLIProxyAPI config.yaml).",
   offYes: "Turn off",
   offNo: "Keep it on",
   listenTitle: "Change the address pluxy listens on?",
@@ -52,6 +54,8 @@ const text = {
     "You reached pluxy at {reached}. After pluxy next starts it will answer only at {host}, so this computer may no longer reach it.",
   otherPort:
     "This page is open at {reached}. After pluxy next starts it answers at port {port}, so this page stops working until you open it at that port.",
+  cannotFollow:
+    "pluxy, as this app runs it, needs an IP address or localhost here, such as 127.0.0.1:{port} or 0.0.0.0:{port}. With {listen} it would not start again.",
   httpsOnTitle: "Turn on HTTPS?",
   httpsOnBody:
     "This page is open at {reached}. After pluxy next starts it answers only over https://, so open this page at https://{host}:{port} then. Tools set up with an http:// address need it changed too.",
@@ -107,7 +111,11 @@ export function listenWarning(listen: string, reach: Reach): Warning | undefined
   ) {
     body.push(fill(text.otherAddress, { reached: `${now.host}:${now.port}`, host: next.host }));
   }
-  if (now && !reach.followsCore && next.port !== 0 && next.port !== now.port) {
+  if (reach.followsCore) {
+    if (!canFollow(next.host)) {
+      body.push(fill(text.cannotFollow, { port: next.port, listen: listen.trim() }));
+    }
+  } else if (now && next.port !== 0 && next.port !== now.port) {
     body.push(fill(text.otherPort, { reached: `${now.host}:${now.port}`, port: next.port }));
   }
   if (body.length === 0) return undefined;
