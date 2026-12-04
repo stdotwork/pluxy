@@ -134,7 +134,8 @@ const t = strings("account", {
   removeNow: "Remove",
   removeTitle: "Remove {name}?",
   removeText: "pluxy deletes its saved sign-in. To use it again, add it again.",
-  setInFile: "It is set in pluxy's settings file, so it is changed there.",
+  savedInFile:
+    "Changes here are saved into pluxy's settings file. Its ID and key can only be changed in that file.",
   more: "More options",
   moreHint: "Sign-in details, settings, models and a test request",
   removeHint: "Remove it from pluxy. pluxy deletes its saved sign-in.",
@@ -707,33 +708,30 @@ function More(props: {
               <About account={a} all={props.all} ids={props.ids} />
             </div>
           )}
-          {a.source === "config" ? (
+          {!props.broken && (
             <>
-              {!props.broken && <AccountSettings account={a} />}
-              <p class="muted">
-                {t("setInFile")}{" "}
-                <a href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
-                  {t("openSettingsFile")}
-                </a>
-              </p>
+              <AccountSettings account={a} />
+              <div class="account-change-actions">
+                <AccountEdit
+                  account={a}
+                  name={props.name}
+                  onChanged={() => {
+                    props.onSaved(t("saved"));
+                    props.reload();
+                  }}
+                  disabled={act.busy}
+                />
+                {a.edit_in_file && <span class="muted">{p.text(a.edit_in_file, props.ids)}</span>}
+              </div>
             </>
-          ) : (
-            !props.broken && (
-              <>
-                <AccountSettings account={a} />
-                <div class="account-change-actions">
-                  <AccountEdit
-                    account={a}
-                    name={props.name}
-                    onChanged={() => {
-                      props.onSaved(t("saved"));
-                      props.reload();
-                    }}
-                    disabled={act.busy}
-                  />
-                </div>
-              </>
-            )
+          )}
+          {a.source === "config" && (
+            <p class="muted">
+              {!props.broken && !a.edit_in_file && <>{t("savedInFile")} </>}
+              <a href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
+                {t("openSettingsFile")}
+              </a>
+            </p>
           )}
           {!props.broken && a.source === "login" && !isQuotaOnly(a) && !props.reader && (
             <UseFor

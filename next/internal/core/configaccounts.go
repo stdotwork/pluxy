@@ -1,0 +1,44 @@
+package core
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/stdotwork/pluxy/next/internal/configdoc"
+)
+
+func (c *Core) configAccountsFileOnly() string {
+	if c.isYAML() {
+		return "pluxy runs on a config.yaml, whose accounts are CLIProxyAPI's key entries, so they change only in config.yaml"
+	}
+	return ""
+}
+
+func (c *Core) editConfigAccount(w http.ResponseWriter, id string, fields map[string]json.RawMessage) bool {
+	err := c.WriteConfig("management API: account "+id, func(cur []byte) ([]byte, error) {
+		if snap := c.cur.Load(); snap != nil && snap.hash != fileHash(cur) {
+			return nil, c.unloaded(fileHash(cur), "try again in a moment")
+		}
+		d, err := configdoc.Parse(cur, c.isYAML())
+		if err != nil {
+			return nil, err
+		}
+		if err := d.SetAccount(id, fields); err != nil {
+			switch {
+			case errors.Is(err, configdoc.ErrYAMLConflict):
+				return nil, &editError{http.StatusConflict, "conflict", strings.TrimPrefix(err.Error(), configdoc.ErrYAMLConflict.Error()+": ")}
+			case errors.Is(err, configdoc.ErrNoAccount):
+				return nil, &editError{http.StatusConflict, "conflict", "the config file no longer holds this account; read the accounts again"}
+			}
+			return nil, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
+		}
+		return d.Bytes()
+	})
+	if err != nil {
+		c.writeChangeError(w, err)
+		return false
+	}
+	return true
+}
