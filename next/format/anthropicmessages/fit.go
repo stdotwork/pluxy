@@ -358,7 +358,7 @@ func replaysSignedThinking(messages json.RawMessage) bool {
 	var msgs []struct {
 		Content json.RawMessage `json:"content"`
 	}
-	if json.Unmarshal(messages, &msgs) != nil {
+	if rawjson.Unmarshal(messages, &msgs) != nil {
 		return false
 	}
 	for _, m := range msgs {
@@ -367,7 +367,7 @@ func replaysSignedThinking(messages json.RawMessage) bool {
 			Signature string `json:"signature"`
 			Data      string `json:"data"`
 		}
-		if json.Unmarshal(m.Content, &blocks) != nil {
+		if rawjson.Unmarshal(m.Content, &blocks) != nil {
 			continue
 		}
 		for _, b := range blocks {
@@ -392,7 +392,7 @@ func DropUnboundThinking(body []byte, model string) ([]byte, bool, error) {
 		return body, false, nil
 	}
 	var m map[string]json.RawMessage
-	if err := json.Unmarshal(body, &m); err != nil {
+	if err := rawjson.Unmarshal(body, &m); err != nil {
 		return nil, false, err
 	}
 	f := &fitter{m: m, r: r}
