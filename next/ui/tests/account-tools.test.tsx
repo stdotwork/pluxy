@@ -790,6 +790,7 @@ test("signing in again can be started over through a proxy, waiting out the sign
   });
   await painted();
   expect(page.text()).not.toContain("Keep using it");
+  expect(controls(page.root, RESTART)).toHaveLength(0);
   await giveProxy(page.root, "127.0.0.1:1080");
   await click(button(page.root, RESTART));
   expect(page.text()).toContain("Use an http, https, socks5 or socks5h address");
@@ -811,4 +812,5 @@ test("signing in again can be started over through a proxy, waiting out the sign
   expect(page.changes().map((c) => `${c.method} ${c.path}`)).toContain("DELETE /logins/login-1");
   expect(page.text()).not.toContain("already running");
   expect(controls(page.root, "Open sign-in page")).toHaveLength(1);
+  expect(controls(page.root, RESTART)).toHaveLength(0);
 });
