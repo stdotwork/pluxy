@@ -64,6 +64,8 @@ func (e *Extension) LoginFile(ctx context.Context, existing *protocol.Account, l
 			found = found.add(e.accountPieces(protocol.Account{Settings: json.RawMessage(v)}))
 		}
 	}
+	release := e.out.hold()
+	defer release(true)
 	fileSecrets := []*protocol.Credential{inputCredential(secrets), secretsCredential(found)}
 	for i, c := range fileSecrets {
 		e.held.add(fmt.Sprintf("%s login file %d", held.ID, i), c)
@@ -73,8 +75,6 @@ func (e *Extension) LoginFile(ctx context.Context, existing *protocol.Account, l
 	scrub := func(s string) string { return protocol.RemovePieces(redact.String(s), found...) }
 	ctx, cancel := e.limited(ctx, protocol.OpLoginFile, held.ID)
 	defer cancel()
-	release := e.out.hold()
-	defer release(true)
 	conn, lerr := e.dial(ctx)
 	if lerr != nil {
 		return nil, lerr
