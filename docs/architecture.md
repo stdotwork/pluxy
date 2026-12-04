@@ -407,7 +407,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/gemini/geminitest` | Gemini API, Vertex AI, and Google service-account OAuth |
 | `next/extensions/kimi/kimitest` | Kimi device-code OAuth and the Kimi Code API |
 | `next/extensions/meta/metatest` | Meta device-code login, key minting, and Muse Responses |
-| `next/extensions/xai/xaitest` | xAI Responses, models, billing and profile, and Grok CLI sign-in |
+| `next/extensions/xai/xaitest` | xAI Responses, images, speech and transcription, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
 | `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, and a server that redirects to another origin |
