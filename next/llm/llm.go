@@ -206,14 +206,15 @@ const (
 	// FormatXAIVideosGenerations is xAI's video generation, POST /v1/videos/generations: a JSON
 	// body in xAI's shape, answered with one JSON object holding the job's request_id.
 	FormatXAIVideosGenerations = "xai.videos.generations"
-	// FormatXAIVideosEdits is xAI's video edit, POST /v1/videos/edits, as for generations.
+	// FormatXAIVideosEdits is a video edit, POST /v1/videos/edits, in xAI's shape or an
+	// OpenAI-compatible host's: a JSON body, answered with the upstream's JSON object, which
+	// holds the job's request_id (xAI) or id.
 	FormatXAIVideosEdits = "xai.videos.edits"
-	// FormatXAIVideosExtensions is xAI's video extension, POST /v1/videos/extensions, as for
-	// generations.
+	// FormatXAIVideosExtensions is a video extension, POST /v1/videos/extensions, as for edits.
 	FormatXAIVideosExtensions = "xai.videos.extensions"
-	// FormatXAIVideosRetrieve is xAI's video result, GET /v1/videos/{request_id}: a body core
-	// builds, {"request_id": "..."}, answered with xAI's JSON status object. An account the job
-	// is not on answers a retryable, credential-scoped unsupported error with status 404.
+	// FormatXAIVideosRetrieve is a video job's result, GET /v1/videos/{request_id}: a body core
+	// builds, {"request_id": "..."}, answered with the upstream's JSON status object. An account
+	// the job is not on answers a retryable, credential-scoped unsupported error with status 404.
 	FormatXAIVideosRetrieve = "xai.videos.retrieve"
 	// FormatOpenAIREST is a call on one of OpenAI's account-bound resources (files, uploads,
 	// batches, stored responses, videos): an OpenAIREST body core builds from the client's

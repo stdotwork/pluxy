@@ -51,11 +51,12 @@ type endpoint struct {
 	errorBody func(e *llm.Error) (int, []byte)
 	// estimate builds the endpoint's reply when no account can serve it. It is called with the
 	// client's body after every capable account has answered unsupported.
-	estimate func(body []byte) ([]byte, *llm.Error)
-	tidy     func(body []byte) []byte
-	lookup   string
-	binds    func(reply []byte) []binding
-	bindings *resources.Store
+	estimate  func(body []byte) ([]byte, *llm.Error)
+	tidy      func(body []byte) []byte
+	lookup    string
+	continues bool
+	binds     func(reply []byte) []binding
+	bindings  *resources.Store
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -188,8 +189,8 @@ var endpointRoutes = map[string]endpoint{
 	"/v1/embeddings":                       embeddingsEndpoint,
 	"/v1beta/interactions":                 interactionsEndpoint,
 	"/v1/videos/generations":               videoCreateEndpoint(llm.FormatXAIVideosGenerations),
-	"/v1/videos/edits":                     videoCreateEndpoint(llm.FormatXAIVideosEdits),
-	"/v1/videos/extensions":                videoCreateEndpoint(llm.FormatXAIVideosExtensions),
+	"/v1/videos/edits":                     videoContinueEndpoint(llm.FormatXAIVideosEdits),
+	"/v1/videos/extensions":                videoContinueEndpoint(llm.FormatXAIVideosExtensions),
 }
 
 // serveEndpoint serves a client request to a provider endpoint: the body, a JSON object, goes to
@@ -264,11 +265,14 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 	if rest, ok := strings.CutPrefix(strings.TrimSpace(model), ep.modelPrefix); ok && ep.modelPrefix != "" && rest != "" {
 		model = rest
 	}
+	pin := namedResources(ep.format, body)
 	if strings.TrimSpace(model) == "" {
 		model = ep.defaultModel
+		if ep.continues && len(pin) > 0 {
+			model = ""
+		}
 	}
-	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: body, model: model, stream: string(fields["stream"]) == "true",
-		pin: namedResources(ep.format, body)})
+	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: body, model: model, stream: string(fields["stream"]) == "true", pin: pin})
 }
 
 type endpointCall struct {
@@ -305,6 +309,11 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	if strings.TrimSpace(r.Header.Get(PinHeader)) == "" {
 		bound, boundPin = soleOwner(ep.bindings, pin)
 	}
+	namesJob := ep.continues && len(c.pin) > 0
+	named := req.Model
+	if namesJob && req.Model == "" {
+		req.Model = bound.Model
+	}
 	metered := req
 	metered.Model = cmp.Or(req.Model, bound.Model)
 	m := g.newMeter(r, c.arrived, metered, clientToken(r, ep.googleKeys))
@@ -320,7 +329,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	}
 	var cannot atomic.Bool
 	var notHere, refused atomic.Pointer[llm.Error]
-	rest := ep.lookup != "" || ep.format == llm.FormatOpenAIREST
+	rest := ep.lookup != "" || ep.continues || ep.format == llm.FormatOpenAIREST
 	findsOwner := rest || len(pin) > 0
 	isNotHere := notHereError
 	if !rest {
@@ -334,8 +343,8 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		return &countWatch{Stream: &notHereWatch{Stream: s, is: isNotHere, notHere: &notHere, refused: &refused}, cannot: &cannot, notHere: isNotHere}
 	}
 	rr.Endpoint = true
-	rr.AnyModel = ep.modelOptional
-	rr.EveryKind = ep.lookup != ""
+	rr.AnyModel = ep.modelOptional || namesJob
+	rr.EveryKind = ep.lookup != "" || namesJob
 	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
 		t.attempt(a)
@@ -350,7 +359,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		if boundPin {
 			ls.unpinned = func() Stream {
 				forgetAll(ep.bindings, pin)
-				rr.Pin = ""
+				rr.Pin, rr.LLM.Model = "", named
 				return g.Router.Generate(ctx, rr)
 			}
 		}
