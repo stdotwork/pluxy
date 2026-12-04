@@ -78,12 +78,16 @@ func rateLimit(h http.Header, body []byte, modelLevelCooling bool, now time.Time
 		return code, scope, 0, 0
 	}
 	switch {
-	case latest.Equal(reset7d):
+	case setsTheWait(reset7d, latest):
 		window = 7 * 24 * 60
-	case latest.Equal(reset5h):
+	case setsTheWait(reset5h, latest):
 		window = 5 * 60
 	}
 	return code, scope, latest.Sub(now), window
+}
+
+func setsTheWait(reset, latest time.Time) bool {
+	return !reset.IsZero() && latest.Sub(reset) < time.Minute
 }
 
 func limitStatus(h http.Header, name string) string {
