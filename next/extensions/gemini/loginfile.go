@@ -43,8 +43,14 @@ func loginFile(_ context.Context, call sdk.LoginFileCall) (*protocol.FileAccount
 	}
 	id := "vertex-" + strings.NewReplacer("/", "_", `\`, "_", ":", "_", " ", "-").Replace(project)
 	if a := call.Account; a != nil {
-		have, err := readSettings(a.Settings)
-		if err != nil || a.Credential == nil || a.Credential.Kind != CredentialServiceAccount || have.Vertex == nil || have.Vertex.Project != project {
+		var have struct {
+			Vertex struct {
+				Project  string `json:"project"`
+				Location string `json:"location"`
+			} `json:"vertex"`
+		}
+		_ = json.Unmarshal(a.Settings, &have)
+		if a.Credential == nil || a.Credential.Kind != CredentialServiceAccount || have.Vertex.Project != project {
 			return nil, fileConflict(fmt.Sprintf("account %q exists and is not project %q's Vertex service account; remove it or import into another account", id, project))
 		}
 		current := have.Vertex.Location

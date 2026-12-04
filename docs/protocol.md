@@ -1723,11 +1723,11 @@ gave under its name. The reply is one frame, then the extension closes the conne
 
 | Field | Meaning |
 | --- | --- |
-| `id` | The ID of the account the file adds; required, at most 256 bytes. |
-| `settings` | A new account's settings: an object of at most 8192 bytes that never holds a secret. |
+| `id` | The ID of the account the file adds; required, at most 1024 bytes. Core refuses an ID that is not a valid account ID as it refuses one a person gives. |
+| `settings` | A new account's settings: an object of at most 8192 bytes that never holds a secret (core refuses settings that hold a piece of the method's secret inputs). |
 | `label` | Names a new account for people; at most 512 bytes. |
 | `reply` | What core adds to its reply to the import, by name: at most 16 fields, names up to 64 bytes, values up to 512. Not secret. |
-| `auth_code` | The code of core's reply when the login refuses the file's credential (an `error` with code `auth`): a 400 whose message starts with the code's words, as `invalid service account: ` does for `invalid_service_account`. Lower-case letters, digits and `_`. |
+| `auth_code` | The code of core's reply when the login refuses the file's credential (an `error` with code `auth`): a 400 whose message starts with the code's words, as `invalid service account: ` does for `invalid_service_account`. A lower-case letter followed by at most 63 lower-case letters, digits and `_`. |
 
 When an account by that ID exists and belongs to the extension, core calls `login_file` again with
 `account`: its `id`, `settings` and a `credential` holding only its `kind`. The extension answers
@@ -1738,7 +1738,7 @@ refuses. Core then logs in with the method: a login to the existing account, or 
 To refuse a file, answer an `error` with code `invalid_request`: its `provider_code` is the code of
 core's reply (default `invalid_request`), and `status` 409 makes the reply a 409, for a file that
 conflicts with the existing account. Core removes the method's secret inputs from the result and
-from an error, as for a login, and treats a result that breaks these bounds as `extension_protocol`.
+from an error, and from the program's output while the call runs, as for a login, and treats a result that breaks these bounds as `extension_protocol`.
 
 ### `refresh`
 

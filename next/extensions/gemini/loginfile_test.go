@@ -135,6 +135,7 @@ func TestLoginFileForAnExistingAccount(t *testing.T) {
 		{"no location in the account's settings, another asked", vertexAccount("my-proj", "", CredentialServiceAccount), map[string]string{"location": "us-central1"}, true, ""},
 		{"another location asked", vertexAccount("my-proj", "us-east1", CredentialServiceAccount), map[string]string{"location": "us-west1"}, true, ""},
 		{"another project", vertexAccount("other-proj", "us-east1", CredentialServiceAccount), nil, true, ""},
+		{"a stored location the login refuses", vertexAccount("my-proj", "EU", CredentialServiceAccount), nil, false, "EU"},
 		{"an API key credential", vertexAccount("my-proj", "us-east1", protocol.CredentialAPIKey), nil, true, ""},
 		{"no credential", &protocol.Account{ID: "vertex-my-proj", Settings: vertexAccount("my-proj", "us-east1", "").Settings}, nil, true, ""},
 		{"no vertex settings", &protocol.Account{ID: "vertex-my-proj", Settings: json.RawMessage(`{}`), Credential: &protocol.Credential{Kind: CredentialServiceAccount}}, nil, true, ""},

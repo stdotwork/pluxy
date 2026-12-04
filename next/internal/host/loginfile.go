@@ -11,7 +11,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-const maxFileAccountID = 256
+const maxFileAccountID = 1024
 
 var replyCode = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
@@ -64,10 +64,17 @@ func (e *Extension) LoginFile(ctx context.Context, existing *protocol.Account, l
 			found = found.add(e.accountPieces(protocol.Account{Settings: json.RawMessage(v)}))
 		}
 	}
+	fileSecrets := []*protocol.Credential{inputCredential(secrets), secretsCredential(found)}
+	for i, c := range fileSecrets {
+		e.held.add(fmt.Sprintf("%s login file %d", held.ID, i), c)
+	}
 	rev := e.held.pkgRev.Load()
-	redact := e.live(protocol.NewRedactor(append([]*protocol.Credential{inputCredential(secrets), e.holdSettings(held)}, e.held.packageSecrets()...)...), rev)
+	redact := e.live(protocol.NewRedactor(append(append(fileSecrets, e.holdSettings(held)), e.held.packageSecrets()...)...), rev)
+	scrub := func(s string) string { return protocol.RemovePieces(redact.String(s), found...) }
 	ctx, cancel := e.limited(ctx, protocol.OpLoginFile, held.ID)
 	defer cancel()
+	release := e.out.hold()
+	defer release(true)
 	conn, lerr := e.dial(ctx)
 	if lerr != nil {
 		return nil, lerr
@@ -89,11 +96,14 @@ func (e *Extension) LoginFile(ctx context.Context, existing *protocol.Account, l
 		if msg := validFileAccount(f); msg != "" {
 			return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s read a file into an account whose %s", e.manifest.ID, msg)}
 		}
-		f.ID, f.Label = redact.String(f.ID), redact.String(f.Label)
+		if settings := string(f.Settings); scrub(settings) != settings {
+			return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s read a file into an account whose settings hold a secret", e.manifest.ID)}
+		}
+		f.ID, f.Label = scrub(f.ID), scrub(f.Label)
 		if f.Reply != nil {
 			reply := make(map[string]string, len(f.Reply))
 			for k, v := range f.Reply {
-				reply[redact.String(k)] = redact.String(v)
+				reply[scrub(k)] = scrub(v)
 			}
 			f.Reply = reply
 		}
@@ -111,7 +121,7 @@ func validFileAccount(f protocol.FileAccount) string {
 	case len(f.Label) > protocol.MaxIdentityValue:
 		return fmt.Sprintf("label is longer than %d bytes", protocol.MaxIdentityValue)
 	case f.AuthCode != "" && !replyCode.MatchString(f.AuthCode):
-		return "auth_code is not a code of lower-case letters, digits and underscores"
+		return "auth_code is not a lower-case letter followed by at most 63 lower-case letters, digits and underscores"
 	case len(f.Reply) > protocol.MaxIdentityFields:
 		return fmt.Sprintf("reply has more than %d fields", protocol.MaxIdentityFields)
 	}
