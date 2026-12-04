@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
@@ -139,8 +140,15 @@ func ParseRequest(body []byte) (llm.Request, error) {
 		return req, nil
 	}
 	var items []json.RawMessage
-	if err := json.Unmarshal(in.Input, &items); err != nil {
+	err := json.Unmarshal(in.Input, &items)
+	if err != nil {
 		return llm.Request{}, invalid("input must be a string or a list of items")
+	}
+	sent := len(items)
+	if items = slices.DeleteFunc(items, madeByPluxy); len(items) < sent {
+		if req.Native.Body, err = withInput(top, items); err != nil {
+			return llm.Request{}, invalid("request body is not valid JSON: %v", err)
+		}
 	}
 	for i, raw := range items {
 		it, err := parseItem(raw, fmt.Sprintf("input[%d]", i))
@@ -150,6 +158,38 @@ func ParseRequest(body []byte) (llm.Request, error) {
 		req.Items = append(req.Items, it)
 	}
 	return req, nil
+}
+
+func madeByPluxy(raw json.RawMessage) bool {
+	var item struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
+	}
+	if json.Unmarshal(raw, &item) != nil {
+		return false
+	}
+	switch item.Type {
+	case itemWebSearch:
+		return strings.HasPrefix(item.ID, ownSearchPrefix)
+	case itemImageGeneration:
+		return strings.HasPrefix(item.ID, ownImagePrefix)
+	}
+	return false
+}
+
+func withInput(top map[string]json.RawMessage, items []json.RawMessage) (json.RawMessage, error) {
+	body := make(map[string]any, len(top))
+	for k, v := range top {
+		body[k] = v
+	}
+	body["input"] = items
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(body); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
 func parseTool(raw json.RawMessage, path string) llm.Tool {
