@@ -869,7 +869,7 @@ openai-compatibility:
 	}
 }
 
-func TestAliasPoolBecomesAChain(t *testing.T) {
+func TestAliasPoolStaysAPool(t *testing.T) {
 	r := translate(t, `
 codex-api-key:
   - api-key: k1
@@ -892,23 +892,29 @@ openai-compatibility:
 `)
 	exts := asJSON(t, r.Config["extensions"]).(map[string]any)
 	equalJSON(t, exts[OpenAICompatible].(map[string]any)["accounts"], `[{
-		"id": "compat", "models": [{"name": "kimi-k2.5", "force_mapping": true}, "plain", "deepseek-v3.1", "glm-5"],
+		"id": "compat", "models": [
+			{"name": "deepseek-v3.1", "alias": "claude-opus-4.66"},
+			{"name": "glm-5", "alias": "claude-opus-4.66", "force_mapping": true},
+			{"name": "kimi-k2.5", "alias": "claude-opus-4.66"},
+			{"name": "kimi-k2.5", "force_mapping": true},
+			"plain"
+		],
 		"settings": {"base_url": "https://compat.example.com/v1"},
 		"credential": {"kind": "api_key", "api_key": "k2"}
 	}]`)
-	equalJSON(t, asJSON(t, r.Config["routing"]).(map[string]any)["chains"], `{"claude-opus-4.66": [
-		{"model": "deepseek-v3.1", "provider": "pluxy/openai-compatible", "accounts": ["compat"]},
-		{"model": "glm-5", "provider": "pluxy/openai-compatible", "accounts": ["compat"]},
-		{"model": "kimi-k2.5", "provider": "pluxy/openai-compatible", "accounts": ["compat"]}
-	]}`)
+	equalJSON(t, exts[Codex].(map[string]any)["accounts"].([]any)[0].(map[string]any)["models"], `[{"name": "up-a", "alias": "pub-a"}]`)
+	if routing, _ := r.Config["routing"].(map[string]any); routing["chains"] != nil {
+		t.Errorf("a pool became the chains %v", routing["chains"])
+	}
 	n := notices(r)
-	for _, want := range []string{`openai-compatibility key compat`, `alias "claude-opus-4.66"`, `force-mapping on the pooled alias "claude-opus-4.66" not brought`, `lists 3 upstream models`, `fallback chain routing.chains.claude-opus-4.66`} {
+	for _, want := range []string{`openai-compatibility key compat`, `alias "claude-opus-4.66" lists 3 upstream models`, `as a model pool on the account`,
+		`api-keys.codex key codex-api-key-1: models: "up-c" under the name "pub-a" left out: CLIProxyAPI serves a repeated name from its first entry ("up-a")`} {
 		if !strings.Contains(n, want) {
 			t.Errorf("notices lack %q:\n%s", want, n)
 		}
 	}
-	if strings.Contains(n, "plain") || strings.Contains(n, "pub-a") {
-		t.Errorf("notices name more than the one pool:\n%s", n)
+	if strings.Contains(n, "plain") || strings.Contains(n, "force-mapping") || strings.Contains(n, "chain") {
+		t.Errorf("notices name more than the pool and the left-out entry:\n%s", n)
 	}
 }
 

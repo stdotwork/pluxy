@@ -114,6 +114,7 @@ type State struct {
 	takeOutAfter int
 	pauses       map[string]*pause
 	upstreams    map[string]string
+	turns        map[string]uint64
 }
 
 type banState struct {
@@ -257,7 +258,7 @@ func NewState() *State {
 	return &State{scopes: map[scopeKey]*scopeState{}, active: map[string]int{}, affinity: newAffinity(), rotation: newRotation(),
 		since: map[scopeKey]uint64{}, revs: map[string]uint64{}, last: map[string]lastFailure{}, running: map[uint64]struct{}{}, rand: rand.Float64,
 		bans: map[string]banState{}, banLevels: map[string]banLevel{}, unbannedSeq: map[string]uint64{}, usage: map[string]usageReading{},
-		quotas: map[string]QuotaReading{}, streaks: map[string]*streak{}, pauses: map[string]*pause{}, upstreams: map[string]string{}, takeOutAfter: defaultTakeOutAfter, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}
+		quotas: map[string]QuotaReading{}, streaks: map[string]*streak{}, pauses: map[string]*pause{}, upstreams: map[string]string{}, turns: map[string]uint64{}, takeOutAfter: defaultTakeOutAfter, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}
 }
 
 func (s *State) RetainBans(known func(id string) bool) {
@@ -501,6 +502,11 @@ func (s *State) forget(id string) {
 	delete(s.read, id)
 	delete(s.streaks, id)
 	delete(s.upstreams, id)
+	for k := range s.turns {
+		if strings.HasPrefix(k, id+"\x00") {
+			delete(s.turns, k)
+		}
+	}
 	s.revs[id]++
 	rev := s.revs[id]
 	s.mu.Unlock()
