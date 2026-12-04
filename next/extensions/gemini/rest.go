@@ -12,10 +12,12 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const maxRESTReply = 64 << 20
@@ -108,18 +110,18 @@ func geminiREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return restError(ctx, resp, model, namedResource(rc))
 	}
 	send := &reporting{out: out}
-	if rc.Upload == nil && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if rc.Upload == nil && wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayEvents(ctx, resp.Body, send, llm.FormatGeminiREST, false)
 	}
-	reply, err := io.ReadAll(io.LimitReader(resp.Body, maxRESTReply+1))
+	reply, err := bounded.ReadAll(resp.Body, maxRESTReply)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream's reply is larger than %d MiB", maxRESTReply>>20), Scope: llm.ScopeEndpoint}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
-	}
-	if len(reply) > maxRESTReply {
-		return &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream's reply is larger than %d MiB", maxRESTReply>>20), Scope: llm.ScopeEndpoint}
 	}
 	if rc.Upload != nil {
 		up := llm.GeminiUploadReply{Status: resp.Header.Get("X-Goog-Upload-Status"), URL: resp.Header.Get("X-Goog-Upload-URL"),
