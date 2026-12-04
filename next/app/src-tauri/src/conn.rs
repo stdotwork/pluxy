@@ -4416,8 +4416,7 @@ mod tests {
 
     #[test]
     fn the_confirmation_names_an_unset_or_managed_source() {
-        let dir =
-            std::env::temp_dir().join(format!("pluxy-confirmed-{}", crate::managed::random_key()));
+        let dir = crate::test_dir::TestDir::new("confirmed");
         let dirs = Dirs {
             config: dir.join("config"),
             core: dir.join("core"),

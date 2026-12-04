@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { connectionMenu, connectionStatus, coreName } from "../src/frameStatus";
+import { connectionMenu, connectionStatus, coreName, coreTitle } from "../src/frameStatus";
 import type { Connection } from "../src/host";
 
 const base: Connection = { signed_in: false, remembered: false };
@@ -66,6 +66,32 @@ test("a pluxy the app only connects to is Connected, not Running: the app does n
   const l = connectionStatus(local);
   expect([l.word, l.where]).toEqual(["Connected", "this computer :8317"]);
   expect(connectionMenu(local).map((i) => i.kind)).toEqual(["address", "link"]);
+});
+
+test("the switcher's menu names which pluxy is in use: the app's own, another one on this computer by its port, or the other computer; its button keeps the short name", () => {
+  const own: Connection = { ...base, mode: "managed", target: "http://127.0.0.1:35247", signed_in: true };
+  const here: Connection = { ...base, mode: "local", target: "http://127.0.0.1:8317", signed_in: true };
+  const notSignedIn: Connection = { ...base, mode: "local", url: "http://localhost:8400" };
+  const away: Connection = { ...base, mode: "remote", url: "https://box.example" };
+  const broken: Connection = { ...base, mode: "remote", target: "not a url" };
+  expect([
+    coreTitle(own),
+    coreTitle(here),
+    coreTitle(notSignedIn),
+    coreTitle(away),
+    coreTitle(broken),
+  ]).toEqual([
+    "This computer",
+    "This computer :8317",
+    "This computer :8400",
+    "box.example",
+    "Another computer",
+  ]);
+  expect([coreName(own), coreName(here), coreName(away)]).toEqual([
+    "This computer",
+    "This computer",
+    "box.example",
+  ]);
 });
 
 test("not running: each reason has its own word, and a click opens Where pluxy runs", () => {

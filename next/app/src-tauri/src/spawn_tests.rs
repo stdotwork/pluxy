@@ -19,13 +19,13 @@ static CRASH_HOST: extern "C" fn() = {
     run_host
 };
 
-fn folder(name: &str) -> PathBuf {
+fn folder(name: &str) -> crate::test_dir::TestDir {
     let d = std::env::temp_dir().join(format!(
         "pluxy-spawn-{name}-{}",
         crate::managed::random_key()
     ));
     std::fs::create_dir_all(&d).unwrap();
-    std::fs::canonicalize(&d).unwrap()
+    crate::test_dir::TestDir::own(std::fs::canonicalize(&d).unwrap())
 }
 
 /// On Windows a folder opens only with backup semantics.
@@ -443,7 +443,7 @@ fn a_detached_launch_leaves_the_app_with_only_what_it_was_given() {
             .into_owned()];
         argv.extend(l.argv.iter().cloned());
         assert_eq!(r["argv"], json!(argv));
-        assert_eq!(r["cwd"], json!(dir));
+        assert_eq!(r["cwd"], json!(&*dir));
         assert_eq!(r["env"]["FIXTURE_KEY"], CANARY);
         assert_eq!(r["env"]["FIXTURE_SET"], "set");
         assert_eq!(
@@ -480,7 +480,6 @@ fn a_detached_launch_leaves_the_app_with_only_what_it_was_given() {
     };
     let r2 = std::panic::catch_unwind(std::panic::AssertUnwindSafe(checks));
     clean(&[p, child], &dir);
-    let _ = std::fs::remove_dir_all(&dir);
     if let Err(e) = r2 {
         std::panic::resume_unwind(e);
     }
@@ -555,7 +554,6 @@ fn a_managed_runtime_is_the_registrys_and_only_its_package_controls_it() {
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(checks));
     rt.stop_all();
     clean(&all, &dir);
-    let _ = std::fs::remove_dir_all(&dir);
     if let Err(e) = r {
         std::panic::resume_unwind(e);
     }
@@ -616,7 +614,6 @@ fn a_restart_resolves_its_secrets_again_for_its_package_and_a_refusal_refuses_it
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(checks));
     rt.stop_all();
     clean(&all, &dir);
-    let _ = std::fs::remove_dir_all(&dir);
     if let Err(e) = r {
         std::panic::resume_unwind(e);
     }
@@ -648,7 +645,7 @@ fn crash_host(dir: &Path) -> ! {
 fn a_crashed_host_leaves_the_documented_orphans_and_its_next_start_does_not_signal_them() {
     let dir = folder("crash");
     let mut host = Command::new(std::env::current_exe().unwrap())
-        .env(HOST, &dir)
+        .env(HOST, &*dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -717,7 +714,6 @@ fn a_crashed_host_leaves_the_documented_orphans_and_its_next_start_does_not_sign
     for p in all {
         assert!(ended(p, &dir), "process {p} was not cleaned up");
     }
-    let _ = std::fs::remove_dir_all(&dir);
     if let Err(e) = r {
         std::panic::resume_unwind(e);
     }
@@ -823,7 +819,6 @@ fn a_disabled_or_removed_packages_runtimes_are_retired_and_never_start_again() {
     let _ = release.send(());
     rt.stop_all();
     clean(&all, &dir);
-    let _ = std::fs::remove_dir_all(&dir);
     if let Err(e) = r {
         std::panic::resume_unwind(e);
     }
@@ -851,7 +846,6 @@ fn unknown_runtimes_do_not_fill_a_packages_room() {
     }
     rt.stop_all();
     clean(&pids, &dir);
-    let _ = std::fs::remove_dir_all(&dir);
     assert!(r.is_ok(), "{r:?}");
 }
 
@@ -889,7 +883,6 @@ fn the_apps_quit_leaves_no_start_under_way_to_spawn_after_it() {
     if let Some(x) = &spawned {
         clean(&[pid(x, "pid"), pid(x, "child")], &dir);
     }
-    let _ = std::fs::remove_dir_all(&dir);
     assert!(r.is_err(), "a start after the quit's stop: {r:?}");
     assert!(
         left.is_empty(),
@@ -960,7 +953,6 @@ fn a_restart_racing_a_removal_leaves_nothing_and_never_starts_the_dropped_launch
     }));
     rt.stop_all();
     clean(&all, &dir);
-    let _ = std::fs::remove_dir_all(&dir);
     if let Err(e) = r {
         std::panic::resume_unwind(e);
     }
@@ -999,7 +991,6 @@ fn a_launchs_stdin_secret_reaches_it_on_its_stdin_only() {
             if !let_go(&l, "p", &By(value)) {
                 std::thread::sleep(Duration::from_millis(300));
                 let started = rec.exists();
-                let _ = std::fs::remove_dir_all(&dir);
                 assert!(!started, "a refused detached launch started");
                 continue;
             }
@@ -1039,7 +1030,6 @@ fn a_refused_stdin_secret_refuses_the_launch_and_nothing_starts() {
         };
         std::thread::sleep(Duration::from_millis(300));
         let started = rec.exists();
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(e.contains("stdin") && e.contains("deleted on core"), "{e}");
         assert!(!started, "a launch whose stdin secret was refused started");
         assert!(rt.list("p").is_empty());
@@ -1108,7 +1098,6 @@ fn a_launch_is_checked_once_more_right_before_its_spawn_and_nothing_starts_when_
         };
         std::thread::sleep(Duration::from_millis(300));
         let started = rec.exists();
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(e.contains("connection changed"), "{lifetime:?}: {e}");
         assert!(
             !started,
@@ -1140,7 +1129,6 @@ fn a_launch_is_checked_once_more_right_before_its_spawn_and_nothing_starts_when_
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(checks));
     rt.stop_all();
     clean(&[pid(&x, "pid"), pid(&x, "child")], &dir);
-    let _ = std::fs::remove_dir_all(&dir);
     if let Err(e) = r {
         std::panic::resume_unwind(e);
     }
@@ -1180,6 +1168,7 @@ fn a_bus_that_never_answers_holds_a_launch_no_longer_than_the_wait() {
     use gtk::gio;
     let dir = std::env::temp_dir().join(format!("pluxy-silent-bus-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_dir::TestDir::own(dir);
     let path = dir.join("bus");
     let _ = std::fs::remove_file(&path);
     let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
@@ -1200,7 +1189,6 @@ fn a_bus_that_never_answers_holds_a_launch_no_longer_than_the_wait() {
         "the silent bus held the call {:?}",
         began.elapsed()
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(target_os = "macos")]
@@ -1243,7 +1231,6 @@ fn on_macos_a_launch_from_a_folder_the_admin_group_may_write_starts() {
         std::thread::sleep(Duration::from_millis(50));
     }
     let ran = started.exists();
-    let _ = std::fs::remove_dir_all(&dir);
     r.unwrap();
     assert!(ran, "the launch did not run");
 }
@@ -1342,7 +1329,6 @@ fn a_terminal_launchs_program_another_user_could_swap_is_refused() {
     swap(&program);
     std::fs::write(dir.join("go"), "").unwrap();
     let ran = r.is_ok().then(|| wait_for(&out));
-    let _ = std::fs::remove_dir_all(&dir);
     let e = r.expect_err(&format!("the launch started, and its terminal ran {ran:?}"));
     assert!(
         e.starts_with(&format!("{} may be changed by other users", open.display())),
@@ -1374,7 +1360,6 @@ fn on_linux_a_terminal_launchs_program_is_checked_along_its_links() {
     let ran = wait_for(&out);
     let in_open = run(&open.join("agent"));
     let to_open = run(&bin.join("other"));
-    let _ = std::fs::remove_dir_all(&dir);
     own.unwrap();
     assert_eq!(ran.as_deref(), Some("checked\n"));
     for r in [in_open, to_open] {
@@ -1415,7 +1400,6 @@ fn on_macos_a_terminal_launch_gets_the_checked_program_as_descriptor_3() {
     swap(&program);
     std::fs::write(dir.join("go"), "").unwrap();
     let got = r.is_ok().then(|| wait_for(&copy));
-    let _ = std::fs::remove_dir_all(&dir);
     r.unwrap();
     assert_eq!(
         got.flatten().as_deref(),
@@ -1540,7 +1524,6 @@ fn on_windows_a_launch_is_checked_again_once_its_files_are_pinned() {
             "{lifetime:?}: checked before and after its executable was pinned"
         );
         assert!(rt.list("p").is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -1591,7 +1574,6 @@ fn the_runtimes_file_is_private() {
         assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "kept");
         assert!(std::fs::symlink_metadata(&file).unwrap().is_file());
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -1653,7 +1635,6 @@ fn managed_and_detached_launches_of_wsl_exe_start_with_wslenv() {
         assert_eq!(r["env"]["WSLENV"], "FIXTURE_SET/u", "{r}");
         assert_eq!(r["env"]["FIXTURE_SET"], "set", "{r}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -1689,7 +1670,6 @@ fn a_launch_of_wsl_exe_gets_wslenv_in_its_environment_and_no_other_launch_does()
     );
     assert!(wslenv_of(launch_env(&launch(r"C:\tools\wsl.exe"), &secrets, root)).is_empty());
     assert!(wslenv_of(launch_env(&wsl, &secrets, None)).is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(target_os = "macos")]
