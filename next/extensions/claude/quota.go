@@ -29,7 +29,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	}
 	c := call.Account.Credential
 	setupToken := isSetupToken(c)
-	if c != nil && c.Kind == protocol.CredentialAPIKey && !setupToken {
+	if !hasPlan(c) {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "an API key has no subscription plan to report", Scope: llm.ScopeCredential}
 	}
 	usage, err := getJSON(ctx, call.Account.Credential, s.BaseURL+usagePath)
@@ -52,6 +52,10 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	}
 	q.Raw, _ = json.Marshal(raw)
 	return q, nil
+}
+
+func hasPlan(c *protocol.Credential) bool {
+	return c == nil || c.Kind != protocol.CredentialAPIKey || isSetupToken(c)
 }
 
 func getJSON(ctx context.Context, cred *protocol.Credential, url string) (json.RawMessage, error) {

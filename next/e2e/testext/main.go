@@ -37,6 +37,8 @@ type settings struct {
 	HoldPrompt       string   `json:"hold_prompt"`
 	WindowStarts     bool     `json:"window_starts"`
 	Plan             string   `json:"plan"`
+	ReplyQuota       bool     `json:"reply_quota"`
+	QuotaLog         string   `json:"quota_log"`
 	ModelWindow      *struct {
 		Models   []string `json:"models"`
 		ResetsAt int64    `json:"resets_at"`
@@ -265,6 +267,9 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string)
 		fmt.Fprintln(f, call.Account.ID)
 		f.Close()
 	}
+	if s.ReplyQuota {
+		out.Quota(replyQuota(call.Account.ID, s))
+	}
 	if left := time.Until(time.Unix(s.ExhaustedUntil, 0)); left > 0 {
 		return &llm.Error{Code: llm.CodeQuota, Message: "the test provider's usage window is used up", Status: http.StatusTooManyRequests,
 			Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: left.Milliseconds()}
@@ -488,8 +493,43 @@ func readSettings(raw json.RawMessage) settings {
 	return s
 }
 
+var replies = struct {
+	sync.Mutex
+	n map[string]int
+}{n: map[string]int{}}
+
+func replyQuota(account string, s settings) *protocol.Quota {
+	replies.Lock()
+	replies.n[account]++
+	n := replies.n[account]
+	replies.Unlock()
+	used := float64(fiveHourPercent)
+	if s.FiveHourPercent != nil {
+		used = *s.FiveHourPercent
+	}
+	reset := int64(fiveHourResetsAt)
+	if s.FiveHourResetsAt != 0 {
+		reset = s.FiveHourResetsAt
+	}
+	used = min(100, used+float64(n))
+	if s.ExhaustedUntil > time.Now().Unix() {
+		used, reset = 100, s.ExhaustedUntil
+	}
+	return &protocol.Quota{Limits: []protocol.QuotaLimit{
+		{ID: "five_hour", Label: "5-hour limit", UsedPercent: &used, ResetsAt: reset, WindowSeconds: fiveHourWindowSec},
+	}}
+}
+
 func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	s := readSettings(call.Account.Settings)
+	if s.QuotaLog != "" {
+		f, err := os.OpenFile(s.QuotaLog, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprintln(f, call.Account.ID, time.Now().UTC().Format(time.RFC3339))
+		f.Close()
+	}
 	fiveHourReset := int64(fiveHourResetsAt)
 	if s.FiveHourResetsAt != 0 {
 		fiveHourReset = s.FiveHourResetsAt

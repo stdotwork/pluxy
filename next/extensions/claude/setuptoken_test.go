@@ -24,7 +24,7 @@ func TestSetupTokenIsSentAsOAuthToken(t *testing.T) {
 		Request: llm.Request{Model: "claude-test", Native: &llm.Native{Format: llm.FormatAnthropicMessages,
 			Headers: map[string]string{"anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14"}}},
 	}
-	resp, err := post(context.Background(), call, s, "/v1/messages", []byte(`{"model":"claude-test","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`), true, false)
+	resp, err := post(context.Background(), call, s, "/v1/messages", []byte(`{"model":"claude-test","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`), true, false, &sdk.Stream{})
 	if err != nil {
 		t.Fatalf("the fake refused the request: %v", err)
 	}

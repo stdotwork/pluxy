@@ -60,6 +60,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `extconfig` | Extension settings: their schema and store |
 | `pkgstate` | Packages' own state for the `state.*` host calls: one file per key under `packages/.state/<publisher>/<name>/`, written atomically, with each package's key count and size kept in memory; deleted with the package |
 | `uipiece` | UI pieces as a manifest declares them: slots, sources, counters and the checks of a declaration |
+| `quotastore` | Accounts' quota readings on disk: the last one of each in `state/quota.json` and a history in `state/quota-history.jsonl` (30 days, 64 MiB, at most one reading per 5 minutes per account plus every change of plan, limits, reset or used-up state), written in the background |
 | `daycount` | Packages' daily counters behind their UI pieces (rule matches and refusals, hook refusals, timeouts and overloads): per local day, the last 8 days, saved to `state/counters.json` at most every 10 seconds; deleted with the package |
 | `pages` | Serves extension pages on a separate origin |
 | `panel` | Embeds the built web panel (`next/internal/panel/dist`, built by `go generate ./internal/panel`) |
@@ -296,6 +297,12 @@ match.
   a scheduled try finds the account works (`next/internal/route/bancheck.go`); a usage reading with
   room ends a quota block early
   (`applyReading` in `next/internal/route/check.go`).
+- A provider extension puts what a reply showed of the account's quota on the reply's events
+  (`account_quota`); `host` takes it off the event (`replyquota.go`) and core merges it into the
+  account's last reading (`NoteReplyQuota` in `next/internal/route/lastquota.go`) and keeps it
+  (`next/internal/core/quotareadings.go`, `quotastore`). `soonest-reset` reads an account from its
+  provider only when its reading is missing, older than `quota_refresh_ms`, past a window's reset,
+  or long without a check (`readDue` in `next/internal/route/running.go`).
 - A person turns an account set in the config off and on through the same `PATCH /accounts/{id}` as any
   account; core keeps those IDs in `state/turned-off.json` (`next/internal/core/turnedoff.go`) and
   holds each as a login account's turned-off record is held.

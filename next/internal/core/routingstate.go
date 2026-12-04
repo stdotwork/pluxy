@@ -72,7 +72,7 @@ func (c *Core) runQuotaRefresh(ctx context.Context, r *routing) {
 	if c.opts.SafeMode {
 		return
 	}
-	tick := time.NewTicker(max(r.every/15, 10*time.Millisecond))
+	tick := time.NewTicker(min(max(r.every/15, 10*time.Millisecond), 30*time.Second))
 	defer tick.Stop()
 	for {
 		select {
