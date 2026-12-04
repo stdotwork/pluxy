@@ -120,14 +120,16 @@ func main() {
 	if _, err := os.Stat("quota-reader"); err == nil {
 		gen = nil
 	}
+	methods, loginFile := loginFileFor(os.Getenv(protocol.EnvExtensionID))
 	err = sdk.Serve(sdk.Extension{
 		ID:           os.Getenv(protocol.EnvExtensionID),
 		Version:      m.Version,
 		Generate:     gen,
 		Configure:    configure,
 		Pieces:       piecesFor(os.Getenv(protocol.EnvExtensionID)),
-		LoginMethods: loginMethods,
+		LoginMethods: methods,
 		Login:        login,
+		LoginFile:    loginFile,
 		Refresh:      refresh,
 		Models:       models,
 		Check:        check,

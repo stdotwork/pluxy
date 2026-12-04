@@ -614,3 +614,29 @@ func TestVertexImportSeveralFilesAreRefused(t *testing.T) {
 		t.Fatalf("accounts = %v, assertions = %d; want none", ids, len(tok.sent()))
 	}
 }
+
+func TestVertexImportWithTwoClaimersIsRefused(t *testing.T) {
+	const claimer = "test/vertex-file"
+	tok := newFakeTokenEndpoint(t)
+	t.Setenv("PLUXY_TEST_LOGIN_HOSTS", "1")
+	base, _, logs := runCoreArgs(t, map[string]any{
+		"listen":          "127.0.0.1:0",
+		"client_keys":     []string{clientKey},
+		"management_key":  managementKeyHash,
+		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
+		"extension":       map[string]any{"manifest": geminiExtension(t), "accounts": []any{}},
+	}, "-bundled", bundledRegistry(t, map[string]string{claimer: "testext"}))
+	logs.waitFor(t, "config revision 1 active")
+	installBundled(t, base, claimer)
+
+	k := newImportKey(t, "import@claimed.iam.gserviceaccount.example")
+	tok.accept(k)
+	code, body := importKeyFile(t, base, "/vertex/import", k.json("claimed", tok.URL+"/token"))
+	c, msg := errorOf(t, body)
+	if code != http.StatusConflict || c != "conflict" || !strings.Contains(msg, "pluxy/gemini (service_account)") || !strings.Contains(msg, claimer+" (vertex_file)") {
+		t.Fatalf("import with two claimers = %d %s %q, want 409 conflict naming both", code, c, msg)
+	}
+	if ids := listedIDs(t, base); len(ids) != 0 || len(tok.sent()) != 0 {
+		t.Fatalf("accounts = %v, assertions = %d; want none", ids, len(tok.sent()))
+	}
+}

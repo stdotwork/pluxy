@@ -69,9 +69,15 @@ func loginFileReply(call protocol.Call) protocol.Reply {
 	case "empty-id":
 		file.ID = ""
 	case "long-id":
-		file.ID = strings.Repeat("x", maxFileAccountID+1)
+		file.ID = strings.Repeat("x", 1025)
+	case "longest-id":
+		file.ID = strings.Repeat("x", 1024)
 	case "bad-code":
 		file.AuthCode = "Bad-Code"
+	case "long-code":
+		file.AuthCode = "a" + strings.Repeat("b", 64)
+	case "longest-code":
+		file.AuthCode = "a" + strings.Repeat("b", 63)
 	case "many-fields":
 		file.Reply = map[string]string{}
 		for i := range protocol.MaxIdentityFields + 1 {
@@ -93,7 +99,7 @@ func loginFileReply(call protocol.Call) protocol.Reply {
 		switch in["case"] {
 		case "leak-member":
 			file.Label = "key " + strings.Split(key.PrivateKey, "\n")[1]
-			file.Reply = map[string]string{"key": key.PrivateKey}
+			file.Reply = map[string]string{"key": key.PrivateKey, "part": "tail " + strings.Split(key.PrivateKey, "\n")[1][10:42]}
 		case "settings-secret":
 			file.Settings, _ = json.Marshal(map[string]string{"k": key.PrivateKey})
 		case "print":
@@ -125,7 +131,12 @@ func TestLoginFileRefusesAnAccountThatBreaksTheProtocol(t *testing.T) {
 	if f, err := ext.LoginFile(context.Background(), nil, fileLogin("ok")); err != nil || f == nil || f.ID != "acct-1" || f.Label != "label" {
 		t.Fatalf("a valid result = %+v, %v", f, err)
 	}
-	for _, kind := range []string{"empty-id", "long-id", "bad-code", "many-fields", "settings-array"} {
+	for _, kind := range []string{"longest-id", "longest-code"} {
+		if f, err := ext.LoginFile(context.Background(), nil, fileLogin(kind)); err != nil || f == nil {
+			t.Errorf("%s: LoginFile = %+v, %v; want the account", kind, f, err)
+		}
+	}
+	for _, kind := range []string{"empty-id", "long-id", "bad-code", "long-code", "many-fields", "settings-array"} {
 		t.Run(kind, func(t *testing.T) {
 			f, err := ext.LoginFile(context.Background(), nil, fileLogin(kind))
 			if err == nil || err.Code != llm.CodeExtensionProtocol || f != nil {
@@ -223,7 +234,7 @@ func TestLoginFileRemovesTheFilesSecretMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(f.Label+f.Reply["key"], loginFileKeyLine) {
+	if strings.Contains(f.Label+f.Reply["key"], loginFileKeyLine) || strings.Contains(f.Reply["part"], loginFileKeyLine[10:42]) {
 		t.Errorf("the result holds the decoded private key: label %q reply %v", f.Label, f.Reply)
 	}
 
