@@ -456,12 +456,21 @@ var formatNames = map[string]string{
 
 func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Translation, error) {
 	tr := &llm.Translation{To: target}
+	dropBilling := !keepsBillingLine(s)
 	if n := req.Native; n != nil {
 		tr.From = n.Format
 		if n.Format == target {
 			tr.Passthrough = true
+			if target == llm.FormatAnthropicMessages && dropBilling {
+				if body, err := withoutBillingBlock(n.Body); err == nil {
+					return body, tr, nil
+				}
+			}
 			return n.Body, tr, nil
 		}
+	}
+	if dropBilling {
+		req.Items = withoutBillingLine(req.Items)
 	}
 	f := tierFieldsOf(s, target)
 	var encode func(llm.Request) ([]byte, []llm.Loss, error)
