@@ -24,6 +24,10 @@ func TestVerifyStreamingImageEditJSONFromCodexBecomesSSE(t *testing.T) {
 		accepts []string
 	)
 	u := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/models" {
+			http.NotFound(w, r)
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/images/edits" {
 			t.Errorf("upstream got %s %s, want POST /images/edits", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -135,6 +139,10 @@ func TestVerifyStreamingImageEditJSONFromCodexBecomesSSE(t *testing.T) {
 func TestVerifyStreamingImageEditJSONOverReplyLimitFails(t *testing.T) {
 	const replyLimit = 64 << 20
 	u := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/models" {
+			http.NotFound(w, r)
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/images/edits" {
 			http.NotFound(w, r)
 			return
