@@ -3,8 +3,11 @@ package server
 import (
 	"bytes"
 	"cmp"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -45,6 +48,9 @@ var geminiResourceRoutes = []resourceRoute{
 	{http.MethodPost, "interactions/{id}/cancel"},
 	{http.MethodGet, "operations/{name...}"},
 }
+
+var uploadRequestHeaders = []string{"x-goog-upload-protocol", "x-goog-upload-command", "x-goog-upload-offset",
+	"x-goog-upload-header-content-length", "x-goog-upload-header-content-type", "content-type"}
 
 func serveGeminiResource(w http.ResponseWriter, r *http.Request, g *Generation, version string) {
 	path := strings.TrimPrefix(r.URL.Path, "/"+version+"/")
@@ -308,6 +314,174 @@ func (l *learning) Next() llm.Event {
 		l.done = nil
 	}
 	return ev
+}
+
+func serveGeminiUpload(w http.ResponseWriter, r *http.Request, g *Generation, version string) {
+	arrived := time.Now()
+	f := geminiRESTFormat
+	bad := func(msg string) {
+		f.writeError(w, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: msg})
+	}
+	if g.Endpoint == nil || g.Resources == nil {
+		f.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Message: "this endpoint is not served"})
+		return
+	}
+	body, e, ok := readRequestBody(w, r)
+	if !ok {
+		g.cancelledUnread(w, r, f, arrived, true)
+		return
+	}
+	if e != nil {
+		f.writeError(w, e)
+		return
+	}
+	call := llm.GeminiREST{Method: http.MethodPost, Version: version, Path: "files", Body: json.RawMessage("null"), Upload: &llm.GeminiUpload{}}
+	id := r.URL.Query().Get("upload_id")
+	pin, start := "", false
+	switch protocol := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Goog-Upload-Protocol"))); {
+	case id != "":
+		account, url, ok := g.Resources.Upload(id)
+		if !ok {
+			f.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Scope: llm.ScopeRequest,
+				Message: "no upload " + id + " is open: start the upload again"})
+			return
+		}
+		pin = account
+		call.Upload.URL = url
+		call.Upload.Data = base64.StdEncoding.EncodeToString(body)
+		keepBody(r, nil)
+	case protocol == "resumable":
+		if cmd := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Goog-Upload-Command"))); cmd != "start" {
+			bad("a resumable upload starts with X-Goog-Upload-Command: start")
+			return
+		}
+		if len(bytes.TrimSpace(body)) > 0 {
+			if !json.Valid(body) {
+				bad("the upload's metadata is not JSON")
+				return
+			}
+			call.Body = body
+		}
+		keepBody(r, body)
+		start = true
+	case protocol == "multipart":
+		call.Upload.Data = base64.StdEncoding.EncodeToString(body)
+		keepBody(r, nil)
+	default:
+		bad("X-Goog-Upload-Protocol must be resumable or multipart")
+		return
+	}
+	sendGeminiREST(w, r, g, arrived, call, "", pin, uploadRequestHeaders, func(w http.ResponseWriter, r *http.Request, stream Stream, m *meter, served func() string) {
+		r, t := requestTrace(r)
+		defer stream.Close()
+		fail := func(e *llm.Error) {
+			logFailure(r, e)
+			m.fail(e, f.writeError(w, t.explained(e)))
+		}
+		raw, finish, e := readEndpointBody(stream, llm.FormatGeminiREST)
+		t.setHeaders(w, g.Config.Routing.ExplainOn())
+		if e != nil {
+			fail(e)
+			return
+		}
+		var reply llm.GeminiUploadReply
+		if json.Unmarshal(raw, &reply) != nil {
+			fail(&llm.Error{Code: llm.CodeExtensionProtocol, Message: "the extension's upload reply is not a gemini.rest upload reply"})
+			return
+		}
+		account := cmp.Or(pin, served())
+		if start {
+			if reply.URL == "" {
+				fail(&llm.Error{Code: llm.CodeUpstream, Status: http.StatusBadGateway, Message: "the upstream started no upload: its reply has no upload URL"})
+				return
+			}
+			w.Header().Set("X-Goog-Upload-URL", clientOrigin(g.Config.trusted, r)+"/upload/"+version+"/files?upload_id="+g.Resources.StartUpload(account, reply.URL))
+		}
+		for h, v := range map[string]string{"X-Goog-Upload-Status": reply.Status, "X-Goog-Upload-Size-Received": reply.SizeReceived,
+			"X-Goog-Upload-Chunk-Granularity": reply.ChunkGranularity} {
+			if v != "" {
+				w.Header().Set(h, v)
+			}
+		}
+		if reply.Status == "final" || !start && id == "" {
+			g.Resources.Remember(account, madeNames(reply.Body)...)
+			if id != "" {
+				g.Resources.EndUpload(id)
+			}
+		}
+		if len(reply.Body) > 0 && string(reply.Body) != "null" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(reply.Body)
+		} else {
+			w.WriteHeader(http.StatusOK)
+		}
+		if m != nil {
+			m.sent = http.StatusOK
+		}
+		m.finish(finish)
+	})
+}
+
+func clientOrigin(trusted []netip.Prefix, r *http.Request) string {
+	scheme, host := "http", r.Host
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if peer := remoteAddr(r); peer.IsValid() && trustedProxy(trusted, peer) {
+		if p := strings.ToLower(strings.TrimSpace(firstValue(r.Header.Get("X-Forwarded-Proto")))); p == "http" || p == "https" {
+			scheme = p
+		}
+		if h := strings.TrimSpace(firstValue(r.Header.Get("X-Forwarded-Host"))); h != "" && !strings.ContainsAny(h, "/?#@ ") {
+			host = h
+		}
+	}
+	return scheme + "://" + host
+}
+
+func firstValue(list string) string {
+	v, _, _ := strings.Cut(list, ",")
+	return v
+}
+
+func openUploadChunk(g *Generation, r *http.Request) bool {
+	if clientToken(r, true) != "" {
+		return false
+	}
+	_, _, ok := g.Resources.Upload(r.URL.Query().Get("upload_id"))
+	return ok
+}
+
+func readEndpointBody(stream Stream, format string) ([]byte, llm.Event, *llm.Error) {
+	ev := stream.Next()
+	if ev.Type == llm.EventError {
+		return nil, ev, ev.Error
+	}
+	var start llm.EndpointReply
+	if ev.Type != llm.EventResponseStart || ev.Response == nil || json.Unmarshal(ev.Response.Raw, &start) != nil || start.ContentType == "" {
+		return nil, ev, &llm.Error{Code: llm.CodeExtensionProtocol, Message: "the extension's endpoint reply does not start with its content type"}
+	}
+	if ev.Response.Format != format {
+		return nil, ev, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("the extension answered a %s request with a %s reply", format, ev.Response.Format)}
+	}
+	var body []byte
+	for {
+		ev = stream.Next()
+		switch ev.Type {
+		case llm.EventNative:
+			var chunk string
+			if json.Unmarshal(ev.Raw, &chunk) != nil {
+				return nil, ev, &llm.Error{Code: llm.CodeExtensionProtocol, Message: "an endpoint reply's body piece is not a JSON string"}
+			}
+			body = append(body, chunk...)
+		case llm.EventFinish:
+			return body, ev, nil
+		case llm.EventError:
+			return nil, ev, ev.Error
+		default:
+			return nil, ev, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("an endpoint reply carries a %s event", ev.Type)}
+		}
+	}
 }
 
 func madeInteraction(reply []byte) []string {

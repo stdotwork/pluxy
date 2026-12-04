@@ -2,21 +2,35 @@ package server
 
 import (
 	"container/list"
+	"crypto/rand"
+	"encoding/hex"
 	"sync"
+	"time"
 )
 
-const maxResourceNames = 10000
+const (
+	maxResourceNames = 10000
+	maxUploads       = 10000
+	uploadLife       = 7 * 24 * time.Hour
+)
 
 type Resources struct {
-	mu    sync.Mutex
-	names map[string]*list.Element
-	order *list.List
+	mu      sync.Mutex
+	names   map[string]*list.Element
+	order   *list.List
+	uploads map[string]openUpload
+	now     func() time.Time
 }
 
 type heldName struct{ name, account string }
 
+type openUpload struct {
+	account, url string
+	at           time.Time
+}
+
 func NewResources() *Resources {
-	return &Resources{names: map[string]*list.Element{}, order: list.New()}
+	return &Resources{names: map[string]*list.Element{}, order: list.New(), uploads: map[string]openUpload{}, now: time.Now}
 }
 
 func (s *Resources) Account(name string) string {
@@ -65,4 +79,54 @@ func (s *Resources) Forget(name string) {
 		s.order.Remove(e)
 		delete(s.names, name)
 	}
+}
+
+func (s *Resources) StartUpload(account, url string) string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	id := hex.EncodeToString(b)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if len(s.uploads) >= maxUploads {
+		var oldest string
+		for k, u := range s.uploads {
+			if now.Sub(u.at) > uploadLife {
+				delete(s.uploads, k)
+			} else if oldest == "" || u.at.Before(s.uploads[oldest].at) {
+				oldest = k
+			}
+		}
+		if len(s.uploads) >= maxUploads {
+			delete(s.uploads, oldest)
+		}
+	}
+	s.uploads[id] = openUpload{account: account, url: url, at: now}
+	return id
+}
+
+func (s *Resources) Upload(id string) (account, url string, ok bool) {
+	if s == nil {
+		return "", "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.uploads[id]
+	if !ok {
+		return "", "", false
+	}
+	if s.now().Sub(u.at) > uploadLife {
+		delete(s.uploads, id)
+		return "", "", false
+	}
+	return u.account, u.url, true
+}
+
+func (s *Resources) EndUpload(id string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.uploads, id)
 }
