@@ -1,20 +1,13 @@
 use super::*;
 
-fn launcher() -> Launcher {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "pluxy-launcher-{}-{}-{n}",
-        std::process::id(),
-        now_ms()
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    Launcher::open(dir.join(FILE))
+fn launcher() -> (Launcher, crate::test_dir::TestDir) {
+    let dir = crate::test_dir::TestDir::new("launcher");
+    (Launcher::open(dir.join(FILE)), dir)
 }
 
 #[test]
 fn remembering_a_launch_again_hands_back_the_approval_it_replaces() {
-    let mut l = launcher();
+    let (mut l, _dir) = launcher();
     let input = json!({"executable": "/bin/true", "argv": [], "cwd": "/"});
     let (id, old) = l.keep("client", &input, None, "a-1");
     assert_eq!(old, None);
@@ -324,7 +317,7 @@ fn a_launch_in_wsl_is_refused_unless_it_is_the_one_asked_for() {
 
 #[test]
 fn a_remembered_launch_in_wsl_keeps_its_line_and_its_folder_there() {
-    let mut l = launcher();
+    let (mut l, _dir) = launcher();
     let input = json!({"executable": "wsl.exe", "argv": [], "cwd": "C:\\"});
     let line = "Starts in WSL: distribution Ubuntu, user bob (/home/bob).";
     let (bob_id, _) = l.keep(
@@ -350,7 +343,7 @@ fn a_remembered_launch_in_wsl_keeps_its_line_and_its_folder_there() {
 
 #[test]
 fn removing_an_environment_forgets_its_launches_and_folders() {
-    let mut l = launcher();
+    let (mut l, _dir) = launcher();
     let bob = Environment::wsl("Ubuntu", "bob").unwrap();
     let alice = Environment::wsl("Ubuntu", "alice").unwrap();
     let (cb, ca) = (client_in("c", &bob), client_in("c", &alice));

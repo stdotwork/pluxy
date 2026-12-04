@@ -32,7 +32,12 @@ import {
 } from "./host";
 import { launcherPage } from "./launcherPage";
 import { NativeExtensionPage } from "./nativePage";
-import { createStartupStore, StartupStoreContext } from "./startup";
+import {
+  createKeepRunningStore,
+  createStartupStore,
+  KeepRunningStoreContext,
+  StartupStoreContext,
+} from "./startup";
 import { toolHooks } from "./toolHooks";
 import { updatesPage } from "./updates";
 import { AppRows, ClosePrompt } from "./window";
@@ -75,6 +80,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   const [generation, setGeneration] = useState(0);
   const latest = useRef(props.initial);
   const startup = useMemo(() => createStartupStore(), []);
+  const keepRunning = useMemo(() => createKeepRunningStore(), []);
   const changed = useCallback((c: Connection) => {
     latest.current = c;
     setConn(c);
@@ -237,31 +243,35 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     return (
       <KitContext.Provider value={kit}>
         <StartupStoreContext.Provider value={startup}>
-          <NotRunning
-            connection={shown}
-            onChange={changed}
-            themes={themes}
-            brand={brand(conn)}
-            safeMode={catalog?.safe_mode}
-            device={<DevicePage onChanged={loadDevice} />}
-          />
+          <KeepRunningStoreContext.Provider value={keepRunning}>
+            <NotRunning
+              connection={shown}
+              onChange={changed}
+              themes={themes}
+              brand={brand(conn)}
+              safeMode={catalog?.safe_mode}
+              device={<DevicePage onChanged={loadDevice} />}
+            />
+          </KeepRunningStoreContext.Provider>
         </StartupStoreContext.Provider>
       </KitContext.Provider>
     );
   }
   return (
     <StartupStoreContext.Provider value={startup}>
-      <Shell
-        key={generation}
-        host={host}
-        themes={themes}
-        privacy={privacy}
-        pages={pages}
-        status={connectionStatus(shown)}
-        switcher={<CoreSwitcher connection={shown} items={connectionMenu(shown, changed)} />}
-        extensionPages
-        extensionPage={NativeExtensionPage}
-      />
+      <KeepRunningStoreContext.Provider value={keepRunning}>
+        <Shell
+          key={generation}
+          host={host}
+          themes={themes}
+          privacy={privacy}
+          pages={pages}
+          status={connectionStatus(shown)}
+          switcher={<CoreSwitcher connection={shown} items={connectionMenu(shown, changed)} />}
+          extensionPages
+          extensionPage={NativeExtensionPage}
+        />
+      </KeepRunningStoreContext.Provider>
     </StartupStoreContext.Provider>
   );
 }

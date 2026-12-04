@@ -9,26 +9,30 @@ export type SwitcherItem =
 
 const OPEN = "#/connection";
 
-function where(c: Connection): string {
+function addressOf(c: Connection): URL | undefined {
   const address = c.target ?? c.url;
-  let url: URL | undefined;
   try {
-    url = address ? new URL(address) : undefined;
+    return address ? new URL(address) : undefined;
   } catch {
-    url = undefined;
+    return undefined;
   }
+}
+
+function where(c: Connection): string {
+  const url = addressOf(c);
   if (c.mode === "remote") return url?.host ?? "another computer";
   if (!c.mode) return "not set up";
   return url?.port ? `this computer :${url.port}` : "this computer";
 }
 
 export function coreName(c: Connection): string {
-  if (c.mode !== "remote") return "This computer";
-  try {
-    return c.target ? new URL(c.target).host : "Another computer";
-  } catch {
-    return "Another computer";
-  }
+  if (c.mode === "remote") return addressOf(c)?.host ?? "Another computer";
+  return "This computer";
+}
+
+export function coreTitle(c: Connection): string {
+  const port = addressOf(c)?.port;
+  return c.mode === "local" && port ? `This computer :${port}` : coreName(c);
 }
 
 export function connectionMenu(c: Connection, onChange: (c: Connection) => void = () => {}): SwitcherItem[] {
