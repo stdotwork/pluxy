@@ -180,6 +180,10 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if bridge != nil {
 		send = bridgeSender{b: bridge, next: rep}
 	}
+	body, conv, err := withPromptCacheKey(body, call.Request, call.Account.ID)
+	if err != nil {
+		return err
+	}
 	url := tg.base + "/responses"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -197,7 +201,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	} else {
 		req.Header.Set("Accept", "application/json")
 	}
-	if conv := promptCacheKey(body); conv != "" {
+	if conv != "" {
 		req.Header.Set("x-grok-conv-id", conv)
 	}
 
