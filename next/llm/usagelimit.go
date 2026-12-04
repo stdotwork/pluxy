@@ -98,7 +98,6 @@ func (u *UsageLimit) Headers() [][2]string {
 func (u *UsageLimit) AnthropicHeaders() [][2]string {
 	const prefix = "Anthropic-Ratelimit-Unified-"
 	reset := strconv.FormatInt(u.ResetsAt.Unix(), 10)
-	// Claude Code takes a 429 for a usage limit only when it names a window or an overage status.
 	h := [][2]string{{prefix + "Status", "rejected"}, {prefix + "Reset", reset}, {prefix + "Overage-Status", "rejected"}}
 	if u.WindowMinutes > 0 {
 		claim, window := "five_hour", "5h"
