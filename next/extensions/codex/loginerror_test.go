@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -17,6 +16,5 @@ func TestLoginErrorTextIsBounded(t *testing.T) {
 }
 
 func TestCallbackErrorTextIsBounded(t *testing.T) {
-	_, _, err := signInResult(url.Values{"state": {"s"}, "error": {sdktest.HostileCode + ": " + sdktest.HostileText()}}, "s")
-	sdktest.CheckLoginError(t, "callback error", err, true)
+	sdktest.CheckLoginError(t, "callback error", callbackRefusal(sdktest.HostileCode+": "+sdktest.HostileText()), true)
 }

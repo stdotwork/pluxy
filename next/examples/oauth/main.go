@@ -28,8 +28,6 @@ var (
 
 const clientID = "example-client"
 
-const redirectURI = "http://localhost:1455/callback"
-
 const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code"
 
 var loginMethods = []protocol.LoginMethod{
@@ -279,53 +277,34 @@ func deviceLogin(ctx context.Context, base string, s prompter) (*protocol.Grant,
 	})
 }
 
-func browserLogin(ctx context.Context, base string, s *sdk.LoginSession) (*protocol.Grant, error) {
+func browserLogin(ctx context.Context, base string, s sdk.LoginPrompter) (*protocol.Grant, error) {
 	verifier := randomString(32)
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 	state := randomString(16)
+	cb, _ := sdk.ListenCallback(sdk.Callback{Host: "localhost", Path: "/callback", State: state})
+	defer cb.Close()
 	authURL := base + "/oauth/authorize?" + url.Values{
 		"response_type":         {"code"},
 		"client_id":             {clientID},
-		"redirect_uri":          {redirectURI},
+		"redirect_uri":          {cb.RedirectURI()},
 		"state":                 {state},
 		"code_challenge":        {challenge},
 		"code_challenge_method": {"S256"},
 	}.Encode()
-	err := s.Prompt(protocol.Prompt{
-		Kind:    protocol.PromptBrowser,
-		Message: "Open the URL and sign in. Then paste the address the browser was sent to, which starts with " + redirectURI + ".",
-		URL:     authURL,
-		Inputs:  []protocol.LoginInput{{Name: "redirect_url", Label: "Redirect URL"}},
-	})
+	res, err := cb.Await(ctx, s, authURL, "Open the URL and sign in.")
 	if err != nil {
 		return nil, err
 	}
-	in, err := s.Input(ctx)
-	if err != nil {
-		return nil, err
-	}
-	redirect, err := url.Parse(in["redirect_url"])
-	if err != nil {
-		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the pasted text is not an address", Scope: llm.ScopeRequest}
-	}
-	q := redirect.Query()
-	if q.Get("state") != state {
-		return nil, refused("the pasted address belongs to another sign-in")
-	}
-	if e := q.Get("error"); e != "" {
-		return nil, refused("the provider refused the sign-in: " + e)
-	}
-	code := q.Get("code")
-	if code == "" {
-		return nil, refused("the pasted address has no code")
+	if res.Error != "" {
+		return nil, refused("the provider refused the sign-in: " + sdk.LoginText(res.Error))
 	}
 	var tr tokenResponse
 	if f := oauthPost(ctx, base+"/oauth/token", url.Values{
 		"grant_type":    {"authorization_code"},
 		"client_id":     {clientID},
-		"code":          {code},
-		"redirect_uri":  {redirectURI},
+		"code":          {res.Code},
+		"redirect_uri":  {cb.RedirectURI()},
 		"code_verifier": {verifier},
 	}, &tr); f != nil {
 		return nil, requestError(ctx, f)

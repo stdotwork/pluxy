@@ -470,7 +470,12 @@ func (m *Management) startLogin(w http.ResponseWriter, r *http.Request, req cred
 		writeCredError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"login": l})
+	writeLogin(w, r, http.StatusAccepted, l)
+}
+
+func writeLogin(w http.ResponseWriter, r *http.Request, status int, l cred.LoginView) {
+	l.FromThisComputer = FromThisMachine(r)
+	writeJSON(w, status, map[string]any{"login": l})
 }
 
 func (m *Management) login(w http.ResponseWriter, r *http.Request) {
@@ -479,7 +484,7 @@ func (m *Management) login(w http.ResponseWriter, r *http.Request) {
 		writeCredError(w, cred.ErrNotFound)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"login": l})
+	writeLogin(w, r, http.StatusOK, l)
 }
 
 func (m *Management) input(w http.ResponseWriter, r *http.Request) {

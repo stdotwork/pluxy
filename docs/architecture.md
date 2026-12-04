@@ -215,8 +215,15 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   and the approving reply's `access_token`, `refresh_token` and `id_token` from the error the
   extension's grant step returns. An error that held a secret, in its text or in an error it wraps,
   is replaced by one that wraps nothing.
-  `next/examples/oauth` uses both logins; the provider extensions still carry their own copies of
-  these helpers.
+- `sdk.ListenCallback` runs the browser half of an authorization-code sign-in: it listens on
+  127.0.0.1 for the redirect, on the first of the extension's ports it can take (0: any free port),
+  before the extension builds the authorize URL with its `RedirectURI`. `Await` prompts with the URL
+  and waits for the redirect or a pasted address, whichever comes first, answers another sign-in's
+  redirect with a 400, asks again after a paste that is not this sign-in's result, and closes the
+  listener when it returns. `sdk.CallbackPorts` reads a method's `callback_port` input. The Codex,
+  Claude and Antigravity browser sign-ins use it.
+  `next/examples/oauth` uses all three; the provider extensions still carry their own copies of
+  the API key and device-code helpers.
 - A `check` handler never generates, and a quota read never spends from the plan.
 - A login's identity must tell upstream accounts apart: core refuses a later sign-in to the same
   account as someone else.
@@ -429,7 +436,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/xai/xaitest` | xAI Responses, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
-| `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, and a server that redirects to another origin |
+| `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, a server that redirects to another origin, a login session run in the test's process, and free or held loopback ports |
 | `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends |
 | `next/sdk/testhost.go` | A host for running an extension in a test |
 | `next/internal/service/servicetest` | `systemctl --user`, `loginctl` and `journalctl` for the background service, with hooks on start and stop |

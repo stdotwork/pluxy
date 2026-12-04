@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -26,12 +25,9 @@ import (
 // Antigravity desktop app's own, the installed-app client secret that ships inside every copy of
 // the app. It is not a user's credential and grants nothing without a user's sign-in.
 const (
-	clientID     = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
-	clientSecret = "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"
-	callbackAddr = "127.0.0.1:51121"
-	callbackPath = "/oauth-callback"
-	// redirectURI is the loopback redirect Antigravity's client takes.
-	redirectURI     = "http://localhost:51121" + callbackPath
+	clientID        = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
+	clientSecret    = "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"
+	callbackPath    = "/oauth-callback"
 	refreshLead     = 30 * time.Minute
 	onboardAttempts = 5
 	onboardWait     = 2 * time.Second
@@ -52,8 +48,12 @@ var scopes = []string{
 	"https://www.googleapis.com/auth/experimentsandconfigs",
 }
 
+var defaultCallbackPort = 51121
+
 var loginMethods = []protocol.LoginMethod{
-	{Method: "browser", Kind: protocol.LoginBrowser, Label: "Google account (browser)"},
+	{Method: "browser", Kind: protocol.LoginBrowser, Label: "Google account (browser)", Inputs: []protocol.LoginInput{
+		{Name: sdk.CallbackPortInput, Label: "Callback port", Optional: true},
+	}},
 }
 
 type endpoints struct{ auth, token, userinfo string }
@@ -81,18 +81,25 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	if call.Method != "browser" {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("no login method %q", call.Method), Scope: llm.ScopeRequest}
 	}
-	return browserLogin(ctx, set, s)
+	return browserLogin(ctx, set, s, call.Input)
 }
 
-func browserLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*protocol.Grant, error) {
+func browserLogin(ctx context.Context, set settings, s sdk.LoginPrompter, input map[string]string) (*protocol.Grant, error) {
+	ports, err := sdk.CallbackPorts(input, defaultCallbackPort, 0)
+	if err != nil {
+		return nil, err
+	}
 	verifier := randomString(64)
 	sum := sha256.Sum256([]byte(verifier))
 	state := randomString(32)
+	cb, _ := sdk.ListenCallback(sdk.Callback{Host: "localhost", Path: callbackPath, State: state, Ports: ports,
+		NoListen: set.CallbackListen != nil && !*set.CallbackListen})
+	defer cb.Close()
 	q := url.Values{
 		"access_type":           {"offline"},
 		"client_id":             {clientID},
 		"prompt":                {"consent"},
-		"redirect_uri":          {redirectURI},
+		"redirect_uri":          {cb.RedirectURI()},
 		"response_type":         {"code"},
 		"scope":                 {strings.Join(scopes, " ")},
 		"state":                 {state},
@@ -100,69 +107,29 @@ func browserLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*prot
 		"code_challenge_method": {"S256"},
 	}
 	ep := set.endpoints()
-	authURL := ep.auth + "?" + q.Encode()
-
-	results := make(chan url.Values, 2)
-	if set.CallbackListen == nil || *set.CallbackListen {
-		if stop := listenCallback(callbackHandler(state, results)); stop != nil {
-			defer stop()
-		}
-	}
-	prompt := protocol.Prompt{Kind: protocol.LoginBrowser, URL: authURL, ExpiresIn: 900,
-		Message: "Open the link and sign in with the Google account you use in Antigravity. If the page you end on does not load, paste its address here.",
-		Inputs:  []protocol.LoginInput{{Name: "redirect_url", Label: "Address the browser ended on"}}}
-	if err := s.Prompt(prompt); err != nil {
+	res, err := cb.Await(ctx, s, ep.auth+"?"+q.Encode(), "Open the link and sign in with the Google account you use in Antigravity.")
+	if err != nil {
 		return nil, err
 	}
-	fwdCtx, stopInputs := context.WithCancel(ctx)
-	defer stopInputs()
-	inputs, inputErr := forwardInputs(fwdCtx, s.Input)
-	var code string
-	for code == "" {
-		var params url.Values
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case err := <-inputErr:
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			return nil, err
-		case params = <-results:
-		case in, ok := <-inputs:
-			if !ok {
-				inputs = nil
-				continue
-			}
-			if u, err := url.Parse(strings.TrimSpace(in["redirect_url"])); err == nil {
-				params = u.Query()
-			}
-		}
-		c, ok, err := signInResult(params, state)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			prompt.Message = "That address is not the result of this sign-in; open the link, sign in, and paste the whole address the browser ended on."
-			if err := s.Prompt(prompt); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		code = c
+	if res.Error != "" {
+		return nil, callbackRefusal(res.Error)
 	}
 	tr, err := tokenRequest(ctx, ep.token, url.Values{
 		"grant_type":    {"authorization_code"},
 		"client_id":     {clientID},
 		"client_secret": {clientSecret},
-		"code":          {code},
-		"redirect_uri":  {redirectURI},
+		"code":          {res.Code},
+		"redirect_uri":  {cb.RedirectURI()},
 		"code_verifier": {verifier},
 	})
 	if err != nil {
 		return nil, hideSecrets(err, clientSecret)
 	}
 	return finishLogin(ctx, set, tr)
+}
+
+func callbackRefusal(e string) error {
+	return refused("sign-in was refused: " + sdk.LoginText(e))
 }
 
 func finishLogin(ctx context.Context, set settings, tr *tokenResponse) (*protocol.Grant, error) {
@@ -176,73 +143,6 @@ func finishLogin(ctx context.Context, set settings, tr *tokenResponse) (*protoco
 	}
 	return &protocol.Grant{Credential: tr.credential(credentialData{ProjectID: project}, ""), Label: email,
 		Identity: map[string]string{"email": email}}, nil
-}
-
-func forwardInputs(ctx context.Context, input func(context.Context) (map[string]string, error)) (<-chan map[string]string, <-chan error) {
-	inputs := make(chan map[string]string, 1)
-	inputErr := make(chan error, 1)
-	go func() {
-		defer close(inputs)
-		for {
-			in, err := input(ctx)
-			if err != nil {
-				inputErr <- err
-				return
-			}
-			select {
-			case inputs <- in:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	return inputs, inputErr
-}
-
-func signInResult(params url.Values, state string) (code string, ok bool, err error) {
-	if params.Get("state") != state {
-		return "", false, nil
-	}
-	if e := params.Get("error"); e != "" {
-		return "", true, refused("sign-in was refused: " + sdk.LoginText(e))
-	}
-	if code = params.Get("code"); code == "" {
-		return "", true, refused("the sign-in result has no authorization code")
-	}
-	return code, true, nil
-}
-
-func callbackHandler(state string, results chan<- url.Values) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		if q.Get("state") != state {
-			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprintln(w, "This sign-in result is not for the login pluxy is waiting for.")
-			return
-		}
-		select {
-		case results <- q:
-		default:
-		}
-		if q.Get("error") != "" {
-			fmt.Fprintln(w, "Sign-in was refused. You can close this window and go back to pluxy.")
-			return
-		}
-		fmt.Fprintln(w, "Signed in. You can close this window and go back to pluxy.")
-	}
-}
-
-func listenCallback(h http.HandlerFunc) (stop func()) {
-	l, err := net.Listen("tcp", callbackAddr)
-	if err != nil {
-		return nil
-	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+callbackPath, h)
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = srv.Serve(l) }()
-	return func() { _ = srv.Close() }
 }
 
 func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, error) {

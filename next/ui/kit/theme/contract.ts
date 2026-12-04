@@ -681,6 +681,7 @@ export const PARTS = [
   "provider-tile",
   "more-options",
   "login-details",
+  "paste-redirect",
   "account-added",
   "account-row",
   "request-row",

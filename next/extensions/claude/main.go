@@ -62,7 +62,6 @@ type settings struct {
 	TokenURL                string `json:"token_url"`
 	ClientID                string `json:"client_id"`
 	CallbackListen          *bool  `json:"callback_listen"`
-	CallbackPort            string `json:"callback_port"`
 	RebuildMidSystemMessage bool   `json:"rebuild_mid_system_message"`
 	ModelLevelCooling       bool   `json:"model_level_cooling"`
 	CacheTTL                string `json:"cache_ttl"`
@@ -94,9 +93,6 @@ func readSettings(raw json.RawMessage) (settings, error) {
 	}
 	if s.ClientID == "" {
 		s.ClientID = defaultClientID
-	}
-	if s.CallbackPort = sdk.TestLoginHost(s.CallbackPort); s.CallbackPort == "" {
-		s.CallbackPort = defaultCallbackPort
 	}
 	s.CacheTTL = strings.ToLower(strings.TrimSpace(s.CacheTTL))
 	switch s.CacheTTL {

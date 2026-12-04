@@ -361,11 +361,23 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `headers` | object | none | Extra HTTP headers on every upstream request, over the extension's own of the same name. A value `$Name` copies that header from the client's request. Core refuses `Host`, `Content-Length`, `Transfer-Encoding` and `Connection`. |
 | `timeouts` | object | the `routing` value | Overrides `routing.timeouts` per field. |
 
-A Claude subscription sign-in (`pluxy/claude`, method `subscription`) listens on
-`127.0.0.1:54545` for the address the browser is sent to, until the sign-in ends. Pasting that
-address, or the code the page shows, works at the same time; it is the way when the browser is on
-another machine or the port cannot be used. The account setting `callback_listen` (default `true`)
-set to `false` leaves pasting only.
+#### Browser sign-ins
+
+The browser sign-ins of `pluxy/codex` (methods `browser` and `siwc`), `pluxy/claude` (`subscription`) and
+`pluxy/antigravity` (`browser`) catch the address the browser is sent back to themselves, on `127.0.0.1` of
+the machine pluxy runs on, until the sign-in ends. Pasting that address into the sign-in works at the same time;
+it is the way when the browser is on another machine, and the only way when no port could be used, which the
+sign-in then says.
+
+| Extension | Ports tried | `callback_port` takes |
+| --- | --- | --- |
+| `pluxy/codex` | 1455, then 1457 | 1455 or 1457, the only ports OpenAI sends the browser back to |
+| `pluxy/claude` | 54545, then any free port | 1 to 65535 |
+| `pluxy/antigravity` | 51121, then any free port | 1 to 65535 |
+
+The optional sign-in input `callback_port` tries that port alone: when another program holds it, the sign-in
+says so and asks for the pasted address. The account setting `callback_listen` (default `true`) set to
+`false` leaves pasting only.
 
 #### `pluxy/openai-compatible` account settings
 
