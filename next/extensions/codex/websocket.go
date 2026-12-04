@@ -226,9 +226,10 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 		if err != nil {
 			classified := classify(failedFirst(events, err), rep.model, rep.modelLevelCooling, rep.limit)
 			err := frameError(data, classified, rep.model, rep.modelLevelCooling)
-			if !sent {
-				refusedBeforeContent(err)
+			if sent {
+				return afterOutput(err)
 			}
+			refusedBeforeContent(err)
 			return err
 		}
 		for _, ev := range events {

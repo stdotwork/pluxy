@@ -1,5 +1,5 @@
 {
-  "description": "A turn_rate_limit_exceeded refusal that comes inside a 200 stream, as response.failed after response.created, ends that stream with the failure (nothing is retried once the reply has started), and blocks the failed model on the account only: a request for another model uses the same account.",
+  "description": "A turn_rate_limit_exceeded refusal that comes inside a 200 stream, as response.failed after response.created and before any output, is held back from the client, so the request moves to the next account and the client gets that account's whole reply; the failed model is blocked on the first account only: a request for another model uses the same account.",
   "source": [
     "core/internal/runtime/executor/codex_turn_rate_limit_issue7017_test.go",
     "core/internal/runtime/executor/codex_executor_stream.go (stream-bootstrap-buffering)"
