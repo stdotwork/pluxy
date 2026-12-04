@@ -273,6 +273,7 @@ func Start(opts Options) (*Core, error) {
 	c.startPieceEvents()
 	c.startAccountEvents()
 	c.startUpkeep()
+	c.startFollowingBuild()
 	c.creds.OnChange(c.accountsChanged)
 	snap := c.cur.Load()
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
