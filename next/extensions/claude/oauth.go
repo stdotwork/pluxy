@@ -27,11 +27,14 @@ const (
 )
 
 const (
-	callbackAddr = "127.0.0.1:54545"
-	callbackPath = "/callback"
-	redirectURI  = "http://localhost:54545" + callbackPath
-	loginExpiry  = 15 * time.Minute
+	defaultCallbackPort = "54545"
+	callbackPath        = "/callback"
+	loginExpiry         = 15 * time.Minute
 )
+
+func callbackAddr(set settings) string { return "127.0.0.1:" + set.CallbackPort }
+
+func redirectURI(set settings) string { return "http://localhost:" + set.CallbackPort + callbackPath }
 
 const scopes = "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
 
@@ -71,7 +74,7 @@ func subscriptionLogin(ctx context.Context, set settings, s *sdk.LoginSession) (
 		"code":                  {"true"},
 		"client_id":             {set.ClientID},
 		"response_type":         {"code"},
-		"redirect_uri":          {redirectURI},
+		"redirect_uri":          {redirectURI(set)},
 		"scope":                 {scopes},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(sum[:])},
 		"code_challenge_method": {"S256"},
@@ -85,7 +88,7 @@ func subscriptionLogin(ctx context.Context, set settings, s *sdk.LoginSession) (
 	if f := tokenPost(ctx, set.TokenURL, map[string]string{
 		"grant_type":    "authorization_code",
 		"code":          code,
-		"redirect_uri":  redirectURI,
+		"redirect_uri":  redirectURI(set),
 		"client_id":     set.ClientID,
 		"code_verifier": verifier,
 		"state":         state,
@@ -103,7 +106,7 @@ type signIn struct{ code, state, failure string }
 func awaitCode(ctx context.Context, set settings, s *sdk.LoginSession, authURL, state string) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	pasteAddress := "Open the URL and sign in to Claude. Then paste the address the browser was sent to (it starts with " + redirectURI + "), or the code the page shows."
+	pasteAddress := "Open the URL and sign in to Claude. Then paste the address the browser was sent to (it starts with " + redirectURI(set) + "), or the code the page shows."
 	prompt := protocol.Prompt{
 		Kind:      protocol.PromptBrowser,
 		Message:   pasteAddress,
@@ -113,9 +116,9 @@ func awaitCode(ctx context.Context, set settings, s *sdk.LoginSession, authURL, 
 	}
 	redirects := make(chan signIn, 1)
 	if set.CallbackListen == nil || *set.CallbackListen {
-		stop, err := listenCallback(callbackHandler(state, redirects))
+		stop, err := listenCallback(callbackAddr(set), callbackHandler(state, redirects))
 		if err != nil {
-			prompt.Message = "pluxy could not listen on " + callbackAddr + " (another sign-in or program may be using it), so it cannot catch the redirect. " + pasteAddress
+			prompt.Message = "pluxy could not listen on " + callbackAddr(set) + " (another sign-in or program may be using it), so it cannot catch the redirect. " + pasteAddress
 		} else {
 			defer stop()
 			prompt.Message = "Open the URL and sign in to Claude. If the page you end on does not load, paste its address here, or the code the page shows."
@@ -191,8 +194,8 @@ func callbackHandler(state string, redirects chan<- signIn) http.HandlerFunc {
 	}
 }
 
-func listenCallback(h http.HandlerFunc) (stop func(), err error) {
-	l, err := net.Listen("tcp", callbackAddr)
+func listenCallback(addr string, h http.HandlerFunc) (stop func(), err error) {
+	l, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
