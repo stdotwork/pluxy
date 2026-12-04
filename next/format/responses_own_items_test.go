@@ -383,3 +383,47 @@ func TestResponsesAndMessagesUpstreamsGetNoPluxySearchItem(t *testing.T) {
 		}
 	}
 }
+
+func TestResponsesEscapedPluxyIDsAreFound(t *testing.T) {
+	escaped := `{"model":"m","input":[{"type":"message","role":"user","content":"Hi"},{"type":"web_search_call","id":"ws\u005fpluxy_0123456789abcdef01234567","status":"completed"}]}`
+	want := `{"input":[{"type":"message","role":"user","content":"Hi"}],"model":"m"}`
+	req, err := openairesponses.ParseRequest([]byte(escaped))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(req.Native.Body) != want || len(req.Items) != 1 {
+		t.Errorf("parsed native body = %s, items = %d, want %s and one item", req.Native.Body, len(req.Items), want)
+	}
+	if got := string(openairesponses.WithoutOwnItems([]byte(escaped))); got != want {
+		t.Errorf("WithoutOwnItems = %s, want %s", got, want)
+	}
+
+	kept := `{"model":"m","input":[{"type":"message","role":"user","content":"caf\u00e9"},{"type":"web_search_call","id":"ws\u005fabc","status":"completed"}]}`
+	req, err = openairesponses.ParseRequest([]byte(kept))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(req.Native.Body) != kept {
+		t.Errorf("parsed native body = %s, want it as sent", req.Native.Body)
+	}
+	if got := string(openairesponses.WithoutOwnItems([]byte(kept))); got != kept {
+		t.Errorf("WithoutOwnItems = %s, want it as sent", got)
+	}
+}
+
+func TestResponsesSearchItemMetersSourceTitles(t *testing.T) {
+	title := strings.Repeat("t", 4096)
+	size := func(title string) int {
+		a := openairesponses.NewAggregator(llm.Request{})
+		for _, ev := range []llm.Event{
+			{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "g6", Format: llm.FormatGeminiGenerate}},
+			{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}, Sources: llm.Sources{{URL: "https://a.example/", Title: title}}},
+		} {
+			a.Add(ev)
+		}
+		return a.Size()
+	}
+	if grew := size(title) - size(""); grew < len(title) {
+		t.Errorf("a %d-byte title grew the metered size by %d, want at least the title", len(title), grew)
+	}
+}
