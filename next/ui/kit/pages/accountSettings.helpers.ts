@@ -19,6 +19,7 @@ export interface ServedName {
   name: string;
   members: string[];
   inReplies: boolean;
+  displayNames: string[];
 }
 
 export interface SettingsDraft {
@@ -68,9 +69,11 @@ export function servedNames(rows: readonly ModelDraft[]): ServedName[] {
     const upstream = r.name.trim();
     if (!upstream) continue;
     const name = r.alias.trim() || upstream;
-    const served = byName.get(name) ?? { name, members: [], inReplies: false };
+    const served = byName.get(name) ?? { name, members: [], inReplies: false, displayNames: [] };
     if (!served.members.includes(upstream)) served.members.push(upstream);
     served.inReplies ||= r.force_mapping;
+    const display = r.display_name.trim();
+    if (display && !served.displayNames.includes(display)) served.displayNames.push(display);
     byName.set(name, served);
   }
   return [...byName.values()];
