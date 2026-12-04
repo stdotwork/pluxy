@@ -178,6 +178,47 @@ func TestSubscriptionSocketHandshake(t *testing.T) {
 	}
 }
 
+func TestSocketHandshakeCarriesSubAgentAndExclusionHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cred *protocol.Credential
+		sent bool
+	}{
+		{"subscription", &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "access-test", Data: json.RawMessage(`{"account_id":"chatgpt-acct"}`)}, true},
+		{"SIWC", siwcCred("siwc-access", "siwc-refresh"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeWS(t)
+			s, acct := wsSessionFor(t, f, tc.cred)
+			a, err := accountOf(tc.cred)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
+			req.Native.Headers = subAgentHeaders()
+			ur, err := buildRequest(req, acct.ID, s.set, a, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.dial(context.Background(), req, ur, a); err != nil {
+				t.Fatal(err)
+			}
+			f.mu.Lock()
+			h := f.headers[0]
+			f.mu.Unlock()
+			for name, value := range subAgentHeaders() {
+				want := ""
+				if tc.sent {
+					want = value
+				}
+				if got := h.Get(name); got != want {
+					t.Errorf("%s: %q, want %q", name, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestContinuationWithoutSocket(t *testing.T) {
 	f := newFakeWS(t)
 	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
