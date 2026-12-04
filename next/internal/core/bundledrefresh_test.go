@@ -16,11 +16,12 @@ import (
 )
 
 type bundledBuild struct {
-	t      *testing.T
-	dir    string
-	index  string
-	digest string
-	sha256 string
+	t       *testing.T
+	revoked bool
+	dir     string
+	index   string
+	digest  string
+	sha256  string
 }
 
 func newBundledBuild(t *testing.T) *bundledBuild {
@@ -32,9 +33,13 @@ func (b *bundledBuild) ship(theme string) {
 	b.t.Helper()
 	arc := themeArchiveNamed(b.t, "1.0.0", theme)
 	writeTestFile(b.t, filepath.Join(b.dir, "themes.tar.gz"), string(arc))
-	body, err := json.Marshal(map[string]any{"registry_version": 1, "packages": map[string]any{"acme/themes": map[string]any{
+	index := map[string]any{"registry_version": 1, "packages": map[string]any{"acme/themes": map[string]any{
 		"title": "Acme themes", "summary": "One theme.", "kinds": []string{"theme"},
-		"releases": []any{map[string]any{"version": "1.0.0", "artifacts": map[string]any{"any": map[string]any{"url": "themes.tar.gz", "sha256": sha256Of(arc), "size": len(arc)}}}}}}})
+		"releases": []any{map[string]any{"version": "1.0.0", "artifacts": map[string]any{"any": map[string]any{"url": "themes.tar.gz", "sha256": sha256Of(arc), "size": len(arc)}}}}}}}
+	if b.revoked {
+		index["revoked"] = []map[string]any{{"id": "acme/themes", "versions": []string{"1.0.0"}, "reason": "withdrawn"}}
+	}
+	body, err := json.Marshal(index)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -237,6 +242,7 @@ func TestABuildWhoseBundledPackagesDoNotMatchItsDigestChangesNoPackage(t *testin
 			cores.waitFollowed(build.digest)
 			first := build.digest
 
+			build.revoked = true
 			build.ship("Dawn")
 			logged := captureCoreLog(t)
 			h = cores.start(digest)
@@ -245,12 +251,48 @@ func TestABuildWhoseBundledPackagesDoNotMatchItsDigestChangesNoPackage(t *testin
 					return strings.Contains(logged.String(), "are not the ones this pluxy was built with")
 				})
 			}
-			if p := h.themes(t); p.SHA256 != before.SHA256 || p.Fingerprint != before.Fingerprint {
-				t.Errorf("the package took files the build does not vouch for: %+v", p)
+			if p := h.themes(t); p.SHA256 != before.SHA256 || p.Fingerprint != before.Fingerprint || !p.Enabled || p.Revoked != "" {
+				t.Errorf("an index the build does not vouch for changed the package: %+v", p)
 			}
 			if got := cores.followed(); got != first {
 				t.Errorf("state/%s records %q after a build it could not follow", bundledFileName, got)
 			}
 		})
 	}
+}
+
+func TestABuildIsFollowedAgainAtTheNextStartWhenAPackageCouldNotTakeItsFiles(t *testing.T) {
+	build := newBundledBuild(t)
+	build.ship("Dusk")
+	cores := newBuildCores(t, build, map[string]any{})
+	h := cores.start(build.digest)
+	before := installBundledThemes(t, h)
+	cores.waitFollowed(build.digest)
+	first := build.digest
+
+	build.ship("Dawn")
+	archive := filepath.Join(build.dir, "themes.tar.gz")
+	kept, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(archive); err != nil {
+		t.Fatal(err)
+	}
+	logged := captureCoreLog(t)
+	h = cores.start(build.digest)
+	waitUntil(t, "core to say the package keeps its files", func() bool {
+		return strings.Contains(logged.String(), "could not take the files this pluxy comes with")
+	})
+	if p := h.themes(t); p.SHA256 != before.SHA256 || !p.Enabled {
+		t.Errorf("after a failed follow: %+v, want the files it had, still on", p)
+	}
+	if got := cores.followed(); got != first {
+		t.Errorf("state/%s records %q though a package did not take the build's files", bundledFileName, got)
+	}
+
+	writeTestFile(t, archive, string(kept))
+	h = cores.start(build.digest)
+	waitUntil(t, "the package to take the build's files at the next start", func() bool { return h.themes(t).SHA256 == build.sha256 })
+	cores.waitFollowed(build.digest)
 }

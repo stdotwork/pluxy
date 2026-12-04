@@ -51,36 +51,37 @@ func (c *Core) followBuild(ctx context.Context) bool {
 		}
 		return false
 	}
-	c.applyRevocations(revocationSource(reg), ix)
 	if !ix.Trust().Bundled {
 		log.Printf("error: the packages in %s are not the ones this pluxy was built with, so the packages installed from them keep their files", reg.URL)
 		return false
 	}
+	c.applyRevocations(revocationSource(reg), ix)
+	followed := true
 	for _, p := range c.cur.Load().pkgs.Sorted() {
 		if ctx.Err() != nil {
 			return false
 		}
-		if fromBundled(p) {
-			c.followBuildFor(ctx, in, ix, p.ID)
+		if fromBundled(p) && !c.followBuildFor(ctx, in, ix, p.ID) {
+			followed = false
 		}
 	}
-	return ctx.Err() == nil
+	return followed && ctx.Err() == nil
 }
 
-func (c *Core) followBuildFor(ctx context.Context, in *packages.Installer, ix *packages.Index, id string) {
+func (c *Core) followBuildFor(ctx context.Context, in *packages.Installer, ix *packages.Index, id string) bool {
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
 	p, ok := c.cur.Load().pkgs[id]
 	if !ok || !fromBundled(p) || p.Revoked != "" {
-		return
+		return true
 	}
 	version, sha256, ok := in.Offer(ix, id)
 	if !ok || sha256 == p.SHA256 {
-		return
+		return true
 	}
 	if p.Pinned {
 		log.Printf("package %s %s is pinned, so it keeps its files; this pluxy comes with %s %s (pluxy ext install %s --registry %s --replace takes them)", id, p.Version, id, version, id, server.BundledRegistry)
-		return
+		return true
 	}
 	staged, err := c.fetch(ctx, packages.Request{Source: sourceOf(p), Version: version, ExpectSHA256: sha256})
 	if err == nil {
@@ -88,9 +89,10 @@ func (c *Core) followBuildFor(ctx context.Context, in *packages.Installer, ix *p
 	}
 	if err != nil {
 		if ctx.Err() == nil {
-			log.Printf("error: package %s %s could not take the files this pluxy comes with (%s %s), so it keeps the ones it has: %v; pluxy ext install %s --registry %s --replace tries again", id, p.Version, id, version, err, id, server.BundledRegistry)
+			log.Printf("error: package %s %s could not take the files this pluxy comes with (%s %s), so it keeps the ones it has: %v; core tries again at its next start, and pluxy ext install %s --registry %s --replace tries now", id, p.Version, id, version, err, id, server.BundledRegistry)
 		}
-		return
+		return false
 	}
 	log.Printf("package %s %s now has the files this pluxy comes with (it had %s)", id, version, p.Version)
+	return true
 }
