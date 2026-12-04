@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.49
+# pluxy extension protocol, version 0.51
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -781,10 +781,12 @@ account cannot be checked without a generation (the upstream has no such call), 
 
 Since 0.5. Core asks what an account's plan allows and how much of it is used, for the management
 API's quota view (`GET /v0/management/accounts/{id}/quota`). Core sends it only to an extension that
-reports `protocol_minor` 5 or more and lists `quota` in `operations`, and only when someone asks or
-to check an account that routing keeps out after a refusal (at most once every 15 minutes for each
-such account): core does not poll accounts
-that serve.
+reports `protocol_minor` 5 or more and lists `quota` in `operations`, and only when someone asks, to
+check an account that routing keeps out after a refusal (at most once every 15 minutes for each
+such account), or when `soonest-reset` needs a reading: none yet, one older than
+`routing.quota_refresh_ms`, or one a window of which has reset since. Replies that carry
+[quota](#quota-from-replies) keep the reading of an account that serves fresh, so core reads such an
+account only when a window resets and now and then for what replies do not show, such as the plan.
 
 ```json
 {"type": "call", "id": "c-22", "op": "quota", "account": {"id": "work", "settings": {...}, "credential": {...}}}
@@ -834,6 +836,34 @@ with a request that spends from the plan (a generation). An account that has no 
 report (for example, an API key on a provider with no usage endpoint) answers with code
 `unsupported` and scope `credential`. Core removes the account's credential from every string and
 from `raw`, as from every other reply.
+
+### Quota from replies
+
+Since 0.51. Many upstreams say in every reply how much of the account's plan is used, such as in
+rate-limit headers or a stream event. An extension that reads them puts what the reply showed in
+`account_quota` on that reply's `response.start`, `finish` or `error` event, in the shape of a
+[`quota.result`](#quota)'s `quota` without `raw`:
+
+```json
+{"type": "response.start", "response": {"id": "msg_1", "model": "claude-sonnet-4-5"},
+ "account_quota": {"limits": [{"id": "five_hour", "label": "5-hour limit", "used_percent": 43, "resets_at": 1794268800, "window_seconds": 18000}]}}
+```
+
+It may hold only some of the account's limits: core replaces each limit of the same `id` in its last
+reading of the account and keeps the rest, and keeps the reading's `plan`, `plan_tier` and
+`plan_ends_at` unless `account_quota` sets them. So a limit sent here must have the `id`, `label`,
+units and window the extension's `quota` operation gives the same limit. Core checks it as it
+checks a `quota.result` (an entry without `id`, or an amount that is not a number, drops the whole
+report, not the reply), removes the account's secrets from it, takes it out of the event before
+anything else reads the event, and uses it as any other reading: it shows in the account list and
+in `quota.get`, ends a quota block it shows room for, publishes `quota.updated` when it changed
+something, and is kept on disk with the others. Core ignores `account_quota` on any other event and
+from an extension below 0.51. With a reply keeping an account's reading fresh, core does not read
+that account's quota until a window it showed has reset or the reading is old (see
+[config.md](config.md), `routing.quota_refresh_ms`). Put in it only what the account's own plan
+shows; a pay-per-use key's per-minute limits are not a plan's quota. The Go SDK's
+`Stream.Quota` holds a report and sends it on the reply's next `response.start`, `finish` or
+`error` event, the error a handler returns included.
 
 ### `endpoint`
 
@@ -1507,6 +1537,9 @@ with deltas and closed, then one terminal event.
 | `native` | `raw` | Upstream data that has no place in the model, in the reply's `format`. For `openai.chat` it is `{"choices": [...]}`: choices after the first, as the upstream sent them, or `{"audio": ...}` for audio metadata chunks. For `openai.responses` and `anthropic.messages` it is an upstream stream event the model has no event for (for example `response.in_progress`, or `ping`, `message_delta` and a thinking block's `signature_delta`). For `gemini.generate_content` it is a stream chunk that produced no other event. |
 | `finish` | `finish`: `reason`, `raw_reason`; optional `usage`; optional `sources` (0.31): list of `{url, title?}`; optional `code_executions` (0.32): list of `{code?, language?, output?, failed?, files_omitted?}`; optional `search_queries` (0.48): list of strings | Terminal: success. `sources` (0.31) lists the `http` or `https` web sources returned by the upstream's hosted web searches in this reply. `search_queries` (0.48) lists the queries those searches ran, in order, each trimmed and not empty, without repeats; they share the 4 MiB of sources, each counting its bytes and 64 bytes of overhead. `code_executions` (0.32) lists the completed server-side code execution runs in this reply (code or command, optional language, text output, whether it failed, and whether non-text outputs such as files or images were omitted). One reply holds at most 4 MiB of runs (`llm.MaxCodeExecutionBytes`), and one run's code at most 1 MiB (`llm.MaxCodeExecutionCodeBytes`), streamed or not. A last record with only `files_omitted` set is not a run: it stands for runs the reply had that are not in the list, because they passed either limit or had no result the extension could read (a call with no result, a result in an unknown shape, a run still in progress, or an outcome the upstream left unspecified). `llm.CodeRuns` adds it once, and a client format reports it as a dropped loss. pluxy's provider extensions read a whole (not streamed) upstream reply to a `generate` call up to 128 MiB and answer a larger one with an `upstream` error. `finish` carries the whole upstream body in `raw` when the reply is not streamed or the upstream sent it in one event, and that body already holds the sources and runs; when `raw`, `sources` and `code_executions` together would pass the frame limit less 1 MiB, the extension leaves out the runs first (keeping the one `files_omitted` record) and then the sources, with a loss; it leaves out neither when `raw` alone passes that limit, since `raw` then goes in [`raw.part`](#events) events (0.49). `search_queries` counts with the sources here and is left out with them. |
 | `error` | `error` (below) | Terminal: failure. |
+
+`response.start`, `finish` and `error` may also carry `account_quota` (0.51), the serving account's
+quota as the reply showed it: see [Quota from replies](#quota-from-replies).
 | `raw.part` | `delta` (0.49) | A piece of the `raw` of the next event that is not a `raw.part`: `delta` is a JSON string holding the next piece of that `raw`'s JSON text, at most 4 MiB. Only on a call or turn with `raw_parts`, for an event whose `raw` would not fit one frame with it. Core joins the pieces in order and gives the text to that event as its `raw` before anything else reads the event, removing secrets from the whole of it; no client sees a `raw.part`. That event has no `raw` of its own, and the joined text must be valid JSON. Core ends the call with `extension_protocol` when a `raw.part` comes on a call without `raw_parts`, the event after the pieces has its own `raw`, the joined text is not valid JSON, or the connection ends after pieces with no event to take them; and with code `upstream` when the joined text passes 128 MiB, the most core collects for a reply it sends whole. |
 
 Any event may carry `raw`: the upstream data it came from, for diagnostics. `raw` must be valid
@@ -2113,8 +2146,9 @@ for its calls' results until core has started.
 | `state.delete` | none | `key` | `found` |
 | `state.list` | none | `prefix` (optional) | `keys`, sorted |
 | `accounts.list` | `accounts.read` | `provider` (optional, a package ID) | `accounts`: each with `id`, `public_id`, `label`, `provider`, `kind`, `state`, `until`, `reason`, `disabled`, `priority` and `quota_only` (`true` for an account core never sends a request to), as `GET /accounts` shows them, and never a credential |
-| `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `public_id`, `label`, `provider`, `fetched_at` and `quota` as in [`quota`](#quota); core reads nothing new for the call |
+| `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `public_id`, `label`, `provider`, `fetched_at`, `source` (0.51: `check` when core read it from the provider, `reply` when a reply showed it) and `quota` as in [`quota`](#quota); core reads nothing new for the call |
 | `quota.refresh` | `quota.read` | `account` | Since 0.46. One reading, read from the account's provider for the call, with the fields of a reading of `quota.get` |
+| `quota.history` | `quota.read` | `account`; `since` and `until` (optional, Unix seconds) | Since 0.51. `readings`: the readings core kept of the account, oldest first, with the fields of a reading of `quota.get`, as `GET /accounts/{id}/quota/history` gives them |
 | `accounts.models` | `accounts.read` | `account` | Since 0.46. `models`: the account's models as `GET /accounts/{id}/models` lists them, each with the provider's fields of a [model](#models) (`id` and those the provider gives), `names` (the names core serves it under) and `excluded` (true when the account's settings leave it out), and never a credential |
 | `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (up to 1000, 100 when left out or 0), each optional | `events` (usage records, as `request.finished` carries them but without `account_name`, which can be an e-mail address), `next` and `more`, as `GET /usage/events` pages them |
 | `notify` | `notify` | `title` (one line, 1 to 120 characters), `body` (up to 1000 characters), `tone` (`info`, `good`, `warn` or `bad`; `info` when left out), `account` (optional, the account it is about) | `id` |
@@ -2185,7 +2219,7 @@ Each package may call each method this often, with bursts of the second number:
 | --- | --- | --- |
 | `state.*` | 6000 | 200 |
 | `accounts.list`, `accounts.models`, `quota.get`, `usage.query` | 600 | 20 |
-| `quota.refresh` | 60 | 10 |
+| `quota.refresh`, `quota.history` | 60 | 10 |
 | `notify` | 10 | 10 |
 | `generate` | 30 | 5 |
 | `routing.reset` | 6 | 5 |
@@ -2761,7 +2795,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.49. An extension reports the minor version it
+raise the minor version: this document is version 0.51. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -2821,4 +2855,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.47 | [What a provider declares](#what-a-provider-declares) in describe: `catalogue`, `payload_channel`, `model_lists` and `keeps_lite_output`; a login method's `file` and the [`login_file`](#login_file) operation with its `login_file.result` frame. |
 | 0.48 | Web search queries on `finish` (`search_queries`; [Events](#events)). |
 | 0.49 | Events larger than a frame: the `raw_parts` of a `generate` call and a [session turn](#turns), and the [`raw.part`](#events) event. The Go SDK's splitting of long deltas and body pieces ([Framing](#framing)) needs no version. |
+| 0.51 | [Quota from replies](#quota-from-replies): `account_quota` on `response.start`, `finish` and `error`; the [host call](#host-calls) `quota.history`, and `source` on a quota reading. |
 
