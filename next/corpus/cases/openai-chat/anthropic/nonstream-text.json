@@ -104,7 +104,7 @@
     {
       "path": "upstream[0].headers.User-Agent",
       "kind": "intended",
-      "want": "Go-http-client/1.1",
+      "want": "pluxy-openai-compatible/0.1.0",
       "reason": "The OpenAI-compatible extension sends its own default User-Agent instead of forwarding the client's identification."
     }
   ],

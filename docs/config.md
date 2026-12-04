@@ -367,6 +367,26 @@ address, or the code the page shows, works at the same time; it is the way when 
 another machine or the port cannot be used. The account setting `callback_listen` (default `true`)
 set to `false` leaves pasting only.
 
+#### `pluxy/openai-compatible` account settings
+
+The `settings` of an account of `pluxy/openai-compatible`, which serves any OpenAI-compatible host.
+
+| Key | What it does |
+| --- | --- |
+| `base_url` | Required. The host's base URL, such as `https://openrouter.ai/api/v1`; requests go to the wire's path under it. |
+| `wire_api` | Which API of the host pluxy speaks: `chat` (Chat Completions, the default), `responses`, `messages` (Anthropic Messages) or `gemini` (Gemini GenerateContent). |
+| `quota` | Which balance API reads the account's quota: `openrouter`, `deepseek` or `none`. Empty picks one from the host of `base_url` (`openrouter.ai`, `api.deepseek.com`), and `none` for any other. |
+| `developer_role` | On the `chat` wire, `developer` (the default) sends a `developer` message as it is; `system` sends it as a `system` message, for hosts that refuse the role. |
+| `string_content` | On the `chat` wire, `true` sends a message whose content is only text parts as one string, for hosts that refuse a list. Default `false`. |
+| `reasoning_passback` | On the `chat` wire, `true` sends each earlier assistant turn's `reasoning_content` and, when tools are in the request and thinking is not off, a blank one for a turn that has none; `false` removes `reasoning_content` from earlier turns. Unset: the request goes as it is. |
+| `reasoning_levels` | The reasoning efforts the host takes, from `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`; default `low`, `medium`, `high`. A request asking for another effort is sent the nearest listed one, and the change is reported. |
+| `max_tokens_field` | On the `chat` wire, the name the reply-length limit goes out under: `max_tokens` or `max_completion_tokens`. The other name is renamed, and the request never carries both. Unset: the request goes as it was written. |
+
+Some hosts get these by default, chosen by the host of `base_url`, and a setting you give always wins:
+`api.deepseek.com` (`developer_role: system`, `string_content: true`, `reasoning_passback: true`),
+`api.mistral.ai` (`developer_role: system`, `reasoning_passback: false`), `api.openai.com`
+(`max_tokens_field: max_completion_tokens`), and `api.z.ai` and `open.bigmodel.cn` (`developer_role: system`).
+
 ### `packages`
 
 | Key | Type | Default | What it does |

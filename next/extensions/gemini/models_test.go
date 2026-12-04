@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/extensions/gemini/geminitest"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
@@ -31,6 +32,8 @@ var geminiAPIKeyModelIDs = []string{
 	"gemini-3.6-flash",
 	"gemini-3.8-flash",
 	"gemini-4-argon",
+	"gemini-embedding-001",
+	"gemini-embedding-2",
 }
 
 var vertexModelIDs = []string{
@@ -229,8 +232,11 @@ func TestListModelsFromUpstreamPagination(t *testing.T) {
 	if list.OwnedBy != "google" {
 		t.Errorf("owned_by = %q, want google", list.OwnedBy)
 	}
-	if len(list.Models) != 2 {
-		t.Fatalf("got %d models, want 2: %+v", len(list.Models), list.Models)
+	if len(list.Models) != 3 {
+		t.Fatalf("got %d models, want 3: %+v", len(list.Models), list.Models)
+	}
+	if m := list.Models[1]; m.ID != "imagen-4.0-generate-001" || !slices.Equal(m.GenerationMethods, []string{"predict"}) {
+		t.Errorf("a model without generateContent = %+v", m)
 	}
 	if m := list.Models[0]; m.ID != "gemini-2.5-pro" || m.Name != "models/gemini-2.5-pro" ||
 		m.DisplayName != "Gemini 2.5 Pro" || m.Version != "2.5" || m.OwnedBy != "google" ||
@@ -239,40 +245,101 @@ func TestListModelsFromUpstreamPagination(t *testing.T) {
 		!slices.Equal(m.GenerationMethods, []string{"generateContent", "countTokens"}) {
 		t.Errorf("model 0 = %+v", m)
 	}
-	if m := list.Models[1]; m.ID != "gemini-future-4" || m.Name != "models/gemini-future-4" ||
+	if m := list.Models[2]; m.ID != "gemini-future-4" || m.Name != "models/gemini-future-4" ||
 		m.DisplayName != "Gemini Future 4" || m.InputTokenLimit != 2097152 || m.ContextLength != 2097152 ||
 		m.OutputTokenLimit != 65536 || m.MaxCompletionTokens != 65536 {
-		t.Errorf("model 1 = %+v", m)
+		t.Errorf("model 2 = %+v", m)
 	}
 }
 
-func TestListModelsVertexNeverQueriesUpstream(t *testing.T) {
-	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
+// The fake's list holds the fields Google documents for publishers.models.list and PublisherModel
+// (publisherModels, nextPageToken, name, versionId, openSourceCategory, launchStage,
+// publisherModelTemplate): https://docs.cloud.google.com/vertex-ai/docs/reference/rest/v1beta1/publishers.models
+func TestListModelsVertexFromGoogle(t *testing.T) {
+	for _, kind := range []string{kindVertexSA, kindVertexKey} {
+		t.Run(kind, func(t *testing.T) {
+			tokens = &tokenCache{entries: map[string]*tokenEntry{}}
+			srv := geminitest.New(t)
+			cred := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.IssueKey()}
+			if kind == kindVertexSA {
+				cred = &protocol.Credential{Kind: CredentialServiceAccount, Data: srv.ServiceAccount("proj-1", true)}
+			}
+			list, err := listModels(context.Background(), sdk.ModelsCall{
+				Account: protocol.Account{ID: "pull-" + kind, Settings: settingsFor(srv, kind), Credential: cred},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for _, m := range list.Models {
+				ids = append(ids, m.ID)
+			}
+			want := []string{"gemini-2.5-pro", "text-embedding-005", "gemini-embedding-001", "gemini-test"}
+			for _, b := range vertexBuiltin() {
+				if !slices.Contains(want, b.ID) {
+					want = append(want, b.ID)
+				}
+			}
+			if list.From != protocol.ModelListFromAccount || list.OwnedBy != "google" || !slices.Equal(ids, want) {
+				t.Fatalf("from %q, owned by %q, models %v, want %v from the account: Google's models first, then the built-in ones it left out", list.From, list.OwnedBy, ids, want)
+			}
+			if m := list.Models[0]; m.OutputTokenLimit != 65536 || m.InputTokenLimit != 1048576 || m.DisplayName == "" {
+				t.Errorf("a model the built-in list knows = %+v", m)
+			}
+			for _, m := range list.Models[1:3] {
+				if !slices.Equal(m.GenerationMethods, []string{"embedContent"}) {
+					t.Errorf("embedding model = %+v", m)
+				}
+			}
+			if m := list.Models[3]; m.Name != "models/gemini-test" || m.OutputTokenLimit != 0 || len(m.GenerationMethods) != 0 {
+				t.Errorf("a model the built-in list does not know = %+v", m)
+			}
+			if srv.ModelRequests() != 2 {
+				t.Errorf("list requests = %d, want 2 pages", srv.ModelRequests())
+			}
+		})
+	}
+}
 
-	settings, _ := json.Marshal(map[string]any{
-		"base_url": srv.URL,
-		"vertex":   map[string]any{"location": "global"},
-	})
-	list, err := listModels(context.Background(), sdk.ModelsCall{
-		Account: protocol.Account{
-			ID:         "vtx",
-			Settings:   settings,
-			Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "vtx-key"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
+func TestPublisherModelsURL(t *testing.T) {
+	for base, want := range map[string]string{
+		"https://us-central1-aiplatform.googleapis.com":                           "https://us-central1-aiplatform.googleapis.com",
+		"https://host.example/api":                                                "https://host.example/api",
+		"https://host.example/api/v1":                                             "https://host.example/api",
+		"https://host.example/v1/projects/p/locations/l/publishers/google/models": "https://host.example",
+		"https://host.example/api/v1/publishers/google/models":                    "https://host.example/api",
+	} {
+		if got := publisherModelsURL(base); got != want+"/v1beta1/publishers/google/models" {
+			t.Errorf("publisherModelsURL(%q) = %q", base, got)
+		}
 	}
-	if hits.Load() != 0 {
-		t.Errorf("vertex hit upstream %d times, want 0", hits.Load())
-	}
-	if list.From != protocol.ModelListFromExtension {
-		t.Errorf("from = %q, want %q", list.From, protocol.ModelListFromExtension)
+}
+
+func TestListModelsVertexFallbackOnFailure(t *testing.T) {
+	for name, reply := range map[string]string{
+		"refused":         "",
+		"no_gemini_model": `{"publisherModels":[{"name":"publishers/google/models/imagen-4.0-generate-001"}]}`,
+		"malformed_json":  `{"publisherModels":[`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if reply == "" {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				io.WriteString(w, reply)
+			}))
+			defer srv.Close()
+			settings, _ := json.Marshal(map[string]any{"base_url": srv.URL, "vertex": map[string]any{"location": "global"}})
+			list, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{ID: "vtx-" + name, Settings: settings,
+				Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "vtx-key"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if list.From != protocol.ModelListFromExtension || len(list.Models) != len(vertexModelIDs) {
+				t.Errorf("from %q with %d models, want the built-in list", list.From, len(list.Models))
+			}
+		})
 	}
 }
 
@@ -312,14 +379,6 @@ func TestListModelsGeminiFallbackOnFailure(t *testing.T) {
 			handler: func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				io.WriteString(w, `{"models": []}`)
-			},
-		},
-		{
-			name: "only_predict_models",
-			cred: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k"},
-			handler: func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				io.WriteString(w, `{"models": [{"name":"models/imagen-4.0","supportedGenerationMethods":["predict"]}]}`)
 			},
 		},
 		{

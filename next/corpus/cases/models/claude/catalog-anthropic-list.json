@@ -7,6 +7,15 @@
   "client": {"method":"GET","path":"/v1/models","headers":{"Anthropic-Version":"2023-06-01"}},
   "old_core": {"account":{"models":null}},
   "new_core": {"account":{"models":null}},
+  "unordered": ["client.body.data"],
+  "exceptions": [
+    {
+      "path": "client.body.data[19]",
+      "kind": "intended",
+      "want": {"created_at":"2026-11-09T00:00:00Z","display_name":"Claude Fable 5.2","id":"claude-fable-5-2","max_input_tokens":1000000,"max_tokens":128000,"object":"model","owned_by":"anthropic","type":"model"},
+      "reason": "Anthropic released Claude Fable 5.2 after the recording was made; the new core's built-in Claude list has it."
+    }
+  ],
   "recorded_old_core": {
     "client": {
       "body": {

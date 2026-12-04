@@ -97,20 +97,20 @@ func TestBuildBodyFitsNativeThinking(t *testing.T) {
 		losses                []string
 	}{
 		{"fable disabled", "claude-fable-5-2",
-			`{"model":"claude-fable-5-2","max_tokens":100,"thinking":{"type":"disabled"},"top_k":5,"messages":[` + signed + `]}`,
-			`{"model":"claude-fable-5-2","max_tokens":100,"output_config":{"effort":"low"},"messages":[` + signed + `]}`,
+			`{"model":"claude-fable-5-2","max_tokens":100,"cache_control":{"type":"ephemeral"},"thinking":{"type":"disabled"},"top_k":5,"messages":[` + signed + `]}`,
+			`{"model":"claude-fable-5-2","max_tokens":100,"cache_control":{"type":"ephemeral"},"output_config":{"effort":"low"},"messages":[` + signed + `]}`,
 			[]string{"approximated thinking", "dropped top_k"}},
 		{"sonnet 5.5 disabled, forced tool", "claude-sonnet-5-5",
-			`{"model":"claude-sonnet-5-5","max_tokens":100,"thinking":{"type":"disabled"},"tools":[{"name":"w","input_schema":{"type":"object"}}],"tool_choice":{"type":"any"},"messages":[` + signed + `]}`,
-			`{"model":"claude-sonnet-5-5","max_tokens":100,"thinking":{"type":"between_tools"},"tools":[{"name":"w","input_schema":{"type":"object"}}],"tool_choice":{"type":"auto"},"messages":[` + signed + `]}`,
+			`{"model":"claude-sonnet-5-5","max_tokens":100,"cache_control":{"type":"ephemeral"},"thinking":{"type":"disabled"},"tools":[{"name":"w","input_schema":{"type":"object"}}],"tool_choice":{"type":"any"},"messages":[` + signed + `]}`,
+			`{"model":"claude-sonnet-5-5","max_tokens":100,"cache_control":{"type":"ephemeral"},"thinking":{"type":"between_tools"},"tools":[{"name":"w","input_schema":{"type":"object"}}],"tool_choice":{"type":"auto"},"messages":[` + signed + `]}`,
 			[]string{"approximated thinking.type", "approximated tool_choice"}},
 		{"sonnet 4.5 budget tool turn", "claude-sonnet-4-5",
-			`{"model":"claude-sonnet-4-5","max_tokens":10000,"thinking":{"type":"enabled","budget_tokens":4000},"messages":[{"role":"user","content":"w?"},{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"w","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":"ok"}]}]}`,
-			`{"model":"claude-sonnet-4-5","max_tokens":10000,"messages":[{"role":"user","content":"w?"},{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"w","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":"ok"}]}]}`,
+			`{"model":"claude-sonnet-4-5","max_tokens":10000,"cache_control":{"type":"ephemeral"},"thinking":{"type":"enabled","budget_tokens":4000},"messages":[{"role":"user","content":"w?"},{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"w","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":"ok"}]}]}`,
+			`{"model":"claude-sonnet-4-5","max_tokens":10000,"cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"w?"},{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"w","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":"ok"}]}]}`,
 			[]string{"dropped thinking"}},
 		{"opus 4.8 signed history kept", "claude-opus-4-8",
-			`{"model":"claude-opus-4-8","max_tokens":100,"thinking":{"type":"adaptive"},"messages":[` + signed + `]}`,
-			`{"model":"claude-opus-4-8","max_tokens":100,"thinking":{"type":"adaptive"},"messages":[` + signed + `]}`,
+			`{"model":"claude-opus-4-8","max_tokens":100,"cache_control":{"type":"ephemeral"},"thinking":{"type":"adaptive"},"messages":[` + signed + `]}`,
+			`{"model":"claude-opus-4-8","max_tokens":100,"cache_control":{"type":"ephemeral"},"thinking":{"type":"adaptive"},"messages":[` + signed + `]}`,
 			nil},
 	} {
 		body, tr, err := buildBody(llm.Request{Model: c.model, Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(c.in)}})
