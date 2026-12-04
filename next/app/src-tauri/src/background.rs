@@ -357,7 +357,7 @@ mod tests {
 
     #[test]
     fn a_call_that_runs_past_its_limit_says_so_and_how_to_look() {
-        let program = File::open("/dev/null").unwrap();
+        let program = File::open(std::env::current_exe().unwrap()).unwrap();
         let config = Path::new("/home/a/.config/pluxy/core/config.json");
         let asked = Arc::default();
         let run = stalled(&asked);
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn a_runner_that_could_not_start_says_why_without_the_limit_text() {
-        let program = File::open("/dev/null").unwrap();
+        let program = File::open(std::env::current_exe().unwrap()).unwrap();
         let run: Runner = Arc::new(|_, _, _, _| Err("starting pluxy: no such file".into()));
         let failure = service_call(
             &run,
