@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/extensions/claude/claudetest"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -62,7 +63,6 @@ func TestPulledModelListThroughExtension(t *testing.T) {
 		{"the account's list over the built-in one", pulled, "claude-opus-4-6", 64000},
 		{"a model the account's list does not have", pulled, "claude-opus-4-7", 128000},
 		{"another account, model only in the first's list", other, "claude-future-9", 32000},
-		{"another account, built-in model", other, "claude-opus-4-6", 128000},
 	} {
 		before := len(srv.Requests())
 		evs := events(t, ext.Generate(context.Background(), c.account, chatRequest(c.model, chatText(llm.RoleUser, "Hi", 0))))
@@ -79,5 +79,46 @@ func TestPulledModelListThroughExtension(t *testing.T) {
 		if sent.MaxTokens != c.want {
 			t.Errorf("%s: max_tokens = %d, want %d", c.name, sent.MaxTokens, c.want)
 		}
+	}
+}
+
+func TestUnknownOutputLimitRereadsTheAccountsList(t *testing.T) {
+	srv := claudetest.New(t)
+	srv.ModelList = pulledList
+	account := protocol.Account{ID: "restarted", Settings: srv.Settings(""), Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.IssueKey()}}
+	ext := startExtension(t)
+	sentMaxTokens := func(model string) int {
+		t.Helper()
+		before := len(srv.Requests())
+		events(t, ext.Generate(context.Background(), account, chatRequest(model, chatText(llm.RoleUser, "Hi", 0))))
+		var sent struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		if reqs := srv.Requests(); len(reqs) != before+1 || json.Unmarshal(reqs[before].Body, &sent) != nil {
+			t.Fatalf("upstream got %d requests", len(reqs)-before)
+		}
+		return sent.MaxTokens
+	}
+
+	if got := sentMaxTokens("claude-opus-4-6"); got != 128000 || srv.ModelRequests() != 0 {
+		t.Errorf("a built-in model before any list read: max_tokens %d, %d list reads; want 128000 and none", got, srv.ModelRequests())
+	}
+	if got := sentMaxTokens("claude-future-9"); got != 32000 {
+		t.Errorf("a model only the unread list has: max_tokens %d, want the default 32000 while the list is read", got)
+	}
+	for deadline := time.Now().Add(10 * time.Second); srv.ModelRequests() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the account's list was not read after a model with no known output limit")
+		}
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if got := sentMaxTokens("claude-future-9"); got == 90000 {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatalf("after the list read: max_tokens %d, want the listed 90000", got)
+		}
+	}
+	if n := srv.ModelRequests(); n != 1 {
+		t.Errorf("the list was read %d times, want once", n)
 	}
 }
