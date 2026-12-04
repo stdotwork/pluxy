@@ -351,6 +351,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	if m != nil {
 		m.sent = http.StatusOK
 	}
+	renamed := newReplyBody(t.replyModel, reply.ContentType)
 	rc := http.NewResponseController(w)
 	// out is where the body goes: through keep-alive comments on a non-Gemini stream.
 	var out io.Writer = w
@@ -382,6 +383,11 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 					return
 				}
 			}
+			if renamed != nil {
+				if data = renamed.add(data); len(data) == 0 {
+					continue
+				}
+			}
 			if _, err := out.Write(data); err != nil {
 				m.fail(&llm.Error{Code: llm.CodeCancelled}, http.StatusOK) // the client went away
 				return
@@ -396,6 +402,12 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			if ka != nil {
 				ka.finish()
 			}
+			if rest := renamed.rest(); len(rest) > 0 {
+				if _, err := out.Write(rest); err != nil {
+					m.fail(&llm.Error{Code: llm.CodeCancelled}, http.StatusOK)
+					return
+				}
+			}
 			m.finish(ev)
 			return
 		case llm.EventError:
@@ -405,6 +417,9 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 				ka.finish()
 			}
 			logFailure(r, ev.Error)
+			if rest := renamed.rest(); len(rest) > 0 {
+				_, _ = out.Write(rest)
+			}
 			if sse {
 				_, body := openaichat.ErrorResponse(ev.Error)
 				_, _ = fmt.Fprintf(out, "event: error\ndata: %s\n\n", body)
