@@ -497,3 +497,110 @@ func TestCheck(t *testing.T) {
 		t.Errorf("check without a handler: %+v; want unsupported", r.Event)
 	}
 }
+
+func TestLoginFile(t *testing.T) {
+	gen := func(context.Context, Call, *Stream) error { return nil }
+	var seen LoginFileCall
+	ext := Extension{ID: "test/loginfile", Version: "0.0.0", Generate: gen,
+		LoginFile: func(_ context.Context, call LoginFileCall) (*protocol.FileAccount, error) {
+			seen = call
+			switch call.Method {
+			case "none":
+				return nil, nil
+			case "refused":
+				return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: 409, ProviderCode: "conflict", Message: "exists", Scope: llm.ScopeRequest}
+			case "panic":
+				panic("boom")
+			}
+			return &protocol.FileAccount{ID: "acct-" + call.Input["file"], Label: "from file", Reply: map[string]string{"opt": call.Input["opt"]}, AuthCode: "bad_file"}, nil
+		}}
+	describe := func(socket string) *protocol.Info {
+		t.Helper()
+		conn := dial(t, socket)
+		defer conn.Close()
+		if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "d", Op: protocol.OpDescribe}); err != nil {
+			t.Fatal(err)
+		}
+		var described protocol.Reply
+		if err := protocol.ReadFrame(conn, &described); err != nil || described.Info == nil {
+			t.Fatalf("describe: %+v, %v", described, err)
+		}
+		return described.Info
+	}
+	call := func(socket, method string, account *protocol.Account) protocol.Reply {
+		t.Helper()
+		conn := dial(t, socket)
+		defer conn.Close()
+		login := &protocol.Login{Method: method, Input: map[string]string{"file": "content", "opt": "us-east1"}}
+		if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "lf-1", Op: protocol.OpLoginFile, Account: account, Login: login}); err != nil {
+			t.Fatal(err)
+		}
+		var r protocol.Reply
+		if err := protocol.ReadFrame(conn, &r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+
+	socket, _, _ := startServe(t, ext)
+	if info := describe(socket); !slices.Contains(info.Operations, protocol.OpLoginFile) || info.ProtocolMinor < protocol.DeclaresMinor {
+		t.Fatalf("describe: %+v; want login_file with minor %d or more", info, protocol.DeclaresMinor)
+	}
+	held := &protocol.Account{ID: "acct-content", Settings: json.RawMessage(`{"k":1}`), Credential: &protocol.Credential{Kind: "service_account"}}
+	r := call(socket, "service_account", held)
+	if r.Type != protocol.TypeLoginFileResult || r.File == nil || r.File.ID != "acct-content" || r.File.Label != "from file" ||
+		r.File.Reply["opt"] != "us-east1" || r.File.AuthCode != "bad_file" {
+		t.Errorf("login_file: %+v %+v", r.Event, r.File)
+	}
+	if seen.ID != "lf-1" || seen.Method != "service_account" || seen.Input["file"] != "content" || seen.Input["opt"] != "us-east1" ||
+		seen.Account == nil || seen.Account.ID != "acct-content" || string(seen.Account.Settings) != `{"k":1}` || seen.Account.Credential == nil || seen.Account.Credential.Kind != "service_account" {
+		t.Errorf("the handler saw %+v account %+v", seen, seen.Account)
+	}
+	call(socket, "service_account", nil)
+	if seen.Account != nil {
+		t.Errorf("a call without an account reached the handler with %+v", seen.Account)
+	}
+	if r := call(socket, "none", nil); r.Type != llm.EventError || r.Error == nil || r.Error.Code != llm.CodeInternal {
+		t.Errorf("login_file of a nil result: %+v %+v; want an internal error", r.Event, r.File)
+	}
+	if r := call(socket, "refused", nil); r.Type != llm.EventError || r.Error == nil || r.Error.Code != llm.CodeInvalidRequest ||
+		r.Error.Status != 409 || r.Error.ProviderCode != "conflict" || r.Error.Message != "exists" {
+		t.Errorf("login_file of refused: %+v; want the handler's error", r.Event)
+	}
+	if r := call(socket, "panic", nil); r.Type != llm.EventError || r.Error == nil || r.Error.Code != llm.CodeInternal || !strings.Contains(r.Error.Message, "panicked") {
+		t.Errorf("login_file of panic: %+v; want an internal error saying the extension panicked", r.Event)
+	}
+
+	plain, _, _ := startServe(t, Extension{ID: "test/plain", Version: "0.0.0", Generate: gen})
+	if info := describe(plain); slices.Contains(info.Operations, protocol.OpLoginFile) {
+		t.Errorf("describe without a handler lists login_file: %v", info.Operations)
+	}
+	if r := call(plain, "service_account", nil); r.Type != llm.EventError || r.Error == nil || r.Error.Code != llm.CodeUnsupported {
+		t.Errorf("login_file without a handler: %+v; want unsupported", r.Event)
+	}
+}
+
+func TestDescribeReportsDeclarations(t *testing.T) {
+	ext := Extension{ID: "test/declares", Version: "0.0.0", Generate: func(context.Context, Call, *Stream) error { return nil },
+		Catalogue:       &protocol.Catalogue{Providers: []string{"p"}},
+		PayloadChannel:  "chan",
+		ModelLists:      []string{"codex.models"},
+		KeepsLiteOutput: true,
+		LoginMethods:    []protocol.LoginMethod{{Method: "m", Kind: "key", File: &protocol.LoginFile{Import: "i", Input: "f"}}}}
+	socket, _, _ := startServe(t, ext)
+	conn := dial(t, socket)
+	defer conn.Close()
+	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "d", Op: protocol.OpDescribe}); err != nil {
+		t.Fatal(err)
+	}
+	var r protocol.Reply
+	if err := protocol.ReadFrame(conn, &r); err != nil || r.Info == nil {
+		t.Fatalf("describe: %+v, %v", r, err)
+	}
+	info := r.Info
+	if info.Catalogue == nil || !slices.Equal(info.Catalogue.Providers, []string{"p"}) || info.PayloadChannel != "chan" ||
+		!slices.Equal(info.ModelLists, []string{"codex.models"}) || !info.KeepsLiteOutput ||
+		len(info.LoginMethods) != 1 || info.LoginMethods[0].File == nil || info.LoginMethods[0].File.Import != "i" {
+		t.Errorf("describe: %+v", info)
+	}
+}

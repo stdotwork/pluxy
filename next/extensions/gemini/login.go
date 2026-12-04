@@ -17,9 +17,9 @@ var loginMethods = []protocol.LoginMethod{
 	{Method: "api_key", Kind: protocol.LoginAPIKey, Label: "API key", Inputs: []protocol.LoginInput{
 		{Name: "api_key", Label: "Gemini API key, or a Vertex AI express mode key for a Vertex account", Secret: true},
 	}},
-	{Method: "service_account", Kind: protocol.LoginAPIKey, Label: "Vertex AI service account", Inputs: []protocol.LoginInput{
-		{Name: "service_account", Label: "Service account key (the JSON file from Google Cloud)", Secret: true},
-	}},
+	{Method: serviceAccountMethod, Kind: protocol.LoginAPIKey, Label: "Vertex AI service account", Inputs: []protocol.LoginInput{
+		{Name: serviceAccountMethod, Label: "Service account key (the JSON file from Google Cloud)", Secret: true},
+	}, File: serviceAccountFile},
 }
 
 func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*protocol.Grant, error) {
@@ -30,8 +30,8 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 	switch call.Method {
 	case "api_key":
 		return apiKeyLogin(ctx, set, call.Input["api_key"])
-	case "service_account":
-		return serviceAccountLogin(ctx, set, call.Input["service_account"])
+	case serviceAccountMethod:
+		return serviceAccountLogin(ctx, set, call.Input[serviceAccountMethod])
 	}
 	return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("unknown login method %q", call.Method), Scope: llm.ScopeRequest}
 }

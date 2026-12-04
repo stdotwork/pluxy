@@ -15,6 +15,13 @@ var modelRefreshPoll = time.Minute
 
 var catalogueRefreshPoll = time.Hour
 
+func catalogueOf(exts map[string]*host.Managed, extension string) *protocol.Catalogue {
+	if g := exts[extension]; g != nil {
+		return g.Info().Catalogue
+	}
+	return nil
+}
+
 func catalog(exts map[string]*host.Managed) route.CatalogFunc {
 	return func(ctx context.Context, a route.Account, credential *protocol.Credential) (*protocol.ModelList, *llm.Error) {
 		g := exts[a.Extension]

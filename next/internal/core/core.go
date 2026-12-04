@@ -675,8 +675,16 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		}
 		return hostSession{s}, nil
 	}
-	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, KeyID: c.keyID, Requests: c.requests,
-		Finished: c.requestFinished, Listening: c.events.Listening, Price: c.catalogue.PriceFor}
+	info := func(ext string) protocol.Info {
+		if g := next.exts[ext]; g != nil {
+			return g.Info()
+		}
+		return protocol.Info{}
+	}
+	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, Info: info, KeyID: c.keyID, Requests: c.requests,
+		Finished: c.requestFinished, Listening: c.events.Listening, Price: func(extension string, settings json.RawMessage, model string) (usage.Price, bool) {
+			return c.catalogue.PriceFor(catalogueOf(next.exts, extension), settings, model)
+		}}
 	if cfg.Usage.On() {
 		next.Usage = c.usage
 	}
@@ -688,7 +696,9 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		return nil, fmt.Errorf("config: %w", err)
 	}
 	if c.catalogue != nil {
-		router.UseCatalogue(c.catalogue.LookupFor)
+		router.UseCatalogue(func(extension string, settings json.RawMessage, id string) (protocol.Model, bool) {
+			return c.catalogue.LookupFor(catalogueOf(next.exts, extension), settings, id)
+		})
 	}
 	if !c.opts.SafeMode {
 		router.UseCatalog(catalog(next.exts))
@@ -1309,6 +1319,15 @@ func (p provider) Refresh(ctx context.Context, account protocol.Account) (*proto
 	}
 	defer release()
 	return g.Refresh(ctx, account)
+}
+
+func (p provider) LoginFile(ctx context.Context, existing *protocol.Account, login protocol.Login) (*protocol.FileAccount, *llm.Error) {
+	g, release := p.c.lease(p.id)
+	if g == nil {
+		return nil, unavailableEvent(p.id).Error
+	}
+	defer release()
+	return g.LoginFile(ctx, existing, login)
 }
 
 func safeModeEvent() llm.Event {

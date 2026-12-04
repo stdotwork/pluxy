@@ -36,7 +36,8 @@ const cliVersion = "1.0.46"
 
 func main() {
 	err := sdk.Serve(sdk.Extension{ID: id, Version: version, Generate: generate, Endpoint: endpoint,
-		LoginMethods: loginMethods, Login: login, Refresh: refresh, Models: models, Check: check, Quota: quota})
+		LoginMethods: loginMethods, Login: login, Refresh: refresh, Models: models, Check: check, Quota: quota,
+		Catalogue: &protocol.Catalogue{Providers: []string{"xai"}}})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "xai:", err)
 		os.Exit(1)

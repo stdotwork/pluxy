@@ -544,7 +544,7 @@ func (e *Extension) askDescribe(deadline time.Time) (protocol.Info, error) {
 	if reply.Info.ID != e.manifest.ID {
 		return protocol.Info{}, fmt.Errorf("extension %s describes itself as %q", e.manifest.ID, reply.Info.ID)
 	}
-	return *reply.Info, nil
+	return declared(*reply.Info), nil
 }
 
 func (e *Extension) nextID() string {
