@@ -56,8 +56,19 @@ export const ADD_ACCOUNT_WORDS = [
 ];
 
 export const SECTION_WORDS: Record<string, string[]> = {
-  general: ["preferences", "app preferences", "appearance", "privacy"],
-  themes: ["look", "colours", "colors", "skin", "custom css"],
+  general: ["preferences", "app preferences", "privacy"],
+  themes: [
+    "themes",
+    "look",
+    "colours",
+    "colors",
+    "skin",
+    "custom css",
+    "dark mode",
+    "light mode",
+    "vs code",
+    "t3 code",
+  ],
   routing: [
     "routing strategy",
     "gateway policy",
@@ -106,7 +117,7 @@ export const SECTION_WORDS: Record<string, string[]> = {
 };
 
 export const SETTING_ROWS: SettingWords[] = [
-  { section: "general", title: "Appearance", keywords: ["light", "dark", "mode", "follow the system"] },
+  { section: "themes", title: "Appearance", keywords: ["light", "dark", "mode", "follow the system"] },
   {
     section: "general",
     title: "Hide names",
@@ -124,6 +135,11 @@ export const SETTING_ROWS: SettingWords[] = [
     keywords: ["setup", "guided setup", "wizard", "quick start", "onboarding", "beginner mode"],
   },
   { section: "themes", title: "Theme", keywords: ["theme", "dark", "colours"] },
+  {
+    section: "themes",
+    title: "Plan badges",
+    keywords: ["plan", "tier", "badge", "pill", "subscription", "metal", "gold"],
+  },
   { section: "themes", title: "Layout", keywords: ["frame", "navigation", "width", "sidebar", "rail"] },
   { section: "themes", title: "Density", keywords: ["compact", "roomy", "spacing"] },
   { section: "themes", title: "Custom CSS", keywords: ["css", "style", "stylesheet"] },

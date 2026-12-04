@@ -36,6 +36,7 @@ export interface Windows {
   state: "reading" | "read" | "none" | "failed";
   limits: QuotaLimit[];
   plan?: string;
+  tier?: string;
   resets?: number;
   endsAt?: number;
   error?: string;
@@ -85,7 +86,8 @@ export function windowsOf(r: Reply<QuotaReply>, at: number): Windows {
   const plan = quota?.plan?.trim() || undefined;
   const resets = quota?.limits.find((l) => l.id === "reset_credits")?.remaining;
   const endsAt = quota?.plan_ends_at || undefined;
-  return { state: limits.length > 0 ? "read" : "none", limits, plan, resets, endsAt, at };
+  const tier = quota?.plan_tier || undefined;
+  return { state: limits.length > 0 ? "read" : "none", limits, plan, tier, resets, endsAt, at };
 }
 
 export function windowsFresh(w: Windows, now: number): boolean {

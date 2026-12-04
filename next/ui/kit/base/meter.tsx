@@ -33,7 +33,7 @@ export interface MemberWindow {
 
 export interface PoolMember extends PoolInput {
   name: string;
-  plan?: { name: string; step?: TierStep };
+  plan?: { name: string; step?: TierStep; about?: string };
   email?: string;
   windows?: MemberWindow[];
   note?: string;
@@ -98,7 +98,9 @@ function MemberCard(props: { member: PoolMember; label: string; now: number }) {
     <div class="b-member">
       <div class="b-member-head">
         <span class="b-member-name">{member.name}</span>
-        {member.plan && <PlanPill name={member.plan.name} step={member.plan.step} />}
+        {member.plan && (
+          <PlanPill name={member.plan.name} step={member.plan.step} about={member.plan.about} />
+        )}
       </div>
       {member.note && <p class="b-member-note">{member.note}</p>}
       {member.email && (
