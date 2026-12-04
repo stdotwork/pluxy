@@ -274,16 +274,11 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		e.lose(llm.LossDropped, "tool_choice", "GenerateContent toolConfig cannot force codeExecution")
 		if len(tools) > 0 {
 			out["tools"] = tools
-			if (len(decls) > 0 || hasOwnTools) && o.ParallelToolCalls != nil && !*o.ParallelToolCalls {
-				if fc := e.functionCalling(nil, o.ParallelToolCalls, toolNameMap); fc != nil {
-					out["toolConfig"] = map[string]any{"functionCallingConfig": fc}
-				}
-			}
 		}
 	} else if len(tools) > 0 {
 		out["tools"] = tools
 		if len(decls) > 0 || hasOwnTools {
-			if fc := e.functionCalling(o.ToolChoice, o.ParallelToolCalls, toolNameMap); fc != nil {
+			if fc := e.functionCalling(o.ToolChoice, toolNameMap); fc != nil {
 				out["toolConfig"] = map[string]any{"functionCallingConfig": fc}
 			}
 		} else if o.ToolChoice != nil && (o.ToolChoice.Mode == llm.ToolChoiceRequired || o.ToolChoice.Mode == llm.ToolChoiceTool) {
@@ -291,6 +286,10 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		}
 	} else if droppedBuiltIn && o.ToolChoice != nil && (o.ToolChoice.Mode == llm.ToolChoiceRequired || o.ToolChoice.Mode == llm.ToolChoiceTool) {
 		e.lose(llm.LossDropped, "tool_choice", "GenerateContent has no tools left to force")
+	}
+
+	if (len(decls) > 0 || hasOwnTools) && o.ParallelToolCalls != nil && !*o.ParallelToolCalls {
+		e.lose(llm.LossApproximated, "parallel_tool_calls", "GenerateContent cannot limit a reply to one function call, so the model may return several")
 	}
 
 	var system []json.RawMessage
@@ -434,11 +433,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	return body, e.losses, nil
 }
 
-func (e *encoder) functionCalling(tc *llm.ToolChoice, parallel *bool, names map[string]string) map[string]any {
-	if parallel != nil && !*parallel {
-		e.lose(llm.LossApproximated, "parallel_tool_calls", "GenerateContent cannot limit a reply to one function call; function calling is turned off")
-		return map[string]any{"mode": "NONE"}
-	}
+func (e *encoder) functionCalling(tc *llm.ToolChoice, names map[string]string) map[string]any {
 	if tc == nil {
 		return nil
 	}
