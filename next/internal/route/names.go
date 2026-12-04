@@ -9,8 +9,9 @@ import (
 )
 
 type ModelEntry struct {
-	Name  string `json:"name"`
-	Alias string `json:"alias,omitempty"`
+	Name         string `json:"name"`
+	Alias        string `json:"alias,omitempty"`
+	ForceMapping bool   `json:"force_mapping,omitempty"`
 }
 
 func (m *ModelEntry) UnmarshalJSON(b []byte) error {
@@ -23,14 +24,14 @@ func (m *ModelEntry) UnmarshalJSON(b []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p); err != nil {
-		return fmt.Errorf("a model is a name or {\"name\": ..., \"alias\": ...}: %w", err)
+		return fmt.Errorf("a model is a name or {\"name\": ..., \"alias\": ..., \"force_mapping\": ...}: %w", err)
 	}
 	*m = ModelEntry(p)
 	return nil
 }
 
 func (m ModelEntry) MarshalJSON() ([]byte, error) {
-	if m.Alias == "" || m.Alias == m.Name {
+	if !m.ForceMapping && (m.Alias == "" || m.Alias == m.Name) {
 		return json.Marshal(m.Name)
 	}
 	type plain ModelEntry
@@ -45,10 +46,11 @@ func (m ModelEntry) public() string {
 }
 
 type ModelAlias struct {
-	Name        string `json:"name"`
-	Alias       string `json:"alias"`
-	Fork        bool   `json:"fork,omitempty"`
-	DisplayName string `json:"display_name,omitempty"`
+	Name         string `json:"name"`
+	Alias        string `json:"alias"`
+	Fork         bool   `json:"fork,omitempty"`
+	DisplayName  string `json:"display_name,omitempty"`
+	ForceMapping bool   `json:"force_mapping,omitempty"`
 }
 
 func (a *Account) CheckNames() error {
@@ -87,6 +89,14 @@ type Name struct {
 	Base           string
 	DisplayName    string
 	OtherExtension bool
+	forceMapped    bool
+}
+
+func replyModel(configured string, forceMapped bool) string {
+	if !forceMapped {
+		return ""
+	}
+	return strings.TrimSpace(configured)
 }
 
 func (a *Account) Names(catalog []string, forcePrefix bool) []Name {
@@ -101,7 +111,7 @@ func (a *Account) baseNames(catalog []string) []Name {
 	var base []Name
 	if len(a.Models) > 0 {
 		for _, m := range a.Models {
-			base = append(base, Name{Public: m.public(), Upstream: m.Name, Base: m.Name})
+			base = append(base, Name{Public: m.public(), Upstream: m.Name, Base: m.Name, forceMapped: m.ForceMapping})
 		}
 	} else {
 		for _, id := range catalog {
@@ -130,7 +140,7 @@ func (a *Account) baseNames(catalog []string) []Name {
 			add(n)
 		}
 		for _, r := range rules {
-			add(Name{Public: r.Alias, Upstream: n.Upstream, Base: n.Public, DisplayName: r.DisplayName})
+			add(Name{Public: r.Alias, Upstream: n.Upstream, Base: n.Public, DisplayName: r.DisplayName, forceMapped: r.ForceMapping})
 		}
 	}
 	return out
@@ -152,19 +162,19 @@ func (a *Account) prefixed(names []Name, forcePrefix bool) []Name {
 	return out
 }
 
-func (a *Account) resolve(model string, forcePrefix bool, catalog []string) (string, bool) {
+func (a *Account) resolve(model string, forcePrefix bool, catalog []string) (upstream, reply string, ok bool) {
 	for _, name := range a.unprefixed(model, forcePrefix) {
 		if len(a.Models) > 0 || len(catalog) > 0 {
 			for _, n := range a.baseNames(catalog) {
 				if n.Public == name {
-					return n.Upstream, true
+					return n.Upstream, replyModel(n.Public, n.forceMapped), true
 				}
 			}
 			continue
 		}
 		if r, ok := a.aliasNamed(name); ok {
 			if !a.excluded(r.Name) {
-				return r.Name, true
+				return r.Name, replyModel(r.Alias, r.ForceMapping), true
 			}
 			continue
 		}
@@ -173,10 +183,10 @@ func (a *Account) resolve(model string, forcePrefix bool, catalog []string) (str
 			hidden = hidden || !r.Fork
 		}
 		if !hidden && !a.excluded(name) {
-			return name, true
+			return name, "", true
 		}
 	}
-	return "", false
+	return "", "", false
 }
 
 func (a *Account) unprefixed(model string, forcePrefix bool) []string {

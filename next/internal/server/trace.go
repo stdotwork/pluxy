@@ -25,6 +25,7 @@ type trace struct {
 	account, name           string
 	public, provider, model string
 	attempts                int
+	replyModel              string
 	failed                  bool
 	body                    []byte
 	upstream                *upstreamLog
@@ -51,6 +52,7 @@ func traceOf(r *http.Request) *trace {
 func (t *trace) attempt(a route.Attempt) {
 	t.account, t.name, t.public, t.provider, t.model = a.Account, a.Name, a.Public, a.Extension, a.Model
 	t.attempts++
+	t.replyModel = a.ReplyModel
 	t.running.attempt(a)
 }
 

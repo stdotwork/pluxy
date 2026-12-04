@@ -151,6 +151,7 @@ type Attempt struct {
 	Model              string
 	Step               int
 	Why                string
+	ReplyModel         string
 }
 
 const (
@@ -929,7 +930,7 @@ func (c *call) affinityTarget(cands []target, now time.Time) (target, bool) {
 func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
 	if c.req.Attempting != nil {
-		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, Step: c.stepNumber(t), Why: c.why})
+		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why})
 	}
 	call := a.call()
 	var version uint64

@@ -346,9 +346,9 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `id` | string | required | The account's name in the config, in `pluxy` commands and in logs. |
 | `credential` | object | none | `{"kind": "api_key", "api_key": "..."}`, or `{"kind": "oauth", ...}` with `access_token`, `refresh_token`, `expires_at` (Unix seconds), `refresh_at` (Unix seconds; default 5 minutes before `expires_at`) and `data` (an object core stores and passes on). |
 | `settings` | object | none | Options the account's extension takes. |
-| `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>"}`. Two entries must not share a client-facing name. |
+| `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>", "force_mapping": false}`; `alias` and `force_mapping` are optional. Two entries must not share a client-facing name. See [`force_mapping`](#force_mapping). |
 | `excluded_models` | list of strings | none | Model name patterns the account does not serve. |
-| `model_alias` | list | none | `{"name": "...", "alias": "...", "fork": false, "display_name": "..."}`; `name` and `alias` are required. With `fork` the model is served under both names. |
+| `model_alias` | list | none | `{"name": "...", "alias": "...", "fork": false, "display_name": "...", "force_mapping": false}`; `name` and `alias` are required. With `fork` the model is served under both names. See [`force_mapping`](#force_mapping). |
 | `prefix` | string | none | Clients name the account's models `<prefix>/<model>`, and also without the prefix unless `routing.force_model_prefix` is on. No `/`, no surrounding spaces. |
 | `priority` | whole number | `0` | Only eligible accounts with the highest priority are used; lower ones of the same kind take over while every higher one is blocked. The highest-priority account also decides whether a model is served by sign-ins or by API keys (see `routing`). |
 | `weight` | whole number | `1` | Share under the `weighted` strategy. `0` leaves the account out of weighted routing. |
@@ -380,6 +380,27 @@ Some hosts get these by default, chosen by the host of `base_url`, and a setting
 `api.deepseek.com` (`developer_role: system`, `string_content: true`, `reasoning_passback: true`),
 `api.mistral.ai` (`developer_role: system`, `reasoning_passback: false`), `api.openai.com`
 (`max_tokens_field: max_completion_tokens`), and `api.z.ai` and `open.bigmodel.cn` (`developer_role: system`).
+
+#### `force_mapping`
+
+A reply names the model the upstream reports, except a translated Responses reply, which repeats
+the name the client asked for. With `force_mapping` on a `models` or `model_alias` entry, a reply to
+a request that came by that entry's name says the `alias` as the config writes it (for a `models`
+entry without one, its `name`), with surrounding spaces trimmed and without the account's `prefix`
+or the request's thinking suffix.
+
+- It applies to Chat Completions, Completions, Responses (over HTTP and the WebSocket), Messages,
+  Gemini and provider endpoint replies, streamed or not. In the upstream's own data only `model`,
+  `modelVersion`, `response.model`, `response.modelVersion` and `message.model` change, and none is
+  added.
+- A provider endpoint's reply changes only when it is JSON or server-sent events. From a JSON body
+  or an event line over 128 MiB on, the reply is passed on as it came.
+- A request by any other name of the model keeps the reply as it is: the original name a `fork`
+  keeps, or the upstream name. When a `model_alias` entry renames the name a `models` entry gives,
+  the `model_alias` entry's `force_mapping` alone counts for the new name.
+- In a fallback chain, or when routing moves to another account, the entry of the attempt that
+  answered counts.
+- Usage records and the `X-Pluxy-Model` header keep the upstream's names.
 
 ### `packages`
 
@@ -563,6 +584,9 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
 - Ignored for good: Claude cloaking (`cloak`, `fingerprint-profile`, `disable-claude-cloak-mode`,
   `upstream.claude.header-defaults`) and the whole `oauth.providers.devin` section (its
   `sensitive-words`). `disable-codex-cloaking` is not ignored: it sets `codex_identity: false`.
+- `force-mapping` on an `oauth.model-alias` entry, on an `api-keys` model, and on an alias in an auth
+  file is [`force_mapping`](#force_mapping). On a pooled alias it is not read: the fallback chain
+  made for the pool does not rewrite replies to its own name, and the load and the import say so.
 - Keys match exactly (`Port:` is not `port:`). Environment variables CLIProxyAPI reads
   (`MANAGEMENT_PASSWORD`, `PGSTORE_*`, `GITSTORE_*`, `OBJECTSTORE_*`) and its `.env` file are not
   read.

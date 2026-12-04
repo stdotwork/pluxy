@@ -138,7 +138,7 @@ func (r *Router) quotaOnlyTargets(steps []Step, accounts []*Account, served map[
 			if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
 				continue
 			}
-			if up, ok := a.resolve(s.Model, r.cfg.ForceModelPrefix, served[a.ID]); ok {
+			if up, _, ok := a.resolve(s.Model, r.cfg.ForceModelPrefix, served[a.ID]); ok {
 				out = append(out, target{a: a, model: up, step: i})
 			}
 		}
