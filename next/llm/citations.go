@@ -176,7 +176,7 @@ func (b *CiteBudget) WithLoss(losses []Loss) []Loss {
 		return losses
 	}
 	return AddLoss(slices.Clip(losses), Loss{Kind: LossDropped, Path: LossPathCitations,
-		Detail: fmt.Sprintf("the reply's citations, or its sources, passed %d MiB; the rest are left out", MaxCitationBytes>>20)})
+		Detail: fmt.Sprintf("the reply's citations, or its sources and search queries, passed %d MiB; the rest are left out", MaxCitationBytes>>20)})
 }
 
 // ReplyLosses returns the losses of a reply that its client suffers. A client that is given the

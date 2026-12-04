@@ -238,3 +238,13 @@ func TestCiteBudgetCountsQueriesAgainstTheSources(t *testing.T) {
 		t.Error("Cut() = false after a query was left out")
 	}
 }
+
+func TestCiteBudgetLossNamesTheSearchQueries(t *testing.T) {
+	var b llm.CiteBudget
+	b.LeftOut()
+	got := b.WithLoss(nil)
+	const want = "the reply's citations, or its sources and search queries, passed 4 MiB; the rest are left out"
+	if len(got) != 1 || got[0].Detail != want {
+		t.Errorf("losses = %+v, want detail %q", got, want)
+	}
+}

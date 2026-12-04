@@ -199,11 +199,11 @@ func addWebSearchCallQueries(raw json.RawMessage, queries *searchquery.List, bud
 	if ws.Type != "web_search_call" {
 		return
 	}
-	if strings.TrimSpace(ws.Action.Query) != "" {
-		queries.Add(ws.Action.Query, budget)
-		return
+	asked := ws.Action.Queries
+	if !slices.ContainsFunc(asked, func(q string) bool { return strings.TrimSpace(q) != "" }) {
+		asked = []string{ws.Action.Query}
 	}
-	for _, q := range ws.Action.Queries {
+	for _, q := range asked {
 		queries.Add(q, budget)
 	}
 }
