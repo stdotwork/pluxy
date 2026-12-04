@@ -143,7 +143,7 @@ Minimal config with one API-key account:
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `listen` | string | required | `host:port` of the client API, the management API and the web panel. Needs a restart to change, except when the [switch from CLIProxyAPI](management-api.md#switch-from-cliproxyapi) moves it, which core applies at once. |
+| `listen` | string | required | `host:port` of the client API, the management API and the web panel (at `/panel/`; a browser opening `/` is sent there). Needs a restart to change, except when the [switch from CLIProxyAPI](management-api.md#switch-from-cliproxyapi) moves it, which core applies at once. |
 | `client_keys` | list of strings | at least one required | Keys clients send as a bearer token or in `x-api-key`; Gemini clients may also use `x-goog-api-key` or the `key` query parameter. A request with a missing or wrong key gets a 401 with `X-Should-Retry: false`. A reload or management change that would leave the list empty is refused. |
 | `client_key_labels` | object | none | A label per client key, by key ID as `pluxy key list` shows it. One line, at most 64 characters, not equal to any client key or the management key (checked against its hash). |
 | `management_key` | string | required | A bcrypt hash of the key of the management API and the web panel. A key in clear also works: core replaces it with its hash when it loads the file (a key longer than 72 bytes stays in clear). See [management-api.md](management-api.md#where-the-key-is-kept). |
