@@ -46,6 +46,11 @@ var openAIRESTRoutes = []restRoute{
 	{method: http.MethodDelete, path: "responses/{id}", lookup: kindResponse},
 	{method: http.MethodPost, path: "responses/{id}/cancel", lookup: kindResponse},
 	{method: http.MethodGet, path: "responses/{id}/input_items", lookup: kindResponse},
+	{method: http.MethodPost, path: "videos", pinBy: videoCreateSources, binds: madeVideo},
+	{method: http.MethodGet, path: "videos", binds: listedVideos},
+	{method: http.MethodDelete, path: "videos/{id}", lookup: kindVideo},
+	{method: http.MethodGet, path: "videos/{id}/content", lookup: kindVideo},
+	{method: http.MethodPost, path: "videos/{id}/remix", lookup: kindVideo, binds: madeVideo},
 }
 
 var backgroundResponse = restRoute{method: http.MethodPost, path: "responses", pinBy: responseRefs, binds: madeResponse,
@@ -254,6 +259,41 @@ func listedBatches(reply []byte) []binding {
 	return out
 }
 
+func videoBinding(o jsonObject) binding {
+	return binding{kind: kindVideo, id: o.text("id"), expires: o.unixTime("expires_at")}
+}
+
+func madeVideo(reply []byte) []binding {
+	return []binding{videoBinding(readObject(reply))}
+}
+
+func listedVideos(reply []byte) []binding {
+	var out []binding
+	for _, o := range readObject(reply).list("data") {
+		out = append(out, videoBinding(o))
+	}
+	return out
+}
+
+func videoCreateSources(raw []byte) []binding {
+	body := readObject(raw)
+	var out []binding
+	if id := body.text("previous_job_id"); id != "" {
+		out = append(out, binding{kind: kindVideo, id: id})
+	}
+	if id := body.object("input_reference").text("file_id"); id != "" {
+		out = append(out, binding{kind: kindFile, id: id})
+	}
+	return out
+}
+
+func continuedVideo(body []byte) []binding {
+	if id := readObject(body).object("video").text("id"); id != "" {
+		return []binding{{kind: kindVideo, id: id}}
+	}
+	return nil
+}
+
 func madeResponse(reply []byte) []binding {
 	o := readObject(reply)
 	id := o.text("id")
@@ -268,6 +308,10 @@ func responseRefs(body []byte) []binding {
 }
 
 func namedResources(format string, body []byte) []binding {
+	switch format {
+	case llm.FormatXAIVideosEdits, llm.FormatXAIVideosExtensions:
+		return continuedVideo(body)
+	}
 	responses := format == llm.FormatOpenAIResponses || format == llm.FormatOpenAIResponsesCompact || format == llm.FormatOpenAIResponsesInputTokens
 	files := bytes.Contains(body, []byte(`"file_id"`))
 	previous := responses && bytes.Contains(body, []byte(`"previous_response_id"`))
