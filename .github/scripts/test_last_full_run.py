@@ -1,5 +1,6 @@
 import contextlib
 import io
+import os
 import subprocess
 import unittest
 from unittest import mock
@@ -8,7 +9,14 @@ import last_full_run as lfr
 
 REPO = "o/r"
 SHA = "f068ee5942a997abc6d12410685ad88e2bdeeb98"
-LIGHT = {"id": 300, "created_at": "2026-12-03T23:34:23Z", "status": "in_progress", "conclusion": None}
+LIGHT = {
+    "id": 300,
+    "created_at": "2026-12-03T23:34:23Z",
+    "run_started_at": "2026-12-03T23:34:23Z",
+    "status": "in_progress",
+    "conclusion": None,
+}
+CI_YML = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "workflows", "ci.yml")
 
 
 def run(id, created_at, conclusion="success", status="completed"):
@@ -37,29 +45,36 @@ def without_steps(job):
     return dict(job, steps=[])
 
 
+def listed(jobs, total=None):
+    return {"total_count": len(jobs) if total is None else total, "jobs": jobs}
+
+
 FULL_PASSED = [changes(), gate("success")]
 FULL_FAILED = [changes(), gate("failure")]
 LIGHT_JOBS = [changes("skipped"), gate("skipped", conclusion="success")]
 
 
 class FakeApi:
-    def __init__(self, listings, jobs):
+    def __init__(self, listings, jobs, me=LIGHT):
         self.listings = list(listings)
         self.jobs = jobs
-        self.calls = []
+        self.me = me
 
     def __call__(self, path, paginate=False):
-        self.calls.append(path)
         if path == f"repos/{REPO}/actions/runs/{LIGHT['id']}":
-            return LIGHT
+            return self.me
         if "/workflows/ci.yml/runs?" in path:
+            assert paginate
             listing = self.listings.pop(0) if len(self.listings) > 1 else self.listings[0]
-            return {"workflow_runs": listing + [LIGHT]}
+            return [{"total_count": len(listing) + 1, "workflow_runs": listing + [self.me]}]
+        assert paginate
         run_id = int(path.split("/runs/")[1].split("/")[0])
         answer = self.jobs[run_id]
         if callable(answer):
             answer = answer()
-        return [{"total_count": len(answer), "jobs": answer}]
+        if isinstance(answer, tuple):
+            return list(answer)
+        return [listed(answer)]
 
 
 def replies(*answers):
@@ -67,8 +82,8 @@ def replies(*answers):
     return lambda: queue.pop(0) if len(queue) > 1 else queue[0]
 
 
-def check(listings, jobs):
-    api = FakeApi(listings, jobs)
+def check(listings, jobs, me=LIGHT):
+    api = FakeApi(listings, jobs, me)
     sleeps = []
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
@@ -78,19 +93,19 @@ def check(listings, jobs):
 
 class JudgeTests(unittest.TestCase):
     def test_full_run_whose_workflows_passed_passes(self):
-        self.assertEqual(lfr.judge(run(1, "t"), FULL_PASSED)[0], lfr.PASS)
+        self.assertEqual(lfr.judge(run(1, "t"), listed(FULL_PASSED))[0], lfr.PASS)
 
     def test_full_run_whose_workflows_failed_fails(self):
-        self.assertEqual(lfr.judge(run(1, "t", "failure"), FULL_FAILED)[0], lfr.FAIL)
+        self.assertEqual(lfr.judge(run(1, "t", "failure"), listed(FULL_FAILED))[0], lfr.FAIL)
 
     def test_full_run_whose_gate_failed_only_on_pr_checks_passes(self):
         jobs = [changes(), gate("success", conclusion="failure")]
-        self.assertEqual(lfr.judge(run(1, "t", "failure"), jobs)[0], lfr.PASS)
+        self.assertEqual(lfr.judge(run(1, "t", "failure"), listed(jobs))[0], lfr.PASS)
 
     def test_light_run_and_run_cancelled_before_choosing_are_skipped(self):
-        self.assertEqual(lfr.judge(run(1, "t"), LIGHT_JOBS)[0], lfr.SKIP)
-        self.assertEqual(lfr.judge(run(1, "t", "cancelled"), [changes("cancelled")])[0], lfr.SKIP)
-        self.assertEqual(lfr.judge(run(1, "t", "cancelled"), [])[0], lfr.SKIP)
+        self.assertEqual(lfr.judge(run(1, "t"), listed(LIGHT_JOBS))[0], lfr.SKIP)
+        self.assertEqual(lfr.judge(run(1, "t", "cancelled"), listed([changes("cancelled")]))[0], lfr.SKIP)
+        self.assertEqual(lfr.judge(run(1, "t", "cancelled"), listed([]))[0], lfr.SKIP)
 
     def test_gate_listed_without_its_steps_waits(self):
         for jobs in (
@@ -99,14 +114,27 @@ class JudgeTests(unittest.TestCase):
             [changes()],
             [changes(), gate("success", status="in_progress")],
             [changes(), dict(gate("success"), steps=[step(lfr.GATE_STEP, None, status="in_progress")])],
+            [changes(), dict(gate("success"), steps=[step(lfr.GATE_STEP, None)])],
+            [dict(changes(), conclusion=None), gate("success")],
         ):
             with self.subTest(jobs=jobs):
-                self.assertEqual(lfr.judge(run(1, "t"), jobs)[0], lfr.WAIT)
+                self.assertEqual(lfr.judge(run(1, "t"), listed(jobs))[0], lfr.WAIT)
 
     def test_completed_run_without_its_changes_job_listed_waits(self):
         for conclusion, jobs in (("success", []), ("failure", []), ("cancelled", [gate("failure")])):
             with self.subTest(conclusion=conclusion, jobs=jobs):
-                self.assertEqual(lfr.judge(run(1, "t", conclusion), jobs)[0], lfr.WAIT)
+                self.assertEqual(lfr.judge(run(1, "t", conclusion), listed(jobs))[0], lfr.WAIT)
+
+    def test_a_reply_listing_fewer_jobs_than_its_total_waits(self):
+        self.assertEqual(lfr.judge(run(1, "t", "cancelled"), listed([], total=1))[0], lfr.WAIT)
+        self.assertEqual(lfr.judge(run(1, "t"), listed([changes()], total=2))[0], lfr.WAIT)
+
+    def test_a_failed_changes_job_fails_whatever_the_gate_step_says(self):
+        self.assertEqual(lfr.judge(run(1, "t", "failure"), listed([changes("failure"), gate("success")]))[0], lfr.FAIL)
+
+    def test_the_gate_step_name_is_the_one_in_ci_yml(self):
+        with open(CI_YML) as f:
+            self.assertIn(f"- name: {lfr.GATE_STEP}\n", f.read())
 
     def test_earlier_runs_are_created_before_this_one_or_in_the_same_second_with_a_lower_id(self):
         listing = [run(299, LIGHT["created_at"]), run(301, LIGHT["created_at"]), run(5, "2026-12-03T23:00:00Z"), LIGHT]
@@ -167,6 +195,18 @@ class MainTests(unittest.TestCase):
         code, _, _ = check([[cancelled, self.full]], {150: [], 100: FULL_PASSED})
         self.assertEqual(code, 0)
 
+    def test_a_rerun_light_run_counts_full_runs_created_before_the_rerun_started(self):
+        older_light = dict(LIGHT, created_at="2026-12-03T23:00:00Z", run_started_at="2026-12-04T01:00:00Z")
+        newer_full = run(400, "2026-12-03T23:40:00Z", "failure")
+        code, out, _ = check([[newer_full, self.older_full]], {400: FULL_FAILED, 50: FULL_PASSED}, me=older_light)
+        self.assertEqual(code, 1)
+        self.assertIn("last full run 400", out)
+
+    def test_jobs_on_several_pages_are_read_together(self):
+        pages = ({"total_count": 2, "jobs": [changes()]}, {"total_count": 2, "jobs": [gate("success")]})
+        code, _, _ = check([[self.full]], {100: pages})
+        self.assertEqual(code, 0)
+
 
 class GhTests(unittest.TestCase):
     def test_retries_a_failing_call_then_returns_its_reply(self):
@@ -179,9 +219,12 @@ class GhTests(unittest.TestCase):
 
     def test_gives_up_after_its_tries(self):
         failed = subprocess.CompletedProcess([], 1, "", "gh: Server Error (HTTP 502)")
-        with mock.patch.object(lfr.subprocess, "run", return_value=failed), contextlib.redirect_stdout(io.StringIO()):
+        sleeps = []
+        with mock.patch.object(lfr.subprocess, "run", return_value=failed) as called, contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(RuntimeError):
-                lfr.gh("repos/o/r", sleep=lambda _: None)
+                lfr.gh("repos/o/r", sleep=sleeps.append)
+        self.assertEqual(called.call_count, lfr.API_TRIES)
+        self.assertEqual(len(sleeps), lfr.API_TRIES - 1)
 
     def test_paginated_calls_slurp_every_page(self):
         ok = subprocess.CompletedProcess([], 0, "[]", "")
