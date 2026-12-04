@@ -45,11 +45,14 @@ def judge(run, reply):
     return (PASS if passed else FAIL), message
 
 
-def earlier_runs(listing, run_id, started_at):
+def earlier_runs(listing, me):
+    started_at = me.get("run_started_at") or me["created_at"]
+    rerun = started_at != me["created_at"]
     return [
         run
         for run in listing
-        if run["id"] != run_id and (run["created_at"] < started_at or run["created_at"] == started_at and run["id"] < run_id)
+        if run["id"] != me["id"]
+        and (run["created_at"] < started_at or run["created_at"] == started_at and (rerun or run["id"] < me["id"]))
     ]
 
 
@@ -77,7 +80,6 @@ def gh(path, paginate=False, sleep=time.sleep):
 def main(env, api=gh, sleep=time.sleep):
     repo, sha, run_id = env["REPO"], env["HEAD_SHA"], int(env["RUN_ID"])
     me = api(f"repos/{repo}/actions/runs/{run_id}")
-    started_at = me.get("run_started_at") or me["created_at"]
 
     def jobs_of(id):
         pages = api(f"repos/{repo}/actions/runs/{id}/jobs?per_page=100", paginate=True)
@@ -86,7 +88,7 @@ def main(env, api=gh, sleep=time.sleep):
 
     while True:
         pages = api(f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&event=pull_request&per_page=100", paginate=True)
-        runs = earlier_runs([run for page in pages for run in page["workflow_runs"]], run_id, started_at)
+        runs = earlier_runs([run for page in pages for run in page["workflow_runs"]], me)
         pending = [str(run["id"]) for run in runs if run["status"] != "completed"]
         if pending:
             print(f"waiting for runs {' '.join(pending)}", flush=True)

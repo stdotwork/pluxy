@@ -66,7 +66,9 @@ class FakeApi:
         if "/workflows/ci.yml/runs?" in path:
             assert paginate
             listing = self.listings.pop(0) if len(self.listings) > 1 else self.listings[0]
-            return [{"total_count": len(listing) + 1, "workflow_runs": listing + [self.me]}]
+            pages = listing if isinstance(listing, tuple) else (listing,)
+            total = sum(len(page) for page in pages) + 1
+            return [{"total_count": total, "workflow_runs": page} for page in pages + ([self.me],)]
         assert paginate
         run_id = int(path.split("/runs/")[1].split("/")[0])
         answer = self.jobs[run_id]
@@ -85,9 +87,15 @@ def replies(*answers):
 def check(listings, jobs, me=LIGHT):
     api = FakeApi(listings, jobs, me)
     sleeps = []
+
+    def nap(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) > 10:
+            raise AssertionError("still waiting after 10 polls")
+
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        code = lfr.main({"REPO": REPO, "HEAD_SHA": SHA, "RUN_ID": str(LIGHT["id"])}, api=api, sleep=sleeps.append)
+        code = lfr.main({"REPO": REPO, "HEAD_SHA": SHA, "RUN_ID": str(LIGHT["id"])}, api=api, sleep=nap)
     return code, out.getvalue(), sleeps
 
 
@@ -138,8 +146,14 @@ class JudgeTests(unittest.TestCase):
 
     def test_earlier_runs_are_created_before_this_one_or_in_the_same_second_with_a_lower_id(self):
         listing = [run(299, LIGHT["created_at"]), run(301, LIGHT["created_at"]), run(5, "2026-12-03T23:00:00Z"), LIGHT]
-        ids = [r["id"] for r in lfr.earlier_runs(listing, LIGHT["id"], LIGHT["created_at"])]
+        ids = [r["id"] for r in lfr.earlier_runs(listing, LIGHT)]
         self.assertEqual(ids, [299, 5])
+
+    def test_a_rerun_counts_every_run_created_up_to_the_second_its_attempt_started(self):
+        rerun = dict(LIGHT, run_started_at="2026-12-04T01:00:00Z")
+        listing = [run(400, "2026-12-04T01:00:00Z"), run(401, "2026-12-04T01:00:01Z"), run(5, "2026-12-03T23:00:00Z"), rerun]
+        ids = [r["id"] for r in lfr.earlier_runs(listing, rerun)]
+        self.assertEqual(ids, [400, 5])
 
 
 class MainTests(unittest.TestCase):
@@ -204,8 +218,13 @@ class MainTests(unittest.TestCase):
 
     def test_jobs_on_several_pages_are_read_together(self):
         pages = ({"total_count": 2, "jobs": [changes()]}, {"total_count": 2, "jobs": [gate("success")]})
-        code, _, _ = check([[self.full]], {100: pages})
-        self.assertEqual(code, 0)
+        code, _, sleeps = check([[self.full]], {100: pages})
+        self.assertEqual((code, sleeps), (0, []))
+
+    def test_runs_on_several_pages_are_read_together(self):
+        code, out, _ = check([([self.older_full], [self.full])], {100: FULL_FAILED, 50: FULL_PASSED})
+        self.assertEqual(code, 1)
+        self.assertIn("last full run 100", out)
 
 
 class GhTests(unittest.TestCase):
