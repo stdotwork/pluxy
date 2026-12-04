@@ -172,10 +172,12 @@ func generateTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 	if s.Vertex != nil && !vertexCallIDs(tr.From) {
 		body = stripCallIDs(body)
 	}
+	model := accountModel(call.Account.ID, s, call.Request.Model)
+	body = capOutputTokens(body, model.OutputTokenLimit, tr)
 	for first := true; ; first = false {
 		resp, err := postBody(ctx, t, body, call.Request.Stream, call.Request.Model)
 		if err != nil {
-			return generateNotFound(err, accountModel(call.Account.ID, s, call.Request.Model))
+			return generateNotFound(err, model)
 		}
 		again, err := relayReply(ctx, resp, send, first, &call.Request)
 		if again {

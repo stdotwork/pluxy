@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -89,9 +90,11 @@ func accountModel(accountID string, s settings, model string) protocol.Model {
 		m = list.models[model]
 	}
 	pulled.Unlock()
+	builtin := builtinModel(s, model)
 	if len(m.GenerationMethods) == 0 {
-		m.GenerationMethods = builtinModel(s, model).GenerationMethods
+		m.GenerationMethods = builtin.GenerationMethods
 	}
+	m.OutputTokenLimit = cmp.Or(m.OutputTokenLimit, m.MaxCompletionTokens, builtin.OutputTokenLimit, builtin.MaxCompletionTokens)
 	return m
 }
 
