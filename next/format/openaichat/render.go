@@ -209,7 +209,7 @@ func reportsAnyCount(u *llm.Usage) bool {
 		u.CacheWriteInputTokens != nil || u.ReasoningTokens != nil
 }
 
-func finishReason(f *llm.Finish) string {
+func finishReason(f *llm.Finish, native bool) string {
 	if f == nil {
 		return "stop"
 	}
@@ -217,10 +217,16 @@ func finishReason(f *llm.Finish) string {
 	case llm.FinishStop, llm.FinishLength, llm.FinishToolCalls, llm.FinishContentFilter:
 		return f.Reason
 	}
-	if f.RawReason != "" {
+	if native && f.RawReason != "" {
 		return f.RawReason
 	}
-	return "stop"
+	switch f.RawReason {
+	case "", "pause_turn":
+		return "stop"
+	case "sensitive":
+		return llm.FinishContentFilter
+	}
+	return f.RawReason
 }
 
 func created(r *llm.ResponseInfo) int64 {
@@ -439,7 +445,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			}
 			s.loseMedia(c.Media)
 		case llm.CandidateFinish:
-			reason := finishReason(c.Finish)
+			reason := finishReason(c.Finish, false)
 			cs.finished = true
 			return s.chunk([]outChoice{{Index: c.Index, Delta: &outDelta{}, FinishReason: &reason}}, nil)
 		}
@@ -480,7 +486,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 				}
 			}
 		}
-		reason := finishReason(ev.Finish)
+		reason := finishReason(ev.Finish, s.up.native)
 		if s.up.native && s.refused && ev.Finish != nil && ev.Finish.RawReason != "" {
 			reason = ev.Finish.RawReason
 		}
@@ -1135,7 +1141,7 @@ func (a *Aggregator) Response() ([]byte, error) {
 		msg.Audio = a.audio.value()
 	}
 	msg.Images = buildImages(a.images)
-	reason := finishReason(a.finish)
+	reason := finishReason(a.finish, a.up.native)
 	if a.up.native && a.refused && a.finish != nil && a.finish.RawReason != "" {
 		reason = a.finish.RawReason
 	}
@@ -1165,7 +1171,7 @@ func (a *Aggregator) Response() ([]byte, error) {
 				cm.ReasoningContent = &r
 			}
 			cm.Images = buildImages(ca.images)
-			creason := finishReason(ca.finish)
+			creason := finishReason(ca.finish, a.up.native)
 			choices = append(choices, outChoice{Index: idx, Message: cm, FinishReason: &creason})
 		}
 	}
