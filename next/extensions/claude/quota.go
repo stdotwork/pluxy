@@ -47,7 +47,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if ctx.Err() == nil && !setupToken {
 		if profile, err := getJSON(ctx, call.Account.Credential, s.BaseURL+profilePath); err == nil {
 			raw["profile"] = profile
-			q.Plan = planOf(profile)
+			q.Plan, q.PlanTier = planOf(profile)
 		}
 	}
 	q.Raw, _ = json.Marshal(raw)
@@ -295,7 +295,10 @@ func extraUsage(raw json.RawMessage) (protocol.QuotaLimit, bool) {
 	return l, true
 }
 
-func planOf(profile json.RawMessage) string {
+// Monthly list prices in US dollars: https://claude.com/pricing
+var planTiers = map[string]string{"Free": "free", "Pro": "20", "Max 5x": "100", "Max 20x": "200"}
+
+func planOf(profile json.RawMessage) (plan, tier string) {
 	var p struct {
 		Account struct {
 			HasClaudeMax flag `json:"has_claude_max"`
@@ -308,26 +311,29 @@ func planOf(profile json.RawMessage) string {
 		} `json:"organization"`
 	}
 	if json.Unmarshal(profile, &p) != nil {
-		return ""
+		return "", ""
 	}
 	lower := func(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 	o := p.Organization
-	tier := lower(o.RateLimitTier)
+	organization, rateLimits := lower(o.OrganizationType), lower(o.RateLimitTier)
 	switch {
-	case lower(o.OrganizationType) == "claude_team" && lower(o.SubscriptionStatus) == "active":
-		return "Team"
-	case strings.HasSuffix(tier, "claude_max_20x"):
-		return "Max 20x"
-	case strings.HasSuffix(tier, "claude_max_5x"):
-		return "Max 5x"
+	case organization == "claude_team" && lower(o.SubscriptionStatus) == "active":
+		plan = "Team"
+	case strings.HasSuffix(rateLimits, "claude_max_20x"):
+		plan = "Max 20x"
+	case strings.HasSuffix(rateLimits, "claude_max_5x"):
+		plan = "Max 5x"
 	case p.Account.HasClaudeMax.on():
-		return "Max"
+		plan = "Max"
 	case p.Account.HasClaudePro.on():
-		return "Pro"
+		plan = "Pro"
 	case p.Account.HasClaudeMax.off() && p.Account.HasClaudePro.off():
-		return "Free"
+		plan = "Free"
 	}
-	return ""
+	if organization != "claude_team" && organization != "claude_enterprise" {
+		tier = planTiers[plan]
+	}
+	return plan, tier
 }
 
 type flag struct{ set, v bool }
