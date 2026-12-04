@@ -34,8 +34,9 @@ type Account struct {
 	Extension      string               `json:"-"`
 	Held           string               `json:"-"`
 
-	gen uint64
-	rev uint64
+	gen      uint64
+	rev      uint64
+	upstream string
 }
 
 func (a *Account) Check() error {

@@ -112,6 +112,8 @@ type State struct {
 	vmSessions   *sessions
 	streaks      map[string]*streak
 	takeOutAfter int
+	pauses       map[string]*pause
+	upstreams    map[string]string
 }
 
 type banState struct {
@@ -226,6 +228,10 @@ func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) 
 	if a.MaxConcurrency > 0 && s.active[a.ID] >= a.MaxConcurrency {
 		return 0, false
 	}
+	pausedUntil, p := s.pausedUntil(a, now)
+	if !pausedUntil.IsZero() {
+		return 0, false
+	}
 	for _, k := range keys {
 		if st := s.scopes[k]; st != nil {
 			for i := range st.blocks {
@@ -236,6 +242,7 @@ func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) 
 		}
 	}
 	s.seq++
+	s.claimProbe(p, s.seq)
 	if banned {
 		ban.pass, ban.probe = false, s.seq
 		s.bans[a.ID] = ban
@@ -250,7 +257,7 @@ func NewState() *State {
 	return &State{scopes: map[scopeKey]*scopeState{}, active: map[string]int{}, affinity: newAffinity(), rotation: newRotation(),
 		since: map[scopeKey]uint64{}, revs: map[string]uint64{}, last: map[string]lastFailure{}, running: map[uint64]struct{}{}, rand: rand.Float64,
 		bans: map[string]banState{}, banLevels: map[string]banLevel{}, unbannedSeq: map[string]uint64{}, usage: map[string]usageReading{},
-		quotas: map[string]QuotaReading{}, streaks: map[string]*streak{}, takeOutAfter: defaultTakeOutAfter, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}
+		quotas: map[string]QuotaReading{}, streaks: map[string]*streak{}, pauses: map[string]*pause{}, upstreams: map[string]string{}, takeOutAfter: defaultTakeOutAfter, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}
 }
 
 func (s *State) RetainBans(known func(id string) bool) {
@@ -466,6 +473,7 @@ func (s *State) restart(old, fresh []*Account, kept map[string]bool) {
 func (s *State) end(a *Account, seq uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.endProbe(a, seq)
 	delete(s.running, seq)
 	if len(s.order) > 2*len(s.running)+64 {
 		s.order = s.order[:0]
@@ -492,6 +500,7 @@ func (s *State) forget(id string) {
 	delete(s.usage, id)
 	delete(s.read, id)
 	delete(s.streaks, id)
+	delete(s.upstreams, id)
 	s.revs[id]++
 	rev := s.revs[id]
 	s.mu.Unlock()
@@ -525,6 +534,9 @@ func (s *State) availability(a *Account, model string, now time.Time) (until tim
 				until, reason = b.until, b.reason
 			}
 		}
+	}
+	if paused, p := s.pausedUntil(a, now); paused.After(until) {
+		until, reason = paused, p.error(now)
 	}
 	busy = a.MaxConcurrency > 0 && s.active[a.ID] >= a.MaxConcurrency
 	return until, reason, busy

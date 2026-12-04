@@ -290,6 +290,10 @@ match.
   so an overload, rate limit or used-up quota the upstream sends inside a stream it has opened
   reaches core before anything else and moves to another account. A 401 on a sign-in account first renews the credential and retries once. A prompt over
   the context window fails that request alone and blocks nothing.
+- A provider whose upstream keeps failing is paused (`next/internal/route/pause.go`): after
+  `routing.pause_provider_after` failures in a row across the accounts that send to the same
+  upstream, they take no requests until a single request is let through to try it again, and one
+  request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
 - A silent upstream or extension does not hold a request while another account is free. Before the
   first reply byte, each of these ends the attempt retry-safe, and a request moves on once after a
   timeout: `header_ms` (for a request that is not streamed too, when it is set), `idle_ms` when no
