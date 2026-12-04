@@ -67,7 +67,7 @@ func compactResponses(ctx context.Context, call sdk.Call, s settings, wire wireI
 	call.Request.Stream = false
 	resp, err := postBody(ctx, call, s, wire, key, "/responses/compact", call.Request.Native.Body)
 	if err != nil {
-		return noEndpoint(err, "compaction", "/responses/compact")
+		return noEndpoint(storedFileNotHere(err, call.Request), "compaction", "/responses/compact")
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
