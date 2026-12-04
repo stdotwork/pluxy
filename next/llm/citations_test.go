@@ -222,3 +222,29 @@ func TestBodyReachesClient(t *testing.T) {
 		t.Error("a request with no native body gets the body")
 	}
 }
+
+func TestCiteBudgetCountsQueriesAgainstTheSources(t *testing.T) {
+	var b llm.CiteBudget
+	if !b.AddSource(llm.Source{URL: "https://s.example/1", Title: strings.Repeat("t", llm.MaxCitationBytes/2)}) {
+		t.Fatal("a source of half the limit did not fit")
+	}
+	if b.AddQuery(strings.Repeat("q", llm.MaxCitationBytes/2)) {
+		t.Error("a query that passes the sources' limit fitted")
+	}
+	if b.AddQuery("small") || b.AddSource(llm.Source{URL: "https://s.example/2"}) {
+		t.Error("something fitted after the first thing that did not")
+	}
+	if !b.Cut() {
+		t.Error("Cut() = false after a query was left out")
+	}
+}
+
+func TestCiteBudgetLossNamesTheSearchQueries(t *testing.T) {
+	var b llm.CiteBudget
+	b.LeftOut()
+	got := b.WithLoss(nil)
+	const want = "the reply's citations, or its sources and search queries, passed 4 MiB; the rest are left out"
+	if len(got) != 1 || got[0].Detail != want {
+		t.Errorf("losses = %+v, want detail %q", got, want)
+	}
+}

@@ -274,6 +274,7 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `routing.cooldown.transient-error-cooldown-seconds` | `routing.transient_error_cooldown_ms` | Seconds a failing upstream cools down: 0 for core's own backoff, -1 for none, up to 2592000 |
 | `routing.cooldown.quota-response-mode` | `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
 | `routing.timeouts` | `routing.timeouts` | Default upstream timeouts of every account in milliseconds: `header_ms`, `idle_ms`, `total_ms`. `0` turns a limit off, a field left out stays, `null` removes them. A request that is not streamed has no `header_ms` limit unless one is set |
+| `routing.nonstream_keepalive_ms` | `routing.nonstream_keepalive_ms` | Milliseconds between the blank lines that keep a reply that is not streamed open; `0` turns them off, up to 30 days. `GET` shows the value in effect (default `15000`) |
 | `observability.logs.logging-to-file` | `logs.to_file` | `true` or `false` |
 | `observability.logs.logs-max-total-size-mb` | `logs.max_total_size_mb` | Megabytes the log files may take; 0 is no cap |
 | `observability.logs.request-log` | `logs.request_log` | `true` or `false` |
@@ -301,9 +302,9 @@ In a `config.yaml`, `payload` is at `requests.payload` (or at `payload` when the
 (or `trusted-proxies`), `tls` at `server.tls` (or `tls`), and `packages.update_check` and
 `packages.auto_update` under `packages`.
 `routing.timeouts` has no name in a `config.yaml`: a `PATCH` that sets it there is refused with 400
-`invalid_request`, and `null` changes nothing there. `models.catalogue_refresh`,
-`observability.usage.keep_days` and `model_names` cannot be written to a `config.yaml` (`model_names`
-uses CLIProxyAPI's own key names there): a `PATCH` that sets any of them on a `config.yaml` is
+`invalid_request`, and `null` changes nothing there. `routing.nonstream_keepalive_ms`,
+`models.catalogue_refresh`, `observability.usage.keep_days` and `model_names` cannot be written to a
+`config.yaml` (`model_names` uses CLIProxyAPI's own key names there): a `PATCH` that sets any of them on a `config.yaml` is
 refused with 409 `conflict`.
 
 Window ignition moved out of core into the package Keep the prompt cache warm

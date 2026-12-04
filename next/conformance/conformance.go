@@ -459,6 +459,8 @@ func checkReplyCodeExecutions(evs []llm.Event) error {
 func checkReplyCitations(evs []llm.Event) error {
 	kinds := map[int]string{}
 	textRunes := map[int]int{}
+	var searches llm.CiteBudget
+	queries := map[string]bool{}
 	for i, ev := range evs {
 		switch ev.Type {
 		case llm.EventItemStart:
@@ -492,6 +494,26 @@ func checkReplyCitations(evs []llm.Event) error {
 			for j, src := range ev.Sources {
 				if !llm.ValidCitationURL(src.URL) {
 					return fmt.Errorf("event[%d] sources[%d] has invalid url %q", i, j, src.URL)
+				}
+				if !searches.AddSource(src) {
+					return fmt.Errorf("event[%d] sources[%d] pushes sources and search_queries past %d bytes", i, j, llm.MaxCitationBytes)
+				}
+			}
+		}
+		if len(ev.SearchQueries) > 0 {
+			if ev.Type != llm.EventFinish {
+				return fmt.Errorf("event[%d] (%s) carries search_queries; only finish may", i, ev.Type)
+			}
+			for j, q := range ev.SearchQueries {
+				if q == "" || q != strings.TrimSpace(q) {
+					return fmt.Errorf("event[%d] search_queries[%d] is empty or not trimmed", i, j)
+				}
+				if queries[q] {
+					return fmt.Errorf("event[%d] search_queries[%d] repeats an earlier query", i, j)
+				}
+				queries[q] = true
+				if !searches.AddQuery(q) {
+					return fmt.Errorf("event[%d] search_queries[%d] pushes sources and search_queries past %d bytes", i, j, llm.MaxCitationBytes)
 				}
 			}
 		}

@@ -36,6 +36,36 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+func TestInitPagesListen(t *testing.T) {
+	for _, c := range []struct {
+		env, want string
+		bad       bool
+	}{
+		{"", "", false},
+		{"0.0.0.0:8401", "0.0.0.0:8401", false},
+		{"[::]:8401", "[::]:8401", false},
+		{"8401", "", true},
+		{"pages.example:8401", "", true},
+		{"0.0.0.0:70000", "", true},
+	} {
+		got, err := initPagesListen(func(k string) string {
+			if k == "PLUXY_INIT_PAGES_LISTEN" {
+				return c.env
+			}
+			return ""
+		})
+		if c.bad {
+			if err == nil || !strings.Contains(err.Error(), "PLUXY_INIT_PAGES_LISTEN") {
+				t.Errorf("%q: err = %v", c.env, err)
+			}
+			continue
+		}
+		if err != nil || got != c.want {
+			t.Errorf("%q: %q %v, want %q", c.env, got, err, c.want)
+		}
+	}
+}
+
 func TestInitListen(t *testing.T) {
 	t.Setenv("PLUXY_INIT_PORT", "18555")
 	for _, c := range []struct {
