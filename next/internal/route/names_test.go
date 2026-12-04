@@ -256,7 +256,7 @@ func TestRouterModels(t *testing.T) {
 	got := h.r.Models(context.Background())
 	created := h.r.created.Unix()
 	want := []protocol.Model{
-		{ID: "pub-a", DisplayName: "up-a", Created: created, OwnedBy: "openai"},
+		{ID: "pub-a", DisplayName: "pub-a", Created: created, OwnedBy: "openai"},
 		{ID: "shared", DisplayName: "shared", Created: created, OwnedBy: "openai"},
 		{ID: "team/gx", Name: "models/team/gx", DisplayName: "GX", Created: 7, ContextLength: 9, OwnedBy: "google"},
 		{ID: "team/other", OwnedBy: "someone"},

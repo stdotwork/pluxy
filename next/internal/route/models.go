@@ -693,7 +693,7 @@ func (r *Router) listedModel(catalogue CatalogueFunc, a *Account, n Name, list *
 	}
 	m, maxOut, from := MergeModel(acct, cat, ext)
 	if len(a.Models) > 0 {
-		m.DisplayName, m.Created = n.Upstream, r.created.Unix()
+		m.DisplayName, m.Created = n.listedDisplayName(), r.created.Unix()
 	} else if m.Name != "" {
 		m.Name = renameResource(m.Name, upstream, name)
 	}
@@ -732,7 +732,7 @@ func (r *Router) ModelNames(ctx context.Context, extension string) []Name {
 		}
 		for _, n := range a.names(ids, r.cfg.ForceModelPrefix) {
 			if n.DisplayName == "" && len(a.Models) > 0 {
-				n.DisplayName = n.Upstream
+				n.DisplayName = n.listedDisplayName()
 			}
 			if _, ok := names[n.Public]; !ok {
 				names[n.Public] = n
