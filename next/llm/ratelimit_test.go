@@ -1,6 +1,8 @@
 package llm
 
 import (
+	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -133,5 +135,163 @@ func TestPlainRateLimitValue(t *testing.T) {
 		if PlainRateLimitValue(v) {
 			t.Errorf("%q plain, want not plain", v)
 		}
+	}
+}
+
+func TestCodexRateLimitHeaderNames(t *testing.T) {
+	accepted := []string{
+		"x-codex-primary-used-percent", "x-codex-primary-window-minutes", "x-codex-primary-reset-at",
+		"x-codex-secondary-used-percent", "x-codex-secondary-window-minutes", "x-codex-secondary-reset-at",
+		"x-codex-secondary-primary-used-percent", "x-codex-bengalfox-secondary-reset-at",
+		"x-codex-gpt-6-luna-primary-window-minutes", "x-codex-a-b-c-d-e-f-g-h-primary-reset-at",
+		"x-codex-credits-has-credits", "x-codex-credits-unlimited", "x-codex-credits-balance",
+		"x-codex-rate-limit-reached-type",
+	}
+	refused := []string{
+		"x-codex-limit-name", "x-codex-bengalfox-limit-name", "x-codex-promo-message", "x-codex-active-limit",
+		"x-codex-turn-state", "x-models-etag", "x-codexfoo-primary-used-percent", "x-codex-primary",
+		"x-codex--primary-used-percent", "x-codex-a_b-primary-used-percent", "x-codex-primary-used-percent-x",
+		"x-codex-primary-used_percent", "x-other-primary-used-percent", "codex-primary-used-percent",
+		"x-codex-a-b-c-d-e-f-g-h-i-primary-reset-at",
+		"x-codex-" + strings.Repeat("a", 64) + "-secondary-window-minutes",
+		"x-codex-\u212aey-primary-used-percent", "x-codex-primary-used-percent\x00",
+		"x-codex-credits-balance-x", "x-codex-credits",
+	}
+	for _, n := range accepted {
+		if !AllowedRateLimitHeader(FormatOpenAIResponses, n) {
+			t.Errorf("responses refused %q", n)
+		}
+		if !AllowedRateLimitHeader(FormatOpenAIResponses, strings.ToUpper(n)) {
+			t.Errorf("responses refused %q", strings.ToUpper(n))
+		}
+		for _, f := range []string{FormatOpenAIChat, FormatAnthropicMessages, FormatGeminiGenerate} {
+			if AllowedRateLimitHeader(f, n) {
+				t.Errorf("%s allowed %q", f, n)
+			}
+		}
+		if err := ValidRateLimitHeaders(map[string]string{n: "1"}); err != nil && !strings.Contains(err.Error(), "invalid value") {
+			t.Errorf("ValidRateLimitHeaders refused the name %q: %v", n, err)
+		}
+		if err := ValidRateLimitHeaders(map[string]string{strings.ToUpper(n): "1"}); err == nil {
+			t.Errorf("ValidRateLimitHeaders accepted the upper-case %q", strings.ToUpper(n))
+		}
+	}
+	for _, n := range refused {
+		if AllowedRateLimitHeader(FormatOpenAIResponses, n) {
+			t.Errorf("responses allowed %q", n)
+		}
+		if err := ValidRateLimitHeaders(map[string]string{n: "1"}); err == nil {
+			t.Errorf("ValidRateLimitHeaders accepted %q", n)
+		}
+	}
+}
+
+func TestCodexRateLimitHeaderValues(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		good, refused []string
+	}{
+		{"x-codex-primary-used-percent", []string{"0", "42", "42.5", "100.0", "7.25", "150", "9999.9999"},
+			[]string{"-1", "42.", ".5", "1e2", "42.55555", "12345", "NaN", "inf", "42%", "4 2"}},
+		{"x-codex-bengalfox-secondary-used-percent", []string{"80"}, []string{"80.123456"}},
+		{"x-codex-primary-window-minutes", []string{"0", "300", "10080"}, []string{"-300", "300.5", "5h", "6m0s"}},
+		{"x-codex-secondary-reset-at", []string{"1704069000"}, []string{"-1", "2026-11-22T08:00:00Z", "1704069000.5", "123456789012345678901"}},
+		{"x-codex-credits-has-credits", []string{"true", "false", "True", "FALSE", "1", "0"}, []string{"yes", "no", "t", "2", "truee"}},
+		{"x-codex-credits-unlimited", []string{"false", "1"}, []string{"on", "-1"}},
+		{"x-codex-credits-balance", []string{"0", "12.50", "1234567890.1234"}, []string{"-1", "12,50", "$12.50", "12345678901", "1.23456", "1e3"}},
+		{"x-codex-rate-limit-reached-type", []string{"rate_limit_reached", "workspace_owner_credits_depleted",
+			"workspace_member_credits_depleted", "workspace_owner_usage_limit_reached", "workspace_member_usage_limit_reached"},
+			[]string{"RATE_LIMIT_REACHED", "rate_limit", "other", "rate-limit-reached"}},
+	} {
+		for _, v := range tc.good {
+			if err := ValidRateLimitHeaders(map[string]string{tc.name: v}); err != nil {
+				t.Errorf("%s: %q refused: %v", tc.name, v, err)
+			}
+			if got := FilterRateLimitHeaders(FormatOpenAIResponses, map[string]string{tc.name: v}); got[tc.name] != v {
+				t.Errorf("%s: %q filtered to %v", tc.name, v, got)
+			}
+		}
+		for _, v := range append(tc.refused, "", " ", "sk-sweepSecret", "org_sweep_ID_123", "a1b2c3d4", "42\r\nEvil: 1") {
+			if err := ValidRateLimitHeaders(map[string]string{tc.name: v}); err == nil {
+				t.Errorf("%s: %q accepted", tc.name, v)
+			}
+			if got := FilterRateLimitHeaders(FormatOpenAIResponses, map[string]string{tc.name: v}); got != nil {
+				t.Errorf("%s: %q kept as %v", tc.name, v, got)
+			}
+		}
+	}
+	if err := ValidRateLimitHeaders(map[string]string{"x-ratelimit-limit-requests": "true"}); err == nil {
+		t.Errorf("a Codex boolean passed for an OpenAI name")
+	}
+}
+
+func TestExtractCodexRateLimitHeaders(t *testing.T) {
+	h := http.Header{}
+	h.Set("X-Codex-Primary-Used-Percent", " 42.5 ")
+	h.Set("X-Codex-Primary-Window-Minutes", "300")
+	h.Set("X-Codex-Primary-Reset-At", "1796376573")
+	h.Set("X-Codex-Bengalfox-Secondary-Reset-At", "1794270000")
+	h.Set("X-Codex-Credits-Has-Credits", "True")
+	h.Set("X-Codex-Credits-Balance", "12.50")
+	h.Set("X-Codex-Rate-Limit-Reached-Type", "rate_limit_reached")
+	h.Set("X-Codex-Secondary-Used-Percent", "sk-sweepSecret")
+	h.Set("X-Codex-Limit-Name", "GPT-6-Luna")
+	h.Set("X-Codex-Promo-Message", "Upgrade now")
+	h.Set("X-Codex-Active-Limit", "codex")
+	h.Set("X-Ratelimit-Remaining-Requests", "59")
+	want := map[string]string{
+		"x-codex-primary-used-percent":         "42.5",
+		"x-codex-primary-window-minutes":       "300",
+		"x-codex-primary-reset-at":             "1796376573",
+		"x-codex-bengalfox-secondary-reset-at": "1794270000",
+		"x-codex-credits-has-credits":          "True",
+		"x-codex-credits-balance":              "12.50",
+		"x-codex-rate-limit-reached-type":      "rate_limit_reached",
+		"x-ratelimit-remaining-requests":       "59",
+	}
+	got := ExtractRateLimitHeaders(FormatOpenAIResponses, h)
+	if !maps.Equal(got, want) {
+		t.Errorf("responses extracted = %v, want %v", got, want)
+	}
+	if err := ValidRateLimitHeaders(got); err != nil {
+		t.Errorf("extracted headers fail ValidRateLimitHeaders: %v", err)
+	}
+	if got := ExtractRateLimitHeaders(FormatOpenAIChat, h); !maps.Equal(got, map[string]string{"x-ratelimit-remaining-requests": "59"}) {
+		t.Errorf("chat extracted = %v", got)
+	}
+	if got := ExtractRateLimitHeaders(FormatAnthropicMessages, h); got != nil {
+		t.Errorf("anthropic extracted = %v", got)
+	}
+	for _, f := range []string{FormatOpenAIChat, FormatAnthropicMessages, FormatGeminiGenerate} {
+		if got := FilterRateLimitHeaders(f, want); f != FormatOpenAIChat && got != nil || f == FormatOpenAIChat && len(got) != 1 {
+			t.Errorf("%s filter kept %v", f, got)
+		}
+	}
+	if got := FilterRateLimitHeaders(FormatOpenAIResponses, want); !maps.Equal(got, want) {
+		t.Errorf("responses filter kept %v, want %v", got, want)
+	}
+}
+
+func TestCodexRateLimitHeadersAreCapped(t *testing.T) {
+	h := http.Header{}
+	h.Set("X-Codex-Primary-Used-Percent", "1")
+	h.Set("X-Codex-Credits-Balance", "3")
+	for i := range 40 {
+		h.Set(fmt.Sprintf("X-Codex-Family%02d-Primary-Used-Percent", i), "2")
+	}
+	got := ExtractRateLimitHeaders(FormatOpenAIResponses, h)
+	if len(got) != MaxRateLimitHeaders || got["x-codex-primary-used-percent"] != "1" || got["x-codex-credits-balance"] != "3" ||
+		got["x-codex-family00-primary-used-percent"] != "2" || got["x-codex-family39-primary-used-percent"] != "" {
+		t.Errorf("extracted %d headers: %v", len(got), got)
+	}
+	if err := ValidRateLimitHeaders(got); err != nil {
+		t.Error(err)
+	}
+	many := map[string]string{}
+	for i := range 40 {
+		many[fmt.Sprintf("x-codex-family%02d-primary-used-percent", i)] = "2"
+	}
+	if got := FilterRateLimitHeaders(FormatOpenAIResponses, many); len(got) != MaxRateLimitHeaders || got["x-codex-family00-primary-used-percent"] != "2" {
+		t.Errorf("filtered %d headers", len(got))
 	}
 }
