@@ -49,11 +49,20 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 			writeManagementError(w, http.StatusBadRequest, "invalid_request", "failed to read file: "+err.Error())
 			return
 		}
-		method, ok := m.creds.FileMethod(name)
-		if !ok {
+		methods := m.creds.FileMethods(name)
+		switch {
+		case len(methods) == 0:
 			writeManagementError(w, http.StatusNotFound, "not_found", "no installed extension takes this file")
 			return
+		case len(methods) > 1:
+			var claimers []string
+			for _, f := range methods {
+				claimers = append(claimers, f.Extension+" ("+f.Method.Method+")")
+			}
+			writeManagementError(w, http.StatusConflict, "conflict", "more than one login method takes this file: "+strings.Join(claimers, ", ")+"; turn off the extensions that should not")
+			return
 		}
+		method := methods[0]
 		input := map[string]string{method.Method.File.Input: string(data)}
 		options := map[string]string{}
 		for _, o := range method.Method.File.Options {

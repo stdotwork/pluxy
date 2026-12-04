@@ -21,6 +21,8 @@ import (
 const (
 	loginFileSecret   = "file-secret-0123456789abcdef"
 	loginFileLocation = "us-east1"
+	loginFileKeyLine  = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC0123456789"
+	loginFileJSON     = `{"type":"service_account","project_id":"p","private_key":"-----BEGIN PRIVATE KEY-----\n` + loginFileKeyLine + `\n-----END PRIVATE KEY-----\n"}`
 )
 
 func loginFileFake(minor int, withOperation bool) {
@@ -83,6 +85,20 @@ func loginFileReply(call protocol.Call) protocol.Reply {
 	case "leak-error":
 		return protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeInvalidRequest, ProviderCode: "bad_file",
 			Message: "cannot read " + in["file"] + " in " + in["location"], Scope: llm.ScopeRequest}}}
+	case "leak-member", "settings-secret", "print":
+		var key struct {
+			PrivateKey string `json:"private_key"`
+		}
+		_ = json.Unmarshal([]byte(in["file"]), &key)
+		switch in["case"] {
+		case "leak-member":
+			file.Label = "key " + strings.Split(key.PrivateKey, "\n")[1]
+			file.Reply = map[string]string{"key": key.PrivateKey}
+		case "settings-secret":
+			file.Settings, _ = json.Marshal(map[string]string{"k": key.PrivateKey})
+		case "print":
+			fmt.Fprintln(os.Stderr, "read", in["file"], key.PrivateKey)
+		}
 	case "echo-account":
 		held, _ := json.Marshal(call.Account)
 		file.Reply = map[string]string{"account": string(held)}
@@ -197,5 +213,42 @@ func TestManagedLoginFileNeedsMinor47AndTheOperation(t *testing.T) {
 				t.Errorf("LoginFile = %+v, %v; want unsupported", f, err)
 			}
 		})
+	}
+}
+
+func TestLoginFileRemovesTheFilesSecretMembers(t *testing.T) {
+	ext := startLoginFileFake(t, "login-file-47")
+	login := protocol.Login{Method: "key", Input: map[string]string{"file": loginFileJSON, "case": "leak-member"}}
+	f, err := ext.LoginFile(context.Background(), nil, login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(f.Label+f.Reply["key"], loginFileKeyLine) {
+		t.Errorf("the result holds the decoded private key: label %q reply %v", f.Label, f.Reply)
+	}
+
+	login.Input["case"] = "settings-secret"
+	if f, err := ext.LoginFile(context.Background(), nil, login); err == nil || err.Code != llm.CodeExtensionProtocol {
+		t.Errorf("settings holding the private key = %+v, %v; want extension_protocol", f, err)
+	}
+}
+
+func TestLoginFileKeepsTheFileOutOfTheProgramsOutput(t *testing.T) {
+	var log syncBuffer
+	ext, err := Start(filepath.Join(fakePackage(t, "login-file-47"), ManifestFile), Options{Log: &log, SettingsSecrets: configdoc.SettingsSecrets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := protocol.Login{Method: "key", Input: map[string]string{"file": loginFileJSON, "case": "print"}}
+	if _, err := ext.LoginFile(context.Background(), nil, login); err != nil {
+		t.Fatal(err)
+	}
+	ext.Stop()
+	out := log.String()
+	if !strings.Contains(out, "read") {
+		t.Fatalf("the program's output was not logged: %q", out)
+	}
+	if strings.Contains(out, loginFileKeyLine) || strings.Contains(out, loginFileJSON) {
+		t.Errorf("the log holds the file: %q", out)
 	}
 }

@@ -18,7 +18,8 @@ type FileMethod struct {
 	Method    protocol.LoginMethod
 }
 
-func (m *Manager) FileMethod(importName string) (FileMethod, bool) {
+func (m *Manager) FileMethods(importName string) []FileMethod {
+	var out []FileMethod
 	for _, id := range slices.Sorted(slices.Values(m.provs.Running())) {
 		p := m.provs.Provider(id)
 		if p == nil {
@@ -30,11 +31,11 @@ func (m *Manager) FileMethod(importName string) (FileMethod, bool) {
 		}
 		for _, lm := range info.LoginMethods {
 			if lm.File != nil && lm.File.Import == importName && lm.File.Input != "" {
-				return FileMethod{Extension: info.ID, Method: lm}, true
+				out = append(out, FileMethod{Extension: info.ID, Method: lm})
 			}
 		}
 	}
-	return FileMethod{}, false
+	return out
 }
 
 func (m *Manager) ReadLoginFile(ctx context.Context, f FileMethod, existing *Record, input map[string]string) (*protocol.FileAccount, *llm.Error) {
