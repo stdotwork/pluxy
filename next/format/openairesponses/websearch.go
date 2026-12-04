@@ -2,9 +2,11 @@ package openairesponses
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
+	"github.com/stdotwork/pluxy/next/format/internal/replysize"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -129,8 +131,73 @@ func (b *builder) endSearches() []*item {
 	return ended
 }
 
+const (
+	sourceSearchOverhead = len(`{"id":"","type":"web_search_call","status":"completed","action":{"type":"search","query":"","queries":[],"sources":[]}},`)
+	sourceEntryOverhead  = len(`{"type":"url","url":""},`)
+	queryEntryOverhead   = len(`"",`)
+)
+
+func uniqueSourceURLs(sources []llm.Source) []string {
+	seen := make(map[string]bool, len(sources))
+	var urls []string
+	for _, s := range sources {
+		if !llm.ValidCitationURL(s.URL) || seen[s.URL] {
+			continue
+		}
+		seen[s.URL] = true
+		urls = append(urls, s.URL)
+	}
+	return urls
+}
+
+func (b *builder) addSourceSearch(sources []llm.Source, queries []string, beforeMessage bool) *item {
+	if b.upFormat == format || b.upFormat == llm.FormatAnthropicMessages {
+		return nil
+	}
+	urls := uniqueSourceURLs(sources)
+	if len(urls) == 0 && len(queries) == 0 {
+		return nil
+	}
+	it := &item{kind: itemWebSearch, id: randID(ownSearchPrefix), out: b.nextOut, status: "completed", done: true,
+		queries: queries, sources: urls}
+	if len(queries) > 0 {
+		it.query = queries[0]
+	}
+	b.nextOut++
+	at := len(b.order)
+	if beforeMessage {
+		if i := slices.IndexFunc(b.order, func(x *item) bool { return x.kind == llm.ItemMessage }); i >= 0 {
+			at = i
+		}
+	}
+	b.order = slices.Insert(b.order, at, it)
+	return it
+}
+
+func sourceSearchSize(it *item) int {
+	n := replysize.Text(it.id) + replysize.Text(it.query) + sourceSearchOverhead
+	for _, q := range it.queries {
+		n += replysize.Text(q) + queryEntryOverhead
+	}
+	for _, u := range it.sources {
+		n += replysize.Text(u) + sourceEntryOverhead
+	}
+	return n
+}
+
 func searchItem(it *item, added bool) obj {
-	o := obj{"id": it.id, "type": "web_search_call", "status": it.status, "action": obj{"type": "search", "query": it.query}}
+	action := obj{"type": "search", "query": it.query}
+	if len(it.queries) > 0 {
+		action["queries"] = it.queries
+	}
+	if !added && len(it.sources) > 0 {
+		sources := make([]any, len(it.sources))
+		for i, u := range it.sources {
+			sources[i] = obj{"type": "url", "url": u}
+		}
+		action["sources"] = sources
+	}
+	o := obj{"id": it.id, "type": itemWebSearch, "status": it.status, "action": action}
 	if added {
 		o["status"] = "in_progress"
 		return o
