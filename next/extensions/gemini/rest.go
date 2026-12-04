@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,9 @@ import (
 const maxRESTReply = 64 << 20
 
 var restMethods = map[string]bool{http.MethodGet: true, http.MethodPost: true, http.MethodPatch: true, http.MethodDelete: true}
+
+var uploadHeaders = []string{"x-goog-upload-protocol", "x-goog-upload-command", "x-goog-upload-offset",
+	"x-goog-upload-header-content-length", "x-goog-upload-header-content-type", "content-type"}
 
 func geminiREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	var rc llm.GeminiREST
@@ -56,7 +60,14 @@ func geminiREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	var reader io.Reader
 	jsonBody := false
-	if len(body) > 0 && string(body) != "null" {
+	switch {
+	case rc.Upload != nil && rc.Upload.Data != "":
+		data, err := base64.StdEncoding.DecodeString(rc.Upload.Data)
+		if err != nil {
+			return restInvalid("the upload's data is not base64")
+		}
+		reader = bytes.NewReader(data)
+	case len(body) > 0 && string(body) != "null":
 		reader, jsonBody = bytes.NewReader(body), true
 	}
 	req, err := http.NewRequestWithContext(ctx, rc.Method, u, reader)
@@ -68,6 +79,13 @@ func geminiREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	headers := call.Request.Native.Headers
+	if rc.Upload != nil {
+		for _, h := range uploadHeaders {
+			if v := headers[h]; v != "" {
+				req.Header.Set(h, v)
+			}
+		}
+	}
 	if strings.HasPrefix(rc.Path, "interactions/") {
 		req.Header.Set("Api-Revision", defaultAPIRevision)
 		if v := strings.TrimSpace(headers["api-revision"]); v != "" {
@@ -90,7 +108,7 @@ func geminiREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return restError(ctx, resp, model, namedResource(rc))
 	}
 	send := &reporting{out: out}
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if rc.Upload == nil && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		return relayEvents(ctx, resp.Body, send, llm.FormatGeminiREST, false)
 	}
 	reply, err := io.ReadAll(io.LimitReader(resp.Body, maxRESTReply+1))
@@ -102,6 +120,20 @@ func geminiREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	if len(reply) > maxRESTReply {
 		return &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream's reply is larger than %d MiB", maxRESTReply>>20), Scope: llm.ScopeEndpoint}
+	}
+	if rc.Upload != nil {
+		up := llm.GeminiUploadReply{Status: resp.Header.Get("X-Goog-Upload-Status"), URL: resp.Header.Get("X-Goog-Upload-URL"),
+			SizeReceived: resp.Header.Get("X-Goog-Upload-Size-Received"), ChunkGranularity: resp.Header.Get("X-Goog-Upload-Chunk-Granularity"),
+			Body: json.RawMessage("null")}
+		if len(bytes.TrimSpace(reply)) > 0 {
+			if !json.Valid(reply) {
+				return &llm.Error{Code: llm.CodeUpstream, Message: "the upstream's upload reply is not JSON", Scope: llm.ScopeEndpoint}
+			}
+			up.Body = reply
+		}
+		if reply, err = json.Marshal(up); err != nil {
+			return err
+		}
 	}
 	if len(bytes.TrimSpace(reply)) == 0 {
 		reply = []byte("{}")
@@ -138,6 +170,9 @@ func checkREST(rc llm.GeminiREST) *llm.Error {
 }
 
 func namedResource(rc llm.GeminiREST) bool {
+	if rc.Upload != nil {
+		return rc.Upload.URL != ""
+	}
 	return strings.Contains(rc.Path, "/") && !strings.HasPrefix(rc.Path, "models/")
 }
 
@@ -146,8 +181,20 @@ func restURL(baseURL string, rc llm.GeminiREST, path string) (string, *llm.Error
 	if err != nil {
 		return "", &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
+	if rc.Upload != nil && rc.Upload.URL != "" {
+		u, err := url.Parse(rc.Upload.URL)
+		if err != nil || !strings.EqualFold(u.Scheme, base.Scheme) || !strings.EqualFold(u.Host, base.Host) ||
+			!strings.HasPrefix(u.Path, strings.TrimRight(base.Path, "/")+"/upload/") || u.User != nil {
+			return "", restInvalid("the upload URL is not on the account's base_url")
+		}
+		return u.String(), nil
+	}
+	prefix := ""
+	if rc.Upload != nil {
+		prefix = "upload/"
+	}
 	u := *base
-	u.Path = strings.TrimRight(base.Path, "/") + "/" + rc.Version + "/" + path
+	u.Path = strings.TrimRight(base.Path, "/") + "/" + prefix + rc.Version + "/" + path
 	u.RawPath = ""
 	q := url.Values{}
 	for k, v := range rc.Query {

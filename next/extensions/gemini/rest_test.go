@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -272,5 +273,76 @@ func TestRESTURL(t *testing.T) {
 	u, e := restURL("https://gl.example.test/base", llm.GeminiREST{Version: "v1", Path: "files", Query: map[string]string{"pageSize": "2", "pageToken": "a b"}}, "files")
 	if e != nil || u != "https://gl.example.test/base/v1/files?pageSize=2&pageToken=a+b" {
 		t.Errorf("restURL = %q, %v", u, e)
+	}
+}
+
+func TestGeminiRESTResumableUpload(t *testing.T) {
+	f := newRESTFixture(t, nil)
+	upload := func(acct protocol.Account, url string, data []byte, headers map[string]string) restReply {
+		t.Helper()
+		rc := llm.GeminiREST{Method: "POST", Version: "v1beta", Path: "files", Upload: &llm.GeminiUpload{URL: url, Data: base64.StdEncoding.EncodeToString(data)}}
+		if url == "" && data == nil {
+			rc.Body = json.RawMessage(`{"file":{"displayName":"notes"}}`)
+		}
+		return f.call(t, acct, "", rc, headers)
+	}
+	reply := func(r restReply) llm.GeminiUploadReply {
+		t.Helper()
+		if r.err != nil {
+			t.Fatalf("upload call failed: %+v", r.err)
+		}
+		var u llm.GeminiUploadReply
+		if err := json.Unmarshal([]byte(r.body), &u); err != nil {
+			t.Fatalf("reply %q is not an upload reply: %v", r.body, err)
+		}
+		return u
+	}
+	started := reply(upload(f.a, "", nil, map[string]string{"x-goog-upload-protocol": "resumable", "x-goog-upload-command": "start",
+		"x-goog-upload-header-content-length": "10", "x-goog-upload-header-content-type": "text/plain", "content-type": "application/json"}))
+	if started.Status != "active" || !strings.HasPrefix(started.URL, f.srv.URL+"/upload/v1beta/files?upload_id=") {
+		t.Fatalf("start = %+v", started)
+	}
+	first := reply(upload(f.a, started.URL, []byte("01234"), map[string]string{"x-goog-upload-command": "upload", "x-goog-upload-offset": "0"}))
+	if first.Status != "active" || string(first.Body) != "null" {
+		t.Errorf("first chunk = %+v", first)
+	}
+	last := reply(upload(f.a, started.URL, []byte("56789"), map[string]string{"x-goog-upload-command": "upload, finalize", "x-goog-upload-offset": "5"}))
+	var made struct {
+		File struct{ Name, DisplayName, MimeType string }
+	}
+	if err := json.Unmarshal(last.Body, &made); err != nil || last.Status != "final" || made.File.DisplayName != "notes" || made.File.MimeType != "text/plain" {
+		t.Fatalf("last chunk = %+v (%s)", last, last.Body)
+	}
+	if got := string(f.srv.UploadedBytes(made.File.Name)); got != "0123456789" {
+		t.Errorf("the upstream holds %q", got)
+	}
+	if got := f.call(t, f.a, "", llm.GeminiREST{Method: "GET", Version: "v1beta", Path: made.File.Name}, nil).ok(t); got["name"] != made.File.Name {
+		t.Errorf("GET of the uploaded file = %v", got)
+	}
+
+	elsewhere := upload(f.a, "https://elsewhere.example.test/upload/v1beta/files?upload_id=x", []byte("x"), map[string]string{"x-goog-upload-command": "upload, finalize", "x-goog-upload-offset": "0"})
+	if elsewhere.err == nil || elsewhere.err.Code != llm.CodeInvalidRequest {
+		t.Errorf("a chunk for an upload URL off the account's base_url: %+v, want an invalid request", elsewhere)
+	}
+}
+
+func TestGeminiRESTMultipartUpload(t *testing.T) {
+	f := newRESTFixture(t, nil)
+	body := "--b\r\nContent-Type: application/json\r\n\r\n{\"file\":{\"displayName\":\"pic\"}}\r\n--b\r\nContent-Type: image/png\r\n\r\n\x89PNG\x00\xff\r\n--b--\r\n"
+	rc := llm.GeminiREST{Method: "POST", Version: "v1", Path: "files", Upload: &llm.GeminiUpload{Data: base64.StdEncoding.EncodeToString([]byte(body))}}
+	r := f.call(t, f.a, "", rc, map[string]string{"x-goog-upload-protocol": "multipart", "content-type": "multipart/related; boundary=b"})
+	if r.err != nil {
+		t.Fatalf("multipart: %+v", r.err)
+	}
+	var u llm.GeminiUploadReply
+	_ = json.Unmarshal([]byte(r.body), &u)
+	var made struct {
+		File struct{ Name, DisplayName, MimeType string }
+	}
+	if json.Unmarshal(u.Body, &made) != nil || u.Status != "final" || made.File.DisplayName != "pic" || made.File.MimeType != "image/png" {
+		t.Fatalf("multipart = %s", r.body)
+	}
+	if got := f.srv.UploadedBytes(made.File.Name); string(got) != "\x89PNG\x00\xff" {
+		t.Errorf("the upstream holds %q", got)
 	}
 }

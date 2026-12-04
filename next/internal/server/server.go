@@ -61,7 +61,8 @@ type clientFormat struct {
 	streamType string
 	// googleKeys accepts the client key where Google's clients send it: in x-goog-api-key or
 	// the key query parameter.
-	googleKeys bool
+	googleKeys   bool
+	uploadChunks bool
 	// noKeepAlive keeps keep-alive comments off the format's streams: Google's clients read
 	// every SSE line as JSON, and Google's API never sends a comment.
 	noKeepAlive bool
@@ -211,7 +212,7 @@ func NewHandler(src Source) http.Handler {
 		return accessLog(func(w http.ResponseWriter, r *http.Request) {
 			g, release := src.Acquire()
 			defer release()
-			if e := refused(g.Config, r, f.googleKeys); e != nil {
+			if e := refused(g.Config, r, f.googleKeys); e != nil && !(f.uploadChunks && openUploadChunk(g, r)) {
 				f.writeError(w, e)
 				return
 			}
@@ -259,6 +260,11 @@ func NewHandler(src Source) http.Handler {
 				serveGeminiResource(w, r, g, version)
 			})))
 		}
+		uploads := geminiRESTFormat
+		uploads.uploadChunks = true
+		mux.HandleFunc("POST /upload/"+version+"/files", client(uploads, func(w http.ResponseWriter, r *http.Request, g *Generation) {
+			serveGeminiUpload(w, r, g, version)
+		}))
 	}
 	for path, ep := range endpointRoutes {
 		handle(path, clientFormat{googleKeys: ep.googleKeys, errorBody: ep.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveEndpoint(w, r, g, ep) })

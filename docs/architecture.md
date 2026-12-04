@@ -87,7 +87,9 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    Interactions by id, operations) as `gemini.rest` endpoint calls, and `resources.go` remembers
    the account that holds each, so later calls on it are pinned there, as are generate, count and
    Interactions requests whose `cachedContent`, `fileData.fileUri` or `previous_interaction_id`
-   names one.
+   names one. `geminirest.go` also serves Google's file uploads, multipart and resumable: core
+   answers a resumable start with an upload URL of its own and sends each chunk to the account and
+   Google URL that the URL's id stands for.
    Before parsing, and again after, the request passes the revision's contribution registry
    (`next/internal/server/contributions.go`): the body step may edit or refuse the body, so the parsed
    request, the native body and the request log all come from the edited one; the step after parsing

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -221,4 +222,61 @@ func (p geminiPool) makeCacheDirectly(t *testing.T) string {
 		t.Fatalf("create a cache on the upstream: status %d, %v", resp.StatusCode, err)
 	}
 	return c.Name
+}
+
+func TestGeminiUploadedFileStaysOnItsAccount(t *testing.T) {
+	p := startGeminiPoolServing(t, "gemini-2.5-flash")
+	data := strings.Repeat("a line of notes\n", 4096)
+	half := len(data) / 2
+
+	code, h, raw := p.do(t, http.MethodPost, "/upload/v1beta/files", `{"file":{"displayName":"notes"}}`, map[string]string{
+		"X-Pluxy-Account": "g-maker", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start",
+		"X-Goog-Upload-Header-Content-Length": strconv.Itoa(len(data)), "X-Goog-Upload-Header-Content-Type": "text/plain"})
+	own := h.Get("X-Goog-Upload-URL")
+	if code != http.StatusOK || !strings.HasPrefix(own, p.base+"/upload/v1beta/files?upload_id=") {
+		t.Fatalf("start: status %d, upload URL %q: %s", code, own, raw)
+	}
+
+	chunk := func(body, command string, offset int, withKey bool) (int, http.Header, []byte) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, own, strings.NewReader(body))
+		if withKey {
+			req.Header.Set("X-Goog-Api-Key", clientKey)
+		}
+		req.Header.Set("X-Goog-Upload-Command", command)
+		req.Header.Set("X-Goog-Upload-Offset", strconv.Itoa(offset))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, resp.Header, b
+	}
+	if code, h, raw = chunk(data[:half], "upload", 0, true); code != http.StatusOK || h.Get("X-Goog-Upload-Status") != "active" {
+		t.Fatalf("first chunk: status %d, %v: %s", code, h, raw)
+	}
+	code, h, raw = chunk(data[half:], "upload, finalize", half, false)
+	var made struct{ File struct{ Name, URI string } }
+	if code != http.StatusOK || h.Get("X-Goog-Upload-Status") != "final" || json.Unmarshal(raw, &made) != nil || made.File.URI == "" {
+		t.Fatalf("last chunk: status %d, %v: %s", code, h, raw)
+	}
+	if got := string(p.srv.UploadedBytes(made.File.Name)); got != data {
+		t.Errorf("the upstream holds %d bytes, want the %d sent", len(got), len(data))
+	}
+	for _, c := range p.since(0) {
+		if c.Key != p.maker {
+			t.Errorf("an upload call %+v went to another account than the one it started on", c)
+		}
+	}
+
+	n := len(p.srv.Requests())
+	code, _, raw = p.do(t, http.MethodPost, "/v1beta/models/gemini-2.5-flash:generateContent",
+		`{"contents":[{"role":"user","parts":[{"fileData":{"mimeType":"text/plain","fileUri":"`+made.File.URI+`"}},{"text":"summarise"}]}]}`, nil)
+	if code != http.StatusOK {
+		t.Fatalf("generate with the file: status %d: %s", code, raw)
+	}
+	if keys := p.generateKeys(n); len(keys) != 1 || keys[0] != p.maker {
+		t.Errorf("the generate with the uploaded file went with keys %q, want its account alone", keys)
+	}
 }
