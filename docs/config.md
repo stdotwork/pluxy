@@ -381,6 +381,11 @@ Some hosts get these by default, chosen by the host of `base_url`, and a setting
 `api.mistral.ai` (`developer_role: system`, `reasoning_passback: false`), `api.openai.com`
 (`max_tokens_field: max_completion_tokens`), and `api.z.ai` and `open.bigmodel.cn` (`developer_role: system`).
 
+A local server that needs no key (Ollama, LM Studio, vLLM, llama.cpp) is added by leaving the API
+key blank. Its account's credential is `{"kind": "none"}`, and pluxy sends it no key header. At
+equal `priority`, a keyless account's kind is picked before `api_key` for a model both serve, so
+the model's API-key accounts then serve it only through a fallback chain.
+
 ### `packages`
 
 | Key | Type | Default | What it does |
