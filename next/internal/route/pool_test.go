@@ -94,6 +94,26 @@ func TestPoolTriesTheNextMemberBeforeAnotherAccount(t *testing.T) {
 	m.want("b/b-up", "p/m2")
 }
 
+func TestPoolMovesToTheNextMemberOnAnUpstreamFailure(t *testing.T) {
+	upstream := fail(llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint})
+	h := newHarness(t, Config{Strategy: StrategyRoundRobin}, pooled("p", "m1", "m2"), Account{ID: "b", Models: []ModelEntry{{Name: "b-up", Alias: "pub"}}})
+	m := h.members()
+	m.on("p/m1", upstream)
+	if ev := m.ask(h.req("pub")); ev.Type == llm.EventError {
+		t.Fatalf("the pool's second member should have answered: %+v", ev.Error)
+	}
+	m.want("p/m1", "p/m2")
+
+	m.ask(h.req("pub"))
+	m.want("b/b-up")
+	m.on("p/m2", upstream)
+	ev := m.ask(h.req("pub"))
+	if ev.Type != llm.EventError || ev.Error.Code != llm.CodeUpstream {
+		t.Fatalf("a failure every member gives goes back to the client, got %+v", ev)
+	}
+	m.want("p/m2")
+}
+
 func TestPoolSkipsACoolingMember(t *testing.T) {
 	h := newHarness(t, Config{}, pooled("p", "m1", "m2", "m3"))
 	m := h.members()

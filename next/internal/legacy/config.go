@@ -658,7 +658,7 @@ func translateFile(b []byte, dir string, importing bool) (*Result, error) {
 		}
 	}
 	x := &translator{t: t, out: map[string]any{}, res: &Result{Import: DefaultImportOptions, Ledger: &Ledger{}, Accounts: map[string]string{}},
-		importing: importing, dir: dir, origin: map[string]string{}, whyFor: map[string][]string{}}
+		importing: importing, dir: dir, origin: map[string]string{}, whyFor: map[string][]string{}, poolsAt: map[string][]string{}}
 	leaves("", t, func(p string) { x.res.Ledger.Expect(ConfigItem(p)) })
 	if err := x.run(); err != nil {
 		return nil, err
@@ -681,6 +681,7 @@ type translator struct {
 	origin    map[string]string
 	why       *[]string
 	whyFor    map[string][]string
+	poolsAt   map[string][]string
 	pending   []Entry
 	served    []served
 }
@@ -1411,6 +1412,9 @@ func (x *translator) providers(v8 tree) error {
 				list = NotBrought
 			default:
 				row.As = f.extension + " " + plural(len(made), "account", "accounts") + " " + strings.Join(made, ", ")
+				if pools := x.poolsAt[gpath]; len(pools) > 0 {
+					row.As += ", " + plural(len(pools), "model pool", "model pools") + " " + strings.Join(pools, ", ")
+				}
 				if len(why) > 0 {
 					list = Changed
 				}
@@ -1594,6 +1598,10 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 		for _, pub := range pooled {
 			x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: the alias %q lists %d upstream models, which CLIProxyAPI rotates over as a pool; pluxy brings them as a model pool on the account, taking turns and failing over in the same way",
 				display(path), id, pub, len(public[pub])))
+			pool := fmt.Sprintf("%s (%d models)", pub, len(public[pub]))
+			if !slices.Contains(x.poolsAt[x.item], pool) {
+				x.poolsAt[x.item] = append(x.poolsAt[x.item], pool)
+			}
 		}
 		if len(models) > 0 {
 			a["models"] = models
