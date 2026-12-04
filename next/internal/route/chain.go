@@ -92,6 +92,7 @@ func ValidateChains(chains map[string][]Step) error {
 type target struct {
 	a     *Account
 	model string
+	reply string
 	step  int
 }
 
@@ -130,8 +131,8 @@ func (r *Router) stepTargets(s Step, i int, accounts []*Account, served map[stri
 		if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
 			continue
 		}
-		if up, ok := a.resolve(s.Model, r.cfg.ForceModelPrefix, served[a.ID]); ok {
-			out = append(out, target{a: a, model: up, step: i})
+		if up, reply, ok := a.resolve(s.Model, r.cfg.ForceModelPrefix, served[a.ID]); ok {
+			out = append(out, target{a: a, model: up, reply: reply, step: i})
 		}
 	}
 	if len(s.Accounts) == 0 && len(out) > 1 {
