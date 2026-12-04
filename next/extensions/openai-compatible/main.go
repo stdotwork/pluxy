@@ -690,6 +690,10 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		e.Raw = raw
 	}
 	switch s := resp.StatusCode; {
+	case cloudflareChallenge(s, resp.Header, raw):
+		e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeEndpoint, true, http.StatusServiceUnavailable
+		e.Message = cloudflareChallengeMessage
+		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
 	case s >= 300 && s < 400:
 		e.Code, e.Scope, e.Status = llm.CodeUpstream, llm.ScopeEndpoint, http.StatusBadGateway
 		e.Message = fmt.Sprintf("upstream redirected (%s) to another host; not followed", resp.Status)
@@ -728,6 +732,27 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		_ = llm.MarkContextOverflow(e)
 	}
 	return e
+}
+
+const cloudflareChallengeMessage = "the provider's site answered with a Cloudflare challenge"
+
+func cloudflareChallenge(status int, h http.Header, body []byte) bool {
+	if status >= 500 {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(h.Get("Cf-Mitigated")), "challenge") {
+		return true
+	}
+	if json.Valid(body) {
+		return false
+	}
+	text := strings.ToLower(string(body))
+	for _, marker := range []string{"challenge-platform", "cf-mitigated", "cloudflare challenge"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return strings.Contains(text, "just a moment") && strings.Contains(text, "cloudflare")
 }
 
 func modelRefused(e *llm.Error, model string) bool {
