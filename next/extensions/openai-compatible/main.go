@@ -197,7 +197,39 @@ func upstreamBody(req llm.Request, format string, s settings) ([]byte, *llm.Tran
 	if tr.Passthrough && (len(tr.Losses) > 0 || !bytes.Equal(sent, body)) {
 		tr.Passthrough = false
 	}
+	if format == llm.FormatOpenAIChat && req.Stream {
+		body = withStreamUsage(body)
+	}
 	return body, tr, nil
+}
+
+func withStreamUsage(body []byte) []byte {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(body, &top) != nil || top == nil {
+		return body
+	}
+	var opts map[string]json.RawMessage
+	if raw, ok := top["stream_options"]; ok && string(raw) != "null" {
+		if json.Unmarshal(raw, &opts) != nil || opts == nil {
+			return body
+		}
+	}
+	if opts == nil {
+		opts = map[string]json.RawMessage{}
+	}
+	if string(opts["include_usage"]) == "true" {
+		return body
+	}
+	opts["include_usage"] = json.RawMessage("true")
+	var err error
+	if top["stream_options"], err = json.Marshal(opts); err != nil {
+		return body
+	}
+	out, err := json.Marshal(top)
+	if err != nil {
+		return body
+	}
+	return out
 }
 
 func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {
