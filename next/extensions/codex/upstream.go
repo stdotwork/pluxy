@@ -46,7 +46,8 @@ func (s settings) userAgent() string {
 var passedHeaders = []string{
 	"x-codex-beta-features", "version", "x-codex-turn-metadata", "x-codex-turn-state",
 	"x-client-request-id", "x-codex-window-id", "thread-id", "session-id",
-	"x-openai-internal-codex-responses-lite",
+	"x-openai-internal-codex-responses-lite", "x-openai-subagent", "x-codex-parent-thread-id", "x-codex-exclude",
+	"x-codex-exclude-stream-fields",
 }
 
 func upstreamTransport() *http.Transport {

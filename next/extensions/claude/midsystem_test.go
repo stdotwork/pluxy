@@ -61,7 +61,7 @@ func TestRebuildMidSystemBeforeRepairTurns(t *testing.T) {
 	ext := startExtension(t)
 
 	t.Run("tool_use then system then tool_result", func(t *testing.T) {
-		in := `{"model":"claude-opus-4-6","max_tokens":128,"system":"Base.","messages":[` +
+		in := `{"model":"claude-opus-4-6","max_tokens":128,"cache_control":{"type":"ephemeral"},"system":"Base.","messages":[` +
 			`{"role":"user","content":"Check the weather."},` +
 			`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"weather","input":{"city":"Paris"}}]},` +
 			`{"role":"system","content":"Be concise."},` +
@@ -81,7 +81,7 @@ func TestRebuildMidSystemBeforeRepairTurns(t *testing.T) {
 		}
 		reqs := srv.Requests()
 		sent := reqs[len(reqs)-1].Body
-		want := `{"model":"claude-opus-4-6","max_tokens":128,` +
+		want := `{"model":"claude-opus-4-6","max_tokens":128,"cache_control":{"type":"ephemeral"},` +
 			`"system":[{"type":"text","text":"Base."},{"type":"text","text":"Be concise."}],` +
 			`"messages":[` +
 			`{"role":"user","content":"Check the weather."},` +
@@ -93,7 +93,7 @@ func TestRebuildMidSystemBeforeRepairTurns(t *testing.T) {
 	})
 
 	t.Run("trailing assistant followed by system", func(t *testing.T) {
-		in := `{"model":"claude-opus-4-6","max_tokens":128,"messages":[` +
+		in := `{"model":"claude-opus-4-6","max_tokens":128,"cache_control":{"type":"ephemeral"},"messages":[` +
 			`{"role":"user","content":"Hi"},` +
 			`{"role":"assistant","content":"Sure:"},` +
 			`{"role":"system","content":"Be concise."}]}`
@@ -107,7 +107,7 @@ func TestRebuildMidSystemBeforeRepairTurns(t *testing.T) {
 		}
 		reqs := srv.Requests()
 		sent := reqs[len(reqs)-1].Body
-		want := `{"model":"claude-opus-4-6","max_tokens":128,` +
+		want := `{"model":"claude-opus-4-6","max_tokens":128,"cache_control":{"type":"ephemeral"},` +
 			`"system":[{"type":"text","text":"Be concise."}],` +
 			`"messages":[{"role":"user","content":"Hi"}]}`
 		if !jsonEqual(sent, json.RawMessage(want)) {
@@ -116,7 +116,7 @@ func TestRebuildMidSystemBeforeRepairTurns(t *testing.T) {
 	})
 
 	t.Run("disabled keeps passthrough body byte-identical", func(t *testing.T) {
-		in := `{"model":"claude-opus-4-6","max_tokens":128,"messages":[` +
+		in := `{"model":"claude-opus-4-6","max_tokens":128,"cache_control":{"type":"ephemeral"},"messages":[` +
 			`{"role":"user","content":"Check the weather."},` +
 			`{"role":"system","content":"Be concise."}]}`
 		req := llm.Request{

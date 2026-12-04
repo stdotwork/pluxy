@@ -29,7 +29,7 @@ func buildRequest(req llm.Request, injectXSearch bool) ([]byte, *llm.Translation
 		}
 	}
 	if body == nil {
-		b, losses, err := openairesponses.EncodeRequest(req)
+		b, losses, err := openairesponses.EncodeRequestWith(req, openairesponses.EncodeOptions{ServiceTier: true, WebSearch: true})
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -52,6 +52,7 @@ func buildRequest(req llm.Request, injectXSearch bool) ([]byte, *llm.Translation
 		m["store"] = false
 	}
 	m["include"] = withEncryptedReasoning(m["include"])
+	fitServiceTier(m, req, tr)
 	topLevel := 0
 	if tools, ok := m["tools"].([]any); ok {
 		topLevel = len(tools)
@@ -87,6 +88,11 @@ func buildRequest(req llm.Request, injectXSearch bool) ([]byte, *llm.Translation
 		}
 		m["tools"] = rewriteTools(tools)
 	}
+	keepWebSearchName := namespaces != nil && namespaces.refs[webSearchType] != nil || customs.names("", webSearchType)
+	reply.alias = shapeHostedTools(m, req.Model, tr, keepWebSearchName)
+	if req.DropPolicy == llm.DropReject && tr.Dropped() {
+		return nil, nil, nil, droppedError(tr)
+	}
 	if injectXSearch {
 		injectSearch(m)
 	}
@@ -107,7 +113,7 @@ func buildRequest(req llm.Request, injectXSearch bool) ([]byte, *llm.Translation
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if reply.patch == nil && reply.ns == nil && reply.hold == nil {
+	if reply.patch == nil && reply.ns == nil && reply.hold == nil && reply.alias == nil {
 		reply = nil
 	}
 	return out, tr, reply, nil

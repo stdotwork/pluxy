@@ -98,12 +98,18 @@ func ruleDoc(t *testing.T, skip string) tree {
 			for _, s := range targets {
 				g := groups[s]
 				if m, isModel := strings.CutPrefix(field, "models[]."); isModel {
+					if m == "use-max-completion-tokens" && s == "openai-compatibility" && skip == "api-keys.openai-compatibility[].models[].use-max-completion-tokens" {
+						continue
+					}
 					models, _ := g["models"].([]any)
 					if len(models) == 0 {
 						models = []any{tree{}}
 						g["models"] = models
 					}
 					models[0].(tree)[m] = "x"
+					if m == "use-max-completion-tokens" && s == "openai-compatibility" {
+						models[0].(tree)[m] = true
+					}
 					if m == "name" || m == "alias" {
 						models[0].(tree)[m] = "model-" + m
 					}

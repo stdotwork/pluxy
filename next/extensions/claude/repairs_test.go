@@ -76,12 +76,12 @@ func TestReadSettingsTrimsVersionPath(t *testing.T) {
 }
 
 func TestBuildBodyRepairsPassthroughTurns(t *testing.T) {
-	in := `{"model":"claude-opus-4-6","max_tokens":10,"messages":[{"role":"user","content":"Hi"},{"role":"assistant","content":"Sure:"}]}`
+	in := `{"model":"claude-opus-4-6","max_tokens":10,"cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"Hi"},{"role":"assistant","content":"Sure:"}]}`
 	body, tr, err := buildBody(llm.Request{Model: "claude-opus-4-6", Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(in)}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !jsonEqual(body, json.RawMessage(`{"model":"claude-opus-4-6","max_tokens":10,"messages":[{"role":"user","content":"Hi"}]}`)) {
+	if !jsonEqual(body, json.RawMessage(`{"model":"claude-opus-4-6","max_tokens":10,"cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"Hi"}]}`)) {
 		t.Errorf("body %s; want the trailing assistant turn dropped", body)
 	}
 	if !tr.Passthrough || !slices.ContainsFunc(tr.Losses, func(l llm.Loss) bool { return l.Kind == llm.LossDropped && l.Path == "messages[1]" }) {

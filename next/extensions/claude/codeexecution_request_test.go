@@ -401,7 +401,7 @@ func TestCodeExecutionToClaudeToolChoice(t *testing.T) {
 }
 
 func TestCodeExecutionClaudeSameFormatByteIdentical(t *testing.T) {
-	raw := []byte(`{"model":"claude-sonnet-4-6","max_tokens":1024,"messages":[{"role":"user","content":"compute"}],"tools":[{"type":"code_execution_20250825","name":"code_execution"}],"tool_choice":{"type":"tool","name":"code_execution"}}`)
+	raw := []byte(`{"model":"claude-sonnet-4-6","max_tokens":1024,"cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"compute"}],"tools":[{"type":"code_execution_20250825","name":"code_execution"}],"tool_choice":{"type":"tool","name":"code_execution"}}`)
 	req, err := anthropicmessages.ParseRequest(raw)
 	if err != nil {
 		t.Fatal(err)

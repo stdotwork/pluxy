@@ -72,7 +72,7 @@
           "Accept-Encoding": "gzip",
           "Authorization": "Bearer sk-Cq7Vx2Np9Lw4Zr8",
           "Content-Type": "application/json",
-          "User-Agent": "Go-http-client/1.1"
+          "User-Agent": "pluxy-openai-compatible/0.1.0"
         },
         "method": "POST",
         "path": "/v1/chat/completions"
