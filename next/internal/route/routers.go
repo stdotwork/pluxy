@@ -252,7 +252,7 @@ func (c *call) sessionKey() (sessionKey, bool) {
 
 func (c *call) virtualModel(model string, accounts []*Account, served map[string][]string) VirtualModel {
 	vm := c.r.virtual(model)
-	if vm == nil || len(c.r.targets([]Step{{Model: model}}, accounts, served)) > 0 {
+	if vm == nil || len(c.r.targets(c.steps, accounts, served)) > 0 {
 		return nil
 	}
 	return vm

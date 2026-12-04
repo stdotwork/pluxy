@@ -138,7 +138,7 @@ func (r *Router) quotaOnlyTargets(steps []Step, accounts []*Account, served map[
 			if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
 				continue
 			}
-			out = a.appendTargets(out, s.Model, i, r.cfg.ForceModelPrefix, served[a.ID])
+			out = a.appendTargets(out, s, i, r.cfg.ForceModelPrefix, served[a.ID])
 		}
 	}
 	return out
@@ -226,9 +226,10 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 	accounts, creds := r.knownSnapshot()
 	eligible := r.routed(accounts)
 	served := r.served(ctx, eligible, creds, r.catalogFunc())
-	steps, chain := r.stepsFor(model)
+	name, thinking := llm.SplitThinkingSuffix(model)
+	steps, chain := r.stepsFor(name, thinking)
 	p := Plan{Model: model, Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
-	if vm := r.virtual(model); !chain && vm != nil && len(r.targets(steps, eligible, served)) == 0 {
+	if vm := r.virtual(name); !chain && vm != nil && len(r.targets(steps, eligible, served)) == 0 {
 		p.Virtual = vm.Name()
 		return p
 	}
@@ -260,7 +261,7 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 			}
 		}
 		rank := r.state.ranker(models)
-		key := rotationKey(model, chain, i)
+		key := rotationKey(name, chain, i)
 		preview := r.picker.preview(key)
 		for len(cands) > 0 {
 			top := cands[0].Priority
@@ -274,7 +275,7 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 				}
 			}
 			a := preview.pick(key, best, r.state.activeCount, rank, now)
-			for _, t := range r.planMembers(capable, i, a, model, key, now) {
+			for _, t := range r.planMembers(capable, i, a, name, key, now) {
 				ps := PlanStep{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model}
 				if r.picker.strategy == StrategySoonestReset {
 					known := rank(a, now)

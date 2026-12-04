@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ type Step struct {
 	Model    string   `json:"model"`
 	Provider string   `json:"provider,omitempty"`
 	Accounts []string `json:"accounts,omitempty"`
+	thinking string
 }
 
 func (s Step) String() string {
@@ -90,17 +92,18 @@ func ValidateChains(chains map[string][]Step) error {
 }
 
 type target struct {
-	a     *Account
-	model string
-	reply string
-	step  int
+	a        *Account
+	model    string
+	upstream string
+	reply    string
+	step     int
 }
 
 type targetKey struct {
-	id, model string
+	id, upstream string
 }
 
-func (t target) key() targetKey { return targetKey{t.a.ID, t.model} }
+func (t target) key() targetKey { return targetKey{t.a.ID, t.upstream} }
 
 func (c *call) stepNumber(t target) int {
 	if !c.chain {
@@ -109,11 +112,18 @@ func (c *call) stepNumber(t target) int {
 	return t.step + 1
 }
 
-func (r *Router) stepsFor(model string) ([]Step, bool) {
+func (r *Router) stepsFor(model, thinking string) ([]Step, bool) {
+	if thinking != "" {
+		for _, name := range slices.Sorted(maps.Keys(r.cfg.Chains)) {
+			if nameIs(name, model, thinking) {
+				return r.cfg.Chains[name], true
+			}
+		}
+	}
 	if steps, ok := r.cfg.Chains[model]; ok {
 		return steps, true
 	}
-	return []Step{{Model: model}}, false
+	return []Step{{Model: model, thinking: thinking}}, false
 }
 
 func (r *Router) targets(steps []Step, accounts []*Account, served map[string][]string) []target {
@@ -131,7 +141,7 @@ func (r *Router) stepTargets(s Step, i int, accounts []*Account, served map[stri
 		if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
 			continue
 		}
-		out = a.appendTargets(out, s.Model, i, r.cfg.ForceModelPrefix, served[a.ID])
+		out = a.appendTargets(out, s, i, r.cfg.ForceModelPrefix, served[a.ID])
 	}
 	if len(s.Accounts) == 0 && len(out) > 1 {
 		extension, kind := pool(out, listed)

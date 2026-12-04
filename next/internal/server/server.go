@@ -436,7 +436,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		defer open.stop()
 		w = open
 	}
-	stream := meterStream(g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr), m)
+	stream := meterStream(g.Router.Generate(host.WithPayloadClient(r.Context(), askedModel(req), r.Header), rr), m)
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryGenerate, req.Model, stream)
 	}

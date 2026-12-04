@@ -353,7 +353,7 @@ func TestCallCarriesMatchingPayloadRules(t *testing.T) {
 	}
 	defer ext.Stop()
 	req := llm.Request{Model: "m", Options: llm.Options{ThinkingSuffix: "high"}, Native: &llm.Native{Format: llm.FormatOpenAIChat, Body: json.RawMessage(`{}`)}}
-	ctx := WithPayloadClient(context.Background(), "alias-x", http.Header{"X-Tier": {"gold"}})
+	ctx := WithPayloadClient(context.Background(), "alias-x(high)", http.Header{"X-Tier": {"gold"}})
 	s := ext.Generate(ctx, protocol.Account{ID: "p"}, req)
 	ev := s.Next()
 	s.Close()

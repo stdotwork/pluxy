@@ -26,30 +26,29 @@ func servesUnder(names []Name, n Name) bool {
 	return false
 }
 
-func (a *Account) members(model string, forcePrefix bool) []Name {
+func (a *Account) members(model, thinking string, forcePrefix bool) []Name {
 	for _, name := range a.unprefixed(model, forcePrefix) {
-		var out []Name
-		for _, n := range a.baseNames(nil) {
-			if n.Public == name {
-				out = append(out, n)
-			}
-		}
-		if len(out) > 0 {
+		if out := named(a.baseNames(nil), name, thinking); len(out) > 0 {
 			return out
 		}
 	}
 	return nil
 }
 
-func (a *Account) appendTargets(out []target, model string, step int, forcePrefix bool, catalog []string) []target {
+func newTarget(a *Account, upstream, reply string, step int) target {
+	model, _ := llm.SplitThinkingSuffix(upstream)
+	return target{a: a, model: model, upstream: upstream, reply: reply, step: step}
+}
+
+func (a *Account) appendTargets(out []target, s Step, step int, forcePrefix bool, catalog []string) []target {
 	if a.pooled {
-		for _, n := range a.members(model, forcePrefix) {
-			out = append(out, target{a: a, model: n.Upstream, reply: replyModel(n.Public, n.forceMapped), step: step})
+		for _, n := range a.members(s.Model, s.thinking, forcePrefix) {
+			out = append(out, newTarget(a, n.Upstream, replyModel(n.Public, n.forceMapped), step))
 		}
 		return out
 	}
-	if up, reply, ok := a.resolve(model, forcePrefix, catalog); ok {
-		out = append(out, target{a: a, model: up, reply: reply, step: step})
+	if up, reply, ok := a.resolve(s.Model, s.thinking, forcePrefix, catalog); ok {
+		out = append(out, newTarget(a, up, reply, step))
 	}
 	return out
 }

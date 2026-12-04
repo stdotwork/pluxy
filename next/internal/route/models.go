@@ -654,7 +654,7 @@ func (r *Router) servedEntry(name string, steps []Step, targets []target, accoun
 			continue
 		}
 		i := slices.Index(accounts, t.a)
-		j := slices.IndexFunc(l.names[i], func(n Name) bool { return n.Public == steps[t.step].Model && n.Upstream == t.model })
+		j := slices.IndexFunc(l.names[i], func(n Name) bool { return n.Public == steps[t.step].Model && n.Upstream == t.upstream })
 		if j < 0 {
 			continue
 		}
@@ -665,7 +665,7 @@ func (r *Router) servedEntry(name string, steps []Step, targets []target, accoun
 	if !found && chain && len(targets) > 0 {
 		t := targets[0]
 		i := slices.Index(accounts, t.a)
-		n := Name{Public: steps[t.step].Model, Upstream: t.model, Base: t.model}
+		n := Name{Public: steps[t.step].Model, Upstream: t.upstream, Base: t.model}
 		e.Model, e.MaxOutputTokens, e.From = r.listedModel(catalogue, t.a, n, l.lists[i], name)
 		e.Upstream, e.Extension = t.model, t.a.Extension
 		found = true
@@ -675,8 +675,9 @@ func (r *Router) servedEntry(name string, steps []Step, targets []target, accoun
 
 func (r *Router) listedModel(catalogue CatalogueFunc, a *Account, n Name, list *protocol.ModelList, name string) (protocol.Model, int, string) {
 	var acct, ext, cat *protocol.Model
+	upstream, _ := llm.SplitThinkingSuffix(n.Upstream)
 	if len(a.Models) == 0 && list != nil {
-		if i := slices.IndexFunc(list.Models, func(x protocol.Model) bool { return x.ID == n.Upstream }); i >= 0 {
+		if i := slices.IndexFunc(list.Models, func(x protocol.Model) bool { return x.ID == upstream }); i >= 0 {
 			m := list.Models[i]
 			if list.From == protocol.ModelListFromAccount {
 				acct = &m
@@ -686,7 +687,7 @@ func (r *Router) listedModel(catalogue CatalogueFunc, a *Account, n Name, list *
 		}
 	}
 	if catalogue != nil {
-		if cm, ok := catalogue(a.Extension, a.Settings, n.Upstream); ok {
+		if cm, ok := catalogue(a.Extension, a.Settings, upstream); ok {
 			cat = &cm
 		}
 	}
@@ -694,7 +695,7 @@ func (r *Router) listedModel(catalogue CatalogueFunc, a *Account, n Name, list *
 	if len(a.Models) > 0 {
 		m.DisplayName, m.Created = n.Upstream, r.created.Unix()
 	} else if m.Name != "" {
-		m.Name = renameResource(m.Name, n.Upstream, name)
+		m.Name = renameResource(m.Name, upstream, name)
 	}
 	m.ID = name
 	if n.DisplayName != "" {
@@ -760,13 +761,16 @@ func (r *Router) ModelNames(ctx context.Context, extension string) []Name {
 				continue
 			}
 			t := serving[i]
-			n := Name{Upstream: t.model, Base: t.model}
-			if base, ok := names[steps[t.step].Model]; ok && base.Upstream == t.model {
+			n := Name{Upstream: t.upstream, Base: t.model}
+			if base, ok := names[steps[t.step].Model]; ok && base.Upstream == t.upstream {
 				n = base
 			}
 			n.Public, n.OtherExtension = name, other
 			out = append(out, n)
 		}
+	}
+	for i := range out {
+		out[i].Upstream, _ = llm.SplitThinkingSuffix(out[i].Upstream)
 	}
 	slices.SortFunc(out, func(a, b Name) int { return strings.Compare(a.Public, b.Public) })
 	return out

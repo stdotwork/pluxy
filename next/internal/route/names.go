@@ -2,15 +2,19 @@ package route
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 type ModelEntry struct {
 	Name         string `json:"name"`
 	Alias        string `json:"alias,omitempty"`
+	DisplayName  string `json:"display_name,omitempty"`
 	ForceMapping bool   `json:"force_mapping,omitempty"`
 }
 
@@ -24,14 +28,14 @@ func (m *ModelEntry) UnmarshalJSON(b []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p); err != nil {
-		return fmt.Errorf("a model is a name or {\"name\": ..., \"alias\": ..., \"force_mapping\": ...}: %w", err)
+		return fmt.Errorf("a model is a name or {\"name\": ..., \"alias\": ..., \"display_name\": ..., \"force_mapping\": ...}: %w", err)
 	}
 	*m = ModelEntry(p)
 	return nil
 }
 
 func (m ModelEntry) MarshalJSON() ([]byte, error) {
-	if !m.ForceMapping && (m.Alias == "" || m.Alias == m.Name) {
+	if !m.ForceMapping && m.DisplayName == "" && (m.Alias == "" || m.Alias == m.Name) {
 		return json.Marshal(m.Name)
 	}
 	type plain ModelEntry
@@ -105,7 +109,7 @@ func (a *Account) baseNames(catalog []string) []Name {
 	var base []Name
 	if len(a.Models) > 0 {
 		for _, m := range a.Models {
-			base = append(base, Name{Public: m.public(), Upstream: m.Name, Base: m.Name, forceMapped: m.ForceMapping})
+			base = append(base, Name{Public: m.public(), Upstream: m.Name, Base: m.Name, DisplayName: m.DisplayName, forceMapped: m.ForceMapping})
 		}
 	} else {
 		for _, id := range catalog {
@@ -135,7 +139,7 @@ func (a *Account) baseNames(catalog []string) []Name {
 			add(n, n.Public)
 		}
 		for _, r := range rules {
-			add(Name{Public: r.Alias, Upstream: n.Upstream, Base: n.Public, DisplayName: r.DisplayName, forceMapped: r.ForceMapping}, n.Public)
+			add(Name{Public: r.Alias, Upstream: n.Upstream, Base: n.Public, DisplayName: cmp.Or(r.DisplayName, n.DisplayName), forceMapped: r.ForceMapping}, n.Public)
 		}
 	}
 	return out
@@ -157,17 +161,45 @@ func (a *Account) prefixed(names []Name, forcePrefix bool) []Name {
 	return out
 }
 
-func (a *Account) resolve(model string, forcePrefix bool, catalog []string) (upstream, reply string, ok bool) {
+func spellings(thinking string) []string {
+	if thinking == "" {
+		return []string{""}
+	}
+	return []string{thinking, ""}
+}
+
+func nameIs(configured, model, thinking string) bool {
+	if thinking == "" {
+		return configured == model
+	}
+	base, suffix := llm.SplitThinkingSuffix(configured)
+	return suffix == thinking && base == model
+}
+
+func named(names []Name, model, thinking string) []Name {
+	for _, suffix := range spellings(thinking) {
+		var out []Name
+		for _, n := range names {
+			if nameIs(n.Public, model, suffix) {
+				out = append(out, n)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return nil
+}
+
+func (a *Account) resolve(model, thinking string, forcePrefix bool, catalog []string) (upstream, reply string, ok bool) {
 	for _, name := range a.unprefixed(model, forcePrefix) {
 		if len(a.Models) > 0 || len(catalog) > 0 {
-			for _, n := range a.baseNames(catalog) {
-				if n.Public == name {
-					return n.Upstream, replyModel(n.Public, n.forceMapped), true
-				}
+			if found := named(a.baseNames(catalog), name, thinking); len(found) > 0 {
+				return found[0].Upstream, replyModel(found[0].Public, found[0].forceMapped), true
 			}
 			continue
 		}
-		if r, ok := a.aliasNamed(name); ok {
+		if r, ok := a.aliasNamed(name, thinking); ok {
 			if !a.excluded(r.Name) {
 				return r.Name, replyModel(r.Alias, r.ForceMapping), true
 			}
@@ -207,10 +239,12 @@ func (a *Account) aliasesOf(name string) []ModelAlias {
 	return out
 }
 
-func (a *Account) aliasNamed(name string) (ModelAlias, bool) {
-	for _, r := range a.ModelAlias {
-		if r.Alias == name && !strings.EqualFold(r.Name, r.Alias) {
-			return r, true
+func (a *Account) aliasNamed(name, thinking string) (ModelAlias, bool) {
+	for _, suffix := range spellings(thinking) {
+		for _, r := range a.ModelAlias {
+			if nameIs(r.Alias, name, suffix) && !strings.EqualFold(r.Name, r.Alias) {
+				return r, true
+			}
 		}
 	}
 	return ModelAlias{}, false

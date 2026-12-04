@@ -113,7 +113,7 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 		return &countWatch{Stream: g.Count(ctx, ext, a, req), cannot: &cannot}
 	}
 	rr.Attempting = t.attempt
-	var stream Stream = g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr)
+	var stream Stream = g.Router.Generate(host.WithPayloadClient(r.Context(), askedModel(req), r.Header), rr)
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryCount, req.Model, stream)
 	}

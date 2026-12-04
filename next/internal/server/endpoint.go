@@ -289,7 +289,7 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 		m.attempt(a, t.id)
 	}
 	rr.AttemptFailed = m.attemptFailed
-	stream := meterStream(g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr), m)
+	stream := meterStream(g.Router.Generate(host.WithPayloadClient(r.Context(), askedModel(req), r.Header), rr), m)
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryEndpoint, req.Model, stream)
 	}
