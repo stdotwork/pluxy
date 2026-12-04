@@ -210,6 +210,7 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
+	req.URL.RawQuery = openRouterModelsQuery(s.BaseURL)
 	setKey(req, wire, key, nil)
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
@@ -231,12 +232,7 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream model list: " + err.Error(), Scope: llm.ScopeEndpoint}
 	}
 	var payload struct {
-		Data []struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"display_name"`
-			Created     int64  `json:"created"`
-			OwnedBy     string `json:"owned_by"`
-		} `json:"data"`
+		Data   []json.RawMessage `json:"data"`
 		Models []struct {
 			Name                       string   `json:"name"`
 			DisplayName                string   `json:"displayName"`
@@ -259,13 +255,8 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		seen[m.ID] = true
 		models = append(models, m)
 	}
-	for _, item := range payload.Data {
-		add(protocol.Model{
-			ID:          strings.TrimSpace(item.ID),
-			DisplayName: strings.TrimSpace(item.DisplayName),
-			Created:     item.Created,
-			OwnedBy:     strings.TrimSpace(item.OwnedBy),
-		})
+	for _, raw := range payload.Data {
+		add(decodeListedModel(raw).protocolModel())
 	}
 	for _, item := range payload.Models {
 		if len(item.SupportedGenerationMethods) > 0 && !slices.ContainsFunc(item.SupportedGenerationMethods, generationMethod) {
