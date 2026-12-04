@@ -41,12 +41,12 @@ func TestResolveConfigModels(t *testing.T) {
 	a := &Account{ID: "a", Models: []ModelEntry{{Name: "up-a", Alias: "pub-a"}, {Name: "up-b"}, {Name: "Up-C"}, {Name: "up-d", Alias: "pub-d"}},
 		ExcludedModels: []string{"up-d", "*-c"}}
 	for model, want := range map[string]string{"pub-a": "up-a", "up-b": "up-b", "pub-d": "up-d"} {
-		if got, _, ok := a.resolve(model, false, nil); !ok || got != want {
+		if got, _, ok := a.resolve(model, "", false, nil); !ok || got != want {
 			t.Errorf("resolve(%q) = %q, %v; want %q", model, got, ok, want)
 		}
 	}
 	for _, model := range []string{"up-a", "PUB-A", "Up-C", "nope"} {
-		if got, _, ok := a.resolve(model, false, nil); ok {
+		if got, _, ok := a.resolve(model, "", false, nil); ok {
 			t.Errorf("resolve(%q) = %q; want not served", model, got)
 		}
 	}
@@ -56,12 +56,12 @@ func TestResolveAnyModel(t *testing.T) {
 	a := &Account{ID: "a", ExcludedModels: []string{"gpt-6.1-sol", "astra", "*mini*"},
 		ModelAlias: []ModelAlias{{Name: "gpt-6.1-sol", Alias: "sol"}, {Name: "GPT-6-ASTRA", Alias: "astra", Fork: true}, {Name: "gpt-6-luna", Alias: "luna"}}}
 	for model, want := range map[string]string{"astra": "GPT-6-ASTRA", "gpt-6-astra": "gpt-6-astra", "luna": "gpt-6-luna", "LUNA": "LUNA", "anything": "anything"} {
-		if got, _, ok := a.resolve(model, false, nil); !ok || got != want {
+		if got, _, ok := a.resolve(model, "", false, nil); !ok || got != want {
 			t.Errorf("resolve(%q) = %q, %v; want %q", model, got, ok, want)
 		}
 	}
 	for _, model := range []string{"sol", "gpt-6.1-sol", "gpt-6-luna", "GPT-6-Luna", "gpt-5-MINI-x"} {
-		if got, _, ok := a.resolve(model, false, nil); ok {
+		if got, _, ok := a.resolve(model, "", false, nil); ok {
 			t.Errorf("resolve(%q) = %q; want not served", model, got)
 		}
 	}
@@ -79,13 +79,13 @@ func TestResolvePrefix(t *testing.T) {
 		{"team", true, "team"}, {"team/team", true, "team"},
 	}
 	for _, c := range cases {
-		got, _, ok := a.resolve(c.model, c.force, nil)
+		got, _, ok := a.resolve(c.model, "", c.force, nil)
 		if (c.want == "") == ok || got != c.want {
 			t.Errorf("resolve(%q, force %v) = %q, %v; want %q", c.model, c.force, got, ok, c.want)
 		}
 	}
 	b := &Account{ID: "b"}
-	if got, _, ok := b.resolve("team/pub-a", true, nil); !ok || got != "team/pub-a" {
+	if got, _, ok := b.resolve("team/pub-a", "", true, nil); !ok || got != "team/pub-a" {
 		t.Errorf("resolve on an account without a prefix = %q, %v", got, ok)
 	}
 }
@@ -120,7 +120,7 @@ func TestResolveReplyModel(t *testing.T) {
 		{rules, nil, "anything", "anything", ""},
 	}
 	for _, c := range cases {
-		upstream, reply, ok := c.a.resolve(c.model, false, c.catalog)
+		upstream, reply, ok := c.a.resolve(c.model, "", false, c.catalog)
 		if !ok || upstream != c.upstream || reply != c.reply {
 			t.Errorf("account %s, list %v, resolve(%q) = %q, reply %q, %v; want %q, reply %q", c.a.ID, c.catalog, c.model, upstream, reply, ok, c.upstream, c.reply)
 		}
@@ -256,7 +256,7 @@ func TestRouterModels(t *testing.T) {
 	got := h.r.Models(context.Background())
 	created := h.r.created.Unix()
 	want := []protocol.Model{
-		{ID: "pub-a", DisplayName: "up-a", Created: created, OwnedBy: "openai"},
+		{ID: "pub-a", DisplayName: "pub-a", Created: created, OwnedBy: "openai"},
 		{ID: "shared", DisplayName: "shared", Created: created, OwnedBy: "openai"},
 		{ID: "team/gx", Name: "models/team/gx", DisplayName: "GX", Created: 7, ContextLength: 9, OwnedBy: "google"},
 		{ID: "team/other", OwnedBy: "someone"},

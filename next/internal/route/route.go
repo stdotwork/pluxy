@@ -485,7 +485,7 @@ func (c *call) attempts() llm.Event {
 		c.capable, c.held = split(c.capable)
 	} else {
 		served := r.served(c.ctx, eligible, creds, r.catalogFunc())
-		c.steps, c.chain = r.stepsFor(model)
+		c.steps, c.chain = r.stepsFor(model, c.req.LLM.Options.ThinkingSuffix)
 		if !c.chain {
 			if vm := c.virtualModel(model, eligible, served); vm != nil {
 				steps, e := c.virtualSteps(vm, eligible, served)
@@ -910,7 +910,7 @@ func (c *call) parentSession() string {
 
 func matchCandidate(cands []target, b binding) (target, bool) {
 	for _, t := range cands {
-		if t.a.ID == b.account && t.model == b.model {
+		if t.a.ID == b.account && t.upstream == b.model {
 			return t, true
 		}
 	}
@@ -972,7 +972,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	if c.req.Attempt != nil {
 		attempt = c.req.Attempt
 	}
-	req := Renamed(c.req.LLM, t.model)
+	req := SentAs(c.req.LLM, t.upstream)
 	req.Caller = caller(a.Extension, c.req.Tenant)
 	if r.contrib != nil {
 		at := contrib.Attempt{Account: a.ID, Public: r.state.PublicID(a.ID), Extension: a.Extension, Model: t.model, LLM: &req, Headers: maps.Clone(call.Headers)}
@@ -1009,9 +1009,9 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	c.req.Parent = nil
 	if r.affinity != nil && !c.req.Count {
 		if c.req.Session != "" {
-			r.affinity.bind(c.affinityKey(), a, t.model, c.conv.sys, c.conv.tail, c.conv.hasTail, r.now(), r.ttl)
+			r.affinity.bind(c.affinityKey(), a, t.upstream, c.conv.sys, c.conv.tail, c.conv.hasTail, r.now(), r.ttl)
 		} else if c.conv.hasOpening {
-			r.affinity.recordOpening(openingKey{tenant: c.req.Tenant, model: c.req.LLM.Model, opening: c.conv.opening}, a, t.model, r.now(), r.ttl)
+			r.affinity.recordOpening(openingKey{tenant: c.req.Tenant, model: c.req.LLM.Model, opening: c.conv.opening}, a, t.upstream, r.now(), r.ttl)
 		}
 	}
 	c.conv.items = nil

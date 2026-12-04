@@ -32,3 +32,10 @@ func TakeThinkingSuffix(req *llm.Request) {
 	native.Body = body
 	req.Native = &native
 }
+
+func askedModel(req llm.Request) string {
+	if s := req.Options.ThinkingSuffix; req.Model != "" && s != "" {
+		return req.Model + "(" + s + ")"
+	}
+	return req.Model
+}

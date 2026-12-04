@@ -329,8 +329,8 @@ which only `extension` takes: `extension.accounts` needs `extension.manifest`, a
 | `restart.max_backoff_ms` | whole number | `60000` | Most that wait grows to. Also the wait before core tries to start a quarantined extension once more; that wait doubles after each such try that fails, up to `restart.stable_ms` or `restart.max_backoff_ms`, whichever is longer. |
 | `restart.quarantine_after` | whole number | `5` | Crashes within `restart.stable_ms` after which the extension is quarantined: its requests fail with a 503 until core tries to start it once more after a wait (see `restart.max_backoff_ms`), or a reload starts it again at once. A start that fails counts as a crash. A crash after such a try, before the program has run for `restart.stable_ms`, quarantines it again with the wait doubled. |
 | `restart.stable_ms` | whole number | `600000` | How long a crash counts toward `restart.quarantine_after`: crashes older than this are dropped from the count. A program that ran this long, up to a crash or an idle stop, starts a new count and ends the doubling of the quarantine wait. |
-| `model_alias` | list | none | Renames models for every sign-in account of the extension (not API-key accounts), after the account's own `model_alias`. Same entries as an account's. |
-| `excluded_models` | list of strings | none | Model name patterns no sign-in account of the extension serves, unless the account has its own `excluded_models`. |
+| `model_alias` | list | none | Renames models for every sign-in account of the extension, after the account's own `model_alias`. Same entries as an account's. A sign-in account here is one added by sign-in, or one written in the config with a `credential` whose `kind` is not `api_key`; API-key accounts and accounts with no `credential` get none. |
+| `excluded_models` | list of strings | none | Model name patterns no sign-in account of the extension (as above) serves, unless the account has its own `excluded_models`. |
 
 These timings are 0 to 30 days. For the `restart` keys, `0` means the default.
 
@@ -346,7 +346,7 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `id` | string | required | The account's name in the config, in `pluxy` commands and in logs. |
 | `credential` | object | none | `{"kind": "api_key", "api_key": "..."}`, or `{"kind": "oauth", ...}` with `access_token`, `refresh_token`, `expires_at` (Unix seconds), `refresh_at` (Unix seconds; default 5 minutes before `expires_at`) and `data` (an object core stores and passes on). |
 | `settings` | object | none | Options the account's extension takes. |
-| `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>", "force_mapping": false}`; `alias` and `force_mapping` are optional. Entries that give one client-facing name different upstream names make a [model pool](#model-pools); an entry repeating the same name and upstream counts once. See [`force_mapping`](#force_mapping). |
+| `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>", "display_name": "...", "force_mapping": false}`; `alias`, `display_name` and `force_mapping` are optional. `display_name` is what model lists that carry a display name (Messages, Gemini, `GET /models`) show for the entry; without one they show its `alias`, or its `name` when it has none. A `model_alias` entry that renames it and has no `display_name` of its own keeps the entry's own `display_name`. Names may end in [thinking suffixes](#thinking-suffixes). Entries that give one client-facing name different upstream names make a [model pool](#model-pools); an entry repeating the same name and upstream counts once. See [`force_mapping`](#force_mapping). |
 | `excluded_models` | list of strings | none | Model name patterns the account does not serve. |
 | `model_alias` | list | none | `{"name": "...", "alias": "...", "fork": false, "display_name": "...", "force_mapping": false}`; `name` and `alias` are required. With `fork` the model is served under both names. See [`force_mapping`](#force_mapping). |
 | `prefix` | string | none | Clients name the account's models `<prefix>/<model>`, and also without the prefix unless `routing.force_model_prefix` is on. No `/`, no surrounding spaces. |
@@ -381,13 +381,34 @@ Some hosts get these by default, chosen by the host of `base_url`, and a setting
 `api.mistral.ai` (`developer_role: system`, `reasoning_passback: false`), `api.openai.com`
 (`max_tokens_field: max_completion_tokens`), and `api.z.ai` and `open.bigmodel.cn` (`developer_role: system`).
 
+#### Thinking suffixes
+
+A client may end a model name in a thinking suffix: `gpt-5(high)`, with `none`, `auto`, `minimal`,
+`low`, `medium`, `high`, `xhigh`, `max` or a token budget such as `(8192)`. Core takes it off the
+name and hands it to the extension as the thinking setting. Names in the config may carry one too:
+
+- The name clients use (an `alias` of `models` or `model_alias`, an account's or an extension's, or
+  the `name` of a `models` entry without one) may end in a suffix:
+  `{"name": "gemini-2.5-pro", "alias": "pro(high)"}`. A request for `pro(high)` takes that entry
+  before a `pro` entry, with and without the account's `prefix`; a request for `pro` or `pro(low)`
+  does not take it. The part before the suffix matches as written, the suffix in any case. The
+  client's suffix still sets the thinking. Model lists show the alias as written. A fallback chain
+  named with a suffix is chosen the same way.
+- An upstream name may end in a suffix: `{"name": "gemini-2.5-flash(low)", "alias": "fast"}`. The
+  upstream is asked for `gemini-2.5-flash` with `low` as the thinking setting, whatever suffix or
+  reasoning setting the client sent. `X-Pluxy-Model`, usage records and cooldowns name
+  `gemini-2.5-flash`.
+- A `model_alias` entry's `name` is matched against the names the account already has, so a suffix
+  there matches nothing unless one of those names carries it. An account that serves any model takes
+  it as an upstream name with a suffix.
+
 #### `force_mapping`
 
 A reply names the model the upstream reports, except a translated Responses reply, which repeats
 the name the client asked for. With `force_mapping` on a `models` or `model_alias` entry, a reply to
 a request that came by that entry's name says the `alias` as the config writes it (for a `models`
 entry without one, its `name`), with surrounding spaces trimmed and without the account's `prefix`
-or the request's thinking suffix.
+or a thinking suffix of the request's own (a suffix the `alias` is written with stays).
 
 - It applies to Chat Completions, Completions, Responses (over HTTP and the WebSocket), Messages,
   Gemini and provider endpoint replies, streamed or not. In the upstream's own data only `model`,
@@ -421,6 +442,8 @@ names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {
 - Cooldowns, usage and the `X-Pluxy-Model` header name the member's upstream model, and
   `force_mapping` comes from the member's own entry. A `model_alias` entry that renames the
   pool's name renames every member.
+- Members that differ only by a [thinking suffix](#thinking-suffixes) are one upstream model with
+  different settings: they take turns, and a cooldown on that model holds for all of them.
 - Model lists show the name once; `GET /accounts/{id}/models` lists each member with it, and
   `GET /route` lists the members as lines of their own.
 
@@ -612,7 +635,10 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   `upstream.claude.header-defaults`) and the whole `oauth.providers.devin` section (its
   `sensitive-words`). `disable-codex-cloaking` is not ignored: it sets `codex_identity: false`.
 - `force-mapping` on an `oauth.model-alias` entry, on an `api-keys` model, and on an alias in an auth
-  file is [`force_mapping`](#force_mapping).
+  file is [`force_mapping`](#force_mapping). `display-name` on those entries is `display_name`.
+- Where one `oauth.model-alias` channel or one auth file's aliases repeat an alias for another model,
+  the first entry counts, as in CLIProxyAPI. Each entry left out is named: a channel's by the load
+  and the import, an auth file's by the import.
 - Keys match exactly (`Port:` is not `port:`). Environment variables CLIProxyAPI reads
   (`MANAGEMENT_PASSWORD`, `PGSTORE_*`, `GITSTORE_*`, `OBJECTSTORE_*`) and its `.env` file are not
   read.
