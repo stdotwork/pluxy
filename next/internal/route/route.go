@@ -26,6 +26,7 @@ type Config struct {
 	RequestRetry             *int               `json:"request_retry,omitempty"`
 	DisableCooling           bool               `json:"disable_cooling,omitempty"`
 	TransientErrorCooldownMS int64              `json:"transient_error_cooldown_ms,omitempty"`
+	NonstreamKeepaliveMS     *int64             `json:"nonstream_keepalive_ms,omitempty"`
 	SessionAffinity          *AffinityConfig    `json:"session_affinity,omitempty"`
 	ForceModelPrefix         bool               `json:"force_model_prefix,omitempty"`
 	QuotaResponseMode        string             `json:"quota_response_mode,omitempty"`
@@ -51,6 +52,15 @@ type AffinityConfig struct {
 
 const defaultAffinityTTL = time.Hour
 
+const defaultNonstreamKeepalive = 15 * time.Second
+
+func (c *Config) NonstreamKeepalive() time.Duration {
+	if c.NonstreamKeepaliveMS == nil {
+		return defaultNonstreamKeepalive
+	}
+	return time.Duration(*c.NonstreamKeepaliveMS) * time.Millisecond
+}
+
 func (c *Config) AffinityOn() bool {
 	return c.SessionAffinity == nil || c.SessionAffinity.Enabled == nil || *c.SessionAffinity.Enabled
 }
@@ -69,6 +79,9 @@ func (c *Config) Validate() error {
 	if c.MaxAttempts < 0 || c.MaxAccounts < 0 || c.MaxWaitMS < 0 || c.RequestRetry != nil && *c.RequestRetry < 0 ||
 		c.PauseProviderAfter != nil && *c.PauseProviderAfter < 0 || c.MaxProviderAttempts != nil && *c.MaxProviderAttempts < 0 {
 		return fmt.Errorf("routing limits must not be negative")
+	}
+	if v := c.NonstreamKeepaliveMS; v != nil && (*v < 0 || *v > maxTimeoutMS) {
+		return fmt.Errorf("routing.nonstream_keepalive_ms must be between 0 and %d ms (30 days)", maxTimeoutMS)
 	}
 	if c.QuotaRefreshMS != nil && *c.QuotaRefreshMS < 0 {
 		return fmt.Errorf("routing.quota_refresh_ms must not be negative")

@@ -971,6 +971,38 @@ func TestQuotaResponseMode(t *testing.T) {
 	}
 }
 
+func TestNonstreamKeepaliveInterval(t *testing.T) {
+	for in, want := range map[string]any{
+		"requests: {nonstream-keepalive-interval: 30}": float64(30000),
+		"nonstream-keepalive-interval: 5":              float64(5000),
+		"requests: {nonstream-keepalive-interval: 0}":  nil,
+		"requests: {nonstream-keepalive-interval: -1}": nil,
+		"requests: {}": nil,
+	} {
+		r := translate(t, in)
+		var got any
+		if m, ok := asJSON(t, r.Config["routing"]).(map[string]any); ok {
+			got = m["nonstream_keepalive_ms"]
+		}
+		if got != want {
+			t.Errorf("%s: nonstream_keepalive_ms = %v, want %v", in, got, want)
+		}
+		if strings.Contains(notices(r), "nonstream-keepalive-interval") {
+			t.Errorf("%s: notices name it:\n%s", in, notices(r))
+		}
+	}
+	row, list := rowOf(t, importYAML(t, "requests: {nonstream-keepalive-interval: 0}\n"), "requests.nonstream-keepalive-interval")
+	if list != Changed || row.From != "0" || row.To != "15" || !strings.Contains(row.Why, "routing.nonstream_keepalive_ms") {
+		t.Errorf("an interval of 0 is reported in list %d as %+v", list, row)
+	}
+	if _, list := rowOf(t, importYAML(t, "nonstream-keepalive-interval: 30\n"), "nonstream-keepalive-interval"); list != Brought {
+		t.Errorf("an interval of 30 is reported in list %d, want brought", list)
+	}
+	if _, err := Translate([]byte("requests: {nonstream-keepalive-interval: soon}")); err == nil || !strings.Contains(err.Error(), "nonstream-keepalive-interval") {
+		t.Errorf("an interval that is not a number loaded: %v", err)
+	}
+}
+
 func TestKeyRequestRetry(t *testing.T) {
 	r := translate(t, `
 api-keys:

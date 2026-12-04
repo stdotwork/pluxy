@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"log"
 	"math/big"
 	"net"
@@ -443,6 +444,25 @@ func TestTransientErrorCooldownRoundTrip(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestNonstreamKeepaliveSetting(t *testing.T) {
+	h, _ := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+	if got := getSettings(t, h).Routing.NonstreamKeepaliveMS; got != 15000 {
+		t.Errorf("nonstream_keepalive_ms of a config that does not set it = %d, want 15000", got)
+	}
+	for _, want := range []int64{0, 2500} {
+		rec := manageCall(t, h, http.MethodPatch, "/settings", fmt.Sprintf(`{"routing":{"nonstream_keepalive_ms":%d}}`, want))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH = %d %s", rec.Code, rec.Body)
+		}
+		if got := getSettings(t, h).Routing.NonstreamKeepaliveMS; got != want {
+			t.Errorf("nonstream_keepalive_ms = %d, want %d", got, want)
+		}
+	}
+	if rec := manageCall(t, h, http.MethodPatch, "/settings", `{"routing":{"nonstream_keepalive_ms":-1}}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("a negative interval = %d %s", rec.Code, rec.Body)
+	}
 }
 
 func TestManageSettingsExtendedJSONAndYAML(t *testing.T) {
