@@ -88,6 +88,7 @@ type Name struct {
 	DisplayName    string
 	OtherExtension bool
 	forceMapped    bool
+	alias          string
 }
 
 func replyModel(configured string, forceMapped bool) string {
@@ -109,7 +110,7 @@ func (a *Account) baseNames(catalog []string) []Name {
 	var base []Name
 	if len(a.Models) > 0 {
 		for _, m := range a.Models {
-			base = append(base, Name{Public: m.public(), Upstream: m.Name, Base: m.Name, DisplayName: m.DisplayName, forceMapped: m.ForceMapping})
+			base = append(base, Name{Public: m.public(), Upstream: m.Name, Base: m.Name, DisplayName: m.DisplayName, forceMapped: m.ForceMapping, alias: m.Alias})
 		}
 	} else {
 		for _, id := range catalog {
@@ -285,4 +286,11 @@ func matchPattern(pattern, s string) bool {
 		s = s[i+len(mid):]
 	}
 	return true
+}
+
+func (n Name) listedDisplayName() string {
+	if n.alias != "" && n.alias != n.Upstream {
+		return n.alias
+	}
+	return n.Upstream
 }
