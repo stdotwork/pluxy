@@ -60,7 +60,7 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 	if setAuth(make(http.Header), call.Account.Credential) != nil {
 		return fail("the account has no usable credential")
 	}
-	s, err := readSettings(call.Account.Settings)
+	s, err := accountSettings(call.Account)
 	if err != nil {
 		return fail("the account's settings are invalid")
 	}

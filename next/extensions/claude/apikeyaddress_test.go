@@ -180,3 +180,30 @@ func TestAGatewayKeyGoesOnlyToItsAddress(t *testing.T) {
 		t.Errorf("a key added without an address: %v, X-Api-Key %q; want it sent as before", err, h.Get("X-Api-Key"))
 	}
 }
+
+func TestAKeyAddedWithAnAddressIsSentThereWhenTheAccountNamesNone(t *testing.T) {
+	srv := claudetest.New(t)
+	key := srv.IssueKey()
+	g, err := addKey(nil, key, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signedInAgain := protocol.Account{ID: "existing", Settings: json.RawMessage(`{}`), Credential: g.Credential}
+	if s, err := accountSettings(signedInAgain); err != nil || s.BaseURL != srv.URL {
+		t.Fatalf("an account with no base_url and a key added for %s sends to %q (%v)", srv.URL, s.BaseURL, err)
+	}
+	explicit := signedInAgain
+	explicit.Settings = json.RawMessage(`{"base_url":"https://other.example"}`)
+	if s, _ := accountSettings(explicit); s.BaseURL != "https://other.example" {
+		t.Errorf("an account's own base_url gave way to the key's address: %q", s.BaseURL)
+	}
+
+	before := len(srv.Requests())
+	evs := events(t, startExtension(t).Generate(context.Background(), signedInAgain, chatRequest("claude-sonnet-4-6", chatText(llm.RoleUser, "Hi", 0))))
+	if last := evs[len(evs)-1]; last.Type == llm.EventError {
+		t.Fatalf("the request failed: %+v", last.Error)
+	}
+	if reqs := srv.Requests(); len(reqs) != before+1 || reqs[before].Header.Get("X-Api-Key") != key {
+		t.Errorf("the key's address got %d requests, want the one with the key", len(reqs)-before)
+	}
+}

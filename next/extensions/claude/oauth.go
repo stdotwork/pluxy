@@ -139,7 +139,7 @@ func setupTokenLogin(token string) (*protocol.Grant, error) {
 	return &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: token}}, nil
 }
 
-func apiKeyLoginAt(ctx context.Context, set settings, accountSettings json.RawMessage, key, address string) (*protocol.Grant, error) {
+func apiKeyLoginAt(ctx context.Context, set settings, existing json.RawMessage, key, address string) (*protocol.Grant, error) {
 	address = strings.TrimSpace(address)
 	if address == "" {
 		return apiKeyLogin(ctx, set, key)
@@ -149,7 +149,7 @@ func apiKeyLoginAt(ctx context.Context, set settings, accountSettings json.RawMe
 		return nil, err
 	}
 	var own map[string]json.RawMessage
-	_ = json.Unmarshal(accountSettings, &own)
+	_ = json.Unmarshal(existing, &own)
 	if _, ok := own["base_url"]; ok && base != set.BaseURL {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the account's settings already have another base_url; change it there, or leave the address empty", Scope: llm.ScopeRequest}
 	}
