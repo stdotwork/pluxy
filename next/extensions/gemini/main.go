@@ -211,12 +211,9 @@ func relayReply(ctx context.Context, resp *http.Response, send sender, mayRetry 
 		}
 		return false, err
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, err := sdk.ReadReply(ctx, resp.Body)
 	if err != nil {
-		if ctx.Err() != nil {
-			return false, ctx.Err()
-		}
-		return false, &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+		return false, err
 	}
 	events, losses, err := geminigenerate.DecodeResponseLosses(raw)
 	for _, l := range llm.ReplyLosses(losses, req.BodyReachesClient(llm.FormatGeminiGenerate, false)) {

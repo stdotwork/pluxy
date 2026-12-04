@@ -744,7 +744,7 @@ func TestNonStreamingChatCountsKeptFields(t *testing.T) {
 				const head = `"id":"c1","object":"chat.completion.chunk","created":1,"model":"m"`
 				fmt.Fprintf(w, "data: {%s%s,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n", head, c.first)
 				content := strings.Repeat("x", 64<<10)
-				for sent := 0; sent < 60<<20; sent += len(content) {
+				for sent := 0; sent < 124<<20; sent += len(content) {
 					if _, err := fmt.Fprintf(w, "data: {%s,\"choices\":[{\"index\":0,\"delta\":{\"content\":%q}}]}\n\n", head, content); err != nil {
 						return
 					}
@@ -759,8 +759,8 @@ func TestNonStreamingChatCountsKeptFields(t *testing.T) {
 			resp := post(t, context.Background(), base, clientKey, `{"model":"gpt-test","messages":[{"role":"user","content":"hi"}]}`)
 			defer resp.Body.Close()
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-			if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "64 MiB") {
-				t.Fatalf("status %d, want 502 naming the 64 MiB limit; body starts %.200s", resp.StatusCode, raw)
+			if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "128 MiB") {
+				t.Fatalf("status %d, want 502 naming the 128 MiB limit; body starts %.200s", resp.StatusCode, raw)
 			}
 		})
 	}
@@ -782,7 +782,7 @@ func TestNonStreamingReplyCountsIDAndModel(t *testing.T) {
 				fmt.Fprintf(w, "data: {\"id\":%q,\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":%q,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n", big, big)
 				const head = `"id":"c1","object":"chat.completion.chunk","created":1,"model":"m"`
 				content := strings.Repeat("x", 64<<10)
-				for sent := 0; sent < 56<<20; sent += len(content) {
+				for sent := 0; sent < 120<<20; sent += len(content) {
 					if _, err := fmt.Fprintf(w, "data: {%s,\"choices\":[{\"index\":0,\"delta\":{\"content\":%q}}]}\n\n", head, content); err != nil {
 						return
 					}
@@ -793,8 +793,8 @@ func TestNonStreamingReplyCountsIDAndModel(t *testing.T) {
 			resp := postPath(t, context.Background(), base, path, clientKey, body)
 			defer resp.Body.Close()
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-			if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "64 MiB") {
-				t.Fatalf("status %d, want 502 naming the 64 MiB limit; body starts %.200s", resp.StatusCode, raw)
+			if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "128 MiB") {
+				t.Fatalf("status %d, want 502 naming the 128 MiB limit; body starts %.200s", resp.StatusCode, raw)
 			}
 		})
 	}
@@ -815,7 +815,7 @@ func TestNonStreamingReplyCountsUsage(t *testing.T) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				const head = `"id":"c1","object":"chat.completion.chunk","created":1,"model":"m"`
 				content := strings.Repeat("x", 64<<10)
-				for sent := 0; sent < 60<<20; sent += len(content) {
+				for sent := 0; sent < 124<<20; sent += len(content) {
 					if _, err := fmt.Fprintf(w, "data: {%s,\"choices\":[{\"index\":0,\"delta\":{\"content\":%q}}]}\n\n", head, content); err != nil {
 						return
 					}
@@ -827,8 +827,8 @@ func TestNonStreamingReplyCountsUsage(t *testing.T) {
 			resp := postPath(t, context.Background(), base, path, clientKey, body)
 			defer resp.Body.Close()
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-			if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "64 MiB") {
-				t.Fatalf("status %d, want 502 naming the 64 MiB limit; body starts %.200s", resp.StatusCode, raw)
+			if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "128 MiB") {
+				t.Fatalf("status %d, want 502 naming the 128 MiB limit; body starts %.200s", resp.StatusCode, raw)
 			}
 		})
 	}
@@ -845,7 +845,7 @@ func TestNonStreamingReplyIsBounded(t *testing.T) {
 		path, body := c.path, c.body
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
-			const total = 128 << 20
+			const total = 192 << 20
 			u := newUpstream(t)
 			u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 				w.Header().Set("Content-Type", "text/event-stream")
@@ -877,8 +877,8 @@ func TestNonStreamingReplyIsBounded(t *testing.T) {
 			if err := json.Unmarshal(raw, &got); err != nil {
 				t.Fatalf("%v: %s", err, raw)
 			}
-			if !strings.Contains(got.Error.Message, "64 MiB") || !strings.Contains(got.Error.Message, "stream") {
-				t.Errorf("error message = %q, want it to name the 64 MiB limit and streaming", got.Error.Message)
+			if !strings.Contains(got.Error.Message, "128 MiB") || !strings.Contains(got.Error.Message, "stream") {
+				t.Errorf("error message = %q, want it to name the 128 MiB limit and streaming", got.Error.Message)
 			}
 			select {
 			case <-u.cancelled:

@@ -474,7 +474,7 @@ func (s *server) generate(conn net.Conn, call protocol.Call, h Handler, none str
 		cancel()
 	}()
 
-	out := &Stream{w: conn, capture: capture, red: red}
+	out := &Stream{w: conn, capture: capture, red: red, rawParts: call.RawParts}
 	if call.Alive {
 		out.startAlive()
 		sink := &aliveSink{}
@@ -592,7 +592,7 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 			c.Request = *f.Request
 		}
 		red := sessionRed.fork(accountCredential(f.Account))
-		out := &Stream{w: conn, red: red, turn: t}
+		out := &Stream{w: conn, red: red, turn: t, rawParts: f.RawParts}
 		if err := refuseUpstream(f); err != nil {
 			close(t.returned)
 			if out.send(llm.Event{Type: llm.EventError, Error: err}) != nil {
@@ -1195,19 +1195,20 @@ func runHandler(ctx context.Context, h Handler, c Call, out *Stream) (err error)
 // the protocol's ordering rules or the connection to core is gone; the handler should then
 // return.
 type Stream struct {
-	mu      sync.Mutex
-	w       io.Writer
-	seq     llm.Sequence
-	broken  bool
-	alive   bool
-	began   bool
-	heard   bool
-	last    time.Time
-	capture *captureLog
-	red     *redaction
-	body    *protocol.BodyRedactor
-	bodyGen int
-	turn    *sessionTurn
+	mu       sync.Mutex
+	w        io.Writer
+	seq      llm.Sequence
+	broken   bool
+	alive    bool
+	began    bool
+	heard    bool
+	last     time.Time
+	capture  *captureLog
+	red      *redaction
+	body     *protocol.BodyRedactor
+	bodyGen  int
+	turn     *sessionTurn
+	rawParts bool
 }
 
 func (s *Stream) Send(ev llm.Event) error {
@@ -1287,7 +1288,7 @@ func (s *Stream) write(ev llm.Event) error {
 		}
 	}
 	now := aliveClock()
-	if err := s.writeFrame(protocol.Reply{Event: s.red.event(ev)}); err != nil {
+	if err := s.writeEvent(s.red.event(ev)); err != nil {
 		return err
 	}
 	s.last = now
@@ -1387,10 +1388,23 @@ func (s *Stream) StartBody(format, contentType string) error {
 }
 
 // Body sends the next piece of an endpoint call's reply body, which is text: bytes that are not
-// UTF-8 arrive as U+FFFD.
+// UTF-8 arrive as U+FFFD. A piece longer than protocol.MaxPiece goes as several.
 func (s *Stream) Body(chunk string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for {
+		n := pieceLen(chunk, protocol.MaxPiece)
+		if err := s.bodyPiece(chunk[:n]); err != nil {
+			return err
+		}
+		chunk = chunk[n:]
+		if len(chunk) == 0 {
+			return nil
+		}
+	}
+}
+
+func (s *Stream) bodyPiece(chunk string) error {
 	raw, err := json.Marshal(s.redactBody(chunk))
 	if err != nil {
 		return err

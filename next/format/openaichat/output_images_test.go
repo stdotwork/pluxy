@@ -329,7 +329,7 @@ func TestOutputImageOverNonStreamedLimitLeftOut(t *testing.T) {
 		{Type: llm.EventTextDelta, Index: 0, Delta: "the text"},
 		{Type: llm.EventItemEnd, Index: 0},
 	}
-	for range 5 {
+	for range 10 {
 		evs = append(evs, llm.Event{Type: llm.EventMedia, Media: &llm.OutputMedia{Kind: llm.MediaImage, MediaType: "image/png", Data: image}})
 	}
 	evs = append(evs, llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}})
@@ -346,12 +346,12 @@ func TestOutputImageOverNonStreamedLimitLeftOut(t *testing.T) {
 	if !strings.Contains(string(out), "the text") {
 		t.Error("reply lost its text")
 	}
-	if n := strings.Count(string(out), `"data:image/png;base64,`); n < 1 || n >= 5 {
-		t.Errorf("%d of 5 images kept, want some but not all", n)
+	if n := strings.Count(string(out), `"data:image/png;base64,`); n < 1 || n >= 10 {
+		t.Errorf("%d of 10 images kept, want some but not all", n)
 	}
 	hasLimitLoss := false
 	for _, l := range a.Losses() {
-		if l.Kind == llm.LossDropped && l.Path == "media.image" && strings.Contains(l.Detail, "64 MiB") {
+		if l.Kind == llm.LossDropped && l.Path == "media.image" && strings.Contains(l.Detail, "128 MiB") {
 			hasLimitLoss = true
 		}
 	}

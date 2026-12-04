@@ -43,6 +43,14 @@ func TestReaderLimit(t *testing.T) {
 	}
 }
 
+func TestReaderTakesAnEventThatCarriesAWholeReply(t *testing.T) {
+	data := strings.Repeat("x", 17<<20)
+	ev, err := NewReader(strings.NewReader("data: " + data + "\n\n")).Next()
+	if err != nil || ev.Data != data {
+		t.Fatalf("a %d-byte event: %d bytes, %v", len(data), len(ev.Data), err)
+	}
+}
+
 func TestReaderLineEndings(t *testing.T) {
 	for name, stream := range map[string]string{
 		"CR":         "data: hello\rdata: world\r\rdata: [DONE]\r\r",
