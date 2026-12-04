@@ -318,6 +318,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		put(role, part)
 	}
 	callName := map[string]string{}
+	callPath := map[string]string{}
 	for i, it := range req.Items {
 		p := pathOf(it.Origin, fmt.Sprintf("items[%d]", i))
 		switch it.Type {
@@ -345,6 +346,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				break
 			}
 			callName[it.CallID] = ToolName(toolNameMap, it.Name)
+			callPath[it.CallID] = p
 			args := json.RawMessage(it.Arguments)
 			var m map[string]json.RawMessage
 			if json.Unmarshal(args, &m) != nil || m == nil {
@@ -406,6 +408,9 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		}
 	}
 	flush()
+	if req.SourceFormat() != format {
+		e.answerCalls(contents, callPath)
+	}
 	for i := 1; i < len(contents); i++ {
 		if contents[i-1].role == "model" && contents[i].role != "model" {
 			contents[i].parts, _ = orderResponses(callsOf(contents[i-1].parts), contents[i].parts)
