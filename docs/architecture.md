@@ -79,8 +79,9 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
 
 1. `next/internal/server/server.go` receives the request, checks the client key (Gemini's routes
    are under `/v1beta` and `/v1`; `GET /v1/models` answers in Gemini's shape when the request
-   carries `x-goog-api-key`, `x-goog-api-client` or `?key=` and no Anthropic headers,
-   `models.go`), and parses the
+   carries `x-goog-api-key`, `x-goog-api-client` or `?key=` and no Anthropic headers; the Gemini
+   model list pages by `pageSize`, 50 by default and 1000 at most, and `pageToken`; a model and
+   its method are split at the last colon; `models.go`), and parses the
    body into an `llm.Request` (`next/llm/llm.go`) with the `ParseRequest` of the client's format in
    `next/format/<format>/request.go`.
    Before parsing, and again after, the request passes the revision's contribution registry
