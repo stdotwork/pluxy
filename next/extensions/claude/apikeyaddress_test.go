@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -160,8 +161,12 @@ func TestAGatewayKeyGoesOnlyToItsAddress(t *testing.T) {
 	}
 	for _, url := range []string{defaultBaseURL + "/v1/messages", srv.URL + "0/v1/messages", "http://elsewhere.example/v1/models"} {
 		h, err := send(g.Credential, url)
-		if e := llmError(t, err); e.Code != llm.CodeAuth || !strings.Contains(e.Message, srv.URL) {
-			t.Errorf("%s: error = %+v, want an auth error naming the key's address", url, e)
+		e := llmError(t, err)
+		if e.Code != llm.CodeAuth || strings.Contains(e.Message, "("+srv.URL+")") || !strings.Contains(e.Message, "base_url") {
+			t.Errorf("%s: error = %+v, want an auth error naming base_url and not the key's address, which core scrubs as part of the credential", url, e)
+		}
+		if u, _ := neturl.Parse(url); !strings.Contains(e.Message, u.Scheme+"://"+u.Host) {
+			t.Errorf("%s: error = %q, want it to name the address the account sends to", url, e.Message)
 		}
 		if h.Get("X-Api-Key") != "" || h.Get("Authorization") != "" {
 			t.Errorf("%s: the refused request still carries the key", url)

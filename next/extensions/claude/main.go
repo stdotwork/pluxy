@@ -132,7 +132,8 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 func authorize(req *http.Request, cred *protocol.Credential) error {
 	if bound := boundBase(cred); bound != "" && !strings.HasPrefix(req.URL.String(), bound+"/") {
 		return &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
-			Message: "this account's key was checked against " + bound + ", not the account's address; set base_url to " + bound + ", or sign in again"}
+			Message: "this account's key was added for another address than the one the account sends to (" + req.URL.Scheme + "://" + req.URL.Host +
+				"), so pluxy does not send it there; set the account's base_url to the address given with the key, or sign in again"}
 	}
 	return setAuth(req.Header, cred)
 }
