@@ -1669,7 +1669,7 @@ A prompt tells the user what to do; a later prompt replaces an earlier one. Its 
 | `url` | For `browser`. |
 | `user_code`, `verification_uri`, `verification_uri_complete` | For `device`, as RFC 8628 section 3.2 names them. |
 | `expires_in` | Seconds the prompt stays valid. |
-| `inputs` | What the user may send back. A browser prompt usually accepts the URL the browser was redirected to, for when the extension's own callback cannot be reached (core runs on another machine). |
+| `inputs` | What the user may send back, with the same fields as a method's `inputs`. An input marked `optional` is one the login can end without. A browser prompt usually takes the address the browser was sent back to, for when the extension's own callback cannot be reached (the browser is on another machine than core): optional while that callback listens, since the login can end there, and required when it does not. |
 
 While a login runs, core may send `login.input` frames on the same connection with what the user
 entered for the last prompt; nothing else follows the call frame:

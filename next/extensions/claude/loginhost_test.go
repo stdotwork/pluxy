@@ -7,21 +7,21 @@ import (
 )
 
 func TestSettingsMoveLoginHostOnlyUnderTest(t *testing.T) {
-	const raw = `{"authorize_url":"http://127.0.0.1:9/a","token_url":"http://127.0.0.1:9/t","callback_port":"9"}`
+	const raw = `{"authorize_url":"http://127.0.0.1:9/a","token_url":"http://127.0.0.1:9/t"}`
 	t.Setenv(protocol.EnvTestLoginHosts, "")
 	set, err := readSettings([]byte(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if set.AuthorizeURL != defaultAuthorizeURL || set.TokenURL != defaultTokenURL || set.CallbackPort != defaultCallbackPort {
-		t.Errorf("outside a test, the endpoints are %q, %q and port %q, want %q, %q and %q", set.AuthorizeURL, set.TokenURL, set.CallbackPort, defaultAuthorizeURL, defaultTokenURL, defaultCallbackPort)
+	if set.AuthorizeURL != defaultAuthorizeURL || set.TokenURL != defaultTokenURL {
+		t.Errorf("outside a test, the endpoints are %q and %q, want %q and %q", set.AuthorizeURL, set.TokenURL, defaultAuthorizeURL, defaultTokenURL)
 	}
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
 	set, err = readSettings([]byte(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if set.AuthorizeURL != "http://127.0.0.1:9/a" || set.TokenURL != "http://127.0.0.1:9/t" || set.CallbackPort != "9" {
+	if set.AuthorizeURL != "http://127.0.0.1:9/a" || set.TokenURL != "http://127.0.0.1:9/t" {
 		t.Errorf("under test, the endpoints are %q and %q, want the settings'", set.AuthorizeURL, set.TokenURL)
 	}
 }
