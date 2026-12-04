@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -283,6 +284,28 @@ func TestPiecesEvent(t *testing.T) {
 	}
 	if out := (pieces{}).event(llm.Event{Type: llm.EventError, Error: &llm.Error{Message: "Ab3Cd5Ef7Gh9"}}); out.Error.Message != "Ab3Cd5Ef7Gh9" {
 		t.Errorf("no secrets changed the message to %q", out.Error.Message)
+	}
+}
+
+func TestPiecesDropHeaderNamedWithSecret(t *testing.T) {
+	p := pieces{"Ab3Cd5Ef7Gh9Ij1K"}
+	h := map[string]string{"x-codex-primary-used-percent": "42", "x-codex-ab3cd5ef7gh9-primary-used-percent": "1", "x-codex-Ab3Cd5Ef7Gh9-primary-reset-at": "1704069000"}
+	start := p.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: h}})
+	errEv := p.event(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Headers: h}})
+	for what, got := range map[string]map[string]string{"response.start": start.Response.Headers, "error": errEv.Error.Headers} {
+		if len(got) != 1 || got["x-codex-primary-used-percent"] != "42" {
+			t.Errorf("%s headers %v, want only x-codex-primary-used-percent", what, got)
+		}
+	}
+	fixed := map[string]string{"x-ratelimit-limit-requests": "60", "x-codex-credits-balance": "3", "anthropic-ratelimit-input-tokens-limit": "9",
+		"x-codex-primary-used-percent": "42", "x-codex-bengalfox-secondary-reset-at": "1704069000"}
+	got := pieces{"ratelimit", "credits", "input", "primary", "secondary", "codex"}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: fixed}})
+	if !maps.Equal(got.Response.Headers, fixed) {
+		t.Errorf("secrets that are header words dropped %v, want %v", got.Response.Headers, fixed)
+	}
+	got = pieces{"K\u212abcd"}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: map[string]string{"x-codex-kbcd-primary-used-percent": "1"}}})
+	if got.Response.Headers["x-codex-kbcd-primary-used-percent"] != "1" {
+		t.Errorf("a secret with no ASCII match dropped %v", got.Response.Headers)
 	}
 }
 
