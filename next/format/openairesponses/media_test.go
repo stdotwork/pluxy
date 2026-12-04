@@ -553,6 +553,7 @@ func TestRenderGeminiImagesOverReplyLimits(t *testing.T) {
 
 	t.Run("aggregator non-streamed limit", func(t *testing.T) {
 		image := strings.Repeat("QUJD", (15<<20)/4)
+		images := llm.MaxNonStreamedReplyBytes/len(image) + 1
 		agg := NewAggregator(req)
 		evs := []llm.Event{
 			{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "g4", Created: 1700000000, Format: llm.FormatGeminiGenerate}},
@@ -560,7 +561,7 @@ func TestRenderGeminiImagesOverReplyLimits(t *testing.T) {
 			{Type: llm.EventTextDelta, Index: 0, Delta: "kept text"},
 			{Type: llm.EventItemEnd, Index: 0},
 		}
-		for range 5 {
+		for range images {
 			evs = append(evs, llm.Event{Type: llm.EventMedia, Media: &llm.OutputMedia{Kind: llm.MediaImage, MediaType: "image/png", Data: image}})
 		}
 		evs = append(evs, llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}})
@@ -581,8 +582,8 @@ func TestRenderGeminiImagesOverReplyLimits(t *testing.T) {
 			t.Error("reply lost text")
 		}
 		n := strings.Count(string(out), `"image_generation_call"`)
-		if n < 1 || n >= 5 {
-			t.Errorf("kept %d of 5 images, want some but not all", n)
+		if n < 1 || n >= images {
+			t.Errorf("kept %d of %d images, want some but not all", n, images)
 		}
 		if !hasLossPath(agg.Losses(), "media.image") {
 			t.Errorf("losses = %+v, want media.image", agg.Losses())
