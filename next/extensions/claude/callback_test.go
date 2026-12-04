@@ -18,15 +18,25 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-const loopbackCallback = "127.0.0.1:54545"
+func freePort(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	return port
+}
 
-func listeningSettings(t *testing.T, srv *claudetest.Server) json.RawMessage {
+func listeningSettings(t *testing.T, srv *claudetest.Server, port string) json.RawMessage {
 	t.Helper()
 	var s map[string]any
 	if err := json.Unmarshal(srv.Settings(""), &s); err != nil {
 		t.Fatal(err)
 	}
 	delete(s, "callback_listen")
+	s["callback_port"] = port
 	raw, _ := json.Marshal(s)
 	return raw
 }
@@ -38,13 +48,6 @@ func portFree(address string) bool {
 	}
 	l.Close()
 	return true
-}
-
-func requireFreePort(t *testing.T) {
-	t.Helper()
-	if !portFree(loopbackCallback) {
-		t.Fatalf("%s is in use by something else; this test needs it", loopbackCallback)
-	}
 }
 
 func startSubscriptionLogin(t *testing.T, ext *host.Extension, settings json.RawMessage) (*host.LoginCall, protocol.Prompt) {
@@ -79,13 +82,13 @@ func wantSignedIn(t *testing.T, l *host.LoginCall) {
 	}
 }
 
-func browse(t *testing.T, redirect string, change func(*url.URL)) (int, string) {
+func browse(t *testing.T, port, redirect string, change func(*url.URL)) (int, string) {
 	t.Helper()
 	u, err := url.Parse(redirect)
-	if err != nil || u.Host != "localhost:54545" || u.Path != "/callback" {
+	if err != nil || u.Host != "localhost:"+port || u.Path != "/callback" {
 		t.Fatalf("redirect %q, want Claude's loopback redirect URI", redirect)
 	}
-	u.Host = loopbackCallback
+	u.Host = "127.0.0.1:" + port
 	if change != nil {
 		change(u)
 	}
@@ -103,15 +106,16 @@ func browse(t *testing.T, redirect string, change func(*url.URL)) (int, string) 
 }
 
 func TestSubscriptionLoginCatchesRedirect(t *testing.T) {
-	requireFreePort(t)
+	port := freePort(t)
+	loopbackCallback := "127.0.0.1:" + port
 	srv := claudetest.New(t)
-	l, prompt := startSubscriptionLogin(t, startExtension(t), listeningSettings(t, srv))
+	l, prompt := startSubscriptionLogin(t, startExtension(t), listeningSettings(t, srv, port))
 	if prompt.ExpiresIn != 900 || !strings.Contains(prompt.Message, "does not load") || len(prompt.Inputs) != 1 || prompt.Inputs[0].Name != "redirect_url" {
 		t.Errorf("prompt = %+v, want one that waits 15 minutes and still takes a pasted address", prompt)
 	}
 	redirect := claudetest.SignIn(t, prompt.URL)
 
-	status, page := browse(t, redirect, func(u *url.URL) {
+	status, page := browse(t, port, redirect, func(u *url.URL) {
 		q := u.Query()
 		q.Set("state", "of-another-sign-in")
 		u.RawQuery = q.Encode()
@@ -119,11 +123,11 @@ func TestSubscriptionLoginCatchesRedirect(t *testing.T) {
 	if status != http.StatusBadRequest || !strings.Contains(page, "not for the login pluxy is waiting for") {
 		t.Errorf("another sign-in's redirect got %d %q", status, page)
 	}
-	if status, _ := browse(t, redirect, func(u *url.URL) { u.Path = "/other" }); status != http.StatusNotFound {
+	if status, _ := browse(t, port, redirect, func(u *url.URL) { u.Path = "/other" }); status != http.StatusNotFound {
 		t.Errorf("another path got %d, want 404", status)
 	}
 
-	status, page = browse(t, redirect, nil)
+	status, page = browse(t, port, redirect, nil)
 	if status != http.StatusOK || page != "Signed in. You can close this window and go back to pluxy.\n" {
 		t.Errorf("the redirect got %d %q", status, page)
 	}
@@ -134,12 +138,13 @@ func TestSubscriptionLoginCatchesRedirect(t *testing.T) {
 }
 
 func TestSubscriptionLoginRefusedAtCallback(t *testing.T) {
-	requireFreePort(t)
+	port := freePort(t)
+	loopbackCallback := "127.0.0.1:" + port
 	srv := claudetest.New(t)
 	srv.DenySignIn = true
-	l, prompt := startSubscriptionLogin(t, startExtension(t), listeningSettings(t, srv))
+	l, prompt := startSubscriptionLogin(t, startExtension(t), listeningSettings(t, srv, port))
 
-	_, page := browse(t, claudetest.SignIn(t, prompt.URL), nil)
+	_, page := browse(t, port, claudetest.SignIn(t, prompt.URL), nil)
 	if page != "Sign-in was refused. You can close this window and go back to pluxy.\n" {
 		t.Errorf("page = %q", page)
 	}
@@ -153,9 +158,10 @@ func TestSubscriptionLoginRefusedAtCallback(t *testing.T) {
 }
 
 func TestSubscriptionLoginTakesPasteWhileListening(t *testing.T) {
-	requireFreePort(t)
+	port := freePort(t)
+	loopbackCallback := "127.0.0.1:" + port
 	srv := claudetest.New(t)
-	l, prompt := startSubscriptionLogin(t, startExtension(t), listeningSettings(t, srv))
+	l, prompt := startSubscriptionLogin(t, startExtension(t), listeningSettings(t, srv, port))
 	if portFree(loopbackCallback) {
 		t.Fatal("nothing listens for the redirect")
 	}
@@ -180,14 +186,15 @@ func TestSubscriptionLoginTakesPasteWhileListening(t *testing.T) {
 }
 
 func TestSubscriptionLoginWithCallbackPortInUse(t *testing.T) {
-	requireFreePort(t)
+	port := freePort(t)
+	loopbackCallback := "127.0.0.1:" + port
 	other, err := net.Listen("tcp", loopbackCallback)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { other.Close() })
 	srv := claudetest.New(t)
-	l, prompt := startSubscriptionLogin(t, startExtension(t), listeningSettings(t, srv))
+	l, prompt := startSubscriptionLogin(t, startExtension(t), listeningSettings(t, srv, port))
 	if !strings.Contains(prompt.Message, "could not listen on "+loopbackCallback) || !strings.Contains(prompt.Message, "paste") {
 		t.Errorf("message = %q, want it to say the port could not be used and to ask for a paste", prompt.Message)
 	}
@@ -204,15 +211,16 @@ func TestSubscriptionLoginWithCallbackPortInUse(t *testing.T) {
 }
 
 func TestSubscriptionLoginListensUnlessTurnedOff(t *testing.T) {
-	requireFreePort(t)
+	port := freePort(t)
+	loopbackCallback := "127.0.0.1:" + port
 	srv := claudetest.New(t)
 	ext := startExtension(t)
 
-	l, _ := startSubscriptionLogin(t, ext, listeningSettings(t, srv))
+	l, _ := startSubscriptionLogin(t, ext, listeningSettings(t, srv, port))
 	if portFree(loopbackCallback) {
 		t.Error("by default nothing listens for the redirect")
 	}
-	if runtime.GOOS == "linux" && !portFree("127.0.0.2:54545") {
+	if runtime.GOOS == "linux" && !portFree("127.0.0.2:"+port) {
 		t.Error("the listener takes more than 127.0.0.1")
 	}
 	l.Close()
