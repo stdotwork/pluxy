@@ -73,7 +73,7 @@
     {
       "path": "upstream[*].headers.User-Agent",
       "kind": "gap",
-      "reason": "The old core forwards the client's User-Agent upstream (cli-proxy-openai-compat when the client sends none); the new core sends Go's default."
+      "reason": "The old core forwards the client's User-Agent upstream (cli-proxy-openai-compat when the client sends none); the new core forwards it only for Responses and Messages clients, and for a Chat Completions client sends pluxy-openai-compatible/<version> (core does not pass that client's User-Agent to the extension)."
     },
     {
       "path": "upstream[*].headers.Cache-Control",
