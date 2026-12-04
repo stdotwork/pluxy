@@ -163,7 +163,8 @@ func ParseRequest(body []byte) (llm.Request, error) {
 }
 
 // WithoutOwnItems returns body without the image_generation_call and web_search_call items pluxy
-// made for an earlier reply, which a client sends back in input. A body that holds none, or that
+// made for an earlier reply, which a client sends back in input, and without item references to
+// them. A body that holds none, or that
 // is not a JSON object with an input list, is returned as it is.
 func WithoutOwnItems(body []byte) []byte {
 	if !mayHoldOwnItems(body) {
@@ -186,7 +187,8 @@ func WithoutOwnItems(body []byte) []byte {
 }
 
 func mayHoldOwnItems(raw []byte) bool {
-	return bytes.Contains(raw, []byte(ownSearchPrefix)) || bytes.Contains(raw, []byte(ownImagePrefix))
+	return bytes.Contains(raw, []byte(ownSearchPrefix)) || bytes.Contains(raw, []byte(ownImagePrefix)) ||
+		bytes.Contains(raw, []byte(`\u`))
 }
 
 func madeByPluxy(raw json.RawMessage) bool {
@@ -202,6 +204,8 @@ func madeByPluxy(raw json.RawMessage) bool {
 		return strings.HasPrefix(item.ID, ownSearchPrefix)
 	case itemImageGeneration:
 		return strings.HasPrefix(item.ID, ownImagePrefix)
+	case "item_reference":
+		return strings.HasPrefix(item.ID, ownSearchPrefix) || strings.HasPrefix(item.ID, ownImagePrefix)
 	}
 	return false
 }

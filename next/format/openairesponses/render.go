@@ -69,7 +69,7 @@ type item struct {
 	out          int
 	query        string
 	queries      []string
-	sources      []string
+	sources      []llm.Source
 	input        strings.Builder
 	streamed     bool
 	status       string

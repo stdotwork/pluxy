@@ -133,33 +133,33 @@ func (b *builder) endSearches() []*item {
 
 const (
 	sourceSearchOverhead = len(`{"id":"","type":"web_search_call","status":"completed","action":{"type":"search","query":"","queries":[],"sources":[]}},`)
-	sourceEntryOverhead  = len(`{"type":"url","url":""},`)
+	sourceEntryOverhead  = len(`{"type":"url","url":"","title":""},`)
 	queryEntryOverhead   = len(`"",`)
 )
 
-func uniqueSourceURLs(sources []llm.Source) []string {
+func uniqueSources(sources []llm.Source) []llm.Source {
 	seen := make(map[string]bool, len(sources))
-	var urls []string
+	var kept []llm.Source
 	for _, s := range sources {
 		if !llm.ValidCitationURL(s.URL) || seen[s.URL] {
 			continue
 		}
 		seen[s.URL] = true
-		urls = append(urls, s.URL)
+		kept = append(kept, s)
 	}
-	return urls
+	return kept
 }
 
 func (b *builder) addSourceSearch(sources []llm.Source, queries []string, beforeMessage bool) *item {
 	if b.upFormat == format || b.upFormat == llm.FormatAnthropicMessages {
 		return nil
 	}
-	urls := uniqueSourceURLs(sources)
-	if len(urls) == 0 && len(queries) == 0 {
+	kept := uniqueSources(sources)
+	if len(kept) == 0 && len(queries) == 0 {
 		return nil
 	}
 	it := &item{kind: itemWebSearch, id: randID(ownSearchPrefix), out: b.nextOut, status: "completed", done: true,
-		queries: queries, sources: urls}
+		queries: queries, sources: kept}
 	if len(queries) > 0 {
 		it.query = queries[0]
 	}
@@ -179,8 +179,8 @@ func sourceSearchSize(it *item) int {
 	for _, q := range it.queries {
 		n += replysize.Text(q) + queryEntryOverhead
 	}
-	for _, u := range it.sources {
-		n += replysize.Text(u) + sourceEntryOverhead
+	for _, s := range it.sources {
+		n += replysize.Text(s.URL) + replysize.Text(s.Title) + sourceEntryOverhead
 	}
 	return n
 }
@@ -192,8 +192,12 @@ func searchItem(it *item, added bool) obj {
 	}
 	if !added && len(it.sources) > 0 {
 		sources := make([]any, len(it.sources))
-		for i, u := range it.sources {
-			sources[i] = obj{"type": "url", "url": u}
+		for i, s := range it.sources {
+			src := obj{"type": "url", "url": s.URL}
+			if s.Title != "" {
+				src["title"] = s.Title
+			}
+			sources[i] = src
 		}
 		action["sources"] = sources
 	}
