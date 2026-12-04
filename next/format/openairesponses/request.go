@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
@@ -139,8 +140,17 @@ func ParseRequest(body []byte) (llm.Request, error) {
 		return req, nil
 	}
 	var items []json.RawMessage
-	if err := json.Unmarshal(in.Input, &items); err != nil {
+	err := json.Unmarshal(in.Input, &items)
+	if err != nil {
 		return llm.Request{}, invalid("input must be a string or a list of items")
+	}
+	if mayHoldOwnItems(in.Input) {
+		sent := len(items)
+		if items = slices.DeleteFunc(items, madeByPluxy); len(items) < sent {
+			if req.Native.Body, err = withInput(top, items); err != nil {
+				return llm.Request{}, invalid("request body is not valid JSON: %v", err)
+			}
+		}
 	}
 	for i, raw := range items {
 		it, err := parseItem(raw, fmt.Sprintf("input[%d]", i))
@@ -150,6 +160,69 @@ func ParseRequest(body []byte) (llm.Request, error) {
 		req.Items = append(req.Items, it)
 	}
 	return req, nil
+}
+
+// WithoutOwnItems returns body without the image_generation_call and web_search_call items pluxy
+// made for an earlier reply, which a client sends back in input, and without item references to
+// them. A body that holds none, or that
+// is not a JSON object with an input list, is returned as it is.
+func WithoutOwnItems(body []byte) []byte {
+	if !mayHoldOwnItems(body) {
+		return body
+	}
+	top := rawjson.Object(body)
+	var items []json.RawMessage
+	if top == nil || json.Unmarshal(top["input"], &items) != nil {
+		return body
+	}
+	sent := len(items)
+	if items = slices.DeleteFunc(items, madeByPluxy); len(items) == sent {
+		return body
+	}
+	out, err := withInput(top, items)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
+func mayHoldOwnItems(raw []byte) bool {
+	return bytes.Contains(raw, []byte(ownSearchPrefix)) || bytes.Contains(raw, []byte(ownImagePrefix)) ||
+		bytes.Contains(raw, []byte(`\u`))
+}
+
+func madeByPluxy(raw json.RawMessage) bool {
+	var item struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
+	}
+	if json.Unmarshal(raw, &item) != nil {
+		return false
+	}
+	switch item.Type {
+	case itemWebSearch:
+		return strings.HasPrefix(item.ID, ownSearchPrefix)
+	case itemImageGeneration:
+		return strings.HasPrefix(item.ID, ownImagePrefix)
+	case "item_reference":
+		return strings.HasPrefix(item.ID, ownSearchPrefix) || strings.HasPrefix(item.ID, ownImagePrefix)
+	}
+	return false
+}
+
+func withInput(top map[string]json.RawMessage, items []json.RawMessage) (json.RawMessage, error) {
+	body := make(map[string]any, len(top))
+	for k, v := range top {
+		body[k] = v
+	}
+	body["input"] = items
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(body); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
 func parseTool(raw json.RawMessage, path string) llm.Tool {
