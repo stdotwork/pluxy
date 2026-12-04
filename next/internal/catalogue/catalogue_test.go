@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -552,4 +553,90 @@ func TestRefreshReplacesPricesAndTheStateFileKeepsThem(t *testing.T) {
 	}
 	check("after the refresh", cat)
 	check("after a restart from the state file", New(Options{StatePath: statePath}))
+}
+
+func TestRefreshKeepsTheKeysInstalledProvidersDeclare(t *testing.T) {
+	t.Parallel()
+	const body = `{
+		"anthropic": {"models": {"claude-sonnet-5-5": {"limit": {"context": 200000, "output": 64000}, "cost": {"input": 7, "output": 21}}}},
+		"acme-ai": {"models": {"acme-large": {"limit": {"context": 64000, "output": 8000}, "cost": {"input": 3, "output": 9}}}},
+		"other-ai": {"models": {"other-large": {"limit": {"context": 64000, "output": 8000}, "cost": {"input": 5, "output": 15}}}}
+	}`
+	var etagsSent []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		etagsSent = append(etagsSent, r.Header.Get("If-None-Match"))
+		mu.Unlock()
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"v1"`)
+		io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	statePath := filepath.Join(t.TempDir(), "catalogue.json")
+	var declared atomic.Value
+	declared.Store([]string{})
+	declare := func(keys ...string) { declared.Store(keys) }
+	opts := Options{StatePath: statePath, URL: srv.URL, Declared: func() []string { return slices.Clone(declared.Load().([]string)) }}
+	acme := &protocol.Catalogue{Providers: []string{"acme-ai"}}
+	acmeWhen := &protocol.Catalogue{Providers: []string{"anthropic"}, When: []protocol.CatalogueWhen{{Setting: "region", Providers: []string{"acme-ai"}}}}
+
+	cat := New(opts)
+	if err := cat.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := cat.PriceFor(acme, nil, "acme-large"); ok {
+		t.Fatalf("with no provider declaring acme-ai: price %+v", p)
+	}
+	if cat.Stale(time.Now()) {
+		t.Fatal("stale right after a refresh with nothing more declared")
+	}
+
+	declare("acme-ai", "anthropic", "acme-ai")
+	if !cat.Stale(time.Now()) {
+		t.Fatal("not stale once a provider declares a key the catalogue never asked for")
+	}
+	if err := cat.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	sent := slices.Clone(etagsSent)
+	mu.Unlock()
+	if len(sent) != 2 || sent[1] != "" {
+		t.Fatalf("If-None-Match sent %q, want none on the refresh that asks for a new key, so the reply is not 304", sent)
+	}
+	check := func(label string, c *Catalogue) {
+		t.Helper()
+		if p, ok := c.PriceFor(acme, nil, "acme-large"); !ok || p.Input != 3 || p.Output != 9 {
+			t.Errorf("%s: acme-large price %+v, found %v", label, p, ok)
+		}
+		if m, ok := c.LookupFor(acmeWhen, json.RawMessage(`{"region":"eu"}`), "acme-large"); !ok || m.ContextLength != 64000 {
+			t.Errorf("%s: acme-large through a when declaration: %+v, found %v", label, m, ok)
+		}
+		if p, ok := c.PriceFor(&protocol.Catalogue{Providers: []string{"other-ai"}}, nil, "other-large"); ok {
+			t.Errorf("%s: a key no provider declares was kept: %+v", label, p)
+		}
+		if p, ok := c.PriceFor(anthropicDecl, nil, "claude-sonnet-5-5"); !ok || p.Input != 7 {
+			t.Errorf("%s: a built-in key lost its price: %+v, found %v", label, p, ok)
+		}
+	}
+	check("after the refresh", cat)
+	restarted := New(opts)
+	check("after a restart from the state file", restarted)
+	if restarted.Stale(time.Now()) {
+		t.Error("stale after a restart although the saved catalogue asked for every declared key")
+	}
+	if err := restarted.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	sent = slices.Clone(etagsSent)
+	mu.Unlock()
+	if sent[len(sent)-1] != `"v1"` {
+		t.Errorf("If-None-Match sent %q, want the saved ETag once every declared key was asked for", sent)
+	}
+	check("after a 304", restarted)
 }
