@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -45,7 +46,7 @@ func imageEvents(t *testing.T, ext *host.Extension, acct protocol.Account, forma
 	}
 }
 
-func imagesReply(t *testing.T, events []llm.Event) struct {
+func imagesReply(t *testing.T, format string, events []llm.Event) struct {
 	Created int64 `json:"created"`
 	Data    []struct {
 		B64JSON string `json:"b64_json"`
@@ -55,7 +56,7 @@ func imagesReply(t *testing.T, events []llm.Event) struct {
 	if len(events) < 3 || events[0].Type != llm.EventResponseStart || events[len(events)-1].Type != llm.EventFinish {
 		t.Fatalf("events = %+v, want response.start, body and finish", events)
 	}
-	if events[0].Response == nil || events[0].Response.Format != llm.FormatOpenAIImagesGenerations {
+	if events[0].Response == nil || events[0].Response.Format != format {
 		t.Fatalf("response.start = %+v", events[0].Response)
 	}
 	var start llm.EndpointReply
@@ -97,7 +98,7 @@ func TestGeminiImagesGeneration(t *testing.T) {
 
 	events := imageEvents(t, ext, acct, llm.FormatOpenAIImagesGenerations,
 		`{"model":"gemini-3.1-flash-image","prompt":"draw a cat","size":"1024x1536","n":1,"response_format":"b64_json"}`)
-	reply := imagesReply(t, events)
+	reply := imagesReply(t, llm.FormatOpenAIImagesGenerations, events)
 	if reply.Created <= 0 || !reflect.DeepEqual(reply.Data, []struct {
 		B64JSON string `json:"b64_json"`
 	}{{B64JSON: "aW1hZ2UtMQ=="}, {B64JSON: "aW1hZ2UtMg=="}}) {
@@ -166,7 +167,7 @@ func TestGeminiImagesSize(t *testing.T) {
 				body = `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","size":"` + tc.size + `"}`
 			}
 			events := imageEvents(t, ext, acct, llm.FormatOpenAIImagesGenerations, body)
-			reply := imagesReply(t, events)
+			reply := imagesReply(t, llm.FormatOpenAIImagesGenerations, events)
 			if len(reply.Data) != 1 || reply.Data[0].B64JSON != "aW1hZ2U=" {
 				t.Fatalf("Images reply = %+v", reply)
 			}
@@ -207,20 +208,84 @@ func TestGeminiImagesRefusals(t *testing.T) {
 		{"n above one", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","n":2}`, llm.CodeInvalidRequest},
 		{"stream", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","stream":true}`, llm.CodeInvalidRequest},
 		{"bad size", llm.FormatOpenAIImagesGenerations, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","size":"large"}`, llm.CodeInvalidRequest},
-		{"edits", llm.FormatOpenAIImagesEdits, `{"model":"gemini-3.1-flash-image","prompt":"draw a cat","images":[]}`, llm.CodeUnsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			events := imageEvents(t, ext, acct, tc.format, tc.body)
 			if len(events) != 1 || events[0].Type != llm.EventError || events[0].Error == nil || events[0].Error.Code != tc.code {
 				t.Fatalf("events = %+v, want one %s error", events, tc.code)
 			}
-			if tc.code == llm.CodeUnsupported && (!events[0].Error.Retryable || events[0].Error.Scope != llm.ScopeCredential) {
-				t.Errorf("edits error = %+v, want a retryable credential refusal", events[0].Error)
-			}
 		})
 	}
 	if requests := srv.Requests(); len(requests) != 0 {
 		t.Fatalf("refused calls reached the upstream: %+v", requests)
+	}
+}
+
+func TestGeminiImagesEdit(t *testing.T) {
+	ext, srv, acct := imageTestExtension(t)
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, req geminitest.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":"ZWRpdGVk"}}]},"finishReason":"STOP"}],`+
+			`"usageMetadata":`+geminitest.Usage+`}`)
+	}
+	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nfirst"))
+
+	events := imageEvents(t, ext, acct, llm.FormatOpenAIImagesEdits,
+		`{"model":"gemini-3.1-flash-image","prompt":"add a hat","size":"1536x1024","n":1,"quality":"high","background":"opaque",`+
+			`"output_format":"webp","response_format":"b64_json","images":[`+
+			`{"image_url":"data:application/octet-stream;base64,`+png+`"},{"image_url":"data:image/jpeg;base64,c2Vjb25k"}]}`)
+	reply := imagesReply(t, llm.FormatOpenAIImagesEdits, events)
+	if len(reply.Data) != 1 || reply.Data[0].B64JSON != "ZWRpdGVk" {
+		t.Fatalf("Images reply = %+v, want the edited image", reply)
+	}
+	if usage := events[len(events)-1].Usage; usage == nil || usage.InputTokens == nil || *usage.InputTokens != 11 {
+		t.Errorf("usage = %+v, want 11 input tokens", usage)
+	}
+
+	requests := srv.Requests()
+	if len(requests) != 1 || requests[0].Method != "generateContent" {
+		t.Fatalf("upstream requests = %+v, want one generateContent call", requests)
+	}
+	want := `{"contents":[{"parts":[{"inlineData":{"mimeType":"image/png","data":"` + png + `"}},` +
+		`{"inlineData":{"mimeType":"image/jpeg","data":"c2Vjb25k"}},{"text":"add a hat"}]}],` +
+		`"generationConfig":{"responseModalities":["IMAGE"],"imageConfig":{"aspectRatio":"3:2"}}}`
+	if got := string(requests[0].Body); got != want {
+		t.Errorf("upstream body = %s\nwant %s", got, want)
+	}
+}
+
+func TestGeminiImagesEditRefusals(t *testing.T) {
+	ext, srv, acct := imageTestExtension(t)
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, req geminitest.Request) {
+		t.Errorf("refused call reached the upstream: %+v", req)
+		http.Error(w, "unexpected", http.StatusInternalServerError)
+	}
+	const image = `{"image_url":"data:image/png;base64,aW1hZ2U="}`
+	for _, tc := range []struct {
+		name, fields, says string
+	}{
+		{"mask", `"images":[` + image + `],"mask":{"image_url":"data:image/png;base64,bWFzaw=="}`, "mask"},
+		{"mask by file id", `"images":[` + image + `],"mask":{"file_id":"file-1"}`, "mask"},
+		{"markup", `"images":[` + image + `],"markup":{"image_url":"data:image/png;base64,bWFyaw=="}`, "markup"},
+		{"no image", `"images":[]`, "images is required"},
+		{"images not a list", `"images":"data:image/png;base64,aW1hZ2U="`, "images must be a list"},
+		{"file id", `"images":[{"file_id":"file-1"}]`, "images[0]"},
+		{"remote URL", `"images":[` + image + `,{"image_url":"https://example.test/a.png"}]`, "images[1]"},
+		{"not an image", `"images":[{"image_url":"data:text/plain;base64,aGk="}]`, "text/plain"},
+		{"bad base64", `"images":[{"image_url":"data:image/png;base64,!!"}]`, "base64"},
+		{"n above one", `"images":[` + image + `],"n":2`, "n=1"},
+		{"stream", `"images":[` + image + `],"stream":true`, "streaming"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events := imageEvents(t, ext, acct, llm.FormatOpenAIImagesEdits,
+				`{"model":"gemini-3.1-flash-image","prompt":"add a hat",`+tc.fields+`}`)
+			if len(events) != 1 || events[0].Error == nil || events[0].Error.Code != llm.CodeInvalidRequest {
+				t.Fatalf("events = %+v, want one invalid_request error", events)
+			}
+			if !strings.Contains(events[0].Error.Message, tc.says) {
+				t.Errorf("message %q does not say %q", events[0].Error.Message, tc.says)
+			}
+		})
 	}
 }
 
