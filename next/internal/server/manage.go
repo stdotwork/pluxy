@@ -385,10 +385,11 @@ func (m *Management) list(w http.ResponseWriter, r *http.Request) {
 
 type addRequest struct {
 	route.Account
-	Label     string            `json:"label"`
-	Extension string            `json:"extension"`
-	Method    string            `json:"method"`
-	Input     map[string]string `json:"input,omitempty"`
+	Label         string            `json:"label"`
+	Extension     string            `json:"extension"`
+	Method        string            `json:"method"`
+	Input         map[string]string `json:"input,omitempty"`
+	LoginProxyURL string            `json:"login_proxy_url,omitempty"`
 }
 
 func (m *Management) add(w http.ResponseWriter, r *http.Request) {
@@ -419,6 +420,10 @@ func (m *Management) add(w http.ResponseWriter, r *http.Request) {
 		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	if err := proxyurl.Check("login_proxy_url", req.LoginProxyURL); err != nil {
+		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
 	if err := upheader.Check("headers", req.Headers); err != nil {
 		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
@@ -432,7 +437,8 @@ func (m *Management) add(w http.ResponseWriter, r *http.Request) {
 		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	m.startLogin(w, r, cred.LoginRequest{Account: req.Account, Extension: req.Extension, Method: req.Method, Input: req.Input, Label: label})
+	m.startLogin(w, r, cred.LoginRequest{Account: req.Account, Extension: req.Extension, Method: req.Method, Input: req.Input, Label: label,
+		LoginProxyURL: req.LoginProxyURL})
 }
 
 const maxLabel = 64
@@ -449,13 +455,19 @@ func CheckLabel(label string) (string, error) {
 func (m *Management) reauth(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req struct {
-		Method string            `json:"method"`
-		Input  map[string]string `json:"input,omitempty"`
+		Method        string            `json:"method"`
+		Input         map[string]string `json:"input,omitempty"`
+		LoginProxyURL string            `json:"login_proxy_url,omitempty"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	m.startLogin(w, r, cred.LoginRequest{Account: route.Account{ID: id}, Method: req.Method, Input: req.Input, Reauth: true})
+	if err := proxyurl.Check("login_proxy_url", req.LoginProxyURL); err != nil {
+		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	m.startLogin(w, r, cred.LoginRequest{Account: route.Account{ID: id}, Method: req.Method, Input: req.Input, Reauth: true,
+		LoginProxyURL: req.LoginProxyURL})
 }
 
 func (m *Management) startLogin(w http.ResponseWriter, r *http.Request, req cred.LoginRequest) {

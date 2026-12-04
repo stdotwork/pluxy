@@ -756,3 +756,61 @@ test("More options names the ID tools know only when it differs from the account
   const other = await open(account({ public_id: "acc_1234abcd" }));
   expect(other.text()).toContain("Known to tools asacc_1234abcd");
 });
+
+const signInPosts = (page: { calls: Call[] }) =>
+  page.calls.filter((c) => c.method === "POST" && c.path === "/accounts/acc-1/login").map((c) => c.body);
+
+async function giveProxy(root: FakeNode, address: string) {
+  const summary = all(root, "summary").find((n) => n.textContent === "Sign in through a proxy");
+  if (!summary) throw new Error("no proxy disclosure");
+  await click(summary);
+  const input = all(root, "label")
+    .find((l) => l.textContent.startsWith("Proxy address"))
+    ?.childNodes.flatMap((c) => all(c, "input"))[0];
+  if (!input) throw new Error("no proxy field");
+  input.value = address;
+  await act(async () => {
+    input.dispatchEvent(new Event("input"));
+  });
+}
+
+const RESTART = "Start the sign-in again with this proxy";
+
+test("signing in again can be started over through a proxy, waiting out the sign-in it replaces", async () => {
+  let asked = 0;
+  const page = await open(account({ state: "reauth_required" }), "#/accounts/acc-1/sign-in", {
+    reply: (c) => {
+      if (c.method === "POST" && c.path === "/accounts/acc-1/login" && ++asked === 2)
+        return {
+          status: 409,
+          error: { code: "conflict", message: 'a login for account "acc-1" is already running (login-1)' },
+        };
+      return pendingSignIn(c);
+    },
+  });
+  await painted();
+  expect(page.text()).not.toContain("Keep using it");
+  expect(controls(page.root, RESTART)).toHaveLength(0);
+  await giveProxy(page.root, "127.0.0.1:1080");
+  await click(button(page.root, RESTART));
+  expect(page.text()).toContain("Use an http, https, socks5 or socks5h address");
+  expect(signInPosts(page)).toEqual([{ method: "browser", input: {} }]);
+
+  const input = all(page.root, "input").find((n) => n.value === "127.0.0.1:1080");
+  if (!input) throw new Error("no proxy field");
+  input.value = "socks5h://127.0.0.1:1080";
+  await act(async () => {
+    input.dispatchEvent(new Event("input"));
+  });
+  await click(button(page.root, RESTART));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  });
+  await painted();
+  const through = { method: "browser", input: {}, login_proxy_url: "socks5h://127.0.0.1:1080" };
+  expect(signInPosts(page).slice(1)).toEqual([through, through]);
+  expect(page.changes().map((c) => `${c.method} ${c.path}`)).toContain("DELETE /logins/login-1");
+  expect(page.text()).not.toContain("already running");
+  expect(controls(page.root, "Open sign-in page")).toHaveLength(1);
+  expect(controls(page.root, RESTART)).toHaveLength(0);
+});

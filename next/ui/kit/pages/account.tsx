@@ -20,6 +20,7 @@ import { Slot } from "../extensions/slot";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { LoginFlow } from "../loginFlow";
+import { LoginProxy, useLoginProxy } from "../loginProxy";
 import { Meter, meterTone, useThresholds } from "../meter";
 import {
   type AccountStatus,
@@ -139,6 +140,7 @@ const t = strings("account", {
   moreHint: "Sign-in details, settings, models and a test request",
   removeHint: "Remove it from pluxy. pluxy deletes its saved sign-in.",
   signInAgain: "Sign in again",
+  restartThroughProxy: "Start the sign-in again with this proxy",
   signedIn: "Signed in again.",
   methods: "How to sign in",
   chooseWay: "Choose how to sign in to {provider} again.",
@@ -980,6 +982,9 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
   const methods = useLoad(api.loginMethods);
   const [chosen, setChosen] = useState<LoginMethod>();
   const [attempt, setAttempt] = useState(0);
+  const proxy = useLoginProxy();
+  const [replacing, setReplacing] = useState(false);
+  const [startedWith, setStartedWith] = useState("");
   const all = methods.data?.extensions.find((e) => e.extension === a.extension)?.methods ?? [];
   const fitting = all.filter((m) =>
     a.kind === "api_key" ? m.method === "api_key" : a.kind === "oauth" ? m.method !== "api_key" : true,
@@ -1021,7 +1026,14 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
                       <strong>{label}</strong>
                       <span class="muted">{methodWords(m)}</span>
                     </span>
-                    <BaseButton label={t("startMethod", { method: label })} onClick={() => setChosen(m)}>
+                    <BaseButton
+                      label={t("startMethod", { method: label })}
+                      onClick={() => {
+                        if (!proxy.ready()) return;
+                        setStartedWith(proxy.url);
+                        setChosen(m);
+                      }}
+                    >
                       {t("start")}
                     </BaseButton>
                   </div>
@@ -1039,6 +1051,9 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
           existingAccountId={a.id}
           identities={accountIdentities(a)}
           keptInputs={Object.keys(a.settings ?? {})}
+          loginProxy={proxy.url}
+          beforeStart={proxy.ready}
+          replacing={replacing}
           onSuccess={props.onDone}
           onReset={() => {
             if (available.length > 1) {
@@ -1047,6 +1062,24 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
             } else location.hash = accountHref(a.id);
           }}
         />
+      )}
+      {available.length > 0 && (
+        <LoginProxy proxy={proxy}>
+          {method && (method.inputs ?? []).length === 0 && proxy.url !== startedWith && (
+            <div>
+              <BaseButton
+                onClick={() => {
+                  if (!proxy.ready()) return;
+                  setStartedWith(proxy.url);
+                  setReplacing(true);
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                {t("restartThroughProxy")}
+              </BaseButton>
+            </div>
+          )}
+        </LoginProxy>
       )}
       {methods.error && methods.data && <Notice tone="warn">{p.text(methods.error)}</Notice>}
     </section>
