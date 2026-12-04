@@ -345,6 +345,17 @@ func setKey(req *http.Request, wire wireInfo, key string, native *llm.Native) {
 	default:
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
+	setUserAgent(req, native)
+}
+
+func setUserAgent(req *http.Request, native *llm.Native) {
+	if native != nil {
+		if ua := native.Headers["user-agent"]; ua != "" {
+			req.Header.Set("User-Agent", ua)
+			return
+		}
+	}
+	req.Header.Set("User-Agent", "pluxy-openai-compatible/"+version)
 }
 
 func postBody(ctx context.Context, call sdk.Call, s settings, wire wireInfo, key, path string, body []byte) (*http.Response, error) {
