@@ -551,9 +551,19 @@ func TestMergeModelLimitsAndCapabilities(t *testing.T) {
 	}
 }
 
+var embeddedCatalogue = sync.OnceValue(func() *catalogue.Catalogue { return catalogue.New(catalogue.Options{}) })
+
+func declaredCatalogue(extension string, settings json.RawMessage, id string) (protocol.Model, bool) {
+	var decl *protocol.Catalogue
+	if extension == "pluxy/openai-compatible" {
+		decl = &protocol.Catalogue{Any: true}
+	}
+	return embeddedCatalogue().LookupFor(decl, settings, id)
+}
+
 func TestDevinModelsDoNotBorrowOpenAICatalogueData(t *testing.T) {
 	h := newHarness(t, Config{}, Account{ID: "devin", Extension: "pluxy/devin"})
-	h.r.UseCatalogue(catalogue.New(catalogue.Options{}).LookupFor)
+	h.r.UseCatalogue(declaredCatalogue)
 	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
 		return &protocol.ModelList{
 			OwnedBy: "openai",
@@ -588,7 +598,7 @@ func TestAccountAliasDoesNotUsePublicCatalogueEntry(t *testing.T) {
 		Extension: "pluxy/openai-compatible",
 		Models:    []ModelEntry{{Name: "my-local-llama", Alias: "gpt-5.6-luna"}},
 	})
-	h.r.UseCatalogue(catalogue.New(catalogue.Options{}).LookupFor)
+	h.r.UseCatalogue(declaredCatalogue)
 
 	var got *ServedModel
 	for _, m := range h.r.ServedModels(context.Background()) {

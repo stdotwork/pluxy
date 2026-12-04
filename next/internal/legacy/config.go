@@ -209,7 +209,7 @@ var rules = map[string]rule{
 	"requests.payload":                       {supported, ""},
 	"requests.tls-handshake-timeout-seconds": {dropped, "off by default and no need found"},
 	"requests.passthrough-headers":           {dropped, "off by default and no need found"},
-	"requests.nonstream-keepalive-interval":  {dropped, "off by default and no need found"},
+	"requests.nonstream-keepalive-interval":  {supported, ""},
 	"requests.streaming":                     {dropped, "off by default and no need found"},
 
 	"client.codex.enable-apply-patch":      {later, "built when someone uses a non-Codex model through the Codex client and needs apply_patch on it"},
@@ -223,8 +223,8 @@ var rules = map[string]rule{
 	"upstream.claude.model-level-cooling":                   {supported, ""},
 	"upstream.codex.upstream-request-compression":           {dropped, "it needs a compression library this core does not carry, for an off-by-default saving no one has measured"},
 	"upstream.codex.upstream-request-compression-min-bytes": {dropped, "it needs a compression library this core does not carry, for an off-by-default saving no one has measured"},
-	"upstream.codex.stream-bootstrap-buffering":             {later, "built when pooled Codex accounts are seen failing on overload errors that moving the turn to another account would hide"},
-	"upstream.codex.stream-bootstrap-timeout":               {later, "built when pooled Codex accounts are seen failing on overload errors that moving the turn to another account would hide"},
+	"upstream.codex.stream-bootstrap-buffering":             {dropped, "pluxy's Codex provider always holds a stream's start until its first content, so a refusal before it moves to another account"},
+	"upstream.codex.stream-bootstrap-timeout":               {dropped, "pluxy's Codex provider holds a stream's start for at most 5 seconds"},
 	"upstream.codex.response-steering":                      {dropped, "experimental, no need found"},
 	"upstream.codex.orphan-delegation-compatibility":        {dropped, "off by default and no need found"},
 	"oauth.providers.codex.header-defaults":                 {dropped, "no need found"},
@@ -1114,6 +1114,14 @@ func (x *translator) routing() error {
 		r["transient_error_cooldown_ms"] = int64(n) * 1000
 	} else if n < 0 {
 		r["transient_error_cooldown_ms"] = -1
+	}
+	if n, err := integer(x.t, "requests.nonstream-keepalive-interval"); err != nil {
+		return err
+	} else if n > 0 {
+		r["nonstream_keepalive_ms"] = int64(n) * 1000
+	} else if v, set := get(x.t, "requests.nonstream-keepalive-interval"); set && v != nil {
+		x.mark(Changed, "requests.nonstream-keepalive-interval", Row{From: strconv.Itoa(n), To: "15",
+			Why: "pluxy keeps replies that are not streamed open by default, every 15 seconds; set routing.nonstream_keepalive_ms to 0 in pluxy to send nothing until the answer, as CLIProxyAPI does"})
 	}
 	if s, err := str(x.t, "routing.cooldown.quota-response-mode"); err != nil {
 		return err

@@ -431,7 +431,7 @@ function Loaded(props: {
           <div class="account-hero-text">
             <div class="account-hero-top">
               <h2 class="account-hero-name">{props.name}</h2>
-              {plan && <PlanPill name={plan.name} step={plan.step} />}
+              {plan && <PlanPill name={plan.name} step={plan.step} about={plan.about} />}
               <StateChip tone={statusTone(s.group)}>{s.word}</StateChip>
             </div>
             <p class="account-hero-kind">{kindLine(a)}</p>

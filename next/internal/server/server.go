@@ -171,6 +171,7 @@ type Generation struct {
 	Endpoint route.AttemptFunc
 	// OpenSession opens a session on an extension; nil when sessions are not served.
 	OpenSession OpenSessionFunc
+	Info        func(extension string) protocol.Info
 	// RequestLog writes request logs; nil: none.
 	RequestLog *RequestLog
 	// Usage is the usage record requests are added to; nil while usage statistics are off.
@@ -185,6 +186,13 @@ type Generation struct {
 	Requests *Requests
 
 	Contributions *contrib.Registry
+}
+
+func (g *Generation) info(extension string) protocol.Info {
+	if g.Info == nil {
+		return protocol.Info{}
+	}
+	return g.Info(extension)
 }
 
 // Source hands out the current generation. The request holds it until release is called.
@@ -425,6 +433,12 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		m.attempt(a, t.id)
 	}
 	rr.AttemptFailed = m.attemptFailed
+	var open *openReply
+	if every := g.Config.Routing.NonstreamKeepalive(); !req.Stream && every > 0 {
+		open = keepOpen(w, every)
+		defer open.stop()
+		w = open
+	}
 	stream := meterStream(g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr), m)
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryGenerate, req.Model, stream)
@@ -432,11 +446,16 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	defer stream.Close()
 	fail := func(e *llm.Error) {
 		logFailure(r, e)
-		m.fail(e, f.writeError(w, t.explained(e)))
+		status := f.writeError(w, t.explained(e))
+		if open.sentOK() {
+			status = http.StatusOK
+			if m != nil {
+				m.sent = status
+			}
+		}
+		m.fail(e, status)
 	}
 
-	// Nothing is sent to the client until the first event, so an error before it becomes a
-	// proper HTTP error response. By then the request has gone to its account, if any.
 	ev := stream.Next()
 	t.setHeaders(w, g.Config.Routing.ExplainOn())
 	if ev.Type == llm.EventError {
@@ -450,6 +469,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		replyHeaders = ev.Response.Headers
 	}
 	if !req.Stream {
+		open.shareHeaders(func(w http.ResponseWriter) { f.writeRateLimitHeaders(w, replyHeaders) })
 		agg := f.aggregate(req)
 		defer func() { logTranslation(r, request, agg) }()
 		tooLarge := func() {
@@ -475,8 +495,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		}
 		out, err := agg.Response()
 		if err != nil {
-			e := &llm.Error{Code: llm.CodeInternal, Message: err.Error()}
-			m.fail(e, f.writeError(w, e))
+			fail(&llm.Error{Code: llm.CodeInternal, Message: err.Error()})
 			return
 		}
 		if len(out) > MaxResponseBody || agg.Size() > MaxResponseBody {

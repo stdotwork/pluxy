@@ -97,7 +97,7 @@ const f = strings("failures", {
   account_closed: "Account closed",
   upstream: "Provider error",
   overloaded: "Overloaded",
-  unavailable: "Provider unreachable",
+  unavailable: "Provider unavailable",
   extension_timeout: "Timed out",
   cancelled: "Cancelled",
   invalid_request: "Request refused",

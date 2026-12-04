@@ -245,7 +245,7 @@ export function AccountLine(props: {
         <a class="al-name" href={href} title={props.name}>
           {props.name}
         </a>
-        {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} />}
+        {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
         {s.kind === "quota_only" && bars && <StateChip tone="muted">{s.word}</StateChip>}
       </span>
       <span class="al-body">

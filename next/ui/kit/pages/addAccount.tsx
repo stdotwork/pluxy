@@ -9,6 +9,7 @@ import {
   quotaReaders,
   type SetupPick,
 } from "../api";
+import { ProviderPlanPill } from "../base/pill";
 import { useInstaller } from "../extensions/consent";
 import { Icon } from "../icons";
 import { LoginFlow } from "../loginFlow";
@@ -16,7 +17,6 @@ import {
   accountServer,
   keptAside,
   Phases,
-  PlanPill,
   ProviderMark,
   providerName,
   StatePane,
@@ -403,6 +403,7 @@ function Added(props: { id: string; group: MethodGroup; embedded?: boolean; onAn
   const one = useMemo(() => (account ? [account] : []), [account]);
   const windows = useWindows(one).get(props.id);
   const plan = (windows?.plan ?? account?.quota?.quota.plan)?.trim() || undefined;
+  const tier = windows?.tier ?? account?.quota?.quota.plan_tier;
   const label = account?.label?.trim() ?? "";
   const saved0 = p.on ? "" : label;
   const prefill = saved0 || (p.on || !account ? "" : (accountServer(account) ?? ""));
@@ -447,10 +448,14 @@ function Added(props: { id: string; group: MethodGroup; embedded?: boolean; onAn
   const provider = displayName(props.group);
   const heading = label
     ? plan
-      ? rich(t("addedWithPlan", { name: p.id(label), provider }), { plan: <PlanPill plan={plan} /> })
+      ? rich(t("addedWithPlan", { name: p.id(label), provider }), {
+          plan: <ProviderPlanPill provider={props.group.extension} plan={plan} tier={tier} />,
+        })
       : t("added", { name: p.id(label) })
     : plan
-      ? rich(t("addedUnnamedWithPlan", { account: props.group.account }), { plan: <PlanPill plan={plan} /> })
+      ? rich(t("addedUnnamedWithPlan", { account: props.group.account }), {
+          plan: <ProviderPlanPill provider={props.group.extension} plan={plan} tier={tier} />,
+        })
       : t("addedUnnamed", { account: props.group.account });
   return (
     <section class="added card" data-part="account-added">

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
+	"github.com/stdotwork/pluxy/next/format/internal/searchquery"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 )
@@ -193,6 +194,7 @@ type StreamDecoder struct {
 	citLosses     map[string]bool
 	sources       []llm.Source
 	seenSrc       map[string]bool
+	queries       searchquery.List
 	cites         llm.CiteBudget
 	pendingCode   pendingCodes
 	codeExecs     llm.CodeRuns
@@ -259,9 +261,15 @@ func (d *StreamDecoder) decodeGrounding(raw json.RawMessage, out []llm.Event) {
 	var gm struct {
 		Chunks   json.RawMessage `json:"groundingChunks"`
 		Supports json.RawMessage `json:"groundingSupports"`
+		Queries  json.RawMessage `json:"webSearchQueries"`
 	}
 	if json.Unmarshal(raw, &gm) != nil {
 		return
+	}
+	var queries []string
+	_ = json.Unmarshal(gm.Queries, &queries)
+	for _, q := range queries {
+		d.queries.Add(q, &d.cites)
 	}
 	var chunks []struct {
 		Web *struct {
@@ -919,7 +927,7 @@ func (d *StreamDecoder) Close() ([]llm.Event, error) {
 	if d.codeLost || d.pendingCode.len() > 0 {
 		d.codeExecs.LeaveOut()
 	}
-	return append(out, llm.Event{Type: llm.EventFinish, Finish: d.finish, Usage: d.usage, Sources: d.sources, CodeExecutions: d.codeExecs.List()}), nil
+	return append(out, llm.Event{Type: llm.EventFinish, Finish: d.finish, Usage: d.usage, Sources: d.sources, SearchQueries: d.queries.All(), CodeExecutions: d.codeExecs.List()}), nil
 }
 
 func (d *StreamDecoder) finishUnfinishedCands(out []llm.Event) []llm.Event {

@@ -46,6 +46,13 @@ func (s *State) Runtime(a Account, now time.Time) Runtime {
 			}
 		}
 	}
+	if until, p := s.pausedUntil(&a, now); p != nil && !until.IsZero() {
+		rt.Cooldowns = append(rt.Cooldowns, Cooldown{Scope: ScopeProvider, Kind: blockCooldown, Until: until, BackoffLevel: p.level,
+			Error: p.error(now)})
+		if until.After(rt.CooldownUntil) {
+			rt.CooldownUntil = until
+		}
+	}
 	slices.SortFunc(rt.Cooldowns, func(x, y Cooldown) int {
 		if c := y.Until.Compare(x.Until); c != 0 {
 			return c
@@ -79,6 +86,9 @@ func (s *State) Reset(a Account, now time.Time) int {
 			}
 		}
 		s.drop(k)
+	}
+	if s.clearPause(&a) {
+		n++
 	}
 	if _, banned := s.bans[a.ID]; !banned {
 		delete(s.last, a.ID)

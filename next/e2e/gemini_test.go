@@ -207,7 +207,7 @@ func TestGeminiNonStreamingReplyCountsThoughtSignatures(t *testing.T) {
 					write("data: [DONE]\n\n")
 				}
 			}
-			base := startCore(t, u)
+			base := startCore(t, u, withoutFiller)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
 			resp := postPath(t, ctx, base, "/v1beta/models/gpt-test:generateContent", clientKey, `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
@@ -250,7 +250,7 @@ func TestGeminiNonStreamingReplyCountsLosses(t *testing.T) {
 		write("message_delta", `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`)
 		write("message_stop", `{"type":"message_stop"}`)
 	})
-	base := startCore(t, u, func(cfg map[string]any) {
+	base := startCore(t, u, withoutFiller, func(cfg map[string]any) {
 		acct := cfg["extension"].(map[string]any)["accounts"].([]any)[0].(map[string]any)
 		acct["settings"].(map[string]any)["wire_api"] = "messages"
 	})
@@ -276,7 +276,7 @@ func TestGeminiNonStreamingReplyCountsLossesWhileRendering(t *testing.T) {
 		}
 		fmt.Fprintf(w, "data: {%s,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n", head)
 	}
-	base := startCore(t, u)
+	base := startCore(t, u, withoutFiller)
 	resp := postPath(t, context.Background(), base, "/v1beta/models/gpt-test:generateContent", clientKey, `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

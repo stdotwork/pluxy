@@ -417,6 +417,7 @@ models: {catalog: "https://example.com/models.json", codex-catalog: /etc/codex.j
 		"api-keys.openai-compatibility.models.image", "api-keys.vertex.models.support-configuration-update",
 		"api-keys.xai.websockets", "routing.session-affinity-subagents (",
 		"upstream.codex.upstream-request-compression (", "upstream.codex.upstream-request-compression-min-bytes (",
+		"upstream.codex.stream-bootstrap-buffering (pluxy's Codex provider always holds", "upstream.codex.stream-bootstrap-timeout (",
 		"multimedia.gpt-image-2-base-model (", "multimedia.video-result-auth-cache-ttl (",
 		"models.catalog (", "models.codex-catalog (", "models.devin-catalog (",
 	} {
@@ -431,7 +432,6 @@ models: {catalog: "https://example.com/models.json", codex-catalog: /etc/codex.j
 		"api-keys.openai-compatibility.models.force-mapping (built when", "api-keys.vertex.openapi (built when",
 		"api-keys.vertex.openapi-location (built when", "api-keys.vertex.models.openapi (built when",
 		"client.codex.enable-apply-patch (built when", "client.codex.optimize-multi-agent-v2 (built when",
-		"upstream.codex.stream-bootstrap-buffering (built when", "upstream.codex.stream-bootstrap-timeout (built when",
 	} {
 		if !strings.Contains(later, want) {
 			t.Errorf("not named as not supported yet: %q\n%s", want, notices(r))
@@ -968,6 +968,38 @@ func TestQuotaResponseMode(t *testing.T) {
 	}
 	if _, err := Translate([]byte("routing: {cooldown: {quota-response-mode: stop}}")); err == nil || !strings.Contains(err.Error(), "quota-response-mode") {
 		t.Errorf("an unknown mode loaded: %v", err)
+	}
+}
+
+func TestNonstreamKeepaliveInterval(t *testing.T) {
+	for in, want := range map[string]any{
+		"requests: {nonstream-keepalive-interval: 30}": float64(30000),
+		"nonstream-keepalive-interval: 5":              float64(5000),
+		"requests: {nonstream-keepalive-interval: 0}":  nil,
+		"requests: {nonstream-keepalive-interval: -1}": nil,
+		"requests: {}": nil,
+	} {
+		r := translate(t, in)
+		var got any
+		if m, ok := asJSON(t, r.Config["routing"]).(map[string]any); ok {
+			got = m["nonstream_keepalive_ms"]
+		}
+		if got != want {
+			t.Errorf("%s: nonstream_keepalive_ms = %v, want %v", in, got, want)
+		}
+		if strings.Contains(notices(r), "nonstream-keepalive-interval") {
+			t.Errorf("%s: notices name it:\n%s", in, notices(r))
+		}
+	}
+	row, list := rowOf(t, importYAML(t, "requests: {nonstream-keepalive-interval: 0}\n"), "requests.nonstream-keepalive-interval")
+	if list != Changed || row.From != "0" || row.To != "15" || !strings.Contains(row.Why, "routing.nonstream_keepalive_ms") {
+		t.Errorf("an interval of 0 is reported in list %d as %+v", list, row)
+	}
+	if _, list := rowOf(t, importYAML(t, "nonstream-keepalive-interval: 30\n"), "nonstream-keepalive-interval"); list != Brought {
+		t.Errorf("an interval of 30 is reported in list %d, want brought", list)
+	}
+	if _, err := Translate([]byte("requests: {nonstream-keepalive-interval: soon}")); err == nil || !strings.Contains(err.Error(), "nonstream-keepalive-interval") {
+		t.Errorf("an interval that is not a number loaded: %v", err)
 	}
 }
 

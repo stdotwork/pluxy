@@ -596,7 +596,9 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 	defer stream.Close()
 	out, e := g.collect(stream)
 	rec := g.record(start, out, e)
-	rec.PriceWith(func(model string) (usage.Price, bool) { return h.c.catalogue.PriceFor(rec.Provider, g.settings, model) })
+	rec.PriceWith(func(model string) (usage.Price, bool) {
+		return h.c.catalogue.PriceFor(catalogueOf(s.exts, rec.Provider), g.settings, model)
+	})
 	if s.Usage != nil {
 		rec.Seq = s.Usage.Add(rec)
 	}

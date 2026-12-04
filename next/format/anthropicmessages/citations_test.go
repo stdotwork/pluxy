@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -1052,4 +1053,169 @@ func TestStreamWriterCapsBufferedTextForCitations(t *testing.T) {
 			t.Errorf("losses = %+v, want none when citation starts inside kept text", w2.Losses())
 		}
 	})
+}
+
+func finishSearchQueries(t *testing.T, evs []llm.Event) []string {
+	t.Helper()
+	for _, ev := range evs {
+		if ev.Type == llm.EventFinish {
+			return ev.SearchQueries
+		}
+	}
+	t.Fatalf("no finish event in %+v", evs)
+	return nil
+}
+
+func TestWebSearchQueriesDecode(t *testing.T) {
+	want := []string{"oslo weather", "bergen rain"}
+
+	t.Run("stream with streamed input", func(t *testing.T) {
+		d := NewStreamDecoder()
+		var evs []llm.Event
+		for _, c := range []string{
+			`{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"claude","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\": \" oslo wea"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ther \"}"}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"content_block_start","index":1,"content_block":{"type":"server_tool_use","id":"srvtoolu_2","name":"web_search","input":{}}}`,
+			`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"bergen rain\"}"}}`,
+			`{"type":"content_block_stop","index":1}`,
+			`{"type":"content_block_start","index":2,"content_block":{"type":"server_tool_use","id":"srvtoolu_3","name":"web_search","input":{"query":"oslo weather"}}}`,
+			`{"type":"content_block_stop","index":2}`,
+			`{"type":"content_block_start","index":3,"content_block":{"type":"server_tool_use","id":"srvtoolu_4","name":"web_fetch","input":{"query":"not a search"}}}`,
+			`{"type":"content_block_stop","index":3}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`,
+			`{"type":"message_stop"}`,
+		} {
+			e, err := d.Decode([]byte(c))
+			if err != nil {
+				t.Fatal(err)
+			}
+			evs = append(evs, e...)
+		}
+		if got := finishSearchQueries(t, evs); !slices.Equal(got, want) {
+			t.Errorf("search queries = %q, want %q", got, want)
+		}
+		if losses := d.Losses(); len(losses) != 0 {
+			t.Errorf("losses = %+v, want none", losses)
+		}
+	})
+
+	t.Run("whole reply", func(t *testing.T) {
+		evs, err := DecodeResponse([]byte(`{"id":"m","type":"message","role":"assistant","model":"claude","content":[
+			{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":" oslo weather "}},
+			{"type":"server_tool_use","id":"srvtoolu_2","name":"web_search","input":{"query":""}},
+			{"type":"server_tool_use","id":"srvtoolu_3","name":"web_search","input":{"query":"bergen rain"}},
+			{"type":"server_tool_use","id":"srvtoolu_4","name":"web_search","input":{"query":"oslo weather"}},
+			{"type":"server_tool_use","id":"srvtoolu_5","name":"web_fetch","input":{"query":"not a search"}},
+			{"type":"text","text":"Rain."}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := finishSearchQueries(t, evs); !slices.Equal(got, want) {
+			t.Errorf("search queries = %q, want %q", got, want)
+		}
+	})
+}
+
+func searchReply(queries []string, sources llm.Sources) []llm.Event {
+	return []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "gem_q", Model: "gemini-2.5-pro", Format: llm.FormatGeminiGenerate}},
+		{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "Rain."},
+		{Type: llm.EventItemEnd, Index: 0},
+		{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}, Sources: sources, SearchQueries: queries},
+	}
+}
+
+func searchInputs(t *testing.T, evs []llm.Event) (whole, streamed map[string]any, wholeLosses, streamLosses []llm.Loss) {
+	t.Helper()
+	body, wholeLosses := aggregateReply(t, evs)
+	var reply struct {
+		Content []map[string]any `json:"content"`
+	}
+	if err := json.Unmarshal(body, &reply); err != nil {
+		t.Fatal(err)
+	}
+	for _, blk := range reply.Content {
+		if blk["type"] == "server_tool_use" {
+			whole, _ = blk["input"].(map[string]any)
+		}
+	}
+	_, lines, streamLosses := streamReply(t, evs)
+	for _, line := range lines {
+		name, data, _ := strings.Cut(line, " ")
+		var ev struct {
+			Block map[string]any `json:"content_block"`
+		}
+		if err := json.Unmarshal([]byte(data), &ev); err != nil {
+			t.Fatal(err)
+		}
+		if name == "content_block_start" && ev.Block["type"] == "server_tool_use" {
+			streamed, _ = ev.Block["input"].(map[string]any)
+		}
+		if strings.Contains(data, "input_json_delta") {
+			t.Errorf("unexpected input delta: %s", line)
+		}
+	}
+	return whole, streamed, wholeLosses, streamLosses
+}
+
+func TestSearchBlockCarriesQuery(t *testing.T) {
+	sources := llm.Sources{{URL: "https://example.com/oslo", Title: "Oslo"}}
+	for _, tc := range []struct {
+		name    string
+		queries []string
+		sources llm.Sources
+		input   map[string]any
+		loss    string
+	}{
+		{"one query", []string{"oslo weather"}, sources, map[string]any{"query": "oslo weather"}, ""},
+		{"two queries", []string{"oslo weather", "bergen rain"}, sources, map[string]any{"query": "oslo weather"},
+			"a Messages search block holds one query; the rest are left out"},
+		{"no query", nil, sources, map[string]any{}, ""},
+		{"no sources", []string{"oslo weather"}, nil, nil,
+			"a Message with no web search results has no search block to hold the queries"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			whole, streamed, wholeLosses, streamLosses := searchInputs(t, searchReply(tc.queries, tc.sources))
+			for mode, got := range map[string]struct {
+				input  map[string]any
+				losses []llm.Loss
+			}{"whole": {whole, wholeLosses}, "stream": {streamed, streamLosses}} {
+				if !reflect.DeepEqual(got.input, tc.input) {
+					t.Errorf("%s: server_tool_use input = %v, want %v", mode, got.input, tc.input)
+				}
+				loss, lost := hasLoss(got.losses, "search_queries")
+				if lost != (tc.loss != "") || lost && (loss.Detail != tc.loss || loss.Kind != llm.LossDropped) {
+					t.Errorf("%s: losses = %+v, want search_queries loss %q", mode, got.losses, tc.loss)
+				}
+			}
+		})
+	}
+}
+
+func TestSearchQueryBytesAreMetered(t *testing.T) {
+	query := strings.Repeat("q", 100_000)
+	size := func(queries []string) (int, string) {
+		a := NewAggregator()
+		for _, ev := range searchReply(queries, llm.Sources{{URL: "https://example.com/oslo"}}) {
+			a.Add(ev)
+		}
+		body, err := a.Response()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.Size(), string(body)
+	}
+	without, _ := size(nil)
+	with, body := size([]string{query})
+	if !strings.Contains(body, query) {
+		t.Fatal("reply lacks the query")
+	}
+	if with-without < len(query) {
+		t.Errorf("Size() grew by %d for a query of %d bytes", with-without, len(query))
+	}
 }

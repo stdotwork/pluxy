@@ -46,6 +46,26 @@ func get(t *testing.T, method, url string) (*http.Response, string) {
 	return resp, string(b)
 }
 
+func TestTheRootAddressOpensThePanel(t *testing.T) {
+	base := startCore(t, answeringUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKeyHash })
+
+	for _, method := range []string{"GET", "HEAD"} {
+		resp, _ := get(t, method, base+"/")
+		if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/panel/" {
+			t.Errorf("%s /: status %d, Location %q; want 302 to /panel/", method, resp.StatusCode, resp.Header.Get("Location"))
+		}
+	}
+	if resp, _ := get(t, "GET", base+"/?x=1"); resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/panel/" {
+		t.Errorf("GET /?x=1: status %d, Location %q; want 302 to /panel/", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if resp, _ := get(t, "POST", base+"/"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("POST /: status %d, want 404 as before", resp.StatusCode)
+	}
+	if resp, _ := get(t, "GET", base+"/nothing-here"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("GET /nothing-here: status %d, want 404", resp.StatusCode)
+	}
+}
+
 func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 	needPanel(t)
 	base := startCore(t, answeringUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKeyHash })

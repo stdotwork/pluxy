@@ -42,6 +42,7 @@ func main() {
 		Refresh:      refresh,
 		Models:       models,
 		Quota:        quota,
+		Catalogue:    &protocol.Catalogue{Providers: []string{"moonshotai"}},
 		CountTokens:  countTokens,
 	})
 	if err != nil {

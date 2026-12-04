@@ -108,24 +108,14 @@ func New(opts Options) *Catalogue {
 	return c
 }
 
-const openAICompatible = "pluxy/openai-compatible"
-
-var extensionProviders = map[string][]string{
-	"pluxy/claude": {"anthropic"},
-	"pluxy/codex":  {"openai"},
-	"pluxy/kimi":   {"moonshotai"},
-	"pluxy/xai":    {"xai"},
-	"pluxy/meta":   {"meta"},
-}
-
-func (c *Catalogue) LookupFor(extension string, settings json.RawMessage, id string) (protocol.Model, bool) {
+func (c *Catalogue) LookupFor(decl *protocol.Catalogue, settings json.RawMessage, id string) (protocol.Model, bool) {
 	key := strings.ToLower(strings.TrimSpace(id))
 	key = strings.TrimPrefix(key, "models/")
 	if key == "" {
 		return protocol.Model{}, false
 	}
 
-	providers := providersFor(extension, settings)
+	providers := providersFor(decl, settings)
 	if len(providers) == 0 {
 		return protocol.Model{}, false
 	}
@@ -146,15 +136,15 @@ func (c *Catalogue) LookupFor(extension string, settings json.RawMessage, id str
 	return protocol.Model{}, false
 }
 
-func (c *Catalogue) PriceFor(extension string, settings json.RawMessage, id string) (usage.Price, bool) {
+func (c *Catalogue) PriceFor(decl *protocol.Catalogue, settings json.RawMessage, id string) (usage.Price, bool) {
 	key := strings.ToLower(strings.TrimSpace(id))
 	key = strings.TrimPrefix(key, "models/")
-	if key == "" || extension == openAICompatible {
+	if key == "" || decl == nil || decl.Any {
 		return usage.Price{}, false
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	for _, provider := range providersFor(extension, settings) {
+	for _, provider := range providersFor(decl, settings) {
 		prices := c.prices[provider]
 		for _, k := range []string{key, strings.TrimSuffix(key, "[1m]"), stripDate(key), stripDate(strings.TrimSuffix(key, "[1m]"))} {
 			if p, ok := prices[k]; ok {
@@ -166,20 +156,24 @@ func (c *Catalogue) PriceFor(extension string, settings json.RawMessage, id stri
 	return usage.Price{}, false
 }
 
-func providersFor(extension string, settings json.RawMessage) []string {
-	if extension == openAICompatible {
+func providersFor(decl *protocol.Catalogue, settings json.RawMessage) []string {
+	switch {
+	case decl == nil:
+		return nil
+	case decl.Any:
 		return keptProviders
 	}
-	if extension == "pluxy/gemini" {
-		var account struct {
-			Vertex json.RawMessage `json:"vertex"`
+	if len(decl.When) > 0 {
+		var account map[string]json.RawMessage
+		if json.Unmarshal(settings, &account) == nil {
+			for _, w := range decl.When {
+				if v, ok := account[w.Setting]; ok && string(v) != "null" {
+					return w.Providers
+				}
+			}
 		}
-		if json.Unmarshal(settings, &account) == nil && len(account.Vertex) > 0 && string(account.Vertex) != "null" {
-			return []string{"google-vertex"}
-		}
-		return []string{"google"}
 	}
-	return extensionProviders[extension]
+	return decl.Providers
 }
 
 func lookupModel(models map[string]protocol.Model, key string) (protocol.Model, bool) {

@@ -119,12 +119,12 @@ address, so one client's wrong keys block all of them.
   | Status | Codes | Meaning |
   | --- | --- | --- |
   | 400 | `invalid_request` | The request does not parse, lacks a required member, or names a field or value the call does not take |
-  | 400 | `file_required`, `invalid_json`, `invalid_service_account`, `project_id_missing` | `POST /vertex/import` did not get a usable service account key |
+  | 400 | `file_required` | `POST /vertex/import` did not get a usable service account key: no file, or (with a code the provider names, such as the Gemini provider's invalid_json, invalid_service_account or project_id_missing) a file it refuses |
   | 401 | `unauthorized` | No key, or the wrong key |
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
   | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine |
   | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
-  | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request or command |
+  | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request or command; for `POST /vertex/import`, no installed provider that takes the file |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages |
   | 409 | `logging_off` | `GET /logs` or `DELETE /logs` while logging to file is off |
   | 413 | `invalid_request` | The body is larger than core reads |
@@ -274,6 +274,7 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `routing.cooldown.transient-error-cooldown-seconds` | `routing.transient_error_cooldown_ms` | Seconds a failing upstream cools down: 0 for core's own backoff, -1 for none, up to 2592000 |
 | `routing.cooldown.quota-response-mode` | `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
 | `routing.timeouts` | `routing.timeouts` | Default upstream timeouts of every account in milliseconds: `header_ms`, `idle_ms`, `total_ms`. `0` turns a limit off, a field left out stays, `null` removes them. A request that is not streamed has no `header_ms` limit unless one is set |
+| `routing.nonstream_keepalive_ms` | `routing.nonstream_keepalive_ms` | Milliseconds between the blank lines that keep a reply that is not streamed open; `0` turns them off, up to 30 days. `GET` shows the value in effect (default `15000`) |
 | `observability.logs.logging-to-file` | `logs.to_file` | `true` or `false` |
 | `observability.logs.logs-max-total-size-mb` | `logs.max_total_size_mb` | Megabytes the log files may take; 0 is no cap |
 | `observability.logs.request-log` | `logs.request_log` | `true` or `false` |
@@ -301,9 +302,9 @@ In a `config.yaml`, `payload` is at `requests.payload` (or at `payload` when the
 (or `trusted-proxies`), `tls` at `server.tls` (or `tls`), and `packages.update_check` and
 `packages.auto_update` under `packages`.
 `routing.timeouts` has no name in a `config.yaml`: a `PATCH` that sets it there is refused with 400
-`invalid_request`, and `null` changes nothing there. `models.catalogue_refresh`,
-`observability.usage.keep_days` and `model_names` cannot be written to a `config.yaml` (`model_names`
-uses CLIProxyAPI's own key names there): a `PATCH` that sets any of them on a `config.yaml` is
+`invalid_request`, and `null` changes nothing there. `routing.nonstream_keepalive_ms`,
+`models.catalogue_refresh`, `observability.usage.keep_days` and `model_names` cannot be written to a
+`config.yaml` (`model_names` uses CLIProxyAPI's own key names there): a `PATCH` that sets any of them on a `config.yaml` is
 refused with 409 `conflict`.
 
 Window ignition moved out of core into the package Keep the prompt cache warm
@@ -906,7 +907,7 @@ An account is one way into a provider: a sign-in or an API key.
 | `GET /accounts/{id}/quota` | The account's plan and usage windows as its provider reports them: `{"fetched_at", "quota"}`. `quota` has `plan`, `plan_tier` (where the plan sits on a fixed ladder: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `20`, `10`, `3` or `free`; absent when the provider does not say), `plan_ends_at` (Unix seconds), `limits` and `raw` (the provider's own replies, for what `limits` has no place for). Each limit has `id` and `label`, and of these what the provider gives: `used_percent`, `used`, `limit`, `remaining`, `unit`, `unlimited`, `resets_at` (Unix seconds), `window_seconds`, `models` (when the limit covers only some of the account's models) and `feature` (true for a limit on one feature of the plan, which core never holds the account or a model on). 422 `unsupported` for an account with no plan or balance to read (such as an API key of a provider that has plans, or an upstream with no quota endpoint) or whose extension reads no quota; 502, with the provider's code, when the provider refuses |
 | `GET /accounts/{id}/models` | `{"models": [...], "from"}`: the models the account serves, each with `names` (what clients ask for it by after the account's exclusions, aliases and prefix) and `excluded`. `from` is `account` (read from the provider), `extension` (the extension's built-in list), or left out when the config lists them |
 | `POST /accounts/import` | Adds the accounts of one CLIProxyAPI credential file: `{"name": "<file>.json", "content": "<its text>"}`. Core reads no file of its own machine for it. `name` is a `.json` file name with no folder, and gives the account its ID. Replies `{"imported": [{"id", "extension", "ignored"}], "skipped": [...]}`: `ignored` lists the file's settings core does not support yet, and `skipped` says why another account of the file was not added (a Codex file can hold two). 400 when nothing could be added: a `name` that is not a `.json` file name, a file that is not a JSON object, of a type the import does not take, with no token, or with routing fields the router refuses. 409 when every account was one core already has: the store or the config has the ID, a running sign-in will take it (letter case aside), or the ID or its public ID is another account's. 413 for a file over 1 MiB. Neither the reply nor core's log holds anything of the file but the account IDs, the extension and the names of the settings it ignored |
-| `POST /vertex/import` | Adds a Google service account key as a Vertex account: multipart form data with the key in the field `file` and an optional `location` (a form field or a query parameter; a new account gets `us-central1` without one). Importing a key whose account `vertex-<project>` exists keeps that account's location, and a different `location` is 409 `conflict`, as is an ID that a config account or a non-Vertex account holds. Replies `{"status": "ok", "account", "project_id", "email", "location"}` |
+| `POST /vertex/import` | Adds a Google service account key as a Vertex account, through the login method of an installed provider that takes such a file (the Gemini provider's `service_account`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the key in the field `file` and an optional `location` (a form field or a query parameter; a new account gets `us-central1` without one). Importing a key whose account `vertex-<project>` exists keeps that account's location, and a different `location` is 409 `conflict`, as is an ID that a config account, another provider's account or a non-Vertex account holds, and a key that more than one installed provider's login method takes. Replies `{"status": "ok", "account", "project_id", "email", "location"}` |
 
 Calls that name an account by `{id}` take its ID. Accounts set in the config are changed only in the
 config: the calls above that would change one answer 409 `conflict`, except that `PATCH` with only
@@ -993,11 +994,12 @@ provider, then turn it back on), `wait` (it comes back by itself, or clear its c
 ```
 
 Each entry of `cooldowns` is one live block, latest end first: `scope` (`credential` for the whole
-account, `model` with its `model`, or `endpoint`, which covers every account that names the same
-endpoint), `kind` (`rate_limit`, `quota` or `cooldown`, the last for failures that gave no reset
+account, `model` with its `model`, `endpoint`, which covers every account that names the same
+endpoint, or `provider`, a pause of every account that sends to an upstream that keeps failing; see
+[Routing](config.md#routing)), `kind` (`rate_limit`, `quota` or `cooldown`, the last for failures that gave no reset
 time), `until`, `backoff_level` (how far up the backoff ladder a block with no reset time from the
 upstream is) and `error`, the failure that set it. `cooldown_until` is when the latest block that
-covers the whole account (its credential or its endpoint; blocks on one model do not count) ends.
+covers the whole account (its credential, its endpoint or its provider; blocks on one model do not count) ends.
 `last_error` and `last_error_at` are the failure of the latest-started attempt that set a block. They
 are cleared when an attempt that started after it succeeds. A success from an attempt that started
 earlier does not clear them, and a failure from an attempt that started before a success is not
@@ -1355,6 +1357,9 @@ same lists in its own log line for the error.
 - When no account that serves the model can take the request for more than 5 minutes, or none can until
   a person acts, the error says `X-Should-Retry: false` and has no `Retry-After`, so a client stops
   instead of retrying; a shorter wait keeps `Retry-After`.
+- When the accounts that could serve the request wait only because pluxy paused their provider's
+  failing upstream ([`routing.pause_provider_after`](config.md#routing)), the error is a 503 with
+  code `provider_paused` and `Retry-After` at the time pluxy tries the upstream again.
 - When every account for the request is out of quota until a reset the upstream named, the error says
   when quota returns, unless `routing.quota_response_mode` is `retryable`: `resets_at` (Unix seconds)
   and `reset_seconds` in the error object, in every client format. An account the provider closed

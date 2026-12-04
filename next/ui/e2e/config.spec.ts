@@ -154,7 +154,7 @@ test("leaving with edits in the file asks on a link, Back, a typed address and a
   const original = await editor(page).inputValue();
   await editor(page).fill(`${original} `);
 
-  await settingsModal(page).getByRole("link", { name: "Themes", exact: true }).click();
+  await settingsModal(page).getByRole("link", { name: "Appearance", exact: true }).click();
   await expect(leaveQuestion(page)).toBeVisible();
   await page.getByRole("button", { name: "Stay", exact: true }).click();
   await expect(editor(page)).toHaveValue(`${original} `);
@@ -175,7 +175,7 @@ test("leaving with edits in the file asks on a link, Back, a typed address and a
   });
   await expect(leaveQuestion(page)).toBeVisible();
   await page.getByRole("button", { name: "Leave", exact: true }).click();
-  await expect(pageTitle(page)).toHaveText("Themes");
+  await expect(pageTitle(page)).toHaveText("Appearance");
   await expect(page).toHaveURL(/#\/settings\/themes$/);
 });
 

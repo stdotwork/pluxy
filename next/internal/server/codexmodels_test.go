@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,6 +25,15 @@ func (c *catalogCredentials) Credential(context.Context, string, string) (*proto
 func (*catalogCredentials) Rejected(context.Context, string, uint64) bool { return false }
 func (*catalogCredentials) StoredCredential(string, string) (*protocol.Credential, *llm.Error) {
 	return &protocol.Credential{Kind: protocol.CredentialOAuth}, nil
+}
+
+func declaresCodexModels(extensions ...string) func(string) protocol.Info {
+	return func(ext string) protocol.Info {
+		if slices.Contains(extensions, ext) {
+			return protocol.Info{ID: ext, ModelLists: []string{"codex.models"}}
+		}
+		return protocol.Info{ID: ext}
+	}
 }
 
 func catalogGET(t *testing.T, g *Generation) *httptest.ResponseRecorder {
@@ -57,7 +67,7 @@ func catalogGeneration(t *testing.T, accounts []route.Account) (*Generation, *ro
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	g := &Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Usage: store}
+	g := &Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Usage: store, Info: declaresCodexModels("pluxy/codex")}
 	g.Endpoint = func(_ context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
 		if ext != "pluxy/codex" {
 			return &events{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true}}}}
@@ -82,6 +92,48 @@ func TestCatalogWithoutCodexAccounts(t *testing.T) {
 		if w.Code != 200 || w.Body.String() != `{"models":[]}` {
 			t.Errorf("catalog without Codex: status %d body %s", w.Code, w.Body)
 		}
+	}
+}
+
+func TestCatalogWithoutDeclaringExtension(t *testing.T) {
+	g, _, _, _ := catalogGeneration(t, []route.Account{{ID: "c", Extension: "pluxy/codex", Models: []route.ModelEntry{{Name: "gpt-6.1-sol"}}}})
+	g.Endpoint = func(context.Context, string, protocol.Account, llm.Request) route.Stream {
+		t.Error("the endpoint ran with no extension declaring codex.models")
+		return &events{evs: bodyReply("application/json", `{"models":[{"slug":"gpt-6.1-sol"}]}`)}
+	}
+	g.Info = declaresCodexModels()
+	if w := catalogGET(t, g); w.Code != 200 || w.Body.String() != `{"models":[]}` {
+		t.Errorf("catalog with no extension declaring codex.models: status %d body %s", w.Code, w.Body)
+	}
+	g.Info = nil
+	if w := catalogGET(t, g); w.Code != 200 || w.Body.String() != `{"models":[]}` {
+		t.Errorf("catalog with no Info: status %d body %s", w.Code, w.Body)
+	}
+}
+
+func TestCatalogServedByDeclaringExtension(t *testing.T) {
+	accounts := []route.Account{
+		{ID: "plain", Extension: "pluxy/codex", Models: []route.ModelEntry{{Name: "gpt-6.1-sol"}}},
+		{ID: "d", Extension: "acme/codex-like", Models: []route.ModelEntry{{Name: "gpt-6.1-sol"}}},
+	}
+	g, _, _, _ := catalogGeneration(t, accounts)
+	g.Info = declaresCodexModels("acme/codex-like")
+	var served struct{ ext, account string }
+	g.Endpoint = func(_ context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
+		served.ext, served.account = ext, a.ID
+		if req.Native == nil || req.Native.Format != "codex.models" {
+			t.Errorf("endpoint request = %+v; want a codex.models native request", req.Native)
+		}
+		evs := bodyReply("application/json", `{"models":[{"slug":"gpt-6.1-sol"}]}`)
+		evs[0].Response.Format = "codex.models"
+		return &events{evs: evs}
+	}
+	w := catalogGET(t, g)
+	if w.Code != 200 || w.Body.String() != `{"models":[{"slug":"gpt-6.1-sol"}]}` {
+		t.Errorf("catalog: status %d body %s", w.Code, w.Body)
+	}
+	if served.ext != "acme/codex-like" || served.account != "d" {
+		t.Errorf("catalog served by %+v; want extension acme/codex-like and its account d", served)
 	}
 }
 

@@ -3,6 +3,8 @@ package format_test
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -877,4 +879,127 @@ func TestMessagesUnencryptedWebSearchReplay(t *testing.T) {
 			}
 		})
 	}
+}
+
+func geminiGrounding(t *testing.T, evs []llm.Event) (whole, streamed []any) {
+	t.Helper()
+	queriesOf := func(raw []byte) []any {
+		var reply struct {
+			Candidates []struct {
+				GroundingMetadata struct {
+					Queries []any `json:"webSearchQueries"`
+				} `json:"groundingMetadata"`
+			} `json:"candidates"`
+		}
+		if err := json.Unmarshal(raw, &reply); err != nil {
+			t.Fatalf("unmarshal %s: %v", raw, err)
+		}
+		if len(reply.Candidates) == 0 {
+			return nil
+		}
+		return reply.Candidates[0].GroundingMetadata.Queries
+	}
+	a := geminigenerate.NewAggregator()
+	for _, ev := range evs {
+		a.Add(ev)
+	}
+	body, err := a.Response()
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole = queriesOf(body)
+	sse, _ := renderGeminiStream(t, evs)
+	for _, line := range strings.Split(sse, "\n") {
+		if data, ok := strings.CutPrefix(line, "data: "); ok {
+			streamed = append(streamed, queriesOf([]byte(data))...)
+		}
+	}
+	return whole, streamed
+}
+
+func TestSearchQueriesAcrossFormats(t *testing.T) {
+	gemini := decodeGeminiStream(t, []string{
+		`{"candidates":[{"content":{"parts":[{"text":"Rain."}],"role":"model"},"finishReason":"STOP","groundingMetadata":{"webSearchQueries":["oslo weather"],"groundingChunks":[{"web":{"uri":"https://example.com/oslo","title":"Oslo"}}]}}],"responseId":"r1"}`,
+	})
+	claude, err := anthropicmessages.DecodeResponse([]byte(`{"id":"msg_1","type":"message","role":"assistant","model":"claude","content":[
+		{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"oslo weather"}},
+		{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://example.com/oslo","title":"Oslo","encrypted_content":"E"}]},
+		{"type":"server_tool_use","id":"srvtoolu_2","name":"web_search","input":{"query":"bergen rain"}},
+		{"type":"web_search_tool_result","tool_use_id":"srvtoolu_2","content":[]},
+		{"type":"text","text":"Rain."}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	claude = roundTripEvents(t, claude)
+
+	t.Run("a Messages client of Gemini gets the query", func(t *testing.T) {
+		body, _ := renderMessagesAgg(t, gemini)
+		stream, _ := renderMessagesStream(t, gemini)
+		for mode, got := range map[string]string{"whole": string(body), "stream": stream} {
+			if !strings.Contains(got, `"input":{"query":"oslo weather"}`) {
+				t.Errorf("%s: no input.query:\n%s", mode, got)
+			}
+		}
+	})
+
+	t.Run("a Gemini client of Claude gets the queries", func(t *testing.T) {
+		want := []any{"oslo weather", "bergen rain"}
+		whole, streamed := geminiGrounding(t, claude)
+		if !reflect.DeepEqual(whole, want) {
+			t.Errorf("whole webSearchQueries = %v, want %v", whole, want)
+		}
+		if !reflect.DeepEqual(streamed, want) {
+			t.Errorf("stream webSearchQueries = %v, want %v", streamed, want)
+		}
+	})
+
+	t.Run("a Gemini client gets queries with no sources", func(t *testing.T) {
+		evs := []llm.Event{
+			{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r", Model: "m", Format: llm.FormatOpenAIResponses}},
+			{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}, SearchQueries: []string{"oslo weather"}},
+		}
+		whole, streamed := geminiGrounding(t, evs)
+		want := []any{"oslo weather"}
+		if !reflect.DeepEqual(whole, want) || !reflect.DeepEqual(streamed, want) {
+			t.Errorf("webSearchQueries = %v and %v, want %v", whole, streamed, want)
+		}
+		body, _ := renderGeminiAgg(t, evs)
+		cand := body["candidates"].([]any)[0].(map[string]any)
+		if gm := cand["groundingMetadata"]; !reflect.DeepEqual(gm, map[string]any{"webSearchQueries": want}) {
+			t.Errorf("groundingMetadata = %v, want the queries alone", gm)
+		}
+	})
+
+	t.Run("clients with no place for the query report it", func(t *testing.T) {
+		chatLosses := func(evs []llm.Event) (whole, streamed []llm.Loss) {
+			a := openaichat.NewAggregator()
+			var buf bytes.Buffer
+			w := openaichat.NewStreamWriter(&buf, false)
+			for _, ev := range evs {
+				a.Add(ev)
+				if err := w.Write(ev); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := a.Response(); err != nil {
+				t.Fatal(err)
+			}
+			return a.Losses(), w.Losses()
+		}
+		chatWhole, chatStream := chatLosses(gemini)
+		_, respWhole := renderResponsesAgg(t, gemini)
+		_, respStream := renderResponsesStream(t, gemini)
+		for name, losses := range map[string][]llm.Loss{"chat whole": chatWhole, "chat stream": chatStream, "responses whole": respWhole, "responses stream": respStream} {
+			if n := len(slices.DeleteFunc(slices.Clone(losses), func(l llm.Loss) bool { return l.Path != "search_queries" || l.Kind != llm.LossDropped })); n != 1 {
+				t.Errorf("%s: losses = %+v, want one dropped loss at search_queries", name, losses)
+			}
+		}
+		_, claudeWhole := renderResponsesAgg(t, claude)
+		_, claudeStream := renderResponsesStream(t, claude)
+		for name, losses := range map[string][]llm.Loss{"whole": claudeWhole, "stream": claudeStream} {
+			if hasLossPath(losses, "search_queries") {
+				t.Errorf("%s of Claude: losses = %+v, want none for the queries a Response writes from Claude's blocks", name, losses)
+			}
+		}
+	})
 }

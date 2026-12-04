@@ -1,0 +1,82 @@
+package host
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk/payload"
+)
+
+func declaringInfo(minor int) protocol.Info {
+	return protocol.Info{
+		ProtocolMinor:   minor,
+		Catalogue:       &protocol.Catalogue{Providers: []string{"p"}},
+		PayloadChannel:  "chan",
+		ModelLists:      []string{"x.models"},
+		KeepsLiteOutput: true,
+		LoginMethods: []protocol.LoginMethod{
+			{Method: "plain", Kind: "api_key"},
+			{Method: "file", Kind: "api_key", File: &protocol.LoginFile{Import: "vertex", Input: "json"}},
+		},
+	}
+}
+
+func TestDeclaredClearsWhatProtocolBelow47CannotCarry(t *testing.T) {
+	t.Parallel()
+	old := declared(declaringInfo(protocol.DeclaresMinor - 1))
+	if old.Catalogue != nil || old.PayloadChannel != "" || old.ModelLists != nil || old.KeepsLiteOutput {
+		t.Errorf("minor 46 kept a declaration: %+v", old)
+	}
+	for _, m := range old.LoginMethods {
+		if m.File != nil {
+			t.Errorf("minor 46 kept the file of login method %q", m.Method)
+		}
+	}
+	if len(old.LoginMethods) != 2 {
+		t.Errorf("minor 46 login methods = %+v, want both kept", old.LoginMethods)
+	}
+
+	in := declaringInfo(protocol.DeclaresMinor - 1)
+	declared(in)
+	if in.LoginMethods[1].File == nil {
+		t.Error("declared changed the login methods of its argument")
+	}
+
+	cur := declared(declaringInfo(protocol.DeclaresMinor))
+	if cur.Catalogue == nil || cur.PayloadChannel != "chan" || !slices.Equal(cur.ModelLists, []string{"x.models"}) || !cur.KeepsLiteOutput || cur.LoginMethods[1].File == nil {
+		t.Errorf("minor 47 lost a declaration: %+v", cur)
+	}
+}
+
+func payloadFrom(t *testing.T, id, channel string) *payload.Rules {
+	t.Helper()
+	rules := &payload.Rules{Override: []payload.Rule{
+		{Models: []payload.Model{{Name: "m", Protocol: "wanted"}}, Params: map[string]any{"a": 1}},
+	}}
+	e := &Extension{manifest: &Manifest{ID: id}, info: protocol.Info{ProtocolMinor: protocol.Minor, PayloadChannel: channel}, opts: Options{Payload: func() *payload.Rules { return rules }}}
+	got, lerr := e.payload(context.Background(), llm.Request{Model: "m"}, payloadMinor)
+	if lerr != nil {
+		t.Fatalf("payload: %v", lerr)
+	}
+	return got
+}
+
+func TestPayloadChannelIsTheDeclaredOneOrTheLastPartOfTheID(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, id, channel string
+		matches           bool
+	}{
+		{"default", "pluxy/wanted", "", true},
+		{"default for another ID", "pluxy/other", "", false},
+		{"declared", "pluxy/other", "wanted", true},
+		{"declared replaces the default", "pluxy/wanted", "other", false},
+	} {
+		if got := payloadFrom(t, c.id, c.channel) != nil; got != c.matches {
+			t.Errorf("%s: rules selected = %v, want %v", c.name, got, c.matches)
+		}
+	}
+}

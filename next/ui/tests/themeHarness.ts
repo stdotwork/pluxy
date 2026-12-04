@@ -6,6 +6,8 @@ import terminal from "../themes/terminal.json";
 export class FakeCore {
   current = "";
   files = new Map<string, unknown>();
+  packages: { id: string; title?: string }[] = [];
+  fromPackage = new Map<string, string>();
   calls: string[] = [];
   instead: (method: Method, path: string) => Reply<unknown> | undefined = () => undefined;
 
@@ -14,12 +16,19 @@ export class FakeCore {
     const forced = this.instead(method, path);
     if (forced) return forced;
     if (method === "GET" && path === "/themes") {
-      const themes = [...this.files].map(([id, file]) => ({
-        id,
-        name: String((file as { name?: unknown }).name ?? ""),
-        bytes: JSON.stringify(file).length,
-      }));
+      const themes = [...this.files].map(([id, file]) => {
+        const from = this.fromPackage.get(id);
+        return {
+          id,
+          name: String((file as { name?: unknown }).name ?? ""),
+          bytes: JSON.stringify(file).length,
+          ...(from ? { source: "package", package: from } : { source: "stored" }),
+        };
+      });
       return { status: 200, body: { current: this.current, themes } };
+    }
+    if (method === "GET" && path === "/packages") {
+      return { status: 200, body: { packages: this.packages } };
     }
     if (method === "PUT" && path === "/theme") {
       this.current = (body as { id: string }).id;

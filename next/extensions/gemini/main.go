@@ -38,10 +38,12 @@ func main() {
 		Generate:     masked(generate),
 		LoginMethods: loginMethods,
 		Login:        login,
+		LoginFile:    loginFile,
 		CountTokens:  masked(countTokens),
 		Models:       listModels,
 		Check:        check,
 		Quota:        quota,
+		Catalogue:    &protocol.Catalogue{Providers: []string{"google"}, When: []protocol.CatalogueWhen{{Setting: "vertex", Providers: []string{"google-vertex"}}}},
 		Endpoint:     masked(endpoint),
 	})
 	if err != nil {

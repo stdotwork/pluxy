@@ -6,6 +6,7 @@ next/internal/secretshapes/**
 next/internal/configdoc/redact.go
 next/internal/extconfig/**
 next/internal/host/credentials.go
+next/internal/host/loginfile.go
 next/internal/proxyurl/**
 next/sdk/secrets.go
 next/internal/server/server.go
@@ -14,7 +15,7 @@ next/internal/server/lockout.go
 next/internal/server/clientip.go
 next/internal/server/tls.go
 next/internal/server/authimport.go
-next/internal/server/verteximport.go
+next/internal/server/fileimport.go
 next/internal/server/route.go
 next/internal/server/endpoint.go
 next/internal/core/management.go
@@ -25,6 +26,7 @@ next/internal/core/setupimport.go
 next/internal/core/setup_owner_*.go
 next/internal/route/**
 next/extensions/*/login.go
+next/extensions/*/loginfile.go
 next/extensions/*/oauth.go
 next/extensions/*/endpoint.go
 next/extensions/codex/siwc.go

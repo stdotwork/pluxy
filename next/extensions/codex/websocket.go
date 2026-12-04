@@ -197,6 +197,7 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 		defer idle.Stop()
 		idleC = idle.C
 	}
+	sent := false
 	accountID := ""
 	if info, ok := sdk.UpstreamInfo(ctx); ok {
 		accountID = info.AccountID
@@ -223,12 +224,19 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 		}
 		events, err := dec.Decode(repaired)
 		if err != nil {
-			return frameError(data, classify(failedFirst(events, err), rep.model, rep.modelLevelCooling, rep.limit), rep.model, rep.modelLevelCooling)
+			classified := classify(failedFirst(events, err), rep.model, rep.modelLevelCooling, rep.limit)
+			err := frameError(data, classified, rep.model, rep.modelLevelCooling)
+			if sent {
+				return afterOutput(err)
+			}
+			refusedBeforeContent(err)
+			return err
 		}
 		for _, ev := range events {
 			if err := out.Send(ev); err != nil {
 				return err
 			}
+			sent = true
 			if ev.Terminal() {
 				return nil
 			}
