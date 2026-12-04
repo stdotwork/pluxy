@@ -28,7 +28,7 @@ impl std::ops::Deref for Temp {
 
 impl Drop for Temp {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        releases::remove_all(&self.0);
     }
 }
 
@@ -513,11 +513,7 @@ fn a_core_that_exits_before_anyone_watches_is_recovered() {
     adopt(&mut c, &program);
     assert_eq!(c.view().error, None, "the adopted core started");
     let pid = c.core_pid().expect("the adopted core runs");
-    assert!(Command::new("kill")
-        .args(["-KILL", &pid.to_string()])
-        .status()
-        .unwrap()
-        .success());
+    assert!(kill_with_probes(pid));
     exit.recv_timeout(Duration::from_secs(10))
         .expect("the core exited");
 
@@ -600,6 +596,29 @@ fn the_connection_answers_while_the_core_restarts() {
 }
 
 #[cfg(target_os = "linux")]
+fn kill_with_probes(pid: u32) -> bool {
+    let probes: Vec<i32> = std::fs::read_dir(format!("/proc/{pid}/task"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|task| std::fs::read_to_string(task.path().join("children")).ok())
+        .flat_map(|ids| {
+            ids.split_whitespace()
+                .filter_map(|id| id.parse().ok())
+                .collect::<Vec<i32>>()
+        })
+        .collect();
+    let killed = unsafe { libc::kill(pid as i32, libc::SIGKILL) } == 0;
+    for probe in probes {
+        unsafe {
+            libc::kill(-probe, libc::SIGKILL);
+            libc::kill(probe, libc::SIGKILL);
+        }
+    }
+    killed
+}
+
+#[cfg(target_os = "linux")]
 fn gone(pid: u32) -> bool {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while std::time::Instant::now() < until {
@@ -667,14 +686,11 @@ fn the_view_of_a_long_operation_shows_a_core_exit_seen_during_it() {
             })
         });
         entered.recv_timeout(Duration::from_secs(5)).unwrap();
-        let killed = Command::new("kill")
-            .args(["-KILL", &pid.to_string()])
-            .status()
-            .map(|s| s.success());
+        let killed = kill_with_probes(pid);
         let died = gone(pid);
         let seen = conn.grab().core_exited();
         release_tx.send(()).unwrap();
-        assert!(killed.unwrap());
+        assert!(killed);
         assert!(died);
         assert_eq!(seen, None);
         operation.join().unwrap().unwrap()
