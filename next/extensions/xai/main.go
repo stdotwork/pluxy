@@ -275,7 +275,21 @@ func (r *reporting) Send(ev llm.Event) error {
 		info.Translation = r.tr
 		ev.Response = &info
 	}
+	ev.Opaque = taggedReasoning(ev.Opaque)
 	return r.Stream.Send(ev)
+}
+
+const reasoningTag = "grok"
+
+func taggedReasoning(o *llm.Opaque) *llm.Opaque {
+	if o == nil || o.Format != llm.FormatOpenAIResponses {
+		return o
+	}
+	tagged := openairesponses.TagReasoning(reasoningTag, o.Data)
+	if tagged == "" {
+		return o
+	}
+	return &llm.Opaque{Format: o.Format, Data: tagged}
 }
 
 type streamDecoder interface {
