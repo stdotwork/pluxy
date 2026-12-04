@@ -157,7 +157,7 @@ test("a pool, names shown in replies and hidden models are set in Edit settings 
   expect(await names("fake-model", pool)).toEqual(["pooled"]);
   expect(await names("alpha-model", pool)).toEqual(["pooled"]);
   await expect(detail.locator('[data-part="account-settings"]')).toContainText(
-    "fake-model + alpha-model → pooled (pool) (shown in replies)",
+    "fake-model + alpha-model → pooled (pool, shown in replies)",
   );
   const listed = detail.locator('[data-part="account-models"]');
   await expect(listed.getByRole("listitem").filter({ hasText: "pooled" })).toContainText(

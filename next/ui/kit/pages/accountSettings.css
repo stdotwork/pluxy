@@ -18,6 +18,10 @@
     border: 0;
     min-width: 0;
   }
+  .account-edit fieldset > legend {
+    padding: 0;
+    margin-bottom: calc(var(--s) * 1.5);
+  }
   .account-edit-row {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
@@ -97,7 +101,7 @@
   }
   .account-served-members {
     margin: 0;
-    padding-left: calc(var(--s) * 5);
+    padding-left: 4ch;
     overflow-wrap: anywhere;
   }
   @media (max-width: 40em) {

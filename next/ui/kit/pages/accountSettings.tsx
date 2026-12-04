@@ -71,6 +71,7 @@ const t = strings("accountSettings", {
   makePool: "Make a pool",
   makePoolLabel: "Make {name} a pool",
   shownInReplies: "shown in replies",
+  displayNamed: "display name {names}",
   everyModel: "* (every model)",
   excluded: "Excluded models (excluded_models)",
   headers: "Custom headers (headers)",
@@ -112,18 +113,40 @@ const t = strings("accountSettings", {
     "These settings contain a number the browser cannot edit accurately. Change them through the management API.",
 });
 
-const inReplies = (text: string, on: boolean | undefined) => (on ? `${text} (${t("shownInReplies")})` : text);
+function described(
+  text: string,
+  notes: { pool?: boolean; displayNames?: string[]; inReplies?: boolean },
+): string {
+  const named = (notes.displayNames ?? []).filter((n) => n.trim() !== "");
+  const extra = [
+    notes.pool ? t("poolWord") : "",
+    named.length > 0 ? t("displayNamed", { names: named.map((n) => `“${n}”`).join(", ") }) : "",
+    notes.inReplies ? t("shownInReplies") : "",
+  ].filter(Boolean);
+  return extra.length > 0 ? `${text} (${extra.join(", ")})` : text;
+}
 
 const aliasText = (rows: Account["model_alias"]) =>
   rows?.length
-    ? rows.map((r) => inReplies(r.alias ? `${r.name} → ${r.alias}` : r.name, r.force_mapping)).join(", ")
+    ? rows
+        .map((r) =>
+          described(r.alias ? `${r.name} → ${r.alias}` : r.name, {
+            displayNames: r.display_name ? [r.display_name] : [],
+            inReplies: r.force_mapping,
+          }),
+        )
+        .join(", ")
     : undefined;
 
 function servedText(s: ServedName): string {
-  if (s.members.length > 1)
-    return inReplies(`${s.members.join(" + ")} → ${s.name} (${t("poolWord")})`, s.inReplies);
+  const pool = s.members.length > 1;
   const [only = s.name] = s.members;
-  return inReplies(only === s.name ? s.name : `${only} → ${s.name}`, s.inReplies);
+  const text = pool
+    ? `${s.members.join(" + ")} → ${s.name}`
+    : only === s.name
+      ? s.name
+      : `${only} → ${s.name}`;
+  return described(text, { pool, displayNames: s.displayNames, inReplies: s.inReplies });
 }
 
 const modelText = (entries: Account["models"]) =>

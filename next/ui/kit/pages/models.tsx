@@ -1,10 +1,13 @@
 import { useEffect, useState } from "preact/hooks";
-import type { ServedModel } from "../api";
+import { type Api, problem, type ServedModel } from "../api";
+import type { Reply } from "../host";
 import { Phases, ProviderMark, providerName, StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Button, List, Notice, PageHead, useKit, useLoad } from "../ui";
+import { modelRow, servedNames } from "./accountSettings.helpers";
+import { clientNames } from "./accountTools";
 import { CopyButton } from "./copyButton";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import {
@@ -81,7 +84,8 @@ const t = strings("models", {
   openAccounts: "Open Accounts",
   openExtensions: "Open Extensions",
   model: "Model",
-  alsoCalled: "Also called",
+  uses: "Uses",
+  pool: "Pool: {models}",
   accounts: "Accounts",
   copyModel: "Copy {model}",
   refresh: "Refresh",
@@ -89,31 +93,53 @@ const t = strings("models", {
 
 export interface ModelRow {
   id: string;
-  aliases: string[];
+  uses: string[];
   accounts: string[];
 }
 
-export function groupModels(models: ServedModel[]): { extension: string; rows: ModelRow[] }[] {
-  const groups = new Map<string, Map<string, ServedModel[]>>();
-  for (const m of models) {
-    const byUpstream = groups.get(m.extension) ?? new Map<string, ServedModel[]>();
-    byUpstream.set(m.upstream, [...(byUpstream.get(m.upstream) ?? []), m]);
-    groups.set(m.extension, byUpstream);
+export type PoolMembers = Record<string, string[]>;
+
+export async function loadPools(api: Pick<Api, "accounts" | "accountModels">): Promise<Reply<PoolMembers>> {
+  const listed = await api.accounts();
+  if (problem(listed) !== undefined || !listed.body) return { status: listed.status, error: listed.error };
+  const pooling = listed.body.accounts.filter((a) =>
+    servedNames((a.models ?? []).map(modelRow)).some((n) => n.members.length > 1),
+  );
+  const replies = await Promise.all(pooling.map((a) => api.accountModels(a.id)));
+  const pools: PoolMembers = {};
+  for (const r of replies) {
+    for (const n of clientNames((r.body?.models ?? []).filter((m) => !m.excluded))) {
+      if (n.members.length < 2) continue;
+      const members = pools[n.name] ?? [];
+      for (const m of n.members) if (!members.includes(m)) members.push(m);
+      pools[n.name] = members;
+    }
   }
-  return [...groups]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([extension, byUpstream]) => ({
-      extension,
-      rows: [...byUpstream].flatMap(([upstream, names]) => {
-        const main = names.find((n) => n.id === upstream) ?? names[0];
-        if (!main) return [];
-        return {
-          id: main.id,
-          aliases: names.filter((n) => n !== main).map((n) => n.id),
-          accounts: [...new Set(names.flatMap((n) => n.accounts))],
-        };
-      }),
-    }));
+  return { status: 200, body: pools };
+}
+
+function usesOf(m: ServedModel, pools: PoolMembers): string[] {
+  const uses = [...(pools[m.id] ?? [])];
+  if (m.upstream && !uses.includes(m.upstream)) uses.push(m.upstream);
+  return uses;
+}
+
+export function groupModels(
+  models: readonly ServedModel[],
+  pools: PoolMembers = {},
+): { extension: string; rows: ModelRow[] }[] {
+  const groups = new Map<string, ModelRow[]>();
+  for (const m of models) {
+    const row = { id: m.id, uses: usesOf(m, pools), accounts: [...new Set(m.accounts)] };
+    groups.set(m.extension, [...(groups.get(m.extension) ?? []), row]);
+  }
+  return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([extension, rows]) => ({ extension, rows }));
+}
+
+function usesText(r: ModelRow): string {
+  if (r.uses.length > 1) return t("pool", { models: r.uses.join(", ") });
+  const [only] = r.uses;
+  return only && only !== r.id ? only : "";
 }
 
 function payloadKindTitle(kind: PayloadKind): string {
@@ -157,6 +183,7 @@ export function ModelsPage() {
   const privacy = usePrivacy();
   const core = useCoreSettings({ after: afterWrites });
   const models = useLoad(api.servedModels);
+  const pools = useLoad(() => loadPools(api));
   const packages = useLoad(api.packages);
   const mask = privacy.masker(useAccountLabels(models.data));
   const [editingService, setEditingService] = useState<string>();
@@ -173,6 +200,7 @@ export function ModelsPage() {
       if (!live) return;
       setWriting(false);
       models.reload();
+      pools.reload();
     });
     return () => {
       live = false;
@@ -192,6 +220,7 @@ export function ModelsPage() {
             disabled={models.loading}
             onClick={() => {
               models.reload();
+              pools.reload();
               packages.reload();
               core.reload();
             }}
@@ -369,7 +398,7 @@ export function ModelsPage() {
                   }
                 >
                   {(d) =>
-                    groupModels(d.models).map((g) => (
+                    groupModels(d.models, pools.data).map((g) => (
                       <section
                         key={g.extension}
                         class="models-group setting-piece"
@@ -395,7 +424,7 @@ export function ModelsPage() {
                                 </span>
                               ),
                             },
-                            { label: t("alsoCalled"), value: (r) => r.aliases.join(", "), mono: true },
+                            { label: t("uses"), value: usesText, mono: true },
                             {
                               label: t("accounts"),
                               value: (r) => r.accounts.map(mask).join(", "),

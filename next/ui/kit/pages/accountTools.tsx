@@ -196,7 +196,7 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
   );
 }
 
-function clientNames(models: readonly AccountModel[]): { name: string; members: string[] }[] {
+export function clientNames(models: readonly AccountModel[]): { name: string; members: string[] }[] {
   const byName = new Map<string, string[]>();
   for (const m of models) {
     const names = m.names?.length ? m.names : [m.id];

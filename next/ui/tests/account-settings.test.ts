@@ -213,8 +213,8 @@ test("two models under one alias are a pool: both entries are sent, and the summ
     },
   });
   expect(servedNames(d.models)).toEqual([
-    { name: "fast", members: ["glm-5", "kimi-k2.5"], inReplies: false },
-    { name: "opus", members: ["opus"], inReplies: false },
+    { name: "fast", members: ["glm-5", "kimi-k2.5"], inReplies: false, displayNames: [] },
+    { name: "opus", members: ["opus"], inReplies: false, displayNames: [] },
   ]);
   const pooled: Account = {
     ...plain,
@@ -224,8 +224,26 @@ test("two models under one alias are a pool: both entries are sent, and the summ
     ],
   };
   expect(renderToString(h(AccountSettings, { account: pooled }))).toContain(
-    "glm-5 + kimi-k2.5 → fast (pool) (shown in replies)",
+    "glm-5 + kimi-k2.5 → fast (pool, shown in replies)",
   );
+});
+
+test("the summary gives each model's display name", () => {
+  const named: Account = {
+    ...plain,
+    models: [
+      { name: "alpha-model", alias: "shown", display_name: "Shown Model" },
+      { name: "alpha-model", alias: "plain" },
+      { name: "glm-5", alias: "fast", display_name: "Fast" },
+      { name: "kimi-k2.5", alias: "fast", force_mapping: true },
+    ],
+    model_alias: [{ name: "opus", alias: "big", display_name: "Big One" }],
+  };
+  const html = renderToString(h(AccountSettings, { account: named }));
+  expect(html).toContain("alpha-model → shown (display name “Shown Model”)");
+  expect(html).toContain("alpha-model → plain,");
+  expect(html).toContain("glm-5 + kimi-k2.5 → fast (pool, display name “Fast”, shown in replies)");
+  expect(html).toContain("opus → big (display name “Big One”)");
 });
 
 test("a model listed twice under one name and a model with no name are refused; a model under its own name and an alias of it is a pool", () => {
