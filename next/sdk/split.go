@@ -11,15 +11,17 @@ import (
 const fitsFrame = protocol.MaxFrame - protocol.FrameHeadroom
 
 func (s *Stream) writeEvent(ev llm.Event) error {
-	if len(ev.Raw)+escapedSize(ev.Delta) <= fitsFrame {
+	delta, splits := deltaText(ev)
+	if len(ev.Raw)+escapedSize(delta) <= fitsFrame {
 		return s.writeFrame(protocol.Reply{Event: ev})
 	}
 	var rest string
-	if splitsDelta(ev.Type) {
-		n := pieceLen(ev.Delta, protocol.MaxPiece)
-		ev.Delta, rest = ev.Delta[:n], ev.Delta[n:]
+	if splits {
+		n := pieceLen(delta, protocol.MaxPiece)
+		delta, rest = delta[:n], delta[n:]
+		ev = withDelta(ev, delta)
 	}
-	if s.rawParts && len(ev.Raw) > protocol.MaxPiece && len(ev.Raw)+escapedSize(ev.Delta) > fitsFrame {
+	if s.rawParts && len(ev.Raw) > protocol.MaxPiece && len(ev.Raw)+escapedSize(delta) > fitsFrame {
 		for raw := ev.Raw; len(raw) > 0; {
 			n := pieceLen(raw, protocol.MaxPiece)
 			if err := s.writeFrame(protocol.Reply{Event: llm.Event{Type: llm.EventRawPart, Delta: string(raw[:n])}}); err != nil {
@@ -34,7 +36,7 @@ func (s *Stream) writeEvent(ev llm.Event) error {
 	}
 	for len(rest) > 0 {
 		n := pieceLen(rest, protocol.MaxPiece)
-		if err := s.writeFrame(protocol.Reply{Event: llm.Event{Type: ev.Type, Index: ev.Index, Delta: rest[:n]}}); err != nil {
+		if err := s.writeFrame(protocol.Reply{Event: continued(ev, rest[:n])}); err != nil {
 			return err
 		}
 		rest = rest[n:]
@@ -42,8 +44,35 @@ func (s *Stream) writeEvent(ev llm.Event) error {
 	return nil
 }
 
-func splitsDelta(typ string) bool {
-	return typ == llm.EventTextDelta || typ == llm.EventReasoningDelta || typ == llm.EventToolInputDelta
+func deltaText(ev llm.Event) (string, bool) {
+	switch ev.Type {
+	case llm.EventTextDelta, llm.EventReasoningDelta, llm.EventToolInputDelta:
+		return ev.Delta, true
+	case llm.EventCandidate:
+		if c := ev.Candidate; c != nil && (c.Kind == llm.CandidateTextDelta || c.Kind == llm.CandidateReasoningDelta || c.Kind == llm.CandidateToolInputDelta) {
+			return c.Delta, true
+		}
+	}
+	return ev.Delta, false
+}
+
+func withDelta(ev llm.Event, delta string) llm.Event {
+	if ev.Type == llm.EventCandidate {
+		c := *ev.Candidate
+		c.Delta = delta
+		ev.Candidate = &c
+		return ev
+	}
+	ev.Delta = delta
+	return ev
+}
+
+func continued(ev llm.Event, piece string) llm.Event {
+	if ev.Type == llm.EventCandidate {
+		c := ev.Candidate
+		return llm.Event{Type: ev.Type, Candidate: &llm.CandidateEvent{Index: c.Index, Kind: c.Kind, Item: c.Item, Delta: piece}}
+	}
+	return llm.Event{Type: ev.Type, Index: ev.Index, Delta: piece}
 }
 
 func pieceLen[T ~string | ~[]byte](s T, limit int) int {

@@ -124,6 +124,27 @@ func TestEventsLargerThanAFrameArriveWhole(t *testing.T) {
 		}
 	})
 
+	t.Run("a later candidate's delta over 64 MiB", func(t *testing.T) {
+		delta := strings.Repeat("ü", 35<<20)
+		next <- llm.Event{Type: llm.EventCandidate, Candidate: &llm.CandidateEvent{Index: 1, Kind: llm.CandidateTextDelta, Delta: delta}}
+		evs, _ := joinAsCore(t, generateBig(t, socket, protocol.Account{ID: "a"}, false), false)
+		var got strings.Builder
+		pieces := 0
+		for _, ev := range evs {
+			if ev.Type != llm.EventCandidate {
+				continue
+			}
+			pieces++
+			if c := ev.Candidate; c.Index != 1 || c.Kind != llm.CandidateTextDelta || len(c.Delta) > protocol.MaxPiece || !utf8.ValidString(c.Delta) {
+				t.Errorf("candidate piece %d: index %d kind %q, %d bytes; want candidate 1's text in pieces of at most %d bytes, cut between characters", pieces, c.Index, c.Kind, len(c.Delta), protocol.MaxPiece)
+			}
+			got.WriteString(ev.Candidate.Delta)
+		}
+		if last := evs[len(evs)-1]; last.Type != llm.EventFinish || pieces < 2 || got.String() != delta {
+			t.Errorf("reply ended with %q after %d candidate pieces holding %d bytes, want finish after the %d bytes sent", last.Type, pieces, got.Len(), len(delta))
+		}
+	})
+
 	t.Run("delta and raw of 40 MiB each, without raw_parts", func(t *testing.T) {
 		delta := strings.Repeat("a", 40<<20)
 		raw := bigJSON("t", "b", 40<<20)

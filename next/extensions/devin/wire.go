@@ -9,6 +9,8 @@ import (
 	"io"
 	"math"
 	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 const (
@@ -91,8 +93,8 @@ func parseFields(b []byte) ([]field, error) {
 const (
 	flagCompressed = 0x01
 	flagEnd        = 0x02
-	maxFrame       = 16 << 20
-	maxInflated    = 64 << 20
+	maxFrame       = llm.MaxNonStreamedReplyBytes
+	maxInflated    = llm.MaxNonStreamedReplyBytes
 )
 
 func frame(msg []byte) []byte {

@@ -46,3 +46,11 @@ func TestFitFinishNamesWhatItLeftOutAndNothingElse(t *testing.T) {
 		t.Errorf("cut=%v loss=%+v, want one that names the runs only", cut, loss)
 	}
 }
+
+func TestFitFinishLeavesARawThatAloneOverflowsToRawParts(t *testing.T) {
+	ev := llm.Event{Type: llm.EventFinish, Raw: []byte(strings.Repeat("x", MaxFrame+1<<20)),
+		Sources: llm.Sources{{URL: "https://s.example/1"}}, CodeExecutions: llm.CodeExecutions{{Code: "print(1)"}}}
+	if loss, cut := FitFinish(&ev); cut || len(ev.Sources) != 1 || len(ev.CodeExecutions) != 1 || ev.CodeExecutions[0].Code != "print(1)" {
+		t.Errorf("cut=%v loss=%+v sources=%d runs=%+v; want the sources and runs kept, since leaving them out would not make the raw fit", cut, loss, len(ev.Sources), ev.CodeExecutions)
+	}
+}
