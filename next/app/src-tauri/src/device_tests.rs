@@ -24,7 +24,28 @@ impl Roots for NoRoots {
     }
 }
 
-fn temp() -> PathBuf {
+struct Temp(PathBuf);
+
+impl std::ops::Deref for Temp {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for Temp {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = remove_tree(&self.0);
+    }
+}
+
+fn temp() -> Temp {
     let mut rnd = [0u8; 8];
     getrandom::fill(&mut rnd).unwrap();
     let base = std::env::var_os("CARGO_TARGET_TMPDIR")
@@ -32,7 +53,7 @@ fn temp() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir);
     let d = base.join(format!("pluxy-device-{}", hex(&rnd)));
     fs::create_dir_all(&d).unwrap();
-    d
+    Temp(d)
 }
 
 fn dirs(root: &Path) -> Dirs {
@@ -222,7 +243,6 @@ fn a_manifests_title_and_summary_are_kept_and_named_first() {
     )
     .unwrap();
     assert!(c.get("example/plain").unwrap().active.title.is_empty());
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[cfg(native_stack)]
@@ -276,7 +296,6 @@ fn turning_on_an_add_on_says_what_it_is_in_plain_words() {
         ]
     );
     assert_eq!(update.summary, says);
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[cfg(native_stack)]
@@ -394,7 +413,6 @@ fn a_calls_confirmation_says_which_add_on_does_what_in_plain_words() {
     assert!(launch
         .effects
         .contains(&"Runs with the arguments and in the folder shown under Details.".to_string()));
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -477,7 +495,6 @@ fn install_swap_failed_candidate_rollback_and_remove() {
         .view(&NoRoots)
         .packages
         .is_empty());
-    done(root);
 }
 
 #[test]
@@ -537,7 +554,6 @@ fn reserved_native_and_other_packages_are_refused_before_the_store() {
     assert!(install(&mut c, b"not gzip", local("z.tar.gz")).is_err());
     assert_eq!(store_names(&d).len(), 1);
     assert!(fs::read_dir(d.staging()).unwrap().next().is_none());
-    done(root);
 }
 
 #[test]
@@ -579,7 +595,6 @@ fn links_devices_and_duplicates_are_refused() {
         ("pages/index.html", b"b"),
     ]);
     assert!(stage(&d, &dup, local("d"), None, &NoRoots).is_err());
-    done(root);
 }
 
 #[test]
@@ -624,7 +639,6 @@ fn changed_files_are_not_served_or_rolled_back_to() {
     assert!(c
         .asset("example/notes", &digest(&v1), "pluxy-extension.json")
         .is_none());
-    done(root);
 }
 
 #[test]
@@ -644,7 +658,6 @@ fn safe_mode_lists_but_never_serves() {
     assert!(safe
         .asset("example/notes", &digest(&v1), "index.html")
         .is_none());
-    done(root);
 }
 
 #[test]
@@ -657,7 +670,6 @@ fn a_damaged_catalog_is_moved_aside() {
     assert!(c.warning.as_deref().is_some_and(|w| w.contains("moved")));
     assert!(c.view(&NoRoots).packages.is_empty());
     assert!(!d.catalog().exists());
-    done(root);
 }
 
 #[test]
@@ -711,7 +723,6 @@ fn registry_pins_reserved_ids_and_paths() {
     assert_eq!(cand.source.kind, "registry");
     c.commit(cand).unwrap();
     assert_eq!(c.get("example/notes").unwrap().active.sha256, digest(&v1));
-    done(root);
 }
 
 #[test]
@@ -781,12 +792,6 @@ fn registry_without_a_version_takes_the_highest_release() {
     let e =
         stage_from_registry(&d, &NoRoots, "fixture", "example/named", Some("latest")).unwrap_err();
     assert!(!e.contains("lists no"), "{e}");
-    done(root);
-}
-
-fn done(root: PathBuf) {
-    thaw(&root);
-    fs::remove_dir_all(&root).unwrap();
 }
 
 fn thaw(dir: &Path) {
@@ -886,7 +891,6 @@ fn windows_device_names_never_reach_the_store() {
         ("pages/CONSOLE.txt", b"x"),
     ]);
     stage(&d, &a, local("w"), None, &NoRoots).unwrap();
-    done(root);
 }
 
 #[test]
@@ -937,7 +941,6 @@ fn names_with_a_drive_or_stream_never_reach_the_store() {
     let e = stage(&d, &a, local("w"), None, &NoRoots).unwrap_err();
     assert!(e.contains("must be a folder inside the package"), "{e}");
     stage(&d, &package("example/w", "1"), local("w"), None, &NoRoots).unwrap();
-    done(root);
 }
 
 #[test]
@@ -975,7 +978,6 @@ fn page_files_with_spaces_and_unicode_are_served_at_their_address() {
         );
     }
     assert!(asset_request(&folder, "/example/notes/other/index.html").is_none());
-    done(root);
 }
 
 #[test]
@@ -1017,7 +1019,6 @@ fn installed_releases_are_read_only_to_their_top_folder() {
         }
     }
     assert_eq!(seen, 4);
-    done(root);
 }
 
 #[test]
@@ -1046,7 +1047,6 @@ fn a_catalog_that_cannot_be_read_keeps_the_store() {
     install(&mut c, &package("example/other", "1"), local("o")).unwrap();
     c.remove("example/other").unwrap();
     assert!(store_names(&d).contains(&digest(&v1)));
-    done(root);
 
     let root = temp();
     let d = dirs(&root);
@@ -1058,7 +1058,6 @@ fn a_catalog_that_cannot_be_read_keeps_the_store() {
     let c = Catalog::open(d.clone(), false, &NoRoots);
     assert!(c.warning.is_some());
     assert_eq!(store_names(&d), BTreeSet::from([digest(&v1)]));
-    done(root);
 }
 
 #[cfg(unix)]
@@ -1085,7 +1084,6 @@ fn a_catalog_that_cannot_be_moved_aside_is_not_replaced() {
     let e = install(&mut c, &package("example/notes", "1"), local("n")).unwrap_err();
     assert!(e.contains("can be changed"), "{e}");
     assert_eq!(fs::read(d.catalog()).unwrap(), b"{not json");
-    done(root);
 }
 
 #[test]
@@ -1112,7 +1110,6 @@ fn a_damaged_release_folder_is_replaced_when_installed_again() {
             .0,
         b"<p>1.0.0"
     );
-    done(root);
 }
 
 #[test]
@@ -1161,7 +1158,6 @@ fn a_local_package_updates_from_a_file_of_another_name() {
         registry("r", "/a/index.json"),
     )
     .unwrap();
-    done(root);
 }
 
 #[cfg(unix)]
@@ -1185,7 +1181,6 @@ fn folders_that_cannot_be_deleted_are_reported() {
     assert!(c.take_cleanup().is_none());
     fs::set_permissions(d.store(), fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(store_names(&d), BTreeSet::from([digest(&v1)]));
-    done(root);
 }
 
 #[cfg(unix)]
@@ -1253,7 +1248,6 @@ fn registry_files_must_be_regular_files_in_the_index_folder() {
         );
     }
     stage_from_registry(&d, &NoRoots, "fixture", "example/notes", Some("1.0.0")).unwrap();
-    done(root);
 }
 
 #[cfg(unix)]
@@ -1279,7 +1273,6 @@ fn a_catalog_folder_that_cannot_be_listed_keeps_the_store() {
         c.warning
     );
     assert_eq!(store_names(&d), BTreeSet::from([digest(&v1)]));
-    done(root);
 }
 
 #[cfg(unix)]
@@ -1301,7 +1294,6 @@ fn a_store_that_cannot_be_listed_is_reported() {
         left.contains("could not list") && left.contains("store"),
         "{left:?}"
     );
-    done(root);
 }
 
 #[test]
@@ -1413,7 +1405,6 @@ fn registry_signatures_are_checked_before_unpacking_and_kept() {
         again.facts("example/files", &NoRoots).unwrap().signed,
         Some(s)
     );
-    done(root);
 }
 
 struct TestRoots {
@@ -1886,7 +1877,6 @@ fn a_native_tool_is_verified_only_with_a_curated_signature_and_unverified_otherw
         .unwrap();
     let e = c.set_enabled("pluxy/tool", true, &roots).unwrap_err();
     assert!(e.contains("native confirmation"), "{e}");
-    done(root);
 }
 
 fn candidate(c: &Catalog, id: &str, roots: &dyn Roots) -> Result<Admitted, String> {
@@ -2065,7 +2055,6 @@ fn admission_is_confirmed_per_release_and_checked_each_time() {
         let e = admitted_unlocked(&std::sync::Mutex::new(c), "pluxy/tool", &roots).unwrap_err();
         assert!(e.contains("changed since they were installed"), "{e}");
     }
-    done(root);
 }
 
 #[test]
@@ -2095,7 +2084,6 @@ fn a_package_whose_publisher_a_root_now_reserves_is_disabled() {
     c.set_enabled("example/page", false, &acme).unwrap();
     c.set_enabled("example/page", true, &acme).unwrap();
     c.remove("acme/page").unwrap();
-    done(root);
 }
 
 fn native_with(id: &str, version: &str, extra: Value) -> Vec<u8> {
@@ -2788,7 +2776,6 @@ fn a_swap_checks_dependencies_and_cycles_when_staged_and_when_committed() {
     let s = c.swap_update(stage("pluxy/se", "2.0.0"), &roots).unwrap();
     c.commit_swap(s, &roots).unwrap();
     assert_eq!(c.get("pluxy/se").unwrap().active.version, "2.0.0");
-    done(root);
 }
 
 fn enable(c: &mut Catalog, id: &str, roots: &TestRoots) -> Result<(), String> {
@@ -2969,7 +2956,6 @@ fn dependencies_cycles_consent_and_grants() {
     c.set_enabled("pluxy/guide", false, &roots).unwrap();
     c.set_enabled("pluxy/guide", true, &roots).unwrap();
     assert!(!c.imports_allowed("pluxy/guide", &roots));
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -3050,7 +3036,6 @@ fn registrations_and_job_grants_are_the_catalogs() {
     c.set_enabled("pluxy/jsrc", false, &roots).unwrap();
     assert!(c.registrations(me, KIND, &roots).unwrap().is_empty());
     assert!(c.job_grant(me, KIND, named, &roots).is_err());
-    done(root);
 }
 
 #[test]
@@ -3125,7 +3110,6 @@ fn an_enabled_native_tool_is_swapped_only_once_the_swap_commits() {
     assert_eq!(c.admitted("pluxy/tool", &roots).unwrap(), v1);
     let e = c.swap_update(stage("1.0.0"), &roots).unwrap_err();
     assert!(e.contains("already installed"), "{e}");
-    done(root);
 }
 
 #[test]
@@ -3156,7 +3140,6 @@ fn a_release_that_cannot_read_the_state_is_refused() {
     assert!(e.contains("cannot read the state"), "{e}");
     assert_eq!(c.admitted("pluxy/tool", &roots).unwrap(), a);
     assert_eq!(c.get("pluxy/tool").unwrap().active.version, "2.0.0");
-    done(root);
 }
 
 #[test]
@@ -3187,7 +3170,6 @@ fn a_swap_is_checked_again_after_its_confirmation_and_one_update_at_a_time_is_he
     c.remove("pluxy/tool").unwrap();
     assert!(c.swap_current(&r, &roots).is_err());
     c.end_swap(r);
-    done(root);
 }
 
 #[cfg(windows)]
@@ -3242,7 +3224,6 @@ fn installed_releases_are_read_only_on_windows() {
     c.remove("example/notes").unwrap();
     assert!(c.take_cleanup().is_none());
     assert!(store_names(&d).is_empty(), "{:?}", store_names(&d));
-    done(root);
 }
 
 /// Windows' own `DeleteFileW` and `CreateDirectoryW` open with backup intent, which those
@@ -3337,14 +3318,12 @@ fn junctions_and_scripts_are_refused_on_windows() {
         stage_from_registry(&d, &NoRoots, "fixture", "example/notes", Some("2.0.0")).unwrap_err();
     assert!(e.contains("not a file inside the index's folder"), "{e}");
     stage_from_registry(&d, &NoRoots, "fixture", "example/notes", Some("1.0.0")).unwrap();
-    done(root);
 
     let root = temp();
     let (d, roots) = native_fixture(&root);
     let e = stage_from_registry(&d, &roots, "curated", "pluxy/script", Some("1.0.0")).unwrap_err();
     assert!(e.contains("is not a program (.exe)"), "{e}");
     stage_from_registry(&d, &roots, "curated", "pluxy/tool", Some("1.0.0")).unwrap();
-    done(root);
 }
 
 const LINUX_TOOL: &str = "bin/tool-linux";
@@ -3649,7 +3628,6 @@ fn environments_in_a_manifest_are_checked() {
         .get("environments")
         .is_none());
     assert!(saved["packages"]["pluxy/plain"].get("linux").is_none());
-    done(root);
 }
 
 #[test]
@@ -3830,7 +3808,6 @@ fn a_linux_build_is_recorded_only_once_confirmed() {
         .admitted_linux_record("pluxy/tool", wsl_platform(), &roots)
         .unwrap_err();
     assert!(e.contains("disabled"), "{e}");
-    done(root);
 }
 
 #[test]
@@ -3964,7 +3941,6 @@ fn a_linux_build_that_does_not_match_is_refused_and_leaves_nothing() {
     x.write();
     install_enabled(&mut c, "pluxy/tool", "1.0.0", &roots);
     install_wsl(&mut c, "pluxy/tool", &roots);
-    done(root);
 }
 
 #[test]
@@ -4025,7 +4001,6 @@ fn a_linux_build_is_dropped_whenever_the_active_release_changes() {
     let r = install_wsl(&mut c, "pluxy/tool", &roots);
     c.remove("pluxy/tool").unwrap();
     assert!(!store_names(&d).contains(&r.sha256));
-    done(root);
 }
 
 #[test]
@@ -4114,7 +4089,6 @@ fn a_linux_build_is_checked_again_each_time_it_is_admitted() {
         assert!(e.contains("changed since they were installed"), "{e}");
         admitted_unlocked(&m, "pluxy/tool", &roots).unwrap();
     }
-    done(root);
 }
 
 #[cfg(target_os = "macos")]
@@ -4134,7 +4108,6 @@ fn the_store_passes_no_access_list_on() {
     for p in [&d.root, &d.store(), &d.store().join(digest(&v1))] {
         assert!(!has(p), "{}", p.display());
     }
-    done(root);
 }
 
 #[test]
@@ -4199,7 +4172,6 @@ fn an_archive_is_unpacked_under_every_rule_the_other_unpackers_hold() {
         let dest = root.join("staged");
         let e = unpack(&entries_archive(&entries), &dest).unwrap_err();
         assert!(e.contains(want), "{what}: {e}");
-        done(root);
     }
 }
 
@@ -4214,7 +4186,6 @@ fn an_unpack_never_writes_through_a_link_in_its_folder() {
     let archive = entries_archive(&[("pages/index.html", 0o644, b"x")]);
     assert!(unpack(&archive, &dest).is_err());
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
-    done(root);
 }
 
 fn header_only_archive(size: u64) -> Vec<u8> {
@@ -4241,7 +4212,6 @@ fn the_header_allowance_is_on_the_stream_and_the_file_bytes_stay_at_the_old_cap(
         "{e}"
     );
     assert!(fs::read_dir(&dest).unwrap().next().is_none());
-    let _ = fs::remove_dir_all(dest);
 }
 
 fn tools_registry(root: &Path, ids: &[&str]) -> (PathBuf, Vec<u8>) {
@@ -4381,7 +4351,6 @@ fn an_unverified_native_tool_is_admitted_only_after_its_consent_and_never_once_c
         let e = admitted_unlocked(&std::sync::Mutex::new(c), "pluxy/tool", &NoRoots).unwrap_err();
         assert!(e.contains("changed since they were installed"), "{e}");
     }
-    done(root);
 }
 
 #[test]
@@ -4477,7 +4446,6 @@ fn a_tool_this_app_was_built_with_comes_with_pluxy_and_only_while_the_list_still
             .iter()
             .all(|o| o.trust == Trust::Unverified));
     }
-    done(root);
 }
 
 #[test]

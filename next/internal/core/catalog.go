@@ -22,6 +22,32 @@ func catalogueOf(exts map[string]*host.Managed, extension string) *protocol.Cata
 	return nil
 }
 
+func (c *Core) declaredCatalogueKeys() []string {
+	s := c.cur.Load()
+	if s == nil {
+		return nil
+	}
+	var keys []string
+	for _, g := range s.exts {
+		decl := g.Info().Catalogue
+		if decl == nil || decl.Any {
+			continue
+		}
+		keys = append(keys, decl.Providers...)
+		for _, w := range decl.When {
+			keys = append(keys, w.Providers...)
+		}
+	}
+	return keys
+}
+
+func (c *Core) pokeCatalogue() {
+	select {
+	case c.catalogueDue <- struct{}{}:
+	default:
+	}
+}
+
 func catalog(exts map[string]*host.Managed) route.CatalogFunc {
 	return func(ctx context.Context, a route.Account, credential *protocol.Credential) (*protocol.ModelList, *llm.Error) {
 		g := exts[a.Extension]
@@ -77,6 +103,8 @@ func (c *Core) catalogueRefreshLoop(interval time.Duration) {
 		case <-c.bgCtx.Done():
 			return
 		case <-t.C:
+			refreshIfStale()
+		case <-c.catalogueDue:
 			refreshIfStale()
 		}
 	}

@@ -1599,6 +1599,17 @@ mod tests {
         BUILT
             .get_or_init(|| {
                 let dir = temp("real-core");
+                #[cfg(unix)]
+                {
+                    static BUILT_IN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+                    extern "C" fn remove_built() {
+                        if let Some(dir) = BUILT_IN.get() {
+                            let _ = fs::remove_dir_all(dir);
+                        }
+                    }
+                    BUILT_IN.set(dir.clone()).unwrap();
+                    unsafe { libc::atexit(remove_built) };
+                }
                 let program = dir.join(if cfg!(windows) { "pluxy.exe" } else { "pluxy" });
                 let mut go = std::process::Command::new("go");
                 go.args(["build", "-o"])
