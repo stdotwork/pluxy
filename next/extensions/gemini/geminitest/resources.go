@@ -46,9 +46,16 @@ var (
 // interactions-api.md): cachedContents, files with resumable and multipart uploads, batches
 // from :batchGenerateContent and :asyncBatchEmbedContent, and Interactions by id. Each resource
 // belongs to the API key that made it. Another key gets 403 PERMISSION_DENIED for a cached
-// content or a file and 404 NOT_FOUND for the rest; a generate request whose cachedContent or
-// fileData.fileUri names another key's resource gets the same 403. Google's exact wording of
-// these refusals is not documented; the fake's are stand-ins.
+// content or a file and 404 NOT_FOUND for the rest; a generate or countTokens request whose
+// cachedContent or fileData.fileUri names another key's resource gets the same 403, and an
+// Interactions create whose previous_interaction_id names another key's interaction gets 404.
+// Google does not document these refusals' wording; the fake's is the wording users report:
+// "CachedContent not found (or permission denied)"
+// (https://github.com/langchain-ai/langchain-google/issues/1148), "You do not have permission to
+// access the File {id} or it may not exist."
+// (https://github.com/google-gemini/deprecated-generative-ai-python/issues/692), and the
+// Interactions API's {"error":{"code":"not_found","message":"Requested entity was not found."}}
+// (https://github.com/googleapis/python-genai/issues/2985).
 func (s *Server) ResourceCalls() []ResourceCall {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -141,6 +148,14 @@ func (s *Server) collection(w http.ResponseWriter, r *http.Request, key, collect
 	case r.Method == http.MethodPost && collection == "interactions":
 		var c map[string]any
 		_ = json.Unmarshal(body, &c)
+		if prev, _ := c["previous_interaction_id"].(string); prev != "" {
+			if h := s.held["interactions/"+prev]; h == nil || h.key != key {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				io.WriteString(w, `{"error":{"code":"not_found","message":"Requested entity was not found."}}`)
+				return
+			}
+		}
 		name := s.nextName("interactions/i")
 		in := map[string]any{"id": strings.TrimPrefix(name, "interactions/"), "model": c["model"], "status": "completed",
 			"outputs": []any{map[string]any{"type": "text", "text": "Hello"}}}
@@ -357,19 +372,25 @@ func (s *Server) UploadedBytes(name string) []byte {
 	return s.bytes[name]
 }
 
+type usingRequest struct {
+	CachedContent string `json:"cachedContent"`
+	Contents      []struct {
+		Parts []struct {
+			FileData *struct {
+				FileURI string `json:"fileUri"`
+			} `json:"fileData"`
+		} `json:"parts"`
+	} `json:"contents"`
+	Inner *usingRequest `json:"generateContentRequest"`
+}
+
 func (s *Server) refusedResource(w http.ResponseWriter, key string, body []byte) bool {
-	var req struct {
-		CachedContent string `json:"cachedContent"`
-		Contents      []struct {
-			Parts []struct {
-				FileData *struct {
-					FileURI string `json:"fileUri"`
-				} `json:"fileData"`
-			} `json:"parts"`
-		} `json:"contents"`
-	}
+	var req usingRequest
 	if json.Unmarshal(body, &req) != nil {
 		return false
+	}
+	if req.Inner != nil {
+		req = *req.Inner
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -385,6 +406,9 @@ func (s *Server) refusedResource(w http.ResponseWriter, key string, body []byte)
 				continue
 			}
 			name, ok := strings.CutPrefix(p.FileData.FileURI, FileURI)
+			if !ok && strings.HasPrefix(p.FileData.FileURI, "files/") {
+				name, ok = p.FileData.FileURI, true
+			}
 			if !ok {
 				continue
 			}

@@ -88,7 +88,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	}
 	resp, err := postBody(ctx, t, body, false, req.Model)
 	if err != nil {
-		return err
+		return previousInteractionMiss(err, body, req.Model)
 	}
 	defer resp.Body.Close()
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {

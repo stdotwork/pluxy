@@ -45,7 +45,7 @@ func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error
 	}
 	resp, err := postBody(ctx, t, body, false, call.Request.Model)
 	if err != nil {
-		return err
+		return resourceMiss(err, body)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))

@@ -85,7 +85,9 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    `models.go` answers a Google client's model list in Google's shape, a page at a time.
    `geminirest.go` serves Gemini's account-bound resources (cached contents, files, batches,
    Interactions by id, operations) as `gemini.rest` endpoint calls, and `resources.go` remembers
-   the account that holds each, so later calls on it are pinned there.
+   the account that holds each, so later calls on it are pinned there, as are generate, count and
+   Interactions requests whose `cachedContent`, `fileData.fileUri` or `previous_interaction_id`
+   names one.
    Before parsing, and again after, the request passes the revision's contribution registry
    (`next/internal/server/contributions.go`): the body step may edit or refuse the body, so the parsed
    request, the native body and the request log all come from the edited one; the step after parsing

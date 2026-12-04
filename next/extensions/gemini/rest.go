@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -190,8 +192,52 @@ func withModel(path string, body []byte, model string) (string, []byte) {
 
 func restError(ctx context.Context, resp *http.Response, model string, named bool) *llm.Error {
 	e := upstreamErrorFor(ctx, resp, model, nil)
-	if named && (e.Status == http.StatusNotFound || e.Status == http.StatusForbidden) && e.Code != llm.CodeAccountClosed {
-		e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
+	if named && mayBeMissing(e) {
+		notOnAccount(e)
 	}
 	return e
+}
+
+func mayBeMissing(e *llm.Error) bool {
+	return (e.Status == http.StatusNotFound || e.Status == http.StatusForbidden) && e.Code != llm.CodeAccountClosed
+}
+
+func notOnAccount(e *llm.Error) {
+	e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
+}
+
+func resourceMiss(err error, body []byte) error {
+	var e *llm.Error
+	if !errors.As(err, &e) || !mayBeMissing(e) {
+		return err
+	}
+	msg := strings.ToLower(e.Message)
+	for _, name := range geminigenerate.UsedResources(body) {
+		kind, id, _ := strings.Cut(name, "/")
+		if strings.Contains(msg, strings.ToLower(id)) || kind == "cachedContents" && strings.Contains(msg, "cachedcontent") {
+			notOnAccount(e)
+			break
+		}
+	}
+	return err
+}
+
+func previousInteractionMiss(err error, body []byte, model string) error {
+	var e *llm.Error
+	if !errors.As(err, &e) || !mayBeMissing(e) {
+		return err
+	}
+	var req struct {
+		Previous string `json:"previous_interaction_id"`
+	}
+	if json.Unmarshal(body, &req) != nil || strings.TrimSpace(req.Previous) == "" {
+		return err
+	}
+	msg := strings.ToLower(e.Message)
+	names := strings.Contains(msg, strings.ToLower(req.Previous))
+	namesModel := model != "" && strings.Contains(msg, strings.ToLower(model))
+	if names || e.Status == http.StatusNotFound && !namesModel {
+		notOnAccount(e)
+	}
+	return err
 }

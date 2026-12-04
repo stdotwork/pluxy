@@ -455,7 +455,12 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		return
 	}
 	rr := routeRequest(r, req, body)
+	var uses *resourceUse
+	if f.format == llm.FormatGeminiGenerate {
+		uses = g.usesResources(&rr, geminigenerate.UsedResources(body))
+	}
 	rr.Attempting = func(a route.Attempt) {
+		uses.attempt(a)
 		t.attempt(a)
 		m.attempt(a, t.id)
 	}
@@ -489,6 +494,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		fail(ev.Error)
 		return
 	}
+	uses.served()
 	var request *llm.Translation
 	var replyHeaders map[string]string
 	if ev.Type == llm.EventResponseStart && ev.Response != nil {

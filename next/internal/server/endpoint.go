@@ -52,6 +52,7 @@ type endpoint struct {
 	estimate func(body []byte) ([]byte, *llm.Error)
 	tidy     func(body []byte) []byte
 	made     func(reply []byte) []string
+	uses     func(body map[string]json.RawMessage) []string
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -139,6 +140,7 @@ var interactionsEndpoint = endpoint{
 	googleKeys:    true,
 	errorBody:     interactionsError,
 	made:          madeInteraction,
+	uses:          previousInteraction,
 	check: func(body map[string]json.RawMessage, _ bool) *llm.Error {
 		bad := func(msg string) *llm.Error {
 			return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: msg}
@@ -281,6 +283,10 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 		return
 	}
 	rr := routeRequest(r, req, body)
+	var uses *resourceUse
+	if ep.uses != nil {
+		uses = g.usesResources(&rr, ep.uses(fields))
+	}
 	var cannot atomic.Bool
 	rr.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
 		return &countWatch{Stream: g.Endpoint(ctx, ext, a, req), cannot: &cannot}
@@ -298,10 +304,17 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryEndpoint, req.Model, stream)
 	}
-	if ep.made != nil && g.Resources != nil {
+	if (ep.made != nil || uses != nil) && g.Resources != nil {
 		stream = &learning{Stream: stream, done: func(reply []byte) {
-			if p := served.Load(); p != nil {
+			p := served.Load()
+			if p == nil {
+				return
+			}
+			if ep.made != nil {
 				g.Resources.Remember(*p, ep.made(reply)...)
+			}
+			if uses != nil {
+				g.Resources.Remember(*p, uses.names...)
 			}
 		}}
 	}
