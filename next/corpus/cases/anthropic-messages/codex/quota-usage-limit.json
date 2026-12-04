@@ -68,7 +68,19 @@
       "want": {"effort":"medium"}
     },
     {"path": "client.body.error.reset_seconds", "kind": "intended", "reason": "The new core's usage-limit reply to an Anthropic client gives reset_seconds beside resets_at, as its replies in the other formats do; today's core gave only resets_at.", "want": "(volatile)"},
-    {"path": "then[0].body.error.reset_seconds", "kind": "intended", "reason": "The new core's usage-limit reply to an Anthropic client gives reset_seconds beside resets_at, as its replies in the other formats do; today's core gave only resets_at.", "want": "(volatile)"}
+    {"path": "then[0].body.error.reset_seconds", "kind": "intended", "reason": "The new core's usage-limit reply to an Anthropic client gives reset_seconds beside resets_at, as its replies in the other formats do; today's core gave only resets_at.", "want": "(volatile)"},
+    {"path": "client.headers.Anthropic-Ratelimit-Unified-Status", "kind": "intended", "reason": "The new core tells an Anthropic client when quota returns in Anthropic's unified rate-limit headers, which Claude Code reads; the recorded reply has none.", "want": "rejected"},
+    {"path": "client.headers.Anthropic-Ratelimit-Unified-Reset", "kind": "intended", "reason": "The new core tells an Anthropic client when quota returns in Anthropic's unified rate-limit headers, which Claude Code reads; the recorded reply has none.", "want": "(volatile)"},
+    {"path": "client.headers.Anthropic-Ratelimit-Unified-Overage-Status", "kind": "intended", "reason": "The new core tells an Anthropic client when quota returns in Anthropic's unified rate-limit headers, which Claude Code reads; the recorded reply has none.", "want": "rejected"},
+    {"path": "client.headers.Anthropic-Ratelimit-Unified-Representative-Claim", "kind": "intended", "reason": "The new core tells an Anthropic client when quota returns in Anthropic's unified rate-limit headers, which Claude Code reads; the recorded reply has none.", "want": "five_hour"},
+    {"path": "client.headers.Anthropic-Ratelimit-Unified-5h-Status", "kind": "intended", "reason": "The new core tells an Anthropic client when quota returns in Anthropic's unified rate-limit headers, which Claude Code reads; the recorded reply has none.", "want": "rejected"},
+    {"path": "client.headers.Anthropic-Ratelimit-Unified-5h-Reset", "kind": "intended", "reason": "The new core tells an Anthropic client when quota returns in Anthropic's unified rate-limit headers, which Claude Code reads; the recorded reply has none.", "want": "(volatile)"},
+    {"path": "then[0].headers.Anthropic-Ratelimit-Unified-Status", "kind": "intended", "reason": "The new core tells an Anthropic client when quota returns in Anthropic's unified rate-limit headers, which Claude Code reads; the recorded reply has none.", "want": "rejected"},
+    {"path": "then[0].headers.Anthropic-Ratelimit-Unified-Reset", "kind": "intended", "reason": "The new core tells an Anthropic client when quota returns in Anthropic's unified rate-limit headers, which Claude Code reads; the recorded reply has none.", "want": "(volatile)"},
+    {"path": "then[0].headers.Anthropic-Ratelimit-Unified-Overage-Status", "kind": "intended", "reason": "The new core tells an Anthropic client when quota returns in Anthropic's unified rate-limit headers, which Claude Code reads; the recorded reply has none.", "want": "rejected"},
+    {"path": "then[0].headers.Anthropic-Ratelimit-Unified-Representative-Claim", "kind": "intended", "reason": "The new core tells an Anthropic client when quota returns in Anthropic's unified rate-limit headers, which Claude Code reads; the recorded reply has none.", "want": "five_hour"},
+    {"path": "then[0].headers.Anthropic-Ratelimit-Unified-5h-Status", "kind": "intended", "reason": "The new core tells an Anthropic client when quota returns in Anthropic's unified rate-limit headers, which Claude Code reads; the recorded reply has none.", "want": "rejected"},
+    {"path": "then[0].headers.Anthropic-Ratelimit-Unified-5h-Reset", "kind": "intended", "reason": "The new core tells an Anthropic client when quota returns in Anthropic's unified rate-limit headers, which Claude Code reads; the recorded reply has none.", "want": "(volatile)"}
   ],
   "then": [
     {
@@ -95,6 +107,10 @@
     "then[*].body.error.reset_time",
     "client.headers.X-Codex-Primary-Reset-At",
     "then[*].headers.X-Codex-Primary-Reset-At",
+    "client.headers.Anthropic-Ratelimit-Unified-Reset",
+    "then[*].headers.Anthropic-Ratelimit-Unified-Reset",
+    "client.headers.Anthropic-Ratelimit-Unified-5h-Reset",
+    "then[*].headers.Anthropic-Ratelimit-Unified-5h-Reset",
     "client.events[*].data.error.resets_at",
     "then[*].events[*].data.error.resets_at",
     "client.events[*].data.error.reset_seconds",
