@@ -109,14 +109,15 @@ func RuneToUTF8ByteOffset(s string, runeOff int) (int, bool) {
 	return 0, false
 }
 
-// MaxCitationBytes bounds what one reply's citations hold, and, separately, what its sources hold.
+// MaxCitationBytes bounds what one reply's citations hold, and, separately, what its sources and
+// search queries hold together.
 // What does not fit is left out and reported as a loss.
 const MaxCitationBytes = 4 << 20
 
 const citationOverhead = 64
 
-// CiteBudget counts the citations and the sources one reply has kept, each against
-// MaxCitationBytes. Use one per reply; the zero value is ready.
+// CiteBudget counts the citations one reply has kept against MaxCitationBytes, and, apart from
+// them, its sources and search queries. Use one per reply; the zero value is ready.
 type CiteBudget struct {
 	cites, sources     int
 	citesFull, srcFull bool
@@ -140,6 +141,12 @@ func (b *CiteBudget) AddCitation(c Citation) bool {
 // AddSource reports whether s fits, and counts it if so. Once one does not fit, none after it does.
 func (b *CiteBudget) AddSource(s Source) bool {
 	return b.take(&b.sources, &b.srcFull, len(s.URL)+len(s.Title)+citationOverhead)
+}
+
+// AddQuery reports whether the search query q fits beside the sources, and counts it if so. Once
+// one of the two does not fit, none after it does.
+func (b *CiteBudget) AddQuery(q string) bool {
+	return b.take(&b.sources, &b.srcFull, len(q)+citationOverhead)
 }
 
 func (b *CiteBudget) KeepCitations(cs []Citation) []Citation {

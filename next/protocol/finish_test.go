@@ -46,3 +46,16 @@ func TestFitFinishNamesWhatItLeftOutAndNothingElse(t *testing.T) {
 		t.Errorf("cut=%v loss=%+v, want one that names the runs only", cut, loss)
 	}
 }
+
+func TestFitFinishCountsAndLeavesOutSearchQueriesWithSources(t *testing.T) {
+	query := strings.Repeat("q", 2<<20)
+	ev := llm.Event{Type: llm.EventFinish, Raw: []byte(strings.Repeat("x", MaxFrame-FrameHeadroom-1<<20)),
+		Sources: llm.Sources{{URL: "https://s.example/1"}}, SearchQueries: []string{query}}
+	loss, cut := FitFinish(&ev)
+	if !cut || loss.Kind != llm.LossDropped || !strings.Contains(loss.Detail, "sources") {
+		t.Fatalf("cut=%v loss=%+v, want one that names the sources", cut, loss)
+	}
+	if ev.Sources != nil || ev.SearchQueries != nil {
+		t.Errorf("kept %d sources and %d queries, want both left out", len(ev.Sources), len(ev.SearchQueries))
+	}
+}

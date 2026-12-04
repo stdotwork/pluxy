@@ -311,7 +311,24 @@ func (b *builder) filterCitations(citations []llm.Citation) []llm.Citation {
 	return out
 }
 
-func webSearchBlocks(sources []llm.Source) (obj, obj) {
+func (b *builder) searchQuery(queries []string, sources []llm.Source) string {
+	if len(queries) == 0 {
+		return ""
+	}
+	if len(sources) == 0 {
+		b.lose("search_queries", "a Message with no web search results has no search block to hold the queries")
+		return ""
+	}
+	if len(queries) > 1 {
+		b.lose("search_queries", "a Messages search block holds one query; the rest are left out")
+	}
+	if !b.cites.AddQuery(queries[0]) {
+		return ""
+	}
+	return queries[0]
+}
+
+func webSearchBlocks(sources []llm.Source, query string) (obj, obj) {
 	id := newServerToolID()
 	results := make([]any, 0, len(sources))
 	for _, src := range sources {
@@ -322,7 +339,11 @@ func webSearchBlocks(sources []llm.Source) (obj, obj) {
 			"page_age": nil,
 		})
 	}
-	call := obj{"type": "server_tool_use", "id": id, "name": "web_search", "input": obj{}}
+	input := obj{}
+	if query != "" {
+		input["query"] = query
+	}
+	call := obj{"type": "server_tool_use", "id": id, "name": "web_search", "input": input}
 	res := obj{"type": "web_search_tool_result", "tool_use_id": id, "content": results}
 	return call, res
 }
@@ -682,8 +703,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		b.upstreamData(ev)
 		b.finished(ev)
 		sources := b.filterSources(ev.Sources)
+		query := b.searchQuery(ev.SearchQueries, sources)
 		if len(sources) > 0 {
-			callBlk, resBlk := webSearchBlocks(sources)
+			callBlk, resBlk := webSearchBlocks(sources, query)
 			callIdx := s.next
 			s.next++
 			if err := s.emit("content_block_start", obj{"index": callIdx, "content_block": callBlk}); err != nil {
@@ -740,6 +762,7 @@ type Aggregator struct {
 	blocks  map[int]*aggBlock
 	order   []int
 	sources []llm.Source
+	query   string
 	final   json.RawMessage
 	acc     accumulator
 	meter   replysize.Meter
@@ -812,9 +835,10 @@ func (a *Aggregator) Add(ev llm.Event) {
 	case llm.EventFinish:
 		b.upstreamData(ev)
 		b.finished(ev)
-		if b.upFormat != format && len(ev.Sources) > 0 {
+		if b.upFormat != format {
 			a.sources = b.filterSources(ev.Sources)
-			a.meterSources(a.sources)
+			a.query = b.searchQuery(ev.SearchQueries, a.sources)
+			a.meterSearch(a.sources, a.query)
 		}
 		if b.upFormat != format && len(ev.CodeExecutions) > 0 {
 			b.lose("content.code_execution", "code execution results have no safe representation in a Message without an Anthropic srvtoolu_ ID")
@@ -849,7 +873,7 @@ const (
 	blockOverhead        = len(`{"type":"tool_use","id":"","name":"","input":{}},`)
 	citationJSONOverhead = len(`{"type":"web_search_result_location","url":"","title":"","cited_text":""},`)
 	sourceJSONOverhead   = len(`{"type":"web_search_result","url":"","title":"","page_age":null},`)
-	searchBlockOverhead  = len(`{"type":"server_tool_use","id":"srvtoolu_0123456789abcdef01234567","name":"web_search","input":{}},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_0123456789abcdef01234567","content":[]},`)
+	searchBlockOverhead  = len(`{"type":"server_tool_use","id":"srvtoolu_0123456789abcdef01234567","name":"web_search","input":{"query":""}},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_0123456789abcdef01234567","content":[]},`)
 )
 
 func (a *Aggregator) meterCitations(text string, citations []llm.Citation) {
@@ -862,11 +886,11 @@ func (a *Aggregator) meterCitations(text string, citations []llm.Citation) {
 	}
 }
 
-func (a *Aggregator) meterSources(sources []llm.Source) {
+func (a *Aggregator) meterSearch(sources []llm.Source, query string) {
 	if len(sources) == 0 {
 		return
 	}
-	a.meter.Built(searchBlockOverhead)
+	a.meter.Built(searchBlockOverhead + replysize.Text(query))
 	for _, src := range sources {
 		a.meter.Built(replysize.Text(src.URL) + replysize.Text(src.Title) + sourceJSONOverhead)
 	}
@@ -888,7 +912,7 @@ func (a *Aggregator) Response() ([]byte, error) {
 	var searchCall, searchRes obj
 	hasSearch := len(a.sources) > 0
 	if hasSearch {
-		searchCall, searchRes = webSearchBlocks(a.sources)
+		searchCall, searchRes = webSearchBlocks(a.sources, a.query)
 	}
 	searchEmitted := false
 	for _, idx := range a.order {

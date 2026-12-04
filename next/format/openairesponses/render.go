@@ -234,6 +234,12 @@ func (b *builder) reportUncitedSources(sources []llm.Source) {
 	}
 }
 
+func (b *builder) reportSearchQueries(queries []string) {
+	if len(queries) > 0 && b.upFormat != format && b.upFormat != llm.FormatAnthropicMessages {
+		b.lose("search_queries", "web search queries have no place in a Response")
+	}
+}
+
 func (b *builder) doneItem(it *item, final bool) obj {
 	switch it.kind {
 	case itemWebSearch:
@@ -658,6 +664,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 	case llm.EventFinish:
 		b.finish, b.usage = ev.Finish, ev.Usage
 		b.reportUncitedSources(ev.Sources)
+		b.reportSearchQueries(ev.SearchQueries)
 		if b.upFormat != format && len(ev.CodeExecutions) > 0 {
 			b.lose("code_execution", "code execution results have no safe representation in a Response without an OpenAI container_id")
 			for _, ce := range ev.CodeExecutions {
@@ -892,6 +899,7 @@ func (a *Aggregator) Add(ev llm.Event) {
 	case llm.EventFinish:
 		b.finish, b.usage = ev.Finish, ev.Usage
 		b.reportUncitedSources(ev.Sources)
+		b.reportSearchQueries(ev.SearchQueries)
 		if b.upFormat != format && len(ev.CodeExecutions) > 0 {
 			b.lose("code_execution", "code execution results have no safe representation in a Response without an OpenAI container_id")
 			for _, ce := range ev.CodeExecutions {
