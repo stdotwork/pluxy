@@ -48,13 +48,20 @@ so a stray file in a folder cannot steer the key to another machine.
 - On a terminal, control characters in text that came from a client or an upstream are shown
   escaped (such as `\x1b`).
 - Nothing asks a question unless standard input is a terminal. Commands that ask take `--yes`.
-- `pluxy account add` and `pluxy account login` print the address to open or the code to type on
-  standard error, then poll core every 2 seconds until the sign-in ends. Values come from
-  `--input name=value`, else from standard input one line each. A secret is never taken from
-  `--input`. On a terminal a secret is read with echo turned off; when pluxy cannot turn echo off
-  it does not read the secret from the terminal, says so, and exits 2: pipe it on standard input
-  instead. When it cannot turn echo back on afterwards, it says so on standard error, with how to
-  get echo back (`stty echo`, or closing the terminal), and the command's result is unchanged.
+- `pluxy account add`, `pluxy account login` and `pluxy account finish` print the address to open or
+  the code to type on standard error, then poll core every 2 seconds until the sign-in ends. Values
+  come from `--input name=value`, else from standard input one line each. A secret is never taken from
+  `--input`. Before the sign-in starts, a browser method's optional values are not asked for or read
+  from standard input; give one with `--input`.
+- In a browser sign-in an empty line is not an answer: the command waits on. When core says the
+  command's call came from another computer, the command says that the page the browser ends on will
+  not load there and that its address, from the address bar, has to be pasted, given on standard
+  input, or sent with `pluxy account finish`. When every value of the prompt is optional and core is on
+  this computer, the sign-in can finish by itself, and a pasted line is still taken.
+- On a terminal a secret is read with echo turned off; when pluxy cannot turn echo off it does not
+  read the secret from the terminal, says so, and exits 2: pipe it on standard input instead. When
+  it cannot turn echo back on afterwards, it says so on standard error, with how to get echo back
+  (`stty echo`, or closing the terminal), and the command's result is unchanged.
   Ctrl-C, `SIGTERM` and `SIGHUP` cancel the sign-in. Core ends a sign-in 15 minutes after it
   started.
 
@@ -375,7 +382,7 @@ Add an account by signing in, following the sign-in to its end and asking for wh
 | `--id <value>` | the account's ID (default: a new one, account- and 12 hex digits) |
 | `--input <value>` | one value the sign-in asks for, name=value (may be repeated; a secret is read from a prompt or standard input instead) |
 | `--method <value>` | the sign-in method (default: the extension's only one) |
-| `--no-wait` | print the sign-in's address or code and stop, leaving it to finish in core |
+| `--no-wait` | print the sign-in's address or code and the command that finishes it, then stop, leaving it running in core |
 
 ### `pluxy account login <id>`
 
@@ -385,7 +392,24 @@ Sign in to an account again, following the sign-in as account add does.
 | --- | --- |
 | `--input <value>` | one value the sign-in asks for, name=value (may be repeated; a secret is read from a prompt or standard input instead) |
 | `--method <value>` | the sign-in method (default: the extension's only one) |
-| `--no-wait` | print the sign-in's address or code and stop, leaving it to finish in core |
+| `--no-wait` | print the sign-in's address or code and the command that finishes it, then stop, leaving it running in core |
+
+### `pluxy account finish <sign-in>`
+
+Finish or check on a sign-in that is still running, such as one --no-wait left, following it as account add does.
+
+`<sign-in>` is the ID that `--no-wait` prints (`sign-in: login-3`), `login.id` in its `--json` reply.
+The values given with `--input` are sent first; a name the sign-in does not ask for, or a secret, is
+refused with exit 2 and nothing is sent. A value core refuses leaves the sign-in running. A sign-in
+that has already ended is only reported, and nothing is sent to it. With `--no-wait` the command
+exits 0 when the sign-in is done, 7 while it still waits, and as `pluxy account add` does when it
+failed. An ID core does not have exits 5. It reads the sign-in 2 seconds after sending a value, so a
+provider slower than that still shows as waiting (7): run it again.
+
+| Flag | What it does |
+| --- | --- |
+| `--input <value>` | one value the sign-in asks for, name=value (may be repeated; a secret is read from a prompt or standard input instead) |
+| `--no-wait` | send the values, read the sign-in once and stop, leaving it running in core |
 
 ### `pluxy account remove <id>`
 
