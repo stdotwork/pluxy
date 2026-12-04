@@ -5,7 +5,7 @@ import type { SetupClient } from "../api/setup";
 import type { UsageGroup } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import type { MemberWindow, PoolMember } from "../base/meter";
-import { type PlanLook, planLook } from "../base/tiers";
+import { type PlanLook, planAbout, planLook } from "../base/tiers";
 import {
   accountCondition,
   accountName,
@@ -190,8 +190,9 @@ export function windowLabel(seconds: number, fallback?: QuotaLimit): string {
 
 export function planOf(a: Account, w?: Windows): PlanLook | undefined {
   const plan = w?.plan;
-  if (plan) return planLook({ provider: a.extension ?? "", plan });
-  if (accessOf(a.kind) === "key") return { name: t("api"), step: "api" };
+  if (plan) return planLook({ provider: a.extension ?? "", plan, tier: w?.tier });
+  if (accessOf(a.kind) === "key")
+    return { name: t("api"), step: "api", about: planAbout({ plan: t("api"), price: "api" }) };
   return undefined;
 }
 

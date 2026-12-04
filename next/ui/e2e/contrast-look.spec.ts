@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { measureContrast } from "./contrast";
-import { goTo, openPanel, signIn, useCore } from "./support";
+import { closeSettings, goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 const appCss = readFileSync(join(import.meta.dirname, "..", "..", "app", "src", "app.css"), "utf8");
@@ -11,6 +11,12 @@ const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const AA = 4.5;
 const GRAPHIC = 3;
+const PLAN_STEPS = ["500", "200", "api", "100", "80", "50", "30", "20", "10", "3", "free"];
+const PLAN_LOOKS = [
+  { pick: "Accent", gradients: ["500", "200", "api"] },
+  { pick: "Metal", gradients: ["500", "200", "api", "100"] },
+  { pick: "Ink", gradients: [] },
+];
 
 async function open(page: Page, theme: string, appearance: (typeof APPEARANCES)[number]) {
   await core.mgmt("PUT", "/theme", { id: theme });
@@ -21,18 +27,19 @@ async function open(page: Page, theme: string, appearance: (typeof APPEARANCES)[
 }
 
 async function addSamples(page: Page) {
-  await page.evaluate(() => {
+  await page.evaluate((steps) => {
+    document.getElementById("look-samples")?.remove();
     const host = document.createElement("div");
     host.id = "look-samples";
     const surface = document.createElement("div");
     surface.className = "card";
     surface.dataset.part = "card";
-    for (const tier of ["top", "high", "mid", "free"]) {
+    for (const step of steps) {
       const pill = document.createElement("span");
-      pill.className = "plan-pill";
+      pill.className = "b-pill b-plan";
       pill.dataset.part = "plan-pill";
-      pill.dataset.planTier = tier;
-      pill.textContent = `${tier} plan`;
+      pill.dataset.tier = step;
+      pill.textContent = `${step} plan`;
       surface.append(pill, " ");
     }
     for (const series of ["1", "2", "3", "4", "5", "6"]) {
@@ -79,7 +86,7 @@ async function addSamples(page: Page) {
       '<section class="hq-card" data-group="off"><a class="hq-card-head"><span class="hq-card-name">Turned off</span></a></section>';
     host.append(off);
     document.querySelector("main")?.prepend(host);
-  });
+  }, PLAN_STEPS);
 }
 
 function rgbScript() {
@@ -150,8 +157,8 @@ for (const theme of THEMES) {
           '[data-part="page-title"]',
           "#look-samples .notice",
           "#look-samples thead th",
-          '#look-samples .plan-pill[data-plan-tier="mid"]',
-          '#look-samples .plan-pill[data-plan-tier="free"]',
+          '#look-samples .b-plan[data-tier="20"]',
+          '#look-samples .b-plan[data-tier="free"]',
           "#look-samples .provider-mark[data-initial]",
           "#look-samples .home[data-stale] .hq-card-name",
           "#look-samples .home[data-stale] .hq-mini-left",
@@ -169,31 +176,38 @@ for (const theme of THEMES) {
       expect(low).toEqual([]);
     });
 
-    test(`metal plan pills are readable across their whole finish: ${name}`, async ({ page }) => {
+    test(`plan badges are readable across their whole finish in every look: ${name}`, async ({ page }) => {
       await open(page, theme, appearance);
-      await addSamples(page);
-      const results = await page.evaluate(`(() => {
-        ${rgbScript()}
-        const out = [];
-        for (const tier of ["top", "high"]) {
-          const pill = document.querySelector('#look-samples .plan-pill[data-plan-tier="' + tier + '"]');
-          const style = getComputedStyle(pill);
-          const card = bgOf(pill.parentElement);
-          const base = over(rgb(style.backgroundColor), card);
-          // The finish is a gradient: check the text against each of its colour stops. A finish whose
-          // stops cannot be read counts as a failure, not as the card behind it.
-          const stops = gradientStops(style.backgroundImage);
-          out.push({ tier, stop: "stops read", ratio: stops.length >= 2 ? 99 : 0 });
-          const text = over(rgb(style.color), base);
-          for (const stop of stops) out.push({ tier, stop, ratio: ratio(text, over(rgb(stop), base)) });
+      const low: string[] = [];
+      for (const look of PLAN_LOOKS) {
+        await goTo(page, "Appearance");
+        const radio = page
+          .getByRole("radiogroup", { name: "Look", exact: true })
+          .getByRole("radio", { name: look.pick });
+        await radio.check();
+        await expect(radio).toBeChecked();
+        await closeSettings(page);
+        await addSamples(page);
+        const badges = (await page.evaluate(`(() => {
+          ${rgbScript()}
+          return [...document.querySelectorAll("#look-samples .b-plan")].map((pill) => {
+            const style = getComputedStyle(pill);
+            const base = over(rgb(style.backgroundColor), bgOf(pill.parentElement));
+            const gradient = style.backgroundImage !== "none";
+            const stops = gradientStops(style.backgroundImage);
+            const grounds = gradient ? stops.map((stop) => over(rgb(stop), base)) : [base];
+            const ratios = grounds.map((ground) => ratio(over(rgb(style.color), ground), ground));
+            return { step: pill.dataset.tier, gradient, ratios };
+          });
+        })()`)) as { step: string; gradient: boolean; ratios: number[] }[];
+        expect(badges.map((b) => b.step)).toEqual(PLAN_STEPS);
+        expect(badges.filter((b) => b.gradient).map((b) => b.step)).toEqual(look.gradients);
+        expect(badges.filter((b) => b.ratios.length < (b.gradient ? 2 : 1))).toEqual([]);
+        for (const b of badges) {
+          const worst = Math.min(...b.ratios);
+          if (worst < AA) low.push(`${look.pick} ${b.step}: ${worst.toFixed(2)}:1`);
         }
-        return out;
-      })()`);
-      const list = results as { tier: string; stop: string; ratio: number }[];
-      expect(list.length).toBeGreaterThanOrEqual(6);
-      const low = list
-        .filter((r) => r.ratio < AA)
-        .map((r) => `${r.tier} on ${r.stop}: ${r.ratio.toFixed(2)}:1`);
+      }
       expect(low).toEqual([]);
     });
 

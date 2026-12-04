@@ -18,8 +18,6 @@ beforeAll(() => {
 afterAll(() => restoreSheets());
 afterEach(restoreDom);
 
-const nightfall = await Bun.file(new URL("fixtures/t3-docs-nightfall.json", import.meta.url)).text();
-
 function world(features: Feature[] = ["signOut"], hidden = false) {
   const s = setup({}, features);
   const themes = s.state();
@@ -94,23 +92,6 @@ test("one press of Sign out asks; only Yes, sign out signs out, and Cancel does 
   expect(w.signedOut.times).toBe(1);
 });
 
-test("Appearance offers three choices, and a theme with one appearance says so instead", async () => {
-  const w = world();
-  const m = await w.mount(<GeneralPage />);
-  const radios = () => all(m.root, "input").filter((i) => attribute(i, "type") === "radio");
-  expect(radios()).toHaveLength(3);
-  expect(m.text()).toContain("Light");
-  expect(m.text()).toContain("Follow the system");
-  expect(m.text()).not.toContain("dark only");
-
-  expect(await w.themes.addTheme(nightfall)).toEqual({ replaced: false });
-  await settle();
-  expect(radios()).toHaveLength(0);
-  expect(m.text()).toContain("Nightfall is dark only. Pick another theme in Themes.");
-  const link = all(m.root, "a").find((a) => attribute(a, "href") === "#/themes");
-  expect(link?.textContent).toBe("Themes");
-});
-
 test("Hide names is a switch that hides names at once, with nothing to save", async () => {
   const w = world();
   const m = await w.mount(<GeneralPage />);
@@ -144,26 +125,13 @@ test("the header strip shows Names hidden only while names are hidden, and press
   expect(all(m.root, "button")).toHaveLength(0);
 });
 
-test("a change to Appearance or Hide names says Saved beside it", async () => {
-  const w = world();
-  const m = await w.mount(<GeneralPage />);
+test("a change to Hide names says Saved beside it", async () => {
+  const m = await world().mount(<GeneralPage />);
   expect(m.text()).not.toContain("Saved");
-  const dark = all(m.root, "input").find(
-    (i) => attribute(i, "type") === "radio" && i.parentNode?.textContent === "Dark",
-  );
-  if (!dark) throw new Error("no Dark choice");
-  dark.checked = true;
-  await change(dark);
-  expect(m.text()).toContain("Saved");
-  expect(w.themes.choices.appearance).toBe("dark");
-  await m.unmount();
-
-  const hidden = await world().mount(<GeneralPage />);
-  expect(hidden.text()).not.toContain("Saved");
-  const hide = switchOf(hidden.root);
+  const hide = switchOf(m.root);
   hide.checked = true;
   await change(hide);
-  expect(hidden.text()).toContain("Saved");
+  expect(m.text()).toContain("Saved");
 });
 
 test("the search field narrows the rows to what matches, and says when nothing does", async () => {
@@ -176,7 +144,7 @@ test("the search field narrows the rows to what matches, and says when nothing d
     all(m.root, "span")
       .filter((s) => attribute(s, "class") === "setting-name")
       .map((s) => s.textContent);
-  expect(names()).toEqual(["Appearance", "Hide names", "Suggest extensions", "Sign out"]);
+  expect(names()).toEqual(["Hide names", "Suggest extensions", "Sign out"]);
   const type = async (text: string) => {
     search.value = text;
     await act(async () => {
@@ -194,18 +162,13 @@ test("the search field narrows the rows to what matches, and says when nothing d
   expect(names()).toEqual([]);
   expect(m.text()).toContain("No setting matches that.");
   await type("");
-  expect(names()).toEqual(["Appearance", "Hide names", "Suggest extensions", "Sign out"]);
+  expect(names()).toEqual(["Hide names", "Suggest extensions", "Sign out"]);
   expect(m.text()).not.toContain("No setting matches that.");
 });
 
-test("appRows adds a This app group after Look, and leaves it out when omitted", async () => {
+test("appRows adds a This app group first, and leaves it out when omitted", async () => {
   const without = await world().mount(<GeneralPage />);
-  expect(all(without.root, "h2").map((h) => h.textContent)).toEqual([
-    "Look",
-    "Privacy",
-    "Pages",
-    "This browser",
-  ]);
+  expect(all(without.root, "h2").map((h) => h.textContent)).toEqual(["Privacy", "Pages", "This browser"]);
   await without.unmount();
   restoreDom();
 
@@ -221,6 +184,14 @@ test("appRows adds a This app group after Look, and leaves it out when omitted",
       }}
     />,
   );
-  expect(all(withApp.root, "h2").map((h) => h.textContent)).toEqual(["Look", "This app", "Privacy", "Pages"]);
+  expect(all(withApp.root, "h2").map((h) => h.textContent)).toEqual(["This app", "Privacy", "Pages"]);
   expect(withApp.text()).toContain("Open at sign-in");
+});
+
+test("General has no Look group and no Appearance row", async () => {
+  const m = await world().mount(<GeneralPage />);
+  expect(all(m.root, "h2").map((h) => h.textContent)).not.toContain("Look");
+  expect(m.text()).not.toContain("Appearance");
+  expect(m.text()).not.toContain("Follow the system");
+  expect(all(m.root, "input").filter((i) => attribute(i, "type") === "radio")).toHaveLength(0);
 });

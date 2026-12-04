@@ -38,6 +38,7 @@ const t = strings("parts.status", {
   rateLimited: "{provider} asked pluxy to slow down.",
   refusedNow: "{provider} refused it for now.",
   failing: "{provider} kept failing.",
+  paused: "{provider} kept failing, so pluxy stopped sending to it.",
   windowUsedUp: "Its {window} is used up.",
   limitUsedUp: "Its limit is used up.",
   backItself: "It comes back by itself.",
@@ -341,11 +342,13 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
 
   if (c.kind === "cooling") {
     const why =
-      c.block?.kind === "rate_limit"
-        ? t("rateLimited", { provider })
-        : c.block?.code === "auth" || c.block?.code === "permission"
-          ? t("refusedNow", { provider })
-          : t("failing", { provider });
+      c.block?.scope === "provider"
+        ? t("paused", { provider })
+        : c.block?.kind === "rate_limit"
+          ? t("rateLimited", { provider })
+          : c.block?.code === "auth" || c.block?.code === "permission"
+            ? t("refusedNow", { provider })
+            : t("failing", { provider });
     return make(
       "cooling",
       t("coolingDown"),

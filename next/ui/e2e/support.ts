@@ -143,7 +143,7 @@ const WHERE: Record<string, Where> = {
 
 const SECTIONS = [
   "General",
-  "Themes",
+  "Appearance",
   "Routing",
   "Models",
   "Logs & history",
@@ -227,7 +227,7 @@ const TITLES: Record<string, string> = {
   config: "Network",
   system: "About",
   extensions: "Extensions",
-  themes: "Themes",
+  themes: "Appearance",
   logs: "Logs",
   tools: "Tools",
 };
