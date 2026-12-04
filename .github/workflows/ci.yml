@@ -264,42 +264,18 @@ jobs:
       contents: read
       actions: read
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
       - name: Wait for the earlier runs of this commit, then check the last full one passed
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_ID: ${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          api() {
-            for _ in 1 2 3 4 5; do
-              if gh api "$@"; then return 0; fi
-              sleep 20
-            done
-            return 1
-          }
-          mine=$(api "repos/$REPO/actions/runs/$RUN_ID" --jq .created_at)
-          while :; do
-            api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" > "$RUNNER_TEMP/listing"
-            jq --argjson self "$RUN_ID" --arg mine "$mine" '[.workflow_runs[] | select(.id != $self and (.created_at < $mine or .created_at == $mine and .id < $self))]' "$RUNNER_TEMP/listing" > "$RUNNER_TEMP/earlier"
-            pending=$(jq -r '[.[] | select(.status != "completed") | .id] | join(" ")' "$RUNNER_TEMP/earlier")
-            [ -z "$pending" ] && break
-            echo "waiting for runs $pending"
-            sleep 60
-          done
-          jq -r 'sort_by(.created_at, .id) | reverse | .[].id' "$RUNNER_TEMP/earlier" > "$RUNNER_TEMP/runs"
-          while read -r id; do
-            jobs=$(api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select(.name == "changes" or .name == "gate")' | jq -s .)
-            changes=$(jq -r 'map(select(.name == "changes"))[0].conclusion // "none"' <<<"$jobs")
-            case "$changes" in skipped | cancelled | none) continue ;; esac
-            checked=$(jq -r 'map(select(.name == "gate"))[0].steps // [] | map(select(.name == "Every chosen workflow passed"))[0].conclusion // "none"' <<<"$jobs")
-            echo "last full run $id: changes $changes, workflows checked $checked"
-            [ "$checked" = success ]
-            exit
-          done < "$RUNNER_TEMP/runs"
-          echo "no full run of this commit found"
-          exit 1
+        run: python3 -I .github/scripts/last_full_run.py
 
   comment-check:
     name: Comment check

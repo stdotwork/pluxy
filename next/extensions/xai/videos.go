@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -86,14 +87,14 @@ func videos(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		}
 		return e
 	}
-	reply, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame+1))
-	if err != nil {
+	reply, err := bounded.ReadAll(resp.Body, protocol.MaxFrame)
+	if err != nil && !errors.Is(err, bounded.ErrTooLarge) {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "reading the video reply: " + err.Error()}
 	}
-	if len(reply) > protocol.MaxFrame || !json.Valid(reply) || !bytes.HasPrefix(bytes.TrimSpace(reply), []byte("{")) {
+	if err != nil || !json.Valid(reply) || !bytes.HasPrefix(bytes.TrimSpace(reply), []byte("{")) {
 		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "the upstream video reply is not a JSON object within the size limit"}
 	}
 	if err := out.StartBody(req.Native.Format, "application/json"); err != nil {
