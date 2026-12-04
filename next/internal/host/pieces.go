@@ -3,6 +3,7 @@ package host
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -36,6 +37,16 @@ func (p pieces) add(q pieces) pieces {
 	return p
 }
 
+func (p pieces) lowerCase() pieces {
+	out := slices.Clone(p)
+	for _, s := range p {
+		if l := strings.ToLower(s); l != s {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 func (p pieces) event(ev llm.Event) llm.Event {
 	if len(p) == 0 {
 		return ev
@@ -60,8 +71,12 @@ func (p pieces) rateLimitHeaders(h map[string]string) map[string]string {
 	if len(h) == 0 {
 		return h
 	}
+	names := p.lowerCase()
 	out := make(map[string]string, len(h))
 	for k, v := range h {
+		if protocol.RemovePieces(k, names...) != k {
+			continue
+		}
 		if llm.PlainRateLimitValue(v) {
 			out[k] = v
 			continue

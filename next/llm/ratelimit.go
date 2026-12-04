@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -115,6 +116,13 @@ func codexRateLimitHeader(name string) bool {
 	return codexRateLimitSet[name] || len(name) <= maxCodexHeaderName && codexWindowHeader.MatchString(name)
 }
 
+// CodexRateLimitHeaderName reports whether name (case-insensitive) is one of the Codex
+// usage-limit headers that protocol minor version 50 adds to an openai.responses reply.
+func CodexRateLimitHeaderName(name string) bool {
+	n, ok := asciiLower(strings.TrimSpace(name))
+	return ok && codexRateLimitHeader(n)
+}
+
 func asciiLower(s string) (string, bool) {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
@@ -127,7 +135,8 @@ func asciiLower(s string) (string, bool) {
 func validCodexRateLimitValue(name, v string) bool {
 	switch {
 	case name == codexHasCredits || name == codexUnlimited:
-		return v == "0" || v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "false")
+		b, ok := asciiLower(v)
+		return ok && (b == "0" || b == "1" || b == "true" || b == "false")
 	case name == codexCreditsBalance:
 		return codexBalance.MatchString(v)
 	case name == codexReachedType:
@@ -135,7 +144,8 @@ func validCodexRateLimitValue(name, v string) bool {
 	case strings.HasSuffix(name, codexUsedPercent):
 		return codexPercent.MatchString(v)
 	default:
-		return RateLimitInteger(v)
+		_, err := strconv.ParseInt(v, 10, 64)
+		return RateLimitInteger(v) && err == nil
 	}
 }
 
@@ -280,6 +290,21 @@ func ExtractRateLimitHeaders(format string, h http.Header) map[string]string {
 	return out
 }
 
+func fixedRateLimitHeader(name string) bool {
+	return allRateLimitSet[strings.ToLower(strings.TrimSpace(name))]
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	default:
+		return -1
+	}
+}
+
 func codexFamilyHeaders(h http.Header) []string {
 	var names []string
 	for k := range h {
@@ -294,13 +319,18 @@ func codexFamilyHeaders(h http.Header) []string {
 
 // FilterRateLimitHeaders returns only the entries of headers that are documented rate-limit
 // headers for format with valid trimmed values, keyed by lower-case name: at most
-// MaxRateLimitHeaders of them, in name order. Returns nil when none remain.
+// MaxRateLimitHeaders of them: the fixed names first, then other Codex limit families' window
+// headers, each in name order. Returns nil when none remain.
 func FilterRateLimitHeaders(format string, headers map[string]string) map[string]string {
 	if len(headers) == 0 {
 		return nil
 	}
 	var out map[string]string
-	for _, k := range slices.Sorted(maps.Keys(headers)) {
+	keys := slices.Sorted(maps.Keys(headers))
+	slices.SortStableFunc(keys, func(a, b string) int {
+		return compareBool(!fixedRateLimitHeader(a), !fixedRateLimitHeader(b))
+	})
+	for _, k := range keys {
 		if len(out) == MaxRateLimitHeaders {
 			break
 		}

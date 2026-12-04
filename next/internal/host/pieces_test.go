@@ -286,6 +286,18 @@ func TestPiecesEvent(t *testing.T) {
 	}
 }
 
+func TestPiecesDropHeaderNamedWithSecret(t *testing.T) {
+	p := pieces{"Ab3Cd5Ef7Gh9Ij1K"}
+	h := map[string]string{"x-codex-primary-used-percent": "42", "x-codex-ab3cd5ef7gh9-primary-used-percent": "1", "x-codex-Ab3Cd5Ef7Gh9-primary-reset-at": "1704069000"}
+	start := p.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: h}})
+	errEv := p.event(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Headers: h}})
+	for what, got := range map[string]map[string]string{"response.start": start.Response.Headers, "error": errEv.Error.Headers} {
+		if len(got) != 1 || got["x-codex-primary-used-percent"] != "42" {
+			t.Errorf("%s headers %v, want only x-codex-primary-used-percent", what, got)
+		}
+	}
+}
+
 func TestPiecesRawNotJSON(t *testing.T) {
 	got := pieces{"Ab3Cd5Ef7Gh9Ij1K"}.raw(json.RawMessage(`bad key Ab3Cd5Ef`))
 	if string(got) != `"bad key [redacted]"` {

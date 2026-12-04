@@ -195,8 +195,9 @@ func TestCodexRateLimitHeaderValues(t *testing.T) {
 			[]string{"-1", "42.", ".5", "1e2", "42.55555", "12345", "NaN", "inf", "42%", "4 2"}},
 		{"x-codex-bengalfox-secondary-used-percent", []string{"80"}, []string{"80.123456"}},
 		{"x-codex-primary-window-minutes", []string{"0", "300", "10080"}, []string{"-300", "300.5", "5h", "6m0s"}},
-		{"x-codex-secondary-reset-at", []string{"1704069000"}, []string{"-1", "2026-11-22T08:00:00Z", "1704069000.5", "123456789012345678901"}},
-		{"x-codex-credits-has-credits", []string{"true", "false", "True", "FALSE", "1", "0"}, []string{"yes", "no", "t", "2", "truee"}},
+		{"x-codex-secondary-reset-at", []string{"1704069000", "9223372036854775807"},
+			[]string{"-1", "2026-11-22T08:00:00Z", "1704069000.5", "123456789012345678901", "9223372036854775808", "99999999999999999999"}},
+		{"x-codex-credits-has-credits", []string{"true", "false", "True", "FALSE", "1", "0"}, []string{"yes", "no", "t", "2", "truee", "fal\u017fe", "TRU\u0130"}},
 		{"x-codex-credits-unlimited", []string{"false", "1"}, []string{"on", "-1"}},
 		{"x-codex-credits-balance", []string{"0", "12.50", "1234567890.1234"}, []string{"-1", "12,50", "$12.50", "12345678901", "1.23456", "1e3"}},
 		{"x-codex-rate-limit-reached-type", []string{"rate_limit_reached", "workspace_owner_credits_depleted",
@@ -293,5 +294,26 @@ func TestCodexRateLimitHeadersAreCapped(t *testing.T) {
 	}
 	if got := FilterRateLimitHeaders(FormatOpenAIResponses, many); len(got) != MaxRateLimitHeaders || got["x-codex-family00-primary-used-percent"] != "2" {
 		t.Errorf("filtered %d headers", len(got))
+	}
+	many["x-ratelimit-limit-requests"] = "100"
+	many["x-codex-primary-used-percent"] = "1"
+	many["x-codex-secondary-used-percent"] = "5"
+	got = FilterRateLimitHeaders(FormatOpenAIResponses, many)
+	if len(got) != MaxRateLimitHeaders || got["x-ratelimit-limit-requests"] != "100" || got["x-codex-primary-used-percent"] != "1" ||
+		got["x-codex-secondary-used-percent"] != "5" || got["x-codex-family00-primary-used-percent"] != "2" {
+		t.Errorf("filter dropped a fixed name: %d headers %v", len(got), got)
+	}
+}
+
+func TestCodexRateLimitHeaderName(t *testing.T) {
+	for _, n := range []string{"x-codex-primary-used-percent", "X-Codex-Bengalfox-Secondary-Reset-At", " x-codex-credits-balance "} {
+		if !CodexRateLimitHeaderName(n) {
+			t.Errorf("%q is not a Codex name", n)
+		}
+	}
+	for _, n := range []string{"x-ratelimit-limit-requests", "anthropic-ratelimit-requests-limit", "x-codex-limit-name", "x-codex-promo-message", "x-codex-turn-state", "x-codex-primary-used-perc\u0130nt"} {
+		if CodexRateLimitHeaderName(n) {
+			t.Errorf("%q is a Codex name", n)
+		}
 	}
 }
