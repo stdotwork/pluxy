@@ -416,7 +416,7 @@ type Event struct {
 	// Sources, on finish (protocol minor version 31), are the web sources returned by the
 	// upstream's hosted web searches in this reply.
 	Sources Sources `json:"sources,omitempty"`
-	// SearchQueries, on finish (protocol minor version 47), are the queries the upstream's hosted
+	// SearchQueries, on finish (protocol minor version 48), are the queries the upstream's hosted
 	// web searches ran in this reply, in order, without repeats.
 	SearchQueries []string `json:"search_queries,omitempty"`
 	// CodeExecutions, on finish (protocol minor version 32), are the server-side code

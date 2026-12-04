@@ -1081,7 +1081,7 @@ const AccountClosedMinor = 20
 
 const CitationsMinor = 31
 
-const SearchQueriesMinor = 47
+const SearchQueriesMinor = 48
 
 const CodeExecutionsMinor = 32
 
