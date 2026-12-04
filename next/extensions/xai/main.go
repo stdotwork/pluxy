@@ -49,6 +49,7 @@ type settings struct {
 	BaseURL       string `json:"base_url"`
 	ClientVersion string `json:"client_version"`
 	AuthIssuer    string `json:"auth_issuer"`
+	OfficialAPI   bool   `json:"official_api"`
 }
 
 func readSettings(raw json.RawMessage) (settings, error) {
@@ -92,7 +93,8 @@ var client = &http.Client{
 
 type target struct {
 	base, token string
-	cli         bool
+	cli, login  bool
+	user        string
 }
 
 func accountTarget(s settings, c *protocol.Credential) (target, error) {
@@ -100,13 +102,23 @@ func accountTarget(s settings, c *protocol.Credential) (target, error) {
 	case c != nil && c.Kind == protocol.CredentialAPIKey && c.APIKey != "":
 		return target{base: s.BaseURL, token: c.APIKey}, nil
 	case c != nil && c.Kind == protocol.CredentialOAuth && c.AccessToken != "":
-		base := s.BaseURL
-		if base == defaultBaseURL {
-			base = cliChatBaseURL
+		var data credentialData
+		if len(c.Data) > 0 {
+			_ = json.Unmarshal(c.Data, &data)
 		}
-		return target{base: base, token: c.AccessToken, cli: true}, nil
+		if s.OfficialAPI {
+			return target{base: s.BaseURL, token: c.AccessToken, login: true, user: data.Subject}, nil
+		}
+		return target{base: proxyBase(s), token: c.AccessToken, cli: true, login: true, user: data.Subject}, nil
 	}
 	return target{}, &llm.Error{Code: llm.CodeAuth, Message: "the account has no xAI API key or Grok login", Scope: llm.ScopeCredential}
+}
+
+func proxyBase(s settings) string {
+	if s.BaseURL == defaultBaseURL {
+		return cliChatBaseURL
+	}
+	return s.BaseURL
 }
 
 func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, error) {
@@ -153,10 +165,10 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 	return &protocol.CheckResult{Detail: fmt.Sprintf("the upstream lists %d models", len(list.Data))}, nil
 }
 
-func setCLIIdentity(req *http.Request, s settings) {
-	req.Header.Set("User-Agent", "xai-grok-workspace/"+s.ClientVersion)
+func setCLIIdentity(req *http.Request, clientVersion string) {
+	req.Header.Set("User-Agent", "xai-grok-workspace/"+clientVersion)
 	req.Header.Set("X-XAI-Token-Auth", "xai-grok-cli")
-	req.Header.Set("x-grok-client-version", s.ClientVersion)
+	req.Header.Set("x-grok-client-version", clientVersion)
 	req.Header.Set("x-grok-client-identifier", "grok-shell")
 	req.Header.Set("x-authenticateresponse", "authenticate-response")
 }
@@ -187,41 +199,34 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if bridge != nil {
 		send = bridgeSender{b: bridge, next: rep}
 	}
-	body, conv, err := withPromptCacheKey(body, call.Request, call.Account.ID)
+	body, _, err = withPromptCacheKey(body, call.Request, call.Account.ID)
 	if err != nil {
 		return err
 	}
-	url := tg.base + "/responses"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+tg.token)
+	clientVersion := s.ClientVersion
 	if tg.cli {
-		setCLIIdentity(req, s)
-	} else {
-		req.Header.Set("User-Agent", "pluxy-xai/"+version)
+		clientVersion = floors.clientVersion(ctx, tg, s)
 	}
-	if call.Request.Stream {
-		req.Header.Set("Accept", "text/event-stream")
-	} else {
-		req.Header.Set("Accept", "application/json")
-	}
-	if conv != "" {
-		req.Header.Set("x-grok-conv-id", conv)
-	}
-
-	resp, err := client.Do(req)
+	resp, err := postResponses(ctx, tg, body, call.Request.Stream, clientVersion)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		return err
+	}
+	if resp.StatusCode == http.StatusUpgradeRequired && tg.cli {
+		if floor := floors.reread(ctx, tg, s); compareVersions(floor, clientVersion) > 0 {
+			resp.Body.Close()
+			clientVersion = floor
+			if resp, err = postResponses(ctx, tg, body, call.Request.Stream, clientVersion); err != nil {
+				return err
+			}
 		}
-		return &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err)}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return upstreamError(resp, call.Request.Model)
+		e := upstreamError(resp, call.Request.Model)
+		if resp.StatusCode == http.StatusUpgradeRequired && tg.cli {
+			e.Message = fmt.Sprintf("the Grok CLI proxy refused client version %s as too old; set the account's client_version setting to the version of a current Grok CLI", clientVersion)
+		}
+		return e
 	}
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		return relayStream(ctx, resp.Body, send, &searchDecoder{streamDecoder: openairesponses.NewStreamDecoder(), filter: newSearchFilter(body)})
@@ -247,6 +252,36 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		}
 	}
 	return nil
+}
+
+func postResponses(ctx context.Context, tg target, body []byte, stream bool, clientVersion string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tg.base+"/responses", bytes.NewReader(body))
+	if err != nil {
+		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+tg.token)
+	if tg.cli {
+		setCLIIdentity(req, clientVersion)
+	} else {
+		req.Header.Set("User-Agent", "pluxy-xai/"+version)
+	}
+	if stream {
+		req.Header.Set("Accept", "text/event-stream")
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
+	if conv := promptCacheKey(body); conv != "" {
+		req.Header.Set("x-grok-conv-id", conv)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err)}
+	}
+	return resp, nil
 }
 
 type eventSender interface{ Send(llm.Event) error }
@@ -368,10 +403,17 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
 	case s == http.StatusForbidden && badCredentials(lower):
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
+	case (s == http.StatusForbidden || s == http.StatusPaymentRequired) && outOfCredits(e):
+		e.Code, e.Scope, e.Retryable = llm.CodeQuota, llm.ScopeCredential, true
+	case s == http.StatusForbidden && refusesContent(e):
+		e.Code, e.Scope = llm.CodeInvalidRequest, llm.ScopeRequest
 	case s == http.StatusForbidden && sdk.RefusesModel(e.Message):
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeModel, true
 	case s == http.StatusForbidden || s == http.StatusPaymentRequired:
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
+	case s == http.StatusUpgradeRequired:
+		e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnsupported, llm.ScopeCredential, true, http.StatusBadGateway
+		e.Message = "the upstream wants a newer Grok CLI client version; set the account's client_version setting to the version of a current Grok CLI"
 	case s == http.StatusNotFound:
 		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
 		e.Retryable = model != "" && strings.Contains(e.Message, model)
@@ -396,7 +438,48 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 	default:
 		e.Code, e.Scope = llm.CodeInvalidRequest, llm.ScopeRequest
 	}
+	if serverSaysStop(resp.Header) {
+		switch {
+		case resp.StatusCode >= 500:
+			e.Scope, e.Retryable = llm.ScopeRequest, false
+		case resp.StatusCode == http.StatusTooManyRequests && e.Code == llm.CodeRateLimit:
+			e.Retryable = false
+		}
+	}
 	return e
+}
+
+func serverSaysStop(h http.Header) bool {
+	return strings.EqualFold(strings.TrimSpace(h.Get("x-should-retry")), "false")
+}
+
+const spendingLimitCode = "personal-team-blocked:spending-limit"
+
+func outOfCredits(e *llm.Error) bool {
+	return strings.EqualFold(strings.TrimSpace(e.ProviderCode), spendingLimitCode) ||
+		strings.Contains(strings.ToLower(e.Message), "[wke="+spendingLimitCode+"]")
+}
+
+var policyCodes = map[string]bool{
+	"content_policy_violation":       true,
+	"image_content_policy_violation": true,
+	"cyber_policy":                   true,
+	"cyber_policy_violation":         true,
+	"bio_policy":                     true,
+	"misalignment_policy_violation":  true,
+}
+
+func refusesContent(e *llm.Error) bool {
+	if policyCodes[strings.ToLower(strings.TrimSpace(e.ProviderCode))] {
+		return true
+	}
+	msg := strings.ToLower(e.Message)
+	for _, w := range []string{"suspend", "banned", "deactivat", "blocked", "credentials", "spending"} {
+		if strings.Contains(msg, w) {
+			return false
+		}
+	}
+	return strings.Contains(msg, "content violates usage guidelines") || strings.Contains(msg, "failed check: safety_check_type_")
 }
 
 func badCredentials(lower string) bool {
