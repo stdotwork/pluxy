@@ -135,7 +135,8 @@ func TestFailureLineCapsTheLists(t *testing.T) {
 		accounts = append(accounts, route.Account{ID: id, Extension: "openai"})
 		reply[id] = llm.Error{Code: llm.CodeUpstream, Status: 502, Retryable: true, Scope: llm.ScopeEndpoint}
 	}
-	cfg := route.Config{Strategy: route.StrategyFillFirst, MaxAttempts: 10, TransientErrorCooldownMS: -1}
+	off := 0
+	cfg := route.Config{Strategy: route.StrategyFillFirst, MaxAttempts: 10, TransientErrorCooldownMS: -1, PauseProviderAfter: &off, MaxProviderAttempts: &off}
 	h, _ := failingHandler(t, cfg, accounts, reply)
 	postChat(h, "gpt-x")
 	lines := failureLines(out.String())

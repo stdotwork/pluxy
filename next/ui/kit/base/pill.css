@@ -85,7 +85,7 @@
   }
 
   .b-plan:is([data-tier="500"], [data-tier="200"], [data-tier="api"]) {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--px-tier-hue) 10%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--b-tier-border) 30%, transparent);
   }
 
   .b-plan:is([data-tier="500"], [data-tier="200"], [data-tier="api"])::after {

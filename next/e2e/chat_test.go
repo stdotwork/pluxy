@@ -262,6 +262,15 @@ func (l *coreLog) waitFor(t *testing.T, s string) string {
 	}
 }
 
+func withoutFiller(cfg map[string]any) {
+	routing, _ := cfg["routing"].(map[string]any)
+	if routing == nil {
+		routing = map[string]any{}
+		cfg["routing"] = routing
+	}
+	routing["nonstream_keepalive_ms"] = 0
+}
+
 func startCoreLogged(t *testing.T, u *upstream, options ...func(cfg map[string]any)) (string, *coreLog) {
 	t.Helper()
 	cfg := map[string]any{
@@ -755,7 +764,7 @@ func TestNonStreamingChatCountsKeptFields(t *testing.T) {
 				}
 				fmt.Fprint(w, "data: [DONE]\n\n")
 			}
-			base := startCore(t, u)
+			base := startCore(t, u, withoutFiller)
 			resp := post(t, context.Background(), base, clientKey, `{"model":"gpt-test","messages":[{"role":"user","content":"hi"}]}`)
 			defer resp.Body.Close()
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -789,7 +798,7 @@ func TestNonStreamingReplyCountsIDAndModel(t *testing.T) {
 				}
 				fmt.Fprintf(w, "data: {%s,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", head)
 			}
-			base := startCore(t, u)
+			base := startCore(t, u, withoutFiller)
 			resp := postPath(t, context.Background(), base, path, clientKey, body)
 			defer resp.Body.Close()
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -823,7 +832,7 @@ func TestNonStreamingReplyCountsUsage(t *testing.T) {
 				fmt.Fprintf(w, "data: {%s,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n", head)
 				fmt.Fprintf(w, "data: {%s,\"choices\":[],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2,\"extra\":%q}}\n\ndata: [DONE]\n\n", head, strings.Repeat("u", 8<<20))
 			}
-			base := startCore(t, u)
+			base := startCore(t, u, withoutFiller)
 			resp := postPath(t, context.Background(), base, path, clientKey, body)
 			defer resp.Body.Close()
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -860,7 +869,7 @@ func TestNonStreamingReplyIsBounded(t *testing.T) {
 				}
 				fmt.Fprintf(w, "data: {%s,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", head)
 			}
-			base := startCore(t, u)
+			base := startCore(t, u, withoutFiller)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
 			resp := postPath(t, ctx, base, path, clientKey, body)
