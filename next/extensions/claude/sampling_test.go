@@ -110,13 +110,33 @@ func TestBuildBodyRejectsRefusedSampling(t *testing.T) {
 	}
 }
 
-func TestBuildBodyKeepsMessagesSampling(t *testing.T) {
-	in := `{"model":"claude-opus-4-7","max_tokens":10,"temperature":0.5,"top_p":0.9,"messages":[{"role":"user","content":"hi"}]}`
-	body, tr, err := buildBody(llm.Request{Model: "claude-opus-4-7", Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(in)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(body) != in || !tr.Passthrough || len(tr.Losses) != 0 {
-		t.Errorf("passthrough %v, losses %+v, body %s; want the client's body unchanged", tr.Passthrough, tr.Losses, body)
+func TestBuildBodyDropsMessagesRefusedSampling(t *testing.T) {
+	for _, c := range []struct {
+		model, in, want string
+		losses          []string
+	}{
+		{"claude-opus-4-7",
+			`{"model":"claude-opus-4-7","max_tokens":10,"cache_control":{"type":"ephemeral"},"temperature":0.5,"top_p":0.9,"messages":[{"role":"user","content":"hi"}]}`,
+			`{"model":"claude-opus-4-7","max_tokens":10,"cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"hi"}]}`,
+			[]string{"dropped temperature", "dropped top_p"}},
+		{"claude-sonnet-4-6",
+			`{"model":"claude-sonnet-4-6","max_tokens":10,"cache_control":{"type":"ephemeral"},"temperature":0.5,"messages":[{"role":"user","content":"hi"}]}`,
+			`{"model":"claude-sonnet-4-6","max_tokens":10,"cache_control":{"type":"ephemeral"},"temperature":0.5,"messages":[{"role":"user","content":"hi"}]}`,
+			nil},
+		{"glm-5",
+			`{"model":"glm-5","max_tokens":10,"cache_control":{"type":"ephemeral"},"temperature":0.5,"top_p":0.9,"messages":[{"role":"user","content":"hi"}]}`,
+			`{"model":"glm-5","max_tokens":10,"cache_control":{"type":"ephemeral"},"temperature":0.5,"top_p":0.9,"messages":[{"role":"user","content":"hi"}]}`,
+			nil},
+	} {
+		body, tr, err := buildBody(llm.Request{Model: c.model, Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(c.in)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !tr.Passthrough || !jsonEqual(body, json.RawMessage(c.want)) {
+			t.Errorf("%s: passthrough %v, body %s; want %s", c.model, tr.Passthrough, body, c.want)
+		}
+		if got := lossPaths(tr); !slices.Equal(got, c.losses) {
+			t.Errorf("%s: losses %q, want %q", c.model, got, c.losses)
+		}
 	}
 }
