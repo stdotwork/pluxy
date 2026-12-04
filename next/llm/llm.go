@@ -12,6 +12,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 type Request struct {
@@ -250,11 +252,9 @@ type OpenAIRESTRaw struct {
 func EndpointBodyIsBase64(format, contentType string) bool {
 	switch format {
 	case FormatOpenAIAudioSpeech:
-		return !strings.HasPrefix(contentType, "text/event-stream")
+		return !wirecase.IsEventStream(contentType)
 	case FormatOpenAIREST:
-		mt, _, _ := strings.Cut(contentType, ";")
-		mt = strings.ToLower(strings.TrimSpace(mt))
-		return mt != "application/json" && !strings.HasSuffix(mt, "+json") && !strings.HasPrefix(mt, "text/")
+		return !wirecase.IsJSON(contentType) && !wirecase.HasTopType(contentType, "text")
 	}
 	return false
 }
