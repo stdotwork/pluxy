@@ -235,7 +235,9 @@ type Fake = Arc<Mutex<Systemd>>;
 
 fn fake(sd: &Fake) -> Runner {
     let sd = Arc::clone(sd);
-    Arc::new(move |_: &File, name: &Path, args: &[&OsStr]| Ok(sd.lock().unwrap().run(name, args)))
+    Arc::new(move |_: &File, name: &Path, args: &[&OsStr], _: Duration| {
+        Ok(sd.lock().unwrap().run(name, args))
+    })
 }
 
 struct Place {
@@ -688,7 +690,7 @@ fn the_row_reads_systemd_for_the_apps_config() {
         background::View::Unavailable { reason } if reason.contains("/home/someone/.pluxy/config.json")
     ));
 
-    let no_systemd: Runner = Arc::new(|_: &File, _: &Path, _: &[&OsStr]| {
+    let no_systemd: Runner = Arc::new(|_: &File, _: &Path, _: &[&OsStr], _: Duration| {
         Ok(failed(
             1,
             "there is no systemd user manager for someone to run pluxy's service",
