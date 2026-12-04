@@ -150,11 +150,9 @@ jobs:
             *) echo "::error::an image built without VERSION reports '$version', not pluxy $expected and its build time"; exit 1 ;;
           esac
 
-          first_dir="$(mktemp -d)"
-          chmod 0777 "$first_dir"
           docker run -d --name pluxy-first \
             --publish 127.0.0.1:18400:8400 --publish 127.0.0.1:18401:8401 \
-            --volume "$first_dir:/config" \
+            --volume pluxy-first-config:/config \
             --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
             pluxy-ci:test
           up=
@@ -189,7 +187,9 @@ jobs:
           platforms: linux/arm64
       - name: Stop it
         if: always()
-        run: docker rm --force pluxy-ci pluxy-first || true
+        run: |
+          docker rm --force pluxy-ci pluxy-first || true
+          docker volume rm --force pluxy-first-config || true
 
   # Packs every extension for every platform, as a tag's release does.
   pack:
