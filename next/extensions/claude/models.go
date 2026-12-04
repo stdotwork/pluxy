@@ -57,7 +57,7 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 		modelReadFailed(call.Account.ID, call.Account.Credential, reason)
 		return nil, false
 	}
-	if authorize(make(http.Header), call.Account.Credential) != nil {
+	if setAuth(make(http.Header), call.Account.Credential) != nil {
 		return fail("the account has no usable credential")
 	}
 	s, err := readSettings(call.Account.Settings)
@@ -92,7 +92,7 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 		}
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("Anthropic-Version", anthropicVersion)
-		if err := authorize(req.Header, call.Account.Credential); err != nil {
+		if err := authorize(req, call.Account.Credential); err != nil {
 			return fail("the account has no usable credential")
 		}
 

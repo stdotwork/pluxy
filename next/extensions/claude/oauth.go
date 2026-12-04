@@ -159,6 +159,7 @@ func apiKeyLoginAt(ctx context.Context, set settings, accountSettings json.RawMe
 		return nil, err
 	}
 	grant.Settings, _ = json.Marshal(map[string]string{"base_url": base})
+	grant.Credential.Data, _ = json.Marshal(credentialData{BaseURL: base})
 	return grant, nil
 }
 
