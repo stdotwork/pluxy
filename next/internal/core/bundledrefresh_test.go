@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"log"
@@ -19,6 +20,7 @@ import (
 type bundledBuild struct {
 	t       *testing.T
 	revoked bool
+	version string
 	dir     string
 	index   string
 	digest  string
@@ -32,11 +34,12 @@ func newBundledBuild(t *testing.T) *bundledBuild {
 
 func (b *bundledBuild) ship(theme string) {
 	b.t.Helper()
-	arc := themeArchiveNamed(b.t, "1.0.0", theme)
+	version := cmp.Or(b.version, "1.0.0")
+	arc := themeArchiveNamed(b.t, version, theme)
 	writeTestFile(b.t, filepath.Join(b.dir, "themes.tar.gz"), string(arc))
 	index := map[string]any{"registry_version": 1, "packages": map[string]any{"acme/themes": map[string]any{
 		"title": "Acme themes", "summary": "One theme.", "kinds": []string{"theme"},
-		"releases": []any{map[string]any{"version": "1.0.0", "artifacts": map[string]any{"any": map[string]any{"url": "themes.tar.gz", "sha256": sha256Of(arc), "size": len(arc)}}}}}}}
+		"releases": []any{map[string]any{"version": version, "artifacts": map[string]any{"any": map[string]any{"url": "themes.tar.gz", "sha256": sha256Of(arc), "size": len(arc)}}}}}}}
 	if b.revoked {
 		index["revoked"] = []map[string]any{{"id": "acme/themes", "versions": []string{"1.0.0"}, "reason": "withdrawn"}}
 	}
@@ -323,42 +326,63 @@ func TestFollowingABuildTakesRevocationsOnlyFromTheIndexTheBuildVouchesFor(t *te
 }
 
 func TestABuildWhoseRevocationCouldNotBeRecordedIsFollowedAgainAtTheNextStart(t *testing.T) {
-	build := newBundledBuild(t)
-	build.ship("Dusk")
-	cores := newBuildCores(t, build, map[string]any{})
-	h := cores.start(build.digest)
-	installBundledThemes(t, h)
-	cores.waitFollowed(build.digest)
-	first := build.digest
+	for name, tc := range map[string]struct {
+		version, failed string
+		recorded        func(p management.Package) bool
+	}{
+		"of the installed version": {"1.0.0", "disabling it failed", func(p management.Package) bool { return !p.Enabled && p.Revoked != "" }},
+		"of the previous version only": {"1.0.1", "recording it failed", func(p management.Package) bool {
+			return p.Enabled && p.Revoked == "" && p.Previous != nil && p.Previous.Version == "1.0.0" && p.Previous.Revoked != ""
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			build := newBundledBuild(t)
+			build.ship("Dusk")
+			cores := newBuildCores(t, build, map[string]any{})
+			h := cores.start(build.digest)
+			installBundledThemes(t, h)
+			cores.waitFollowed(build.digest)
+			if tc.version != "1.0.0" {
+				build.version = tc.version
+				build.ship("Dusk")
+				h = cores.start(build.digest)
+				cores.waitFollowed(build.digest)
+				if p := h.themes(t); p.Version != tc.version || p.Previous == nil {
+					t.Fatalf("after following %s: %+v", tc.version, p)
+				}
+			}
+			first := build.digest
 
-	build.revoked = true
-	build.ship("Dusk")
-	cores.cur.Stop()
-	cores.cur = nil
-	if err := os.RemoveAll(filepath.Join(cores.pkgDir, ".staging")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(cores.pkgDir, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(cores.pkgDir, 0o755) })
-	logged := captureCoreLog(t)
-	h = cores.start(build.digest)
-	waitUntil(t, "core to say the revocation could not be recorded", func() bool {
-		return strings.Contains(logged.String(), "disabling it failed")
-	})
-	cores.cur.Stop()
-	cores.cur = nil
-	if got := cores.followed(); got != first {
-		t.Errorf("state/%s records %q though the build's revocation was not recorded", bundledFileName, got)
-	}
+			build.revoked = true
+			build.ship("Dusk")
+			cores.cur.Stop()
+			cores.cur = nil
+			if err := os.RemoveAll(filepath.Join(cores.pkgDir, ".staging")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(cores.pkgDir, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(cores.pkgDir, 0o755) })
+			logged := captureCoreLog(t)
+			cores.start(build.digest)
+			waitUntil(t, "core to say the revocation could not be recorded", func() bool {
+				return strings.Contains(logged.String(), tc.failed)
+			})
+			cores.cur.Stop()
+			cores.cur = nil
+			if got := cores.followed(); got != first {
+				t.Errorf("state/%s records %q though the build's revocation was not recorded", bundledFileName, got)
+			}
 
-	if err := os.Chmod(cores.pkgDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	h = cores.start(build.digest)
-	cores.waitFollowed(build.digest)
-	if p := h.themes(t); p.Enabled || p.Revoked == "" {
-		t.Errorf("at the next start: %+v, want the build's revocation recorded", p)
+			if err := os.Chmod(cores.pkgDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			h = cores.start(build.digest)
+			cores.waitFollowed(build.digest)
+			if p := h.themes(t); !tc.recorded(p) {
+				t.Errorf("at the next start: %+v, want the build's revocation recorded", p)
+			}
+		})
 	}
 }
