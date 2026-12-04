@@ -175,14 +175,14 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	body, conv, err := withPromptCacheKey(body, call.Request, call.Account.ID)
-	if err != nil {
-		return err
-	}
 	rep := &reporting{Stream: out, tr: tr}
 	var send eventSender = rep
 	if bridge != nil {
 		send = bridgeSender{b: bridge, next: rep}
+	}
+	body, conv, err := withPromptCacheKey(body, call.Request, call.Account.ID)
+	if err != nil {
+		return err
 	}
 	url := tg.base + "/responses"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
