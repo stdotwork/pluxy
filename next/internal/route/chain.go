@@ -131,9 +131,7 @@ func (r *Router) stepTargets(s Step, i int, accounts []*Account, served map[stri
 		if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
 			continue
 		}
-		if up, reply, ok := a.resolve(s.Model, r.cfg.ForceModelPrefix, served[a.ID]); ok {
-			out = append(out, target{a: a, model: up, reply: reply, step: i})
-		}
+		out = a.appendTargets(out, s.Model, i, r.cfg.ForceModelPrefix, served[a.ID])
 	}
 	if len(s.Accounts) == 0 && len(out) > 1 {
 		extension, kind := pool(out, listed)
