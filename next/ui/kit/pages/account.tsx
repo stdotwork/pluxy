@@ -984,6 +984,7 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
   const [attempt, setAttempt] = useState(0);
   const proxy = useLoginProxy();
   const [replacing, setReplacing] = useState(false);
+  const [startedWith, setStartedWith] = useState("");
   const all = methods.data?.extensions.find((e) => e.extension === a.extension)?.methods ?? [];
   const fitting = all.filter((m) =>
     a.kind === "api_key" ? m.method === "api_key" : a.kind === "oauth" ? m.method !== "api_key" : true,
@@ -1028,7 +1029,9 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
                     <BaseButton
                       label={t("startMethod", { method: label })}
                       onClick={() => {
-                        if (proxy.ready()) setChosen(m);
+                        if (!proxy.ready()) return;
+                        setStartedWith(proxy.url);
+                        setChosen(m);
                       }}
                     >
                       {t("start")}
@@ -1062,12 +1065,12 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
       )}
       {available.length > 0 && (
         <LoginProxy proxy={proxy}>
-          {method && (method.inputs ?? []).length === 0 && (
+          {method && (method.inputs ?? []).length === 0 && proxy.url !== startedWith && (
             <div>
               <BaseButton
-                disabled={!proxy.url}
                 onClick={() => {
                   if (!proxy.ready()) return;
+                  setStartedWith(proxy.url);
                   setReplacing(true);
                   setAttempt((n) => n + 1);
                 }}
