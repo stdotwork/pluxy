@@ -1,71 +1,74 @@
 package server
 
 import (
-	"container/list"
 	"crypto/rand"
 	"encoding/hex"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/resources"
 )
 
 const (
-	maxResourceNames = 10000
-	maxUploads       = 10000
-	uploadLife       = 7 * 24 * time.Hour
+	maxUploads = 10000
+	uploadLife = 7 * 24 * time.Hour
+	fileLife   = 48 * time.Hour
 )
 
 type Resources struct {
+	held    *resources.Store
 	mu      sync.Mutex
-	names   map[string]*list.Element
-	order   *list.List
 	uploads map[string]openUpload
 	now     func() time.Time
 }
-
-type heldName struct{ name, account string }
 
 type openUpload struct {
 	account, url string
 	at           time.Time
 }
 
+type madeResource struct {
+	name    string
+	expires time.Time
+}
+
 func NewResources() *Resources {
-	return &Resources{names: map[string]*list.Element{}, order: list.New(), uploads: map[string]openUpload{}, now: time.Now}
+	return &Resources{
+		held:    resources.New(0, map[string]time.Duration{"files": fileLife}),
+		uploads: map[string]openUpload{},
+		now:     time.Now,
+	}
+}
+
+func resourceKind(name string) string {
+	kind, _, _ := strings.Cut(name, "/")
+	return kind
 }
 
 func (s *Resources) Account(name string) string {
 	if s == nil || name == "" {
 		return ""
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if e, ok := s.names[name]; ok {
-		return e.Value.(heldName).account
-	}
-	return ""
+	owner, _ := s.held.Lookup(resourceKind(name), name)
+	return owner.Account
 }
 
 func (s *Resources) Remember(account string, names ...string) {
-	if s == nil || account == "" {
+	if s == nil {
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	for _, n := range names {
-		if n == "" {
-			continue
-		}
-		if e, ok := s.names[n]; ok {
-			e.Value = heldName{n, account}
-			s.order.MoveToBack(e)
-			continue
-		}
-		s.names[n] = s.order.PushBack(heldName{n, account})
-		if s.order.Len() > maxResourceNames {
-			oldest := s.order.Front()
-			s.order.Remove(oldest)
-			delete(s.names, oldest.Value.(heldName).name)
-		}
+		s.held.Bind(resourceKind(n), n, resources.Owner{Account: account})
+	}
+}
+
+func (s *Resources) RememberMade(account string, made []madeResource) {
+	if s == nil {
+		return
+	}
+	for _, m := range made {
+		s.held.BindUntil(resourceKind(m.name), m.name, resources.Owner{Account: account}, m.expires)
 	}
 }
 
@@ -73,12 +76,7 @@ func (s *Resources) Forget(name string) {
 	if s == nil {
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if e, ok := s.names[name]; ok {
-		s.order.Remove(e)
-		delete(s.names, name)
-	}
+	s.held.Forget(resourceKind(name), name)
 }
 
 func (s *Resources) StartUpload(account, url string) string {

@@ -104,7 +104,7 @@ func serveGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, vers
 				g.Resources.Forget(name)
 			default:
 				g.Resources.Remember(account, name)
-				g.Resources.Remember(account, madeNames(reply)...)
+				g.Resources.RememberMade(account, madeResources(reply))
 			}
 		}}
 		writeEndpointReplyFor(w, r, learn, endpoint{format: llm.FormatGeminiREST}, f, m, nil, nil, false, g.Config.Routing.ExplainOn())
@@ -262,19 +262,23 @@ func isResourceName(s string) bool {
 	return slices.ContainsFunc(geminiResourcePrefixes, func(p string) bool { return strings.HasPrefix(s, p) && len(s) > len(p) })
 }
 
-func madeNames(reply []byte) []string {
+func madeResources(reply []byte) []madeResource {
 	var top map[string]json.RawMessage
 	if json.Unmarshal(reply, &top) != nil {
 		return nil
 	}
-	var out []string
+	var out []madeResource
 	add := func(raw json.RawMessage) {
 		var o struct {
-			Name string `json:"name"`
+			Name           string `json:"name"`
+			ExpireTime     string `json:"expireTime"`
+			ExpirationTime string `json:"expirationTime"`
 		}
-		if json.Unmarshal(raw, &o) == nil && isResourceName(o.Name) {
-			out = append(out, o.Name)
+		if json.Unmarshal(raw, &o) != nil || !isResourceName(o.Name) {
+			return
 		}
+		expires, _ := time.Parse(time.RFC3339Nano, cmp.Or(o.ExpireTime, o.ExpirationTime))
+		out = append(out, madeResource{name: o.Name, expires: expires})
 	}
 	add(reply)
 	add(top["file"])
@@ -405,7 +409,7 @@ func serveGeminiUpload(w http.ResponseWriter, r *http.Request, g *Generation, ve
 			}
 		}
 		if reply.Status == "final" || !start && id == "" {
-			g.Resources.Remember(account, madeNames(reply.Body)...)
+			g.Resources.RememberMade(account, madeResources(reply.Body))
 			if id != "" {
 				g.Resources.EndUpload(id)
 			}
