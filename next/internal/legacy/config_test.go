@@ -778,16 +778,27 @@ gemini-api-key:
 openai-compatibility:
   - name: local
     base-url: http://127.0.0.1:1234/v1
+  - name: mixed
+    base-url: http://127.0.0.1:8000/v1
+    api-key-entries: [{api-key: " "}, {api-key: sk-x}]
 `)
 	equalJSON(t, r.Config, `{
 		"listen": ":8317", "routing": {"request_retry": 0, "session_affinity": {"enabled": false}},
-		"extensions": {"pluxy/gemini": {"accounts": [{"id": "gemini-api-key-2", "credential": {"kind": "api_key", "api_key": "g"}}]}}
+		"extensions": {
+			"pluxy/gemini": {"accounts": [{"id": "gemini-api-key-2", "credential": {"kind": "api_key", "api_key": "g"}}]},
+			"pluxy/openai-compatible": {"accounts": [
+				{"id": "local", "credential": {"kind": "none"}, "settings": {"base_url": "http://127.0.0.1:1234/v1"}},
+				{"id": "mixed-1", "credential": {"kind": "none"}, "settings": {"base_url": "http://127.0.0.1:8000/v1"}},
+				{"id": "mixed-2", "credential": {"kind": "api_key", "api_key": "sk-x"}, "settings": {"base_url": "http://127.0.0.1:8000/v1"}}
+			]}
+		}
 	}`)
 	n := notices(r)
-	for _, want := range []string{"api-keys.gemini keys without an api-key", "api-keys.openai-compatibility keys without an api-key"} {
-		if !strings.Contains(n, want) {
-			t.Errorf("notices lack %q:\n%s", want, n)
-		}
+	if !strings.Contains(n, "api-keys.gemini keys without an api-key") {
+		t.Errorf("notices lack the gemini keys:\n%s", n)
+	}
+	if strings.Contains(n, "openai-compatibility keys without an api-key") {
+		t.Errorf("notices name the OpenAI-compatible keyless entries as unsupported:\n%s", n)
 	}
 }
 
