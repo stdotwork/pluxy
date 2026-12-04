@@ -285,7 +285,10 @@ match.
   account; core keeps those IDs in `state/turned-off.json` (`next/internal/core/turnedoff.go`) and
   holds each as a login account's turned-off record is held.
 - A failure before the reply starts moves to another account only when the extension marks it
-  retry-safe. A 401 on a sign-in account first renews the credential and retries once. A prompt over
+  retry-safe. The Codex extension holds a stream's `response.created` and `response.in_progress`
+  until its first content, for at most 5 seconds or 48 events (`next/extensions/codex/bootstrap.go`),
+  so an overload, rate limit or used-up quota the upstream sends inside a stream it has opened
+  reaches core before anything else and moves to another account. A 401 on a sign-in account first renews the credential and retries once. A prompt over
   the context window fails that request alone and blocks nothing.
 - A silent upstream or extension does not hold a request while another account is free. Before the
   first reply byte, each of these ends the attempt retry-safe, and a request moves on once after a

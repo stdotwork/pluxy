@@ -1,5 +1,5 @@
 {
-  "description": "A turn_rate_limit_exceeded refusal that comes inside a 200 stream, as response.failed after response.created, ends that stream with the failure (nothing is retried once the reply has started), and blocks the failed model on the account only: a request for another model uses the same account.",
+  "description": "A turn_rate_limit_exceeded refusal that comes inside a 200 stream, as response.failed after response.created and before any output, is held back from the client, so the request moves to the next account and the client gets that account's whole reply; the failed model is blocked on the first account only: a request for another model uses the same account.",
   "source": [
     "core/internal/runtime/executor/codex_turn_rate_limit_issue7017_test.go",
     "core/internal/runtime/executor/codex_executor_stream.go (stream-bootstrap-buffering)"
@@ -59,26 +59,37 @@
       "reason": "When the client names no session, both cores derive a prompt cache key from the conversation's start so every turn of it shares the upstream's prompt cache; today's core hashes its own session identity (client key and canonical content), the new core's Codex extension the account, the model and the first developer and user messages. The values differ; each core's is stable across a conversation."
     },
     {
-      "path": "client.events[1]",
+      "path": "client.events",
       "kind": "intended",
-      "reason": "The new core passes the upstream's response.failed event through unchanged; today's core's Codex executor turns it into an error event.",
-      "want": {
-        "event": "response.failed",
-        "data": {
-          "type": "response.failed",
-          "sequence_number": 1,
-          "response": {
-            "id": "resp_corpus",
-            "object": "response",
-            "status": "failed",
-            "error": {
-              "type": "rate_limit_error",
-              "code": "turn_rate_limit_exceeded",
-              "message": "Codex is at capacity, please try again later"
-            }
-          }
-        }
-      }
+      "reason": "The new core's Codex extension holds a stream's response.created and response.in_progress until its first content, so a refusal the upstream sends before any content (here turn_rate_limit_exceeded inside the 200 stream) moves the request to the other account, and the client gets that account's whole reply; today's core, with stream-bootstrap-buffering off by default, ends the stream with the refusal.",
+      "want": [
+        {"data":{"response":{"created_at":1700000000,"id":"resp_corpus","model":"gpt-test-upstream","object":"response","output":[],"status":"in_progress","usage":null},"sequence_number":0,"type":"response.created"},"event":"response.created"},
+        {"data":{"item":{"content":[],"id":"msg_corpus","role":"assistant","status":"in_progress","type":"message"},"output_index":0,"sequence_number":1,"type":"response.output_item.added"},"event":"response.output_item.added"},
+        {"data":{"content_index":0,"item_id":"msg_corpus","output_index":0,"part":{"annotations":[],"text":"","type":"output_text"},"sequence_number":2,"type":"response.content_part.added"},"event":"response.content_part.added"},
+        {"data":{"content_index":0,"delta":"Hello.","item_id":"msg_corpus","output_index":0,"sequence_number":3,"type":"response.output_text.delta"},"event":"response.output_text.delta"},
+        {"data":{"content_index":0,"item_id":"msg_corpus","output_index":0,"sequence_number":4,"text":"Hello.","type":"response.output_text.done"},"event":"response.output_text.done"},
+        {"data":{"content_index":0,"item_id":"msg_corpus","output_index":0,"part":{"annotations":[],"text":"Hello.","type":"output_text"},"sequence_number":5,"type":"response.content_part.done"},"event":"response.content_part.done"},
+        {"data":{"item":{"content":[{"annotations":[],"text":"Hello.","type":"output_text"}],"id":"msg_corpus","role":"assistant","status":"completed","type":"message"},"output_index":0,"sequence_number":6,"type":"response.output_item.done"},"event":"response.output_item.done"},
+        {"data":{"response":{"created_at":1700000000,"id":"resp_corpus","model":"gpt-test-upstream","object":"response","output":[{"content":[{"annotations":[],"text":"Hello.","type":"output_text"}],"id":"msg_corpus","role":"assistant","status":"completed","type":"message"}],"status":"completed","usage":{"input_tokens":3,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":5}},"sequence_number":7,"type":"response.completed"},"event":"response.completed"}
+      ]
+    },
+    {
+      "path": "upstream[1].headers.Authorization",
+      "kind": "intended",
+      "reason": "The new core's Codex extension holds a stream's response.created and response.in_progress until its first content, so a refusal the upstream sends before any content (here turn_rate_limit_exceeded inside the 200 stream) moves the request to the other account, and the client gets that account's whole reply; today's core, with stream-bootstrap-buffering off by default, ends the stream with the refusal.",
+      "want": "Bearer account-2"
+    },
+    {
+      "path": "upstream[1].body.model",
+      "kind": "intended",
+      "reason": "The new core's Codex extension holds a stream's response.created and response.in_progress until its first content, so a refusal the upstream sends before any content (here turn_rate_limit_exceeded inside the 200 stream) moves the request to the other account, and the client gets that account's whole reply; today's core, with stream-bootstrap-buffering off by default, ends the stream with the refusal.",
+      "want": "gpt-test"
+    },
+    {
+      "path": "upstream[2]",
+      "kind": "intended",
+      "reason": "The new core's Codex extension holds a stream's response.created and response.in_progress until its first content, so a refusal the upstream sends before any content (here turn_rate_limit_exceeded inside the 200 stream) moves the request to the other account, and the client gets that account's whole reply; today's core, with stream-bootstrap-buffering off by default, ends the stream with the refusal. The client's second request, for gpt-test-b, is then the third upstream request.",
+      "want": {"body":{"include":["reasoning.encrypted_content"],"input":[{"content":[{"text":"Say hello","type":"input_text"}],"role":"user","type":"message"}],"instructions":"","model":"gpt-test-b","parallel_tool_calls":true,"prompt_cache_key":"e7390d72-fe9f-589a-9767-3a5c09bce487","store":false,"stream":true,"tools":[{"output_format":"png","type":"image_generation"}]},"headers":{"Accept":"text/event-stream","Accept-Encoding":"gzip","Authorization":"Bearer account-1","Content-Type":"application/json","Originator":"codex-tui","Session-Id":"e7390d72-fe9f-589a-9767-3a5c09bce487","User-Agent":"codex-tui/0.159.0 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.159.0)"},"method":"POST","path":"/v1/responses"}
     }
   ],
   "recorded_old_core": {
