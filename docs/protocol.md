@@ -1129,8 +1129,9 @@ The account's secrets for this rule are the credential's `api_key`, `access_toke
 password, and the secrets core's own rules find in `settings` (those `GET /accounts` hides), a
 URL counting by its user name, password and the values of its parameters named like a secret
 only, in its query or in the fragment an OAuth redirect carries, split on `&` or `;`; on a login,
-also each input the login method or prompt marks `secret`, and the same parts of an input that is
-a URL.
+also each value the user entered: whole when the login method or prompt marks its input `secret`,
+by the same parts when it is a plain `http` or `https` URL, not at all when it is a number of at
+most five digits (such as a port) in an input not marked `secret`, and whole otherwise.
 
 One rule says how a value counts: by its parts, so that only words known to be public stay out of
 the pieces. Those are a scheme, a public prefix, the names of a real cookie list, and Basic's user
