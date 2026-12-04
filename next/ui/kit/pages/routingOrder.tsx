@@ -57,11 +57,10 @@ const t = strings("routing.order", {
 const ADD = "#/add-account";
 
 function useRestoreFocus(root: { current: HTMLElement | null }, busy: boolean) {
-  const key = useRef("");
+  const [wanted, setWanted] = useState("");
   useEffect(() => {
-    if (!key.current || busy) return;
-    const wanted = key.current;
-    key.current = "";
+    if (!wanted || busy) return;
+    setWanted("");
     const all = [...(root.current?.querySelectorAll<HTMLElement>("[data-focus-key]") ?? [])];
     const found = all.find((e) => e.dataset.focusKey === wanted);
     if (document.activeElement === found) return;
@@ -70,10 +69,8 @@ function useRestoreFocus(root: { current: HTMLElement | null }, busy: boolean) {
         ? found
         : (found?.closest(".order-arrows")?.querySelector<HTMLElement>("button:not(:disabled)") ?? null);
     target?.focus();
-  });
-  return (next: string) => {
-    key.current = next;
-  };
+  }, [wanted, busy]);
+  return setWanted;
 }
 
 export interface OrderProps {
