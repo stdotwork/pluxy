@@ -11,6 +11,7 @@ services:
       # Only this machine reaches it. Drop "127.0.0.1:" to serve the network, and put TLS in
       # front of it or turn on tls.enable first.
       - "127.0.0.1:8400:8400"
+      - "127.0.0.1:8401:8401"
     volumes:
       - pluxy-config:/config
     # pluxy keeps its files in /config; /tmp is for its extensions' sockets and scratch files.

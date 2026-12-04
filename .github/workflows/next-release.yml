@@ -139,6 +139,42 @@ jobs:
           docker run --rm --entrypoint test pluxy-ci:test -s /etc/ssl/certs/ca-certificates.crt
           # The user is not root.
           [ "$(docker inspect --format '{{.Config.User}}' pluxy-ci:test)" = 65532:65532 ]
+      - name: Check the version and a first start
+        run: |
+          set -euo pipefail
+          version="$(docker run --rm pluxy-ci:test --version)"
+          echo "$version"
+          expected="$(jq -r .version next/app/core-release.json)"
+          case "$version" in
+            "pluxy $expected (built "*) ;;
+            *) echo "::error::an image built without VERSION reports '$version', not pluxy $expected and its build time"; exit 1 ;;
+          esac
+
+          docker run -d --name pluxy-first \
+            --publish 127.0.0.1:18400:8400 --publish 127.0.0.1:18401:8401 \
+            --volume pluxy-first-config:/config \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            pluxy-ci:test
+          up=
+          for _ in $(seq 1 60); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:18400/healthz || true)" = 200 ]; then
+              up=1
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$up" ]; then
+            echo "::error::a first start on an empty /config did not answer /healthz within 60 seconds"
+            docker logs pluxy-first
+            exit 1
+          fi
+          docker exec pluxy-first cat /config/config.json | jq -e '.listen == "0.0.0.0:8400" and .extension_pages.listen == "0.0.0.0:8401"' > /dev/null
+          pages="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:18401/ || true)"
+          if [ "$pages" = 000 ]; then
+            echo "::error::nothing answers on the published extension pages port"
+            docker logs pluxy-first
+            exit 1
+          fi
       - name: Report the image size
         run: |
           size="$(docker image inspect --format '{{.Size}}' pluxy-ci:test)"
@@ -151,7 +187,9 @@ jobs:
           platforms: linux/arm64
       - name: Stop it
         if: always()
-        run: docker rm --force pluxy-ci || true
+        run: |
+          docker rm --force pluxy-ci pluxy-first || true
+          docker volume rm --force pluxy-first-config || true
 
   # Packs every extension for every platform, as a tag's release does.
   pack:
