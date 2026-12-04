@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,12 +57,21 @@ func serveModels(mux *http.ServeMux, src Source) {
 		}
 		return out
 	}
-	geminiList := func(w http.ResponseWriter, _ *http.Request, models []route.ServedModel) {
-		out := make([]map[string]any, len(models))
-		for i, m := range models {
-			out[i] = geminiModel(m.Model, true)
+	geminiList := func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
+		start, end, e := geminiPage(r.URL.Query(), len(models))
+		if e != nil {
+			writeGeminiError(w, e)
+			return
 		}
-		writeList(w, http.StatusOK, map[string]any{"models": out})
+		out := make([]map[string]any, 0, end-start)
+		for _, m := range models[start:end] {
+			out = append(out, geminiModel(m.Model, true))
+		}
+		reply := map[string]any{"models": out}
+		if end < len(models) {
+			reply["nextPageToken"] = strconv.Itoa(end)
+		}
+		writeList(w, http.StatusOK, reply)
 	}
 	geminiGet := func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
 		name := r.PathValue("model")
@@ -70,7 +81,8 @@ func serveModels(mux *http.ServeMux, src Source) {
 				return
 			}
 		}
-		writeList(w, http.StatusNotFound, map[string]any{"error": map[string]string{"message": "Not Found", "type": "not_found"}})
+		writeGeminiError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound,
+			Message: "models/" + strings.TrimPrefix(name, "models/") + " is not found"})
 	}
 	mux.HandleFunc("GET /v1/models", accessLog(byClient(func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
 		if anthropicClient(r) {
@@ -104,6 +116,42 @@ func serveModels(mux *http.ServeMux, src Source) {
 	}, geminiGet)))
 	mux.HandleFunc("GET /v1beta/models", accessLog(list(true, geminiList)))
 	mux.HandleFunc("GET /v1beta/models/{model...}", accessLog(list(true, geminiGet)))
+}
+
+const (
+	geminiDefaultPageSize = 50
+	geminiMaxPageSize     = 1000
+)
+
+func geminiPage(query url.Values, total int) (start, end int, e *llm.Error) {
+	number := func(name string) (int, *llm.Error) {
+		v := query.Get(name)
+		if v == "" {
+			return 0, nil
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return 0, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
+				Message: "invalid " + name + " " + strconv.Quote(v)}
+		}
+		return n, nil
+	}
+	size, e := number("pageSize")
+	if e != nil {
+		return 0, 0, e
+	}
+	start, e = number("pageToken")
+	if e != nil {
+		return 0, 0, e
+	}
+	start = min(start, total)
+	size = min(cmp.Or(size, geminiDefaultPageSize), geminiMaxPageSize)
+	return start, min(start+size, total), nil
+}
+
+func writeGeminiError(w http.ResponseWriter, e *llm.Error) {
+	status, body := geminiFormat.errorBody(e)
+	writeList(w, status, json.RawMessage(body))
 }
 
 const codexModelsFormat = "codex.models"

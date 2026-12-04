@@ -132,7 +132,7 @@ var messagesFormat = clientFormat{
 var geminiFormat = clientFormat{
 	format: llm.FormatGeminiGenerate,
 	parse: func(r *http.Request, body []byte) (llm.Request, error) {
-		model, method, _ := strings.Cut(r.PathValue("action"), ":")
+		model, method := splitAction(r.PathValue("action"))
 		switch method {
 		case "generateContent", "streamGenerateContent":
 		default:
