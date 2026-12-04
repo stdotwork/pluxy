@@ -270,7 +270,7 @@ var rules = map[string]rule{
 	"api-keys.*[].weight":                                                {supported, ""},
 	"api-keys.*[].models[].name":                                         {supported, ""},
 	"api-keys.*[].models[].alias":                                        {supported, ""},
-	"api-keys.*[].models[].display-name":                                 {dropped, "list metadata only, no need found"},
+	"api-keys.*[].models[].display-name":                                 {supported, ""},
 	"api-keys.*[].models[].max-context-length":                           {dropped, "list metadata only, no need found"},
 	"api-keys.*[].models[].force-mapping":                                {supported, ""},
 	"api-keys.*[].models[].is-compat":                                    {dropped, "a single-provider quirk, no need found"},
@@ -1549,7 +1549,11 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 			if err != nil {
 				return nil, err
 			}
-			name, alias = strings.TrimSpace(name), strings.TrimSpace(alias)
+			label, err := scalar(e["display-name"], path+".models.display-name")
+			if err != nil {
+				return nil, err
+			}
+			name, alias, label = strings.TrimSpace(name), strings.TrimSpace(alias), strings.TrimSpace(label)
 			if name == "" {
 				continue
 			}
@@ -1583,6 +1587,9 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 			}
 			if force {
 				entry["force_mapping"] = true
+			}
+			if label != "" {
+				entry["display_name"] = label
 			}
 			if len(entry) == 1 {
 				models = append(models, name)
@@ -1802,7 +1809,7 @@ func (x *translator) oauthModels() error {
 			return fmt.Errorf("oauth.model-alias.%s must be a list", ch)
 		}
 		var rules []any
-		var why []string
+		var why, repeated []string
 		item := "oauth.model-alias." + ch
 		for _, v := range list {
 			e, ok := v.(tree)
@@ -1843,8 +1850,13 @@ func (x *translator) oauthModels() error {
 				}
 			}
 			name, alias = strings.TrimSpace(name), strings.TrimSpace(alias)
-			if name == "" || alias == "" || strings.EqualFold(name, alias) ||
-				slices.ContainsFunc(rules, func(r any) bool { return strings.EqualFold(r.(map[string]any)["alias"].(string), alias) }) {
+			if name == "" || alias == "" || strings.EqualFold(name, alias) {
+				continue
+			}
+			if i := slices.IndexFunc(rules, func(r any) bool { return strings.EqualFold(r.(map[string]any)["alias"].(string), alias) }); i >= 0 {
+				if kept := rules[i].(map[string]any)["name"].(string); !strings.EqualFold(kept, name) {
+					repeated = append(repeated, fmt.Sprintf("%q under the alias %q left out: CLIProxyAPI keeps a channel's first entry for an alias (%q)", name, alias, kept))
+				}
 				continue
 			}
 			r := map[string]any{"name": name, "alias": alias}
@@ -1873,6 +1885,10 @@ func (x *translator) oauthModels() error {
 		if err != nil {
 			return err
 		}
+		for _, w := range repeated {
+			x.notes = append(x.notes, "config.yaml: "+item+": "+w)
+		}
+		why = append(why, repeated...)
 		have, _ := e["model_alias"].([]any)
 		e["model_alias"] = append(have, rules...)
 		var names []string
@@ -1884,7 +1900,7 @@ func (x *translator) oauthModels() error {
 		if len(why) > 0 {
 			l = Changed
 		}
-		x.pending = append(x.pending, Entry{List: l, Item: item, Row: Row{As: pkg + " model_alias (" + plural(len(rules), "1 alias", fmt.Sprintf("%d aliases", len(rules))) + ") for accounts added by sign-in", Why: joinWhy(why)}})
+		x.pending = append(x.pending, Entry{List: l, Item: item, Row: Row{As: pkg + " model_alias (" + plural(len(rules), "1 alias", fmt.Sprintf("%d aliases", len(rules))) + ") for sign-in accounts", Why: joinWhy(why)}})
 	}
 
 	excluded, names, err := read("oauth.excluded-models")
@@ -1912,7 +1928,7 @@ func (x *translator) oauthModels() error {
 			x.mark(NotBrought, item, Row{Why: "no pluxy extension serves CLIProxyAPI's " + ch + " accounts"})
 			continue
 		}
-		x.mark(Brought, item, Row{As: pkg + " excluded_models for accounts added by sign-in"})
+		x.mark(Brought, item, Row{As: pkg + " excluded_models for sign-in accounts"})
 		e, err := section(pkg)
 		if err != nil {
 			return err

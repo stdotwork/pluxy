@@ -121,7 +121,7 @@ func TestExampleProviderSections(t *testing.T) {
 	equalJSON(t, vertex, `{
 		"id": "vertex-1", "weight": 5, "prefix": "test", "disable_cooling": false, "request_retry": 3,
 		"proxy_url": "socks5://proxy.example.com:1080", "headers": {"X-Custom-Header": "custom-value"},
-		"models": [{"name": "gemini-2.5-flash", "alias": "vertex-flash"}, {"name": "gemini-2.5-pro", "alias": "vertex-pro"}],
+		"models": [{"name": "gemini-2.5-flash", "alias": "vertex-flash", "display_name": "Vertex Flash"}, {"name": "gemini-2.5-pro", "alias": "vertex-pro"}],
 		"excluded_models": ["imagen-3.0-generate-002", "imagen-*"],
 		"settings": {"base_url": "https://example.com/api", "vertex": {}},
 		"credential": {"kind": "api_key", "api_key": "vk-123..."}
@@ -133,7 +133,7 @@ func TestExampleProviderSections(t *testing.T) {
 	equalJSON(t, second, `{
 		"id": "gemini-1-2", "priority": 0, "weight": 2, "prefix": "test", "disable_cooling": false, "request_retry": 0,
 		"proxy_url": "direct", "headers": {"X-Custom-Header": "custom-value"},
-		"models": [{"name": "gemini-2.5-flash", "alias": "gemini-flash"}],
+		"models": [{"name": "gemini-2.5-flash", "alias": "gemini-flash", "display_name": "Gemini Flash"}],
 		"settings": {"base_url": "https://generativelanguage.googleapis.com"},
 		"credential": {"kind": "api_key", "api_key": "replace-with-second-gemini-key"}
 	}`)
@@ -410,7 +410,7 @@ models: {catalog: "https://example.com/models.json", codex-catalog: /etc/codex.j
 		"oauth.request-scoped-errors (", "oauth.providers.antigravity (the Antigravity extension does not read these settings)", "oauth.providers.devin (", "api-keys.meta (",
 		"api-keys.openai-compatibility.support-prompt-cache-key", "api-keys.openai-compatibility.connection-pool",
 		"api-keys.openai-compatibility.request-scoped-errors",
-		"api-keys.openai-compatibility.models.display-name", "api-keys.openai-compatibility.models.max-context-length",
+		"api-keys.openai-compatibility.models.max-context-length",
 		"api-keys.openai-compatibility.models.input-modalities", "api-keys.openai-compatibility.models.output-modalities",
 		"api-keys.openai-compatibility.models.is-compat",
 		"api-keys.openai-compatibility.models.thinking",
@@ -799,6 +799,7 @@ oauth-model-alias:
     - {name: gpt-6.1-sol, alias: sol}
     - {name: gpt-6-astra, alias: Astra, fork: true, display-name: Astra Display}
     - {name: gpt-6-astra, alias: astra}
+    - {name: gpt-6-luna, alias: ASTRA}
     - {name: same, alias: SAME}
     - {name: gpt-6-luna, alias: luna, force-mapping: true, openapi: true}
   kimi-ai:
@@ -819,8 +820,8 @@ codex-api-key:
     excluded-models: ["*-Mini"]
     models:
       - {name: up-a, alias: pub-a}
-      - {name: up-b}
-      - {name: up-c, alias: pub-a}
+      - {name: up-b, display-name: " Up B "}
+      - {name: up-c, alias: pub-a, display-name: Left Out}
       - {name: up-d, alias: pub-d, force-mapping: true}
       - {name: up-e, force-mapping: true}
       - {name: up-f, alias: up-f, force-mapping: true}
@@ -838,7 +839,7 @@ openai-compatibility:
 	equalJSON(t, exts[Codex].(map[string]any)["accounts"], `[{
 		"id": "codex-api-key-1", "prefix": "team", "excluded_models": ["*-mini"],
 		"settings": {"base_url": "https://codex.example.com"},
-		"models": [{"name": "up-a", "alias": "pub-a"}, "up-b", {"name": "up-d", "alias": "pub-d", "force_mapping": true},
+		"models": [{"name": "up-a", "alias": "pub-a"}, {"name": "up-b", "display_name": "Up B"}, {"name": "up-d", "alias": "pub-d", "force_mapping": true},
 			{"name": "up-e", "force_mapping": true}, {"name": "up-f", "force_mapping": true}, {"name": "up-g", "alias": "pub-g"}],
 		"credential": {"kind": "api_key", "api_key": "k1"}
 	}]`)
@@ -847,6 +848,9 @@ openai-compatibility:
 		{"name": "gpt-6-astra", "alias": "Astra", "fork": true, "display_name": "Astra Display"},
 		{"name": "gpt-6-luna", "alias": "luna", "force_mapping": true}
 	]`)
+	if strings.Contains(notices(r), `under the alias "astra"`) {
+		t.Errorf("an exact repeat is named as left out:\n%s", notices(r))
+	}
 	equalJSON(t, exts[Codex].(map[string]any)["excluded_models"], `["gpt-image-*"]`)
 	equalJSON(t, exts[Kimi], `{"model_alias": [{"name": "kimi-k2", "alias": "k2"}]}`)
 	equalJSON(t, exts[Antigravity], `{
@@ -859,7 +863,9 @@ openai-compatibility:
 		"credential": {"kind": "api_key", "api_key": "k2"}
 	}]`)
 	n := notices(r)
-	for _, want := range []string{"oauth.model-alias.openapi", "oauth.model-alias.gemini-cli: no pluxy extension serves CLIProxyAPI's gemini-cli accounts", "oauth.excluded-models.qwen: no pluxy extension serves CLIProxyAPI's qwen accounts"} {
+	for _, want := range []string{"oauth.model-alias.openapi",
+		`oauth.model-alias.codex: "gpt-6-luna" under the alias "ASTRA" left out: CLIProxyAPI keeps a channel's first entry for an alias ("gpt-6-astra")`,
+		"oauth.model-alias.gemini-cli: no pluxy extension serves CLIProxyAPI's gemini-cli accounts", "oauth.excluded-models.qwen: no pluxy extension serves CLIProxyAPI's qwen accounts"} {
 		if !strings.Contains(n, want) {
 			t.Errorf("notices lack %q:\n%s", want, n)
 		}

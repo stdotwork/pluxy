@@ -238,6 +238,19 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string)
 		}{call.Request.Native, call.Request.Items})
 		reply = string(b)
 	}
+	if call.Request.Model == "request-echo" {
+		var body []byte
+		if call.Request.Native != nil {
+			body = call.Request.Native.Body
+		}
+		b, _ := json.Marshal(struct {
+			Model  string          `json:"model"`
+			Suffix string          `json:"thinking_suffix"`
+			Effort string          `json:"reasoning_effort"`
+			Body   json.RawMessage `json:"body"`
+		}{call.Request.Model, call.Request.Options.ThinkingSuffix, call.Request.Options.ReasoningEffort, body})
+		reply = string(b)
+	}
 	if call.Request.Model == "account-proxy" {
 		reply = "none"
 		if call.Account.ProxyURL != "" {
