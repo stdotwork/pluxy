@@ -47,6 +47,7 @@ type settings struct {
 	DeveloperRole     string   `json:"developer_role"`
 	StringContent     *bool    `json:"string_content"`
 	ReasoningPassback *bool    `json:"reasoning_passback"`
+	MaxTokensField    string   `json:"max_tokens_field"`
 	Quota             string   `json:"quota"`
 }
 
