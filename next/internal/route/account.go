@@ -37,6 +37,7 @@ type Account struct {
 	gen      uint64
 	rev      uint64
 	upstream string
+	pooled   bool
 }
 
 func (a *Account) Check() error {

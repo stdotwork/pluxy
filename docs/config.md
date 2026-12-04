@@ -346,7 +346,7 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `id` | string | required | The account's name in the config, in `pluxy` commands and in logs. |
 | `credential` | object | none | `{"kind": "api_key", "api_key": "..."}`, or `{"kind": "oauth", ...}` with `access_token`, `refresh_token`, `expires_at` (Unix seconds), `refresh_at` (Unix seconds; default 5 minutes before `expires_at`) and `data` (an object core stores and passes on). |
 | `settings` | object | none | Options the account's extension takes. |
-| `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>", "force_mapping": false}`; `alias` and `force_mapping` are optional. Two entries must not share a client-facing name. See [`force_mapping`](#force_mapping). |
+| `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>", "force_mapping": false}`; `alias` and `force_mapping` are optional. Entries that give one client-facing name different upstream names make a [model pool](#model-pools); an entry repeating the same name and upstream counts once. See [`force_mapping`](#force_mapping). |
 | `excluded_models` | list of strings | none | Model name patterns the account does not serve. |
 | `model_alias` | list | none | `{"name": "...", "alias": "...", "fork": false, "display_name": "...", "force_mapping": false}`; `name` and `alias` are required. With `fork` the model is served under both names. See [`force_mapping`](#force_mapping). |
 | `prefix` | string | none | Clients name the account's models `<prefix>/<model>`, and also without the prefix unless `routing.force_model_prefix` is on. No `/`, no surrounding spaces. |
@@ -398,9 +398,31 @@ or the request's thinking suffix.
 - A request by any other name of the model keeps the reply as it is: the original name a `fork`
   keeps, or the upstream name. When a `model_alias` entry renames the name a `models` entry gives,
   the `model_alias` entry's `force_mapping` alone counts for the new name.
-- In a fallback chain, or when routing moves to another account, the entry of the attempt that
-  answered counts.
+- In a fallback chain or a model pool, or when routing moves to another account, the entry of the
+  attempt that answered counts.
 - Usage records and the `X-Pluxy-Model` header keep the upstream's names.
+
+#### Model pools
+
+Several `models` entries of one account with the same client-facing name and different upstream
+names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {"name": "kimi-k2.5", "alias": "fast"}]`.
+
+- Routing picks the account as for any other model (`priority`, `strategy`, session affinity), then
+  one of its members. Each request sent to the account starts one member further along the list,
+  wrapping round; the count is kept per account, chain step and requested name, in memory, and
+  starts again when core restarts. There are no weights.
+- A member that is cooling down or blocked is skipped. After a failure that is safe to retry, the
+  account's next member is tried before any other account; a failure that blocks the whole account
+  moves the request on to other accounts. An upstream error (a 5xx, an overload, a timeout) cools
+  only that member and moves to the account's next member; when no member is left it goes back to
+  the client, as it would for an account without a pool. Nothing moves once the reply has started.
+- A conversation that session affinity keeps on one account stays on the member that served it
+  while that member can serve.
+- Cooldowns, usage and the `X-Pluxy-Model` header name the member's upstream model, and
+  `force_mapping` comes from the member's own entry. A `model_alias` entry that renames the
+  pool's name renames every member.
+- Model lists show the name once; `GET /accounts/{id}/models` lists each member with it, and
+  `GET /route` lists the members as lines of their own.
 
 ### `packages`
 
@@ -578,15 +600,19 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   fails the load. A header `Host`, `Content-Length`, `Transfer-Encoding` or `Connection` fails the
   load. A `payload` path outside the parts CLIProxyAPI's example config uses fails the load.
 - Fallback chains cannot be written in YAML. Editing chains through the management API on a YAML
-  config answers 409. Chains are made at load only from CLIProxyAPI's model pools (`openai-compatibility`
-  groups and model names shared by providers), at most 8 steps each. `plugins.configs.lamplighter` is read
+  config answers 409. Chains are made at load only for model names that several providers serve,
+  at most 8 steps each.
+- `models` entries of an `openai-compatibility` group that share an `alias` are a
+  [model pool](#model-pools) on each of the group's accounts, every entry kept with its `alias` and
+  `force-mapping`; the load notes it, and the import's row for the group names each pool. In the other `api-keys` sections a repeated
+  name keeps its first entry, as in CLIProxyAPI, and the load and the import name each entry left
+  out. `plugins.configs.lamplighter` is read
   as `routing.ignition`, which core moves into the settings of package `pluxy/cache-keeper` once.
 - Ignored for good: Claude cloaking (`cloak`, `fingerprint-profile`, `disable-claude-cloak-mode`,
   `upstream.claude.header-defaults`) and the whole `oauth.providers.devin` section (its
   `sensitive-words`). `disable-codex-cloaking` is not ignored: it sets `codex_identity: false`.
 - `force-mapping` on an `oauth.model-alias` entry, on an `api-keys` model, and on an alias in an auth
-  file is [`force_mapping`](#force_mapping). On a pooled alias it is not read: the fallback chain
-  made for the pool does not rewrite replies to its own name, and the load and the import say so.
+  file is [`force_mapping`](#force_mapping).
 - Keys match exactly (`Port:` is not `port:`). Environment variables CLIProxyAPI reads
   (`MANAGEMENT_PASSWORD`, `PGSTORE_*`, `GITSTORE_*`, `OBJECTSTORE_*`) and its `.env` file are not
   read.

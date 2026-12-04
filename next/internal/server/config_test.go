@@ -22,15 +22,12 @@ func TestConfigRefusesHugeTimings(t *testing.T) {
 	}
 }
 
-func TestConfigRefusesRepeatedModelAlias(t *testing.T) {
+func TestConfigAcceptsAModelPool(t *testing.T) {
 	cfg := func(models string) string {
 		return `{"listen":"127.0.0.1:0","client_keys":["k"],"management_key":"m","extension":{"manifest":"m.json","accounts":[{"id":"pool","models":` + models + `}]}}`
 	}
-	_, err := ParseConfig([]byte(cfg(`[{"name":"up-a","alias":"pub"},{"name":"up-b","alias":"pub"}]`)), "/tmp/config.json")
-	if err == nil || !strings.Contains(err.Error(), `"pub"`) || !strings.Contains(err.Error(), `"pool"`) {
-		t.Errorf("ParseConfig = %v, want a refusal naming the alias \"pub\" and the account \"pool\"", err)
-	}
 	for _, models := range []string{
+		`[{"name":"up-a","alias":"pub"},{"name":"up-b","alias":"pub"}]`,
 		`[{"name":"up-a","alias":"pub"},{"name":"up-a","alias":"pub"}]`,
 		`[{"name":"up-a","alias":"pub-a"},{"name":"up-b","alias":"pub-b"},"up-c"]`,
 	} {

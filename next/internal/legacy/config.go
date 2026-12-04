@@ -658,7 +658,7 @@ func translateFile(b []byte, dir string, importing bool) (*Result, error) {
 		}
 	}
 	x := &translator{t: t, out: map[string]any{}, res: &Result{Import: DefaultImportOptions, Ledger: &Ledger{}, Accounts: map[string]string{}},
-		importing: importing, dir: dir, origin: map[string]string{}, whyFor: map[string][]string{}}
+		importing: importing, dir: dir, origin: map[string]string{}, whyFor: map[string][]string{}, poolsAt: map[string][]string{}}
 	leaves("", t, func(p string) { x.res.Ledger.Expect(ConfigItem(p)) })
 	if err := x.run(); err != nil {
 		return nil, err
@@ -681,14 +681,9 @@ type translator struct {
 	origin    map[string]string
 	why       *[]string
 	whyFor    map[string][]string
+	poolsAt   map[string][]string
 	pending   []Entry
-	pools     []pool
 	served    []served
-}
-
-type pool struct {
-	name, ext, account, item string
-	models                   []string
 }
 
 type served struct {
@@ -1417,6 +1412,9 @@ func (x *translator) providers(v8 tree) error {
 				list = NotBrought
 			default:
 				row.As = f.extension + " " + plural(len(made), "account", "accounts") + " " + strings.Join(made, ", ")
+				if pools := x.poolsAt[gpath]; len(pools) > 0 {
+					row.As += ", " + plural(len(pools), "model pool", "model pools") + " " + strings.Join(pools, ", ")
+				}
 				if len(why) > 0 {
 					list = Changed
 				}
@@ -1532,10 +1530,8 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 			return nil, fmt.Errorf("%s.models must be a list", path)
 		}
 		var models []any
-		public := map[string]string{}
+		public := map[string][]string{}
 		var pooled []string
-		dropped := map[string][]string{}
-		forced := map[string]bool{}
 		for _, m := range list {
 			e, ok := m.(tree)
 			if !ok {
@@ -1566,17 +1562,21 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 				}
 			}
 			pub := cmp.Or(alias, name)
-			forced[pub] = forced[pub] || force
 			if kept, seen := public[pub]; seen {
-				if f.v8 == "openai-compatibility" && kept != name && !slices.Contains(dropped[pub], name) {
-					if dropped[pub] == nil {
-						pooled = append(pooled, pub)
-					}
-					dropped[pub] = append(dropped[pub], name)
+				if slices.ContainsFunc(kept, func(k string) bool { return strings.EqualFold(k, name) }) {
+					continue
 				}
-				continue
+				if f.v8 != "openai-compatibility" {
+					why := fmt.Sprintf("%q under the name %q left out: CLIProxyAPI serves a repeated name from its first entry (%q) here, and pools models only under openai-compatibility", name, pub, kept[0])
+					x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: %s", display(path), id, why))
+					x.whyFor[x.item] = append(x.whyFor[x.item], why)
+					continue
+				}
+				if len(kept) == 1 {
+					pooled = append(pooled, pub)
+				}
 			}
-			public[pub] = name
+			public[pub] = append(public[pub], name)
 			entry := map[string]any{"name": name}
 			if alias != "" && alias != name {
 				entry["alias"] = alias
@@ -1596,26 +1596,11 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 		}
 		slices.Sort(names)
 		for _, pub := range pooled {
-			members := append([]string{public[pub]}, dropped[pub]...)
-			x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: the alias %q lists %d upstream models, which CLIProxyAPI rotates over as a pool; pluxy tries them in order as the fallback chain routing.chains.%s",
-				display(path), id, pub, len(members), pub))
-			x.pools = append(x.pools, pool{name: pub, ext: f.extension, account: id, item: x.item, models: members})
-			if forced[pub] {
-				why := fmt.Sprintf("force-mapping on the pooled alias %q not brought: a fallback chain's reply is not rewritten to the chain's name", pub)
-				x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: %s", display(path), id, why))
-				x.whyFor[x.item] = append(x.whyFor[x.item], why)
-			}
-			models = slices.DeleteFunc(models, func(m any) bool {
-				e, isMap := m.(map[string]any)
-				return isMap && e["alias"] == pub || m == pub
-			})
-			for _, n := range members {
-				if !slices.ContainsFunc(models, func(m any) bool {
-					e, isMap := m.(map[string]any)
-					return m == n || isMap && e["alias"] == nil && e["name"] == n
-				}) {
-					models = append(models, n)
-				}
+			x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: the alias %q lists %d upstream models, which CLIProxyAPI rotates over as a pool; pluxy brings them as a model pool on the account, taking turns and failing over in the same way",
+				display(path), id, pub, len(public[pub])))
+			pool := fmt.Sprintf("%s (%d models)", pub, len(public[pub]))
+			if !slices.Contains(x.poolsAt[x.item], pool) {
+				x.poolsAt[x.item] = append(x.poolsAt[x.item], pool)
 			}
 		}
 		if len(models) > 0 {
@@ -2109,29 +2094,12 @@ func (x *translator) classify(path string, v any, inherited *rule, sink sink) {
 
 func (x *translator) chains() error {
 	var order []string
-	steps := map[string][]route.Step{}
 	exts := map[string][]string{}
 	items := map[string][]string{}
 	addItem := func(name, item string) {
 		if !slices.Contains(items[name], item) {
 			items[name] = append(items[name], item)
 		}
-	}
-	for _, p := range x.pools {
-		if _, ok := steps[p.name]; !ok {
-			order = append(order, p.name)
-		}
-		for _, m := range p.models {
-			i := slices.IndexFunc(steps[p.name], func(s route.Step) bool { return s.Model == m && s.Provider == p.ext })
-			if i < 0 {
-				steps[p.name] = append(steps[p.name], route.Step{Model: m, Provider: p.ext})
-				i = len(steps[p.name]) - 1
-			}
-			if !slices.Contains(steps[p.name][i].Accounts, p.account) {
-				steps[p.name][i].Accounts = append(steps[p.name][i].Accounts, p.account)
-			}
-		}
-		addItem(p.name, p.item)
 	}
 	for _, s := range x.served {
 		for _, n := range s.names {
@@ -2145,7 +2113,7 @@ func (x *translator) chains() error {
 			if len(exts[n]) < 2 {
 				continue
 			}
-			if _, ok := steps[n]; !ok && !slices.Contains(order, n) {
+			if !slices.Contains(order, n) {
 				order = append(order, n)
 			}
 			addItem(n, s.item)
@@ -2156,11 +2124,9 @@ func (x *translator) chains() error {
 	}
 	out := map[string][]route.Step{}
 	for _, n := range order {
-		st := steps[n]
+		var st []route.Step
 		for _, e := range exts[n] {
-			if !slices.ContainsFunc(st, func(s route.Step) bool { return s.Provider == e }) {
-				st = append(st, route.Step{Model: n, Provider: e})
-			}
+			st = append(st, route.Step{Model: n, Provider: e})
 		}
 		var cut []string
 		if len(st) > route.MaxChainSteps {
@@ -2189,13 +2155,13 @@ func (x *translator) chains() error {
 			for _, n := range order {
 				at = append(at, items[n]...)
 			}
-			return fmt.Errorf("%s: the models pooled as %s cannot become fallback chains: %v",
+			return fmt.Errorf("%s: the names %s, served by several providers, cannot become fallback chains: %v",
 				strings.Join(dedupe(at), ", "), quoteAll(order), err)
 		}
-		x.notes = append(x.notes, "config.yaml: the fallback chains for pooled models are left out: "+err.Error())
+		x.notes = append(x.notes, "config.yaml: the fallback chains for names served by several providers are left out: "+err.Error())
 		for _, n := range order {
 			for _, it := range items[n] {
-				x.whyFor[it] = append(x.whyFor[it], "its pooled models could not become a chain: "+err.Error())
+				x.whyFor[it] = append(x.whyFor[it], "its names served by several providers could not become a chain: "+err.Error())
 			}
 		}
 		return nil

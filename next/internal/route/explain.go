@@ -138,9 +138,7 @@ func (r *Router) quotaOnlyTargets(steps []Step, accounts []*Account, served map[
 			if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
 				continue
 			}
-			if up, _, ok := a.resolve(s.Model, r.cfg.ForceModelPrefix, served[a.ID]); ok {
-				out = append(out, target{a: a, model: up, step: i})
-			}
+			out = a.appendTargets(out, s.Model, i, r.cfg.ForceModelPrefix, served[a.ID])
 		}
 	}
 	return out
@@ -256,7 +254,7 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 				continue
 			}
 			until, _, busy := r.state.availability(t.a, t.model, now)
-			if !r.state.IsBanned(t.a.ID) && until.IsZero() && !busy {
+			if !r.state.IsBanned(t.a.ID) && until.IsZero() && !busy && !slices.Contains(cands, t.a) {
 				cands = append(cands, t.a)
 				models[t.a] = t.model
 			}
@@ -276,14 +274,15 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 				}
 			}
 			a := preview.pick(key, best, r.state.activeCount, rank, now)
-			t := capable[slices.IndexFunc(capable, func(t target) bool { return t.step == i && t.a == a })]
-			ps := PlanStep{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model}
-			if r.picker.strategy == StrategySoonestReset {
-				known := rank(a, now)
-				ps.Rank = &known
+			for _, t := range r.planMembers(capable, i, a, model, key, now) {
+				ps := PlanStep{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model}
+				if r.picker.strategy == StrategySoonestReset {
+					known := rank(a, now)
+					ps.Rank = &known
+				}
+				p.Order = append(p.Order, ps)
+				ordered[t.key()] = true
 			}
-			p.Order = append(p.Order, ps)
-			ordered[t.key()] = true
 			cands = slices.DeleteFunc(cands, func(b *Account) bool { return b == a })
 		}
 	}

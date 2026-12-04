@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -630,7 +631,7 @@ func TestSetupImportAuthDirRow(t *testing.T) {
 	}
 }
 
-func TestSetupImportRefusedPool(t *testing.T) {
+func TestSetupImportBringsPools(t *testing.T) {
 	setTestHome(t)
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -651,16 +652,29 @@ func TestSetupImportRefusedPool(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Stop()
-	before, err := os.ReadFile(cfgPath)
+	code, _, body := importCall(t, c, "fake-mgmt-key", management.SetupImportRequest{Config: filepath.Join(cpa, "config.yaml")})
+	if code != http.StatusOK || strings.Contains(body, "chain") {
+		t.Errorf("import: %d %s", code, body)
+	}
+	var written struct {
+		Extensions map[string]struct {
+			Accounts []struct {
+				ID     string             `json:"id"`
+				Models []route.ModelEntry `json:"models"`
+			} `json:"accounts"`
+		} `json:"extensions"`
+	}
+	b, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, _, body := importCall(t, c, "fake-mgmt-key", management.SetupImportRequest{Config: filepath.Join(cpa, "config.yaml")})
-	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "api-keys.openai-compatibility[0]") || !strings.Contains(body, "fallback chains") {
-		t.Errorf("import: %d %s", code, body)
+	if err := json.Unmarshal(b, &written); err != nil {
+		t.Fatal(err)
 	}
-	if after, err := os.ReadFile(cfgPath); err != nil || !bytes.Equal(before, after) {
-		t.Errorf("the refused import wrote core's config: %v", err)
+	accounts := written.Extensions["pluxy/openai-compatible"].Accounts
+	want := []route.ModelEntry{{Name: "y", Alias: "x"}, {Name: "z", Alias: "x"}, {Name: "w", Alias: "y"}, {Name: "v", Alias: "y"}}
+	if len(accounts) != 1 || !slices.Equal(accounts[0].Models, want) {
+		t.Errorf("imported accounts %+v, want one with the models %v\n%s", accounts, want, b)
 	}
 }
 

@@ -1,0 +1,233 @@
+package route
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+func pooled(id string, upstreams ...string) Account {
+	a := Account{ID: id}
+	for _, up := range upstreams {
+		a.Models = append(a.Models, ModelEntry{Name: up, Alias: "pub"})
+	}
+	return a
+}
+
+type memberScripts struct {
+	h       *harness
+	scripts map[string][]script
+	sent    []string
+}
+
+func (h *harness) members() *memberScripts {
+	return &memberScripts{h: h, scripts: map[string][]script{}}
+}
+
+func (m *memberScripts) on(member string, replies ...script) { m.scripts[member] = replies }
+
+func (m *memberScripts) ask(req Request) llm.Event {
+	m.h.t.Helper()
+	req.Attempt = func(_ context.Context, _ string, a protocol.Account, r llm.Request) Stream {
+		member := a.ID + "/" + r.Model
+		m.sent = append(m.sent, member)
+		ss := m.scripts[member]
+		if len(ss) == 0 {
+			return &fakeStream{events: ok()}
+		}
+		if len(ss) > 1 {
+			m.scripts[member] = ss[1:]
+		}
+		return &fakeStream{events: ss[0]}
+	}
+	evs := m.h.run(req)
+	return evs[len(evs)-1]
+}
+
+func (m *memberScripts) want(want ...string) {
+	m.h.t.Helper()
+	if !slices.Equal(m.sent, want) {
+		m.h.t.Errorf("sent to %v, want %v", m.sent, want)
+	}
+	m.sent = nil
+}
+
+func modelDown(retryAfter time.Duration) script {
+	return fail(llm.Error{Code: llm.CodeRateLimit, Status: 429, Retryable: true, Scope: llm.ScopeModel, RetryAfterMS: retryAfter.Milliseconds()})
+}
+
+func TestPoolTakesTurns(t *testing.T) {
+	h := newHarness(t, Config{}, pooled("p", "m1", "m2", "m3"))
+	m := h.members()
+	for range 4 {
+		m.ask(h.req("pub"))
+	}
+	m.want("p/m1", "p/m2", "p/m3", "p/m1")
+	m.ask(h.req("other"))
+	m.want()
+}
+
+func TestPoolTurnsPerName(t *testing.T) {
+	a := pooled("p", "m1", "m2")
+	a.Models = append(a.Models, ModelEntry{Name: "m1", Alias: "two"}, ModelEntry{Name: "m2", Alias: "two"})
+	h := newHarness(t, Config{}, a)
+	m := h.members()
+	m.ask(h.req("pub"))
+	m.ask(h.req("two"))
+	m.ask(h.req("pub"))
+	m.want("p/m1", "p/m1", "p/m2")
+}
+
+func TestPoolTriesTheNextMemberBeforeAnotherAccount(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyRoundRobin}, pooled("p", "m1", "m2"), Account{ID: "b", Models: []ModelEntry{{Name: "b-up", Alias: "pub"}}})
+	m := h.members()
+	m.on("p/m1", modelDown(time.Minute))
+	m.ask(h.req("pub"))
+	m.want("p/m1", "p/m2")
+
+	m.ask(h.req("pub"))
+	m.ask(h.req("pub"))
+	m.want("b/b-up", "p/m2")
+}
+
+func TestPoolMovesToTheNextMemberOnAnUpstreamFailure(t *testing.T) {
+	upstream := fail(llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint})
+	h := newHarness(t, Config{Strategy: StrategyRoundRobin}, pooled("p", "m1", "m2"), Account{ID: "b", Models: []ModelEntry{{Name: "b-up", Alias: "pub"}}})
+	m := h.members()
+	m.on("p/m1", upstream)
+	if ev := m.ask(h.req("pub")); ev.Type == llm.EventError {
+		t.Fatalf("the pool's second member should have answered: %+v", ev.Error)
+	}
+	m.want("p/m1", "p/m2")
+
+	m.ask(h.req("pub"))
+	m.want("b/b-up")
+	m.on("p/m2", upstream)
+	ev := m.ask(h.req("pub"))
+	if ev.Type != llm.EventError || ev.Error.Code != llm.CodeUpstream {
+		t.Fatalf("a failure every member gives goes back to the client, got %+v", ev)
+	}
+	m.want("p/m2")
+}
+
+func TestPoolSkipsACoolingMember(t *testing.T) {
+	h := newHarness(t, Config{}, pooled("p", "m1", "m2", "m3"))
+	m := h.members()
+	m.on("p/m2", modelDown(time.Minute))
+	for range 4 {
+		m.ask(h.req("pub"))
+	}
+	m.want("p/m1", "p/m2", "p/m3", "p/m3", "p/m1")
+}
+
+func TestPoolMovesOnWhenEveryMemberIsDown(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, pooled("p", "m1", "m2"), Account{ID: "b", Models: []ModelEntry{{Name: "b-up", Alias: "pub"}}})
+	m := h.members()
+	m.on("p/m1", modelDown(time.Minute))
+	m.on("p/m2", modelDown(time.Minute))
+	if ev := m.ask(h.req("pub")); ev.Type != llm.EventFinish {
+		t.Fatalf("request failed: %+v", ev.Error)
+	}
+	m.want("p/m1", "p/m2", "b/b-up")
+}
+
+func TestPoolLeavesTheAccountOnACredentialWideFailure(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, pooled("p", "m1", "m2"), Account{ID: "b", Models: []ModelEntry{{Name: "b-up", Alias: "pub"}}})
+	m := h.members()
+	m.on("p/m1", rateLimited(time.Minute))
+	m.ask(h.req("pub"))
+	m.want("p/m1", "b/b-up")
+}
+
+func TestPoolDoesNotMoveAfterTheReplyStarted(t *testing.T) {
+	h := newHarness(t, Config{}, pooled("p", "m1", "m2"))
+	m := h.members()
+	m.on("p/m1", script{start(), {Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Retryable: true, Scope: llm.ScopeModel}}})
+	if ev := m.ask(h.req("pub")); ev.Type != llm.EventError {
+		t.Errorf("last event %+v, want the error after the reply started", ev)
+	}
+	m.want("p/m1")
+}
+
+func TestPoolKeepsASessionOnItsMember(t *testing.T) {
+	h := newHarness(t, Config{SessionAffinity: &AffinityConfig{}}, pooled("p", "m1", "m2"))
+	m := h.members()
+	s1 := Request{LLM: llm.Request{Model: "pub"}, Tenant: "t", Session: "s1"}
+	m.ask(s1)
+	m.ask(s1)
+	m.ask(h.req("pub"))
+	m.ask(s1)
+	m.want("p/m1", "p/m1", "p/m2", "p/m1")
+
+	m.on("p/m1", modelDown(time.Minute))
+	m.ask(s1)
+	m.want("p/m1", "p/m2")
+}
+
+func TestPoolEachMemberRepliesUnderItsOwnEntry(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "p", Models: []ModelEntry{{Name: "m1", Alias: "pub", ForceMapping: true}, {Name: "m2", Alias: "pub"}}})
+	var carried []string
+	for range 2 {
+		req := h.req("pub")
+		req.Attempting = func(a Attempt) { carried = append(carried, a.Model+"="+a.ReplyModel) }
+		h.run(req)
+	}
+	if want := []string{"m1=pub", "m2="}; !slices.Equal(carried, want) {
+		t.Errorf("attempts carried %q, want %q", carried, want)
+	}
+}
+
+func TestPoolIsOneAccountWhenSayingWhy(t *testing.T) {
+	h := newHarness(t, Config{}, pooled("p", "m1", "m2"))
+	if got := h.runWhy(h.req("pub")); !slices.Equal(got, []chosen{{"p", WhyOnly}}) {
+		t.Errorf("chosen %v, want p as the only account", got)
+	}
+}
+
+func TestPoolListedOnce(t *testing.T) {
+	h := newHarness(t, Config{}, pooled("p", "m1", "m2"), Account{ID: "q", Models: []ModelEntry{{Name: "m3", Alias: "pub"}}})
+	var ids []string
+	for _, s := range h.r.ServedModels(context.Background()) {
+		ids = append(ids, s.ID)
+		if s.ID == "pub" && !slices.Equal(s.Accounts, []string{"p", "q"}) {
+			t.Errorf("pub is served by %v, want [p q]", s.Accounts)
+		}
+	}
+	if !slices.Equal(ids, []string{"pub"}) {
+		t.Errorf("listed %v, want pub once", ids)
+	}
+	a := pooled("p", "m1", "m2", "m1")
+	a.ModelAlias = []ModelAlias{{Name: "pub", Alias: "alias", Fork: true}}
+	var got []string
+	for _, n := range a.Names(nil, false) {
+		got = append(got, n.Public+"="+n.Upstream)
+	}
+	if want := []string{"pub=m1", "alias=m1", "pub=m2", "alias=m2"}; !slices.Equal(got, want) {
+		t.Errorf("names %v, want %v", got, want)
+	}
+}
+
+func TestPoolPlanListsEveryMember(t *testing.T) {
+	h := newHarness(t, Config{}, pooled("p", "m1", "m2", "m3"))
+	m := h.members()
+	m.on("p/m3", modelDown(time.Minute))
+	m.ask(h.req("pub"))
+	m.ask(h.req("pub"))
+	m.ask(h.req("pub"))
+	m.want("p/m1", "p/m2", "p/m3", "p/m1")
+	p := h.r.Plan(context.Background(), "pub")
+	var order []string
+	for _, s := range p.Order {
+		order = append(order, s.ID+"/"+s.Model)
+	}
+	if want := []string{"p/m1", "p/m2"}; !slices.Equal(order, want) {
+		t.Errorf("plan order %v, want %v", order, want)
+	}
+	if len(p.LeftOut) != 1 || p.LeftOut[0].State != HealthCooling {
+		t.Errorf("plan left out %+v, want m3 cooling", p.LeftOut)
+	}
+}
