@@ -44,13 +44,27 @@ where core did not take the client from that header (core never reads `Forwarded
 from this machine, whatever address the header names. So a proxy on this machine that forwards calls
 from elsewhere does not open the API to them.
 
+A proxy on this machine that runs as root, as Tailscale Serve and Funnel do (tailscaled runs as root
+on Linux), gets one more trust without `trusted_proxies`, on Linux only: core finds who opened the
+connection in `/proc/net/tcp` and, when that is root, counts wrong keys by the last address in
+`X-Forwarded-For` (the tailnet device, or the Funnel caller) and takes `X-Forwarded-Proto: https` for
+the address in setup snippets. A program of any other user that sends the same headers gets neither.
+Such calls still do not count as from this machine.
+
 **Wrong keys.** Five wrong keys in a row from one other-machine client block that client for 30
 minutes: every call, with any key, is 403 `blocked` with a `Retry-After` header before its key is
 checked, and core logs a line naming the client. A right key clears the count. A count is forgotten
 after 2 hours without a failure. An IPv6 client is counted by its /64 block. A call with no key at
 all is 401 `unauthorized` and does not count. A call from this machine is never counted or blocked.
 Behind a proxy on another machine that is not in `trusted_proxies`, every client has the proxy's
-address, so one client's wrong keys block all of them.
+address, so one client's wrong keys block all of them. A Tailscale address (`fd7a:115c:a1e0::/48`)
+is counted on its own, not by its /64, since each device of a tailnet has one there.
+
+Behind a root proxy on this machine (above), each client is counted on its own, and all of them
+together are counted too: 50 wrong keys in a row through that proxy, from any mix of clients, block
+every call through it for 30 minutes, and a right key from any of them clears that count. That
+holds a proxy that passes on what callers send (a raw TCP forward, such as `tailscale serve --tcp`)
+to 50 tries, since there each caller can name its own address.
 
 ### Where the key is kept
 

@@ -7,21 +7,26 @@ import (
 )
 
 const (
-	lockoutFailures = 5
-	lockoutFor      = 30 * time.Minute
-	lockoutIdle     = 2 * time.Hour
-	lockoutSweep    = 10 * time.Minute
-	lockoutClients  = 10000
+	lockoutFailures      = 5
+	lockoutProxyFailures = 50
+	lockoutFor           = 30 * time.Minute
+	lockoutIdle          = 2 * time.Hour
+	lockoutSweep         = 10 * time.Minute
+	lockoutClients       = 10000
 )
 
 // An IPv6 client is counted by its /64, the block one host is usually given, so it cannot start
-// afresh by changing address within it.
+// afresh by changing address within it. Tailscale gives every device one address of its own in
+// fd7a:115c:a1e0::/48, so a /64 there holds many devices.
+var tailscaleIPv6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+
 type lockout struct {
-	mu      sync.Mutex
-	clients map[netip.Prefix]*attempts
-	max     int
-	swept   time.Time
-	now     func() time.Time
+	mu       sync.Mutex
+	clients  map[netip.Prefix]*attempts
+	failures int
+	max      int
+	swept    time.Time
+	now      func() time.Time
 }
 
 type attempts struct {
@@ -30,15 +35,15 @@ type attempts struct {
 	until    time.Time
 }
 
-func newLockout() *lockout {
-	return &lockout{clients: map[netip.Prefix]*attempts{}, max: lockoutClients, now: time.Now}
+func newLockout(failures int) *lockout {
+	return &lockout{clients: map[netip.Prefix]*attempts{}, failures: failures, max: lockoutClients, now: time.Now}
 }
 
 func lockoutKey(a netip.Addr) netip.Prefix {
 	if !a.IsValid() {
 		return netip.Prefix{}
 	}
-	if a.Is6() {
+	if a.Is6() && !tailscaleIPv6.Contains(a) {
 		p, _ := a.Prefix(64)
 		return p
 	}
@@ -79,7 +84,7 @@ func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blocked
 	}
 	at.failures++
 	at.last = now
-	if at.failures < lockoutFailures {
+	if at.failures < l.failures {
 		return 0, false
 	}
 	at.failures, at.until = 0, now.Add(lockoutFor)

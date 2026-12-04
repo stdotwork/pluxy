@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -30,7 +31,7 @@ func (l *lockout) blockedFor(a netip.Addr) time.Duration {
 
 func TestLockout(t *testing.T) {
 	clock := &fakeClock{time.Unix(1_800_000_000, 0)}
-	l := newLockout()
+	l := newLockout(lockoutFailures)
 	l.now = clock.now
 	a := netip.MustParseAddr("198.51.100.7")
 	for i := 1; i < lockoutFailures; i++ {
@@ -78,7 +79,7 @@ func TestLockout(t *testing.T) {
 }
 
 func TestLockoutCountsIPv6By64(t *testing.T) {
-	l := newLockout()
+	l := newLockout(lockoutFailures)
 	for i := range lockoutFailures {
 		l.fail(netip.AddrFrom16([16]byte{0x20, 0x01, 0x0d, 0xb8, 15: byte(i + 1)}))
 	}
@@ -90,8 +91,21 @@ func TestLockoutCountsIPv6By64(t *testing.T) {
 	}
 }
 
+func TestLockoutCountsEachTailscaleIPv6Device(t *testing.T) {
+	l := newLockout(lockoutFailures)
+	for range lockoutFailures {
+		l.fail(netip.MustParseAddr("fd7a:115c:a1e0::a01:203"))
+	}
+	if l.blockedFor(netip.MustParseAddr("fd7a:115c:a1e0::a01:203")) == 0 {
+		t.Error("the device with the wrong keys is not blocked")
+	}
+	if l.blockedFor(netip.MustParseAddr("fd7a:115c:a1e0::a01:204")) != 0 {
+		t.Error("another device of the tailnet is blocked")
+	}
+}
+
 func TestLockoutBounded(t *testing.T) {
-	l := newLockout()
+	l := newLockout(lockoutFailures)
 	l.max = 100
 	for i := range 3 * l.max {
 		l.fail(netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}))
@@ -102,7 +116,7 @@ func TestLockoutBounded(t *testing.T) {
 }
 
 func TestLockoutKeepsBlockedClientsWhenFull(t *testing.T) {
-	l := newLockout()
+	l := newLockout(lockoutFailures)
 	l.max = 100
 	a := netip.MustParseAddr("198.51.100.7")
 	for range lockoutFailures {
@@ -179,5 +193,96 @@ func TestManagementLockoutSparesThisMachine(t *testing.T) {
 	}
 	if w := lockoutCall(m, "198.51.100.9", "right-key"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"blocked"`) {
 		t.Errorf("another machine after %d wrong keys, with the right key: %d %s, want 403 blocked", lockoutFailures+1, w.Code, w.Body)
+	}
+}
+
+func fakeSocketOwner(t *testing.T, uid uint32, known bool) *[]netip.AddrPort {
+	var asked []netip.AddrPort
+	prev := socketOwner
+	socketOwner = func(peer, local netip.AddrPort) (uint32, bool) {
+		asked = append(asked, peer, local)
+		return uid, known
+	}
+	t.Cleanup(func() { socketOwner = prev })
+	return &asked
+}
+
+func proxiedCall(m *Management, forwardedFor, key string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, ManagementPrefix+"/ping", nil)
+	r.RemoteAddr = "127.0.0.1:40000"
+	r.Header.Set("X-Forwarded-For", forwardedFor)
+	r.Header.Set("Tailscale-User-Login", "someone@example.com")
+	r.Header.Set("Authorization", "Bearer "+key)
+	w := httptest.NewRecorder()
+	m.ServeHTTP(w, r)
+	return w
+}
+
+func TestManagementLockoutPerCallerBehindARootProxy(t *testing.T) {
+	fakeSocketOwner(t, 0, true)
+	m := lockoutManagement()
+	for i := range lockoutFailures {
+		if w := proxiedCall(m, "100.64.0.2", "wrong"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("failure %d answered %d", i+1, w.Code)
+		}
+	}
+	if w := proxiedCall(m, "100.64.0.2", "right-key"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"blocked"`) {
+		t.Errorf("the caller with the wrong keys, with the right key: %d %s, want 403 blocked", w.Code, w.Body)
+	}
+	if w := proxiedCall(m, "100.64.0.3", "right-key"); w.Code != http.StatusNoContent {
+		t.Errorf("another caller through the same proxy: %d %s, want 204", w.Code, w.Body)
+	}
+}
+
+func TestManagementLockoutIgnoresAForwardedClientFromALocalProgram(t *testing.T) {
+	var m *Management
+	for _, owner := range []struct {
+		uid   uint32
+		known bool
+	}{{1000, true}, {0, false}} {
+		fakeSocketOwner(t, owner.uid, owner.known)
+		m = lockoutManagement()
+		for i := range lockoutFailures {
+			if w := proxiedCall(m, fmt.Sprintf("100.64.0.%d", i+2), "wrong"); w.Code != http.StatusUnauthorized {
+				t.Fatalf("socket owner %+v: failure %d answered %d", owner, i+1, w.Code)
+			}
+		}
+		if w := proxiedCall(m, "100.64.0.99", "right-key"); w.Code != http.StatusForbidden {
+			t.Errorf("socket owner %+v: a fresh X-Forwarded-For after %d wrong keys answered %d %s, want 403 blocked", owner, lockoutFailures, w.Code, w.Body)
+		}
+	}
+	fakeSocketOwner(t, 0, true)
+	if w := proxiedCall(m, "100.64.0.2", "right-key"); w.Code != http.StatusNoContent {
+		t.Errorf("the tailnet caller a local program named, through the real proxy: %d %s, want 204", w.Code, w.Body)
+	}
+}
+
+func TestManagementLockoutCapsEveryCallerOfARootProxy(t *testing.T) {
+	fakeSocketOwner(t, 0, true)
+	m := lockoutManagement()
+	for i := range lockoutProxyFailures {
+		if w := proxiedCall(m, fmt.Sprintf("198.51.100.%d", i+1), "wrong"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("failure %d answered %d", i+1, w.Code)
+		}
+	}
+	w := proxiedCall(m, "100.64.0.2", "right-key")
+	if w.Code != http.StatusForbidden || w.Header().Get("Retry-After") != "1800" {
+		t.Errorf("after %d wrong keys from as many callers, a new caller: %d %s, Retry-After %q; want 403 blocked and 1800", lockoutProxyFailures, w.Code, w.Body, w.Header().Get("Retry-After"))
+	}
+	if w := lockoutCall(m, "127.0.0.1", "right-key"); w.Code != http.StatusNoContent {
+		t.Errorf("this machine without a proxy: %d %s, want 204", w.Code, w.Body)
+	}
+}
+
+func TestManagementLockoutProxyCountResetsOnARightKey(t *testing.T) {
+	fakeSocketOwner(t, 0, true)
+	m := lockoutManagement()
+	for round := range 2 {
+		for i := range lockoutProxyFailures - 1 {
+			proxiedCall(m, fmt.Sprintf("198.51.100.%d", i+1), "wrong")
+		}
+		if w := proxiedCall(m, "100.64.0.2", "right-key"); w.Code != http.StatusNoContent {
+			t.Fatalf("round %d: the right key after %d wrong ones answered %d %s, want 204", round, lockoutProxyFailures-1, w.Code, w.Body)
+		}
 	}
 }
