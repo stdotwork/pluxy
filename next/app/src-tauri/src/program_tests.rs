@@ -210,7 +210,9 @@ fn release(mode: Value, version: &str, generation: u64) -> Spec {
     let mut rnd = [0u8; 8];
     getrandom::fill(&mut rnd).unwrap();
     let name: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
-    let dir = std::env::temp_dir().join(format!("pluxy-program-{name}"));
+    let dir = crate::test_dir::removed_with_the_test(
+        std::env::temp_dir().join(format!("pluxy-program-{name}")),
+    );
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     let ops: Vec<Value> = operations()
         .iter()
