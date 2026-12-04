@@ -283,8 +283,10 @@ func TestNonStreamedKeepAliveSendsNothing(t *testing.T) {
 }
 
 func TestNonStreamedKeepAliveSendsTheHeadersDecidedBeforeIt(t *testing.T) {
+	start := slices.Clone(replyStart)
+	start[0].Response = &llm.ResponseInfo{ID: "r1", Model: "gpt-test", Headers: map[string]string{"x-ratelimit-remaining-requests": "7"}}
 	c := newKeepOpenCore(t, 500)
-	h := c.holding(replyStart, replyEnd)
+	h := c.holding(start, replyEnd)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	got := make(chan *http.Response, 1)
@@ -305,8 +307,8 @@ func TestNonStreamedKeepAliveSendsTheHeadersDecidedBeforeIt(t *testing.T) {
 	if _, err := io.ReadAll(resp.Body); err != nil {
 		t.Fatal(err)
 	}
-	if resp.Header.Get(PinHeader) == "" || resp.Header.Get(ProviderHeader) != "test-ext" {
-		t.Errorf("headers %v, want the routing headers decided before the filler", resp.Header)
+	if resp.Header.Get(PinHeader) == "" || resp.Header.Get(ProviderHeader) != "test-ext" || resp.Header.Get("x-ratelimit-remaining-requests") != "7" {
+		t.Errorf("headers %v, want the routing and rate-limit headers decided before the filler", resp.Header)
 	}
 	c.waitEmpty(t)
 }
