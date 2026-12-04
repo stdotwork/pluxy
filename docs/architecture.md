@@ -322,6 +322,10 @@ match.
   prices in `next/internal/catalogue` (`PriceFor`) and kept with the record, so day summaries and
   later reads sum stored costs and a price change never rewrites one. Token
   counts and WebSocket warmups are not recorded. The meter also runs, without storing, when usage statistics are off and a stream listens: `Generation.Finished` (set by core, `internal/core/requestevents.go`) then publishes each record as `request.finished`, and with no listener the request path does one nil check and one atomic load.
+- Resources an upstream keeps for an account (files, caches, batches, background jobs):
+  `next/internal/resources` remembers which account (and model) holds each one, by a kind and id
+  the caller names, so later calls on it go to that account. A binding lasts its kind's lifetime or
+  the expiry the upstream gave, and the least recently used of the 10,000 kept goes first.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
   needs a redaction test against `next/internal/secretshapes/shapes.go`. Provider error text is also
