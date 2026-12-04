@@ -334,6 +334,9 @@ match.
   `next/internal/resources` remembers which account (and model) holds each one, by a kind and id
   the caller names, so later calls on it go to that account. A binding lasts its kind's lifetime or
   the expiry the upstream gave, and the least recently used of the 10,000 kept goes first.
+  xAI video jobs are kept 24 hours (`next/internal/server/videos.go`): a poll of a job core does
+  not know goes to each account in turn, and an account that answers that the job is not its own
+  is skipped without counting against it.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
   needs a redaction test against `next/internal/secretshapes/shapes.go`. Provider error text is also

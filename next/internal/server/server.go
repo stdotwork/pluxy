@@ -21,6 +21,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -197,12 +198,15 @@ type Source interface {
 	Acquire() (g *Generation, release func())
 }
 
+var resourceLifetimes = map[string]time.Duration{xaiVideo.kind: videoJobLifetime}
+
 // NewHandler returns core's client API handler. Each request takes the current generation from
 // src when it starts and keeps it until it ends.
 func NewHandler(src Source) http.Handler {
+	bindings := resources.New(resources.DefaultMax, resourceLifetimes)
 	mux := http.NewServeMux()
-	handle := func(path string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
-		mux.HandleFunc("POST "+path, accessLog(func(w http.ResponseWriter, r *http.Request) {
+	serveClient := func(pattern string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
+		mux.HandleFunc(pattern, accessLog(func(w http.ResponseWriter, r *http.Request) {
 			g, release := src.Acquire()
 			defer release()
 			if e := refused(g.Config, r, f.googleKeys); e != nil {
@@ -219,6 +223,9 @@ func NewHandler(src Source) http.Handler {
 			logged(w, r, g, func(w http.ResponseWriter, r *http.Request) { h(w, r, g) })
 		}))
 	}
+	handle := func(path string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
+		serveClient("POST "+path, f, h)
+	}
 	// The Codex CLI sends its requests to /backend-api/codex/responses when its chatgpt_base_url
 	// points at core; as in today's core, that path is an alias of /v1/responses. Droid's OpenAI
 	// provider posts to the bare /responses, which is the same route.
@@ -231,8 +238,14 @@ func NewHandler(src Source) http.Handler {
 	})
 	handle("/v1beta/models/{action...}", geminiFormat, geminiAction)
 	for path, ep := range endpointRoutes {
+		ep.bindings = bindings
 		handle(path, clientFormat{googleKeys: ep.googleKeys, errorBody: ep.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveEndpoint(w, r, g, ep) })
 	}
+	retrieve := videoRetrieveEndpoint
+	retrieve.bindings = bindings
+	serveClient(videoRetrievePattern, clientFormat{errorBody: retrieve.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) {
+		serveVideoRetrieve(w, r, g, retrieve)
+	})
 	// The WebSocket, on /v1/responses and on its aliases (see above).
 	for _, path := range []string{"/v1/responses", "/responses", "/backend-api/codex/responses"} {
 		mux.HandleFunc("GET "+path, accessLog(func(w http.ResponseWriter, r *http.Request) { serveResponsesWebSocket(w, r, src) }))
