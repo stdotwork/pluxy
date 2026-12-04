@@ -118,7 +118,9 @@ function Plans(props: { members: Member[] }) {
   return (
     <span class="hq-plans">
       {shown.map((m) =>
-        m.plan ? <PlanPill key={m.account.id} name={m.plan.name} step={m.plan.step} /> : null,
+        m.plan ? (
+          <PlanPill key={m.account.id} name={m.plan.name} step={m.plan.step} about={m.plan.about} />
+        ) : null,
       )}
       {planned.length > PLANS_SHOWN && (
         <span class="hq-plans-more">{t("plansMore", { count: planned.length - PLANS_SHOWN })}</span>
@@ -166,7 +168,7 @@ function MainPool(props: {
             {live.map((m) => (
               <li key={m.account.id} class="hq-name" data-group={m.condition.group}>
                 <a href={accountHref(m.account.id)}>{m.name}</a>
-                {m.plan && <PlanPill name={m.plan.name} step={m.plan.step} />}
+                {m.plan && <PlanPill name={m.plan.name} step={m.plan.step} about={m.plan.about} />}
                 {m.condition.group !== "serving" && (
                   <span class="hq-quiet">{conditionWord(m.condition)}</span>
                 )}
@@ -328,7 +330,7 @@ function AccountCard(props: {
     >
       <a class="hq-card-head" href={accountHref(m.account.id)}>
         <span class="hq-card-name">{m.name}</span>
-        {m.plan && <PlanPill name={m.plan.name} step={m.plan.step} />}
+        {m.plan && <PlanPill name={m.plan.name} step={m.plan.step} about={m.plan.about} />}
         {pool.quotaOnly && <QuotaOnlyChip />}
       </a>
       {bars && pool.windows.length > 0 ? (

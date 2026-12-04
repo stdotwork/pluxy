@@ -117,7 +117,7 @@ describe("Settings", () => {
   test("its sections in the panel, grouped: top, pluxy, Connections, bottom", () => {
     expect(panel.sections.map((s) => [s.group, s.label])).toEqual([
       ["top", "General"],
-      ["top", "Themes"],
+      ["top", "Appearance"],
       ["core", "Routing"],
       ["core", "Models"],
       ["core", "Logs & history"],
@@ -133,7 +133,7 @@ describe("Settings", () => {
   test("the app adds Updates to pluxy and where pluxy runs to Connections", () => {
     expect(app.sections.map((s) => s.label)).toEqual([
       "General",
-      "Themes",
+      "Appearance",
       "Routing",
       "Models",
       "Logs & history",

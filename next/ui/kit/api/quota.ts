@@ -18,6 +18,7 @@ export interface QuotaLimit {
 
 export interface Quota {
   plan?: string;
+  plan_tier?: string;
   plan_ends_at?: number;
   limits: QuotaLimit[];
 }

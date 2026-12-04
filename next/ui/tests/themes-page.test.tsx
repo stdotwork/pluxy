@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../kit/api";
+import { TIER_STEPS } from "../kit/base/tiers";
 import { ThemesPage } from "../kit/pages/themes";
 import { PrivacyState } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
@@ -177,7 +178,18 @@ test("Layout has a row and a sentence for each choice, and Reset layout puts the
   const w = world();
   const m = await w.mount(<ThemesPage />);
   const rows = withClass(m.root, "setting-name").map((n) => n.textContent);
-  expect(rows).toEqual(["Frame", "Navigation", "Width", "Density", "Tabs", "Details", "Lists", "Custom CSS"]);
+  expect(rows).toEqual([
+    "Appearance",
+    "Look",
+    "Frame",
+    "Navigation",
+    "Width",
+    "Density",
+    "Tabs",
+    "Details",
+    "Lists",
+    "Custom CSS",
+  ]);
   for (const sentence of [
     "The page on a panel inset from the window, or flush with it.",
     "Where the main pages are listed.",
@@ -274,6 +286,252 @@ test("a theme file dropped on the drop zone is added like a chosen one, and an o
   await drop({ size: nightfallText.length, text: async () => nightfallText });
   await until(() => w.themes.current.theme.id === "t3/nightfall");
   expect(notices(m.root)).toEqual(["Added and turned on Nightfall."]);
+});
+
+const section = (root: FakeNode, title: string) => {
+  const found = all(root, "section").find((s) => attribute(s, "aria-label") === title);
+  if (!found) throw new Error(`no group ${title}`);
+  return found;
+};
+const radios = (root: FakeNode) => all(root, "input").filter((i) => attribute(i, "type") === "radio");
+const radioWords = (root: FakeNode) => radios(root).map((r) => r.parentNode?.textContent);
+const checkedWords = (root: FakeNode) =>
+  radios(root)
+    .filter((r) => r.checked)
+    .map((r) => r.parentNode?.textContent);
+const choose = async (root: FakeNode, words: string) => {
+  const found = radios(root).find((r) => r.parentNode?.textContent === words);
+  if (!found) throw new Error(`no choice ${words} among ${radioWords(root).join(", ")}`);
+  found.checked = true;
+  await fire(found, "change");
+};
+const links = (root: FakeNode) => all(root, "a").map((a) => [a.textContent, attribute(a, "href")]);
+
+test("Appearance has its groups in order, with a way to more themes in Extensions", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  expect(all(m.root, "h2").map((h) => h.textContent)).toEqual([
+    "Light and dark",
+    "Theme",
+    "Plan badges",
+    "Layout",
+    "Add a theme",
+    "Custom CSS",
+  ]);
+  expect(links(section(m.root, "Theme"))).toContainEqual([
+    "More themes in Extensions",
+    "#/extensions?view=add&kind=themes",
+  ]);
+});
+
+test("Light and dark offers three choices and says Saved, and a theme with one appearance says so instead", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  const group = () => section(m.root, "Light and dark");
+  expect(radioWords(group())).toEqual(["Light", "Dark", "Follow the system"]);
+  expect(group().textContent).not.toContain("only");
+  expect(group().textContent).not.toContain("Saved");
+  await choose(group(), "Dark");
+  expect(w.themes.choices.appearance).toBe("dark");
+  expect(group().textContent).toContain("Saved");
+
+  expect(await w.themes.addTheme(nightfallText)).toEqual({ replaced: false });
+  await settle();
+  expect(radios(group())).toHaveLength(0);
+  expect(group().textContent).toContain(
+    "Nightfall is dark only. Pick a theme for light and dark below to switch.",
+  );
+});
+
+test("Plan badges marks the theme's look, keeps another pick, and choosing the theme's own clears it", async () => {
+  const w = world();
+  const sets: unknown[] = [];
+  const set = w.themes.set.bind(w.themes);
+  w.themes.set = (change) => {
+    sets.push(change);
+    set(change);
+  };
+  const m = await w.mount(<ThemesPage />);
+  const group = () => section(m.root, "Plan badges");
+  expect(radioWords(group())).toEqual(["Accent · theme", "Metal", "Ink"]);
+  expect(checkedWords(group())).toEqual(["Accent · theme"]);
+
+  await choose(group(), "Metal");
+  expect(sets).toEqual([{ plans: "metal" }]);
+  expect(w.themes.choices.plans).toBe("metal");
+  expect(w.themes.resolved.tokens["tier.look"]).toBe("metal");
+  expect(checkedWords(group())).toEqual(["Metal"]);
+  expect(group().textContent).toContain("Saved");
+
+  await choose(group(), "Accent · theme");
+  expect(sets).toEqual([{ plans: "metal" }, { plans: undefined }]);
+  expect("plans" in w.themes.choices).toBe(false);
+
+  await act(async () => void (await w.themes.select("pluxy/terminal")));
+  await settle();
+  expect(radioWords(group())).toEqual(["Accent", "Metal", "Ink · theme"]);
+  expect(checkedWords(group())).toEqual(["Ink · theme"]);
+});
+
+test("Plan badges marks the look the theme draws in the appearance on screen", async () => {
+  const w = world();
+  const split = {
+    theme_version: 0,
+    id: "me/split",
+    name: "Split",
+    appearance: "both",
+    tokens: { "tier.look": "metal" },
+    dark: { "tier.look": "ink" },
+  };
+  expect(await w.themes.addTheme(JSON.stringify(split))).toEqual({ replaced: false });
+  const m = await w.mount(<ThemesPage />);
+  const group = () => section(m.root, "Plan badges");
+  expect(checkedWords(group())).toEqual(["Metal · theme"]);
+
+  await choose(section(m.root, "Light and dark"), "Dark");
+  expect(w.themes.resolved.tokens["tier.look"]).toBe("ink");
+  expect(radioWords(group())).toEqual(["Accent", "Metal", "Ink · theme"]);
+  expect(checkedWords(group())).toEqual(["Ink · theme"]);
+
+  await choose(group(), "Metal");
+  expect(w.themes.choices.plans).toBe("metal");
+  await choose(group(), "Ink · theme");
+  expect("plans" in w.themes.choices).toBe(false);
+  expect(w.themes.resolved.tokens["tier.look"]).toBe("ink");
+
+  await choose(section(m.root, "Light and dark"), "Light");
+  await choose(group(), "Accent");
+  await choose(section(m.root, "Light and dark"), "Dark");
+  expect(w.themes.choices.plans).toBe("accent");
+  expect(w.themes.resolved.tokens["tier.look"]).toBe("accent");
+  expect(checkedWords(group())).toEqual(["Accent"]);
+});
+
+test("Plan badges shows every badge from the top plans down to free, each explained", async () => {
+  const w = world();
+  const m = await w.mount(<ThemesPage />);
+  const ladder = withClass(m.root, "plan-ladder")[0] as FakeNode;
+  expect(attribute(ladder, "aria-label")).toBe("Every plan badge, from the top plans down to free");
+  const pills = withClass(ladder, "b-plan");
+  expect(pills).toHaveLength(11);
+  expect(pills.map((p) => attribute(p, "data-tier"))).toEqual([...TIER_STEPS]);
+  expect(all(ladder, "small").map((s) => s.textContent)).toEqual([
+    "about US$500 a month",
+    "about US$200 a month",
+    "paid per use",
+    "about US$100 a month",
+    "about US$80 a month",
+    "about US$50 a month",
+    "about US$30 a month",
+    "about US$20 a month",
+    "about US$10 a month",
+    "about US$3 a month",
+    "no charge",
+  ]);
+  expect(pills.map((p) => attribute(p, "title"))).toEqual([
+    "Pro: a subscription of about US$500 a month",
+    "Max 20x: a subscription of about US$200 a month",
+    "API: paid per use, with an API key",
+    "Max 5x: a subscription of about US$100 a month",
+    "Business: a subscription of about US$80 a month",
+    "Premium: a subscription of about US$50 a month",
+    "Team: a subscription of about US$30 a month",
+    "Plus: a subscription of about US$20 a month",
+    "Lite: a subscription of about US$10 a month",
+    "Starter: a subscription of about US$3 a month",
+    "Free: a free plan",
+  ]);
+});
+
+const packaged = (id: string, name: string, more: Record<string, unknown> = {}) => ({
+  theme_version: 0,
+  id,
+  name,
+  appearance: "both",
+  ...more,
+});
+const cardNamed = (root: FakeNode, name: string) => {
+  const found = withClass(root, "theme-card").find(
+    (c) => withClass(c, "theme-name")[0]?.textContent === name,
+  );
+  if (!found) throw new Error(`no card ${name}`);
+  return found;
+};
+const words = (card: FakeNode, name: string) => withClass(card, name).map((n) => n.textContent);
+const aurora = { id: "demo/aurora", title: "Aurora themes" };
+
+async function listed(w: ReturnType<typeof world>, ids: string[]) {
+  w.themes.connect();
+  await until(() => ids.every((id) => w.themes.listed.some((l) => l.id === id)));
+}
+
+test("a package theme's card says which package it comes from", async () => {
+  const w = world();
+  w.core.packages = [aurora];
+  w.core.files.set("demo/plain", packaged("demo/plain", "Plain"));
+  w.core.files.set("demo/told", packaged("demo/told", "Told", { description: "Cool blues." }));
+  w.core.fromPackage.set("demo/plain", aurora.id);
+  w.core.fromPackage.set("demo/told", aurora.id);
+  await listed(w, ["demo/plain", "demo/told"]);
+  const m = await w.mount(<ThemesPage />);
+  await until(() => words(cardNamed(m.root, "Told"), "theme-modes").length === 1);
+  await settle();
+
+  const plain = cardNamed(m.root, "Plain");
+  expect(words(plain, "theme-about")).toEqual(["From Aurora themes"]);
+  expect(words(plain, "theme-modes")).toEqual(["Light and dark"]);
+  const told = cardNamed(m.root, "Told");
+  expect(words(told, "theme-about")).toEqual(["Cool blues."]);
+  expect(words(told, "theme-modes")).toEqual(["Light and dark · From Aurora themes"]);
+  expect(words(cardNamed(m.root, "Terminal"), "theme-modes")).toEqual(["Dark only"]);
+});
+
+test("the current package theme offers its package's page instead of Remove", async () => {
+  const w = world();
+  w.core.packages = [aurora];
+  w.core.files.set("demo/plain", packaged("demo/plain", "Plain"));
+  w.core.fromPackage.set("demo/plain", aurora.id);
+  w.core.current = "demo/plain";
+  await listed(w, ["demo/plain"]);
+  await until(() => w.themes.current.theme.id === "demo/plain");
+  const m = await w.mount(<ThemesPage />);
+  await settle();
+
+  const actions = withClass(section(m.root, "Theme"), "actions")[0] as FakeNode;
+  expect(links(actions)).toEqual([["Open Aurora themes", "#/extensions/demo/aurora"]]);
+  expect(buttons(actions)).toEqual(["Save theme file"]);
+  expect(buttons(m.root)).not.toContain("Remove");
+});
+
+test("a package theme that cannot be used links to its package's page instead of Remove", async () => {
+  const w = world();
+  w.core.packages = [aurora];
+  w.core.files.set("demo/broken", { name: "Broken" });
+  w.core.fromPackage.set("demo/broken", aurora.id);
+  await listed(w, ["demo/broken"]);
+  const m = await w.mount(<ThemesPage />);
+  await until(() => words(cardNamed(m.root, "Broken"), "theme-about")[0] !== "demo/broken");
+  await settle();
+
+  const card = cardNamed(m.root, "Broken");
+  expect(links(card)).toEqual([["Open Aurora themes", "#/extensions/demo/aurora"]]);
+  expect(buttons(card)).toEqual([]);
+  expect(buttons(m.root)).not.toContain("Remove");
+});
+
+test("a package that arrives after the page opened is read again for its title", async () => {
+  const w = world();
+  w.themes.connect();
+  await until(() => w.core.count("GET /themes") === 1);
+  const m = await w.mount(<ThemesPage />);
+  const before = w.core.count("GET /packages");
+
+  w.core.packages = [aurora];
+  w.core.files.set("demo/plain", packaged("demo/plain", "Plain"));
+  w.core.fromPackage.set("demo/plain", aurora.id);
+  await act(async () => void (await w.themes.refresh()));
+  await until(() => words(cardNamed(m.root, "Plain"), "theme-about")[0] === "From Aurora themes");
+  expect(w.core.count("GET /packages")).toBe(before + 1);
 });
 
 test("VS Code light and dark files chosen together become one theme with both, and a bad file is named", async () => {
