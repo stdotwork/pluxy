@@ -110,6 +110,15 @@ func (e *Extension) protocolError(what string) *llm.Error {
 	return &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s broke the protocol: %s", e.manifest.ID, what)}
 }
 
+const rawPartsCut = "the connection ended after raw.part events, with no event to take them"
+
+func (e *Extension) joinError(r *liveRedactor, err error) *llm.Error {
+	if errors.Is(err, protocol.ErrRawTooLarge) {
+		return &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream reply passed %d MiB, the most core takes for one reply", llm.MaxNonStreamedReplyBytes>>20)}
+	}
+	return redacted(r, e.protocolError(err.Error()))
+}
+
 func redacted(r *liveRedactor, e *llm.Error) *llm.Error {
 	e.Message = r.String(e.Message)
 	return e
@@ -231,8 +240,10 @@ func (s *Session) Turn(ctx context.Context, account protocol.Account, req llm.Re
 	default:
 	}
 	t.stop = context.AfterFunc(ctx, s.Close)
+	t.join.Allowed = s.ext.info.ProtocolMinor >= protocol.RawPartsMinor
 	s.writeMu.Lock()
-	err := protocol.WriteFrame(s.conn, protocol.Call{Type: protocol.TypeSessionTurn, Account: &account, Request: &req, Capture: t.capture != nil, Payload: rules, Alive: alive})
+	err := protocol.WriteFrame(s.conn, protocol.Call{Type: protocol.TypeSessionTurn, Account: &account, Request: &req, Capture: t.capture != nil, Payload: rules, Alive: alive,
+		RawParts: t.join.Allowed})
 	s.writeMu.Unlock()
 	if err != nil {
 		if errors.Is(err, protocol.ErrFrameTooLarge) {
@@ -317,6 +328,7 @@ type SessionStream struct {
 	started bool
 	alives  atomic.Int64
 	lost    []llm.Loss
+	join    protocol.RawJoin
 }
 
 func (t *SessionStream) Alives() int { return int(t.alives.Load()) }
@@ -377,7 +389,11 @@ func (t *SessionStream) Next() llm.Event {
 		case f = <-s.frames:
 		case <-s.done:
 			t.end()
-			t.fail((&Stream{ctx: t.ctx, ext: s.ext}).readError(net.ErrClosed))
+			e := (&Stream{ctx: t.ctx, ext: s.ext}).readError(net.ErrClosed)
+			if e.Code == llm.CodeExtensionCrashed && t.join.Waiting() {
+				e = s.ext.protocolError(rawPartsCut)
+			}
+			t.fail(e)
 			return *t.final
 		case <-timeout:
 			s.Close()
@@ -389,11 +405,21 @@ func (t *SessionStream) Next() llm.Event {
 			t.alives.Add(1)
 			continue
 		}
-		if f.reply.Type != protocol.TypeDiagnostic {
-			break
+		if f.reply.Type == protocol.TypeDiagnostic {
+			if t.capture != nil && f.reply.Diagnostic != nil {
+				t.held.hold(t.redact.diagnostic(*f.reply.Diagnostic))
+			}
+			continue
 		}
-		if t.capture != nil && f.reply.Diagnostic != nil {
-			t.held.hold(t.redact.diagnostic(*f.reply.Diagnostic))
+		part, err := t.join.Take(&f.reply.Event)
+		if err != nil {
+			s.Close()
+			t.end()
+			t.fail(s.ext.joinError(t.redact, err))
+			return *t.final
+		}
+		if !part {
+			break
 		}
 	}
 	if err := t.seq.Check(f.reply.Event); err != nil {

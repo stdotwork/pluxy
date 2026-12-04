@@ -109,7 +109,7 @@ func TestNonStreamingReplyIsSizedByTheFinalResponseItSends(t *testing.T) {
 		fmt.Fprint(w, `data: {"type":"response.created","response":{"id":"resp_1","object":"response","created_at":1,"status":"in_progress","model":"m","output":[]}}`+"\n\n")
 		fmt.Fprint(w, `data: {"type":"response.output_item.added","output_index":0,"item":{"id":"msg_1","type":"message","role":"assistant","content":[]}}`+"\n\n")
 		chunk := strings.Repeat("x", 64<<10)
-		for sent := 0; sent < 60<<20; sent += len(chunk) {
+		for sent := 0; sent < 124<<20; sent += len(chunk) {
 			fmt.Fprintf(w, `data: {"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":%q}`+"\n\n", chunk)
 		}
 		fmt.Fprint(w, `data: {"type":"response.output_item.done","output_index":0,"item":{"id":"msg_1","type":"message","role":"assistant","content":[]}}`+"\n\n")
@@ -124,7 +124,7 @@ func TestNonStreamingReplyIsSizedByTheFinalResponseItSends(t *testing.T) {
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), strings.Repeat("y", 8<<20)) || strings.Contains(string(raw), "xxxx") {
-		t.Fatalf("status %d, %d bytes, want 200 and the upstream's 8 MiB final Response, not its 60 MiB of deltas as well; body starts %.200s", resp.StatusCode, len(raw), raw)
+		t.Fatalf("status %d, %d bytes, want 200 and the upstream's 8 MiB final Response, not its 124 MiB of deltas as well; body starts %.200s", resp.StatusCode, len(raw), raw)
 	}
 }
 
@@ -139,7 +139,7 @@ func TestNonStreamingResponsesCountsItemIDs(t *testing.T) {
 			w.(http.Flusher).Flush()
 			return err == nil && r.Context().Err() == nil
 		}
-		for range 65 {
+		for range 129 {
 			if !write(`{"reasoning_content":"r"}`) || !write(`{"content":"t"}`) {
 				return
 			}
@@ -150,7 +150,7 @@ func TestNonStreamingResponsesCountsItemIDs(t *testing.T) {
 	resp := postPath(t, context.Background(), base, "/v1/responses", clientKey, `{"model":"gpt-test","input":"hi"}`)
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "64 MiB") {
-		t.Fatalf("status %d, want 502 naming the 64 MiB limit; body starts %.200s", resp.StatusCode, raw)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "128 MiB") {
+		t.Fatalf("status %d, want 502 naming the 128 MiB limit; body starts %.200s", resp.StatusCode, raw)
 	}
 }

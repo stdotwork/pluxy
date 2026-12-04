@@ -182,12 +182,9 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayStream(ctx, resp.Body, send, built.added)
 	}
-	raw, err := bounded.ReadAll(resp.Body, protocol.MaxFrame)
+	raw, err := sdk.ReadReply(ctx, resp.Body)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+		return err
 	}
 	events, err := geminigenerate.DecodeResponse(built.added.strip(unwrap(raw)))
 	if err != nil {

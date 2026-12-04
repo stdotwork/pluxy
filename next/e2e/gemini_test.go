@@ -182,7 +182,7 @@ func TestGeminiNonStreamingReplyCountsThoughtSignatures(t *testing.T) {
 					w.(http.Flusher).Flush()
 					return err == nil && r.Context().Err() == nil
 				}
-				for i := range 65 {
+				for i := range 129 {
 					first := sig
 					if late {
 						first = "small"
@@ -213,8 +213,8 @@ func TestGeminiNonStreamingReplyCountsThoughtSignatures(t *testing.T) {
 			resp := postPath(t, ctx, base, "/v1beta/models/gpt-test:generateContent", clientKey, `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
 			defer resp.Body.Close()
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-			if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "64 MiB") {
-				t.Fatalf("status %d, want 502 naming the 64 MiB limit; body starts %.200s", resp.StatusCode, raw)
+			if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "128 MiB") {
+				t.Fatalf("status %d, want 502 naming the 128 MiB limit; body starts %.200s", resp.StatusCode, raw)
 			}
 			select {
 			case <-u.cancelled:
@@ -240,7 +240,7 @@ func TestGeminiNonStreamingReplyCountsLosses(t *testing.T) {
 			return err == nil && r.Context().Err() == nil
 		}
 		write("message_start", `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[],"usage":{"input_tokens":1,"output_tokens":0}}}`)
-		typ := strings.Repeat("t", 1<<20)
+		typ := strings.Repeat("t", 2<<20)
 		for i := range 65 {
 			if !write("content_block_start", fmt.Sprintf(`{"type":"content_block_start","index":%d,"content_block":{"type":"block%d_%s"}}`, i, i, typ)) ||
 				!write("content_block_stop", fmt.Sprintf(`{"type":"content_block_stop","index":%d}`, i)) {
@@ -257,8 +257,8 @@ func TestGeminiNonStreamingReplyCountsLosses(t *testing.T) {
 	resp := postPath(t, context.Background(), base, "/v1beta/models/gpt-test:generateContent", clientKey, `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "64 MiB") {
-		t.Fatalf("status %d, want 502 naming the 64 MiB limit; body starts %.200s", resp.StatusCode, raw)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "128 MiB") {
+		t.Fatalf("status %d, want 502 naming the 128 MiB limit; body starts %.200s", resp.StatusCode, raw)
 	}
 }
 
@@ -269,7 +269,7 @@ func TestGeminiNonStreamingReplyCountsLossesWhileRendering(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		const head = `"id":"c1","object":"chat.completion.chunk","created":1,"model":"m"`
 		id := strings.Repeat("i", 1<<20)
-		for i := range 60 {
+		for i := range 124 {
 			if _, err := fmt.Fprintf(w, "data: {%s,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":%d,\"id\":\"%d%s\",\"type\":\"function\",\"function\":{\"name\":\"f\",\"arguments\":\"[\"}}]}}]}\n\n", head, i, i, id); err != nil {
 				return
 			}
@@ -280,8 +280,8 @@ func TestGeminiNonStreamingReplyCountsLossesWhileRendering(t *testing.T) {
 	resp := postPath(t, context.Background(), base, "/v1beta/models/gpt-test:generateContent", clientKey, `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "64 MiB") {
-		t.Fatalf("status %d, want 502 naming the 64 MiB limit; body starts %.200s", resp.StatusCode, raw)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "128 MiB") {
+		t.Fatalf("status %d, want 502 naming the 128 MiB limit; body starts %.200s", resp.StatusCode, raw)
 	}
 }
 

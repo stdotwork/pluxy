@@ -45,6 +45,11 @@ func exitWhenStdinCloses() {
 }
 
 func fakeExtension(mode string) {
+	if m, ok := strings.CutPrefix(mode, "raw-parts-"); ok {
+		minor, _ := strconv.Atoi(m)
+		rawPartsFake(minor)
+		return
+	}
 	if strings.HasPrefix(mode, "listen") {
 		listenFake(mode)
 		return

@@ -228,12 +228,9 @@ type eventSender interface{ Send(llm.Event) error }
 func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repairs) error {
 	rep.limit = activeLimit(resp.Header)
 	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+		raw, err := sdk.ReadReply(ctx, resp.Body)
 		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+			return err
 		}
 		events, losses, err := openairesponses.DecodeResponseLosses(raw)
 		for _, l := range llm.ReplyLosses(losses, rep.req.BodyReachesClient(llm.FormatOpenAIResponses, false)) {

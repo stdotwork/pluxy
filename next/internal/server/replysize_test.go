@@ -125,7 +125,7 @@ func TestGeminiNonStreamedReplySizeLimit(t *testing.T) {
 		if status != http.StatusBadGateway {
 			t.Fatalf("status = %d, want %d: %s", status, http.StatusBadGateway, body)
 		}
-		if !strings.Contains(string(body), "larger than 64 MiB") {
+		if !strings.Contains(string(body), "larger than 128 MiB") {
 			t.Errorf("error body = %s, want size limit message", body)
 		}
 	})
@@ -153,7 +153,7 @@ func TestGeminiNonStreamedReplySizeLimit(t *testing.T) {
 		if status != http.StatusBadGateway {
 			t.Fatalf("status = %d, want %d: %s", status, http.StatusBadGateway, body)
 		}
-		if !strings.Contains(string(body), "larger than 64 MiB") {
+		if !strings.Contains(string(body), "larger than 128 MiB") {
 			t.Errorf("error body = %s, want size limit message", body)
 		}
 	})
@@ -199,7 +199,7 @@ func TestNonStreamedReplySizeIsCountedOnceAfterEscaping(t *testing.T) {
 			t.Fatal(err)
 		}
 		status, body := serve(t, "/v1/chat/completions", `{"model":"m1","messages":[{"role":"user","content":"hi"}]}`, evs)
-		if status != http.StatusBadGateway || !strings.Contains(string(body), "larger than 64 MiB") {
+		if status != http.StatusBadGateway || !strings.Contains(string(body), "larger than 128 MiB") {
 			t.Fatalf("status = %d, %d-byte body, want 502 and the size limit message: %.300s", status, len(body), body)
 		}
 	})
