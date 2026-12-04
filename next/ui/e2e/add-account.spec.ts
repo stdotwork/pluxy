@@ -95,6 +95,11 @@ test("Add an account asks for no ID: the providers are tiles, then a provider's 
 test("an API-key account is added with no ID, named with Save name, and the name shows on the list", async ({
   page,
 }) => {
+  await page.route(/\/v0\/management\/accounts\/[^/]+\/quota$/, async (route) => {
+    const reply = await route.fetch();
+    const body = (await reply.json()) as { quota: Record<string, unknown> };
+    await route.fulfill({ response: reply, json: { ...body, quota: { ...body.quota, plan_tier: "20" } } });
+  });
   await openAlpha(page);
   const started = page.waitForRequest(
     (r) => r.method() === "POST" && r.url().endsWith("/v0/management/accounts"),
@@ -117,9 +122,14 @@ test("an API-key account is added with no ID, named with Save name, and the name
   expect(body).toEqual({ extension: "test/alpha", method: "api_key", input: { api_key: "test-good-key" } });
   expect(body).not.toHaveProperty("id");
 
-  const addedStatus = page.getByRole("status").filter({ hasText: "Added Test account (Alpha, Test plan)" });
+  const addedStatus = page.getByRole("status").filter({ hasText: "Added Test account (Alpha, Test plan" });
   await expect(addedStatus).toBeVisible();
-  await expect(addedStatus.locator('[data-part="plan-pill"]')).toHaveText("Test plan");
+  const pill = addedStatus.locator('[data-part="plan-pill"]');
+  const about = "Test plan: a subscription of about US$20 a month";
+  await expect(pill.locator('[aria-hidden="true"]')).toHaveText("Test plan");
+  await expect(pill.locator(".sr-only")).toHaveText(about);
+  await expect(pill).toHaveAttribute("title", about);
+  await expect(pill).toHaveAttribute("data-tier", "20");
   const name = page.getByLabel("Name", { exact: true });
   await expect(name).toHaveValue("Test account");
   await expect(page.getByRole("button", { name: "Save name" })).toBeDisabled();

@@ -315,31 +315,6 @@ export function requestSource(args: {
   return name === undefined ? undefined : { kind: "key", name };
 }
 
-export type PlanTier = "top" | "high" | "mid" | "free";
-
-const TIERS: Record<string, { top: RegExp; high?: RegExp }> = {
-  claude: { top: /^max\s*20x\b/, high: /^max\b/ },
-  codex: { top: /^pro\b/ },
-  gemini: { top: /^ultra\b/ },
-  vertex: { top: /^ultra\b/ },
-  "ai-studio": { top: /^ultra\b/ },
-  aistudio: { top: /^ultra\b/ },
-  xai: { top: /^(supergrok\s+heavy|api)\b/ },
-  "openai-compatible": { top: /^(paid|api)\b/ },
-};
-
-const ANY = { top: /^(max\s*20x|ultra|api|paid)\b/, high: /^max\b/ };
-
-export function planTier(plan: string, extension?: string): PlanTier {
-  const p = plan.trim().toLowerCase();
-  if (/^free\b/.test(p)) return "free";
-  const own = extension ? extension.slice(extension.lastIndexOf("/") + 1) : "";
-  const tiers = Object.hasOwn(TIERS, own) ? (TIERS[own] as (typeof TIERS)[string]) : ANY;
-  if (tiers.top.test(p)) return "top";
-  if (tiers.high?.test(p)) return "high";
-  return "mid";
-}
-
 const HOUR = 3600;
 const DAY = 86400;
 
