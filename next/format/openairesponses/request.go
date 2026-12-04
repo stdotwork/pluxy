@@ -144,10 +144,12 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	if err != nil {
 		return llm.Request{}, invalid("input must be a string or a list of items")
 	}
-	sent := len(items)
-	if items = slices.DeleteFunc(items, madeByPluxy); len(items) < sent {
-		if req.Native.Body, err = withInput(top, items); err != nil {
-			return llm.Request{}, invalid("request body is not valid JSON: %v", err)
+	if mayHoldOwnItems(in.Input) {
+		sent := len(items)
+		if items = slices.DeleteFunc(items, madeByPluxy); len(items) < sent {
+			if req.Native.Body, err = withInput(top, items); err != nil {
+				return llm.Request{}, invalid("request body is not valid JSON: %v", err)
+			}
 		}
 	}
 	for i, raw := range items {
@@ -158,6 +160,33 @@ func ParseRequest(body []byte) (llm.Request, error) {
 		req.Items = append(req.Items, it)
 	}
 	return req, nil
+}
+
+// WithoutOwnItems returns body without the image_generation_call and web_search_call items pluxy
+// made for an earlier reply, which a client sends back in input. A body that holds none, or that
+// is not a JSON object with an input list, is returned as it is.
+func WithoutOwnItems(body []byte) []byte {
+	if !mayHoldOwnItems(body) {
+		return body
+	}
+	top := rawjson.Object(body)
+	var items []json.RawMessage
+	if top == nil || json.Unmarshal(top["input"], &items) != nil {
+		return body
+	}
+	sent := len(items)
+	if items = slices.DeleteFunc(items, madeByPluxy); len(items) == sent {
+		return body
+	}
+	out, err := withInput(top, items)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
+func mayHoldOwnItems(raw []byte) bool {
+	return bytes.Contains(raw, []byte(ownSearchPrefix)) || bytes.Contains(raw, []byte(ownImagePrefix))
 }
 
 func madeByPluxy(raw json.RawMessage) bool {
