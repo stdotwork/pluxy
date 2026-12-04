@@ -29,6 +29,11 @@ const (
 )
 
 const (
+	CompactionID      = "cmp_68f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7"
+	CompactionContent = "gAAAAABpY29kZXh0ZXN0X2NvbXBhY3Rpb24tcGF5bG9hZA=="
+)
+
+const (
 	AccountID = "acct-codextest"
 	Email     = "codex@example.invalid"
 	PlanType  = "plus"
@@ -486,6 +491,14 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 		flush()
 	}
 	ev("response.created", map[string]any{"response": resp})
+	if compactionAsked(body) {
+		ev("response.output_item.done", map[string]any{"output_index": 0,
+			"item": map[string]any{"id": CompactionID, "type": "compaction", "encrypted_content": CompactionContent}})
+		resp["status"] = "completed"
+		resp["usage"] = map[string]any{"input_tokens": conformance.InputTokens, "output_tokens": conformance.OutputTokens, "total_tokens": conformance.InputTokens + conformance.OutputTokens}
+		ev("response.completed", map[string]any{"response": resp})
+		return
+	}
 	ev("response.output_item.added", map[string]any{"output_index": 0, "item": map[string]any{"id": "msg_1", "type": "message", "role": "assistant", "status": "in_progress", "content": []any{}}})
 	pieces := []string{"Hello", " from the conformance kit."}
 	ev("response.output_text.delta", map[string]any{"output_index": 0, "content_index": 0, "item_id": "msg_1", "delta": pieces[0]})
@@ -501,6 +514,15 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 	resp["status"], resp["output"] = "completed", []any{item}
 	resp["usage"] = map[string]any{"input_tokens": conformance.InputTokens, "output_tokens": conformance.OutputTokens, "total_tokens": conformance.InputTokens + conformance.OutputTokens}
 	ev("response.completed", map[string]any{"response": resp})
+}
+
+func compactionAsked(body map[string]any) bool {
+	input, _ := body["input"].([]any)
+	if len(input) == 0 {
+		return false
+	}
+	last, _ := input[len(input)-1].(map[string]any)
+	return last["type"] == "compaction_trigger"
 }
 
 func (s *Server) models(w http.ResponseWriter, r *http.Request) {

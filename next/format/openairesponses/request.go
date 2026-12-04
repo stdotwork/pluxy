@@ -17,7 +17,8 @@ const format = llm.FormatOpenAIResponses
 var Headers = []string{
 	"session-id", "thread-id", "x-codex-window-id", "x-codex-turn-metadata", "x-codex-turn-state",
 	"x-codex-beta-features", "x-client-request-id", "version", "originator", "user-agent",
-	"x-openai-internal-codex-responses-lite",
+	"x-openai-internal-codex-responses-lite", "x-openai-subagent", "x-codex-parent-thread-id", "x-codex-exclude",
+	"x-codex-exclude-stream-fields",
 }
 
 func LiteRequest(headers map[string]string, m map[string]json.RawMessage) bool {
