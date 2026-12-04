@@ -113,6 +113,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 			q.Limits = append(q.Limits, protocol.QuotaLimit{ID: "reset_credits", Label: "Manual resets", Remaining: &credits.Available.v, Unit: "resets"})
 		}
 	}
+	q.PlanTier = planTiers[strings.ToLower(strings.TrimSpace(q.Plan))]
 	q.Raw, _ = json.Marshal(raw)
 	return q, nil
 }
@@ -147,6 +148,12 @@ func optionalQuotaJSON(ctx context.Context, endpoint string, s settings, a accou
 	return body
 }
 
+var planTiers = map[string]string{
+	"free": "free", "guest": "free", "free_workspace": "free",
+	"go": "10", "plus": "20", "prolite": "100", "pro": "200", "promax": "500",
+	"team": "30", "business": "30",
+}
+
 type usagePayload struct {
 	PlanType            string      `json:"plan_type"`
 	RateLimit           *rateLimit  `json:"rate_limit"`
@@ -156,12 +163,26 @@ type usagePayload struct {
 		Balance   number `json:"balance"`
 		Unlimited bool   `json:"unlimited"`
 	} `json:"credits"`
+	SpendControl *struct {
+		IndividualLimit *spendLimit `json:"individual_limit"`
+	} `json:"spend_control"`
+}
+
+type spendLimit struct {
+	Unit              *string `json:"unit"`
+	Limit             number  `json:"limit"`
+	Used              number  `json:"used"`
+	Remaining         number  `json:"remaining"`
+	UsedPercent       number  `json:"used_percent"`
+	ResetAt           number  `json:"reset_at"`
+	ResetAfterSeconds number  `json:"reset_after_seconds"`
 }
 
 type extraRate struct {
 	LimitName      string     `json:"limit_name"`
 	MeteredFeature string     `json:"metered_feature"`
 	RateLimit      *rateLimit `json:"rate_limit"`
+	NormalModel    string     `json:"normal_model_slug"`
 }
 
 type rateLimit struct {
@@ -287,7 +308,12 @@ func (u *usagePayload) limits(now time.Time) []protocol.QuotaLimit {
 		if name == "" {
 			name = "Additional"
 		}
-		models := modelsNamed(name, strings.TrimSpace(x.LimitName) != "")
+		var models []string
+		if slug := strings.TrimSpace(x.NormalModel); slug != "" {
+			models = []string{slug}
+		} else {
+			models = modelsNamed(name, strings.TrimSpace(x.LimitName) != "")
+		}
 		group(x.RateLimit, prefix+"_", [3]string{name + " 5-hour limit", name + " weekly limit", name + " monthly limit"}, len(models) == 0, models)
 	}
 	if c := u.Credits; c != nil {
@@ -299,16 +325,53 @@ func (u *usagePayload) limits(now time.Time) []protocol.QuotaLimit {
 			out = append(out, protocol.QuotaLimit{ID: "credits", Label: "Credit balance", Remaining: &b, Unit: "credits"})
 		}
 	}
+	if c := u.SpendControl; c != nil && c.IndividualLimit != nil {
+		if l, ok := c.IndividualLimit.limit(now); ok {
+			out = append(out, l)
+		}
+	}
 	return out
+}
+
+func (s *spendLimit) limit(now time.Time) (protocol.QuotaLimit, bool) {
+	l := protocol.QuotaLimit{ID: "spend_limit", Label: "Spend limit", Unit: "credits"}
+	if s.Unit != nil {
+		switch *s.Unit {
+		case "credit":
+		case "usd":
+			l.Unit = "usd"
+		default:
+			return l, false
+		}
+	}
+	amount := func(n number) *float64 {
+		if !n.ok || n.v < 0 {
+			return nil
+		}
+		return &n.v
+	}
+	l.Used, l.Limit, l.Remaining = amount(s.Used), amount(s.Limit), amount(s.Remaining)
+	if s.UsedPercent.ok {
+		p := clampPercent(s.UsedPercent.v)
+		l.UsedPercent = &p
+	}
+	l.ResetsAt = resetTime(s.ResetAt, s.ResetAfterSeconds, now)
+	return l, true
+}
+
+func resetTime(at, after number, now time.Time) int64 {
+	switch {
+	case at.ok:
+		return unixSeconds(at.v)
+	case after.ok && after.v > 0:
+		return now.Unix() + int64(after.v)
+	}
+	return 0
 }
 
 func (w *usageWindow) limit(id, label string, reached bool, now time.Time) protocol.QuotaLimit {
 	l := protocol.QuotaLimit{ID: id, Label: label}
-	if w.ResetAt.ok {
-		l.ResetsAt = unixSeconds(w.ResetAt.v)
-	} else if w.ResetAfterSeconds.ok && w.ResetAfterSeconds.v > 0 {
-		l.ResetsAt = now.Unix() + int64(w.ResetAfterSeconds.v)
-	}
+	l.ResetsAt = resetTime(w.ResetAt, w.ResetAfterSeconds, now)
 	if s, ok := w.seconds(); ok && s > 0 {
 		l.WindowSeconds = s
 	}

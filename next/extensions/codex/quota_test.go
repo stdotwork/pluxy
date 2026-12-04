@@ -361,3 +361,103 @@ func TestAnAdditionalLimitNamedAfterAModelHoldsOnlyThatModel(t *testing.T) {
 		t.Errorf("an unnamed limit = %+v, want a feature limit for no model", l)
 	}
 }
+
+func quotaOf(t *testing.T, usage, resetCredits string) *protocol.Quota {
+	t.Helper()
+	srv := codextest.New(t)
+	srv.Usage, srv.ResetCredits = usage, resetCredits
+	q, e := readQuota(t, testAccount(srv, subscription(srv.IssueToken("text"), "")))
+	if e != nil {
+		t.Fatalf("quota failed: %+v", e)
+	}
+	return q
+}
+
+func limitByID(q *protocol.Quota, id string) *protocol.QuotaLimit {
+	for i := range q.Limits {
+		if q.Limits[i].ID == id {
+			return &q.Limits[i]
+		}
+	}
+	return nil
+}
+
+func TestQuotaPlanTier(t *testing.T) {
+	for plan, want := range map[string]string{
+		"free": "free", "guest": "free", "free_workspace": "free", "go": "10", "plus": "20",
+		"prolite": "100", "pro": "200", "promax": "500", "team": "30", "business": "30",
+		"enterprise": "", "edu": "", "k12": "", "something_new": "",
+	} {
+		q := quotaOf(t, `{"plan_type":"`+plan+`"}`, "")
+		if q.PlanTier != want {
+			t.Errorf("%s: plan tier = %q, want %q", plan, q.PlanTier, want)
+		}
+		if want != "" && !slices.Contains(protocol.PlanTiers, q.PlanTier) {
+			t.Errorf("%s: %q is not one of protocol.PlanTiers", plan, q.PlanTier)
+		}
+	}
+	if q := quotaOf(t, `{}`, ""); q.Plan != codextest.PlanType || q.PlanTier != "20" {
+		t.Errorf("a reply without a plan = %q tier %q, want the sign-in's plus and 20", q.Plan, q.PlanTier)
+	}
+}
+
+func TestQuotaSpendLimit(t *testing.T) {
+	body := func(unit, reset string) string {
+		return `{"spend_control":{"reached":false,"individual_limit":{` + unit + `"limit":"500","used":"120.5","remaining":"379.5","used_percent":24,"remaining_percent":76,` + reset + `}}}`
+	}
+	for _, c := range []struct{ name, unit, want string }{
+		{"credit", `"unit":"credit",`, "credits"},
+		{"usd", `"unit":"usd",`, "usd"},
+		{"no unit", "", "credits"},
+	} {
+		l := limitByID(quotaOf(t, body(c.unit, `"reset_after_seconds":60,"reset_at":1796789337`), ""), "spend_limit")
+		if l == nil || l.Label != "Spend limit" || l.Unit != c.want || l.Feature || l.ResetsAt != 1796789337 ||
+			l.Used == nil || *l.Used != 120.5 || l.Limit == nil || *l.Limit != 500 || l.Remaining == nil || *l.Remaining != 379.5 ||
+			l.UsedPercent == nil || *l.UsedPercent != 24 {
+			t.Errorf("%s: spend limit = %+v", c.name, l)
+		}
+	}
+	start := time.Now().Unix()
+	if l := limitByID(quotaOf(t, body("", `"reset_after_seconds":600`), ""), "spend_limit"); l == nil || l.ResetsAt < start+600 || l.ResetsAt > start+610 {
+		t.Errorf("without reset_at = %+v, want a reset in 600 s", l)
+	}
+	for name, usage := range map[string]string{
+		"unknown unit":          body(`"unit":"tokens",`, `"reset_at":1796789337`),
+		"reached without limit": `{"spend_control":{"reached":true,"individual_limit":null}}`,
+	} {
+		if q := quotaOf(t, usage, ""); len(q.Limits) != 0 {
+			t.Errorf("%s: limits = %+v, want none", name, q.Limits)
+		}
+	}
+}
+
+func TestQuotaFreeAccountWithNullBalance(t *testing.T) {
+	q := quotaOf(t, `{"plan_type":"free",
+	  "rate_limit":{"allowed":false,"limit_reached":true,
+	    "primary_window":{"used_percent":100,"limit_window_seconds":2592000,"reset_after_seconds":421848,"reset_at":1796789337},
+	    "secondary_window":null},
+	  "code_review_rate_limit":null,"additional_rate_limits":null,"model_usage":{},
+	  "credits":{"has_credits":false,"unlimited":false,"overage_limit_reached":false,"balance":null},
+	  "spend_control":{"reached":false,"individual_limit":null}}`, "")
+	if q.PlanTier != "free" || len(q.Limits) != 1 || q.Limits[0].ID != "monthly" {
+		t.Errorf("tier %q, limits %+v; want free and only the monthly window", q.PlanTier, q.Limits)
+	}
+}
+
+func TestQuotaAdditionalLimitNamesItsModel(t *testing.T) {
+	q := quotaOf(t, `{"additional_rate_limits":[{"limit_name":"GPT-6.1-Terra","metered_feature":"codex_x","normal_model_slug":"gpt-6.1-sol",
+	  "rate_limit":{"primary_window":{"used_percent":1,"limit_window_seconds":18000}}}]}`, "")
+	if l := limitByID(q, "gpt_6_1_terra_five_hour"); l == nil || l.Feature || !slices.Equal(l.Models, []string{"gpt-6.1-sol"}) {
+		t.Errorf("limit = %+v, want it held to gpt-6.1-sol", l)
+	}
+}
+
+func TestQuotaResetCreditExpiryStaysRaw(t *testing.T) {
+	q := quotaOf(t, `{}`, `{"available_count":1,"credits":[{"id":"c1","reset_type":"codex_rate_limits","status":"available","granted_at":"2026-12-01T00:00:00Z","expires_at":"2026-12-31T00:00:00Z"}]}`)
+	if l := limitByID(q, "reset_credits"); l == nil || l.ResetsAt != 0 {
+		t.Errorf("manual resets = %+v, want no reset time: a credit's expiry is not a reset", l)
+	}
+	if !strings.Contains(string(q.Raw), "2026-12-31T00:00:00Z") {
+		t.Errorf("raw = %s, want the expiry kept", q.Raw)
+	}
+}
