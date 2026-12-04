@@ -541,6 +541,16 @@ func (e *encoder) responseParts(it llm.Item, itemPath string) []json.RawMessage 
 	return parts
 }
 
+// InlineImage reads a base64 image data URL into the mimeType and data of a GenerateContent
+// inlineData part, or says in problem why GenerateContent takes no such image.
+func InlineImage(url string) (mediaType, data, problem string) {
+	mediaType, problem = mediainput.InlineImage(url, mediainput.GeminiImages)
+	if problem == "" {
+		_, data, _ = mediainput.DataURL(url)
+	}
+	return mediaType, data, problem
+}
+
 func media(p llm.Part) (map[string]any, string) {
 	url := p.URL
 	if p.Type == llm.PartFile && p.FileData != "" {
