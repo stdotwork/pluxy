@@ -219,10 +219,11 @@ limit longer than the interval reads usage too.
 When one provider's upstream fails `pause_provider_after` times in a row, counting every account
 that sends to it, pluxy stops sending it requests for a minute: a request for it fails at once with
 a 503 `provider_paused` that says when pluxy tries again (with `Retry-After`), or moves on to the
-next step of a fallback chain, and its accounts show as cooling down until then. Accounts send to
-the same upstream when they have the same provider, `proxy_url` and address settings (the
-provider's settings whose names hold `url`, `endpoint` or `host`, and `location` or `region`), or
-name the same `endpoint`. When the minute is over, the next request is let through alone: if the upstream answers,
+next step of a fallback chain, and its accounts show as cooling down until then. Accounts that set
+the same `endpoint` send to the same upstream; accounts that set none send to the same upstream when
+they have the same provider, `proxy_url` and address settings (the provider's settings whose names
+hold `url`, `endpoint` or `host`, and `location` or `region`). When the minute is over, the next
+request is let through alone, and the accounts stay cooling until it ends: if the upstream answers,
 the pause ends; if it fails, the pause starts again for twice as long, up to 5 minutes. Any answer
 from the upstream that is not such a failure (a reply, a 400, a 401, a 429) resets the count, so an
 error the request caused never pauses a provider. Clearing an account's cooldown (`pluxy account

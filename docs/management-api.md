@@ -993,11 +993,12 @@ provider, then turn it back on), `wait` (it comes back by itself, or clear its c
 ```
 
 Each entry of `cooldowns` is one live block, latest end first: `scope` (`credential` for the whole
-account, `model` with its `model`, or `endpoint`, which covers every account that names the same
-endpoint), `kind` (`rate_limit`, `quota` or `cooldown`, the last for failures that gave no reset
+account, `model` with its `model`, `endpoint`, which covers every account that names the same
+endpoint, or `provider`, a pause of every account that sends to an upstream that keeps failing; see
+[Routing](config.md#routing)), `kind` (`rate_limit`, `quota` or `cooldown`, the last for failures that gave no reset
 time), `until`, `backoff_level` (how far up the backoff ladder a block with no reset time from the
 upstream is) and `error`, the failure that set it. `cooldown_until` is when the latest block that
-covers the whole account (its credential or its endpoint; blocks on one model do not count) ends.
+covers the whole account (its credential, its endpoint or its provider; blocks on one model do not count) ends.
 `last_error` and `last_error_at` are the failure of the latest-started attempt that set a block. They
 are cleared when an attempt that started after it succeeds. A success from an attempt that started
 earlier does not clear them, and a failure from an attempt that started before a success is not

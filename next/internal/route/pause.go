@@ -68,10 +68,13 @@ func (a *Account) upstreamKey() string {
 }
 
 func (s *State) upstreamOf(a *Account) string {
+	if a.upstream != "" {
+		return a.upstream
+	}
 	if key, ok := s.upstreams[a.ID]; ok {
 		return key
 	}
-	return a.upstreamKey()
+	return upstreamOf(a)
 }
 
 func (s *State) knowUpstreams(accounts []*Account) {
@@ -122,9 +125,11 @@ func endpointFailure(e *llm.Error) bool {
 
 func upstreamAnswered(e *llm.Error) bool {
 	switch e.Code {
-	case llm.CodeCancelled, llm.CodeInternal, llm.CodeUnsupported, llm.CodeExtensionCrashed, llm.CodeExtensionProtocol,
+	case llm.CodeCancelled, llm.CodeInternal, llm.CodeExtensionCrashed, llm.CodeExtensionProtocol,
 		llm.CodeExtensionUnavailable:
 		return false
+	case llm.CodeUnsupported:
+		return e.Status > 0
 	}
 	return !endpointFailure(e)
 }
@@ -139,7 +144,13 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 	defer s.mu.Unlock()
 	p := s.pauses[key]
 	if !failed {
-		if p == nil || seq <= p.last && seq != p.probe {
+		if p == nil {
+			if after > 0 {
+				s.pauses[key] = &pause{provider: a.Extension, answered: seq}
+			}
+			return
+		}
+		if seq <= p.last && seq != p.probe {
 			return
 		}
 		if !p.until.IsZero() {
