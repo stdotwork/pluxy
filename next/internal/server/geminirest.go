@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
+	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -497,14 +498,17 @@ func madeInteraction(reply []byte) []string {
 		}
 		return nil
 	}
-	for _, line := range strings.Split(string(reply), "\n") {
-		data, ok := strings.CutPrefix(line, "data:")
-		if !ok || json.Unmarshal([]byte(strings.TrimSpace(data)), &one) != nil {
+	events := sse.NewReader(bytes.NewReader(reply))
+	for {
+		ev, err := events.Next()
+		if err != nil {
+			return nil
+		}
+		if json.Unmarshal([]byte(ev.Data), &one) != nil {
 			continue
 		}
 		if id := cmp.Or(one.Interaction.ID, one.ID); id != "" {
 			return []string{"interactions/" + id}
 		}
 	}
-	return nil
 }
