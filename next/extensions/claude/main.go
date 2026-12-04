@@ -129,7 +129,43 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-func authorize(h http.Header, cred *protocol.Credential) error {
+func authorize(req *http.Request, cred *protocol.Credential) error {
+	if bound := boundBase(cred); bound != "" && !strings.HasPrefix(req.URL.String(), bound+"/") {
+		return &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
+			Message: "this account's key was added for another address than its base_url (" + req.URL.Scheme + "://" + req.URL.Host +
+				"), so pluxy does not send it there; set base_url to the address given with the key, remove base_url, or sign in again"}
+	}
+	return setAuth(req.Header, cred)
+}
+
+type credentialData struct {
+	BaseURL string `json:"base_url,omitempty"`
+}
+
+func accountSettings(account protocol.Account) (settings, error) {
+	s, err := readSettings(account.Settings)
+	if err != nil {
+		return s, err
+	}
+	var own struct {
+		BaseURL string `json:"base_url"`
+	}
+	_ = json.Unmarshal(account.Settings, &own)
+	if bound := boundBase(account.Credential); bound != "" && strings.TrimSpace(own.BaseURL) == "" {
+		s.BaseURL = bound
+	}
+	return s, nil
+}
+
+func boundBase(cred *protocol.Credential) string {
+	var d credentialData
+	if cred == nil || json.Unmarshal(cred.Data, &d) != nil {
+		return ""
+	}
+	return d.BaseURL
+}
+
+func setAuth(h http.Header, cred *protocol.Credential) error {
 	switch {
 	case cred == nil:
 	case cred.Kind == protocol.CredentialAPIKey && isOAuthToken(cred.APIKey):
@@ -178,7 +214,7 @@ func withBeta(list, beta string) string {
 }
 
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	s, err := readSettings(call.Account.Settings)
+	s, err := accountSettings(call.Account)
 	if err != nil {
 		return err
 	}
@@ -248,7 +284,7 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 	if fast {
 		req.Header.Set("Anthropic-Beta", withBeta(req.Header.Get("Anthropic-Beta"), fastBeta))
 	}
-	if err := authorize(req.Header, call.Account.Credential); err != nil {
+	if err := authorize(req, call.Account.Credential); err != nil {
 		return nil, err
 	}
 	if list := addBetas(req.Header.Get("Anthropic-Beta"), betas); list != "" {
@@ -282,7 +318,7 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 	if cred != nil && isOAuthToken(cred.APIKey) {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "a setup token cannot be checked without a generation; it is not checked", Scope: llm.ScopeCredential}
 	}
-	s, err := readSettings(call.Account.Settings)
+	s, err := accountSettings(call.Account)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +327,7 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
 	req.Header.Set("Anthropic-Version", anthropicVersion)
-	if err := authorize(req.Header, cred); err != nil {
+	if err := authorize(req, cred); err != nil {
 		return nil, err
 	}
 	resp, err := client.Do(req)
@@ -319,7 +355,7 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 }
 
 func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	s, err := readSettings(call.Account.Settings)
+	s, err := accountSettings(call.Account)
 	if err != nil {
 		return err
 	}
