@@ -20,11 +20,12 @@ import (
 )
 
 type restRoute struct {
-	method string
-	path   string
-	lookup string
-	pinBy  func(body jsonObject) []binding
-	binds  func(reply []byte) []binding
+	method  string
+	path    string
+	lookup  string
+	pinBy   func(body []byte) []binding
+	binds   func(reply []byte) []binding
+	refusal string
 }
 
 var openAIRESTRoutes = []restRoute{
@@ -41,7 +42,14 @@ var openAIRESTRoutes = []restRoute{
 	{method: http.MethodGet, path: "batches", binds: listedBatches},
 	{method: http.MethodGet, path: "batches/{id}", lookup: kindBatch, binds: batchOutputFiles},
 	{method: http.MethodPost, path: "batches/{id}/cancel", lookup: kindBatch, binds: batchOutputFiles},
+	{method: http.MethodGet, path: "responses/{id}", lookup: kindResponse},
+	{method: http.MethodDelete, path: "responses/{id}", lookup: kindResponse},
+	{method: http.MethodPost, path: "responses/{id}/cancel", lookup: kindResponse},
+	{method: http.MethodGet, path: "responses/{id}/input_items", lookup: kindResponse},
 }
+
+var backgroundResponse = restRoute{method: http.MethodPost, path: "responses", pinBy: responseRefs, binds: madeResponse,
+	refusal: "no account can serve a background response"}
 
 func (rt restRoute) pattern() string {
 	return rt.method + " /v1/" + rt.path
@@ -76,14 +84,47 @@ func serveOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt r
 		f.writeError(w, e)
 		return
 	}
+	routeOpenAIREST(w, r, g, rt, ep, restRequest{arrived: arrived, path: path, id: id, body: body})
+}
+
+type restRequest struct {
+	arrived  time.Time
+	path, id string
+	body     []byte
+	json     bool
+}
+
+func serveBackgroundResponse(w http.ResponseWriter, r *http.Request, g *Generation, bindings *resources.Store, arrived time.Time, body []byte) {
+	if g.Endpoint == nil {
+		responsesFormat.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Message: "this endpoint is not served"})
+		return
+	}
+	routeOpenAIREST(w, r, g, backgroundResponse, backgroundResponse.endpoint(bindings), restRequest{arrived: arrived, path: backgroundResponse.path, body: body, json: true})
+}
+
+func backgroundRequested(body []byte) bool {
+	if !bytes.Contains(body, []byte(`"background"`)) {
+		return false
+	}
+	var req struct {
+		Background bool `json:"background"`
+	}
+	return json.Unmarshal(body, &req) == nil && req.Background
+}
+
+func routeOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt restRoute, ep endpoint, in restRequest) {
+	f := clientFormat{}
+	path, id, body, arrived := in.path, in.id, in.body, in.arrived
+	var e *llm.Error
 	call := llm.OpenAIREST{Method: r.Method, Path: path, Query: r.URL.RawQuery, Body: json.RawMessage("null")}
 	var fields jsonObject
+	var pin []binding
 	model := ""
 	contentType := r.Header.Get("Content-Type")
 	switch {
 	case len(bytes.TrimSpace(body)) == 0:
 		keepBody(r, nil)
-	case jsonBody(contentType, body):
+	case in.json || jsonBody(contentType, body):
 		if !json.Valid(body) {
 			f.writeError(w, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: "the request body is not valid JSON"})
 			return
@@ -92,14 +133,13 @@ func serveOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt r
 		call.Body = body
 		fields = readObject(body)
 		model = fields.text("model")
+		if rt.pinBy != nil {
+			pin = rt.pinBy(body)
+		}
 	default:
 		keepBody(r, nil)
 		call.Raw = &llm.OpenAIRESTRaw{ContentType: contentType, Data: base64.StdEncoding.EncodeToString(body)}
 		model = formField(contentType, body, "model")
-	}
-	var pin []binding
-	if rt.pinBy != nil {
-		pin = rt.pinBy(fields)
 	}
 	raw, err := json.Marshal(call)
 	if err != nil {
@@ -118,7 +158,7 @@ func serveOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt r
 	}
 	stream := string(fields["stream"]) == "true" || r.URL.Query().Get("stream") == "true"
 	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: raw, model: model, stream: stream, resourceID: id,
-		what: what, pin: pin, forgets: r.Method == http.MethodDelete})
+		what: what, pin: pin, forgets: r.Method == http.MethodDelete, refusal: rt.refusal})
 }
 
 func checkResourceID(id string) *llm.Error {
@@ -186,8 +226,8 @@ func completedUpload(reply []byte) []binding {
 	return []binding{fileBinding(readObject(reply).object("file"))}
 }
 
-func batchInputFile(body jsonObject) []binding {
-	if id := body.text("input_file_id"); id != "" {
+func batchInputFile(body []byte) []binding {
+	if id := readObject(body).text("input_file_id"); id != "" {
 		return []binding{{kind: kindFile, id: id}}
 	}
 	return nil
@@ -214,18 +254,45 @@ func listedBatches(reply []byte) []binding {
 	return out
 }
 
+func madeResponse(reply []byte) []binding {
+	o := readObject(reply)
+	id := o.text("id")
+	if id == "" {
+		id = o.object("response").text("id")
+	}
+	return []binding{{kind: kindResponse, id: id}}
+}
+
+func responseRefs(body []byte) []binding {
+	return namedResources(llm.FormatOpenAIResponses, body)
+}
+
 func namedResources(format string, body []byte) []binding {
-	if !bytes.Contains(body, []byte(`"file_id"`)) {
+	responses := format == llm.FormatOpenAIResponses || format == llm.FormatOpenAIResponsesCompact || format == llm.FormatOpenAIResponsesInputTokens
+	files := bytes.Contains(body, []byte(`"file_id"`))
+	previous := responses && bytes.Contains(body, []byte(`"previous_response_id"`))
+	if !files && !previous {
 		return nil
 	}
+	var refs []binding
+	if previous {
+		var req struct {
+			PreviousResponseID string `json:"previous_response_id"`
+		}
+		if json.Unmarshal(body, &req) == nil && strings.TrimSpace(req.PreviousResponseID) != "" {
+			refs = append(refs, binding{kind: kindResponse, id: req.PreviousResponseID})
+		}
+	}
+	if !files {
+		return refs
+	}
 	var ids []string
-	switch format {
-	case llm.FormatOpenAIChat:
+	switch {
+	case format == llm.FormatOpenAIChat:
 		ids = chatFileIDs(body)
-	case llm.FormatOpenAIResponses, llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens:
+	case responses:
 		ids = responsesFileIDs(body)
 	}
-	refs := make([]binding, 0, len(ids))
 	for _, id := range ids {
 		refs = append(refs, binding{kind: kindFile, id: id})
 	}

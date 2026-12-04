@@ -230,3 +230,80 @@ func TestGenerateWithAFileThisAccountDoesNotHave(t *testing.T) {
 		}
 	}
 }
+
+func TestAPreviousResponseThisAccountDoesNotHave(t *testing.T) {
+	body := `{"model":"gpt-test","previous_response_id":"resp_abc","input":"more"}`
+	runs := map[string]func(base string) error{
+		"generate": func(base string) error {
+			call := restTestCall(base+"/v1", wireResponses, "gpt-test", false, llm.OpenAIREST{})
+			call.Request = llm.Request{Model: "gpt-test", Native: &llm.Native{Format: llm.FormatOpenAIResponses, Body: json.RawMessage(body)}}
+			return generate(context.Background(), call, nil)
+		},
+		"compact": func(base string) error {
+			call := restTestCall(base+"/v1", wireResponses, "gpt-test", false, llm.OpenAIREST{})
+			call.Request = llm.Request{Model: "gpt-test", Native: &llm.Native{Format: llm.FormatOpenAIResponsesCompact, Body: json.RawMessage(body)}}
+			return compactTo(context.Background(), call, &compactRecorder{})
+		},
+		"input_tokens": func(base string) error {
+			call := restTestCall(base+"/v1", wireResponses, "gpt-test", false, llm.OpenAIREST{})
+			call.Request = llm.Request{Model: "gpt-test", Native: &llm.Native{Format: llm.FormatOpenAIResponsesInputTokens, Body: json.RawMessage(body)}}
+			return inputTokens(context.Background(), call, &compactRecorder{})
+		},
+		"background create": func(base string) error {
+			_, _, err := runREST(t, restTestCall(base+"/v1", wireResponses, "gpt-test", false,
+				llm.OpenAIREST{Method: http.MethodPost, Path: "responses", Body: json.RawMessage(body)}))
+			return err
+		},
+	}
+	for name, run := range runs {
+		for _, tc := range []struct {
+			status  int
+			body    string
+			notHere bool
+		}{
+			{http.StatusBadRequest, `{"error":{"message":"Previous response with id 'resp_abc' not found.","type":"invalid_request_error","param":"previous_response_id","code":"previous_response_not_found"}}`, true},
+			{http.StatusNotFound, `{"error":{"message":"Response resp_abc not found","type":"invalid_request_error","param":null,"code":null}}`, true},
+			{http.StatusBadRequest, `{"error":{"message":"Not supported on this proxy","type":"invalid_request_error","param":"previous_response_id","code":null}}`, true},
+			{http.StatusBadRequest, `{"error":{"message":"previous_response_id is not supported","code":400}}`, true},
+			{http.StatusBadRequest, `{"error":{"message":"max_output_tokens is too large","type":"invalid_request_error","param":"max_output_tokens","code":null}}`, false},
+			{http.StatusInternalServerError, `{"error":{"message":"resp_abc failed","type":"server_error"}}`, false},
+		} {
+			base, seen := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			})
+			err := run(base)
+			var e *llm.Error
+			if !errors.As(err, &e) || e.Status != tc.status || string(e.Raw) != tc.body || len(seen()) != 1 {
+				t.Fatalf("%s %d: err = %+v", name, tc.status, err)
+			}
+			if got := e.Code == llm.CodeUnsupported && e.Scope == llm.ScopeCredential && e.Retryable; got != tc.notHere {
+				t.Errorf("%s %d %s: got %+v, want not here %v", name, tc.status, tc.body, e, tc.notHere)
+			}
+		}
+	}
+}
+
+func TestBackgroundResponseNeedsAResponsesWire(t *testing.T) {
+	base, seen := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"resp_1","object":"response","status":"queued"}`)
+	})
+	create := llm.OpenAIREST{Method: http.MethodPost, Path: "responses", Body: json.RawMessage(`{"model":"alias","background":true,"input":"hi"}`)}
+	_, _, err := runREST(t, restTestCall(base+"/v1", wireChat, "gpt-test", false, create))
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable || e.Status != 0 || len(seen()) != 0 {
+		t.Fatalf("a background create on a Chat wire: err = %+v", err)
+	}
+	if _, _, err := runREST(t, restTestCall(base+"/v1", wireChat, "", false, llm.OpenAIREST{Method: http.MethodGet, Path: "responses/resp_1"})); err != nil {
+		t.Fatalf("a retrieve on a Chat wire: %v", err)
+	}
+	seen()
+	rec, reply, err := runREST(t, restTestCall(base+"/v1", wireResponses, "gpt-test", false, create))
+	got := seen()
+	if err != nil || len(got) != 1 || got[0].method != http.MethodPost || got[0].path != "/v1/responses" ||
+		string(got[0].body) != `{"background":true,"input":"hi","model":"gpt-test"}` || rec.contentType != "application/json" || !strings.Contains(string(reply), "resp_1") {
+		t.Fatalf("a background create on a Responses wire: %v, upstream got %+v, reply %q", err, got, reply)
+	}
+}

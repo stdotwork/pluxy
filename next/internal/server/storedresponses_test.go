@@ -1,0 +1,192 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/route"
+)
+
+func nobodyHeldBack(t *testing.T, state *route.State) {
+	t.Helper()
+	if blocks := state.Saved(time.Now()); len(blocks) != 0 {
+		t.Fatalf("accounts that answered not here were held back: %+v", blocks)
+	}
+}
+
+func openAIError(t *testing.T, body string) (string, string, string) {
+	t.Helper()
+	var reply struct {
+		Error struct {
+			Message string `json:"message"`
+			Type    string `json:"type"`
+			Code    string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(body), &reply); err != nil {
+		t.Fatalf("error body %s: %v", body, err)
+	}
+	return reply.Error.Message, reply.Error.Type, reply.Error.Code
+}
+
+func TestBackgroundResponsesStayOnTheirAccount(t *testing.T) {
+	shortKeepAlive(t, time.Millisecond)
+	u := newRESTUpstream(map[string]string{"a": "team-a", "b": "team-b"})
+	state := route.NewState()
+	src := &swapSource{}
+	src.g.Store(restGeneration(t, u, nil, state, restAccount("a", 10), restAccount("b", 0)))
+	h := NewHandler(src)
+	pinB := map[string]string{PinHeader: state.PublicID("b")}
+
+	create := `{"model":"gpt-test","background":true,"input":"hi"}`
+	id := replyID(t, restCall(h, http.MethodPost, "/v1/responses", "application/json", []byte(create), pinB))
+	calls := onlyTried(t, u, "the background create", "b")
+	if calls[0].Method != http.MethodPost || calls[0].Path != "responses" || string(calls[0].Body) != create {
+		t.Fatalf("the background create went as %+v", calls[0])
+	}
+
+	u.pause = 20 * time.Millisecond
+	w := restCall(h, http.MethodGet, "/v1/responses/"+id+"?stream=true&starting_after=2", "", nil, nil)
+	calls = onlyTried(t, u, "the stream poll", "b")
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/event-stream" ||
+		w.Body.String() != "data: {\"sequence_number\":3}\n\ndata: {\"sequence_number\":4}\n\n" || calls[0].Query != "stream=true&starting_after=2" {
+		t.Fatalf("stream poll: %d %q %q, query %q", w.Code, w.Header().Get("Content-Type"), w.Body, calls[0].Query)
+	}
+	u.pause = 0
+	for _, call := range []struct{ method, path, want string }{
+		{http.MethodGet, "/v1/responses/" + id, `"status":"completed"`},
+		{http.MethodPost, "/v1/responses/" + id + "/cancel", `"status":"cancelled"`},
+		{http.MethodGet, "/v1/responses/" + id + "/input_items?limit=5", `"msg_1"`},
+		{http.MethodDelete, "/v1/responses/" + id, `"deleted":true`},
+	} {
+		w := restCall(h, call.method, call.path, "", nil, nil)
+		onlyTried(t, u, call.method+" "+call.path, "b")
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), call.want) {
+			t.Fatalf("%s %s: %d %s", call.method, call.path, w.Code, w.Body)
+		}
+	}
+
+	w = restCall(h, http.MethodGet, "/v1/responses/"+id, "", nil, nil)
+	tried, _ := u.take()
+	if w.Code != http.StatusNotFound || !slices.Equal(tried, []string{"a", "b"}) {
+		t.Fatalf("a deleted response: %d %s after %v, want 404 after asking every account", w.Code, w.Body, tried)
+	}
+	if msg, typ, code := openAIError(t, w.Body.String()); msg != "No such object: "+id || typ != "invalid_request_error" || code != "not_found" {
+		t.Fatalf("a deleted response: %s, want the upstream's 404 in OpenAI's shape", w.Body)
+	}
+	nobodyHeldBack(t, state)
+
+	w = restCall(h, http.MethodPost, "/v1/responses", "application/json", []byte(`{"model":"gpt-test","background":true,"stream":true,"input":"hi"}`), pinB)
+	onlyTried(t, u, "a streamed background create", "b")
+	streamed := strings.Split(w.Body.String(), `"response":{"id":"`)[1]
+	streamed = streamed[:strings.Index(streamed, `"`)]
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/event-stream" || !strings.HasPrefix(w.Body.String(), "event: response.created\r\ndata: ") ||
+		!strings.HasSuffix(w.Body.String(), "\r\n\r\nevent: response.queued\ndata: {\"sequence_number\":1}\n\n") {
+		t.Fatalf("streamed create: %d %q", w.Code, w.Body)
+	}
+	restCall(h, http.MethodGet, "/v1/responses/"+streamed, "", nil, nil)
+	onlyTried(t, u, "a retrieve of the streamed create", "b")
+
+	for _, alias := range []string{"/responses", "/backend-api/codex/responses"} {
+		id := replyID(t, restCall(h, http.MethodPost, alias, "application/json", []byte(create), pinB))
+		onlyTried(t, u, "a background create on "+alias, "b")
+		restCall(h, http.MethodGet, "/v1/responses/"+id, "", nil, nil)
+		onlyTried(t, u, "a retrieve of the create on "+alias, "b")
+	}
+
+	follow := replyID(t, restCall(h, http.MethodPost, "/v1/responses", "application/json",
+		[]byte(`{"model":"gpt-test","background":true,"previous_response_id":"`+streamed+`","input":"more"}`), nil))
+	onlyTried(t, u, "a background create continuing b's response", "b")
+	restCall(h, http.MethodGet, "/v1/responses/"+follow, "", nil, nil)
+	onlyTried(t, u, "its retrieve", "b")
+}
+
+func TestBackgroundResponseNeedsAResponsesWire(t *testing.T) {
+	u := newRESTUpstream(map[string]string{"chat": "team-a", "responses": "team-b"})
+	u.refuse = func(account string) bool { return account == "chat" }
+	state := route.NewState()
+	src := &swapSource{}
+	src.g.Store(restGeneration(t, u, nil, state, restAccount("chat", 10), restAccount("responses", 0)))
+	h := NewHandler(src)
+	create := []byte(`{"model":"gpt-test","background":true,"input":"hi"}`)
+
+	w := restCall(h, http.MethodPost, "/v1/responses", "application/json", create, nil)
+	if tried, _ := u.take(); w.Code != http.StatusOK || !slices.Equal(tried, []string{"chat", "responses"}) {
+		t.Fatalf("background create: %d %s after %v, want the Responses account after the Chat one", w.Code, w.Body, tried)
+	}
+	u.refuse = func(string) bool { return true }
+	w = restCall(h, http.MethodPost, "/v1/responses", "application/json", create, nil)
+	msg, typ, _ := openAIError(t, w.Body.String())
+	if w.Code != http.StatusBadRequest || typ != "invalid_request_error" ||
+		msg != "no account can serve a background response: this account's upstream speaks Chat Completions, which does not serve background responses" {
+		t.Fatalf("background create no account serves: %d %s", w.Code, w.Body)
+	}
+	nobodyHeldBack(t, state)
+}
+
+func TestGeneratePinsByPreviousResponse(t *testing.T) {
+	u := newRESTUpstream(map[string]string{"a": "team-a", "b": "team-b"})
+	u.passthrough = true
+	state := route.NewState()
+	src := &swapSource{}
+	src.g.Store(restGeneration(t, u, u.generate, state, restAccount("a", 10), restAccount("b", 0)))
+	h := NewHandler(src)
+	pinB := map[string]string{PinHeader: state.PublicID("b")}
+	stored := func(body string) string {
+		t.Helper()
+		id := replyID(t, postEndpoint(h, "/v1/responses", body, pinB))
+		onlyTried(t, u, "the first turn", "b")
+		if !strings.HasPrefix(id, "resp_upstream") {
+			t.Fatalf("the client got id %q, want the upstream's", id)
+		}
+		return id
+	}
+	next := func(id string) string {
+		return `{"model":"gpt-test","previous_response_id":"` + id + `","input":"more"}`
+	}
+
+	onB := stored(`{"model":"gpt-test","input":"hi"}`)
+	for _, path := range []string{"/v1/responses", "/v1/responses/compact", "/v1/responses/input_tokens", "/responses"} {
+		if w := postEndpoint(h, path, next(onB), nil); w.Code != http.StatusOK {
+			t.Fatalf("%s continuing b's response: %d %s", path, w.Code, w.Body)
+		}
+		onlyTried(t, u, path+" continuing b's response", "b")
+	}
+	postEndpoint(h, "/v1/responses", next(onB), map[string]string{PinHeader: state.PublicID("a")})
+	onlyTried(t, u, "a continuation the client pinned to a", "a")
+
+	for _, tc := range []struct{ name, body string }{
+		{"store false", `{"model":"gpt-test","input":"hi","store":false}`},
+		{"a translated reply", `{"model":"gpt-test","input":"hi"}`},
+	} {
+		u.passthrough = tc.name != "a translated reply"
+		id := stored(tc.body)
+		u.passthrough = true
+		postEndpoint(h, "/v1/responses", next(id), nil)
+		if tried, _ := u.take(); len(tried) == 0 || tried[0] != "a" {
+			t.Errorf("%s: the continuation went to %v, want it unpinned (a first)", tc.name, tried)
+		}
+	}
+
+	for _, path := range []string{"/v1/responses", "/v1/responses/compact", "/v1/responses/input_tokens"} {
+		w := postEndpoint(h, path, next("resp_nowhere"), nil)
+		tried, _ := u.take()
+		msg, typ, code := openAIError(t, w.Body.String())
+		if w.Code != http.StatusBadRequest || !slices.Equal(tried, []string{"a", "b"}) || msg != "Previous response with id 'resp_nowhere' not found." ||
+			typ != "invalid_request_error" || code != "previous_response_not_found" {
+			t.Errorf("%s with an unknown previous response: %d %s after %v, want the upstream's 400 after asking every account", path, w.Code, w.Body, tried)
+		}
+	}
+	u.owner["resp_found"] = "team-b"
+	if w := postEndpoint(h, "/v1/responses", next("resp_found"), nil); w.Code != http.StatusOK {
+		t.Fatalf("a previous response core does not know: %d %s", w.Code, w.Body)
+	}
+	if tried, _ := u.take(); !slices.Equal(tried, []string{"a", "b"}) {
+		t.Fatalf("a previous response core does not know went to %v, want a, then b", tried)
+	}
+	nobodyHeldBack(t, state)
+}
