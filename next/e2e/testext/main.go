@@ -297,7 +297,12 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string)
 	case "crash":
 		os.Exit(2)
 	case "oversize":
-		return out.Text(item, strings.Repeat("a", protocol.MaxFrame))
+		_, err := out.StartItem(llm.ItemStart{Kind: llm.ItemToolCall, CallID: "c", Name: strings.Repeat("a", protocol.MaxFrame)})
+		return err
+	case "bigtext":
+		if err := out.Text(item, strings.Repeat("a", protocol.MaxFrame)); err != nil {
+			return err
+		}
 	case "stall":
 		<-ctx.Done()
 		return ctx.Err()

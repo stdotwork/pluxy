@@ -392,6 +392,10 @@ const (
 	EventNative         = "native"
 	EventFinish         = "finish"
 	EventError          = "error"
+	// EventRawPart carries, in Delta, the next piece of the raw of the next event that is not a
+	// raw.part (protocol minor version 48). Core joins the pieces into that event's raw as it reads
+	// them, so no reader of core's events sees one.
+	EventRawPart = "raw.part"
 )
 
 type Event struct {

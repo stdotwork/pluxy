@@ -254,17 +254,13 @@ func oversizeText(out *Stream, problems chan<- string) error {
 	if err := out.Start(llm.ResponseInfo{ID: "r"}); err != nil {
 		return err
 	}
-	i, err := out.StartItem(llm.ItemStart{Kind: llm.ItemMessage})
-	if err != nil {
-		return err
-	}
-	err = out.Text(i, strings.Repeat("a", protocol.MaxFrame))
+	_, err := out.StartItem(llm.ItemStart{Kind: llm.ItemToolCall, CallID: "c", Name: strings.Repeat("a", protocol.MaxFrame)})
 	var le *llm.Error
 	switch {
 	case !errors.As(err, &le) || le.Code != llm.CodeInternal:
-		problems <- fmt.Sprintf("Text of an oversize delta returned %v, want an *llm.Error with code internal", err)
-	case out.Text(i, "more") == nil:
-		problems <- "Text after the oversize delta succeeded, want the reply ended"
+		problems <- fmt.Sprintf("StartItem of an oversize item returned %v, want an *llm.Error with code internal", err)
+	case out.Finish(llm.Finish{Reason: llm.FinishStop}, nil) == nil:
+		problems <- "Finish after the oversize item succeeded, want the reply ended"
 	default:
 		problems <- ""
 	}
@@ -278,12 +274,12 @@ func checkOversizeError(t *testing.T, got []protocol.Reply) {
 		t.Fatalf("reply ended with %+v, want an error event", last.Event)
 	}
 	e := last.Error
-	if e.Code != llm.CodeInternal || !strings.Contains(e.Message, llm.EventTextDelta+" event takes ") || !strings.Contains(e.Message, strconv.Itoa(protocol.MaxFrame)+"-byte frame limit") {
-		t.Errorf("error %+v, want code internal naming the text.delta event, its size and the frame limit", e)
+	if e.Code != llm.CodeInternal || !strings.Contains(e.Message, llm.EventItemStart+" event takes ") || !strings.Contains(e.Message, strconv.Itoa(protocol.MaxFrame)+"-byte frame limit") {
+		t.Errorf("error %+v, want code internal naming the item.start event, its size and the frame limit", e)
 	}
 	for _, r := range got[:len(got)-1] {
-		if r.Type == llm.EventTextDelta || r.Type == llm.EventError {
-			t.Errorf("before the error: %+v, want only response.start and item_start", r.Event)
+		if r.Type != llm.EventResponseStart {
+			t.Errorf("before the error: %+v, want only response.start", r.Event)
 		}
 	}
 }

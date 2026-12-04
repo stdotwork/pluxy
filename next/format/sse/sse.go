@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
-const MaxEvent = 16 << 20
+const MaxEvent = llm.MaxNonStreamedReplyBytes
 
 var ErrEventTooLarge = errors.New("sse: event too large")
 
