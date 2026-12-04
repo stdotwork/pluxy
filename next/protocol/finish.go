@@ -24,8 +24,8 @@ func JSONSize(v any) int {
 }
 
 // FitFinish makes the finish event ev fit one frame. It leaves the runs out first, keeping the one
-// record that says they were left out, and then the sources. It returns a loss naming what it left
-// out, and false if it left out nothing.
+// record that says they were left out, and then the sources and search queries. It returns a loss
+// naming what it left out, and false if it left out nothing.
 func FitFinish(ev *llm.Event) (llm.Loss, bool) {
 	limit := MaxFrame - FrameHeadroom
 	size := len(ev.Raw) + searchSize(ev) + JSONSize(ev.CodeExecutions)
