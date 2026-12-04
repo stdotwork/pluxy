@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,7 +9,6 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/format/openaichat"
-	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -20,6 +20,17 @@ var videoCreateHeaders = []string{"x-idempotency-key"}
 
 func videoCreateEndpoint(format string) endpoint {
 	return endpoint{format: format, headers: videoCreateHeaders, defaultModel: defaultVideoModel, errorBody: xaiErrorBody, binds: bindField(kindVideo, "request_id")}
+}
+
+func videoContinueEndpoint(format string) endpoint {
+	ep := videoCreateEndpoint(format)
+	ep.binds, ep.continues = continuedVideoJob, true
+	return ep
+}
+
+func continuedVideoJob(reply []byte) []binding {
+	o := readObject(reply)
+	return []binding{{kind: kindVideo, id: cmp.Or(o.text("request_id"), o.text("id")), expires: o.unixTime("expires_at")}}
 }
 
 var videoRetrieveEndpoint = endpoint{format: llm.FormatXAIVideosRetrieve, modelOptional: true, errorBody: xaiErrorBody, lookup: kindVideo}
@@ -34,8 +45,8 @@ func serveVideoRetrieve(w http.ResponseWriter, r *http.Request, g *Generation, e
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("request_id"))
-	if id == "" || len(id) > resources.MaxIDBytes {
-		f.writeError(w, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: "the video request_id is empty or too long"})
+	if e := checkResourceID(id); e != nil {
+		f.writeError(w, e)
 		return
 	}
 	body, err := json.Marshal(map[string]string{"request_id": id})
