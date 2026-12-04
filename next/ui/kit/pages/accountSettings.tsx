@@ -1,19 +1,24 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { Account } from "../api";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { guardLeave } from "../shell";
 import { strings } from "../strings";
-import { Button, Choices, Facts, Notice, Switch, useAction, useKit } from "../ui";
+import { Button, Choices, Facts, Notice, Switch, useAction, useKit, useLoad } from "../ui";
 import {
   accountChange,
   draftChanged,
   draftOf,
   type InvalidField,
+  type ModelDraft,
   modelRow,
+  type ServedName,
   type SettingsDraft,
+  servedNames,
   settingsObject,
 } from "./accountSettings.helpers";
 import { ConfigDialog } from "./configDialog";
+import { HiddenModels } from "./hiddenModels";
+import { HIDE_ALL } from "./models.helpers";
 
 const t = strings("accountSettings", {
   heading: "Account settings",
@@ -48,10 +53,26 @@ const t = strings("accountSettings", {
   modelsHint: "The models the account serves, by upstream name. None: every model its extension lists.",
   modelName: "Model name",
   modelAlias: "Alias (optional)",
+  modelDisplay: "Display name (optional)",
   addModel: "Add model",
   removeModel: "Remove model",
+  inReplies: "Show this name in replies",
+  inRepliesHint:
+    "Show this name in replies: replies tell your tool the model is this name, not the name the AI service gives. Turn it on for a tool that checks which model answered. In CLIProxyAPI this is force-mapping, “Rewrite response model to alias”.",
+  poolHint:
+    "To make a pool, give two or more models the same alias. pluxy takes turns between them, and moves to the next when one fails before answering.",
+  toolsAsk: "Names your tools ask for",
+  pool: { one: "Pool of {count} model", other: "Pool of {count} models" },
+  poolWord: "pool",
+  poolDoes: "pluxy takes turns between them, and moves to the next when one fails before answering.",
+  uses: "uses {model}",
+  addToPool: "Add a model to the pool",
+  addToPoolLabel: "Add a model to the {name} pool",
+  makePool: "Make a pool",
+  makePoolLabel: "Make {name} a pool",
+  shownInReplies: "shown in replies",
+  everyModel: "* (every model)",
   excluded: "Excluded models (excluded_models)",
-  excludedHint: "One rule per line. * matches any text, as in gpt-* or *-preview; case does not count.",
   headers: "Custom headers (headers)",
   headersPlaceholder: '{\n  "Header-Name": "value"\n}',
   headersHint:
@@ -81,6 +102,7 @@ const t = strings("accountSettings", {
   invalid_maxConcurrency: "Max concurrency must be a non-negative integer.",
   invalid_retryCount: "Enter 0 or a positive whole number, or select Inherit.",
   invalid_models: "Enter a model name for each model with an alias.",
+  invalid_modelsRepeated: "{model} is listed twice under {name}. Remove one of them.",
   invalid_aliases: "Enter a non-empty model name and alias for each new or edited row.",
   invalid_headersJson: "Custom headers must be valid JSON.",
   invalid_headersObject: "Custom headers must be a JSON object.",
@@ -90,10 +112,27 @@ const t = strings("accountSettings", {
     "These settings contain a number the browser cannot edit accurately. Change them through the management API.",
 });
 
-const pairs = (rows: { name: string; alias?: string }[] | undefined) =>
-  rows?.length ? rows.map((r) => (r.alias ? `${r.name} → ${r.alias}` : r.name)).join(", ") : undefined;
+const inReplies = (text: string, on: boolean | undefined) => (on ? `${text} (${t("shownInReplies")})` : text);
 
-const modelText = (entries: Account["models"]) => pairs(entries?.map(modelRow));
+const aliasText = (rows: Account["model_alias"]) =>
+  rows?.length
+    ? rows.map((r) => inReplies(r.alias ? `${r.name} → ${r.alias}` : r.name, r.force_mapping)).join(", ")
+    : undefined;
+
+function servedText(s: ServedName): string {
+  if (s.members.length > 1)
+    return inReplies(`${s.members.join(" + ")} → ${s.name} (${t("poolWord")})`, s.inReplies);
+  const [only = s.name] = s.members;
+  return inReplies(only === s.name ? s.name : `${only} → ${s.name}`, s.inReplies);
+}
+
+const modelText = (entries: Account["models"]) =>
+  entries?.length ? servedNames(entries.map(modelRow)).map(servedText).join(", ") : undefined;
+
+const excludedText = (patterns: Account["excluded_models"]) =>
+  patterns?.length
+    ? patterns.map((x) => (x.trim() === HIDE_ALL ? t("everyModel") : x)).join(", ")
+    : undefined;
 
 export function AccountSettings(props: { account: Account }) {
   const a = props.account;
@@ -126,8 +165,8 @@ export function AccountSettings(props: { account: Account }) {
           [t("retry"), a.request_retry ?? t("inherit")],
           [t("maxConcurrency"), a.max_concurrency || t("noLimit")],
           [t("models"), p.text(modelText(a.models), ids)],
-          [t("excluded"), p.text(a.excluded_models?.join(", "), ids)],
-          [t("aliases"), p.text(pairs(a.model_alias), ids)],
+          [t("excluded"), p.text(excludedText(a.excluded_models), ids)],
+          [t("aliases"), p.text(aliasText(a.model_alias), ids)],
           [
             t("settings"),
             a.settings && (
@@ -224,11 +263,21 @@ function EditForm(props: {
     const d = draftOf(a);
     const start = props.startAlias;
     if (start && !d.aliases.some((r) => r.alias === start)) {
-      d.aliases.push({ name: "", alias: start, display_name: "", fork: false });
+      d.aliases.push({ name: "", alias: start, display_name: "", fork: false, force_mapping: false });
     }
     return d;
   });
-  const [invalid, setInvalid] = useState<InvalidField>();
+  const ids = accountIdentities(a);
+  const [invalid, setInvalid] = useState<{ field: InvalidField; about?: Record<string, string> }>();
+  const accountModels = useLoad(() => api.accountModels(a.id));
+  const [focusModel, setFocusModel] = useState<number>();
+  const modelInputs = useRef<(HTMLInputElement | null)[]>([]);
+  useEffect(() => {
+    if (focusModel === undefined) return;
+    modelInputs.current[focusModel]?.focus();
+    setFocusModel(undefined);
+  }, [focusModel]);
+  const namesListId = useId();
   const [leave, setLeave] = useState<{ go: () => void }>();
   const save = useAction(props.saved);
   const dirty = draftChanged(a, draft);
@@ -242,7 +291,7 @@ function EditForm(props: {
   };
   const submit = () => {
     const r = accountChange(a, draft);
-    if (r.invalid) return setInvalid(r.invalid);
+    if (r.invalid) return setInvalid({ field: r.invalid, about: r.about });
     if (Object.keys(r.change).length === 0) return props.close();
     void save.run(() => api.setAccount(a.id, r.change));
   };
@@ -256,6 +305,18 @@ function EditForm(props: {
   });
   const models = rows(draft.models, (l) => set("models", l));
   const aliases = rows(draft.aliases, (l) => set("aliases", l));
+  const served = servedNames(draft.models);
+  const known = draft.models.some((m) => m.name.trim())
+    ? served.map((n) => n.name)
+    : accountModels.data
+      ? accountModels.data.models.map((m) => m.id)
+      : accountModels.phase === "failed"
+        ? []
+        : undefined;
+  const addModel = (row: Partial<ModelDraft>) => {
+    setFocusModel(draft.models.length);
+    set("models", [...draft.models, { name: "", alias: "", display_name: "", force_mapping: false, ...row }]);
+  };
   return (
     <ConfigDialog title={t("editTitle", { name: props.name })} close={() => !save.busy && ask(props.close)}>
       <form
@@ -324,7 +385,7 @@ function EditForm(props: {
               hint={t("websocketsHint")}
               checked={settings?.websockets === true}
               onChange={(v) => {
-                if (settings === undefined) return setInvalid("settings");
+                if (settings === undefined) return setInvalid({ field: "settings" });
                 set("settings", JSON.stringify({ ...settings, websockets: v }, null, 2));
               }}
             />
@@ -364,46 +425,129 @@ function EditForm(props: {
           </label>
           <fieldset class="field account-edit-rows" data-part="field">
             <legend class="label">{t("models")}</legend>
+            <small class="hint">{t("modelsHint")}</small>
+            <datalist id={namesListId}>
+              {served.map((n) => (
+                <option key={n.name} value={n.name} />
+              ))}
+            </datalist>
+            {draft.models.length > 0 && (
+              <div class="account-edit-row account-edit-head" aria-hidden="true">
+                <span>{t("modelName")}</span>
+                <span>{t("modelAlias")}</span>
+              </div>
+            )}
             {draft.models.map((m, i) => (
-              <div class="account-edit-row" data-part="account-edit-row" key={i}>
-                <input
-                  data-slot="input"
-                  type="text"
-                  aria-label={t("modelName")}
-                  placeholder={t("modelName")}
-                  value={m.name}
-                  onInput={(e) => models.edit(i, { name: e.currentTarget.value })}
-                />
-                <input
-                  data-slot="input"
-                  type="text"
-                  aria-label={t("modelAlias")}
-                  placeholder={t("modelAlias")}
-                  value={m.alias}
-                  onInput={(e) => models.edit(i, { alias: e.currentTarget.value })}
-                />
-                <Button label={t("removeModel")} onClick={() => models.remove(i)}>
-                  ✕
-                </Button>
+              <div class="account-edit-model" data-part="account-edit-row" key={i}>
+                <div class="account-edit-row">
+                  <input
+                    data-slot="input"
+                    type="text"
+                    aria-label={t("modelName")}
+                    placeholder={t("modelName")}
+                    spellcheck={false}
+                    value={m.name}
+                    ref={(el) => {
+                      modelInputs.current[i] = el;
+                    }}
+                    onInput={(e) => models.edit(i, { name: e.currentTarget.value })}
+                  />
+                  <input
+                    data-slot="input"
+                    type="text"
+                    aria-label={t("modelAlias")}
+                    placeholder={t("modelAlias")}
+                    spellcheck={false}
+                    list={namesListId}
+                    value={m.alias}
+                    onInput={(e) => models.edit(i, { alias: e.currentTarget.value })}
+                  />
+                  <Button label={t("removeModel")} onClick={() => models.remove(i)}>
+                    ✕
+                  </Button>
+                </div>
+                <div class="account-edit-more">
+                  <input
+                    data-slot="input"
+                    type="text"
+                    aria-label={t("modelDisplay")}
+                    placeholder={t("modelDisplay")}
+                    value={m.display_name}
+                    onInput={(e) => models.edit(i, { display_name: e.currentTarget.value })}
+                  />
+                  <label class="check">
+                    <input
+                      type="checkbox"
+                      checked={m.force_mapping}
+                      onChange={(e) => models.edit(i, { force_mapping: e.currentTarget.checked })}
+                    />
+                    <span>{t("inReplies")}</span>
+                  </label>
+                </div>
               </div>
             ))}
             <div class="actions">
-              <Button onClick={() => set("models", [...draft.models, { name: "", alias: "" }])}>
-                {t("addModel")}
-              </Button>
+              <Button onClick={() => addModel({})}>{t("addModel")}</Button>
             </div>
-            <small class="hint">{t("modelsHint")}</small>
+            {served.some((n) => n.members.length > 1 || n.members[0] !== n.name) && (
+              <section class="account-served" data-part="model-pools" aria-label={t("toolsAsk")}>
+                <span class="label">{t("toolsAsk")}</span>
+                <ul>
+                  {served
+                    .filter((n) => n.members.length > 1 || n.members[0] !== n.name)
+                    .map((n) => (
+                      <li
+                        key={n.name}
+                        class="account-served-name"
+                        data-pool={n.members.length > 1 ? "" : undefined}
+                      >
+                        <div class="account-served-head">
+                          <span class="mono account-served-client">{p.text(n.name, ids)}</span>
+                          {n.members.length > 1 ? (
+                            <span class="account-served-tag">{t("pool", { count: n.members.length })}</span>
+                          ) : (
+                            <span class="account-served-uses">
+                              {t("uses", { model: p.text(n.members[0] ?? "", ids) })}
+                            </span>
+                          )}
+                          {n.inReplies && <span class="account-served-uses">{t("shownInReplies")}</span>}
+                        </div>
+                        {n.members.length > 1 && (
+                          <>
+                            <ol class="mono account-served-members">
+                              {n.members.map((member) => (
+                                <li key={member}>{p.text(member, ids)}</li>
+                              ))}
+                            </ol>
+                            <small class="hint">{t("poolDoes")}</small>
+                          </>
+                        )}
+                        <div>
+                          <Button
+                            label={t(n.members.length > 1 ? "addToPoolLabel" : "makePoolLabel", {
+                              name: n.name,
+                            })}
+                            onClick={() => addModel({ alias: n.name })}
+                          >
+                            {n.members.length > 1 ? t("addToPool") : t("makePool")}
+                          </Button>
+                        </div>
+                      </li>
+                    ))}
+                </ul>
+              </section>
+            )}
+            <small class="hint">{t("poolHint")}</small>
+            <small class="hint">{t("inRepliesHint")}</small>
           </fieldset>
-          <label class="field" data-part="field">
-            <span class="label">{t("excluded")}</span>
-            <textarea
-              class="mono"
-              rows={4}
-              value={draft.excluded}
-              onInput={(e) => set("excluded", e.currentTarget.value)}
+          <fieldset class="field account-edit-rows" data-part="field">
+            <legend class="label">{t("excluded")}</legend>
+            <HiddenModels
+              patterns={draft.excluded}
+              onChange={(next) => set("excluded", next)}
+              known={known}
             />
-            <small class="hint">{t("excludedHint")}</small>
-          </label>
+          </fieldset>
           <label class="field" data-part="field">
             <span class="label">{t("headers")}</span>
             <textarea
@@ -421,55 +565,71 @@ function EditForm(props: {
             <legend class="label">{t("aliases")}</legend>
             <small class="hint">{t("aliasHint")}</small>
             {draft.aliases.map((r, i) => (
-              <div class="account-edit-row" data-part="account-edit-row" key={i}>
-                <input
-                  data-slot="input"
-                  type="text"
-                  aria-label={t("modelName")}
-                  placeholder={t("modelName")}
-                  value={r.name}
-                  // biome-ignore lint/a11y/noAutofocus: the person followed a link that asks for this one box
-                  autoFocus={i === startRow}
-                  onInput={(e) => aliases.edit(i, { name: e.currentTarget.value })}
-                />
-                <input
-                  data-slot="input"
-                  type="text"
-                  aria-label={t("aliasName")}
-                  placeholder={t("aliasName")}
-                  value={r.alias}
-                  onInput={(e) => aliases.edit(i, { alias: e.currentTarget.value })}
-                />
-                <input
-                  data-slot="input"
-                  type="text"
-                  aria-label={t("aliasDisplay")}
-                  placeholder={t("aliasDisplay")}
-                  value={r.display_name}
-                  onInput={(e) => aliases.edit(i, { display_name: e.currentTarget.value })}
-                />
-                <label class="check">
+              <div class="account-edit-model" data-part="account-edit-row" key={i}>
+                <div class="account-edit-row account-edit-alias">
                   <input
-                    type="checkbox"
-                    checked={r.fork}
-                    onChange={(e) => aliases.edit(i, { fork: e.currentTarget.checked })}
+                    data-slot="input"
+                    type="text"
+                    aria-label={t("modelName")}
+                    placeholder={t("modelName")}
+                    value={r.name}
+                    // biome-ignore lint/a11y/noAutofocus: the person followed a link that asks for this one box
+                    autoFocus={i === startRow}
+                    onInput={(e) => aliases.edit(i, { name: e.currentTarget.value })}
                   />
-                  <span>{t("aliasFork")}</span>
-                </label>
-                <Button label={t("removeAlias")} onClick={() => aliases.remove(i)}>
-                  ✕
-                </Button>
+                  <input
+                    data-slot="input"
+                    type="text"
+                    aria-label={t("aliasName")}
+                    placeholder={t("aliasName")}
+                    value={r.alias}
+                    onInput={(e) => aliases.edit(i, { alias: e.currentTarget.value })}
+                  />
+                  <input
+                    data-slot="input"
+                    type="text"
+                    aria-label={t("aliasDisplay")}
+                    placeholder={t("aliasDisplay")}
+                    value={r.display_name}
+                    onInput={(e) => aliases.edit(i, { display_name: e.currentTarget.value })}
+                  />
+                  <Button label={t("removeAlias")} onClick={() => aliases.remove(i)}>
+                    ✕
+                  </Button>
+                </div>
+                <div class="account-edit-more">
+                  <label class="check">
+                    <input
+                      type="checkbox"
+                      checked={r.fork}
+                      onChange={(e) => aliases.edit(i, { fork: e.currentTarget.checked })}
+                    />
+                    <span>{t("aliasFork")}</span>
+                  </label>
+                  <label class="check">
+                    <input
+                      type="checkbox"
+                      checked={r.force_mapping}
+                      onChange={(e) => aliases.edit(i, { force_mapping: e.currentTarget.checked })}
+                    />
+                    <span>{t("inReplies")}</span>
+                  </label>
+                </div>
               </div>
             ))}
             <div class="actions">
               <Button
                 onClick={() =>
-                  set("aliases", [...draft.aliases, { name: "", alias: "", display_name: "", fork: false }])
+                  set("aliases", [
+                    ...draft.aliases,
+                    { name: "", alias: "", display_name: "", fork: false, force_mapping: false },
+                  ])
                 }
               >
                 {t("addAlias")}
               </Button>
             </div>
+            <small class="hint">{t("inRepliesHint")}</small>
           </fieldset>
           <label class="field" data-part="field">
             <span class="label">{t("settings")}</span>
@@ -485,7 +645,9 @@ function EditForm(props: {
         </fieldset>
         {(invalid || save.error) && (
           <Notice tone="danger">
-            {invalid ? t(`invalid_${invalid}`) : p.text(save.error, accountIdentities(a))}
+            {invalid
+              ? p.text(t(`invalid_${invalid.field}`, invalid.about), ids)
+              : p.text(save.error, accountIdentities(a))}
           </Notice>
         )}
         {leave ? (

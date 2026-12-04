@@ -8,12 +8,12 @@ interface ModelsReply {
   models: { id: string; names: string[] | null; excluded?: boolean }[];
 }
 
-async function addAccount() {
+async function addAccount(account = id) {
   const r = await core.mgmt<{ login: { id: string } }>("POST", "/accounts", {
-    id,
+    id: account,
     extension: "test/alpha",
     method: "api_key",
-    input: { api_key: "verify-model-alias-ui-key", label: id },
+    input: { api_key: "verify-model-alias-ui-key", label: account },
   });
   expect(r.status).toBe(202);
   await expect
@@ -24,23 +24,25 @@ async function addAccount() {
     .toBe("done");
 }
 
-async function openAccount(page: Page) {
-  await openAccountPage(page, id);
+async function openAccount(page: Page, account = id) {
+  await openAccountPage(page, account);
   const main = page.getByRole("main");
   await main.locator('[data-part="account-more"] summary').click();
   await expect(main.locator('[data-part="account-more"]')).toHaveJSProperty("open", true);
   return main;
 }
 
-async function edit(page: Page, detail: Locator) {
+async function edit(page: Page, detail: Locator, account = id) {
   await detail.getByRole("button", { name: "Edit settings", exact: true }).click();
-  const form = page.getByRole("dialog", { name: `Edit ${id}`, exact: true });
+  const form = page.getByRole("dialog", { name: `Edit ${account}`, exact: true });
   const aliases = form.getByRole("group", { name: "Account model aliases", exact: true });
-  return { form, aliases };
+  const models = form.getByRole("group", { name: "Models (models)", exact: true });
+  const hidden = form.getByRole("group", { name: "Excluded models (excluded_models)", exact: true });
+  return { form, aliases, models, hidden };
 }
 
-async function names(model: string): Promise<string[] | null> {
-  const r = await core.mgmt<ModelsReply>("GET", `/accounts/${id}/models`);
+async function names(model: string, account = id): Promise<string[] | null> {
+  const r = await core.mgmt<ModelsReply>("GET", `/accounts/${account}/models`);
   expect(r.status).toBe(200);
   return r.body.models.find((m) => m.id === model)?.names ?? null;
 }
@@ -68,7 +70,9 @@ test("an account model alias is saved, followed through GET /models, edited, and
   expect(await names("fake-model")).toEqual(["panel-alias"]);
   await expect(detail.locator('[data-part="account-settings"]')).toContainText("fake-model → panel-alias");
   const listed = detail.locator('[data-part="account-models"]');
-  await expect(listed).toContainText("fake-model → panel-alias");
+  await expect(listed.getByRole("listitem").filter({ hasText: "panel-alias" })).toContainText(
+    "uses fake-model",
+  );
 
   await page.reload();
   detail = await openAccount(page);
@@ -95,4 +99,68 @@ test("an account model alias is saved, followed through GET /models, edited, and
   detail = await openAccount(page);
   await expect(detail.locator('[data-part="account-settings"]')).not.toContainText("panel-alias-v2");
   await expect(detail.locator('[data-part="account-settings"]')).not.toContainText("fake-model →");
+});
+
+test("a pool, names shown in replies and hidden models are set in Edit settings and read back from core", async ({
+  page,
+}) => {
+  const pool = "verify-pool";
+  await addAccount(pool);
+  await openPanel(page, core);
+  await signIn(page, core);
+  const detail = await openAccount(page, pool);
+  const { form, models, hidden } = await edit(page, detail, pool);
+
+  await models.getByRole("button", { name: "Add model", exact: true }).click();
+  await models.getByLabel("Model name", { exact: true }).fill("fake-model");
+  await models.getByLabel("Alias (optional)", { exact: true }).fill("pooled");
+  const pools = models.locator('[data-part="model-pools"]');
+  await expect(pools).toContainText("uses fake-model");
+  await pools.getByRole("button", { name: "Make pooled a pool", exact: true }).click();
+  await expect(models.getByLabel("Model name", { exact: true }).nth(1)).toBeFocused();
+  await models.getByLabel("Model name", { exact: true }).nth(1).fill("alpha-model");
+  await expect(pools).toContainText("Pool of 2 models");
+  await expect(pools).toContainText(
+    "pluxy takes turns between them, and moves to the next when one fails before answering.",
+  );
+  for (const box of await models.getByLabel("Show this name in replies", { exact: true }).all())
+    await box.check();
+
+  await models.getByRole("button", { name: "Add model", exact: true }).click();
+  await models.getByLabel("Model name", { exact: true }).nth(2).fill("alpha-model");
+  await models.getByLabel("Alias (optional)", { exact: true }).nth(2).fill("pooled");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form.getByText("alpha-model is listed twice under pooled. Remove one of them.")).toBeVisible();
+  await models.getByRole("button", { name: "Remove model", exact: true }).nth(2).click();
+
+  await hidden.getByRole("button", { name: "Add a model to hide", exact: true }).click();
+  await hidden.getByLabel("Hidden model pattern", { exact: true }).fill("POOL*");
+  await expect(hidden.locator("summary").filter({ hasText: "matches 1 model" })).toBeVisible();
+  await hidden.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(hidden.getByLabel("Hidden model pattern", { exact: true })).toHaveCount(0);
+
+  const saved = page.waitForRequest((r) => r.method() === "PATCH" && r.url().endsWith(`/accounts/${pool}`));
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await saved).postDataJSON()).toEqual({
+    models: [
+      { name: "fake-model", alias: "pooled", force_mapping: true },
+      { name: "alpha-model", alias: "pooled", force_mapping: true },
+    ],
+  });
+  await expect(form).toHaveCount(0);
+
+  const read = await core.mgmt<{ accounts: { id: string; models?: unknown }[] }>("GET", "/accounts");
+  expect(read.body.accounts.find((a) => a.id === pool)?.models).toEqual([
+    { name: "fake-model", alias: "pooled", force_mapping: true },
+    { name: "alpha-model", alias: "pooled", force_mapping: true },
+  ]);
+  expect(await names("fake-model", pool)).toEqual(["pooled"]);
+  expect(await names("alpha-model", pool)).toEqual(["pooled"]);
+  await expect(detail.locator('[data-part="account-settings"]')).toContainText(
+    "fake-model + alpha-model → pooled (pool) (shown in replies)",
+  );
+  const listed = detail.locator('[data-part="account-models"]');
+  await expect(listed.getByRole("listitem").filter({ hasText: "pooled" })).toContainText(
+    "pool: fake-model, alpha-model",
+  );
 });

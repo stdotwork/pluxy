@@ -7,6 +7,7 @@ import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button, Choices, Notice, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
+import { HiddenModels } from "./hiddenModels";
 import {
   buildModelNamesPatch,
   buildPayloadRule,
@@ -36,16 +37,15 @@ const t = strings("models.editors", {
   renamed: "Renamed",
   model: "Model",
   newName: "New name",
+  displayName: "Display name",
+  displayNamePlaceholder: "Display name (optional)",
   keepOldName: "Keep the old name too",
+  inReplies: "Show the new name in replies",
+  inRepliesHint:
+    "Show the new name in replies: replies tell your tool the model is the new name, not the name the AI service gives. Turn it on for a tool that checks which model answered. In CLIProxyAPI this is force-mapping, “Rewrite response model to alias”.",
   removeRename: "Remove rename of {model}",
   addRename: "Add a rename",
   hidden: "Hidden",
-  pattern: "Pattern",
-  hiddenPattern: "Hidden model pattern",
-  hiddenPlaceholder: "gemini-*-preview",
-  hiddenHint: "* matches any text.",
-  removeHidden: "Remove hidden model {pattern}",
-  addHidden: "Add a model to hide",
   save: "Save",
   cancel: "Cancel",
   remove: "Remove",
@@ -268,12 +268,14 @@ export function ModelNamesDialog(props: {
   extension: string;
   entry: ModelNamesEntry | undefined;
   suggestions: string[];
+  served: string[];
   onClose: () => void;
   onSaved: (body: CoreSettings | undefined) => void;
   onFresh: (body: CoreSettings | undefined) => void;
   onRefused: () => void;
 }) {
   const { api, unauthorized } = useKit();
+  const known = useServiceModels(props.extension, props.served);
   const openedEntry = useRef(props.entry);
   const initial = modelNamesDraft(props.entry);
   const [aliases, setAliases] = useState<RenameDraft[]>(initial.aliases);
@@ -365,92 +367,85 @@ export function ModelNamesDialog(props: {
                 <span>{t("newName")}</span>
               </div>
               {aliases.map((row, index) => (
-                <div key={index} class="models-rename-row">
-                  <input
-                    type="text"
-                    data-slot="input"
-                    class="mono"
-                    list={datalistId}
-                    aria-label={t("model")}
-                    placeholder={t("model")}
-                    spellcheck={false}
-                    value={row.name}
-                    onInput={(e) => updateAlias(index, { name: e.currentTarget.value })}
-                  />
-                  <input
-                    type="text"
-                    data-slot="input"
-                    class="mono"
-                    aria-label={t("newName")}
-                    placeholder={t("newName")}
-                    spellcheck={false}
-                    value={row.alias}
-                    onInput={(e) => updateAlias(index, { alias: e.currentTarget.value })}
-                  />
-                  <label class="models-fork-check">
+                <div key={index} class="models-rule-item models-rename-item" data-part="model-rename">
+                  <div class="models-rename-row">
                     <input
-                      type="checkbox"
-                      checked={row.fork}
-                      onChange={(e) => updateAlias(index, { fork: e.currentTarget.checked })}
+                      type="text"
+                      data-slot="input"
+                      class="mono"
+                      list={datalistId}
+                      aria-label={t("model")}
+                      placeholder={t("model")}
+                      spellcheck={false}
+                      value={row.name}
+                      onInput={(e) => updateAlias(index, { name: e.currentTarget.value })}
                     />
-                    <span>{t("keepOldName")}</span>
-                  </label>
-                  <Button
-                    variant="ghost"
-                    label={t("removeRename", { model: row.name })}
-                    onClick={() => setAliases((list) => list.filter((_, i) => i !== index))}
-                  >
-                    {t("remove")}
-                  </Button>
+                    <input
+                      type="text"
+                      data-slot="input"
+                      class="mono"
+                      aria-label={t("newName")}
+                      placeholder={t("newName")}
+                      spellcheck={false}
+                      value={row.alias}
+                      onInput={(e) => updateAlias(index, { alias: e.currentTarget.value })}
+                    />
+                    <Button
+                      variant="ghost"
+                      label={t("removeRename", { model: row.name })}
+                      onClick={() => setAliases((list) => list.filter((_, i) => i !== index))}
+                    >
+                      {t("remove")}
+                    </Button>
+                  </div>
+                  <div class="models-rename-more">
+                    <input
+                      type="text"
+                      data-slot="input"
+                      aria-label={t("displayName")}
+                      placeholder={t("displayNamePlaceholder")}
+                      value={row.display_name}
+                      onInput={(e) => updateAlias(index, { display_name: e.currentTarget.value })}
+                    />
+                    <label class="models-fork-check">
+                      <input
+                        type="checkbox"
+                        checked={row.fork}
+                        onChange={(e) => updateAlias(index, { fork: e.currentTarget.checked })}
+                      />
+                      <span>{t("keepOldName")}</span>
+                    </label>
+                    <label class="models-fork-check">
+                      <input
+                        type="checkbox"
+                        checked={row.force_mapping}
+                        onChange={(e) => updateAlias(index, { force_mapping: e.currentTarget.checked })}
+                      />
+                      <span>{t("inReplies")}</span>
+                    </label>
+                  </div>
                 </div>
               ))}
             </div>
           )}
           <div>
-            <Button onClick={() => setAliases((list) => [...list, { name: "", alias: "", fork: false }])}>
+            <Button
+              onClick={() =>
+                setAliases((list) => [
+                  ...list,
+                  { name: "", alias: "", fork: false, display_name: "", force_mapping: false },
+                ])
+              }
+            >
               {t("addRename")}
             </Button>
           </div>
+          <p class="models-dialog-hint">{t("inRepliesHint")}</p>
         </section>
 
         <section class="models-dialog-section">
           <h3>{t("hidden")}</h3>
-          {excluded.length > 0 && (
-            <div class="models-edit-list">
-              <div class="models-hidden-row models-list-head" aria-hidden="true">
-                <span>{t("pattern")}</span>
-              </div>
-              {excluded.map((pattern, index) => (
-                <div key={index} class="models-hidden-row">
-                  <input
-                    type="text"
-                    data-slot="input"
-                    class="mono"
-                    aria-label={t("hiddenPattern")}
-                    placeholder={t("hiddenPlaceholder")}
-                    spellcheck={false}
-                    value={pattern}
-                    onInput={(e) =>
-                      setExcluded((list) =>
-                        list.map((item, i) => (i === index ? e.currentTarget.value : item)),
-                      )
-                    }
-                  />
-                  <Button
-                    variant="ghost"
-                    label={t("removeHidden", { pattern })}
-                    onClick={() => setExcluded((list) => list.filter((_, i) => i !== index))}
-                  >
-                    {t("remove")}
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-          <p class="models-dialog-hint">{t("hiddenHint")}</p>
-          <div>
-            <Button onClick={() => setExcluded((list) => [...list, ""])}>{t("addHidden")}</Button>
-          </div>
+          <HiddenModels patterns={excluded} onChange={setExcluded} known={known} heading />
         </section>
 
         {error && <Notice tone="danger">{error}</Notice>}
@@ -464,6 +459,27 @@ export function ModelNamesDialog(props: {
       </div>
     </ConfigDialog>
   );
+}
+
+function useServiceModels(extension: string, served: readonly string[]): string[] | undefined {
+  const { api } = useKit();
+  const [known, setKnown] = useState<string[]>();
+  const servedKey = served.join("\n");
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const names = new Set(servedKey ? servedKey.split("\n") : []);
+      const listed = await api.accounts();
+      const ids = (listed.body?.accounts ?? []).filter((a) => a.extension === extension).map((a) => a.id);
+      const replies = await Promise.all(ids.map((id) => api.accountModels(id)));
+      for (const reply of replies) for (const m of reply.body?.models ?? []) names.add(m.id);
+      if (live) setKnown([...names].sort((a, b) => a.localeCompare(b)));
+    })();
+    return () => {
+      live = false;
+    };
+  }, [extension, servedKey]);
+  return known;
 }
 
 function initialModels(editing: FlatPayloadRule | undefined): PayloadModelDraft[] {

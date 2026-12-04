@@ -1,16 +1,27 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type Account, type AccountTestResult, problem } from "../api";
+import { type Account, type AccountModel, type AccountTestResult, problem } from "../api";
 import { Icon } from "../icons";
 import { isQuotaOnly, timeTaken } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
-import { Button, Notice, useKit, useLoad } from "../ui";
+import { Button, Notice, useCopy, useKit, useLoad } from "../ui";
 
 const t = strings("accountTools", {
   models: "Models it serves",
   loading: "Loading models…",
   noModels: "It serves no models. Check its settings.",
+  copyHint: "Click a model name to copy it.",
+  copy: "Copy {model}",
+  copied: "Copied",
+  notCopied: "Not copied",
+  uses: "uses {model}",
+  pool: "pool: {models}",
+  poolDoes: "A pool takes turns between its models, and moves to the next when one fails before answering.",
+  hiddenCount: {
+    one: "{count} model hidden by its settings.",
+    other: "{count} models hidden by its settings.",
+  },
   tryAgain: "Try again",
   testWith: "Test with",
   first: "The first model it serves",
@@ -38,6 +49,8 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
     models.reload();
   }, [changed, models.reload]);
   const served = (models.data?.models ?? []).filter((m) => !m.excluded);
+  const names = clientNames(served);
+  const hidden = (models.data?.models ?? []).length - served.length;
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -89,16 +102,31 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
           (served.length === 0 ? (
             <p class="muted">{t("noModels")}</p>
           ) : (
-            <ul class="account-model-list">
-              {served.map((m) => {
-                const names = (m.names ?? []).filter((n) => n !== m.id);
-                return (
-                  <li key={m.id} class="mono">
-                    {p.text(names.length ? `${m.id} → ${names.join(", ")}` : m.id, owner)}
+            <>
+              <ul class="account-model-list">
+                {names.map((n) => (
+                  <li key={n.name} data-pool={n.members.length > 1 ? "" : undefined}>
+                    <ModelName name={n.name} shown={p.text(n.name, owner)} />
+                    {n.members.length > 1 ? (
+                      <span class="account-model-from">
+                        {t("pool", { models: n.members.map((m) => p.text(m, owner)).join(", ") })}
+                      </span>
+                    ) : (
+                      n.members[0] !== n.name && (
+                        <span class="account-model-from">
+                          {t("uses", { model: p.text(n.members[0] ?? "", owner) })}
+                        </span>
+                      )
+                    )}
                   </li>
-                );
-              })}
-            </ul>
+                ))}
+              </ul>
+              <div class="account-model-notes">
+                {names.some((n) => n.members.length > 1) && <p class="hint">{t("poolDoes")}</p>}
+                <p class="hint">{t("copyHint")}</p>
+                {hidden > 0 && <p class="hint">{t("hiddenCount", { count: hidden })}</p>}
+              </div>
+            </>
           ))}
       </section>
       {!isQuotaOnly(a) && (
@@ -165,5 +193,37 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
       {error && <Notice tone="danger">{p.text(error, ids)}</Notice>}
       {notice && <Notice tone="ok">{notice}</Notice>}
     </div>
+  );
+}
+
+function clientNames(models: readonly AccountModel[]): { name: string; members: string[] }[] {
+  const byName = new Map<string, string[]>();
+  for (const m of models) {
+    const names = m.names?.length ? m.names : [m.id];
+    for (const name of names) {
+      const members = byName.get(name) ?? [];
+      if (!members.includes(m.id)) members.push(m.id);
+      byName.set(name, members);
+    }
+  }
+  return [...byName].map(([name, members]) => ({ name, members }));
+}
+
+function ModelName(props: { name: string; shown: string }) {
+  const { state, copy } = useCopy(props.name);
+  return (
+    <>
+      <button
+        type="button"
+        class="account-model-copy mono"
+        aria-label={t("copy", { model: props.shown })}
+        onClick={() => void copy()}
+      >
+        {props.shown}
+      </button>
+      <span class="account-model-copied" aria-live="polite">
+        {state === "copied" ? t("copied") : state === "failed" ? t("notCopied") : ""}
+      </span>
+    </>
   );
 }

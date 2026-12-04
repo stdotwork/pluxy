@@ -1,5 +1,26 @@
 import type { Account, AccountChange, AccountModelAlias, AccountModelEntry } from "../api";
 
+export interface ModelDraft {
+  name: string;
+  alias: string;
+  display_name: string;
+  force_mapping: boolean;
+}
+
+export interface AliasDraft {
+  name: string;
+  alias: string;
+  display_name: string;
+  fork: boolean;
+  force_mapping: boolean;
+}
+
+export interface ServedName {
+  name: string;
+  members: string[];
+  inReplies: boolean;
+}
+
 export interface SettingsDraft {
   prefix: string;
   proxyUrl: string;
@@ -9,10 +30,10 @@ export interface SettingsDraft {
   maxConcurrency: string;
   retry: "inherit" | "custom";
   retryCount: string;
-  models: { name: string; alias: string }[];
-  excluded: string;
+  models: ModelDraft[];
+  excluded: string[];
   headers: string;
-  aliases: { name: string; alias: string; display_name: string; fork: boolean }[];
+  aliases: AliasDraft[];
   settings: string;
 }
 
@@ -22,6 +43,7 @@ export type InvalidField =
   | "maxConcurrency"
   | "retryCount"
   | "models"
+  | "modelsRepeated"
   | "aliases"
   | "headersJson"
   | "headersObject"
@@ -29,8 +51,42 @@ export type InvalidField =
   | "settings"
   | "settingsNumber";
 
-export function modelRow(m: string | AccountModelEntry): { name: string; alias: string } {
-  return typeof m === "string" ? { name: m, alias: "" } : { name: m.name, alias: m.alias ?? "" };
+export function modelRow(m: string | AccountModelEntry): ModelDraft {
+  return typeof m === "string"
+    ? { name: m, alias: "", display_name: "", force_mapping: false }
+    : {
+        name: m.name,
+        alias: m.alias ?? "",
+        display_name: m.display_name ?? "",
+        force_mapping: !!m.force_mapping,
+      };
+}
+
+export function servedNames(rows: readonly ModelDraft[]): ServedName[] {
+  const byName = new Map<string, ServedName>();
+  for (const r of rows) {
+    const upstream = r.name.trim();
+    if (!upstream) continue;
+    const name = r.alias.trim() || upstream;
+    const served = byName.get(name) ?? { name, members: [], inReplies: false };
+    if (!served.members.includes(upstream)) served.members.push(upstream);
+    served.inReplies ||= r.force_mapping;
+    byName.set(name, served);
+  }
+  return [...byName.values()];
+}
+
+export function repeatedModel(rows: readonly ModelDraft[]): { model: string; name: string } | undefined {
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const model = r.name.trim();
+    if (!model) continue;
+    const name = r.alias.trim() || model;
+    const key = JSON.stringify([name, model]);
+    if (seen.has(key)) return { model, name };
+    seen.add(key);
+  }
+  return undefined;
 }
 
 export function draftOf(a: Account): SettingsDraft {
@@ -44,13 +100,14 @@ export function draftOf(a: Account): SettingsDraft {
     retry: a.request_retry === undefined ? "inherit" : "custom",
     retryCount: a.request_retry === undefined ? "" : String(a.request_retry),
     models: (a.models ?? []).map(modelRow),
-    excluded: (a.excluded_models ?? []).join("\n"),
+    excluded: [...(a.excluded_models ?? [])],
     headers: a.headers && Object.keys(a.headers).length ? JSON.stringify(a.headers, null, 2) : "",
     aliases: (a.model_alias ?? []).map((r) => ({
       name: r.name,
       alias: r.alias,
       display_name: r.display_name ?? "",
       fork: r.fork ?? false,
+      force_mapping: r.force_mapping ?? false,
     })),
     settings: a.settings ? JSON.stringify(a.settings, null, 2) : "",
   };
@@ -68,26 +125,30 @@ function integer(text: string, min?: number): number | null | undefined {
   return Number.isSafeInteger(n) && (min === undefined || n >= min) ? n : undefined;
 }
 
-function modelEntries(rows: { name: string; alias?: string }[]): AccountModelEntry[] | null | undefined {
+function modelEntries(rows: readonly ModelDraft[]): AccountModelEntry[] | null | undefined {
   const out: AccountModelEntry[] = [];
   for (const r of rows) {
     const name = r.name.trim();
-    const alias = (r.alias ?? "").trim();
-    if (!name && !alias) continue;
+    const alias = r.alias.trim();
+    const display = r.display_name.trim();
+    if (!name && !alias && !display) continue;
     if (!name) return undefined;
-    out.push(alias ? { name, alias } : { name });
+    out.push({
+      name,
+      ...(alias ? { alias } : {}),
+      ...(r.force_mapping ? { force_mapping: true } : {}),
+      ...(display ? { display_name: display } : {}),
+    });
   }
   return out.length ? out : null;
 }
 
-function aliasRules(
-  rows: { name: string; alias: string; display_name?: string; fork?: boolean }[],
-): AccountModelAlias[] | null | undefined {
+function aliasRules(rows: readonly AliasDraft[]): AccountModelAlias[] | null | undefined {
   const out: AccountModelAlias[] = [];
   for (const r of rows) {
     const name = r.name.trim();
     const alias = r.alias.trim();
-    const display = (r.display_name ?? "").trim();
+    const display = r.display_name.trim();
     if (!name && !alias && !display) continue;
     if (!name || !alias) return undefined;
     out.push({
@@ -95,6 +156,7 @@ function aliasRules(
       alias,
       ...(r.fork ? { fork: true } : {}),
       ...(display ? { display_name: display } : {}),
+      ...(r.force_mapping ? { force_mapping: true } : {}),
     });
   }
   return out.length ? out : null;
@@ -164,7 +226,9 @@ export function exactNumbers(text: string): boolean {
 export function accountChange(
   a: Account,
   d: SettingsDraft,
-): { change: AccountChange; invalid?: undefined } | { invalid: InvalidField } {
+):
+  | { change: AccountChange; invalid?: undefined }
+  | { invalid: InvalidField; about?: Record<string, string> } {
   const change: AccountChange = {};
   const differs = (x: unknown, y: unknown) => JSON.stringify(x ?? null) !== JSON.stringify(y ?? null);
 
@@ -198,12 +262,11 @@ export function accountChange(
 
   const models = modelEntries(d.models);
   if (models === undefined) return { invalid: "models" };
+  const repeated = repeatedModel(d.models);
+  if (repeated) return { invalid: "modelsRepeated", about: repeated };
   if (differs(models, modelEntries((a.models ?? []).map(modelRow)))) change.models = models;
 
-  const excluded = d.excluded
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l !== "");
+  const excluded = d.excluded.map((l) => l.trim()).filter((l) => l !== "");
   const excludedNext = excluded.length ? excluded : null;
   if (differs(excludedNext, a.excluded_models?.length ? a.excluded_models : null))
     change.excluded_models = excludedNext;
@@ -216,7 +279,7 @@ export function accountChange(
 
   const aliases = aliasRules(d.aliases);
   if (aliases === undefined) return { invalid: "aliases" };
-  if (differs(aliases, aliasRules(a.model_alias ?? []))) change.model_alias = aliases;
+  if (differs(aliases, aliasRules(draftOf(a).aliases))) change.model_alias = aliases;
 
   if (a.source === "login" && d.settings !== draftOf(a).settings) {
     const settings = settingsObject(d.settings);

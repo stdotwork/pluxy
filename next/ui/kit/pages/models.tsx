@@ -18,6 +18,7 @@ import {
   payloadRuleSummary,
   removePayloadRule,
   serviceModelIds,
+  serviceUpstreams,
 } from "./models.helpers";
 import {
   afterWrites,
@@ -37,9 +38,13 @@ const t = strings("models", {
   tip: "Models your tools can ask for",
   modelNames: "Model names",
   modelNamesAbout:
-    "Rename a model, or hide models, for an AI service. This applies to the service's signed-in accounts; an account with an API key keeps its own list in the config file.",
+    "Rename models, show the new names in replies, or hide models, for an AI service. This applies to the service's signed-in accounts; an account with an API key keeps its own list in the config file.",
   renamedCount: { one: "{count} renamed", other: "{count} renamed" },
+  inRepliesCount: { one: "{count} renamed in replies", other: "{count} renamed in replies" },
   hiddenCount: { one: "{count} hidden", other: "{count} hidden" },
+  hiddenAll: "Every model hidden",
+  modelNamesSearch:
+    "rename alias display name force-mapping rewrite response model replies hide hidden exclude excluded disable",
   nothingChanged: "Nothing changed",
   noServices: "No AI services installed yet.",
   loadingServices: "Loading AI services…",
@@ -265,7 +270,9 @@ export function ModelsPage() {
                     const name = providerName(id);
                     const description = modelNamesSummary(settings.model_names?.[id], {
                       renamed: (count) => t("renamedCount", { count }),
+                      inReplies: (count) => t("inRepliesCount", { count }),
                       hidden: (count) => t("hiddenCount", { count }),
+                      hiddenAll: t("hiddenAll"),
                       none: t("nothingChanged"),
                     });
                     return (
@@ -277,7 +284,7 @@ export function ModelsPage() {
                             <span>{name}</span>
                           </span>
                         }
-                        searchText={`${name} ${id}`}
+                        searchText={`${name} ${id} ${t("modelNamesSearch")}`}
                         description={description}
                         disabled={modelNamesDisabled}
                       >
@@ -407,6 +414,7 @@ export function ModelsPage() {
                   extension={editingService}
                   entry={settings.model_names?.[editingService]}
                   suggestions={serviceModelIds(models.data?.models, editingService)}
+                  served={serviceUpstreams(models.data?.models, editingService)}
                   onClose={() => setEditingService(undefined)}
                   onSaved={(body) => {
                     setEditingService(undefined);
