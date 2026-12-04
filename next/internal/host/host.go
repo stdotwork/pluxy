@@ -45,6 +45,7 @@ type Options struct {
 	Settings        func(m *Manifest) (Settings, error)
 	StateChanged    func()
 	Host            HostCalls
+	ReplyQuota      func(extension, account string, q *protocol.Quota)
 
 	generation uint64
 
@@ -810,6 +811,7 @@ func (s *Stream) Next() llm.Event {
 	if reply.Type == llm.EventResponseStart {
 		s.started = true
 	}
+	reply.Event = s.ext.takeQuota(s.account, reply.Event, s.redact, s.pieces)
 	var piece string
 	if s.body != nil && reply.Event.Type == llm.EventNative && json.Unmarshal(reply.Event.Raw, &piece) == nil {
 		ev := reply.Event

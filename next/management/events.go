@@ -66,6 +66,7 @@ type QuotaUpdated struct {
 	Label     string          `json:"label,omitempty"`
 	Provider  string          `json:"provider,omitempty"`
 	FetchedAt time.Time       `json:"fetched_at"`
+	Source    string          `json:"source,omitempty"`
 	Quota     *protocol.Quota `json:"quota"`
 }
 

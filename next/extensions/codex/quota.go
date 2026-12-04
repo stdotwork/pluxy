@@ -155,17 +155,19 @@ var planTiers = map[string]string{
 }
 
 type usagePayload struct {
-	PlanType            string      `json:"plan_type"`
-	RateLimit           *rateLimit  `json:"rate_limit"`
-	CodeReviewRateLimit *rateLimit  `json:"code_review_rate_limit"`
-	Additional          []extraRate `json:"additional_rate_limits"`
-	Credits             *struct {
-		Balance   number `json:"balance"`
-		Unlimited bool   `json:"unlimited"`
-	} `json:"credits"`
-	SpendControl *struct {
+	PlanType            string         `json:"plan_type"`
+	RateLimit           *rateLimit     `json:"rate_limit"`
+	CodeReviewRateLimit *rateLimit     `json:"code_review_rate_limit"`
+	Additional          []extraRate    `json:"additional_rate_limits"`
+	Credits             *creditBalance `json:"credits"`
+	SpendControl        *struct {
 		IndividualLimit *spendLimit `json:"individual_limit"`
 	} `json:"spend_control"`
+}
+
+type creditBalance struct {
+	Balance   number `json:"balance"`
+	Unlimited bool   `json:"unlimited"`
 }
 
 type spendLimit struct {
