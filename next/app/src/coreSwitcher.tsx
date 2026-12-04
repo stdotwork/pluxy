@@ -3,7 +3,7 @@ import { Popover } from "../../ui/kit/base";
 import { Icon } from "../../ui/kit/icons";
 import { strings } from "../../ui/kit/strings";
 import { useCopy } from "../../ui/kit/ui";
-import { coreName, type SwitcherItem } from "./frameStatus";
+import { coreName, coreTitle, type SwitcherItem } from "./frameStatus";
 import type { Connection } from "./host";
 
 const t = strings("coreSwitcher", {
@@ -84,6 +84,7 @@ export function CoreSwitcher(props: { connection: Connection; items: SwitcherIte
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const name = coreName(props.connection);
+  const title = coreTitle(props.connection);
   const close = () => {
     setOpen(false);
     anchor.current?.focus();
@@ -95,10 +96,9 @@ export function CoreSwitcher(props: { connection: Connection; items: SwitcherIte
         type="button"
         class="switcher"
         data-part="core-switcher"
-        aria-label={t("label", { name })}
+        aria-label={t("label", { name: title })}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={name}
         onClick={() => setOpen(!open)}
       >
         <span class="switcher-name">{name}</span>
@@ -106,7 +106,7 @@ export function CoreSwitcher(props: { connection: Connection; items: SwitcherIte
       </button>
       <Popover anchor={anchor} open={open} onClose={close} label={t("menu")}>
         <div class="switcher-menu" data-part="core-switcher-menu">
-          <p class="switcher-title">{name}</p>
+          <p class="switcher-title">{title}</p>
           {props.items.map((item) =>
             item.kind === "address" ? (
               <Address key={`a:${item.value}`} value={item.value} />
