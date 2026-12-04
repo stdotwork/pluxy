@@ -76,6 +76,8 @@ type opts struct {
 	method                                         string
 	input                                          inputFlag
 	noWait                                         bool
+	loginProxy                                     string
+	keepProxy                                      bool
 	showKey                                        bool
 	replace                                        bool
 	unverified                                     bool
@@ -491,6 +493,7 @@ var commands = []command{
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.id, "id", "", "the account's ID (default: a new one, account- and 12 hex digits)")
 			signInFlags(fs, o)
+			fs.BoolVar(&o.keepProxy, "keep-proxy", false, "with --login-proxy: save that proxy as the account's proxy_url, so its requests keep using it")
 		},
 		run: runAccountAdd},
 	{words: "account login", args: []string{"id"}, routes: []string{"POST /accounts/{id}/login"},

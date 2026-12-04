@@ -899,7 +899,7 @@ An account is one way into a provider: a sign-in or an API key.
 | `GET /accounts` | `{"accounts": [...]}`: every account (see [Account fields](#account-fields)) |
 | `GET /login-methods` | `{"extensions": [{"extension", "methods"}]}`: how each extension core has loaded can add an account, from its kept `describe` reply, so its program need not run. A method has `method` (the name a sign-in call uses), `kind` (`browser`, `device` or `api_key`), `label` and `inputs`; each input has `name`, `label`, `secret` (the value is to be hidden as typed) and `optional` |
 | `POST /accounts` | Starts a sign-in that adds an account, and replies 202 with `{"login": {...}}`; see [Sign-ins](#sign-ins) |
-| `POST /accounts/{id}/login` | `{"method", "input"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `conflict` for an account set in the config |
+| `POST /accounts/{id}/login` | `{"method", "input", "login_proxy_url"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `conflict` for an account set in the config |
 | `PATCH /accounts/{id}` | Changes an account; see below |
 | `DELETE /accounts/{id}` | Removes an account added by a login: 204. 409 `conflict` for an account set in the config |
 | `POST /accounts/{id}/refresh` | Renews the account's credential now. 200 with `{"account": {...}}`. 409 `conflict` when the credential cannot be renewed (an API key) or the account is disabled; 404 for a broken account |
@@ -1021,6 +1021,13 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
   so is an account set in the config. `extension` can be left out while only one runs. The call waits
   up to 10 seconds for the provider's first prompt, so the reply usually carries it, and the sign-in
   goes on either way.
+- `login_proxy_url`, on `POST /accounts` and `POST /accounts/{id}/login`, is a proxy for this sign-in
+  only: an `http`, `https`, `socks5` or `socks5h` URL, `scheme://[user:password@]host[:port]`, or
+  `direct` or `none` for no proxy even when core has a global `proxy_url`. Given, the sign-in goes through
+  it instead of the account's `proxy_url` or the global one; left out, it goes through those as
+  [protocol.md](protocol.md#proxy) says. It is not stored: to have the new account's requests keep using
+  it, send it as `proxy_url` too (on `POST /accounts`). Another value is 400 `invalid_request` naming
+  `login_proxy_url`. Its user name and password are secret as a `proxy_url`'s are.
 - A sign-in's result may carry non-secret account settings (an object of at most 8192 bytes). They are
   defaults for the account that is added: a property of `settings` in the `POST /accounts` body wins
   over the same property there, a `null` too, and a nested object is replaced as a whole. A sign-in to

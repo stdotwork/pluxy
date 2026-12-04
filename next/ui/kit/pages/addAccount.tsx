@@ -13,6 +13,7 @@ import { ProviderPlanPill } from "../base/pill";
 import { useInstaller } from "../extensions/consent";
 import { Icon } from "../icons";
 import { LoginFlow } from "../loginFlow";
+import { LoginProxy, useLoginProxy } from "../loginProxy";
 import {
   accountServer,
   keptAside,
@@ -551,6 +552,7 @@ export function AddAccountPage(
   const setup = useLoad(api.setup);
   const accounts = useLoad(api.accounts);
   const [quotaOnly, setQuotaOnly] = useState(false);
+  const proxy = useLoginProxy();
   const [installing, setInstalling] = useState<SetupPick>();
   const [provider, setProvider] = useState<string | undefined>(() =>
     props.embedded ? undefined : providerFromHash(),
@@ -593,6 +595,10 @@ export function AddAccountPage(
     setQuotaOnly(false);
     setAttempt((n) => n + 1);
   };
+  const another = () => {
+    proxy.clear();
+    reset();
+  };
   const groups = (data: { extensions: LoginMethodsExtension[] }) =>
     groupMethods(data.extensions ?? [], props.providers);
   const missingOf = (data: { extensions: LoginMethodsExtension[] }): SetupPick[] => {
@@ -608,7 +614,7 @@ export function AddAccountPage(
       {!props.embedded && <PageHead title={t("title")} />}
       <div class="add-account stack" ref={root}>
         {added !== undefined ? (
-          <Added id={added.id} group={added.group} embedded={props.embedded} onAnother={reset} />
+          <Added id={added.id} group={added.group} embedded={props.embedded} onAnother={another} />
         ) : (
           <Phases
             load={methods}
@@ -654,6 +660,7 @@ export function AddAccountPage(
                   lastProvider.current = group.extension;
                   setProvider(group.extension);
                   setQuotaOnly(false);
+                  proxy.clear();
                 };
                 return (
                   <>
@@ -814,6 +821,7 @@ export function AddAccountPage(
                                               { method: label },
                                             )}
                                             onClick={() => {
+                                              if (!proxy.ready()) return;
                                               last.current = row.id;
                                               setSelected(row.id);
                                             }}
@@ -830,6 +838,8 @@ export function AddAccountPage(
                                           quotaOnly={
                                             !props.embedded && quotaOnly && !readers.has(row.extension)
                                           }
+                                          loginProxy={proxy.url}
+                                          keepProxy={proxy.keep}
                                           onSuccess={(id) => {
                                             setAdded({ id, group });
                                             setSelected(undefined);
@@ -868,6 +878,7 @@ export function AddAccountPage(
                       </section>
                     );
                   })}
+                  {selected === undefined && <LoginProxy proxy={proxy} offerKeep />}
                 </>
               );
             }}
