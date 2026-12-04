@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
@@ -107,7 +107,7 @@ func getJSON(ctx context.Context, tg target, s settings, path string, out any) s
 		return requestFailure(err)
 	}
 	defer resp.Body.Close()
-	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, modelsMaxBody))
+	raw, readErr := bounded.ReadAll(resp.Body, modelsMaxBody)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return fmt.Sprintf("HTTP %d", resp.StatusCode)
 	}
