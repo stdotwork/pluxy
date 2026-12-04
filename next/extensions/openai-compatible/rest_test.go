@@ -1,0 +1,232 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+type restSeen struct {
+	method, path, query, contentType, accept, auth string
+	body                                           []byte
+}
+
+func restUpstream(t *testing.T, handler http.HandlerFunc) (string, func() []restSeen) {
+	t.Helper()
+	var mu sync.Mutex
+	var seen []restSeen
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		seen = append(seen, restSeen{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.RawQuery, contentType: r.Header.Get("Content-Type"),
+			accept: r.Header.Get("Accept"), auth: r.Header.Get("Authorization"), body: body})
+		mu.Unlock()
+		handler(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, func() []restSeen {
+		mu.Lock()
+		defer mu.Unlock()
+		out := seen
+		seen = nil
+		return out
+	}
+}
+
+func restTestCall(baseURL, wire, model string, stream bool, call llm.OpenAIREST) sdk.Call {
+	body, _ := json.Marshal(call)
+	return sdk.Call{
+		Account: protocol.Account{
+			ID:         "compat-rest",
+			Settings:   json.RawMessage(`{"base_url":"` + baseURL + `","wire_api":"` + wire + `"}`),
+			Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "made-up-rest-key"},
+		},
+		Request: llm.Request{Model: model, Stream: stream, Native: &llm.Native{Format: llm.FormatOpenAIREST, Body: body}},
+	}
+}
+
+type restReplyBody struct{ bytes.Buffer }
+
+func (*restReplyBody) Close() error { return nil }
+
+func runREST(t *testing.T, call sdk.Call) (*compactRecorder, []byte, error) {
+	t.Helper()
+	var rec compactRecorder
+	var body restReplyBody
+	err := openAIRESTTo(context.Background(), call, &rec, &body)
+	return &rec, body.Bytes(), err
+}
+
+func TestOpenAIRESTSendsTheCallToItsURL(t *testing.T) {
+	content := []byte("\x00\x01binary\xff\xfe")
+	base, seen := restUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/content"):
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write(content)
+		case r.Header.Get("Accept") == "text/event-stream":
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "event: response.created\ndata: {}\n\n")
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = io.WriteString(w, `{"id":"x"}`)
+		}
+	})
+	form := []byte("--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nbatch\r\n--b--\r\n")
+	for _, tc := range []struct {
+		name   string
+		model  string
+		stream bool
+		call   llm.OpenAIREST
+		want   restSeen
+		reply  []byte
+		ctype  string
+	}{
+		{name: "binary content", call: llm.OpenAIREST{Method: http.MethodGet, Path: "files/file-a%20b/content", Query: "variant=video"},
+			want:  restSeen{method: http.MethodGet, path: "/v1/files/file-a%20b/content", query: "variant=video"},
+			reply: []byte(base64.StdEncoding.EncodeToString(content)), ctype: "application/octet-stream"},
+		{name: "multipart upload", call: llm.OpenAIREST{Method: http.MethodPost, Path: "files", Body: json.RawMessage("null"),
+			Raw: &llm.OpenAIRESTRaw{ContentType: "multipart/form-data; boundary=b", Data: base64.StdEncoding.EncodeToString(form)}},
+			want:  restSeen{method: http.MethodPost, path: "/v1/files", contentType: "multipart/form-data; boundary=b", body: form},
+			reply: []byte(`{"id":"x"}`), ctype: "application/json"},
+		{name: "JSON body with the routed model", model: "upstream-model",
+			call:  llm.OpenAIREST{Method: http.MethodPost, Path: "batches", Body: json.RawMessage(`{"model":"alias","input_file_id":"file-1"}`)},
+			want:  restSeen{method: http.MethodPost, path: "/v1/batches", contentType: "application/json", body: []byte(`{"input_file_id":"file-1","model":"upstream-model"}`)},
+			reply: []byte(`{"id":"x"}`), ctype: "application/json"},
+		{name: "delete", call: llm.OpenAIREST{Method: http.MethodDelete, Path: "files/file-1", Body: json.RawMessage("null")},
+			want:  restSeen{method: http.MethodDelete, path: "/v1/files/file-1"},
+			reply: []byte(`{"id":"x"}`), ctype: "application/json"},
+		{name: "stream", stream: true, call: llm.OpenAIREST{Method: http.MethodGet, Path: "responses/resp_1", Query: "stream=true"},
+			want:  restSeen{method: http.MethodGet, path: "/v1/responses/resp_1", query: "stream=true", accept: "text/event-stream"},
+			reply: []byte("event: response.created\ndata: {}\n\n"), ctype: "text/event-stream"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec, reply, err := runREST(t, restTestCall(base+"/v1/", wireResponses, tc.model, tc.stream, tc.call))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := seen()
+			tc.want.auth = "Bearer made-up-rest-key"
+			if len(got) != 1 || got[0].method != tc.want.method || got[0].path != tc.want.path || got[0].query != tc.want.query ||
+				got[0].contentType != tc.want.contentType || got[0].accept != tc.want.accept || got[0].auth != tc.want.auth || !bytes.Equal(got[0].body, tc.want.body) {
+				t.Fatalf("upstream got %+v, want %+v", got, tc.want)
+			}
+			if rec.format != llm.FormatOpenAIREST || rec.contentType != tc.ctype || !bytes.Equal(reply, tc.reply) || rec.finish == nil {
+				t.Fatalf("reply %q %q %q, want %q %q", rec.format, rec.contentType, reply, tc.ctype, tc.reply)
+			}
+		})
+	}
+}
+
+func TestOpenAIRESTNotHere(t *testing.T) {
+	for _, tc := range []struct {
+		path      string
+		status    int
+		notHere   bool
+		wantCode  string
+		wantScope string
+	}{
+		{"files/file-1", http.StatusNotFound, true, "", ""},
+		{"uploads/upload_1/complete", http.StatusNotFound, true, "", ""},
+		{"files", http.StatusNotFound, true, "", ""},
+		{"batches", http.StatusMethodNotAllowed, true, "", ""},
+		{"files/file-1", http.StatusMethodNotAllowed, false, llm.CodeInvalidRequest, llm.ScopeRequest},
+		{"uploads/upload_1/parts", http.StatusGone, false, llm.CodeInvalidRequest, llm.ScopeRequest},
+		{"batches/batch_1", http.StatusBadRequest, false, llm.CodeInvalidRequest, llm.ScopeRequest},
+		{"files/file-1/content", http.StatusInternalServerError, false, llm.CodeUpstream, llm.ScopeEndpoint},
+	} {
+		raw := `{"error":{"message":"No such File object: file-1","type":"invalid_request_error","param":"id","code":"missing"}}`
+		base, seen := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, raw)
+		})
+		_, _, err := runREST(t, restTestCall(base+"/v1", wireChat, "", false, llm.OpenAIREST{Method: http.MethodGet, Path: tc.path}))
+		var e *llm.Error
+		if !errors.As(err, &e) || len(seen()) != 1 {
+			t.Fatalf("%s %d: err = %v", tc.path, tc.status, err)
+		}
+		if tc.notHere {
+			if e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable || e.Status != tc.status || string(e.Raw) != raw || e.ProviderCode != "missing" {
+				t.Errorf("%s %d: got %+v, want a retryable credential-scoped unsupported keeping the status and body", tc.path, tc.status, e)
+			}
+		} else if e.Code != tc.wantCode || e.Scope != tc.wantScope || e.Status != tc.status {
+			t.Errorf("%s %d: got %+v, want %s/%s", tc.path, tc.status, e, tc.wantCode, tc.wantScope)
+		}
+	}
+}
+
+func TestOpenAIRESTStaysUnderBaseURL(t *testing.T) {
+	base, seen := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	for _, p := range []string{"", "/files", "../models", "files/..%2F..%2Fadmin", "files/%2E%2E/%2E%2E/%2E%2E/admin", "files?purpose=x", "files#x"} {
+		_, _, err := runREST(t, restTestCall(base+"/v1", wireChat, "", false, llm.OpenAIREST{Method: http.MethodGet, Path: p}))
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeInvalidRequest || e.Scope != llm.ScopeRequest {
+			t.Errorf("path %q: err = %v, want it refused", p, err)
+		}
+	}
+	if got := seen(); len(got) != 0 {
+		t.Fatalf("upstream got %+v", got)
+	}
+	_, _, err := runREST(t, restTestCall(base+"/v1", wireChat, "", false, llm.OpenAIREST{Method: http.MethodPatch, Path: "files"}))
+	if err == nil || len(seen()) != 0 {
+		t.Fatalf("a PATCH: err = %v", err)
+	}
+}
+
+func TestOpenAIRESTNeedsAnOpenAIWire(t *testing.T) {
+	base, seen := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	for _, wire := range []string{wireMessages, wireGemini} {
+		_, _, err := runREST(t, restTestCall(base+"/v1", wire, "", false, llm.OpenAIREST{Method: http.MethodGet, Path: "files"}))
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable || e.Status != 0 {
+			t.Errorf("%s wire: err = %+v", wire, err)
+		}
+	}
+	if got := seen(); len(got) != 0 {
+		t.Fatalf("upstream got %+v", got)
+	}
+}
+
+func TestGenerateWithAFileThisAccountDoesNotHave(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		body    string
+		notHere bool
+	}{
+		{http.StatusNotFound, `{"error":{"message":"No such File object: file-abc","type":"invalid_request_error","param":null,"code":null}}`, true},
+		{http.StatusBadRequest, `{"error":{"message":"Invalid file_id: 'file-abc'","type":"invalid_request_error","param":"messages","code":null}}`, true},
+		{http.StatusBadRequest, `{"error":{"message":"max_tokens is too large","type":"invalid_request_error","param":"max_tokens","code":null}}`, false},
+		{http.StatusInternalServerError, `{"error":{"message":"file-abc failed","type":"server_error"}}`, false},
+	} {
+		base, _ := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		})
+		call := restTestCall(base+"/v1", wireChat, "gpt-test", false, llm.OpenAIREST{})
+		call.Request = llm.Request{Model: "gpt-test", Items: []llm.Item{{Type: llm.ItemTypeMessage, Role: "user",
+			Content: []llm.Part{{Type: llm.PartText, Text: "read it"}, {Type: llm.PartFile, FileID: "file-abc"}}}}}
+		err := generate(context.Background(), call, nil)
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Status != tc.status || string(e.Raw) != tc.body {
+			t.Fatalf("%d: err = %+v", tc.status, err)
+		}
+		if got := e.Code == llm.CodeUnsupported && e.Scope == llm.ScopeCredential && e.Retryable; got != tc.notHere {
+			t.Errorf("%d %s: got %+v, want not here %v", tc.status, tc.body, e, tc.notHere)
+		}
+	}
+}

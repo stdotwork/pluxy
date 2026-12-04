@@ -1,0 +1,293 @@
+package server
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/internal/contrib"
+	"github.com/stdotwork/pluxy/next/internal/resources"
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
+)
+
+type restRoute struct {
+	method string
+	path   string
+	lookup string
+	pinBy  func(body jsonObject) []binding
+	binds  func(reply []byte) []binding
+}
+
+var openAIRESTRoutes = []restRoute{
+	{method: http.MethodPost, path: "files", binds: madeFile},
+	{method: http.MethodGet, path: "files", binds: listedFiles},
+	{method: http.MethodGet, path: "files/{id}", lookup: kindFile, binds: madeFile},
+	{method: http.MethodDelete, path: "files/{id}", lookup: kindFile},
+	{method: http.MethodGet, path: "files/{id}/content", lookup: kindFile},
+	{method: http.MethodPost, path: "uploads", binds: madeUpload},
+	{method: http.MethodPost, path: "uploads/{id}/parts", lookup: kindUpload},
+	{method: http.MethodPost, path: "uploads/{id}/complete", lookup: kindUpload, binds: completedUpload},
+	{method: http.MethodPost, path: "uploads/{id}/cancel", lookup: kindUpload},
+	{method: http.MethodPost, path: "batches", pinBy: batchInputFile, binds: madeBatch},
+	{method: http.MethodGet, path: "batches", binds: listedBatches},
+	{method: http.MethodGet, path: "batches/{id}", lookup: kindBatch, binds: batchOutputFiles},
+	{method: http.MethodPost, path: "batches/{id}/cancel", lookup: kindBatch, binds: batchOutputFiles},
+}
+
+func (rt restRoute) pattern() string {
+	return rt.method + " /v1/" + rt.path
+}
+
+func (rt restRoute) endpoint(bindings *resources.Store) endpoint {
+	return endpoint{format: llm.FormatOpenAIREST, modelOptional: true, lookup: rt.lookup, binds: rt.binds, bindings: bindings}
+}
+
+func serveOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt restRoute, ep endpoint) {
+	arrived := time.Now()
+	f := clientFormat{}
+	if g.Endpoint == nil {
+		f.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Message: "this endpoint is not served"})
+		return
+	}
+	path, id := rt.path, ""
+	if strings.Contains(path, "{id}") {
+		id = r.PathValue("id")
+		if e := checkResourceID(id); e != nil {
+			f.writeError(w, e)
+			return
+		}
+		path = strings.Replace(path, "{id}", url.PathEscape(id), 1)
+	}
+	body, e, ok := readRequestBody(w, r)
+	if !ok {
+		g.cancelledUnread(w, r, f, arrived, true)
+		return
+	}
+	if e != nil {
+		f.writeError(w, e)
+		return
+	}
+	call := llm.OpenAIREST{Method: r.Method, Path: path, Query: r.URL.RawQuery, Body: json.RawMessage("null")}
+	var fields jsonObject
+	model := ""
+	contentType := r.Header.Get("Content-Type")
+	switch {
+	case len(bytes.TrimSpace(body)) == 0:
+		keepBody(r, nil)
+	case jsonBody(contentType, body):
+		if !json.Valid(body) {
+			f.writeError(w, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: "the request body is not valid JSON"})
+			return
+		}
+		keepBody(r, body)
+		call.Body = body
+		fields = readObject(body)
+		model = fields.text("model")
+	default:
+		keepBody(r, nil)
+		call.Raw = &llm.OpenAIRESTRaw{ContentType: contentType, Data: base64.StdEncoding.EncodeToString(body)}
+		model = formField(contentType, body, "model")
+	}
+	var pin []binding
+	if rt.pinBy != nil {
+		pin = rt.pinBy(fields)
+	}
+	raw, err := json.Marshal(call)
+	if err != nil {
+		f.writeError(w, &llm.Error{Code: llm.CodeInternal, Message: err.Error()})
+		return
+	}
+	if g.Contributions != nil {
+		if r, raw, e = g.bodyPhase(r, contrib.EntryEndpoint, llm.FormatOpenAIREST, raw); e != nil {
+			f.writeError(w, e)
+			return
+		}
+	}
+	what := ""
+	if id != "" {
+		what = fmt.Sprintf("%s %q", rt.lookup, id)
+	}
+	stream := string(fields["stream"]) == "true" || r.URL.Query().Get("stream") == "true"
+	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: raw, model: model, stream: stream, resourceID: id,
+		what: what, pin: pin, forgets: r.Method == http.MethodDelete})
+}
+
+func checkResourceID(id string) *llm.Error {
+	if strings.TrimSpace(id) == "" || len(id) > resources.MaxIDBytes || id == "." || id == ".." || strings.Contains(id, "/") {
+		return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
+			Message: fmt.Sprintf("the id in the path is empty, longer than %d bytes, or not one path segment", resources.MaxIDBytes)}
+	}
+	return nil
+}
+
+func jsonBody(contentType string, body []byte) bool {
+	if wirecase.IsJSON(contentType) {
+		return true
+	}
+	if wirecase.MediaType(contentType) != "" {
+		return false
+	}
+	first := bytes.TrimSpace(body)[0]
+	return first == '{' || first == '['
+}
+
+func formField(contentType string, body []byte, name string) string {
+	_, params, err := mime.ParseMediaType(contentType)
+	if err != nil || !wirecase.IsMediaType(contentType, "multipart/form-data") || params["boundary"] == "" {
+		return ""
+	}
+	form := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+	for {
+		part, err := form.NextPart()
+		if err != nil {
+			return ""
+		}
+		if part.FormName() == name && part.FileName() == "" {
+			value, err := bounded.ReadAll(part, resources.MaxIDBytes)
+			if err != nil {
+				return ""
+			}
+			return strings.TrimSpace(string(value))
+		}
+	}
+}
+
+func fileBinding(o jsonObject) binding {
+	return binding{kind: kindFile, id: o.text("id"), expires: o.unixTime("expires_at")}
+}
+
+func madeFile(reply []byte) []binding {
+	return []binding{fileBinding(readObject(reply))}
+}
+
+func listedFiles(reply []byte) []binding {
+	var out []binding
+	for _, o := range readObject(reply).list("data") {
+		out = append(out, fileBinding(o))
+	}
+	return out
+}
+
+func madeUpload(reply []byte) []binding {
+	o := readObject(reply)
+	return []binding{{kind: kindUpload, id: o.text("id"), expires: o.unixTime("expires_at")}}
+}
+
+func completedUpload(reply []byte) []binding {
+	return []binding{fileBinding(readObject(reply).object("file"))}
+}
+
+func batchInputFile(body jsonObject) []binding {
+	if id := body.text("input_file_id"); id != "" {
+		return []binding{{kind: kindFile, id: id}}
+	}
+	return nil
+}
+
+func madeBatch(reply []byte) []binding {
+	o := readObject(reply)
+	return append([]binding{{kind: kindBatch, id: o.text("id")}, {kind: kindFile, id: o.text("input_file_id")}}, batchFiles(o)...)
+}
+
+func batchOutputFiles(reply []byte) []binding {
+	return batchFiles(readObject(reply))
+}
+
+func batchFiles(o jsonObject) []binding {
+	return []binding{{kind: kindFile, id: o.text("output_file_id")}, {kind: kindFile, id: o.text("error_file_id")}}
+}
+
+func listedBatches(reply []byte) []binding {
+	var out []binding
+	for _, o := range readObject(reply).list("data") {
+		out = append(out, binding{kind: kindBatch, id: o.text("id")})
+	}
+	return out
+}
+
+func namedResources(format string, body []byte) []binding {
+	if !bytes.Contains(body, []byte(`"file_id"`)) {
+		return nil
+	}
+	var ids []string
+	switch format {
+	case llm.FormatOpenAIChat:
+		ids = chatFileIDs(body)
+	case llm.FormatOpenAIResponses, llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens:
+		ids = responsesFileIDs(body)
+	}
+	refs := make([]binding, 0, len(ids))
+	for _, id := range ids {
+		refs = append(refs, binding{kind: kindFile, id: id})
+	}
+	return refs
+}
+
+type filePart struct {
+	Type   string `json:"type"`
+	FileID string `json:"file_id"`
+	File   struct {
+		FileID string `json:"file_id"`
+	} `json:"file"`
+}
+
+func fileParts(raw json.RawMessage) []filePart {
+	var parts []filePart
+	_ = json.Unmarshal(raw, &parts)
+	return parts
+}
+
+func chatFileIDs(body []byte) []string {
+	var req struct {
+		Messages []struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	_ = json.Unmarshal(body, &req)
+	var ids []string
+	for _, m := range req.Messages {
+		for _, p := range fileParts(m.Content) {
+			if p.Type == "file" && p.File.FileID != "" {
+				ids = append(ids, p.File.FileID)
+			}
+		}
+	}
+	return ids
+}
+
+func responsesFileIDs(body []byte) []string {
+	var req struct {
+		Input json.RawMessage `json:"input"`
+	}
+	var items []struct {
+		Type    string          `json:"type"`
+		Content json.RawMessage `json:"content"`
+		Output  json.RawMessage `json:"output"`
+	}
+	if json.Unmarshal(body, &req) != nil {
+		return nil
+	}
+	_ = json.Unmarshal(req.Input, &items)
+	var ids []string
+	for _, it := range items {
+		parts := fileParts(it.Content)
+		if it.Type == "function_call_output" {
+			parts = append(parts, fileParts(it.Output)...)
+		}
+		for _, p := range parts {
+			if (p.Type == "input_file" || p.Type == "input_image") && p.FileID != "" {
+				ids = append(ids, p.FileID)
+			}
+		}
+	}
+	return ids
+}
