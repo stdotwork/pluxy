@@ -848,6 +848,13 @@ func (r *Redactor) Event(ev llm.Event) llm.Event {
 		}
 		ev.Sources = srcs
 	}
+	if len(ev.SearchQueries) > 0 {
+		queries := slices.Clone(ev.SearchQueries)
+		for i := range queries {
+			queries[i] = r.String(queries[i])
+		}
+		ev.SearchQueries = queries
+	}
 	if len(ev.CodeExecutions) > 0 {
 		runs := slices.Clone(ev.CodeExecutions)
 		for i := range runs {

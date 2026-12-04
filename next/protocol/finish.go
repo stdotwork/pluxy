@@ -28,7 +28,7 @@ func JSONSize(v any) int {
 // out, and false if it left out nothing.
 func FitFinish(ev *llm.Event) (llm.Loss, bool) {
 	limit := MaxFrame - FrameHeadroom
-	size := len(ev.Raw) + JSONSize(ev.Sources) + JSONSize(ev.CodeExecutions)
+	size := len(ev.Raw) + searchSize(ev) + JSONSize(ev.CodeExecutions)
 	if size <= limit {
 		return llm.Loss{}, false
 	}
@@ -36,10 +36,10 @@ func FitFinish(ev *llm.Event) (llm.Loss, bool) {
 	if len(ev.CodeExecutions) > 0 && !(len(ev.CodeExecutions) == 1 && ev.CodeExecutions[0] == (llm.CodeExecution{FilesOmitted: true})) {
 		ev.CodeExecutions = llm.CodeExecutions{{FilesOmitted: true}}
 		left = append(left, "code execution runs")
-		size = len(ev.Raw) + JSONSize(ev.Sources) + JSONSize(ev.CodeExecutions)
+		size = len(ev.Raw) + searchSize(ev) + JSONSize(ev.CodeExecutions)
 	}
-	if size > limit && len(ev.Sources) > 0 {
-		ev.Sources = nil
+	if size > limit && (len(ev.Sources) > 0 || len(ev.SearchQueries) > 0) {
+		ev.Sources, ev.SearchQueries = nil, nil
 		left = append(left, "sources")
 	}
 	if len(left) == 0 {
@@ -48,3 +48,5 @@ func FitFinish(ev *llm.Event) (llm.Loss, bool) {
 	return llm.Loss{Kind: llm.LossDropped, Path: llm.LossPathFinish,
 		Detail: "the reply's " + strings.Join(left, " and ") + " are left out: with the reply they would not fit one protocol frame"}, true
 }
+
+func searchSize(ev *llm.Event) int { return JSONSize(ev.Sources) + JSONSize(ev.SearchQueries) }
