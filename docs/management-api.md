@@ -1016,9 +1016,11 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
 
 - `POST /accounts` takes `{"id", "extension", "method", "input", "label"}`, `settings` and the
   account's routing fields by their config names. `method` is a method from `GET /login-methods`;
-  `input` holds the values the method asks for. Without `id`, core makes one (`acc_` and 8 hex
-  digits). An `id` that, or whose public ID, is another account's ID or public ID is 409 `conflict`;
-  so is an account set in the config. `extension` can be left out while only one runs. The call waits
+  `input` holds the values the method asks for: a name the method does not list in
+  `GET /login-methods` is 400 `invalid_request` naming it and the inputs the method takes, and
+  nothing is sent to the provider (the same holds for `POST /accounts/{id}/login`). Without `id`,
+  core makes one (`acc_` and 8 hex digits). An `id` that, or whose public ID, is another account's
+  ID or public ID is 409 `conflict`; so is an account set in the config. `extension` can be left out while only one runs. The call waits
   up to 10 seconds for the provider's first prompt, so the reply usually carries it, and the sign-in
   goes on either way.
 - A sign-in's result may carry non-secret account settings (an object of at most 8192 bytes). They are

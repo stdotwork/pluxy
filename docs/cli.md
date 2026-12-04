@@ -51,8 +51,12 @@ so a stray file in a folder cannot steer the key to another machine.
 - `pluxy account add` and `pluxy account login` print the address to open or the code to type on
   standard error, then poll core every 2 seconds until the sign-in ends. Values come from
   `--input name=value`, else from standard input one line each. A secret is never taken from
-  `--input`. On a terminal a secret is read with echo turned off; when pluxy cannot turn echo off
-  it does not read the secret from the terminal, says so, and exits 2: pipe it on standard input
+  `--input`. An `--input` name that an `api_key` sign-in does not list is refused with exit 2 before
+  anything is sent, naming the inputs it takes (and the other method of the extension that takes the
+  name, if one does). A browser or device sign-in may ask for more once it has started, so there a
+  name that nothing took is reported on standard error when the sign-in ends. On a terminal a
+  secret is read with echo turned off; when pluxy cannot turn echo off it does not read the secret
+  from the terminal, says so, and exits 2: pipe it on standard input
   instead. When it cannot turn echo back on afterwards, it says so on standard error, with how to
   get echo back (`stty echo`, or closing the terminal), and the command's result is unchanged.
   Ctrl-C, `SIGTERM` and `SIGHUP` cancel the sign-in. Core ends a sign-in 15 minutes after it
