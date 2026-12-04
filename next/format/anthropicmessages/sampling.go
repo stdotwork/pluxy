@@ -4,13 +4,18 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
 func DropRefusedSampling(body []byte, model string) ([]byte, []llm.Loss, error) {
-	if !strings.HasPrefix(claudeName(model), "claude-") {
+	if !strings.HasPrefix(claudeName(model), "claude-") || !maySetSampling(body) {
 		return body, nil, nil
 	}
+	return dropRefusedSampling(body, model)
+}
+
+func dropRefusedSampling(body []byte, model string) ([]byte, []llm.Loss, error) {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(body, &m); err != nil {
 		return nil, nil, err
@@ -80,4 +85,18 @@ func thinkingOn(v json.RawMessage) bool {
 		Type string `json:"type"`
 	}
 	return v != nil && json.Unmarshal(v, &t) == nil && (t.Type == "enabled" || t.Type == "adaptive")
+}
+
+func maySetSampling(body []byte) bool {
+	var space [16]jsonscan.Member
+	members, ok := topMembers(body, space[:0])
+	if !ok {
+		return true
+	}
+	for _, m := range members {
+		if (isKey(m.Key, "temperature") || isKey(m.Key, "top_p")) && string(m.Value) != "null" {
+			return true
+		}
+	}
+	return false
 }

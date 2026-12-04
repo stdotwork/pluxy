@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -203,6 +204,33 @@ func (c *cacheSites) body() ([]byte, error) {
 	return json.Marshal(c.m)
 }
 
+func mayRefitCache(body []byte, addWhenNone bool) bool {
+	automatic, marked, ok := anthropicmessages.CacheBreakpoints(body)
+	switch {
+	case !ok:
+		return true
+	case automatic == nil && len(marked) == 0:
+		return addWhenNone
+	}
+	limit := maxCacheBreakpoints
+	if automatic != nil {
+		limit--
+	}
+	if len(marked) > limit {
+		return true
+	}
+	short := false
+	for _, cc := range marked {
+		switch {
+		case !hourTTL(cc):
+			short = true
+		case short:
+			return true
+		}
+	}
+	return automatic != nil && short && hourTTL(automatic)
+}
+
 func unmarkOrder(marked []cacheSite) []cacheSite {
 	lastOf := func(section string) int {
 		last := -1
@@ -246,6 +274,13 @@ func withoutTTL(cc json.RawMessage) json.RawMessage {
 }
 
 func fitCacheBreakpoints(body []byte, ttl string, addWhenNone bool) ([]byte, []llm.Loss, error) {
+	if !mayRefitCache(body, addWhenNone) {
+		return body, nil, nil
+	}
+	return refitCacheBreakpoints(body, ttl, addWhenNone)
+}
+
+func refitCacheBreakpoints(body []byte, ttl string, addWhenNone bool) ([]byte, []llm.Loss, error) {
 	c, err := readCacheSites(body)
 	if err != nil {
 		return nil, nil, err

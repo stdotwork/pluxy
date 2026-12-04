@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
+	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -16,8 +17,8 @@ const (
 	embeddedSchemaIntro = "The input object must conform to the following JSON Schema. Use its property names exactly as written, including any characters such as brackets:\n"
 )
 
-func acceptedPropertyName(name string) bool {
-	if name == "" || len(name) > maxPropertyName {
+func acceptedPropertyName[T string | []byte](name T) bool {
+	if len(name) == 0 || len(name) > maxPropertyName {
 		return false
 	}
 	for i := 0; i < len(name); i++ {
@@ -125,6 +126,13 @@ func embedRefusedSchema(tool map[string]json.RawMessage, path string, losses []l
 // description and input_schema becomes an open object, so the model still calls the tool with
 // the original names and no tool call needs renaming.
 func FitToolSchemas(body []byte) ([]byte, []llm.Loss, error) {
+	if jsonscan.Valid(body) && propertyNamesFit(body) {
+		return body, nil, nil
+	}
+	return fitToolSchemas(body)
+}
+
+func fitToolSchemas(body []byte) ([]byte, []llm.Loss, error) {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(body, &m); err != nil {
 		return nil, nil, err
@@ -188,4 +196,84 @@ func FitToolSchemas(body []byte) ([]byte, []llm.Loss, error) {
 	}
 	out, err := json.Marshal(m)
 	return out, losses, err
+}
+
+func propertyNamesFit(body []byte) bool {
+	start := skipSpace(body, 0)
+	if start >= len(body) || body[start] != '{' {
+		return false
+	}
+	end, fit := namesFit(body, start, 0, false)
+	return fit && end >= 0
+}
+
+func namesFit(data []byte, i, depth int, propertyNames bool) (int, bool) {
+	if i >= len(data) {
+		return -1, false
+	}
+	switch data[i] {
+	case '{':
+		if depth > maxSchemaDepth {
+			return -1, false
+		}
+		if i = skipSpace(data, i+1); i < len(data) && data[i] == '}' {
+			return i + 1, true
+		}
+		for i < len(data) && data[i] == '"' {
+			kEnd := stringEnd(data, i)
+			if kEnd < 0 {
+				return -1, false
+			}
+			key := data[i:kEnd]
+			if escapedKey(key) || propertyNames && !acceptedPropertyName(key[1:len(key)-1]) {
+				return -1, false
+			}
+			if i = skipSpace(data, kEnd); i >= len(data) || data[i] != ':' {
+				return -1, false
+			}
+			var fit bool
+			if i, fit = namesFit(data, skipSpace(data, i+1), depth+1, isKey(key, "properties")); !fit {
+				return -1, false
+			}
+			if i = skipSpace(data, i); i >= len(data) {
+				return -1, false
+			}
+			switch data[i] {
+			case '}':
+				return i + 1, true
+			case ',':
+				i = skipSpace(data, i+1)
+			default:
+				return -1, false
+			}
+		}
+		return -1, false
+	case '[':
+		if depth > maxSchemaDepth {
+			return -1, false
+		}
+		if i = skipSpace(data, i+1); i < len(data) && data[i] == ']' {
+			return i + 1, true
+		}
+		for i < len(data) {
+			var fit bool
+			if i, fit = namesFit(data, i, depth+1, false); !fit {
+				return -1, false
+			}
+			if i = skipSpace(data, i); i >= len(data) {
+				return -1, false
+			}
+			switch data[i] {
+			case ']':
+				return i + 1, true
+			case ',':
+				i = skipSpace(data, i+1)
+			default:
+				return -1, false
+			}
+		}
+		return -1, false
+	}
+	end := valueEnd(data, i)
+	return end, end >= 0
 }
