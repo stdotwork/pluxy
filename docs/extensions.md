@@ -48,7 +48,7 @@ registry once, in the background, and gives each package installed from it the f
 comes with, through the same steps as an update: the package keeps its accounts, its settings and
 whether it is on, and when it is on, the new files must start before core switches to them. A
 package that cannot take them keeps the files it has, and core tries again at its next start. Once
-every such package has the build's files, core records the build in `state/bundled.json` and reads
+every such package the build still ships has its files, core records the build in `state/bundled.json` and reads
 nothing on later starts of the same build. It
 does this only when the bundled registry is the one the build was made with (it is then "Comes with
 pluxy"), never in safe mode, and never for a pinned package, a package on trial, a revoked one, or

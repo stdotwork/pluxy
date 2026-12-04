@@ -75,6 +75,9 @@ func (c *Core) followBuildFor(ctx context.Context, in *packages.Installer, ix *p
 	if !ok || !fromBundled(p) || p.Revoked != "" {
 		return true
 	}
+	if _, revoked := ix.Revocation(id, p.Version); revoked {
+		return false
+	}
 	version, sha256, ok := in.Offer(ix, id)
 	if !ok || sha256 == p.SHA256 {
 		return true
@@ -83,7 +86,7 @@ func (c *Core) followBuildFor(ctx context.Context, in *packages.Installer, ix *p
 		log.Printf("package %s %s is pinned, so it keeps its files; this pluxy comes with %s %s (pluxy ext install %s --registry %s --replace takes them)", id, p.Version, id, version, id, server.BundledRegistry)
 		return true
 	}
-	staged, err := c.fetch(ctx, packages.Request{Source: sourceOf(p), Version: version, ExpectSHA256: sha256})
+	staged, err := in.Fetch(ctx, packages.Request{Source: sourceOf(p), Version: version, ExpectSHA256: sha256})
 	if err == nil {
 		_, err = c.commit(staged, InstallRequest{Replace: true})
 	}

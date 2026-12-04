@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -295,4 +296,48 @@ func TestABuildIsFollowedAgainAtTheNextStartWhenAPackageCouldNotTakeItsFiles(t *
 	h = cores.start(build.digest)
 	waitUntil(t, "the package to take the build's files at the next start", func() bool { return h.themes(t).SHA256 == build.sha256 })
 	cores.waitFollowed(build.digest)
+}
+
+func TestFollowingABuildTakesRevocationsOnlyFromTheIndexTheBuildVouchesFor(t *testing.T) {
+	build := newBundledBuild(t)
+	build.ship("Dusk")
+	cores := newBuildCores(t, build, map[string]any{})
+	h := cores.start(build.digest)
+	installBundledThemes(t, h)
+	cores.waitFollowed(build.digest)
+
+	build.ship("Dawn")
+	in := h.c.installer(h.c.Config())
+	ix, err := packages.ReadIndex(context.Background(), in.Client, in.Registries[len(in.Registries)-1], packages.Verifier{BundledDigest: build.digest})
+	if err != nil || !ix.Trust().Bundled {
+		t.Fatalf("reading the build's index: %v, trust %+v", err, ix.Trust())
+	}
+	build.revoked = true
+	build.ship("Dawn")
+	if h.c.followBuildFor(context.Background(), in, ix, "acme/themes") {
+		t.Error("the follow reported the package settled although the index changed under it")
+	}
+	if p := h.themes(t); !p.Enabled || p.Revoked != "" {
+		t.Errorf("an index read during the follow that the build does not vouch for changed the package: %+v", p)
+	}
+}
+
+func TestABuildWhoseRevocationWasNotRecordedIsNotFollowed(t *testing.T) {
+	build := newBundledBuild(t)
+	build.ship("Dusk")
+	cores := newBuildCores(t, build, map[string]any{})
+	h := cores.start(build.digest)
+	installBundledThemes(t, h)
+	cores.waitFollowed(build.digest)
+
+	build.revoked = true
+	build.ship("Dusk")
+	in := h.c.installer(h.c.Config())
+	ix, err := packages.ReadIndex(context.Background(), in.Client, in.Registries[len(in.Registries)-1], packages.Verifier{BundledDigest: build.digest})
+	if err != nil || !ix.Trust().Bundled {
+		t.Fatalf("reading the build's index: %v, trust %+v", err, ix.Trust())
+	}
+	if h.c.followBuildFor(context.Background(), in, ix, "acme/themes") {
+		t.Error("a package whose revocation is not recorded counted as following the build")
+	}
 }
