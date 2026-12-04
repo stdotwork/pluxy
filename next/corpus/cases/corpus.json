@@ -81,12 +81,6 @@
       "reason": "The old core adds Cache-Control: no-cache to streamed upstream requests; the new core does not."
     },
     {
-      "path": "upstream[*].body.stream_options",
-      "kind": "gap",
-      "absent": true,
-      "reason": "The old core sets stream_options.include_usage true on every streamed upstream request; the new core passes the client's body through unchanged."
-    },
-    {
       "path": "upstream[*].headers.Sec-Websocket-Extensions",
       "kind": "intended",
       "reason": "Both cores offer permessage-deflate without context takeover on either side; the new core's WebSocket library (github.com/coder/websocket) writes the two parameters in the other order."
