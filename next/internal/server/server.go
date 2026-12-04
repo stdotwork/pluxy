@@ -129,10 +129,6 @@ var messagesFormat = clientFormat{
 	headers:   slices.Concat(anthropicmessages.Headers, anthropicmessages.ClientHeaders, anthropicmessages.ClaudeCodeHeaders),
 }
 
-// geminiFormat serves Gemini's GenerateContent at /v1beta/models/{model}:{method}. The model may
-// hold slashes ("publisher/model"), as today's core's catch-all route accepts it. The method
-// says whether the reply streams; a stream is always server-sent events, with or without
-// alt=sse, as today's core serves it.
 var geminiFormat = clientFormat{
 	format: llm.FormatGeminiGenerate,
 	parse: func(r *http.Request, body []byte) (llm.Request, error) {
@@ -229,7 +225,9 @@ func NewHandler(src Source) http.Handler {
 	handle("/v1/messages/count_tokens", messagesFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
 		serveCount(w, r, g, messagesCount)
 	})
-	handle("/v1beta/models/{action...}", geminiFormat, geminiAction)
+	for _, version := range []string{"/v1beta", "/v1"} {
+		handle(version+"/models/{action...}", geminiFormat, geminiAction)
+	}
 	for path, ep := range endpointRoutes {
 		handle(path, clientFormat{googleKeys: ep.googleKeys, errorBody: ep.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveEndpoint(w, r, g, ep) })
 	}
