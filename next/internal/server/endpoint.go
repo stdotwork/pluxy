@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -50,11 +51,11 @@ type endpoint struct {
 	errorBody func(e *llm.Error) (int, []byte)
 	// estimate builds the endpoint's reply when no account can serve it. It is called with the
 	// client's body after every capable account has answered unsupported.
-	estimate  func(body []byte) ([]byte, *llm.Error)
-	tidy      func(body []byte) []byte
-	creates   *resource
-	retrieves *resource
-	bindings  *resources.Store
+	estimate func(body []byte) ([]byte, *llm.Error)
+	tidy     func(body []byte) []byte
+	lookup   string
+	binds    func(reply []byte) []binding
+	bindings *resources.Store
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -266,7 +267,8 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 	if strings.TrimSpace(model) == "" {
 		model = ep.defaultModel
 	}
-	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: body, model: model, stream: string(fields["stream"]) == "true"})
+	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: body, model: model, stream: string(fields["stream"]) == "true",
+		pin: namedResources(ep.format, body)})
 }
 
 type endpointCall struct {
@@ -275,6 +277,9 @@ type endpointCall struct {
 	model      string
 	stream     bool
 	resourceID string
+	what       string
+	pin        []binding
+	forgets    bool
 }
 
 func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep endpoint, c endpointCall) {
@@ -290,10 +295,14 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	}
 
 	r, t := requestTrace(r)
+	pin := c.pin
+	if ep.lookup != "" {
+		pin = []binding{{kind: ep.lookup, id: c.resourceID}}
+	}
 	var bound resources.Owner
 	boundPin := false
-	if ep.retrieves != nil && strings.TrimSpace(r.Header.Get(PinHeader)) == "" {
-		bound, boundPin = ep.bindings.Lookup(ep.retrieves.kind, c.resourceID)
+	if strings.TrimSpace(r.Header.Get(PinHeader)) == "" {
+		bound, boundPin = soleOwner(ep.bindings, pin)
 	}
 	metered := req
 	metered.Model = cmp.Or(req.Model, bound.Model)
@@ -310,16 +319,17 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	}
 	var cannot atomic.Bool
 	var notHere atomic.Pointer[llm.Error]
+	findsOwner := ep.lookup != "" || ep.format == llm.FormatOpenAIREST
 	rr.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
 		var s route.Stream = g.Endpoint(ctx, ext, a, req)
-		if ep.retrieves != nil {
+		if findsOwner {
 			s = &notHereWatch{Stream: s, notHere: &notHere}
 		}
 		return &countWatch{Stream: s, cannot: &cannot}
 	}
 	rr.Endpoint = true
 	rr.AnyModel = ep.modelOptional
-	rr.EveryKind = ep.retrieves != nil
+	rr.EveryKind = ep.lookup != ""
 	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
 		t.attempt(a)
@@ -329,25 +339,45 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	rr.AttemptFailed = m.attemptFailed
 	ctx := host.WithPayloadClient(r.Context(), req.Model, r.Header)
 	var stream Stream = g.Router.Generate(ctx, rr)
-	bind := func(id string) {
-		if a := served.Load(); a != nil {
-			ep.bindings.Bind(cmp.Or(ep.creates, ep.retrieves).kind, id, resources.Owner{Account: a.Account, Model: metered.Model})
-		}
-	}
-	switch {
-	case ep.creates != nil:
-		stream = &createdStream{Stream: stream, idField: ep.creates.idField, created: bind}
-	case ep.retrieves != nil:
-		ls := &lookupStream{Stream: stream, id: c.resourceID, notHere: &notHere, found: func() { bind(c.resourceID) },
-			attempted: func() bool { return served.Load() != nil }}
+	if boundPin || findsOwner {
+		ls := &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }}
 		if boundPin {
 			ls.unpinned = func() Stream {
-				ep.bindings.Forget(ep.retrieves.kind, c.resourceID)
+				forgetAll(ep.bindings, pin)
 				rr.Pin = ""
 				return g.Router.Generate(ctx, rr)
 			}
 		}
+		if findsOwner {
+			what := cmp.Or(c.what, "this resource")
+			ls.notFound = func(e *llm.Error) *llm.Error {
+				if from := notHere.Load(); from != nil {
+					return resourceNotFound(what, from)
+				}
+				return e
+			}
+		}
 		stream = ls
+	}
+	if ep.lookup != "" || ep.binds != nil {
+		stream = &bindingStream{Stream: stream, done: func(reply []byte) {
+			a := served.Load()
+			if a == nil {
+				return
+			}
+			owner := resources.Owner{Account: a.Account, Model: metered.Model}
+			switch {
+			case ep.lookup != "" && c.forgets:
+				ep.bindings.Forget(ep.lookup, c.resourceID)
+			case ep.lookup != "":
+				ep.bindings.Bind(ep.lookup, c.resourceID, owner)
+			}
+			if ep.binds != nil && !c.forgets {
+				for _, b := range ep.binds(reply) {
+					ep.bindings.BindUntil(b.kind, b.id, owner, b.expires)
+				}
+			}
+		}}
 	}
 	stream = meterStream(stream, m)
 	if g.Contributions != nil {
@@ -400,8 +430,9 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		return
 	}
 	sse := strings.HasPrefix(reply.ContentType, "text/event-stream")
-	comments := sse && ep.format != llm.FormatGeminiInteractions
-	binary := audioBodyIsBase64(ep.format, reply.ContentType)
+	comments := sse && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatOpenAIREST
+	binary := llm.EndpointBodyIsBase64(ep.format, reply.ContentType)
+	var decoded base64Pieces
 	w.Header().Set("Content-Type", reply.ContentType)
 	if sse {
 		w.Header().Set("Cache-Control", "no-cache")
@@ -435,8 +466,8 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			data := []byte(chunk)
 			if binary {
 				var err error
-				if data, err = decodeAudioBody(chunk); err != nil {
-					e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "a binary audio reply's body piece is not base64"}
+				if data, err = decoded.next(chunk); err != nil {
+					e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "a binary reply's body piece is not base64"}
 					logFailure(r, e)
 					m.fail(e, http.StatusOK)
 					return
@@ -455,6 +486,12 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		case llm.EventFinish:
 			if ka != nil {
 				ka.finish()
+			}
+			if binary && decoded.pending != "" {
+				e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "a binary reply's body ends inside a base64 group"}
+				logFailure(r, e)
+				m.fail(e, http.StatusOK)
+				return
 			}
 			m.finish(ev)
 			return
@@ -480,4 +517,13 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			return
 		}
 	}
+}
+
+type base64Pieces struct{ pending string }
+
+func (d *base64Pieces) next(piece string) ([]byte, error) {
+	s := d.pending + piece
+	n := len(s) - len(s)%4
+	d.pending = s[n:]
+	return base64.StdEncoding.DecodeString(s[:n])
 }

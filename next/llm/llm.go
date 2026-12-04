@@ -213,7 +213,51 @@ const (
 	// builds, {"request_id": "..."}, answered with xAI's JSON status object. An account the job
 	// is not on answers a retryable, credential-scoped unsupported error with status 404.
 	FormatXAIVideosRetrieve = "xai.videos.retrieve"
+	// FormatOpenAIREST is a call on one of OpenAI's account-bound resources (files, uploads,
+	// batches, stored responses, videos): an OpenAIREST body core builds from the client's
+	// request, answered with the upstream's reply as it came, with its content type. A binary
+	// reply's pieces are base64 (EndpointBodyIsBase64). An account the call's resource is not on,
+	// or whose host does not offer the resource, answers a retryable, credential-scoped
+	// unsupported error with the upstream's status (404 or 405).
+	FormatOpenAIREST = "openai.rest"
 )
+
+// OpenAIREST is the body of an openai.rest call: the client's request on one of OpenAI's
+// account-bound resources, to send to the account's base URL.
+type OpenAIREST struct {
+	// Method is the client's HTTP method: GET, POST or DELETE.
+	Method string `json:"method"`
+	// Path follows the API's /v1/, with no leading slash and no . or .. segment; each id in it
+	// is escaped as one path segment.
+	Path string `json:"path"`
+	// Query is the client's raw query string, without the "?".
+	Query string `json:"query,omitempty"`
+	// Body is the client's JSON body, or null when it sent none or sent Raw.
+	Body json.RawMessage `json:"body"`
+	// Raw is a body that is not JSON, such as a multipart upload, as the client sent it.
+	Raw *OpenAIRESTRaw `json:"raw,omitempty"`
+}
+
+// OpenAIRESTRaw is a request body that is not JSON: its Content-Type, and its bytes in base64.
+type OpenAIRESTRaw struct {
+	ContentType string `json:"content_type"`
+	Data        string `json:"data"`
+}
+
+// EndpointBodyIsBase64 reports whether the body pieces of an endpoint reply of this format and
+// content type are base64 of the body's bytes rather than its text: openai.audio.speech's audio,
+// and an openai.rest reply that is neither JSON nor text.
+func EndpointBodyIsBase64(format, contentType string) bool {
+	switch format {
+	case FormatOpenAIAudioSpeech:
+		return !strings.HasPrefix(contentType, "text/event-stream")
+	case FormatOpenAIREST:
+		mt, _, _ := strings.Cut(contentType, ";")
+		mt = strings.ToLower(strings.TrimSpace(mt))
+		return mt != "application/json" && !strings.HasSuffix(mt, "+json") && !strings.HasPrefix(mt, "text/")
+	}
+	return false
+}
 
 // EndpointReply is the Raw of an endpoint call's response.start: how to send the reply's body,
 // which follows in native events, each a JSON string holding the next piece of the body.

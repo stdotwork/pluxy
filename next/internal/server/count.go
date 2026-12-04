@@ -193,7 +193,7 @@ func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation) {
 		serveEndpointWithModel(w, r, g, ep, model)
 		return
 	}
-	serve(w, r, g, geminiFormat)
+	serve(w, r, g, geminiFormat, nil)
 }
 
 func isCannotCount(e *llm.Error) bool {

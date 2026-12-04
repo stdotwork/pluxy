@@ -1,0 +1,205 @@
+package server
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/resources"
+	"github.com/stdotwork/pluxy/next/llm"
+)
+
+const (
+	kindFile     = "file"
+	kindUpload   = "upload"
+	kindBatch    = "batch"
+	kindResponse = "response"
+	kindVideo    = "video"
+)
+
+const storedThirtyDays = 30 * 24 * time.Hour
+
+var resourceLifetimes = map[string]time.Duration{
+	kindFile:     storedThirtyDays,
+	kindUpload:   time.Hour,
+	kindBatch:    storedThirtyDays,
+	kindResponse: storedThirtyDays,
+	kindVideo:    videoJobLifetime,
+}
+
+type binding struct {
+	kind, id string
+	expires  time.Time
+}
+
+const maxBoundReplyBytes = 4 << 20
+
+func soleOwner(store *resources.Store, refs []binding) (resources.Owner, bool) {
+	var owner resources.Owner
+	found := false
+	for _, ref := range refs {
+		o, ok := store.Lookup(ref.kind, ref.id)
+		switch {
+		case !ok:
+		case !found:
+			owner, found = o, true
+		case o.Account != owner.Account:
+			return resources.Owner{}, false
+		}
+	}
+	return owner, found
+}
+
+func forgetAll(store *resources.Store, refs []binding) {
+	for _, ref := range refs {
+		store.Forget(ref.kind, ref.id)
+	}
+}
+
+func notHereError(e *llm.Error) bool {
+	return e != nil && e.Code == llm.CodeUnsupported && (e.Status == http.StatusNotFound || e.Status == http.StatusMethodNotAllowed)
+}
+
+type notHereWatch struct {
+	Stream
+	notHere *atomic.Pointer[llm.Error]
+}
+
+func (s *notHereWatch) Next() llm.Event {
+	ev := s.Stream.Next()
+	if ev.Type == llm.EventError && notHereError(ev.Error) {
+		s.notHere.Store(ev.Error)
+	}
+	return ev
+}
+
+type lookupStream struct {
+	Stream
+	started   bool
+	attempted func() bool
+	unpinned  func() Stream
+	notFound  func(e *llm.Error) *llm.Error
+}
+
+func (s *lookupStream) Next() llm.Event {
+	ev := s.Stream.Next()
+	if s.started {
+		return ev
+	}
+	s.started = true
+	if ev.Type == llm.EventError && s.unpinned != nil && !s.attempted() && pinnedAccountGone(ev.Error) {
+		s.Stream.Close()
+		s.Stream = s.unpinned()
+		ev = s.Stream.Next()
+	}
+	if ev.Type == llm.EventError && s.notFound != nil && nobodyHas(ev.Error) {
+		ev.Error = s.notFound(ev.Error)
+	}
+	return ev
+}
+
+func pinnedAccountGone(e *llm.Error) bool {
+	return e != nil && e.Code == llm.CodeNotFound && e.ProviderCode == "model_not_found"
+}
+
+func nobodyHas(e *llm.Error) bool {
+	return e != nil && (e.ProviderCode == "auth_not_found" || notHereError(e))
+}
+
+func resourceNotFound(what string, from *llm.Error) *llm.Error {
+	msg := fmt.Sprintf("no account has %s", what)
+	if !xaiShaped(from.Raw) {
+		msg = cmp.Or(from.Message, msg)
+	}
+	code := from.ProviderCode
+	if code == "" && xaiShaped(from.Raw) {
+		code = "not-found"
+	}
+	e := &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Scope: llm.ScopeRequest, ProviderCode: code, Message: msg, Raw: from.Raw}
+	if from.Status == http.StatusMethodNotAllowed {
+		e.Code, e.Status = llm.CodeInvalidRequest, from.Status
+	}
+	return e
+}
+
+type bindingStream struct {
+	Stream
+	collect bool
+	over    bool
+	reply   []byte
+	done    func(reply []byte)
+}
+
+func (s *bindingStream) Next() llm.Event {
+	ev := s.Stream.Next()
+	switch ev.Type {
+	case llm.EventResponseStart:
+		var start llm.EndpointReply
+		if ev.Response != nil && json.Unmarshal(ev.Response.Raw, &start) == nil {
+			mt := mediaType(start.ContentType)
+			s.collect = mt == "application/json" || strings.HasSuffix(mt, "+json")
+		}
+	case llm.EventNative:
+		var chunk string
+		if !s.collect || s.over || json.Unmarshal(ev.Raw, &chunk) != nil {
+			break
+		}
+		if len(s.reply)+len(chunk) > maxBoundReplyBytes {
+			s.over, s.reply = true, nil
+			break
+		}
+		s.reply = append(s.reply, chunk...)
+	case llm.EventFinish:
+		if s.done != nil {
+			s.done(s.reply)
+			s.done = nil
+		}
+	}
+	return ev
+}
+
+type jsonObject map[string]json.RawMessage
+
+func readObject(reply []byte) jsonObject {
+	var o jsonObject
+	_ = json.Unmarshal(reply, &o)
+	return o
+}
+
+func (o jsonObject) text(field string) string {
+	var s string
+	_ = json.Unmarshal(o[field], &s)
+	return strings.TrimSpace(s)
+}
+
+func (o jsonObject) object(field string) jsonObject {
+	return readObject(o[field])
+}
+
+func (o jsonObject) unixTime(field string) time.Time {
+	var n int64
+	if json.Unmarshal(o[field], &n) != nil || n <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(n, 0)
+}
+
+func (o jsonObject) list(field string) []jsonObject {
+	var raw []json.RawMessage
+	_ = json.Unmarshal(o[field], &raw)
+	out := make([]jsonObject, 0, len(raw))
+	for _, item := range raw {
+		out = append(out, readObject(item))
+	}
+	return out
+}
+
+func bindField(kind, field string) func(reply []byte) []binding {
+	return func(reply []byte) []binding {
+		return []binding{{kind: kind, id: readObject(reply).text(field)}}
+	}
+}
