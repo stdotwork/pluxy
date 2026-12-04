@@ -239,16 +239,35 @@ pub fn run_core(
     program: &File,
     name: &Path,
     args: &[&std::ffi::OsStr],
-) -> Result<crate::background::Ran, String> {
+    limit: Duration,
+) -> Result<crate::background::Ran, crate::background::Stopped> {
+    use crate::background::{Ran, Stopped};
+    use crate::timed::{drain, wait, Waited};
+    use std::os::unix::process::CommandExt;
     let mut cmd = core_command(program, name)?;
-    cmd.args(args).stdin(Stdio::null());
-    let out = start_when_free(BUSY_PAUSE, || cmd.output())
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let mut child = start_when_free(BUSY_PAUSE, || cmd.spawn())
         .map_err(|e| format!("starting {}: {e}", name.display()))?;
-    Ok(crate::background::Ran {
-        code: out.status.code(),
-        stdout: out.stdout,
-        stderr: out.stderr,
-    })
+    let out = drain(child.stdout.take());
+    let err = drain(child.stderr.take());
+    match wait(&mut child, &out, &err, limit)
+        .map_err(|e| format!("waiting for {}: {e}", name.display()))?
+    {
+        Waited::Done(done) => Ok(Ran {
+            code: done.status.code(),
+            stdout: done.stdout,
+            stderr: done.stderr,
+        }),
+        Waited::TimedOut => Err(Stopped::TimedOut),
+        Waited::Lost => Err(Stopped::Failed(format!(
+            "waiting for {}: its process could not be found",
+            name.display()
+        ))),
+    }
 }
 
 fn init_config(program: &File, name: &Path, path: &Path) -> Result<(), String> {
@@ -1460,6 +1479,70 @@ mod tests {
             fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         }
         script
+    }
+
+    #[cfg(unix)]
+    fn still_running(pid: &str) -> bool {
+        let out = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", pid])
+            .output()
+            .unwrap();
+        let stat = String::from_utf8_lossy(&out.stdout);
+        let stat = stat.trim();
+        !stat.is_empty() && !stat.starts_with('Z')
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_run_past_its_limit_ends_the_whole_process_group() {
+        let dir = temp("limit");
+        let pids = dir.join("grandchild");
+        let program = script(
+            &dir,
+            &format!("sleep 60 &\necho $! > '{}'\nsleep 60", pids.display()),
+        );
+        let started = Instant::now();
+        let outcome = run_core(
+            &File::open(&program).unwrap(),
+            &program,
+            &[],
+            Duration::from_secs(1),
+        );
+        let took = started.elapsed();
+        assert!(
+            matches!(outcome, Err(crate::background::Stopped::TimedOut)),
+            "{:?}",
+            outcome.map(|r| r.code)
+        );
+        assert!(took < Duration::from_secs(8), "took {took:?}");
+        let grandchild = fs::read_to_string(&pids).unwrap().trim().to_string();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while still_running(&grandchild) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            !still_running(&grandchild),
+            "the grandchild {grandchild} still runs"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_run_within_its_limit_returns_its_exit_code_and_both_streams() {
+        let dir = temp("within");
+        let program = script(&dir, "echo said\necho complained >&2\nexit 3");
+        let ran = run_core(
+            &File::open(&program).unwrap(),
+            &program,
+            &[],
+            Duration::from_secs(30),
+        )
+        .unwrap();
+        assert_eq!(ran.code, Some(3));
+        assert_eq!(ran.stdout, b"said\n");
+        assert_eq!(ran.stderr, b"complained\n");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

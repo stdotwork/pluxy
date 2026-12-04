@@ -76,6 +76,7 @@ mod tailnet;
 pub mod tailscale;
 #[cfg(test)]
 mod test_dir;
+mod timed;
 pub mod trust;
 #[cfg(feature = "native-test")]
 mod update_native;

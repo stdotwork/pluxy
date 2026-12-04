@@ -1,16 +1,16 @@
 use crate::client::{Client, Reply, Route};
 use crate::owned::Leader;
+use crate::timed::{drain, wait, Drained, Finished, Waited, Waiting, LEFTOVER_LIMIT};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
-use std::io::Read;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 pub const DIRECT_PORT: u16 = 8317;
@@ -28,8 +28,6 @@ const MULLVAD_SUFFIX: &str = ".mullvad.ts.net";
 const STATUS_LIMIT: Duration = Duration::from_secs(10);
 const ACTION_LIMIT: Duration = Duration::from_secs(20);
 const WATCH_EVERY: Duration = Duration::from_millis(250);
-const LEFTOVER_LIMIT: Duration = Duration::from_millis(500);
-const MAX_OUTPUT: u64 = 8 << 20;
 const SIGN_IN: [&str; 4] = ["debug", "localapi", "POST", "login-interactive"];
 
 static CHANGING: Mutex<()> = Mutex::new(());
@@ -157,28 +155,6 @@ pub fn locate(path: Option<&OsStr>, places: &[PathBuf]) -> Option<PathBuf> {
         .find(|p| runnable(p))
 }
 
-struct Drained(mpsc::Receiver<Vec<u8>>);
-
-fn drain(from: Option<impl Read + Send + 'static>) -> Drained {
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut out = Vec::new();
-        if let Some(r) = from {
-            let _ = r.take(MAX_OUTPUT).read_to_end(&mut out);
-        }
-        let _ = tx.send(out);
-    });
-    Drained(rx)
-}
-
-impl Drained {
-    fn until(&self, deadline: Instant) -> Option<Vec<u8>> {
-        self.0
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .ok()
-    }
-}
-
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).trim().to_string()
 }
@@ -188,32 +164,6 @@ type Proc = Child;
 #[cfg(windows)]
 type Proc = crate::owned::windows::Child;
 
-trait Waiting {
-    fn state(&self) -> Leader;
-    fn stop(&mut self);
-    fn reap(&mut self) -> std::io::Result<ExitStatus>;
-}
-
-impl Waiting for Proc {
-    fn state(&self) -> Leader {
-        crate::owned::leader(self)
-    }
-
-    fn stop(&mut self) {
-        crate::owned::kill_group(self);
-    }
-
-    fn reap(&mut self) -> std::io::Result<ExitStatus> {
-        self.wait()
-    }
-}
-
-struct Finished {
-    status: ExitStatus,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-}
-
 fn finish(
     child: &mut impl Waiting,
     out: &Drained,
@@ -221,48 +171,18 @@ fn finish(
     limit: Duration,
     args: &[String],
 ) -> Result<Finished, String> {
-    let deadline = Instant::now() + limit;
-    loop {
-        match child.state() {
-            Leader::Exited => break,
-            Leader::Running if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(20))
-            }
-            Leader::Running => {
-                child.stop();
-                let _ = child.reap();
-                return Err(format!(
-                    "Tailscale did not answer within {} seconds ({}).",
-                    limit.as_secs(),
-                    line(args)
-                ));
-            }
-            Leader::Gone => {
-                child.stop();
-                let _ = child.reap();
-                return Err(format!(
-                    "waiting for {}: its process could not be found",
-                    line(args)
-                ));
-            }
-        }
+    match wait(child, out, err, limit).map_err(|e| format!("waiting for {}: {e}", line(args)))? {
+        Waited::Done(done) => Ok(done),
+        Waited::TimedOut => Err(format!(
+            "Tailscale did not answer within {} seconds ({}).",
+            limit.as_secs(),
+            line(args)
+        )),
+        Waited::Lost => Err(format!(
+            "waiting for {}: its process could not be found",
+            line(args)
+        )),
     }
-    let mut stdout = out.until(deadline);
-    let mut stderr = err.until(deadline);
-    if stdout.is_none() || stderr.is_none() {
-        child.stop();
-        let after = Instant::now() + LEFTOVER_LIMIT;
-        stdout = stdout.or_else(|| out.until(after));
-        stderr = stderr.or_else(|| err.until(after));
-    }
-    let status = child
-        .reap()
-        .map_err(|e| format!("waiting for {}: {e}", line(args)))?;
-    Ok(Finished {
-        status,
-        stdout: stdout.unwrap_or_default(),
-        stderr: stderr.unwrap_or_default(),
-    })
 }
 
 #[cfg(unix)]
