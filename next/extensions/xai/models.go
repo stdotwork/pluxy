@@ -98,7 +98,7 @@ func getJSON(ctx context.Context, tg target, s settings, path string, out any) s
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+tg.token)
 	if tg.cli {
-		setCLIIdentity(req, s)
+		setCLIIdentity(req, floors.clientVersion(ctx, tg, s))
 	} else {
 		req.Header.Set("User-Agent", "pluxy-xai/"+version)
 	}

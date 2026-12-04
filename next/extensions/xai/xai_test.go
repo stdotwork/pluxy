@@ -172,6 +172,20 @@ func TestErrorMapping(t *testing.T) {
 		{"unavailable", 503, http.Header{"Retry-After": {"5"}}, `{"error":"overloaded"}`, llm.CodeUnavailable, llm.ScopeEndpoint, false, 5000},
 		{"server error", 500, none, `oops`, llm.CodeUpstream, llm.ScopeEndpoint, false, 0},
 		{"bad request", 400, none, `{"error":{"message":"bad input"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
+		{"content refused", 403, none, `{"code":"The caller does not have permission to execute the specified operation","error":"Content violates usage guidelines. Failed check: SAFETY_CHECK_TYPE_DATA_LEAKAGE"}`, llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
+		{"content refused, short", 403, none, `{"error":"Content violates usage guidelines."}`, llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
+		{"policy code", 403, none, `{"error":{"message":"Request blocked","code":"content_policy_violation"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
+		{"suspension that names the guidelines", 403, none, `{"error":"Your account has been suspended: content violates usage guidelines"}`, llm.CodePermission, llm.ScopeCredential, true, 0},
+		{"guidelines word in a prompt echo only", 403, none, `{"error":"Access denied","prompt":"content violates usage guidelines"}`, llm.CodePermission, llm.ScopeCredential, true, 0},
+		{"out of credits", 403, none, `{"code":"personal-team-blocked:spending-limit","error":"You have run out of credits or need a Grok subscription. Add credits at https://grok.com/?_s=usage or upgrade at https://grok.com/supergrok."}`, llm.CodeQuota, llm.ScopeCredential, true, 0},
+		{"out of credits in the message", 403, none, `{"code":"The caller does not have permission to execute the specified operation","error":"You have run out of credits or need a Grok subscription. [WKE=personal-team-blocked:spending-limit]"}`, llm.CodeQuota, llm.ScopeCredential, true, 0},
+		{"out of credits on 402", 402, none, `{"code":"personal-team-blocked:spending-limit","error":"You have run out of credits"}`, llm.CodeQuota, llm.ScopeCredential, true, 0},
+		{"client too old", 426, none, `{"error":"Please update Grok"}`, llm.CodeUnsupported, llm.ScopeCredential, true, 0},
+		{"server error the server says not to retry", 500, http.Header{"X-Should-Retry": {"false"}}, `{"error":"request failed"}`, llm.CodeUpstream, llm.ScopeRequest, false, 0},
+		{"unavailable the server says not to retry", 503, http.Header{"X-Should-Retry": {"False"}}, `{"error":"overloaded"}`, llm.CodeUnavailable, llm.ScopeRequest, false, 0},
+		{"rate limit the server says not to retry", 429, http.Header{"X-Should-Retry": {"false"}}, `{"code":"Too many requests","error":"Rate limit reached"}`, llm.CodeRateLimit, llm.ScopeModel, false, 0},
+		{"free usage the server says not to retry", 429, http.Header{"X-Should-Retry": {"false"}}, `{"code":"subscription:free-usage-exhausted","error":"included free usage used"}`, llm.CodeQuota, llm.ScopeModel, true, 24 * 60 * 60 * 1000},
+		{"server error the server says to retry", 500, http.Header{"X-Should-Retry": {"true"}}, `oops`, llm.CodeUpstream, llm.ScopeEndpoint, false, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -333,14 +347,24 @@ func TestLoginRequests(t *testing.T) {
 		t.Fatal("generate succeeded against a refusing fake")
 	}
 	reqs := srv.Requests()
-	if len(reqs) != 1 {
-		t.Fatalf("%d requests reached the fake, want 1", len(reqs))
+	if len(reqs) != 2 || reqs[0].Path != "/v1/settings" || reqs[1].Path != "/v1/responses" {
+		t.Fatalf("requests %v, want the proxy's settings, then the reply", paths(reqs))
 	}
-	h := reqs[0].Header
-	if h.Get("Authorization") != "Bearer "+access || h.Get("User-Agent") != "xai-grok-workspace/"+cliVersion || h.Get("X-XAI-Token-Auth") != "xai-grok-cli" ||
-		h.Get("x-grok-client-version") != cliVersion || h.Get("x-grok-client-identifier") != "grok-shell" || h.Get("x-authenticateresponse") != "authenticate-response" {
-		t.Errorf("login request headers %v", h)
+	for _, r := range reqs {
+		h := r.Header
+		if h.Get("Authorization") != "Bearer "+access || h.Get("User-Agent") != "xai-grok-workspace/"+cliVersion || h.Get("X-XAI-Token-Auth") != "xai-grok-cli" ||
+			h.Get("x-grok-client-version") != cliVersion || h.Get("x-grok-client-identifier") != "grok-shell" || h.Get("x-authenticateresponse") != "authenticate-response" {
+			t.Errorf("%s headers %v", r.Path, h)
+		}
 	}
+}
+
+func paths(reqs []xaitest.Request) []string {
+	var out []string
+	for _, r := range reqs {
+		out = append(out, r.Method+" "+r.Path)
+	}
+	return out
 }
 
 func TestRefreshKeepsRefreshToken(t *testing.T) {
