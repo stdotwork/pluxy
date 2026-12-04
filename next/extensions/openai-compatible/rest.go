@@ -1,0 +1,194 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+func openAIREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+	return openAIRESTTo(ctx, call, out, out.BodyWriter())
+}
+
+func openAIRESTTo(ctx context.Context, call sdk.Call, out bodySender, bw io.WriteCloser) error {
+	s, wire, key, err := account(call)
+	if err != nil {
+		return err
+	}
+	if err := requireOpenAIWire(wire, "OpenAI's files, uploads, batches, stored responses or videos"); err != nil {
+		return err
+	}
+	var in llm.OpenAIREST
+	if json.Unmarshal(call.Request.Native.Body, &in) != nil {
+		return restRefused("the openai.rest call is not an OpenAIREST object")
+	}
+	switch in.Method {
+	case http.MethodGet, http.MethodPost, http.MethodDelete:
+	default:
+		return restRefused("the openai.rest call's method must be GET, POST or DELETE")
+	}
+	target, err := restURL(s.BaseURL, in.Path, in.Query)
+	if err != nil {
+		return err
+	}
+	body, contentType, err := restBody(in, call.Request.Model)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, in.Method, target, body)
+	if err != nil {
+		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if call.Request.Stream {
+		req.Header.Set("Accept", "text/event-stream")
+	}
+	setKey(req, wire, key, call.Request.Native)
+	resp, err := client.Do(req)
+	if err != nil {
+		return requestFailed(ctx, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		e := upstreamError(resp, call.Request.Model)
+		e.Headers = llm.ExtractRateLimitHeaders(wire.format, resp.Header)
+		return restNotHere(e, in.Path)
+	}
+	replyType := resp.Header.Get("Content-Type")
+	if replyType == "" {
+		replyType = "application/octet-stream"
+	}
+	if err := out.StartBody(llm.FormatOpenAIREST, replyType); err != nil {
+		return err
+	}
+	var dst io.Writer = bw
+	var enc io.WriteCloser
+	if llm.EndpointBodyIsBase64(llm.FormatOpenAIREST, replyType) {
+		enc = base64.NewEncoder(base64.StdEncoding, bw)
+		dst = enc
+	}
+	if _, err := io.Copy(dst, resp.Body); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+	}
+	if enc != nil {
+		if err := enc.Close(); err != nil {
+			return err
+		}
+	}
+	if err := bw.Close(); err != nil {
+		return err
+	}
+	return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+}
+
+func restRefused(msg string) *llm.Error {
+	return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: msg}
+}
+
+func restURL(baseURL, p, query string) (string, error) {
+	base, err := url.Parse(strings.TrimRight(baseURL, "/"))
+	if err != nil {
+		return "", &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
+	}
+	if p == "" || strings.HasPrefix(p, "/") || strings.ContainsAny(p, "?#") {
+		return "", restRefused("the openai.rest call's path is empty, absolute, or holds a query")
+	}
+	u, err := url.Parse(base.String() + "/" + p)
+	if err != nil || u.Scheme != base.Scheme || u.Host != base.Host {
+		return "", restRefused("the openai.rest call's path is not a path under base_url")
+	}
+	if !strings.HasPrefix(path.Clean(u.Path), base.Path+"/") {
+		return "", restRefused("the openai.rest call's path leaves base_url")
+	}
+	u.RawQuery = query
+	return u.String(), nil
+}
+
+func restBody(in llm.OpenAIREST, model string) (io.Reader, string, error) {
+	if in.Raw != nil {
+		data, err := base64.StdEncoding.DecodeString(in.Raw.Data)
+		if err != nil || strings.TrimSpace(in.Raw.ContentType) == "" {
+			return nil, "", restRefused("the openai.rest call's raw body needs its content type and base64 data")
+		}
+		return bytes.NewReader(data), in.Raw.ContentType, nil
+	}
+	if len(in.Body) == 0 || string(in.Body) == "null" {
+		return nil, "", nil
+	}
+	body := []byte(in.Body)
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) == nil && fields["model"] != nil {
+		renamed, _, err := withModel(body, fields, model)
+		if err != nil {
+			return nil, "", err
+		}
+		body = renamed
+	}
+	return bytes.NewReader(body), "application/json", nil
+}
+
+func restNotHere(e *llm.Error, p string) *llm.Error {
+	modelRefusal := e.Code == llm.CodeNotFound && e.Retryable
+	if e.Status == http.StatusNotFound && !modelRefusal || e.Status == http.StatusMethodNotAllowed && !namesResource(p) {
+		e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
+	}
+	return e
+}
+
+var resourceActions = map[string][]string{
+	"responses": {"compact", "input_tokens"},
+	"videos":    {"generations", "edits", "extensions", "characters"},
+}
+
+func namesResource(p string) bool {
+	segments := strings.Split(p, "/")
+	if len(segments) < 2 || segments[1] == "" {
+		return false
+	}
+	for _, action := range resourceActions[segments[0]] {
+		if segments[1] == action {
+			return false
+		}
+	}
+	return true
+}
+
+func storedFileNotHere(err error, req llm.Request) error {
+	e, ok := err.(*llm.Error)
+	if !ok || e.Status != http.StatusBadRequest && e.Status != http.StatusNotFound {
+		return err
+	}
+	for _, id := range requestFileIDs(req) {
+		if strings.Contains(e.Message, id) || bytes.Contains(e.Raw, []byte(id)) {
+			e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
+			return e
+		}
+	}
+	return err
+}
+
+func requestFileIDs(req llm.Request) []string {
+	var ids []string
+	for _, it := range req.Items {
+		for _, p := range it.Content {
+			if p.FileID != "" {
+				ids = append(ids, p.FileID)
+			}
+		}
+	}
+	return ids
+}

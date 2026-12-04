@@ -148,7 +148,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	send := &reporting{Stream: out, tr: tr, names: replyNames(call.Request, tr), calls: openairesponses.NewCustomCallCheck(call.Request, tr)}
 	resp, err := postBody(ctx, call, s, wire, key, endpoint(s.WireAPI, call.Request), body)
 	if err != nil {
-		return err
+		return storedFileNotHere(err, call.Request)
 	}
 	defer resp.Body.Close()
 	send.headers = llm.ExtractRateLimitHeaders(wire.format, resp.Header)
