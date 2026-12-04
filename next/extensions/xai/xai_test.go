@@ -347,8 +347,8 @@ func TestLoginRequests(t *testing.T) {
 		t.Fatal("generate succeeded against a refusing fake")
 	}
 	reqs := srv.Requests()
-	if len(reqs) != 2 || reqs[0].Path != "/v1/settings" || reqs[1].Path != "/v1/responses" {
-		t.Fatalf("requests %v, want the proxy's settings, then the reply", paths(reqs))
+	if len(reqs) != 1 || reqs[0].Path != "/v1/responses" {
+		t.Fatalf("requests %v, want the reply alone", paths(reqs))
 	}
 	for _, r := range reqs {
 		h := r.Header

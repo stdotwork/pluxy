@@ -113,23 +113,23 @@ func TestClientVersionFloor(t *testing.T) {
 		t.Fatal(err)
 	}
 	reqs := srv.Requests()
-	if len(reqs) != 2 || reqs[0].Path != "/v1/settings" || reqs[1].Header.Get("x-grok-client-version") != "1.0.99" ||
-		reqs[1].Header.Get("User-Agent") != "xai-grok-workspace/1.0.99" {
+	if len(reqs) != 3 || reqs[0].Path != "/v1/responses" || reqs[1].Path != "/v1/settings" ||
+		reqs[2].Header.Get("x-grok-client-version") != "1.0.99" || reqs[2].Header.Get("User-Agent") != "xai-grok-workspace/1.0.99" {
 		t.Fatalf("requests %v; reply sent as %q", paths(reqs), reqs[len(reqs)-1].Header.Get("x-grok-client-version"))
 	}
 
 	if err := sendUntilReply(t, hello(srv.Settings(), signInAs(srv, ""))); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(srv.Requests()); n != 3 {
-		t.Errorf("%d requests after a second reply, want the floor read once", n)
+	if reqs := srv.Requests(); len(reqs) != 4 || reqs[3].Header.Get("x-grok-client-version") != "1.0.99" {
+		t.Errorf("requests %v after a second reply, want one request at the learned floor", paths(reqs))
 	}
 
 	newer := withSettings(t, srv, map[string]any{"client_version": "2.1.0"})
 	if err := sendUntilReply(t, hello(newer, signInAs(srv, ""))); err != nil {
 		t.Fatal(err)
 	}
-	if v := srv.Requests()[3].Header.Get("x-grok-client-version"); v != "2.1.0" {
+	if v := srv.Requests()[4].Header.Get("x-grok-client-version"); v != "2.1.0" {
 		t.Errorf("an account set above the floor sent %q", v)
 	}
 }
@@ -277,16 +277,16 @@ func TestQuotaOfficialAPI(t *testing.T) {
 
 func TestFloorReadFailureIsRetriedLater(t *testing.T) {
 	srv := xaitest.New(t)
+	srv.MinClientVersion = "1.0.99"
 	srv.Billing = func(w http.ResponseWriter, r *http.Request) { http.Error(w, "down", http.StatusServiceUnavailable) }
-	stopAtReply(srv)
 	settings := srv.Settings()
 	for range 2 {
-		if err := sendUntilReply(t, hello(settings, signInAs(srv, ""))); err != nil {
-			t.Fatal(err)
+		if err := generate(context.Background(), hello(settings, signInAs(srv, "")), nil); err == nil {
+			t.Fatal("a reply below the floor succeeded")
 		}
 	}
-	if got := paths(srv.Requests()); len(got) != 3 {
-		t.Errorf("requests %v, want one failed settings read for two replies", got)
+	if got := paths(srv.Requests()); len(got) != 3 || got[1] != "GET /v1/settings" {
+		t.Errorf("requests %v, want one failed settings read for two refused replies", got)
 	}
 	s, _ := readSettings(settings)
 	r, _ := floors.known(proxyBase(s))

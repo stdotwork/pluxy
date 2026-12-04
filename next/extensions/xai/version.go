@@ -54,21 +54,13 @@ func (f *floorCache) fresh(r floorReading) bool {
 	return f.now().Sub(r.read) < life
 }
 
-func (f *floorCache) clientVersion(ctx context.Context, tg target, s settings) string {
-	r, ok := f.known(tg.base)
-	if !ok || !f.fresh(r) {
-		r = f.read(ctx, tg, s)
-	}
-	return newerVersion(s.ClientVersion, r.version)
-}
-
 func (f *floorCache) cachedClientVersion(base string, s settings) string {
 	r, _ := f.known(base)
 	return newerVersion(s.ClientVersion, r.version)
 }
 
 func (f *floorCache) reread(ctx context.Context, tg target, s settings) string {
-	if r, ok := f.known(tg.base); ok && !r.failed && f.now().Sub(r.read) < floorRecheckAfter {
+	if r, ok := f.known(tg.base); ok && (r.failed && f.fresh(r) || !r.failed && f.now().Sub(r.read) < floorRecheckAfter) {
 		return r.version
 	}
 	return f.read(ctx, tg, s).version

@@ -205,7 +205,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	clientVersion := s.ClientVersion
 	if tg.cli {
-		clientVersion = floors.clientVersion(ctx, tg, s)
+		clientVersion = floors.cachedClientVersion(tg.base, s)
 	}
 	resp, err := postResponses(ctx, tg, body, call.Request.Stream, clientVersion)
 	if err != nil {

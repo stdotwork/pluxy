@@ -485,16 +485,12 @@ func productLimits(products []productShare, weekly protocol.QuotaLimit) []protoc
 	seen := map[string]bool{}
 	for _, p := range products {
 		id := limitProduct + strings.Trim(productIDInvalid.ReplaceAllString(strings.ToLower(p.name), "_"), "_")
-		if id == limitProduct || seen[id] || len(out) >= maxProducts {
+		if id == limitProduct || p.percent == nil || seen[id] || len(out) >= maxProducts {
 			continue
 		}
 		seen[id] = true
-		l := protocol.QuotaLimit{ID: id, Label: p.name + " (share of the weekly limit)", ResetsAt: weekly.ResetsAt, WindowSeconds: weekly.WindowSeconds, Feature: true}
-		if p.percent != nil {
-			v := clampPercent(*p.percent)
-			l.UsedPercent = &v
-		}
-		out = append(out, l)
+		v := clampPercent(*p.percent)
+		out = append(out, protocol.QuotaLimit{ID: id, Label: p.name + " (share of the weekly limit)", UsedPercent: &v, ResetsAt: weekly.ResetsAt, WindowSeconds: weekly.WindowSeconds, Feature: true})
 	}
 	return out
 }
