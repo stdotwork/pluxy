@@ -41,6 +41,7 @@ func TestGeminiNonStreamedReplySizeLimit(t *testing.T) {
 	serveEvents := func(t *testing.T, evs []llm.Event) (int, []byte) {
 		t.Helper()
 		c := newRequestsCore(t)
+		c.g.Config.Routing.NonstreamKeepaliveMS = new(int64)
 		f := func(_ context.Context, _ llm.Request) route.Stream {
 			return &sliceStream{evs: evs}
 		}
@@ -162,6 +163,7 @@ func TestNonStreamedReplySizeIsCountedOnceAfterEscaping(t *testing.T) {
 	serve := func(t *testing.T, path, req string, evs []llm.Event) (int, []byte) {
 		t.Helper()
 		c := newRequestsCore(t)
+		c.g.Config.Routing.NonstreamKeepaliveMS = new(int64)
 		f := func(_ context.Context, _ llm.Request) route.Stream { return &sliceStream{evs: evs} }
 		c.reply.Store(&f)
 		resp, err := c.post(context.Background(), path, req)

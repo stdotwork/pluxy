@@ -81,7 +81,7 @@ func TestPickPortFallsBackWhenTaken(t *testing.T) {
 
 func TestWriteFirstConfigOnEveryAddress(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	fc, err := WriteFirstConfigOn(path, "0.0.0.0", 8400)
+	fc, err := WriteFirstConfigOn(path, "0.0.0.0", 8400, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,5 +91,22 @@ func TestWriteFirstConfigOnEveryAddress(t *testing.T) {
 	}
 	if fc.Listen != "0.0.0.0:8400" || cfg.Listen != "0.0.0.0:8400" || !cfg.ManagementAllowRemote {
 		t.Errorf("wrote %+v: listen %s, remote management %v", fc, cfg.Listen, cfg.ManagementAllowRemote)
+	}
+	if cfg.ExtensionPages.Listen != "0.0.0.0:0" {
+		t.Errorf("extension_pages.listen = %q, want a free port on listen's host", cfg.ExtensionPages.Listen)
+	}
+}
+
+func TestWriteFirstConfigOnAFixedPagesPort(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if _, err := WriteFirstConfigOn(path, "0.0.0.0", 8400, "0.0.0.0:8401"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := server.LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Listen != "0.0.0.0:8400" || cfg.ExtensionPages.Listen != "0.0.0.0:8401" || cfg.ExtensionPages.URL != "" {
+		t.Errorf("listen %q, extension_pages %+v; want 0.0.0.0:8400 and listen 0.0.0.0:8401 with no url", cfg.Listen, cfg.ExtensionPages)
 	}
 }

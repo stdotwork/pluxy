@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 48
+const Minor = 49
 
 // DeclaresMinor is the minor version that adds what a provider declares in describe in place of
 // core knowing it by its ID: Info's Catalogue, PayloadChannel, ModelLists and KeepsLiteOutput,
@@ -166,7 +166,7 @@ type Call struct {
 	// Command is what a command call runs (minor version 45).
 	Command *CommandRun `json:"command,omitempty"`
 	// RawParts says core takes raw.part events on a generate call or a session.turn (minor version
-	// 48): an event whose raw would not fit one frame may send that raw first in raw.part events,
+	// 49): an event whose raw would not fit one frame may send that raw first in raw.part events,
 	// and then go without it.
 	RawParts bool `json:"raw_parts,omitempty"`
 }

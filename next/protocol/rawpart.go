@@ -15,13 +15,13 @@ const MaxPiece = 4 << 20
 
 // RawPartsMinor is the minor version from which core sets RawParts on a generate call or a
 // session.turn, and takes raw.part events on it.
-const RawPartsMinor = 48
+const RawPartsMinor = 49
 
 // ErrRawTooLarge is RawJoin's error for raw.part events that join to more than
 // llm.MaxNonStreamedReplyBytes.
 var ErrRawTooLarge = fmt.Errorf("protocol: raw.part events join to more than %d bytes", llm.MaxNonStreamedReplyBytes)
 
-// RawJoin joins the raw.part events of one call or turn (minor version 48), in order, into the raw
+// RawJoin joins the raw.part events of one call or turn (minor version 49), in order, into the raw
 // of the next event that is not a raw.part. The zero value refuses every raw.part: set Allowed
 // when the call or turn has RawParts.
 type RawJoin struct {

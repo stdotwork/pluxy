@@ -37,8 +37,9 @@ var sample = map[string]any{
 	"routing.cooldown.transient-error-cooldown-seconds": 5,
 	"routing.cooldown.quota-response-mode":              "usage-limit",
 
-	"requests.proxy-url": "http://proxy.example.com:8080",
-	"requests.payload":   map[string]any{"default": []any{map[string]any{"models": []any{map[string]any{"name": "m"}}, "params": map[string]any{"a": 1}}}},
+	"requests.proxy-url":                    "http://proxy.example.com:8080",
+	"requests.nonstream-keepalive-interval": 30,
+	"requests.payload":                      map[string]any{"default": []any{map[string]any{"models": []any{map[string]any{"name": "m"}}, "params": map[string]any{"a": 1}}}},
 
 	"upstream.codex.disable-codex-cloaking": true,
 	"upstream.codex.websocket-compression":  true,

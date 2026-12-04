@@ -24,10 +24,10 @@ type FirstConfig struct {
 }
 
 func WriteFirstConfig(path string, port int) (FirstConfig, error) {
-	return WriteFirstConfigOn(path, "127.0.0.1", port)
+	return WriteFirstConfigOn(path, "127.0.0.1", port, "")
 }
 
-func WriteFirstConfigOn(path, host string, port int) (FirstConfig, error) {
+func WriteFirstConfigOn(path, host string, port int, pagesListen string) (FirstConfig, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return FirstConfig{}, err
@@ -47,12 +47,17 @@ func WriteFirstConfigOn(path, host string, port int) (FirstConfig, error) {
 	if err != nil {
 		return FirstConfig{}, err
 	}
+	var pages *server.ExtensionPagesConfig
+	if pagesListen != "" {
+		pages = &server.ExtensionPagesConfig{Listen: pagesListen}
+	}
 	b, err := json.MarshalIndent(struct {
-		Listen                string   `json:"listen"`
-		ClientKeys            []string `json:"client_keys"`
-		ManagementKey         string   `json:"management_key"`
-		ManagementAllowRemote bool     `json:"management_allow_remote,omitempty"`
-	}{listen, []string{rand.Text()}, hash, !server.IsLoopbackHost(host)}, "", "  ")
+		Listen                string                       `json:"listen"`
+		ClientKeys            []string                     `json:"client_keys"`
+		ManagementKey         string                       `json:"management_key"`
+		ManagementAllowRemote bool                         `json:"management_allow_remote,omitempty"`
+		ExtensionPages        *server.ExtensionPagesConfig `json:"extension_pages,omitempty"`
+	}{listen, []string{rand.Text()}, hash, !server.IsLoopbackHost(host), pages}, "", "  ")
 	if err != nil {
 		return FirstConfig{}, err
 	}

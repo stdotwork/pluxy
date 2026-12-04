@@ -75,7 +75,7 @@ computer need no key while core runs: they use core's local key.
 
 The port is 8317, or a free port when 8317 is taken; `-port 0` always picks a free port, and
 `PLUXY_INIT_PORT` sets the port of the file `pluxy serve` writes (`PLUXY_INIT_LISTEN` its address and
-port). A first config is never YAML.
+port, `PLUXY_INIT_PAGES_LISTEN` the address and port of its extension pages). A first config is never YAML.
 A `.yaml` or `.yml` path is refused.
 
 Before it writes, pluxy checks the folder the file goes into. A missing folder is made with mode
@@ -190,6 +190,7 @@ is not used. Otherwise it takes the connection's address.
 | `pause_provider_after` | whole number | `5` | Failures in a row of one provider's upstream (a 5xx, an overload, a timeout or an unreachable upstream, on any of its accounts) after which pluxy stops sending it requests for a while (see below). `0`: never. |
 | `max_provider_attempts` | whole number | `3` | Most attempts one request makes, in a round, that fail at one provider's upstream and move on to another account (an overload, a timeout or an unreachable upstream; a plain 5xx ends the request at once), counting every account that sends to it (see below); then the request moves to the next step of its fallback chain, or fails. An account's own refusal (a 401, a 429, a used-up limit) does not count. `0`: no limit. |
 | `transient_error_cooldown_ms` | whole number | `0` | Block time of an upstream that failed with a 5xx or timeout and sent no `Retry-After`. `0`: back off from 1 second to 1 minute, doubling. Above `0`: block that long. Below `0`: no block. |
+| `nonstream_keepalive_ms` | whole number | `15000` | Keeps a request that is not streamed from looking dead while the upstream works: when no reply is ready after this long, pluxy sends status 200 and a blank line, then another blank line each interval until the JSON answer follows (JSON allows leading whitespace). Once pluxy has started the reply to keep it open, an error that comes later arrives as the format's error body under status 200, and headers decided after that point (`X-Pluxy-Account` and the other routing headers, rate-limit headers, `Retry-After`, `X-Should-Retry`) are not sent. Streamed requests, token counting and the other endpoints are not affected. `0` turns it off. 0 to 30 days. |
 | `session_affinity` | object | on | Keeps each conversation on one account, so its prompt cache is reused. `{"enabled": false}` turns it off. `ttl_ms` (default `3600000`) is how long a conversation stays on its account after its last request. A conversation is known by the session ID its tool sends (Claude Code, Codex and OpenCode send one, Pi on its OpenAI routes); a tool that sends none gets one from the start of its system prompt, its messages up to the first reply and that reply, so requests that open with the same messages and reply share an account, while a request with no ID and no reply yet is placed by the routing strategy. A conversation cleared in Claude Code starts on the account it had, and so does one compacted by a tool that keeps the most recent turns, when that account can serve. Subagents of Claude Code, Codex and OpenCode send their parent's session ID, so they share its account for the same model. When the account goes out, the conversation moves once and stays where it moved. |
 | `force_model_prefix` | bool | `false` | An account with a `prefix` serves its models only as `<prefix>/<model>` (a model named like the prefix is served under both names). |
 | `quota_response_mode` | string | `usage-limit` | Whether the client is told when quota returns, when every account for the request is out of quota until a reset the upstream named. `usage-limit`: the error says when, as `resets_at` (Unix seconds) and `reset_seconds`; with the reset more than 5 minutes away it is the final usage-limit reply, which tells the client to stop until then (see [What client replies carry](management-api.md#what-client-replies-carry)). `retryable`: the plain 429, without the reset. |
@@ -374,7 +375,7 @@ config: they are in the credential store. Account IDs are unique across the whol
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `catalogue_refresh` | bool | `true` | Core re-reads the models.dev catalogue (context lengths and output limits it shows for models, and the prices it records each request's cost with) in the background when the saved copy in `state/catalogue.json` is more than a day old. `false`: core never fetches it, and uses the copy built into it and the last saved one, so a model newer than those has no price and a price changed since is not seen. Read live, no restart. Not run in safe mode. |
+| `catalogue_refresh` | bool | `true` | Core re-reads the models.dev catalogue (context lengths and output limits it shows for models, and the prices it records each request's cost with) in the background when the saved copy in `state/catalogue.json` is more than a day old, or when an installed extension declares a models.dev provider the saved copy was not fetched with ([protocol.md](protocol.md)). `false`: core never fetches it, and uses the copy built into it and the last saved one, so a model newer than those has no price and a price changed since is not seen. Read live, no restart. Not run in safe mode. |
 
 ### `extension_pages`
 
@@ -440,6 +441,7 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 | `PLUXY_MANAGEMENT_KEY` | the config's key while it is in clear, else core's local key | Management key for the client commands; `--key` overrides it. |
 | `PLUXY_INIT_PORT` | unset: 8317, or a free port when taken | Port of the first config `pluxy serve` writes; `0` is a free port. A value that is not a port stops core. For tests. |
 | `PLUXY_INIT_LISTEN` | unset: `127.0.0.1` and the port above | IP address and port of the first config `pluxy serve` writes, such as `0.0.0.0:8400`; it wins over `PLUXY_INIT_PORT`. An address that is not loopback also sets `"management_allow_remote": true`. A value that is not an IP address and port stops core. The container image sets it. |
+| `PLUXY_INIT_PAGES_LISTEN` | unset: the host of `listen`, a free port | IP address and port the first config `pluxy serve` writes for [`extension_pages.listen`](#extension_pages), such as `0.0.0.0:8401`. A value that is not an IP address and port stops core. The container image sets it, so the pages port is one a container can publish. |
 | `PLUXY_TEST_LOGIN_HOSTS` | unset | For tests: core passes it to every extension program, and when it is exactly `1`, extensions let account settings such as `auth_base_url` or `token_url` point sign-in, token and quota endpoints at a test server. |
 | `PLUXY_TEST_GITHUB_URL` | unset: `https://github.com` | For tests: the address a `github:owner/repo` install source reads releases from, so a test can serve a fake release. An `https://` URL. |
 | `PLUXY_TEST_GIT_FILE` | unset | For tests: when it is exactly `1`, a git install source may be a `file://` URL as well as `https://`. |
@@ -519,6 +521,9 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   it is empty).
 - Session affinity is off unless the file has `routing.session-affinity: true`; in JSON it is on by
   default.
+- `requests.nonstream-keepalive-interval`, in whole seconds, sets `routing.nonstream_keepalive_ms`
+  when it is above `0`. At `0` or unset, CLIProxyAPI's default, pluxy keeps its own default of 15
+  seconds; an import lists an explicit `0` as changed.
 - A file that names no `routing.strategy` uses pluxy's default, `soonest-reset`; `round-robin`
   stays `round-robin`. An import (`pluxy import cpa`, or the switch from CLIProxyAPI) leaves
   `round-robin`, CLIProxyAPI's default, out, so the imported config uses `soonest-reset`, and lists
@@ -552,7 +557,8 @@ credentials, packages, usage and logs. The extensions' sockets and scratch files
 
 On a first start with an empty `/config`, core writes a config that listens on `0.0.0.0:8400` with
 `"management_allow_remote": true`, because requests from the host arrive through Docker's network
-(the image sets `PLUXY_INIT_LISTEN=0.0.0.0:8400`). With `next/compose.example.yaml` copied to
+(the image sets `PLUXY_INIT_LISTEN=0.0.0.0:8400`), and serves extension pages on `0.0.0.0:8401`
+(`PLUXY_INIT_PAGES_LISTEN`). With `next/compose.example.yaml` copied to
 `compose.yaml`, in `next/`:
 
 ```bash
@@ -562,10 +568,17 @@ docker compose exec core pluxy key rotate-management --yes --show-key
 
 The second command makes a management key and prints it once (core keeps only its hash); the panel is at `http://127.0.0.1:8400/panel/`, and
 `docker compose exec core pluxy <command>` runs any other command against it. The example keeps
-`/config` in the named volume `pluxy-config` and publishes the port on this machine only. To keep
+`/config` in the named volume `pluxy-config` and publishes both ports on this machine only. A
+panel opened at `127.0.0.1` or `localhost` loads extension pages from port 8401 of the same
+computer, so publish 8401 on the same port of the host; to open the panel by another name, or
+publish the pages on another port, set [`extension_pages.url`](#extension_pages). To keep
 the files in a folder of the host instead, mount it at `/config` and make it writable by user
 65532 (`chown -R 65532:65532 <folder>`); `credentials/` and `state/` in it are readable by 65532
 alone.
 
 The image's health check runs every 30 s: `wget` of `http://127.0.0.1:8400/healthz`; with another
 port or `tls.enable`, override it.
+
+`pluxy --version` in an image built without the `VERSION` build argument reports the core version
+the desktop app packs (`next/app/core-release.json`) and the time of the build; the `VERSION`,
+`COMMIT` and `DATE` build arguments set what it reports.

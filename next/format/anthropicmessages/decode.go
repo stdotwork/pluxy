@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
+	"github.com/stdotwork/pluxy/next/format/internal/searchquery"
 	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -145,7 +146,7 @@ type contentBlock struct {
 
 const maxCodeExecInput = 6*llm.MaxCodeExecutionCodeBytes + 1<<10
 
-type pendingCodeCall struct {
+type pendingCall struct {
 	id           string
 	name         string
 	initialInput json.RawMessage
@@ -160,7 +161,7 @@ type decodedCodeCall struct {
 	lang string
 }
 
-func (d *StreamDecoder) hold(pc *pendingCodeCall, size int) bool {
+func (d *StreamDecoder) hold(pc *pendingCall, size int) bool {
 	if size > maxCodeExecInput || d.codeHeld-pc.held+size > maxCodeExecInput {
 		d.codeHeld -= pc.held
 		pc.held, pc.overflow = 0, true
@@ -169,6 +170,42 @@ func (d *StreamDecoder) hold(pc *pendingCodeCall, size int) bool {
 	d.codeHeld += size - pc.held
 	pc.held = size
 	return true
+}
+
+func (d *StreamDecoder) holdDelta(pc *pendingCall, partial string) {
+	if pc.overflow || partial == "" {
+		return
+	}
+	if pc.partial.Len() == 0 {
+		pc.initialInput = nil
+	}
+	if d.hold(pc, pc.partial.Len()+len(partial)) {
+		pc.partial.WriteString(partial)
+	} else {
+		pc.partial.Reset()
+	}
+}
+
+func (d *StreamDecoder) release(pc *pendingCall) (input json.RawMessage, ok bool) {
+	d.codeHeld -= pc.held
+	if pc.overflow {
+		return nil, false
+	}
+	if pc.partial.Len() > 0 {
+		return json.RawMessage(pc.partial.String()), true
+	}
+	return pc.initialInput, true
+}
+
+const webSearchToolName = "web_search"
+
+func addSearchQuery(input json.RawMessage, queries *searchquery.List, budget *llm.CiteBudget) {
+	var in struct {
+		Query string `json:"query"`
+	}
+	if json.Unmarshal(input, &in) == nil {
+		queries.Add(in.Query, budget)
+	}
 }
 
 func isCodeExecToolName(name string) bool {
@@ -492,9 +529,11 @@ type StreamDecoder struct {
 	citations map[int][]llm.Citation
 	sources   []llm.Source
 	seenSrc   map[string]bool
+	queries   searchquery.List
 	cites     llm.CiteBudget
 	finishCut []llm.Loss
-	codeBlock map[int]*pendingCodeCall
+	codeBlock map[int]*pendingCall
+	searches  map[int]*pendingCall
 	codeCalls map[string]decodedCodeCall
 	codeDone  map[string]bool
 	codeExecs llm.CodeRuns
@@ -511,7 +550,8 @@ func NewStreamDecoder() *StreamDecoder {
 		textLens:  map[int]int{},
 		citations: map[int][]llm.Citation{},
 		seenSrc:   map[string]bool{},
-		codeBlock: map[int]*pendingCodeCall{},
+		codeBlock: map[int]*pendingCall{},
+		searches:  map[int]*pendingCall{},
 		codeCalls: map[string]decodedCodeCall{},
 		codeDone:  map[string]bool{},
 	}
@@ -585,7 +625,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 			d.sources = extractWebSearchSources(b.Content, d.seenSrc, d.sources, &d.cites)
 		}
 		if b.Type == "server_tool_use" && b.ID != "" && isCodeExecToolName(b.Name) {
-			pc := &pendingCodeCall{id: b.ID, name: b.Name}
+			pc := &pendingCall{id: b.ID, name: b.Name}
 			if d.hold(pc, len(b.Input)) {
 				pc.initialInput = append(json.RawMessage(nil), b.Input...)
 			}
@@ -604,6 +644,13 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 			if !ok && !repeated {
 				d.codeLost = true
 			}
+		}
+		if b.Type == "server_tool_use" && b.Name == webSearchToolName {
+			pc := &pendingCall{name: b.Name}
+			if d.hold(pc, len(b.Input)) {
+				pc.initialInput = append(json.RawMessage(nil), b.Input...)
+			}
+			d.searches[ev.Index] = pc
 		}
 		kind := kindOf(b.Type)
 		if kind == "" || (kind == llm.ItemToolCall && (b.ID == "" || b.Name == "")) {
@@ -637,15 +684,11 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		idx, open := d.items[ev.Index]
 		if !open || ev.Delta == nil {
 			if ev.Delta != nil && ev.Delta.Type == "input_json_delta" {
-				if pc := d.codeBlock[ev.Index]; pc != nil && !pc.overflow && ev.Delta.PartialJSON != "" {
-					if pc.partial.Len() == 0 {
-						pc.initialInput = nil
-					}
-					if d.hold(pc, pc.partial.Len()+len(ev.Delta.PartialJSON)) {
-						pc.partial.WriteString(ev.Delta.PartialJSON)
-					} else {
-						pc.partial.Reset()
-					}
+				if pc := d.codeBlock[ev.Index]; pc != nil {
+					d.holdDelta(pc, ev.Delta.PartialJSON)
+				}
+				if pc := d.searches[ev.Index]; pc != nil {
+					d.holdDelta(pc, ev.Delta.PartialJSON)
 				}
 			}
 			return native(), nil
@@ -679,15 +722,18 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		}
 		return native(), nil
 	case "content_block_stop":
+		if pc := d.searches[ev.Index]; pc != nil {
+			delete(d.searches, ev.Index)
+			if input, ok := d.release(pc); ok {
+				addSearchQuery(input, &d.queries, &d.cites)
+			} else {
+				d.cites.LeftOut()
+			}
+		}
 		if pc := d.codeBlock[ev.Index]; pc != nil {
 			delete(d.codeBlock, ev.Index)
-			d.codeHeld -= pc.held
-			if !pc.overflow {
-				inRaw := pc.initialInput
-				if pc.partial.Len() > 0 {
-					inRaw = json.RawMessage(pc.partial.String())
-				}
-				if code, lang, ok := decodeCodeExecInput(pc.name, inRaw); ok {
+			if input, ok := d.release(pc); ok {
+				if code, lang, ok := decodeCodeExecInput(pc.name, input); ok {
 					d.codeCalls[pc.id] = decodedCodeCall{name: pc.name, code: code, lang: lang}
 				} else {
 					d.codeLost = true
@@ -727,7 +773,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		if d.codeLost || len(d.codeCalls) > 0 || len(d.codeBlock) > 0 {
 			d.codeExecs.LeaveOut()
 		}
-		fin := llm.Event{Type: llm.EventFinish, Finish: &f, Usage: decodeUsage(d.usage), Sources: d.sources, CodeExecutions: d.codeExecs.List(), Raw: raw}
+		fin := llm.Event{Type: llm.EventFinish, Finish: &f, Usage: decodeUsage(d.usage), Sources: d.sources, SearchQueries: d.queries.All(), CodeExecutions: d.codeExecs.List(), Raw: raw}
 		if l, cut := protocol.FitFinish(&fin); cut {
 			d.finishCut = append(d.finishCut, l)
 		}
@@ -804,6 +850,7 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 	var sources []llm.Source
 	var cites llm.CiteBudget
 	seenSrc := map[string]bool{}
+	var queries searchquery.List
 	codeCalls := map[string]decodedCodeCall{}
 	codeDone := map[string]bool{}
 	var codeExecs llm.CodeRuns
@@ -816,6 +863,9 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 		}
 		if cb.Type == "web_search_tool_result" {
 			sources = extractWebSearchSources(cb.Content, seenSrc, sources, &cites)
+		}
+		if cb.Type == "server_tool_use" && cb.Name == webSearchToolName {
+			addSearchQuery(cb.Input, &queries, &cites)
 		}
 		if cb.Type == "server_tool_use" && cb.ID != "" && isCodeExecToolName(cb.Name) {
 			if code, lang, ok := decodeCodeExecInput(cb.Name, cb.Input); ok && len(cb.Input) <= maxCodeExecInput {
@@ -910,7 +960,7 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 	if codeLost || len(codeCalls) > 0 {
 		codeExecs.LeaveOut()
 	}
-	fin := llm.Event{Type: llm.EventFinish, Finish: &f, Usage: decodeUsage(m.Usage), Sources: sources, CodeExecutions: codeExecs.List(), Raw: append(json.RawMessage(nil), body...)}
+	fin := llm.Event{Type: llm.EventFinish, Finish: &f, Usage: decodeUsage(m.Usage), Sources: sources, SearchQueries: queries.All(), CodeExecutions: codeExecs.List(), Raw: append(json.RawMessage(nil), body...)}
 	var losses []llm.Loss
 	if l, cut := protocol.FitFinish(&fin); cut {
 		losses = llm.AddLoss(losses, l)

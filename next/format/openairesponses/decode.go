@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/format/internal/searchquery"
 	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -184,6 +185,27 @@ func extractWebSearchCallSources(raw json.RawMessage, seen map[string]bool, out 
 		}
 	}
 	return out
+}
+
+func addWebSearchCallQueries(raw json.RawMessage, queries *searchquery.List, budget *llm.CiteBudget) {
+	var ws struct {
+		Type   string `json:"type"`
+		Action struct {
+			Query   string   `json:"query"`
+			Queries []string `json:"queries"`
+		} `json:"action"`
+	}
+	_ = json.Unmarshal(raw, &ws)
+	if ws.Type != "web_search_call" {
+		return
+	}
+	asked := ws.Action.Queries
+	if !slices.ContainsFunc(asked, func(q string) bool { return strings.TrimSpace(q) != "" }) {
+		asked = []string{ws.Action.Query}
+	}
+	for _, q := range asked {
+		queries.Add(q, budget)
+	}
 }
 
 const maxCodeExecInput = 1 << 20
@@ -430,6 +452,7 @@ type StreamDecoder struct {
 	annRaws      map[int][]partAnnotation
 	sources      []llm.Source
 	seenSrc      map[string]bool
+	queries      searchquery.List
 	cites        llm.CiteBudget
 	annRawSize   int
 	finishCut    []llm.Loss
@@ -660,6 +683,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		idx, open := d.items[ev.OutputIndex]
 		if !open {
 			d.sources = extractWebSearchCallSources(ev.Item, d.seenSrc, d.sources, &d.cites)
+			addWebSearchCallQueries(ev.Item, &d.queries, &d.cites)
 			fallback := ""
 			if buf := d.codeBuf[ev.OutputIndex]; buf != nil {
 				fallback = buf.String()
@@ -708,6 +732,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		out = d.closeAll(out, r.Output)
 		for i, itemRaw := range r.Output {
 			d.sources = extractWebSearchCallSources(itemRaw, d.seenSrc, d.sources, &d.cites)
+			addWebSearchCallQueries(itemRaw, &d.queries, &d.cites)
 			d.noteCodeCall(itemRaw, i, "", false)
 			if id, media, problem, isImg := extractImageGenerationCall(itemRaw); isImg {
 				key := id
@@ -735,7 +760,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		if len(d.codeUnread) > 0 {
 			d.codeExecs.LeaveOut()
 		}
-		fin := llm.Event{Type: llm.EventFinish, Finish: &f, Usage: decodeUsage(r.Usage), Sources: d.sources, CodeExecutions: d.codeExecs.List(), Raw: raw}
+		fin := llm.Event{Type: llm.EventFinish, Finish: &f, Usage: decodeUsage(r.Usage), Sources: d.sources, SearchQueries: d.queries.All(), CodeExecutions: d.codeExecs.List(), Raw: raw}
 		if l, cut := protocol.FitFinish(&fin); cut {
 			d.finishCut = append(d.finishCut, l)
 		}
@@ -779,6 +804,7 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 	var sources []llm.Source
 	seenSrc := map[string]bool{}
 	var cites llm.CiteBudget
+	var queries searchquery.List
 	var codeExecs llm.CodeRuns
 	var losses []llm.Loss
 	mediaBytes := 0
@@ -818,6 +844,7 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 			add(llm.ItemStart{Kind: llm.ItemToolCall, CallID: it.CallID, Name: it.Name}, llm.EventToolInputDelta, it.Arguments, nil, nil)
 		default:
 			sources = extractWebSearchCallSources(raw, seenSrc, sources, &cites)
+			addWebSearchCallQueries(raw, &queries, &cites)
 			if _, isCall := codeInterpreterCallID(raw); isCall {
 				if _, ce, ok := extractCodeInterpreterCall(raw, ""); ok {
 					codeExecs.Append(ce)
@@ -844,7 +871,7 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 		}
 	}
 	f := finishOf(r)
-	fin := llm.Event{Type: llm.EventFinish, Finish: &f, Usage: decodeUsage(r.Usage), Sources: sources, CodeExecutions: codeExecs.List(), Raw: append(json.RawMessage(nil), body...)}
+	fin := llm.Event{Type: llm.EventFinish, Finish: &f, Usage: decodeUsage(r.Usage), Sources: sources, SearchQueries: queries.All(), CodeExecutions: codeExecs.List(), Raw: append(json.RawMessage(nil), body...)}
 	if l, cut := protocol.FitFinish(&fin); cut {
 		losses = llm.AddLoss(losses, l)
 	}
