@@ -102,6 +102,7 @@ func reportsTokens(u *llm.Usage) bool {
 var contentFilterReasons = map[string]bool{
 	"SAFETY": true, "RECITATION": true, "LANGUAGE": true, "BLOCKLIST": true, "PROHIBITED_CONTENT": true, "SPII": true,
 	"IMAGE_SAFETY": true, "IMAGE_PROHIBITED_CONTENT": true, "IMAGE_RECITATION": true,
+	"ESCALATION": true, "PUP_LIMITED_DISABLED": true,
 }
 
 func finishOf(reason string, calls bool) llm.Finish {
@@ -111,7 +112,7 @@ func finishOf(reason string, calls bool) llm.Finish {
 		f.Reason = llm.FinishToolCalls
 	case reason == "STOP":
 		f.Reason = llm.FinishStop
-	case reason == "MAX_TOKENS":
+	case reason == "MAX_TOKENS" || reason == "CONTINUATION":
 		f.Reason = llm.FinishLength
 	case contentFilterReasons[reason]:
 		f.Reason = llm.FinishContentFilter
@@ -637,8 +638,8 @@ func (d *StreamDecoder) decodeOtherCandidate(idx int, cand rawCandidate, out []l
 				)
 				continue
 			}
-			var text string
-			if json.Unmarshal(pm["text"], &text) != nil || text == "" {
+			text := replyText(pm)
+			if text == "" {
 				continue
 			}
 			kind := llm.CandidateTextDelta
@@ -692,7 +693,7 @@ func (d *StreamDecoder) reportLaterPartLosses(idx, pi int, pm map[string]json.Ra
 		}
 	}
 	for _, k := range sortedKeys(pm) {
-		if laterPartKeys[k] || isNull(pm[k]) {
+		if laterPartKeys[k] || isNull(pm[k]) || k == "audioTranscription" && transcriptIsText(pm) {
 			continue
 		}
 		d.losses = llm.AddLoss(d.losses, llm.Loss{Kind: llm.LossDropped, Path: path + "." + k,
@@ -703,10 +704,30 @@ func (d *StreamDecoder) reportLaterPartLosses(idx, pi int, pm map[string]json.Ra
 	}
 }
 
+func transcriptIsText(pm map[string]json.RawMessage) bool {
+	return isNull(pm["text"]) && isNull(pm["inlineData"]) && isNull(pm["inline_data"])
+}
+
+func replyText(pm map[string]json.RawMessage) string {
+	raw := pm["text"]
+	if transcriptIsText(pm) {
+		raw = object(pm["audioTranscription"])["text"]
+	}
+	var text string
+	if json.Unmarshal(raw, &text) != nil {
+		return ""
+	}
+	return text
+}
+
 func (d *StreamDecoder) part(partIdx int, raw json.RawMessage, out []llm.Event) []llm.Event {
 	pm := object(raw)
 	if pm == nil {
 		return out
+	}
+	if !isNull(pm["audioTranscription"]) && !transcriptIsText(pm) {
+		d.losses = llm.AddLoss(d.losses, llm.Loss{Kind: llm.LossDropped, Path: fmt.Sprintf("candidates[0].content.parts[%d].audioTranscription", partIdx),
+			Detail: "the transcript of a part that holds its own content has no place in the reply"})
 	}
 	var sig string
 	_ = json.Unmarshal(pm["thoughtSignature"], &sig)
@@ -868,8 +889,8 @@ func (d *StreamDecoder) part(partIdx int, raw json.RawMessage, out []llm.Event) 
 			llm.Event{Type: llm.EventToolInputDelta, Index: idx, Delta: args},
 			llm.Event{Type: llm.EventItemEnd, Index: idx})
 	}
-	var text string
-	if json.Unmarshal(pm["text"], &text) != nil || text == "" {
+	text := replyText(pm)
+	if text == "" {
 		return out
 	}
 	if isThought(pm) {
