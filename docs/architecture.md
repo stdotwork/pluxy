@@ -299,6 +299,9 @@ match.
 - A person turns an account set in the config off and on through the same `PATCH /accounts/{id}` as any
   account; core keeps those IDs in `state/turned-off.json` (`next/internal/core/turnedoff.go`) and
   holds each as a login account's turned-off record is held.
+  The same `PATCH` changes the rest of such an account by writing its entry in the config file
+  (`next/internal/core/configaccounts.go`): `configdoc`'s `SetAccount` splices the changed members
+  into a JSON file and leaves every other byte as it was.
 - A failure before the reply starts moves to another account only when the extension marks it
   retry-safe. The Codex extension holds a stream's `response.created` and `response.in_progress`
   until its first content, for at most 5 seconds or 48 events (`next/extensions/codex/bootstrap.go`),

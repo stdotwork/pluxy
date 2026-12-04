@@ -403,13 +403,17 @@ func (c *Core) staleSettings(base, onDisk string) error {
 	if snap := c.cur.Load(); snap == nil || snap.hash != base {
 		return &editError{http.StatusConflict, "conflict", "the config file changed since these settings were read; read them again"}
 	}
+	return c.unloaded(onDisk, "read the settings again in a moment")
+}
+
+func (c *Core) unloaded(onDisk, then string) error {
 	c.mu.Lock()
 	desired := c.desired
 	c.mu.Unlock()
 	if desired.Hash == onDisk && desired.Error != "" {
 		return &editError{http.StatusConflict, "conflict", "the config file has a change pluxy could not load, so nothing is saved until it is fixed: " + desired.Error}
 	}
-	return &editError{http.StatusConflict, "conflict", "the config file has a change pluxy has not loaded yet; read the settings again in a moment"}
+	return &editError{http.StatusConflict, "conflict", "the config file has a change pluxy has not loaded yet; " + then}
 }
 
 func docTLS(d *configdoc.Doc) server.TLSFiles {
