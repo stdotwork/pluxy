@@ -187,6 +187,8 @@ is not used. Otherwise it takes the connection's address.
 | `max_wait_ms` | whole number | `0` | Longest one request waits in total for a blocked account (with `request_retry`: before each extra round). `0`: never waits; when every account is blocked the request fails at once. |
 | `request_retry` | whole number | unset | Rounds after the first, each trying every eligible account again. Unset: rounds are bounded only by `max_attempts` and the wait. |
 | `disable_cooling` | bool | `false` | Records no blocks after failures. An account's own value wins. |
+| `pause_provider_after` | whole number | `5` | Failures in a row of one provider's upstream (a 5xx, an overload, a timeout or an unreachable upstream, on any of its accounts) after which pluxy stops sending it requests for a while (see below). `0`: never. |
+| `max_provider_attempts` | whole number | `3` | Most attempts one request makes, in a round, that fail at one provider's upstream and move on to another account (an overload, a timeout or an unreachable upstream; a plain 5xx ends the request at once), counting every account that sends to it (see below); then the request moves to the next step of its fallback chain, or fails. An account's own refusal (a 401, a 429, a used-up limit) does not count. `0`: no limit. |
 | `transient_error_cooldown_ms` | whole number | `0` | Block time of an upstream that failed with a 5xx or timeout and sent no `Retry-After`. `0`: back off from 1 second to 1 minute, doubling. Above `0`: block that long. Below `0`: no block. |
 | `session_affinity` | object | on | Keeps each conversation on one account, so its prompt cache is reused. `{"enabled": false}` turns it off. `ttl_ms` (default `3600000`) is how long a conversation stays on its account after its last request. A conversation is known by the session ID its tool sends (Claude Code, Codex and OpenCode send one, Pi on its OpenAI routes); a tool that sends none gets one from the start of its system prompt, its messages up to the first reply and that reply, so requests that open with the same messages and reply share an account, while a request with no ID and no reply yet is placed by the routing strategy. A conversation cleared in Claude Code starts on the account it had, and so does one compacted by a tool that keeps the most recent turns, when that account can serve. Subagents of Claude Code, Codex and OpenCode send their parent's session ID, so they share its account for the same model. When the account goes out, the conversation moves once and stays where it moved. |
 | `force_model_prefix` | bool | `false` | An account with a `prefix` serves its models only as `<prefix>/<model>` (a model named like the prefix is served under both names). |
@@ -213,6 +215,19 @@ windows that apply to it have room, and moves the block's end to the window's re
 used up. A reading with no window for the block leaves it. A quota block shorter than the check
 interval (15 minutes) is left to run out, and so is a rate limit, except that the check of a rate
 limit longer than the interval reads usage too.
+
+When one provider's upstream fails `pause_provider_after` times in a row, counting every account
+that sends to it, pluxy stops sending it requests for a minute: a request for it fails at once with
+a 503 `provider_paused` that says when pluxy tries again (with `Retry-After`), or moves on to the
+next step of a fallback chain, and its accounts show as cooling down until then. Accounts that set
+the same `endpoint` send to the same upstream; accounts that set none send to the same upstream when
+they have the same provider, `proxy_url` and address settings (the provider's settings whose names
+hold `url`, `endpoint` or `host`, and `location` or `region`). When the minute is over, the next
+request is let through alone, and the accounts stay cooling until it ends: if the upstream answers,
+the pause ends; if it fails, the pause starts again for twice as long, up to 5 minutes. Any answer
+from the upstream that is not such a failure (a reply, a 400, a 401, a 429) resets the count, so an
+error the request caused never pauses a provider. Clearing an account's cooldown (`pluxy account
+clear`) ends its provider's pause.
 
 One refusal of an account's sign-in or key (a 401), or of the account itself (a 402 or 403, or the
 provider saying it closed or suspended the account), leaves the account serving: the request moves

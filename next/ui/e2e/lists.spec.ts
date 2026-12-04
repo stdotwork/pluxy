@@ -59,7 +59,7 @@ for (const [navLayout, shownFrame] of NAV_LAYOUTS) {
     await errorLogsAre(page, 25);
     await openPanel(page, core);
     await signIn(page, core);
-    await goTo(page, "Themes");
+    await goTo(page, "Appearance");
     await page
       .getByRole("radiogroup", { name: "Navigation" })
       .getByRole("radio", { name: navLayout, exact: false })

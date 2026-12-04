@@ -49,7 +49,7 @@ test("Settings opens as a modal on General, with its sections in four groups, an
     })),
   );
   expect(groups).toEqual([
-    { label: "", links: ["General", "Themes"] },
+    { label: "", links: ["General", "Appearance"] },
     { label: "pluxy", links: ["Routing", "Models", "Logs & history", "Updates"] },
     { label: "Connections", links: ["Network", "Keys & access"] },
     { label: "", links: ["Config file", "About"] },
@@ -58,7 +58,8 @@ test("Settings opens as a modal on General, with its sections in four groups, an
     "aria-current",
     "page",
   );
-  await expect(page.getByText("Light, dark, or whatever your system uses.")).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Hide names" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Appearance" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
   await expect(modal.getByRole("button", { name: "Run setup", exact: true })).toBeVisible();
   await expect(modal.getByRole("searchbox")).toHaveCount(0);
@@ -133,9 +134,9 @@ for (const theme of THEMES) {
         await shot(page, "general-hidden");
       });
 
-      test(`Themes fits, and its cards are one size with one gap: ${where}`, async ({ page }) => {
+      test(`Appearance fits, and its cards are one size with one gap: ${where}`, async ({ page }) => {
         await open(page, theme, appearance, size);
-        await goTo(page, "Themes");
+        await goTo(page, "Appearance");
         await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(3);
         await fits(page);
         const boxes = await page.locator(".theme-grid .theme-card").evaluateAll((cards) =>
@@ -186,7 +187,7 @@ for (const theme of THEMES) {
   }
 }
 
-test("Themes: a stored file it cannot use, a load that failed, and a refused add show their notices", async ({
+test("Appearance: a stored file it cannot use, a load that failed, and a refused add show their notices", async ({
   page,
 }) => {
   const size = SIZES[0];
@@ -196,7 +197,7 @@ test("Themes: a stored file it cannot use, a load that failed, and a refused add
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: join(SHOTS, `${file}.png`), animations: "disabled" });
   };
-  await goTo(page, "Themes");
+  await goTo(page, "Appearance");
 
   const paste = page.getByLabel("Or paste a theme file");
   await paste.fill('{"foo": 1}');
@@ -240,12 +241,12 @@ test("in a small window Settings fills it, its sections wrap above the page, and
   const modal = settingsModal(page);
   const box = await modal.boundingBox();
   expect(box && box.width === SIZES[1].width && box.height === SIZES[1].height).toBe(true);
-  await modal.getByRole("link", { name: "Themes", exact: true }).click();
-  await expect(modal.getByRole("heading", { level: 1 })).toHaveText("Themes");
+  await modal.getByRole("link", { name: "Appearance", exact: true }).click();
+  await expect(modal.getByRole("heading", { level: 1 })).toHaveText("Appearance");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 });
 
-test("Settings search jumps to a Themes row and the page keeps the gallery, Save/Remove and file controls", async ({
+test("Settings search jumps to an Appearance row and the page keeps the gallery, Save/Remove and file controls", async ({
   page,
 }) => {
   await open(page, "", "light", SIZES[0]);
@@ -254,8 +255,10 @@ test("Settings search jumps to a Themes row and the page keeps the gallery, Save
   await search.fill("width");
   await expect(settingsModal(page).getByRole("option").first()).toContainText("Layout");
   await search.press("Enter");
-  await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Themes");
+  await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Appearance");
   await expect(page.getByRole("region", { name: "Layout", exact: true })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Appearance" }).getByRole("radio")).toHaveCount(3);
+  await expect(page.getByText("Light, dark, or whatever your system uses.")).toBeVisible();
   await expect(page.locator(".setting-name", { hasText: /^Width$/ })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
   await expect(page.getByLabel("Theme files", { exact: true })).toBeVisible();
@@ -280,7 +283,7 @@ test("a long theme description expands in full on keyboard focus", async ({ page
   ).toBe(200);
   try {
     await open(page, "me/wordy", "light", SIZES[0]);
-    await goTo(page, "Themes");
+    await goTo(page, "Appearance");
     const card = page.locator(".theme-card", { hasText: "Wordy" });
     const about = card.locator(".theme-about");
     await expect(about).toBeVisible();

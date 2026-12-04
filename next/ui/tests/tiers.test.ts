@@ -44,27 +44,37 @@ describe("the price ladder", () => {
 });
 
 describe("a plan's look from its provider and name", () => {
-  const cases: [provider: string, plan: string, name: string, step: TierStep][] = [
-    ["pluxy/claude", "Free", "Free", "free"],
-    ["pluxy/claude", "Pro", "Pro", "20"],
-    ["pluxy/claude", "Max", "Max", "100"],
-    ["pluxy/claude", "Max 5x", "Max 5x", "100"],
-    ["pluxy/claude", "max  20x", "Max 20x", "200"],
-    ["pluxy/claude", "Team", "Team", "30"],
-    ["pluxy/claude", "API", "API", "api"],
-    ["pluxy/codex", "free", "Free", "free"],
-    ["pluxy/codex", "plus", "Plus", "20"],
-    ["pluxy/codex", "pro", "Pro", "200"],
-    ["pluxy/codex", "Pro 100", "Pro", "100"],
-    ["pluxy/codex", "team", "Team", "30"],
-    ["pluxy/codex", "API", "API", "api"],
-    ["pluxy/gemini", "free", "Free", "free"],
-    ["pluxy/gemini", "paid", "API", "api"],
-    ["pluxy/gemini", "API", "API", "api"],
+  const cases: [provider: string, plan: string, name: string, step: TierStep, about: string][] = [
+    ["pluxy/claude", "Free", "Free", "free", "Claude Free: a free plan"],
+    ["pluxy/claude", "Pro", "Pro", "20", "Claude Pro: a subscription of about US$20 a month"],
+    ["pluxy/claude", "Max", "Max", "100", "Claude Max: a subscription of about US$100 a month"],
+    ["pluxy/claude", "Max 5x", "Max 5x", "100", "Claude Max 5x: a subscription of about US$100 a month"],
+    ["pluxy/claude", "max  20x", "Max 20x", "200", "Claude Max 20x: a subscription of about US$200 a month"],
+    ["pluxy/claude", "Team", "Team", "30", "Claude Team: a subscription of about US$30 a month"],
+    ["pluxy/claude", "API", "API", "api", "Claude API: paid per use, with an API key"],
+    ["pluxy/codex", "free", "Free", "free", "ChatGPT Free: a free plan"],
+    ["pluxy/codex", "plus", "Plus", "20", "ChatGPT Plus: a subscription of about US$20 a month"],
+    ["pluxy/codex", "pro", "Pro", "200", "ChatGPT Pro: a subscription of about US$200 a month"],
+    ["pluxy/codex", "Pro 100", "Pro", "100", "ChatGPT Pro: a subscription of about US$100 a month"],
+    ["pluxy/codex", "team", "Team", "30", "ChatGPT Team: a subscription of about US$30 a month"],
+    ["pluxy/codex", "API", "API", "api", "ChatGPT API: paid per use, with an API key"],
+    ["pluxy/gemini", "free", "Free", "free", "Gemini Free: a free plan"],
+    ["pluxy/gemini", "paid", "API", "api", "Gemini API: paid per use, with an API key"],
+    ["pluxy/gemini", "API", "API", "api", "Gemini API: paid per use, with an API key"],
+    ["pluxy/antigravity", "Free", "Free", "free", "Gemini Free: a free plan"],
+    ["pluxy/antigravity", "Pro", "Pro", "20", "Gemini Pro: a subscription of about US$20 a month"],
+    [
+      "pluxy/antigravity",
+      "Ultra Lite",
+      "Ultra Lite",
+      "100",
+      "Gemini Ultra Lite: a subscription of about US$100 a month",
+    ],
+    ["pluxy/antigravity", "Ultra", "Ultra", "200", "Gemini Ultra: a subscription of about US$200 a month"],
   ];
-  for (const [provider, plan, name, step] of cases) {
+  for (const [provider, plan, name, step, about] of cases) {
     test(`${provider} "${plan}" shows ${name} on step ${step}`, () => {
-      expect(planLook({ provider, plan })).toEqual({ name, step });
+      expect(planLook({ provider, plan })).toEqual({ name, step, about });
     });
   }
 
@@ -78,20 +88,114 @@ describe("a plan's look from its provider and name", () => {
     expect(planLook({ provider: "pluxy/claude", plan: "Enterprise", price: 60 })).toEqual({
       name: "Enterprise",
       step: "50",
+      about: "Claude Enterprise: a subscription of about US$60 a month",
     });
     expect(planLook({ provider: "pluxy/kimi", plan: "Moderato", price: 19 })).toEqual({
       name: "Moderato",
       step: "20",
+      about: "Moderato: a subscription of about US$19 a month",
     });
-    expect(planLook({ provider: "pluxy/xai", plan: "SuperGrok" })).toEqual({ name: "SuperGrok" });
+    expect(planLook({ provider: "pluxy/xai", plan: "Premium+" })).toEqual({ name: "Premium+" });
     expect(planLook({ provider: "pluxy/xai", plan: "Pay as you go", price: "api" })).toEqual({
       name: "Pay as you go",
       step: "api",
+      about: "Grok Pay as you go: paid per use, with an API key",
     });
   });
 
   test("a plan name from one provider does not borrow another provider's step", () => {
-    expect(planLook({ provider: "pluxy/gemini", plan: "Pro" })).toEqual({ name: "Pro" });
+    expect(planLook({ provider: "pluxy/gemini", plan: "Plus" })).toEqual({ name: "Plus" });
     expect(planLook({ provider: "pluxy/claude", plan: "Plus" })).toEqual({ name: "Plus" });
+  });
+});
+
+describe("a plan's step from core and its explanation", () => {
+  test("core's tier wins over the step guessed from the name or the price", () => {
+    expect(planLook({ provider: "pluxy/claude", plan: "Pro", tier: "200" })).toEqual({
+      name: "Pro",
+      step: "200",
+      about: "Claude Pro: a subscription of about US$200 a month",
+    });
+    expect(planLook({ provider: "pluxy/claude", plan: "Enterprise", price: 60, tier: "500" })).toEqual({
+      name: "Enterprise",
+      step: "500",
+      about: "Claude Enterprise: a subscription of about US$500 a month",
+    });
+    expect(planLook({ provider: "pluxy/kimi", plan: "Moderato", tier: "api" })).toEqual({
+      name: "Moderato",
+      step: "api",
+      about: "Moderato: paid per use, with an API key",
+    });
+    expect(planLook({ provider: "pluxy/codex", plan: "plus", tier: "free" })).toEqual({
+      name: "Plus",
+      step: "free",
+      about: "ChatGPT Plus: a free plan",
+    });
+  });
+
+  test("a tier that is not on the ladder is ignored", () => {
+    expect(planLook({ provider: "pluxy/claude", plan: "Pro", tier: "999" })).toEqual({
+      name: "Pro",
+      step: "20",
+      about: "Claude Pro: a subscription of about US$20 a month",
+    });
+    expect(planLook({ provider: "pluxy/kimi", plan: "Moderato", tier: "999" })).toEqual({
+      name: "Moderato",
+    });
+  });
+
+  test("a paid, an API and a free plan are explained without a service name when the service is unknown", () => {
+    expect(planLook({ provider: "acme/other", plan: "Gold", price: 80 }).about).toBe(
+      "Gold: a subscription of about US$80 a month",
+    );
+    expect(planLook({ provider: "acme/other", plan: "api key" })).toEqual({
+      name: "API",
+      step: "api",
+      about: "API: paid per use, with an API key",
+    });
+    expect(planLook({ provider: "acme/other", plan: "paid" })).toEqual({
+      name: "API",
+      step: "api",
+      about: "API: paid per use, with an API key",
+    });
+    expect(planLook({ provider: "acme/other", plan: "free" })).toEqual({
+      name: "Free",
+      step: "free",
+      about: "Free: a free plan",
+    });
+  });
+
+  test("Claude Ultra, ChatGPT Pro 500, Gemini's plans and the SuperGrok plans have their steps", () => {
+    const looks = [
+      ["pluxy/claude", "Ultra"],
+      ["pluxy/codex", "pro 500"],
+      ["pluxy/gemini", "Google AI Ultra"],
+      ["pluxy/gemini", "Pro"],
+      ["pluxy/xai", "SuperGrok"],
+      ["pluxy/xai", "SuperGrok Heavy"],
+    ].map(([provider = "", plan = ""]) => planLook({ provider, plan }));
+    expect(looks).toEqual([
+      { name: "Ultra", step: "200", about: "Claude Ultra: a subscription of about US$200 a month" },
+      { name: "Pro", step: "500", about: "ChatGPT Pro: a subscription of about US$500 a month" },
+      { name: "Ultra", step: "200", about: "Gemini Ultra: a subscription of about US$200 a month" },
+      { name: "Pro", step: "20", about: "Gemini Pro: a subscription of about US$20 a month" },
+      { name: "SuperGrok", step: "30", about: "Grok SuperGrok: a subscription of about US$30 a month" },
+      {
+        name: "SuperGrok Heavy",
+        step: "200",
+        about: "Grok SuperGrok Heavy: a subscription of about US$300 a month",
+      },
+    ]);
+  });
+});
+
+test("the explanation keeps a plan's own price when core's tier agrees, and takes the tier when it does not", () => {
+  expect(planLook({ provider: "pluxy/xai", plan: "SuperGrok Heavy", tier: "200" }).about).toBe(
+    "Grok SuperGrok Heavy: a subscription of about US$300 a month",
+  );
+  expect(planLook({ provider: "pluxy/xai", plan: "SuperGrok Heavy", tier: "100" })).toEqual({
+    name: "SuperGrok Heavy",
+    step: "100",
+    about: "Grok SuperGrok Heavy: a subscription of about US$100 a month",
   });
 });
