@@ -40,11 +40,20 @@ func (p pieces) add(q pieces) pieces {
 func (p pieces) lowerCase() pieces {
 	out := slices.Clone(p)
 	for _, s := range p {
-		if l := strings.ToLower(s); l != s {
+		if l := asciiLower(s); l != s {
 			out = append(out, l)
 		}
 	}
 	return out
+}
+
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
 }
 
 func (p pieces) event(ev llm.Event) llm.Event {
@@ -74,7 +83,7 @@ func (p pieces) rateLimitHeaders(h map[string]string) map[string]string {
 	names := p.lowerCase()
 	out := make(map[string]string, len(h))
 	for k, v := range h {
-		if protocol.RemovePieces(k, names...) != k {
+		if f := llm.CodexRateLimitFamily(k); f != "" && protocol.RemovePieces(f, names...) != f {
 			continue
 		}
 		if llm.PlainRateLimitValue(v) {

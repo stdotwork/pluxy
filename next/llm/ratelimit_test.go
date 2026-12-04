@@ -305,6 +305,21 @@ func TestCodexRateLimitHeadersAreCapped(t *testing.T) {
 	}
 }
 
+func TestCodexRateLimitFamily(t *testing.T) {
+	for name, want := range map[string]string{
+		"x-codex-bengalfox-primary-used-percent": "bengalfox",
+		"X-Codex-Gpt-6-Luna-Secondary-Reset-At":  "gpt-6-luna",
+		"x-codex-primary-used-percent":           "",
+		"x-codex-credits-balance":                "",
+		"x-ratelimit-limit-requests":             "",
+		"x-codex-limit-name":                     "",
+	} {
+		if got := CodexRateLimitFamily(name); got != want {
+			t.Errorf("%s: family %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestCodexRateLimitHeaderName(t *testing.T) {
 	for _, n := range []string{"x-codex-primary-used-percent", "X-Codex-Bengalfox-Secondary-Reset-At", " x-codex-credits-balance "} {
 		if !CodexRateLimitHeaderName(n) {

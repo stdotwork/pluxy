@@ -98,7 +98,7 @@ const (
 )
 
 var (
-	codexWindowHeader = regexp.MustCompile(fmt.Sprintf(`^x-codex(?:-[a-z0-9]+){0,%d}-(?:primary|secondary)(?:%s|%s|%s)$`,
+	codexWindowHeader = regexp.MustCompile(fmt.Sprintf(`^x-codex((?:-[a-z0-9]+){0,%d})-(?:primary|secondary)(?:%s|%s|%s)$`,
 		maxCodexFamilyParts, codexUsedPercent, codexWindowMinutes, codexResetAt))
 	codexPercent = regexp.MustCompile(`^[0-9]{1,4}(?:\.[0-9]{1,4})?$`)
 	codexBalance = regexp.MustCompile(`^[0-9]{1,10}(?:\.[0-9]{1,4})?$`)
@@ -116,11 +116,28 @@ func codexRateLimitHeader(name string) bool {
 	return codexRateLimitSet[name] || len(name) <= maxCodexHeaderName && codexWindowHeader.MatchString(name)
 }
 
-// CodexRateLimitHeaderName reports whether name (case-insensitive) is one of the Codex
-// usage-limit headers that protocol minor version 50 adds to an openai.responses reply.
+// CodexRateLimitHeaderName reports whether name (ASCII case-insensitive, surrounding spaces
+// ignored) is one of the Codex usage-limit headers that protocol minor version 50 adds to an
+// openai.responses reply.
 func CodexRateLimitHeaderName(name string) bool {
 	n, ok := asciiLower(strings.TrimSpace(name))
 	return ok && codexRateLimitHeader(n)
+}
+
+// CodexRateLimitFamily returns the limit family part of a Codex window header name, such as
+// "bengalfox" for x-codex-bengalfox-primary-used-percent: the one part of a Codex usage-limit
+// header name that is not a fixed word. It returns "" for the default family, for the fixed names
+// and for any other name.
+func CodexRateLimitFamily(name string) string {
+	n, ok := asciiLower(strings.TrimSpace(name))
+	if !ok || len(n) > maxCodexHeaderName {
+		return ""
+	}
+	m := codexWindowHeader.FindStringSubmatch(n)
+	if m == nil {
+		return ""
+	}
+	return strings.TrimPrefix(m[1], "-")
 }
 
 func asciiLower(s string) (string, bool) {
