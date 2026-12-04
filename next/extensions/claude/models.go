@@ -215,10 +215,34 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 
 var pulledOutputLimits sync.Map
 
+var limitReads sync.Map
+
+const limitRereadAfter = 5 * time.Minute
+
 func listedOutputLimits(accountID string) map[string]int {
 	v, _ := pulledOutputLimits.Load(accountID)
 	l, _ := v.(map[string]int)
 	return l
+}
+
+func listedOrReadOutputLimits(account protocol.Account, model string) map[string]int {
+	if l := listedOutputLimits(account.ID); l != nil {
+		return l
+	}
+	if _, known := maxOutputTokens(model, nil); known {
+		return nil
+	}
+	now := time.Now()
+	if v, ok := limitReads.Load(account.ID); ok && now.Sub(v.(time.Time)) < limitRereadAfter {
+		return nil
+	}
+	limitReads.Store(account.ID, now)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		fetchModels(ctx, sdk.ModelsCall{Account: account})
+	}()
+	return nil
 }
 
 func outputLimits(models []protocol.Model) map[string]int {

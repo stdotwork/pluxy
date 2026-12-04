@@ -183,7 +183,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	s.listedOutput = listedOutputLimits(call.Account.ID)
+	s.listedOutput = listedOrReadOutputLimits(call.Account, call.Request.Model)
 	body, tr, err := buildBodyFor(call.Request, s, serviceOptions(anthropicmessages.EncodeOptions{
 		SearchResultOwned: func(enc string) bool { return searchOwners.mintedBy(enc, call.Account.ID) },
 	}, call.Request, s.BaseURL))
