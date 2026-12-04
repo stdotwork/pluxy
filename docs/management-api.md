@@ -274,6 +274,7 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `routing.cooldown.transient-error-cooldown-seconds` | `routing.transient_error_cooldown_ms` | Seconds a failing upstream cools down: 0 for core's own backoff, -1 for none, up to 2592000 |
 | `routing.cooldown.quota-response-mode` | `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
 | `routing.timeouts` | `routing.timeouts` | Default upstream timeouts of every account in milliseconds: `header_ms`, `idle_ms`, `total_ms`. `0` turns a limit off, a field left out stays, `null` removes them. A request that is not streamed has no `header_ms` limit unless one is set |
+| `routing.nonstream_keepalive_ms` | `routing.nonstream_keepalive_ms` | Milliseconds between the blank lines that keep a reply that is not streamed open; `0` turns them off, up to 30 days. `GET` shows the value in effect (default `15000`) |
 | `observability.logs.logging-to-file` | `logs.to_file` | `true` or `false` |
 | `observability.logs.logs-max-total-size-mb` | `logs.max_total_size_mb` | Megabytes the log files may take; 0 is no cap |
 | `observability.logs.request-log` | `logs.request_log` | `true` or `false` |
@@ -301,9 +302,9 @@ In a `config.yaml`, `payload` is at `requests.payload` (or at `payload` when the
 (or `trusted-proxies`), `tls` at `server.tls` (or `tls`), and `packages.update_check` and
 `packages.auto_update` under `packages`.
 `routing.timeouts` has no name in a `config.yaml`: a `PATCH` that sets it there is refused with 400
-`invalid_request`, and `null` changes nothing there. `models.catalogue_refresh`,
-`observability.usage.keep_days` and `model_names` cannot be written to a `config.yaml` (`model_names`
-uses CLIProxyAPI's own key names there): a `PATCH` that sets any of them on a `config.yaml` is
+`invalid_request`, and `null` changes nothing there. `routing.nonstream_keepalive_ms`,
+`models.catalogue_refresh`, `observability.usage.keep_days` and `model_names` cannot be written to a
+`config.yaml` (`model_names` uses CLIProxyAPI's own key names there): a `PATCH` that sets any of them on a `config.yaml` is
 refused with 409 `conflict`.
 
 Window ignition moved out of core into the package Keep the prompt cache warm
@@ -993,11 +994,12 @@ provider, then turn it back on), `wait` (it comes back by itself, or clear its c
 ```
 
 Each entry of `cooldowns` is one live block, latest end first: `scope` (`credential` for the whole
-account, `model` with its `model`, or `endpoint`, which covers every account that names the same
-endpoint), `kind` (`rate_limit`, `quota` or `cooldown`, the last for failures that gave no reset
+account, `model` with its `model`, `endpoint`, which covers every account that names the same
+endpoint, or `provider`, a pause of every account that sends to an upstream that keeps failing; see
+[Routing](config.md#routing)), `kind` (`rate_limit`, `quota` or `cooldown`, the last for failures that gave no reset
 time), `until`, `backoff_level` (how far up the backoff ladder a block with no reset time from the
 upstream is) and `error`, the failure that set it. `cooldown_until` is when the latest block that
-covers the whole account (its credential or its endpoint; blocks on one model do not count) ends.
+covers the whole account (its credential, its endpoint or its provider; blocks on one model do not count) ends.
 `last_error` and `last_error_at` are the failure of the latest-started attempt that set a block. They
 are cleared when an attempt that started after it succeeds. A success from an attempt that started
 earlier does not clear them, and a failure from an attempt that started before a success is not
@@ -1355,6 +1357,9 @@ same lists in its own log line for the error.
 - When no account that serves the model can take the request for more than 5 minutes, or none can until
   a person acts, the error says `X-Should-Retry: false` and has no `Retry-After`, so a client stops
   instead of retrying; a shorter wait keeps `Retry-After`.
+- When the accounts that could serve the request wait only because pluxy paused their provider's
+  failing upstream ([`routing.pause_provider_after`](config.md#routing)), the error is a 503 with
+  code `provider_paused` and `Retry-After` at the time pluxy tries the upstream again.
 - When every account for the request is out of quota until a reset the upstream named, the error says
   when quota returns, unless `routing.quota_response_mode` is `retryable`: `resets_at` (Unix seconds)
   and `reset_seconds` in the error object, in every client format. An account the provider closed

@@ -253,7 +253,7 @@ function AccountCard(props: { line: Line; now: number; requests?: number; quietF
       <a class="ac-card-head" href={accountHref(a.id)}>
         <span class="al-dot" data-tone={statusTone(s.group)} aria-hidden="true" />
         <span class="ac-card-name">{line.name}</span>
-        {line.plan && <PlanPill name={line.plan.name} step={line.plan.step} />}
+        {line.plan && <PlanPill name={line.plan.name} step={line.plan.step} about={line.plan.about} />}
       </a>
       {bars ? (
         <div class="ac-card-windows">

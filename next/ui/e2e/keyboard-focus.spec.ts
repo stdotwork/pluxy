@@ -238,6 +238,7 @@ test("Settings opens over the frame, Tab stays in it, and Escape closes it with 
       `Tab ${i + 1} reached the frame behind Settings`,
     ).toBeNull();
   }
+  await settings.getByRole("button", { name: "Close settings", exact: true }).focus();
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
   await expect(page).toHaveURL(/#\/accounts$/);

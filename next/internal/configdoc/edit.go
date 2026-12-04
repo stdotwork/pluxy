@@ -259,13 +259,14 @@ type UsagePatch struct {
 }
 
 type RoutingPatch struct {
-	Strategy           *string         `json:"strategy"`
-	SessionAffinity    *bool           `json:"session-affinity"`
-	SessionAffinityTTL *string         `json:"session-affinity-ttl"`
-	ForceModelPrefix   *bool           `json:"force-model-prefix"`
-	Retry              *RetryPatch     `json:"retry"`
-	Cooldown           *CooldownPatch  `json:"cooldown"`
-	Timeouts           json.RawMessage `json:"timeouts"`
+	Strategy             *string         `json:"strategy"`
+	SessionAffinity      *bool           `json:"session-affinity"`
+	SessionAffinityTTL   *string         `json:"session-affinity-ttl"`
+	ForceModelPrefix     *bool           `json:"force-model-prefix"`
+	Retry                *RetryPatch     `json:"retry"`
+	Cooldown             *CooldownPatch  `json:"cooldown"`
+	Timeouts             json.RawMessage `json:"timeouts"`
+	NonstreamKeepaliveMS *int64          `json:"nonstream_keepalive_ms"`
 }
 
 type CooldownPatch struct {
@@ -724,6 +725,17 @@ func (d *Doc) applyRouting(r *RoutingPatch) error {
 			if err := d.Set(String(mode), d.place("routing.quota_response_mode", "routing.cooldown.quota-response-mode", "quota-cooldown-response-mode")...); err != nil {
 				return err
 			}
+		}
+	}
+	if n := r.NonstreamKeepaliveMS; n != nil {
+		if d.YAML {
+			return fmt.Errorf("%w: routing.nonstream_keepalive_ms cannot be written to a config.yaml, whose requests.nonstream-keepalive-interval counts whole seconds and cannot turn it off; edit that key in the file", ErrYAMLConflict)
+		}
+		if err := (&route.Config{NonstreamKeepaliveMS: n}).Validate(); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
+		if err := d.Set(Int(*n), "routing", "nonstream_keepalive_ms"); err != nil {
+			return err
 		}
 	}
 	if r.Timeouts != nil {

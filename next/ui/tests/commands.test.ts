@@ -65,7 +65,7 @@ describe("what it lists", () => {
     const sections = pages.filter((c) => c.id.startsWith("section:"));
     expect(labels(sections)).toEqual([
       "General",
-      "Themes",
+      "Appearance",
       "Routing",
       "Rules",
       "Models",

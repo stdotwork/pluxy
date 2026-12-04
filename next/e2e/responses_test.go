@@ -146,7 +146,7 @@ func TestNonStreamingResponsesCountsItemIDs(t *testing.T) {
 		}
 		fmt.Fprintf(w, "data: {%s,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", head)
 	}
-	base := startCore(t, u)
+	base := startCore(t, u, withoutFiller)
 	resp := postPath(t, context.Background(), base, "/v1/responses", clientKey, `{"model":"gpt-test","input":"hi"}`)
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

@@ -13,7 +13,7 @@ const t = strings("nav", {
   "group.core": "pluxy",
   "group.connections": "Connections",
   "section.general": "General",
-  "section.themes": "Themes",
+  "section.themes": "Appearance",
   "section.routing": "Routing",
   "section.models": "Models",
   "section.logging": "Logs & history",
