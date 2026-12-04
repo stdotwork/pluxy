@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -25,7 +26,15 @@ const (
 	defaultClientID     = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 )
 
-const redirectURI = "http://localhost:54545/callback"
+const (
+	defaultCallbackPort = "54545"
+	callbackPath        = "/callback"
+	loginExpiry         = 15 * time.Minute
+)
+
+func callbackAddr(set settings) string { return "127.0.0.1:" + set.CallbackPort }
+
+func redirectURI(set settings) string { return "http://localhost:" + set.CallbackPort + callbackPath }
 
 const scopes = "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
 
@@ -65,39 +74,21 @@ func subscriptionLogin(ctx context.Context, set settings, s *sdk.LoginSession) (
 		"code":                  {"true"},
 		"client_id":             {set.ClientID},
 		"response_type":         {"code"},
-		"redirect_uri":          {redirectURI},
+		"redirect_uri":          {redirectURI(set)},
 		"scope":                 {scopes},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(sum[:])},
 		"code_challenge_method": {"S256"},
 		"state":                 {state},
 	}.Encode()
-	err := s.Prompt(protocol.Prompt{
-		Kind:    protocol.PromptBrowser,
-		Message: "Open the URL and sign in to Claude. Then paste the address the browser was sent to (it starts with " + redirectURI + "), or the code the page shows.",
-		URL:     authURL,
-		Inputs:  []protocol.LoginInput{{Name: "redirect_url", Label: "Redirect address or code"}},
-	})
+	code, err := awaitCode(ctx, set, s, authURL, state)
 	if err != nil {
 		return nil, err
-	}
-	in, err := s.Input(ctx)
-	if err != nil {
-		return nil, err
-	}
-	code, gotState, failure := readCallback(in["redirect_url"])
-	switch {
-	case failure != "":
-		return nil, callbackRefusal(failure)
-	case code == "":
-		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the pasted text has no code", Scope: llm.ScopeRequest}
-	case gotState != state:
-		return nil, refused("the pasted code belongs to another sign-in")
 	}
 	var tr tokenResponse
 	if f := tokenPost(ctx, set.TokenURL, map[string]string{
 		"grant_type":    "authorization_code",
 		"code":          code,
-		"redirect_uri":  redirectURI,
+		"redirect_uri":  redirectURI(set),
 		"client_id":     set.ClientID,
 		"code_verifier": verifier,
 		"state":         state,
@@ -110,6 +101,117 @@ func subscriptionLogin(ctx context.Context, set settings, s *sdk.LoginSession) (
 	return &protocol.Grant{Credential: tr.credential(time.Now()), Label: tr.Account.EmailAddress, Identity: tr.identity()}, nil
 }
 
+type signIn struct{ code, state, failure string }
+
+func awaitCode(ctx context.Context, set settings, s *sdk.LoginSession, authURL, state string) (string, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	pasteAddress := "Open the URL and sign in to Claude. Then paste the address the browser was sent to (it starts with " + redirectURI(set) + "), or the code the page shows."
+	prompt := protocol.Prompt{
+		Kind:      protocol.PromptBrowser,
+		Message:   pasteAddress,
+		URL:       authURL,
+		ExpiresIn: int64(loginExpiry / time.Second),
+		Inputs:    []protocol.LoginInput{{Name: "redirect_url", Label: "Redirect address or code"}},
+	}
+	redirects := make(chan signIn, 1)
+	if set.CallbackListen == nil || *set.CallbackListen {
+		stop, err := listenCallback(callbackAddr(set), callbackHandler(state, redirects))
+		if err != nil {
+			prompt.Message = "pluxy could not listen on " + callbackAddr(set) + " (another sign-in or program may be using it), so it cannot catch the redirect. " + pasteAddress
+		} else {
+			defer stop()
+			prompt.Message = "Open the URL and sign in to Claude. If the page you end on does not load, paste its address here, or the code the page shows."
+		}
+	}
+	if err := s.Prompt(prompt); err != nil {
+		return "", err
+	}
+	pastes := forwardInputs(ctx, s.Input)
+	for {
+		var got signIn
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case got = <-redirects:
+		case in := <-pastes:
+			got.code, got.state, got.failure = readCallback(in["redirect_url"])
+			if got.failure == "" && (got.code == "" || got.state != state) {
+				prompt.Message = "That is not the result of this sign-in; open the URL, sign in, and paste the whole address the browser was sent to, or the code the page shows."
+				if err := s.Prompt(prompt); err != nil {
+					return "", err
+				}
+				continue
+			}
+		}
+		switch {
+		case got.failure != "":
+			return "", callbackRefusal(got.failure)
+		case got.code == "":
+			return "", refused("the sign-in result has no authorization code")
+		}
+		return got.code, nil
+	}
+}
+
+func forwardInputs(ctx context.Context, input func(context.Context) (map[string]string, error)) <-chan map[string]string {
+	inputs := make(chan map[string]string)
+	go func() {
+		for {
+			in, err := input(ctx)
+			if err != nil {
+				return
+			}
+			select {
+			case inputs <- in:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return inputs
+}
+
+func callbackHandler(state string, redirects chan<- signIn) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		code, got := codeAndState(q)
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if got != state {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprintln(w, "This sign-in result is not for the login pluxy is waiting for.")
+			return
+		}
+		select {
+		case redirects <- signIn{code: code, state: got, failure: q.Get("error")}:
+		default:
+		}
+		if q.Get("error") != "" {
+			fmt.Fprintln(w, "Sign-in was refused. You can close this window and go back to pluxy.")
+			return
+		}
+		fmt.Fprintln(w, "Signed in. You can close this window and go back to pluxy.")
+	}
+}
+
+func listenCallback(addr string, h http.HandlerFunc) (stop func(), err error) {
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+callbackPath, h)
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = srv.Serve(l) }()
+	return func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if srv.Shutdown(ctx) != nil {
+			_ = srv.Close()
+		}
+	}, nil
+}
+
 func readCallback(pasted string) (code, state, failure string) {
 	pasted = strings.TrimSpace(pasted)
 	if u, err := url.Parse(pasted); err == nil && u.Scheme != "" && u.Host != "" {
@@ -117,14 +219,19 @@ func readCallback(pasted string) (code, state, failure string) {
 		if e := q.Get("error"); e != "" {
 			return "", "", e
 		}
-		code, state = q.Get("code"), q.Get("state")
-		if c, s, ok := strings.Cut(code, "#"); ok && state == "" {
-			code, state = c, s
-		}
+		code, state = codeAndState(q)
 		return code, state, ""
 	}
 	code, state, _ = strings.Cut(pasted, "#")
 	return code, state, ""
+}
+
+func codeAndState(q url.Values) (code, state string) {
+	code, state = q.Get("code"), q.Get("state")
+	if c, s, ok := strings.Cut(code, "#"); ok && state == "" {
+		return c, s
+	}
+	return code, state
 }
 
 func setupTokenLogin(token string) (*protocol.Grant, error) {

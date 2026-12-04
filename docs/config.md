@@ -361,6 +361,12 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `headers` | object | none | Extra HTTP headers on every upstream request, over the extension's own of the same name. A value `$Name` copies that header from the client's request. Core refuses `Host`, `Content-Length`, `Transfer-Encoding` and `Connection`. |
 | `timeouts` | object | the `routing` value | Overrides `routing.timeouts` per field. |
 
+A Claude subscription sign-in (`pluxy/claude`, method `subscription`) listens on
+`127.0.0.1:54545` for the address the browser is sent to, until the sign-in ends. Pasting that
+address, or the code the page shows, works at the same time; it is the way when the browser is on
+another machine or the port cannot be used. The account setting `callback_listen` (default `true`)
+set to `false` leaves pasting only.
+
 ### `packages`
 
 | Key | Type | Default | What it does |
