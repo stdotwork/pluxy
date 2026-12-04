@@ -517,6 +517,12 @@
       "kind": "intended",
       "want": ["text"],
       "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
+    },
+    {
+      "path": "client.body.models[19]",
+      "kind": "intended",
+      "want": {"context_length":1000000,"created":1794182400,"description":"For demanding reasoning and long-horizon agentic work","display_name":"Claude Fable 5.2","id":"claude-fable-5-2","input_modalities":["text","image"],"max_completion_tokens":128000,"names":["claude-fable-5-2"],"output_modalities":["text"],"owned_by":"anthropic"},
+      "reason": "Anthropic released Claude Fable 5.2 after the recording was made; the new core's built-in Claude list has it."
     }
   ]
 }
