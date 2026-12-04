@@ -468,6 +468,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		if !s.up.native && hasValidSource(ev.Sources) {
 			s.lose("sources", "Chat Completions streams carry no web search sources from another format")
 		}
+		if !s.up.native && len(ev.SearchQueries) > 0 {
+			s.lose("search_queries", "Chat Completions has no place for web search queries")
+		}
 		if !s.up.native && len(ev.CodeExecutions) > 0 {
 			s.lose("code_execution", "Chat Completions has no place for code execution results")
 			for _, ce := range ev.CodeExecutions {
@@ -788,6 +791,9 @@ func (a *Aggregator) add(ev llm.Event) {
 					break
 				}
 			}
+		}
+		if !a.up.native && len(ev.SearchQueries) > 0 {
+			a.lose("search_queries", "Chat Completions has no place for web search queries")
 		}
 		if !a.up.native && len(ev.CodeExecutions) > 0 {
 			a.lose("code_execution", "Chat Completions has no place for code execution results")

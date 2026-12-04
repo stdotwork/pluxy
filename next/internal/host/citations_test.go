@@ -1,6 +1,7 @@
 package host
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -44,5 +45,21 @@ func TestCitationsMinorGating(t *testing.T) {
 	gotFin = newExt.normalizeEvent(fin)
 	if len(gotFin.Sources) != 1 || gotFin.Sources[0].URL != "https://example.com" {
 		t.Errorf("minor %d Sources = %+v, want preserved", CitationsMinor, gotFin.Sources)
+	}
+}
+
+func TestSearchQueriesMinorGating(t *testing.T) {
+	if SearchQueriesMinor != 48 || protocol.Minor < SearchQueriesMinor {
+		t.Fatalf("SearchQueriesMinor = %d and protocol.Minor = %d, want 48 and at least that", SearchQueriesMinor, protocol.Minor)
+	}
+	fin := llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}, SearchQueries: []string{"oslo weather"}}
+
+	old := &Extension{info: protocol.Info{ProtocolMinor: 47}}
+	if got := old.normalizeEvent(fin).SearchQueries; got != nil {
+		t.Errorf("minor 47 kept search queries %q", got)
+	}
+	current := &Extension{info: protocol.Info{ProtocolMinor: 48}}
+	if got := current.normalizeEvent(fin).SearchQueries; !slices.Equal(got, []string{"oslo weather"}) {
+		t.Errorf("minor 48 search queries = %q, want them kept", got)
 	}
 }
