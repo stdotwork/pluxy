@@ -35,11 +35,14 @@ RUN go mod download
 COPY . .
 COPY --from=panel /src/internal/panel/dist internal/panel/dist
 RUN go run ./cmd/pluxy-pack -out /out -platforms linux/${TARGETARCH}
-RUN GOOS=linux GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false \
+RUN version="${VERSION:-$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' app/core-release.json)}" && \
+    date="${DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" && \
+    test -n "$version" && \
+    GOOS=linux GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false \
     -ldflags "-s -w \
-      -X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=${VERSION} \
+      -X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=${version} \
       -X github.com/stdotwork/pluxy/next/internal/buildinfo.Commit=${COMMIT} \
-      -X github.com/stdotwork/pluxy/next/internal/buildinfo.Date=${DATE} \
+      -X github.com/stdotwork/pluxy/next/internal/buildinfo.Date=${date} \
       -X github.com/stdotwork/pluxy/next/internal/buildinfo.BundledIndex=$(sha256sum /out/bundled/index.json | cut -d' ' -f1)" \
     -o /out/pluxy ./cmd/pluxy
 RUN mkdir /out/config
@@ -59,8 +62,9 @@ VOLUME /config
 WORKDIR /config
 USER 65532:65532
 ENV PLUXY_INIT_LISTEN=0.0.0.0:8400 \
+    PLUXY_INIT_PAGES_LISTEN=0.0.0.0:8401 \
     PATH=/opt/pluxy:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-EXPOSE 8400
+EXPOSE 8400 8401
 HEALTHCHECK --interval=30s --timeout=3s --start-period=30s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8400/healthz || exit 1
 ENTRYPOINT ["/opt/pluxy/pluxy"]

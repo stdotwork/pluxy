@@ -75,7 +75,7 @@ computer need no key while core runs: they use core's local key.
 
 The port is 8317, or a free port when 8317 is taken; `-port 0` always picks a free port, and
 `PLUXY_INIT_PORT` sets the port of the file `pluxy serve` writes (`PLUXY_INIT_LISTEN` its address and
-port). A first config is never YAML.
+port, `PLUXY_INIT_PAGES_LISTEN` the address and port of its extension pages). A first config is never YAML.
 A `.yaml` or `.yml` path is refused.
 
 Before it writes, pluxy checks the folder the file goes into. A missing folder is made with mode
@@ -425,6 +425,7 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 | `PLUXY_MANAGEMENT_KEY` | the config's key while it is in clear, else core's local key | Management key for the client commands; `--key` overrides it. |
 | `PLUXY_INIT_PORT` | unset: 8317, or a free port when taken | Port of the first config `pluxy serve` writes; `0` is a free port. A value that is not a port stops core. For tests. |
 | `PLUXY_INIT_LISTEN` | unset: `127.0.0.1` and the port above | IP address and port of the first config `pluxy serve` writes, such as `0.0.0.0:8400`; it wins over `PLUXY_INIT_PORT`. An address that is not loopback also sets `"management_allow_remote": true`. A value that is not an IP address and port stops core. The container image sets it. |
+| `PLUXY_INIT_PAGES_LISTEN` | unset: the host of `listen`, a free port | IP address and port the first config `pluxy serve` writes for [`extension_pages.listen`](#extension_pages), such as `0.0.0.0:8401`. A value that is not an IP address and port stops core. The container image sets it, so the pages port is one a container can publish. |
 | `PLUXY_TEST_LOGIN_HOSTS` | unset | For tests: core passes it to every extension program, and when it is exactly `1`, extensions let account settings such as `auth_base_url` or `token_url` point sign-in, token and quota endpoints at a test server. |
 | `PLUXY_TEST_GITHUB_URL` | unset: `https://github.com` | For tests: the address a `github:owner/repo` install source reads releases from, so a test can serve a fake release. An `https://` URL. |
 | `PLUXY_TEST_GIT_FILE` | unset | For tests: when it is exactly `1`, a git install source may be a `file://` URL as well as `https://`. |
@@ -537,7 +538,8 @@ credentials, packages, usage and logs. The extensions' sockets and scratch files
 
 On a first start with an empty `/config`, core writes a config that listens on `0.0.0.0:8400` with
 `"management_allow_remote": true`, because requests from the host arrive through Docker's network
-(the image sets `PLUXY_INIT_LISTEN=0.0.0.0:8400`). With `next/compose.example.yaml` copied to
+(the image sets `PLUXY_INIT_LISTEN=0.0.0.0:8400`), and serves extension pages on `0.0.0.0:8401`
+(`PLUXY_INIT_PAGES_LISTEN`). With `next/compose.example.yaml` copied to
 `compose.yaml`, in `next/`:
 
 ```bash
@@ -547,10 +549,17 @@ docker compose exec core pluxy key rotate-management --yes --show-key
 
 The second command makes a management key and prints it once (core keeps only its hash); the panel is at `http://127.0.0.1:8400/panel/`, and
 `docker compose exec core pluxy <command>` runs any other command against it. The example keeps
-`/config` in the named volume `pluxy-config` and publishes the port on this machine only. To keep
+`/config` in the named volume `pluxy-config` and publishes both ports on this machine only. A
+panel opened at `127.0.0.1` or `localhost` loads extension pages from port 8401 of the same
+computer, so publish 8401 on the same port of the host; to open the panel by another name, or
+publish the pages on another port, set [`extension_pages.url`](#extension_pages). To keep
 the files in a folder of the host instead, mount it at `/config` and make it writable by user
 65532 (`chown -R 65532:65532 <folder>`); `credentials/` and `state/` in it are readable by 65532
 alone.
 
 The image's health check runs every 30 s: `wget` of `http://127.0.0.1:8400/healthz`; with another
 port or `tls.enable`, override it.
+
+`pluxy --version` in an image built without the `VERSION` build argument reports the core version
+the desktop app packs (`next/app/core-release.json`) and the time of the build; the `VERSION`,
+`COMMIT` and `DATE` build arguments set what it reports.
