@@ -211,6 +211,28 @@ func TestEndpointCompactPassesBodyThrough(t *testing.T) {
 	}
 }
 
+func TestEndpointsLeaveOutItemsPluxyMade(t *testing.T) {
+	h, _, seen := endpointHandler(t, func(string, llm.Request) []llm.Event {
+		return bodyReply("application/json", `{"object":"response.compaction","output":[]}`)
+	})
+	body := `{"model":"gpt-x","input":[` +
+		`{"type":"message","role":"user","content":"Draw a cat"},` +
+		`{"type":"image_generation_call","id":"ig_pluxy_0123456789abcdef01234567","status":"completed","result":"iVBORw0KGgo="},` +
+		`{"type":"web_search_call","id":"ws_pluxy_0123456789abcdef01234567","status":"completed","action":{"type":"search","query":"cats"}},` +
+		`{"type":"web_search_call","id":"ws_68a1","status":"completed","action":{"type":"search","query":"dogs"}}]}`
+	for _, path := range []string{"/v1/responses/compact", "/v1/responses/input_tokens"} {
+		*seen = nil
+		postEndpoint(h, path, body, nil)
+		if len(*seen) != 1 {
+			t.Fatalf("%s: %d calls reached the extension, want 1", path, len(*seen))
+		}
+		got := string((*seen)[0].Native.Body)
+		if strings.Contains(got, "_pluxy_") || !strings.Contains(got, `"id":"ws_68a1"`) || !strings.Contains(got, `"content":"Draw a cat"`) {
+			t.Errorf("%s: the extension got %s, want the input without pluxy's items and with the rest", path, got)
+		}
+	}
+}
+
 func TestEndpointCompactRefusals(t *testing.T) {
 	h, accounts, _ := endpointHandler(t, func(string, llm.Request) []llm.Event {
 		return bodyReply("application/json", `{}`)

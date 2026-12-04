@@ -50,6 +50,7 @@ type endpoint struct {
 	// estimate builds the endpoint's reply when no account can serve it. It is called with the
 	// client's body after every capable account has answered unsupported.
 	estimate func(body []byte) ([]byte, *llm.Error)
+	tidy     func(body []byte) []byte
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -58,6 +59,7 @@ type endpoint struct {
 var compactEndpoint = endpoint{
 	format:  llm.FormatOpenAIResponsesCompact,
 	headers: openairesponses.Headers,
+	tidy:    openairesponses.WithoutOwnItems,
 	check: func(body map[string]json.RawMessage, _ bool) *llm.Error {
 		if string(body["stream"]) == "true" {
 			return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
@@ -104,6 +106,7 @@ var alphaSearchEndpoint = endpoint{
 var inputTokensEndpoint = endpoint{
 	format:  llm.FormatOpenAIResponsesInputTokens,
 	headers: openairesponses.Headers,
+	tidy:    openairesponses.WithoutOwnItems,
 	estimate: func(body []byte) ([]byte, *llm.Error) {
 		req, err := openairesponses.ParseRequest(body)
 		if err != nil {
@@ -230,6 +233,9 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 			f.writeError(w, e)
 			return
 		}
+	}
+	if ep.tidy != nil {
+		body = ep.tidy(body)
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(body, &fields) != nil || fields == nil {

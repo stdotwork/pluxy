@@ -33,6 +33,31 @@ pub fn open_conn_bundled(
     pluxy_app::conn::Connection::open_with_service(dirs, None, true, Some(bundled), no_service())
 }
 
+#[cfg(unix)]
+fn make_writable(p: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    if let Ok(m) = std::fs::symlink_metadata(p) {
+        if m.is_dir() {
+            let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700));
+            for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+                make_writable(&e.path());
+            }
+        }
+    }
+}
+
+pub fn remove_all(dir: &Path) {
+    for _ in 0..50 {
+        #[cfg(unix)]
+        make_writable(dir);
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    }
+}
+
 pub fn next_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }

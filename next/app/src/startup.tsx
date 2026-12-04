@@ -1,6 +1,6 @@
 import { createContext } from "preact";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { SettingRow, useSetting } from "../../ui/kit/parts";
+import { SettingRow } from "../../ui/kit/parts";
 import { Button, Notice, Switch } from "../../ui/kit/ui";
 import {
   type Background,
@@ -46,54 +46,133 @@ export function Unread(props: { error?: string; retry: () => void }) {
   );
 }
 
-function KeepRunningRow() {
-  const [view, setView] = useState<Background>();
-  const [readError, setReadError] = useState<string>();
-  const live = useRef(true);
+export interface KeepRunningSnapshot {
+  view?: Background;
+  readError?: string;
+  saving?: boolean;
+  saveError?: string;
+  touchedAt: number;
+  endedAt: number;
+}
+
+export interface KeepRunningStore {
+  snapshot(): KeepRunningSnapshot;
+  subscribe(listener: () => void): () => void;
+  load(): void;
+  save(on: boolean): void;
+  now(): number;
+}
+
+const RETURN_WITHIN_MS = 10_000;
+
+export function createKeepRunningStore(clock: () => number = Date.now): KeepRunningStore {
+  let state: KeepRunningSnapshot = { touchedAt: 0, endedAt: 0 };
+  let version = 0;
+  let waiting: boolean | undefined;
+  const listeners = new Set<() => void>();
+  const set = (next: Partial<KeepRunningSnapshot>) => {
+    state = { ...state, ...next };
+    for (const fn of listeners) fn();
+  };
   const load = () => {
-    setReadError(undefined);
+    if (state.saving !== undefined) return;
+    const v = ++version;
+    set({ readError: undefined });
     backgroundGet().then(
-      (v) => live.current && setView(v),
-      (e) => live.current && setReadError(String(e)),
+      (view) => v === version && set({ view, readError: undefined }),
+      (e) => v === version && set({ readError: String(e) }),
     );
   };
-  useEffect(() => {
-    live.current = true;
-    load();
-    return () => {
-      live.current = false;
-    };
-  }, []);
-  const on = view?.state === "on";
-  const saving = useSetting<boolean>(on, async (next) => {
-    try {
-      const reply = await backgroundSet(next);
-      if (live.current) setView(reply);
-    } catch (e) {
-      load();
-      throw e;
+  const send = async () => {
+    for (let next = waiting; next !== undefined; next = waiting) {
+      waiting = undefined;
+      try {
+        const view = await backgroundSet(next);
+        if (waiting === undefined) set({ view, saving: undefined, touchedAt: clock(), endedAt: clock() });
+      } catch (e) {
+        if (waiting !== undefined) continue;
+        set({
+          saving: undefined,
+          saveError: e instanceof Error ? e.message : String(e),
+          touchedAt: clock(),
+          endedAt: clock(),
+        });
+        load();
+      }
     }
-    return undefined;
+  };
+  return {
+    snapshot: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    load,
+    save(on) {
+      const idle = waiting === undefined && state.saving === undefined;
+      waiting = on;
+      ++version;
+      set({ saving: on, saveError: undefined, touchedAt: clock() });
+      if (idle) void send();
+    },
+    now: clock,
+  };
+}
+
+export const KeepRunningStoreContext = createContext<KeepRunningStore | undefined>(undefined);
+
+function KeepRunningRow() {
+  const shared = useContext(KeepRunningStoreContext);
+  const local = useMemo(() => createKeepRunningStore(), []);
+  const store = shared ?? local;
+  const [snap, setSnap] = useState(() => store.snapshot());
+  const [since] = useState(() => {
+    const s = store.snapshot();
+    const returning = s.saving !== undefined || store.now() - s.touchedAt < RETURN_WITHIN_MS;
+    return returning ? 0 : store.now();
   });
+  const control = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const update = () => setSnap(store.snapshot());
+    const off = store.subscribe(update);
+    update();
+    store.load();
+    return off;
+  }, [store]);
+  const { view, readError } = snap;
+  const loaded = view !== undefined;
+  useEffect(() => {
+    if (since !== 0 || !loaded) return;
+    const at = control.current;
+    const row = at?.closest?.('[data-part="setting-row"]') ?? at;
+    row?.scrollIntoView?.({ block: "nearest" });
+  }, [since, loaded]);
   if (view?.state === "hidden") return null;
+  const on = view?.state === "on";
   return (
     <SettingRow
       name={STARTUP.keepRunning}
       description={STARTUP.keepRunningAbout}
-      note={view?.state === "on" ? STARTUP.keepRunningLogs.replace("{logs}", view.logs) : undefined}
-      saving={saving.saving}
-      error={readError !== undefined ? STARTUP.notRead.replace("{error}", readError) : saving.error}
+      note={on ? STARTUP.keepRunningLogs.replace("{logs}", view.logs) : undefined}
+      saving={snap.saving !== undefined}
+      error={
+        readError !== undefined
+          ? STARTUP.notRead.replace("{error}", readError)
+          : snap.endedAt >= since
+            ? snap.saveError
+            : undefined
+      }
       disabled={view?.state === "unavailable" ? view.reason : undefined}
     >
-      {view ? (
-        <Switch
-          label={STARTUP.keepRunning}
-          checked={saving.saving ? saving.value : on}
-          onChange={(v) => void saving.set(v)}
-        />
-      ) : (
-        <Unread error={readError} retry={load} />
-      )}
+      <span ref={control}>
+        {view ? (
+          <Switch label={STARTUP.keepRunning} checked={snap.saving ?? on} onChange={(v) => store.save(v)} />
+        ) : (
+          <Unread error={readError} retry={store.load} />
+        )}
+      </span>
     </SettingRow>
   );
 }

@@ -93,10 +93,11 @@ func TestGeminiCitationAfterMediaHasNoRange(t *testing.T) {
 	}
 }
 
-func TestResponsesClientGetsNoInventedImageItem(t *testing.T) {
+func TestResponsesClientGetsImageGenerationCall(t *testing.T) {
 	evs := []llm.Event{
 		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "g", Model: "m", Format: llm.FormatGeminiGenerate}},
 		{Type: llm.EventMedia, Media: &llm.OutputMedia{Kind: llm.MediaImage, MediaType: "image/png", Data: "AQID"}},
+		{Type: llm.EventMedia, Media: &llm.OutputMedia{Kind: llm.MediaImage, MediaType: "image/svg+xml", Data: sampleSVG}},
 		{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}},
 	}
 	a := openairesponses.NewAggregator(llm.Request{Model: "m"})
@@ -108,13 +109,26 @@ func TestResponsesClientGetsNoInventedImageItem(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got struct {
-		Output []json.RawMessage `json:"output"`
+		Output []struct {
+			ID           string `json:"id"`
+			Type         string `json:"type"`
+			Status       string `json:"status"`
+			Result       string `json:"result"`
+			OutputFormat string `json:"output_format"`
+		} `json:"output"`
 	}
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Output) != 0 {
-		t.Errorf("output = %s, want none", got.Output)
+	if len(got.Output) != 1 {
+		t.Fatalf("output = %s, want 1 image_generation_call item", out)
+	}
+	it := got.Output[0]
+	if !strings.HasPrefix(it.ID, "ig_") || it.Type != "image_generation_call" || it.Status != "completed" || it.Result != "AQID" || it.OutputFormat != "png" {
+		t.Errorf("item = %+v", it)
+	}
+	if !hasLoss(a.Losses(), "media.image") {
+		t.Errorf("losses = %+v, want media.image loss for refused SVG", a.Losses())
 	}
 }
 
