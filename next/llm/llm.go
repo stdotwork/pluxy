@@ -201,6 +201,18 @@ const (
 	// FormatOpenAIEmbeddings is OpenAI's Embeddings API, POST /v1/embeddings: a JSON body,
 	// answered with one JSON object.
 	FormatOpenAIEmbeddings = "openai.embeddings"
+	// FormatXAIVideosGenerations is xAI's video generation, POST /v1/videos/generations: a JSON
+	// body in xAI's shape, answered with one JSON object holding the job's request_id.
+	FormatXAIVideosGenerations = "xai.videos.generations"
+	// FormatXAIVideosEdits is xAI's video edit, POST /v1/videos/edits, as for generations.
+	FormatXAIVideosEdits = "xai.videos.edits"
+	// FormatXAIVideosExtensions is xAI's video extension, POST /v1/videos/extensions, as for
+	// generations.
+	FormatXAIVideosExtensions = "xai.videos.extensions"
+	// FormatXAIVideosRetrieve is xAI's video result, GET /v1/videos/{request_id}: a body core
+	// builds, {"request_id": "..."}, answered with xAI's JSON status object. An account the job
+	// is not on answers a retryable, credential-scoped unsupported error with status 404.
+	FormatXAIVideosRetrieve = "xai.videos.retrieve"
 )
 
 // EndpointReply is the Raw of an endpoint call's response.start: how to send the reply's body,

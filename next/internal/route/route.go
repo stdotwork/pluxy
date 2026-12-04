@@ -137,6 +137,7 @@ type Request struct {
 	Endpoint      bool
 	Count         bool
 	AnyModel      bool
+	EveryKind     bool
 	Attempt       AttemptFunc
 	Attempting    func(Attempt)
 	AttemptFailed func(llm.Tried)
@@ -476,7 +477,9 @@ func (c *call) attempts() llm.Event {
 		for _, a := range eligible {
 			c.capable = append(c.capable, target{a: a})
 		}
-		c.capable = onePoolEach(c.capable)
+		if !c.req.EveryKind {
+			c.capable = onePoolEach(c.capable)
+		}
 		c.capable, c.held = split(c.capable)
 	} else {
 		served := r.served(c.ctx, eligible, creds, r.catalogFunc())
