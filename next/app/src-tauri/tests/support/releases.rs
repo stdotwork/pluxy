@@ -10,13 +10,15 @@ use std::process::{Command, Stdio};
 const NOT_INSTALLED: &[u8] = br#"{"installed":false,"unit":"","state":"not-installed","restarts":0,"enabled":false,"starts_at_boot":false,"answering":false}"#;
 
 pub fn no_service() -> pluxy_app::background::Runner {
-    std::sync::Arc::new(|_: &std::fs::File, _: &Path, _: &[&std::ffi::OsStr]| {
-        Ok(pluxy_app::background::Ran {
-            code: Some(5),
-            stdout: NOT_INSTALLED.to_vec(),
-            stderr: Vec::new(),
-        })
-    })
+    std::sync::Arc::new(
+        |_: &std::fs::File, _: &Path, _: &[&std::ffi::OsStr], _: std::time::Duration| {
+            Ok(pluxy_app::background::Ran {
+                code: Some(5),
+                stdout: NOT_INSTALLED.to_vec(),
+                stderr: Vec::new(),
+            })
+        },
+    )
 }
 
 pub fn open_conn(

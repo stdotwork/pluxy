@@ -3,6 +3,7 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 pub const SUPPORTED: bool = cfg!(target_os = "linux");
 
@@ -19,7 +20,29 @@ pub struct Ran {
     pub stderr: Vec<u8>,
 }
 
-pub type Runner = Arc<dyn Fn(&File, &Path, &[&OsStr]) -> Result<Ran, String> + Send + Sync>;
+#[derive(Debug, PartialEq)]
+pub enum Stopped {
+    Failed(String),
+    TimedOut,
+}
+
+impl From<String> for Stopped {
+    fn from(message: String) -> Self {
+        Stopped::Failed(message)
+    }
+}
+
+impl From<&str> for Stopped {
+    fn from(message: &str) -> Self {
+        Stopped::Failed(message.into())
+    }
+}
+
+pub type Runner =
+    Arc<dyn Fn(&File, &Path, &[&OsStr], Duration) -> Result<Ran, Stopped> + Send + Sync>;
+
+const STATUS_LIMIT: Duration = Duration::from_secs(15);
+const CHANGE_LIMIT: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verb {
@@ -38,6 +61,13 @@ impl Verb {
             Verb::Stop => "stop",
             Verb::Restart => "restart",
             Verb::Remove => "remove",
+        }
+    }
+
+    pub fn limit(self) -> Duration {
+        match self {
+            Verb::Status => STATUS_LIMIT,
+            Verb::Install | Verb::Stop | Verb::Restart | Verb::Remove => CHANGE_LIMIT,
         }
     }
 }
@@ -91,11 +121,27 @@ pub fn service_call(
         config.as_os_str(),
         OsStr::new("--json"),
     ];
-    let ran = run(program, name, &args).map_err(|message| Failure {
+    let ran = run(program, name, &args, verb.limit()).map_err(|stopped| Failure {
         code: None,
-        message,
+        message: match stopped {
+            Stopped::Failed(message) => message,
+            Stopped::TimedOut => no_answer(verb),
+        },
     })?;
     service_reply(verb, ran)
+}
+
+fn no_answer(verb: Verb) -> String {
+    let seconds = verb.limit().as_secs();
+    let word = verb.word();
+    match verb {
+        Verb::Status => format!(
+            "pluxy service status did not answer within {seconds} seconds, so the app stopped waiting. systemd may be busy: run pluxy service status in a terminal to see what it is waiting on, then try again."
+        ),
+        _ => format!(
+            "pluxy service {word} did not finish within {seconds} seconds, so the app stopped waiting. It may still be working: run pluxy service status in a terminal to see where it is, and {LOGS} for its log."
+        ),
+    }
 }
 
 pub fn service_reply(verb: Verb, ran: Ran) -> Result<Status, Failure> {
@@ -170,7 +216,7 @@ pub fn view_of(status: Result<Status, String>, config: &Path) -> View {
 
 #[cfg(test)]
 pub fn runner() -> Runner {
-    Arc::new(|_, _, _| {
+    Arc::new(|_, _, _, _| {
         Ok(Ran {
             code: Some(5),
             stdout: br#"{"installed":false,"unit":"","state":"not-installed","restarts":0,"enabled":false,"starts_at_boot":false,"answering":false}"#.to_vec(),
@@ -186,7 +232,7 @@ pub fn runner() -> Runner {
 
 #[cfg(all(not(test), not(unix)))]
 pub fn runner() -> Runner {
-    Arc::new(|_, _, _| Err(UNSUPPORTED.into()))
+    Arc::new(|_, _, _, _| Err(UNSUPPORTED.into()))
 }
 
 #[cfg(test)]
@@ -295,6 +341,81 @@ mod tests {
                 .unwrap_err()
                 .message,
             "pluxy service install ended with exit code 0"
+        );
+    }
+
+    fn stalled(asked: &Arc<std::sync::Mutex<Vec<(String, Duration)>>>) -> Runner {
+        let asked = Arc::clone(asked);
+        Arc::new(move |_, _, args, limit| {
+            asked
+                .lock()
+                .unwrap()
+                .push((args[1].to_string_lossy().into_owned(), limit));
+            Err(Stopped::TimedOut)
+        })
+    }
+
+    #[test]
+    fn a_call_that_runs_past_its_limit_says_so_and_how_to_look() {
+        let program = File::open("/dev/null").unwrap();
+        let config = Path::new("/home/a/.config/pluxy/core/config.json");
+        let asked = Arc::default();
+        let run = stalled(&asked);
+        let call =
+            |verb| service_call(&run, &program, Path::new("pluxy"), verb, config).unwrap_err();
+
+        assert_eq!(
+            call(Verb::Status),
+            Failure {
+                code: None,
+                message: "pluxy service status did not answer within 15 seconds, so the app stopped waiting. systemd may be busy: run pluxy service status in a terminal to see what it is waiting on, then try again.".into()
+            }
+        );
+        assert_eq!(
+            call(Verb::Restart).message,
+            "pluxy service restart did not finish within 90 seconds, so the app stopped waiting. It may still be working: run pluxy service status in a terminal to see where it is, and journalctl --user -u pluxy.service for its log."
+        );
+        for verb in [Verb::Install, Verb::Stop, Verb::Remove] {
+            let message = call(verb).message;
+            assert!(
+                message.starts_with(&format!(
+                    "pluxy service {} did not finish within 90 seconds, so the app stopped waiting.",
+                    verb.word()
+                )),
+                "{message}"
+            );
+        }
+        let second = |s| Duration::from_secs(s);
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [
+                ("status".to_string(), second(15)),
+                ("restart".to_string(), second(90)),
+                ("install".to_string(), second(90)),
+                ("stop".to_string(), second(90)),
+                ("remove".to_string(), second(90)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_runner_that_could_not_start_says_why_without_the_limit_text() {
+        let program = File::open("/dev/null").unwrap();
+        let run: Runner = Arc::new(|_, _, _, _| Err("starting pluxy: no such file".into()));
+        let failure = service_call(
+            &run,
+            &program,
+            Path::new("pluxy"),
+            Verb::Status,
+            Path::new("/c.json"),
+        )
+        .unwrap_err();
+        assert_eq!(
+            failure,
+            Failure {
+                code: None,
+                message: "starting pluxy: no such file".into()
+            }
         );
     }
 
