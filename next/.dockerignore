@@ -2,6 +2,7 @@
 
 # The desktop app and the tests have their own tools and are not part of the image.
 app
+!app/core-release.json
 e2e
 corpus
 

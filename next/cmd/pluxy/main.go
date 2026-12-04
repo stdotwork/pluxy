@@ -120,9 +120,23 @@ func listen(addr string, fd int) (net.Listener, error) {
 }
 
 const (
-	initPortEnv   = "PLUXY_INIT_PORT"
-	initListenEnv = "PLUXY_INIT_LISTEN"
+	initPortEnv        = "PLUXY_INIT_PORT"
+	initListenEnv      = "PLUXY_INIT_LISTEN"
+	initPagesListenEnv = "PLUXY_INIT_PAGES_LISTEN"
 )
+
+func initPagesListen(getenv func(string) string) (string, error) {
+	v := getenv(initPagesListenEnv)
+	if v == "" {
+		return "", nil
+	}
+	h, p, err := net.SplitHostPort(v)
+	n, perr := strconv.Atoi(p)
+	if err != nil || perr != nil || n < 0 || n > 65535 || net.ParseIP(h) == nil {
+		return "", fmt.Errorf("%s=%q is not an IP address and port, such as 0.0.0.0:8401", initPagesListenEnv, v)
+	}
+	return v, nil
+}
 
 func initListen(getenv func(string) string) (host string, port int, err error) {
 	host, port = "127.0.0.1", -1
@@ -160,7 +174,11 @@ func firstStart(configPath string, inHome, inherited bool) error {
 	if err != nil {
 		return err
 	}
-	fc, err := core.WriteFirstConfigOn(configPath, host, port)
+	pagesListen, err := initPagesListen(os.Getenv)
+	if err != nil {
+		return err
+	}
+	fc, err := core.WriteFirstConfigOn(configPath, host, port, pagesListen)
 	if errors.Is(err, fs.ErrExist) {
 		return nil
 	}
