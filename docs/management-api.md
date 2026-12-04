@@ -1372,9 +1372,17 @@ same lists in its own log line for the error.
   `rate_limit_error` with a message that ends `(reset after 2h0m0s)`. When the upstream named the
   usage window, Codex's `X-Codex-Primary-*` (a window under a day) or `X-Codex-Secondary-*` headers
   come with it. Codex shows the reset from this reply, and a tool such as T3 Code can resume the work
-  then. A reset 5 minutes away or closer keeps the plain 429 with `Retry-After`. On a Responses
-  WebSocket the same error comes as an `error` message, with `Retry-After` or `X-Should-Retry` in its
-  `headers`, before the socket closes, and so does a plain 429 that stops the client, as over HTTP;
+  then. An Anthropic client (Messages and `count_tokens`) also gets Anthropic's
+  `anthropic-ratelimit-unified-*` headers: `status` and `overage-status` `rejected`, `reset` (Unix
+  seconds) and, when the upstream named the window, `representative-claim` (`five_hour` for a window
+  under a day, else `seven_day`) with that window's `5h-` or `7d-` `status` and `reset`. They describe
+  every account for the request together and come only with this reply. Claude Code reads them when it
+  takes pluxy for a Claude gateway (its `ANTHROPIC_AUTH_TOKEN` is a JWT whose `aud` is
+  `claude-gateway`), and then says the limit was hit and when it resets; with an ordinary client key
+  it shows the error's message instead. A reset 5 minutes away or closer keeps the plain 429 with
+  `Retry-After`. On a Responses WebSocket the same error comes as an `error` message, with
+  `Retry-After` or `X-Should-Retry` in its `headers`, before the socket closes, and so does a plain 429
+  that stops the client, as over HTTP;
   with `retryable` the socket closes without a message. While any account can still serve the
   request, nothing here applies.
 - `routing.explain: false` leaves out the `X-Pluxy-*` headers and `pluxy` (the trace ID header
