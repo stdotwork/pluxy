@@ -26,6 +26,7 @@ type Config struct {
 	RequestRetry             *int               `json:"request_retry,omitempty"`
 	DisableCooling           bool               `json:"disable_cooling,omitempty"`
 	TransientErrorCooldownMS int64              `json:"transient_error_cooldown_ms,omitempty"`
+	NonstreamKeepaliveMS     *int64             `json:"nonstream_keepalive_ms,omitempty"`
 	SessionAffinity          *AffinityConfig    `json:"session_affinity,omitempty"`
 	ForceModelPrefix         bool               `json:"force_model_prefix,omitempty"`
 	QuotaResponseMode        string             `json:"quota_response_mode,omitempty"`
@@ -33,6 +34,8 @@ type Config struct {
 	Timeouts                 *protocol.Timeouts `json:"timeouts,omitempty"`
 	Chains                   map[string][]Step  `json:"chains,omitempty"`
 	QuotaRefreshMS           *int64             `json:"quota_refresh_ms,omitempty"`
+	PauseProviderAfter       *int               `json:"pause_provider_after,omitempty"`
+	MaxProviderAttempts      *int               `json:"max_provider_attempts,omitempty"`
 }
 
 const (
@@ -49,6 +52,15 @@ type AffinityConfig struct {
 
 const defaultAffinityTTL = time.Hour
 
+const defaultNonstreamKeepalive = 15 * time.Second
+
+func (c *Config) NonstreamKeepalive() time.Duration {
+	if c.NonstreamKeepaliveMS == nil {
+		return defaultNonstreamKeepalive
+	}
+	return time.Duration(*c.NonstreamKeepaliveMS) * time.Millisecond
+}
+
 func (c *Config) AffinityOn() bool {
 	return c.SessionAffinity == nil || c.SessionAffinity.Enabled == nil || *c.SessionAffinity.Enabled
 }
@@ -64,8 +76,12 @@ func (c *Config) Validate() error {
 	if _, err := newPicker(c.Strategy, nil, nil, 0); err != nil {
 		return err
 	}
-	if c.MaxAttempts < 0 || c.MaxAccounts < 0 || c.MaxWaitMS < 0 || c.RequestRetry != nil && *c.RequestRetry < 0 {
+	if c.MaxAttempts < 0 || c.MaxAccounts < 0 || c.MaxWaitMS < 0 || c.RequestRetry != nil && *c.RequestRetry < 0 ||
+		c.PauseProviderAfter != nil && *c.PauseProviderAfter < 0 || c.MaxProviderAttempts != nil && *c.MaxProviderAttempts < 0 {
 		return fmt.Errorf("routing limits must not be negative")
+	}
+	if v := c.NonstreamKeepaliveMS; v != nil && (*v < 0 || *v > maxTimeoutMS) {
+		return fmt.Errorf("routing.nonstream_keepalive_ms must be between 0 and %d ms (30 days)", maxTimeoutMS)
 	}
 	if c.QuotaRefreshMS != nil && *c.QuotaRefreshMS < 0 {
 		return fmt.Errorf("routing.quota_refresh_ms must not be negative")
@@ -219,8 +235,10 @@ func accountList(accounts []Account, gen uint64, state *State) ([]*Account, erro
 		}
 		seen[a.ID] = true
 		a.gen, a.rev = gen, state.revision(a.ID)
+		a.upstream = upstreamOf(&a)
 		out = append(out, &a)
 	}
+	state.knowUpstreams(out)
 	return out, nil
 }
 
@@ -394,6 +412,7 @@ func (c *call) Next() llm.Event {
 		if ev.Type == llm.EventFinish {
 			c.r.state.success(c.at.a, c.at.model, c.seq, c.r.now())
 		} else {
+			c.r.state.upstreamOutcome(c.at.a, c.seq, ev.Error, c.r.now(), c.r.cfg.PauseAfter())
 			c.r.failure(c.at.a, c.at.model, c.seq, ev.Error)
 			if u := c.usageLimit(ev.Error); u != nil {
 				ev.Error = u
@@ -510,6 +529,7 @@ func (c *call) attempts() llm.Event {
 		return 0
 	}
 	limited := map[string]time.Time{}
+	perProvider, providerCap := map[string]int{}, r.cfg.ProviderAttempts()
 	budget := time.Duration(r.cfg.MaxWaitMS) * time.Millisecond
 	var last *llm.Error
 	for {
@@ -542,7 +562,8 @@ func (c *call) attempts() llm.Event {
 				if next.IsZero() || until.Before(next) {
 					next, nextReason = until, reason
 				}
-			case tried[t.key()] || r.cfg.MaxAccounts > 0 && len(used) >= r.cfg.MaxAccounts && !used[a.ID]:
+			case tried[t.key()] || r.cfg.MaxAccounts > 0 && len(used) >= r.cfg.MaxAccounts && !used[a.ID] ||
+				providerCap > 0 && perProvider[a.upstreamKey()] >= providerCap:
 				next, nextReason = now, nil
 				until = now
 			default:
@@ -604,6 +625,9 @@ func (c *call) attempts() llm.Event {
 				c.again = &t
 				continue
 			}
+			if endpointFailure(last) {
+				perProvider[a.upstreamKey()]++
+			}
 			if !retrySafe(last) {
 				return ev
 			}
@@ -658,6 +682,7 @@ func (c *call) attempts() llm.Event {
 		rounds++
 		clear(tried)
 		clear(used)
+		clear(perProvider)
 	}
 }
 
@@ -940,6 +965,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	ev = s.Next()
 	if ev.Type == llm.EventError {
 		s.Close()
+		r.state.upstreamOutcome(a, seq, ev.Error, r.now(), r.cfg.PauseAfter())
 		if a.Managed && c.creds != nil && credentialRefused(ev.Error) && !c.renewed[a.ID] {
 			if c.renewed == nil {
 				c.renewed = map[string]bool{}
@@ -955,6 +981,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		r.state.end(a, seq)
 		return ev, false
 	}
+	r.state.upstreamOutcome(a, seq, nil, r.now(), r.cfg.PauseAfter())
 	c.cur, c.at, c.seq = s, t, seq
 	c.req.LLM = llm.Request{Model: c.req.LLM.Model}
 	c.req.Parent = nil
@@ -1010,6 +1037,10 @@ func credentialRefused(e *llm.Error) bool {
 }
 
 func coolingError(model string, wait time.Duration, reason *llm.Error) *llm.Error {
+	if reason != nil && reason.ProviderCode == ProviderPaused {
+		paused := *reason
+		return &paused
+	}
 	if wait <= 0 {
 		wait = time.Second
 	}

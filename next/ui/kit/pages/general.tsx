@@ -3,25 +3,16 @@ import { useSuggestionsShown } from "../extensions/slot";
 import { SettingRow, useSavedTick } from "../parts";
 import { usePrivacyOn } from "../privacy";
 import type { PageDef } from "../shell";
-import { rich, strings } from "../strings";
-import { Choices, ConfirmButton, PageHead, Switch, useKit, useThemeState } from "../ui";
+import { strings } from "../strings";
+import { ConfirmButton, PageHead, Switch, useKit } from "../ui";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
 
 const t = strings("general", {
   title: "General",
-  tip: "Look, hiding names and signing out",
-  look: "Look",
+  tip: "Hiding names, extension suggestions and signing out",
   thisApp: "This app",
   privacy: "Privacy",
   thisBrowser: "This browser",
-  appearance: "Appearance",
-  appearanceAbout: "Light, dark, or whatever your system uses.",
-  light: "Light",
-  dark: "Dark",
-  system: "Follow the system",
-  darkOnly: "{name} is dark only. Pick another theme in {link}.",
-  lightOnly: "{name} is light only. Pick another theme in {link}.",
-  themes: "Themes",
   hideNames: "Hide names",
   hideNamesAbout: "Hides account e-mail addresses and names on every page, for sharing your screen.",
   pages: "Pages",
@@ -37,38 +28,6 @@ export interface GeneralOptions {
   appRows?: () => ComponentChildren;
 }
 
-function Appearance() {
-  const themes = useThemeState();
-  const saved = useSavedTick();
-  const theme = themes.current.theme;
-  const only = theme.appearance === "both" ? undefined : theme.appearance;
-  return (
-    <SettingRow name={t("appearance")} description={t("appearanceAbout")} saved={saved.saved}>
-      {only ? (
-        <span class="muted">
-          {rich(t(only === "dark" ? "darkOnly" : "lightOnly", { name: theme.name, link: "{link}" }), {
-            link: <a href="#/themes">{t("themes")}</a>,
-          })}
-        </span>
-      ) : (
-        <Choices
-          label={t("appearance")}
-          value={themes.choices.appearance}
-          choices={[
-            { value: "light", label: t("light") },
-            { value: "dark", label: t("dark") },
-            { value: "system", label: t("system") },
-          ]}
-          onChange={(appearance) => {
-            themes.set({ appearance });
-            saved.flash();
-          }}
-        />
-      )}
-    </SettingRow>
-  );
-}
-
 export function GeneralPage(props: { options?: GeneralOptions }) {
   const { host, privacy } = useKit();
   const hidden = usePrivacyOn(privacy);
@@ -78,9 +37,6 @@ export function GeneralPage(props: { options?: GeneralOptions }) {
     <>
       <PageHead title={t("title")} />
       <SettingsColumn search>
-        <SettingGroup title={t("look")}>
-          <Appearance />
-        </SettingGroup>
         {props.options?.appRows && (
           <SettingGroup title={t("thisApp")}>{props.options.appRows()}</SettingGroup>
         )}

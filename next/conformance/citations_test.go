@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
@@ -84,6 +85,34 @@ func TestConformanceCitations(t *testing.T) {
 	for _, tc := range invalidCases {
 		if err := checkReplyCitations(tc.evs); err == nil {
 			t.Errorf("%s: checkReplyCitations returned nil, want error", tc.name)
+		}
+	}
+}
+
+func TestConformanceSearchQueries(t *testing.T) {
+	finish := func(sources llm.Sources, queries ...string) llm.Event {
+		return llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}, Sources: sources, SearchQueries: queries}
+	}
+	full := strings.Repeat("q", llm.MaxCitationBytes-64)
+	for name, ev := range map[string]llm.Event{
+		"distinct queries": finish(llm.Sources{{URL: "https://example.com/a"}}, "oslo weather", "bergen rain"),
+		"exactly 4 MiB":    finish(nil, full),
+	} {
+		if err := checkReplyCitations([]llm.Event{ev}); err != nil {
+			t.Errorf("%s: checkReplyCitations = %v, want nil", name, err)
+		}
+	}
+	for name, ev := range map[string]llm.Event{
+		"queries on non-finish":    {Type: llm.EventItemStart, Item: &llm.ItemStart{Kind: llm.ItemMessage}, SearchQueries: []string{"q"}},
+		"empty query":              finish(nil, ""),
+		"blank query":              finish(nil, " \t"),
+		"untrimmed query":          finish(nil, " oslo weather"),
+		"repeated query":           finish(nil, "oslo weather", "oslo weather"),
+		"queries past 4 MiB":       finish(nil, full+"q"),
+		"sources and queries past": finish(llm.Sources{{URL: "https://example.com/a", Title: "A"}}, full),
+	} {
+		if err := checkReplyCitations([]llm.Event{ev}); err == nil {
+			t.Errorf("%s: checkReplyCitations returned nil, want error", name)
 		}
 	}
 }

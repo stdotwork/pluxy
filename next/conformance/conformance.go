@@ -142,6 +142,11 @@ type Target struct {
 	// PrepareAccountClosed returns the setup for ScenarioAccountClosed when the extension maps
 	// closed-account replies. Optional: extensions that do not supply it skip that check.
 	PrepareAccountClosed func(t *testing.T) Setup
+	// LoginFiles gives, by login method, the inputs of a login_file call with a good credential
+	// file (protocol minor version 47): the file's content under the method's file.input, and any
+	// options. The login check then requires a login_file.result with an ID for it. Optional: a
+	// method without an entry is checked only with a file that is not a credential file.
+	LoginFiles map[string]map[string]string
 	// Quiet says Prepare arranges ScenarioQuiet; the alive check runs only then.
 	Quiet bool
 	// Settings are settings objects the extension takes, for one that lists attach (protocol
@@ -454,6 +459,8 @@ func checkReplyCodeExecutions(evs []llm.Event) error {
 func checkReplyCitations(evs []llm.Event) error {
 	kinds := map[int]string{}
 	textRunes := map[int]int{}
+	var searches llm.CiteBudget
+	queries := map[string]bool{}
 	for i, ev := range evs {
 		switch ev.Type {
 		case llm.EventItemStart:
@@ -488,6 +495,26 @@ func checkReplyCitations(evs []llm.Event) error {
 				if !llm.ValidCitationURL(src.URL) {
 					return fmt.Errorf("event[%d] sources[%d] has invalid url %q", i, j, src.URL)
 				}
+				if !searches.AddSource(src) {
+					return fmt.Errorf("event[%d] sources[%d] pushes sources and search_queries past %d bytes", i, j, llm.MaxCitationBytes)
+				}
+			}
+		}
+		if len(ev.SearchQueries) > 0 {
+			if ev.Type != llm.EventFinish {
+				return fmt.Errorf("event[%d] (%s) carries search_queries; only finish may", i, ev.Type)
+			}
+			for j, q := range ev.SearchQueries {
+				if q == "" || q != strings.TrimSpace(q) {
+					return fmt.Errorf("event[%d] search_queries[%d] is empty or not trimmed", i, j)
+				}
+				if queries[q] {
+					return fmt.Errorf("event[%d] search_queries[%d] repeats an earlier query", i, j)
+				}
+				queries[q] = true
+				if !searches.AddQuery(q) {
+					return fmt.Errorf("event[%d] search_queries[%d] pushes sources and search_queries past %d bytes", i, j, llm.MaxCitationBytes)
+				}
 			}
 		}
 	}
@@ -505,6 +532,9 @@ func (k *kit) handshake(t *testing.T) {
 		}
 		if k.provider() && !slices.Contains(info.Operations, protocol.OpGenerate) && !host.ReadsOnlyQuota(info) {
 			t.Errorf("operations %v include neither %q nor, for a quota reader, %q", info.Operations, protocol.OpGenerate, protocol.OpQuota)
+		}
+		if err := declarationsError(info); err != nil {
+			t.Error(err)
 		}
 	})
 	t.Run("refuses_to_run_outside_pluxy", func(t *testing.T) {
@@ -894,6 +924,13 @@ func (k *kit) login(t *testing.T) {
 		}
 		t.Run(m.Method+"/approved", func(t *testing.T) { k.loginOutcome(t, m, LoginApproved) })
 		t.Run(m.Method+"/denied", func(t *testing.T) { k.loginOutcome(t, m, LoginDenied) })
+		if m.File != nil {
+			t.Run(m.Method+"/login_file", func(t *testing.T) {
+				for _, err := range checkLoginFile(k.start(t), m, k.target.LoginFiles[m.Method]) {
+					t.Error(err)
+				}
+			})
+		}
 		if m.Kind != protocol.LoginAPIKey {
 			t.Run(m.Method+"/abandoned", func(t *testing.T) { k.loginAbandoned(t, m) })
 		}

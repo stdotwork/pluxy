@@ -321,7 +321,7 @@ func settings(cfg *server.Config) settingsView {
 		Retry: retryView{RequestRetry: r.RequestRetry, MaxRetryCredentials: r.MaxAccounts, MaxRetryInterval: float64(r.MaxWaitMS) / 1000},
 		Cooldown: cooldownView{DisableCooling: r.DisableCooling, TransientErrorCooldownSeconds: transientCooldownSeconds(r.TransientErrorCooldownMS),
 			QuotaResponseMode: cmp.Or(r.QuotaResponseMode, route.QuotaUsageLimit)},
-		Timeouts: r.Timeouts}
+		Timeouts: r.Timeouts, NonstreamKeepaliveMS: r.NonstreamKeepalive().Milliseconds()}
 	switch r.Strategy {
 	case "":
 		v.Strategy = route.DefaultStrategy

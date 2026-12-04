@@ -94,11 +94,15 @@ func serveModels(mux *http.ServeMux, src Source) {
 	})))
 }
 
+const codexModelsFormat = "codex.models"
+
 func serveCodexModels(w http.ResponseWriter, r *http.Request, g *Generation) {
 	var account *protocol.Account
+	var extension string
 	for _, a := range g.Router.Accounts() {
-		if a.Extension == "pluxy/codex" {
+		if slices.Contains(g.info(a.Extension).ModelLists, codexModelsFormat) {
 			account = &protocol.Account{ID: a.ID}
+			extension = a.Extension
 			break
 		}
 	}
@@ -111,20 +115,20 @@ func serveCodexModels(w http.ResponseWriter, r *http.Request, g *Generation) {
 		return
 	}
 	models := make([]map[string]any, 0)
-	for _, n := range g.Router.ModelNames(r.Context(), "pluxy/codex") {
+	for _, n := range g.Router.ModelNames(r.Context(), extension) {
 		model := map[string]any{"name": n.Public, "upstream": n.Upstream}
 		if n.DisplayName != "" {
 			model["display_name"] = n.DisplayName
 		}
-		if n.NonCodex {
+		if n.OtherExtension {
 			model["non_codex"] = true
 		}
 		models = append(models, model)
 	}
 	body, _ := json.Marshal(map[string]any{"client_version": r.URL.Query().Get("client_version"), "models": models})
-	req := llm.Request{Native: &llm.Native{Format: "codex.models", Body: body}}
-	stream := g.Endpoint(r.Context(), "pluxy/codex", *account, req)
-	writeEndpointReply(w, r, stream, "codex.models", chatFormat, nil, false)
+	req := llm.Request{Native: &llm.Native{Format: codexModelsFormat, Body: body}}
+	stream := g.Endpoint(r.Context(), extension, *account, req)
+	writeEndpointReply(w, r, stream, codexModelsFormat, chatFormat, nil, false)
 }
 
 func anthropicClient(r *http.Request) bool {

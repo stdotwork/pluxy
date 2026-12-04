@@ -20,16 +20,19 @@ const (
 
 func main() {
 	err := sdk.Serve(sdk.Extension{
-		ID:           id,
-		Version:      version,
-		Generate:     generate,
-		LoginMethods: loginMethods,
-		Login:        login,
-		Refresh:      refresh,
-		Session:      openSession,
-		Models:       listModels,
-		Quota:        quota,
-		Endpoint:     endpoint,
+		ID:              id,
+		Version:         version,
+		Generate:        generate,
+		LoginMethods:    loginMethods,
+		Login:           login,
+		Refresh:         refresh,
+		Session:         openSession,
+		Models:          listModels,
+		Quota:           quota,
+		Endpoint:        endpoint,
+		ModelLists:      []string{"codex.models"},
+		KeepsLiteOutput: true,
+		Catalogue:       &protocol.Catalogue{Providers: []string{"openai"}},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "codex:", err)

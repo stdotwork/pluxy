@@ -1,6 +1,7 @@
 package geminigenerate
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -195,10 +196,28 @@ type citedSegment struct {
 	text      string
 	partIndex int
 	byteBase  int
+	splits    []textSplit
 	citations []llm.Citation
 }
 
-func buildGroundingMetadata(segments []citedSegment, sources []llm.Source, b *builder, maxText int) obj {
+type textSplit struct {
+	at        int
+	partIndex int
+}
+
+func (s citedSegment) partAt(start, end int) (partIndex, from int, whole bool) {
+	n, _ := slices.BinarySearchFunc(s.splits, start+1, func(split textSplit, at int) int { return cmp.Compare(split.at, at) })
+	partIndex, to := s.partIndex, len(s.text)
+	if n > 0 {
+		partIndex, from = s.splits[n-1].partIndex, s.splits[n-1].at
+	}
+	if n < len(s.splits) {
+		to = s.splits[n].at
+	}
+	return partIndex, from, end <= to
+}
+
+func buildGroundingMetadata(segments []citedSegment, sources []llm.Source, queries []string, b *builder, maxText int) obj {
 	textBytes := 0
 	chunkIdx := map[string]int{}
 	var chunks []any
@@ -233,9 +252,13 @@ func buildGroundingMetadata(segments []citedSegment, sources []llm.Source, b *bu
 			if !ok1 || !ok2 || eb < sb {
 				continue
 			}
+			partIndex, from, whole := seg.partAt(sb, eb)
+			if !whole {
+				continue
+			}
 			gseg := obj{
-				"startIndex": seg.byteBase + sb,
-				"endIndex":   seg.byteBase + eb,
+				"startIndex": seg.byteBase + sb - from,
+				"endIndex":   seg.byteBase + eb - from,
 			}
 			if textBytes+eb-sb <= maxText {
 				gseg["text"] = seg.text[sb:eb]
@@ -243,8 +266,8 @@ func buildGroundingMetadata(segments []citedSegment, sources []llm.Source, b *bu
 			} else {
 				b.lose("groundingMetadata.groundingSupports.segment.text", fmt.Sprintf("the cited text repeated in the supports passed %d MiB; the rest is left out and the offsets stay", maxText>>20))
 			}
-			if seg.partIndex > 0 {
-				gseg["partIndex"] = seg.partIndex
+			if partIndex > 0 {
+				gseg["partIndex"] = partIndex
 			}
 			supports = append(supports, obj{
 				"segment":               gseg,
@@ -255,12 +278,18 @@ func buildGroundingMetadata(segments []citedSegment, sources []llm.Source, b *bu
 	for _, s := range sources {
 		addChunk(s.URL, s.Title)
 	}
-	if len(chunks) == 0 {
-		return nil
+	gm := obj{}
+	if len(chunks) > 0 {
+		gm["groundingChunks"] = chunks
 	}
-	gm := obj{"groundingChunks": chunks}
 	if len(supports) > 0 {
 		gm["groundingSupports"] = supports
+	}
+	if len(queries) > 0 {
+		gm["webSearchQueries"] = queries
+	}
+	if len(gm) == 0 {
+		return nil
 	}
 	return gm
 }
@@ -567,7 +596,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			parts = append(parts, b.callPart(s.calls[idx]))
 		}
 		resp := b.response(parts, ev.Finish, ev.Usage)
-		if gm := buildGroundingMetadata(s.cited, ev.Sources, b, maxSegmentTextBytes); gm != nil {
+		if gm := buildGroundingMetadata(s.cited, ev.Sources, ev.SearchQueries, b, maxSegmentTextBytes); gm != nil {
 			resp["candidates"].([]any)[0].(obj)["groundingMetadata"] = gm
 		}
 		return s.emit(resp)
@@ -578,11 +607,44 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 }
 
 type aggPart struct {
-	kind      string
-	text      strings.Builder
-	call      *call
-	media     *llm.OutputMedia
-	citations []llm.Citation
+	kind        string
+	text        strings.Builder
+	call        *call
+	media       *llm.OutputMedia
+	citations   []llm.Citation
+	mediaBefore int
+	resumed     []*aggPart
+	partIndex   int
+}
+
+func (p *aggPart) latest() *aggPart {
+	if n := len(p.resumed); n > 0 {
+		return p.resumed[n-1]
+	}
+	return p
+}
+
+func (p *aggPart) textLen() int {
+	n := p.text.Len()
+	for _, r := range p.resumed {
+		n += r.text.Len()
+	}
+	return n
+}
+
+func (p *aggPart) leftEmptyByMedia() bool { return p.text.Len() == 0 && len(p.resumed) > 0 }
+
+func (p *aggPart) citedSegment() citedSegment {
+	seg := citedSegment{partIndex: p.partIndex, citations: p.citations}
+	texts := []string{p.text.String()}
+	at := p.text.Len()
+	for _, r := range p.resumed {
+		seg.splits = append(seg.splits, textSplit{at: at, partIndex: r.partIndex})
+		texts = append(texts, r.text.String())
+		at += r.text.Len()
+	}
+	seg.text = strings.Join(texts, "")
+	return seg
 }
 
 type candAgg struct {
@@ -603,9 +665,11 @@ type Aggregator struct {
 	finish         *llm.Finish
 	usage          *llm.Usage
 	sources        []llm.Source
+	queries        []string
 	codeExecutions []llm.CodeExecution
 	meter          replysize.Meter
 	media          []*aggPart
+	mediaSeen      int
 	segText        int
 	reserve        int
 }
@@ -661,7 +725,7 @@ func (a *Aggregator) add(ev llm.Event) {
 		a.meter.Built(replysize.Text(a.b.id) + replysize.Text(a.b.model))
 	case llm.EventItemStart:
 		a.meter.Built(replysize.Text(ev.Item.CallID) + replysize.Text(ev.Item.Name) + partOverhead)
-		p := &aggPart{kind: ev.Item.Kind}
+		p := &aggPart{kind: ev.Item.Kind, mediaBefore: a.mediaSeen}
 		if ev.Item.Kind == llm.ItemToolCall {
 			p.call = a.b.newCall(ev)
 			a.meter.Built(replysize.JSON(p.call.signature))
@@ -681,6 +745,7 @@ func (a *Aggregator) add(ev llm.Event) {
 		p := &aggPart{kind: llm.EventMedia, media: &m}
 		a.order = append(a.order, p)
 		a.media = append(a.media, p)
+		a.mediaSeen++
 	case llm.EventCandidate:
 		if a.native || ev.Candidate == nil || ev.Candidate.Index < 1 {
 			return
@@ -753,8 +818,8 @@ func (a *Aggregator) add(ev llm.Event) {
 			}
 		}
 	case llm.EventTextDelta, llm.EventReasoningDelta:
-		if p := a.parts[ev.Index]; p != nil {
-			p.text.WriteString(ev.Delta)
+		if p := a.parts[ev.Index]; p != nil && ev.Delta != "" {
+			a.textPart(p).text.WriteString(ev.Delta)
 		}
 	case llm.EventToolInputDelta:
 		if p := a.parts[ev.Index]; p != nil && p.call != nil {
@@ -771,7 +836,7 @@ func (a *Aggregator) add(ev llm.Event) {
 					for _, c := range ev.Citations {
 						a.meter.Built(replysize.Text(c.URL) + replysize.Text(c.Title) + 48)
 					}
-					a.meter.Built(a.segmentText(p.text.Len(), ev.Citations))
+					a.meter.Built(a.segmentText(p.textLen(), ev.Citations))
 				}
 			}
 			if p.call != nil {
@@ -782,7 +847,11 @@ func (a *Aggregator) add(ev llm.Event) {
 		}
 	case llm.EventFinish:
 		a.finish, a.usage, a.sources, a.codeExecutions = ev.Finish, ev.Usage, ev.Sources, ev.CodeExecutions
+		a.queries = ev.SearchQueries
 		if !a.native {
+			for _, q := range ev.SearchQueries {
+				a.meter.Built(replysize.Text(q) + len(`"",`))
+			}
 			for _, s := range ev.Sources {
 				a.meter.Built(replysize.Text(s.URL) + replysize.Text(s.Title) + 32)
 			}
@@ -797,6 +866,18 @@ func (a *Aggregator) add(ev llm.Event) {
 			a.meter.Built(replysize.JSON(ev.Usage.Raw))
 		}
 	}
+}
+
+func (a *Aggregator) textPart(item *aggPart) *aggPart {
+	p := item.latest()
+	if p.mediaBefore == a.mediaSeen || (p.kind != llm.ItemMessage && p.kind != llm.ItemReasoning) {
+		return p
+	}
+	next := &aggPart{kind: p.kind, mediaBefore: a.mediaSeen}
+	item.resumed = append(item.resumed, next)
+	a.order = append(a.order, next)
+	a.meter.Built(partOverhead)
+	return next
 }
 
 const partOverhead = len(`{"functionCall":{"id":"","name":"","args":{}}},`)
@@ -833,22 +914,24 @@ func (a *Aggregator) Response() ([]byte, error) {
 	b := &a.b
 	runParts := b.codeExecParts(a.codeExecutions)
 	var parts []any
-	var cited []citedSegment
+	var citedItems []*aggPart
 	runsAt := 0
 	for _, p := range a.order {
 		switch p.kind {
 		case llm.ItemMessage:
-			text := p.text.String()
 			if len(p.citations) > 0 {
-				cited = append(cited, citedSegment{
-					text:      text,
-					partIndex: len(parts),
-					citations: p.citations,
-				})
+				citedItems = append(citedItems, p)
 			}
-			parts = append(parts, obj{"text": text})
+			if p.leftEmptyByMedia() {
+				continue
+			}
+			p.partIndex = len(parts)
+			parts = append(parts, obj{"text": p.text.String()})
 			runsAt = len(parts)
 		case llm.ItemReasoning:
+			if p.leftEmptyByMedia() {
+				continue
+			}
 			parts = append(parts, obj{"text": p.text.String(), "thought": true})
 			runsAt = len(parts)
 		case llm.ItemToolCall:
@@ -857,6 +940,10 @@ func (a *Aggregator) Response() ([]byte, error) {
 			parts = append(parts, obj{"inlineData": obj{"mimeType": p.media.MediaType, "data": p.media.Data}})
 			runsAt = len(parts)
 		}
+	}
+	var cited []citedSegment
+	for _, item := range citedItems {
+		cited = append(cited, item.citedSegment())
 	}
 	if a.native {
 		runsAt = 0
@@ -871,7 +958,7 @@ func (a *Aggregator) Response() ([]byte, error) {
 	if a.native {
 		maxText = math.MaxInt32
 	}
-	if gm := buildGroundingMetadata(cited, a.sources, b, maxText); gm != nil {
+	if gm := buildGroundingMetadata(cited, a.sources, a.queries, b, maxText); gm != nil {
 		resp["candidates"].([]any)[0].(obj)["groundingMetadata"] = gm
 	}
 	if len(a.cands) > 0 {

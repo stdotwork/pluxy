@@ -64,6 +64,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `pages` | Serves extension pages on a separate origin |
 | `panel` | Embeds the built web panel (`next/internal/panel/dist`, built by `go generate ./internal/panel`) |
 | `home` | Finds pluxy's home folder |
+| `service` | Core as a systemd user service on Linux, behind `pluxy service install` and the other service commands (`next/cmd/pluxy/service.go`): writes and reads the unit `pluxy.service` (`unit.go`), and runs `systemctl --user`, `loginctl` lingering and `journalctl` for install, start, stop, restart, status and remove (`systemd.go`) |
 | `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
 | `secretshapes` | The table of secret shapes both redactors are tested against |
 | `scrub` | Removes secret values (tokens and keys by shape, labelled values) from provider error text and keeps its words |
@@ -284,8 +285,15 @@ match.
   account; core keeps those IDs in `state/turned-off.json` (`next/internal/core/turnedoff.go`) and
   holds each as a login account's turned-off record is held.
 - A failure before the reply starts moves to another account only when the extension marks it
-  retry-safe. A 401 on a sign-in account first renews the credential and retries once. A prompt over
+  retry-safe. The Codex extension holds a stream's `response.created` and `response.in_progress`
+  until its first content, for at most 5 seconds or 48 events (`next/extensions/codex/bootstrap.go`),
+  so an overload, rate limit or used-up quota the upstream sends inside a stream it has opened
+  reaches core before anything else and moves to another account. A 401 on a sign-in account first renews the credential and retries once. A prompt over
   the context window fails that request alone and blocks nothing.
+- A provider whose upstream keeps failing is paused (`next/internal/route/pause.go`): after
+  `routing.pause_provider_after` failures in a row across the accounts that send to the same
+  upstream, they take no requests until a single request is let through to try it again, and one
+  request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
 - A silent upstream or extension does not hold a request while another account is free. Before the
   first reply byte, each of these ends the attempt retry-safe, and a request moves on once after a
   timeout: `header_ms` (for a request that is not streamed too, when it is set), `idle_ms` when no
@@ -323,7 +331,9 @@ the `manage` routes and calls the `manage*.go` files for the rest); types and th
 `next/management`. The CLI ([cli.md](cli.md)) is in `next/cmd/pluxy` (`cli.go`,
 with how a command finds core in `target.go`); `TestEveryRouteHasACommand` fails when a route has no
 command. Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
-`writeEscapedText` (`TestForeignTextSitesTerminalEscaping`).
+`writeEscapedText` (`TestForeignTextSitesTerminalEscaping`). `pluxy service install` runs core as a systemd
+user service through `next/internal/service`; the desktop app's "Keep pluxy running when the app is
+closed" setting runs the same service commands (`background.rs` in `next/app/src-tauri/src`).
 
 The panel and the app are two builds of one UI kit, `next/ui/kit`, which calls the management API
 through `next/ui/kit/api`. The panel (`next/ui/panel`) runs in a browser with the management key;
@@ -403,5 +413,6 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, and a server that redirects to another origin |
 | `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends |
 | `next/sdk/testhost.go` | A host for running an extension in a test |
+| `next/internal/service/servicetest` | `systemctl --user`, `loginctl` and `journalctl` for the background service, with hooks on start and stop |
 | `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests |
 | `next/e2e/testext` | An extension with no upstream that reports its version and PID and has gated and silent streams |

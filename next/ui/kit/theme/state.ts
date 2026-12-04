@@ -1,7 +1,7 @@
 import { problem } from "../api";
 import { type StoredTheme, themesApi } from "../api/themes";
 import type { Host, Reply } from "../host";
-import { isLayoutValue, LAYOUT_OPTIONS, type Layout, type Theme } from "./contract";
+import { isLayoutValue, isTierLook, LAYOUT_OPTIONS, type Layout, type Theme } from "./contract";
 import {
   type Choices,
   DEFAULT_CHOICES,
@@ -23,6 +23,7 @@ export interface Listed {
   id: string;
   name: string;
   builtIn: boolean;
+  package?: string;
   offered?: Offered;
   problem?: string;
 }
@@ -45,6 +46,7 @@ function readChoices(raw: unknown): Choices {
   if (r.appearance === "light" || r.appearance === "dark" || r.appearance === "system")
     c.appearance = r.appearance;
   if (typeof r.density === "string") c.density = r.density;
+  if (isTierLook(r.plans)) c.plans = r.plans;
   if (typeof r.css === "string") c.css = r.css;
   if (typeof r.layout === "object" && r.layout !== null) {
     for (const option of LAYOUT_OPTIONS) {
@@ -175,6 +177,7 @@ export class ThemeState {
             id: s.id,
             name: s.name || s.id,
             builtIn: false,
+            package: s.source === "package" ? s.package : undefined,
             offered: read && "offered" in read ? read.offered : undefined,
             problem: read && "problem" in read ? read.problem : undefined,
           };
@@ -401,9 +404,10 @@ export class ThemeState {
     this.update();
   }
 
-  set(change: Partial<Pick<Choices, "appearance" | "density" | "css">>) {
+  set(change: Partial<Pick<Choices, "appearance" | "density" | "plans" | "css">>) {
     this.choices = { ...this.choices, ...change };
     if ("density" in change && change.density === undefined) delete this.choices.density;
+    if ("plans" in change && change.plans === undefined) delete this.choices.plans;
     this.saveChoices();
     this.update();
   }

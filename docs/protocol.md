@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.46
+# pluxy extension protocol, version 0.47
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -607,11 +607,35 @@ accounts, `session` when it holds [sessions](#sessions), `count_tokens` when it
 `check` when it [checks](#check) its accounts, `quota` when it reads their [quota](#quota),
 `endpoint` when it serves [endpoint calls](#endpoint), `attach` when it takes its package's
 settings over the [attach connection](#the-attach-connection), and, since 0.45, `command` when it runs
-its package's [commands](#commands), with `commands` listing their names. A provider whose program lists
+its package's [commands](#commands), with `commands` listing their names, and, since 0.47, `login_file` when a
+login method takes a credential file ([`login_file`](#login_file)). A provider whose program lists
 `quota` and not `generate` is a [quota reader](#kinds): core sends it no requests. An extension that lists `login` also lists
 its `login_methods` (see [Login and refresh](#login-and-refresh)). Since 0.27, a
 `native_parser` above 0 says the extension takes [native-only calls](#native-only-calls), and
 which version of core's parsers it parses them with.
+
+#### What a provider declares
+
+Since 0.47, a provider tells core in describe what core would otherwise have to know about it by its
+ID. Each field is optional, and core uses it only from an extension that reports `protocol_minor`
+47 or more:
+
+```json
+"catalogue": {"providers": ["google"], "when": [{"setting": "vertex", "providers": ["google-vertex"]}]},
+"payload_channel": "gemini",
+"model_lists": ["codex.models"],
+"keeps_lite_output": true
+```
+
+| Field | Meaning |
+| --- | --- |
+| `catalogue` | Where core's model catalogue, a copy of [models.dev](https://models.dev/api.json), finds the context lengths, output limits and prices of the extension's models. `providers` are models.dev provider keys, searched in order. `when` replaces them for an account whose settings hold a member: the first entry whose `setting` is a top-level member of the account's settings, other than `null`, gives the `providers`. `any: true` says the accounts may serve any provider's models: core searches every provider its catalogue keeps, and prices none of them. Without `catalogue`, core finds nothing for the extension's models. The catalogue keeps the providers pluxy's own extensions name. |
+| `payload_channel` | The name the `protocol` of a [payload rule](#payload-rules) matches the extension's calls by, such as `openai` for an OpenAI-compatible provider. Default: the part of the extension's ID after its last `/`. |
+| `model_lists` | The native formats of client model lists the extension writes, such as [`codex.models`](#codexmodels): core sends a client's request for one to the first account of an extension that lists its format. |
+| `keeps_lite_output` | A turn of a Responses-lite client (the request's `x-openai-internal-codex-responses-lite` header, or its `client_metadata` member `ws_request_header_x_openai_internal_codex_responses_lite`, is `true`) on a [Responses WebSocket](#openairesponses-sessions) that the extension serves gets the output of its final event as the extension sent it. Otherwise core fills an empty `output` of a lite turn's final event from the turn's finished items. |
+
+A [login method](#login-and-refresh) may also take a credential file (`file`), which core reads with
+[`login_file`](#login_file).
 
 ### `generate`
 
@@ -842,11 +866,12 @@ require a new protocol minor version (as with `codex.alpha_search` and `gemini.i
   The GET body is ignored.
 - Core builds the body
   `{"client_version":"<version>","models":[{"name":"team/coding","upstream":"gpt-6.1-sol","display_name":"Coding","non_codex":true}]}`.
-  It lists accounts of `pluxy/codex` under their normal aliases, exclusions and prefixes, keeps
-  the first mapping of a repeated public name, and sorts by public name. `display_name` is omitted
-  when empty. `non_codex` is true when any other extension's account can also serve that public
-  name, including an account with an unknown model list.
-- One direct call goes to the first enabled, usable `pluxy/codex` account in account order,
+  It lists the accounts of the extension that serves the list (below) under their normal aliases,
+  exclusions and prefixes, keeps the first mapping of a repeated public name, and sorts by public
+  name. `display_name` is omitted when empty. `non_codex` is true when any other extension's account
+  can also serve that public name, including an account with an unknown model list.
+- One direct call goes to the first enabled, usable account in account order whose extension lists
+  `codex.models` in describe's `model_lists` (0.47), and it is that extension's accounts the body lists,
   carrying only its `account.id` (no settings or credential), with `request.model` empty. No
   routing reservation, cooldown, concurrency limit, credential renewal, result, rotation or usage
   event is involved. Catalog errors are returned without updating routing state, and are never
@@ -1472,7 +1497,7 @@ with deltas and closed, then one terminal event.
 | `media` | `media` (0.33): `{kind, media_type, data}` | One image or audio part generated by the model, carried on its own event so each part fits a single protocol frame. `kind` is `image` or `audio`; `media_type` is one well-formed image or audio type from core's list (`image/png`, `image/jpeg`, `audio/wav` and the like; never `image/svg+xml`, and no type with text after the subtype); `data` is non-empty valid base64 up to 24 MiB per part and 96 MiB total per reply (parts beyond those limits or with unsafe/invalid data are dropped with a loss rather than failing the reply; an event whose `raw` also holds the part, and so would not fit one frame, is sent as `native` instead, with a loss). A part of a streamed upstream also has to fit one server-sent event (16 MiB), or the stream ends with an error. When core collects a reply to send whole to a Gemini client and the reply passes 64 MiB, core leaves out the last media parts, with a loss, until it fits. Core ignores `media` from an extension below 0.33 (turning an event with `raw` into `native`). |
 | `candidate` | `candidate` (0.35): `{index, kind, item?, delta?, call_id?, name?, media?, finish?}` | One step of a candidate reply after candidate 0 (`index >= 1`). `kind` is `text.delta`, `reasoning.delta`, `tool_call.start`, `tool_input.delta`, `tool_call.end`, `media`, or `finish`. Candidate 0 stays on the top-level item, delta, media and finish events unchanged so consumers that show one candidate never mix later candidates into candidate 0. Usage stays on the terminal `finish` event alone. Core ignores `candidate` from an extension below 0.35 (turning an event with `raw` into `native`). A candidate count on a request to an extension below 0.35 goes back into `origin.raw` where it can; see [Candidate count](#the-request). |
 | `native` | `raw` | Upstream data that has no place in the model, in the reply's `format`. For `openai.chat` it is `{"choices": [...]}`: choices after the first, as the upstream sent them, or `{"audio": ...}` for audio metadata chunks. For `openai.responses` and `anthropic.messages` it is an upstream stream event the model has no event for (for example `response.in_progress`, or `ping`, `message_delta` and a thinking block's `signature_delta`). For `gemini.generate_content` it is a stream chunk that produced no other event. |
-| `finish` | `finish`: `reason`, `raw_reason`; optional `usage`; optional `sources` (0.31): list of `{url, title?}`; optional `code_executions` (0.32): list of `{code?, language?, output?, failed?, files_omitted?}` | Terminal: success. `sources` (0.31) lists the `http` or `https` web sources returned by the upstream's hosted web searches in this reply. `code_executions` (0.32) lists the completed server-side code execution runs in this reply (code or command, optional language, text output, whether it failed, and whether non-text outputs such as files or images were omitted). One reply holds at most 4 MiB of runs (`llm.MaxCodeExecutionBytes`), and one run's code at most 1 MiB (`llm.MaxCodeExecutionCodeBytes`), streamed or not. A last record with only `files_omitted` set is not a run: it stands for runs the reply had that are not in the list, because they passed either limit or had no result the extension could read (a call with no result, a result in an unknown shape, a run still in progress, or an outcome the upstream left unspecified). `llm.CodeRuns` adds it once, and a client format reports it as a dropped loss. `finish` carries the whole upstream body in `raw` when the reply is not streamed or the upstream sent it in one event, and that body already holds the sources and runs; when `raw`, `sources` and `code_executions` together would pass the frame limit less 1 MiB, the extension leaves out the runs first (keeping the one `files_omitted` record) and then the sources, with a loss. |
+| `finish` | `finish`: `reason`, `raw_reason`; optional `usage`; optional `sources` (0.31): list of `{url, title?}`; optional `code_executions` (0.32): list of `{code?, language?, output?, failed?, files_omitted?}`; optional `search_queries` (0.48): list of strings | Terminal: success. `sources` (0.31) lists the `http` or `https` web sources returned by the upstream's hosted web searches in this reply. `search_queries` (0.48) lists the queries those searches ran, in order, each trimmed and not empty, without repeats; they share the 4 MiB of sources, each counting its bytes and 64 bytes of overhead. `code_executions` (0.32) lists the completed server-side code execution runs in this reply (code or command, optional language, text output, whether it failed, and whether non-text outputs such as files or images were omitted). One reply holds at most 4 MiB of runs (`llm.MaxCodeExecutionBytes`), and one run's code at most 1 MiB (`llm.MaxCodeExecutionCodeBytes`), streamed or not. A last record with only `files_omitted` set is not a run: it stands for runs the reply had that are not in the list, because they passed either limit or had no result the extension could read (a call with no result, a result in an unknown shape, a run still in progress, or an outcome the upstream left unspecified). `llm.CodeRuns` adds it once, and a client format reports it as a dropped loss. `finish` carries the whole upstream body in `raw` when the reply is not streamed or the upstream sent it in one event, and that body already holds the sources and runs; when `raw`, `sources` and `code_executions` together would pass the frame limit less 1 MiB, the extension leaves out the runs first (keeping the one `files_omitted` record) and then the sources, with a loss. `search_queries` counts with the sources here and is left out with them. |
 | `error` | `error` (below) | Terminal: failure. |
 
 Any event may carry `raw`: the upstream data it came from, for diagnostics. `raw` must be valid
@@ -1607,6 +1632,7 @@ in `operations`, and its ways of signing in in `login_methods`:
 | `kind` | `api_key` (the user enters a key), `browser` (the user opens a URL and signs in: OAuth authorization code with PKCE, [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)) or `device` (the user enters a code on another device: [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)). |
 | `label` | For people. |
 | `inputs` | What the user enters when starting the login: `name`, `label`, `secret` (hide it), `optional`. |
+| `file` | Since 0.47, optional: the method also takes a credential file, which core reads with [`login_file`](#login_file) before it logs in. `import` names the management route that takes the file (`vertex` is `POST /vertex/import`), `input` is the method's input that gets the file's content, and `options` are values the route takes beside the file (its form fields or query parameters of the same names). |
 
 ### `login`
 
@@ -1676,6 +1702,43 @@ a long time; core ends it after 15 minutes.
 The provider does the protocol work: generating and checking the PKCE verifier and `state`,
 polling the token endpoint at the interval it gave (and slowing down on `slow_down`), and talking
 to its own callback. Core never sees a verifier or an authorization code, only the credential.
+
+### `login_file`
+
+Since 0.47. Core reads a credential file for a login method with `file` before it logs in, to learn
+which account the file adds, without the extension signing in or reaching the network. Core sends it
+only to an extension that reports `protocol_minor` 47 or more and lists `login_file` in
+`operations`.
+
+```json
+{"type": "call", "id": "c-12", "op": "login_file", "login": {"method": "service_account", "input": {"service_account": "{...}", "location": "us-east1"}}}
+```
+
+`login.input` holds the file's content under the method's `file.input`, and each option the person
+gave under its name. The reply is one frame, then the extension closes the connection:
+
+```json
+{"type": "login_file.result", "file": {"id": "vertex-my-project", "settings": {"vertex": {"project": "my-project", "location": "us-east1"}}, "label": "my-project (sa@my-project.iam.gserviceaccount.com)", "reply": {"project_id": "my-project", "email": "sa@my-project.iam.gserviceaccount.com", "location": "us-east1"}, "auth_code": "invalid_service_account"}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The ID of the account the file adds; required, at most 1024 bytes. Core refuses an ID that is not a valid account ID as it refuses one a person gives. |
+| `settings` | A new account's settings: an object of at most 8192 bytes that never holds a secret (core refuses settings that hold a piece of the method's secret inputs). |
+| `label` | Names a new account for people; at most 512 bytes. |
+| `reply` | What core adds to its reply to the import, by name: at most 16 fields, names up to 64 bytes, values up to 512. Not secret. |
+| `auth_code` | The code of core's reply when the login refuses the file's credential (an `error` with code `auth`): a 400 whose message starts with the code's words, as `invalid service account: ` does for `invalid_service_account`. A lower-case letter followed by at most 63 lower-case letters, digits and `_`. |
+
+When an account by that ID exists and belongs to the extension, core calls `login_file` again with
+`account`: its `id`, `settings` and a `credential` holding only its `kind`. The extension answers
+again (the settings, label and reply for that account, such as the location it already has), or
+refuses. Core then logs in with the method: a login to the existing account, or to a new one with
+`id`, `settings` and `label`, whose input is the file's content under `file.input`.
+
+To refuse a file, answer an `error` with code `invalid_request`: its `provider_code` is the code of
+core's reply (default `invalid_request`), and `status` 409 makes the reply a 409, for a file that
+conflicts with the existing account. Core removes the method's secret inputs from the result and
+from an error, and from the program's output while the call runs, as for a login, and treats a result that breaks these bounds as `extension_protocol`.
 
 ### `refresh`
 
@@ -2493,7 +2556,7 @@ they name. Core works out which rules apply to a `generate`, `count_tokens` or `
 | `override`, `override-raw` | Rules that write each of their `params` over what the body has. |
 | `filter` | Rules that remove each path in their `params`, a list. |
 | rule `params` | For the first four lists, an object of path to value. In the `-raw` lists a value is JSON text (a string), written as the JSON it holds. |
-| rule `models` | When the rule applies: when the conditions of any entry hold on the body. Core has already matched each rule's model names, `protocol`, `from-protocol` and `headers` to the call, so an entry holds only conditions on the body, and `{}` always holds. |
+| rule `models` | When the rule applies: when the conditions of any entry hold on the body. Core has already matched each rule's model names, `protocol` (the extension's [`payload_channel`](#what-a-provider-declares)), `from-protocol` and `headers` to the call, so an entry holds only conditions on the body, and `{}` always holds. |
 | model `match` | A list of objects of path to value: each path's value must equal its value (as decoded JSON, so `1` equals `1.0`). |
 | model `not-match` | The same, but no path may equal its value. |
 | model `exist`, `not-exist` | Lists of paths that must hold a value that is not `null`, or must not. |
@@ -2686,7 +2749,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.46. An extension reports the minor version it
+raise the minor version: this document is version 0.47. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -2743,4 +2806,6 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.44 | [UI pieces](#ui-pieces): `contributes.pieces` and `contributes.pieces_version` (kind `piece`), the attach connection's `ui.data` and `ui.data.result` frames, and the `pieces.changed` event. |
 | 0.45 | [Commands](#commands): `contributes.commands` (kind `command`), the `command` operation, describe's `commands`, and the `command.out`, `command.err` and `command.exit` frames. |
 | 0.46 | The [host calls](#host-calls) `quota.refresh` and `accounts.models`, `generate` with a request that has only a native body, the [hook](#hooks) field `native`, and `formats` on every hook. |
+| 0.47 | [What a provider declares](#what-a-provider-declares) in describe: `catalogue`, `payload_channel`, `model_lists` and `keeps_lite_output`; a login method's `file` and the [`login_file`](#login_file) operation with its `login_file.result` frame. |
+| 0.48 | Web search queries on `finish` (`search_queries`; [Events](#events)). |
 

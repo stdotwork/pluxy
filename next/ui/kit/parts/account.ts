@@ -26,6 +26,8 @@ const t = strings("parts.account", {
   refusedAgain: "{provider} refused its sign-in. Trying again {when}.",
   failing: "{provider} kept failing.",
   failingAgain: "{provider} kept failing. Trying again {when}.",
+  paused: "{provider} kept failing, so pluxy stopped sending to it.",
+  pausedAgain: "{provider} kept failing, so pluxy stopped sending to it. Trying again {when}.",
   modelCooling: "Cooling down on {model}, back in {duration}.",
   modelsCooling: "Cooling down on {count} models, back in {duration}.",
   youTurnedItOff: "You turned it off.",
@@ -77,7 +79,7 @@ export interface Condition {
   kind: ConditionKind;
   group: Group;
   until?: number;
-  block?: { kind: string; code?: string };
+  block?: { kind: string; code?: string; scope: string };
   resting: { model: string; until: number }[];
 }
 
@@ -121,7 +123,7 @@ export function accountCondition(a: Account, running?: ReadonlySet<string>, now 
       kind: "cooling",
       group: "waiting",
       until: block.until,
-      block: { kind: block.c.kind, code: block.c.error?.code },
+      block: { kind: block.c.kind, code: block.c.error?.code, scope: block.c.scope },
       resting,
     };
   }
@@ -216,6 +218,8 @@ export function accountReason(a: Account, c: Condition, now = Date.now()): strin
     case "exhausted":
       return back ? t("limitUsedUpBack", back) : t("limitUsedUp");
     case "cooling": {
+      if (c.block?.scope === "provider")
+        return back ? t("pausedAgain", { provider, when: back.when }) : t("paused", { provider });
       if (c.block?.kind === "rate_limit")
         return back ? t("rateLimitedBack", { provider, ...back }) : t("rateLimited", { provider });
       const refused = c.block?.code === "auth" || c.block?.code === "permission";
@@ -313,31 +317,6 @@ export function requestSource(args: {
     return { kind: "package", id: event.package, name: packageTitle(event.package, packages) };
   const name = keyName(event.key_id, keys, event.label, mask);
   return name === undefined ? undefined : { kind: "key", name };
-}
-
-export type PlanTier = "top" | "high" | "mid" | "free";
-
-const TIERS: Record<string, { top: RegExp; high?: RegExp }> = {
-  claude: { top: /^max\s*20x\b/, high: /^max\b/ },
-  codex: { top: /^pro\b/ },
-  gemini: { top: /^ultra\b/ },
-  vertex: { top: /^ultra\b/ },
-  "ai-studio": { top: /^ultra\b/ },
-  aistudio: { top: /^ultra\b/ },
-  xai: { top: /^(supergrok\s+heavy|api)\b/ },
-  "openai-compatible": { top: /^(paid|api)\b/ },
-};
-
-const ANY = { top: /^(max\s*20x|ultra|api|paid)\b/, high: /^max\b/ };
-
-export function planTier(plan: string, extension?: string): PlanTier {
-  const p = plan.trim().toLowerCase();
-  if (/^free\b/.test(p)) return "free";
-  const own = extension ? extension.slice(extension.lastIndexOf("/") + 1) : "";
-  const tiers = Object.hasOwn(TIERS, own) ? (TIERS[own] as (typeof TIERS)[string]) : ANY;
-  if (tiers.top.test(p)) return "top";
-  if (tiers.high?.test(p)) return "high";
-  return "mid";
 }
 
 const HOUR = 3600;

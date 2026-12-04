@@ -596,15 +596,15 @@ func TestCodexNamesKnowChains(t *testing.T) {
 		}
 		return got
 	}
-	if n, ok := names(map[string][]Step{"sol": {{Model: "sol"}, {Model: "opus"}}})["sol"]; !ok || !n.NonCodex {
-		t.Errorf("sol = %+v, %v; want non_codex: its chain goes on to Claude", n, ok)
+	if n, ok := names(map[string][]Step{"sol": {{Model: "sol"}, {Model: "opus"}}})["sol"]; !ok || !n.OtherExtension {
+		t.Errorf("sol = %+v, %v; want OtherExtension: its chain goes on to Claude", n, ok)
 	}
 	got := names(map[string][]Step{"my-sol": {{Model: "sol"}}, "my-mix": {{Model: "opus"}, {Model: "sol"}}, "my-opus": {{Model: "opus"}}})
-	if n, ok := got["my-sol"]; !ok || n.NonCodex || n.Upstream != "sol" {
-		t.Errorf("my-sol = %+v, %v; want listed, as sol, and not non_codex", n, ok)
+	if n, ok := got["my-sol"]; !ok || n.OtherExtension || n.Upstream != "sol" {
+		t.Errorf("my-sol = %+v, %v; want listed, as sol, and not OtherExtension", n, ok)
 	}
-	if n, ok := got["my-mix"]; !ok || !n.NonCodex || n.Upstream != "sol" {
-		t.Errorf("my-mix = %+v, %v; want listed, as sol, and non_codex", n, ok)
+	if n, ok := got["my-mix"]; !ok || !n.OtherExtension || n.Upstream != "sol" {
+		t.Errorf("my-mix = %+v, %v; want listed, as sol, and OtherExtension", n, ok)
 	}
 	if n, ok := got["my-opus"]; ok {
 		t.Errorf("my-opus = %+v; Codex serves no step of it", n)

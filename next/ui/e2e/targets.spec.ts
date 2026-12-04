@@ -101,7 +101,7 @@ const PAGES = [
   "Config",
   "System",
   "Extensions",
-  "Themes",
+  "Appearance",
 ];
 
 for (const name of PAGES) {
