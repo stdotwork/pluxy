@@ -97,32 +97,67 @@ func TestOldExtensionGetsNoProxiedCall(t *testing.T) {
 
 func echoSecrets() {
 	_ = sdk.Upstream(&http.Transport{})
+	echo := func(proxy string) error {
+		u, err := url.Parse(proxy)
+		if err != nil || u.User == nil {
+			return err
+		}
+		pass, _ := u.User.Password()
+		written, _, _ := strings.Cut(strings.SplitN(proxy, "://", 2)[1], "@")
+		_, writtenPass, _ := strings.Cut(written, ":")
+		msg := strings.Join([]string{
+			`keep: password bypass reverse proxy {"n": 1}`,
+			"written " + written,
+			"decoded " + u.User.Username() + ":" + pass,
+			"basic " + base64.StdEncoding.EncodeToString([]byte(u.User.Username()+":"+pass)),
+			"pass " + pass,
+			"written-pass " + writtenPass,
+			"user " + u.User.Username(),
+		}, " | ")
+		fmt.Fprintf(os.Stderr, "echo: %s\n", msg)
+		return &llm.Error{Code: llm.CodeUnavailable, Message: msg}
+	}
 	err := sdk.Serve(sdk.Extension{
 		ID:      "hosttest/echo-secrets",
 		Version: "0.0.0",
 		Generate: func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-			u, err := url.Parse(call.Account.ProxyURL)
-			if err != nil || u.User == nil {
-				return err
-			}
-			pass, _ := u.User.Password()
-			written, _, _ := strings.Cut(strings.SplitN(call.Account.ProxyURL, "://", 2)[1], "@")
-			_, writtenPass, _ := strings.Cut(written, ":")
-			msg := strings.Join([]string{
-				`keep: password bypass reverse proxy {"n": 1}`,
-				"written " + written,
-				"decoded " + u.User.Username() + ":" + pass,
-				"basic " + base64.StdEncoding.EncodeToString([]byte(u.User.Username()+":"+pass)),
-				"pass " + pass,
-				"written-pass " + writtenPass,
-				"user " + u.User.Username(),
-			}, " | ")
-			fmt.Fprintf(os.Stderr, "echo: %s\n", msg)
-			return &llm.Error{Code: llm.CodeUnavailable, Message: msg}
+			return echo(call.Account.ProxyURL)
+		},
+		LoginMethods: []protocol.LoginMethod{{Method: "echo", Kind: "device"}},
+		Login: func(_ context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*protocol.Grant, error) {
+			return nil, echo(call.Account.ProxyURL)
 		},
 	})
 	if err != nil {
 		os.Exit(1)
+	}
+}
+
+func TestLoginProxyPasswordIsRemovedFromTheLoginsError(t *testing.T) {
+	const pass = "Login-Proxy-Secret-58"
+	log := &syncBuffer{}
+	ext, err := Start(filepath.Join(fakePackage(t, "echo-secrets"), ManifestFile), Options{Log: log,
+		ProxyURL: func() string { return "http://127.0.0.1:3128" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ext.Stop()
+	login := ext.Login(context.Background(), protocol.Account{ID: "a", ProxyURL: "socks5://operator-account:" + pass + "@127.0.0.1:1080"},
+		protocol.Login{Method: "echo"})
+	defer login.Close()
+	e := login.Next().Error
+	if e == nil || !strings.Contains(e.Message, "keep: ") || !strings.Contains(e.Message, protocol.Redacted) {
+		t.Fatalf("login: %+v; want the extension's error with the proxy's password removed", e)
+	}
+	login.Close()
+	log.waitFor(t, "output left out")
+	basic := base64.StdEncoding.EncodeToString([]byte("operator-account:" + pass))
+	for where, s := range map[string]string{"the login's error": e.Message, "the log": log.String()} {
+		for _, secret := range []string{pass, "operator-account", basic} {
+			if strings.Contains(s, secret) {
+				t.Errorf("%s holds %q: %s", where, secret, s)
+			}
+		}
 	}
 }
 

@@ -138,6 +138,7 @@ func signInFlags(fs *flag.FlagSet, o *opts) {
 	fs.StringVar(&o.method, "method", "", "the sign-in method (default: the extension's only one)")
 	fs.Var(&o.input, "input", "one value the sign-in asks for, name=value (may be repeated; a secret is read from a prompt or standard input instead)")
 	fs.BoolVar(&o.noWait, "no-wait", false, "print the sign-in's address or code and stop, leaving it to finish in core")
+	fs.StringVar(&o.loginProxy, "login-proxy", "", "sign in through this proxy (an http, https, socks5 or socks5h URL, or direct for none); it is used for this sign-in only")
 }
 
 func newAccountID() string {
@@ -184,6 +185,13 @@ func inputsText(inputs []protocol.LoginInput) string {
 }
 
 func runAccountAdd(x *invocation) error {
+	keptProxy := ""
+	if x.opts.keepProxy {
+		keptProxy = strings.TrimSpace(x.opts.loginProxy)
+		if keptProxy == "" {
+			return usageError{"--keep-proxy keeps the proxy of --login-proxy for the account's requests: give --login-proxy <url> with it"}
+		}
+	}
 	provider := x.args[0]
 	methods, err := x.loginMethods()
 	if err != nil {
@@ -214,6 +222,7 @@ func runAccountAdd(x *invocation) error {
 	var reply management.LoginReply
 	body, err := x.client.Call(x.ctx, http.MethodPost, "/accounts", nil, management.AddAccountRequest{
 		ID: id, Extension: ext.Extension, Method: method.Method, Input: input,
+		ProxyURL: keptProxy, LoginProxyURL: x.opts.loginProxy,
 	}, &reply)
 	if err != nil {
 		return err
@@ -259,7 +268,7 @@ func runAccountLogin(x *invocation) error {
 	}
 	var reply management.LoginReply
 	body, err := x.client.Call(x.ctx, http.MethodPost, accountPath(id)+"/login", nil, management.LoginAgainRequest{
-		Method: method.Method, Input: input,
+		Method: method.Method, Input: input, LoginProxyURL: x.opts.loginProxy,
 	}, &reply)
 	if err != nil {
 		return err

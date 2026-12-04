@@ -568,3 +568,79 @@ test("an AI service that is not installed is a tile that installs it first", asy
   await expect(install).toHaveCount(0);
   await expect(missing).toBeFocused();
 });
+
+test("a proxy for the sign-in is folded away, checked before anything is sent, and saved only when ticked", async ({
+  page,
+}) => {
+  await openAlpha(page);
+  const disclosure = page.locator('[data-part="login-proxy"]');
+  const address = page.getByLabel("Proxy address");
+  await expect(disclosure.getByText("Sign in through a proxy")).toBeVisible();
+  await expect(address).toHaveCount(0);
+  const sent: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/management/accounts")) sent.push(r.postDataJSON());
+  });
+
+  await disclosure.getByText("Sign in through a proxy").press("Enter");
+  await expect(address).toBeVisible();
+  await address.fill("127.0.0.1:1080");
+  await disclosure.getByText("Sign in through a proxy").click();
+  await expect(address).toHaveCount(0);
+  await start(page, "Test API key").click();
+  await expect(address).toBeFocused();
+  await expect(address).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByRole("alert")).toContainText(
+    "Use an http, https, socks5 or socks5h address, such as socks5://127.0.0.1:1080",
+  );
+  await expect(page.getByLabel("API key", { exact: true })).toHaveCount(0);
+
+  await address.fill("socks5://127.0.0.1:1080");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.getByLabel("Keep using it for this account's requests").check();
+  await start(page, "Test API key").click();
+  await page.getByLabel("API key", { exact: true }).fill("test-proxy-key");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.locator('[data-part="account-added"]')).toBeVisible();
+  expect(sent).toEqual([
+    {
+      extension: "test/alpha",
+      method: "api_key",
+      input: { api_key: "test-proxy-key" },
+      login_proxy_url: "socks5://127.0.0.1:1080",
+      proxy_url: "socks5://127.0.0.1:1080",
+    },
+  ]);
+  const listed = await core.mgmt<{ accounts: { proxy_url?: string }[] }>("GET", "/accounts");
+  const kept = listed.body.accounts.filter((a) => a.proxy_url === "socks5://127.0.0.1:1080");
+  expect(kept).toHaveLength(1);
+});
+
+test("signing in again can be started over through a proxy that is not saved", async ({ page }) => {
+  const made = await core.mgmt<{ login: { state: string } }>("POST", "/accounts", {
+    id: "proxy-again",
+    extension: "test/alpha",
+    method: "api_key",
+    input: { api_key: "ak-proxy-again-1" },
+  });
+  expect(made.status).toBe(202);
+  await openAlpha(page);
+  await page.goto(`${core.base}/panel/#/accounts/proxy-again/sign-in`);
+  const section = page.locator('[data-part="account-sign-in"]');
+  await section.getByText("Sign in through a proxy").click();
+  await section.getByLabel("Proxy address").fill("http://127.0.0.1:3128");
+  await expect(section.getByLabel("Keep using it for this account's requests")).toHaveCount(0);
+  const sent = page.waitForRequest(
+    (r) => r.method() === "POST" && r.url().endsWith("/accounts/proxy-again/login"),
+  );
+  await section.getByLabel("API key", { exact: true }).fill("ak-proxy-again-2");
+  await section.getByRole("button", { name: "Continue", exact: true }).click();
+  expect((await sent).postDataJSON()).toEqual({
+    method: "api_key",
+    input: { api_key: "ak-proxy-again-2" },
+    login_proxy_url: "http://127.0.0.1:3128",
+  });
+  await expect(page.getByText("Signed in again.")).toBeVisible();
+  const listed = await core.mgmt<{ accounts: { id: string; proxy_url?: string }[] }>("GET", "/accounts");
+  expect(listed.body.accounts.find((a) => a.id === "proxy-again")?.proxy_url).toBeUndefined();
+});

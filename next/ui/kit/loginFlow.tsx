@@ -176,9 +176,15 @@ export interface LoginFlowProps {
   identities?: readonly string[];
   keptInputs?: string[];
   quotaOnly?: boolean;
+  loginProxy?: string;
+  keepProxy?: boolean;
+  replacing?: boolean;
+  beforeStart?(): boolean;
   onSuccess(accountId: string): void;
   onReset(): void;
 }
+
+const RESTART_TRIES = 15;
 
 export function optionalInput(field: LoginInput, kept: string[]): boolean {
   return field.optional === true || (!field.secret && kept.includes(field.name));
@@ -270,21 +276,31 @@ export function LoginFlow(props: LoginFlowProps) {
     return false;
   };
 
+  const send = () =>
+    props.existingAccountId
+      ? api.signInAgain(props.existingAccountId, props.method.method, values, props.loginProxy)
+      : api.startLogin({
+          extension: props.extension,
+          method: props.method.method,
+          input: values,
+          ...(props.quotaOnly ? { quota_only: true } : {}),
+          ...(props.loginProxy ? { login_proxy_url: props.loginProxy } : {}),
+          ...(props.loginProxy && props.keepProxy ? { proxy_url: props.loginProxy } : {}),
+        });
+
   const start = async () => {
-    if (locked.current || login || readingFile) return;
+    if (locked.current || login || readingFile || props.beforeStart?.() === false) return;
     locked.current = true;
     setStarting(true);
     setStartError(undefined);
     const version = ++operation.current;
     try {
-      const r = props.existingAccountId
-        ? await api.signInAgain(props.existingAccountId, props.method.method, values)
-        : await api.startLogin({
-            extension: props.extension,
-            method: props.method.method,
-            input: values,
-            ...(props.quotaOnly ? { quota_only: true } : {}),
-          });
+      let r = await send();
+      for (let tries = 0; props.replacing && signInRunning(r) && tries < RESTART_TRIES; tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (!live.current || version !== operation.current) return;
+        r = await send();
+      }
       if (!live.current) {
         if (r.body?.login?.state === "pending") void api.cancelLogin(r.body.login.id);
         return;
@@ -442,6 +458,8 @@ export function LoginFlow(props: LoginFlowProps) {
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
+    const focused = element.ownerDocument.activeElement;
+    if (focused?.tagName === "INPUT" && focused.closest?.('[data-part="login-proxy"]')) return;
     const target =
       (error || pollError) && !terminalFailure
         ? element.querySelector<HTMLElement>('[role="alert"]')

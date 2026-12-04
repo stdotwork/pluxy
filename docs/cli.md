@@ -374,8 +374,17 @@ Add an account by signing in, following the sign-in to its end and asking for wh
 | --- | --- |
 | `--id <value>` | the account's ID (default: a new one, account- and 12 hex digits) |
 | `--input <value>` | one value the sign-in asks for, name=value (may be repeated; a secret is read from a prompt or standard input instead) |
+| `--keep-proxy` | with --login-proxy: save that proxy as the account's proxy_url, so its requests keep using it |
+| `--login-proxy <value>` | sign in through this proxy (an http, https, socks5 or socks5h URL, or direct for none); it is used for this sign-in only |
 | `--method <value>` | the sign-in method (default: the extension's only one) |
 | `--no-wait` | print the sign-in's address or code and stop, leaving it to finish in core |
+
+`--login-proxy socks5://127.0.0.1:1080` sends this sign-in through that proxy instead of core's global
+`proxy_url`; `--login-proxy direct` sends it through none. The proxy is not saved unless you add
+`--keep-proxy`, which sets the new account's `proxy_url` to it; `--keep-proxy` without
+`--login-proxy` exits 2. The URL is `scheme://[user:password@]host[:port]`; a proxy core refuses
+exits 2 with core's message. The command line, with any password in it, can be seen by other programs
+on this computer and may be kept in the shell's history.
 
 ### `pluxy account login <id>`
 
@@ -384,8 +393,11 @@ Sign in to an account again, following the sign-in as account add does.
 | Flag | What it does |
 | --- | --- |
 | `--input <value>` | one value the sign-in asks for, name=value (may be repeated; a secret is read from a prompt or standard input instead) |
+| `--login-proxy <value>` | sign in through this proxy (an http, https, socks5 or socks5h URL, or direct for none); it is used for this sign-in only |
 | `--method <value>` | the sign-in method (default: the extension's only one) |
 | `--no-wait` | print the sign-in's address or code and stop, leaving it to finish in core |
+
+Without `--login-proxy` the sign-in goes through the account's own `proxy_url`, else core's global one.
 
 ### `pluxy account remove <id>`
 
