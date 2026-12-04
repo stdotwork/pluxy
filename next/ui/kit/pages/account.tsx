@@ -721,17 +721,16 @@ function More(props: {
                   }}
                   disabled={act.busy}
                 />
-                {a.edit_in_file && <span class="muted">{p.text(a.edit_in_file, props.ids)}</span>}
+                {a.source === "config" && (
+                  <span class="muted">
+                    {a.edit_in_file ? p.text(a.edit_in_file, props.ids) : t("savedInFile")}{" "}
+                    <a href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
+                      {t("openSettingsFile")}
+                    </a>
+                  </span>
+                )}
               </div>
             </>
-          )}
-          {a.source === "config" && (
-            <p class="muted">
-              {!props.broken && !a.edit_in_file && <>{t("savedInFile")} </>}
-              <a href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
-                {t("openSettingsFile")}
-              </a>
-            </p>
           )}
           {!props.broken && a.source === "login" && !isQuotaOnly(a) && !props.reader && (
             <UseFor
