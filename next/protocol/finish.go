@@ -39,14 +39,23 @@ func FitFinish(ev *llm.Event) (llm.Loss, bool) {
 		size = len(ev.Raw) + searchSize(ev) + JSONSize(ev.CodeExecutions)
 	}
 	if size > limit && (len(ev.Sources) > 0 || len(ev.SearchQueries) > 0) {
+		if len(ev.Sources) > 0 {
+			left = append(left, "sources")
+		}
+		if len(ev.SearchQueries) > 0 {
+			left = append(left, "search queries")
+		}
 		ev.Sources, ev.SearchQueries = nil, nil
-		left = append(left, "sources")
 	}
 	if len(left) == 0 {
 		return llm.Loss{}, false
 	}
+	named := left[len(left)-1]
+	if len(left) > 1 {
+		named = strings.Join(left[:len(left)-1], ", ") + " and " + named
+	}
 	return llm.Loss{Kind: llm.LossDropped, Path: llm.LossPathFinish,
-		Detail: "the reply's " + strings.Join(left, " and ") + " are left out: with the reply they would not fit one protocol frame"}, true
+		Detail: "the reply's " + named + " are left out: with the reply they would not fit one protocol frame"}, true
 }
 
 func searchSize(ev *llm.Event) int { return JSONSize(ev.Sources) + JSONSize(ev.SearchQueries) }
