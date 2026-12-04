@@ -109,11 +109,18 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	}
 	rr := routeRequest(r, req, body)
 	rr.Count = true
+	var uses *resourceUse
+	if f.format == llm.FormatGeminiGenerate {
+		uses = g.usesResources(&rr, geminigenerate.UsedResources(body))
+	}
 	var cannot atomic.Bool
 	rr.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
 		return &countWatch{Stream: g.Count(ctx, ext, a, req), cannot: &cannot}
 	}
-	rr.Attempting = t.attempt
+	rr.Attempting = func(a route.Attempt) {
+		uses.attempt(a)
+		t.attempt(a)
+	}
 	var stream Stream = g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr)
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryCount, req.Model, stream)
@@ -121,6 +128,9 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	defer stream.Close()
 	ev := stream.Next()
 	t.setHeaders(w, g.Config.Routing.ExplainOn())
+	if ev.Type != llm.EventError {
+		uses.served()
+	}
 	var format string
 	var replyHeaders map[string]string
 	for ; !ev.Terminal(); ev = stream.Next() {
@@ -173,6 +183,9 @@ const (
 	countMethod              = "countTokens"
 	embedContentMethod       = "embedContent"
 	batchEmbedContentsMethod = "batchEmbedContents"
+
+	batchGenerateContentMethod   = "batchGenerateContent"
+	asyncBatchEmbedContentMethod = "asyncBatchEmbedContent"
 )
 
 func splitAction(action string) (model, method string) {
@@ -199,6 +212,10 @@ func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation) {
 			ep = geminiBatchEmbedContentsEndpoint
 		}
 		serveEndpointWithModel(w, r, g, ep, model)
+		return
+	case batchGenerateContentMethod, asyncBatchEmbedContentMethod:
+		version, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		serveGeminiREST(w, r, g, version, "models/"+r.PathValue("action"), strings.TrimPrefix(model, "models/"))
 		return
 	}
 	f := geminiFormat

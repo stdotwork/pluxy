@@ -201,7 +201,44 @@ const (
 	// FormatOpenAIEmbeddings is OpenAI's Embeddings API, POST /v1/embeddings: a JSON body,
 	// answered with one JSON object.
 	FormatOpenAIEmbeddings = "openai.embeddings"
+	// FormatGeminiREST is a call on one of the Gemini API's account-bound resources (cached
+	// contents, files, batches, Interactions by id, operations). Its body is the envelope
+	// GeminiREST that core builds from the client's request; the reply is Google's body, or for
+	// an upload a GeminiUploadReply.
+	FormatGeminiREST = "gemini.rest"
 )
+
+// GeminiREST is the body of a FormatGeminiREST call: the client's method, API version, the path
+// after the version (cachedContents/abc, batches/xyz:cancel), its query without the key, and its
+// JSON body, or null. Upload is set for a request to Google's upload path.
+type GeminiREST struct {
+	Method  string            `json:"method"`
+	Version string            `json:"version"`
+	Path    string            `json:"path"`
+	Query   map[string]string `json:"query,omitempty"`
+	Body    json.RawMessage   `json:"body"`
+	Upload  *GeminiUpload     `json:"upload,omitempty"`
+}
+
+// GeminiUpload is an upload's part of a GeminiREST call. URL is Google's resumable upload URL a
+// chunk goes to, empty for the request that starts an upload or a multipart upload; Data is the
+// request's raw bytes, base64. The X-Goog-Upload-* and Content-Type headers travel in the
+// call's native headers.
+type GeminiUpload struct {
+	URL  string `json:"url,omitempty"`
+	Data string `json:"data,omitempty"`
+}
+
+// GeminiUploadReply is the reply body of an upload call: Google's X-Goog-Upload-Status,
+// X-Goog-Upload-URL, X-Goog-Upload-Size-Received and X-Goog-Upload-Chunk-Granularity headers and
+// its JSON body, or null.
+type GeminiUploadReply struct {
+	Status           string          `json:"status,omitempty"`
+	URL              string          `json:"url,omitempty"`
+	SizeReceived     string          `json:"size_received,omitempty"`
+	ChunkGranularity string          `json:"chunk_granularity,omitempty"`
+	Body             json.RawMessage `json:"body"`
+}
 
 // EndpointReply is the Raw of an endpoint call's response.start: how to send the reply's body,
 // which follows in native events, each a JSON string holding the next piece of the body.

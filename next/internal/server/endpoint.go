@@ -51,6 +51,8 @@ type endpoint struct {
 	// client's body after every capable account has answered unsupported.
 	estimate func(body []byte) ([]byte, *llm.Error)
 	tidy     func(body []byte) []byte
+	made     func(reply []byte) []string
+	uses     func(body map[string]json.RawMessage) []string
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -137,6 +139,8 @@ var interactionsEndpoint = endpoint{
 	modelPrefix:   "models/",
 	googleKeys:    true,
 	errorBody:     interactionsError,
+	made:          madeInteraction,
+	uses:          previousInteraction,
 	check: func(body map[string]json.RawMessage, _ bool) *llm.Error {
 		bad := func(msg string) *llm.Error {
 			return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: msg}
@@ -279,13 +283,19 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 		return
 	}
 	rr := routeRequest(r, req, body)
+	var uses *resourceUse
+	if ep.uses != nil {
+		uses = g.usesResources(&rr, ep.uses(fields))
+	}
 	var cannot atomic.Bool
 	rr.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
 		return &countWatch{Stream: g.Endpoint(ctx, ext, a, req), cannot: &cannot}
 	}
 	rr.Endpoint = true
 	rr.AnyModel = ep.modelOptional
+	var served atomic.Pointer[string]
 	rr.Attempting = func(a route.Attempt) {
+		served.Store(&a.Account)
 		t.attempt(a)
 		m.attempt(a, t.id)
 	}
@@ -293,6 +303,20 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 	stream := meterStream(g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr), m)
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryEndpoint, req.Model, stream)
+	}
+	if (ep.made != nil || uses != nil) && g.Resources != nil {
+		stream = &learning{Stream: stream, done: func(reply []byte) {
+			p := served.Load()
+			if p == nil {
+				return
+			}
+			if ep.made != nil {
+				g.Resources.Remember(*p, ep.made(reply)...)
+			}
+			if uses != nil {
+				g.Resources.Remember(*p, uses.names...)
+			}
+		}}
 	}
 	writeEndpointReplyFor(w, r, stream, ep, f, m, body, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
 }
@@ -341,7 +365,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		return
 	}
 	sse := strings.HasPrefix(reply.ContentType, "text/event-stream")
-	comments := sse && ep.format != llm.FormatGeminiInteractions
+	comments := sse && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatGeminiREST
 	binary := audioBodyIsBase64(ep.format, reply.ContentType)
 	w.Header().Set("Content-Type", reply.ContentType)
 	if sse {

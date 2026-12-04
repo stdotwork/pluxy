@@ -175,7 +175,9 @@ API stays open.
 reads all `X-Forwarded-For` lines as one list and takes the last address that is not a trusted
 proxy, reading from the right (the first address when all are trusted). Without a usable
 `X-Forwarded-For`, it takes the first `X-Real-IP`. A header with an entry that is not an IP address
-is not used. Otherwise it takes the connection's address.
+is not used. Otherwise it takes the connection's address. For a connection from a trusted proxy,
+core also reads `X-Forwarded-Proto` and `X-Forwarded-Host` to build the upload URL it gives a Gemini
+client that starts a resumable file upload.
 
 ### `routing`
 

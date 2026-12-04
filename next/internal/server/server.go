@@ -61,7 +61,8 @@ type clientFormat struct {
 	streamType string
 	// googleKeys accepts the client key where Google's clients send it: in x-goog-api-key or
 	// the key query parameter.
-	googleKeys bool
+	googleKeys   bool
+	uploadChunks bool
 	// noKeepAlive keeps keep-alive comments off the format's streams: Google's clients read
 	// every SSE line as JSON, and Google's API never sends a comment.
 	noKeepAlive bool
@@ -185,7 +186,8 @@ type Generation struct {
 	KeyID func(key string) string
 	// Requests lists the requests being served; nil: none are listed. Every generation of one
 	// core has the same one.
-	Requests *Requests
+	Requests  *Requests
+	Resources *Resources
 
 	Contributions *contrib.Registry
 }
@@ -206,11 +208,11 @@ type Source interface {
 // src when it starts and keeps it until it ends.
 func NewHandler(src Source) http.Handler {
 	mux := http.NewServeMux()
-	handle := func(path string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
-		mux.HandleFunc("POST "+path, accessLog(func(w http.ResponseWriter, r *http.Request) {
+	client := func(f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) http.HandlerFunc {
+		return accessLog(func(w http.ResponseWriter, r *http.Request) {
 			g, release := src.Acquire()
 			defer release()
-			if e := refused(g.Config, r, f.googleKeys); e != nil {
+			if e := refused(g.Config, r, f.googleKeys); e != nil && !(f.uploadChunks && openUploadChunk(g, r)) {
 				f.writeError(w, e)
 				return
 			}
@@ -222,7 +224,10 @@ func NewHandler(src Source) http.Handler {
 			defer g.Requests.end(e)
 			w.Header().Set(TraceHeader, t.id)
 			logged(w, r, g, func(w http.ResponseWriter, r *http.Request) { h(w, r, g) })
-		}))
+		})
+	}
+	handle := func(path string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
+		mux.HandleFunc("POST "+path, client(f, h))
 	}
 	// The Codex CLI sends its requests to /backend-api/codex/responses when its chatgpt_base_url
 	// points at core; as in today's core, that path is an alias of /v1/responses. Droid's OpenAI
@@ -236,6 +241,30 @@ func NewHandler(src Source) http.Handler {
 	})
 	for _, version := range []string{"/v1beta", "/v1"} {
 		handle(version+"/models/{action...}", geminiFormat, geminiAction)
+	}
+	for _, version := range []string{"v1beta", "v1"} {
+		googleOnly := func(h http.HandlerFunc) http.HandlerFunc {
+			if version == "v1beta" {
+				return h
+			}
+			return func(w http.ResponseWriter, r *http.Request) {
+				if !googleClient(r) {
+					http.NotFound(w, r)
+					return
+				}
+				h(w, r)
+			}
+		}
+		for _, rt := range geminiResourceRoutes {
+			mux.HandleFunc(rt.method+" /"+version+"/"+rt.pattern, googleOnly(client(geminiRESTFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
+				serveGeminiResource(w, r, g, version)
+			})))
+		}
+		uploads := geminiRESTFormat
+		uploads.uploadChunks = true
+		mux.HandleFunc("POST /upload/"+version+"/files", client(uploads, func(w http.ResponseWriter, r *http.Request, g *Generation) {
+			serveGeminiUpload(w, r, g, version)
+		}))
 	}
 	for path, ep := range endpointRoutes {
 		handle(path, clientFormat{googleKeys: ep.googleKeys, errorBody: ep.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveEndpoint(w, r, g, ep) })
@@ -432,7 +461,12 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		return
 	}
 	rr := routeRequest(r, req, body)
+	var uses *resourceUse
+	if f.format == llm.FormatGeminiGenerate {
+		uses = g.usesResources(&rr, geminigenerate.UsedResources(body))
+	}
 	rr.Attempting = func(a route.Attempt) {
+		uses.attempt(a)
 		t.attempt(a)
 		m.attempt(a, t.id)
 	}
@@ -466,6 +500,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		fail(ev.Error)
 		return
 	}
+	uses.served()
 	var request *llm.Translation
 	var replyHeaders map[string]string
 	if ev.Type == llm.EventResponseStart && ev.Response != nil {
