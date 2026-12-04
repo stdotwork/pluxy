@@ -46,7 +46,7 @@ func (o *openReply) Write(p []byte) (int, error) {
 	return o.w.Write(p)
 }
 
-func (o *openReply) shareHeaders() {
+func (o *openReply) shareHeaders(onFiller func(http.ResponseWriter)) {
 	if o == nil {
 		return
 	}
@@ -54,6 +54,7 @@ func (o *openReply) shareHeaders() {
 	defer o.mu.Unlock()
 	if !o.committed {
 		maps.Copy(o.w.Header(), o.header.Clone())
+		onFiller(o.w)
 	}
 }
 

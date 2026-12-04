@@ -450,7 +450,6 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 
 	ev := stream.Next()
 	t.setHeaders(w, g.Config.Routing.ExplainOn())
-	open.shareHeaders()
 	if ev.Type == llm.EventError {
 		fail(ev.Error)
 		return
@@ -462,6 +461,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		replyHeaders = ev.Response.Headers
 	}
 	if !req.Stream {
+		open.shareHeaders(func(w http.ResponseWriter) { f.writeRateLimitHeaders(w, replyHeaders) })
 		agg := f.aggregate(req)
 		defer func() { logTranslation(r, request, agg) }()
 		tooLarge := func() {
