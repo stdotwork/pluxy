@@ -46,8 +46,10 @@ A package installed from the bundled registry follows the pluxy it runs in. When
 build whose bundled packages differ from the ones it last started with, it reads its bundled
 registry once, in the background, and gives each package installed from it the files this build
 comes with, through the same steps as an update: the package keeps its accounts, its settings and
-whether it is on, and when it is on, the new files must start before core switches to them. Core
-records the build in `state/bundled.json` and reads nothing on later starts of the same build. It
+whether it is on, and when it is on, the new files must start before core switches to them. A
+package that cannot take them keeps the files it has, and core tries again at its next start. Once
+every such package has the build's files, core records the build in `state/bundled.json` and reads
+nothing on later starts of the same build. It
 does this only when the bundled registry is the one the build was made with (it is then "Comes with
 pluxy"), never in safe mode, and never for a pinned package, a package on trial, a revoked one, or
 one installed from anywhere else, even a package with the same ID. A pinned package keeps its files
