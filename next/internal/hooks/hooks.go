@@ -670,6 +670,7 @@ type tap struct {
 	req     protocol.HookRequest
 	mu      sync.Mutex
 	batch   []llm.Event
+	bytes   int
 	queue   [][]llm.Event
 	held    int
 	timer   *time.Timer
@@ -683,7 +684,16 @@ func (t *tap) add(ev llm.Event) {
 		t.h.stats.dropped.Add(1)
 		return
 	}
+	size := tapSize(ev)
+	if size > tapFrame {
+		ev.Raw = nil
+		size = tapSize(ev)
+	}
+	if len(t.batch) > 0 && t.bytes+size > tapFrame {
+		t.cut()
+	}
 	t.batch = append(t.batch, ev)
+	t.bytes += size
 	t.held++
 	switch {
 	case ev.Terminal() || len(t.batch) >= TapBatch:
@@ -706,7 +716,7 @@ func (t *tap) cut() {
 		return
 	}
 	t.queue = append(t.queue, t.batch)
-	t.batch = nil
+	t.batch, t.bytes = nil, 0
 	if t.sending {
 		return
 	}
@@ -740,6 +750,19 @@ func (t *tap) send() {
 		t.held -= len(events)
 		t.mu.Unlock()
 	}
+}
+
+const tapFrame = protocol.MaxFrame - protocol.FrameHeadroom
+
+func tapSize(ev llm.Event) int {
+	n := len(ev.Raw) + 2*len(ev.Delta) + 1024
+	if ev.Media != nil {
+		n += len(ev.Media.Data)
+	}
+	if ev.Candidate != nil {
+		n += 2 * len(ev.Candidate.Delta)
+	}
+	return n
 }
 
 func countEvents(q [][]llm.Event) int {
