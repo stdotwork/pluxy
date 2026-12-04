@@ -27,6 +27,91 @@
   .account-edit-row > .btn {
     justify-self: start;
   }
+  .account-edit-model {
+    display: grid;
+    gap: calc(var(--s) * 2);
+  }
+  .account-edit-model + .account-edit-model {
+    padding-top: calc(var(--s) * 2);
+    border-top: var(--px-shape-border) solid var(--px-color-border);
+  }
+  .account-edit-model > .account-edit-row,
+  .account-edit-head {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2.5rem;
+  }
+  .account-edit-model > .account-edit-alias {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 2.5rem;
+  }
+  .account-edit-head {
+    font-size: var(--px-font-size-small);
+    color: var(--px-color-text-muted);
+  }
+  .account-edit-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2) calc(var(--s) * 3);
+  }
+  .account-edit-more > input {
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
+  .account-served {
+    display: grid;
+    gap: calc(var(--s) * 2);
+    padding: calc(var(--s) * 3);
+    border: var(--px-shape-border) solid var(--px-color-border);
+    border-radius: var(--px-shape-radius);
+    background: var(--px-color-surface-raised);
+  }
+  .account-served ul {
+    display: grid;
+    gap: calc(var(--s) * 3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .account-served-name {
+    display: grid;
+    gap: calc(var(--s) * 1);
+  }
+  .account-served-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: calc(var(--s) * 1) calc(var(--s) * 2);
+  }
+  .account-served-client {
+    font-weight: var(--px-font-weight-strong);
+    overflow-wrap: anywhere;
+  }
+  .account-served-tag {
+    padding: 0 calc(var(--s) * 2);
+    border: var(--px-shape-border) solid var(--px-color-border);
+    border-radius: var(--r-chip);
+    font-size: var(--px-font-size-small);
+  }
+  .account-served-uses {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+  .account-served-members {
+    margin: 0;
+    padding-left: calc(var(--s) * 5);
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 40em) {
+    .account-edit-head {
+      display: none;
+    }
+    .account-edit-model > .account-edit-row,
+    .account-edit-model > .account-edit-alias {
+      grid-template-columns: minmax(0, 1fr) 2.5rem;
+    }
+    .account-edit-model > .account-edit-row > input:not(:first-child) {
+      grid-column: 1;
+    }
+  }
   .account-edit [data-part="account-edit-discard"] {
     padding: calc(var(--s) * 3);
     border: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-error) 35%, var(--px-color-border));
