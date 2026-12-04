@@ -156,8 +156,8 @@ func TestResponsesClientGetsGeminiSearch(t *testing.T) {
 	full := map[string]any{"type": "web_search_call", "status": "completed", "action": map[string]any{
 		"type": "search", "query": "oslo weather", "queries": []any{"oslo weather", "bergen rain"},
 		"sources": []any{
-			map[string]any{"type": "url", "url": "https://example.com/oslo"},
-			map[string]any{"type": "url", "url": "https://example.com/bergen"},
+			map[string]any{"type": "url", "url": "https://example.com/oslo", "title": "Oslo"},
+			map[string]any{"type": "url", "url": "https://example.com/bergen", "title": "Bergen"},
 		},
 	}}
 
@@ -317,8 +317,10 @@ func TestResponsesParseLeavesOutOnlyPluxyItems(t *testing.T) {
 		kept   = `{"type":"web_search_call","id":"ws_srvtoolu_1","status":"completed"},{"type":"image_generation_call","id":"ig_abc","status":"completed","result":""},{"type":"reasoning","id":"ws_pluxy_not_a_search","summary":[]}`
 		search = `{"type":"web_search_call","id":"ws_pluxy_0123456789abcdef01234567","status":"completed","action":{"type":"search","query":"q"}}`
 		image  = `{"type":"image_generation_call","id":"ig_pluxy_0123456789abcdef01234567","status":"completed","result":"AQID"}`
+		escape = `{"type":"web_search_call","id":"ws\u005fpluxy_0123456789abcdef01234567","status":"completed"}`
+		ref    = `{"type":"item_reference","id":"ig_pluxy_0123456789abcdef01234567"}`
 	)
-	req, err := openairesponses.ParseRequest([]byte(`{"model":"m","metadata":{"k":"<&>"},"input":[` + user + "," + search + "," + kept + "," + image + `]}`))
+	req, err := openairesponses.ParseRequest([]byte(`{"model":"m","metadata":{"k":"<&>"},"input":[` + user + "," + search + "," + escape + "," + kept + "," + ref + "," + image + `]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
