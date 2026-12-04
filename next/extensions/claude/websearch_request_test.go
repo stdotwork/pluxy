@@ -177,7 +177,7 @@ func TestWebSearchToClaude(t *testing.T) {
 }
 
 func TestWebSearchClaudeSameFormatByteIdentical(t *testing.T) {
-	raw := []byte(`{"model":"claude-sonnet-4-6","max_tokens":1024,"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"web_search_20250305","name":"web_search","max_uses":2}]}`)
+	raw := []byte(`{"model":"claude-sonnet-4-6","max_tokens":1024,"cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"web_search_20250305","name":"web_search","max_uses":2}]}`)
 	req, err := anthropicmessages.ParseRequest(raw)
 	if err != nil {
 		t.Fatal(err)

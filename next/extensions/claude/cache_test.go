@@ -76,6 +76,57 @@ func TestCacheBreakpointsWithTTL(t *testing.T) {
 	}
 }
 
+func TestFitCacheBreakpoints(t *testing.T) {
+	const cc, hour = `"cache_control":{"type":"ephemeral"}`, `"cache_control":{"type":"ephemeral","ttl":"1h"}`
+	text := func(s, marker string) string {
+		if marker == "" {
+			return `{"type":"text","text":"` + s + `"}`
+		}
+		return `{"type":"text","text":"` + s + `",` + marker + `}`
+	}
+	for _, c := range []struct {
+		name, in, want string
+		losses         []string
+	}{
+		{"automatic breakpoint takes a slot",
+			`{"cache_control":{"type":"ephemeral"},"system":[` + text("s1", cc) + `,` + text("s2", cc) + `],"messages":[{"role":"user","content":[` + text("a", cc) + `,` + text("b", cc) + `]}]}`,
+			`{"cache_control":{"type":"ephemeral"},"system":[` + text("s1", "") + `,` + text("s2", cc) + `],"messages":[{"role":"user","content":[` + text("a", cc) + `,` + text("b", cc) + `]}]}`,
+			[]string{"approximated system[0].cache_control"}},
+		{"earliest messages go once system and tools hold one each",
+			`{"tools":[{"name":"t",` + cc + `}],"system":[` + text("s", cc) + `],"messages":[{"role":"user","content":[` + text("a", cc) + `,` + text("b", cc) + `,` + text("c", cc) + `,` + text("d", cc) + `]}]}`,
+			`{"tools":[{"name":"t",` + cc + `}],"system":[` + text("s", cc) + `],"messages":[{"role":"user","content":[` + text("a", "") + `,` + text("b", "") + `,` + text("c", cc) + `,` + text("d", cc) + `]}]}`,
+			[]string{"approximated messages[0].content[0].cache_control", "approximated messages[0].content[1].cache_control"}},
+		{"nested tool result breakpoints count",
+			`{"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":[` + text("r1", cc) + `,` + text("r2", cc) + `],` + cc + `},` + text("a", cc) + `,` + text("b", cc) + `]}]}`,
+			`{"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":[` + text("r1", "") + `,` + text("r2", cc) + `],` + cc + `},` + text("a", cc) + `,` + text("b", cc) + `]}]}`,
+			[]string{"approximated messages[0].content[0].content[0].cache_control"}},
+		{"automatic 1h after a 5m block",
+			`{"cache_control":{"type":"ephemeral","ttl":"1h"},"system":[` + text("s", cc) + `],"messages":[{"role":"user","content":"a"}]}`,
+			`{"cache_control":{"type":"ephemeral"},"system":[` + text("s", cc) + `],"messages":[{"role":"user","content":"a"}]}`,
+			[]string{"approximated cache_control.ttl"}},
+		{"1h before 5m is kept",
+			`{"system":[` + text("s", hour) + `],"messages":[{"role":"user","content":[` + text("a", cc) + `]}]}`,
+			"", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, losses, err := fitCacheBreakpoints([]byte(c.in), cacheTTL1h, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := c.want
+			if want == "" {
+				want = c.in
+			}
+			if !jsonEqual(got, json.RawMessage(want)) {
+				t.Errorf("got  %s\nwant %s", got, want)
+			}
+			if got := lossPaths(&llm.Translation{Losses: losses}); !slices.Equal(got, c.losses) {
+				t.Errorf("losses %q, want %q", got, c.losses)
+			}
+		})
+	}
+}
+
 func TestBuildBodyWithCacheTTLAndPost(t *testing.T) {
 	srv := claudetest.New(t)
 	s, err := readSettings(srv.Settings(""))
@@ -111,12 +162,23 @@ func TestBuildBodyWithCacheTTLAndPost(t *testing.T) {
 	}
 
 	passthroughIn := `{"model":"claude-sonnet-4-6","max_tokens":10,"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}`
-	ptBody, tr, err := buildBodyWithTTL(llm.Request{Model: "claude-sonnet-4-6", Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(passthroughIn)}}, cacheTTL1h)
+	ptReq := llm.Request{Model: "claude-sonnet-4-6", Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(passthroughIn)}}
+	ptBody, tr, err := buildBodyWithTTL(ptReq, cacheTTL1h)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !tr.Passthrough || string(ptBody) != passthroughIn {
-		t.Errorf("passthrough changed under cache_ttl 1h: %s", ptBody)
+	ptWant := `{"model":"claude-sonnet-4-6","max_tokens":10,"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`
+	if !tr.Passthrough || !jsonEqual(ptBody, json.RawMessage(ptWant)) || len(tr.Losses) != 0 {
+		t.Errorf("passthrough under cache_ttl 1h: body %s, losses %+v; want %s and no losses", ptBody, tr.Losses, ptWant)
+	}
+	n = len(srv.Requests())
+	resp, err = post(context.Background(), sdk.Call{Account: protocol.Account{ID: "a", Credential: cred}, Request: ptReq}, s, "/v1/messages", ptBody, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if beta := srv.Requests()[n].Header.Get("Anthropic-Beta"); beta != extendedCacheTTLBeta {
+		t.Errorf("passthrough Anthropic-Beta = %q, want %q", beta, extendedCacheTTLBeta)
 	}
 }
 
