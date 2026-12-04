@@ -28,7 +28,7 @@ impl std::ops::Deref for Temp {
 }
 impl Drop for Temp {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        releases::remove_all(&self.0);
     }
 }
 
@@ -69,10 +69,10 @@ fn built() -> &'static Path {
 }
 
 struct Fixture {
-    root: Temp,
     index: PathBuf,
     keys: Keys,
     conn: Connection,
+    root: Temp,
 }
 
 fn dirs(root: &Path) -> Dirs {
@@ -116,10 +116,10 @@ fn fixture(name: &str) -> Fixture {
     })
     .unwrap();
     Fixture {
-        root,
         index,
         keys,
         conn,
+        root,
     }
 }
 
