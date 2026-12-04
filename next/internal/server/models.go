@@ -38,6 +38,16 @@ func serveModels(mux *http.ServeMux, src Source) {
 			write(w, r, g.Router.ServedModels(r.Context()))
 		}
 	}
+	byClient := func(other, google func(w http.ResponseWriter, r *http.Request, models []route.ServedModel)) http.HandlerFunc {
+		others, googles := list(false, other), list(true, google)
+		return func(w http.ResponseWriter, r *http.Request) {
+			if googleClient(r) {
+				googles(w, r)
+				return
+			}
+			others(w, r)
+		}
+	}
 	toModels := func(served []route.ServedModel) []protocol.Model {
 		out := make([]protocol.Model, len(served))
 		for i, m := range served {
@@ -45,7 +55,24 @@ func serveModels(mux *http.ServeMux, src Source) {
 		}
 		return out
 	}
-	mux.HandleFunc("GET /v1/models", accessLog(list(false, func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
+	geminiList := func(w http.ResponseWriter, _ *http.Request, models []route.ServedModel) {
+		out := make([]map[string]any, len(models))
+		for i, m := range models {
+			out[i] = geminiModel(m.Model, true)
+		}
+		writeList(w, http.StatusOK, map[string]any{"models": out})
+	}
+	geminiGet := func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
+		name := r.PathValue("model")
+		for _, m := range models {
+			if n := cmp.Or(m.Name, m.ID); n == name || n == "models/"+name {
+				writeList(w, http.StatusOK, geminiModel(m.Model, false))
+				return
+			}
+		}
+		writeList(w, http.StatusNotFound, map[string]any{"error": map[string]string{"message": "Not Found", "type": "not_found"}})
+	}
+	mux.HandleFunc("GET /v1/models", accessLog(byClient(func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
 		if anthropicClient(r) {
 			writeList(w, http.StatusOK, anthropicList(toModels(models)))
 			return
@@ -55,8 +82,8 @@ func serveModels(mux *http.ServeMux, src Source) {
 			data[i] = openAIModel(m)
 		}
 		writeList(w, http.StatusOK, map[string]any{"object": "list", "data": data})
-	})))
-	mux.HandleFunc("GET /v1/models/{model...}", accessLog(list(false, func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
+	}, geminiList)))
+	mux.HandleFunc("GET /v1/models/{model...}", accessLog(byClient(func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
 		id := r.PathValue("model")
 		var items []map[string]any
 		if anthropicClient(r) {
@@ -74,24 +101,9 @@ func serveModels(mux *http.ServeMux, src Source) {
 		}
 		writeList(w, http.StatusNotFound, map[string]any{"error": map[string]string{
 			"message": "Model not found", "type": "invalid_request_error", "code": "model_not_found"}})
-	})))
-	mux.HandleFunc("GET /v1beta/models", accessLog(list(true, func(w http.ResponseWriter, _ *http.Request, models []route.ServedModel) {
-		out := make([]map[string]any, len(models))
-		for i, m := range models {
-			out[i] = geminiModel(m.Model, true)
-		}
-		writeList(w, http.StatusOK, map[string]any{"models": out})
-	})))
-	mux.HandleFunc("GET /v1beta/models/{name...}", accessLog(list(true, func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
-		name := r.PathValue("name")
-		for _, m := range models {
-			if n := cmp.Or(m.Name, m.ID); n == name || n == "models/"+name {
-				writeList(w, http.StatusOK, geminiModel(m.Model, false))
-				return
-			}
-		}
-		writeList(w, http.StatusNotFound, map[string]any{"error": map[string]string{"message": "Not Found", "type": "not_found"}})
-	})))
+	}, geminiGet)))
+	mux.HandleFunc("GET /v1beta/models", accessLog(list(true, geminiList)))
+	mux.HandleFunc("GET /v1beta/models/{model...}", accessLog(list(true, geminiGet)))
 }
 
 const codexModelsFormat = "codex.models"
@@ -133,6 +145,10 @@ func serveCodexModels(w http.ResponseWriter, r *http.Request, g *Generation) {
 
 func anthropicClient(r *http.Request) bool {
 	return r.Header.Get("Anthropic-Version") != "" || strings.HasPrefix(r.Header.Get("User-Agent"), "claude-cli")
+}
+
+func googleClient(r *http.Request) bool {
+	return !anthropicClient(r) && (r.Header.Get("X-Goog-Api-Key") != "" || r.Header.Get("X-Goog-Api-Client") != "" || r.URL.Query().Has("key"))
 }
 
 func openAIModel(m route.ServedModel) map[string]any {

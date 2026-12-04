@@ -77,7 +77,10 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
 
 ## The path of one request
 
-1. `next/internal/server/server.go` receives the request, checks the client key, and parses the
+1. `next/internal/server/server.go` receives the request, checks the client key (Gemini's routes
+   are under `/v1beta` and `/v1`; `GET /v1/models` answers in Gemini's shape when the request
+   carries `x-goog-api-key`, `x-goog-api-client` or `?key=` and no Anthropic headers,
+   `models.go`), and parses the
    body into an `llm.Request` (`next/llm/llm.go`) with the `ParseRequest` of the client's format in
    `next/format/<format>/request.go`.
    Before parsing, and again after, the request passes the revision's contribution registry
