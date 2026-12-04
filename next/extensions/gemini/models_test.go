@@ -31,6 +31,8 @@ var geminiAPIKeyModelIDs = []string{
 	"gemini-3.6-flash",
 	"gemini-3.8-flash",
 	"gemini-4-argon",
+	"gemini-embedding-001",
+	"gemini-embedding-2",
 }
 
 var vertexModelIDs = []string{
@@ -229,8 +231,11 @@ func TestListModelsFromUpstreamPagination(t *testing.T) {
 	if list.OwnedBy != "google" {
 		t.Errorf("owned_by = %q, want google", list.OwnedBy)
 	}
-	if len(list.Models) != 2 {
-		t.Fatalf("got %d models, want 2: %+v", len(list.Models), list.Models)
+	if len(list.Models) != 3 {
+		t.Fatalf("got %d models, want 3: %+v", len(list.Models), list.Models)
+	}
+	if m := list.Models[1]; m.ID != "imagen-4.0-generate-001" || !slices.Equal(m.GenerationMethods, []string{"predict"}) {
+		t.Errorf("a model without generateContent = %+v", m)
 	}
 	if m := list.Models[0]; m.ID != "gemini-2.5-pro" || m.Name != "models/gemini-2.5-pro" ||
 		m.DisplayName != "Gemini 2.5 Pro" || m.Version != "2.5" || m.OwnedBy != "google" ||
@@ -239,10 +244,10 @@ func TestListModelsFromUpstreamPagination(t *testing.T) {
 		!slices.Equal(m.GenerationMethods, []string{"generateContent", "countTokens"}) {
 		t.Errorf("model 0 = %+v", m)
 	}
-	if m := list.Models[1]; m.ID != "gemini-future-4" || m.Name != "models/gemini-future-4" ||
+	if m := list.Models[2]; m.ID != "gemini-future-4" || m.Name != "models/gemini-future-4" ||
 		m.DisplayName != "Gemini Future 4" || m.InputTokenLimit != 2097152 || m.ContextLength != 2097152 ||
 		m.OutputTokenLimit != 65536 || m.MaxCompletionTokens != 65536 {
-		t.Errorf("model 1 = %+v", m)
+		t.Errorf("model 2 = %+v", m)
 	}
 }
 
@@ -312,14 +317,6 @@ func TestListModelsGeminiFallbackOnFailure(t *testing.T) {
 			handler: func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				io.WriteString(w, `{"models": []}`)
-			},
-		},
-		{
-			name: "only_predict_models",
-			cred: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k"},
-			handler: func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				io.WriteString(w, `{"models": [{"name":"models/imagen-4.0","supportedGenerationMethods":["predict"]}]}`)
 			},
 		},
 		{
