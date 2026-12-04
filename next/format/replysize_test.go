@@ -222,7 +222,7 @@ func TestFinishFitsOneFrameBesideItsRawBody(t *testing.T) {
 
 func TestGeminiAggregatorDoesNotCountANativeRepliesRunsAgain(t *testing.T) {
 	a := geminigenerate.NewAggregator()
-	raw := json.RawMessage(`{"candidates":[{"content":{"parts":[{"text":"` + strings.Repeat("x", 62<<20) + `"}]}}]}`)
+	raw := json.RawMessage(`{"candidates":[{"content":{"parts":[{"text":"` + strings.Repeat("x", llm.MaxNonStreamedReplyBytes-2<<20) + `"}]}}]}`)
 	a.Add(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "g", Model: "gemini", Format: llm.FormatGeminiGenerate}})
 	a.Add(llm.Event{Type: llm.EventNative, Raw: raw})
 	a.Add(llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop},
@@ -270,7 +270,7 @@ func TestSameFormatGeminiStreamKeepsItsGroundingSupports(t *testing.T) {
 }
 
 func TestCitedTextIsCountedBeforeImagesAreLeftOut(t *testing.T) {
-	image := strings.Repeat("QUJD", (16515072)/4)
+	image := strings.Repeat("QUJD", (llm.MaxNonStreamedReplyBytes-1<<20)/8/4)
 	text := strings.Repeat("a", 700<<10)
 	end := len([]rune(text))
 	zero := 0
@@ -280,7 +280,7 @@ func TestCitedTextIsCountedBeforeImagesAreLeftOut(t *testing.T) {
 		{Type: llm.EventTextDelta, Index: 0, Delta: text},
 		{Type: llm.EventItemEnd, Index: 0, Citations: llm.Citations{{URL: "https://a.example/1", Title: "A", StartIndex: &zero, EndIndex: &end}}},
 	}
-	for range 4 {
+	for range 8 {
 		evs = append(evs, llm.Event{Type: llm.EventMedia, Media: &llm.OutputMedia{Kind: llm.MediaImage, MediaType: "image/png", Data: image}})
 	}
 	evs = append(evs, llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}})
@@ -371,7 +371,7 @@ func TestImagesOverTheNonStreamedLimitAreLeftOut(t *testing.T) {
 		{Type: llm.EventTextDelta, Index: 0, Delta: "the text"},
 		{Type: llm.EventItemEnd, Index: 0},
 	}
-	for range 5 {
+	for range 10 {
 		evs = append(evs, llm.Event{Type: llm.EventMedia, Media: &llm.OutputMedia{Kind: llm.MediaImage, MediaType: "image/png", Data: image}})
 	}
 	evs = append(evs, llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}})
@@ -388,8 +388,8 @@ func TestImagesOverTheNonStreamedLimitAreLeftOut(t *testing.T) {
 	if !strings.Contains(string(out), "the text") {
 		t.Error("the reply lost its text")
 	}
-	if n := strings.Count(string(out), `"inlineData"`); n < 1 || n >= 5 {
-		t.Errorf("%d of 5 images kept, want some but not all", n)
+	if n := strings.Count(string(out), `"inlineData"`); n < 1 || n >= 10 {
+		t.Errorf("%d of 10 images kept, want some but not all", n)
 	}
 	if !hasLoss(a.Losses(), "media.image") {
 		t.Errorf("losses = %+v, want one for the images left out", a.Losses())

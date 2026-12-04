@@ -356,7 +356,7 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 		}
 		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream WebSocket unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err)}
 	}
-	conn.SetReadLimit(protocol.MaxFrame)
+	conn.SetReadLimit(llm.MaxNonStreamedReplyBytes)
 	c := &wsConn{c: conn, msgs: make(chan []byte), ended: make(chan struct{})}
 	go c.read(s.ctx)
 	s.mu.Lock()

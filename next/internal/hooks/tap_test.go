@@ -2,6 +2,7 @@ package hooks
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
 	"testing"
@@ -258,4 +259,51 @@ func TestEveryReplyHookGetsTheEvents(t *testing.T) {
 		}
 		return got["one"] == 1 && got["two"] == 1
 	})
+}
+
+func TestReplyTapKeepsEveryCallWithinOneFrame(t *testing.T) {
+	fc := &fakeCaller{}
+	p, _ := newPackage(t, fc, replyTap())
+	tap := startTap(t, clientRequest(), p)
+	quoted := func(n int) json.RawMessage {
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = 'r'
+		}
+		b[0], b[n-1] = '"', '"'
+		return b
+	}
+	in := []llm.Event{
+		{Type: llm.EventTextDelta, Index: 0, Delta: "a", Raw: quoted(protocol.MaxFrame + 1<<20)},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "b", Raw: quoted(24 << 20)},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "c", Raw: quoted(24 << 20)},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "d", Raw: quoted(24 << 20)},
+		finishEvent,
+	}
+	for _, ev := range in {
+		tap(ev)
+	}
+	eventually(t, "the terminal event to arrive", func() bool { return endsWithTerminal(fc) })
+	batches, all := delivered(fc)
+	if len(all) != len(in) {
+		t.Fatalf("%d events delivered, want %d", len(all), len(in))
+	}
+	for i, ev := range all {
+		if ev.Delta != in[i].Delta {
+			t.Fatalf("event %d has delta %q, want %q", i, ev.Delta, in[i].Delta)
+		}
+	}
+	if all[0].Raw != nil {
+		t.Errorf("the event whose raw passes a frame reached the hook with %d bytes of raw, want none", len(all[0].Raw))
+	}
+	for i := 1; i < 4; i++ {
+		if len(all[i].Raw) != len(in[i].Raw) {
+			t.Errorf("event %d reached the hook with %d bytes of raw, want its %d", i, len(all[i].Raw), len(in[i].Raw))
+		}
+	}
+	for i, b := range batches {
+		if n := protocol.JSONSize(protocol.HookCall{Events: b}); n > protocol.MaxFrame {
+			t.Errorf("batch %d takes %d bytes, over the %d-byte frame", i, n, protocol.MaxFrame)
+		}
+	}
 }

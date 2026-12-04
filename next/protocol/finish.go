@@ -24,12 +24,14 @@ func JSONSize(v any) int {
 }
 
 // FitFinish makes the finish event ev fit one frame. It leaves the runs out first, keeping the one
-// record that says they were left out, and then the sources and search queries. It returns a loss
-// naming what it left out, and false if it left out nothing.
+// record that says they were left out, and then the sources and search queries. A raw that alone
+// does not fit is left to the SDK, which sends it in raw.part events where core takes them, so
+// FitFinish then leaves out nothing. It returns a loss naming what it left out, and false if it
+// left out nothing.
 func FitFinish(ev *llm.Event) (llm.Loss, bool) {
 	limit := MaxFrame - FrameHeadroom
 	size := len(ev.Raw) + searchSize(ev) + JSONSize(ev.CodeExecutions)
-	if size <= limit {
+	if size <= limit || len(ev.Raw) > limit {
 		return llm.Loss{}, false
 	}
 	var left []string

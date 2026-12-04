@@ -225,12 +225,9 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		}
 		return err
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, err := sdk.ReadReply(ctx, resp.Body)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+		return err
 	}
 	events, losses, err := dec.response(raw)
 	if err != nil {

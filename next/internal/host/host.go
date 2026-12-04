@@ -713,7 +713,9 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 		s.body = redact.Body()
 	}
 	s.stop = context.AfterFunc(ctx, func() { conn.Close() })
-	call := protocol.Call{Type: protocol.TypeCall, ID: e.nextID(), Op: op, Account: &account, Request: &req, Capture: s.capture != nil, Payload: rules, Alive: alive}
+	s.join.Allowed = op == protocol.OpGenerate && e.info.ProtocolMinor >= protocol.RawPartsMinor
+	call := protocol.Call{Type: protocol.TypeCall, ID: e.nextID(), Op: op, Account: &account, Request: &req, Capture: s.capture != nil, Payload: rules, Alive: alive,
+		RawParts: s.join.Allowed}
 	if op == protocol.OpGenerate && ParsesNative(e.info) && nativeonly.Can(req) {
 		sent := nativeonly.Strip(req)
 		call.Request, call.NativeOnly = &sent, true
@@ -753,6 +755,7 @@ type Stream struct {
 	pieces  pieces
 	held    heldCapture
 	lost    []llm.Loss
+	join    protocol.RawJoin
 }
 
 func (s *Stream) Alives() int { return int(s.alives.Load()) }
@@ -776,7 +779,11 @@ func (s *Stream) Next() llm.Event {
 	var reply protocol.Reply
 	for {
 		if err := s.read(&reply); err != nil {
-			s.fail(s.readError(err))
+			e := s.readError(err)
+			if e.Code == llm.CodeExtensionCrashed && s.join.Waiting() {
+				e = s.ext.protocolError(rawPartsCut)
+			}
+			s.fail(e)
 			return s.last()
 		}
 		if reply.Type != protocol.TypeDiagnostic {
@@ -784,10 +791,15 @@ func (s *Stream) Next() llm.Event {
 		}
 		if reply.Type == protocol.TypeAlive {
 			s.alives.Add(1)
-		} else if reply.Type != protocol.TypeDiagnostic {
+		} else if reply.Type == protocol.TypeDiagnostic {
+			if s.capture != nil && reply.Diagnostic != nil {
+				s.held.hold(s.redact.diagnostic(*reply.Diagnostic))
+			}
+		} else if part, err := s.join.Take(&reply.Event); err != nil {
+			s.fail(s.ext.joinError(s.redact, err))
+			return s.last()
+		} else if !part {
 			break
-		} else if s.capture != nil && reply.Diagnostic != nil {
-			s.held.hold(s.redact.diagnostic(*reply.Diagnostic))
 		}
 		reply = protocol.Reply{}
 	}
