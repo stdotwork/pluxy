@@ -175,6 +175,10 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
+	body, conv, err := withPromptCacheKey(body, call.Request, call.Account.ID)
+	if err != nil {
+		return err
+	}
 	rep := &reporting{Stream: out, tr: tr}
 	var send eventSender = rep
 	if bridge != nil {
@@ -197,7 +201,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	} else {
 		req.Header.Set("Accept", "application/json")
 	}
-	if conv := promptCacheKey(body); conv != "" {
+	if conv != "" {
 		req.Header.Set("x-grok-conv-id", conv)
 	}
 
