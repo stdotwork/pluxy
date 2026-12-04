@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/subtle"
@@ -56,7 +57,8 @@ type clientFormat struct {
 	errorBody func(e *llm.Error) (int, []byte)
 	// headers are client request headers that belong to the format's body; they travel with
 	// the native body.
-	headers []string
+	headers    []string
+	streamType string
 	// googleKeys accepts the client key where Google's clients send it: in x-goog-api-key or
 	// the key query parameter.
 	googleKeys bool
@@ -148,6 +150,13 @@ var geminiFormat = clientFormat{
 	googleKeys:  true,
 	noKeepAlive: true,
 }
+
+var geminiArrayFormat = func() clientFormat {
+	f := geminiFormat
+	f.stream = func(w io.Writer, _ llm.Request) eventWriter { return geminigenerate.NewArrayStreamWriter(w) }
+	f.streamType = "application/json"
+	return f
+}()
 
 // Generation is what one request runs on from start to end: a config snapshot and the router
 // built for it, bound to the extension generation that config named. A reload publishes a new
@@ -512,7 +521,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 
 	f.writeRateLimitHeaders(w, replyHeaders)
 	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
+	h.Set("Content-Type", cmp.Or(f.streamType, "text/event-stream"))
 	h.Set("Cache-Control", "no-cache")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)

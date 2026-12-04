@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -200,7 +201,11 @@ func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation) {
 		serveEndpointWithModel(w, r, g, ep, model)
 		return
 	}
-	serve(w, r, g, geminiFormat)
+	f := geminiFormat
+	if q := r.URL.Query(); cmp.Or(q.Get("alt"), q.Get("$alt")) != "sse" {
+		f = geminiArrayFormat
+	}
+	serve(w, r, g, f)
 }
 
 func isCannotCount(e *llm.Error) bool {
