@@ -13,9 +13,15 @@ import type {
   Versions,
   WindowPreferences,
 } from "../src/host";
-import { CoreStartRows, createStartupStore, StartupStoreContext } from "../src/startup";
+import {
+  CoreStartRows,
+  createKeepRunningStore,
+  createStartupStore,
+  KeepRunningStoreContext,
+  StartupStoreContext,
+} from "../src/startup";
 import { AppRows } from "../src/window";
-import { all, type FakeNode, installDocument, restoreDom, settle } from "./fakeDom";
+import { all, FakeNode, installDocument, restoreDom, settle } from "./fakeDom";
 
 afterEach(() => {
   restoreDom();
@@ -1107,6 +1113,90 @@ test("Keep pluxy running asks the native side to turn the service on or off, and
   expect(m.commands("background_set")).toEqual([{ on: true }, { on: false }]);
   expect(box().checked).toBe(false);
   expect(keep().node.textContent).not.toContain("journalctl");
+});
+
+function watchScrolls() {
+  const shown: FakeNode[] = [];
+  const proto = FakeNode.prototype as unknown as { scrollIntoView?: unknown };
+  proto.scrollIntoView = function (this: FakeNode) {
+    shown.push(this);
+  };
+  return { shown, [Symbol.dispose]: () => delete proto.scrollIntoView };
+}
+
+const within = (node: FakeNode | undefined, outer: FakeNode) => {
+  for (let n: FakeNode | null = node ?? null; n; n = n.parentNode) if (n === outer) return true;
+  return false;
+};
+
+test("when Keep pluxy running restarts pluxy and the page is drawn again, the row is back in view with pluxy's answer", async () => {
+  using scrolls = watchScrolls();
+  let now = 1_000_000;
+  const store = createKeepRunningStore(() => now);
+  const drawn = () => (
+    <KeepRunningStoreContext.Provider value={store}>{page(running)}</KeepRunningStoreContext.Provider>
+  );
+  let fail: (why: string) => void = () => {};
+  const m = await mount(
+    drawn(),
+    settings({
+      background_set: () =>
+        new Promise<Background>((_, reject) => {
+          fail = reject;
+        }),
+    }),
+  );
+  const keep = () => row(m, "Keep pluxy running when the app is closed").node;
+  const box = all(keep(), "input")[0] as FakeNode;
+  box.checked = true;
+  await m.fire(box, "change");
+  await act(async () => fail("systemd did not load pluxy.service"));
+  await settle();
+  expect(keep().textContent).toContain("systemd did not load pluxy.service");
+  expect(scrolls.shown).toEqual([]);
+  await m.show(null);
+  now += 2_000;
+  await m.show(drawn());
+  expect(scrolls.shown.length).toBe(1);
+  expect(within(scrolls.shown[0], keep())).toBe(true);
+  expect(keep().textContent).toContain("systemd did not load pluxy.service");
+  await m.show(null);
+  now += 60_000;
+  await m.show(drawn());
+  expect(scrolls.shown.length).toBe(1);
+  expect(keep().textContent).not.toContain("systemd did not load pluxy.service");
+});
+
+test("a page drawn again while Keep pluxy running is still being saved shows the row in view with the value being saved", async () => {
+  using scrolls = watchScrolls();
+  const store = createKeepRunningStore();
+  const drawn = () => (
+    <KeepRunningStoreContext.Provider value={store}>{page(running)}</KeepRunningStoreContext.Provider>
+  );
+  let answer: (b: Background) => void = () => {};
+  const m = await mount(
+    drawn(),
+    settings({
+      background_set: () =>
+        new Promise<Background>((resolve) => {
+          answer = resolve;
+        }),
+    }),
+  );
+  const keep = () => row(m, "Keep pluxy running when the app is closed").node;
+  const box = all(keep(), "input")[0] as FakeNode;
+  box.checked = true;
+  await m.fire(box, "change");
+  await m.show(null);
+  await m.show(drawn());
+  expect(scrolls.shown.length).toBe(1);
+  expect(within(scrolls.shown[0], keep())).toBe(true);
+  expect((all(keep(), "input")[0] as FakeNode).checked).toBe(true);
+  expect(m.commands("background_get").length).toBe(1);
+  await act(async () => answer({ state: "on", logs: "journalctl --user -u pluxy.service" }));
+  await settle();
+  expect(keep().textContent).toContain("Its log: journalctl --user -u pluxy.service");
+  expect(m.commands("background_set")).toEqual([{ on: true }]);
 });
 
 test("a failed Keep pluxy running shows pluxy's reason and reads the setting again", async () => {
