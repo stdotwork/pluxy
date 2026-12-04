@@ -27,13 +27,16 @@
     align-items: baseline;
     gap: 0 calc(var(--s) * 1.5);
     max-width: 100%;
-    padding: 2px calc(var(--s) * 2);
+    padding: 0 calc(var(--s) * 2);
     border: var(--px-shape-border) solid var(--px-color-border);
     border-radius: var(--r-chip);
     background: var(--px-color-surface-raised);
     overflow-wrap: anywhere;
   }
   .account-model-copy {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
     padding: 0;
     border: 0;
     background: none;
