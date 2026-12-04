@@ -12,8 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
@@ -40,6 +42,7 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		return builtinModels(vertexModelsJSON)
 	}
 	if models, ok := fetchGeminiModels(ctx, call.Account.ID, s.BaseURL, call.Account.Credential); ok {
+		rememberModels(call.Account.ID, s, models)
 		return &protocol.ModelList{
 			OwnedBy: "google",
 			From:    protocol.ModelListFromAccount,
@@ -56,6 +59,68 @@ func builtinModels(raw []byte) (*protocol.ModelList, error) {
 	}
 	list.From = protocol.ModelListFromExtension
 	return &list, nil
+}
+
+var pulled = struct {
+	sync.Mutex
+	byAccount map[string]pulledList
+}{byAccount: map[string]pulledList{}}
+
+type pulledList struct {
+	baseURL string
+	models  map[string]protocol.Model
+}
+
+func rememberModels(accountID string, s settings, models []protocol.Model) {
+	byID := make(map[string]protocol.Model, len(models))
+	for _, m := range models {
+		byID[m.ID] = m
+	}
+	pulled.Lock()
+	defer pulled.Unlock()
+	pulled.byAccount[accountID] = pulledList{baseURL: s.BaseURL, models: byID}
+}
+
+func accountModel(accountID string, s settings, model string) protocol.Model {
+	model = strings.TrimPrefix(model, "models/")
+	pulled.Lock()
+	var m protocol.Model
+	if list := pulled.byAccount[accountID]; list.baseURL == s.BaseURL {
+		m = list.models[model]
+	}
+	pulled.Unlock()
+	if len(m.GenerationMethods) == 0 {
+		m.GenerationMethods = builtinModel(s, model).GenerationMethods
+	}
+	return m
+}
+
+func builtinModel(s settings, id string) protocol.Model {
+	raw := geminiModelsJSON
+	if s.Vertex != nil {
+		raw = vertexModelsJSON
+	}
+	list, err := builtinModels(raw)
+	if err != nil {
+		return protocol.Model{}
+	}
+	if i := slices.IndexFunc(list.Models, func(m protocol.Model) bool { return m.ID == id }); i >= 0 {
+		return list.Models[i]
+	}
+	return protocol.Model{}
+}
+
+func generatesContent(m protocol.Model) bool {
+	return len(m.GenerationMethods) == 0 || slices.Contains(m.GenerationMethods, "generateContent") ||
+		slices.Contains(m.GenerationMethods, "streamGenerateContent")
+}
+
+func generateNotFound(err error, m protocol.Model) error {
+	var e *llm.Error
+	if errors.As(err, &e) && e.Code == llm.CodeNotFound && !generatesContent(m) {
+		e.Scope = llm.ScopeRequest
+	}
+	return err
 }
 
 func fetchGeminiModels(ctx context.Context, accountID, baseURL string, cred *protocol.Credential) ([]protocol.Model, bool) {
@@ -130,9 +195,6 @@ func fetchGeminiModels(ctx context.Context, accountID, baseURL string, cred *pro
 			rawName := strings.TrimSpace(item.Name)
 			id := strings.TrimPrefix(rawName, "models/")
 			if id == "" || seen[id] {
-				continue
-			}
-			if len(item.SupportedGenerationMethods) > 0 && !slices.Contains(item.SupportedGenerationMethods, "generateContent") {
 				continue
 			}
 			seen[id] = true
