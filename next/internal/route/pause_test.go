@@ -244,13 +244,13 @@ func TestAProviderShowsPausedWhileItsProbeRuns(t *testing.T) {
 	}
 }
 
-func TestAnUnsupportedAnswerFromTheUpstreamResetsTheCount(t *testing.T) {
+func TestAnUnsupportedErrorNeitherCountsNorResets(t *testing.T) {
 	s, now := NewState(), time.Unix(1_700_000_000, 0)
 	a := &Account{ID: "a", upstream: "x"}
 	upstreamFails(t, s, a, now, 4, upstream500)
-	upstreamFails(t, s, a, now, 1, &llm.Error{Code: llm.CodeUnsupported, Status: 404, Scope: llm.ScopeRequest})
+	upstreamFails(t, s, a, now, 1, &llm.Error{Code: llm.CodeUnsupported, Status: 400, Scope: llm.ScopeCredential})
 	upstreamFails(t, s, a, now, 1, upstream500)
-	if _, ok := s.reserve(a, "m", now); !ok {
-		t.Error("an upstream 404 between failures did not reset the count")
+	if _, ok := s.reserve(a, "m", now); ok {
+		t.Error("a request the extension refused itself reset the count of upstream failures")
 	}
 }

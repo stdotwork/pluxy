@@ -125,11 +125,9 @@ func endpointFailure(e *llm.Error) bool {
 
 func upstreamAnswered(e *llm.Error) bool {
 	switch e.Code {
-	case llm.CodeCancelled, llm.CodeInternal, llm.CodeExtensionCrashed, llm.CodeExtensionProtocol,
+	case llm.CodeCancelled, llm.CodeInternal, llm.CodeUnsupported, llm.CodeExtensionCrashed, llm.CodeExtensionProtocol,
 		llm.CodeExtensionUnavailable:
 		return false
-	case llm.CodeUnsupported:
-		return e.Status > 0
 	}
 	return !endpointFailure(e)
 }
