@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -123,9 +124,7 @@ func assertSentStart(t *testing.T, out *collected) {
 }
 
 func TestStreamRefusalBeforeContent(t *testing.T) {
-	usageLimit := failedFrame(`{"type":"usage_limit_reached","message":"The usage limit has been reached"}`)
-	cases := append(refusals, refusal{"usage limit", usageLimit, llm.CodeQuota, llm.ScopeCredential, 429, true})
-	for _, c := range cases {
+	for _, c := range append(slices.Clone(refusals), refusalsOfTheAccount...) {
 		t.Run(c.name, func(t *testing.T) {
 			out, err := sseRelay(createdFrame, inProgressFrame, c.frame)
 			assertRefusal(t, err, c)
@@ -138,8 +137,13 @@ func TestStreamRefusalBeforeContent(t *testing.T) {
 	}
 }
 
+var refusalsOfTheAccount = []refusal{
+	{"usage limit", failedFrame(`{"type":"usage_limit_reached","message":"The usage limit has been reached"}`), llm.CodeQuota, llm.ScopeCredential, 429, true},
+	{"credit balance", failedFrame(`{"code":"credit_balance_exhausted","message":"no credit"}`), llm.CodeQuota, llm.ScopeCredential, 0, true},
+}
+
 func TestStreamRefusalAfterContent(t *testing.T) {
-	for _, c := range refusals {
+	for _, c := range append(slices.Clone(refusals), refusalsOfTheAccount...) {
 		c.retryable = false
 		t.Run(c.name, func(t *testing.T) {
 			_, err := sseRelay(createdFrame, itemAddedFrame, textDeltaFrame, c.frame)
@@ -244,6 +248,15 @@ func TestSessionRefusalBeforeAnyEvent(t *testing.T) {
 			assertSentStart(t, out)
 		})
 	}
+	t.Run("a rate limit after the start", func(t *testing.T) {
+		out, err := sessionRelay(t, createdFrame, inProgressFrame,
+			`{"type":"error","status":429,"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"limited"}}`)
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Retryable {
+			t.Errorf("relay: %+v; want an error core may not move once the start was sent", err)
+		}
+		assertSentStart(t, out)
+	})
 	t.Run("a plain 503 stays not retryable", func(t *testing.T) {
 		_, err := sessionRelay(t, createdFrame, `{"type":"error","status":503,"error":{"message":"down"}}`)
 		assertRefusal(t, err, refusal{code: llm.CodeUnavailable, scope: llm.ScopeEndpoint, status: 503})

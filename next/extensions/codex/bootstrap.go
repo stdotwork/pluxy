@@ -20,6 +20,7 @@ type bootstrap struct {
 	held     []llm.Event
 	size     int
 	released bool
+	sent     bool
 	err      error
 	timer    *time.Timer
 }
@@ -43,7 +44,11 @@ func (b *bootstrap) Send(ev llm.Event) error {
 		if b.err != nil {
 			return b.err
 		}
-		return b.out.Send(ev)
+		if err := b.out.Send(ev); err != nil {
+			return err
+		}
+		b.sent = true
+		return nil
 	}
 	b.held = append(b.held, ev)
 	b.size += len(ev.Raw)
@@ -65,6 +70,7 @@ func (b *bootstrap) release() error {
 		if b.err = b.out.Send(ev); b.err != nil {
 			return b.err
 		}
+		b.sent = true
 	}
 	return nil
 }
@@ -80,6 +86,9 @@ func (b *bootstrap) end(err error) error {
 	}
 	if ferr := b.release(); ferr != nil {
 		return ferr
+	}
+	if b.sent {
+		return afterOutput(err)
 	}
 	return err
 }

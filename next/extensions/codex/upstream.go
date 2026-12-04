@@ -601,6 +601,14 @@ func refusedBeforeContent(err error) bool {
 	return true
 }
 
+func afterOutput(err error) error {
+	var e *llm.Error
+	if errors.As(err, &e) {
+		e.Retryable = false
+	}
+	return err
+}
+
 func refusedToRun(e *llm.Error) bool {
 	if e.Code == llm.CodeInvalidRequest || len(e.Raw) == 0 {
 		return false
