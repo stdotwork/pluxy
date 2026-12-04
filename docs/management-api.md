@@ -993,11 +993,12 @@ provider, then turn it back on), `wait` (it comes back by itself, or clear its c
 ```
 
 Each entry of `cooldowns` is one live block, latest end first: `scope` (`credential` for the whole
-account, `model` with its `model`, or `endpoint`, which covers every account that names the same
-endpoint), `kind` (`rate_limit`, `quota` or `cooldown`, the last for failures that gave no reset
+account, `model` with its `model`, `endpoint`, which covers every account that names the same
+endpoint, or `provider`, a pause of every account that sends to an upstream that keeps failing; see
+[Routing](config.md#routing)), `kind` (`rate_limit`, `quota` or `cooldown`, the last for failures that gave no reset
 time), `until`, `backoff_level` (how far up the backoff ladder a block with no reset time from the
 upstream is) and `error`, the failure that set it. `cooldown_until` is when the latest block that
-covers the whole account (its credential or its endpoint; blocks on one model do not count) ends.
+covers the whole account (its credential, its endpoint or its provider; blocks on one model do not count) ends.
 `last_error` and `last_error_at` are the failure of the latest-started attempt that set a block. They
 are cleared when an attempt that started after it succeeds. A success from an attempt that started
 earlier does not clear them, and a failure from an attempt that started before a success is not
@@ -1355,6 +1356,9 @@ same lists in its own log line for the error.
 - When no account that serves the model can take the request for more than 5 minutes, or none can until
   a person acts, the error says `X-Should-Retry: false` and has no `Retry-After`, so a client stops
   instead of retrying; a shorter wait keeps `Retry-After`.
+- When the accounts that could serve the request wait only because pluxy paused their provider's
+  failing upstream ([`routing.pause_provider_after`](config.md#routing)), the error is a 503 with
+  code `provider_paused` and `Retry-After` at the time pluxy tries the upstream again.
 - When every account for the request is out of quota until a reset the upstream named, the error says
   when quota returns, unless `routing.quota_response_mode` is `retryable`: `resets_at` (Unix seconds)
   and `reset_seconds` in the error object, in every client format. An account the provider closed
