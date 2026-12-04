@@ -222,6 +222,13 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   account as someone else.
 - Claude's Anthropic-only features (token counting, service tier, web search and code execution
   carried from other formats) apply only when `base_url` is an `https` URL on `api.anthropic.com`: the scheme and host in any letter case, port 443 or none, any path, and no user name or password.
+- Claude takes each model's limits, capabilities and deprecation time from the account's
+  `GET /v1/models`. A model whose entry leaves out image input, PDF input, structured outputs or
+  thinking is listed with no capabilities of the account's own, since the protocol cannot say
+  "unknown"; tool use, which Anthropic does not report, is true whenever capabilities are given. A
+  translated request that sets no output limit gets the pulled `max_tokens` as its default, then
+  the built-in list's (`next/extensions/claude/models.json`). The pulled limits are held in memory:
+  after the extension restarts, the built-in list applies until core asks for the list again.
 - The Codex client catalog (`next/extensions/codex/client_models.json`) is refreshed by hand from
   `codex_client_models.json` in the router-for-me/models repository; `TestClientModelTemplates`
   counts its templates, and the desktop app's Codex setup tool embeds the same file

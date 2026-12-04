@@ -64,6 +64,7 @@ type settings struct {
 	RebuildMidSystemMessage bool   `json:"rebuild_mid_system_message"`
 	ModelLevelCooling       bool   `json:"model_level_cooling"`
 	CacheTTL                string `json:"cache_ttl"`
+	listedOutput            map[string]int
 }
 
 func readSettings(raw json.RawMessage) (settings, error) {
@@ -182,6 +183,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
+	s.listedOutput = listedOutputLimits(call.Account.ID)
 	body, tr, err := buildBodyFor(call.Request, s, serviceOptions(anthropicmessages.EncodeOptions{
 		SearchResultOwned: func(enc string) bool { return searchOwners.mintedBy(enc, call.Account.ID) },
 	}, call.Request, s.BaseURL))
@@ -327,6 +329,7 @@ func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
 			Message: "this account's base_url is not Anthropic's own (" + defaultBaseURL + "), which is the only one this extension sends a token count to"}
 	}
+	s.listedOutput = listedOutputLimits(call.Account.ID)
 	body, tr, err := buildBodyFor(call.Request, s, serviceOptions(anthropicmessages.EncodeOptions{
 		SearchResultOwned: func(enc string) bool { return searchOwners.mintedBy(enc, call.Account.ID) },
 	}, call.Request, s.BaseURL))
@@ -443,7 +446,7 @@ func buildBodyFor(req llm.Request, s settings, opts anthropicmessages.EncodeOpti
 	if err != nil {
 		return nil, nil, err
 	}
-	if n, ok := maxOutputTokens(req.Model); ok && req.Options.MaxOutputTokens == nil {
+	if n, ok := maxOutputTokens(req.Model, s.listedOutput); ok && req.Options.MaxOutputTokens == nil {
 		if body, err = setField(body, "max_tokens", n); err != nil {
 			return nil, nil, err
 		}
