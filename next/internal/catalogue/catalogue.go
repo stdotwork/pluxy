@@ -59,6 +59,7 @@ type Options struct {
 	URL       string
 	Client    *http.Client
 	Timeout   time.Duration
+	Declared  func() []string
 }
 
 type Catalogue struct {
@@ -66,6 +67,7 @@ type Catalogue struct {
 	url       string
 	client    *http.Client
 	timeout   time.Duration
+	declared  func() []string
 
 	mu         sync.RWMutex
 	base       map[string]map[string]protocol.Model
@@ -73,6 +75,7 @@ type Catalogue struct {
 	basePrices map[string]map[string]usage.Price
 	prices     map[string]map[string]usage.Price
 	etag       string
+	asked      []string
 }
 
 func New(opts Options) *Catalogue {
@@ -81,6 +84,8 @@ func New(opts Options) *Catalogue {
 		url:       cmp.Or(opts.URL, DefaultURL),
 		client:    opts.Client,
 		timeout:   opts.Timeout,
+		declared:  opts.Declared,
+		asked:     keptProviders,
 	}
 	if c.client == nil {
 		c.client = http.DefaultClient
@@ -88,7 +93,7 @@ func New(opts Options) *Catalogue {
 	if c.timeout <= 0 {
 		c.timeout = DefaultTimeout
 	}
-	base, basePrices, _, _, err := parseCatalogueJSON(embeddedSnapshot)
+	base, basePrices, _, _, err := parseCatalogueJSON(embeddedSnapshot, nil)
 	if err != nil {
 		base, basePrices = map[string]map[string]protocol.Model{}, map[string]map[string]usage.Price{}
 	}
@@ -98,10 +103,13 @@ func New(opts Options) *Catalogue {
 
 	if c.statePath != "" {
 		if raw, err := os.ReadFile(c.statePath); err == nil && len(raw) > 0 {
-			if diskModels, diskPrices, etag, _, err := parseCatalogueJSON(raw); err == nil && len(diskModels) > 0 {
+			if diskModels, diskPrices, meta, _, err := parseCatalogueJSON(raw, nil); err == nil && len(diskModels) > 0 {
 				c.byProvider = mergeProviders(c.base, diskModels)
 				c.prices = mergePrices(c.basePrices, diskPrices)
-				c.etag = etag
+				c.etag = meta.ETag
+				if meta.Asked != nil {
+					c.asked = meta.Asked
+				}
 			}
 		}
 	}
@@ -204,8 +212,24 @@ func stripDate(id string) string {
 	return dateSuffixRE.ReplaceAllString(id, "")
 }
 
+func (c *Catalogue) wanted() []string {
+	want := slices.Clone(keptProviders)
+	if c.declared == nil {
+		return want
+	}
+	extra := slices.DeleteFunc(c.declared(), func(p string) bool { return p == "" || slices.Contains(keptProviders, p) })
+	slices.Sort(extra)
+	return append(want, slices.Compact(extra)...)
+}
+
+func (c *Catalogue) askedFor(want []string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return !slices.ContainsFunc(want, func(p string) bool { return !slices.Contains(c.asked, p) })
+}
+
 func (c *Catalogue) Stale(now time.Time) bool {
-	if c.statePath == "" {
+	if c.statePath == "" || !c.askedFor(c.wanted()) {
 		return true
 	}
 	info, err := os.Stat(c.statePath)
@@ -224,10 +248,11 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
+	want := c.wanted()
 	c.mu.RLock()
 	etag := c.etag
 	c.mu.RUnlock()
-	if etag != "" {
+	if etag != "" && c.askedFor(want) {
 		req.Header.Set("If-None-Match", etag)
 	}
 
@@ -258,7 +283,7 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 	}
 
 	newETag := strings.TrimSpace(resp.Header.Get("ETag"))
-	parsed, parsedPrices, fileETag, trimmedJSON, err := parseCatalogueJSON(raw)
+	parsed, parsedPrices, meta, trimmedJSON, err := parseCatalogueJSON(raw, want)
 	if err != nil {
 		return err
 	}
@@ -266,15 +291,11 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 		return errors.New("catalogue refresh: response contained no models")
 	}
 	if newETag == "" {
-		newETag = fileETag
+		newETag = meta.ETag
 	}
 
 	if c.statePath != "" {
-		toWrite := trimmedJSON
-		if newETag != "" {
-			toWrite = attachETag(trimmedJSON, newETag)
-		}
-		if err := writeStateFile(c.statePath, toWrite); err != nil {
+		if err := writeStateFile(c.statePath, attachMeta(trimmedJSON, stateMeta{ETag: newETag, Asked: want})); err != nil {
 			return err
 		}
 	}
@@ -285,6 +306,7 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 	if newETag != "" {
 		c.etag = newETag
 	}
+	c.asked = want
 	c.mu.Unlock()
 	return nil
 }
@@ -367,18 +389,30 @@ type rawReasoningOpt struct {
 	Values []string `json:"values,omitempty"`
 }
 
-func parseCatalogueJSON(raw []byte) (models map[string]map[string]protocol.Model, prices map[string]map[string]usage.Price, etag string, trimmed []byte, err error) {
+type stateMeta struct {
+	ETag  string
+	Asked []string
+}
+
+func parseCatalogueJSON(raw []byte, keep []string) (models map[string]map[string]protocol.Model, prices map[string]map[string]usage.Price, meta stateMeta, trimmed []byte, err error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil {
-		return nil, nil, "", nil, err
+		return nil, nil, stateMeta{}, nil, err
 	}
 	if rawETag, ok := top["_etag"]; ok {
-		_ = json.Unmarshal(rawETag, &etag)
+		_ = json.Unmarshal(rawETag, &meta.ETag)
 		delete(top, "_etag")
+	}
+	if rawAsked, ok := top["_asked"]; ok {
+		_ = json.Unmarshal(rawAsked, &meta.Asked)
+		delete(top, "_asked")
+	}
+	if keep == nil {
+		keep = slices.Sorted(maps.Keys(top))
 	}
 
 	order := make([]string, 0, len(top))
-	for _, p := range keptProviders {
+	for _, p := range keep {
 		if _, ok := top[p]; ok {
 			order = append(order, p)
 		}
@@ -425,10 +459,10 @@ func parseCatalogueJSON(raw []byte) (models map[string]map[string]protocol.Model
 	if len(trimmedProviders) > 0 {
 		trimmed, err = json.Marshal(trimmedProviders)
 		if err != nil {
-			return nil, nil, "", nil, err
+			return nil, nil, stateMeta{}, nil, err
 		}
 	}
-	return models, prices, etag, trimmed, nil
+	return models, prices, meta, trimmed, nil
 }
 
 func toPrice(id string, c *rawCost) (usage.Price, bool) {
@@ -460,13 +494,16 @@ func toRates(r rawRates) (usage.Rates, bool) {
 	return usage.Rates{Input: *r.Input, Output: *r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite, Reasoning: r.Reasoning}, true
 }
 
-func attachETag(trimmed []byte, etag string) []byte {
+func attachMeta(trimmed []byte, meta stateMeta) []byte {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(trimmed, &top); err != nil {
 		return trimmed
 	}
-	if b, err := json.Marshal(etag); err == nil {
+	if b, err := json.Marshal(meta.ETag); err == nil && meta.ETag != "" {
 		top["_etag"] = b
+	}
+	if b, err := json.Marshal(meta.Asked); err == nil {
+		top["_asked"] = b
 	}
 	if out, err := json.Marshal(top); err == nil {
 		return out

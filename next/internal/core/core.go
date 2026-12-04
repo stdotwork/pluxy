@@ -131,6 +131,7 @@ type Core struct {
 	themes       *themeStore
 	catalogue    *catalogue.Catalogue
 	catalogueNow func() time.Time
+	catalogueDue chan struct{}
 
 	staged      stagedKey
 	keyNow      func() time.Time
@@ -181,7 +182,7 @@ func Start(opts Options) (*Core, error) {
 	opts.Host.SettingsSecrets = configdoc.SettingsSecrets
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), checks: newChecks(StateDir(opts.ConfigPath)),
-		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
+		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
 		keys: server.NewKeyCheck(), localKey: newKey()}
 	c.loadPublicKey()
@@ -243,6 +244,7 @@ func Start(opts Options) (*Core, error) {
 	}
 	c.catalogue = catalogue.New(catalogue.Options{
 		StatePath: filepath.Join(StateDir(opts.ConfigPath), "catalogue.json"),
+		Declared:  c.declaredCatalogueKeys,
 	})
 	c.counts = daycount.Open(daycount.Options{Path: filepath.Join(StateDir(opts.ConfigPath), countersFileName), Changed: c.counterChanged})
 	c.checked = newCheckedStore(StateDir(opts.ConfigPath))
@@ -982,6 +984,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	}
 	c.pokePackageEvents()
 	c.pokePieceEvents()
+	c.pokeCatalogue()
 	if prev != nil && !c.keys.Same(prev.Config.ManagementKey, next.Config.ManagementKey) {
 		c.events.Disconnect()
 	}
