@@ -183,3 +183,74 @@ func TestPauseSettingsAreChecked(t *testing.T) {
 		}
 	}
 }
+
+func upstreamFails(t *testing.T, s *State, a *Account, now time.Time, n int, e *llm.Error) {
+	t.Helper()
+	for range n {
+		seq, ok := s.reserve(a, "m", now)
+		if !ok {
+			t.Fatalf("%s refused before its upstream paused", a.ID)
+		}
+		s.upstreamOutcome(a, seq, e, now, defaultPauseAfter)
+		s.end(a, seq)
+	}
+}
+
+var upstream500 = &llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint}
+
+func TestACancelledProbeEndsOnTheUpstreamItWasSentTo(t *testing.T) {
+	s, now := NewState(), time.Unix(1_700_000_000, 0)
+	a, b := &Account{ID: "a", upstream: "x"}, &Account{ID: "b", upstream: "x"}
+	s.knowUpstreams([]*Account{a, b})
+	upstreamFails(t, s, a, now, 5, upstream500)
+	now = now.Add(time.Minute)
+	seq, ok := s.reserve(a, "m", now)
+	if !ok {
+		t.Fatal("no request was let through after the pause")
+	}
+	s.knowUpstreams([]*Account{{ID: "a", upstream: "y"}, b})
+	s.end(a, seq)
+	if _, ok := s.reserve(b, "m", now); !ok {
+		t.Error("the upstream stayed held after its probe was cancelled")
+	}
+}
+
+func TestAnOlderFailureAfterANewerAnswerDoesNotCount(t *testing.T) {
+	s, now := NewState(), time.Unix(1_700_000_000, 0)
+	a := &Account{ID: "a", upstream: "x"}
+	older, _ := s.reserve(a, "m", now)
+	newer, _ := s.reserve(a, "m", now)
+	s.upstreamOutcome(a, newer, nil, now, 1)
+	s.upstreamOutcome(a, older, upstream500, now, 1)
+	if _, ok := s.reserve(a, "m", now); !ok {
+		t.Error("a failure older than an answer paused the upstream")
+	}
+}
+
+func TestAProviderShowsPausedWhileItsProbeRuns(t *testing.T) {
+	s, now := NewState(), time.Unix(1_700_000_000, 0)
+	a, b := &Account{ID: "a", upstream: "x"}, &Account{ID: "b", upstream: "x"}
+	s.knowUpstreams([]*Account{a, b})
+	upstreamFails(t, s, a, now, 5, upstream500)
+	now = now.Add(time.Minute)
+	if _, ok := s.reserve(a, "m", now); !ok {
+		t.Fatal("no request was let through after the pause")
+	}
+	if got := s.Health(Account{ID: "b"}, now, Hold{}); got.State != HealthCooling || got.Until == nil || !got.Until.After(now) {
+		t.Errorf("health while the probe runs = %+v, want cooling", got)
+	}
+	if rt := s.Runtime(Account{ID: "b"}, now); len(rt.Cooldowns) != 1 || rt.Cooldowns[0].Scope != ScopeProvider {
+		t.Errorf("runtime while the probe runs = %+v, want the provider cooldown", rt)
+	}
+}
+
+func TestAnUnsupportedAnswerFromTheUpstreamResetsTheCount(t *testing.T) {
+	s, now := NewState(), time.Unix(1_700_000_000, 0)
+	a := &Account{ID: "a", upstream: "x"}
+	upstreamFails(t, s, a, now, 4, upstream500)
+	upstreamFails(t, s, a, now, 1, &llm.Error{Code: llm.CodeUnsupported, Status: 404, Scope: llm.ScopeRequest})
+	upstreamFails(t, s, a, now, 1, upstream500)
+	if _, ok := s.reserve(a, "m", now); !ok {
+		t.Error("an upstream 404 between failures did not reset the count")
+	}
+}

@@ -46,11 +46,11 @@ func (s *State) Runtime(a Account, now time.Time) Runtime {
 			}
 		}
 	}
-	if _, p := s.pausedUntil(&a, now); p != nil && now.Before(p.until) {
-		rt.Cooldowns = append(rt.Cooldowns, Cooldown{Scope: ScopeProvider, Kind: blockCooldown, Until: p.until, BackoffLevel: p.level,
+	if until, p := s.pausedUntil(&a, now); p != nil && !until.IsZero() {
+		rt.Cooldowns = append(rt.Cooldowns, Cooldown{Scope: ScopeProvider, Kind: blockCooldown, Until: until, BackoffLevel: p.level,
 			Error: p.error(now)})
-		if p.until.After(rt.CooldownUntil) {
-			rt.CooldownUntil = p.until
+		if until.After(rt.CooldownUntil) {
+			rt.CooldownUntil = until
 		}
 	}
 	slices.SortFunc(rt.Cooldowns, func(x, y Cooldown) int {

@@ -124,8 +124,7 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 			}
 		}
 	}
-	if _, p := s.pausedUntil(&a, now); p != nil && now.Before(p.until) && (top == nil || p.until.After(top.until)) {
-		until := p.until
+	if until, p := s.pausedUntil(&a, now); p != nil && !until.IsZero() && (top == nil || until.After(top.until)) {
 		return Health{State: HealthCooling, Source: SourceBackoff, Why: p.why(), Until: &until, Action: ActionWait}
 	}
 	if top == nil {
