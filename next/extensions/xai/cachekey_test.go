@@ -62,7 +62,7 @@ func chatRequest(t *testing.T, model, body string) llm.Request {
 	return req
 }
 
-func messagesRequest(t *testing.T, body string, headers map[string]string) llm.Request {
+func claudeCodeRequest(t *testing.T, body string, headers map[string]string) llm.Request {
 	t.Helper()
 	req, err := anthropicmessages.ParseRequest([]byte(body))
 	if err != nil {
@@ -107,32 +107,32 @@ func TestPromptCacheKeyForClaudeCode(t *testing.T) {
 		return `{"model":"grok-4.6","max_tokens":9,"system":"you are Claude Code","messages":[{"role":"user","content":"` + opening + `"}]}`
 	}
 	session := map[string]string{"x-claude-code-session-id": "11111111-2222-3333-4444-555555555555"}
-	main := cacheKeyOf(t, "acct", messagesRequest(t, body("first"), session))
+	main := cacheKeyOf(t, "acct", claudeCodeRequest(t, body("first"), session))
 	if main == "" {
 		t.Fatal("no prompt_cache_key for a Claude Code request with a session header")
 	}
-	if got := cacheKeyOf(t, "acct", messagesRequest(t, body("a different opening"), session)); got != main {
+	if got := cacheKeyOf(t, "acct", claudeCodeRequest(t, body("a different opening"), session)); got != main {
 		t.Errorf("same session, other opening: key %q, want %q", got, main)
 	}
 	sub := map[string]string{"x-claude-code-session-id": session["x-claude-code-session-id"], "x-claude-code-agent-id": "agent-7"}
-	if got := cacheKeyOf(t, "acct", messagesRequest(t, body("first"), sub)); got == "" || got == main {
+	if got := cacheKeyOf(t, "acct", claudeCodeRequest(t, body("first"), sub)); got == "" || got == main {
 		t.Errorf("sub-agent key %q, want one unlike the main agent's %q", got, main)
 	}
 	other := map[string]string{"x-claude-code-session-id": "99999999-2222-3333-4444-555555555555"}
-	if got := cacheKeyOf(t, "acct", messagesRequest(t, body("first"), other)); got == "" || got == main {
+	if got := cacheKeyOf(t, "acct", claudeCodeRequest(t, body("first"), other)); got == "" || got == main {
 		t.Errorf("other session key %q, want one unlike %q", got, main)
 	}
-	if got := cacheKeyOf(t, "acct", messagesRequest(t, body("first"), nil)); got == "" || got == main {
+	if got := cacheKeyOf(t, "acct", claudeCodeRequest(t, body("first"), nil)); got == "" || got == main {
 		t.Errorf("no session header: key %q, want the conversation's own, unlike %q", got, main)
 	}
 }
 
 func TestPromptCacheKeyFromClaudeCodeUserID(t *testing.T) {
 	withUser := func(id string) llm.Request {
-		return messagesRequest(t, `{"model":"grok-4.6","max_tokens":9,"metadata":{"user_id":"`+id+`"},"messages":[{"role":"user","content":"hi"}]}`, nil)
+		return claudeCodeRequest(t, `{"model":"grok-4.6","max_tokens":9,"metadata":{"user_id":"`+id+`"},"messages":[{"role":"user","content":"hi"}]}`, nil)
 	}
 	legacy := cacheKeyOf(t, "acct", withUser("user_abc_account__session_aaaaaaaa-0000-0000-0000-000000000000"))
-	again := cacheKeyOf(t, "acct", messagesRequest(t, `{"model":"grok-4.6","max_tokens":9,"metadata":{"user_id":"user_abc_account__session_aaaaaaaa-0000-0000-0000-000000000000"},"messages":[{"role":"user","content":"changed"}]}`, nil))
+	again := cacheKeyOf(t, "acct", claudeCodeRequest(t, `{"model":"grok-4.6","max_tokens":9,"metadata":{"user_id":"user_abc_account__session_aaaaaaaa-0000-0000-0000-000000000000"},"messages":[{"role":"user","content":"changed"}]}`, nil))
 	if legacy == "" || legacy != again {
 		t.Errorf("session in metadata.user_id: keys %q and %q, want one session key", legacy, again)
 	}
