@@ -85,7 +85,8 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    `models.go` answers a Google client's model list in Google's shape, a page at a time.
    `geminirest.go` serves Gemini's account-bound resources (cached contents, files, batches,
    Interactions by id, operations) as `gemini.rest` endpoint calls, and `resources.go` remembers
-   the account that holds each, so later calls on it are pinned there, as are generate, count and
+   the account that holds each in `next/internal/resources` (until the expiry Google's reply gives,
+   files 48 hours), so later calls on it are pinned there, as are generate, count and
    Interactions requests whose `cachedContent`, `fileData.fileUri` or `previous_interaction_id`
    names one. `geminirest.go` also serves Google's file uploads, multipart and resumable: core
    answers a resumable start with an upload URL of its own and sends each chunk to the account and

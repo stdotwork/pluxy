@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -279,13 +280,20 @@ func TestInteractionsCreateRemembersItsAccount(t *testing.T) {
 	}
 }
 
-func TestResourcesForgetTheOldest(t *testing.T) {
+func TestResourcesLastUntilTheUpstreamExpiry(t *testing.T) {
+	soon := time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)
+	gone := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+	made := madeResources([]byte(`{"cachedContents":[
+		{"name":"cachedContents/live","expireTime":"` + soon + `"},
+		{"name":"cachedContents/over","expireTime":"` + gone + `"}],
+		"file":{"name":"files/f1","expirationTime":"` + gone + `"}}`))
 	res := NewResources()
-	for i := range maxResourceNames + 1 {
-		res.Remember("a", fmt.Sprintf("files/f%d", i))
-	}
-	if res.Account("files/f0") != "" || res.Account("files/f1") != "a" || res.Account(fmt.Sprintf("files/f%d", maxResourceNames)) != "a" {
-		t.Errorf("after %d names: f0 %q, f1 %q", maxResourceNames+1, res.Account("files/f0"), res.Account("files/f1"))
+	res.RememberMade("a", made)
+	res.Remember("a", "batches/b1")
+	for name, want := range map[string]string{"cachedContents/live": "a", "cachedContents/over": "", "files/f1": "", "batches/b1": "a"} {
+		if got := res.Account(name); got != want {
+			t.Errorf("%s held on %q, want %q", name, got, want)
+		}
 	}
 }
 
