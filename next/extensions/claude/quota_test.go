@@ -237,19 +237,36 @@ func TestQuotaOtherWindows(t *testing.T) {
 }
 
 func TestPlanOf(t *testing.T) {
-	for _, c := range []struct{ name, profile, want string }{
-		{"team", `{"organization":{"organization_type":"claude_team","subscription_status":"active"},"account":{"has_claude_pro":true}}`, "Team"},
-		{"max 20x", `{"organization":{"rate_limit_tier":"default_claude_max_20x"},"account":{"has_claude_max":true}}`, "Max 20x"},
-		{"max 5x", `{"organization":{"rate_limit_tier":"default_claude_max_5x"}}`, "Max 5x"},
-		{"max", `{"account":{"has_claude_max":true,"has_claude_pro":true}}`, "Max"},
-		{"pro", `{"account":{"has_claude_max":false,"has_claude_pro":"true"}}`, "Pro"},
-		{"free", `{"account":{"has_claude_max":false,"has_claude_pro":false}}`, "Free"},
-		{"unknown", `{"account":{}}`, ""},
-		{"not an object", `[]`, ""},
+	for _, c := range []struct{ name, profile, plan, tier string }{
+		{"team", `{"organization":{"organization_type":"claude_team","subscription_status":"active"},"account":{"has_claude_pro":true}}`, "Team", ""},
+		{"lapsed team, flags off", `{"organization":{"organization_type":"claude_team","subscription_status":"canceled"},"account":{"has_claude_max":false,"has_claude_pro":false}}`, "Free", ""},
+		{"enterprise, flags off", `{"organization":{"organization_type":"claude_enterprise"},"account":{"has_claude_max":false,"has_claude_pro":false}}`, "Free", ""},
+		{"max 20x", `{"organization":{"rate_limit_tier":"default_claude_max_20x"},"account":{"has_claude_max":true}}`, "Max 20x", "200"},
+		{"max 5x", `{"organization":{"rate_limit_tier":"default_claude_max_5x"}}`, "Max 5x", "100"},
+		{"max of unknown size", `{"account":{"has_claude_max":true,"has_claude_pro":true}}`, "Max", ""},
+		{"pro", `{"account":{"has_claude_max":false,"has_claude_pro":"true"}}`, "Pro", "20"},
+		{"free", `{"account":{"has_claude_max":false,"has_claude_pro":false}}`, "Free", "free"},
+		{"unknown", `{"account":{}}`, "", ""},
+		{"not an object", `[]`, "", ""},
 	} {
-		if got := planOf(json.RawMessage(c.profile)); got != c.want {
-			t.Errorf("%s: plan = %q, want %q", c.name, got, c.want)
+		plan, tier := planOf(json.RawMessage(c.profile))
+		if plan != c.plan || tier != c.tier {
+			t.Errorf("%s: plan %q, tier %q; want %q, %q", c.name, plan, tier, c.plan, c.tier)
 		}
+		if tier != "" && !slices.Contains(protocol.PlanTiers, tier) {
+			t.Errorf("%s: tier %q is not one of protocol.PlanTiers", c.name, tier)
+		}
+	}
+}
+
+func TestPlanTierReachesCore(t *testing.T) {
+	srv := claudetest.New(t)
+	q, e := startExtension(t).Quota(context.Background(), subscriptionAccount(srv))
+	if e != nil {
+		t.Fatalf("quota failed: %+v", e)
+	}
+	if q.Plan != "Max 5x" || q.PlanTier != "100" {
+		t.Errorf("plan %q, tier %q; want Max 5x, 100", q.Plan, q.PlanTier)
 	}
 }
 
