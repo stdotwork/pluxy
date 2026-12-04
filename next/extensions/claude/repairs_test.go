@@ -122,7 +122,7 @@ func events(t *testing.T, s *host.Stream) []llm.Event {
 
 func TestPrefillDroppedThroughExtension(t *testing.T) {
 	srv := claudetest.New(t)
-	var settings map[string]string
+	var settings map[string]any
 	_ = json.Unmarshal(srv.Settings("/v1"), &settings)
 	settings["base_url"] = srv.URL + "/v1"
 	raw, _ := json.Marshal(settings)
