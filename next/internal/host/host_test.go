@@ -172,6 +172,12 @@ func fakeExtension(mode string) {
 		nativeOnlyExtension(n, parser)
 		return
 	}
+	if rest, ok := strings.CutPrefix(mode, "login-file-"); ok {
+		minor, variant, _ := strings.Cut(rest, "-")
+		n, _ := strconv.Atoi(minor)
+		loginFileFake(n, variant != "noop")
+		return
+	}
 	if mode == "echo-pieces" {
 		echoPieces()
 		return

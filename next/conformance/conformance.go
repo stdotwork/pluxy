@@ -142,6 +142,11 @@ type Target struct {
 	// PrepareAccountClosed returns the setup for ScenarioAccountClosed when the extension maps
 	// closed-account replies. Optional: extensions that do not supply it skip that check.
 	PrepareAccountClosed func(t *testing.T) Setup
+	// LoginFiles gives, by login method, the inputs of a login_file call with a good credential
+	// file (protocol minor version 47): the file's content under the method's file.input, and any
+	// options. The login check then requires a login_file.result with an ID for it. Optional: a
+	// method without an entry is checked only with a file that is not a credential file.
+	LoginFiles map[string]map[string]string
 	// Quiet says Prepare arranges ScenarioQuiet; the alive check runs only then.
 	Quiet bool
 	// Settings are settings objects the extension takes, for one that lists attach (protocol
@@ -505,6 +510,9 @@ func (k *kit) handshake(t *testing.T) {
 		}
 		if k.provider() && !slices.Contains(info.Operations, protocol.OpGenerate) && !host.ReadsOnlyQuota(info) {
 			t.Errorf("operations %v include neither %q nor, for a quota reader, %q", info.Operations, protocol.OpGenerate, protocol.OpQuota)
+		}
+		if err := declarationsError(info); err != nil {
+			t.Error(err)
 		}
 	})
 	t.Run("refuses_to_run_outside_pluxy", func(t *testing.T) {
@@ -894,6 +902,13 @@ func (k *kit) login(t *testing.T) {
 		}
 		t.Run(m.Method+"/approved", func(t *testing.T) { k.loginOutcome(t, m, LoginApproved) })
 		t.Run(m.Method+"/denied", func(t *testing.T) { k.loginOutcome(t, m, LoginDenied) })
+		if m.File != nil {
+			t.Run(m.Method+"/login_file", func(t *testing.T) {
+				for _, err := range checkLoginFile(k.start(t), m, k.target.LoginFiles[m.Method]) {
+					t.Error(err)
+				}
+			})
+		}
 		if m.Kind != protocol.LoginAPIKey {
 			t.Run(m.Method+"/abandoned", func(t *testing.T) { k.loginAbandoned(t, m) })
 		}

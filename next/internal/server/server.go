@@ -171,6 +171,7 @@ type Generation struct {
 	Endpoint route.AttemptFunc
 	// OpenSession opens a session on an extension; nil when sessions are not served.
 	OpenSession OpenSessionFunc
+	Info        func(extension string) protocol.Info
 	// RequestLog writes request logs; nil: none.
 	RequestLog *RequestLog
 	// Usage is the usage record requests are added to; nil while usage statistics are off.
@@ -185,6 +186,13 @@ type Generation struct {
 	Requests *Requests
 
 	Contributions *contrib.Registry
+}
+
+func (g *Generation) info(extension string) protocol.Info {
+	if g.Info == nil {
+		return protocol.Info{}
+	}
+	return g.Info(extension)
 }
 
 // Source hands out the current generation. The request holds it until release is called.

@@ -1,7 +1,11 @@
 package main
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"testing"
@@ -18,8 +22,28 @@ const (
 	kindVertexKey = "vertex-api-key"
 )
 
+func madeUpServiceAccountKey(t *testing.T) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]string{
+		"type":         "service_account",
+		"project_id":   "conformance-project",
+		"private_key":  string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
+		"client_email": "conformance@conformance-project.iam.gserviceaccount.example",
+	})
+	return string(b)
+}
+
 func TestConformance(t *testing.T) {
 	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	files := map[string]map[string]string{"service_account": {"service_account": madeUpServiceAccountKey(t), "location": "us-east1"}}
 	for _, kind := range []string{kindGemini, kindVertexSA, kindVertexKey} {
 		t.Run(kind, func(t *testing.T) {
 			conformance.Run(t, conformance.Target{
@@ -27,6 +51,7 @@ func TestConformance(t *testing.T) {
 				Prepare:              func(t *testing.T, s conformance.Scenario) conformance.Setup { return prepare(t, s, kind) },
 				PrepareLogin:         prepareLogin,
 				PrepareAccountClosed: func(t *testing.T) conformance.Setup { return prepare(t, conformance.ScenarioAccountClosed, kind) },
+				LoginFiles:           files,
 			})
 		})
 	}

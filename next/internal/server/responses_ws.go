@@ -16,7 +16,6 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
-	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -574,7 +573,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		}
 		return s.send(data)
 	}, req)
-	sw.KeepOutput = attemptExt == legacy.Codex && liteTurn(sessReq)
+	sw.KeepOutput = g.info(attemptExt).KeepsLiteOutput && liteTurn(sessReq)
 	defer func() { logTranslation(s.r, nil, sw) }()
 	if ev.Type != llm.EventError && chosen == wsModeHTTP && httpTurn.Warmup {
 		m.drop()
