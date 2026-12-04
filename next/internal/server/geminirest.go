@@ -165,6 +165,51 @@ func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, arriv
 	})
 }
 
+type resourceUse struct {
+	g       *Generation
+	names   []string
+	account atomic.Pointer[string]
+}
+
+func (g *Generation) usesResources(rr *route.Request, names []string) *resourceUse {
+	if len(names) == 0 || g.Resources == nil {
+		return nil
+	}
+	if rr.Pin == "" {
+		for _, n := range names {
+			if account := g.heldBy(n); account != "" {
+				rr.Pin = account
+				break
+			}
+		}
+	}
+	return &resourceUse{g: g, names: names}
+}
+
+func (u *resourceUse) attempt(a route.Attempt) {
+	if u != nil {
+		u.account.Store(&a.Account)
+	}
+}
+
+func (u *resourceUse) served() {
+	if u == nil {
+		return
+	}
+	if p := u.account.Load(); p != nil {
+		u.g.Resources.Remember(*p, u.names...)
+	}
+}
+
+func previousInteraction(fields map[string]json.RawMessage) []string {
+	var id string
+	_ = json.Unmarshal(fields["previous_interaction_id"], &id)
+	if id = strings.TrimSpace(id); id == "" || strings.Contains(id, "/") {
+		return nil
+	}
+	return []string{"interactions/" + id}
+}
+
 func (g *Generation) heldBy(name string) string {
 	account := g.Resources.Account(name)
 	if account == "" || g.Router == nil {

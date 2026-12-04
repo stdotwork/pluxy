@@ -18,6 +18,11 @@ type geminiPool struct {
 
 func startGeminiPool(t *testing.T) geminiPool {
 	t.Helper()
+	return startGeminiPoolServing(t, "gemini-other")
+}
+
+func startGeminiPoolServing(t *testing.T, otherModel string) geminiPool {
+	t.Helper()
 	srv := geminitest.New(t)
 	p := geminiPool{srv: srv, other: srv.IssueKey(), maker: srv.IssueKey()}
 	account := func(id, key, model string) map[string]any {
@@ -35,7 +40,7 @@ func startGeminiPool(t *testing.T) geminiPool {
 		"routing":        map[string]any{"strategy": "fill-first"},
 		"extension": map[string]any{
 			"manifest": geminiManifest(t),
-			"accounts": []any{account("g-other", p.other, "gemini-other"), account("g-maker", p.maker, "gemini-2.5-flash")},
+			"accounts": []any{account("g-other", p.other, otherModel), account("g-maker", p.maker, "gemini-2.5-flash")},
 		},
 	})
 	return p
@@ -139,4 +144,81 @@ func TestGeminiResourcesStayOnTheirAccount(t *testing.T) {
 		!strings.HasPrefix(string(raw), "event: interaction.start\n") || !strings.Contains(string(raw), "event: interaction.complete\n") {
 		t.Errorf("GET interaction as a stream: status %d, %s: %s", code, h.Get("Content-Type"), raw)
 	}
+}
+
+func (p geminiPool) generateKeys(n int) []string {
+	var keys []string
+	for _, r := range p.srv.Requests()[n:] {
+		keys = append(keys, r.Header.Get("X-Goog-Api-Key"))
+	}
+	return keys
+}
+
+func TestGeminiGenerateGoesToItsCachesAccount(t *testing.T) {
+	p := startGeminiPoolServing(t, "gemini-2.5-flash")
+
+	code, _, raw := p.do(t, http.MethodPost, "/v1beta/cachedContents",
+		`{"model":"models/gemini-2.5-flash","contents":[{"role":"user","parts":[{"text":"a long document"}]}],"ttl":"300s"}`,
+		map[string]string{"X-Pluxy-Account": "g-maker"})
+	if code != http.StatusOK {
+		t.Fatalf("create cache: status %d: %s", code, raw)
+	}
+	var cache struct{ Name string }
+	_ = json.Unmarshal(raw, &cache)
+	p.onlyMaker(t, "the cache create", p.since(0))
+
+	generate := `{"cachedContent":"` + cache.Name + `","contents":[{"role":"user","parts":[{"text":"what does it say?"}]}]}`
+	n := len(p.srv.Requests())
+	code, _, raw = p.do(t, http.MethodPost, "/v1beta/models/gemini-2.5-flash:generateContent", generate, nil)
+	if code != http.StatusOK {
+		t.Fatalf("generate with the cache: status %d: %s", code, raw)
+	}
+	if keys := p.generateKeys(n); len(keys) != 1 || keys[0] != p.maker {
+		t.Errorf("the generate with the cache reached the upstream with keys %q, want the cache's account alone", keys)
+	}
+
+	unknown := p.makeCacheDirectly(t)
+	generate = `{"cachedContent":"` + unknown + `","contents":[{"role":"user","parts":[{"text":"and this one?"}]}]}`
+	n = len(p.srv.Requests())
+	code, _, raw = p.do(t, http.MethodPost, "/v1beta/models/gemini-2.5-flash:generateContent", generate, nil)
+	if code != http.StatusOK {
+		t.Fatalf("generate with a cache core never saw: status %d: %s", code, raw)
+	}
+	if keys := p.generateKeys(n); len(keys) != 2 || keys[0] != p.other || keys[1] != p.maker {
+		t.Errorf("the generate with a cache core never saw went with keys %q, want the other account and then the cache's", keys)
+	}
+
+	n = len(p.srv.Requests())
+	code, _, raw = p.do(t, http.MethodPost, "/v1beta/models/gemini-2.5-flash:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, nil)
+	if code != http.StatusOK {
+		t.Fatalf("a plain generate: status %d: %s", code, raw)
+	}
+	if keys := p.generateKeys(n); len(keys) != 1 || keys[0] != p.other {
+		t.Errorf("a plain generate went with keys %q, want the first account: answering that it lacks a cache must not block it", keys)
+	}
+
+	n = len(p.srv.Requests())
+	if code, _, raw = p.do(t, http.MethodPost, "/v1beta/models/gemini-2.5-flash:generateContent", generate, nil); code != http.StatusOK {
+		t.Fatalf("the cache core has now seen: status %d: %s", code, raw)
+	}
+	if keys := p.generateKeys(n); len(keys) != 1 || keys[0] != p.maker {
+		t.Errorf("once served, the cache's generate went with keys %q, want its account alone", keys)
+	}
+}
+
+func (p geminiPool) makeCacheDirectly(t *testing.T) string {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, p.srv.URL+"/v1beta/cachedContents",
+		strings.NewReader(`{"model":"models/gemini-2.5-flash","contents":[{"role":"user","parts":[{"text":"made outside pluxy"}]}]}`))
+	req.Header.Set("X-Goog-Api-Key", p.maker)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var c struct{ Name string }
+	if err := json.NewDecoder(resp.Body).Decode(&c); err != nil || c.Name == "" {
+		t.Fatalf("create a cache on the upstream: status %d, %v", resp.StatusCode, err)
+	}
+	return c.Name
 }
