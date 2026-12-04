@@ -21,14 +21,16 @@ def job_summary(job):
     return f"{job.get('name')} {job.get('status')}/{job.get('conclusion')}, steps [{', '.join(steps)}]"
 
 
-def judge(run, jobs):
-    run_id = run["id"]
+def judge(run, reply):
+    run_id, jobs = run["id"], reply["jobs"]
+    if reply["total_count"] != len(jobs):
+        return WAIT, f"run {run_id}: GitHub listed {len(jobs)} of its {reply['total_count']} jobs"
     changes = find_job(jobs, "changes")
     if changes is None:
         if run.get("conclusion") == "cancelled" and not jobs:
             return SKIP, f"run {run_id} was cancelled before any of its jobs started"
         return WAIT, f"run {run_id} ({run.get('conclusion')}) has no changes job listed yet"
-    if changes.get("status") != "completed":
+    if changes.get("status") != "completed" or changes.get("conclusion") is None:
         return WAIT, f"run {run_id}: {job_summary(changes)}"
     if changes.get("conclusion") in ("skipped", "cancelled"):
         return SKIP, f"run {run_id} chose no workflows (changes {changes.get('conclusion')})"
@@ -36,17 +38,18 @@ def judge(run, jobs):
     if gate is None:
         return WAIT, f"full run {run_id} has no gate job listed yet"
     step = next((s for s in gate.get("steps") or [] if s.get("name") == GATE_STEP), None)
-    if gate.get("status") != "completed" or step is None or step.get("status") != "completed":
+    if gate.get("status") != "completed" or step is None or step.get("status") != "completed" or step.get("conclusion") is None:
         return WAIT, f"full run {run_id}: {job_summary(gate)}"
+    passed = changes.get("conclusion") == "success" and step.get("conclusion") == "success"
     message = f"last full run {run_id}: changes {changes.get('conclusion')}, workflows checked {step.get('conclusion')}"
-    return (PASS if step.get("conclusion") == "success" else FAIL), message
+    return (PASS if passed else FAIL), message
 
 
-def earlier_runs(listing, run_id, created_at):
+def earlier_runs(listing, run_id, started_at):
     return [
         run
         for run in listing
-        if run["id"] != run_id and (run["created_at"] < created_at or run["created_at"] == created_at and run["id"] < run_id)
+        if run["id"] != run_id and (run["created_at"] < started_at or run["created_at"] == started_at and run["id"] < run_id)
     ]
 
 
@@ -73,14 +76,17 @@ def gh(path, paginate=False, sleep=time.sleep):
 
 def main(env, api=gh, sleep=time.sleep):
     repo, sha, run_id = env["REPO"], env["HEAD_SHA"], int(env["RUN_ID"])
-    created_at = api(f"repos/{repo}/actions/runs/{run_id}")["created_at"]
+    me = api(f"repos/{repo}/actions/runs/{run_id}")
+    started_at = me.get("run_started_at") or me["created_at"]
 
     def jobs_of(id):
-        return [job for page in api(f"repos/{repo}/actions/runs/{id}/jobs?per_page=100", paginate=True) for job in page["jobs"]]
+        pages = api(f"repos/{repo}/actions/runs/{id}/jobs?per_page=100", paginate=True)
+        jobs = [job for page in pages for job in page["jobs"]]
+        return {"total_count": max((page["total_count"] for page in pages), default=0), "jobs": jobs}
 
     while True:
-        listing = api(f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&event=pull_request&per_page=100")
-        runs = earlier_runs(listing["workflow_runs"], run_id, created_at)
+        pages = api(f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&event=pull_request&per_page=100", paginate=True)
+        runs = earlier_runs([run for page in pages for run in page["workflow_runs"]], run_id, started_at)
         pending = [str(run["id"]) for run in runs if run["status"] != "completed"]
         if pending:
             print(f"waiting for runs {' '.join(pending)}", flush=True)
