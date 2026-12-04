@@ -285,6 +285,7 @@
           ],
           "plan_ends_at": 1924992000,
           "plan": "plus",
+          "plan_tier": "20",
           "raw": {
             "subscriptions": {"active_until":"2031-01-01T00:00:00Z"},
             "reset_credits": {"available_count":0,"credits":[]},
