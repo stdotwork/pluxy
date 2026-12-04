@@ -450,6 +450,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 
 	ev := stream.Next()
 	t.setHeaders(w, g.Config.Routing.ExplainOn())
+	open.shareHeaders()
 	if ev.Type == llm.EventError {
 		fail(ev.Error)
 		return

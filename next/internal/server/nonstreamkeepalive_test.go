@@ -281,3 +281,32 @@ func TestNonStreamedKeepAliveSendsNothing(t *testing.T) {
 		})
 	}
 }
+
+func TestNonStreamedKeepAliveSendsTheHeadersDecidedBeforeIt(t *testing.T) {
+	c := newKeepOpenCore(t, 500)
+	h := c.holding(replyStart, replyEnd)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	got := make(chan *http.Response, 1)
+	go func() {
+		resp, err := c.post(ctx, "/v1/chat/completions", heldChatBody)
+		if err != nil {
+			t.Error(err)
+		}
+		got <- resp
+	}()
+	<-h.entered
+	resp := <-got
+	close(h.release)
+	if resp == nil {
+		return
+	}
+	defer resp.Body.Close()
+	if _, err := io.ReadAll(resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Header.Get(PinHeader) == "" || resp.Header.Get(ProviderHeader) != "test-ext" {
+		t.Errorf("headers %v, want the routing headers decided before the filler", resp.Header)
+	}
+	c.waitEmpty(t)
+}

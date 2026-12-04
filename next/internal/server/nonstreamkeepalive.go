@@ -46,6 +46,17 @@ func (o *openReply) Write(p []byte) (int, error) {
 	return o.w.Write(p)
 }
 
+func (o *openReply) shareHeaders() {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.committed {
+		maps.Copy(o.w.Header(), o.header.Clone())
+	}
+}
+
 func (o *openReply) takeOver() {
 	o.stopped = true
 	o.timer.Stop()
