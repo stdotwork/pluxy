@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
@@ -285,6 +286,70 @@ func TestWebSearchWithStructuredOutput(t *testing.T) {
 		}
 		if len(losses) != 0 {
 			t.Errorf("gemini-4-neon unexpected losses: %+v", losses)
+		}
+	})
+}
+
+func finishEvent(t *testing.T, evs []llm.Event) llm.Event {
+	t.Helper()
+	for _, ev := range evs {
+		if ev.Type == llm.EventFinish {
+			return ev
+		}
+	}
+	t.Fatalf("no finish event in %+v", evs)
+	return llm.Event{}
+}
+
+func TestWebSearchQueriesDecode(t *testing.T) {
+	want := []string{"oslo weather", "bergen rain", "tromso snow"}
+
+	t.Run("stream that repeats grounding over chunks", func(t *testing.T) {
+		d := geminigenerate.NewStreamDecoder()
+		var evs []llm.Event
+		for _, c := range []string{
+			`{"candidates":[{"content":{"parts":[{"text":"Rain"}],"role":"model"},"groundingMetadata":{"webSearchQueries":[" oslo weather ",""]}}],"responseId":"r1"}`,
+			`{"candidates":[{"content":{"parts":[{"text":" today"}],"role":"model"},"groundingMetadata":{"webSearchQueries":["oslo weather","bergen rain"]}}],"responseId":"r1"}`,
+			`{"candidates":[{"content":{"parts":[{"text":"."}],"role":"model"},"finishReason":"STOP","groundingMetadata":{"webSearchQueries":["oslo weather","bergen rain","tromso snow"]}}],"responseId":"r1"}`,
+		} {
+			e, err := d.Decode([]byte(c))
+			if err != nil {
+				t.Fatal(err)
+			}
+			evs = append(evs, e...)
+		}
+		e, err := d.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := finishEvent(t, append(evs, e...)).SearchQueries; !slices.Equal(got, want) {
+			t.Errorf("search queries = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("whole reply", func(t *testing.T) {
+		evs, err := geminigenerate.DecodeResponse([]byte(`{"candidates":[{"content":{"parts":[{"text":"Rain."}],"role":"model"},"finishReason":"STOP",
+			"groundingMetadata":{"webSearchQueries":["oslo weather","bergen rain","oslo weather","tromso snow"]}}],"responseId":"r1"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := finishEvent(t, evs).SearchQueries; !slices.Equal(got, want) {
+			t.Errorf("search queries = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a query past the sources budget is left out and reported", func(t *testing.T) {
+		huge := strings.Repeat("q", llm.MaxCitationBytes)
+		evs, losses, err := geminigenerate.DecodeResponseLosses([]byte(`{"candidates":[{"content":{"parts":[{"text":"Rain."}],"role":"model"},"finishReason":"STOP",
+			"groundingMetadata":{"webSearchQueries":["oslo weather","` + huge + `"]}}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := finishEvent(t, evs).SearchQueries; !slices.Equal(got, []string{"oslo weather"}) {
+			t.Errorf("kept %d queries, want only the first", len(got))
+		}
+		if !slices.ContainsFunc(losses, func(l llm.Loss) bool { return l.Path == llm.LossPathCitations && l.Kind == llm.LossDropped }) {
+			t.Errorf("losses = %+v, want one for the query left out", losses)
 		}
 	})
 }

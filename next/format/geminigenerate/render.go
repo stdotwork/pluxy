@@ -217,7 +217,7 @@ func (s citedSegment) partAt(start, end int) (partIndex, from int, whole bool) {
 	return partIndex, from, end <= to
 }
 
-func buildGroundingMetadata(segments []citedSegment, sources []llm.Source, b *builder, maxText int) obj {
+func buildGroundingMetadata(segments []citedSegment, sources []llm.Source, queries []string, b *builder, maxText int) obj {
 	textBytes := 0
 	chunkIdx := map[string]int{}
 	var chunks []any
@@ -278,12 +278,18 @@ func buildGroundingMetadata(segments []citedSegment, sources []llm.Source, b *bu
 	for _, s := range sources {
 		addChunk(s.URL, s.Title)
 	}
-	if len(chunks) == 0 {
-		return nil
+	gm := obj{}
+	if len(chunks) > 0 {
+		gm["groundingChunks"] = chunks
 	}
-	gm := obj{"groundingChunks": chunks}
 	if len(supports) > 0 {
 		gm["groundingSupports"] = supports
+	}
+	if len(queries) > 0 {
+		gm["webSearchQueries"] = queries
+	}
+	if len(gm) == 0 {
+		return nil
 	}
 	return gm
 }
@@ -590,7 +596,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			parts = append(parts, b.callPart(s.calls[idx]))
 		}
 		resp := b.response(parts, ev.Finish, ev.Usage)
-		if gm := buildGroundingMetadata(s.cited, ev.Sources, b, maxSegmentTextBytes); gm != nil {
+		if gm := buildGroundingMetadata(s.cited, ev.Sources, ev.SearchQueries, b, maxSegmentTextBytes); gm != nil {
 			resp["candidates"].([]any)[0].(obj)["groundingMetadata"] = gm
 		}
 		return s.emit(resp)
@@ -659,6 +665,7 @@ type Aggregator struct {
 	finish         *llm.Finish
 	usage          *llm.Usage
 	sources        []llm.Source
+	queries        []string
 	codeExecutions []llm.CodeExecution
 	meter          replysize.Meter
 	media          []*aggPart
@@ -840,7 +847,11 @@ func (a *Aggregator) add(ev llm.Event) {
 		}
 	case llm.EventFinish:
 		a.finish, a.usage, a.sources, a.codeExecutions = ev.Finish, ev.Usage, ev.Sources, ev.CodeExecutions
+		a.queries = ev.SearchQueries
 		if !a.native {
+			for _, q := range ev.SearchQueries {
+				a.meter.Built(replysize.Text(q) + len(`"",`))
+			}
 			for _, s := range ev.Sources {
 				a.meter.Built(replysize.Text(s.URL) + replysize.Text(s.Title) + 32)
 			}
@@ -947,7 +958,7 @@ func (a *Aggregator) Response() ([]byte, error) {
 	if a.native {
 		maxText = math.MaxInt32
 	}
-	if gm := buildGroundingMetadata(cited, a.sources, b, maxText); gm != nil {
+	if gm := buildGroundingMetadata(cited, a.sources, a.queries, b, maxText); gm != nil {
 		resp["candidates"].([]any)[0].(obj)["groundingMetadata"] = gm
 	}
 	if len(a.cands) > 0 {

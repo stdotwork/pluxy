@@ -1081,6 +1081,8 @@ const AccountClosedMinor = 20
 
 const CitationsMinor = 31
 
+const SearchQueriesMinor = 48
+
 const CodeExecutionsMinor = 32
 
 const OutputMediaMinor = 33
@@ -1096,6 +1098,9 @@ func (e *Extension) normalizeEvent(ev llm.Event) llm.Event {
 	if e.info.ProtocolMinor < CitationsMinor {
 		ev.Citations = nil
 		ev.Sources = nil
+	}
+	if e.info.ProtocolMinor < SearchQueriesMinor {
+		ev.SearchQueries = nil
 	}
 	if e.info.ProtocolMinor < CodeExecutionsMinor {
 		ev.CodeExecutions = nil
