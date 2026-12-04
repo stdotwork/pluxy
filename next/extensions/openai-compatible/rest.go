@@ -173,7 +173,7 @@ func storedFileNotHere(err error, req llm.Request) error {
 		return err
 	}
 	for _, id := range requestFileIDs(req) {
-		if strings.Contains(e.Message, id) || bytes.Contains(e.Raw, []byte(id)) {
+		if bytes.Contains(e.Raw, []byte(id)) {
 			e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
 			return e
 		}

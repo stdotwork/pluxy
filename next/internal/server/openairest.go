@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -13,9 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 type restRoute struct {
@@ -129,19 +130,19 @@ func checkResourceID(id string) *llm.Error {
 }
 
 func jsonBody(contentType string, body []byte) bool {
-	switch mt := mediaType(contentType); {
-	case mt == "application/json" || strings.HasSuffix(mt, "+json"):
+	if wirecase.IsJSON(contentType) {
 		return true
-	case mt == "":
-		first := bytes.TrimSpace(body)[0]
-		return first == '{' || first == '['
 	}
-	return false
+	if wirecase.MediaType(contentType) != "" {
+		return false
+	}
+	first := bytes.TrimSpace(body)[0]
+	return first == '{' || first == '['
 }
 
 func formField(contentType string, body []byte, name string) string {
-	mt, params, err := mime.ParseMediaType(contentType)
-	if err != nil || mt != "multipart/form-data" || params["boundary"] == "" {
+	_, params, err := mime.ParseMediaType(contentType)
+	if err != nil || !wirecase.IsMediaType(contentType, "multipart/form-data") || params["boundary"] == "" {
 		return ""
 	}
 	form := multipart.NewReader(bytes.NewReader(body), params["boundary"])
@@ -151,7 +152,10 @@ func formField(contentType string, body []byte, name string) string {
 			return ""
 		}
 		if part.FormName() == name && part.FileName() == "" {
-			value, _ := io.ReadAll(io.LimitReader(part, resources.MaxIDBytes))
+			value, err := bounded.ReadAll(part, resources.MaxIDBytes)
+			if err != nil {
+				return ""
+			}
 			return strings.TrimSpace(string(value))
 		}
 	}

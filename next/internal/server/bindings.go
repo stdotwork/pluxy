@@ -11,6 +11,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -140,8 +141,7 @@ func (s *bindingStream) Next() llm.Event {
 	case llm.EventResponseStart:
 		var start llm.EndpointReply
 		if ev.Response != nil && json.Unmarshal(ev.Response.Raw, &start) == nil {
-			mt := mediaType(start.ContentType)
-			s.collect = mt == "application/json" || strings.HasSuffix(mt, "+json")
+			s.collect = wirecase.IsJSON(start.ContentType)
 		}
 	case llm.EventNative:
 		var chunk string
