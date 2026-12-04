@@ -137,6 +137,7 @@ type Request struct {
 	Endpoint      bool
 	Count         bool
 	AnyModel      bool
+	EveryAccount  func(extension string) bool
 	Attempt       AttemptFunc
 	Attempting    func(Attempt)
 	AttemptFailed func(llm.Tried)
@@ -466,7 +467,7 @@ func (c *call) attempts() llm.Event {
 	c.creds = creds
 	var eligible []*Account
 	for _, a := range r.routed(accounts) {
-		if c.req.Pin != "" && !c.pinned(a) {
+		if c.req.Pin != "" && !c.pinned(a) || c.req.EveryAccount != nil && !c.req.EveryAccount(a.Extension) {
 			continue
 		}
 		eligible = append(eligible, a)
@@ -476,7 +477,9 @@ func (c *call) attempts() llm.Event {
 		for _, a := range eligible {
 			c.capable = append(c.capable, target{a: a})
 		}
-		c.capable = onePoolEach(c.capable)
+		if c.req.EveryAccount == nil {
+			c.capable = onePoolEach(c.capable)
+		}
 		c.capable, c.held = split(c.capable)
 	} else {
 		served := r.served(c.ctx, eligible, creds, r.catalogFunc())
@@ -1138,7 +1141,8 @@ func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
 }
 
 func (c *call) noAccountEvent(last *llm.Error) llm.Event {
-	if !c.req.Endpoint || last == nil || last.Code != llm.CodeUnsupported || last.Scope == "" || last.Scope == llm.ScopeRequest || last.Status == http.StatusBadRequest {
+	if !c.req.Endpoint || last == nil || last.Code != llm.CodeUnsupported || last.Scope == "" || last.Scope == llm.ScopeRequest ||
+		last.Status == http.StatusBadRequest || last.Status == http.StatusForbidden || last.Status == http.StatusNotFound {
 		return errorEvent(last)
 	}
 	return errorEvent(&llm.Error{

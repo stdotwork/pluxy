@@ -48,6 +48,11 @@ type Server struct {
 	requests []Request
 	grants   int
 	models   int
+	calls    []ResourceCall
+	held     map[string]*heldResource
+	order    []string
+	uploads  map[string]*openUpload
+	bytes    map[string][]byte
 }
 
 func New(t testing.TB) *Server {
@@ -143,6 +148,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.token(w, r)
 		return
 	}
+	if s.serveResource(w, r) {
+		return
+	}
 	if m := modelsPath.FindStringSubmatch(p); m != nil && r.Method == http.MethodGet {
 		s.mu.Lock()
 		s.models++
@@ -196,6 +204,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, req)
 	s.mu.Unlock()
+	if req.Kind == "gemini" && s.refusedResource(w, apiKey(r), req.Body) {
+		return
+	}
 	if s.Generate != nil {
 		s.Generate(w, r, req)
 		return

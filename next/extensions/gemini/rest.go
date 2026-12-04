@@ -1,0 +1,197 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+const maxRESTReply = 64 << 20
+
+var restMethods = map[string]bool{http.MethodGet: true, http.MethodPost: true, http.MethodPatch: true, http.MethodDelete: true}
+
+func geminiREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+	var rc llm.GeminiREST
+	if err := json.Unmarshal(call.Request.Native.Body, &rc); err != nil {
+		return restInvalid("the gemini.rest call is not a JSON object")
+	}
+	if e := checkREST(rc); e != nil {
+		return e
+	}
+	s, err := readSettings(call.Account.Settings)
+	if err != nil {
+		return err
+	}
+	if s.Vertex != nil {
+		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
+			Message: "a Vertex AI account does not serve the Gemini API's files, cached contents, batches or Interactions by id"}
+	}
+	if strings.HasPrefix(rc.Path, "interactions/") && !s.Interactions {
+		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
+			Message: "this account does not serve the Interactions API (its interactions setting is off)"}
+	}
+	cred := call.Account.Credential
+	if cred == nil || cred.Kind != protocol.CredentialAPIKey || cred.APIKey == "" {
+		return &llm.Error{Code: llm.CodeAuth, Message: "the account has no API key", Scope: llm.ScopeCredential}
+	}
+	model := call.Request.Model
+	path, body := rc.Path, []byte(rc.Body)
+	if model != "" {
+		path, body = withModel(path, body, model)
+	}
+	u, e := restURL(s.BaseURL, rc, path)
+	if e != nil {
+		return e
+	}
+	var reader io.Reader
+	jsonBody := false
+	if len(body) > 0 && string(body) != "null" {
+		reader, jsonBody = bytes.NewReader(body), true
+	}
+	req, err := http.NewRequestWithContext(ctx, rc.Method, u, reader)
+	if err != nil {
+		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
+	}
+	req.Header.Set("X-Goog-Api-Key", cred.APIKey)
+	if jsonBody {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	headers := call.Request.Native.Headers
+	if strings.HasPrefix(rc.Path, "interactions/") {
+		req.Header.Set("Api-Revision", defaultAPIRevision)
+		if v := strings.TrimSpace(headers["api-revision"]); v != "" {
+			req.Header.Set("Api-Revision", v)
+		}
+	}
+	stream := rc.Query["stream"] == "true" || rc.Query["alt"] == "sse"
+	if stream {
+		req.Header.Set("Accept", "text/event-stream")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err)}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return restError(ctx, resp, model, namedResource(rc))
+	}
+	send := &reporting{out: out}
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		return relayEvents(ctx, resp.Body, send, llm.FormatGeminiREST, false)
+	}
+	reply, err := io.ReadAll(io.LimitReader(resp.Body, maxRESTReply+1))
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+	}
+	if len(reply) > maxRESTReply {
+		return &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream's reply is larger than %d MiB", maxRESTReply>>20), Scope: llm.ScopeEndpoint}
+	}
+	if len(bytes.TrimSpace(reply)) == 0 {
+		reply = []byte("{}")
+	}
+	if err := send.StartBody(llm.FormatGeminiREST, "application/json"); err != nil {
+		return err
+	}
+	if err := send.Body(string(reply)); err != nil {
+		return err
+	}
+	return send.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+}
+
+func restInvalid(msg string) *llm.Error {
+	return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: msg}
+}
+
+func checkREST(rc llm.GeminiREST) *llm.Error {
+	if !restMethods[rc.Method] {
+		return restInvalid(fmt.Sprintf("method %q is not served", rc.Method))
+	}
+	if rc.Version != "v1beta" && rc.Version != "v1" {
+		return restInvalid(fmt.Sprintf("API version %q is not served", rc.Version))
+	}
+	if rc.Path == "" || strings.HasPrefix(rc.Path, "/") || strings.Contains(rc.Path, "?") || strings.Contains(rc.Path, "#") {
+		return restInvalid(fmt.Sprintf("path %q is not a resource path", rc.Path))
+	}
+	for _, seg := range strings.Split(rc.Path, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return restInvalid(fmt.Sprintf("path %q is not a resource path", rc.Path))
+		}
+	}
+	return nil
+}
+
+func namedResource(rc llm.GeminiREST) bool {
+	return strings.Contains(rc.Path, "/") && !strings.HasPrefix(rc.Path, "models/")
+}
+
+func restURL(baseURL string, rc llm.GeminiREST, path string) (string, *llm.Error) {
+	base, err := url.Parse(baseURL)
+	if err != nil {
+		return "", &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
+	}
+	u := *base
+	u.Path = strings.TrimRight(base.Path, "/") + "/" + rc.Version + "/" + path
+	u.RawPath = ""
+	q := url.Values{}
+	for k, v := range rc.Query {
+		q.Set(k, v)
+	}
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
+func withModel(path string, body []byte, model string) (string, []byte) {
+	if rest, ok := strings.CutPrefix(path, "models/"); ok {
+		if i := strings.LastIndexByte(rest, ':'); i >= 0 {
+			path = "models/" + model + rest[i:]
+		}
+	}
+	var m map[string]json.RawMessage
+	if len(body) == 0 || json.Unmarshal(body, &m) != nil || m == nil {
+		return path, body
+	}
+	name, _ := json.Marshal("models/" + model)
+	changed := false
+	if _, ok := m["model"]; ok {
+		m["model"], changed = name, true
+	}
+	var batch map[string]json.RawMessage
+	if json.Unmarshal(m["batch"], &batch) == nil && batch != nil {
+		if _, ok := batch["model"]; ok {
+			batch["model"] = name
+			m["batch"], _ = json.Marshal(batch)
+			changed = true
+		}
+	}
+	if !changed {
+		return path, body
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return path, body
+	}
+	return path, b
+}
+
+func restError(ctx context.Context, resp *http.Response, model string, named bool) *llm.Error {
+	e := upstreamErrorFor(ctx, resp, model, nil)
+	if named && (e.Status == http.StatusNotFound || e.Status == http.StatusForbidden) && e.Code != llm.CodeAccountClosed {
+		e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
+	}
+	return e
+}

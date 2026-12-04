@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk/payload"
 )
 
@@ -33,8 +34,11 @@ func clientHeaders(ctx context.Context) http.Header {
 }
 
 func (e *Extension) payloadChannel() string {
-	id := e.manifest.ID
-	return cmp.Or(e.info.PayloadChannel, id[strings.LastIndexByte(id, '/')+1:])
+	return PayloadChannel(e.info, e.manifest.ID)
+}
+
+func PayloadChannel(info protocol.Info, id string) string {
+	return cmp.Or(info.PayloadChannel, id[strings.LastIndexByte(id, '/')+1:])
 }
 
 func FromProtocol(format string) string {

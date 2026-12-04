@@ -173,6 +173,9 @@ const (
 	countMethod              = "countTokens"
 	embedContentMethod       = "embedContent"
 	batchEmbedContentsMethod = "batchEmbedContents"
+
+	batchGenerateContentMethod   = "batchGenerateContent"
+	asyncBatchEmbedContentMethod = "asyncBatchEmbedContent"
 )
 
 func splitAction(action string) (model, method string) {
@@ -199,6 +202,10 @@ func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation) {
 			ep = geminiBatchEmbedContentsEndpoint
 		}
 		serveEndpointWithModel(w, r, g, ep, model)
+		return
+	case batchGenerateContentMethod, asyncBatchEmbedContentMethod:
+		version, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		serveGeminiREST(w, r, g, version, "models/"+r.PathValue("action"), strings.TrimPrefix(model, "models/"))
 		return
 	}
 	f := geminiFormat

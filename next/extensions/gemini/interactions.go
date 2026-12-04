@@ -40,6 +40,8 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 		return audioTranscriptions(ctx, call, out)
 	case llm.FormatOpenAIResponsesCompact:
 		return compact(ctx, call, out)
+	case llm.FormatGeminiREST:
+		return geminiREST(ctx, call, out)
 	case llm.FormatGeminiInteractions:
 	default:
 		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
@@ -90,7 +92,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	}
 	defer resp.Body.Close()
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		return relayInteractions(ctx, resp.Body, send)
+		return relayEvents(ctx, resp.Body, send, llm.FormatGeminiInteractions, true)
 	}
 	reply, err := io.ReadAll(io.LimitReader(resp.Body, maxInteractionsReply+1))
 	if err != nil {
@@ -301,8 +303,8 @@ func cleanParts(raw json.RawMessage) (json.RawMessage, bool) {
 	return b, true
 }
 
-func relayInteractions(ctx context.Context, body io.Reader, out *reporting) error {
-	if err := out.StartBody(llm.FormatGeminiInteractions, "text/event-stream"); err != nil {
+func relayEvents(ctx context.Context, body io.Reader, out *reporting, format string, metered bool) error {
+	if err := out.StartBody(format, "text/event-stream"); err != nil {
 		return err
 	}
 	r := sse.NewReader(body)
@@ -333,7 +335,7 @@ func relayInteractions(ctx context.Context, body io.Reader, out *reporting) erro
 		if err := out.Body(frame.String()); err != nil {
 			return err
 		}
-		if u := streamUsage(e.Data); u != nil {
+		if u := streamUsage(e.Data); metered && u != nil {
 			usage = u
 		}
 	}
