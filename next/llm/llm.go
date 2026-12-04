@@ -201,7 +201,22 @@ const (
 	// FormatOpenAIEmbeddings is OpenAI's Embeddings API, POST /v1/embeddings: a JSON body,
 	// answered with one JSON object.
 	FormatOpenAIEmbeddings = "openai.embeddings"
+	// FormatGeminiREST is a call on one of the Gemini API's account-bound resources (cached
+	// contents, files, batches, Interactions by id, operations). Its body is the envelope
+	// GeminiREST that core builds from the client's request; the reply is Google's body.
+	FormatGeminiREST = "gemini.rest"
 )
+
+// GeminiREST is the body of a FormatGeminiREST call: the client's method, API version, the path
+// after the version (cachedContents/abc, batches/xyz:cancel), its query without the key, and its
+// JSON body, or null.
+type GeminiREST struct {
+	Method  string            `json:"method"`
+	Version string            `json:"version"`
+	Path    string            `json:"path"`
+	Query   map[string]string `json:"query,omitempty"`
+	Body    json.RawMessage   `json:"body"`
+}
 
 // EndpointReply is the Raw of an endpoint call's response.start: how to send the reply's body,
 // which follows in native events, each a JSON string holding the next piece of the body.

@@ -1,0 +1,291 @@
+package server
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/format/geminigenerate"
+	"github.com/stdotwork/pluxy/next/internal/contrib"
+	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/llm"
+)
+
+var geminiRESTFormat = clientFormat{googleKeys: true, errorBody: geminigenerate.ErrorResponse}
+
+const maxLearnedReply = 4 << 20
+
+var geminiResourcePrefixes = []string{"cachedContents/", "files/", "batches/", "operations/", "interactions/"}
+
+type resourceRoute struct {
+	method, pattern string
+}
+
+var geminiResourceRoutes = []resourceRoute{
+	{http.MethodGet, "cachedContents"},
+	{http.MethodPost, "cachedContents"},
+	{http.MethodGet, "cachedContents/{id}"},
+	{http.MethodPatch, "cachedContents/{id}"},
+	{http.MethodDelete, "cachedContents/{id}"},
+	{http.MethodGet, "files"},
+	{http.MethodGet, "files/{id}"},
+	{http.MethodDelete, "files/{id}"},
+	{http.MethodGet, "batches"},
+	{http.MethodGet, "batches/{id}"},
+	{http.MethodDelete, "batches/{id}"},
+	{http.MethodPost, "batches/{id}"},
+	{http.MethodGet, "interactions/{id}"},
+	{http.MethodDelete, "interactions/{id}"},
+	{http.MethodPost, "interactions/{id}/cancel"},
+	{http.MethodGet, "operations/{name...}"},
+}
+
+func serveGeminiResource(w http.ResponseWriter, r *http.Request, g *Generation, version string) {
+	path := strings.TrimPrefix(r.URL.Path, "/"+version+"/")
+	if r.Method == http.MethodPost && strings.HasPrefix(path, "batches/") && !strings.HasSuffix(path, ":cancel") {
+		geminiRESTFormat.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Scope: llm.ScopeRequest,
+			Message: "method is not supported on " + path})
+		return
+	}
+	serveGeminiREST(w, r, g, version, path, "")
+}
+
+func serveGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, version, path, model string) {
+	arrived := time.Now()
+	f := geminiRESTFormat
+	if g.Endpoint == nil {
+		f.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Message: "this endpoint is not served"})
+		return
+	}
+	body, e, ok := readRequestBody(w, r)
+	if !ok {
+		g.cancelledUnread(w, r, f, arrived, true)
+		return
+	}
+	if e != nil {
+		f.writeError(w, e)
+		return
+	}
+	keepBody(r, body)
+	clientBody := json.RawMessage("null")
+	if len(bytes.TrimSpace(body)) > 0 {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(body, &fields) != nil || fields == nil {
+			f.writeError(w, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
+				Message: "the request body is not a JSON object"})
+			return
+		}
+		clientBody = body
+		if model == "" && r.Method == http.MethodPost && path == "cachedContents" {
+			_ = json.Unmarshal(fields["model"], &model)
+			model = strings.TrimPrefix(strings.TrimSpace(model), "models/")
+		}
+	}
+	call := llm.GeminiREST{Method: r.Method, Version: version, Path: path, Query: restQuery(r), Body: clientBody}
+	name := resourceName(path)
+	sendGeminiREST(w, r, g, arrived, call, model, g.heldBy(name), []string{"api-revision"}, func(w http.ResponseWriter, r *http.Request, stream Stream, m *meter, served func() string) {
+		learn := &learning{Stream: stream, done: func(reply []byte) {
+			account := served()
+			switch {
+			case r.Method == http.MethodDelete && name != "":
+				g.Resources.Forget(name)
+			default:
+				g.Resources.Remember(account, name)
+				g.Resources.Remember(account, madeNames(reply)...)
+			}
+		}}
+		writeEndpointReplyFor(w, r, learn, endpoint{format: llm.FormatGeminiREST}, f, m, nil, nil, false, g.Config.Routing.ExplainOn())
+	})
+}
+
+type restWriter func(w http.ResponseWriter, r *http.Request, stream Stream, m *meter, served func() string)
+
+func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, arrived time.Time, call llm.GeminiREST, model, pin string, headers []string, write restWriter) {
+	f := geminiRESTFormat
+	raw, err := json.Marshal(call)
+	if err != nil {
+		f.writeError(w, &llm.Error{Code: llm.CodeInternal, Message: err.Error()})
+		return
+	}
+	var e *llm.Error
+	if g.Contributions != nil {
+		if r, raw, e = g.bodyPhase(r, contrib.EntryEndpoint, llm.FormatGeminiREST, raw); e != nil {
+			f.writeError(w, e)
+			return
+		}
+	}
+	req := llm.Request{Model: model, Native: &llm.Native{Format: llm.FormatGeminiREST, Body: raw}}
+	clientFormat{headers: headers}.nativeHeaders(r, &req)
+	if g.Contributions != nil {
+		if e := g.requestPhase(r.Context(), r, contrib.EntryEndpoint, llm.FormatGeminiREST, &req); e != nil {
+			f.writeError(w, e)
+			return
+		}
+	}
+	r, t := requestTrace(r)
+	m := g.newMeter(r, arrived, req, clientToken(r, true))
+	if m != nil {
+		m.untimed = true
+	}
+	if cancelledBeforeRouting(w, r, f, m) {
+		return
+	}
+	rr := routeRequest(r, req, raw)
+	rr.Endpoint = true
+	if model == "" {
+		rr.AnyModel = true
+		rr.EveryAccount = func(extension string) bool { return host.PayloadChannel(g.info(extension), extension) == "gemini" }
+	}
+	if rr.Pin == "" {
+		rr.Pin = pin
+	}
+	var served atomic.Pointer[string]
+	rr.Attempt = g.Endpoint
+	rr.Attempting = func(a route.Attempt) {
+		served.Store(&a.Account)
+		t.attempt(a)
+		m.attempt(a, t.id)
+	}
+	rr.AttemptFailed = m.attemptFailed
+	stream := meterStream(g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr), m)
+	if g.Contributions != nil {
+		stream = g.replyPhase(r.Context(), r, contrib.EntryEndpoint, req.Model, stream)
+	}
+	write(w, r, stream, m, func() string {
+		if p := served.Load(); p != nil {
+			return *p
+		}
+		return ""
+	})
+}
+
+func (g *Generation) heldBy(name string) string {
+	account := g.Resources.Account(name)
+	if account == "" || g.Router == nil {
+		return ""
+	}
+	if !slices.ContainsFunc(g.Router.Accounts(), func(a route.Account) bool { return a.ID == account }) {
+		g.Resources.Forget(name)
+		return ""
+	}
+	return account
+}
+
+func restQuery(r *http.Request) map[string]string {
+	var q map[string]string
+	for k, v := range r.URL.Query() {
+		if k == "key" || len(v) == 0 {
+			continue
+		}
+		if q == nil {
+			q = map[string]string{}
+		}
+		q[k] = v[0]
+	}
+	return q
+}
+
+func resourceName(path string) string {
+	if strings.HasPrefix(path, "operations/") {
+		return path
+	}
+	parts := strings.SplitN(path, "/", 3)
+	if len(parts) < 2 || parts[0] == "models" {
+		return ""
+	}
+	id, _, _ := strings.Cut(parts[1], ":")
+	if id == "" {
+		return ""
+	}
+	return parts[0] + "/" + id
+}
+
+func isResourceName(s string) bool {
+	return slices.ContainsFunc(geminiResourcePrefixes, func(p string) bool { return strings.HasPrefix(s, p) && len(s) > len(p) })
+}
+
+func madeNames(reply []byte) []string {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(reply, &top) != nil {
+		return nil
+	}
+	var out []string
+	add := func(raw json.RawMessage) {
+		var o struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(raw, &o) == nil && isResourceName(o.Name) {
+			out = append(out, o.Name)
+		}
+	}
+	add(reply)
+	add(top["file"])
+	for _, v := range top {
+		var list []json.RawMessage
+		if json.Unmarshal(v, &list) == nil {
+			for _, item := range list {
+				add(item)
+			}
+		}
+	}
+	return out
+}
+
+type learning struct {
+	Stream
+	reply []byte
+	over  bool
+	done  func(reply []byte)
+}
+
+func (l *learning) Next() llm.Event {
+	ev := l.Stream.Next()
+	switch ev.Type {
+	case llm.EventNative:
+		var chunk string
+		if !l.over && json.Unmarshal(ev.Raw, &chunk) == nil {
+			if len(l.reply)+len(chunk) > maxLearnedReply {
+				l.over, l.reply = true, nil
+			} else {
+				l.reply = append(l.reply, chunk...)
+			}
+		}
+	case llm.EventFinish:
+		if l.done != nil && !l.over {
+			l.done(l.reply)
+		}
+		l.done = nil
+	}
+	return ev
+}
+
+func madeInteraction(reply []byte) []string {
+	var one struct {
+		ID          string `json:"id"`
+		Interaction struct {
+			ID string `json:"id"`
+		} `json:"interaction"`
+	}
+	if json.Unmarshal(reply, &one) == nil {
+		if one.ID != "" {
+			return []string{"interactions/" + one.ID}
+		}
+		return nil
+	}
+	for _, line := range strings.Split(string(reply), "\n") {
+		data, ok := strings.CutPrefix(line, "data:")
+		if !ok || json.Unmarshal([]byte(strings.TrimSpace(data)), &one) != nil {
+			continue
+		}
+		if id := cmp.Or(one.Interaction.ID, one.ID); id != "" {
+			return []string{"interactions/" + id}
+		}
+	}
+	return nil
+}
