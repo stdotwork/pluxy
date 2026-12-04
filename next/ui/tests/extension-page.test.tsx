@@ -782,7 +782,7 @@ test("what it adds is told for each kind: routing choices, commands, models, car
     expect(text, line).toContain(line);
   }
   expect(attribute(linkNamed(adds, "Choose it in Routing"), "href")).toBe("#/settings/routing/rules");
-  expect(attribute(linkNamed(adds, "Pick it in Themes"), "href")).toBe("#/settings/themes");
+  expect(attribute(linkNamed(adds, "Pick it in Appearance"), "href")).toBe("#/settings/themes");
 });
 
 test("installing from its own page then lists the routing choice and commands it added", async () => {

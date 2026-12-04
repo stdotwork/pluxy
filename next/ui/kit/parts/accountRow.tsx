@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Account } from "../api/accounts";
 import type { QuotaLimit } from "../api/quota";
+import { ProviderPlanPill } from "../base/pill";
 import { Icon, type IconName } from "../icons";
 import { Meter, meterTone, useThresholds } from "../meter";
 import { accountIdentities, usePrivacy } from "../privacy";
@@ -18,7 +19,6 @@ import {
   conditionWord,
   type Group,
   leftPercent,
-  planTier,
   providerName,
   resetsIn,
   rowWindows,
@@ -80,16 +80,6 @@ export function GroupMark(props: { c: Condition; unchecked?: boolean; dot?: bool
       ) : (
         <Icon name={MARK[group]} label={conditionWord(props.c)} />
       )}
-    </span>
-  );
-}
-
-export function PlanPill(props: { plan: string; provider?: string }) {
-  const plan = props.plan.trim();
-  if (!plan) return null;
-  return (
-    <span class="plan-pill" data-part="plan-pill" data-plan-tier={planTier(plan, props.provider)}>
-      {plan}
     </span>
   );
 }
@@ -333,7 +323,15 @@ export function AccountRow(props: {
             )}
           </span>
         </span>
-        <span class="account-plan">{plan && <PlanPill plan={plan} provider={a.extension} />}</span>
+        <span class="account-plan">
+          {plan && (
+            <ProviderPlanPill
+              provider={a.extension ?? ""}
+              plan={plan}
+              tier={props.windows?.tier ?? a.quota?.quota?.plan_tier}
+            />
+          )}
+        </span>
         <span class="account-side">
           {limited ? (
             <Limits windows={props.windows} account={name} identities={ids} now={now} provider={provider} />

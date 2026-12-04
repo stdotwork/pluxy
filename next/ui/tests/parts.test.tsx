@@ -4,8 +4,10 @@ import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { renderToString } from "preact-render-to-string";
 import type { Account, QuotaLimit, SetupClient, UsageEvent } from "../kit/api";
+import { PlanPill } from "../kit/base/pill";
 import type { Reply } from "../kit/host";
 import { Meter, meterTone } from "../kit/meter";
+import { planOf } from "../kit/pages/home.helpers";
 import {
   AccountRow,
   accountCondition,
@@ -14,8 +16,6 @@ import {
   forgetWindows,
   Limits,
   Phases,
-  PlanPill,
-  planTier,
   RequestRow,
   SettingRow,
   SettingsSearchContext,
@@ -312,6 +312,7 @@ test("an account that needs the person or is turned off shows no limits, even wh
   expect(banned).not.toContain('data-part="limits"');
   expect(banned).toContain('data-part="plan-pill"');
   expect(banned).toContain("Max 20x");
+  expect(banned).toContain('data-tier="200"');
   const stored = row(
     account({
       health: { state: "needs_login" },
@@ -319,7 +320,7 @@ test("an account that needs the person or is turned off shows no limits, even wh
     }),
   );
   expect(stored).not.toContain('data-part="limits"');
-  expect(stored).toContain('data-plan-tier="mid"');
+  expect(stored).toContain('data-tier="20"');
   expect(stored).toContain("Pro");
   expect(row(account({ disabled: true }), { windows })).not.toContain('data-part="limits"');
   expect(row(account(), { windows })).toContain('data-part="limits"');
@@ -374,40 +375,42 @@ test("limits are read only for accounts that serve or wait", async () => {
   await w.m.unmount();
 });
 
-test("the plan pill's tier follows the plan word, and there is no pill without a plan", () => {
-  expect(planTier("Max 20x", "pluxy/claude")).toBe("top");
-  expect(planTier("Max 5x", "pluxy/claude")).toBe("high");
-  expect(planTier("Max", "pluxy/claude")).toBe("high");
-  expect(planTier("Pro", "pluxy/claude")).toBe("mid");
-  expect(planTier("Team", "pluxy/claude")).toBe("mid");
-  expect(planTier("Free", "pluxy/claude")).toBe("free");
-  expect(planTier("pro", "pluxy/codex")).toBe("top");
-  expect(planTier("plus", "pluxy/codex")).toBe("mid");
-  expect(planTier("team", "pluxy/codex")).toBe("mid");
-  expect(planTier("enterprise", "pluxy/codex")).toBe("mid");
-  expect(planTier("free", "pluxy/codex")).toBe("free");
-  expect(planTier("Ultra", "pluxy/gemini")).toBe("top");
-  expect(planTier("Pro", "pluxy/gemini")).toBe("mid");
-  expect(planTier("SuperGrok Heavy", "pluxy/xai")).toBe("top");
-  expect(planTier("SuperGrok", "pluxy/xai")).toBe("mid");
-  expect(planTier("paid", "pluxy/openai-compatible")).toBe("top");
-  expect(planTier("free", "pluxy/openai-compatible")).toBe("free");
-  expect(planTier("Max 20x")).toBe("top");
-  expect(planTier("Max 5x")).toBe("high");
-  expect(planTier("Ultra")).toBe("top");
-  expect(planTier("API")).toBe("top");
-  expect(planTier("Pro")).toBe("mid");
-  expect(planTier("Plus", "acme/other")).toBe("mid");
-  expect(planTier("Free")).toBe("free");
-  expect(renderToString(<PlanPill plan=" Max 20x " />)).toBe(
-    '<span class="plan-pill" data-part="plan-pill" data-plan-tier="top">Max 20x</span>',
-  );
+test("a routing row's plan uses the one plan ladder, core's tier first, and there is no pill without a plan", () => {
   const serving = account();
   const limits: QuotaLimit[] = [{ id: "five", window_seconds: 18000, used_percent: 10 }];
-  expect(row(serving, { windows: { state: "read", limits, plan: "Team" } })).toContain(
-    'data-plan-tier="mid"',
+  const team = row(serving, { windows: { state: "read", limits, plan: "Team" } });
+  expect(team).toContain('data-part="plan-pill"');
+  expect(team).toContain('data-tier="30"');
+  expect(team).toContain("Claude Team: a subscription of about US$30 a month");
+  expect(row(serving, { windows: { state: "read", limits, plan: "Team", tier: "200" } })).toContain(
+    'data-tier="200"',
   );
   expect(row(serving, { windows: { state: "read", limits } })).not.toContain("plan-pill");
+  const kept = account({ quota: { fetched_at: iso(NOW), quota: { plan: "Pro", plan_tier: "80", limits } } });
+  expect(row(kept)).toContain('data-tier="80"');
+});
+
+test("a plan pill explains itself on hover and to screen readers when it has an explanation", () => {
+  expect(renderToString(<PlanPill name="Max 20x" step="200" about="A big plan" />)).toBe(
+    '<span class="b-pill b-plan" data-part="plan-pill" data-tier="200" title="A big plan"><span aria-hidden="true">Max 20x</span><span class="sr-only">A big plan</span></span>',
+  );
+  expect(renderToString(<PlanPill name="Gold" />)).toBe(
+    '<span class="b-pill b-plan" data-part="plan-pill">Gold</span>',
+  );
+});
+
+test("an account's plan takes core's tier, and an API key without a plan is explained as one", () => {
+  const read: Windows = { state: "read", limits: [], plan: "Pro", tier: "200" };
+  expect(planOf(account(), read)).toEqual({
+    name: "Pro",
+    step: "200",
+    about: "Claude Pro: a subscription of about US$200 a month",
+  });
+  expect(planOf(account({ kind: "api_key" }))).toEqual({
+    name: "API",
+    step: "api",
+    about: "API: paid per use, with an API key",
+  });
 });
 
 const limitsOf = (limits: QuotaLimit[], now = NOW) =>

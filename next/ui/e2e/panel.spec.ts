@@ -89,7 +89,7 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   await expect(extensionState(extensionRow(page, "test/alpha"))).toHaveText("On");
   await expect(extensionState(extensionRow(page, "test/beta"))).toHaveText("Turned off");
 
-  await goTo(page, "Themes");
+  await goTo(page, "Appearance");
   await page.evaluate(() => {
     (window as unknown as { marker: number }).marker = 1;
   });
@@ -150,7 +150,7 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   await expect(nav(page)).toBeVisible();
   await page.reload();
   await expect(nav(page)).toBeVisible();
-  await goTo(page, "Themes");
+  await goTo(page, "Appearance");
   await expect(page.getByRole("switch", { name: "Custom CSS" })).not.toBeChecked();
 
   const keyed = requests.filter((r) => r.auth !== undefined);
@@ -183,7 +183,7 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
 
   const { problems } = await open(page);
   await signIn(page, core);
-  await goTo(page, "Themes");
+  await goTo(page, "Appearance");
   await expect(picker.getByRole("radio", { name: "Default" })).toBeChecked();
   const defaultBg = await variable("--px-color-bg");
   expect(await variable("--app-theme-canvas")).toBe("");
@@ -220,7 +220,7 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   await page.reload();
   await expect(page.locator('[data-part="nav"]')).toBeVisible();
   await expect.poll(() => variable("--px-color-bg")).toBe(dawnBg);
-  await goTo(page, "Themes");
+  await goTo(page, "Appearance");
   await expect(picker.getByRole("radio", { name: "Dawn and Dusk" })).toBeChecked();
 
   await core.mgmt("PUT", "/theme", { id: "t3/nightfall" });
@@ -254,7 +254,7 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   expect(problems).toEqual([]);
 });
 
-test("the Themes page says what is still true, and what to do about a file it cannot use", async ({
+test("the Appearance page says what is still true, and what to do about a file it cannot use", async ({
   page,
 }) => {
   const fixtures = join(import.meta.dirname, "..", "tests", "fixtures");
@@ -267,7 +267,7 @@ test("the Themes page says what is still true, and what to do about a file it ca
 
   const { problems } = await open(page);
   await signIn(page, core);
-  await goTo(page, "Themes");
+  await goTo(page, "Appearance");
 
   await paste.fill('{"foo": 1}');
   await add.click();
@@ -475,7 +475,7 @@ test("the sign-in page fills the window, says how to open the panel without cust
   await expect(page.locator('main[data-part="main"]')).toContainText("add ?safe to the URL to disable it.");
 
   await signIn(page, core);
-  await goTo(page, "Themes");
+  await goTo(page, "Appearance");
   await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "Terminal" }).check();
   await expect(root(page)).toHaveAttribute("data-nav", "rail");
   await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", "rail");
@@ -512,7 +512,7 @@ test("what an add came to is brought into view, and a theme from a file leaves n
   await page.setViewportSize({ width: 1280, height: 560 });
   await open(page);
   await signIn(page, core);
-  await goTo(page, "Themes");
+  await goTo(page, "Appearance");
 
   await paste.fill('{"foo": 1}');
   await add.evaluate((b) =>
@@ -543,13 +543,13 @@ test("screenshots in two themes", async ({ page }) => {
     ["Default", "panel-default.png"],
     ["Terminal", "panel-terminal.png"],
   ] as const) {
-    await goTo(page, "Themes");
+    await goTo(page, "Appearance");
     await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: theme }).check();
     await goTo(page, "Accounts");
     await page.getByRole("link", { name: "alpha-1", exact: true }).click();
     await expect(page.locator('[data-part="account-page"]')).toBeVisible();
     await page.screenshot({ path: join(dir, file), fullPage: true, animations: "disabled" });
   }
-  await goTo(page, "Themes");
+  await goTo(page, "Appearance");
   await page.screenshot({ path: join(dir, "panel-themes.png"), fullPage: true, animations: "disabled" });
 });

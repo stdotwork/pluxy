@@ -1,20 +1,59 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import type { Package } from "../api";
+import { LinkButton, PlanPill } from "../base";
+import { dollars, planAbout, TIER_STEPS, type TierStep } from "../base/tiers";
 import { Icon } from "../icons";
-import { SettingRow, tryAgainWord, useSavedTick } from "../parts";
+import { packageTitle, SettingRow, tryAgainWord, useSavedTick } from "../parts";
 import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { type Layout, type LayoutOption, MAX_THEME_BYTES } from "../theme/contract";
+import { type Layout, type LayoutOption, MAX_THEME_BYTES, type TierLook } from "../theme/contract";
+import { themeTierLook } from "../theme/engine";
 import { readThemeTexts } from "../theme/importFiles";
 import type { Listed } from "../theme/state";
-import { Button, type Choice, Choices, ConfirmButton, Notice, PageHead, Switch, useThemeState } from "../ui";
+import {
+  Button,
+  type Choice,
+  Choices,
+  ConfirmButton,
+  Notice,
+  PageHead,
+  Switch,
+  useKit,
+  useLoad,
+  useThemeState,
+} from "../ui";
+import { entryHref, listHash } from "./extensions";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
 import { PaletteDots, ThemePreview } from "./themePreview";
 
 const t = strings("themes", {
-  title: "Themes",
-  tip: "Theme, layout and custom CSS",
+  title: "Appearance",
+  tip: "Light or dark, theme, plan badges, layout and custom CSS",
+  lightDark: "Light and dark",
+  appearance: "Appearance",
+  appearanceAbout: "Light, dark, or whatever your system uses.",
+  light: "Light",
+  dark: "Dark",
+  system: "Follow the system",
+  onlyDark: "{name} is dark only. Pick a theme for light and dark below to switch.",
+  onlyLight: "{name} is light only. Pick a theme for light and dark below to switch.",
+  fromPackage: "From {title}",
+  openPackage: "Open {title}",
+  moreThemes: "More themes in Extensions",
+  plans: "Plan badges",
+  plansAbout:
+    "Each account shows its plan as a badge. Plans that cost more get a fancier badge, from grey for free plans up to the top plans and API keys.",
+  plansLook: "Look",
+  plansLookAbout: "How the badges are drawn. A theme can pick one, or draw its own.",
+  accent: "Accent",
+  metal: "Metal",
+  ink: "Ink",
+  ladder: "Every plan badge, from the top plans down to free",
+  ladderPrice: "about {price} a month",
+  ladderApi: "paid per use",
+  ladderFree: "no charge",
   theme: "Theme",
   themeAbout:
     "The theme is kept by pluxy, so every window connected to it shows the same one. Everything below it is for this device only.",
@@ -174,13 +213,122 @@ function QuickRow(props: {
   );
 }
 
+function LightDark() {
+  const themes = useThemeState();
+  const saved = useSavedTick();
+  const theme = themes.current.theme;
+  const only = theme.appearance === "both" ? undefined : theme.appearance;
+  return (
+    <SettingRow name={t("appearance")} description={t("appearanceAbout")} saved={saved.saved}>
+      {only ? (
+        <span class="muted">{t(only === "dark" ? "onlyDark" : "onlyLight", { name: theme.name })}</span>
+      ) : (
+        <Choices
+          label={t("appearance")}
+          value={themes.choices.appearance}
+          choices={[
+            { value: "light", label: t("light") },
+            { value: "dark", label: t("dark") },
+            { value: "system", label: t("system") },
+          ]}
+          onChange={(appearance) => {
+            themes.set({ appearance });
+            saved.flash();
+          }}
+        />
+      )}
+    </SettingRow>
+  );
+}
+
+const LADDER: Readonly<Record<TierStep, string>> = {
+  "500": "Pro",
+  "200": "Max 20x",
+  api: "API",
+  "100": "Max 5x",
+  "80": "Business",
+  "50": "Premium",
+  "30": "Team",
+  "20": "Plus",
+  "10": "Lite",
+  "3": "Starter",
+  free: "Free",
+};
+
+function ladderCaption(step: TierStep): string {
+  if (step === "api") return t("ladderApi");
+  if (step === "free") return t("ladderFree");
+  return t("ladderPrice", { price: dollars(step) });
+}
+
+function Ladder() {
+  return (
+    <ul class="plan-ladder" aria-label={t("ladder")}>
+      {TIER_STEPS.map((step) => (
+        <li key={step}>
+          <PlanPill
+            name={LADDER[step]}
+            step={step}
+            about={planAbout({ plan: LADDER[step], price: step === "free" ? 0 : step })}
+          />
+          <small aria-hidden="true">{ladderCaption(step)}</small>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PlanBadges() {
+  const themes = useThemeState();
+  const saved = useSavedTick();
+  const themeLook: TierLook = themeTierLook(themes.current.theme, themes.resolved.appearance) ?? "accent";
+  const looks: Choice<TierLook>[] = [
+    { value: "accent", label: t("accent") },
+    { value: "metal", label: t("metal") },
+    { value: "ink", label: t("ink") },
+  ];
+  return (
+    <>
+      <SettingRow name={t("plansLook")} description={t("plansLookAbout")} saved={saved.saved}>
+        <Choices<TierLook>
+          label={t("plansLook")}
+          value={themes.choices.plans ?? themeLook}
+          choices={noted(looks, themeLook)}
+          onChange={(plans) => {
+            themes.set({ plans: plans === themeLook ? undefined : plans });
+            saved.flash();
+          }}
+        />
+      </SettingRow>
+      <div class="setting-piece">
+        <Ladder />
+      </div>
+    </>
+  );
+}
+
+function usePackages(listed: Listed[]): readonly Package[] | undefined {
+  const { api } = useKit();
+  const packages = useLoad(api.packages);
+  const loaded = packages.data?.packages;
+  const ids = listed.flatMap((l) => (l.package ? [l.package] : [])).join(" ");
+  const missing = ids !== "" && ids.split(" ").some((id) => !loaded?.some((p) => p.id === id));
+  const reload = packages.reload;
+  useEffect(() => {
+    if (ids && missing) reload();
+  }, [ids, missing, reload]);
+  return loaded;
+}
+
 const modes = (appearance: "light" | "dark" | "both") =>
   t(appearance === "both" ? "bothAppearances" : appearance === "light" ? "lightOnly" : "darkOnly");
 
-function ThemePicker(props: Acts) {
+function ThemePicker(props: Acts & { packages?: readonly Package[] }) {
   const themes = useThemeState();
   const id = useId();
   const listed = themes.listed;
+  const from = (l: Listed) =>
+    l.package ? t("fromPackage", { title: packageTitle(l.package, props.packages) }) : undefined;
   const unread = listed
     .filter((l) => !l.offered && !l.problem)
     .map((l) => l.id)
@@ -206,13 +354,19 @@ function ThemePicker(props: Acts) {
               <span class="theme-name">{l.name}</span>
             </span>
             <small class="theme-about">{t("unusable", { error: l.problem })}</small>
-            <ConfirmButton
-              label={t("removeLabel", { name: l.name })}
-              confirmLabel={t("confirmRemove", { name: l.name })}
-              onConfirm={() => remove(l)}
-            >
-              {t("remove")}
-            </ConfirmButton>
+            {l.package ? (
+              <LinkButton href={entryHref(l.package)}>
+                {t("openPackage", { title: packageTitle(l.package, props.packages) })}
+              </LinkButton>
+            ) : (
+              <ConfirmButton
+                label={t("removeLabel", { name: l.name })}
+                confirmLabel={t("confirmRemove", { name: l.name })}
+                onConfirm={() => remove(l)}
+              >
+                {t("remove")}
+              </ConfirmButton>
+            )}
           </div>
         ) : (
           <label key={l.id} class="theme-card" data-part="card">
@@ -235,10 +389,18 @@ function ThemePicker(props: Acts) {
               <span class="theme-name">{l.name}</span>
               {l.offered && <PaletteDots theme={l.offered.theme} />}
             </span>
-            <small class="theme-about" title={l.offered?.theme.description}>
-              {l.offered?.theme.description ?? l.id}
-            </small>
-            {l.offered && <small class="theme-modes">{modes(l.offered.theme.appearance)}</small>}
+            {(l.offered?.theme.description ?? from(l)) !== undefined && (
+              <small class="theme-about" title={l.offered?.theme.description}>
+                {l.offered?.theme.description ?? from(l)}
+              </small>
+            )}
+            {l.offered && (
+              <small class="theme-modes">
+                {[modes(l.offered.theme.appearance), l.offered.theme.description ? from(l) : undefined]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </small>
+            )}
             <span class="theme-check" aria-hidden="true">
               <Icon name="check" size={12} />
             </span>
@@ -249,9 +411,12 @@ function ThemePicker(props: Acts) {
   );
 }
 
-function CurrentTheme(props: Acts & { onSave: (name: string, text: string) => void }) {
+function CurrentTheme(
+  props: Acts & { onSave: (name: string, text: string) => void; packages?: readonly Package[] },
+) {
   const themes = useThemeState();
   const { theme, builtIn } = themes.current;
+  const pkg = themes.listed.find((l) => l.id === theme.id)?.package;
   return (
     <>
       <Button
@@ -263,7 +428,12 @@ function CurrentTheme(props: Acts & { onSave: (name: string, text: string) => vo
       >
         {t("save")}
       </Button>
-      {!builtIn && (
+      {pkg && (
+        <LinkButton href={entryHref(pkg)}>
+          {t("openPackage", { title: packageTitle(pkg, props.packages) })}
+        </LinkButton>
+      )}
+      {!builtIn && !pkg && (
         <ConfirmButton
           key={theme.id}
           label={t("removeLabel", { name: theme.name })}
@@ -505,6 +675,7 @@ export function ThemesPage() {
     load: themes.problem !== undefined,
     action: problem !== undefined,
   });
+  const packages = usePackages(themes.listed);
   const unusableName = themes.unusable
     ? (themes.listed.find((l) => l.id === themes.unusable?.id)?.name ?? themes.unusable.id)
     : "";
@@ -513,12 +684,20 @@ export function ThemesPage() {
     <>
       <PageHead title={t("title")} />
       <SettingsColumn class="theme-sections" search>
+        <SettingGroup title={t("lightDark")}>
+          <LightDark />
+        </SettingGroup>
+
         <SettingGroup
           title={t("theme")}
           about={t("themeAbout")}
           card={false}
           actions={
-            <CurrentTheme {...acts} onSave={(name, text) => saved.save(name, text, "application/json")} />
+            <CurrentTheme
+              {...acts}
+              packages={packages}
+              onSave={(name, text) => saved.save(name, text, "application/json")}
+            />
           }
         >
           {newest === "action" && <Notice tone="danger">{problem}</Notice>}
@@ -538,8 +717,15 @@ export function ThemesPage() {
               {t("warnings", { name: theme.name, warnings: allWarnings.join("; ") })}
             </Notice>
           )}
-          <ThemePicker {...acts} />
+          <ThemePicker {...acts} packages={packages} />
+          <p class="theme-more">
+            <a href={listHash({ view: "add", query: "", group: "themes" })}>{t("moreThemes")}</a>
+          </p>
           {saved.notice}
+        </SettingGroup>
+
+        <SettingGroup title={t("plans")} about={t("plansAbout")}>
+          <PlanBadges />
         </SettingGroup>
 
         <SettingGroup

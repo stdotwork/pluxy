@@ -5,6 +5,8 @@ export interface StoredTheme {
   id: string;
   name: string;
   bytes: number;
+  source?: "stored" | "package";
+  package?: string;
 }
 
 export interface StoredThemes {

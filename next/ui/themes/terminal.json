@@ -5,6 +5,7 @@
   "description": "Dark, monospaced and compact, with a narrow navigation rail.",
   "appearance": "dark",
   "tokens": {
+    "tier.look": "ink",
     "color.bg": "#0b0f0c",
     "color.surface": "#0f1511",
     "color.surface-raised": "#16201a",
