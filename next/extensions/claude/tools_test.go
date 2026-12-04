@@ -8,7 +8,7 @@ import (
 )
 
 func TestFixBodyRepairsMessagesBody(t *testing.T) {
-	in := `{"model":"claude-test","max_tokens":10,
+	in := `{"model":"claude-test","max_tokens":10,"cache_control":{"type":"ephemeral"},
 		"tools":[
 			{"type":"web_search_20250305","name":"web_search","allowed_domains":[],"blocked_domains":["a.example"]},
 			{"type":"web_search_20260209","name":"web_search2","blocked_domains":[]},
@@ -30,7 +30,7 @@ func TestFixBodyRepairsMessagesBody(t *testing.T) {
 			{"role":"assistant","content":[{"type":"tool_use","id":"cpa_tid_v1_ZmM6Mg","name":"f","input":{}}]},
 			{"role":"user","content":[{"type":"tool_result","tool_use_id":"cpa_tid_v1_ZmM6Mg","content":"4"}]}
 		]}`
-	want := `{"model":"claude-test","max_tokens":10,
+	want := `{"model":"claude-test","max_tokens":10,"cache_control":{"type":"ephemeral"},
 		"tools":[
 			{"type":"web_search_20250305","name":"web_search","blocked_domains":["a.example"]},
 			{"type":"web_search_20260209","name":"web_search2"},
