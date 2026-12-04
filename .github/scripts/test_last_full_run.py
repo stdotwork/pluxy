@@ -1,0 +1,194 @@
+import contextlib
+import io
+import subprocess
+import unittest
+from unittest import mock
+
+import last_full_run as lfr
+
+REPO = "o/r"
+SHA = "f068ee5942a997abc6d12410685ad88e2bdeeb98"
+LIGHT = {"id": 300, "created_at": "2026-12-03T23:34:23Z", "status": "in_progress", "conclusion": None}
+
+
+def run(id, created_at, conclusion="success", status="completed"):
+    return {"id": id, "created_at": created_at, "status": status, "conclusion": conclusion}
+
+
+def step(name, conclusion, status="completed"):
+    return {"name": name, "status": status, "conclusion": conclusion}
+
+
+def changes(conclusion="success"):
+    return {"name": "changes", "status": "completed", "conclusion": conclusion, "steps": [step("Set up job", "success")]}
+
+
+def gate(workflows, conclusion=None, status="completed"):
+    steps = [step("Set up job", "success"), step(lfr.GATE_STEP, workflows), step("PR checks passed", "success")]
+    return {
+        "name": "gate",
+        "status": status,
+        "conclusion": conclusion or ("success" if workflows == "success" else "failure"),
+        "steps": steps,
+    }
+
+
+def without_steps(job):
+    return dict(job, steps=[])
+
+
+FULL_PASSED = [changes(), gate("success")]
+FULL_FAILED = [changes(), gate("failure")]
+LIGHT_JOBS = [changes("skipped"), gate("skipped", conclusion="success")]
+
+
+class FakeApi:
+    def __init__(self, listings, jobs):
+        self.listings = list(listings)
+        self.jobs = jobs
+        self.calls = []
+
+    def __call__(self, path, paginate=False):
+        self.calls.append(path)
+        if path == f"repos/{REPO}/actions/runs/{LIGHT['id']}":
+            return LIGHT
+        if "/workflows/ci.yml/runs?" in path:
+            listing = self.listings.pop(0) if len(self.listings) > 1 else self.listings[0]
+            return {"workflow_runs": listing + [LIGHT]}
+        run_id = int(path.split("/runs/")[1].split("/")[0])
+        answer = self.jobs[run_id]
+        if callable(answer):
+            answer = answer()
+        return [{"total_count": len(answer), "jobs": answer}]
+
+
+def replies(*answers):
+    queue = list(answers)
+    return lambda: queue.pop(0) if len(queue) > 1 else queue[0]
+
+
+def check(listings, jobs):
+    api = FakeApi(listings, jobs)
+    sleeps = []
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = lfr.main({"REPO": REPO, "HEAD_SHA": SHA, "RUN_ID": str(LIGHT["id"])}, api=api, sleep=sleeps.append)
+    return code, out.getvalue(), sleeps
+
+
+class JudgeTests(unittest.TestCase):
+    def test_full_run_whose_workflows_passed_passes(self):
+        self.assertEqual(lfr.judge(run(1, "t"), FULL_PASSED)[0], lfr.PASS)
+
+    def test_full_run_whose_workflows_failed_fails(self):
+        self.assertEqual(lfr.judge(run(1, "t", "failure"), FULL_FAILED)[0], lfr.FAIL)
+
+    def test_full_run_whose_gate_failed_only_on_pr_checks_passes(self):
+        jobs = [changes(), gate("success", conclusion="failure")]
+        self.assertEqual(lfr.judge(run(1, "t", "failure"), jobs)[0], lfr.PASS)
+
+    def test_light_run_and_run_cancelled_before_choosing_are_skipped(self):
+        self.assertEqual(lfr.judge(run(1, "t"), LIGHT_JOBS)[0], lfr.SKIP)
+        self.assertEqual(lfr.judge(run(1, "t", "cancelled"), [changes("cancelled")])[0], lfr.SKIP)
+        self.assertEqual(lfr.judge(run(1, "t", "cancelled"), [])[0], lfr.SKIP)
+
+    def test_gate_listed_without_its_steps_waits(self):
+        for jobs in (
+            [changes(), without_steps(gate("success"))],
+            [changes(), without_steps(gate("failure"))],
+            [changes()],
+            [changes(), gate("success", status="in_progress")],
+            [changes(), dict(gate("success"), steps=[step(lfr.GATE_STEP, None, status="in_progress")])],
+        ):
+            with self.subTest(jobs=jobs):
+                self.assertEqual(lfr.judge(run(1, "t"), jobs)[0], lfr.WAIT)
+
+    def test_completed_run_without_its_changes_job_listed_waits(self):
+        for conclusion, jobs in (("success", []), ("failure", []), ("cancelled", [gate("failure")])):
+            with self.subTest(conclusion=conclusion, jobs=jobs):
+                self.assertEqual(lfr.judge(run(1, "t", conclusion), jobs)[0], lfr.WAIT)
+
+    def test_earlier_runs_are_created_before_this_one_or_in_the_same_second_with_a_lower_id(self):
+        listing = [run(299, LIGHT["created_at"]), run(301, LIGHT["created_at"]), run(5, "2026-12-03T23:00:00Z"), LIGHT]
+        ids = [r["id"] for r in lfr.earlier_runs(listing, LIGHT["id"], LIGHT["created_at"])]
+        self.assertEqual(ids, [299, 5])
+
+
+class MainTests(unittest.TestCase):
+    full = run(100, "2026-12-03T23:28:37Z")
+    older_full = run(50, "2026-12-03T22:00:00Z")
+    light = run(200, "2026-12-03T23:30:00Z")
+
+    def test_passes_when_the_last_full_run_passed(self):
+        code, out, _ = check([[self.full]], {100: FULL_PASSED})
+        self.assertEqual(code, 0)
+        self.assertIn("workflows checked success", out)
+
+    def test_fails_when_the_last_full_run_failed_although_an_older_one_passed(self):
+        code, _, _ = check([[self.full, self.older_full]], {100: FULL_FAILED, 50: FULL_PASSED})
+        self.assertEqual(code, 1)
+
+    def test_skips_light_runs_to_reach_the_last_full_run(self):
+        code, _, _ = check([[self.full, self.light]], {100: FULL_PASSED, 200: LIGHT_JOBS})
+        self.assertEqual(code, 0)
+
+    def test_fails_without_a_full_run(self):
+        code, out, _ = check([[self.light]], {200: LIGHT_JOBS})
+        self.assertEqual(code, 1)
+        self.assertIn("no full run of this commit found", out)
+
+    def test_waits_for_earlier_runs_to_finish(self):
+        pending = dict(self.full, status="in_progress", conclusion=None)
+        code, out, sleeps = check([[pending], [self.full]], {100: FULL_PASSED})
+        self.assertEqual(code, 0)
+        self.assertIn("waiting for runs 100", out)
+        self.assertEqual(sleeps, [lfr.POLL_SECONDS])
+
+    def test_waits_while_the_gate_step_is_missing_then_passes(self):
+        stale = [changes(), without_steps(gate("success"))]
+        code, out, sleeps = check([[self.full]], {100: replies(stale, stale, FULL_PASSED)})
+        self.assertEqual(code, 0)
+        self.assertEqual(len(sleeps), 2)
+        self.assertIn("waiting for GitHub to list the result", out)
+
+    def test_waits_while_the_gate_step_is_missing_then_fails(self):
+        stale = [changes(), without_steps(gate("failure"))]
+        code, _, sleeps = check([[self.full]], {100: replies(stale, FULL_FAILED)})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(sleeps), 1)
+
+    def test_a_newer_full_run_without_its_jobs_listed_never_falls_back_to_an_older_pass(self):
+        code, _, sleeps = check([[self.full, self.older_full]], {100: replies([], FULL_FAILED), 50: FULL_PASSED})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(sleeps), 1)
+
+    def test_a_run_cancelled_before_any_job_falls_back_to_the_full_run_before_it(self):
+        cancelled = run(150, "2026-12-03T23:29:00Z", "cancelled")
+        code, _, _ = check([[cancelled, self.full]], {150: [], 100: FULL_PASSED})
+        self.assertEqual(code, 0)
+
+
+class GhTests(unittest.TestCase):
+    def test_retries_a_failing_call_then_returns_its_reply(self):
+        failed = subprocess.CompletedProcess([], 1, "", "gh: Server Error (HTTP 502)")
+        ok = subprocess.CompletedProcess([], 0, '{"id": 1}', "")
+        sleeps = []
+        with mock.patch.object(lfr.subprocess, "run", side_effect=[failed, failed, ok]), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(lfr.gh("repos/o/r", sleep=sleeps.append), {"id": 1})
+        self.assertEqual(sleeps, [lfr.API_RETRY_SECONDS] * 2)
+
+    def test_gives_up_after_its_tries(self):
+        failed = subprocess.CompletedProcess([], 1, "", "gh: Server Error (HTTP 502)")
+        with mock.patch.object(lfr.subprocess, "run", return_value=failed), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(RuntimeError):
+                lfr.gh("repos/o/r", sleep=lambda _: None)
+
+    def test_paginated_calls_slurp_every_page(self):
+        ok = subprocess.CompletedProcess([], 0, "[]", "")
+        with mock.patch.object(lfr.subprocess, "run", return_value=ok) as called:
+            lfr.gh("repos/o/r/actions/runs/1/jobs", paginate=True)
+        self.assertEqual(called.call_args.args[0][-2:], ["--paginate", "--slurp"])
+
+
+if __name__ == "__main__":
+    unittest.main()
