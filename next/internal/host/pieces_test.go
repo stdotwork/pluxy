@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -295,6 +296,16 @@ func TestPiecesDropHeaderNamedWithSecret(t *testing.T) {
 		if len(got) != 1 || got["x-codex-primary-used-percent"] != "42" {
 			t.Errorf("%s headers %v, want only x-codex-primary-used-percent", what, got)
 		}
+	}
+	fixed := map[string]string{"x-ratelimit-limit-requests": "60", "x-codex-credits-balance": "3", "anthropic-ratelimit-input-tokens-limit": "9",
+		"x-codex-primary-used-percent": "42", "x-codex-bengalfox-secondary-reset-at": "1704069000"}
+	got := pieces{"ratelimit", "credits", "input", "primary", "secondary", "codex"}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: fixed}})
+	if !maps.Equal(got.Response.Headers, fixed) {
+		t.Errorf("secrets that are header words dropped %v, want %v", got.Response.Headers, fixed)
+	}
+	got = pieces{"K\u212abcd"}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: map[string]string{"x-codex-kbcd-primary-used-percent": "1"}}})
+	if got.Response.Headers["x-codex-kbcd-primary-used-percent"] != "1" {
+		t.Errorf("a secret with no ASCII match dropped %v", got.Response.Headers)
 	}
 }
 
