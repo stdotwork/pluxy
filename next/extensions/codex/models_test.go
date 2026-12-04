@@ -342,27 +342,23 @@ func TestListModelsFallbackOnFailure(t *testing.T) {
 		})
 	}
 
-	t.Run("api_key_skips_upstream", func(t *testing.T) {
+	t.Run("siwc_skips_upstream", func(t *testing.T) {
 		var hits atomic.Int32
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			hits.Add(1)
-			w.WriteHeader(http.StatusOK)
+			io.WriteString(w, `{"data":[{"id":"gpt-from-upstream"}]}`)
 		}))
 		defer srv.Close()
 
 		settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
 		list, err := listModels(context.Background(), sdk.ModelsCall{
-			Account: protocol.Account{
-				ID:         "apikey",
-				Settings:   settings,
-				Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"},
-			},
+			Account: protocol.Account{ID: "siwc", Settings: settings, Credential: siwcCred("a", "r")},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if hits.Load() != 0 {
-			t.Errorf("api key hit upstream %d times, want 0", hits.Load())
+			t.Errorf("a SIWC account hit upstream %d times, want 0", hits.Load())
 		}
 		if list.From != protocol.ModelListFromExtension {
 			t.Errorf("from = %q, want %q", list.From, protocol.ModelListFromExtension)
@@ -412,5 +408,200 @@ func TestListModelsLiveKeepsBuiltinFields(t *testing.T) {
 	}
 	if only := byID["codex-live-only"]; only.MaxCompletionTokens != 0 || only.Created != 0 || only.Version != "" {
 		t.Errorf("codex-live-only = %+v, want nothing filled in", only)
+	}
+}
+
+const openAIModelList = `{"object":"list","data":[
+	{"id":"gpt-6.1-sol","object":"model","created":1800000000,"owned_by":"system"},
+	{"id":"gpt-6.2-sol","object":"model","created":1795000000,"owned_by":"system"},
+	{"id":"gpt-6.2-sol","object":"model","created":1795000000,"owned_by":"system"},
+	{"id":"gpt-5-codex","object":"model","created":1757527818,"owned_by":"system"},
+	{"id":"gpt-5-pro","object":"model","created":1759000000,"owned_by":"system"},
+	{"id":"gpt-4.1-mini-2025-04-14","object":"model","created":1744315746,"owned_by":"system"},
+	{"id":"gpt-4o","object":"model","created":1715367049,"owned_by":"system"},
+	{"id":"chatgpt-4o-latest","object":"model","created":1723515131,"owned_by":"system"},
+	{"id":"gpt-3.5-turbo","object":"model","created":1677610602,"owned_by":"openai"},
+	{"id":"o3-deep-research","object":"model","created":1749840121,"owned_by":"system"},
+	{"id":"o4-mini","object":"model","created":1744225351,"owned_by":"system"},
+	{"id":"computer-use-preview","object":"model","created":1734655677,"owned_by":"system"},
+	{"id":"gpt-oss-120b","object":"model","created":1754000000,"owned_by":"system"},
+	{"id":"gpt-daybreak-blue-latest","object":"model","created":1780000000,"owned_by":"system"},
+	{"id":"ft:gpt-4o-mini-2024-07-18:acme::abc123","object":"model","created":1730000000,"owned_by":"acme"},
+	{"id":"","object":"model","created":1,"owned_by":"system"},
+	{"id":"text-embedding-3-large","object":"model","created":1705953180,"owned_by":"system"},
+	{"id":"text-embedding-ada-002","object":"model","created":1671217299,"owned_by":"openai-internal"},
+	{"id":"tts-1-hd","object":"model","created":1699046015,"owned_by":"system"},
+	{"id":"gpt-4o-mini-tts","object":"model","created":1742403959,"owned_by":"system"},
+	{"id":"whisper-1","object":"model","created":1677532384,"owned_by":"openai-internal"},
+	{"id":"gpt-transcribe","object":"model","created":1780000000,"owned_by":"system"},
+	{"id":"gpt-4o-transcribe-diarize","object":"model","created":1750798887,"owned_by":"system"},
+	{"id":"omni-moderation-latest","object":"model","created":1731689265,"owned_by":"system"},
+	{"id":"gpt-realtime-2.1-mini","object":"model","created":1785000000,"owned_by":"system"},
+	{"id":"gpt-realtime-whisper","object":"model","created":1778000000,"owned_by":"system"},
+	{"id":"gpt-live-1.1","object":"model","created":1788000000,"owned_by":"system"},
+	{"id":"gpt-audio-1.5","object":"model","created":1770000000,"owned_by":"system"},
+	{"id":"gpt-4o-mini-audio-preview","object":"model","created":1734387424,"owned_by":"system"},
+	{"id":"gpt-4o-search-preview","object":"model","created":1741388720,"owned_by":"system"},
+	{"id":"gpt-5-search-api","object":"model","created":1759000000,"owned_by":"system"},
+	{"id":"babbage-002","object":"model","created":1692634615,"owned_by":"system"},
+	{"id":"davinci-002","object":"model","created":1692634301,"owned_by":"system"},
+	{"id":"gpt-3.5-turbo-instruct","object":"model","created":1692901427,"owned_by":"system"},
+	{"id":"gpt-3.5-turbo-instruct-0914","object":"model","created":1694122472,"owned_by":"system"},
+	{"id":"dall-e-3","object":"model","created":1698785189,"owned_by":"system"},
+	{"id":"gpt-image-1-mini","object":"model","created":1758845821,"owned_by":"system"},
+	{"id":"chatgpt-image-latest","object":"model","created":1765925279,"owned_by":"system"},
+	{"id":"gpt-image-2","object":"model","created":1776000000,"owned_by":"system"},
+	{"id":"sora-2-pro","object":"model","created":1759708663,"owned_by":"system"}
+]}`
+
+func listAPIKeyModels(t *testing.T, ctx context.Context, handler http.HandlerFunc) *protocol.ModelList {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	settings, _ := json.Marshal(map[string]string{"base_url": srv.URL + "/v1/"})
+	list, err := listModels(ctx, sdk.ModelsCall{Account: protocol.Account{
+		ID: "key", Settings: settings, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: logTestSecret},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+func modelIDs(list *protocol.ModelList) []string {
+	var ids []string
+	for _, m := range list.Models {
+		ids = append(ids, m.ID)
+	}
+	return ids
+}
+
+func TestListModelsAPIKeyReadsTheKeysList(t *testing.T) {
+	list := listAPIKeyModels(t, context.Background(), func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.RequestURI() != "/v1/models" {
+			t.Errorf("%s %s, want GET /v1/models", r.Method, r.URL.RequestURI())
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer "+logTestSecret {
+			t.Errorf("Authorization = %q", got)
+		}
+		io.WriteString(w, openAIModelList)
+	})
+
+	if list.From != protocol.ModelListFromAccount || list.OwnedBy != "openai" {
+		t.Errorf("from = %q, owned_by = %q, want account and openai", list.From, list.OwnedBy)
+	}
+	want := []string{
+		"gpt-6.1-sol", "gpt-6.2-sol", "gpt-5-codex", "gpt-5-pro", "gpt-4.1-mini-2025-04-14", "gpt-4o",
+		"chatgpt-4o-latest", "gpt-3.5-turbo", "o3-deep-research", "o4-mini", "computer-use-preview",
+		"gpt-oss-120b", "gpt-daybreak-blue-latest", "ft:gpt-4o-mini-2024-07-18:acme::abc123",
+		"gpt-image-2",
+		"gpt-image-1.5", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5",
+	}
+	if got := modelIDs(list); !slices.Equal(got, want) {
+		t.Fatalf("models = %v, want %v", got, want)
+	}
+
+	known := planModels["pro"][slices.IndexFunc(planModels["pro"], func(m protocol.Model) bool { return m.ID == "gpt-6.1-sol" })]
+	if known.DisplayName == "" || known.ContextLength == 0 || known.Created == 0 {
+		t.Fatalf("the built-in gpt-6.1-sol is incomplete: %+v", known)
+	}
+	if got := list.Models[0]; !reflect.DeepEqual(got, known) {
+		t.Errorf("gpt-6.1-sol = %+v, want the built-in entry %+v", got, known)
+	}
+	if got, want := list.Models[1], (protocol.Model{ID: "gpt-6.2-sol", OwnedBy: "openai", Created: 1795000000}); !reflect.DeepEqual(got, want) {
+		t.Errorf("gpt-6.2-sol = %+v, want %+v", got, want)
+	}
+	image := list.Models[slices.Index(modelIDs(list), "gpt-image-2")]
+	if image.DisplayName != "GPT Image 2" {
+		t.Errorf("gpt-image-2 = %+v, want it filled from the built-in list", image)
+	}
+}
+
+func TestListModelsAPIKeyCompatibleProvider(t *testing.T) {
+	list := listAPIKeyModels(t, context.Background(), func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `{"data":[
+			{"id":"deepseek-chat"},
+			{"id":"meta-llama/Llama-3.3-70B-Instruct"},
+			{"id":"qwen3:8b-instruct"},
+			{"id":"nomic-embed-text"}
+		]}`)
+	})
+	want := []string{"deepseek-chat", "meta-llama/Llama-3.3-70B-Instruct", "qwen3:8b-instruct"}
+	for _, im := range imageModels {
+		want = append(want, im.ID)
+	}
+	if got := modelIDs(list); !slices.Equal(got, want) {
+		t.Errorf("models = %v, want %v", got, want)
+	}
+}
+
+func TestListModelsAPIKeyDefaultsToOpenAI(t *testing.T) {
+	var asked string
+	previous := client
+	client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		asked = r.URL.String()
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"gpt-test"}]}`))}, nil
+	})}
+	t.Cleanup(func() { client = previous })
+
+	if _, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{
+		ID: "key", Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if asked != "https://api.openai.com/v1/models" {
+		t.Errorf("asked %q, want https://api.openai.com/v1/models", asked)
+	}
+}
+
+func TestListModelsAPIKeyFallsBackToTheBuiltinList(t *testing.T) {
+	builtin := modelIDs(builtinModels(&protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"}))
+	for _, tc := range []struct {
+		name, body, reason string
+		status             int
+	}{
+		{name: "http_401", status: 401, body: "no such key " + logTestSecret, reason: "HTTP 401"},
+		{name: "http_500", status: 500, reason: "HTTP 500"},
+		{name: "bad_json", status: 200, body: `{"data": [broken`, reason: "not valid JSON"},
+		{name: "empty_list", status: 200, body: `{"object":"list","data":[]}`, reason: "holds no model"},
+		{name: "no_usable_model", status: 200, body: `{"data":[{"id":"whisper-1"},{"id":"text-embedding-3-small"}]}`, reason: "holds no model"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			log := captureModelLog(t)
+			list := listAPIKeyModels(t, context.Background(), func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				io.WriteString(w, tc.body)
+			})
+			if list.From != protocol.ModelListFromExtension {
+				t.Errorf("from = %q, want %q", list.From, protocol.ModelListFromExtension)
+			}
+			if got := modelIDs(list); !slices.Equal(got, builtin) {
+				t.Errorf("models = %v, want the built-in %v", got, builtin)
+			}
+			if got := log.String(); !strings.Contains(got, tc.reason) || strings.Contains(got, logTestSecret) {
+				t.Errorf("log = %q, want %q and no key", got, tc.reason)
+			}
+		})
+	}
+}
+
+func TestListModelsAPIKeyCancelledReadIsNotReported(t *testing.T) {
+	log := captureModelLog(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var hits atomic.Int32
+	list := listAPIKeyModels(t, ctx, func(_ http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		cancel()
+		<-r.Context().Done()
+	})
+	if hits.Load() != 1 {
+		t.Fatalf("upstream hits = %d, want 1", hits.Load())
+	}
+	if list.From != protocol.ModelListFromExtension || len(list.Models) == 0 {
+		t.Errorf("from = %q with %d models, want the built-in list", list.From, len(list.Models))
+	}
+	if log.Len() != 0 {
+		t.Errorf("a cancelled read was reported: %q", log.String())
 	}
 }
