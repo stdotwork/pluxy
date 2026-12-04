@@ -322,22 +322,43 @@ func TestFollowingABuildTakesRevocationsOnlyFromTheIndexTheBuildVouchesFor(t *te
 	}
 }
 
-func TestABuildWhoseRevocationWasNotRecordedIsNotFollowed(t *testing.T) {
+func TestABuildWhoseRevocationCouldNotBeRecordedIsFollowedAgainAtTheNextStart(t *testing.T) {
 	build := newBundledBuild(t)
 	build.ship("Dusk")
 	cores := newBuildCores(t, build, map[string]any{})
 	h := cores.start(build.digest)
 	installBundledThemes(t, h)
 	cores.waitFollowed(build.digest)
+	first := build.digest
 
 	build.revoked = true
 	build.ship("Dusk")
-	in := h.c.installer(h.c.Config())
-	ix, err := packages.ReadIndex(context.Background(), in.Client, in.Registries[len(in.Registries)-1], packages.Verifier{BundledDigest: build.digest})
-	if err != nil || !ix.Trust().Bundled {
-		t.Fatalf("reading the build's index: %v, trust %+v", err, ix.Trust())
+	cores.cur.Stop()
+	cores.cur = nil
+	if err := os.RemoveAll(filepath.Join(cores.pkgDir, ".staging")); err != nil {
+		t.Fatal(err)
 	}
-	if h.c.followBuildFor(context.Background(), in, ix, "acme/themes") {
-		t.Error("a package whose revocation is not recorded counted as following the build")
+	if err := os.Chmod(cores.pkgDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(cores.pkgDir, 0o755) })
+	logged := captureCoreLog(t)
+	h = cores.start(build.digest)
+	waitUntil(t, "core to say the revocation could not be recorded", func() bool {
+		return strings.Contains(logged.String(), "disabling it failed")
+	})
+	cores.cur.Stop()
+	cores.cur = nil
+	if got := cores.followed(); got != first {
+		t.Errorf("state/%s records %q though the build's revocation was not recorded", bundledFileName, got)
+	}
+
+	if err := os.Chmod(cores.pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h = cores.start(build.digest)
+	cores.waitFollowed(build.digest)
+	if p := h.themes(t); p.Enabled || p.Revoked == "" {
+		t.Errorf("at the next start: %+v, want the build's revocation recorded", p)
 	}
 }
