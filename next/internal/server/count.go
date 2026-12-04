@@ -202,12 +202,13 @@ func isCannotCount(e *llm.Error) bool {
 
 type countWatch struct {
 	route.Stream
-	cannot *atomic.Bool
+	cannot  *atomic.Bool
+	notHere func(e *llm.Error) bool
 }
 
 func (s *countWatch) Next() llm.Event {
 	ev := s.Stream.Next()
-	if ev.Type == llm.EventError && isCannotCount(ev.Error) {
+	if ev.Type == llm.EventError && isCannotCount(ev.Error) && (s.notHere == nil || !s.notHere(ev.Error)) {
 		s.cannot.Store(true)
 	}
 	return ev
