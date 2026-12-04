@@ -55,7 +55,9 @@ func (c *Core) followBuild(ctx context.Context) bool {
 		log.Printf("error: the packages in %s are not the ones this pluxy was built with, so the packages installed from them keep their files", reg.URL)
 		return false
 	}
-	c.applyRevocations(revocationSource(reg), ix)
+	if c.applyRevocations(revocationSource(reg), ix) != nil {
+		return false
+	}
 	followed := true
 	for _, p := range c.cur.Load().pkgs.Sorted() {
 		if ctx.Err() != nil {
@@ -74,9 +76,6 @@ func (c *Core) followBuildFor(ctx context.Context, in *packages.Installer, ix *p
 	p, ok := c.cur.Load().pkgs[id]
 	if !ok || !fromBundled(p) || p.Revoked != "" {
 		return true
-	}
-	if _, revoked := ix.Revocation(id, p.Version); revoked {
-		return false
 	}
 	version, sha256, ok := in.Offer(ix, id)
 	if !ok || sha256 == p.SHA256 {

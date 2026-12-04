@@ -162,19 +162,19 @@ func (c *Core) previousRevocations(from packages.Source, ix *packages.Index) map
 	return out
 }
 
-func (c *Core) applyRevocations(from packages.Source, ix *packages.Index) {
+func (c *Core) applyRevocations(from packages.Source, ix *packages.Index) error {
 	if len(c.revocations(from, ix)) == 0 && len(c.previousRevocations(from, ix)) == 0 {
-		return
+		return nil
 	}
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
-	c.revokeLocked(from, ix)
+	return c.revokeLocked(from, ix)
 }
 
-func (c *Core) revokeLocked(from packages.Source, ix *packages.Index) {
+func (c *Core) revokeLocked(from packages.Source, ix *packages.Index) error {
 	revoked, previous := c.revocations(from, ix), c.previousRevocations(from, ix)
 	if len(revoked) == 0 && len(previous) == 0 {
-		return
+		return nil
 	}
 	cur := c.cur.Load().pkgs
 	c.reloading.Lock()
@@ -213,4 +213,5 @@ func (c *Core) revokeLocked(from packages.Source, ix *packages.Index) {
 		}
 		log.Printf("%s; it is disabled", why)
 	}
+	return err
 }
