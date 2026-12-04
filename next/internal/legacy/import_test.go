@@ -632,7 +632,8 @@ totally-unknown-key: 1
 	if row, list := rowOf(t, res, "totally-unknown-key"); list != NotBrought || row.Why != "not a key CLIProxyAPI or pluxy reads" {
 		t.Errorf("totally-unknown-key: %d %+v", list, row)
 	}
-	if row, list := rowOf(t, res, "api-keys.openai-compatibility[0]"); list != Changed || row.Why != "excluded-models not brought (it did nothing in CLIProxyAPI either)" {
+	if row, list := rowOf(t, res, "api-keys.openai-compatibility[0]"); list != Changed || row.Why != "excluded-models not brought (it did nothing in CLIProxyAPI either)" ||
+		!strings.HasSuffix(row.As, ", model pool shared (2 models)") {
 		t.Errorf("openai-compatibility[0], a pool with force-mapping: %d %+v", list, row)
 	}
 	if row, list := rowOf(t, res, "api-keys.claude[0]"); list != Changed || row.Why != `"c-b" under the name "same" left out: CLIProxyAPI serves a repeated name from its first entry ("c-a") here, and pools models only under openai-compatibility` {

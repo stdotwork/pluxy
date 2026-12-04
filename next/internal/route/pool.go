@@ -1,6 +1,10 @@
 package route
 
-import "time"
+import (
+	"time"
+
+	"github.com/stdotwork/pluxy/next/llm"
+)
 
 func (a *Account) hasPool() bool {
 	for i, m := range a.Models {
@@ -144,4 +148,29 @@ func (r *Router) planMembers(capable []target, step int, a *Account, model, key 
 		}
 	}
 	return out
+}
+
+func (c *call) inPool(t target) bool {
+	return t.a.pooled && len(membersOf(c.capable, t.step, t.a)) > 1
+}
+
+func (c *call) memberFailure(t target, e *llm.Error) *llm.Error {
+	if e == nil || !c.inPool(t) || !endpointFailure(e) {
+		return e
+	}
+	scoped := *e
+	scoped.Scope = llm.ScopeModel
+	return &scoped
+}
+
+func (c *call) memberMovesOn(t target, e *llm.Error, tried map[targetKey]bool) bool {
+	if !c.inPool(t) || !endpointFailure(e) {
+		return false
+	}
+	for _, m := range membersOf(c.capable, t.step, t.a) {
+		if !tried[m.key()] {
+			return true
+		}
+	}
+	return false
 }

@@ -413,7 +413,9 @@ names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {
   starts again when core restarts. There are no weights.
 - A member that is cooling down or blocked is skipped. After a failure that is safe to retry, the
   account's next member is tried before any other account; a failure that blocks the whole account
-  moves the request on to other accounts. Nothing moves once the reply has started.
+  moves the request on to other accounts. An upstream error (a 5xx, an overload, a timeout) cools
+  only that member and moves to the account's next member; when no member is left it goes back to
+  the client, as it would for an account without a pool. Nothing moves once the reply has started.
 - A conversation that session affinity keeps on one account stays on the member that served it
   while that member can serve.
 - Cooldowns, usage and the `X-Pluxy-Model` header name the member's upstream model, and
@@ -602,7 +604,7 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   at most 8 steps each.
 - `models` entries of an `openai-compatibility` group that share an `alias` are a
   [model pool](#model-pools) on each of the group's accounts, every entry kept with its `alias` and
-  `force-mapping`, and the load and the import say so. In the other `api-keys` sections a repeated
+  `force-mapping`; the load notes it, and the import's row for the group names each pool. In the other `api-keys` sections a repeated
   name keeps its first entry, as in CLIProxyAPI, and the load and the import name each entry left
   out. `plugins.configs.lamplighter` is read
   as `routing.ignition`, which core moves into the settings of package `pluxy/cache-keeper` once.

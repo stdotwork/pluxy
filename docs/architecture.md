@@ -273,7 +273,8 @@ match.
   request sent to that account (`State.poolTurn`, per account, rotation key and requested name, in
   memory). After a retry-safe failure the attempt loop tries the same account's next free member
   before choosing again (`call.stay`); a block on the whole account leaves no member free, so the
-  request moves to other accounts. `Plan` lists the members as lines of their own.
+  request moves to other accounts. An upstream error on a member, which is not retry-safe, blocks
+  that member alone and moves only to the account's next free member (`call.poolOnly`). `Plan` lists the members as lines of their own.
 - A `quota_only` account (and every account of a quota reader, a provider package whose program
   reads quota and does not generate) is never a candidate: `Router.routed` and `inService` in
   `next/internal/route/route.go` leave it out of every pick, chain step, strategy, model list and

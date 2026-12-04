@@ -386,16 +386,17 @@ type call struct {
 	quotaOnly []target
 	ended     bool
 
-	creds   Credentials
-	renewed map[string]bool
-	fresh   bool
-	skipped bool
-	again   *target
-	why     string
-	vm      VirtualModel
-	vmName  string
-	stay    target
-	starts  []poolStart
+	creds    Credentials
+	renewed  map[string]bool
+	fresh    bool
+	skipped  bool
+	again    *target
+	why      string
+	vm       VirtualModel
+	vmName   string
+	stay     target
+	poolOnly *llm.Event
+	starts   []poolStart
 }
 
 func (c *call) Next() llm.Event {
@@ -583,6 +584,10 @@ func (c *call) attempts() llm.Event {
 		if r.cfg.MaxAttempts > 0 && attempts >= r.cfg.MaxAttempts {
 			return errorEvent(last)
 		}
+		if c.poolOnly != nil && c.stayed(cands) < 0 {
+			return *c.poolOnly
+		}
+		c.poolOnly = nil
 		if len(cands) > 0 {
 			var t target
 			if c.again != nil && slices.Contains(cands, *c.again) {
@@ -636,7 +641,11 @@ func (c *call) attempts() llm.Event {
 				perProvider[a.upstreamKey()]++
 			}
 			if !retrySafe(last) {
-				return ev
+				if !c.memberMovesOn(t, last, tried) {
+					return ev
+				}
+				c.stay, c.poolOnly = t, &ev
+				continue
 			}
 			if last.IsTimeout() {
 				timeouts++
@@ -990,7 +999,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 				return ev, false
 			}
 		}
-		r.failure(a, t.model, seq, ev.Error)
+		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error))
 		r.state.end(a, seq)
 		return ev, false
 	}
