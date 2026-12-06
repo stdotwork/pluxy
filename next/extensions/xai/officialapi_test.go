@@ -260,6 +260,38 @@ func TestQuotaOfficialAPI(t *testing.T) {
 		t.Errorf("a sign-in whose every read says it is out of credits: %+v, %v", q, err)
 	}
 
+	for _, tc := range []struct {
+		name, body string
+		status     int
+	}{
+		{"billing refuses the token", `{"error":"bad token"}`, http.StatusUnauthorized},
+		{"billing has no usage", `{}`, http.StatusOK},
+	} {
+		srv := xaitest.New(t)
+		srv.Billing = func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/v1/me" {
+				io.WriteString(w, `{"team_blocked":false}`)
+				return
+			}
+			w.WriteHeader(tc.status)
+			io.WriteString(w, tc.body)
+		}
+		q, err := quota(context.Background(), sdk.QuotaCall{Account: protocol.Account{Settings: withSettings(t, srv, map[string]any{"official_api": true}), Credential: signInAs(srv, "")}})
+		if err != nil || q.Plan != planOfficialAPI {
+			t.Errorf("%s: %+v, %v; requests %v", tc.name, q, err, paths(srv.Requests()))
+		}
+	}
+
+	rejected := xaitest.New(t)
+	rejected.Billing = func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":"bad token"}`, http.StatusUnauthorized)
+	}
+	_, err = quota(context.Background(), sdk.QuotaCall{Account: protocol.Account{Settings: withSettings(t, rejected, map[string]any{"official_api": true}), Credential: signInAs(rejected, "")}})
+	if e, ok := err.(*llm.Error); !ok || e.Code != llm.CodeAuth {
+		t.Errorf("a sign-in that /v1/me also refuses: %v", err)
+	}
+
 	srv := xaitest.New(t)
 	srv.Billing = func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"not here"}`, http.StatusNotFound)

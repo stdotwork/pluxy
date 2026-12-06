@@ -70,15 +70,15 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 			}
 		}
 	}
+	if creditsErr != nil && monthlyErr != nil && s.OfficialAPI {
+		return officialQuota(ctx, tg)
+	}
 	for _, e := range []*llm.Error{creditsErr, monthlyErr} {
 		if e != nil && e.Code == llm.CodeAuth {
 			return nil, e
 		}
 	}
 	if creditsErr != nil && monthlyErr != nil {
-		if s.OfficialAPI {
-			return officialQuota(ctx, tg)
-		}
 		return nil, creditsErr
 	}
 
@@ -90,6 +90,9 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		fallback = parseBilling(monthly)
 	}
 	q := buildQuota(primary, fallback)
+	if q == nil && s.OfficialAPI {
+		return officialQuota(ctx, tg)
+	}
 	if q == nil {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "xAI reports no usage for this account", Scope: llm.ScopeCredential}
 	}
