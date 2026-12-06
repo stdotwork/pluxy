@@ -496,12 +496,24 @@ func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Transla
 		tr.From = n.Format
 		if n.Format == target {
 			tr.Passthrough = true
-			if target == llm.FormatAnthropicMessages && dropBilling {
-				if body, err := withoutBillingBlock(n.Body); err == nil {
-					return body, tr, nil
+			if target != llm.FormatAnthropicMessages {
+				return n.Body, tr, nil
+			}
+			body := n.Body
+			if dropBilling {
+				if b, err := withoutBillingBlock(body); err == nil {
+					body = b
 				}
 			}
-			return n.Body, tr, nil
+			body, losses, err := anthropicmessages.DropTaggedThinking(body)
+			if err != nil {
+				return nil, nil, &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeRequest, Message: "request body is not a JSON object"}
+			}
+			tr.Losses = losses
+			if err := refuseDrops(req, tr, target); err != nil {
+				return nil, nil, err
+			}
+			return body, tr, nil
 		}
 	}
 	if dropBilling {
@@ -535,12 +547,19 @@ func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Transla
 		return nil, nil, err
 	}
 	tr.Losses = losses
-	if req.DropPolicy == llm.DropReject && tr.Dropped() {
-		paths := tr.DroppedPaths()
-		return nil, nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: paths,
-			Message: formatNames[target] + " cannot carry parts of this request: " + strings.Join(paths, ", ")}
+	if err := refuseDrops(req, tr, target); err != nil {
+		return nil, nil, err
 	}
 	return body, tr, nil
+}
+
+func refuseDrops(req llm.Request, tr *llm.Translation, target string) error {
+	if req.DropPolicy == llm.DropReject && tr.Dropped() {
+		paths := tr.DroppedPaths()
+		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: paths,
+			Message: formatNames[target] + " cannot carry parts of this request: " + strings.Join(paths, ", ")}
+	}
+	return nil
 }
 
 type reporting struct {
