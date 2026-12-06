@@ -30,7 +30,7 @@ func (s *State) NoteQuota(id string, q *protocol.Quota, asked, at time.Time) {
 	s.keepReading(id, QuotaReading{At: at, Checked: at, Quota: &kept, Source: SourceCheck}, asked)
 }
 
-func (s *State) NoteReplyQuota(id string, q *protocol.Quota, at time.Time) (QuotaReading, bool) {
+func (s *State) NoteReplyQuota(id string, q *protocol.Quota, asked, at time.Time) (QuotaReading, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	prev, had := s.quotas[id]
@@ -42,7 +42,7 @@ func (s *State) NoteReplyQuota(id string, q *protocol.Quota, at time.Time) (Quot
 		merged.Limits = slices.Clone(q.Limits)
 	}
 	r := QuotaReading{At: at, Checked: prev.Checked, Quota: &merged, Source: SourceReply}
-	s.keepReading(id, r, at)
+	s.keepReading(id, r, asked)
 	return r, !had || !sameQuota(prev.Quota, &merged)
 }
 

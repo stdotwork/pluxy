@@ -211,11 +211,12 @@ no strategy uses `soonest-reset`; name `round-robin` to take turns instead. Sess
 keeps a conversation on its account.
 
 Any usage reading of an account (the one `soonest-reset` takes, the check of a block, one the
-panel or `pluxy account quota` asks for, or one a reply showed) ends a quota block that began before the reading when the
-windows that apply to it have room, and moves the block's end to the window's reset when one is
-used up. A reading with no window for the block leaves it. A quota block shorter than the check
-interval (15 minutes) is left to run out, and so is a rate limit, except that the check of a rate
-limit longer than the interval reads usage too.
+panel or `pluxy account quota` asks for, or one a reply showed) ends a quota block that began before
+the reading (for a reply, before its provider read the upstream's headers) when the windows that
+apply to it have room, and moves the block's end to the window's reset when one is used up. A
+reading with no window for the block leaves it. A quota block shorter than the check interval (15
+minutes) is left to run out, and so is a rate limit, except that the check of a rate limit longer
+than the interval reads usage too.
 
 When one provider's upstream fails `pause_provider_after` times in a row, counting every account
 that sends to it, pluxy stops sending it requests for a minute: a request for it fails at once with

@@ -26,8 +26,13 @@ func (c *Core) openQuotaReadings() {
 	c.state.RestoreReadings(kept)
 }
 
-func (c *Core) replyQuota(extension, account string, q *protocol.Quota) {
-	r, changed := c.state.NoteReplyQuota(account, q, time.Now().UTC())
+func (c *Core) replyQuota(extension, account string, q *protocol.Quota, read time.Time) {
+	now := time.Now().UTC()
+	asked := now
+	if !read.IsZero() && read.Before(now) {
+		asked = read
+	}
+	r, changed := c.state.NoteReplyQuota(account, q, asked, now)
 	c.keepReading(account, r)
 	if changed {
 		c.publishQuota(route.Account{ID: account, Extension: extension}, r)

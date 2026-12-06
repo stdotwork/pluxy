@@ -329,10 +329,25 @@ func TestPruningByAge(t *testing.T) {
 func TestPruningByBytes(t *testing.T) {
 	o, _ := options(t)
 	one, two, three := line(t, reading("a", -3*time.Minute, 1)), line(t, reading("b", -2*time.Minute, 2)), line(t, reading("a", -time.Minute, 3))
-	o.MaxBytes = int64(len(two) + len(three) + 2)
+	o.MaxBytes = int64(len(one)+len(two)+len(three)+3) - 1
 	write(t, o, historyName, three, one, two+"\n")
 	open(t, o)
 	want(t, onDisk(t, o), "a@-1m0s=3", "b@-2m0s=2")
+}
+
+func TestAnAppendPastTheCapDropsTheOldestFirst(t *testing.T) {
+	o, c := options(t)
+	one, two := line(t, reading("a", -3*time.Minute, 1)), line(t, reading("b", -2*time.Minute, 2))
+	o.MaxBytes = int64(len(one)+len(two)+2) + int64(len(one))/2
+	write(t, o, historyName, one, two+"\n")
+	s := open(t, o)
+	want(t, onDisk(t, o), "a@-3m0s=1", "b@-2m0s=2")
+	note(s, c, "c", 0, quota(3))
+	s.flush()
+	want(t, onDisk(t, o), "b@-2m0s=2", "c@0s=3")
+	if st, err := os.Stat(filepath.Join(o.Dir, historyName)); err != nil || st.Size() > o.MaxBytes {
+		t.Fatalf("history file: %v, %v; want at most %d bytes", st, err, o.MaxBytes)
+	}
 }
 
 func TestForget(t *testing.T) {

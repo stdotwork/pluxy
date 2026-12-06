@@ -846,13 +846,23 @@ rate-limit headers or a stream event. An extension that reads them puts what the
 
 ```json
 {"type": "response.start", "response": {"id": "msg_1", "model": "claude-sonnet-4-5"},
- "account_quota": {"limits": [{"id": "five_hour", "label": "5-hour limit", "used_percent": 43, "resets_at": 1794268800, "window_seconds": 18000}]}}
+ "account_quota": {"limits": [{"id": "five_hour", "label": "5-hour limit", "used_percent": 43, "resets_at": 1794268800, "window_seconds": 18000}]},
+ "account_quota_at": 1794250800123}
 ```
+
+`account_quota_at` is when the extension read what `account_quota` shows, such as when the
+upstream's headers arrived, in Unix milliseconds; the earliest such time when the report joins
+several reads. A reply's event can come long after its headers, when the extension reads the whole
+body first, and in that time a refusal can put the account in a quota block: core keeps a block
+that started after `account_quota_at`, and ends or moves only one that started before it. Without
+it, or with a time after core takes the event, core uses the time it takes the event.
 
 It may hold only some of the account's limits: core replaces each limit of the same `id` in its last
 reading of the account and keeps the rest, and keeps the reading's `plan`, `plan_tier` and
 `plan_ends_at` unless `account_quota` sets them. So a limit sent here must have the `id`, `label`,
-units and window the extension's `quota` operation gives the same limit. Core checks it as it
+units and window the extension's `quota` operation gives the same limit, and a window its
+`resets_at`: core replaces the whole limit, so a window the reply showed without a reset would wipe
+the reset core holds; leave such a window out. Core checks it as it
 checks a `quota.result` (an entry without `id`, or an amount that is not a number, drops the whole
 report, not the reply), removes the account's secrets from it, takes it out of the event before
 anything else reads the event, and uses it as any other reading: it shows in the account list and
@@ -863,7 +873,8 @@ that account's quota until a window it showed has reset or the reading is old (s
 [config.md](config.md), `routing.quota_refresh_ms`). Put in it only what the account's own plan
 shows; a pay-per-use key's per-minute limits are not a plan's quota. The Go SDK's
 `Stream.Quota` holds a report and sends it on the reply's next `response.start`, `finish` or
-`error` event, the error a handler returns included.
+`error` event, the error a handler returns included, with the time of the first call since the
+last report as `account_quota_at`.
 
 ### `endpoint`
 
@@ -1537,10 +1548,11 @@ with deltas and closed, then one terminal event.
 | `native` | `raw` | Upstream data that has no place in the model, in the reply's `format`. For `openai.chat` it is `{"choices": [...]}`: choices after the first, as the upstream sent them, or `{"audio": ...}` for audio metadata chunks. For `openai.responses` and `anthropic.messages` it is an upstream stream event the model has no event for (for example `response.in_progress`, or `ping`, `message_delta` and a thinking block's `signature_delta`). For `gemini.generate_content` it is a stream chunk that produced no other event. |
 | `finish` | `finish`: `reason`, `raw_reason`; optional `usage`; optional `sources` (0.31): list of `{url, title?}`; optional `code_executions` (0.32): list of `{code?, language?, output?, failed?, files_omitted?}`; optional `search_queries` (0.48): list of strings | Terminal: success. `sources` (0.31) lists the `http` or `https` web sources returned by the upstream's hosted web searches in this reply. `search_queries` (0.48) lists the queries those searches ran, in order, each trimmed and not empty, without repeats; they share the 4 MiB of sources, each counting its bytes and 64 bytes of overhead. `code_executions` (0.32) lists the completed server-side code execution runs in this reply (code or command, optional language, text output, whether it failed, and whether non-text outputs such as files or images were omitted). One reply holds at most 4 MiB of runs (`llm.MaxCodeExecutionBytes`), and one run's code at most 1 MiB (`llm.MaxCodeExecutionCodeBytes`), streamed or not. A last record with only `files_omitted` set is not a run: it stands for runs the reply had that are not in the list, because they passed either limit or had no result the extension could read (a call with no result, a result in an unknown shape, a run still in progress, or an outcome the upstream left unspecified). `llm.CodeRuns` adds it once, and a client format reports it as a dropped loss. pluxy's provider extensions read a whole (not streamed) upstream reply to a `generate` call up to 128 MiB and answer a larger one with an `upstream` error. `finish` carries the whole upstream body in `raw` when the reply is not streamed or the upstream sent it in one event, and that body already holds the sources and runs; when `raw`, `sources` and `code_executions` together would pass the frame limit less 1 MiB, the extension leaves out the runs first (keeping the one `files_omitted` record) and then the sources, with a loss; it leaves out neither when `raw` alone passes that limit, since `raw` then goes in [`raw.part`](#events) events (0.49). `search_queries` counts with the sources here and is left out with them. |
 | `error` | `error` (below) | Terminal: failure. |
+| `raw.part` | `delta` (0.49) | A piece of the `raw` of the next event that is not a `raw.part`: `delta` is a JSON string holding the next piece of that `raw`'s JSON text, at most 4 MiB. Only on a call or turn with `raw_parts`, for an event whose `raw` would not fit one frame with it. Core joins the pieces in order and gives the text to that event as its `raw` before anything else reads the event, removing secrets from the whole of it; no client sees a `raw.part`. That event has no `raw` of its own, and the joined text must be valid JSON. Core ends the call with `extension_protocol` when a `raw.part` comes on a call without `raw_parts`, the event after the pieces has its own `raw`, the joined text is not valid JSON, or the connection ends after pieces with no event to take them; and with code `upstream` when the joined text passes 128 MiB, the most core collects for a reply it sends whole. |
 
 `response.start`, `finish` and `error` may also carry `account_quota` (0.51), the serving account's
-quota as the reply showed it: see [Quota from replies](#quota-from-replies).
-| `raw.part` | `delta` (0.49) | A piece of the `raw` of the next event that is not a `raw.part`: `delta` is a JSON string holding the next piece of that `raw`'s JSON text, at most 4 MiB. Only on a call or turn with `raw_parts`, for an event whose `raw` would not fit one frame with it. Core joins the pieces in order and gives the text to that event as its `raw` before anything else reads the event, removing secrets from the whole of it; no client sees a `raw.part`. That event has no `raw` of its own, and the joined text must be valid JSON. Core ends the call with `extension_protocol` when a `raw.part` comes on a call without `raw_parts`, the event after the pieces has its own `raw`, the joined text is not valid JSON, or the connection ends after pieces with no event to take them; and with code `upstream` when the joined text passes 128 MiB, the most core collects for a reply it sends whole. |
+quota as the reply showed it, and `account_quota_at`, when the extension read it: see
+[Quota from replies](#quota-from-replies).
 
 Any event may carry `raw`: the upstream data it came from, for diagnostics. `raw` must be valid
 JSON; upstream bytes that are not JSON go in as a JSON string. Core writes upstream data back
@@ -2855,5 +2867,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.47 | [What a provider declares](#what-a-provider-declares) in describe: `catalogue`, `payload_channel`, `model_lists` and `keeps_lite_output`; a login method's `file` and the [`login_file`](#login_file) operation with its `login_file.result` frame. |
 | 0.48 | Web search queries on `finish` (`search_queries`; [Events](#events)). |
 | 0.49 | Events larger than a frame: the `raw_parts` of a `generate` call and a [session turn](#turns), and the [`raw.part`](#events) event. The Go SDK's splitting of long deltas and body pieces ([Framing](#framing)) needs no version. |
-| 0.51 | [Quota from replies](#quota-from-replies): `account_quota` on `response.start`, `finish` and `error`; the [host call](#host-calls) `quota.history`, and `source` on a quota reading. |
+| 0.51 | [Quota from replies](#quota-from-replies): `account_quota` and `account_quota_at` on `response.start`, `finish` and `error`; the [host call](#host-calls) `quota.history`, and `source` on a quota reading. |
 

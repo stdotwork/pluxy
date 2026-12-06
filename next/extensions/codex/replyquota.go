@@ -77,7 +77,7 @@ func (r *seenRate) rateLimit() *rateLimit {
 }
 
 func (w *seenWindow) window() *usageWindow {
-	if w == nil || !w.UsedPercent.ok || !w.WindowMinutes.ok || w.WindowMinutes.v <= 0 {
+	if w == nil || !w.UsedPercent.ok || !w.WindowMinutes.ok || w.WindowMinutes.v <= 0 || w.ResetAt.v <= 0 && w.ResetAfterSeconds.v <= 0 {
 		return nil
 	}
 	out := &usageWindow{UsedPercent: w.UsedPercent, ResetAt: w.ResetAt, ResetAfterSeconds: w.ResetAfterSeconds,

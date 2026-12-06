@@ -2,10 +2,13 @@ package e2e
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -137,5 +140,63 @@ func TestRepliesMoveTheQuotaReadingAndItSurvivesARestart(t *testing.T) {
 	}
 	if code, b := mcall(t, base, managementKey, http.MethodGet, "/accounts/a/quota/history?since=yesterday", nil); code != http.StatusBadRequest {
 		t.Errorf("history with a bad since: %d %s, want 400", code, b)
+	}
+}
+
+func TestAReplyHeldPastAQuotaRefusalKeepsTheBlock(t *testing.T) {
+	dir := t.TempDir()
+	exhausted := filepath.Join(dir, "exhausted")
+	arrived, release := make(chan struct{}, 1), make(chan struct{})
+	var once sync.Once
+	open := func() { once.Do(func() { close(release) }) }
+	gate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() { open(); gate.Close() })
+	base := startTestextCore(t, nil, map[string]any{"id": "a", "settings": map[string]any{
+		"reply_quota": true, "exhausted_file": exhausted, "gate": gate.URL,
+		"five_hour_percent": 10, "five_hour_resets_at": time.Now().Add(3 * time.Hour).Unix(),
+	}})
+
+	held := make(chan int, 1)
+	go func() {
+		req, _ := http.NewRequest(http.MethodPost, base+"/v1/chat/completions",
+			strings.NewReader(`{"model":"gated-start","messages":[{"role":"user","content":"hi"}]}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+clientKey)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			held <- 0
+			return
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		held <- resp.StatusCode
+	}()
+	select {
+	case <-arrived:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the held reply never reached its gate")
+	}
+
+	resetAt := time.Now().Add(2 * time.Hour)
+	writeResetAt(t, exhausted, resetAt)
+	if code, body := askModel(t, base, "plain"); code != http.StatusTooManyRequests {
+		t.Fatalf("while the window is used up: status %d, want 429: %s", code, body)
+	}
+	if h := accountHealth(t, base, "a"); h.State != mgmt.HealthExhausted {
+		t.Fatalf("a after the refusal = %+v, want exhausted", h)
+	}
+
+	open()
+	if code := <-held; code != http.StatusOK {
+		t.Fatalf("held reply: status %d, want 200", code)
+	}
+	if h := accountHealth(t, base, "a"); h.State != mgmt.HealthExhausted || h.Until == nil || h.Until.Sub(resetAt).Abs() > 2*time.Second {
+		t.Fatalf("a after a reply whose quota was read before the refusal = %+v, want still exhausted until %v", h, resetAt)
 	}
 }

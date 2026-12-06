@@ -119,7 +119,7 @@ func Open(o Options) *Store {
 		log.Printf("quota readings: %s cannot be read, so core starts without it and writes it again: %v", s.path(latestName), err)
 	}
 	s.pruned = s.now()
-	accounts, err := s.rewriteHistory(s.pruned, nil)
+	accounts, err := s.rewriteHistory(s.pruned, nil, nil)
 	if err != nil {
 		log.Printf("error: quota history: pruning %s: %v", s.path(historyName), err)
 	}
@@ -334,15 +334,14 @@ func (s *Store) save(final bool) {
 			s.mu.Unlock()
 		}
 	}
-	if len(forgotten) > 0 || now.Sub(s.pruned) >= pruneEvery {
-		accounts, err := s.rewriteHistory(now, forgotten)
+	data := encodePoints(points)
+	written := false
+	if len(forgotten) > 0 || now.Sub(s.pruned) >= pruneEvery || s.historySize()+int64(len(data)) > s.maxBytes {
+		accounts, err := s.rewriteHistory(now, forgotten, data)
 		if err != nil {
 			errs = append(errs, err)
-			points = slices.DeleteFunc(points, func(q queued) bool {
-				_, ok := forgotten[q.reading.Account]
-				return ok
-			})
 		} else {
+			written = true
 			s.pruned = now
 			s.mu.Lock()
 			s.onDisk = accounts
@@ -353,20 +352,26 @@ func (s *Store) save(final bool) {
 			}
 			s.mu.Unlock()
 		}
-	}
-	if len(points) > 0 {
-		if err := s.appendHistory(points); err != nil {
+	} else if len(points) > 0 {
+		if err := s.appendHistory(data); err != nil {
 			errs = append(errs, err)
 		} else {
-			done := map[uint64]bool{}
+			written = true
 			s.mu.Lock()
 			for _, q := range points {
-				done[q.seq] = true
 				s.onDisk[q.reading.Account] = true
 			}
-			s.queue = slices.DeleteFunc(s.queue, func(q queued) bool { return done[q.seq] })
 			s.mu.Unlock()
 		}
+	}
+	if written && len(points) > 0 {
+		done := map[uint64]bool{}
+		for _, q := range points {
+			done[q.seq] = true
+		}
+		s.mu.Lock()
+		s.queue = slices.DeleteFunc(s.queue, func(q queued) bool { return done[q.seq] })
+		s.mu.Unlock()
 	}
 
 	if err := errors.Join(errs...); err != nil {
@@ -418,7 +423,7 @@ func (s *Store) writeLatest(latest []Reading) error {
 	return private.WritePath(s.path(latestName), append(b, '\n'), private.WriteOptions{Mode: private.FileMode})
 }
 
-func (s *Store) appendHistory(points []queued) (err error) {
+func encodePoints(points []queued) []byte {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	for _, q := range points {
@@ -426,6 +431,18 @@ func (s *Store) appendHistory(points []queued) (err error) {
 			log.Printf("error: quota history: a reading of %s cannot be written: %v", q.reading.Account, err)
 		}
 	}
+	return buf.Bytes()
+}
+
+func (s *Store) historySize() int64 {
+	st, err := os.Stat(s.path(historyName))
+	if err != nil {
+		return 0
+	}
+	return st.Size()
+}
+
+func (s *Store) appendHistory(data []byte) (err error) {
 	root, err := private.Dir{Path: s.dir}.OpenRoot(true)
 	if err != nil {
 		return err
@@ -443,7 +460,6 @@ func (s *Store) appendHistory(points []queued) (err error) {
 	if err != nil {
 		return err
 	}
-	data := buf.Bytes()
 	if size := st.Size(); size > 0 {
 		var last [1]byte
 		if _, err := f.ReadAt(last[:], size-1); err != nil {
@@ -459,12 +475,12 @@ func (s *Store) appendHistory(points []queued) (err error) {
 	return f.Sync()
 }
 
-func (s *Store) rewriteHistory(now time.Time, forgotten map[string]uint64) (map[string]bool, error) {
+func (s *Store) rewriteHistory(now time.Time, forgotten map[string]uint64, added []byte) (map[string]bool, error) {
 	b, err := os.ReadFile(s.path(historyName))
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) && len(added) == 0 {
 		return map[string]bool{}, nil
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	type line struct {
@@ -476,25 +492,30 @@ func (s *Store) rewriteHistory(now time.Time, forgotten map[string]uint64) (map[
 	cutoff := now.Add(-s.keep)
 	var lines []line
 	var size int64
-	for raw := range bytes.Lines(b) {
-		r, ok := parse(raw)
-		if _, gone := forgotten[r.Account]; !ok || gone || r.At.Before(cutoff) {
-			continue
+	keep := func(data []byte, skip map[string]uint64) {
+		for raw := range bytes.Lines(data) {
+			r, ok := parse(raw)
+			if _, gone := skip[r.Account]; !ok || gone || r.At.Before(cutoff) {
+				continue
+			}
+			if raw[len(raw)-1] != '\n' {
+				raw = append(slices.Clip(raw), '\n')
+			}
+			lines = append(lines, line{raw: raw, account: r.Account, at: r.At})
+			size += int64(len(raw))
 		}
-		if raw[len(raw)-1] != '\n' {
-			raw = append(slices.Clip(raw), '\n')
-		}
-		lines = append(lines, line{raw: raw, account: r.Account, at: r.At})
-		size += int64(len(raw))
 	}
+	keep(b, forgotten)
+	keep(added, nil)
 	if size > s.maxBytes {
+		target := s.maxBytes - s.maxBytes/8
 		oldest := make([]int, len(lines))
 		for i := range oldest {
 			oldest[i] = i
 		}
 		slices.SortStableFunc(oldest, func(i, j int) int { return lines[i].at.Compare(lines[j].at) })
 		for _, i := range oldest {
-			if size <= s.maxBytes {
+			if size <= target {
 				break
 			}
 			lines[i].dropped = true
