@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { flushSync } from "preact/compat";
 import { type CoreEvent, isCoreEvent } from "../../ui/kit/events";
 import type { Feature, Host, Method, Reply } from "../../ui/kit/host";
@@ -373,3 +374,91 @@ export const tailscaleActionPreview = (action: TailscaleAction) =>
   invoke<TailscaleActionPlan>("tailscale_action_preview", { action });
 export const tailscaleActionRun = (action: TailscaleAction, plan: string) =>
   invoke<TailscaleStatus>("tailscale_action_run", { action, plan });
+
+const PROBLEM_CODES: readonly string[] = [
+  "not_installed",
+  "not_running",
+  "logged_out",
+  "needs_approval",
+  "stopped",
+  "starting",
+  "other_user",
+  "unknown",
+  "not_operator",
+  "no_app",
+  "changed",
+  "no_answer",
+  "tailscale_refused",
+  "refused",
+] satisfies TailscaleProblemCode[];
+
+const isProblemCode = (code: unknown): code is TailscaleProblemCode =>
+  typeof code === "string" && PROBLEM_CODES.includes(code);
+
+const ACTIONS: readonly string[] = ["sign_in", "reconnect", "open_tailscale"] satisfies TailscaleAction[];
+const isAction = (a: unknown): a is TailscaleAction => typeof a === "string" && ACTIONS.includes(a);
+
+function nextOf(n: unknown): TailscaleNext | undefined {
+  if (typeof n !== "object" || n === null || !("kind" in n) || !("label" in n)) return undefined;
+  const { kind, label } = n;
+  if (typeof label !== "string") return undefined;
+  if (kind === "refresh") return { kind, label };
+  if (kind === "link" && "url" in n && typeof n.url === "string") return { kind, label, url: n.url };
+  if (kind === "command" && "command" in n && typeof n.command === "string")
+    return { kind, label, command: n.command };
+  if (
+    kind === "action" &&
+    "action" in n &&
+    isAction(n.action) &&
+    "consent" in n &&
+    typeof n.consent === "boolean"
+  )
+    return { kind, label, action: n.action, consent: n.consent };
+  return undefined;
+}
+
+export function tailscaleProblemOf(e: unknown): TailscaleProblem {
+  if (typeof e === "object" && e !== null && "code" in e && "message" in e) {
+    const { code, message } = e;
+    if (isProblemCode(code) && typeof message === "string") {
+      const next = "next" in e ? nextOf(e.next) : undefined;
+      return next ? { code, message, next } : { code, message };
+    }
+  }
+  return { code: "refused", message: String(e) };
+}
+
+export interface ShareTailnet {
+  name: string;
+  machine: string;
+  devices: number;
+  people: string[];
+}
+export type ShareView =
+  | { state: "elsewhere" }
+  | { state: "no_core" }
+  | { state: "tailscale"; wanted: boolean; tailscale: TailscaleStatus }
+  | { state: "no_magic_dns"; wanted: boolean; tailnet: ShareTailnet; next: TailscaleNext }
+  | { state: "off"; tailnet: ShareTailnet; url: string; https: boolean }
+  | { state: "starting"; tailnet: ShareTailnet; url: string; https: boolean }
+  | { state: "on"; tailnet: ShareTailnet; url: string; https: boolean }
+  | {
+      state: "trouble";
+      tailnet: ShareTailnet;
+      url: string;
+      https: boolean;
+      problem: TailscaleProblem;
+      retrying: boolean;
+    };
+export const shareGet = () => invoke<ShareView>("share_get");
+export const shareSet = (on: boolean) => invoke<ShareView>("share_set", { on });
+
+export function onShareChanged(changed: () => void): () => void {
+  const off = listen("pluxy-share", changed);
+  return () => {
+    off.then(
+      (f) => f(),
+      () => {},
+    );
+  };
+}
