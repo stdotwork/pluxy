@@ -346,10 +346,27 @@ func TestVideoEditsAndExtensionsGoWhereTheirVideoIs(t *testing.T) {
 	renamed.Models = []route.ModelEntry{{Name: "another-model"}}
 	src.g.Store(videoHostsGeneration(t, u, state, renamed, soraAccount("d", 10)))
 	u.owner[job] = "c"
-	createdJob(t, h, "/v1/videos/edits", `{"video":{"id":"`+job+`"}}`, nil)
+	onC := createdJob(t, h, "/v1/videos/edits", `{"video":{"id":"`+job+`"}}`, nil)
 	if tried, _ := u.take(); len(tried) != 2 || tried[1] != "c" {
 		t.Fatalf("an edit after its account is gone tried %v, want d then c", tried)
 	}
+	createdJob(t, h, "/v1/videos/edits", `{"video":{"id":"`+onC+`"}}`, nil)
+	u.only(t, "an edit of the video c made after the fallback", "c")
+}
+
+func TestVideoEditWithAModelItsAccountDoesNotList(t *testing.T) {
+	u := newVideoHosts("grok")
+	state := route.NewState()
+	h, _ := videoHostsHandler(t, u, state, soraAccount("b", 0), videoAccount("grok", protocol.CredentialAPIKey))
+	job := createdJob(t, h, "/v1/videos", `{"model":"sora-test","prompt":"x"}`, map[string]string{PinHeader: state.PublicID("b")})
+	u.take()
+
+	code, body, _ := postJSON(h, "/v1/videos/edits", `{"model":"grok-imagine-video","prompt":"rain","video":{"id":"`+job+`"}}`, nil)
+	if tried, _ := u.take(); code == http.StatusOK || len(tried) != 0 {
+		t.Fatalf("an edit of b's video with a model b does not list: %d %s after %v, want an error before any account", code, body, tried)
+	}
+	restCall(h, http.MethodGet, "/v1/videos/"+job, "", nil, nil)
+	u.only(t, "a poll of b's video after that edit", "b")
 }
 
 func TestVideosOfBothShapesEachKeepTheirAccount(t *testing.T) {
