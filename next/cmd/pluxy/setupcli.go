@@ -93,8 +93,8 @@ func setupCommands() []command {
 				fs.BoolVar(&o.yes, "yes", false, "ask nothing and take each step's usual answer: start pluxy when it is not running, install the suggested picks, connect the coding tools found once an account works, and finish setup when nothing is left. A sign-in needs you, so it stops there (exit 7) and names the pluxy account add command for each kind of account, which opens a sign-in page or reads an API key; run it, then pluxy setup --yes again")
 				fs.StringVar(&o.start, "start", "", "how to start pluxy when it is not running on this computer: service (a background service that starts at boot; Linux with systemd), process (a background process that runs until the computer restarts) or no (start nothing); default: service where systemd runs, else process")
 				fs.StringVar(&o.cpa, "cpa", "", "with --yes, what to do with a CLIProxyAPI setup found on this computer: switch (bring it across, stop it and answer at its address), copy (bring its accounts, keys and settings across only) or skip (stop suggesting it); default: leave it")
-				fs.Var(&o.picks, "pick", "with --yes, install this pick instead of the suggested ones: an ID from the picks pluxy setup lists, such as pluxy/claude, or pluxy/openai-compatible for any service you reach with a base URL and an API key (may be repeated)")
-				fs.Var(&o.tools, "tool", "with --yes, connect only this coding tool, an ID from pluxy setup's list such as claude-code, or none to connect none (may be repeated; default: every one found)")
+				fs.Var(&o.picks, "pick", "with --yes, install this pick instead of the suggested ones: an `ID` from the picks pluxy setup lists, such as pluxy/claude, or pluxy/openai-compatible for any service you reach with a base URL and an API key (may be repeated)")
+				fs.Var(&o.tools, "tool", "with --yes, connect only this coding tool, an `ID` from pluxy setup's list such as claude-code, or none to connect none (may be repeated; default: every one found)")
 				fs.Var(&o.updateCheck, "update-check", "check for updates once a day and turn off any extension withdrawn for safety (--update-check=false turns it off)")
 				consentFlags(fs, o, "install picks that are unverified without asking on a terminal (a pick is unverified when no key core trusts vouches for it, such as one from a build whose bundled packages do not match the digest it was built with)")
 				if f := fs.Lookup("json"); f != nil {
@@ -126,7 +126,7 @@ func setupCommands() []command {
 			routes:  []string{"POST /setup/apply", "GET /setup", "GET /accounts", "GET /login-methods"},
 			summary: "install and enable setup picks",
 			flags: func(fs *flag.FlagSet, o *opts) {
-				fs.Var(&o.picks, "pick", "package ID to install and enable (may be repeated)")
+				fs.Var(&o.picks, "pick", "the `package` ID to install and enable (may be repeated)")
 				fs.BoolVar(&o.yes, "yes", false, "apply suggested picks without asking when --pick is not given")
 				consentFlags(fs, o, "install picks that are unverified without asking on a terminal (a pick is unverified when no key core trusts vouches for it, such as one from a build whose bundled packages do not match the digest it was built with)")
 				fs.Var(&o.updateCheck, "update-check", "check for updates once a day and turn off any extension withdrawn for safety (--update-check=false turns it off); with no --pick, only this is set")

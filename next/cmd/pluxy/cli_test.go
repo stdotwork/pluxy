@@ -956,7 +956,7 @@ func TestUsageEventsFailedFilter(t *testing.T) {
 	}
 
 	helpOut, helpErr, code := run("usage", "events", "--help")
-	if code != 0 || helpErr != "" || !strings.Contains(helpOut, "-failed") || !strings.Contains(helpOut, "only failed requests (true) or only successful ones (false)") {
+	if code != 0 || helpErr != "" || !strings.Contains(helpOut, "-failed true|false") || !strings.Contains(helpOut, "only failed ones (true) or only successful ones (false)") {
 		t.Errorf("pluxy usage events --help: code=%d out=%q err=%q", code, helpOut, helpErr)
 	}
 }
