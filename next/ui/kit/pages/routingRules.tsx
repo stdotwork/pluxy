@@ -6,8 +6,8 @@ import { Icon } from "../icons";
 import { SettingRow, useSetting } from "../parts";
 import { strings } from "../strings";
 import { Switch, useKit, useLoad } from "../ui";
+import { configText } from "./configStrings";
 import {
-  nest,
   numberText,
   parseNumber,
   type RuleDef,
@@ -18,6 +18,7 @@ import {
   switchValue,
   withPackageStrategies,
 } from "./routing.rules";
+import { changeSettingGuarded } from "./settingsWrite.rules";
 
 const t = strings("routing.rulesPane", {
   moreStrategies: "More ways to choose an account",
@@ -26,8 +27,10 @@ const t = strings("routing.rulesPane", {
 
 const SAVED_MS = 1500;
 
-function useSave(reload: () => void) {
+function useSave(settings: CoreSettings, reload: () => void) {
   const { api } = useKit();
+  const seen = useRef(settings);
+  seen.current = settings;
   const [saved, setSaved] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const live = useRef(true);
@@ -39,9 +42,15 @@ function useSave(reload: () => void) {
     };
   }, []);
   const save = async (key: string, value: unknown) => {
-    const reply = await api.changeCoreSettings(nest(key, value));
+    const { reply, fresh } = await changeSettingGuarded(
+      api,
+      seen.current,
+      key,
+      value,
+      configText("changedElsewhere"),
+    );
+    if (fresh || (reply.status >= 200 && reply.status < 300)) reload();
     if (reply.status >= 200 && reply.status < 300) {
-      reload();
       if (live.current) {
         clearTimeout(timer.current);
         setSaved(true);
@@ -75,7 +84,7 @@ export interface RuleProps {
 export function SwitchRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
-  const { save, saved } = useSave(props.reload);
+  const { save, saved } = useSave(props.settings, props.reload);
   const s = useSetting(switchOn(def.key, settingAt(props.settings, def.key)), (on: boolean) =>
     save(def.key, switchValue(def.key, on)),
   );
@@ -100,7 +109,7 @@ export function SwitchRule(props: RuleProps) {
 export function StrategyRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
-  const { save, saved } = useSave(props.reload);
+  const { save, saved } = useSave(props.settings, props.reload);
   const { api } = useKit();
   const listed = useLoad(api.routingStrategies);
   const selected = String(settingAt(props.settings, def.key));
@@ -139,7 +148,7 @@ export function StrategyRule(props: RuleProps) {
 export function FieldRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
-  const { save, saved } = useSave(props.reload);
+  const { save, saved } = useSave(props.settings, props.reload);
   const value = settingAt(props.settings, def.key);
   const savedText = def.kind === "number" ? numberText(value) : String(value ?? "");
   const s = useSetting<string>(savedText, (text) => {

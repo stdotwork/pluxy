@@ -66,6 +66,7 @@ func setTrustedKeys(d *configdoc.Doc, keys []packages.TrustedKey) error {
 
 func (c *Core) handleTrust(m *server.Management) {
 	m.Handle("GET /trusted-keys", func(w http.ResponseWriter, r *http.Request) {
+		c.setLoadedETag(w)
 		manage.WriteJSON(w, http.StatusOK, management.TrustedKeysReply{Keys: c.trustedKeys()})
 	})
 	m.Handle("POST /trusted-keys", func(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +90,7 @@ func (c *Core) handleTrust(m *server.Management) {
 			}
 		}
 		entry := packages.TrustedKey{Name: k.Name, Key: packages.FormatPublicKey(k)}
-		err = c.WriteConfig("management API: trusted key "+k.Name+" added", c.edit(func(d *configdoc.Doc) error {
+		err = c.writeConfigFor(r, "management API: trusted key "+k.Name+" added", c.edit(func(d *configdoc.Doc) error {
 			return setTrustedKeys(d, append(slices.Clone(c.Config().Packages.TrustedKeys), entry))
 		}))
 		if err != nil {
@@ -112,7 +113,7 @@ func (c *Core) handleTrust(m *server.Management) {
 			return
 		}
 		keys = slices.Delete(keys, i, i+1)
-		if err := c.WriteConfig("management API: trusted key "+name+" removed", c.edit(func(d *configdoc.Doc) error { return setTrustedKeys(d, keys) })); err != nil {
+		if err := c.writeConfigFor(r, "management API: trusted key "+name+" removed", c.edit(func(d *configdoc.Doc) error { return setTrustedKeys(d, keys) })); err != nil {
 			c.writeChangeError(w, err)
 			return
 		}
