@@ -10,6 +10,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/internal/resources"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -79,12 +80,17 @@ func notHereError(e *llm.Error) bool {
 type notHereWatch struct {
 	Stream
 	notHere *atomic.Pointer[llm.Error]
+	failed  *atomic.Pointer[llm.Error]
 }
 
 func (s *notHereWatch) Next() llm.Event {
 	ev := s.Stream.Next()
-	if ev.Type == llm.EventError && notHereError(ev.Error) {
+	switch {
+	case ev.Type != llm.EventError:
+	case notHereError(ev.Error):
 		s.notHere.Store(ev.Error)
+	case ev.Error.Code != llm.CodeUnsupported:
+		s.failed.Store(ev.Error)
 	}
 	return ev
 }
@@ -119,6 +125,7 @@ type lookupStream struct {
 	id        string
 	started   bool
 	notHere   *atomic.Pointer[llm.Error]
+	failed    *atomic.Pointer[llm.Error]
 	attempted func() bool
 	unpinned  func() Stream
 	found     func()
@@ -134,7 +141,9 @@ func (s *lookupStream) Next() llm.Event {
 			ev = s.Stream.Next()
 		}
 		if ev.Type == llm.EventError && nobodyHas(ev.Error) {
-			if e := s.notHere.Load(); e != nil {
+			if e := s.failed.Load(); e != nil {
+				ev.Error = e
+			} else if e := s.notHere.Load(); e != nil {
 				ev.Error = videoNotFound(s.id, e)
 			}
 		}
@@ -146,7 +155,7 @@ func (s *lookupStream) Next() llm.Event {
 }
 
 func pinnedAccountGone(e *llm.Error) bool {
-	return e != nil && e.Code == llm.CodeNotFound && e.ProviderCode == "model_not_found"
+	return e != nil && e.Code == llm.CodeNotFound && e.ProviderCode == route.ProviderAccountNotFound
 }
 
 func nobodyHas(e *llm.Error) bool {
