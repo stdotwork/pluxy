@@ -28,6 +28,13 @@ func (m *Manager) SetLeased(id string, leased bool) {
 		m.wg.Add(1)
 		go m.renewLeased()
 	}
+	m.wakeLeasedLocked()
+}
+
+func (m *Manager) wakeLeasedLocked() {
+	if m.leaseWake == nil {
+		return
+	}
 	select {
 	case m.leaseWake <- struct{}{}:
 	default:

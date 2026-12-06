@@ -123,3 +123,27 @@ func TestLeasedStopsWhenNoLongerLeased(t *testing.T) {
 		t.Errorf("refresh calls = %d, want 0 once the account is no longer leased", n)
 	}
 }
+
+func TestLeasedAccountAddedLater(t *testing.T) {
+	store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &fakeProvider{}
+	m := NewManager(store, single{p}, Options{})
+	t.Cleanup(m.Close)
+	m.SetLeased("late", true)
+	time.Sleep(200 * time.Millisecond)
+	c := signIn(time.Hour)
+	c.RefreshAt = time.Now().Add(time.Second).Unix()
+	if _, err := m.Create(Record{ID: "late", Extension: provID, State: StateActive, Credential: c}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for p.refreshCalls() == 0 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if n := p.refreshCalls(); n != 1 {
+		t.Errorf("refresh calls = %d, want 1 for an account signed in after it was marked leased", n)
+	}
+}
