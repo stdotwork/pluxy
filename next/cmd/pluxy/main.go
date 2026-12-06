@@ -34,6 +34,8 @@ func main() {
 	log.SetFlags(0)
 	args := os.Args[1:]
 	switch {
+	case len(args) > 0 && isHelpFlag(args[0]):
+		os.Exit(runHelp(args[1:], os.Stdout, os.Stderr, os.Getenv))
 	case len(args) == 0 || strings.HasPrefix(args[0], "-"):
 		serve(args)
 	case args[0] == "serve":
@@ -59,6 +61,8 @@ func serve(args []string) {
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "usage: pluxy [serve] [flags]   run core in the foreground until Ctrl-C; pluxy help lists the client commands")
 		fmt.Fprintln(fs.Output(), "  to keep pluxy running in the background, pluxy setup starts it for you (a service where systemd runs, else a background process that logs to background.log in the logs folder beside its config); pluxy service install makes it a service")
+		printExamples(fs.Output(), "serve")
+		fmt.Fprintln(fs.Output(), "\nflags:")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -300,7 +304,8 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 		out := fs.Output()
 		fmt.Fprintln(out, "usage: pluxy init [-config file] [-port n]")
 		fmt.Fprintln(out, "  write a first config: listening on 127.0.0.1, with a new client key and management key (the management key only as a hash; on a terminal it is shown once)")
-		fmt.Fprintln(out)
+		printExamples(out, "init")
+		fmt.Fprintln(out, "\nflags:")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
