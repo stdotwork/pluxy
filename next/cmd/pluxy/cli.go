@@ -1502,6 +1502,11 @@ func help(w io.Writer, prefix string) {
 	fmt.Fprintln(w, "       pluxy -version                       print the build's version, commit and build date")
 	if prefix == "" {
 		fmt.Fprintln(w)
+		fmt.Fprintln(w, "start here:")
+		fmt.Fprintln(w, "  pluxy setup                         on a terminal: start pluxy, sign in and connect your coding tools, asking at each step")
+		fmt.Fprintln(w, "  pluxy setup --yes --json            for scripts and agents: the same with no questions; it lists what needs a person")
+		fmt.Fprintln(w, "  pluxy <command> -h                  a command's flags and examples")
+		fmt.Fprintln(w)
 		if dir, err := home.Dir(os.Getenv); err == nil {
 			fmt.Fprintf(w, "With no config file named, pluxy reads config.json in this folder when there is one, else in\npluxy's home, %s (%s names another).\n", dir, home.Env)
 		} else {
@@ -1529,6 +1534,16 @@ func help(w io.Writer, prefix string) {
 func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+	args, asJSON := takeJSONFlag(args)
+	if asJSON {
+		prefix := strings.Join(args, " ")
+		if !slices.ContainsFunc(commands, func(c command) bool { return strings.HasPrefix(c.words+" ", prefix) }) {
+			printError(stderr, true, usageError{fmt.Sprintf("no command %q. See pluxy help --json", prefix)})
+			return exitUsage
+		}
+		helpJSON(stdout, prefix)
+		return exitOK
+	}
 	if len(args) == 0 {
 		help(stdout, "")
 		extensionHelp(ctx, stdout, getenv)
@@ -1568,6 +1583,7 @@ func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string
 		return exitUsage
 	}
 	help(stdout, prefix)
+	printExamples(stdout, prefix)
 	return exitOK
 }
 
@@ -1614,35 +1630,16 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		}
 		return exitUsage
 	}
-	fs := flag.NewFlagSet("pluxy "+cmd.words, flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
 	var o opts
-	var jsonOut, verbose *bool
-	var configPath, addr, key *string
-	switch {
-	case cmd.alone:
-		jsonOut, verbose, configPath, addr, key = new(bool), new(bool), new(string), new(string), new(string)
-	case cmd.noCore:
-		jsonOut = fs.Bool("json", false, "print the service's state as JSON")
-		configPath = fs.String("config", "", "the config file of the pluxy the service runs (default: config.json in this folder, else in pluxy's home)")
-		verbose, addr, key = new(bool), new(string), new(string)
-	default:
-		jsonOut = fs.Bool("json", false, "print the API's reply body unchanged")
-		configPath = fs.String("config", "", "the config file to read core's address from, and the management key: the config's while it is in clear, else core's local key beside it (default: config.json in this folder, else in pluxy's home)")
-		verbose = fs.Bool("verbose", false, "say on standard error which core is called and where its address and key came from")
-		addr = fs.String("url", "", "core's address, such as http://127.0.0.1:8317 (default: $PLUXY_URL, else from the config)")
-		key = fs.String("key", "", "the management key (default: $PLUXY_MANAGEMENT_KEY, else the config's while it is in clear, else core's local key on this computer)")
-	}
-	if cmd.flags != nil {
-		cmd.flags(fs, &o)
-	}
+	fs, jsonOut, verbose, configPath, addr, key := flagSetFor(cmd, &o)
 	fs.Usage = func() {
 		out := fs.Output()
 		fmt.Fprintf(out, "usage: pluxy %s%s [flags]\n", cmd.words, argsUsage(cmd))
 		if cmd.summary != "" {
 			fmt.Fprintf(out, "  %s\n", cmd.summary)
 		}
-		fmt.Fprintln(out)
+		printExamples(out, cmd.words)
+		fmt.Fprintln(out, "\nflags:")
 		fs.PrintDefaults()
 	}
 	if cmd.words == "usage events" {
@@ -1728,6 +1725,29 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	err = nameMissingAccount(cmd, pos, err)
 	printCLIError(stderr, *jsonOut, cmd, pos, t, err)
 	return exitCode(err, cmd.changesNothing())
+}
+
+func flagSetFor(cmd *command, o *opts) (fs *flag.FlagSet, jsonOut, verbose *bool, configPath, addr, key *string) {
+	fs = flag.NewFlagSet("pluxy "+cmd.words, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	switch {
+	case cmd.alone:
+		jsonOut, verbose, configPath, addr, key = new(bool), new(bool), new(string), new(string), new(string)
+	case cmd.noCore:
+		jsonOut = fs.Bool("json", false, "print the service's state as JSON")
+		configPath = fs.String("config", "", "the config file of the pluxy the service runs (default: config.json in this folder, else in pluxy's home)")
+		verbose, addr, key = new(bool), new(string), new(string)
+	default:
+		jsonOut = fs.Bool("json", false, "print the API's reply body unchanged")
+		configPath = fs.String("config", "", "the config file to read core's address from, and the management key: the config's while it is in clear, else core's local key beside it (default: config.json in this folder, else in pluxy's home)")
+		verbose = fs.Bool("verbose", false, "say on standard error which core is called and where its address and key came from")
+		addr = fs.String("url", "", "core's address, such as http://127.0.0.1:8317 (default: $PLUXY_URL, else from the config)")
+		key = fs.String("key", "", "the management key (default: $PLUXY_MANAGEMENT_KEY, else the config's while it is in clear, else core's local key on this computer)")
+	}
+	if cmd.flags != nil {
+		cmd.flags(fs, o)
+	}
+	return fs, jsonOut, verbose, configPath, addr, key
 }
 
 func nameMissingAccount(cmd *command, pos []string, err error) error {
