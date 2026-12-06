@@ -271,6 +271,11 @@ match.
   `next/internal/route/route.go` leave it out of every pick, chain step, strategy, model list and
   background quota read, while quota reads on demand and account checks still reach it. `GET /route`
   and a chain step that names it show it in `left_out` as `quota_only`.
+- `GET /route` (`Router.Plan` in `next/internal/route/explain.go`) answers what a request would do
+  without sending one, through the request path's own functions: name matching (`Account.lookup`),
+  targets (`stepTargetsWhy`), the free-now check (`standing`) and the pick (`topTier`, `whyChosen`,
+  a preview of the rotation). A matching or filtering rule changed for requests changes the plan
+  with it; `TestPlanIsTheOrderARequestTries` runs both side by side.
 - Session affinity keeps a conversation on one account, per client key and model, for 1 hour after
   the last request; it is on by default in a JSON config. The session key is the first of the
   headers `X-Claude-Code-Session-Id`, `Session-Id`, `Session_id`, `X-Session-Id`,
