@@ -29,6 +29,7 @@ func connOwner(peer, local netip.AddrPort) (uint32, bool) {
 
 // Linux lists a socket its program has closed (TIME_WAIT, or FIN_WAIT2 once closed) with uid 0 and
 // inode 0, whoever opened it, so only an established socket with an inode names its owner.
+// https://github.com/torvalds/linux/blob/v6.12/net/ipv4/tcp_ipv4.c#L2948
 func findConnOwner(table []byte, peer, local netip.AddrPort) (uint32, bool) {
 	for line := range bytes.Lines(table) {
 		f := strings.Fields(string(line))
@@ -49,6 +50,7 @@ func findConnOwner(table []byte, peer, local netip.AddrPort) (uint32, bool) {
 }
 
 // /proc/net/tcp prints an address as 32-bit words in the kernel's byte order, each as hex.
+// https://www.kernel.org/doc/Documentation/networking/proc_net_tcp.txt
 func procAddrPort(s string) (netip.AddrPort, bool) {
 	h, p, ok := strings.Cut(s, ":")
 	if !ok {
