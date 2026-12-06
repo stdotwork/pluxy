@@ -112,10 +112,9 @@ type Core struct {
 	cpaEnv    func() cpa.Env
 	cpaCtl    cpaControl
 
-	redactor  *configdoc.Redactor
-	keyIDs    *configdoc.Redactor
-	requests  *server.Requests
-	resources *server.Resources
+	redactor *configdoc.Redactor
+	keyIDs   *configdoc.Redactor
+	requests *server.Requests
 
 	checks  *checks
 	checked *checkedStore
@@ -182,7 +181,7 @@ type Core struct {
 func Start(opts Options) (*Core, error) {
 	opts.Host.SettingsSecrets = configdoc.SettingsSecrets
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), resources: server.NewResources(), checks: newChecks(StateDir(opts.ConfigPath)),
+	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), checks: newChecks(StateDir(opts.ConfigPath)),
 		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
 		keys: server.NewKeyCheck(), localKey: newKey()}
@@ -685,7 +684,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		}
 		return protocol.Info{}
 	}
-	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, Info: info, KeyID: c.keyID, Requests: c.requests, Resources: c.resources,
+	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, Info: info, KeyID: c.keyID, Requests: c.requests,
 		Finished: c.requestFinished, Listening: c.events.Listening, Price: func(extension string, settings json.RawMessage, model string) (usage.Price, bool) {
 			return c.catalogue.PriceFor(catalogueOf(next.exts, extension), settings, model)
 		}}

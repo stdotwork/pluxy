@@ -57,7 +57,7 @@ func (u *uploadUpstream) reply(account string, req llm.Request) []llm.Event {
 	return jsonReply(llm.FormatGeminiREST, string(raw))
 }
 
-func uploadHandler(t *testing.T, log *RequestLog) (http.Handler, *uploadUpstream, *Resources, *Config) {
+func uploadHandler(t *testing.T, log *RequestLog) (http.Handler, *uploadUpstream, heldNames, *Config) {
 	t.Helper()
 	up := &uploadUpstream{received: map[string][]byte{}}
 	gen := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
@@ -72,9 +72,9 @@ func uploadHandler(t *testing.T, log *RequestLog) (http.Handler, *uploadUpstream
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := NewResources()
+	res := newHeldNames()
 	cfg := &Config{ClientKeys: []string{"k"}}
-	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep, Resources: res, RequestLog: log}}), up, res, cfg
+	return newHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep, RequestLog: log}}, res.store, newOpenUploads()), up, res, cfg
 }
 
 func uploadRequest(h http.Handler, target, body string, headers map[string]string) *httptest.ResponseRecorder {
@@ -194,7 +194,7 @@ func TestUploadRefusals(t *testing.T) {
 }
 
 func TestOpenUploadsExpireAndAreBounded(t *testing.T) {
-	res := NewResources()
+	res := newOpenUploads()
 	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	res.now = func() time.Time { return now }
 	first := res.StartUpload("a", "https://google.example/u0")
@@ -216,7 +216,7 @@ func TestOpenUploadsExpireAndAreBounded(t *testing.T) {
 }
 
 func TestUploadIDsAreNotReused(t *testing.T) {
-	res := NewResources()
+	res := newOpenUploads()
 	ids := []string{"SAME", "SAME", "OTHER"}
 	res.newID = func() string {
 		id := ids[0]

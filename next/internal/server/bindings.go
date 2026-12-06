@@ -22,16 +22,23 @@ const (
 	kindBatch    = "batch"
 	kindResponse = "response"
 	kindVideo    = "video"
+
+	geminiKindPrefix = "gemini."
+	kindGeminiFile   = geminiKindPrefix + "files"
 )
 
-const storedThirtyDays = 30 * 24 * time.Hour
+const (
+	storedThirtyDays   = 30 * 24 * time.Hour
+	googleFileLifetime = 48 * time.Hour
+)
 
 var resourceLifetimes = map[string]time.Duration{
-	kindFile:     storedThirtyDays,
-	kindUpload:   time.Hour,
-	kindBatch:    storedThirtyDays,
-	kindResponse: storedThirtyDays,
-	kindVideo:    videoJobLifetime,
+	kindFile:       storedThirtyDays,
+	kindUpload:     time.Hour,
+	kindBatch:      storedThirtyDays,
+	kindResponse:   storedThirtyDays,
+	kindVideo:      videoJobLifetime,
+	kindGeminiFile: googleFileLifetime,
 }
 
 type binding struct {
@@ -55,6 +62,12 @@ func soleOwner(store *resources.Store, refs []binding) (resources.Owner, bool) {
 		}
 	}
 	return owner, found
+}
+
+func bindAll(store *resources.Store, refs []binding, owner resources.Owner) {
+	for _, ref := range refs {
+		store.BindUntil(ref.kind, ref.id, owner, ref.expires)
+	}
 }
 
 func forgetAll(store *resources.Store, refs []binding) {
