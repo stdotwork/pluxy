@@ -181,7 +181,7 @@ func storedFileNotHere(err error, req llm.Request) error {
 	return err
 }
 
-const minNamedIDBytes = 8
+const minNamedIDBytes = 6
 
 func namesID(text []byte, id string) bool {
 	if len(id) < minNamedIDBytes {
