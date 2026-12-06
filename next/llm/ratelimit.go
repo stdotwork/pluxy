@@ -124,20 +124,20 @@ func CodexRateLimitHeaderName(name string) bool {
 	return ok && codexRateLimitHeader(n)
 }
 
-// CodexRateLimitFamily returns the limit family part of a Codex window header name, such as
-// "bengalfox" for x-codex-bengalfox-primary-used-percent: the one part of a Codex usage-limit
-// header name that is not a fixed word. It returns "" for the default family, for the fixed names
-// and for any other name.
-func CodexRateLimitFamily(name string) string {
+// CodexRateLimitFamily returns name ASCII-lower-cased with surrounding spaces removed, and the
+// bounds of its limit family part, such as "bengalfox" in x-codex-bengalfox-primary-used-percent:
+// the one part of a Codex usage-limit header name that is not a fixed word. start equals end for
+// the default family, for the fixed names and for any other name.
+func CodexRateLimitFamily(name string) (lower string, start, end int) {
 	n, ok := asciiLower(strings.TrimSpace(name))
 	if !ok || len(n) > maxCodexHeaderName {
-		return ""
+		return n, 0, 0
 	}
-	m := codexWindowHeader.FindStringSubmatch(n)
-	if m == nil {
-		return ""
+	m := codexWindowHeader.FindStringSubmatchIndex(n)
+	if m == nil || m[2] == m[3] {
+		return n, 0, 0
 	}
-	return strings.TrimPrefix(m[1], "-")
+	return n, m[2] + 1, m[3]
 }
 
 func asciiLower(s string) (string, bool) {

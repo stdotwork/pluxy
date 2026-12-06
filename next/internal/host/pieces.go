@@ -83,7 +83,7 @@ func (p pieces) rateLimitHeaders(h map[string]string) map[string]string {
 	names := p.lowerCase()
 	out := make(map[string]string, len(h))
 	for k, v := range h {
-		if f := llm.CodexRateLimitFamily(k); f != "" && protocol.RemovePieces(f, names...) != f {
+		if n, start, end := llm.CodexRateLimitFamily(k); start < end && names.overlap(n, start, end) {
 			continue
 		}
 		if llm.PlainRateLimitValue(v) {
@@ -93,6 +93,17 @@ func (p pieces) rateLimitHeaders(h map[string]string) map[string]string {
 		out[k] = protocol.RemovePieces(v, p...)
 	}
 	return out
+}
+
+func (p pieces) overlap(s string, start, end int) bool {
+	for _, secret := range p {
+		reach := protocol.PieceLen(secret) - 1
+		part := s[max(0, start-reach):min(len(s), end+reach)]
+		if protocol.RemovePieces(part, secret) != part {
+			return true
+		}
+	}
+	return false
 }
 
 func (p pieces) raw(b json.RawMessage) json.RawMessage {
