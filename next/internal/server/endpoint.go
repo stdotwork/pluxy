@@ -318,18 +318,19 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		rr.Pin = bound.Account
 	}
 	var cannot atomic.Bool
-	var notHere atomic.Pointer[llm.Error]
+	var notHere, failed atomic.Pointer[llm.Error]
 	findsOwner := ep.lookup != "" || ep.format == llm.FormatOpenAIREST
 	rr.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
 		var s route.Stream = g.Endpoint(ctx, ext, a, req)
 		if findsOwner {
-			s = &notHereWatch{Stream: s, notHere: &notHere}
+			s = &notHereWatch{Stream: s, notHere: &notHere, failed: &failed}
 		}
 		return &countWatch{Stream: s, cannot: &cannot}
 	}
 	rr.Endpoint = true
 	rr.AnyModel = ep.modelOptional
 	rr.EveryKind = ep.lookup != ""
+	rr.ReadOnly = ep.lookup != "" && r.Method == http.MethodGet
 	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
 		t.attempt(a)
@@ -351,6 +352,9 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		if findsOwner {
 			what := cmp.Or(c.what, "this resource")
 			ls.notFound = func(e *llm.Error) *llm.Error {
+				if from := failed.Load(); from != nil {
+					return from
+				}
 				if from := notHere.Load(); from != nil {
 					return resourceNotFound(what, from)
 				}

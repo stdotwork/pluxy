@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/resources"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
@@ -68,12 +69,17 @@ func notHereError(e *llm.Error) bool {
 type notHereWatch struct {
 	Stream
 	notHere *atomic.Pointer[llm.Error]
+	failed  *atomic.Pointer[llm.Error]
 }
 
 func (s *notHereWatch) Next() llm.Event {
 	ev := s.Stream.Next()
-	if ev.Type == llm.EventError && notHereError(ev.Error) {
+	switch {
+	case ev.Type != llm.EventError:
+	case notHereError(ev.Error):
 		s.notHere.Store(ev.Error)
+	case ev.Error.Code != llm.CodeUnsupported:
+		s.failed.Store(ev.Error)
 	}
 	return ev
 }
@@ -104,7 +110,7 @@ func (s *lookupStream) Next() llm.Event {
 }
 
 func pinnedAccountGone(e *llm.Error) bool {
-	return e != nil && e.Code == llm.CodeNotFound && e.ProviderCode == "model_not_found"
+	return e != nil && e.Code == llm.CodeNotFound && e.ProviderCode == route.ProviderAccountNotFound
 }
 
 func nobodyHas(e *llm.Error) bool {
