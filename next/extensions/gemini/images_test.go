@@ -231,8 +231,8 @@ func TestGeminiImagesEdit(t *testing.T) {
 	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nfirst"))
 
 	events := imageEvents(t, ext, acct, llm.FormatOpenAIImagesEdits,
-		`{"model":"gemini-3.1-flash-image","prompt":"add a hat","size":"1536x1024","n":1,"quality":"high","background":"opaque",`+
-			`"output_format":"webp","response_format":"b64_json","images":[`+
+		`{"model":"gemini-3.1-flash-image","prompt":"add a hat","size":"1536x1024","n":1,"quality":"auto","background":"opaque",`+
+			`"output_format":"png","response_format":"b64_json","input_fidelity":"low","images":[`+
 			`{"image_url":"data:application/octet-stream;base64,`+png+`"},{"image_url":"data:image/jpeg;base64,c2Vjb25k"}]}`)
 	reply := imagesReply(t, llm.FormatOpenAIImagesEdits, events)
 	if len(reply.Data) != 1 || reply.Data[0].B64JSON != "ZWRpdGVk" {
@@ -262,28 +262,41 @@ func TestGeminiImagesEditRefusals(t *testing.T) {
 	}
 	const image = `{"image_url":"data:image/png;base64,aW1hZ2U="}`
 	for _, tc := range []struct {
-		name, fields, says string
+		name, fields, says, code string
 	}{
-		{"mask", `"images":[` + image + `],"mask":{"image_url":"data:image/png;base64,bWFzaw=="}`, "mask"},
-		{"mask by file id", `"images":[` + image + `],"mask":{"file_id":"file-1"}`, "mask"},
-		{"markup", `"images":[` + image + `],"markup":{"image_url":"data:image/png;base64,bWFyaw=="}`, "markup"},
-		{"no image", `"images":[]`, "images is required"},
-		{"images not a list", `"images":"data:image/png;base64,aW1hZ2U="`, "images must be a list"},
-		{"file id", `"images":[{"file_id":"file-1"}]`, "images[0]"},
-		{"remote URL", `"images":[` + image + `,{"image_url":"https://example.test/a.png"}]`, "images[1]"},
-		{"not an image", `"images":[{"image_url":"data:text/plain;base64,aGk="}]`, "text/plain"},
-		{"bad base64", `"images":[{"image_url":"data:image/png;base64,!!"}]`, "base64"},
-		{"n above one", `"images":[` + image + `],"n":2`, "n=1"},
-		{"stream", `"images":[` + image + `],"stream":true`, "streaming"},
+		{"mask", `"images":[` + image + `],"mask":{"image_url":"data:image/png;base64,bWFzaw=="}`, "mask", ""},
+		{"mask by file id", `"images":[` + image + `],"mask":{"file_id":"file-1"}`, "mask", ""},
+		{"markup", `"images":[` + image + `],"markup":{"image_url":"data:image/png;base64,bWFyaw=="}`, "markup", ""},
+		{"no image", `"images":[]`, "images is required", ""},
+		{"images not a list", `"images":"data:image/png;base64,aW1hZ2U="`, "images must be a list", ""},
+		{"file id", `"images":[{"file_id":"file-1"}]`, "images[0]", ""},
+		{"remote URL", `"images":[` + image + `,{"image_url":"https://example.test/a.png"}]`, "images[1]", ""},
+		{"not an image", `"images":[{"image_url":"data:text/plain;base64,aGk="}]`, "text/plain", ""},
+		{"bad base64", `"images":[{"image_url":"data:image/png;base64,!!"}]`, "base64", ""},
+		{"n above one", `"images":[` + image + `],"n":2`, "n=1", ""},
+		{"stream", `"images":[` + image + `],"stream":true`, "streaming", ""},
+		{"high input fidelity", `"images":[` + image + `],"input_fidelity":"high"`, "input_fidelity", llm.CodeUnsupported},
+		{"quality", `"images":[` + image + `],"quality":"high"`, "quality", llm.CodeUnsupported},
+		{"transparent background", `"images":[` + image + `],"background":"transparent"`, "background", llm.CodeUnsupported},
+		{"webp", `"images":[` + image + `],"output_format":"webp"`, "output_format", llm.CodeUnsupported},
+		{"url reply", `"images":[` + image + `],"response_format":"url"`, "response_format", llm.CodeUnsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			events := imageEvents(t, ext, acct, llm.FormatOpenAIImagesEdits,
 				`{"model":"gemini-3.1-flash-image","prompt":"add a hat",`+tc.fields+`}`)
-			if len(events) != 1 || events[0].Error == nil || events[0].Error.Code != llm.CodeInvalidRequest {
-				t.Fatalf("events = %+v, want one invalid_request error", events)
+			if len(events) != 1 || events[0].Error == nil {
+				t.Fatalf("events = %+v, want one error", events)
 			}
-			if !strings.Contains(events[0].Error.Message, tc.says) {
-				t.Errorf("message %q does not say %q", events[0].Error.Message, tc.says)
+			e := events[0].Error
+			if tc.code == "" {
+				if e.Code != llm.CodeInvalidRequest {
+					t.Fatalf("error = %+v, want invalid_request", e)
+				}
+			} else if e.Code != tc.code || e.Scope != llm.ScopeCredential || !e.Retryable {
+				t.Fatalf("error = %+v, want a retryable %s on the credential", e, tc.code)
+			}
+			if !strings.Contains(e.Message, tc.says) {
+				t.Errorf("message %q does not say %q", e.Message, tc.says)
 			}
 		})
 	}
