@@ -48,6 +48,16 @@ func (c *Core) trustedKeys() []management.TrustedKey {
 	return out
 }
 
+func trustedKeysIn(d *configdoc.Doc) ([]packages.TrustedKey, error) {
+	var keys []packages.TrustedKey
+	if n := d.Get("packages", "trusted_keys"); n != nil {
+		if err := n.Decode(&keys); err != nil {
+			return nil, fmt.Errorf("reading packages.trusted_keys: %w", err)
+		}
+	}
+	return keys, nil
+}
+
 func setTrustedKeys(d *configdoc.Doc, keys []packages.TrustedKey) error {
 	if len(keys) == 0 {
 		d.Delete("packages", "trusted_keys")
@@ -66,6 +76,7 @@ func setTrustedKeys(d *configdoc.Doc, keys []packages.TrustedKey) error {
 
 func (c *Core) handleTrust(m *server.Management) {
 	m.Handle("GET /trusted-keys", func(w http.ResponseWriter, r *http.Request) {
+		c.setLoadedETag(w)
 		manage.WriteJSON(w, http.StatusOK, management.TrustedKeysReply{Keys: c.trustedKeys()})
 	})
 	m.Handle("POST /trusted-keys", func(w http.ResponseWriter, r *http.Request) {
@@ -89,8 +100,12 @@ func (c *Core) handleTrust(m *server.Management) {
 			}
 		}
 		entry := packages.TrustedKey{Name: k.Name, Key: packages.FormatPublicKey(k)}
-		err = c.WriteConfig("management API: trusted key "+k.Name+" added", c.edit(func(d *configdoc.Doc) error {
-			return setTrustedKeys(d, append(slices.Clone(c.Config().Packages.TrustedKeys), entry))
+		err = c.writeConfigFor(r, "management API: trusted key "+k.Name+" added", c.edit(func(d *configdoc.Doc) error {
+			keys, err := trustedKeysIn(d)
+			if err != nil {
+				return err
+			}
+			return setTrustedKeys(d, append(keys, entry))
 		}))
 		if err != nil {
 			c.writeChangeError(w, err)
@@ -105,14 +120,18 @@ func (c *Core) handleTrust(m *server.Management) {
 			manage.WriteError(w, http.StatusConflict, "conflict", "pluxy's own key is built into core and cannot be removed")
 			return
 		}
-		keys := slices.Clone(c.Config().Packages.TrustedKeys)
-		i := slices.IndexFunc(keys, func(t packages.TrustedKey) bool { return t.Name == name })
-		if i < 0 {
+		named := func(t packages.TrustedKey) bool { return t.Name == name }
+		if !slices.ContainsFunc(c.Config().Packages.TrustedKeys, named) {
 			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no trusted key named %q", name))
 			return
 		}
-		keys = slices.Delete(keys, i, i+1)
-		if err := c.WriteConfig("management API: trusted key "+name+" removed", c.edit(func(d *configdoc.Doc) error { return setTrustedKeys(d, keys) })); err != nil {
+		if err := c.writeConfigFor(r, "management API: trusted key "+name+" removed", c.edit(func(d *configdoc.Doc) error {
+			keys, err := trustedKeysIn(d)
+			if err != nil {
+				return err
+			}
+			return setTrustedKeys(d, slices.DeleteFunc(keys, named))
+		})); err != nil {
 			c.writeChangeError(w, err)
 			return
 		}

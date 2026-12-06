@@ -54,6 +54,8 @@ export const configText = strings("config", {
   save: "Save",
   saved: "Saved.",
   conflict: "The file changed while you were editing. Copy your edits, press Refresh, and make them again.",
+  changedElsewhere:
+    "This was changed somewhere else while you were editing, so your change was not saved. It now shows the saved value; change it again if you still want yours.",
   refreshQuestion: "Discard your edits and refresh the file?",
   leaveQuestion: "You have edits that are not saved. Leave and lose them?",
   leave: "Leave",

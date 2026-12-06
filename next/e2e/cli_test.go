@@ -133,8 +133,8 @@ func TestCLIExitCodes(t *testing.T) {
 		t.Errorf("status with PLUXY_URL and PLUXY_MANAGEMENT_KEY: %s", r)
 	}
 
-	if r := runCLI(t, nil, "status", "--config", filepath.Join(t.TempDir(), "missing.json")); r.code != 1 || r.stdout != "" || r.stderr == "" {
-		t.Errorf("status with missing config: %s; want exit 1 and the error on standard error", r)
+	if r := runCLI(t, nil, "status", "--config", filepath.Join(t.TempDir(), "missing.json")); r.code != 5 || r.stdout != "" || r.stderr == "" {
+		t.Errorf("status with missing config: %s; want exit 5 and the error on standard error", r)
 	}
 
 	for _, args := range [][]string{{"no-such-command"}, {"status", "--no-such-flag"}, {"key", "remove"}} {

@@ -25,6 +25,7 @@ export function useCore(
     pieces?: boolean;
     store?: boolean;
     commands?: boolean;
+    pool?: boolean;
     listen?: string;
   } = {},
 ): Core {
@@ -53,6 +54,7 @@ export function useCore(
       ...(options.pieces ? ["-pieces"] : []),
       ...(options.store ? ["-store"] : []),
       ...(options.commands ? ["-commands"] : []),
+      ...(options.pool ? ["-pool"] : []),
       ...(options.listen ? ["-listen", options.listen] : []),
     ];
     const p = spawn("go", ["run", "./e2e/panelcore", ...flags], {
