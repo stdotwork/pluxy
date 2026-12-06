@@ -1,10 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { api } from "../../ui/kit/api";
 import type { Host, Reply } from "../../ui/kit/host";
 import { type Kit, KitContext } from "../../ui/kit/ui";
 import type { ShareTailnet, ShareView, TailscaleActionPlan, TailscaleStatus } from "../src/host";
 import { SharingPage } from "../src/sharing";
-import { all, type FakeNode, restoreDom } from "./fakeDom";
+import { all, type FakeDocument, type FakeNode, restoreDom, settle } from "./fakeDom";
 import { type Handlers, mount } from "./pageMount";
 
 afterEach(() => {
@@ -176,7 +176,7 @@ test("ready to share: Tailscale reads as this computer on its tailnet, the switc
   expect(shareBox(m).disabled).toBe(false);
   expect(shareSwitch(m).checked).toBe(false);
   expect(row(m, "Share on your tailnet").textContent).toContain(
-    `Your other devices will reach it at ${url}. Quitting the app stops sharing.`,
+    `Your other devices will reach it at ${url} while this app is open.`,
   );
   expect(all(m.root, "code").filter((c) => m.attr(c, "class") === "mono share-url")).toEqual([]);
   shareSwitch(m).checked = true;
@@ -310,6 +310,27 @@ test("a pluxy-share event reads the sharing state again", async () => {
   await m.emit("pluxy-share", null);
   expect(m.commands("share_get")).toHaveLength(2);
   expect(m.text()).toContain(url);
+});
+
+test("while the page is shown it reads the state again by itself, so Tailscale starting elsewhere shows", async () => {
+  let now: ShareView = {
+    state: "tailscale",
+    wanted: false,
+    tailscale: { ...stopped, state: "not_running", message: "Tailscale is not running.", next: undefined },
+  };
+  const m = await open(() => now);
+  expect(m.commands("share_get")).toHaveLength(1);
+  now = { state: "off", tailnet, url, https: true };
+  const doc = globalThis.document as unknown as FakeDocument;
+  setSystemTime(new Date(Date.now() + 6000));
+  try {
+    doc.dispatch("visibilitychange");
+    await settle();
+  } finally {
+    setSystemTime();
+  }
+  expect(m.commands("share_get")).toHaveLength(2);
+  expect(row(m, "Tailscale").textContent).toContain("On tailnet example.com as desk");
 });
 
 test("a Tailscale action shows what it will do and runs only after the confirm, with the preview's plan", async () => {
