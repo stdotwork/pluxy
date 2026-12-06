@@ -11,7 +11,6 @@ import (
 )
 
 const (
-	floorLifetime     = 3 * time.Hour
 	floorRetryAfter   = 5 * time.Minute
 	floorRecheckAfter = time.Minute
 	floorReadTimeout  = 10 * time.Second
@@ -47,11 +46,11 @@ func (f *floorCache) store(base string, r floorReading) {
 }
 
 func (f *floorCache) fresh(r floorReading) bool {
-	life := floorLifetime
+	wait := floorRecheckAfter
 	if r.failed {
-		life = floorRetryAfter
+		wait = floorRetryAfter
 	}
-	return f.now().Sub(r.read) < life
+	return f.now().Sub(r.read) < wait
 }
 
 func (f *floorCache) cachedClientVersion(base string, s settings) string {
@@ -60,7 +59,7 @@ func (f *floorCache) cachedClientVersion(base string, s settings) string {
 }
 
 func (f *floorCache) reread(ctx context.Context, tg target, s settings) string {
-	if r, ok := f.known(tg.base); ok && (r.failed && f.fresh(r) || !r.failed && f.now().Sub(r.read) < floorRecheckAfter) {
+	if r, ok := f.known(tg.base); ok && f.fresh(r) {
 		return r.version
 	}
 	return f.read(ctx, tg, s).version
@@ -75,12 +74,18 @@ func (f *floorCache) read(ctx context.Context, tg target, s settings) floorReadi
 		return r
 	}
 	if err != nil {
-		r, _ := f.known(tg.base)
-		r.read, r.failed = f.now(), true
-		f.store(tg.base, r)
-		return r
+		return f.markFailed(tg.base)
 	}
 	return f.learn(tg.base, body)
+}
+
+func (f *floorCache) markFailed(base string) floorReading {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.readings[base]
+	r.read, r.failed = f.now(), true
+	f.readings[base] = r
+	return r
 }
 
 func (f *floorCache) learn(base string, settingsBody []byte) floorReading {
