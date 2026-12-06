@@ -81,7 +81,9 @@ numbers above; see [Extension commands](#extension-commands).
 
 Runs core. `pluxy` with no command, or with a flag first, does the same. On a first start with no
 config it writes one, as `pluxy init` does. `SIGHUP` reloads the config; Ctrl-C or `SIGTERM` stops
-core after running requests finish (at most 10 seconds).
+core after running requests finish (at most 10 seconds). It runs in the foreground: to keep pluxy
+running in the background, [`pluxy setup`](#pluxy-setup) starts it for you, and
+[`pluxy service install`](#pluxy-service-install) makes it a service.
 
 | Flag | What it does |
 | --- | --- |
@@ -247,25 +249,71 @@ Change settings by the names `pluxy settings` prints, such as `observability.log
 
 ### `pluxy setup`
 
-Show what core found on this machine and suggested packages. When standard input, output and error are all terminals and neither `--json` nor `--yes` is given, it instead walks the same steps as the panel and the desktop app, one at a time: **Found** (what core found, in plain lines), **Switch** (only when a CLIProxyAPI setup is found), **Install**, **Accounts**, **Tools** and **Done**. Each header counts the steps that apply (`1/5 Found`, `2/5 Install`, ..., or `1/6 Found` with Switch). While core is still scanning it says `Looking at this computer…` and waits up to ten seconds.
+Sets pluxy up on this computer, the same steps the panel and the desktop app take: start pluxy, see what is here, switch from CLIProxyAPI, install the kinds of AI account you use, sign in, and connect your coding tools. It runs three ways:
 
-- **Switch** explains what switching does and asks `Switch to pluxy now? [y/N/s]`. `y` runs [`pluxy switch cpa`](#pluxy-switch-cpa-configyaml) on the found setup: its plan, its own confirmation, then the switch. `N` or Enter moves on; `s` records the skip.
+- **On a terminal** (standard input, output and error all terminals, no `--yes` or `--json`), it walks the steps one at a time and asks at each, as below.
+- **With `--yes`**, it asks nothing, takes each step's usual answer and says what is left: see [Setting up without a person](#setting-up-without-a-person). This is the way for scripts and coding agents.
+- **Otherwise** (no terminal, or `--json` without `--yes`), it only shows what core found and the suggested picks, as below, and changes nothing.
+
+**Starting pluxy.** When no pluxy is running on this computer (no config yet, a config whose core has never started, or nothing answering at its address), the walk says so and asks `Start pluxy now? [Y/n]`, and `--yes` starts it without asking. It writes a first config when there is none, as [`pluxy init`](#pluxy-init) does, then starts core in the background one of two ways, chosen by `--start`:
+
+- `service` (the default where a systemd user service manager runs): installs and starts pluxy's [background service](#background-service), which starts at boot and again if it stops.
+- `process` (the default anywhere else, such as a container or macOS): starts `pluxy serve` as a background process of its own, with its output in `logs/background.log` beside the config. It runs until the computer restarts, or until it is stopped by its process ID, which setup prints; `pluxy serve` starts it again.
+
+`--start no` starts nothing. Setup never starts a core when `--url` or `PLUXY_URL` names one, and waits up to 30 seconds for the new core to answer. Without a terminal and without `--yes`, a missing core stops `pluxy setup` with exit 5 and names `pluxy setup --yes`.
+
+**The walk on a terminal** goes through **Found** (what core found, in plain lines), **Switch** (only when a CLIProxyAPI setup is found), **Install**, **Accounts**, **Tools** and **Done**. Each header counts the steps that apply (`1/5 Found`, `2/5 Install`, ..., or `1/6 Found` with Switch). While core is still scanning it says `Looking at this computer…` and waits up to ten seconds.
+
+- **Switch** explains what switching does and asks `Switch to pluxy now? [y/N/c/s]`. `y` runs [`pluxy switch cpa`](#pluxy-switch-cpa-configyaml) on the found setup: its plan, its own confirmation, then the switch. `c` only copies its accounts, keys and settings into pluxy, as [`pluxy import cpa`](#pluxy-import-cpa-configyaml) does, and leaves CLIProxyAPI running. `N` or Enter moves on; `s` records the skip.
 - **Install** numbers the picks, ticks the suggested ones and asks `Install <names>? [Y/n/s, or numbers to change the ticks]`; numbers tick and untick, and the list is shown again. `Y` installs as `pluxy setup apply` does, except that each unverified pick shows its facts and its digest and asks `Install it? [y/N]` of its own (`--unverified` and `--sha256` still decide about unverified packages). With nothing ticked, Enter moves on.
 - **Accounts** asks `Sign in to <provider> now? [Y/n/s]` for each installed provider with no account that can take requests, and runs [`pluxy account add`](#pluxy-account-add-provider) for it (asking which sign-in method first when the provider has several). After each account it says how the pool stands: with two accounts pluxy shares the work between them, with one it asks `Add another <provider> account? [y/N]`.
 - **Tools** asks `Connect <tool>? ... [Y/n/s]` for each installed coding tool that is not set up and that core can connect, and runs [`pluxy client connect`](#pluxy-client-connect-tool); for a tool core cannot connect it names `pluxy client show <tool>`. When no account can take requests yet, it says so before asking.
-- **Done** prints a summary (the pools, the tools that use pluxy, the steps not done), asks the update-check question below when it has not been answered, and asks `Finish setup? [Y/n]`; `Y` ends first-run setup as `pluxy setup done` does, then says what comes next: adding a working account when there is none, and starting connected tools again so they read their new settings.
+- **Done** prints a summary (the pools, the tools that use pluxy, the steps not done), asks the update-check question below when it has not been answered, and asks `Finish setup? [Y/n]`; `Y` ends first-run setup as `pluxy setup done` does, then says what comes next: adding a working account when there is none, starting connected tools again so they read their new settings, and `pluxy client test <tool>` to send one short message through pluxy as that tool would.
 
-`s` at a question records the skip for that whole step (`pluxy setup skip`); any other answer that moves on records nothing. Running `pluxy setup` again skips the steps that are done (Switch: the setup was switched or brought across; Install: a provider is installed and running; Accounts: an account of a running provider is not turned off and does not need signing in again; Tools: an installed tool is set up) or skipped, and says so. When a step fails, the walk prints the error and goes on to the next step; a failed sign-in asks again for the same provider. Ctrl-C or the end of standard input at a question stops the walk with exit 1, and a core that cannot be reached or refuses the management key stops it with that error's exit code; running it again carries on where it stopped. Without terminals, or with `--json` or `--yes`, `pluxy setup` prints and does what it always did, as below.
+`s` at a question records the skip for that whole step (`pluxy setup skip`); any other answer that moves on records nothing. Running `pluxy setup` again skips the steps that are done (Switch: the setup was switched or brought across; Install: a provider is installed and running; Accounts: an account of a running provider is not turned off and does not need signing in again; Tools: an installed tool is set up) or skipped, and says so. When a step fails, the walk prints the error and goes on to the next step; a failed sign-in asks again for the same provider. Ctrl-C or the end of standard input at a question stops the walk with exit 1, and a core that cannot be reached or refuses the management key stops it with that error's exit code; running it again carries on where it stopped.
+
+Without terminals and without `--yes`, `pluxy setup` prints what core found and the picks; on a terminal with `--json` it prints core's [`GET /setup`](management-api.md) reply.
 
 | Flag | What it does |
 | --- | --- |
-| `--yes` | apply suggested picks without asking |
+| `--yes` | ask nothing and take each step's usual answer: start pluxy when it is not running, install the suggested picks, connect the coding tools found once an account works, and finish setup when nothing is left. A sign-in needs you, so it stops there (exit 7) and names the `pluxy account add` command for each kind of account, which opens a sign-in page or reads an API key; run it, then `pluxy setup --yes` again |
+| `--start <how>` | how to start pluxy when it is not running on this computer: `service`, `process` or `no` (default: `service` where systemd runs, else `process`) |
+| `--cpa <what>` | with `--yes`, what to do with a CLIProxyAPI setup found on this computer: `switch` (bring it across, stop it and answer at its address), `copy` (bring its accounts, keys and settings across only) or `skip` (stop suggesting it); default: leave it |
+| `--pick <id>` | with `--yes`, install this pick instead of the suggested ones, such as `pluxy/claude`, or `pluxy/openai-compatible` for any service you reach with a base URL and an API key (may be repeated) |
+| `--tool <id>` | with `--yes`, connect only this coding tool, such as `claude-code`, or `none` to connect none (may be repeated; default: every one found) |
+| `--update-check` | with `--yes`, check for updates once a day and turn off any extension withdrawn for safety (`--update-check=false` turns it off) |
 | `--unverified` | install picks that are unverified without asking on a terminal (a pick is unverified when no key core trusts vouches for it, such as one from a build whose bundled packages do not match the digest it was built with) |
 | `--sha256 <value>` | agree to install the unverified package whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
+| `--json` | with `--yes`, print one JSON report at the end, as below; without `--yes`, print core's setup reply unchanged |
+
+`--cpa`, `--pick`, `--tool` and `--update-check` without `--yes` exit 2.
 
 After the picks, `pluxy setup` prints a `Pools:` table (PROVIDER, KIND, ACCOUNTS: how many) of the accounts in service. A provider pick the person passed over by installing another provider shows `no (passed over)` under SUGGESTED, and is not named in `Next:` or applied by `--yes`. In a first run with accounts, when one provider has only one account of a kind, an `Also:` line after `Next:` says how to add a second (`pluxy account add <provider>`): pluxy then shares the work between them and moves on when one runs out.
 
 On a terminal, after the picks (in the walk: at Done, also after setup is finished), `pluxy setup` asks once `Check for updates once a day? This also turns off any extension withdrawn for safety. [y/N]` when `packages.update_check` is off and setup has not recorded an answer. The answer is kept, so it is not asked again, and a yes turns on `packages.update_check`. It does not ask with `--yes` or `--json`.
+
+#### Setting up without a person
+
+`pluxy setup --yes` runs every step that needs no person, in the walk's order, and stops at what does:
+
+1. **Start**: starts pluxy as above when none runs.
+2. **Found**: waits up to ten seconds for core to finish looking at this computer.
+3. **Switch**, when a CLIProxyAPI setup is found: does what `--cpa` says; without it, leaves the setup alone and lists `pluxy setup --yes --cpa switch` and `--cpa copy` as choices.
+4. **Install**: installs the `--pick` picks, else the suggested ones not yet installed, as [`pluxy setup apply`](#pluxy-setup-apply) does. An unverified pick is installed only with `--sha256` or `--unverified`; otherwise the step fails and lists `pluxy setup --yes --sha256 <digest>`.
+5. **Accounts**: a sign-in needs a person (a browser, a code or a key), so when no account works yet the step waits and lists `pluxy account add <provider>` for each installed provider, with `--input <name>=<name>` for each value its only sign-in method needs besides a secret, to fill in. [`pluxy account add`](#pluxy-account-add-provider) prints the address or code, or reads a key from standard input.
+6. **Tools**: once an account works, connects every coding tool found that core can connect (or those `--tool` names), as [`pluxy client connect`](#pluxy-client-connect-tool) does. Before that it waits, so a tool is never pointed at a pluxy that cannot answer it.
+7. **Done**: when no step waits or failed, ends first-run setup, as [`pluxy setup done`](#pluxy-setup-done) does.
+
+Run it again after doing what it lists: steps that are done stay done. It exits 0 when setup is finished, 7 when a step waits for a person, and 1 when a step failed; a core that cannot be started or reached exits as the [exit codes](#exit-codes) say. Without `--json`, it prints one line a step (`Install: installed Claude (pluxy/claude)`, with `  next: <command>` lines under a step that waits) and what to do last. With `--json`, it prints one object on standard output when it ends:
+
+| Field | What it holds |
+| --- | --- |
+| `core` | the core it set up: `url`, `config`; when setup started it, `how` (`service` or `process`), `pid`, `log` (for a process), `starts_at_boot`, and `why` (why it cannot start at boot) |
+| `steps` | one object a step that ran: `step` (`found`, `switch`, `install`, `accounts`, `tools`, `done`), `state`, `text` (what happened, in words), `did` (the picks installed, tools connected or setup brought across), `next` (commands that move it on) and `error` (`code` and `message`, when it failed) |
+| `finished` | whether first-run setup is finished |
+| `next` | the commands to run next, in order: those of the steps that wait or failed, then `pluxy setup --yes`; when setup is finished, `pluxy client test <tool>` for a connected tool |
+
+A step's `state` is `done`, `skipped` (by a person, earlier or with `--cpa skip`), `open` (left as it is, and setup can finish without it), `waiting` (needs a person or a choice before setup can finish) or `failed`.
 
 ### `pluxy setup skip <step>`
 
