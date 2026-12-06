@@ -67,7 +67,7 @@ func (x *invocation) explainNoRequestLog(err error) error {
 	}
 	var s management.Settings
 	if _, serr := x.client.Call(x.ctx, http.MethodGet, "/settings", nil, nil, &s); serr != nil || s.Observability.Logs.RequestLog {
-		return err
+		return withNextStep{err, "pluxy requests shows the trace IDs of the requests being served, and pluxy usage export those of finished ones"}
 	}
 	named := *ae
 	named.Message += `; request logging is off, so only requests that failed are logged. Set "logs": {"request_log": true} in core's config file, run pluxy reload, then send the request again`
@@ -377,7 +377,7 @@ var usageImportCommand = command{words: "usage import", args: []string{"file"}, 
 		if x.args[0] != "-" {
 			f, err := os.Open(x.args[0])
 			if err != nil {
-				return err
+				return missingFile(err, x.args[0], "a file written by pluxy usage export --format jsonl")
 			}
 			defer f.Close()
 			in = f

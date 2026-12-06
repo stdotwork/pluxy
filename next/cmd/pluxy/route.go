@@ -83,6 +83,9 @@ func runRoute(x *invocation) error {
 		return err
 	}
 	if noAccount() {
+		if x.json {
+			return exitStatus(exitNotFound)
+		}
 		return notFoundError{fmt.Sprintf("no account serves %s. See pluxy model list.", r.Model)}
 	}
 	return nil
