@@ -1,6 +1,7 @@
 package route
 
 import (
+	"slices"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -102,7 +103,15 @@ func (c *call) member(cands []target, step int, a *Account) int {
 		return -1
 	}
 	members := membersOf(c.capable, step, a)
-	start := c.poolStart(a, step, len(members))
+	return memberFrom(cands, members, c.poolStart(a, step, len(members), true))
+}
+
+func (c *call) nextMember(cands []target, step int, a *Account) int {
+	members := membersOf(c.capable, step, a)
+	return memberFrom(cands, members, c.poolStart(a, step, len(members), false))
+}
+
+func memberFrom(cands, members []target, start int) int {
 	for k := range members {
 		m := members[(start+k)%len(members)]
 		for i, t := range cands {
@@ -114,16 +123,32 @@ func (c *call) member(cands []target, step int, a *Account) int {
 	return -1
 }
 
-func (c *call) poolStart(a *Account, step, n int) int {
+func (c *call) poolStart(a *Account, step, n int, advance bool) int {
 	for _, s := range c.starts {
 		if s.a == a && s.step == step {
 			return s.start
 		}
 	}
-	turn := c.r.state.poolTurn(poolKey(a, c.rotationKey(step), c.req.LLM.Model), true)
+	turn := c.r.state.poolTurn(poolKey(a, c.rotationKey(step), c.req.LLM.Model), advance)
 	start := int(turn % uint64(n))
-	c.starts = append(c.starts, poolStart{a: a, step: step, start: start})
+	if advance {
+		c.starts = append(c.starts, poolStart{a: a, step: step, start: start})
+	}
 	return start
+}
+
+func (c *call) startAt(t target) {
+	if !t.a.pooled {
+		return
+	}
+	for _, s := range c.starts {
+		if s.a == t.a && s.step == t.step {
+			return
+		}
+	}
+	if i := slices.Index(membersOf(c.capable, t.step, t.a), t); i >= 0 {
+		c.starts = append(c.starts, poolStart{a: t.a, step: t.step, start: i})
+	}
 }
 
 func (c *call) stayed(cands []target) int {
