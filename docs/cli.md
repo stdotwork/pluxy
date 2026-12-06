@@ -13,7 +13,7 @@ prints a command's flags and exits 0.
 | `--url <address>` | Core's address, such as `http://127.0.0.1:8317`. It must start with `http://` or `https://`, or the command exits 2. |
 | `--key <key>` | The management key. |
 | `--config <file>` | The config file to read core's address from, and the management key: the config's while it is in clear, else core's local key beside it. |
-| `--json` | Print the API's reply body unchanged on standard output (`{}` for an empty reply). Errors go to standard error as the API's error object. |
+| `--json` | Print the API's reply body unchanged on standard output (`{}` for an empty reply). Errors go to standard error as the API's error object, `{"error": {"code": "...", "message": "..."}}`; see [the error codes](#error-codes). |
 | `--verbose` | Say on standard error which core is called and where its address and key came from. |
 
 Flags may come before, between or after a command's arguments, with one dash or two.
@@ -63,17 +63,39 @@ so a stray file in a folder cannot steer the key to another machine.
 | Code | Meaning |
 | --- | --- |
 | 0 | Done. |
-| 1 | The call failed (any error not listed below). |
-| 2 | The command line or the request is invalid (unknown command or flag, missing argument, malformed `--url`, a 400 from core), or the key was not sent to a folder's address. |
+| 1 | The call failed (any error not listed below), including a 409 or 422 on a command that only reads (`pluxy logs` while logging to a file is off). |
+| 2 | The command line or the request is invalid (unknown command or flag, missing argument, malformed `--url`, a file argument that does not exist, a 400 from core), or the key was not sent to a folder's address. |
 | 3 | No core answered at the address. |
 | 4 | Refused: no key, a wrong key, a call from another machine, or a lockout (401 or 403). |
-| 5 | Not found: a 404, `route` for a model no account serves, or a command with no key to send: no config file to read, or a config that holds only a hash of the key and no local key beside it that the command may use. |
-| 6 | Core refused a change (409 or 422), or `pluxy` did not install an unverified package because it was not agreed to (no consent flag and no terminal, a question answered no, or a `--sha256` that is not the digest core shows now). Nothing was changed. |
+| 5 | Not found: a 404 (an ID, name or package core does not have; a client tool it does not know), `route` for a model no account serves, or a command with no key to send: no config file to read, or a config that holds only a hash of the key and no local key beside it that the command may use. |
+| 6 | Core refused a change (409 or 422) from a command that changes something (a command that only reads exits 1 for the same refusal), or `pluxy` did not install an unverified package because it was not agreed to (no consent flag and no terminal, a question answered no, or a `--sha256` that is not the digest core shows now). Nothing was changed. |
 | 7 | Waiting for a person: a sign-in needs a browser or a code and `--no-wait` was given. |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended an extension command, with no message. |
 
 An extension command's own exit code (0 to 255) is the code pluxy exits with, so it can be any of the
 numbers above; see [Extension commands](#extension-commands).
+
+An error that names a thing core or pluxy does not have (an account, key, package, theme, chain,
+log or request) ends with `; ` and the command that lists the valid ones, such as `pluxy account list`
+for an unknown account. With `--json` the error's `message` leaves that out.
+
+### Error codes
+
+With `--json` the `code` of an error is one of:
+
+| `code` | Where it comes from |
+| --- | --- |
+| `invalid_request` | The command line is invalid (exit 2), or a 400 from core |
+| `not_found` | A 404 from core, or a thing pluxy itself did not find: a client tool, a model no account serves, an extension command (exit 5; 2 for an extension command) |
+| `unauthorized`, `blocked`, `remote_disabled`, `local_only` | Core refused the key or the caller (exit 4) |
+| `conflict`, `refused`, `invalid_config`, `unsupported`, `unverified` | Core, or the package gate, refused a change (exit 6; 1 for a command that only reads; 2 for `conflict` from an extension command whose name is in several packages) |
+| `logging_off` | File logging is off (`pluxy logs`, `pluxy logs clear`) |
+| `unreachable` | No core answered (exit 3) |
+| `waiting` | A sign-in waits for a person (exit 7) |
+| `failed` | Anything else pluxy ran into (exit 1) |
+
+Any other code is core's own, as [the management API](management-api.md#errors) lists them, or an
+extension command's (`extension_crashed`, `extension_timeout` and the like).
 
 ## Running core
 
@@ -213,7 +235,7 @@ When core ends the stream (because it stopped, for one) the command says so and 
 `--json` it prints one line per event: the local time, the event's type and what happened. For
 `package.changed` that is the package, its version and the states it went from and to, such as
 `acme/sunset 1.0.0  not_installed → active`, with the error after the new state when it failed.
-The other types print one line too: `request.finished` the model (and the model that served it when it differs), the account, the status or error code, the latency, the time to first token, the input and output tokens and the cost (as `pluxy usage events` shows it); `account.changed` the account and the states it went from and to, with `until` and the reason when there are any; `quota.updated` the account and each limit's share used and reset time; `config.changed` the revision and the sections that changed; `notification` the package's title (its ID when it has none), the tone, and the title with the body after a colon; `core.started` the version, why and the revision. A type this command does not know prints its data as compact JSON. Once core has set the stream up, a line on standard
+The other types print one line too: `request.finished` the model (and the model that served it when it differs), the account, the status or error code, the latency, the time to first token, the input and output tokens and the cost (as `pluxy usage events` shows it); `account.changed` the account and the states it went from and to, with `until` and the reason when there are any; `quota.updated` the account and each limit's share used and reset time; `config.changed` the revision and the sections that changed; `notification` the package's title (its ID when it has none), the tone, and the title with the body after a colon; `core.started` the version, why and the revision. A type this command does not know prints its data as compact JSON. `--type` takes any text, because packages publish their own `ext.<package>.<event>` types: a type core does not publish matches nothing, so the command waits and prints no event. Once core has set the stream up, a line on standard
 error says it is listening; an event that comes after dropped ones adds a line there saying how many
 were lost. With `--json` it prints each event as it came from core, one JSON object per line, with no
 `ready` event and no line on standard error.
@@ -380,7 +402,7 @@ Undo `pluxy switch cpa`: hand the sign-ins back to CLIProxyAPI, move pluxy to it
 
 ### `pluxy client show <tool>`
 
-Print what to paste into a client tool's config to point it at core.
+Print what to paste into a client tool's config to point it at core. A tool pluxy does not know exits 5 and names the known ones, as `pluxy client connect`, `disconnect` and `test` exit 5 for it.
 
 | Flag | What it does |
 | --- | --- |
@@ -489,7 +511,7 @@ The models an account serves.
 
 ### `pluxy route <model>`
 
-The accounts a request for a model would try now, in order, and why each other account is left out. Nothing is sent. The table of accounts to try shows, for each, why it sits there (`pinned`, only account, first choice, last free in its group, backup, or what its strategy does: takes turns, fills first, by weight, least busy, soonest reset), the name upstream gets when it differs from the one asked (an alias or a prefix), its tightest quota window for the model when pluxy has read one, and a note when the account is on trial after being taken out or its provider program crashed. Lines under it say when a request stops after a number of tries and when a conversation already under way stays on its account. The left-out table gives each account's reason (cooling down, usage used up, busy, banned, needs sign-in, turned off, quota only, excluded, renamed, needs prefix, other pool, not in the chain step, weight 0, not the named account), when it comes back, and the detail. Accounts that do not offer the model are counted in one line, and accounts of a provider that is turned off, not installed or not running are counted per provider. For a virtual model it names the package's router, which chooses when the request arrives. With `--json` it prints the reply of `GET /route` as it is.
+The accounts a request for a model would try now, in order, and why each other account is left out. Nothing is sent. The table of accounts to try shows, for each, why it sits there (`pinned`, only account, first choice, last free in its group, backup, or what its strategy does: takes turns, fills first, by weight, least busy, soonest reset), the name upstream gets when it differs from the one asked (an alias or a prefix), its tightest quota window for the model when pluxy has read one, and a note when the account is on trial after being taken out or its provider program crashed. Lines under it say when a request stops after a number of tries and when a conversation already under way stays on its account. The left-out table gives each account's reason (cooling down, usage used up, busy, banned, needs sign-in, turned off, quota only, excluded, renamed, needs prefix, other pool, not in the chain step, weight 0, not the named account), when it comes back, and the detail. Accounts that do not offer the model are counted in one line, and accounts of a provider that is turned off, not installed or not running are counted per provider. For a virtual model it names the package's router, which chooses when the request arrives. With `--json` it prints the reply of `GET /route` as it is; when no account serves the model it still prints that reply, writes nothing to standard error, and exits 5.
 
 | Flag | What it does |
 | --- | --- |
@@ -802,7 +824,7 @@ Ctrl-C, `SIGTERM` and `SIGHUP` cancel the run on core, and pluxy exits 130 with 
 | --- | --- |
 | the command's own, 0 to 255 | the command ended with an exit code |
 | 1 | the command ended with an error and no exit code (it ran past its time limit or its program crashed): `pluxy: <command>: <message>`; also core could not start it (503) or has too many runs of it going (429) |
-| 2 | no enabled package has the command (`pluxy: unknown command "<name>"`, and the help of pluxy's own commands); the name is in more than one package; an argument is not valid UTF-8; no config or address says where core is; or core refused the request as invalid |
+| 2 | no enabled package has the command (`pluxy: unknown command "<name>"; pluxy help lists the commands`, with the pluxy commands whose names are close to it); the name is in more than one package; an argument is not valid UTF-8; no config or address says where core is; or core refused the request as invalid |
 | 3 | no core answered: the message says no core is listening and so pluxy could not look for an extension command of that name; or the connection to core ended before the command did |
 | 4 | the management key is missing or wrong (the same message as for any command) |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` |

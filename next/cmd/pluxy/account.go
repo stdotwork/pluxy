@@ -1126,7 +1126,7 @@ func runAccountImport(x *invocation) error {
 	} else {
 		var st os.FileInfo
 		if st, err = os.Stat(path); err != nil {
-			return err
+			return missingFile(err, path, "a credential file: a Google service account key or a CLIProxyAPI credential file")
 		}
 		if !st.Mode().IsRegular() {
 			return usageError{fmt.Sprintf("%s is not a regular file: give it a credential file", path)}
