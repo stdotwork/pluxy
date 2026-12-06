@@ -127,6 +127,7 @@ address, so one client's wrong keys block all of them.
   | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request or command; for `POST /vertex/import`, no installed provider that takes the file |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages |
   | 409 | `logging_off` | `GET /logs` or `DELETE /logs` while logging to file is off |
+  | 412 | `conflict` | A call that changes the config file sent an `If-Match` that names no version the file has now (see [Changing the config](#changing-the-config)) |
   | 413 | `invalid_request` | The body is larger than core reads |
   | 413 | `log_too_large` | A log file is larger than 2 MiB and `format=json` was asked for |
   | 422 | `invalid_config` | An extension's settings do not pass the checks its manifest declares, or `GET /config` found the config file does not parse |
@@ -174,6 +175,26 @@ symbolic link if the path is one). The new file keeps the old one's permissions:
 Windows its access list. A refused change leaves the file and the running config as they were. When
 another program writes the file while a change is being prepared, the change is dropped with 409
 `conflict`, so that write is not lost.
+
+Two writers (two panels, a panel and a script, or anyone and a hand edit of the file) can keep from
+overwriting each other's change without seeing it. `GET /config`, `GET /settings`, `GET /client-keys`,
+`GET /chains` and `GET /trusted-keys` send an `ETag` header: the version of the config file they show,
+`"sha256:<hex>"` (`GET /config`'s is the file on disk; the others' the file as core last loaded it).
+`PUT /config`, `PATCH /settings`, `POST`, `PATCH` and `DELETE` on `/client-keys`,
+`POST /management-key/rotate` and `POST /management-key/rotate/commit`, `PUT` and `DELETE` on `/chains/{name}`, and `POST`
+and `DELETE` on `/trusted-keys` take an `If-Match` header with one or more of those values,
+and the replies of `PUT /config` and `PATCH /settings` send the new file's `ETag`. When the file on
+disk is no longer a version `If-Match` names (another writer or a hand edit changed it, or it holds a
+change core has not loaded yet), the call is 412 `conflict`, says which, and writes nothing; read
+again and make the change on what is there now. An empty `If-Match` names no version, so it is 412
+too. `If-Match: *` and a call without `If-Match` write whatever the file holds. The setup, import,
+switch and connect calls take no `If-Match`: each changes only what it names, in the file as it is
+when it writes. `base_hash` in the bodies of `PUT /config` and `PATCH /settings` does the same
+with 409 `conflict`. The panel and the app send `base_hash` with each setting changed on their
+settings and routing pages: when only other settings changed since they read, they send the change
+again on the new version, and when the same setting changed, they show its new value and say the
+change was not saved. Their config file editor sends `base_hash` too, and when the file changed it
+saves nothing and asks you to refresh the file and make your edits again.
 
 A change made with the structured calls (client keys, management key, settings, chains) writes the
 file out again. A `config.yaml` keeps its comments and the order of its keys, and is written with
