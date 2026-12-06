@@ -356,6 +356,9 @@ func readLine(br *bufio.Reader) (string, error) {
 	var buf []byte
 	for {
 		chunk, more, err := br.ReadLine()
+		if err == io.EOF && len(buf) > 0 {
+			return string(buf), nil
+		}
 		if err != nil {
 			return "", err
 		}

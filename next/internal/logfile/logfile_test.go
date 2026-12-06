@@ -535,3 +535,15 @@ func TestWriteReturnsTheFileWriteError(t *testing.T) {
 		t.Fatalf("Write error = %v, want %v", err, os.ErrClosed)
 	}
 }
+
+func TestReadLinesKeepsAnUnfinishedLastLineThatFillsTheBuffer(t *testing.T) {
+	head := "[2026-11-09 12:00:00.000] [info ] "
+	text := head + strings.Repeat("x", 64<<10-len(head))
+	lines, _, err := readLines(strings.NewReader(text), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || lines[0].text != text {
+		t.Fatalf("read %d lines, want the one unfinished line", len(lines))
+	}
+}
