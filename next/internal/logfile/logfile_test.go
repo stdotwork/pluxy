@@ -1,13 +1,17 @@
 package logfile
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
+	"unicode/utf8"
 )
 
 type clock struct{ t time.Time }
@@ -467,5 +471,67 @@ func TestClearReportsUnemptiableMainWhenHandleNil(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), l.Dir()) {
 		t.Errorf("error %q leaks full path %s", err, l.Dir())
+	}
+}
+
+func TestReadKeepsLinesAfterAnOverlongLine(t *testing.T) {
+	l, _ := newFiles(t)
+	if err := l.Configure(true, 0); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprint(l, "pluxy: first\n")
+	fmt.Fprint(l, "pluxy: "+strings.Repeat("x", 2<<20)+"\n")
+	fmt.Fprint(l, "pluxy: last\n")
+	out, err := l.Read(0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 3 {
+		t.Fatalf("read %d lines, want 3", out.Count)
+	}
+	if !strings.HasSuffix(out.Lines[0], "first") {
+		t.Errorf("first line = %q", out.Lines[0])
+	}
+	if len(out.Lines[1]) != 1<<20 || !strings.HasSuffix(out.Lines[1], "xxxx") {
+		t.Errorf("overlong line is %d bytes, want it cut to %d", len(out.Lines[1]), 1<<20)
+	}
+	if !strings.HasSuffix(out.Lines[2], "last") {
+		t.Errorf("last line = %q", out.Lines[2])
+	}
+}
+
+func TestReadLinesReportsAReadError(t *testing.T) {
+	boom := errors.New("disk fell off")
+	r := io.MultiReader(strings.NewReader("[2026-11-09 12:00:00.000] [info ] one\n"), iotest.ErrReader(boom))
+	if _, _, err := readLines(r, 0); !errors.Is(err, boom) {
+		t.Fatalf("readLines error = %v, want %v", err, boom)
+	}
+}
+
+func TestOversizedWriteIsCutOnACharacterBoundary(t *testing.T) {
+	for pad := range 3 {
+		l, _ := newFiles(t)
+		if err := l.Configure(true, 0); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprint(l, strings.Repeat("a", pad)+strings.Repeat("€", MaxFileSize/3+10)+"\n")
+		b, err := os.ReadFile(filepath.Join(l.Dir(), Main))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !utf8.Valid(b) {
+			t.Errorf("pad %d: main.log is not valid UTF-8 after an oversized write", pad)
+		}
+	}
+}
+
+func TestWriteReturnsTheFileWriteError(t *testing.T) {
+	l, _ := newFiles(t)
+	if err := l.Configure(true, 0); err != nil {
+		t.Fatal(err)
+	}
+	l.f.Close()
+	if _, err := l.Write([]byte("pluxy: lost\n")); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("Write error = %v, want %v", err, os.ErrClosed)
 	}
 }
