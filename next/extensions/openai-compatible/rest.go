@@ -169,16 +169,39 @@ func namesResource(p string) bool {
 
 func storedFileNotHere(err error, req llm.Request) error {
 	e, ok := err.(*llm.Error)
-	if !ok || e.Status != http.StatusBadRequest && e.Status != http.StatusNotFound {
+	if !ok || e.Status != http.StatusBadRequest && e.Status != http.StatusNotFound || e.Code == llm.CodeNotFound && e.Retryable {
 		return err
 	}
 	for _, id := range requestFileIDs(req) {
-		if bytes.Contains(e.Raw, []byte(id)) {
+		if namesID(e.Raw, id) {
 			e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
 			return e
 		}
 	}
 	return err
+}
+
+const minNamedIDBytes = 8
+
+func namesID(text []byte, id string) bool {
+	if len(id) < minNamedIDBytes {
+		return false
+	}
+	for from := 0; ; {
+		i := bytes.Index(text[from:], []byte(id))
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(id)
+		if (start == 0 || !idByte(text[start-1])) && (end == len(text) || !idByte(text[end])) {
+			return true
+		}
+		from = start + 1
+	}
+}
+
+func idByte(b byte) bool {
+	return b == '-' || b == '_' || '0' <= b && b <= '9' || 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z'
 }
 
 func requestFileIDs(req llm.Request) []string {
