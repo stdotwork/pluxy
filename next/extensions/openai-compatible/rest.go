@@ -111,7 +111,7 @@ func restURL(baseURL, p, query string) (string, error) {
 	if err != nil || u.Scheme != base.Scheme || u.Host != base.Host {
 		return "", restRefused("the openai.rest call's path is not a path under base_url")
 	}
-	if !strings.HasPrefix(path.Clean(u.Path), base.Path+"/") {
+	if !strings.HasPrefix(path.Clean(strings.ReplaceAll(u.Path, `\`, "/")), base.Path+"/") {
 		return "", restRefused("the openai.rest call's path leaves base_url")
 	}
 	u.RawQuery = query

@@ -438,7 +438,7 @@ func TestOpenAIRESTRefusesAnIDThatIsNotOneSegment(t *testing.T) {
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, nil, nil, restAccount("a", 0)))
 	h := NewHandler(src)
-	for _, path := range []string{"/v1/files/a%2Fb", "/v1/files/a%2F..%2F..%2Fmodels/content", "/v1/batches/" + strings.Repeat("x", 600)} {
+	for _, path := range []string{"/v1/files/a%2Fb", "/v1/files/a%2F..%2F..%2Fmodels/content", "/v1/files/..%5c..%5cadmin", "/v1/files/..%5C..%5Cadmin/content", "/v1/batches/a%5Cb", "/v1/batches/" + strings.Repeat("x", 600)} {
 		w := restCall(h, http.MethodGet, path, "", nil, nil)
 		if tried, _ := u.take(); w.Code != http.StatusBadRequest || len(tried) != 0 {
 			t.Errorf("%s: %d %s after %v, want 400 before any account", path, w.Code, w.Body, tried)
