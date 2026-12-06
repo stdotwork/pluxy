@@ -163,7 +163,7 @@ func TestCLIOutput(t *testing.T) {
 			}
 			w.Write([]byte(`{"account":{"id":"a/b","source":"login","state":"active","disabled":true,"refreshable":false}}`))
 		case "GET /v0/management/route":
-			w.Write([]byte(`{"model":"m","order":[{"id":"soon","account":"acc_1","provider":"p","model":"m","rank":{"reset":"2026-11-21T10:00:00Z","window_seconds":604800}},` +
+			w.Write([]byte(`{"model":"m","order":[{"id":"soon","account":"acc_1","provider":"p","model":"m","pick":"soonest-reset","rank":{"reset":"2026-11-21T10:00:00Z","window_seconds":604800}},` +
 				`{"id":"unread","account":"acc_2","provider":"p","model":"m","rank":{}},` +
 				`{"id":"spent","account":"acc_3","provider":"p","model":"m","rank":{"reset":"2026-11-20T10:00:00Z","window_seconds":604800,"full_until":"2026-11-20T08:00:00Z"}}],"left_out":[]}`))
 		case "GET /v0/management/accounts/a1/models":
@@ -268,8 +268,8 @@ func TestCLIOutput(t *testing.T) {
 	out, _, code := run("route", "m")
 	soon := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC).Local().Format("2006-01-02 15:04") + " (7d window)"
 	spent := "used up until " + time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC).Local().Format(time.DateTime)
-	if lines := strings.Split(out, "\n"); code != 0 || len(lines) < 4 || !strings.Contains(lines[0], "RESET") ||
-		!strings.Contains(lines[1], soon) || !strings.Contains(lines[2], "none known") || !strings.Contains(lines[3], spent) {
+	if lines := strings.Split(out, "\n"); code != 0 || len(lines) < 4 || !strings.HasSuffix(strings.Join(strings.Fields(lines[0]), " "), "WHY QUOTA RESET") ||
+		!strings.Contains(lines[1], "soonest reset") || !strings.Contains(lines[1], soon) || !strings.Contains(lines[2], "none known") || !strings.Contains(lines[3], spent) {
 		t.Errorf("route m: %d %q, want each account's reset", code, out)
 	}
 	if out, errOut, code := run("account", "models", "a1"); code != 0 || !strings.Contains(out, "from: account") || !strings.Contains(out, "m1") || !strings.Contains(out, "200000") || !strings.Contains(out, "64000") || !strings.Contains(out, "m2") {
@@ -415,15 +415,15 @@ func TestCLISetupAndClientShow(t *testing.T) {
 		t.Fatalf("setup tty y: code=%d out=%q applied=%v", code, out, applied)
 	}
 	applied = nil
-	if _, _, code := runWith("", false, "setup", "--yes"); code != 0 || len(applied) != 1 || !slices.Equal(applied[0], []string{"pluxy/claude"}) {
-		t.Fatalf("setup --yes: code=%d applied=%v", code, applied)
+	if _, _, code := runWith("", false, "setup", "apply", "--yes"); code != 0 || len(applied) != 1 || !slices.Equal(applied[0], []string{"pluxy/claude"}) {
+		t.Fatalf("setup apply --yes: code=%d applied=%v", code, applied)
 	}
 	if out, _, code := runWith("", false, "setup", "scan", "--json"); code != 0 || !strings.Contains(out, `"scanning":true`) {
 		t.Fatalf("setup scan --json: %d %q", code, out)
 	}
 	applied = nil
-	if out, _, code := runWith("", false, "setup", "--yes", "--json"); code != 0 || len(applied) != 1 || !json.Valid([]byte(out)) || !strings.HasPrefix(out, `{"results":`) {
-		t.Fatalf("setup --yes --json: code=%d out=%q applied=%v", code, out, applied)
+	if out, _, code := runWith("", false, "setup", "apply", "--yes", "--json"); code != 0 || len(applied) != 1 || !json.Valid([]byte(out)) || !strings.HasPrefix(out, `{"results":`) {
+		t.Fatalf("setup apply --yes --json: code=%d out=%q applied=%v", code, out, applied)
 	}
 	if out, errOut, code := runWith("", false, "setup", "apply", "--pick", "pluxy/claude", "--pick", "bad/pkg", "--json"); code != 1 || !strings.Contains(out, `"bad/pkg"`) || !strings.HasPrefix(errOut, `{"error":{"code":"failed"`) {
 		t.Fatalf("setup apply partial failure: code=%d out=%q err=%q", code, out, errOut)
@@ -500,8 +500,11 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	if _, _, code := runWith("", false, "client", "show", "claude-code", "--key-id", "missing"); code != 5 {
 		t.Errorf("client show --key-id missing: code=%d, want 5", code)
 	}
-	if _, _, code := runWith("", false, "client", "show", "unknown-tool"); code != 2 {
-		t.Errorf("client show unknown: code=%d, want 2", code)
+	if _, errOut, code := runWith("", false, "client", "show", "unknown-tool"); code != exitNotFound || !strings.Contains(errOut, `unknown client tool "unknown-tool" (supported: `) {
+		t.Errorf("client show unknown: code=%d err=%q, want %d naming the supported tools", code, errOut, exitNotFound)
+	}
+	if _, errOut, code := runWith("", false, "client", "show", "unknown-tool", "--json"); code != exitNotFound || !strings.Contains(errOut, `"code":"not_found"`) {
+		t.Errorf("client show unknown --json: code=%d err=%q, want %d with code not_found", code, errOut, exitNotFound)
 	}
 }
 
@@ -614,7 +617,6 @@ func TestCLISetupNextStep(t *testing.T) {
 		tty   bool
 		args  []string
 	}{
-		{"setup --yes", "", false, []string{"setup", "--yes"}},
 		{"setup on a terminal, answering y", "y\n", true, []string{"setup"}},
 		{"setup apply --yes", "", false, []string{"setup", "apply", "--yes"}},
 		{"setup apply --pick", "", false, []string{"setup", "apply", "--pick", "pluxy/claude"}},
@@ -954,7 +956,7 @@ func TestUsageEventsFailedFilter(t *testing.T) {
 	}
 
 	helpOut, helpErr, code := run("usage", "events", "--help")
-	if code != 0 || helpErr != "" || !strings.Contains(helpOut, "-failed") || !strings.Contains(helpOut, "only failed requests (true) or only successful ones (false)") {
+	if code != 0 || helpErr != "" || !strings.Contains(helpOut, "-failed true|false") || !strings.Contains(helpOut, "only failed ones (true) or only successful ones (false)") {
 		t.Errorf("pluxy usage events --help: code=%d out=%q err=%q", code, helpOut, helpErr)
 	}
 }
@@ -1333,7 +1335,7 @@ func TestCLIExitCodesAndStreams(t *testing.T) {
 	if o, e, code := run("route", "nosuch"); code != exitNotFound || o != "" || !strings.Contains(e, "no account serves nosuch") {
 		t.Errorf("route nosuch: code=%d out=%q err=%q", code, o, e)
 	}
-	if o, e, code := run("route", "nosuch", "--json"); code != exitNotFound || !strings.Contains(e, `"not_found"`) || !strings.Contains(o, `"order":[]`) {
+	if o, e, code := run("route", "nosuch", "--json"); code != exitNotFound || e != "" || !strings.Contains(o, `"order":[]`) {
 		t.Errorf("route nosuch --json: code=%d out=%q err=%q", code, o, e)
 	}
 	if o, e, code := run("route", "leftout"); code != exitOK || e != "" || !strings.Contains(o, "left out:") {
