@@ -154,18 +154,41 @@ func runExtNew(x *invocation) error {
 	if err := writePackage(kind, p, abs); err != nil {
 		return err
 	}
-	x.printf("Wrote the %s package %s into %s.\n", kind.name, p.ID, dir)
+	if !x.json {
+		x.printf("Wrote the %s package %s into %s.\n", kind.name, p.ID, dir)
+	}
+	var warnings []string
 	if kind.goModule {
 		if err := tidy(x.ctx, abs); err != nil {
-			x.eprintf("pluxy: %v\n", err)
-			x.eprintf("pluxy: run go mod tidy in %s once Go can reach %s, or remove the folder and run pluxy ext new again with --sdk <pluxy's next folder>\n", dir, sdkModule)
+			warnings = append(warnings, err.Error(),
+				fmt.Sprintf("run go mod tidy in %s once Go can reach %s, or remove the folder and run pluxy ext new again with --sdk <pluxy's next folder>", dir, sdkModule))
+			if !x.json {
+				x.eprintf("pluxy: %s\npluxy: %s\n", warnings[0], warnings[1])
+			}
 		}
+	}
+	if x.json {
+		b, err := json.Marshal(newResult{ID: p.ID, Kind: kind.name, Folder: abs,
+			Next: append([]string{"pluxy ext dev " + quoteArg(abs)}, kind.next(p)...), Warnings: warnings})
+		if err != nil {
+			return err
+		}
+		x.printf("%s\n", b)
+		return nil
 	}
 	x.printf("Next, with core running on this computer (pluxy serve starts it):\n  cd %s\n  pluxy ext dev .\n", quoteArg(dir))
 	for _, line := range kind.next(p) {
 		x.printf("%s\n", line)
 	}
 	return nil
+}
+
+type newResult struct {
+	ID       string   `json:"id"`
+	Kind     string   `json:"kind"`
+	Folder   string   `json:"folder"`
+	Next     []string `json:"next"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 func packageData(id string) newPackage {
