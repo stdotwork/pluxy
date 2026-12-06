@@ -86,7 +86,7 @@ func uploadRequest(h http.Handler, target, body string, headers map[string]strin
 	return w
 }
 
-var ownUploadURL = regexp.MustCompile(`^http://pluxy\.example\.test:8318/upload/v1beta/files\?upload_id=[0-9a-f]{32}$`)
+var ownUploadURL = regexp.MustCompile(`^http://pluxy\.example\.test:8318/upload/v1beta/files\?upload_id=[A-Z2-7]{26}$`)
 
 func TestResumableUploadStaysOnItsAccount(t *testing.T) {
 	h, up, res, _ := uploadHandler(t)
@@ -210,5 +210,23 @@ func TestOpenUploadsExpireAndAreBounded(t *testing.T) {
 	}
 	if _, _, ok := res.Upload(oldest); ok || len(res.uploads) != maxUploads {
 		t.Errorf("after %d more uploads: the oldest open %v, %d open", maxUploads, ok, len(res.uploads))
+	}
+}
+
+func TestUploadIDsAreNotReused(t *testing.T) {
+	res := NewResources()
+	ids := []string{"SAME", "SAME", "OTHER"}
+	res.newID = func() string {
+		id := ids[0]
+		ids = ids[1:]
+		return id
+	}
+	first := res.StartUpload("a", "https://google.example/ua")
+	second := res.StartUpload("b", "https://google.example/ub")
+	if first == second {
+		t.Errorf("two open uploads share the id %q", first)
+	}
+	if account, url, ok := res.Upload(first); !ok || account != "a" || url != "https://google.example/ua" {
+		t.Errorf("the first upload now resolves to %q, %q, %v; want a and its own URL", account, url, ok)
 	}
 }
