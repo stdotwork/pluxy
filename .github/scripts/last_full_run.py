@@ -56,6 +56,13 @@ def earlier_runs(listing, me):
     ]
 
 
+def same_second_peers(listing, me):
+    started_at = me.get("run_started_at") or me["created_at"]
+    if started_at != me["created_at"]:
+        return []
+    return [run for run in listing if run["id"] > me["id"] and run["created_at"] == started_at]
+
+
 def decide(runs, jobs_of):
     for run in sorted(runs, key=lambda r: (r["created_at"], r["id"]), reverse=True):
         verdict, message = judge(run, jobs_of(run["id"]))
@@ -88,12 +95,13 @@ def main(env, api=gh, sleep=time.sleep):
 
     while True:
         pages = api(f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&event=pull_request&per_page=100", paginate=True)
-        runs = earlier_runs([run for page in pages for run in page["workflow_runs"]], me)
+        listing = [run for page in pages for run in page["workflow_runs"]]
+        runs = earlier_runs(listing, me)
         pending = [str(run["id"]) for run in runs if run["status"] != "completed"]
         if pending:
             print(f"waiting for runs {' '.join(pending)}", flush=True)
         else:
-            verdict, message = decide(runs, jobs_of)
+            verdict, message = decide(runs + same_second_peers(listing, me), jobs_of)
             if verdict != WAIT:
                 print(message, flush=True)
                 return 0 if verdict == PASS else 1

@@ -32,7 +32,15 @@ type target struct {
 	shadowed         string
 	hashed           bool
 	noKey            string
+	notStarted       bool
 }
+
+type noConfigError struct {
+	path string
+	msg  string
+}
+
+func (e noConfigError) Error() string { return e.msg }
 
 type configSource int
 
@@ -102,7 +110,7 @@ func findCore(w where) (target, error) {
 		case errors.Is(err, os.ErrNotExist) && w.local:
 			return t, notFoundError{fmt.Sprintf("no management key: none was given with --key or PLUXY_MANAGEMENT_KEY, and there is no config file at %s. Check the --config path, or pass --key", path)}
 		case errors.Is(err, os.ErrNotExist):
-			return t, fmt.Errorf("no config file at %s. Check the --config path, run pluxy init -config %s, or pass --url and --key", path, path)
+			return t, noConfigError{path, fmt.Sprintf("no config file at %s. Check the --config path, run pluxy init -config %s, or pass --url and --key", path, path)}
 		}
 		return t, core.ScrubConfigError(path, err)
 	}
@@ -205,6 +213,7 @@ func (t *target) useLocalKey(config, dial string) {
 			absPath(config), path, refused.why, quoteArg(config))
 		return
 	case err != nil:
+		t.notStarted = errors.Is(err, fs.ErrNotExist)
 		t.noKey = fmt.Sprintf("no management key for the core of %s: its config keeps only a hash of the key, and core's local key, %s, is not there (%v). "+
 			"Core is not running on this config, or has not started since this version of pluxy: start it (pluxy serve -config %s), "+
 			"or give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
@@ -370,7 +379,11 @@ func pickConfig(w where) (string, configSource, error) {
 	}
 	app, aerr := home.AppCoreConfig(w.getenv)
 	if aerr != nil || !exists(app) {
-		fmt.Fprintf(&b, ". Start pluxy with pluxy serve, which writes its first config in pluxy's home (pluxy init writes it without starting), or pass --config <file>, or %s", other)
+		if w.local {
+			fmt.Fprintf(&b, ". Start pluxy with pluxy serve, which writes its first config in pluxy's home (pluxy init writes it without starting), or pass --config <file>, or %s", other)
+		} else {
+			fmt.Fprintf(&b, ". pluxy setup starts pluxy on this computer and sets it up; or start it with pluxy serve, which writes its first config in pluxy's home (pluxy init writes it without starting), or pass --config <file>, or %s", other)
+		}
 	} else {
 		fmt.Fprintf(&b, ". The desktop app keeps its own core's config at %s: pass --config %s to use that core "+
 			"(to start it while the app does not run it: pluxy serve -config %s). "+
@@ -379,7 +392,7 @@ func pickConfig(w where) (string, configSource, error) {
 	if w.local {
 		return "", 0, notFoundError{b.String()}
 	}
-	return "", 0, errors.New(b.String())
+	return "", 0, noConfigError{path, b.String()}
 }
 
 func quoteArg(s string) string {
