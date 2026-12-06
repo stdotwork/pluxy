@@ -26,6 +26,8 @@ const t = strings("loginFlow", {
   remaining: "Time left: {time}",
   failed: "Sign-in did not finish: {reason}",
   alreadyRunning: "A sign-in for this account is already running.",
+  cancelFailed: "Could not cancel the sign-in that is still running: {reason}",
+  cancelRunning: "Cancel the running sign-in and start again",
   differentAccount:
     "That was a different {provider} account, so this one keeps its old sign-in. To use the other one, add it as a new account.",
   details: "Details",
@@ -194,6 +196,10 @@ export function signInRunning(r: Reply<unknown>): boolean {
   return r.status === 409 && r.error?.code === "conflict" && /already running/.test(r.error.message);
 }
 
+export function runningLogin(r: Reply<unknown>): string | undefined {
+  return signInRunning(r) ? /already running \(([^()\s]+)\)/.exec(r.error?.message ?? "")?.[1] : undefined;
+}
+
 export function differentAccount(message?: string): boolean {
   return /signed in to a different account/.test(message ?? "");
 }
@@ -212,6 +218,7 @@ export function LoginFlow(props: LoginFlowProps) {
   const [pollError, setPollError] = useState<string>();
   const [pollStopped, setPollStopped] = useState<{ reason: string; repeated: boolean }>();
   const [startError, setStartError] = useState<string>();
+  const [blocking, setBlocking] = useState<string>();
   const [deadline, setDeadline] = useState<number>();
   const [now, setNow] = useState(Date.now());
   const live = useRef(true);
@@ -293,10 +300,22 @@ export function LoginFlow(props: LoginFlowProps) {
     locked.current = true;
     setStarting(true);
     setStartError(undefined);
+    setBlocking(undefined);
     const version = ++operation.current;
     try {
       let r = await send();
       for (let tries = 0; props.replacing && signInRunning(r) && tries < RESTART_TRIES; tries++) {
+        const running = runningLogin(r);
+        if (running) {
+          const cancelled = await api.cancelLogin(running);
+          if (!live.current || version !== operation.current || replyError(cancelled)) return;
+          const refusal = cancelled.status === 404 ? undefined : problem(cancelled);
+          if (refusal) {
+            setBlocking(running);
+            setStartError(t("cancelFailed", { reason: refusal }));
+            return;
+          }
+        }
         await new Promise((resolve) => setTimeout(resolve, 1000));
         if (!live.current || version !== operation.current) return;
         r = await send();
@@ -308,9 +327,10 @@ export function LoginFlow(props: LoginFlowProps) {
       if (version !== operation.current) return;
       if (replyError(r)) return;
       const why = problem(r);
-      if (why || !r.body?.login)
+      if (why || !r.body?.login) {
         setStartError(signInRunning(r) ? t("alreadyRunning") : (why ?? t("invalidReply")));
-      else accept(r.body.login);
+        if (props.replacing) setBlocking(runningLogin(r));
+      } else accept(r.body.login);
     } finally {
       if (live.current && version === operation.current) {
         setStarting(false);
@@ -597,7 +617,8 @@ export function LoginFlow(props: LoginFlowProps) {
               <pre class="mono">{mask(reason)}</pre>
             </details>
           )}
-          <div>
+          <div class="actions">
+            {blocking && <Button onClick={() => void start()}>{t("cancelRunning")}</Button>}
             <Button onClick={props.onReset}>{t("tryAgain")}</Button>
           </div>
         </>

@@ -15,6 +15,9 @@ test("a proxy address is one core takes: http, https, socks5 or socks5h with not
     "http://user@proxy:8080",
     "http://a@b@proxy:8080",
     "socks5://[::1]:1080",
+    "socks5://[fe80::1%25eth0]:1080",
+    "socks5://[fe80::1%25eth0%41]:1080",
+    "socks5://user:pw@[fe80::1%25en0]/",
     "http://proxy:65535",
   ])
     expect([good, validProxy(good)]).toEqual([good, true]);
@@ -38,6 +41,10 @@ test("a proxy address is one core takes: http, https, socks5 or socks5h with not
     "http://user:pa#ss@proxy:8080",
     "http://user:100%@proxy:8080",
     "none://proxy",
+    "socks5://[fe80::1%eth0]:1080",
+    "socks5://[fe80::1%25]:1080",
+    "socks5://[fe80::1%25eth0%4]:1080",
+    "socks5://[fe80::1%25et h0]:1080",
   ])
     expect([bad, validProxy(bad)]).toEqual([bad, false]);
 });

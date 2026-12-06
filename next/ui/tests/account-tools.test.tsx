@@ -814,3 +814,64 @@ test("signing in again can be started over through a proxy, waiting out the sign
   expect(controls(page.root, "Open sign-in page")).toHaveLength(1);
   expect(controls(page.root, RESTART)).toHaveLength(0);
 });
+
+function signInHeldByAnOldOne(refusedCancels: number) {
+  let running = false;
+  let cancels = 0;
+  return (c: Call) => {
+    if (c.method === "POST" && c.path === "/accounts/acc-1/login") {
+      if (running)
+        return {
+          status: 409,
+          error: { code: "conflict", message: 'a login for account "acc-1" is already running (login-1)' },
+        };
+      running = true;
+      return pendingSignIn(c);
+    }
+    if (c.method === "DELETE" && c.path === "/logins/login-1") {
+      if (++cancels <= refusedCancels)
+        return { status: 500, error: { code: "internal", message: "core is busy" } };
+      running = false;
+    }
+    return pendingSignIn(c);
+  };
+}
+
+async function restartThroughProxy(reply: (c: Call) => Reply<unknown> | undefined) {
+  const page = await open(account({ state: "reauth_required" }), "#/accounts/acc-1/sign-in", { reply });
+  await painted();
+  await giveProxy(page.root, "socks5h://127.0.0.1:1080");
+  await click(button(page.root, RESTART));
+  return page;
+}
+
+const waitOutRetry = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  });
+
+const cancels = (page: { changes(): Call[] }) =>
+  page.changes().filter((c) => c.method === "DELETE" && c.path === "/logins/login-1").length;
+
+test("starting the sign-in over through a proxy cancels the sign-in core names when the old page could not", async () => {
+  const page = await restartThroughProxy(signInHeldByAnOldOne(1));
+  await waitOutRetry();
+  await painted();
+  expect(cancels(page)).toBe(2);
+  expect(page.text()).not.toContain("already running");
+  expect(controls(page.root, "Open sign-in page")).toHaveLength(1);
+});
+
+test("a cancel core refuses stays on the page, with a way to cancel the running sign-in again", async () => {
+  const page = await restartThroughProxy(signInHeldByAnOldOne(2));
+  await waitOutRetry();
+  await painted();
+  expect(page.text()).toContain("Could not cancel the sign-in that is still running: core is busy");
+  expect(controls(page.root, "Open sign-in page")).toHaveLength(0);
+  await click(button(page.root, "Cancel the running sign-in and start again"));
+  await waitOutRetry();
+  await painted();
+  expect(cancels(page)).toBe(3);
+  expect(page.text()).not.toContain("Could not cancel");
+  expect(controls(page.root, "Open sign-in page")).toHaveLength(1);
+});

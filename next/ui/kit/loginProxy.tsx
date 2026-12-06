@@ -12,7 +12,7 @@ const t = strings("loginProxy", {
 });
 
 const PROXY_URL =
-  /^(?:https?|socks5h?):\/\/(?:[\w\-.~!$&'()*+,;=%@:]*@)?(?:\[[\da-f:.]+\]|[^\s/?#@:[\]<>"\\^`{|}%]+)(?::(\d*))?\/?\??#?$/i;
+  /^(?:https?|socks5h?):\/\/(?:[\w\-.~!$&'()*+,;=%@:]*@)?(?:\[[\da-f:.]+(?:%25(?:[\w\-.~!$&'()*+,;=:<>"]|%[\da-f]{2})+)?\]|[^\s/?#@:[\]<>"\\^`{|}%]+)(?::(\d*))?\/?\??#?$/i;
 
 export function validProxy(value: string): boolean {
   const address = value.trim();
