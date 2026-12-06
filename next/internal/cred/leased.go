@@ -65,21 +65,25 @@ func (m *Manager) renewAtFor(r Record) int64 {
 
 func (m *Manager) renewLeased() {
 	defer m.wg.Done()
+	t := time.NewTimer(time.Hour)
+	defer t.Stop()
 	for {
-		wait := m.renewDueLeased()
-		t := time.NewTimer(wait)
+		t.Stop()
+		var timeout <-chan time.Time
+		if wait, leased := m.renewDueLeased(); leased {
+			t.Reset(wait)
+			timeout = t.C
+		}
 		select {
 		case <-m.ctx.Done():
-			t.Stop()
 			return
 		case <-m.leaseWake:
-		case <-t.C:
+		case <-timeout:
 		}
-		t.Stop()
 	}
 }
 
-func (m *Manager) renewDueLeased() time.Duration {
+func (m *Manager) renewDueLeased() (time.Duration, bool) {
 	m.mu.Lock()
 	ids := make([]string, 0, len(m.leased))
 	for id := range m.leased {
@@ -107,7 +111,7 @@ func (m *Manager) renewDueLeased() time.Duration {
 			next = at
 		}
 	}
-	return max(next.Sub(now), time.Second)
+	return max(next.Sub(now), time.Second), len(ids) > 0
 }
 
 func (m *Manager) nextLeasedRenewal(id string, now time.Time) (time.Time, bool) {
