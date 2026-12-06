@@ -133,7 +133,7 @@ func TestUnansweredRenewalWaitsUntilShortlyBeforeExpiry(t *testing.T) {
 		t.Fatalf("refresh tokens sent = %v, want refresh-0 again shortly before expiry", sent)
 	}
 	rec, _ = store.Get("acct")
-	if rec.State != StateReauth || rec.Renewing != nil || !strings.Contains(rec.Reason, "got no answer") {
+	if rec.State != StateReauth || rec.Renewing != nil || !strings.Contains(rec.Reason, "got no clear answer") {
 		t.Errorf("after the provider refused the spent token: state %q, renewing %+v, reason %q; want %q, no claim, and the lost renewal named",
 			rec.State, rec.Renewing, rec.Reason, StateReauth)
 	}
