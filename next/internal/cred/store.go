@@ -39,8 +39,13 @@ type Record struct {
 	Identity      map[string]string   `json:"identity,omitempty"`
 	Account       route.Account       `json:"account"`
 	Credential    protocol.Credential `json:"credential"`
+	Renewing      *Renewing           `json:"renewing,omitempty"`
 	CreatedAt     time.Time           `json:"created_at"`
 	UpdatedAt     time.Time           `json:"updated_at"`
+}
+
+type Renewing struct {
+	Since time.Time `json:"since"`
 }
 
 func (r Record) cleanReason() string {
@@ -242,6 +247,9 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 	change(&next)
 	next.ID, next.Format, next.Registration, next.Extension, next.CreatedAt = cur.ID, RecordFormat, cur.Registration, cur.Extension, cur.CreatedAt
 	next.Account.ID, next.Account.Credential = cur.ID, nil
+	if !sameCredential(next.Credential, cur.Credential) {
+		next.Renewing = nil
+	}
 	next.Version = cur.Version + 1
 	next.UpdatedAt = s.now().UTC()
 	if err := s.b.Save(next); err != nil {
@@ -251,6 +259,26 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 		s.recs[id] = next
 		s.unsaved[id] = true
 		return next, &UnsavedError{err}
+	}
+	s.recs[id] = next
+	delete(s.unsaved, id)
+	return next, nil
+}
+
+func (s *Store) SetRenewing(id, registration string, version uint64, renewing *Renewing) (Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.recs[id]
+	if !ok {
+		return Record{}, ErrNotFound
+	}
+	if cur.Registration != registration || cur.Version != version {
+		return cur, ErrStale
+	}
+	next := cur
+	next.Renewing = renewing
+	if err := s.b.Save(next); err != nil {
+		return cur, err
 	}
 	s.recs[id] = next
 	delete(s.unsaved, id)
