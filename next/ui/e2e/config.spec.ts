@@ -371,6 +371,7 @@ test("a settings file that does not parse turns every setting off, says so in ev
 
 test("a newer settings file that pluxy refused is said on the page", async ({ page }) => {
   await page.route("**/v0/management/status", async (route) => {
+    if (route.request().headers().authorization === undefined) return route.fallback();
     const response = await route.fetch();
     const status = await response.json();
     status.desired = { ...status.active, revision: status.active.revision + 1, error: "listen: port in use" };
@@ -708,6 +709,7 @@ for (const theme of THEMES) {
       test(`Config's loading and failed states fit: ${where}`, async ({ page }) => {
         await page.route("**/v0/management/config", unparsed);
         await page.route("**/v0/management/status", async (route) => {
+          if (route.request().headers().authorization === undefined) return route.fallback();
           const response = await route.fetch();
           const status = await response.json();
           status.desired = {
