@@ -170,6 +170,14 @@ func (s *Server) collection(w http.ResponseWriter, r *http.Request, key, collect
 	}
 }
 
+// Hold gives the resource name, such as files/abc or cachedContents/abc, to the API key, as if
+// that key had made it.
+func (s *Server) Hold(key, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keep(name, key, map[string]any{"name": name})
+}
+
 func (s *Server) keep(name, key string, body map[string]any) {
 	if s.held == nil {
 		s.held = map[string]*heldResource{}
