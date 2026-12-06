@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
 import type { Chain } from "../kit/api/chains";
+import type { RoutePlan } from "../kit/api/route";
 import type { CoreSettings } from "../kit/api/settings";
 import { measureContrast } from "./contrast";
 import { goTo, openPanel, settingsModal, signIn, useCore } from "./support";
@@ -618,3 +619,247 @@ for (const size of [
     await expect(row(page, LONG).locator('[data-part="account-row"]')).toBeVisible();
   });
 }
+
+const routePreview = (page: Page) => page.locator('[data-part="route-preview"]');
+const routeRows = (page: Page) => routePreview(page).locator('[data-part="route-step"]');
+const routeAnswer = (page: Page) => routePreview(page).locator(".route-answer");
+
+async function askRoute(page: Page, model: string) {
+  const field = routePreview(page).getByRole("combobox", { name: "Model", exact: true });
+  await field.fill(model);
+  await field.press("Enter");
+  await expect(routePreview(page).locator('[data-part="route-result"]')).toBeVisible();
+}
+
+test("the preview lists the accounts a request would try in core's order, and a chosen account narrows it", async ({
+  page,
+}) => {
+  await open(page);
+  await askRoute(page, "alpha-model");
+  const route = await core.mgmt<RoutePlan>("GET", "/route?model=alpha-model");
+  const ids = route.body.order.map((s) => s.id);
+  expect(ids.length).toBeGreaterThan(1);
+  await expect(routeRows(page)).toHaveCount(ids.length);
+  expect(
+    await routeRows(page).evaluateAll((rows) => rows.map((r) => r.getAttribute("data-account"))),
+  ).toEqual(ids);
+  const more = ids.length - 1;
+  await expect(routeAnswer(page)).toHaveText(
+    `A request for alpha-model goes to ${ids[0]} first, then ${more} more ${more === 1 ? "account" : "accounts"}.`,
+  );
+  await expect(routePreview(page).getByRole("link", { name: ids[0], exact: true }).first()).toHaveAttribute(
+    "href",
+    `#/accounts/${encodeURIComponent(ids[0] ?? "")}`,
+  );
+
+  await routePreview(page).getByRole("combobox", { name: "Account", exact: true }).selectOption("alpha-2");
+  await expect(routeRows(page)).toHaveCount(1);
+  await expect(routeRows(page).first()).toHaveAttribute("data-account", "alpha-2");
+  await expect(routeRows(page).first()).toContainText("Named by the request");
+  await expect(routePreview(page).locator('[data-reason="not_pinned"]')).toContainText(
+    "Not the account you picked",
+  );
+
+  await routePreview(page).getByRole("combobox", { name: "Account", exact: true }).selectOption("");
+  await askRoute(page, "no-such-model");
+  await expect(routeAnswer(page)).toHaveText("No account offers no-such-model.");
+  await expect(routeRows(page)).toHaveCount(0);
+  await expect(routePreview(page).getByRole("link", { name: "Models", exact: true })).toHaveAttribute(
+    "href",
+    "#/settings/models",
+  );
+});
+
+test("a change to the rules shows in the preview at the next refresh", async ({ page }) => {
+  await open(page);
+  await askRoute(page, "alpha-model");
+  await expect(routeRows(page).first()).toContainText(/Takes turns with \d+ others?/);
+  await core.mgmt("PATCH", "/settings", { routing: { strategy: "fill-first" } });
+  const asked = page.waitForRequest((r) => new URL(r.url()).pathname.endsWith("/v0/management/route"));
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await asked;
+  await expect(routeRows(page).first()).toContainText(/each is used until it runs out/);
+});
+
+test.describe("in a pool with accounts out", () => {
+  test.describe.configure({ timeout: 300_000 });
+  const pool = useCore({ pool: true });
+
+  test("the preview says where a request goes, why the others sit out, and fits narrow and wide in both themes", async ({
+    page,
+  }) => {
+    await openPanel(page, pool);
+    await signIn(page, pool);
+    await goTo(page, "Order & fallbacks");
+    await askRoute(page, "claude-demo-sonnet");
+    await expect(routeAnswer(page)).toHaveText(
+      "A request for claude-demo-sonnet goes to Work first, then 1 more account.",
+    );
+    expect(
+      await routeRows(page).evaluateAll((rows) => rows.map((r) => r.getAttribute("data-account"))),
+    ).toEqual(["work-max", "home-max"]);
+    await expect(routeRows(page).first().locator('[data-part="plan-pill"]')).toContainText("Max 20x");
+    await expect(routeRows(page).first().locator('[data-part="account-window"]')).toContainText(
+      "5-hour limit",
+    );
+    const group = (reason: string) =>
+      routePreview(page).locator(`[data-part="route-left"][data-reason="${reason}"]`);
+    await expect(group("exhausted")).toContainText("Limit used up");
+    await expect(group("exhausted")).toContainText("Side project");
+    await expect(group("exhausted")).toContainText(/back in \d/);
+    await expect(group("disabled")).toContainText("Team seat");
+    await expect(group("other_pool")).toContainText("Claude subscriptions serve this model");
+    await expect(group("not_offered")).not.toHaveAttribute("open", "");
+    await expect(group("not_offered").locator("summary")).toHaveText("5 accounts don't offer this model");
+    await expect(routePreview(page)).toContainText("A conversation already under way stays on its account");
+
+    for (const size of [
+      { width: 1280, height: 1400 },
+      { width: 420, height: 1800 },
+    ])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize(size);
+        await page.emulateMedia({ colorScheme });
+        const overflow = await routePreview(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(overflow, `sideways overflow at ${size.width}`).toBeLessThanOrEqual(0);
+        await page.locator(".routing-preview").screenshot({
+          path: test.info().outputPath(`route-preview-${size.width}-${colorScheme}.png`),
+          animations: "disabled",
+        });
+      }
+  });
+
+  test("a chain, a cut on tries and warnings draw in steps, with the stop and each warning in place", async ({
+    page,
+  }) => {
+    const soon = new Date(Date.now() + 20 * 60_000).toISOString();
+    const reply: RoutePlan = {
+      model: "claude-demo-sonnet",
+      strategy: "round-robin",
+      decided_by: "acme/pacer",
+      affinity: false,
+      tries_at_most: 3,
+      chain: [{ model: "claude-demo-sonnet" }, { model: "gpt-demo-large", provider: "demo/codex" }],
+      order: [
+        {
+          id: "work-max",
+          name: "Work",
+          account: "acc_1",
+          provider: "demo/claude",
+          model: "claude-demo-sonnet",
+          priority: 10,
+          pick: "round-robin",
+          step: 1,
+          check: true,
+        },
+        {
+          id: "home-max",
+          name: "Home",
+          account: "acc_2",
+          provider: "demo/claude",
+          model: "claude-demo-sonnet",
+          priority: 10,
+          pick: "round-robin",
+          step: 1,
+        },
+        {
+          id: "codex-pro",
+          name: "Main",
+          account: "acc_3",
+          provider: "demo/codex",
+          model: "gpt-demo-large",
+          priority: 10,
+          pick: "first",
+          step: 2,
+          via: { prefix: "team" },
+          extension: { state: "crashed", until: soon },
+        },
+        {
+          id: "codex-plus",
+          name: "Spare",
+          account: "acc_4",
+          provider: "demo/codex",
+          model: "gpt-demo-large",
+          priority: 0,
+          pick: "backup",
+          step: 2,
+        },
+      ],
+      left_out: [
+        {
+          id: "side-pro",
+          name: "Side project",
+          account: "acc_5",
+          provider: "demo/claude",
+          model: "claude-demo-sonnet",
+          step: 1,
+          state: "cooling",
+          reason: "cooling",
+          why: "rate limited",
+          until: soon,
+        },
+        {
+          id: "gemini-free",
+          name: "Personal",
+          account: "acc_6",
+          provider: "demo/gemini",
+          step: 2,
+          state: "ok",
+          reason: "not_in_step",
+          rule: "2",
+        },
+      ],
+      providers_off: [{ provider: "demo/kimi", state: "turned_off", accounts: ["k1", "k2"] }],
+    };
+    await page.route("**/v0/management/route?*", (route) => route.fulfill({ json: reply }));
+    await openPanel(page, pool);
+    await signIn(page, pool);
+    await goTo(page, "Order & fallbacks");
+    await askRoute(page, "claude-demo-sonnet");
+    await expect(routeAnswer(page)).toHaveText(
+      "A request for claude-demo-sonnet goes to Work first, then 2 more accounts, across 2 fallback steps.",
+    );
+    await expect(routePreview(page).locator(".route-step-head")).toHaveText([
+      "Step 1: claude-demo-sonnet",
+      "Step 2: gpt-demo-large on Codex",
+    ]);
+    const stop = routePreview(page).locator('[data-part="route-stop"]');
+    await expect(stop).toContainText("A request stops here: it tries at most 3 accounts.");
+    await expect(routeRows(page).nth(3)).toHaveAttribute("data-beyond", "");
+    await expect(routeRows(page).nth(0)).toContainText("On trial");
+    await expect(routeRows(page).nth(2)).toContainText("Codex: Crashed");
+    await expect(routeRows(page).nth(2)).toContainText("sent as gpt-demo-large, without its team/ prefix");
+    await expect(routePreview(page)).toContainText("acme/pacer picks among the first group");
+    await expect(routePreview(page)).toContainText("Kimi is turned off, so its 2 accounts aren't counted.");
+    for (const size of [
+      { width: 1280, height: 1400 },
+      { width: 420, height: 2000 },
+    ]) {
+      await page.setViewportSize(size);
+      const overflow = await routePreview(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow, `sideways overflow at ${size.width}`).toBeLessThanOrEqual(0);
+      await page.locator(".routing-preview").screenshot({
+        path: test.info().outputPath(`route-preview-states-${size.width}.png`),
+        animations: "disabled",
+      });
+    }
+  });
+
+  test("an account picked that cannot take the model says so, and why", async ({ page }) => {
+    await openPanel(page, pool);
+    await signIn(page, pool);
+    await goTo(page, "Order & fallbacks");
+    await askRoute(page, "gpt-demo-mini");
+    const route = await pool.mgmt<RoutePlan>("GET", "/route?model=gpt-demo-mini");
+    expect(route.body.order.length).toBeGreaterThan(0);
+    await routePreview(page)
+      .getByRole("combobox", { name: "Account", exact: true })
+      .selectOption("codex-old");
+    await expect(routeAnswer(page)).toHaveText(
+      "Old laptop can't take a request for gpt-demo-mini right now. Why is below.",
+    );
+    await expect(
+      routePreview(page).locator('[data-part="route-left"][data-reason="needs_login"]'),
+    ).toContainText("Needs sign-in");
+  });
+});
