@@ -280,6 +280,9 @@ func sensitiveName(name string) bool {
 			return true
 		}
 	}
+	if n == "upload_id" || n == "x-goog-upload-url" {
+		return true
+	}
 	return n == "key" // Google's key parameter
 }
 
