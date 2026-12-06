@@ -348,19 +348,20 @@ func TestLostRenewalReplyKeepsTheSignInAcrossARestart(t *testing.T) {
 	for {
 		var v renewalView
 		manage(t, base, "GET", "/accounts", nil, &v)
-		if len(v.Accounts) == 1 && v.Accounts[0].RenewalError != nil {
+		calls := srv.RefreshCalls()
+		if calls > 1 {
+			t.Fatalf("%d refresh calls reached the token server after one lost reply, want 1", calls)
+		}
+		if calls == 1 && len(v.Accounts) == 1 && v.Accounts[0].RenewalError != nil && strings.Contains(v.Accounts[0].RenewalError.Message, "no clear answer") {
 			if v.Accounts[0].State != "active" {
 				t.Fatalf("after the lost reply the account is %s", v.Accounts[0].State)
 			}
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the lost renewal reply was never reported: %+v", v)
+			t.Fatalf("within 15s the lost renewal reply was not reported after it reached the token server (%d refresh calls): %+v", calls, v)
 		}
 		time.Sleep(50 * time.Millisecond)
-	}
-	if c := srv.RefreshCalls(); c != 1 {
-		t.Fatalf("refresh calls = %d, want 1", c)
 	}
 
 	stop()
