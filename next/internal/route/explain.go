@@ -260,8 +260,16 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 				models[t.a] = t.model
 			}
 		}
-		rank := r.state.ranker(models)
 		key := rotationKey(name, chain, i)
+		for _, a := range cands {
+			if !a.pooled {
+				continue
+			}
+			if next := r.planMembers(capable, i, a, name, key, now); len(next) > 0 {
+				models[a] = next[0].model
+			}
+		}
+		rank := r.state.ranker(models)
 		preview := r.picker.preview(key)
 		for len(cands) > 0 {
 			top := cands[0].Priority
