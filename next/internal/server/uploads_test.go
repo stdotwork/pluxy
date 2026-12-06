@@ -108,7 +108,7 @@ func TestResumableUploadStaysOnItsAccount(t *testing.T) {
 		t.Errorf("start call = %s, headers %v", start.Native.Body, start.Native.Headers)
 	}
 
-	w = uploadRequest(h, own, "01234", map[string]string{"X-Goog-Api-Key": "k", "X-Goog-Upload-Command": "upload", "X-Goog-Upload-Offset": "0"})
+	w = uploadRequest(h, own, "01234", map[string]string{"X-Goog-Api-Key": "k", "X-Pluxy-Account": "g1", "X-Goog-Upload-Command": "upload", "X-Goog-Upload-Offset": "0"})
 	if w.Code != http.StatusOK || w.Header().Get("X-Goog-Upload-Status") != "active" || w.Header().Get("X-Goog-Upload-Size-Received") != "5" || w.Body.Len() != 0 {
 		t.Fatalf("first chunk: status %d, headers %v: %q", w.Code, w.Header(), w.Body)
 	}
