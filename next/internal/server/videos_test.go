@@ -24,6 +24,7 @@ type videoUpstream struct {
 	tried  []string
 	seen   []llm.Request
 	create func(account string) *llm.Error
+	fail   map[string]*llm.Error
 }
 
 func newVideoUpstream(team map[string]string) *videoUpstream {
@@ -36,6 +37,9 @@ func (u *videoUpstream) endpoint(_ context.Context, _ string, a protocol.Account
 	u.tried = append(u.tried, a.ID)
 	u.seen = append(u.seen, req)
 	fail := func(e *llm.Error) route.Stream { return &events{evs: []llm.Event{{Type: llm.EventError, Error: e}}} }
+	if e := u.fail[a.ID]; e != nil {
+		return fail(e)
+	}
 	team, serves := u.team[a.ID]
 	if !serves || req.Native == nil {
 		return fail(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Message: "not served"})
@@ -229,19 +233,101 @@ func TestVideoPollAfterItsAccountIsGone(t *testing.T) {
 }
 
 func TestVideoCreateFailureBindsNothing(t *testing.T) {
-	u := newVideoUpstream(map[string]string{"a": "team-a"})
+	u := newVideoUpstream(map[string]string{"a": "team-a", "b": "team-b"})
 	u.create = func(string) *llm.Error {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeRequest, Status: http.StatusBadRequest,
-			Raw: json.RawMessage(`{"code":"invalid-argument","error":"prompt is required"}`)}
+			Raw: json.RawMessage(`{"code":"invalid-argument","error":"prompt is required","request_id":"vid-9"}`)}
 	}
 	src := &swapSource{}
-	src.g.Store(videoGeneration(t, u, nil, videoAccount("a", protocol.CredentialAPIKey)))
+	first := videoAccount("a", protocol.CredentialAPIKey)
+	first.Priority = 10
+	src.g.Store(videoGeneration(t, u, nil, first, videoAccount("b", protocol.CredentialAPIKey)))
 	h := NewHandler(src)
 	w := postEndpoint(h, "/v1/videos/generations", `{"prompt":""}`, nil)
-	if w.Code != http.StatusBadRequest || w.Body.String() != `{"code":"invalid-argument","error":"prompt is required"}` {
+	if w.Code != http.StatusBadRequest || w.Body.String() != `{"code":"invalid-argument","error":"prompt is required","request_id":"vid-9"}` {
 		t.Fatalf("got %d %s, want xAI's own error", w.Code, w.Body)
+	}
+	u.take()
+	u.owner["vid-9"] = "team-b"
+	if w := getVideo(h, "vid-9", nil); w.Code != http.StatusOK {
+		t.Fatalf("a poll of an id the failed create's error named: %d %s", w.Code, w.Body)
+	}
+	if tried, _ := u.take(); len(tried) != 2 || tried[1] != "b" {
+		t.Fatalf("a poll after a failed create went to %v, want a then b: the failure bound nothing", tried)
 	}
 	if w := postEndpoint(h, "/v1/videos/generations", `not json`, nil); w.Code != http.StatusBadRequest {
 		t.Fatalf("a body that is not JSON: got %d %s", w.Code, w.Body)
+	}
+}
+
+func TestVideoPollWhileItsAccountIsHeld(t *testing.T) {
+	for _, held := range []string{route.HealthDisabled, route.HealthNeedsLogin} {
+		u := newVideoUpstream(map[string]string{"maker": "team-a", "other": "team-b"})
+		state := route.NewState()
+		src := &swapSource{}
+		maker, other := videoAccount("maker", protocol.CredentialAPIKey), videoAccount("other", protocol.CredentialAPIKey)
+		src.g.Store(videoGeneration(t, u, state, maker, other))
+		h := NewHandler(src)
+		id, _ := createVideo(t, h, "/v1/videos/generations", `{"prompt":"x"}`, state.PublicID("maker"))
+		u.take()
+
+		maker.Held = held
+		src.g.Store(videoGeneration(t, u, state, maker, other))
+		w := getVideo(h, id, nil)
+		if tried, _ := u.take(); len(tried) != 0 || w.Header().Get(PinHeader) == state.PublicID("other") {
+			t.Fatalf("%s maker: poll went to %v and named %q: got %d %s", held, tried, w.Header().Get(PinHeader), w.Code, w.Body)
+		}
+
+		maker.Held = ""
+		src.g.Store(videoGeneration(t, u, state, maker, other))
+		w = getVideo(h, id, nil)
+		if tried, _ := u.take(); w.Code != http.StatusOK || len(tried) != 1 || tried[0] != "maker" {
+			t.Fatalf("%s maker back in service: got %d %s after %v, want one poll of maker", held, w.Code, w.Body, tried)
+		}
+	}
+}
+
+func TestVideoPollSearchGoesPastAnAccountThatFailed(t *testing.T) {
+	quarantined := &llm.Error{Code: llm.CodeExtensionUnavailable, Message: "extension pluxy/claude quarantined"}
+	upstream500 := &llm.Error{Code: llm.CodeUpstream, Status: http.StatusInternalServerError, Message: "upstream returned 500"}
+	for _, tc := range []struct {
+		name string
+		bad  route.Account
+		fail *llm.Error
+	}{
+		{"quarantined extension", route.Account{ID: "bad", Extension: "pluxy/claude", Priority: 10, Models: []route.ModelEntry{{Name: "claude-x"}}}, quarantined},
+		{"upstream 500", route.Account{ID: "bad", Extension: "pluxy/xai", Priority: 10, Models: []route.ModelEntry{{Name: "grok-imagine-video"}}}, upstream500},
+	} {
+		u := newVideoUpstream(map[string]string{"bad": "team-b", "owner": "team-a"})
+		u.fail = map[string]*llm.Error{"bad": tc.fail}
+		u.owner["job-1"] = "team-a"
+		state := route.NewState()
+		src := &swapSource{}
+		src.g.Store(videoGeneration(t, u, state, tc.bad, videoAccount("owner", protocol.CredentialAPIKey)))
+		h := NewHandler(src)
+
+		w := getVideo(h, "job-1", nil)
+		tried, _ := u.take()
+		if w.Code != http.StatusOK || len(tried) != 2 || tried[0] != "bad" || tried[1] != "owner" {
+			t.Fatalf("%s: got %d %s after %v, want the owner's reply after bad then owner", tc.name, w.Code, w.Body, tried)
+		}
+
+		src.g.Store(videoGeneration(t, u, route.NewState(), tc.bad, videoAccount("owner", protocol.CredentialAPIKey)))
+		w = getVideo(h, "on-no-account", nil)
+		if tried, _ := u.take(); w.Code == http.StatusNotFound || w.Code == http.StatusOK || len(tried) != 2 {
+			t.Fatalf("%s: a job no account answered for, with bad failing, got %d %s after %v; want bad's failure, not a 404", tc.name, w.Code, w.Body, tried)
+		}
+	}
+
+	u := newVideoUpstream(map[string]string{"bad": "team-b", "owner": "team-a"})
+	u.fail = map[string]*llm.Error{"bad": {Code: llm.CodeInvalidRequest, Scope: llm.ScopeRequest, Status: http.StatusBadRequest, Message: "bad request id"}}
+	u.owner["job-1"] = "team-a"
+	first := videoAccount("bad", protocol.CredentialAPIKey)
+	first.Priority = 10
+	src := &swapSource{}
+	src.g.Store(videoGeneration(t, u, nil, first, videoAccount("owner", protocol.CredentialAPIKey)))
+	w := getVideo(NewHandler(src), "job-1", nil)
+	if tried, _ := u.take(); w.Code != http.StatusBadRequest || len(tried) != 1 {
+		t.Fatalf("a request-scoped failure: got %d %s after %v, want 400 from the first account only", w.Code, w.Body, tried)
 	}
 }

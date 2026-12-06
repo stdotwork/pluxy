@@ -81,6 +81,7 @@ type notHereWatch struct {
 	is      func(e *llm.Error) bool
 	notHere *atomic.Pointer[llm.Error]
 	refused *atomic.Pointer[llm.Error]
+	failed  *atomic.Pointer[llm.Error]
 }
 
 func (s *notHereWatch) Next() llm.Event {
@@ -91,6 +92,8 @@ func (s *notHereWatch) Next() llm.Event {
 		s.notHere.Store(ev.Error)
 	case refusedByAccount(ev.Error):
 		s.refused.Store(ev.Error)
+	case ev.Error.Code != llm.CodeUnsupported:
+		s.failed.Store(ev.Error)
 	}
 	return ev
 }
@@ -121,7 +124,7 @@ func (s *lookupStream) Next() llm.Event {
 }
 
 func pinnedAccountGone(e *llm.Error) bool {
-	return e != nil && e.Code == llm.CodeNotFound && e.ProviderCode == "model_not_found"
+	return e != nil && e.Code == llm.CodeNotFound && e.ProviderCode == route.ProviderAccountNotFound
 }
 
 func nobodyHas(e *llm.Error) bool {

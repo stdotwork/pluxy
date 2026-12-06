@@ -319,7 +319,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		rr.Pin = bound.Account
 	}
 	var cannot atomic.Bool
-	var notHere, refused atomic.Pointer[llm.Error]
+	var notHere, refused, failed atomic.Pointer[llm.Error]
 	rest := ep.lookup != "" || ep.format == llm.FormatOpenAIREST
 	findsOwner := rest || len(pin) > 0
 	isNotHere := notHereError
@@ -331,11 +331,12 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		if !findsOwner {
 			return &countWatch{Stream: s, cannot: &cannot}
 		}
-		return &countWatch{Stream: &notHereWatch{Stream: s, is: isNotHere, notHere: &notHere, refused: &refused}, cannot: &cannot, notHere: &notHere}
+		return &countWatch{Stream: &notHereWatch{Stream: s, is: isNotHere, notHere: &notHere, refused: &refused, failed: &failed}, cannot: &cannot, notHere: &notHere}
 	}
 	rr.Endpoint = true
 	rr.AnyModel = ep.modelOptional
 	rr.EveryKind = ep.lookup != ""
+	rr.ReadOnly = ep.lookup != "" && r.Method == http.MethodGet
 	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
 		t.attempt(a)
@@ -357,6 +358,9 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		if findsOwner {
 			what := cmp.Or(c.what, "this resource")
 			ls.notFound = func(e *llm.Error) *llm.Error {
+				if from := failed.Load(); from != nil {
+					return from
+				}
 				if from := notHere.Load(); from != nil {
 					return resourceNotFound(what, from)
 				}
