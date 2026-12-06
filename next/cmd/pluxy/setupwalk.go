@@ -280,6 +280,37 @@ func (f walkFacts) done(step string) bool {
 
 func (f walkFacts) skipped(step string) bool { return slices.Contains(f.setup.Skipped, step) }
 
+func (f walkFacts) waitingFor(provider string) int {
+	n := 0
+	for _, a := range f.accounts {
+		if a.Extension == provider {
+			n++
+		}
+	}
+	return n
+}
+
+func (f walkFacts) waitingText(provider string) string {
+	switch n := f.waitingFor(provider); n {
+	case 0:
+		return ""
+	case 1:
+		return "an account pluxy already has uses it"
+	default:
+		return fmt.Sprintf("%d accounts pluxy already has use it", n)
+	}
+}
+
+func (f walkFacts) neededPicks() []string {
+	var ids []string
+	for _, p := range f.setup.Picks {
+		if p.Kind == "provider" && !p.Installed && f.waitingFor(p.ID) > 0 {
+			ids = append(ids, p.ID)
+		}
+	}
+	return ids
+}
+
 var walkStepTitles = map[string]string{
 	"found": "Found", "switch": "Switch", "install": "Install", "accounts": "Accounts", "tools": "Tools", "done": "Done",
 }
@@ -433,7 +464,40 @@ func (w *setupWalk) skip(step string) error {
 	return nil
 }
 
+func (w *setupWalk) ensureRunning() error {
+	x := w.x
+	cause := x.notRunning
+	if cause == nil {
+		_, err := x.client.Status(x.ctx)
+		if !x.coreDown(err) {
+			return nil
+		}
+		cause = err
+	}
+	p, err := x.planStart(cause)
+	if err != nil {
+		return notRunningCause(err)
+	}
+	w.say("%s\n", p.explain())
+	a, err := w.choose("Start pluxy now? [Y/n]: ", "y", "yn")
+	if err != nil {
+		return err
+	}
+	if a == "n" {
+		return notRunningHint(cause)
+	}
+	st, err := x.startCore(p)
+	if err != nil {
+		return err
+	}
+	x.sayStarted(st)
+	return nil
+}
+
 func (w *setupWalk) run() error {
+	if err := w.ensureRunning(); err != nil {
+		return err
+	}
 	f, err := w.loadSettled()
 	if err != nil {
 		return err
@@ -566,7 +630,8 @@ func (w *setupWalk) switchStep(f walkFacts) error {
 	}
 	w.say("CLIProxyAPI is another proxy for AI coding tools, found on this computer.\n")
 	w.say("Switching brings across its accounts, keys and settings, stops it, and answers at its address so your tools keep working. You can switch back.\n")
-	a, err := w.choose("Switch to pluxy now? [y/N/s]: ", "n", "yns")
+	w.say("c only copies its accounts, keys and settings into pluxy, and leaves CLIProxyAPI running as it is.\n")
+	a, err := w.choose("Switch to pluxy now? [y/N/c/s]: ", "n", "yncs")
 	if err != nil {
 		return err
 	}
@@ -576,6 +641,9 @@ func (w *setupWalk) switchStep(f walkFacts) error {
 	case "y":
 		w.say("\n")
 		return w.attempt(w.sub([]string{cfg}, nil, runSwitchCPA))
+	case "c":
+		w.say("\n")
+		return w.attempt(w.sub([]string{cfg}, nil, runImportCPA))
 	}
 	return nil
 }
@@ -644,14 +712,14 @@ func (w *setupWalk) installStep(f walkFacts) error {
 	}
 	ticked := map[string]bool{}
 	for _, p := range picks {
-		ticked[p.ID] = p.Suggested && !p.Installed
+		ticked[p.ID] = (p.Suggested || f.waitingFor(p.ID) > 0) && !p.Installed
 	}
 	w.say("Tick the AI accounts you pay for. pluxy installs only what you tick, and you can add or remove any of them later.\n")
 	list := true
 	for {
 		if list {
 			for i, p := range picks {
-				box, why := "[ ]", cmpOr(p.Because, p.Summary)
+				box, why := "[ ]", cmpOr(p.Because, cmpOr(f.waitingText(p.ID), p.Summary))
 				switch {
 				case p.Installed:
 					box, why = "[x]", "installed"
@@ -685,11 +753,14 @@ func (w *setupWalk) installStep(f walkFacts) error {
 			if len(ids) == 0 {
 				return nil
 			}
-			err := w.sub(nil, nil, func(y *invocation) error { return postSetupPicks(y, ids) })
-			if err == nil {
-				w.say("Installed %s.\n", w.x.cell(joinNames(names)))
+			var table bytes.Buffer
+			err := w.sub(nil, func(y *invocation) { y.stdout = &table }, func(y *invocation) error { return postSetupPicks(y, ids) })
+			if err != nil {
+				_, _ = w.x.stdout.Write(table.Bytes())
+				return w.attempt(err)
 			}
-			return w.attempt(err)
+			w.say("Installed %s.\n", w.x.cell(joinNames(names)))
+			return nil
 		case "n", "no":
 			return nil
 		case "s", "skip":
@@ -980,6 +1051,9 @@ func (w *setupWalk) nextSteps(f walkFacts, used []string) {
 		w.say("Start %s again if it is open, so it reads the new settings.\n", w.x.cell(used[0]))
 	default:
 		w.say("Start %s again if they are open, so they read the new settings.\n", w.x.cell(joinNames(used)))
+	}
+	if tools := connectedTools(f.setup); len(tools) > 0 && f.done("accounts") {
+		w.say("pluxy client test %s sends one short message through pluxy, as %s would.\n", w.x.cell(tools[0].ID), w.x.cell(cmpOr(tools[0].Name, tools[0].ID)))
 	}
 	w.say("pluxy usage events lists the requests your tools send through pluxy.\n")
 }

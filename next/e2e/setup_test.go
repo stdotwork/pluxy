@@ -316,14 +316,28 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	}
 
 	r = runCLI(t, cliEnv, "setup", "--yes", "--json")
-	var shown mgmt.SetupApplyReply
-	if r.code != 1 || json.Unmarshal([]byte(r.stdout), &shown) != nil || len(shown.Results) == 0 || shown.Results[0].Status != "unverified" || shown.Results[0].Gate == nil || len(shown.Results[0].Gate.SHA256) != 64 {
+	var shown struct {
+		Steps []struct {
+			Step, State string
+			Next        []string
+		}
+		Next []string
+	}
+	if r.code != 1 || json.Unmarshal([]byte(r.stdout), &shown) != nil || len(shown.Steps) < 2 || shown.Steps[1].Step != "install" || shown.Steps[1].State != "failed" ||
+		len(shown.Steps[1].Next) != 1 || !strings.HasPrefix(shown.Steps[1].Next[0], "pluxy setup --yes --sha256 ") || len(strings.TrimPrefix(shown.Steps[1].Next[0], "pluxy setup --yes --sha256 ")) != 64 {
 		t.Fatalf("pluxy setup --yes --json before consent: %s", r)
 	}
-	r = runCLI(t, cliEnv, "setup", "--yes", "--sha256", shown.Results[0].Gate.SHA256, "--json")
-	var reply mgmt.SetupApplyReply
-	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &reply) != nil || len(reply.Results) == 0 || reply.Results[0].ID != "pluxy/claude" || reply.Results[0].Status != "done" {
-		t.Errorf("pluxy setup --yes --json: %s", r)
+	r = runCLI(t, cliEnv, "setup", "--yes", "--sha256", strings.TrimPrefix(shown.Steps[1].Next[0], "pluxy setup --yes --sha256 "), "--json")
+	var agreed struct {
+		Steps []struct {
+			Step, State string
+			Did         []string
+			Next        []string
+		}
+	}
+	if r.code != 7 || json.Unmarshal([]byte(r.stdout), &agreed) != nil || len(agreed.Steps) < 3 || agreed.Steps[1].State != "done" || len(agreed.Steps[1].Did) == 0 || agreed.Steps[1].Did[0] != "pluxy/claude" ||
+		agreed.Steps[2].Step != "accounts" || agreed.Steps[2].State != "waiting" || len(agreed.Steps[2].Next) != 1 || agreed.Steps[2].Next[0] != "pluxy account add pluxy/claude" {
+		t.Errorf("pluxy setup --yes --sha256 --json: %s", r)
 	}
 	const addAccount = "Next: add an account with pluxy account add pluxy/claude (pluxy account methods lists the ways to sign in).\n"
 	if r = runCLI(t, cliEnv, "setup"); r.code != 0 || r.stderr != addAccount {
