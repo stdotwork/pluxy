@@ -277,10 +277,11 @@ func (s *Store) SetRenewing(id, registration string, version uint64, renewing *R
 	}
 	next := cur
 	next.Renewing = renewing
-	if err := s.b.Save(next); err != nil {
-		return cur, err
-	}
 	s.recs[id] = next
+	if err := s.b.Save(next); err != nil {
+		s.unsaved[id] = true
+		return next, &UnsavedError{err}
+	}
 	delete(s.unsaved, id)
 	return next, nil
 }

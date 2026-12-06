@@ -25,7 +25,17 @@ type rotatingProvider struct {
 	now      func() time.Time
 }
 
-func (p *rotatingProvider) Refresh(_ context.Context, a protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p *rotatingProvider) Refresh(ctx context.Context, a protocol.Account) (*protocol.Credential, *llm.Error) {
+	if p.fakeProvider.started != nil {
+		p.fakeProvider.started <- struct{}{}
+	}
+	if p.fakeProvider.gate != nil {
+		select {
+		case <-p.fakeProvider.gate:
+		case <-ctx.Done():
+			return nil, &llm.Error{Code: llm.CodeCancelled, Message: "cancelled"}
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	old := a.Credential.RefreshToken
@@ -249,4 +259,124 @@ func TestUnansweredRenewalWithExpiredSignInTriesAgainAfterTheBackoff(t *testing.
 	if sent := p.sentTokens(); len(sent) != 2 {
 		t.Errorf("refresh tokens sent = %v, want two: with nothing left to protect, pluxy tries again", sent)
 	}
+}
+
+func TestUpstreamRefusalAfterARestartWaitsForTheBackoff(t *testing.T) {
+	m, _, p, c, dir := unansweredSetup(t, 4*24*time.Hour)
+	p.lose = 1
+	credentialNow(t, m)
+	m.Close()
+	store, err := Open(FileBackend{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = NewManager(store, single{p}, Options{})
+	m.now = c.now
+	t.Cleanup(m.Close)
+	rec, _ := store.Get("acct")
+	c.set(c.now().Add(time.Minute))
+	if m.Rejected(context.Background(), "acct", rec.Version) {
+		t.Error("an upstream refusal a minute after the lost reply reported a renewal")
+	}
+	if sent := p.sentTokens(); len(sent) != 1 {
+		t.Fatalf("an upstream refusal right after a restart sent the spent token again: %v", sent)
+	}
+	c.set(c.now().Add(failedBackoff))
+	m.Rejected(context.Background(), "acct", rec.Version)
+	if sent := p.sentTokens(); len(sent) != 2 {
+		t.Errorf("an upstream refusal after the backoff sent %v, want the token once more", sent)
+	}
+}
+
+func TestRenewalNoteIsKeptInMemoryWhileTheDiskIsFull(t *testing.T) {
+	c := &clock{t: time.Unix(1_900_000_000, 0)}
+	p := &rotatingProvider{spent: map[string]bool{}, accessIn: time.Hour, now: c.now, lose: 1}
+	dir := filepath.Join(t.TempDir(), "credentials")
+	b := &failingBackend{Backend: FileBackend{Dir: dir}}
+	store, err := Open(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(Record{ID: "acct", Extension: provID, State: StateActive, Credential: protocol.Credential{
+		Kind: protocol.CredentialOAuth, AccessToken: "access-0", RefreshToken: "refresh-0",
+		ExpiresAt: c.now().Add(time.Hour).Unix(), RefreshAt: c.now().Add(-time.Second).Unix()}}); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(store, single{p}, Options{})
+	m.now = c.now
+	t.Cleanup(m.Close)
+	b.fail.Store(true)
+	credentialNow(t, m)
+	c.set(c.now().Add(failedBackoff + time.Second))
+	if tok := credentialNow(t, m); tok != "access-0" {
+		t.Fatalf("token = %q, want access-0", tok)
+	}
+	if sent := p.sentTokens(); len(sent) != 1 {
+		t.Fatalf("with the disk full, the spent token was sent again: %v", sent)
+	}
+	b.fail.Store(false)
+	eventually(t, "the note is on disk", func() bool { return onDisk(t, dir, "acct").Renewing != nil })
+}
+
+func TestUnansweredRenewalWithoutExpiryWaits(t *testing.T) {
+	m, store, p, c, _ := unansweredSetup(t, time.Hour)
+	rec, _ := store.Get("acct")
+	if _, err := store.Update("acct", rec.Registration, rec.Version, func(r *Record) { r.Credential.ExpiresAt = 0 }); err != nil {
+		t.Fatal(err)
+	}
+	p.lose = 1
+	m.Credential(context.Background(), provID, "acct")
+	settled(t, m)
+	c.set(c.now().Add(24 * time.Hour))
+	if tok := credentialNow(t, m); tok != "access-0" {
+		t.Fatalf("token = %q, want access-0", tok)
+	}
+	if sent := p.sentTokens(); len(sent) != 1 {
+		t.Errorf("a sign-in with no expiry sent the spent token again: %v", sent)
+	}
+}
+
+func TestNeverSentRenewalClearsItsNoteAfterAnAccountChange(t *testing.T) {
+	m, store, p, _, _ := unansweredSetup(t, time.Hour)
+	p.unsent = 1
+	p.fakeProvider.gate = make(chan struct{})
+	p.fakeProvider.started = make(chan struct{}, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.Credential(context.Background(), provID, "acct")
+	}()
+	wait(t, p.fakeProvider.started)
+	if _, err := m.SetAccount("acct", func(a *route.Account) error { a.Priority = 5; return nil }, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	close(p.fakeProvider.gate)
+	wait(t, done)
+	settled(t, m)
+	if rec, _ := store.Get("acct"); rec.Renewing != nil {
+		t.Errorf("a renewal that never left kept its note after an account change: %+v", rec.Renewing)
+	}
+}
+
+func TestRenewalReturningTheSameCredentialClearsTheNote(t *testing.T) {
+	m, store, _, _, _ := unansweredSetup(t, time.Hour)
+	rec, _ := store.Get("acct")
+	same := &sameProvider{cred: rec.Credential}
+	m.provs = single{same}
+	if _, err := m.Refresh(context.Background(), "acct"); err != nil {
+		t.Fatal(err)
+	}
+	if rec, _ := store.Get("acct"); rec.Renewing != nil {
+		t.Errorf("a renewal that returned the same credential kept its note: %+v", rec.Renewing)
+	}
+}
+
+type sameProvider struct {
+	fakeProvider
+	cred protocol.Credential
+}
+
+func (p *sameProvider) Refresh(context.Context, protocol.Account) (*protocol.Credential, *llm.Error) {
+	c := p.cred
+	return &c, nil
 }

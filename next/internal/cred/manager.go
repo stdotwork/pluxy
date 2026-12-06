@@ -216,8 +216,8 @@ func (m *Manager) LastRenewalError(r Record) *llm.Error {
 
 func unansweredWaits(rec Record, now time.Time) bool {
 	c := rec.Credential
-	return rec.Renewing != nil && !keyless(c) && c.ExpiresAt != 0 &&
-		now.Before(time.Unix(c.ExpiresAt, 0).Add(-unansweredLead))
+	return rec.Renewing != nil && !keyless(c) &&
+		(c.ExpiresAt == 0 || now.Before(time.Unix(c.ExpiresAt, 0).Add(-unansweredLead)))
 }
 
 func (m *Manager) renewalFor(r Record) *renewal {
@@ -414,6 +414,10 @@ func (m *Manager) renew(ctx context.Context, seen Record, force bool) (Record, *
 				m.mu.Unlock()
 				return cur, rn.err
 			}
+			if !force && cur.Renewing != nil && m.now().Before(cur.Renewing.Since.Add(failedBackoff)) {
+				m.mu.Unlock()
+				return cur, m.LastRenewalError(cur)
+			}
 			f = m.startFlight(cur)
 		}
 		m.mu.Unlock()
@@ -476,11 +480,19 @@ func (m *Manager) runRenewal(seen Record, f *flight) {
 		}
 		earlier := cur.Renewing
 		claimed, err := m.claim(cur)
-		if errors.Is(err, ErrStale) || errors.Is(err, ErrNotFound) {
+		var unsaved *UnsavedError
+		switch {
+		case errors.Is(err, ErrNotFound):
+			e = credentialError(llm.CodeUnavailable, "the account was removed")
+		case errors.Is(err, ErrStale):
 			rec = claimed
-			if errors.Is(err, ErrNotFound) {
-				e = credentialError(llm.CodeUnavailable, "the account was removed")
-			}
+		case errors.As(err, &unsaved):
+			log.Printf("error: credentials: account %s: noting the renewal on disk failed; core keeps the note in memory and tries again to save it: %v",
+				route.LogName(cur.ID, cur.Name()), unsaved.Err)
+			m.saveLater(cur.ID)
+			err = nil
+		}
+		if err != nil {
 			break
 		}
 		cur = claimed
@@ -500,27 +512,26 @@ func (m *Manager) claim(cur Record) (Record, error) {
 	if cur.Renewing != nil {
 		since = cur.Renewing.Since
 	}
-	next, err := m.store.SetRenewing(cur.ID, cur.Registration, cur.Version, &Renewing{Since: since.UTC()})
-	switch {
-	case errors.Is(err, ErrStale), errors.Is(err, ErrNotFound):
-		return next, err
-	case err != nil:
-		log.Printf("error: credentials: account %s: recording the renewal before sending it failed, so a lost reply would not be known after a restart: %v", route.LogName(cur.ID, cur.Name()), err)
-		return cur, nil
-	}
-	return next, nil
+	return m.store.SetRenewing(cur.ID, cur.Registration, cur.Version, &Renewing{Since: since.UTC()})
 }
 
 func (m *Manager) unclaim(cur Record, earlier *Renewing) Record {
-	if cur.Renewing == earlier {
-		return cur
+	for base := cur; base.Renewing != earlier; {
+		next, err := m.store.SetRenewing(base.ID, base.Registration, base.Version, earlier)
+		var unsaved *UnsavedError
+		switch {
+		case err == nil:
+			return next
+		case errors.As(err, &unsaved):
+			m.saveLater(cur.ID)
+			return next
+		case errors.Is(err, ErrStale) && next.Registration == cur.Registration && sameCredential(next.Credential, cur.Credential):
+			base = next
+		default:
+			return next
+		}
 	}
-	next, err := m.store.SetRenewing(cur.ID, cur.Registration, cur.Version, earlier)
-	if err != nil {
-		log.Printf("error: credentials: account %s: clearing the record of a renewal that never reached the provider failed: %v", route.LogName(cur.ID, cur.Name()), err)
-		return cur
-	}
-	return next
+	return cur
 }
 
 func (m *Manager) unclaimStale(latest, cur Record, earlier *Renewing) Record {
@@ -544,7 +555,7 @@ func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential
 	case perr == nil:
 		next, err := m.updateRenewed(m.store.Keep, cur, false, func(r *Record) {
 			r.Credential = *cred
-			r.State, r.Reason = StateActive, ""
+			r.State, r.Reason, r.Renewing = StateActive, "", nil
 		})
 		var unsaved *UnsavedError
 		switch {
@@ -665,13 +676,13 @@ func (m *Manager) retrySave(id string) {
 		if err == nil && !slices.Contains(m.store.Unsaved(), id) {
 			delete(m.saving, id)
 			m.mu.Unlock()
-			log.Printf("credentials: account %s: its renewed credential is saved", m.logName(id))
+			log.Printf("credentials: account %s: its credential file is saved", m.logName(id))
 			return
 		}
 		m.mu.Unlock()
 		wait = min(2*wait, saveRetryMax)
 		if err != nil {
-			log.Printf("error: credentials: account %s: saving the renewed credential failed again (next try in %s): %v", m.logName(id), llm.WholeSeconds(wait), err)
+			log.Printf("error: credentials: account %s: saving its credential file failed again (next try in %s): %v", m.logName(id), llm.WholeSeconds(wait), err)
 		}
 	}
 }
