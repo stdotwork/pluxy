@@ -97,6 +97,7 @@ type target struct {
 	upstream string
 	reply    string
 	step     int
+	spelled  bool
 }
 
 type targetKey struct {
@@ -112,18 +113,27 @@ func (c *call) stepNumber(t target) int {
 	return t.step + 1
 }
 
-func (r *Router) stepsFor(model, thinking string) ([]Step, bool) {
+func (r *Router) stepsFor(model, thinking string) (steps []Step, chain, spelled bool) {
 	if thinking != "" {
 		for _, name := range slices.Sorted(maps.Keys(r.cfg.Chains)) {
 			if nameIs(name, model, thinking) {
-				return r.cfg.Chains[name], true
+				return r.cfg.Chains[name], true, true
 			}
 		}
 	}
 	if steps, ok := r.cfg.Chains[model]; ok {
-		return steps, true
+		return steps, true, false
 	}
-	return []Step{{Model: model, thinking: thinking}}, false
+	return []Step{{Model: model, thinking: thinking}}, false, false
+}
+
+func anySpelled(targets ...[]target) bool {
+	for _, ts := range targets {
+		if slices.ContainsFunc(ts, func(t target) bool { return t.spelled }) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Router) targets(steps []Step, accounts []*Account, served map[string][]string) []target {
