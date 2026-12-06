@@ -475,7 +475,15 @@ func (m *Manager) runRenewal(seen Record, f *flight) {
 			break
 		}
 		earlier := cur.Renewing
-		cur = m.claim(cur)
+		claimed, err := m.claim(cur)
+		if errors.Is(err, ErrStale) || errors.Is(err, ErrNotFound) {
+			rec = claimed
+			if errors.Is(err, ErrNotFound) {
+				e = credentialError(llm.CodeUnavailable, "the account was removed")
+			}
+			break
+		}
+		cur = claimed
 		acct := protocol.Account{ID: cur.ID, Settings: cur.Account.Settings, Credential: &cur.Credential, ProxyURL: cur.Account.ProxyURL, Headers: cur.Account.Headers}
 		cred, perr := m.refresh(p, acct)
 		rec, e = m.apply(cur, earlier, cred, perr)
@@ -487,17 +495,20 @@ func (m *Manager) runRenewal(seen Record, f *flight) {
 	close(f.done)
 }
 
-func (m *Manager) claim(cur Record) Record {
+func (m *Manager) claim(cur Record) (Record, error) {
 	since := m.now()
 	if cur.Renewing != nil {
 		since = cur.Renewing.Since
 	}
 	next, err := m.store.SetRenewing(cur.ID, cur.Registration, cur.Version, &Renewing{Since: since.UTC()})
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrStale), errors.Is(err, ErrNotFound):
+		return next, err
+	case err != nil:
 		log.Printf("error: credentials: account %s: recording the renewal before sending it failed, so a lost reply would not be known after a restart: %v", route.LogName(cur.ID, cur.Name()), err)
-		return cur
+		return cur, nil
 	}
-	return next
+	return next, nil
 }
 
 func (m *Manager) unclaim(cur Record, earlier *Renewing) Record {
@@ -557,7 +568,7 @@ func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential
 	case rejectedGrant(perr):
 		reason := perr.Message
 		if earlier != nil {
-			reason += fmt.Sprintf(" (a renewal sent at %s got no answer, and the provider had spent the sign-in then)", earlier.Since.UTC().Format(time.RFC3339))
+			reason += fmt.Sprintf(" (a renewal sent at %s got no clear answer; the provider may have spent the sign-in then)", earlier.Since.UTC().Format(time.RFC3339))
 		}
 		next, err := m.updateRenewed(m.store.Update, cur, true, func(r *Record) {
 			r.State, r.Reason, r.Renewing = StateReauth, reason, nil
