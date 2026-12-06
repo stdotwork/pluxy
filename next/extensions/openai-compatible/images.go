@@ -42,6 +42,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Authorization", "Bearer "+key)
+	setUserAgent(req, call.Request.Native)
 	if call.Request.Stream {
 		req.Header.Set("Accept", "text/event-stream")
 	} else {

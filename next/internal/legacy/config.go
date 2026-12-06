@@ -263,48 +263,49 @@ var rules = map[string]rule{
 	"plugins":                                                 {dropped, "replaced by packages"},
 	"credentials":                                             {dropped, "only the Home control plane used them"},
 
-	"api-keys.*[].name":                                        {supported, ""},
-	"api-keys.*[].base-url":                                    {supported, ""},
-	"api-keys.*[].priority":                                    {supported, ""},
-	"api-keys.*[].api-key":                                     {supported, ""},
-	"api-keys.*[].weight":                                      {supported, ""},
-	"api-keys.*[].models[].name":                               {supported, ""},
-	"api-keys.*[].models[].alias":                              {supported, ""},
-	"api-keys.*[].models[].display-name":                       {dropped, "list metadata only, no need found"},
-	"api-keys.*[].models[].max-context-length":                 {dropped, "list metadata only, no need found"},
-	"api-keys.*[].models[].force-mapping":                      {later, "built when a client needs a reply's model to be the alias it asked for"},
-	"api-keys.*[].models[].is-compat":                          {dropped, "a single-provider quirk, no need found"},
-	"api-keys.*[].models[].thinking":                           {dropped, "the thinking suffix and extensions cover it"},
-	"api-keys.*[].models[].image":                              {dropped, "a Chat or Responses OpenAI-compatible account serves the Images API for any model it lists"},
-	"api-keys.*[].models[].input-modalities":                   {dropped, "list metadata only, no need found"},
-	"api-keys.*[].models[].output-modalities":                  {dropped, "list metadata only, no need found"},
-	"api-keys.*[].models[].use-max-completion-tokens":          {dropped, "a single-provider quirk, no need found"},
-	"api-keys.*[].models[].support-configuration-update":       {dropped, "an off-by-default prompt-cache saving for one kind of relay, no need found"},
-	"api-keys.*[].models[].openapi":                            {later, "built when someone calls Vertex partner models (Claude, Llama, Mistral) through a key"},
-	"api-keys.*[].prefix":                                      {supported, ""},
-	"api-keys.*[].excluded-models":                             {supported, ""},
-	"api-keys.*[].headers":                                     {supported, ""},
-	"api-keys.*[].proxy-url":                                   {supported, ""},
-	"api-keys.*[].connection-pool":                             {dropped, "extensions own their connections"},
-	"api-keys.*[].request-scoped-errors":                       {dropped, "a request-scoped error is already not the account's fault"},
-	"api-keys.*[].disable-cooling":                             {supported, ""},
-	"api-keys.*[].request-retry":                               {supported, ""},
-	"api-keys.codex[].websockets":                              {supported, ""},
-	"api-keys.codex[].disable-codex-cloaking":                  {supported, ""},
-	"api-keys.codex[].alpha-search":                            {supported, ""},
-	"api-keys.xai[].websockets":                                {dropped, "xAI is served over HTTP, which gives the same replies"},
-	"api-keys.vertex[].interactions":                           {supported, ""},
-	"api-keys.vertex[].openapi":                                {later, "built when someone calls Vertex partner models (Claude, Llama, Mistral) through a key"},
-	"api-keys.vertex[].openapi-location":                       {later, "built when someone calls Vertex partner models (Claude, Llama, Mistral) through a key"},
-	"api-keys.openai-compatibility[].disabled":                 {supported, ""},
-	"api-keys.openai-compatibility[].support-prompt-cache-key": {dropped, "no need found: a payload rule can set a fixed key"},
-	"api-keys.openai-compatibility[].excluded-models":          {dead, ""},
-	"api-keys.claude[].cloak":                                  {dropped, "making other clients look like Claude Code is out of scope"},
-	"api-keys.claude[].fingerprint-profile":                    {dropped, "making other clients look like Claude Code is out of scope"},
-	"api-keys.claude[].native-tool-search":                     {dropped, "Codex's tool search on Claude accounts: off by default, with no panel or app control"},
-	"api-keys.claude[].rebuild-mid-system-message":             {supported, ""},
-	"api-keys.claude[].experimental-cch-signing":               {dead, ""},
-	"api-keys.meta":                                            {dropped, "the login is built; no need for a bare key"},
+	"api-keys.*[].name":                                                  {supported, ""},
+	"api-keys.*[].base-url":                                              {supported, ""},
+	"api-keys.*[].priority":                                              {supported, ""},
+	"api-keys.*[].api-key":                                               {supported, ""},
+	"api-keys.*[].weight":                                                {supported, ""},
+	"api-keys.*[].models[].name":                                         {supported, ""},
+	"api-keys.*[].models[].alias":                                        {supported, ""},
+	"api-keys.*[].models[].display-name":                                 {dropped, "list metadata only, no need found"},
+	"api-keys.*[].models[].max-context-length":                           {dropped, "list metadata only, no need found"},
+	"api-keys.*[].models[].force-mapping":                                {later, "built when a client needs a reply's model to be the alias it asked for"},
+	"api-keys.*[].models[].is-compat":                                    {dropped, "a single-provider quirk, no need found"},
+	"api-keys.*[].models[].thinking":                                     {dropped, "the thinking suffix and extensions cover it"},
+	"api-keys.*[].models[].image":                                        {dropped, "a Chat or Responses OpenAI-compatible account serves the Images API for any model it lists"},
+	"api-keys.*[].models[].input-modalities":                             {dropped, "list metadata only, no need found"},
+	"api-keys.*[].models[].output-modalities":                            {dropped, "list metadata only, no need found"},
+	"api-keys.*[].models[].use-max-completion-tokens":                    {dropped, "a model setting of OpenAI-compatible entries only"},
+	"api-keys.openai-compatibility[].models[].use-max-completion-tokens": {supported, ""},
+	"api-keys.*[].models[].support-configuration-update":                 {dropped, "an off-by-default prompt-cache saving for one kind of relay, no need found"},
+	"api-keys.*[].models[].openapi":                                      {later, "built when someone calls Vertex partner models (Claude, Llama, Mistral) through a key"},
+	"api-keys.*[].prefix":                                                {supported, ""},
+	"api-keys.*[].excluded-models":                                       {supported, ""},
+	"api-keys.*[].headers":                                               {supported, ""},
+	"api-keys.*[].proxy-url":                                             {supported, ""},
+	"api-keys.*[].connection-pool":                                       {dropped, "extensions own their connections"},
+	"api-keys.*[].request-scoped-errors":                                 {dropped, "a request-scoped error is already not the account's fault"},
+	"api-keys.*[].disable-cooling":                                       {supported, ""},
+	"api-keys.*[].request-retry":                                         {supported, ""},
+	"api-keys.codex[].websockets":                                        {supported, ""},
+	"api-keys.codex[].disable-codex-cloaking":                            {supported, ""},
+	"api-keys.codex[].alpha-search":                                      {supported, ""},
+	"api-keys.xai[].websockets":                                          {dropped, "xAI is served over HTTP, which gives the same replies"},
+	"api-keys.vertex[].interactions":                                     {supported, ""},
+	"api-keys.vertex[].openapi":                                          {later, "built when someone calls Vertex partner models (Claude, Llama, Mistral) through a key"},
+	"api-keys.vertex[].openapi-location":                                 {later, "built when someone calls Vertex partner models (Claude, Llama, Mistral) through a key"},
+	"api-keys.openai-compatibility[].disabled":                           {supported, ""},
+	"api-keys.openai-compatibility[].support-prompt-cache-key":           {dropped, "no need found: a payload rule can set a fixed key"},
+	"api-keys.openai-compatibility[].excluded-models":                    {dead, ""},
+	"api-keys.claude[].cloak":                                            {dropped, "making other clients look like Claude Code is out of scope"},
+	"api-keys.claude[].fingerprint-profile":                              {dropped, "making other clients look like Claude Code is out of scope"},
+	"api-keys.claude[].native-tool-search":                               {dropped, "Codex's tool search on Claude accounts: off by default, with no panel or app control"},
+	"api-keys.claude[].rebuild-mid-system-message":                       {supported, ""},
+	"api-keys.claude[].experimental-cch-signing":                         {dead, ""},
+	"api-keys.meta":                                                      {dropped, "the login is built; no need for a bare key"},
 }
 
 var aliasLater = map[string]string{
@@ -1527,6 +1528,7 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 		}
 		a["weight"] = n
 	}
+	maxCompletion, modelCount := 0, 0
 	if mv := field(g, k, "models"); mv != nil {
 		list, ok := mv.([]any)
 		if !ok {
@@ -1552,6 +1554,14 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 			name, alias = strings.TrimSpace(name), strings.TrimSpace(alias)
 			if name == "" {
 				continue
+			}
+			modelCount++
+			if f.v8 == "openai-compatibility" {
+				if on, err := boolean_(e["use-max-completion-tokens"], path+".models.use-max-completion-tokens"); err != nil {
+					return nil, err
+				} else if on {
+					maxCompletion++
+				}
 			}
 			pub := cmp.Or(alias, name)
 			if kept, seen := public[pub]; seen {
@@ -1646,6 +1656,14 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 		settings["base_url"] = u
 	}
 	switch f.v8 {
+	case "openai-compatibility":
+		if maxCompletion > 0 {
+			settings["max_tokens_field"] = "max_completion_tokens"
+		}
+		if maxCompletion > 0 && maxCompletion < modelCount {
+			x.note(fmt.Sprintf("config.yaml: %s key %s: use-max-completion-tokens is set on %d of %d models; max_tokens_field: max_completion_tokens now applies to all of the entry's models", display(path), id, maxCompletion, modelCount),
+				fmt.Sprintf("use-max-completion-tokens on %d of %d models: it now applies to all of them", maxCompletion, modelCount))
+		}
 	case "codex":
 		ws, err := boolean_(field(g, k, "websockets"), path+".websockets")
 		if err != nil {
