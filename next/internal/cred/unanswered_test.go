@@ -380,3 +380,25 @@ func (p *sameProvider) Refresh(context.Context, protocol.Account) (*protocol.Cre
 	c := p.cred
 	return &c, nil
 }
+
+func TestRenewalOnItsWayIsNotReportedAsUnanswered(t *testing.T) {
+	m, store, p, _, _ := unansweredSetup(t, time.Hour)
+	p.fakeProvider.gate = make(chan struct{})
+	p.fakeProvider.started = make(chan struct{}, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.Credential(context.Background(), provID, "acct")
+	}()
+	wait(t, p.fakeProvider.started)
+	rec, _ := store.Get("acct")
+	if rec.Renewing == nil {
+		t.Fatal("no note on disk while the renewal is on its way")
+	}
+	if e := m.LastRenewalError(rec); e != nil {
+		t.Errorf("renewal error while the renewal is on its way = %v, want none", e)
+	}
+	close(p.fakeProvider.gate)
+	wait(t, done)
+	settled(t, m)
+}
