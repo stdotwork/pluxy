@@ -81,6 +81,8 @@ type Manager struct {
 	onCredentialChange func(id string)
 	onReauth           func(id string)
 	onRemove           func(id string)
+	leased             map[string]bool
+	leaseWake          chan struct{}
 }
 
 type flight struct {
@@ -112,7 +114,7 @@ func NewManager(store *Store, provs Providers, opts Options) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{store: store, provs: provs, reserved: opts.Reserved, publicID: opts.PublicID, taken: opts.Taken,
 		onReauth: opts.OnReauth, onRemove: opts.OnRemove, now: time.Now, random: rand.Reader, ctx: ctx, cancel: cancel,
-		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{}}
+		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{}, leased: map[string]bool{}}
 	if m.reserved == nil {
 		m.reserved = func(string) bool { return false }
 	}
@@ -365,7 +367,7 @@ func (m *Manager) due(rec Record) bool {
 	}
 	now := m.now()
 	if !keyless(rec.Credential) {
-		if at := renewAt(rec.Credential); at == 0 || now.Unix() < at {
+		if at := m.renewAtFor(rec); at == 0 || now.Unix() < at {
 			return false
 		}
 	}
@@ -570,7 +572,7 @@ func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential
 			m.saveLater(cur.ID)
 		}
 		rn := &renewal{at: now}
-		if at := renewAt(*cred); at != 0 && now.Unix() >= at || keyless(*cred) {
+		if at := m.renewAtFor(next); at != 0 && now.Unix() >= at || keyless(*cred) {
 			rn.until = now.Add(ineffectiveBackoff)
 		}
 		m.setRenewal(next, rn)
