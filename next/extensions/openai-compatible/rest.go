@@ -251,7 +251,7 @@ func previousResponseID(body []byte) string {
 	return strings.TrimSpace(req.PreviousResponseID)
 }
 
-const minNamedIDBytes = 8
+const minNamedIDBytes = 6
 
 func namesID(text []byte, id string) bool {
 	if len(id) < minNamedIDBytes {
