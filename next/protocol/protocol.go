@@ -27,7 +27,11 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 49
+const Minor = 52
+
+// LeaseMinor is the minor version that adds the lease operation: a credential that makes calls
+// on an account and cannot renew or re-create its sign-in.
+const LeaseMinor = 52
 
 // DeclaresMinor is the minor version that adds what a provider declares in describe in place of
 // core knowing it by its ID: Info's Catalogue, PayloadChannel, ModelLists and KeepsLiteOutput,
@@ -80,6 +84,9 @@ const (
 	// minor version 47), without signing in or reaching the network: the extension answers with
 	// the account a login with the file adds (FileAccount).
 	OpLoginFile = "login_file"
+	// OpLease turns an account's stored credential into a lease (minor version 52): what calls
+	// need and nothing that renews or re-creates the sign-in.
+	OpLease = "lease"
 )
 
 const (
@@ -115,6 +122,8 @@ const (
 	TypeConfigure = "configure"
 	// TypeLoginFileResult answers a login_file call (minor version 47).
 	TypeLoginFileResult = "login_file.result"
+	// TypeLeaseDone answers a lease call (minor version 52).
+	TypeLeaseDone = "lease.done"
 )
 
 const (

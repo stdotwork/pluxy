@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.49
+# pluxy extension protocol, version 0.52
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -511,13 +511,13 @@ limits on calls that are not streamed (also under [Timeouts](#timeouts)).
 
 Anything the extension writes to stderr goes to core's log, prefixed with the extension ID. Never
 write credentials there. Anything written to stdout after the handshake line is also logged.
-Core removes the credentials it knows of from these lines. While a `refresh` or `login` runs,
-core holds each line that arrives and logs it once every refresh and login that was running when
+Core removes the credentials it knows of from these lines. While a `refresh`, `lease` or `login` runs,
+core holds each line that arrives and logs it once every refresh, lease and login that was running when
 the line arrived has ended, so this also covers the credential it returns. A line that arrives when
-none runs is logged at once. When a refresh or login ends without a credential (it fails, times
+none runs is logged at once. When a refresh, lease or login ends without a credential (it fails, times
 out, or the extension stops), the lines that arrived while it ran are left out instead, with notes
 saying so, since core cannot remove a credential it was never given. Core ends a login after 15
-minutes and a refresh after 1 minute (see [Timeouts](#timeouts)), so no line is held longer than 15
+minutes and a refresh or lease after 1 minute (see [Timeouts](#timeouts)), so no line is held longer than 15
 minutes. At most 1 MiB is held, counting 64 bytes for each line besides its
 text; past that, the rest of the held lines are left out, with notes saying so. When more than
 256 credentials are replaced while lines are held, all of the held lines are left out, with notes.
@@ -565,7 +565,7 @@ An extension does not send a frame that would overflow: it sends a small `error`
 The Go SDK does this, with code `internal` and a message that names the frame's type and size, for
 every frame of a reply (an event, the `native` piece of a body held back until `finish`, and a
 `diagnostic`), for the frames of a login (`login.prompt` and `login.done`), and for the results of
-`refresh`, `models`, `check` and `quota`. The `error` ends the reply, the login or the call, and the
+`refresh`, `lease`, `models`, `check` and `quota`. The `error` ends the reply, the login or the call, and the
 connection stays usable, so a session goes on to its next turn. A handler whose own write
 overflowed (an event it sends, a prompt) gets the same error back, and later writes of that reply
 or login fail; a frame the SDK writes after the handler has returned (`login.done`, a
@@ -583,8 +583,8 @@ Core opens a connection and writes one call frame:
 | Field | Meaning |
 | --- | --- |
 | `id` | Call ID for logs and traces. Unique among the calls core sends one program. |
-| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, since 0.39 `attach`, since 0.41 `hook`, and since 0.45 `command`. |
-| `account` | For `generate`, `count_tokens`, `endpoint`, `refresh`, `session`, `models`, `check` and `quota`: the account to use (below). For `login`: the account being signed in to, with its `id`, `settings`, `proxy_url` and `headers` but no `credential`. |
+| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, since 0.39 `attach`, since 0.41 `hook`, since 0.45 `command`, and since 0.52 `lease`. |
+| `account` | For `generate`, `count_tokens`, `endpoint`, `refresh`, `lease`, `session`, `models`, `check` and `quota`: the account to use (below). For `login`: the account being signed in to, with its `id`, `settings`, `proxy_url` and `headers` but no `credential`. |
 | `request` | For `generate`, `count_tokens` and `endpoint`: the model request (below). |
 | `login` | For `login`: what to sign in with (see [Login and refresh](#login-and-refresh)). |
 | `session` | For `session`: what kind of session to open (see [Sessions](#sessions)). |
@@ -616,7 +616,8 @@ accounts, `session` when it holds [sessions](#sessions), `count_tokens` when it
 `endpoint` when it serves [endpoint calls](#endpoint), `attach` when it takes its package's
 settings over the [attach connection](#the-attach-connection), and, since 0.45, `command` when it runs
 its package's [commands](#commands), with `commands` listing their names, and, since 0.47, `login_file` when a
-login method takes a credential file ([`login_file`](#login_file)). A provider whose program lists
+login method takes a credential file ([`login_file`](#login_file)), and, since 0.52, `lease` when it makes
+[leases](#lease) of its sign-ins. A provider whose program lists
 `quota` and not `generate` is a [quota reader](#kinds): core sends it no requests. An extension that lists `login` also lists
 its `login_methods` (see [Login and refresh](#login-and-refresh)). Since 0.27, a
 `native_parser` above 0 says the extension takes [native-only calls](#native-only-calls), and
@@ -1023,6 +1024,10 @@ A credential has a `kind` and the fields that kind uses:
 | `refresh_at` | When core should renew the credential, in Unix seconds. Absent: 5 minutes before `expires_at`. A provider whose tokens are best renewed well ahead (days, for some) sets it. |
 | `data` | A JSON object of anything else the provider needs (an ID token, a service-account key, an account ID). Core stores it and passes it on without reading it. |
 
+A call may carry a [lease](#lease) in place of the stored credential: an access token or key and
+the `data` calls need, with no refresh token. Make calls with it as with any other credential. Core
+never sends a lease to `refresh`.
+
 ### Secrets
 
 Every string in a credential except `kind` counts as secret: core removes each of them, in their
@@ -1270,7 +1275,7 @@ request with an error instead; a `total_ms` that fires after the response header
 either.
 
 Core also bounds the calls that are not streamed itself, for every extension and whatever the
-account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `models`, `check` or
+account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `lease`, `models`, `check` or
 `quota` call that has not finished after 1 minute, and a `login` after 15 minutes. It closes the
 call's connection, logs a line that names the call and the account, and fails the call with
 `extension_timeout`. A caller in core may give a call less time, as it does a `check` (30 seconds);
@@ -1626,8 +1631,9 @@ reached the client.
 
 Core owns the record of every account added by login: it stores the credential, with a version,
 and decides when to renew it. The provider owns the protocol: how to sign in, and how to turn an
-old credential into a new one. An extension that signs in to accounts lists `login` and `refresh`
-in `operations`, and its ways of signing in in `login_methods`:
+old credential into a new one, and, since 0.52, how to make a [lease](#lease) of one. An extension
+that signs in to accounts lists `login` and `refresh` in `operations` (and `lease` when it makes
+leases), and its ways of signing in in `login_methods`:
 
 ```json
 "login_methods": [
@@ -1805,6 +1811,51 @@ already due), and when the upstream refuses it with an `auth` error (once per re
 renewal that failed in a way that may pass (a refresh that ran past its minute is one), core waits 5
 minutes (or the `retry_after_ms` given) before renewing automatically again; after one that gave a
 credential already due for renewal, 30 seconds. An extension never refreshes on its own.
+
+### `lease`
+
+Since 0.52. A lease is a credential that makes calls on an account and nothing else: it cannot
+renew or re-create the sign-in it came from. Core asks for one to let a core on another device use
+the account while only the core that holds the sign-in renews it. Core sends `lease` only to an
+extension that reports `protocol_minor` 52 or more and lists `lease` in `operations`, and never for
+an `api_key` credential, which is its own lease.
+
+```json
+{"type": "call", "id": "c-14", "op": "lease", "account": {"id": "work", "settings": {...}, "credential": {...}}}
+```
+
+The account carries the stored credential, whole; core renews it first when it is due. The reply
+is one frame: `lease.done` with the lease, or an `error`.
+
+```json
+{"type": "lease.done", "grant": {"credential": {"kind": "oauth", "access_token": "...", "expires_at": 1767229200, "data": {"account_id": "..."}}}}
+```
+
+A lease:
+
+- has the stored credential's `kind`, so the account stays in the same pool;
+- holds what `generate`, `count_tokens`, `endpoint`, `models`, `check`, `quota` and sessions need to
+  make calls on the account, and an extension's every operation works with it in place of the
+  stored credential;
+- never holds a `refresh_token`, a `refresh_at`, or anything else that renews or re-creates the
+  sign-in, such as a client secret, a service-account key or a login token. Build it from the
+  fields calls read (an allow-list), never by removing the ones you know of from the stored
+  credential, so that a field the stored credential gains later stays out of leases;
+- has `expires_at` when its access token stops working, when that is known.
+
+Answer from the stored credential, without reaching the provider, unless the provider can mint a
+token for calls only (a service account's access token, a downscoped token); then the lease holds
+that token and its `expires_at`. Never start a sign-in or spend a refresh token to make a lease.
+
+| Failure | Report |
+| --- | --- |
+| The credential cannot be leased (a sign-in with no access token, or a kind the extension does not lease). | Code `unsupported`, scope `credential`. The account stays on the core that holds it. |
+| Minting a token failed. | As for [`refresh`](#refresh). |
+
+Core refuses a `lease.done` whose lease has another kind, holds neither `api_key` nor
+`access_token`, or holds a `refresh_token`, a `refresh_at` or the stored refresh token anywhere in
+it, as `extension_protocol`. In Go, `sdk.CallOnly` builds a lease from the stored credential and
+the `data` a type of the extension's own lists, and the SDK refuses a lease core would refuse.
 
 ### Errors in login and refresh calls
 
@@ -2777,7 +2828,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.49. An extension reports the minor version it
+raise the minor version: this document is version 0.52. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -2837,4 +2888,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.47 | [What a provider declares](#what-a-provider-declares) in describe: `catalogue`, `payload_channel`, `model_lists` and `keeps_lite_output`; a login method's `file` and the [`login_file`](#login_file) operation with its `login_file.result` frame. |
 | 0.48 | Web search queries on `finish` (`search_queries`; [Events](#events)). |
 | 0.49 | Events larger than a frame: the `raw_parts` of a `generate` call and a [session turn](#turns), and the [`raw.part`](#events) event. The Go SDK's splitting of long deltas and body pieces ([Framing](#framing)) needs no version. |
+| 0.52 | [Leases](#lease): the `lease` operation and its `lease.done` frame. |
 
