@@ -275,6 +275,27 @@ func TestQuotaOfficialAPI(t *testing.T) {
 	}
 }
 
+func TestQuotaLearnsFloor(t *testing.T) {
+	srv := xaitest.New(t)
+	srv.MinClientVersion = "1.0.99"
+	q, err := quotaOf(t, srv, signInAs(srv, ""))
+	if err != nil {
+		t.Fatalf("quota below the floor: %v; requests %v", err, paths(srv.Requests()))
+	}
+	limitByID(t, q, limitWeekly)
+	reqs := srv.Requests()
+	var settingsAt int
+	for i, r := range reqs {
+		if r.Path == "/v1/settings" {
+			settingsAt = i
+			break
+		}
+	}
+	if settingsAt == 0 || settingsAt+1 >= len(reqs) || reqs[settingsAt+1].Path != "/v1/billing" || reqs[settingsAt+1].Header.Get("x-grok-client-version") != "1.0.99" {
+		t.Errorf("requests %v, want the refused billing, the settings, and billing again at the floor", paths(reqs))
+	}
+}
+
 func TestFloorReadFailureIsRetriedLater(t *testing.T) {
 	srv := xaitest.New(t)
 	srv.MinClientVersion = "1.0.99"
