@@ -173,6 +173,20 @@ func TestXAIMediaEndpoints(t *testing.T) {
 		if status != http.StatusBadRequest {
 			t.Errorf("an unsupported codec got status %d: %s", status, reply)
 		}
+
+		audio := strings.Repeat("\x00\x00\x31", 256)
+		if encoded := base64.StdEncoding.EncodeToString([]byte(audio)); encoded[len(encoded)-1] != key[0] {
+			t.Fatalf("the audio's base64 ends in %q, not the key's first character", encoded[len(encoded)-1])
+		}
+		srv.Media = func(w http.ResponseWriter, _ *http.Request, _ xaitest.Request) {
+			w.Header().Set("Content-Type", "audio/mpeg")
+			_, _ = io.WriteString(w, audio)
+		}
+		defer func() { srv.Media = nil }()
+		status, _, reply = xaiMediaPost(t, base, "/v1/audio/speech", "application/json", []byte(`{"model":"grok-tts","input":"hi"}`))
+		if status != http.StatusOK || string(reply) != audio {
+			t.Errorf("audio whose base64 ends on the key's first character: status %d, %d of %d bytes", status, len(reply), len(audio))
+		}
 	})
 
 	t.Run("transcription", func(t *testing.T) {

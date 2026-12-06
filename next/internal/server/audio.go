@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -38,8 +37,4 @@ func needAudioFile(body map[string]json.RawMessage, _ bool) *llm.Error {
 
 func audioBodyIsBase64(format, contentType string) bool {
 	return format == llm.FormatOpenAIAudioSpeech && !strings.HasPrefix(contentType, "text/event-stream")
-}
-
-func decodeAudioBody(piece string) ([]byte, error) {
-	return base64.StdEncoding.DecodeString(piece)
 }
