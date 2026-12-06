@@ -426,14 +426,27 @@ func buildBodyFor(req llm.Request, s settings, opts anthropicmessages.EncodeOpti
 					return nil, nil, err
 				}
 			}
-			var repaired, fitted []llm.Loss
+			var foreign, repaired, fitted, sampling, cached []llm.Loss
+			if body, foreign, err = anthropicmessages.DropForeignThinking(body, req.Model); err != nil {
+				return nil, nil, err
+			}
 			if body, repaired, err = anthropicmessages.RepairTurns(body, req.Model); err != nil {
 				return nil, nil, err
 			}
 			if body, fitted, err = anthropicmessages.FitThinking(body, req.Model); err != nil {
 				return nil, nil, err
 			}
-			for _, l := range append(append(losses, repaired...), fitted...) {
+			if body, sampling, err = anthropicmessages.DropRefusedSampling(body, req.Model); err != nil {
+				return nil, nil, err
+			}
+			var upstream []llm.Loss
+			if body, upstream, err = fitPassthrough(n.Body, body, req.Model, s.listedOutput); err != nil {
+				return nil, nil, err
+			}
+			if body, cached, err = fitCacheBreakpoints(body, cacheTTL, !anthropicmessages.IsClaudeCode(n.Headers)); err != nil {
+				return nil, nil, err
+			}
+			for _, l := range slices.Concat(losses, foreign, repaired, fitted, sampling, upstream, cached) {
 				tr.Losses = llm.AddLoss(tr.Losses, l)
 			}
 			if err := refuseDrops(req, tr); err != nil {
@@ -451,6 +464,11 @@ func buildBodyFor(req llm.Request, s settings, opts anthropicmessages.EncodeOpti
 			return nil, nil, err
 		}
 	}
+	var clamped []llm.Loss
+	if body, clamped, err = clampMaxTokens(body, req.Model, s.listedOutput); err != nil {
+		return nil, nil, err
+	}
+	losses = append(losses, clamped...)
 	if body, losses, cacheTTL, err = applyClientCache(body, req, losses, cacheTTL); err != nil {
 		return nil, nil, err
 	}
@@ -489,7 +507,11 @@ func buildBodyFor(req llm.Request, s settings, opts anthropicmessages.EncodeOpti
 	if body, dropped, err = anthropicmessages.DropRefusedSampling(body, req.Model); err != nil {
 		return nil, nil, err
 	}
-	for _, l := range slices.Concat(more, summary, fitted, dropped) {
+	var schemas []llm.Loss
+	if body, schemas, err = fitTranslated(body, req.Model); err != nil {
+		return nil, nil, err
+	}
+	for _, l := range slices.Concat(more, summary, fitted, dropped, schemas) {
 		losses = llm.AddLoss(losses, l)
 	}
 	tr.Losses = losses

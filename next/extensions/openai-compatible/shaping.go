@@ -13,18 +13,23 @@ import (
 const (
 	roleDeveloper = "developer"
 	roleSystem    = "system"
+
+	fieldMaxTokens           = "max_tokens"
+	fieldMaxCompletionTokens = "max_completion_tokens"
 )
 
 type shaping struct {
-	developerRole string
-	stringContent bool
-	passback      *bool
+	developerRole  string
+	stringContent  bool
+	passback       *bool
+	maxTokensField string
 }
 
 type preset struct {
-	developerRole string
-	stringContent *bool
-	passback      *bool
+	developerRole  string
+	stringContent  *bool
+	passback       *bool
+	maxTokensField string
 }
 
 func ptr(b bool) *bool { return &b }
@@ -36,16 +41,29 @@ func ptr(b bool) *bool { return &b }
 //     assistant message's content is a string, and thinking mode with tools needs the reasoning
 //     of earlier turns passed back (https://api-docs.deepseek.com/api/create-chat-completion and
 //     https://api-docs.deepseek.com/guides/thinking_mode).
+//
 //   - Mistral: its messages are system, user, assistant and tool (no developer role), and an
 //     assistant message takes no field other than role, content, tool_calls and prefix, so no
 //     reasoning_content (the SystemMessage and AssistantMessage schemas of
 //     https://docs.mistral.ai/openapi.yaml, both "additionalProperties: false").
+//
+//   - OpenAI: max_tokens on Chat Completions is deprecated and not compatible with o-series
+//     models, which take max_completion_tokens
+//     (https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create).
+//
+//   - Z.ai and Zhipu: the messages' roles are system, user, assistant and tool (no developer role)
+//     (https://docs.z.ai/api-reference/llm/chat-completion and
+//     https://docs.bigmodel.cn/api-reference/模型-api/对话补全); a developer message sent to Zhipu's GLM
+//     Coding Plan was reported to fail with code 1214 (https://github.com/router-for-me/CLIProxyAPI/issues/7582).
 //
 // OpenRouter and Groq have none: their documentation names no role, content or field they need
 // shaped. Groq says messages[].name is refused, which no setting here covers.
 var presets = map[string]preset{
 	"api.deepseek.com": {developerRole: roleSystem, stringContent: ptr(true), passback: ptr(true)},
 	"api.mistral.ai":   {developerRole: roleSystem, passback: ptr(false)},
+	"api.openai.com":   {maxTokensField: fieldMaxCompletionTokens},
+	"api.z.ai":         {developerRole: roleSystem},
+	"open.bigmodel.cn": {developerRole: roleSystem},
 }
 
 type tierFields struct {
@@ -112,7 +130,7 @@ func shapingOf(s settings) shaping {
 	if u, err := url.Parse(s.BaseURL); err == nil {
 		p = presets[strings.ToLower(u.Hostname())]
 	}
-	sh := shaping{developerRole: roleDeveloper, passback: p.passback}
+	sh := shaping{developerRole: roleDeveloper, passback: p.passback, maxTokensField: p.maxTokensField}
 	if p.developerRole != "" {
 		sh.developerRole = p.developerRole
 	}
@@ -126,53 +144,90 @@ func shapingOf(s settings) shaping {
 	if s.ReasoningPassback != nil {
 		sh.passback = s.ReasoningPassback
 	}
+	if s.MaxTokensField != "" {
+		sh.maxTokensField = s.MaxTokensField
+	}
 	return sh
 }
 
 func checkShaping(s settings) string {
 	switch s.DeveloperRole {
 	case "", roleDeveloper, roleSystem:
-		return ""
+	default:
+		return fmt.Sprintf("account setting developer_role must be %q or %q", roleDeveloper, roleSystem)
 	}
-	return fmt.Sprintf("account setting developer_role must be %q or %q", roleDeveloper, roleSystem)
+	switch s.MaxTokensField {
+	case "", fieldMaxTokens, fieldMaxCompletionTokens:
+	default:
+		return fmt.Sprintf("account setting max_tokens_field must be %q or %q", fieldMaxTokens, fieldMaxCompletionTokens)
+	}
+	return ""
+}
+
+func renameMaxTokens(top map[string]json.RawMessage, field string) bool {
+	other := fieldMaxTokens
+	if field == fieldMaxTokens {
+		other = fieldMaxCompletionTokens
+	}
+	raw, ok := top[other]
+	if !ok {
+		return false
+	}
+	delete(top, other)
+	if have := top[field]; len(have) == 0 || string(have) == "null" {
+		if string(raw) != "null" {
+			top[field] = raw
+		} else {
+			delete(top, field)
+		}
+	}
+	return true
 }
 
 func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
 	sh := shapingOf(s)
 	stripAnnotations := !tierFieldsOf(s, llm.FormatOpenAIChat).assistantAnnotations && bytes.Contains(body, []byte(`"annotations"`))
-	if sh.developerRole == roleDeveloper && !sh.stringContent && sh.passback == nil && !stripAnnotations {
+	if sh.developerRole == roleDeveloper && !sh.stringContent && sh.passback == nil && sh.maxTokensField == "" && !stripAnnotations {
 		return body, nil, nil
 	}
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(body, &top); err != nil || top == nil {
 		return body, nil, nil
 	}
+	changed := false
+	if sh.maxTokensField != "" {
+		changed = renameMaxTokens(top, sh.maxTokensField)
+	}
 	var messages []map[string]json.RawMessage
 	if json.Unmarshal(top["messages"], &messages) != nil {
-		return body, nil, nil
+		if !changed {
+			return body, nil, nil
+		}
+		out, err := json.Marshal(top)
+		return out, nil, err
 	}
+	messagesChanged := false
 	// Reasoning is passed back only where DeepSeek takes it: with tools, and with thinking not
 	// turned off. Without tools the API ignores it.
 	fill := sh.passback != nil && *sh.passback && hasTools(top) && !thinkingOff(top)
 	var losses []llm.Loss
-	changed := false
 	for i, m := range messages {
 		var role string
 		_ = json.Unmarshal(m["role"], &role)
 		if role == roleDeveloper && sh.developerRole == roleSystem {
 			m["role"] = json.RawMessage(`"system"`)
-			changed = true
+			messagesChanged = true
 		}
 		if sh.stringContent {
 			if text, ok := allText(m["content"]); ok {
 				m["content"], _ = json.Marshal(text)
-				changed = true
+				messagesChanged = true
 			}
 		}
 		if stripAnnotations && role == "assistant" {
 			if _, ok := m["annotations"]; ok {
 				delete(m, "annotations")
-				changed = true
+				messagesChanged = true
 				losses = llm.AddLoss(losses, llm.Loss{Kind: llm.LossApproximated, Path: fmt.Sprintf("messages[%d].annotations", i),
 					Detail: "Chat Completions assistant messages do not take annotations"})
 			}
@@ -184,23 +239,25 @@ func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
 		case !*sh.passback:
 			if _, ok := m["reasoning_content"]; ok {
 				delete(m, "reasoning_content")
-				changed = true
+				messagesChanged = true
 			}
 		case fill && !hasText(m["reasoning_content"]):
 			// DeepSeek answers 400 to an earlier assistant turn without reasoning_content. One
 			// space is the least it takes; the model gets a blank reasoning chain for the turn.
 			m["reasoning_content"] = json.RawMessage(`" "`)
-			changed = true
+			messagesChanged = true
 			losses = llm.AddLoss(losses, llm.Loss{Kind: llm.LossApproximated, Path: fmt.Sprintf("messages[%d].reasoning_content", i),
 				Detail: "no reasoning was kept for this turn; a blank one was sent, as the upstream refuses a turn without it"})
 		}
 	}
-	if !changed {
+	if !changed && !messagesChanged {
 		return body, nil, nil
 	}
-	var err error
-	if top["messages"], err = json.Marshal(messages); err != nil {
-		return nil, nil, err
+	if messagesChanged {
+		var err error
+		if top["messages"], err = json.Marshal(messages); err != nil {
+			return nil, nil, err
+		}
 	}
 	out, err := json.Marshal(top)
 	return out, losses, err

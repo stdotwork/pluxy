@@ -30,6 +30,12 @@ const (
 //go:embed models.json
 var modelsJSON []byte
 
+var (
+	nonTextModelWords    = []string{"audio", "babbage", "davinci", "embed", "embedding", "embeddings", "image", "moderation", "realtime", "sora", "transcribe", "tts", "whisper"}
+	nonTextModelPrefixes = []string{"dall-e-", "gpt-3.5-turbo-instruct", "gpt-live-"}
+	chatOnlyModelMarks   = []string{"-search-api", "-search-preview"}
+)
+
 var planModels = func() map[string][]protocol.Model {
 	var m map[string][]protocol.Model
 	if err := json.Unmarshal(modelsJSON, &m); err != nil {
@@ -47,16 +53,28 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		return nil, err
 	}
 	builtin := builtinModels(call.Account.Credential)
-	if a, err := accountOf(call.Account.Credential); err == nil && a.subscription {
-		if models, ok := fetchCodexModels(ctx, call, s, a, builtin.Models); ok {
-			return &protocol.ModelList{
-				Models:  models,
-				OwnedBy: modelsOwner,
-				From:    protocol.ModelListFromAccount,
-			}, nil
-		}
+	a, err := accountOf(call.Account.Credential)
+	if err != nil {
+		return builtin, nil
 	}
-	return builtin, nil
+	var fetch func(context.Context, sdk.ModelsCall, settings, account, []protocol.Model) ([]protocol.Model, bool)
+	switch {
+	case a.subscription:
+		fetch = fetchCodexModels
+	case call.Account.Credential.Kind == protocol.CredentialAPIKey:
+		fetch = fetchAPIKeyModels
+	default:
+		return builtin, nil
+	}
+	models, ok := fetch(ctx, call, s, a, builtin.Models)
+	if !ok {
+		return builtin, nil
+	}
+	return &protocol.ModelList{
+		Models:  models,
+		OwnedBy: modelsOwner,
+		From:    protocol.ModelListFromAccount,
+	}, nil
 }
 
 func fillFromBuiltin(m protocol.Model, list []protocol.Model) protocol.Model {
@@ -115,28 +133,32 @@ func builtinModels(c *protocol.Credential) *protocol.ModelList {
 	}
 }
 
-func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a account, builtin []protocol.Model) ([]protocol.Model, bool) {
-	fail := func(reason string) ([]protocol.Model, bool) {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return nil, false
-		}
+func modelReadFailure(ctx context.Context, call sdk.ModelsCall, reason string) ([]protocol.Model, bool) {
+	if !errors.Is(ctx.Err(), context.Canceled) {
 		modelReadFailed(call.Account.ID, call.Account.Credential, reason)
-		return nil, false
 	}
-	u, err := url.Parse(baseURL(s, a) + "/models")
+	return nil, false
+}
+
+func readModelList(ctx context.Context, endpoint string, query url.Values, s settings, a account) (raw []byte, failure string) {
+	u, err := url.Parse(endpoint)
 	if err != nil {
-		return fail("the base URL is invalid")
+		return nil, "the base URL is invalid"
 	}
-	q := u.Query()
-	q.Set("client_version", s.clientVersion())
-	u.RawQuery = q.Encode()
+	if len(query) > 0 {
+		q := u.Query()
+		for k, v := range query {
+			q[k] = v
+		}
+		u.RawQuery = q.Encode()
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, modelsTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return fail("the request could not be built")
+		return nil, "the request could not be built"
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+a.token)
@@ -144,15 +166,77 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return fail(requestFailure(err))
+		return nil, requestFailure(err)
 	}
 	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, modelsMaxBody))
 	resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fail(fmt.Sprintf("HTTP %d", resp.StatusCode))
+		return nil, fmt.Sprintf("HTTP %d", resp.StatusCode)
 	}
 	if readErr != nil {
-		return fail("reading the reply failed")
+		return nil, "reading the reply failed"
+	}
+	return raw, ""
+}
+
+func withImageModels(models []protocol.Model, listed map[string]bool) []protocol.Model {
+	for _, im := range imageModels {
+		if !listed[im.ID] {
+			models = append(models, im)
+		}
+	}
+	return models
+}
+
+func servedAsText(id string) bool {
+	id = strings.ToLower(id)
+	if slices.ContainsFunc(nonTextModelPrefixes, func(p string) bool { return strings.HasPrefix(id, p) }) ||
+		slices.ContainsFunc(chatOnlyModelMarks, func(m string) bool { return strings.Contains(id, m) }) {
+		return false
+	}
+	words := strings.FieldsFunc(id, func(r rune) bool { return strings.ContainsRune("-_.:/", r) })
+	return !slices.ContainsFunc(words, func(w string) bool { return slices.Contains(nonTextModelWords, w) })
+}
+
+func fetchAPIKeyModels(ctx context.Context, call sdk.ModelsCall, s settings, a account, builtin []protocol.Model) ([]protocol.Model, bool) {
+	raw, failure := readModelList(ctx, baseURL(s, a)+"/models", nil, s, a)
+	if failure != "" {
+		return modelReadFailure(ctx, call, failure)
+	}
+	var payload struct {
+		Data []struct {
+			ID      string `json:"id"`
+			Created int64  `json:"created"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return modelReadFailure(ctx, call, "the reply was not valid JSON")
+	}
+	var (
+		models []protocol.Model
+		seen   = make(map[string]bool)
+	)
+	for _, item := range payload.Data {
+		id := strings.TrimSpace(item.ID)
+		if id == "" || seen[id] || imageModel(id) == "" && !servedAsText(id) {
+			continue
+		}
+		seen[id] = true
+		m := fillFromBuiltin(protocol.Model{ID: id, OwnedBy: modelsOwner}, builtin)
+		m.Created = cmp.Or(m.Created, max(item.Created, 0))
+		models = append(models, m)
+	}
+	if len(models) == 0 {
+		return modelReadFailure(ctx, call, "the list holds no model for the account")
+	}
+	modelReadOK(call.Account.ID)
+	return withImageModels(models, seen), true
+}
+
+func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a account, builtin []protocol.Model) ([]protocol.Model, bool) {
+	raw, failure := readModelList(ctx, baseURL(s, a)+"/models", url.Values{"client_version": {s.clientVersion()}}, s, a)
+	if failure != "" {
+		return modelReadFailure(ctx, call, failure)
 	}
 
 	var payload struct {
@@ -166,7 +250,7 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		return fail("the reply was not valid JSON")
+		return modelReadFailure(ctx, call, "the reply was not valid JSON")
 	}
 
 	plan := strings.ToLower(strings.TrimSpace(a.planType))
@@ -204,13 +288,8 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 		}, builtin))
 	}
 	if len(models) == 0 {
-		return fail("the list holds no model for the account")
+		return modelReadFailure(ctx, call, "the list holds no model for the account")
 	}
 	modelReadOK(call.Account.ID)
-	for _, im := range imageModels {
-		if !seen[im.ID] {
-			models = append(models, im)
-		}
-	}
-	return models, true
+	return withImageModels(models, seen), true
 }
