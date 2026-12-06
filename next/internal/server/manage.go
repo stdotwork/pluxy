@@ -91,7 +91,7 @@ type Management struct {
 	TurnedOff         func(id string) bool
 	TurnOff           func(id string, off bool) error
 	ConfigFileOnly    func() string
-	EditConfigAccount func(w http.ResponseWriter, id string, fields map[string]json.RawMessage) bool
+	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool
 	ReadsOnlyQuota    func(extension string) bool
 	state             *route.State
 	lockout           *lockout
@@ -607,8 +607,9 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if cfgAcct, ok := m.configured(id); ok {
-		m.patchConfigured(w, id, cfgAcct, req)
+	cfg := m.cfg()
+	if cfgAcct, ok := configured(cfg, id); ok {
+		m.patchConfigured(w, cfg, id, cfgAcct, req)
 		return
 	}
 	var disabled *bool
@@ -713,7 +714,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
 }
 
-func (m *Management) patchConfigured(w http.ResponseWriter, id string, a route.Account, req map[string]json.RawMessage) {
+func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) {
 	var disabled *bool
 	if raw, has := req["disabled"]; has {
 		if json.Unmarshal(raw, &disabled) != nil || disabled == nil {
@@ -733,7 +734,7 @@ func (m *Management) patchConfigured(w http.ResponseWriter, id string, a route.A
 	}
 	if len(fields) > 0 {
 		var ok bool
-		if a, ok = m.patchConfigFields(w, id, a, fields); !ok {
+		if a, ok = m.patchConfigFields(w, cfg, id, a, fields); !ok {
 			return
 		}
 	}
@@ -753,7 +754,7 @@ func (m *Management) patchConfigured(w http.ResponseWriter, id string, a route.A
 	writeJSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
 }
 
-func (m *Management) patchConfigFields(w http.ResponseWriter, id string, a route.Account, req map[string]json.RawMessage) (route.Account, bool) {
+func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) (route.Account, bool) {
 	if why := m.configFileOnly(); why != "" {
 		writeManagementError(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config; %s", id, why))
 		return a, false
@@ -827,7 +828,7 @@ func (m *Management) patchConfigFields(w http.ResponseWriter, id string, a route
 		m.stored(w, id)
 		return a, false
 	}
-	if !m.EditConfigAccount(w, id, fields) {
+	if !m.EditConfigAccount(w, cfg, id, fields) {
 		return a, false
 	}
 	if cur, ok := m.configured(id); ok {
