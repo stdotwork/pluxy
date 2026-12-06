@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -67,6 +68,20 @@ func TestAPIKeyLoginWithoutKeyRefused(t *testing.T) {
 		if !errors.As(err, &e) || !strings.Contains(e.Message, "needs an API key") || e.Retryable {
 			t.Fatalf("status %d: error %v", status, err)
 		}
+	}
+}
+
+func TestAPIKeyLoginWithoutKeyCloudflareChallengeIsNotAMissingKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cf-Mitigated", "challenge")
+		w.WriteHeader(http.StatusForbidden)
+		io.WriteString(w, "<html></html>")
+	}))
+	defer srv.Close()
+	_, err := login(context.Background(), apiKeyCall(srv.URL, ""), nil)
+	var e *llm.Error
+	if !errors.As(err, &e) || strings.Contains(e.Message, "needs an API key") || !strings.Contains(e.Message, "Cloudflare") {
+		t.Fatalf("error %v, want the Cloudflare challenge", err)
 	}
 }
 
