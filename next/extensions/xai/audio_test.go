@@ -114,6 +114,29 @@ func TestSpeechLargeReply(t *testing.T) {
 	}
 }
 
+func TestSpeechReplyOverTheCap(t *testing.T) {
+	r := newMediaRig(t)
+	r.srv.Media = func(w http.ResponseWriter, _ *http.Request, _ xaitest.Request) {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		pad := make([]byte, 1<<20)
+		for written := 0; written <= llm.MaxNonStreamedReplyBytes; written += len(pad) {
+			if _, err := w.Write(pad); err != nil {
+				return
+			}
+		}
+	}
+	req := llm.Request{Model: "grok-tts", Native: &llm.Native{Format: llm.FormatOpenAIAudioSpeech, Body: json.RawMessage(`{"input":"hi"}`)}}
+	s := r.ext.Endpoint(t.Context(), protocol.Account{ID: "xai", Settings: r.srv.Settings(), Credential: r.cred[protocol.CredentialAPIKey]}, req)
+	defer s.Close()
+	for {
+		ev := s.Next()
+		if ev.Terminal() {
+			wantError(t, endpointResult{err: ev.Error}, llm.CodeUpstream, llm.ScopeEndpoint, false)
+			return
+		}
+	}
+}
+
 func TestSpeechRequestErrors(t *testing.T) {
 	r := newMediaRig(t)
 	for _, tc := range []struct {

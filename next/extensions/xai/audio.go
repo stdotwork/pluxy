@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -86,11 +87,20 @@ func speech(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	bw := out.BodyWriter()
 	enc := base64.NewEncoder(base64.StdEncoding, bw)
-	if _, err := io.Copy(enc, resp.Body); err != nil {
+	n, err := io.Copy(enc, io.LimitReader(resp.Body, llm.MaxNonStreamedReplyBytes))
+	tooLarge := false
+	if err == nil && n == llm.MaxNonStreamedReplyBytes {
+		extra, _ := io.ReadFull(resp.Body, make([]byte, 1))
+		tooLarge = extra > 0
+	}
+	if err != nil || tooLarge {
 		_ = enc.Close()
 		_ = bw.Close()
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if tooLarge {
+			return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: fmt.Sprintf("the upstream's speech reply is larger than %d MiB", llm.MaxNonStreamedReplyBytes>>20)}
 		}
 		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "reading upstream response: " + err.Error()}
 	}
