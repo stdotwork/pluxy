@@ -376,17 +376,31 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		Type    string `json:"type"`
 		Code    any    `json:"code"`
 	}
+	codes := []string{}
 	if json.Unmarshal(parsed.Error, &nested) == nil {
 		message, errType = nested.Message, nested.Type
+		codes = append(codes, errType)
+		if nested.Code != nil {
+			codes = append(codes, fmt.Sprint(nested.Code))
+		}
 		if parsed.Code == nil {
 			parsed.Code = nested.Code
 		}
 	} else {
 		_ = json.Unmarshal(parsed.Error, &message)
 	}
+	if parsed.Code != nil {
+		codes = append(codes, fmt.Sprint(parsed.Code))
+	}
 	e := &llm.Error{Status: resp.StatusCode, Message: message, ProviderCode: errType}
 	if e.ProviderCode == "" && parsed.Code != nil {
 		e.ProviderCode = fmt.Sprint(parsed.Code)
+	}
+	for _, c := range codes {
+		if classifyingCode(c) {
+			e.ProviderCode = c
+			break
+		}
 	}
 	if e.Message == "" {
 		e.Message = fmt.Sprintf("upstream returned %s", resp.Status)
@@ -458,6 +472,11 @@ const spendingLimitCode = "personal-team-blocked:spending-limit"
 func outOfCredits(e *llm.Error) bool {
 	return strings.EqualFold(strings.TrimSpace(e.ProviderCode), spendingLimitCode) ||
 		strings.Contains(strings.ToLower(e.Message), "[wke="+spendingLimitCode+"]")
+}
+
+func classifyingCode(code string) bool {
+	c := strings.ToLower(strings.TrimSpace(code))
+	return c == spendingLimitCode || policyCodes[c]
 }
 
 var policyCodes = map[string]bool{
