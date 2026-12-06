@@ -98,3 +98,15 @@ func TestRefuseUnknownInputsNamesNoMethodForASingleSignIn(t *testing.T) {
 		t.Errorf("a declared input was refused: %v", err)
 	}
 }
+
+func TestCLIAccountAddDoesNotCallARefusedSecretUnused(t *testing.T) {
+	f := newFakeAccountCore(t)
+	_, errOut, code := f.run("account", "add", "test/ext", "--method", "secret_prompt", "--id", "secret-1",
+		"--input", "api_key=x", "--input", "typo=y")
+	if code != 2 || !strings.Contains(errOut, "is secret") || !strings.Contains(errOut, `not used: the sign-in never asked for "typo"`) {
+		t.Fatalf("code=%d err=%q, want 2, the secret refused and typo named unused", code, errOut)
+	}
+	if strings.Contains(errOut, `"api_key"`) {
+		t.Errorf("err=%q names api_key unused, though the sign-in asked for it", errOut)
+	}
+}
