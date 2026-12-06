@@ -354,13 +354,14 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	}
 	rr.AttemptFailed = m.attemptFailed
 	ctx := host.WithPayloadClient(r.Context(), req.Model, r.Header)
+	ownerModel := metered.Model
 	var stream Stream = g.Router.Generate(ctx, rr)
 	if boundPin || findsOwner {
 		ls := &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }}
 		if boundPin {
 			ls.unpinned = func() Stream {
 				forgetAll(ep.bindings, pin)
-				rr.Pin, rr.LLM.Model = "", named
+				rr.Pin, rr.LLM.Model, ownerModel = "", named, named
 				return g.Router.Generate(ctx, rr)
 			}
 		}
@@ -388,7 +389,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 			if a == nil {
 				return
 			}
-			owner := resources.Owner{Account: a.Account, Model: metered.Model}
+			owner := resources.Owner{Account: a.Account, Model: ownerModel}
 			switch {
 			case ep.lookup != "" && c.forgets:
 				ep.bindings.Forget(ep.lookup, c.resourceID)
