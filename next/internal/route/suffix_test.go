@@ -38,7 +38,8 @@ func TestSuffixedAliasIsTriedBeforeTheBareName(t *testing.T) {
 		{anyModel, nil, "other", "high", "other"},
 	}
 	for _, c := range cases {
-		upstream, _, ok := c.a.resolve(c.model, c.thinking, false, c.catalog)
+		n, ok := c.a.resolve(c.model, c.thinking, false, c.catalog)
+		upstream := n.Upstream
 		if upstream != c.upstream || ok != (c.upstream != "") {
 			t.Errorf("account %s, resolve(%q, %q) = %q, %v; want %q", c.a.ID, c.model, c.thinking, upstream, ok, c.upstream)
 		}

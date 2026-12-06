@@ -393,7 +393,10 @@ name and hands it to the extension as the thinking setting. Names in the config 
   before a `pro` entry, with and without the account's `prefix`; a request for `pro` or `pro(low)`
   does not take it. The part before the suffix matches as written, the suffix in any case. The
   client's suffix still sets the thinking. Model lists show the alias as written. A fallback chain
-  named with a suffix is chosen the same way.
+  named with a suffix is chosen the same way. Session affinity, the turns of a
+  [model pool](#model-pools) and `round-robin` count `pro(high)` as a name of its own then; a
+  suffix no name is written with leaves the name as it is, so a conversation keeps its account
+  across thinking levels.
 - An upstream name may end in a suffix: `{"name": "gemini-2.5-flash(low)", "alias": "fast"}`. The
   upstream is asked for `gemini-2.5-flash` with `low` as the thinking setting, whatever suffix or
   reasoning setting the client sent. `X-Pluxy-Model`, usage records and cooldowns name

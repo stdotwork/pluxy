@@ -381,6 +381,7 @@ type call struct {
 	tried     []triedAttempt
 	steps     []Step
 	chain     bool
+	name      string
 	capable   []target
 	held      []target
 	quotaOnly []target
@@ -485,7 +486,9 @@ func (c *call) attempts() llm.Event {
 		c.capable, c.held = split(c.capable)
 	} else {
 		served := r.served(c.ctx, eligible, creds, r.catalogFunc())
-		c.steps, c.chain = r.stepsFor(model, c.req.LLM.Options.ThinkingSuffix)
+		thinking := c.req.LLM.Options.ThinkingSuffix
+		var spelled bool
+		c.steps, c.chain, spelled = r.stepsFor(model, thinking)
 		if !c.chain {
 			if vm := c.virtualModel(model, eligible, served); vm != nil {
 				steps, e := c.virtualSteps(vm, eligible, served)
@@ -500,6 +503,7 @@ func (c *call) attempts() llm.Event {
 			served = r.served(c.ctx, eligible, creds, r.catalogFunc())
 			c.capable, c.held = split(r.targets(c.steps, eligible, served))
 		}
+		c.name = routedName(model, thinking, spelled || anySpelled(c.capable, c.held))
 		c.quotaOnly = r.quotaOnlyTargets(c.steps, quotaOnly(accounts), nil, true)
 	}
 	capable := c.capable
@@ -883,7 +887,7 @@ func (c *call) rotationKey(step int) string {
 	if c.vm != nil {
 		return c.steps[step].Model
 	}
-	return rotationKey(c.req.LLM.Model, c.chain, step)
+	return rotationKey(c.name, c.chain, step)
 }
 
 func (c *call) pinned(a *Account) bool {
@@ -891,7 +895,7 @@ func (c *call) pinned(a *Account) bool {
 }
 
 func (c *call) affinityKey() affinityKey {
-	return affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: c.req.Session}
+	return affinityKey{tenant: c.req.Tenant, model: c.name, session: c.req.Session}
 }
 
 func (c *call) continuationPairs() []uint64 {
@@ -929,21 +933,21 @@ func (c *call) affinityTarget(cands []target, now time.Time) (target, bool) {
 		}
 	}
 	if p := c.parentSession(); p != "" {
-		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: p}, now); ok {
+		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.name, session: p}, now); ok {
 			if t, ok := matchCandidate(cands, b); ok {
 				return t, true
 			}
 		}
 	}
 	if c.derived && c.conv.hasOpening {
-		if b, ok := a.lookupOpening(openingKey{tenant: c.req.Tenant, model: c.req.LLM.Model, opening: c.conv.opening}, now); ok {
+		if b, ok := a.lookupOpening(openingKey{tenant: c.req.Tenant, model: c.name, opening: c.conv.opening}, now); ok {
 			if t, ok := matchCandidate(cands, b); ok {
 				return t, true
 			}
 		}
 	}
-	if sess, ok := a.continued(c.req.Tenant, c.req.LLM.Model, c.conv.sys, c.continuationPairs(), now); ok {
-		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: sess}, now); ok {
+	if sess, ok := a.continued(c.req.Tenant, c.name, c.conv.sys, c.continuationPairs(), now); ok {
+		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.name, session: sess}, now); ok {
 			if t, ok := matchCandidate(cands, b); ok {
 				return t, true
 			}
@@ -1015,7 +1019,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		if c.req.Session != "" {
 			r.affinity.bind(c.affinityKey(), a, t.upstream, c.conv.sys, c.conv.tail, c.conv.hasTail, r.now(), r.ttl)
 		} else if c.conv.hasOpening {
-			r.affinity.recordOpening(openingKey{tenant: c.req.Tenant, model: c.req.LLM.Model, opening: c.conv.opening}, a, t.upstream, r.now(), r.ttl)
+			r.affinity.recordOpening(openingKey{tenant: c.req.Tenant, model: c.name, opening: c.conv.opening}, a, t.upstream, r.now(), r.ttl)
 		}
 	}
 	c.conv.items = nil
