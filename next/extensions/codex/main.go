@@ -26,6 +26,7 @@ func main() {
 		LoginMethods:    loginMethods,
 		Login:           login,
 		Refresh:         refresh,
+		Lease:           lease,
 		Session:         openSession,
 		Models:          listModels,
 		Quota:           quota,

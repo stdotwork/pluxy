@@ -130,6 +130,7 @@ func (m *Manager) OnChange(f func()) {
 func (m *Manager) changed() {
 	m.mu.Lock()
 	f := m.onChange
+	m.wakeLeasedLocked()
 	m.mu.Unlock()
 	if f != nil {
 		f()
@@ -145,6 +146,7 @@ func (m *Manager) OnCredentialChange(f func(id string)) {
 func (m *Manager) credentialChanged(id string) {
 	m.mu.Lock()
 	f := m.onCredentialChange
+	m.wakeLeasedLocked()
 	m.mu.Unlock()
 	if f != nil {
 		f(id)

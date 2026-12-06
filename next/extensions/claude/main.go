@@ -43,6 +43,7 @@ func main() {
 		LoginMethods: loginMethods,
 		Login:        login,
 		Refresh:      refresh,
+		Lease:        lease,
 		CountTokens:  countTokens,
 		Models:       listModels,
 		Check:        check,
