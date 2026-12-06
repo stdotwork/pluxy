@@ -57,6 +57,7 @@ type command struct {
 	local         bool
 	noCore        bool
 	alone         bool
+	startsCore    bool
 	flags         func(fs *flag.FlagSet, o *opts)
 	verbatimAfter int
 	run           func(x *invocation) error
@@ -85,6 +86,8 @@ type opts struct {
 	format                                         string
 	check                                          bool
 	updateCheck                                    optionalBool
+	start, cpa                                     string
+	tools                                          stringSliceFlag
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {
@@ -113,6 +116,9 @@ type invocation struct {
 	target      target
 	configFlag  string
 	getenv      func(string) string
+	urlGiven    bool
+	notRunning  error
+	settingUp   bool
 }
 
 func (x *invocation) call(method, path string, q url.Values, in, out any, show func()) error {
@@ -1216,7 +1222,7 @@ func printStatus(x *invocation, s management.Status) {
 	}
 	x.printf("\n")
 	if s.FirstRun {
-		x.printf("first run: setup has not been completed (run pluxy setup)\n")
+		x.printf("first run: setup is not finished (pluxy setup --yes finishes what it can and names what is left; pluxy setup done marks it finished)\n")
 	}
 	if s.SafeMode {
 		x.printf("safe mode: no extension runs\n")
@@ -1689,14 +1695,18 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		return exitUsage
 	}
 	var t target
-	var err error
+	var err, notRunning error
+	urlGiven := *addr != "" || getenv("PLUXY_URL") != ""
 	if !cmd.noCore && !cmd.alone {
 		t, err = findCore(where{configFlag: *configPath, urlFlag: *addr, keyFlag: *key, getenv: getenv, local: cmd.local})
 		if err == nil {
 			err = t.missingKey()
 		}
+		if err != nil && cmd.startsCore && !urlGiven && (errors.As(err, new(noConfigError)) || t.notStarted) {
+			notRunning, err = err, nil
+		}
 	}
-	if *verbose && err == nil && !cmd.local {
+	if *verbose && err == nil && notRunning == nil && !cmd.local {
 		printError(stderr, false, errors.New(t.describe()))
 	}
 	if err != nil {
@@ -1706,7 +1716,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	x := &invocation{ctx: ctx, client: &management.Client{URL: t.url, Key: t.key, HTTP: t.http}, args: pos, opts: o, json: *jsonOut, stdin: stdin, stdout: stdout, stderr: stderr, tty: tty, target: t,
-		configFlag: *configPath, getenv: getenv}
+		configFlag: *configPath, getenv: getenv, urlGiven: urlGiven, notRunning: notRunning}
 	err = cmd.run(x)
 	if err == nil {
 		return exitOK
@@ -1841,7 +1851,7 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 		code, msg = ae.Code, ae.Message
 	case errors.As(err, &ue):
 		code = "invalid_request"
-	case errors.As(err, &nfe):
+	case errors.As(err, &nfe), errors.As(err, new(noConfigError)):
 		code = "not_found"
 	case errors.As(err, &we):
 		code = "waiting"
@@ -1883,6 +1893,8 @@ func exitCode(err error, readOnly bool) int {
 		return exitUnreachable
 	case errors.As(err, new(noLookup)):
 		return exitUsage
+	case errors.As(err, new(noConfigError)):
+		return exitNotFound
 	case errors.As(err, &oce), errors.As(err, new(consentError)):
 		return exitChange
 	case errors.As(err, &ae):

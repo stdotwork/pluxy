@@ -415,15 +415,15 @@ func TestCLISetupAndClientShow(t *testing.T) {
 		t.Fatalf("setup tty y: code=%d out=%q applied=%v", code, out, applied)
 	}
 	applied = nil
-	if _, _, code := runWith("", false, "setup", "--yes"); code != 0 || len(applied) != 1 || !slices.Equal(applied[0], []string{"pluxy/claude"}) {
-		t.Fatalf("setup --yes: code=%d applied=%v", code, applied)
+	if _, _, code := runWith("", false, "setup", "apply", "--yes"); code != 0 || len(applied) != 1 || !slices.Equal(applied[0], []string{"pluxy/claude"}) {
+		t.Fatalf("setup apply --yes: code=%d applied=%v", code, applied)
 	}
 	if out, _, code := runWith("", false, "setup", "scan", "--json"); code != 0 || !strings.Contains(out, `"scanning":true`) {
 		t.Fatalf("setup scan --json: %d %q", code, out)
 	}
 	applied = nil
-	if out, _, code := runWith("", false, "setup", "--yes", "--json"); code != 0 || len(applied) != 1 || !json.Valid([]byte(out)) || !strings.HasPrefix(out, `{"results":`) {
-		t.Fatalf("setup --yes --json: code=%d out=%q applied=%v", code, out, applied)
+	if out, _, code := runWith("", false, "setup", "apply", "--yes", "--json"); code != 0 || len(applied) != 1 || !json.Valid([]byte(out)) || !strings.HasPrefix(out, `{"results":`) {
+		t.Fatalf("setup apply --yes --json: code=%d out=%q applied=%v", code, out, applied)
 	}
 	if out, errOut, code := runWith("", false, "setup", "apply", "--pick", "pluxy/claude", "--pick", "bad/pkg", "--json"); code != 1 || !strings.Contains(out, `"bad/pkg"`) || !strings.HasPrefix(errOut, `{"error":{"code":"failed"`) {
 		t.Fatalf("setup apply partial failure: code=%d out=%q err=%q", code, out, errOut)
@@ -614,7 +614,6 @@ func TestCLISetupNextStep(t *testing.T) {
 		tty   bool
 		args  []string
 	}{
-		{"setup --yes", "", false, []string{"setup", "--yes"}},
 		{"setup on a terminal, answering y", "y\n", true, []string{"setup"}},
 		{"setup apply --yes", "", false, []string{"setup", "apply", "--yes"}},
 		{"setup apply --pick", "", false, []string{"setup", "apply", "--pick", "pluxy/claude"}},
