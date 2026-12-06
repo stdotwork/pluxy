@@ -24,7 +24,7 @@ func (c *Core) editConfigAccount(w http.ResponseWriter, read *server.Config, id 
 			return nil, &editError{http.StatusConflict, "conflict", "the config changed after this account was read; read the account again"}
 		}
 		if snap != nil && snap.hash != fileHash(cur) {
-			return nil, c.unloaded(fileHash(cur), "try again in a moment")
+			return nil, c.unloaded(http.StatusConflict, fileHash(cur), "try again in a moment")
 		}
 		d, err := configdoc.Parse(cur, c.isYAML())
 		if err != nil {

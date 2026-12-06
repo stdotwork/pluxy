@@ -12,6 +12,7 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -95,6 +96,8 @@ type Management struct {
 	ReadsOnlyQuota    func(extension string) bool
 	state             *route.State
 	lockout           *lockout
+	proxyLockout      *lockout
+	proxiedLockout    *lockout
 	routes            []string
 	Redactor          AccountRedactor
 	Keys              *KeyCheck
@@ -113,7 +116,8 @@ var ErrStaleSecret = errors.New("a redacted value matches no secret the account'
 var ErrSecretCopy = errors.New("settings")
 
 func NewManagement(cfg func() *Config, creds *cred.Manager, state *route.State) *Management {
-	m := &Management{mux: http.NewServeMux(), cfg: cfg, creds: creds, state: state, lockout: newLockout(), Keys: NewKeyCheck()}
+	m := &Management{mux: http.NewServeMux(), cfg: cfg, creds: creds, state: state, lockout: newLockout(lockoutFailures),
+		proxyLockout: newLockout(lockoutProxyFailures), proxiedLockout: newLockout(lockoutFailures), Keys: NewKeyCheck()}
 	m.Handle("GET /accounts", m.list)
 	m.Handle("POST /accounts", m.add)
 	m.Handle("PATCH /accounts/{id}", m.patch)
@@ -149,9 +153,16 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	here := FromThisMachine(r)
-	client := ClientIP(r)
+	client, proxy, counts := ClientIP(r), netip.Addr{}, m.lockout
+	if a, ok := rootProxied(r); ok {
+		client, proxy, counts = a, client, m.proxiedLockout
+	}
 	if !here {
-		if left := m.lockout.blocked(client); left > 0 {
+		left := counts.blocked(client)
+		if proxy.IsValid() {
+			left = max(left, m.proxyLockout.blocked(proxy))
+		}
+		if left > 0 {
 			writeBlocked(w, left)
 			return
 		}
@@ -173,7 +184,14 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.mux.ServeHTTP(w, r)
 		return
 	}
-	left, blockedNow := m.lockout.attempt(client, right)
+	left, blockedNow := counts.attempt(client, right)
+	if left == 0 && proxy.IsValid() {
+		var proxyBlockedNow bool
+		left, proxyBlockedNow = m.proxyLockout.attempt(proxy, right)
+		if proxyBlockedNow {
+			log.Printf("management: %d failed management keys in a row through the proxy at %s; refusing every call through it for %s", lockoutProxyFailures, proxy, lockoutFor)
+		}
+	}
 	if left > 0 {
 		writeBlocked(w, left)
 		return
