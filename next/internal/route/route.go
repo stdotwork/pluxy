@@ -543,13 +543,14 @@ func (c *call) attempts() llm.Event {
 		busy := false
 		for _, t := range capable {
 			a := t.a
-			if r.state.heldByBan(a.ID, now) {
+			st := r.standing(t, now, true)
+			if st.banned {
 				continue
 			}
 			if rounded && limit(a) < rounds {
 				continue
 			}
-			until, reason, full := r.state.availability(a, t.model, now)
+			until, reason, full := st.until, st.reason, st.busy
 			if at, ok := limited[a.ID]; ok && r.cooling(a) {
 				if floor := at.Add(roundRateLimitFloor); floor.After(now) && until.Before(floor) {
 					until = floor
@@ -796,20 +797,7 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 		}
 	}
 	step := cands[0].step
-	top := cands[0].a.Priority
-	for _, t := range cands {
-		if t.step == step {
-			top = max(top, t.a.Priority)
-		}
-	}
-	var best []*Account
-	models := map[*Account]string{}
-	for _, t := range cands {
-		if t.step == step && t.a.Priority == top {
-			best = append(best, t.a)
-			models[t.a] = t.model
-		}
-	}
+	best, models, top := topTier(cands, step)
 	key := c.rotationKey(step)
 	var a *Account
 	decided := ""
@@ -822,15 +810,32 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 		a = r.picker.pick(key, best, r.state.activeCount, r.state.ranker(models), now)
 	}
 	i := slices.IndexFunc(cands, func(t target) bool { return t.step == step && t.a == a })
-	w := c.whyChosen(step, top, len(best))
+	w := r.whyChosen(c.capable, step, top, len(best))
 	if decided != "" && w == r.picker.strategy {
 		w = decided
 	}
 	return cands[i], cmp.Or(why, w)
 }
 
-func (c *call) whyChosen(step, chosen, n int) string {
-	serving := stepTargetsOf(c.capable, step)
+func topTier(cands []target, step int) (best []*Account, models map[*Account]string, top int) {
+	first := true
+	for _, t := range cands {
+		if t.step == step && (first || t.a.Priority > top) {
+			top, first = t.a.Priority, false
+		}
+	}
+	models = map[*Account]string{}
+	for _, t := range cands {
+		if t.step == step && t.a.Priority == top {
+			best = append(best, t.a)
+			models[t.a] = t.model
+		}
+	}
+	return best, models, top
+}
+
+func (r *Router) whyChosen(capable []target, step, chosen, n int) string {
+	serving := stepTargetsOf(capable, step)
 	if len(serving) == 1 {
 		return WhyOnly
 	}
@@ -851,7 +856,7 @@ func (c *call) whyChosen(step, chosen, n int) string {
 	case n == 1:
 		return WhyOnlyFree
 	}
-	return c.r.picker.strategy
+	return r.picker.strategy
 }
 
 func (c *call) rotationKey(step int) string {
@@ -1004,6 +1009,32 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 }
 
 const roundRateLimitFloor = 10 * time.Second
+
+type standing struct {
+	banned, probe bool
+	busy          bool
+	until         time.Time
+	reason        *llm.Error
+}
+
+func (r *Router) standing(t target, now time.Time, request bool) standing {
+	var st standing
+	if request {
+		st.banned = r.state.heldByBan(t.a.ID, now)
+	} else {
+		st.banned, st.probe = r.state.wouldHoldByBan(t.a.ID, now)
+	}
+	if st.banned {
+		return st
+	}
+	st.until, st.reason, st.busy = r.state.availability(t.a, t.model, now)
+	if !request && st.until.IsZero() {
+		st.probe = st.probe || r.state.passing(t.a, t.model, now)
+	}
+	return st
+}
+
+func (st standing) free() bool { return !st.banned && !st.busy && st.until.IsZero() }
 
 func (r *Router) cooling(a *Account) bool {
 	if a.DisableCooling != nil {
