@@ -262,6 +262,8 @@ func ApplySummary(body []byte, model string, req llm.Request) ([]byte, []llm.Los
 	var wantThoughts, hasSetting, only bool
 	var losses []llm.Loss
 	switch o.Format {
+	case llm.FormatOpenAIChat:
+		return body, overriddenThinking(model, req), false, nil
 	case llm.FormatAnthropicMessages:
 		thinking := rawjson.Object(rawjson.Object(o.Raw)["thinking"])
 		raw, exists := thinking["display"]
@@ -347,6 +349,24 @@ func ApplySummary(body []byte, model string, req llm.Request) ([]byte, []llm.Los
 	m["generationConfig"], _ = json.Marshal(gen)
 	out, err := json.Marshal(m)
 	return out, losses, only, err
+}
+
+func overriddenThinking(model string, req llm.Request) []llm.Loss {
+	effort := req.Options.ThinkingSuffix
+	if effort == "" {
+		effort = req.Options.ReasoningEffort
+	}
+	if effort == "" || !chatSetsThinking(req.Origin) {
+		return nil
+	}
+	if _, _, applied, err := ApplyEffortReport([]byte("{}"), model, effort); err != nil || !applied {
+		return nil
+	}
+	return []llm.Loss{{
+		Kind:   llm.LossDropped,
+		Path:   "generationConfig.thinkingConfig",
+		Detail: "the thinking suffix or reasoning_effort sets thinking instead of the request's thinking level or budget",
+	}}
 }
 
 func hasZeroBudget(tc map[string]json.RawMessage) bool {
