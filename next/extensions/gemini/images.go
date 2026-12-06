@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -219,7 +220,38 @@ func editInputs(body map[string]json.RawMessage) ([]imagesPart, error) {
 		}
 		parts = append(parts, imagesPart{InlineData: &inlineData{MIMEType: mediaType, Data: data}})
 	}
+	if err := unappliedEditField(body); err != nil {
+		return nil, err
+	}
 	return parts, nil
+}
+
+func unappliedEditField(body map[string]json.RawMessage) error {
+	for _, f := range []struct {
+		name   string
+		served []string
+	}{
+		{"input_fidelity", []string{"low"}},
+		{"quality", []string{"auto"}},
+		{"background", []string{"auto", "opaque"}},
+		{"output_format", []string{"png"}},
+		{"response_format", []string{"b64_json"}},
+	} {
+		raw, ok := body[f.name]
+		if !ok || string(raw) == "null" {
+			continue
+		}
+		var v string
+		if json.Unmarshal(raw, &v) == nil {
+			v = strings.ToLower(strings.TrimSpace(v))
+			if v == "" || slices.Contains(f.served, v) {
+				continue
+			}
+		}
+		return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeCredential, Retryable: true,
+			Message: fmt.Sprintf("%s: Gemini image edits cannot apply %s; they serve %s", f.name, raw, strings.Join(f.served, " or "))}
+	}
+	return nil
 }
 
 func sniffed(url string) string {
