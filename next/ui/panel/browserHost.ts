@@ -104,11 +104,17 @@ export function browserHost(options?: {
 
   const badPath = (path: string) => !path.startsWith("/") || path.split("/").includes("..");
 
-  async function send<T>(method: Method, path: string, body: unknown, withKey: string): Promise<Reply<T>> {
+  async function send<T>(
+    method: Method,
+    path: string,
+    body: unknown,
+    withKey: string | undefined,
+  ): Promise<Reply<T>> {
     if (badPath(path)) {
       return { status: 400, error: { code: "invalid_request", message: `bad management path ${path}` } };
     }
-    const headers: Record<string, string> = { Authorization: `Bearer ${withKey}` };
+    const headers: Record<string, string> =
+      withKey === undefined ? {} : { Authorization: `Bearer ${withKey}` };
     const raw = body instanceof Blob;
     if (raw) headers["Content-Type"] = "application/gzip";
     else if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -407,6 +413,10 @@ export function browserHost(options?: {
     },
     stream,
     signedIn: () => key !== null,
+    async managementRefusal() {
+      const r = await send("GET", "/status", undefined, undefined);
+      return r.status === 403 && r.error?.code === "remote_disabled" ? refusal(r.status, r.error) : undefined;
+    },
     async signIn(candidate, keepOnDevice) {
       const r = await send("GET", "/status", undefined, candidate);
       if (r.status === 401) return "This management key was not accepted.";

@@ -527,7 +527,7 @@ func TestSetupWalkSwitchStep(t *testing.T) {
 		wantAll(t, "stdout", out, "1/6 Found", "CLIProxyAPI setup with 3 accounts, running at http://127.0.0.1:8317 (~/cliproxyapi/config.yaml)",
 			"2/6 Switch", "brings across its accounts, keys and settings, stops it, and answers at its address", "You can switch back.",
 			"The switch would:", "Done. pluxy answers on 127.0.0.1:8317.")
-		wantAll(t, "stderr", errOut, "Switch to pluxy now? [y/N/s]: ", "Switch now? [y/N]: ")
+		wantAll(t, "stderr", errOut, "Switch to pluxy now? [y/N/c/s]: ", "Switch now? [y/N]: ")
 		got := f.sent("POST /setup/switch")
 		if len(got) != 2 || got[0]["dry_run"] != true || got[1]["dry_run"] == true || got[1]["config"] != "~/cliproxyapi/config.yaml" {
 			t.Errorf("switch requests: %v", got)
@@ -715,12 +715,12 @@ func TestSetupWalkOnlyOnTerminalsWithoutJSONOrYes(t *testing.T) {
 		{name: "stdout piped", args: []string{"setup"}, stdoutTerm: false, tty: true, wantTable: "Clients:"},
 		{name: "stdin piped", args: []string{"setup"}, stdoutTerm: true, tty: false, wantTable: "Clients:"},
 		{name: "json", args: []string{"setup", "--json"}, stdoutTerm: true, tty: true, wantRaw: `"first_run"`},
-		{name: "yes", args: []string{"setup", "--yes"}, stdoutTerm: true, tty: true, wantTable: "Clients:"},
+		{name: "yes", args: []string{"setup", "--yes"}, stdoutTerm: true, tty: true, wantTable: "Install: installed Claude"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := freshWalk(t)
 			out, errOut, code := runWithTerminalsTTY(f.srv, c.stdoutTerm, true, c.tty, strings.NewReader("\n\n\n\n\n\n"), c.args...)
-			if code != 0 {
+			if code != 0 && !(c.name == "yes" && code == exitWaiting) {
 				t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 			}
 			if c.wantWalk {
@@ -737,7 +737,7 @@ func TestSetupWalkOnlyOnTerminalsWithoutJSONOrYes(t *testing.T) {
 func TestSetupWalkWithYesStillAppliesTheSuggestionsWithoutQuestions(t *testing.T) {
 	f := freshWalk(t)
 	_, errOut, code := runWithTerminalsTTY(f.srv, true, true, true, strings.NewReader(""), "setup", "--yes")
-	if code != 0 {
+	if code != exitWaiting {
 		t.Fatalf("exit %d\n%s", code, errOut)
 	}
 	if got := f.sent("POST /setup/apply"); len(got) != 1 || got[0]["picks"].([]any)[0] != "pluxy/claude" {
