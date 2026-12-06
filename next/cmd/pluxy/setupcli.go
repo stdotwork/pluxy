@@ -674,7 +674,7 @@ func printSetup(x *invocation, s management.Setup) {
 
 func runClientShow(x *invocation) error {
 	if _, ok := core.ClientSnippetFor(x.args[0], "", "", ""); !ok {
-		return usageError{fmt.Sprintf("unknown client tool %q (supported: %s)", x.args[0], strings.Join(core.ClientSnippetTools, ", "))}
+		return notFoundError{fmt.Sprintf("unknown client tool %q (supported: %s)", x.args[0], strings.Join(core.ClientSnippetTools, ", "))}
 	}
 	q := url.Values{}
 	if x.opts.keyID != "" {

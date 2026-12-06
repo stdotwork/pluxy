@@ -887,7 +887,7 @@ var commands = []command{
 		run: func(x *invocation) error {
 			raw, err := os.ReadFile(x.args[0])
 			if err != nil {
-				return err
+				return missingFile(err, x.args[0], "a theme JSON file")
 			}
 			id := resolveThemeID(x.opts.id, x.args[0], raw)
 			if err := checkNewThemeID(id); err != nil {
@@ -1798,8 +1798,71 @@ func formatHumanError(cmd *command, pos []string, t target, err error) string {
 		case ae.Status == http.StatusNotFound && ae.Code == "not_found" && cmd != nil && cmd.words == "key remove" && len(pos) > 0 && ae.Message == "no client key in the config file has this ID":
 			return fmt.Sprintf("no client key has ID %q. Run pluxy key list to see the configured keys", pos[0])
 		}
+		if next := nextStep(cmd, ae); next != "" {
+			return err.Error() + "; " + next
+		}
+	}
+	var refused extensionRefusal
+	if errors.As(err, &refused) && refused.code == "not_found" && cmd != nil && cmd.words == "ext run" {
+		return err.Error() + "; pluxy ext commands shows the commands"
 	}
 	return err.Error()
+}
+
+type withNextStep struct {
+	err  error
+	next string
+}
+
+func (e withNextStep) Error() string { return e.err.Error() + "; " + e.next }
+
+func (e withNextStep) Unwrap() error { return e.err }
+
+func missingFile(err error, path, wants string) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return usageError{fmt.Sprintf("%s does not exist: give %s", path, wants)}
+	}
+	return err
+}
+
+type listingStep struct {
+	status int
+	next   string
+}
+
+const installSourceNext = "pluxy ext available shows what the registries offer, or give a source such as github:owner/repo or a folder"
+
+var listingSteps = map[string]listingStep{
+	"key show":        {status: http.StatusNotFound, next: "pluxy key list shows the client keys"},
+	"request cancel":  {status: http.StatusNotFound, next: "pluxy requests shows the requests being served"},
+	"logs errors":     {status: http.StatusBadRequest, next: "pluxy logs errors shows the error logs"},
+	"ext keys remove": {status: http.StatusNotFound, next: "pluxy ext keys shows the trusted keys"},
+	"ext settings":    {status: http.StatusNotFound, next: "pluxy ext list shows the packages"},
+	"ext install":     {status: http.StatusNotFound, next: installSourceNext},
+	"ext try":         {status: http.StatusNotFound, next: installSourceNext},
+	"theme show":      {status: http.StatusNotFound, next: "pluxy theme list shows the stored themes"},
+	"theme remove":    {status: http.StatusNotFound, next: "pluxy theme list shows the stored themes"},
+	"chain remove":    {status: http.StatusNotFound, next: "pluxy chain list shows the chains"},
+}
+
+func init() {
+	for _, verb := range []string{"keep", "enable", "disable", "remove", "rollback", "pin", "unpin", "update"} {
+		listingSteps["ext "+verb] = listingStep{status: http.StatusNotFound, next: "pluxy ext list shows the packages"}
+	}
+}
+
+func nextStep(cmd *command, ae *management.APIError) string {
+	if cmd == nil {
+		return ""
+	}
+	if strings.HasPrefix(cmd.words, "account ") && len(cmd.args) > 0 && cmd.args[0] == "id" && ae.Status == http.StatusNotFound {
+		return "pluxy account list shows the accounts"
+	}
+	step, ok := listingSteps[cmd.words]
+	if !ok || ae.Status != step.status {
+		return ""
+	}
+	return step.next
 }
 
 func printError(stderr io.Writer, asJSON bool, err error) {
