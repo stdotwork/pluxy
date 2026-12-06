@@ -286,11 +286,7 @@ func runAccountAdd(x *invocation) error {
 	if reply.Login.ID == "" {
 		return errors.New("core started no sign-in")
 	}
-	err = x.afterLoginStart(reply.Login, body, in, lines, ended, false)
-	if err == nil {
-		x.noteUnusedInputs(in)
-	}
-	return err
+	return x.afterLoginStart(reply.Login, body, in, lines, ended, false)
 }
 
 func runAccountLogin(x *invocation) error {
@@ -339,11 +335,7 @@ func runAccountLogin(x *invocation) error {
 	if reply.Login.ID == "" {
 		return errors.New("core started no sign-in")
 	}
-	err = x.afterLoginStart(reply.Login, body, in, lines, ended, true)
-	if err == nil {
-		x.noteUnusedInputs(in)
-	}
-	return err
+	return x.afterLoginStart(reply.Login, body, in, lines, ended, true)
 }
 
 func (x *invocation) afterLoginStart(l management.Login, body []byte, in signInInputs, lines *lineReader, ended, again bool) error {
@@ -367,7 +359,9 @@ func (x *invocation) afterLoginStart(l management.Login, body []byte, in signInI
 		}
 		return waitingError{fmt.Sprintf("waiting for the sign-in for %s to finish: it goes on in core, and the account appears in pluxy account list when it does", l.Account)}
 	}
-	return x.followLogin(l, body, in, lines, ended, again)
+	err := x.followLogin(l, body, in, lines, ended, again)
+	x.noteUnusedInputs(in)
+	return err
 }
 
 func (x *invocation) followLogin(l management.Login, body []byte, in signInInputs, lines *lineReader, ended, again bool) error {

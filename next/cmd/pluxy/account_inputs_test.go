@@ -75,6 +75,11 @@ func TestCLIAccountAddSaysWhenAPromptNeverTookAnInput(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "account typo-1 added") || !strings.Contains(errOut, `not used: the sign-in never asked for "redirect_ulr"`) {
 		t.Fatalf("code=%d out=%q err=%q, want the account added and the unused input named", code, out, errOut)
 	}
+	out, errOut, code = f.run("account", "add", "test/ext", "--method", "browser", "--id", "typo-refused",
+		"--input", "redirect_url=https://localhost/callback?code=bad", "--input", "redirect_ulr=x")
+	if code != 1 || !strings.Contains(errOut, fakeRefusal) || !strings.Contains(errOut, `not used: the sign-in never asked for "redirect_ulr"`) {
+		t.Fatalf("a refused sign-in should still name the unused input: code=%d out=%q err=%q", code, out, errOut)
+	}
 	out, errOut, code = f.run("account", "add", "test/ext", "--method", "browser", "--id", "typo-2",
 		"--input", "redirect_url=https://localhost:1455/auth/callback?code=ok")
 	if code != 0 || strings.Contains(errOut, "not used") {
