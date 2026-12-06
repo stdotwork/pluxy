@@ -61,7 +61,7 @@ func getJSON(ctx context.Context, cred *protocol.Credential, url string) (json.R
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Anthropic-Version", anthropicVersion)
-	if err := authorize(req, cred); err != nil {
+	if req, err = authorize(req, cred); err != nil {
 		return nil, err
 	}
 	resp, err := client.Do(req)
