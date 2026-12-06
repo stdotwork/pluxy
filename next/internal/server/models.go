@@ -33,7 +33,7 @@ func serveModels(mux *http.ServeMux, src Source) {
 				f.writeError(w, e)
 				return
 			}
-			if !google && r.URL.Path == "/v1/models" && r.URL.Query().Has("client_version") {
+			if !google && codexCatalog(r) {
 				serveCodexModels(w, r, g)
 				return
 			}
@@ -43,7 +43,7 @@ func serveModels(mux *http.ServeMux, src Source) {
 	byClient := func(other, google func(w http.ResponseWriter, r *http.Request, models []route.ServedModel)) http.HandlerFunc {
 		others, googles := list(false, other), list(true, google)
 		return func(w http.ResponseWriter, r *http.Request) {
-			if googleClient(r) {
+			if googleClient(r) && !codexCatalog(r) {
 				googles(w, r)
 				return
 			}
@@ -193,6 +193,10 @@ func serveCodexModels(w http.ResponseWriter, r *http.Request, g *Generation) {
 
 func anthropicClient(r *http.Request) bool {
 	return r.Header.Get("Anthropic-Version") != "" || strings.HasPrefix(r.Header.Get("User-Agent"), "claude-cli")
+}
+
+func codexCatalog(r *http.Request) bool {
+	return r.URL.Path == "/v1/models" && r.URL.Query().Has("client_version")
 }
 
 func googleClient(r *http.Request) bool {
