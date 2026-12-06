@@ -205,6 +205,41 @@ test("sign-in says why core refused it, and keeps the words for the cases it alr
   expect(await asked(200, {})).toBeUndefined();
 });
 
+test("the refusal probe asks status with no key and reports the text only for remote_disabled", async () => {
+  const asked = async (status: number, body?: unknown) => {
+    const { host, window } = tab();
+    const seen: { url: string; headers: Headers }[] = [];
+    globalThis.fetch = (async (url, init) => {
+      seen.push({ url: String(url), headers: new Headers(init?.headers) });
+      return response(status, body);
+    }) as typeof fetch;
+    const refusal = await host.managementRefusal?.();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.url).toBe("/v0/management/status");
+    expect(seen[0]?.headers.has("Authorization")).toBe(false);
+    expect(window.localStorage.values.size).toBe(0);
+    expect(window.sessionStorage.values.size).toBe(0);
+    return refusal;
+  };
+  expect(
+    await asked(403, { error: { code: "remote_disabled", message: "remote management is off" } }),
+  ).toStartWith("This pluxy answers only the computer it runs on.");
+  expect(await asked(401, { error: { code: "unauthorized", message: "missing management key" } })).toBe(
+    undefined,
+  );
+  expect(await asked(403, { error: { code: "blocked", message: "too many failed" } })).toBe(undefined);
+  expect(await asked(404)).toBe(undefined);
+  expect(await asked(200, {})).toBe(undefined);
+});
+
+test("the refusal probe finds nothing when pluxy cannot be reached", async () => {
+  const { host } = tab();
+  globalThis.fetch = (async () => {
+    throw new TypeError("network down");
+  }) as unknown as typeof fetch;
+  expect(await host.managementRefusal?.()).toBeUndefined();
+});
+
 function sse(chunks: string[], status = 200) {
   const encoder = new TextEncoder();
   let at = 0;

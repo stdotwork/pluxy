@@ -51,10 +51,12 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			wantOut: []string{"request {cell} cancelled\n"},
 		},
 		{
-			name:    "setup --yes: listen address and the applied pick",
-			args:    []string{"setup", "--yes"},
-			routes:  map[string]string{"GET /setup": setup, "POST /setup/apply": `{"results":[{"id":` + q + `,"status":"done"}]}`},
-			wantOut: []string{"core: {cell} (network: false)"},
+			name: "setup --yes: the coding tools found",
+			args: []string{"setup", "--yes"},
+			routes: map[string]string{"GET /setup": `{"first_run":true,"found":{"clients":[{"id":"x","name":` + q + `,"installed":true,"config":"c","state":"not-configured"}],"sign_ins":[],"imports":[]},"picks":[],"update_check_asked":true}`,
+				"GET /accounts": `{"accounts":[]}`, "GET /status": `{}`},
+			code:    exitWaiting,
+			wantOut: []string{"Found: coding tools {cell}\n"},
 		},
 		{
 			name:   "setup apply: confirm prompt and next step",
@@ -96,6 +98,25 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			args:    []string{"route", "m"},
 			routes:  map[string]string{"GET /route": `{"model":` + q + `,"order":[],"left_out":[{"id":"a1","account":"acc_1","state":"disabled"}]}`},
 			wantOut: []string{"no account would be tried for {cell}\n"},
+		},
+		{
+			name: "route: headers, fold and providers off",
+			args: []string{"route", "m"},
+			routes: map[string]string{"GET /route": `{"model":` + q + `,"account":` + q + `,"chain":[{"model":"x"}],"decided_by":` + q +
+				`,"order":[{"id":"a1","provider":"p","model":"x","step":1}],"left_out":[{"id":` + q + `,"reason":"not_offered"}],"providers_off":[{"provider":` + q + `,"state":` + q + `,"accounts":["z"]}]}`},
+			wantOut: []string{
+				"chain {cell}: x\n",
+				"{cell} picks among the first group",
+				"the request names account {cell}, so",
+				"{cell} does not offer a model of chain {cell}\n",
+				"1 account of {cell} is not considered: the provider is {cell}\n",
+			},
+		},
+		{
+			name:    "route: a virtual model and its router",
+			args:    []string{"route", "m"},
+			routes:  map[string]string{"GET /route": `{"model":` + q + `,"virtual":` + q + `,"order":[],"left_out":[]}`},
+			wantOut: []string{"{cell} is a virtual model: {cell} chooses"},
 		},
 		{
 			name: "notifications: package, tone, title and body",

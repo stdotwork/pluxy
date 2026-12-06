@@ -279,7 +279,7 @@ func TestChainPlan(t *testing.T) {
 	h.on("c1", rateLimited(time.Minute), ok())
 	h.served("opus", "")
 	h.now = h.now.Add(30 * time.Second)
-	p := h.r.Plan(context.Background(), "opus")
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "opus"})
 	if len(p.Chain) != 2 || p.Chain[1].Model != "sol" {
 		t.Errorf("plan chain = %+v, want the chain's two steps", p.Chain)
 	}
@@ -297,7 +297,7 @@ func TestChainPlan(t *testing.T) {
 	if want := []string{"1:c1:opus:cooling", "1:c2:opus:cooling"}; !slices.Equal(left, want) {
 		t.Errorf("left_out = %v, want %v", left, want)
 	}
-	p = h.r.Plan(context.Background(), "sol")
+	p = h.r.Plan(context.Background(), PlanRequest{Model: "sol"})
 	if len(p.Chain) != 0 || len(p.Order) != 1 || p.Order[0].Step != 0 {
 		t.Errorf("plan for sol = %+v", p)
 	}
@@ -413,7 +413,7 @@ func TestWeightZeroIsLeftOutEverywhere(t *testing.T) {
 	if names := h.r.ModelNames(context.Background(), "Y"); len(names) != 1 || names[0].Public != "m" {
 		t.Errorf("Y's names = %+v, want m", names)
 	}
-	if p := h.r.Plan(context.Background(), "m"); len(p.Order) != 1 || p.Order[0].ID != "y1" {
+	if p := h.r.Plan(context.Background(), PlanRequest{Model: "m"}); len(p.Order) != 1 || p.Order[0].ID != "y1" {
 		t.Errorf("plan = %+v, want y1", p)
 	}
 	if a := h.served("m", ""); a.Account != "y1" {
