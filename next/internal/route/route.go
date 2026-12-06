@@ -1027,6 +1027,9 @@ func (r *Router) standing(t target, now time.Time, request bool) standing {
 		return st
 	}
 	st.until, st.reason, st.busy = r.state.availability(t.a, t.model, now)
+	if !request && st.until.IsZero() {
+		st.probe = st.probe || r.state.passing(t.a, t.model, now)
+	}
 	return st
 }
 

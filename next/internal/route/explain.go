@@ -283,27 +283,32 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 			eligible = append(eligible, a)
 		}
 	}
-	served := r.served(ctx, routed, creds, r.catalogFunc())
+	var zero []*Account
+	if r.picker.strategy == StrategyWeighted {
+		zero = slices.DeleteFunc(slices.Clone(known), func(a *Account) bool { return a.QuotaOnly || a.weight() != 0 })
+	}
+	served := r.served(ctx, slices.Concat(routed, zero), creds, r.catalogFunc())
 	steps, chain := r.stepsFor(model)
+	if vm := r.virtual(model); !chain && vm != nil && len(r.targets(steps, eligible, served)) == 0 {
+		return Plan{Model: model, Pin: req.Pin, Virtual: vm.Name(), Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
+	}
 	p := Plan{Model: model, Pin: req.Pin, Strategy: r.picker.strategy, Affinity: r.affinity != nil,
-		TriesAtMost: triesAtMost(r.cfg), Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
+		TriesAtMost: r.cfg.MaxAttempts, Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
 	if s := r.strategy(); s != nil {
 		p.DecidedBy = s.Name()
-	}
-	if vm := r.virtual(model); !chain && vm != nil && len(r.targets(steps, eligible, served)) == 0 {
-		p.Virtual = vm.Name()
-		return p
 	}
 	var drops []dropped
 	record := func(d dropped) { drops = append(drops, d) }
 	capable, held := split(r.targetsWhy(steps, eligible, served, record))
-	for _, t := range r.targetsWhy(steps, aside, served, record) {
-		drops = append(drops, dropped{t, Miss{Reason: LeftNotPinned, Rule: req.Pin}})
+	for _, a := range aside {
+		up, via, _ := a.lookup(steps[0].Model, r.cfg.ForceModelPrefix, served[a.ID], false)
+		drops = append(drops, dropped{target{a: a, model: up, via: via}, Miss{Reason: LeftNotPinned, Rule: req.Pin}})
 	}
-	if r.picker.strategy == StrategyWeighted {
-		zero := slices.DeleteFunc(slices.Clone(known), func(a *Account) bool { return a.QuotaOnly || a.weight() != 0 })
-		for _, t := range r.targetsWhy(steps, zero, served, record) {
-			drops = append(drops, dropped{t, Miss{Reason: LeftWeightZero}})
+	for _, a := range zero {
+		for i, s := range steps {
+			for _, t := range r.stepTargetsWhy(s, i, []*Account{a}, served, record) {
+				drops = append(drops, dropped{t, Miss{Reason: LeftWeightZero}})
+			}
 		}
 	}
 	quotaOnlyAccounts := quotaOnly(known)
@@ -354,15 +359,16 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 		}
 	}
 	listed := map[string]bool{}
-	for _, l := range r.leftOut(capable, func(t target) bool { return ordered[t.key()] }, chain, now) {
-		p.LeftOut = append(p.LeftOut, r.planLeftOut(l.t, number(l.t), l.LeftOut, now))
-		listed[l.t.a.ID] = true
+	for _, t := range capable {
+		listed[t.a.ID] = true
+		if ordered[t.key()] {
+			continue
+		}
+		ordered[t.key()] = true
+		p.LeftOut = append(p.LeftOut, r.notFree(t, number(t), now))
 	}
 	for _, t := range held {
-		p.LeftOut = append(p.LeftOut, r.planLeftOut(t, number(t), r.heldLeftOut(t, chain), now))
-		listed[t.a.ID] = true
-	}
-	for _, t := range capable {
+		p.LeftOut = append(p.LeftOut, r.heldOut(t, number(t), now))
 		listed[t.a.ID] = true
 	}
 	p.LeftOut = append(p.LeftOut, r.droppedLeftOut(drops, listed, number)...)
@@ -378,40 +384,45 @@ func pinPick(pin string) string {
 
 func pinnedTo(s *State, a *Account, pin string) bool { return a.ID == pin || s.PublicID(a.ID) == pin }
 
-func triesAtMost(cfg Config) int {
-	n := cfg.MaxAccounts
-	if cfg.MaxAttempts > 0 && (n == 0 || cfg.MaxAttempts < n) {
-		n = cfg.MaxAttempts
+func (r *Router) notFree(t target, step int, now time.Time) PlanLeftOut {
+	a := t.a
+	l := llm.LeftOut{Account: r.state.PublicID(a.ID), State: LeftSkipped, Provider: a.Extension, Model: t.model}
+	out := PlanLeftOut{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: step}
+	st := r.standing(t, now, false)
+	paused := false
+	switch {
+	case st.banned:
+		h := r.state.Health(*a, now, Hold{})
+		l.State, l.Until, out.Why = h.State, h.NextCheck, h.Why
+	case st.busy:
+		l.State, out.Why = LeftBusy, fmt.Sprintf("at its limit of %d requests at once", a.MaxConcurrency)
+	case !st.until.IsZero():
+		hb := r.state.heldBack(a, t.model, now)
+		until := hb.Until.UTC()
+		l.State, l.Until, out.Why, paused = HealthCooling, &until, hb.Why, hb.Paused
+		if hb.Exhausted {
+			l.State = HealthExhausted
+		}
 	}
-	return n
+	out.Reason, out.LeftOut = l.State, l
+	if paused {
+		out.Reason = LeftPaused
+	}
+	return out
 }
 
-func (r *Router) planLeftOut(t target, step int, l llm.LeftOut, now time.Time) PlanLeftOut {
+func (r *Router) heldOut(t target, step int, now time.Time) PlanLeftOut {
 	a := t.a
+	l := r.heldLeftOut(t, false)
 	l.Provider, l.Model = a.Extension, t.model
 	out := PlanLeftOut{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: step, Reason: l.State, LeftOut: l}
 	switch l.State {
-	case HealthCooling, HealthExhausted:
-		hb := r.state.heldBack(a, t.model, now)
-		out.Why = hb.Why
-		if hb.Paused {
-			out.Reason = LeftPaused
-		}
-		if !hb.Until.IsZero() {
-			until := hb.Until.UTC()
-			out.Until = &until
-		}
-		if out.Why == "" {
-			out.Why = r.state.Health(*a, now, Hold{}).Why
-		}
-	case HealthBanned, HealthNeedsLogin:
-		out.Why = r.state.Health(*a, now, Hold{NeedsLogin: a.Held == HealthNeedsLogin}).Why
+	case HealthNeedsLogin:
+		out.Why = r.state.Health(*a, now, Hold{NeedsLogin: true}).Why
 	case HealthDisabled:
 		out.Why = "turned off"
 	case LeftQuotaOnly:
 		out.Why = "only shows its quota: pluxy sends it no requests"
-	case LeftBusy:
-		out.Why = fmt.Sprintf("at its limit of %d requests at once", a.MaxConcurrency)
 	}
 	return out
 }

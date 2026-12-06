@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -46,7 +47,7 @@ func (c *Core) handleRoute(m *server.Management) {
 		pin := strings.TrimSpace(q.Get("account"))
 		s, release := c.acquire()
 		defer release()
-		if pin != "" && !slices.ContainsFunc(c.routed(s), func(a route.Account) bool { return a.ID == pin || c.state.PublicID(a.ID) == pin }) {
+		if pin != "" && !c.knowsAccount(s, pin) {
 			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q: pluxy account list shows them", pin))
 			return
 		}
@@ -54,6 +55,12 @@ func (c *Core) handleRoute(m *server.Management) {
 		c.explainProviders(s, &p)
 		manage.WriteJSON(w, http.StatusOK, management.RouteReply(p))
 	})
+}
+
+func (c *Core) knowsAccount(s *snapshot, pin string) bool {
+	named := func(id string) bool { return id == pin || c.state.PublicID(id) == pin }
+	return slices.ContainsFunc(s.Config.Accounts(), func(a route.Account) bool { return named(a.ID) }) ||
+		slices.ContainsFunc(c.creds.Records(), func(r cred.Record) bool { return named(r.ID) })
 }
 
 func (c *Core) explainProviders(s *snapshot, p *route.Plan) {
