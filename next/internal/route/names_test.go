@@ -236,7 +236,7 @@ func TestRoutingUsesUpstreamNames(t *testing.T) {
 func TestRouterModels(t *testing.T) {
 	h := newHarness(t, Config{ForceModelPrefix: true},
 		Account{ID: "cfg", Extension: "pluxy/test", Models: []ModelEntry{{Name: "up-a", Alias: "pub-a"}, {Name: "shared"}}},
-		Account{ID: "cat", Prefix: "team", ModelAlias: []ModelAlias{{Name: "gemini-x", Alias: "gx", DisplayName: "GX"}}},
+		Account{ID: "cat", Prefix: "team", ModelAlias: []ModelAlias{{Name: "gemini-x", Alias: "gx", DisplayName: "GX"}, {Name: "gemini-x", Alias: "gx2"}}},
 		Account{ID: "broken", Models: []ModelEntry{{Name: "shared"}}},
 	)
 	catalog := func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
@@ -259,6 +259,7 @@ func TestRouterModels(t *testing.T) {
 		{ID: "pub-a", DisplayName: "pub-a", Created: created, OwnedBy: "openai"},
 		{ID: "shared", DisplayName: "shared", Created: created, OwnedBy: "openai"},
 		{ID: "team/gx", Name: "models/team/gx", DisplayName: "GX", Created: 7, ContextLength: 9, OwnedBy: "google"},
+		{ID: "team/gx2", Name: "models/team/gx2", DisplayName: "Gemini X", Created: 7, ContextLength: 9, OwnedBy: "google"},
 		{ID: "team/other", OwnedBy: "someone"},
 	}
 	if !reflect.DeepEqual(got, want) {
