@@ -56,6 +56,8 @@ export const configText = strings("config", {
   conflict: "The file changed while you were editing. Copy your edits, press Refresh, and make them again.",
   changedElsewhere:
     "This was changed somewhere else while you were editing, so your change was not saved. It now shows the saved value; change it again if you still want yours.",
+  notLoadedYet:
+    "The settings file was changed outside pluxy and pluxy has not read the change yet, so nothing was saved. Try again in a moment.",
   refreshQuestion: "Discard your edits and refresh the file?",
   leaveQuestion: "You have edits that are not saved. Leave and lose them?",
   leave: "Leave",

@@ -4,6 +4,7 @@ import type { Reply } from "../kit/host";
 import { changeSettingGuarded } from "../kit/pages/settingsWrite.rules";
 
 const ELSEWHERE = "changed elsewhere";
+const WORDS = { changedElsewhere: ELSEWHERE, notLoaded: "not loaded yet" };
 
 function fakeCore(start: { strategy: string; affinity: boolean }) {
   let state = { ...start, hash: "sha256:1" };
@@ -43,7 +44,7 @@ function fakeCore(start: { strategy: string; affinity: boolean }) {
 test("a save sends the version of the settings it was made from", async () => {
   const core = fakeCore({ strategy: "round-robin", affinity: true });
   const seen = core.view();
-  const { reply } = await changeSettingGuarded(core.api, seen, "routing.strategy", "fill-first", ELSEWHERE);
+  const { reply } = await changeSettingGuarded(core.api, seen, "routing.strategy", "fill-first", WORDS);
   expect(reply.status).toBe(200);
   expect(core.sent).toEqual([
     { routing: { strategy: "fill-first" }, base_hash: "sha256:1" } as SettingsChange,
@@ -59,7 +60,7 @@ test("a stale save of the same setting is refused and brings the other writer's 
     seen,
     "routing.strategy",
     "sequential",
-    ELSEWHERE,
+    WORDS,
   );
   expect(reply).toEqual({ status: 409, error: { code: "conflict", message: ELSEWHERE } });
   expect(fresh?.routing).toMatchObject({ strategy: "fill-first" });
@@ -75,7 +76,7 @@ test("a stale save of another setting goes through on the new version", async ()
     seen,
     "routing.strategy",
     "fill-first",
-    ELSEWHERE,
+    WORDS,
   );
   expect(reply.status).toBe(200);
   expect(core.sent.map((c) => c.base_hash)).toEqual(["sha256:1", "sha256:2"]);
@@ -83,28 +84,21 @@ test("a stale save of another setting goes through on the new version", async ()
   expect((core.view().routing as { strategy: string }).strategy).toBe("fill-first");
 });
 
-test("a conflict core keeps answering is passed on, not retried for ever", async () => {
+test("a change core has not loaded yet is reported as that, not retried for ever", async () => {
   const core = fakeCore({ strategy: "round-robin", affinity: true });
   const seen = { ...core.view(), hash: "sha256:loaded-before" } as CoreSettings;
   const api = {
     ...core.api,
     coreSettings: async (): Promise<Reply<CoreSettings>> => ({ status: 200, body: seen }),
   };
-  const { reply } = await changeSettingGuarded(api, seen, "routing.strategy", "fill-first", ELSEWHERE);
-  expect(reply.status).toBe(409);
-  expect(reply.error?.message).toBe("the config file changed");
+  const { reply } = await changeSettingGuarded(api, seen, "routing.strategy", "fill-first", WORDS);
+  expect(reply).toEqual({ status: 409, error: { code: "conflict", message: "not loaded yet" } });
   expect(core.sent.length).toBe(1);
 });
 
 test("settings read without a version save as before", async () => {
   const core = fakeCore({ strategy: "round-robin", affinity: true });
-  const { reply } = await changeSettingGuarded(
-    core.api,
-    undefined,
-    "routing.strategy",
-    "fill-first",
-    ELSEWHERE,
-  );
+  const { reply } = await changeSettingGuarded(core.api, undefined, "routing.strategy", "fill-first", WORDS);
   expect(reply.status).toBe(200);
   expect(core.sent).toEqual([{ routing: { strategy: "fill-first" } } as SettingsChange]);
 });
