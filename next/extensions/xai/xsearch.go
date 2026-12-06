@@ -36,66 +36,9 @@ func injectSearch(m map[string]any) {
 		delete(m, "parallel_tool_calls")
 	}
 	choice, _ := m["tool_choice"].(map[string]any)
-	for _, hosted := range []string{"web_search", "image_generation"} {
-		if choice != nil {
-			if textField(choice, "type") == hosted {
-				var kept []any
-				for _, v := range tools {
-					if toolType(v) == hosted {
-						kept = append(kept, v)
-					}
-				}
-				if len(kept) > 0 {
-					tools = kept
-					m["tools"] = tools
-					m["tool_choice"] = "required"
-					choice = nil
-				}
-			} else if textField(choice, "type") == "allowed_tools" {
-				allowed, _ := choice["tools"].([]any)
-				var kept []any
-				removed := false
-				for _, v := range allowed {
-					if toolType(v) == hosted {
-						removed = true
-					} else {
-						kept = append(kept, v)
-					}
-				}
-				if removed {
-					if len(kept) == 0 {
-						var hostedTools []any
-						for _, v := range tools {
-							if toolType(v) == hosted {
-								hostedTools = append(hostedTools, v)
-							}
-						}
-						if len(hostedTools) > 0 {
-							tools = hostedTools
-							m["tools"] = tools
-							mode := "required"
-							if textField(choice, "mode") == "auto" {
-								mode = "auto"
-							}
-							m["tool_choice"] = mode
-							choice = nil
-						}
-					} else {
-						choice["tools"] = kept
-					}
-				}
-			}
-		}
-		mode, _ := m["tool_choice"].(string)
-		if (mode == "required" || mode == "auto") && len(tools) > 0 {
-			only := true
-			for _, v := range tools {
-				if toolType(v) != hosted {
-					only = false
-					break
-				}
-			}
-			if only {
+	if mode, _ := m["tool_choice"].(string); (mode == "required" || mode == "auto") && len(tools) > 0 {
+		for _, hosted := range []string{webSearchType, imageGenerationType} {
+			if len(hostedOnly(tools, hosted)) == len(tools) {
 				return
 			}
 		}
