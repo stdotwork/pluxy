@@ -810,6 +810,7 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 	}
 	if r.affinity != nil && c.req.Session != "" {
 		if t, ok := c.affinityTarget(cands, now); ok {
+			c.startAt(t)
 			return t, cmp.Or(why, WhySession)
 		}
 	}
@@ -826,6 +827,9 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 		if t.step == step && t.a.Priority == top && !(t.a.pooled && repeatsAccount(cands, i)) {
 			best = append(best, t.a)
 			models[t.a] = t.model
+			if t.a.pooled {
+				models[t.a] = cands[c.nextMember(cands, step, t.a)].model
+			}
 		}
 	}
 	key := c.rotationKey(step)

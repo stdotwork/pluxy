@@ -409,13 +409,18 @@ names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {
 
 - Routing picks the account as for any other model (`priority`, `strategy`, session affinity), then
   one of its members. Each request sent to the account starts one member further along the list,
-  wrapping round; the count is kept per account, chain step and requested name, in memory, and
-  starts again when core restarts. There are no weights.
-- A member that is cooling down or blocked is skipped. After a failure that is safe to retry, the
-  account's next member is tried before any other account; a failure that blocks the whole account
-  moves the request on to other accounts. An upstream error (a 5xx, an overload, a timeout) cools
-  only that member and moves to the account's next member; when no member is left it goes back to
-  the client, as it would for an account without a pool. Nothing moves once the reply has started.
+  wrapping round; a request that session affinity keeps on its member does not move it on. The
+  count is kept per account, chain step and requested name, in memory, and starts again when core
+  restarts. There are no weights. `soonest-reset` ranks the account by the member the request would
+  be sent to.
+- A member that is cooling down or blocked is skipped. A failure on a member cools only that
+  member, unless it blocks the whole account, which moves the request on to other accounts. After a
+  failure that is safe to retry (a rate limit on one model, an overload, a timeout, an unreachable
+  upstream), the account's next member is tried first; when no member is left, the request moves on
+  to other accounts as it would from an account without a pool. After an upstream error that is not
+  safe to retry (a plain 5xx), only the account's next member is tried; when no member is left the
+  error goes back to the client. Failures of members count toward `max_provider_attempts`, and a
+  request ends at its second timeout, as everywhere. Nothing moves once the reply has started.
 - A conversation that session affinity keeps on one account stays on the member that served it
   while that member can serve.
 - Cooldowns, usage and the `X-Pluxy-Model` header name the member's upstream model, and
