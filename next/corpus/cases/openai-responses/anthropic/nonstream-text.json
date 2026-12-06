@@ -84,12 +84,6 @@
       "kind": "intended",
       "want": "/v1/messages",
       "reason": "The OpenAI-compatible Messages wire uses the configured base URL as-is; the Claude extension adds its beta query parameter."
-    },
-    {
-      "path": "upstream[0].headers.User-Agent",
-      "kind": "intended",
-      "want": "Go-http-client/1.1",
-      "reason": "The OpenAI-compatible extension sends its own default User-Agent instead of forwarding the client's identification."
     }
   ],
   "recorded_old_core": {

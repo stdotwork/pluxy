@@ -175,6 +175,13 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
+	body, fitLosses, err := fitEffort(body, call.Account.ID, call.Request)
+	if err != nil {
+		return err
+	}
+	for _, l := range fitLosses {
+		tr.Losses = llm.AddLoss(tr.Losses, l)
+	}
 	rep := &reporting{Stream: out, tr: tr}
 	var send eventSender = rep
 	if bridge != nil {

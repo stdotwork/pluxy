@@ -161,7 +161,7 @@
       "path": "upstream[0].headers.User-Agent",
       "kind": "intended",
       "reason": "The OpenAI-compatible extension sends its own default User-Agent instead of the xAI extension identity.",
-      "want": "Go-http-client/1.1"
+      "want": "pluxy-openai-compatible/0.1.0"
     },
     {
       "path": "client.events",
