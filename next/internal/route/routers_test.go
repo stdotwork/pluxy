@@ -337,7 +337,7 @@ func TestVirtualModelsAreListedUnlessARealModelOrChainHasTheName(t *testing.T) {
 	if len(v.calls) != 0 {
 		t.Errorf("a real model's request went to the router")
 	}
-	if p := h.r.Plan(context.Background(), "auto"); p.Virtual != "acme/auto/auto" {
+	if p := h.r.Plan(context.Background(), PlanRequest{Model: "auto"}); p.Virtual != "acme/auto/auto" {
 		t.Errorf("plan = %+v", p)
 	}
 }

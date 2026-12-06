@@ -19,6 +19,7 @@ import { relativeTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Button, type Loaded, Notice, PageHead, useKit } from "../ui";
 import { Fallbacks } from "./routingFallbacks";
 import { AccountOrder } from "./routingOrder";
+import { RoutePreview } from "./routingPreview";
 
 const t = strings("routing", {
   title: "Order & fallbacks",
@@ -232,6 +233,15 @@ export function RoutingPage() {
         <div class="routing-page">
           {stale && <StaleNotice at={stale.at} error={stale.error} onRetry={reloadAll} />}
           <div class="routing-main">
+            {accounts.data !== undefined && (
+              <RoutePreview
+                accounts={list}
+                windows={windows}
+                models={models.data?.models}
+                chains={chains.data?.chains}
+                version={`${accounts.at}:${chains.at}:${settings.at}:${status.at}`}
+              />
+            )}
             <section class="routing-order" aria-labelledby="routing-order-h">
               <h2 id="routing-order-h">{t("orderHeading")}</h2>
               {error && <Notice tone="danger">{p.text(error, list.flatMap(accountIdentities))}</Notice>}
