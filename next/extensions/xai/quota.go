@@ -51,10 +51,24 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	proxy := tg
 	proxy.base, proxy.cli = proxyBase(s), true
 
+	sent := floors.cachedClientVersion(proxy.base, s)
 	credits, creditsErr := proxyGet(ctx, proxy, s, "/billing?format=credits")
 	monthly, monthlyErr := proxyGet(ctx, proxy, s, "/billing")
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if versionRefused(creditsErr) || versionRefused(monthlyErr) {
+		if floor := floors.reread(ctx, proxy, s); compareVersions(floor, sent) > 0 {
+			if versionRefused(creditsErr) {
+				credits, creditsErr = proxyGet(ctx, proxy, s, "/billing?format=credits")
+			}
+			if versionRefused(monthlyErr) {
+				monthly, monthlyErr = proxyGet(ctx, proxy, s, "/billing")
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+		}
 	}
 	for _, e := range []*llm.Error{creditsErr, monthlyErr} {
 		if e != nil && e.Code == llm.CodeAuth {
@@ -119,6 +133,10 @@ func proxyGet(ctx context.Context, tg target, s settings, path string) ([]byte, 
 		req.Header.Set("x-userid", tg.user)
 	}
 	return readQuotaReply(ctx, req)
+}
+
+func versionRefused(e *llm.Error) bool {
+	return e != nil && e.Code == llm.CodeUnsupported
 }
 
 func readQuotaReply(ctx context.Context, req *http.Request) ([]byte, *llm.Error) {
