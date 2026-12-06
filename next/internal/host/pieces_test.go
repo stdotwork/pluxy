@@ -297,9 +297,20 @@ func TestPiecesDropHeaderNamedWithSecret(t *testing.T) {
 			t.Errorf("%s headers %v, want only x-codex-primary-used-percent", what, got)
 		}
 	}
+	for secret, name := range map[string]string{
+		"ab-primary-token-value-1234567890":     "x-codex-ab-primary-used-percent",
+		"correct-horse-battery-staple-token":    "x-codex-horse-b-primary-used-percent",
+		"codex-abcd-0123456789abcdef0123456789": "X-Codex-Abcd-Secondary-Reset-At",
+		"zq-primary":                            "x-codex-zq-primary-window-minutes",
+	} {
+		got := pieces{secret}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: map[string]string{name: "1"}}})
+		if len(got.Response.Headers) != 0 {
+			t.Errorf("a piece of %q across the family's edge kept %v", secret, got.Response.Headers)
+		}
+	}
 	fixed := map[string]string{"x-ratelimit-limit-requests": "60", "x-codex-credits-balance": "3", "anthropic-ratelimit-input-tokens-limit": "9",
 		"x-codex-primary-used-percent": "42", "x-codex-bengalfox-secondary-reset-at": "1704069000"}
-	got := pieces{"ratelimit", "credits", "input", "primary", "secondary", "codex"}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: fixed}})
+	got := pieces{"ratelimit", "credits", "input", "primary", "secondary", "codex", "x-codex-qqqq-0123456789abcdefghijklmnop", "zzzz-secondary-reset-at-0123456789ab"}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: fixed}})
 	if !maps.Equal(got.Response.Headers, fixed) {
 		t.Errorf("secrets that are header words dropped %v, want %v", got.Response.Headers, fixed)
 	}

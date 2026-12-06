@@ -314,8 +314,8 @@ func TestCodexRateLimitFamily(t *testing.T) {
 		"x-ratelimit-limit-requests":             "",
 		"x-codex-limit-name":                     "",
 	} {
-		if got := CodexRateLimitFamily(name); got != want {
-			t.Errorf("%s: family %q, want %q", name, got, want)
+		if lower, start, end := CodexRateLimitFamily(name); lower[start:end] != want || lower != strings.ToLower(name) {
+			t.Errorf("%s: %q family %q, want %q", name, lower, lower[start:end], want)
 		}
 	}
 }
