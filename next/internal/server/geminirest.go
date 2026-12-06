@@ -96,7 +96,7 @@ func serveGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, vers
 	}
 	call := llm.GeminiREST{Method: r.Method, Version: version, Path: path, Query: restQuery(r), Body: clientBody}
 	name := resourceName(path)
-	sendGeminiREST(w, r, g, arrived, call, model, g.heldBy(name), []string{"api-revision"}, func(w http.ResponseWriter, r *http.Request, stream Stream, m *meter, served func() string) {
+	sendGeminiREST(w, r, g, arrived, call, model, g.heldBy(name), false, []string{"api-revision"}, func(w http.ResponseWriter, r *http.Request, stream Stream, m *meter, served func() string) {
 		learn := &learning{Stream: stream, done: func(reply []byte) {
 			account := served()
 			switch {
@@ -113,7 +113,7 @@ func serveGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, vers
 
 type restWriter func(w http.ResponseWriter, r *http.Request, stream Stream, m *meter, served func() string)
 
-func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, arrived time.Time, call llm.GeminiREST, model, pin string, headers []string, write restWriter) {
+func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, arrived time.Time, call llm.GeminiREST, model, pin string, bound bool, headers []string, write restWriter) {
 	f := geminiRESTFormat
 	raw, err := json.Marshal(call)
 	if err != nil {
@@ -149,7 +149,7 @@ func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, arriv
 		rr.AnyModel = true
 		rr.EveryAccount = func(extension string) bool { return host.PayloadChannel(g.info(extension), extension) == "gemini" }
 	}
-	if rr.Pin == "" {
+	if rr.Pin == "" || bound {
 		rr.Pin = pin
 	}
 	var served atomic.Pointer[string]
@@ -342,7 +342,7 @@ func serveGeminiUpload(w http.ResponseWriter, r *http.Request, g *Generation, ve
 	}
 	call := llm.GeminiREST{Method: http.MethodPost, Version: version, Path: "files", Body: json.RawMessage("null"), Upload: &llm.GeminiUpload{}}
 	id := r.URL.Query().Get("upload_id")
-	pin, start := "", false
+	pin, bound, start := "", false, false
 	switch protocol := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Goog-Upload-Protocol"))); {
 	case id != "":
 		account, url, ok := g.Resources.Upload(id)
@@ -351,7 +351,7 @@ func serveGeminiUpload(w http.ResponseWriter, r *http.Request, g *Generation, ve
 				Message: "no upload " + id + " is open: start the upload again"})
 			return
 		}
-		pin = account
+		pin, bound = account, true
 		call.Upload.URL = url
 		call.Upload.Data = base64.StdEncoding.EncodeToString(body)
 		keepBody(r, nil)
@@ -376,7 +376,7 @@ func serveGeminiUpload(w http.ResponseWriter, r *http.Request, g *Generation, ve
 		bad("X-Goog-Upload-Protocol must be resumable or multipart")
 		return
 	}
-	sendGeminiREST(w, r, g, arrived, call, "", pin, uploadRequestHeaders, func(w http.ResponseWriter, r *http.Request, stream Stream, m *meter, served func() string) {
+	sendGeminiREST(w, r, g, arrived, call, "", pin, bound, uploadRequestHeaders, func(w http.ResponseWriter, r *http.Request, stream Stream, m *meter, served func() string) {
 		r, t := requestTrace(r)
 		defer stream.Close()
 		fail := func(e *llm.Error) {
