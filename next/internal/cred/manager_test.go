@@ -692,11 +692,19 @@ func TestRejectedGrantSaveFailureIsReported(t *testing.T) {
 		Kind: protocol.CredentialOAuth, AccessToken: "a", RefreshToken: "r", ExpiresAt: time.Now().Add(time.Hour).Unix()}}); err != nil {
 		t.Fatal(err)
 	}
-	p := &fakeProvider{fail: &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential, Message: "invalid_grant"}}
+	p := &fakeProvider{fail: &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential, Message: "invalid_grant"},
+		gate: make(chan struct{}), started: make(chan struct{}, 1)}
 	m := NewManager(store, single{p}, Options{})
 	t.Cleanup(m.Close)
+	refreshed := make(chan error, 1)
+	go func() {
+		_, err := m.Refresh(context.Background(), "acct")
+		refreshed <- err
+	}()
+	wait(t, p.started)
 	b.fail.Store(true)
-	if _, err := m.Refresh(context.Background(), "acct"); err == nil {
+	close(p.gate)
+	if err := <-refreshed; err == nil {
 		t.Error("Refresh succeeded although the provider refused the grant")
 	}
 	if c, _, e := m.Credential(context.Background(), provID, "acct"); e == nil || e.Code != llm.CodeAuth {
