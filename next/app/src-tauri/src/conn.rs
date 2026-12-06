@@ -186,6 +186,8 @@ pub struct View {
     pub link: Option<Link>,
     #[serde(skip)]
     pub version: u64,
+    #[serde(skip)]
+    pub working: bool,
 }
 
 impl PartialEq for View {
@@ -207,6 +209,7 @@ impl PartialEq for View {
             error,
             link,
             version: _,
+            working: _,
         } = self;
         (
             mode,
@@ -2608,6 +2611,7 @@ impl Connection {
                 self.views += 1;
                 self.views
             },
+            working: self.working,
         }
     }
 }

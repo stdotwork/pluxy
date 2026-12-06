@@ -1,0 +1,774 @@
+use crate::conn::{Mode, View as Connection};
+use crate::owned::Leader;
+use crate::tailscale::{
+    self, first_line, serve_address, Cli, Here, Next, Problem, Proc, State, Status,
+    HTTP_SHARE_PORTS, SHARE_PORTS,
+};
+use crate::timed::{drain, Drained, Waiting, LEFTOVER_LIMIT};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader, Read};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use url::{Host, Url};
+
+pub const DNS_SETTINGS: &str = "https://login.tailscale.com/admin/dns";
+const SERVE_STATUS_LIMIT: Duration = Duration::from_secs(10);
+const STARTING_POLL: Duration = Duration::from_millis(50);
+const RUNNING_POLL: Duration = Duration::from_millis(250);
+const LINE_LIMIT: u64 = 4 << 10;
+const TAKEN: &str = "listener already exists for port";
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Tailnet {
+    pub name: String,
+    pub machine: String,
+    pub devices: usize,
+    pub people: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum View {
+    Elsewhere,
+    NoCore,
+    Tailscale {
+        wanted: bool,
+        tailscale: Status,
+    },
+    NoMagicDns {
+        wanted: bool,
+        tailnet: Tailnet,
+        next: Next,
+    },
+    Off {
+        tailnet: Tailnet,
+        url: String,
+        https: bool,
+    },
+    Starting {
+        tailnet: Tailnet,
+        url: String,
+        https: bool,
+    },
+    On {
+        tailnet: Tailnet,
+        url: String,
+        https: bool,
+    },
+    Trouble {
+        tailnet: Tailnet,
+        url: String,
+        https: bool,
+        problem: Problem,
+        retrying: bool,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Core {
+    None,
+    Elsewhere,
+    Here(String),
+}
+
+pub fn core_of(c: &Connection) -> Option<Core> {
+    if c.working {
+        return None;
+    }
+    let running = c.core.as_ref().is_some_and(|k| k.state == "running");
+    Some(match (c.mode, &c.target) {
+        (None, _) => Core::None,
+        (Some(Mode::Remote), _) => Core::Elsewhere,
+        (Some(Mode::Managed), _) if !running => Core::None,
+        (Some(_), None) => Core::None,
+        (Some(_), Some(t)) => serve_target(t).map_or(Core::Elsewhere, Core::Here),
+    })
+}
+
+pub fn serve_target(origin: &str) -> Option<String> {
+    let u = Url::parse(origin).ok()?;
+    if u.scheme() != "http" {
+        return None;
+    }
+    let port = u.port_or_known_default()?;
+    let host = match u.host()? {
+        Host::Ipv4(ip) if ip.is_unspecified() => "127.0.0.1".to_string(),
+        Host::Ipv6(ip) if ip.is_unspecified() => "[::1]".to_string(),
+        Host::Ipv4(ip) if ip.is_loopback() => ip.to_string(),
+        Host::Ipv6(ip) if ip.is_loopback() => format!("[{ip}]"),
+        Host::Domain(d) if d.trim_end_matches('.').eq_ignore_ascii_case("localhost") => {
+            "localhost".to_string()
+        }
+        _ => return None,
+    };
+    Some(format!("http://{host}:{port}"))
+}
+
+pub fn tailnet_of(s: &Status) -> Tailnet {
+    let peers = s.peers.iter().filter(|m| !m.mullvad);
+    let people: BTreeSet<String> = s
+        .this_machine
+        .iter()
+        .chain(peers.clone())
+        .filter_map(|m| m.owner.clone())
+        .collect();
+    Tailnet {
+        name: s.tailnet.clone().unwrap_or_default(),
+        machine: s
+            .this_machine
+            .as_ref()
+            .map(|m| m.name.clone())
+            .unwrap_or_default(),
+        devices: peers.count(),
+        people: people.into_iter().collect(),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct RawServe {
+    #[serde(rename = "TCP", default)]
+    tcp: Option<BTreeMap<String, Value>>,
+    #[serde(rename = "Foreground", default)]
+    foreground: Option<BTreeMap<String, RawServe>>,
+}
+
+impl RawServe {
+    fn ports(&self, into: &mut BTreeSet<u16>) {
+        into.extend(
+            self.tcp
+                .iter()
+                .flatten()
+                .filter_map(|(p, _)| p.parse::<u16>().ok()),
+        );
+        for nested in self.foreground.iter().flat_map(|f| f.values()) {
+            nested.ports(into);
+        }
+    }
+}
+
+pub fn ports_in_use(json: &[u8]) -> BTreeSet<u16> {
+    let mut used = BTreeSet::new();
+    if let Ok(Some(raw)) = serde_json::from_slice::<Option<RawServe>>(json) {
+        raw.ports(&mut used);
+    }
+    used
+}
+
+fn serve_status(cli: &Cli) -> Result<BTreeSet<u16>, Problem> {
+    let args = ["serve", "status", "--json"].map(String::from);
+    match cli.run(&args, SERVE_STATUS_LIMIT) {
+        Ok(r) if r.ok => Ok(ports_in_use(&r.stdout)),
+        Ok(r) => match tailscale::refused(&r.stderr, "") {
+            p if p.code == "not_operator" => Err(p),
+            _ => Ok(BTreeSet::new()),
+        },
+        Err(_) => Ok(BTreeSet::new()),
+    }
+}
+
+fn ended() -> Problem {
+    Problem::new(
+        "ended",
+        "Tailscale stopped sharing pluxy, for example because Tailscale restarted, signed out or another app changed what it shares.",
+    )
+}
+
+fn ports_taken(ports: [u16; 2]) -> Problem {
+    Problem::new(
+        "ports_taken",
+        format!(
+            "Tailscale already shares something else on ports {} and {} of this computer.",
+            ports[0], ports[1]
+        ),
+    )
+}
+
+struct Plan {
+    cli: Cli,
+    tailnet: Tailnet,
+    dns: String,
+    https: bool,
+    ports: [u16; 2],
+    free: Vec<u16>,
+    target: String,
+    refused: Option<Problem>,
+}
+
+impl Plan {
+    fn url(&self, port: u16) -> String {
+        serve_address(self.https, &self.dns, port)
+    }
+
+    fn first(&self) -> String {
+        self.url(self.free.first().copied().unwrap_or(self.ports[0]))
+    }
+
+    fn trouble(&self, url: String, problem: Problem, retrying: bool) -> Box<View> {
+        Box::new(View::Trouble {
+            tailnet: self.tailnet.clone(),
+            url,
+            https: self.https,
+            problem,
+            retrying,
+        })
+    }
+}
+
+pub struct Timing {
+    pub first_retry: Duration,
+    pub last_retry: Duration,
+    pub start_limit: Duration,
+    pub stop_limit: Duration,
+    pub settle: Duration,
+}
+
+impl Timing {
+    pub fn standard() -> Timing {
+        Timing {
+            first_retry: Duration::from_secs(5),
+            last_retry: Duration::from_secs(60),
+            start_limit: Duration::from_secs(20),
+            stop_limit: Duration::from_secs(2),
+            settle: Duration::from_secs(25),
+        }
+    }
+}
+
+pub struct Hooks {
+    pub find: Box<dyn Fn() -> Option<Cli> + Send + Sync>,
+    pub here: Here,
+    pub emit: Box<dyn Fn() + Send + Sync>,
+}
+
+struct St {
+    wanted: bool,
+    core: Core,
+    seen: u64,
+    quitting: bool,
+    era: u64,
+    nudged: bool,
+    view: Option<View>,
+    shown_era: u64,
+    running: bool,
+}
+
+struct Inner {
+    st: Mutex<St>,
+    changed: Condvar,
+    hooks: Hooks,
+    timing: Timing,
+}
+
+pub struct Share(Arc<Inner>);
+
+impl Share {
+    pub fn new(wanted: bool, hooks: Hooks, timing: Timing) -> Share {
+        let share = Share(Arc::new(Inner {
+            st: Mutex::new(St {
+                wanted: false,
+                core: Core::None,
+                seen: 0,
+                quitting: false,
+                era: 0,
+                nudged: false,
+                view: None,
+                shown_era: 0,
+                running: false,
+            }),
+            changed: Condvar::new(),
+            hooks,
+            timing,
+        }));
+        if wanted {
+            let mut st = share.0.lock();
+            st.wanted = true;
+            share.0.wake(&mut st);
+        }
+        share
+    }
+
+    pub fn follow(&self, c: &Connection) {
+        let Some(core) = core_of(c) else { return };
+        let mut st = self.0.lock();
+        if c.version < st.seen {
+            return;
+        }
+        st.seen = c.version;
+        if st.core == core {
+            return;
+        }
+        st.core = core;
+        st.era += 1;
+        self.0.changed.notify_all();
+        let wanted = st.wanted;
+        drop(st);
+        if !wanted {
+            (self.0.hooks.emit)();
+        }
+    }
+
+    pub fn view(&self) -> View {
+        let st = self.0.lock();
+        let (core, wanted) = (st.core.clone(), st.wanted && !st.quitting);
+        if wanted {
+            if let Some(v) = &st.view {
+                return v.clone();
+            }
+        }
+        drop(st);
+        match self.0.check(&core, wanted) {
+            Err(v) => *v,
+            Ok(plan) => {
+                let (tailnet, url, https) = (plan.tailnet.clone(), plan.first(), plan.https);
+                if wanted {
+                    View::Starting {
+                        tailnet,
+                        url,
+                        https,
+                    }
+                } else {
+                    View::Off {
+                        tailnet,
+                        url,
+                        https,
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn set(&self, on: bool) -> View {
+        let deadline = Instant::now() + self.0.timing.settle;
+        let mut st = self.0.lock();
+        if st.quitting {
+            drop(st);
+            return self.view();
+        }
+        if on && st.wanted {
+            st.nudged = true;
+            self.0.changed.notify_all();
+            drop(st);
+            return self.view();
+        }
+        st.wanted = on;
+        st.era += 1;
+        let era = st.era;
+        self.0.wake(&mut st);
+        let settled = |st: &St| !st.running || (on && st.shown_era >= era);
+        while !settled(&st) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            st = self
+                .0
+                .changed
+                .wait_timeout(st, left)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+        drop(st);
+        self.view()
+    }
+
+    pub fn stop(&self) {
+        let deadline = Instant::now() + self.0.timing.stop_limit + Duration::from_secs(1);
+        let mut st = self.0.lock();
+        st.quitting = true;
+        st.era += 1;
+        self.0.changed.notify_all();
+        while st.running {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            st = self
+                .0
+                .changed
+                .wait_timeout(st, left)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+    }
+}
+
+enum Served {
+    Changed,
+    Failed(Box<View>, bool),
+    Ended(String, Duration),
+}
+
+impl Inner {
+    fn lock(&self) -> MutexGuard<'_, St> {
+        self.st.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn wake(self: &Arc<Self>, st: &mut St) {
+        self.changed.notify_all();
+        if st.wanted && !st.quitting && !st.running {
+            st.running = true;
+            let inner = Arc::clone(self);
+            std::thread::spawn(move || inner.supervise());
+        }
+    }
+
+    fn current(&self) -> Option<(u64, Core)> {
+        let mut st = self.lock();
+        if st.wanted && !st.quitting {
+            st.nudged = false;
+            return Some((st.era, st.core.clone()));
+        }
+        st.running = false;
+        st.view = None;
+        self.changed.notify_all();
+        None
+    }
+
+    fn publish(&self, era: u64, v: View) {
+        let mut st = self.lock();
+        if st.era != era {
+            return;
+        }
+        st.shown_era = era;
+        let fresh = st.view.as_ref() != Some(&v);
+        st.view = Some(v);
+        self.changed.notify_all();
+        drop(st);
+        if fresh {
+            (self.hooks.emit)();
+        }
+    }
+
+    fn pause(&self, era: u64, limit: Option<Duration>) -> bool {
+        let deadline = limit.map(|l| Instant::now() + l);
+        let mut st = self.lock();
+        loop {
+            if st.era != era {
+                return false;
+            }
+            if std::mem::take(&mut st.nudged) {
+                return true;
+            }
+            st = match deadline {
+                None => self.changed.wait(st).unwrap_or_else(|e| e.into_inner()),
+                Some(d) => {
+                    let left = d.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return false;
+                    }
+                    self.changed
+                        .wait_timeout(st, left)
+                        .unwrap_or_else(|e| e.into_inner())
+                        .0
+                }
+            };
+        }
+    }
+
+    fn still(&self, era: u64) -> bool {
+        self.lock().era == era
+    }
+
+    fn tick(&self, era: u64, every: Duration) -> bool {
+        let st = self.lock();
+        if st.era != era {
+            return false;
+        }
+        let st = self
+            .changed
+            .wait_timeout(st, every)
+            .unwrap_or_else(|e| e.into_inner())
+            .0;
+        st.era == era
+    }
+
+    fn supervise(self: Arc<Self>) {
+        let first = self.timing.first_retry;
+        let mut delay = first;
+        let mut last = None;
+        while let Some((era, core)) = self.current() {
+            if last != Some(era) {
+                delay = first;
+                last = Some(era);
+            }
+            let (view, retrying) = match self.check(&core, true) {
+                Err(v) => {
+                    let waits = !matches!(*v, View::Elsewhere | View::NoCore);
+                    (v, waits)
+                }
+                Ok(plan) => match self.serve(era, &plan) {
+                    Served::Changed => continue,
+                    Served::Failed(v, retrying) => (v, retrying),
+                    Served::Ended(url, lasted) => {
+                        if lasted >= self.timing.last_retry {
+                            delay = first;
+                        }
+                        (plan.trouble(url, ended(), true), true)
+                    }
+                },
+            };
+            self.publish(era, *view);
+            if !retrying {
+                self.pause(era, None);
+            } else if self.pause(era, Some(delay)) {
+                delay = first;
+            } else {
+                delay = (delay * 2).min(self.timing.last_retry);
+            }
+        }
+        (self.hooks.emit)();
+    }
+
+    fn check(&self, core: &Core, wanted: bool) -> Result<Plan, Box<View>> {
+        let target = match core {
+            Core::None => return Err(Box::new(View::NoCore)),
+            Core::Elsewhere => return Err(Box::new(View::Elsewhere)),
+            Core::Here(t) => t.clone(),
+        };
+        let cli = (self.hooks.find)();
+        let status = tailscale::status_on(cli.as_ref(), &self.hooks.here);
+        let Some(cli) = cli.filter(|_| status.state == State::Running) else {
+            return Err(Box::new(View::Tailscale {
+                wanted,
+                tailscale: status,
+            }));
+        };
+        let tailnet = tailnet_of(&status);
+        let dns = status
+            .this_machine
+            .as_ref()
+            .and_then(|m| m.dns_name.clone());
+        let Some(dns) = dns.filter(|_| status.magic_dns) else {
+            return Err(Box::new(View::NoMagicDns {
+                wanted,
+                tailnet,
+                next: Next::link("Open DNS settings", DNS_SETTINGS),
+            }));
+        };
+        let ports = if status.https {
+            SHARE_PORTS
+        } else {
+            HTTP_SHARE_PORTS
+        };
+        let (free, refused) = match serve_status(&cli) {
+            Ok(used) => (
+                ports.into_iter().filter(|p| !used.contains(p)).collect(),
+                None,
+            ),
+            Err(p) => (ports.to_vec(), Some(p)),
+        };
+        Ok(Plan {
+            cli,
+            tailnet,
+            dns,
+            https: status.https,
+            ports,
+            free,
+            target,
+            refused,
+        })
+    }
+
+    fn serve(&self, era: u64, plan: &Plan) -> Served {
+        if let Some(p) = &plan.refused {
+            let retrying = p.code != "not_operator";
+            return Served::Failed(plan.trouble(plan.first(), p.clone(), retrying), retrying);
+        }
+        if plan.free.is_empty() {
+            return Served::Failed(
+                plan.trouble(plan.first(), ports_taken(plan.ports), true),
+                true,
+            );
+        }
+        'ports: for (i, &port) in plan.free.iter().enumerate() {
+            let url = plan.url(port);
+            self.publish(
+                era,
+                View::Starting {
+                    tailnet: plan.tailnet.clone(),
+                    url: url.clone(),
+                    https: plan.https,
+                },
+            );
+            if !self.still(era) {
+                return Served::Changed;
+            }
+            let scheme = if plan.https { "https" } else { "http" };
+            let args = [
+                "serve".to_string(),
+                format!("--{scheme}={port}"),
+                plan.target.clone(),
+            ];
+            let held = match Held::start(&plan.cli, &args, self.timing.stop_limit) {
+                Ok(h) => h,
+                Err(e) => {
+                    let p = Problem::new(
+                        "tailscale_refused",
+                        format!("starting {}: {e}", plan.cli.program().display()),
+                    );
+                    return Served::Failed(plan.trouble(url, p, true), true);
+                }
+            };
+            let began = Instant::now();
+            let said = [format!("{url}/"), url.clone()];
+            loop {
+                if !self.tick(era, STARTING_POLL) {
+                    return Served::Changed;
+                }
+                if held.printed(&said) {
+                    break;
+                }
+                if held.ended() {
+                    let stderr = held.stderr();
+                    if stderr.contains(TAKEN) && i + 1 < plan.free.len() {
+                        continue 'ports;
+                    }
+                    let problem = if first_line(&stderr).is_empty() {
+                        ended()
+                    } else {
+                        tailscale::refused(&stderr, "")
+                    };
+                    let retrying = problem.code != "not_operator";
+                    return Served::Failed(plan.trouble(url, problem, retrying), retrying);
+                }
+                if began.elapsed() >= self.timing.start_limit {
+                    return Served::Failed(plan.trouble(url, Problem::no_answer(), true), true);
+                }
+            }
+            self.publish(
+                era,
+                View::On {
+                    tailnet: plan.tailnet.clone(),
+                    url: url.clone(),
+                    https: plan.https,
+                },
+            );
+            let on = Instant::now();
+            loop {
+                if !self.tick(era, RUNNING_POLL) {
+                    return Served::Changed;
+                }
+                if held.ended() {
+                    return Served::Ended(url, on.elapsed());
+                }
+            }
+        }
+        Served::Failed(
+            plan.trouble(plan.first(), ports_taken(plan.ports), true),
+            true,
+        )
+    }
+}
+
+struct Held {
+    child: Option<Proc>,
+    out: Receiver<String>,
+    err: Drained,
+    stop_limit: Duration,
+}
+
+fn lines(from: Option<impl Read + Send + 'static>) -> Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let Some(from) = from else { return };
+        let mut r = BufReader::new(from);
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match (&mut r).take(LINE_LIMIT).read_until(b'\n', &mut line) {
+                Ok(0) | Err(_) => return,
+                Ok(_) => {
+                    let _ = tx.send(String::from_utf8_lossy(&line).trim().to_string());
+                }
+            }
+        }
+    });
+    rx
+}
+
+#[cfg(unix)]
+fn launch(cli: &Cli, args: &[String]) -> std::io::Result<Proc> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new(cli.program());
+    cmd.args(args)
+        .env("TAILSCALE_BE_CLI", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let parent = unsafe { libc::getpid() };
+    unsafe {
+        cmd.pre_exec(move || {
+            #[cfg(target_os = "linux")]
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::getppid() != parent {
+                return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            crate::owned::close_on_exec_from_3()
+        });
+    }
+    crate::managed::start_when_free(crate::managed::BUSY_PAUSE, || cmd.spawn())
+}
+
+#[cfg(windows)]
+fn launch(cli: &Cli, args: &[String]) -> std::io::Result<Proc> {
+    tailscale::launch(cli.program(), args, true)
+}
+
+impl Held {
+    fn start(cli: &Cli, args: &[String], stop_limit: Duration) -> std::io::Result<Held> {
+        let mut child = launch(cli, args)?;
+        let out = lines(child.stdout.take());
+        let err = drain(child.stderr.take());
+        Ok(Held {
+            child: Some(child),
+            out,
+            err,
+            stop_limit,
+        })
+    }
+
+    fn printed(&self, said: &[String]) -> bool {
+        self.out.try_iter().any(|l| said.contains(&l))
+    }
+
+    fn ended(&self) -> bool {
+        self.child
+            .as_ref()
+            .is_none_or(|c| c.state() != Leader::Running)
+    }
+
+    fn stderr(&self) -> String {
+        let said = self
+            .err
+            .until(Instant::now() + LEFTOVER_LIMIT)
+            .unwrap_or_default();
+        String::from_utf8_lossy(&said).trim().to_string()
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        if child.state() == Leader::Running && crate::owned::term_group(&child) {
+            let deadline = Instant::now() + self.stop_limit;
+            while child.state() == Leader::Running && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        child.stop();
+        let _ = child.reap();
+    }
+}
+
+#[cfg(test)]
+#[path = "share_tests.rs"]
+mod tests;
