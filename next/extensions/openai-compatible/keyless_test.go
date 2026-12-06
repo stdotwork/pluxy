@@ -70,6 +70,17 @@ func TestAPIKeyLoginWithoutKeyRefused(t *testing.T) {
 	}
 }
 
+func TestAPIKeyLoginWithoutKeyPaymentRequiredIsNotAMissingKey(t *testing.T) {
+	var seen atomic.Int32
+	srv := refusesKeyHeaders(t, http.StatusPaymentRequired, &seen)
+	defer srv.Close()
+	_, err := login(context.Background(), apiKeyCall(srv.URL, ""), nil)
+	var e *llm.Error
+	if !errors.As(err, &e) || strings.Contains(e.Message, "needs an API key") {
+		t.Fatalf("error %v, want the host's own payment refusal", err)
+	}
+}
+
 func TestKeylessModelsAndCheckSendNoKey(t *testing.T) {
 	for _, wire := range []string{"chat", "responses", "messages", "gemini"} {
 		t.Run(wire, func(t *testing.T) {
