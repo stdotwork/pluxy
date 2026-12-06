@@ -4,7 +4,8 @@
 command is a client of a running core and calls its [management API](management-api.md). This page
 is generated from `pluxy help` and each command's `-h` output, so it lists every command and flag.
 `pluxy help <name>` lists the commands whose names start with that text, and `pluxy <command> -h`
-prints a command's flags and exits 0.
+prints the command's usage, one to three examples, each with what it does, and its flags, then exits 0.
+`pluxy -h` and `pluxy --help` print what `pluxy help` prints; `pluxy serve -h` prints core's own flags.
 
 ## Flags every client command takes
 
@@ -137,7 +138,8 @@ prints `pluxy dev (no commit or build date recorded)`.
 
 ### `pluxy help`
 
-Lists the commands and the folder that is pluxy's home, then a `From extensions` block with the
+Starts with where to begin (`pluxy setup` on a terminal, `pluxy setup --yes --json` for scripts and
+agents), then lists the commands and the folder that is pluxy's home, then a `From extensions` block with the
 commands installed packages add (see [Extension commands](#extension-commands)): each one's name and
 usage, then its summary and the title of its package. The block comes from core: pluxy asks the core
 it finds as any command with no flags does, waits at most 3 seconds, and never prompts. When core
@@ -146,9 +148,16 @@ that says extension commands could not be listed and why, and the exit code is s
 address is not on this computer (not `localhost`, `127.0.0.0/8` or `::1`) the heading adds `(they run on the core at <address>)`. An
 extension command that has the name of one of pluxy's own is marked `(hidden by pluxy's own; run: pluxy ext run <package> <name>)`.
 
-`pluxy help <name>` lists the commands whose names start with that text. When the name starts none, pluxy
+`pluxy help <name>` lists the commands whose names start with that text, then the examples of the command
+named exactly that, if there is one. When the name starts none, pluxy
 asks core for an extension command of that name and prints its usage, its summary, its package (title and
 ID) and, for a core on another computer, where it runs; a name that is nobody's exits 2.
+
+`pluxy help --json` (or `pluxy help <name> --json`) prints pluxy's own commands, or those whose names
+start with `<name>`, as one JSON object for scripts and agents: `commands`, each with `command`,
+`usage`, `summary`, `flags` (each flag's `name`, the `value` it takes, its `default` and `usage`) and
+`examples` (`line` and `what`). It does not ask core, so extension commands are not in it; `pluxy ext
+commands --json` lists those. A name that starts no command exits 2.
 
 ## Background service
 
