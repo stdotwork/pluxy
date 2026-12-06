@@ -142,7 +142,11 @@ func setupTokenLogin(token string) (*protocol.Grant, error) {
 func apiKeyLoginAt(ctx context.Context, set settings, existing json.RawMessage, key, address string) (*protocol.Grant, error) {
 	address = strings.TrimSpace(address)
 	if address == "" {
-		return apiKeyLogin(ctx, set, key)
+		grant, err := apiKeyLogin(ctx, set, key)
+		if err == nil && !isAnthropicBase(set.BaseURL) {
+			grant.Credential.Data, _ = json.Marshal(credentialData{BaseURL: set.BaseURL})
+		}
+		return grant, err
 	}
 	base, err := givenBaseURL(address)
 	if err != nil {

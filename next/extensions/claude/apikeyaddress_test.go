@@ -88,8 +88,8 @@ func TestAPIKeyLoginChecksAndKeepsAGivenAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{defaultBaseURL + "/v1/models?limit=1"}; !slices.Equal(rec.urls, want) || g.Settings != nil {
-		t.Errorf("without an address: requests %q, settings %s; want %q and none", rec.urls, g.Settings, want)
+	if want := []string{defaultBaseURL + "/v1/models?limit=1"}; !slices.Equal(rec.urls, want) || g.Settings != nil || g.Credential.Data != nil {
+		t.Errorf("without an address: requests %q, settings %s, credential data %s; want %q and none", rec.urls, g.Settings, g.Credential.Data, want)
 	}
 }
 
@@ -103,6 +103,9 @@ func TestAPIKeyLoginKeepsTheAccountsAddress(t *testing.T) {
 	}
 	if g.Settings != nil || srv.ModelRequests() != 1 {
 		t.Errorf("without an address: settings %s, %d checks at the account's base_url; want none and 1", g.Settings, srv.ModelRequests())
+	}
+	if got := boundBase(g.Credential); got != srv.URL {
+		t.Errorf("a key checked at the account's base_url is bound to %q, want %q, so a later change of base_url does not send it elsewhere", got, srv.URL)
 	}
 	if _, err := addKey(srv.Settings(""), key, srv.URL+"/v1"); err != nil {
 		t.Errorf("the account's own address given again: %v", err)
