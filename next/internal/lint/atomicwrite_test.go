@@ -41,7 +41,6 @@ var atomicwriteAllowed = map[string]int{
 	"internal/cred/file.go":          1,
 	"internal/packages/state.go":     2,
 	"internal/server/requestlog.go":  1,
-	"internal/usage/disk.go":         1,
 }
 
 func TestAtomicwriteRuleFindsTheHandWrittenForms(t *testing.T) {
