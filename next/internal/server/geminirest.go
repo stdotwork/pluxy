@@ -313,7 +313,7 @@ func (l *learning) Next() llm.Event {
 			}
 		}
 	case llm.EventFinish:
-		if l.done != nil && !l.over {
+		if l.done != nil {
 			l.done(l.reply)
 		}
 		l.done = nil
