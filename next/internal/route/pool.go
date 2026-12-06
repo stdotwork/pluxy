@@ -79,9 +79,10 @@ func (s *State) poolTurn(key string, advance bool) uint64 {
 }
 
 type poolStart struct {
-	a     *Account
-	step  int
-	start int
+	a      *Account
+	step   int
+	start  int
+	peeked bool
 }
 
 func membersOf(targets []target, step int, a *Account) []target {
@@ -124,17 +125,20 @@ func memberFrom(cands, members []target, start int) int {
 	return -1
 }
 
-func (c *call) poolStart(a *Account, step, n int, advance bool) int {
-	for _, s := range c.starts {
+func (c *call) poolStart(a *Account, step, n int, claim bool) int {
+	key := poolKey(a, c.rotationKey(step), c.req.LLM.Model)
+	for i := range c.starts {
+		s := &c.starts[i]
 		if s.a == a && s.step == step {
+			if claim && s.peeked {
+				c.r.state.poolTurn(key, true)
+				s.peeked = false
+			}
 			return s.start
 		}
 	}
-	turn := c.r.state.poolTurn(poolKey(a, c.rotationKey(step), c.req.LLM.Model), advance)
-	start := int(turn % uint64(n))
-	if advance {
-		c.starts = append(c.starts, poolStart{a: a, step: step, start: start})
-	}
+	start := int(c.r.state.poolTurn(key, claim) % uint64(n))
+	c.starts = append(c.starts, poolStart{a: a, step: step, start: start, peeked: !claim})
 	return start
 }
 
