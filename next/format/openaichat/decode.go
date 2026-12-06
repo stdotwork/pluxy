@@ -228,7 +228,7 @@ type streamChoice struct {
 	Index int `json:"index"`
 	Delta struct {
 		reasoningFields
-		Content     *string         `json:"content"`
+		Content     *chatContent    `json:"content"`
 		Refusal     json.RawMessage `json:"refusal"`
 		Annotations json.RawMessage `json:"annotations"`
 		Audio       json.RawMessage `json:"audio"`
@@ -624,17 +624,18 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 			d.decodeOtherChoice(ch, &out)
 			continue
 		}
-		if r := ch.Delta.text(); r != "" {
+		if r := ch.Delta.text() + ch.Delta.Content.thinkingText(); r != "" {
 			d.closeItem(&d.text, &out)
 			if d.reasoning < 0 {
 				d.reasoning = d.open(llm.ItemReasoning, &out, llm.ItemStart{})
 			}
 			out = append(out, llm.Event{Type: llm.EventReasoningDelta, Index: d.reasoning, Delta: r})
 		}
-		if t := ch.Delta.Content; t != nil && *t != "" {
+		d.losses = ch.Delta.Content.addLosses(d.losses, "choices[0].delta.content")
+		if t := ch.Delta.Content.plainText(); t != "" {
 			before := len(out)
-			d.rawRunes += utf8.RuneCountInString(*t)
-			d.content(*t, &out)
+			d.rawRunes += utf8.RuneCountInString(t)
+			d.content(t, &out)
 			d.attachTextMeta(textMeta{Logprobs: logprobs(ch.Logprobs)}, before, &out)
 		}
 		if d.text >= 0 && len(ch.Delta.Annotations) > 0 && ch.Delta.Annotations[0] == '[' {
@@ -925,14 +926,15 @@ func (d *StreamDecoder) decodeOtherChoice(ch streamChoice, out *[]llm.Event) {
 		d.losses = llm.AddLoss(d.losses, llm.Loss{Kind: llm.LossDropped, Path: fmt.Sprintf("choices[%d].delta.annotations", ch.Index),
 			Detail: "citations of a candidate after the first have no place in the reply"})
 	}
-	if r := ch.Delta.text(); r != "" {
+	d.losses = ch.Delta.Content.addLosses(d.losses, fmt.Sprintf("choices[%d].delta.content", ch.Index))
+	if r := ch.Delta.text() + ch.Delta.Content.thinkingText(); r != "" {
 		*out = append(*out, llm.Event{
 			Type:      llm.EventCandidate,
 			Candidate: &llm.CandidateEvent{Index: ch.Index, Kind: llm.CandidateReasoningDelta, Delta: r},
 		})
 	}
-	if t := ch.Delta.Content; t != nil && *t != "" {
-		for _, p := range oc.think.feed(*t) {
+	if t := ch.Delta.Content.plainText(); t != "" {
+		for _, p := range oc.think.feed(t) {
 			kind := llm.CandidateTextDelta
 			if p.reasoning {
 				kind = llm.CandidateReasoningDelta
@@ -1111,7 +1113,7 @@ type completionChoice struct {
 	Index   int `json:"index"`
 	Message *struct {
 		reasoningFields
-		Content     *string         `json:"content"`
+		Content     *chatContent    `json:"content"`
 		Refusal     json.RawMessage `json:"refusal"`
 		Annotations json.RawMessage `json:"annotations"`
 		Audio       json.RawMessage `json:"audio"`
@@ -1284,11 +1286,9 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 			continue
 		}
 		m := ch.Message
-		content := ""
-		if m.Content != nil {
-			content = *m.Content
-		}
-		reasoning := m.text()
+		content := m.Content.plainText()
+		losses = m.Content.addLosses(losses, "choices[0].message.content")
+		reasoning := m.text() + m.Content.thinkingText()
 		tagged, text := parseThink(content)
 		if reasoning != "" {
 			item(llm.ItemStart{Kind: llm.ItemReasoning}, reasoning, llm.EventReasoningDelta, nil, nil)
@@ -1396,11 +1396,9 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 		candMade := 0
 		candItem := 0
 		if m := ch.Message; m != nil {
-			content := ""
-			if m.Content != nil {
-				content = *m.Content
-			}
-			reasoning := m.text()
+			content := m.Content.plainText()
+			losses = m.Content.addLosses(losses, fmt.Sprintf("choices[%d].message.content", ch.Index))
+			reasoning := m.text() + m.Content.thinkingText()
 			tagged, text := parseThink(content)
 			if parseNonEmptyAnnotations(m.Annotations) != nil {
 				losses = llm.AddLoss(losses, llm.Loss{Kind: llm.LossDropped, Path: fmt.Sprintf("choices[%d].message.annotations", ch.Index),

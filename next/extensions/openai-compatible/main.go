@@ -47,6 +47,7 @@ type settings struct {
 	DeveloperRole     string   `json:"developer_role"`
 	StringContent     *bool    `json:"string_content"`
 	ReasoningPassback *bool    `json:"reasoning_passback"`
+	MaxTokensField    string   `json:"max_tokens_field"`
 	Quota             string   `json:"quota"`
 }
 
@@ -197,7 +198,39 @@ func upstreamBody(req llm.Request, format string, s settings) ([]byte, *llm.Tran
 	if tr.Passthrough && (len(tr.Losses) > 0 || !bytes.Equal(sent, body)) {
 		tr.Passthrough = false
 	}
+	if format == llm.FormatOpenAIChat && req.Stream {
+		body = withStreamUsage(body)
+	}
 	return body, tr, nil
+}
+
+func withStreamUsage(body []byte) []byte {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(body, &top) != nil || top == nil {
+		return body
+	}
+	var opts map[string]json.RawMessage
+	if raw, ok := top["stream_options"]; ok && string(raw) != "null" {
+		if json.Unmarshal(raw, &opts) != nil || opts == nil {
+			return body
+		}
+	}
+	if opts == nil {
+		opts = map[string]json.RawMessage{}
+	}
+	if string(opts["include_usage"]) == "true" {
+		return body
+	}
+	opts["include_usage"] = json.RawMessage("true")
+	var err error
+	if top["stream_options"], err = json.Marshal(opts); err != nil {
+		return body
+	}
+	out, err := json.Marshal(top)
+	if err != nil {
+		return body
+	}
+	return out
 }
 
 func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {
@@ -209,6 +242,7 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
+	req.URL.RawQuery = openRouterModelsQuery(s.BaseURL)
 	setKey(req, wire, key, nil)
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
@@ -230,12 +264,7 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream model list: " + err.Error(), Scope: llm.ScopeEndpoint}
 	}
 	var payload struct {
-		Data []struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"display_name"`
-			Created     int64  `json:"created"`
-			OwnedBy     string `json:"owned_by"`
-		} `json:"data"`
+		Data   []json.RawMessage `json:"data"`
 		Models []struct {
 			Name                       string   `json:"name"`
 			DisplayName                string   `json:"displayName"`
@@ -258,13 +287,8 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		seen[m.ID] = true
 		models = append(models, m)
 	}
-	for _, item := range payload.Data {
-		add(protocol.Model{
-			ID:          strings.TrimSpace(item.ID),
-			DisplayName: strings.TrimSpace(item.DisplayName),
-			Created:     item.Created,
-			OwnedBy:     strings.TrimSpace(item.OwnedBy),
-		})
+	for _, raw := range payload.Data {
+		add(decodeListedModel(raw).protocolModel())
 	}
 	for _, item := range payload.Models {
 		if len(item.SupportedGenerationMethods) > 0 && !slices.ContainsFunc(item.SupportedGenerationMethods, generationMethod) {
@@ -345,6 +369,17 @@ func setKey(req *http.Request, wire wireInfo, key string, native *llm.Native) {
 	default:
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
+	setUserAgent(req, native)
+}
+
+func setUserAgent(req *http.Request, native *llm.Native) {
+	if native != nil {
+		if ua := native.Headers["user-agent"]; ua != "" {
+			req.Header.Set("User-Agent", ua)
+			return
+		}
+	}
+	req.Header.Set("User-Agent", "pluxy-openai-compatible/"+version)
 }
 
 func postBody(ctx context.Context, call sdk.Call, s settings, wire wireInfo, key, path string, body []byte) (*http.Response, error) {
@@ -456,12 +491,21 @@ var formatNames = map[string]string{
 
 func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Translation, error) {
 	tr := &llm.Translation{To: target}
+	dropBilling := !keepsBillingLine(s)
 	if n := req.Native; n != nil {
 		tr.From = n.Format
 		if n.Format == target {
 			tr.Passthrough = true
+			if target == llm.FormatAnthropicMessages && dropBilling {
+				if body, err := withoutBillingBlock(n.Body); err == nil {
+					return body, tr, nil
+				}
+			}
 			return n.Body, tr, nil
 		}
+	}
+	if dropBilling {
+		req.Items = withoutBillingLine(req.Items)
 	}
 	f := tierFieldsOf(s, target)
 	var encode func(llm.Request) ([]byte, []llm.Loss, error)
@@ -678,6 +722,10 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		e.Raw = raw
 	}
 	switch s := resp.StatusCode; {
+	case cloudflareChallenge(s, resp.Header, raw):
+		e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeEndpoint, true, http.StatusServiceUnavailable
+		e.Message = cloudflareChallengeMessage
+		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
 	case s >= 300 && s < 400:
 		e.Code, e.Scope, e.Status = llm.CodeUpstream, llm.ScopeEndpoint, http.StatusBadGateway
 		e.Message = fmt.Sprintf("upstream redirected (%s) to another host; not followed", resp.Status)
@@ -716,6 +764,27 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		_ = llm.MarkContextOverflow(e)
 	}
 	return e
+}
+
+const cloudflareChallengeMessage = "the provider's site answered with a Cloudflare challenge"
+
+func cloudflareChallenge(status int, h http.Header, body []byte) bool {
+	if status >= 500 {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(h.Get("Cf-Mitigated")), "challenge") {
+		return true
+	}
+	if json.Valid(body) {
+		return false
+	}
+	text := strings.ToLower(string(body))
+	for _, marker := range []string{"challenge-platform", "cf-mitigated", "cloudflare challenge"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return strings.Contains(text, "just a moment") && strings.Contains(text, "cloudflare")
 }
 
 func modelRefused(e *llm.Error, model string) bool {
