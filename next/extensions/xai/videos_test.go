@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -163,6 +164,54 @@ func TestVideoErrors(t *testing.T) {
 		_, e := videoCall(t, ext, account, llm.Request{Model: "grok-imagine-video", Native: &llm.Native{Format: tc.format, Body: json.RawMessage(tc.body)}})
 		if e == nil || e.Code != tc.code || e.Scope != tc.scope || e.Retryable != tc.retry {
 			t.Errorf("%s %s: error = %+v", tc.format, tc.body, e)
+		}
+	}
+}
+
+func TestVideoFailuresBeforeAReply(t *testing.T) {
+	fake := xaitest.New(t)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	fake.Answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasPrefix(r.URL.Path, "/v1/videos/") {
+			return false
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+		return true
+	}
+	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ext.Stop)
+	headerMS := int64(200)
+	slow := protocol.Account{ID: "slow", Settings: fake.Settings(), Timeouts: &protocol.Timeouts{HeaderMS: &headerMS},
+		Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: fake.Key()}}
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	refused := slow
+	refused.Settings, _ = json.Marshal(map[string]string{"base_url": closed.URL + "/v1"})
+
+	create := llm.Request{Model: "grok-imagine-video", Native: &llm.Native{Format: llm.FormatXAIVideosGenerations, Body: json.RawMessage(`{"prompt":"a lake"}`)}}
+	retrieve := llm.Request{Native: &llm.Native{Format: llm.FormatXAIVideosRetrieve, Body: json.RawMessage(`{"request_id":"vid-1"}`)}}
+	for _, tc := range []struct {
+		name    string
+		account protocol.Account
+		req     llm.Request
+		retry   bool
+	}{
+		{"a create that timed out after it was sent", slow, create, false},
+		{"a create whose dial was refused", refused, create, true},
+		{"a poll that timed out", slow, retrieve, true},
+	} {
+		_, e := videoCall(t, ext, tc.account, tc.req)
+		if e == nil || e.Retryable != tc.retry {
+			t.Errorf("%s: error = %+v, want retryable %v", tc.name, e, tc.retry)
 		}
 	}
 }
