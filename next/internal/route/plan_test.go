@@ -1,0 +1,194 @@
+package route
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+func planned(p Plan) []chosen {
+	var out []chosen
+	for _, s := range p.Order {
+		out = append(out, chosen{s.ID, s.Pick})
+	}
+	return out
+}
+
+func TestPlanIsTheOrderARequestTries(t *testing.T) {
+	weight := func(id string, w int) Account { return Account{ID: id, Weight: &w} }
+	priority := func(id string, p int) Account { return Account{ID: id, Priority: p} }
+	cases := []struct {
+		name     string
+		cfg      Config
+		accounts []Account
+		model    string
+		pin      string
+		setup    func(h *harness)
+	}{
+		{"round robin in priority groups", Config{}, []Account{priority("a", 0), priority("b", 0), priority("c", 5), priority("d", 5), priority("e", 1)}, "m", "", nil},
+		{"fill first", Config{Strategy: StrategyFillFirst}, []Account{priority("a", 1), priority("b", 0), priority("c", 1)}, "m", "", nil},
+		{"weighted", Config{Strategy: StrategyWeighted}, []Account{weight("a", 3), weight("b", 1), weight("c", 2), weight("z", 0)}, "m", "", nil},
+		{"least active", Config{Strategy: StrategyLeastActive}, accts("a", "b", "c"), "m", "", nil},
+		{"one account cooling", Config{}, accts("a", "b", "c"), "m", "", func(h *harness) {
+			h.on("b", rateLimited(time.Hour))
+			h.r.state.failure(h.account("b"), "m", 0, &llm.Error{Code: llm.CodeRateLimit, RetryAfterMS: time.Hour.Milliseconds()}, h.now, 0)
+		}},
+		{"a chain", Config{Chains: map[string][]Step{"big": {{Model: "m1"}, {Model: "m2", Accounts: []string{"c"}}}}},
+			[]Account{{ID: "a", Models: []ModelEntry{{Name: "m1"}}}, {ID: "b", Models: []ModelEntry{{Name: "m1"}}}, {ID: "c", Models: []ModelEntry{{Name: "m2"}}}},
+			"big", "", nil},
+		{"pinned", Config{}, accts("a", "b", "c"), "m", "b", nil},
+		{"subscriptions before keys", Config{}, []Account{apiKey("key", 0), oauth("sub1"), oauth("sub2")}, "m", "", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			for turn := range 4 {
+				h := newHarness(t, c.cfg, c.accounts...)
+				for range turn {
+					h.runOK(c.model)
+				}
+				if c.setup != nil {
+					c.setup(h)
+				}
+				p := h.r.Plan(context.Background(), PlanRequest{Model: c.model, Pin: c.pin})
+				for _, a := range h.r.accounts {
+					h.on(a.ID, rateLimited(time.Hour))
+				}
+				req := h.req(c.model)
+				req.Pin = c.pin
+				if got, want := planned(p), h.runWhy(req); !slices.Equal(got, want) {
+					t.Errorf("turn %d: plan %v, the request tried %v", turn, got, want)
+				}
+			}
+		})
+	}
+}
+
+func oauth(id string) Account {
+	return Account{ID: id, Extension: claudeExt, Models: []ModelEntry{{Name: "m"}}, Kind: protocol.CredentialOAuth}
+}
+
+func (h *harness) account(id string) *Account {
+	i := slices.IndexFunc(h.r.known, func(a *Account) bool { return a.ID == id })
+	return h.r.known[i]
+}
+
+func leftOutBy(p Plan, id string) (PlanLeftOut, bool) {
+	i := slices.IndexFunc(p.LeftOut, func(l PlanLeftOut) bool { return l.ID == id })
+	if i < 0 {
+		return PlanLeftOut{}, false
+	}
+	return p.LeftOut[i], true
+}
+
+func TestPlanSaysWhyEachAccountIsLeftOut(t *testing.T) {
+	two := 2
+	zero := 0
+	accounts := []Account{
+		{ID: "serves", Extension: claudeExt, Models: []ModelEntry{{Name: "m"}}, Weight: &two, Kind: protocol.CredentialOAuth},
+		{ID: "excluded", Extension: claudeExt, ExcludedModels: []string{"m*"}},
+		{ID: "renamed", Extension: claudeExt, ModelAlias: []ModelAlias{{Name: "m", Alias: "fast"}}},
+		{ID: "prefixed", Extension: claudeExt, Prefix: "team"},
+		{ID: "elsewhere", Extension: claudeExt, Models: []ModelEntry{{Name: "other"}}},
+		{ID: "key", Extension: claudeExt, Models: []ModelEntry{{Name: "m"}}, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk"}},
+		{ID: "weightless", Extension: claudeExt, Kind: protocol.CredentialOAuth, Models: []ModelEntry{{Name: "m"}}, Weight: &zero},
+		{ID: "off", Extension: claudeExt, Kind: protocol.CredentialOAuth, Models: []ModelEntry{{Name: "m"}}, Held: HealthDisabled},
+		{ID: "busy", Extension: claudeExt, Kind: protocol.CredentialOAuth, Models: []ModelEntry{{Name: "m"}}, MaxConcurrency: 1},
+		{ID: "cooling", Extension: claudeExt, Kind: protocol.CredentialOAuth, Models: []ModelEntry{{Name: "m"}}},
+	}
+	h := newHarness(t, Config{Strategy: StrategyWeighted, ForceModelPrefix: true}, accounts...)
+	held := h.r.Generate(context.Background(), Request{LLM: llm.Request{Model: "m"}, Pin: "busy"})
+	held.Next()
+	defer held.Close()
+	h.r.state.failure(h.account("cooling"), "m", 0, &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeModel, RetryAfterMS: time.Hour.Milliseconds()}, h.now, 0)
+
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	if got := planIDs(p); !slices.Equal(got, []string{"serves"}) {
+		t.Fatalf("order = %v, want only serves", got)
+	}
+	for id, want := range map[string]struct{ reason, rule string }{
+		"excluded":   {MissExcluded, "m*"},
+		"renamed":    {MissAlias, "fast"},
+		"prefixed":   {MissPrefix, "team"},
+		"elsewhere":  {MissNotOffered, ""},
+		"key":        {DropOtherPool, claudeExt + " " + protocol.CredentialOAuth},
+		"weightless": {LeftWeightZero, ""},
+		"off":        {HealthDisabled, ""},
+		"busy":       {LeftBusy, ""},
+		"cooling":    {HealthCooling, ""},
+	} {
+		l, ok := leftOutBy(p, id)
+		switch {
+		case !ok:
+			t.Errorf("%s is not left out: %+v", id, p.LeftOut)
+		case l.Reason != want.reason || l.Rule != want.rule || l.Why == "":
+			t.Errorf("%s left out as %q (rule %q, why %q), want %q (rule %q) and a why", id, l.Reason, l.Rule, l.Why, want.reason, want.rule)
+		}
+	}
+	if l, _ := leftOutBy(p, "cooling"); l.Until == nil || !l.Until.Equal(h.now.Add(time.Hour)) || l.Why != "model m: rate limited" {
+		t.Errorf("cooling = %+v, want until in an hour and the model named", l)
+	}
+	if len(p.LeftOut) != len(accounts)-1 {
+		t.Errorf("left out %d accounts, want %d: %+v", len(p.LeftOut), len(accounts)-1, p.LeftOut)
+	}
+}
+
+func TestPlanSaysHowTheNameMaps(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst},
+		Account{ID: "alias", Priority: 3, ModelAlias: []ModelAlias{{Name: "real-model", Alias: "m"}}},
+		Account{ID: "prefix", Priority: 2, Prefix: "team"},
+		Account{ID: "listed", Priority: 1, Models: []ModelEntry{{Name: "upstream-m", Alias: "m"}}})
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	want := map[string]Via{"alias": {Alias: "real-model", Unlisted: true}, "prefix": {Unlisted: true}, "listed": {Alias: "upstream-m"}}
+	for _, s := range p.Order {
+		got := Via{}
+		if s.Via != nil {
+			got = *s.Via
+		}
+		if got != want[s.ID] {
+			t.Errorf("%s via %+v, want %+v", s.ID, got, want[s.ID])
+		}
+	}
+	p = h.r.Plan(context.Background(), PlanRequest{Model: "team/m"})
+	i := slices.IndexFunc(p.Order, func(s PlanStep) bool { return s.ID == "prefix" })
+	if i < 0 || p.Order[i].Via == nil || p.Order[i].Via.Prefix != "team" || p.Order[i].Model != "m" {
+		t.Errorf("team/m = %+v, want prefix's m through its prefix", p.Order)
+	}
+}
+
+func TestPlanNamesThePausedProviderAndTheQuotaLeft(t *testing.T) {
+	routed := []Account{{ID: "a", Extension: "pluxy/x", Settings: []byte(`{"base_url":"https://up.example"}`)},
+		{ID: "b", Extension: "pluxy/x"}}
+	h := newHarness(t, noBlocks(Config{PauseProviderAfter: pausedAfter(2)}), routed...)
+	for seq := range uint64(2) {
+		h.r.state.upstreamOutcome(h.account("a"), seq+1, &llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint, Message: "upstream returned 500"}, h.now, 2)
+	}
+	used := 70.0
+	reset := h.now.Add(3 * time.Hour)
+	h.r.state.NoteQuota("b", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", Label: "5-hour", UsedPercent: &used, ResetsAt: reset.Unix()}}}, h.now, h.now)
+
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	if l, ok := leftOutBy(p, "a"); !ok || l.Reason != LeftPaused || l.Until == nil || l.Why == "" {
+		t.Errorf("a = %+v, want paused with an until and a why", l)
+	}
+	if len(p.Order) != 1 || p.Order[0].Quota == nil || p.Order[0].Quota.LeftPercent != 30 || p.Order[0].Quota.Label != "5-hour" ||
+		!p.Order[0].Quota.ResetsAt.Equal(reset) {
+		t.Errorf("order = %+v, want b with 30%% of its 5-hour window left", p.Order)
+	}
+}
+
+func TestPlanLimitsAndPin(t *testing.T) {
+	h := newHarness(t, Config{MaxAccounts: 3, MaxAttempts: 2}, accts("a", "b", "c")...)
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m", Pin: "b"})
+	if p.TriesAtMost != 2 || !slices.Equal(planIDs(p), []string{"b"}) {
+		t.Errorf("plan = %+v, want b alone and at most 2 tries", p)
+	}
+	for _, id := range []string{"a", "c"} {
+		if l, ok := leftOutBy(p, id); !ok || l.Reason != LeftNotPinned || l.Rule != "b" {
+			t.Errorf("%s = %+v, want left out for the pin", id, l)
+		}
+	}
+}

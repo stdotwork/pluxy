@@ -2,13 +2,16 @@ package core
 
 import (
 	"encoding/hex"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -34,13 +37,61 @@ func (c *Core) loadPublicKey() {
 
 func (c *Core) handleRoute(m *server.Management) {
 	m.Handle("GET /route", func(w http.ResponseWriter, r *http.Request) {
-		model := strings.TrimSpace(r.URL.Query().Get("model"))
+		q := r.URL.Query()
+		model := strings.TrimSpace(q.Get("model"))
 		if model == "" {
 			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "model is required")
 			return
 		}
+		pin := strings.TrimSpace(q.Get("account"))
 		s, release := c.acquire()
 		defer release()
-		manage.WriteJSON(w, http.StatusOK, management.RouteReply(s.Router.Plan(r.Context(), model)))
+		if pin != "" && !slices.ContainsFunc(c.routed(s), func(a route.Account) bool { return a.ID == pin || c.state.PublicID(a.ID) == pin }) {
+			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q: pluxy account list shows them", pin))
+			return
+		}
+		p := s.Router.Plan(r.Context(), route.PlanRequest{Model: model, Pin: pin})
+		c.explainProviders(s, &p)
+		manage.WriteJSON(w, http.StatusOK, management.RouteReply(p))
 	})
+}
+
+func (c *Core) explainProviders(s *snapshot, p *route.Plan) {
+	for i := range p.Order {
+		g := s.exts[p.Order[i].Provider]
+		if g == nil {
+			continue
+		}
+		switch st := g.Status(); st.State {
+		case host.StateCrashed, host.StateQuarantined, host.StateStopped:
+			p.Order[i].Extension = &route.PlanExtension{State: st.State, Until: st.RetryAt, Why: st.LastError}
+		}
+	}
+	off := map[string][]string{}
+	var order []string
+	note := func(extension, id string) {
+		if extension == "" || s.exts[extension] != nil || slices.Contains(off[extension], id) {
+			return
+		}
+		if _, ok := off[extension]; !ok {
+			order = append(order, extension)
+		}
+		off[extension] = append(off[extension], id)
+	}
+	for _, a := range s.Config.Accounts() {
+		note(a.Extension, a.ID)
+	}
+	for _, r := range c.creds.Records() {
+		note(r.Extension, r.ID)
+	}
+	for _, ext := range order {
+		state := "not_installed"
+		if pkg, ok := s.pkgs[ext]; ok {
+			state = "turned_off"
+			if pkg.Enabled {
+				state = "not_running"
+			}
+		}
+		p.ProvidersOff = append(p.ProvidersOff, route.ProviderOff{Provider: ext, State: state, Accounts: off[ext]})
+	}
 }

@@ -7,11 +7,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const PublicKeyLen = 32
@@ -199,43 +201,112 @@ func public(x *llm.Explain) *llm.Explain {
 	return p
 }
 
+type PlanRequest struct {
+	Model string
+	Pin   string
+}
+
 type Plan struct {
-	Model   string        `json:"model"`
-	Virtual string        `json:"virtual,omitempty"`
-	Chain   []Step        `json:"chain,omitempty"`
-	Order   []PlanStep    `json:"order"`
-	LeftOut []PlanLeftOut `json:"left_out"`
+	Model        string        `json:"model"`
+	Pin          string        `json:"account,omitempty"`
+	Virtual      string        `json:"virtual,omitempty"`
+	Chain        []Step        `json:"chain,omitempty"`
+	Strategy     string        `json:"strategy"`
+	DecidedBy    string        `json:"decided_by,omitempty"`
+	Affinity     bool          `json:"affinity"`
+	TriesAtMost  int           `json:"tries_at_most,omitempty"`
+	Order        []PlanStep    `json:"order"`
+	LeftOut      []PlanLeftOut `json:"left_out"`
+	ProvidersOff []ProviderOff `json:"providers_off,omitempty"`
 }
 
 type PlanStep struct {
-	ID       string `json:"id"`
-	Name     string `json:"name,omitempty"`
-	Step     int    `json:"step,omitempty"`
-	Account  string `json:"account"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Rank     *Rank  `json:"rank,omitempty"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name,omitempty"`
+	Step      int            `json:"step,omitempty"`
+	Account   string         `json:"account"`
+	Provider  string         `json:"provider"`
+	Model     string         `json:"model"`
+	Priority  int            `json:"priority"`
+	Pick      string         `json:"pick"`
+	Via       *Via           `json:"via,omitempty"`
+	Check     bool           `json:"check,omitempty"`
+	Rank      *Rank          `json:"rank,omitempty"`
+	Quota     *PlanQuota     `json:"quota,omitempty"`
+	Extension *PlanExtension `json:"extension,omitempty"`
+}
+
+type PlanQuota struct {
+	Label       string     `json:"label,omitempty"`
+	LeftPercent float64    `json:"left_percent"`
+	ResetsAt    *time.Time `json:"resets_at,omitempty"`
+	ReadAt      time.Time  `json:"read_at"`
+}
+
+type PlanExtension struct {
+	State string     `json:"state"`
+	Until *time.Time `json:"until,omitempty"`
+	Why   string     `json:"why,omitempty"`
+}
+
+type ProviderOff struct {
+	Provider string   `json:"provider"`
+	State    string   `json:"state"`
+	Accounts []string `json:"accounts"`
 }
 
 type PlanLeftOut struct {
-	ID   string `json:"id"`
-	Name string `json:"name,omitempty"`
-	Step int    `json:"step,omitempty"`
+	ID     string `json:"id"`
+	Name   string `json:"name,omitempty"`
+	Step   int    `json:"step,omitempty"`
+	Reason string `json:"reason"`
+	Why    string `json:"why,omitempty"`
+	Rule   string `json:"rule,omitempty"`
 	llm.LeftOut
 }
 
-func (r *Router) Plan(ctx context.Context, model string) Plan {
-	accounts, creds := r.knownSnapshot()
-	eligible := r.routed(accounts)
-	served := r.served(ctx, eligible, creds, r.catalogFunc())
+const (
+	LeftPaused     = "paused"
+	LeftWeightZero = "weight_zero"
+	LeftNotPinned  = "not_pinned"
+)
+
+func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
+	model := req.Model
+	known, creds := r.knownSnapshot()
+	routed := r.routed(known)
+	var eligible, aside []*Account
+	for _, a := range routed {
+		if req.Pin != "" && !pinnedTo(r.state, a, req.Pin) {
+			aside = append(aside, a)
+		} else {
+			eligible = append(eligible, a)
+		}
+	}
+	served := r.served(ctx, routed, creds, r.catalogFunc())
 	steps, chain := r.stepsFor(model)
-	p := Plan{Model: model, Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
+	p := Plan{Model: model, Pin: req.Pin, Strategy: r.picker.strategy, Affinity: r.affinity != nil,
+		TriesAtMost: triesAtMost(r.cfg), Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
+	if s := r.strategy(); s != nil {
+		p.DecidedBy = s.Name()
+	}
 	if vm := r.virtual(model); !chain && vm != nil && len(r.targets(steps, eligible, served)) == 0 {
 		p.Virtual = vm.Name()
 		return p
 	}
-	capable, held := split(r.targets(steps, eligible, served))
-	quotaOnlyAccounts := quotaOnly(accounts)
+	var drops []dropped
+	record := func(d dropped) { drops = append(drops, d) }
+	capable, held := split(r.targetsWhy(steps, eligible, served, record))
+	for _, t := range r.targetsWhy(steps, aside, served, record) {
+		drops = append(drops, dropped{t, Miss{Reason: LeftNotPinned, Rule: req.Pin}})
+	}
+	if r.picker.strategy == StrategyWeighted {
+		zero := slices.DeleteFunc(slices.Clone(known), func(a *Account) bool { return a.QuotaOnly || a.weight() != 0 })
+		for _, t := range r.targetsWhy(steps, zero, served, record) {
+			drops = append(drops, dropped{t, Miss{Reason: LeftWeightZero}})
+		}
+	}
+	quotaOnlyAccounts := quotaOnly(known)
 	held = append(held, r.quotaOnlyTargets(steps, quotaOnlyAccounts, r.served(ctx, quotaOnlyAccounts, creds, r.catalogFunc()), false)...)
 	now := r.now()
 	if chain {
@@ -249,49 +320,198 @@ func (r *Router) Plan(ctx context.Context, model string) Plan {
 	}
 	ordered := map[targetKey]bool{}
 	for i := range steps {
-		var cands []*Account
-		models := map[*Account]string{}
+		var cands []target
+		checks := map[*Account]bool{}
 		for _, t := range stepTargetsOf(capable, i) {
 			if ordered[t.key()] {
 				continue
 			}
-			until, _, busy := r.state.availability(t.a, t.model, now)
-			if !r.state.IsBanned(t.a.ID) && until.IsZero() && !busy {
-				cands = append(cands, t.a)
-				models[t.a] = t.model
+			if st := r.standing(t, now, false); st.free() {
+				cands = append(cands, t)
+				checks[t.a] = st.probe
 			}
 		}
-		rank := r.state.ranker(models)
 		key := rotationKey(model, chain, i)
 		preview := r.picker.preview(key)
 		for len(cands) > 0 {
-			top := cands[0].Priority
-			for _, a := range cands {
-				top = max(top, a.Priority)
+			best, models, top := topTier(cands, i)
+			a := preview.pick(key, best, r.state.activeCount, r.state.ranker(models), now)
+			t := cands[slices.IndexFunc(cands, func(t target) bool { return t.a == a })]
+			ps := PlanStep{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension,
+				Model: t.model, Priority: a.Priority, Pick: cmp.Or(pinPick(req.Pin), r.whyChosen(capable, i, top, len(best))), Check: checks[a],
+				Quota: r.state.quotaLeft(a.ID, t.model, now)}
+			if t.via != (Via{}) {
+				via := t.via
+				ps.Via = &via
 			}
-			var best []*Account
-			for _, a := range cands {
-				if a.Priority == top {
-					best = append(best, a)
-				}
-			}
-			a := preview.pick(key, best, r.state.activeCount, rank, now)
-			t := capable[slices.IndexFunc(capable, func(t target) bool { return t.step == i && t.a == a })]
-			ps := PlanStep{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model}
 			if r.picker.strategy == StrategySoonestReset {
-				known := rank(a, now)
+				known := r.state.rank(a, t.model, now)
 				ps.Rank = &known
 			}
 			p.Order = append(p.Order, ps)
 			ordered[t.key()] = true
-			cands = slices.DeleteFunc(cands, func(b *Account) bool { return b == a })
+			cands = slices.DeleteFunc(cands, func(c target) bool { return c.key() == t.key() })
 		}
 	}
+	listed := map[string]bool{}
 	for _, l := range r.leftOut(capable, func(t target) bool { return ordered[t.key()] }, chain, now) {
-		p.LeftOut = append(p.LeftOut, PlanLeftOut{ID: l.t.a.ID, Name: cmp.Or(l.t.a.Name, l.t.a.ID), Step: number(l.t), LeftOut: l.LeftOut})
+		p.LeftOut = append(p.LeftOut, r.planLeftOut(l.t, number(l.t), l.LeftOut, now))
+		listed[l.t.a.ID] = true
 	}
 	for _, t := range held {
-		p.LeftOut = append(p.LeftOut, PlanLeftOut{ID: t.a.ID, Name: cmp.Or(t.a.Name, t.a.ID), Step: number(t), LeftOut: r.heldLeftOut(t, chain)})
+		p.LeftOut = append(p.LeftOut, r.planLeftOut(t, number(t), r.heldLeftOut(t, chain), now))
+		listed[t.a.ID] = true
 	}
+	for _, t := range capable {
+		listed[t.a.ID] = true
+	}
+	p.LeftOut = append(p.LeftOut, r.droppedLeftOut(drops, listed, number)...)
 	return p
+}
+
+func pinPick(pin string) string {
+	if pin == "" {
+		return ""
+	}
+	return WhyPinned
+}
+
+func pinnedTo(s *State, a *Account, pin string) bool { return a.ID == pin || s.PublicID(a.ID) == pin }
+
+func triesAtMost(cfg Config) int {
+	n := cfg.MaxAccounts
+	if cfg.MaxAttempts > 0 && (n == 0 || cfg.MaxAttempts < n) {
+		n = cfg.MaxAttempts
+	}
+	return n
+}
+
+func (r *Router) planLeftOut(t target, step int, l llm.LeftOut, now time.Time) PlanLeftOut {
+	a := t.a
+	l.Provider, l.Model = a.Extension, t.model
+	out := PlanLeftOut{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: step, Reason: l.State, LeftOut: l}
+	switch l.State {
+	case HealthCooling, HealthExhausted:
+		hb := r.state.heldBack(a, t.model, now)
+		out.Why = hb.Why
+		if hb.Paused {
+			out.Reason = LeftPaused
+		}
+		if !hb.Until.IsZero() {
+			until := hb.Until.UTC()
+			out.Until = &until
+		}
+		if out.Why == "" {
+			out.Why = r.state.Health(*a, now, Hold{}).Why
+		}
+	case HealthBanned, HealthNeedsLogin:
+		out.Why = r.state.Health(*a, now, Hold{NeedsLogin: a.Held == HealthNeedsLogin}).Why
+	case HealthDisabled:
+		out.Why = "turned off"
+	case LeftQuotaOnly:
+		out.Why = "only shows its quota: pluxy sends it no requests"
+	case LeftBusy:
+		out.Why = fmt.Sprintf("at its limit of %d requests at once", a.MaxConcurrency)
+	}
+	return out
+}
+
+var dropRank = map[string]int{MissNotOffered: 0, DropNotInStep: 1, DropOtherPool: 2, MissPrefix: 3, MissAlias: 3, MissExcluded: 3, LeftWeightZero: 4, LeftNotPinned: 5}
+
+func (r *Router) droppedLeftOut(drops []dropped, listed map[string]bool, number func(target) int) []PlanLeftOut {
+	best := map[string]dropped{}
+	var order []string
+	for _, d := range drops {
+		id := d.a.ID
+		if listed[id] {
+			continue
+		}
+		cur, ok := best[id]
+		if !ok {
+			order = append(order, id)
+		}
+		if !ok || dropRank[d.Reason] > dropRank[cur.Reason] {
+			best[id] = d
+		}
+	}
+	out := []PlanLeftOut{}
+	for _, id := range order {
+		d := best[id]
+		a := d.a
+		l := llm.LeftOut{Account: r.state.PublicID(a.ID), State: HealthOK, Provider: a.Extension, Model: d.model}
+		out = append(out, PlanLeftOut{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(d.target), Reason: d.Reason,
+			Why: dropWhy(d), Rule: d.Rule, LeftOut: l})
+	}
+	return out
+}
+
+func dropWhy(d dropped) string {
+	switch d.Reason {
+	case MissNotOffered:
+		return "does not offer this model"
+	case MissExcluded:
+		return fmt.Sprintf("excluded_models has %q", d.Rule)
+	case MissAlias:
+		return fmt.Sprintf("model_alias renames it to %q", d.Rule)
+	case MissPrefix:
+		return fmt.Sprintf("serves its models only as %s/<model>", d.Rule)
+	case DropNotInStep:
+		return fmt.Sprintf("the chain's step %s names other accounts or another provider", d.Rule)
+	case DropOtherPool:
+		extension, kind, _ := strings.Cut(d.Rule, " ")
+		access := map[string]string{protocol.CredentialOAuth: "subscription", protocol.CredentialAPIKey: "API key"}[kind]
+		return fmt.Sprintf("this model goes to %s accounts: pluxy serves a model from one provider and one kind of access", strings.Join(strings.Fields(extension+" "+access), " "))
+	case LeftWeightZero:
+		return "its weight is 0, so it takes no share"
+	case LeftNotPinned:
+		return fmt.Sprintf("the request names account %s", d.Rule)
+	}
+	return ""
+}
+
+func (s *State) quotaLeft(id, model string, now time.Time) *PlanQuota {
+	var limits []protocol.QuotaLimit
+	var at time.Time
+	if q, ok := s.LastQuota(id); ok && q.Quota != nil {
+		limits, at = q.Quota.Limits, q.At
+	} else {
+		s.mu.Lock()
+		u, ok := s.usage[id]
+		s.mu.Unlock()
+		if !ok {
+			return nil
+		}
+		limits, at = u.limits, u.at
+	}
+	var out *PlanQuota
+	for i := range limits {
+		l := &limits[i]
+		if l.Feature || l.Unlimited || len(l.Models) > 0 && !slices.Contains(l.Models, model) {
+			continue
+		}
+		left, ok := percentLeft(l)
+		var reset *time.Time
+		if l.ResetsAt > 0 {
+			t := time.Unix(l.ResetsAt, 0).UTC()
+			if !t.After(now) {
+				left = 100
+			}
+			reset = &t
+		}
+		if !ok || out != nil && left >= out.LeftPercent {
+			continue
+		}
+		out = &PlanQuota{Label: cmp.Or(l.Label, l.ID), LeftPercent: left, ResetsAt: reset, ReadAt: at.UTC()}
+	}
+	return out
+}
+
+func percentLeft(l *protocol.QuotaLimit) (float64, bool) {
+	switch {
+	case l.UsedPercent != nil:
+		return max(0, min(100, 100-*l.UsedPercent)), true
+	case l.Remaining != nil && l.Limit != nil && *l.Limit > 0:
+		return max(0, min(100, *l.Remaining / *l.Limit * 100)), true
+	}
+	return 0, false
 }
