@@ -1,6 +1,8 @@
 package host
 
 import (
+	"time"
+
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -8,7 +10,8 @@ import (
 const ReplyQuotaMinor = 51
 
 func (e *Extension) takeQuota(account string, ev llm.Event, redact *liveRedactor, p pieces) llm.Event {
-	q := ev.AccountQuota
+	q, readMS := ev.AccountQuota, ev.AccountQuotaAt
+	ev.AccountQuotaAt = 0
 	if q == nil {
 		return ev
 	}
@@ -25,6 +28,10 @@ func (e *Extension) takeQuota(account string, ev llm.Event, redact *liveRedactor
 	if err != nil {
 		return ev
 	}
-	e.opts.ReplyQuota(e.manifest.ID, account, clean)
+	var read time.Time
+	if readMS > 0 {
+		read = time.UnixMilli(readMS)
+	}
+	e.opts.ReplyQuota(e.manifest.ID, account, clean, read)
 	return ev
 }

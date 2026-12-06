@@ -36,7 +36,7 @@ func TestAReplyReadingReplacesOnlyTheLimitsItShows(t *testing.T) {
 	at := h.now.Add(time.Minute)
 	r, changed := s.NoteReplyQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{
 		{ID: "five_hour", UsedPercent: pct(12), ResetsAt: h.now.Add(time.Hour).Unix()},
-	}}, at)
+	}}, at, at)
 	if !changed || r.Source != SourceReply || !r.At.Equal(at) || !r.Checked.Equal(checked) {
 		t.Fatalf("reading = %+v changed %v, want a changed reply reading at %v keeping the check's time", r, changed, at)
 	}
@@ -55,7 +55,7 @@ func TestAReplyReadingReplacesOnlyTheLimitsItShows(t *testing.T) {
 
 	if _, changed := s.NoteReplyQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{
 		{ID: "five_hour", UsedPercent: pct(12), ResetsAt: h.now.Add(time.Hour).Unix()},
-	}}, at.Add(time.Second)); changed {
+	}}, at.Add(time.Second), at.Add(time.Second)); changed {
 		t.Error("the same values again counted as a change")
 	}
 }
@@ -68,9 +68,22 @@ func TestAReplyReadingEndsAQuotaBlockItShowsRoomFor(t *testing.T) {
 		t.Fatalf("a = %+v, want exhausted", got)
 	}
 	h.now = h.now.Add(time.Minute)
-	h.r.state.NoteReplyQuota("a", windows(h.now, 20, time.Hour, 10, day), h.now)
+	h.r.state.NoteReplyQuota("a", windows(h.now, 20, time.Hour, 10, day), h.now, h.now)
 	if got := h.healthOf("a"); got.State != HealthOK {
 		t.Fatalf("a after a reply showing room = %+v, want ok", got)
+	}
+}
+
+func TestAReplyReadBeforeAQuotaBlockLeavesIt(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b")...)
+	read := h.now
+	h.now = h.now.Add(20 * time.Second)
+	h.on("a", quotaOut(3*time.Hour))
+	h.runOK("m")
+	h.now = h.now.Add(20 * time.Second)
+	h.r.state.NoteReplyQuota("a", windows(read, 20, time.Hour, 10, day), read, h.now)
+	if got := h.healthOf("a"); got.State != HealthExhausted {
+		t.Fatalf("a after a reply read before its block = %+v, want still exhausted", got)
 	}
 }
 
@@ -84,7 +97,7 @@ func TestRepliesKeepAReadingFreshWithoutReads(t *testing.T) {
 		h.now = h.now.Add(defaultQuotaRefresh / 2)
 		h.r.state.NoteReplyQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{
 			{ID: "five_hour", UsedPercent: pct(20), ResetsAt: h.now.Add(4 * time.Hour).Unix()},
-		}}, h.now)
+		}}, h.now, h.now)
 		h.r.Refresh(context.Background())
 	}
 	if len(rd.calls) != 1 {
@@ -131,7 +144,7 @@ func TestPlanIsCheckedAgainWhenOnlyRepliesWereRead(t *testing.T) {
 		h.now = h.now.Add(defaultQuotaRefresh / 2)
 		h.r.state.NoteReplyQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{
 			{ID: "five_hour", UsedPercent: pct(20), ResetsAt: h.now.Add(4 * time.Hour).Unix()},
-		}}, h.now)
+		}}, h.now, h.now)
 		h.r.Refresh(context.Background())
 	}
 	if len(rd.calls) != 3 {
@@ -153,5 +166,23 @@ func TestRestoredReadingsNeedNoReadAtStart(t *testing.T) {
 	h.r.state.RestoreReadings(map[string]QuotaReading{"a": {At: h.now, Quota: windows(h.now, 99, time.Hour, 5, day)}})
 	if r, _ := h.r.state.LastQuota("a"); *r.Quota.Limits[0].UsedPercent != 30 {
 		t.Fatalf("a second restore replaced a reading core holds: %+v", r.Quota)
+	}
+}
+
+func TestARestoredBlockIsCheckedAtStartThoughTheRestoredReadingIsFresh(t *testing.T) {
+	h, rd := checkedHarness(t, func(now time.Time) *protocol.Quota { return windows(now, 20, 4*time.Hour, 5, 5*day) })
+	h.r.state.RestoreReadings(map[string]QuotaReading{"a": {At: h.now.Add(-time.Minute), Checked: h.now.Add(-time.Minute), Source: SourceReply,
+		Quota: windows(h.now, 20, 4*time.Hour, 5, 5*day)}})
+	h.r.state.Load([]SavedBlock{{Account: "a", Scope: scopeCredential, Kind: blockQuota, Until: h.now.Add(3 * time.Hour), Source: SourceProvider}}, h.now, nil)
+	h.r.Refresh(context.Background())
+	if len(rd.calls) != 0 {
+		t.Fatalf("reads by the refresh = %v, want none: the restored reading is fresh", rd.calls)
+	}
+	h.r.Check(context.Background())
+	if !slices.Equal(rd.calls, []string{"a"}) {
+		t.Fatalf("reads by the first check = %v, want one of a", rd.calls)
+	}
+	if got := h.healthOf("a"); got.State != HealthOK {
+		t.Fatalf("a after the provider showed room = %+v, want ok", got)
 	}
 }

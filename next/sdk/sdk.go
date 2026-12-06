@@ -1210,6 +1210,7 @@ type Stream struct {
 	turn     *sessionTurn
 	rawParts bool
 	quota    *protocol.Quota
+	quotaAt  time.Time
 }
 
 // Quota reports the serving account's quota as this reply showed it, such as from the upstream's
@@ -1218,13 +1219,18 @@ type Stream struct {
 // that event adds to the report: its limits replace those of the same ID, and its plan fields, when
 // set, the report's. Report only the limits the reply showed, with the IDs and labels the
 // extension's quota operation gives them: core replaces those limits in its last reading of the
-// account and keeps the others.
+// account and keeps the others. Call it as soon as the upstream shows the quota, such as when its
+// headers arrive, before reading the body: the SDK sends the time of the first call since the last
+// report as account_quota_at, and core keeps a quota block that started after that time.
 func (s *Stream) Quota(q *protocol.Quota) {
 	if q == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.quota == nil {
+		s.quotaAt = time.Now()
+	}
 	s.quota = addQuota(s.quota, q)
 }
 
@@ -1235,7 +1241,10 @@ func addQuota(held, q *protocol.Quota) *protocol.Quota {
 		out.Limits = slices.Clone(held.Limits)
 	}
 	if q.Plan != "" {
-		out.Plan, out.PlanTier = q.Plan, q.PlanTier
+		out.Plan = q.Plan
+	}
+	if q.PlanTier != "" {
+		out.PlanTier = q.PlanTier
 	}
 	if q.PlanEndsAt != 0 {
 		out.PlanEndsAt = q.PlanEndsAt
@@ -1327,7 +1336,7 @@ func (s *Stream) write(ev llm.Event) error {
 		}
 	}
 	if s.quota != nil && ev.AccountQuota == nil && (ev.Type == llm.EventResponseStart || ev.Terminal()) {
-		ev.AccountQuota, s.quota = s.quota, nil
+		ev.AccountQuota, ev.AccountQuotaAt, s.quota = s.quota, s.quotaAt.UnixMilli(), nil
 	}
 	now := aliveClock()
 	if err := s.writeEvent(s.red.event(ev)); err != nil {

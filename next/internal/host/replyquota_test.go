@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -12,12 +13,13 @@ import (
 type heardQuota struct {
 	ext, account string
 	q            *protocol.Quota
+	read         time.Time
 }
 
 func quotaExt(minor int, heard *[]heardQuota) *Extension {
 	return &Extension{manifest: &Manifest{ID: "acme/test"}, info: protocol.Info{ProtocolMinor: minor},
-		opts: Options{ReplyQuota: func(ext, account string, q *protocol.Quota) {
-			*heard = append(*heard, heardQuota{ext, account, q})
+		opts: Options{ReplyQuota: func(ext, account string, q *protocol.Quota, read time.Time) {
+			*heard = append(*heard, heardQuota{ext, account, q, read})
 		}}}
 }
 
@@ -32,12 +34,13 @@ func TestReplyQuotaReachesCoreWithoutTheAccountsSecrets(t *testing.T) {
 	var heard []heardQuota
 	e := quotaExt(ReplyQuotaMinor, &heard)
 	p := pieces{"sk-secret-value-1234"}
-	ev := e.takeQuota("work", llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{}, AccountQuota: shownQuota()}, nil, p)
-	if ev.AccountQuota != nil {
+	ev := e.takeQuota("work", llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{}, AccountQuota: shownQuota(),
+		AccountQuotaAt: 1_800_000_000_123}, nil, p)
+	if ev.AccountQuota != nil || ev.AccountQuotaAt != 0 {
 		t.Fatal("the event still carries the quota after core took it")
 	}
-	if len(heard) != 1 || heard[0].ext != "acme/test" || heard[0].account != "work" {
-		t.Fatalf("heard %+v, want one reading of work from acme/test", heard)
+	if len(heard) != 1 || heard[0].ext != "acme/test" || heard[0].account != "work" || !heard[0].read.Equal(time.UnixMilli(1_800_000_000_123)) {
+		t.Fatalf("heard %+v, want one reading of work from acme/test, read at the time the extension sent", heard)
 	}
 	q := heard[0].q
 	if strings.Contains(q.Plan, "sk-secret") || strings.Contains(q.Limits[0].Label, "sk-secret") {

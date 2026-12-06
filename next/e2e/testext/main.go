@@ -287,6 +287,10 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string)
 	case "silent":
 		<-ctx.Done()
 		return ctx.Err()
+	case "gated-start":
+		if err := waitGate(ctx, s.Gate); err != nil {
+			return err
+		}
 	}
 	if err := out.Start(llm.ResponseInfo{ID: "testext-" + strconv.Itoa(os.Getpid()), Model: call.Request.Model}); err != nil {
 		return err
@@ -312,18 +316,9 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string)
 		<-ctx.Done()
 		return ctx.Err()
 	case "gated":
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.Gate, nil)
-		if err != nil {
+		if err := waitGate(ctx, s.Gate); err != nil {
 			return err
 		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return &llm.Error{Code: llm.CodeUpstream, Message: "gate: " + err.Error()}
-		}
-		resp.Body.Close()
 	}
 	if s.HoldPrompt != "" && call.Request.Stream && requestHasPrefix(call.Request, s.HoldPrompt) {
 		ticker := time.NewTicker(time.Second)
@@ -480,6 +475,22 @@ func fromLogin(c *protocol.Credential) bool {
 
 func check(context.Context, sdk.CheckCall) (*protocol.CheckResult, error) {
 	return &protocol.CheckResult{Detail: "the test provider answered"}, nil
+}
+
+func waitGate(ctx context.Context, gate string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, gate, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return &llm.Error{Code: llm.CodeUpstream, Message: "gate: " + err.Error()}
+	}
+	resp.Body.Close()
+	return nil
 }
 
 func readSettings(raw json.RawMessage) settings {

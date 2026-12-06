@@ -25,11 +25,11 @@ func headerQuota(h http.Header) *llm.Quota {
 		case limitStatus(h, w.status) != "rejected":
 			continue
 		}
-		window := map[string]any{"utilization": percent}
-		if reset, ok := parseReset(h.Get(w.reset)); ok {
-			window["resets_at"] = reset.UTC().Format(time.RFC3339)
+		reset, ok := parseReset(h.Get(w.reset))
+		if !ok {
+			continue
 		}
-		usage[w.key], _ = json.Marshal(window)
+		usage[w.key], _ = json.Marshal(map[string]any{"utilization": percent, "resets_at": reset.UTC().Format(time.RFC3339)})
 	}
 	if len(usage) == 0 {
 		return nil

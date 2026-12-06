@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/conformance"
 	"github.com/stdotwork/pluxy/next/extensions/claude/claudetest"
@@ -54,7 +55,7 @@ func startReportingExtension(t *testing.T) (*host.Extension, func(*testing.T, *h
 	t.Helper()
 	var reported *llm.Quota
 	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{
-		ReplyQuota: func(_, _ string, q *protocol.Quota) { reported = q }})
+		ReplyQuota: func(_, _ string, q *protocol.Quota, _ time.Time) { reported = q }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,10 +127,40 @@ func TestReplyHeadersReportTheQuotaOperationsLimits(t *testing.T) {
 	}
 }
 
+func TestReplyQuotaIsTimedWhenTheHeadersArrive(t *testing.T) {
+	var read time.Time
+	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{
+		ReplyQuota: func(_, _ string, _ *protocol.Quota, at time.Time) { read = at }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ext.Stop)
+	srv := claudetest.New(t)
+	bodySent := make(chan time.Time, 1)
+	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {
+		for k, v := range unifiedHeaders(t) {
+			w.Header().Set(k, v)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		time.Sleep(300 * time.Millisecond)
+		bodySent <- time.Now()
+		io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-test","content":[{"type":"text","text":"Hi"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}`)
+	}
+	s := ext.Generate(context.Background(), subscriptionAccount(srv), chat(false))
+	for ev := s.Next(); !ev.Terminal(); ev = s.Next() {
+	}
+	if sent := <-bodySent; read.IsZero() || !read.Before(sent.Add(-200*time.Millisecond)) {
+		t.Fatalf("quota read at %v, want the time the headers came, before the body sent at %v", read, sent)
+	}
+}
+
 func TestCompactionReplyReportsQuota(t *testing.T) {
 	srv := claudetest.New(t)
 	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {
 		w.Header().Set(h5hUtilization, "0.5")
+		w.Header().Set(h5hReset, "1794236400")
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-test","content":[{"type":"compaction","content":"summary"}],"stop_reason":"compaction","usage":{"input_tokens":1,"output_tokens":1}}`)
 	}
@@ -153,6 +184,7 @@ func TestReplyWithoutQuotaToReport(t *testing.T) {
 	}{
 		{"no headers", subscriptionAccount(srv), nil},
 		{"no utilization", subscriptionAccount(srv), map[string]string{h5hStatus: "allowed", h5hReset: "1794236400"}},
+		{"no reset", subscriptionAccount(srv), map[string]string{h7dStatus: "rejected", h7dUtilization: "1", h5hUtilization: "0.1", h5hReset: "soon"}},
 		{"API key", fakeAccount(srv), unifiedHeaders(t)},
 	} {
 		for _, status := range []int{200, 429} {
@@ -177,7 +209,7 @@ func TestHeaderQuotaPercent(t *testing.T) {
 		{"0.0", "allowed", 0},
 		{"0.53", "allowed_warning", 53},
 	} {
-		q := headerQuota(http.Header{h7dUtilization: {c.utilization}, h7dStatus: {c.status}})
+		q := headerQuota(http.Header{h7dUtilization: {c.utilization}, h7dStatus: {c.status}, h7dReset: {"1794646800"}})
 		if q == nil || len(q.Limits) != 1 || q.Limits[0].ID != "seven_day" || !near(q.Limits[0].UsedPercent, c.want) {
 			t.Errorf("utilization %q, status %q: %+v; want seven_day at %v", c.utilization, c.status, q, c.want)
 		}

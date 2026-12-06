@@ -97,7 +97,7 @@ func startCodex(t *testing.T) *quotaHost {
 	t.Helper()
 	h := &quotaHost{}
 	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{Log: io.Discard,
-		ReplyQuota: func(_, _ string, q *protocol.Quota) { h.reported = q }})
+		ReplyQuota: func(_, _ string, q *protocol.Quota, _ time.Time) { h.reported = q }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,6 +238,23 @@ func TestHeaderQuotaLeavesOutWhatItCannotShape(t *testing.T) {
 	h.Del("x-codex-credits-balance")
 	if q := headerQuota(h); q != nil {
 		t.Errorf("quota = %+v, want nothing", q)
+	}
+}
+
+func TestHeaderQuotaLeavesOutAWindowWithoutAReset(t *testing.T) {
+	h := usageHeaders()
+	h.Del("x-codex-secondary-reset-at")
+	h.Set("x-codex-bengalfox-primary-reset-at", "0")
+	q := headerQuota(h)
+	if q == nil {
+		t.Fatal("no quota")
+	}
+	var ids []string
+	for _, l := range q.Limits {
+		ids = append(ids, l.ID)
+	}
+	if want := []string{"five_hour", "gpt_5_3_codex_spark_monthly", "credits"}; !slices.Equal(ids, want) {
+		t.Errorf("limits %v, want %v: a window that names no reset is left out", ids, want)
 	}
 }
 

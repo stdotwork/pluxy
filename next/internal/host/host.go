@@ -45,7 +45,7 @@ type Options struct {
 	Settings        func(m *Manifest) (Settings, error)
 	StateChanged    func()
 	Host            HostCalls
-	ReplyQuota      func(extension, account string, q *protocol.Quota)
+	ReplyQuota      func(extension, account string, q *protocol.Quota, read time.Time)
 
 	generation uint64
 

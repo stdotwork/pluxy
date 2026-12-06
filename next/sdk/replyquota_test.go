@@ -3,6 +3,7 @@ package sdk
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -89,5 +90,41 @@ func TestStreamQuotaRidesTheErrorAHandlerReturns(t *testing.T) {
 	})
 	if len(evs) != 1 || evs[0].Type != llm.EventError || limitsOf(evs[0].AccountQuota)["five_hour"] != 100 {
 		t.Fatalf("events = %+v, want one error carrying five_hour at 100", evs)
+	}
+}
+
+func TestStreamQuotaKeepsPlanFieldsALaterReportLeavesOut(t *testing.T) {
+	evs := quotaRun(t, func(_ context.Context, _ Call, out *Stream) error {
+		out.Quota(&protocol.Quota{Plan: "pro", PlanTier: "200", PlanEndsAt: 1_900_000_000})
+		out.Quota(&protocol.Quota{Plan: "pro", Limits: []protocol.QuotaLimit{{ID: "five_hour", UsedPercent: new(float64)}}})
+		return out.Start(llm.ResponseInfo{ID: "r"})
+	})
+	if q := evs[0].AccountQuota; q == nil || q.Plan != "pro" || q.PlanTier != "200" || q.PlanEndsAt != 1_900_000_000 {
+		t.Fatalf("start's quota = %+v, want plan pro, tier 200 and the end kept", q)
+	}
+}
+
+func TestStreamQuotaCarriesTheTimeOfItsFirstReport(t *testing.T) {
+	first := make(chan [2]time.Time, 1)
+	evs := quotaRun(t, func(_ context.Context, _ Call, out *Stream) error {
+		before := time.Now()
+		out.Quota(shown("five_hour", 10))
+		first <- [2]time.Time{before, time.Now()}
+		time.Sleep(50 * time.Millisecond)
+		out.Quota(shown("weekly", 3))
+		if err := out.Start(llm.ResponseInfo{ID: "r"}); err != nil {
+			return err
+		}
+		out.Quota(shown("five_hour", 11))
+		return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+	})
+	start, finish := evs[0], evs[len(evs)-1]
+	times := <-first
+	before, after := times[0], times[1]
+	if at := start.AccountQuotaAt; at < before.UnixMilli() || at > after.UnixMilli() {
+		t.Errorf("start's account_quota_at = %d, want the first report's time, %d to %d", at, before.UnixMilli(), after.UnixMilli())
+	}
+	if finish.AccountQuotaAt <= after.UnixMilli() {
+		t.Errorf("finish's account_quota_at = %d, want the time of the report after the start, past %d", finish.AccountQuotaAt, after.UnixMilli())
 	}
 }

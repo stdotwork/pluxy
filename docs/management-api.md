@@ -1025,7 +1025,8 @@ older than `routing.quota_refresh_ms`, or now and then for what replies do not s
 Readings are kept across restarts in `state/quota.json`, and a history of them in
 `state/quota-history.jsonl` for 30 days and at most 64 MiB: at most one reading every 5 minutes for
 each account (the newest of those 5 minutes), plus each one in which the plan, the set of limits, a
-limit's reset or whether a limit is used up changed. The history holds values, times and the
+limit's reset or whether a limit is used up changed. A write that would take the file past 64 MiB
+drops the oldest readings first, down to 56 MiB. The history holds values, times and the
 limits' names only, never the provider's own replies (`raw`). Removing an account removes its
 readings. `GET /accounts/{id}/quota/history` and the `quota.history` host call read it.
 
