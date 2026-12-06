@@ -171,7 +171,7 @@ func TestOpenAIRESTNotHere(t *testing.T) {
 
 func TestOpenAIRESTStaysUnderBaseURL(t *testing.T) {
 	base, seen := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	for _, p := range []string{"", "/files", "../models", "files/..%2F..%2Fadmin", "files/%2E%2E/%2E%2E/%2E%2E/admin", "files?purpose=x", "files#x"} {
+	for _, p := range []string{"", "/files", "../models", "files/..%2F..%2Fadmin", "files/%2E%2E/%2E%2E/%2E%2E/admin", "files/..%5C..%5Cadmin", "files/..%5c..%5c..%5cadmin/content", "files?purpose=x", "files#x"} {
 		_, _, err := runREST(t, restTestCall(base+"/v1", wireChat, "", false, llm.OpenAIREST{Method: http.MethodGet, Path: p}))
 		var e *llm.Error
 		if !errors.As(err, &e) || e.Code != llm.CodeInvalidRequest || e.Scope != llm.ScopeRequest {
