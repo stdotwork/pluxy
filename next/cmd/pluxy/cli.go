@@ -91,7 +91,7 @@ type opts struct {
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {
-	fs.StringVar(&o.version, "version", "", "the release to install (default: the newest this core can run)")
+	fs.StringVar(&o.version, "version", "", "the `release` to install, such as 1.2.0 (default: the newest this core can run)")
 	fs.StringVar(&o.registry, "registry", "", "the registry to install from (default: the first that has it)")
 	fs.BoolVar(&o.replace, "replace", false, "replace the package when it is installed from another source, or with other files at the same version")
 	consentFlags(fs, o, "install it even when no key core trusts vouches for it, without asking on a terminal (it runs as you and can read pluxy's keys and every account's sign-in)")
@@ -99,7 +99,7 @@ func installSourceFlags(fs *flag.FlagSet, o *opts) {
 
 func consentFlags(fs *flag.FlagSet, o *opts, unverifiedHelp string) {
 	fs.BoolVar(&o.unverified, "unverified", false, unverifiedHelp)
-	fs.Var(&o.sha256, "sha256", "agree to install the unverified package whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated)")
+	fs.Var(&o.sha256, "sha256", "agree to install the unverified package whose `digest` (sha256, in hex) core showed in its consent text or gate, for agents and scripts that run without a terminal (may be repeated)")
 }
 
 type invocation struct {
@@ -351,7 +351,7 @@ var commands = []command{
 		run: runKeyRotate},
 	{words: "logs", routes: []string{"GET /logs"}, summary: "lines of core's log files",
 		flags: func(fs *flag.FlagSet, o *opts) {
-			fs.StringVar(&o.after, "after", "", "only lines after this time (Unix seconds, as a reply's latest-timestamp)")
+			fs.StringVar(&o.after, "after", "", "only lines after this time, in `unix-seconds` as a reply's latest-timestamp gives it")
 			fs.IntVar(&o.limit, "limit", 0, "at most this many lines (default: core's, 1000)")
 		},
 		run: func(x *invocation) error {
@@ -780,8 +780,8 @@ var commands = []command{
 		}},
 	{words: "usage events", routes: []string{"GET /usage/events"}, summary: "recorded requests, oldest first or newest first with --before",
 		flags: func(fs *flag.FlagSet, o *opts) {
-			fs.StringVar(&o.after, "after", "", "oldest first: only events with seq above this")
-			fs.StringVar(&o.before, "before", "", "newest first: only events with seq below this (0 or no value for the latest page)")
+			fs.StringVar(&o.after, "after", "", "oldest first: only events with `seq` above this")
+			fs.StringVar(&o.before, "before", "", "newest first: only events with `seq` below this (0 or no value for the latest page)")
 			fs.IntVar(&o.limit, "limit", 0, "at most this many events (default: core's, 100)")
 			usageFilterFlags(fs, o)
 		},
@@ -1496,10 +1496,10 @@ func isHelpFlag(arg string) bool {
 }
 
 func help(w io.Writer, prefix string) {
-	fmt.Fprintln(w, "usage: pluxy serve [-config file] [flags]   run core (pluxy with no subcommand does too)")
-	fmt.Fprintln(w, "       pluxy init [-config file] [-port n]  write a first config (pluxy serve does when there is none)")
+	fmt.Fprintln(w, "usage: pluxy serve [-config file] [flags]          run core (pluxy with no subcommand does too)")
+	fmt.Fprintln(w, "       pluxy init [-config file] [-port n] [-json]  write a first config (pluxy serve does when there is none)")
 	fmt.Fprintln(w, "       pluxy <command> [--json] [--verbose] [--config file | --url address --key key]")
-	fmt.Fprintln(w, "       pluxy -version                       print the build's version, commit and build date")
+	fmt.Fprintln(w, "       pluxy -version                              print the build's version, commit and build date")
 	if prefix == "" {
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "start here:")
@@ -1555,7 +1555,7 @@ func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string
 		return exitOK
 	}
 	if len(args) == 1 && args[0] == "init" {
-		fmt.Fprintln(stdout, "usage: pluxy init [-config file] [-port n]  write a first config (pluxy serve does when there is none)")
+		fmt.Fprintln(stdout, "usage: pluxy init [-config file] [-port n] [-json]  write a first config (pluxy serve does when there is none)")
 		fmt.Fprintln(stdout, "  run pluxy init -h for flags")
 		return exitOK
 	}
@@ -1732,13 +1732,14 @@ func flagSetFor(cmd *command, o *opts) (fs *flag.FlagSet, jsonOut, verbose *bool
 	fs.SetOutput(io.Discard)
 	switch {
 	case cmd.alone:
-		jsonOut, verbose, configPath, addr, key = new(bool), new(bool), new(string), new(string), new(string)
+		jsonOut = fs.Bool("json", false, "print the package's ID, kind, folder and next steps as one JSON object on standard output; errors go to standard error as {\"error\":{\"code\",\"message\"}}")
+		verbose, configPath, addr, key = new(bool), new(string), new(string), new(string)
 	case cmd.noCore:
 		jsonOut = fs.Bool("json", false, "print the service's state as JSON")
 		configPath = fs.String("config", "", "the config file of the pluxy the service runs (default: config.json in this folder, else in pluxy's home)")
 		verbose, addr, key = new(bool), new(string), new(string)
 	default:
-		jsonOut = fs.Bool("json", false, "print the API's reply body unchanged")
+		jsonOut = fs.Bool("json", false, "print the API's reply body unchanged on standard output; errors go to standard error as {\"error\":{\"code\",\"message\"}}")
 		configPath = fs.String("config", "", "the config file to read core's address from, and the management key: the config's while it is in clear, else core's local key beside it (default: config.json in this folder, else in pluxy's home)")
 		verbose = fs.Bool("verbose", false, "say on standard error which core is called and where its address and key came from")
 		addr = fs.String("url", "", "core's address, such as http://127.0.0.1:8317 (default: $PLUXY_URL, else from the config)")

@@ -232,7 +232,7 @@ func usageFilterFlags(fs *flag.FlagSet, o *opts) {
 	fs.StringVar(&o.account, "account", "", "only this account")
 	fs.StringVar(&o.provider, "provider", "", "only this provider (extension)")
 	fs.StringVar(&o.clientKey, "client-key", "", "only this client key ID")
-	fs.StringVar(&o.failed, "failed", "", "only failed requests (true) or only successful ones (false)")
+	fs.StringVar(&o.failed, "failed", "", "which requests to keep, `true|false`: only failed ones (true) or only successful ones (false)")
 }
 
 func addUsageFilterQuery(q url.Values, o opts) {
