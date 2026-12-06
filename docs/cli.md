@@ -51,11 +51,13 @@ so a stray file in a folder cannot steer the key to another machine.
 - Nothing asks a question unless standard input is a terminal. Commands that ask take `--yes`.
 - `pluxy account add` and `pluxy account login` print the address to open or the code to type on
   standard error, then poll core every 2 seconds until the sign-in ends. Values come from
-  `--input name=value`, else from standard input one line each. A secret is never taken from
-  `--input`. On a terminal a secret is read with echo turned off; when pluxy cannot turn echo off
-  it does not read the secret from the terminal, says so, and exits 2: pipe it on standard input
-  instead. When it cannot turn echo back on afterwards, it says so on standard error, with how to
-  get echo back (`stty echo`, or closing the terminal), and the command's result is unchanged.
+  `--input name=value`, else from standard input one line each, in the order `pluxy account methods`
+  lists the method's inputs; an empty line, or the end of standard input, leaves an optional input
+  out. A secret is never taken from `--input`: it is read from standard input too. On a terminal a
+  secret is read with echo turned off; when pluxy cannot turn echo off it does not read the secret
+  from the terminal, says so, and exits 2: pipe it on standard input instead. When it cannot turn
+  echo back on afterwards, it says so on standard error, with how to get echo back (`stty echo`, or
+  closing the terminal), and the command's result is unchanged.
   Ctrl-C, `SIGTERM` and `SIGHUP` cancel the sign-in. Core ends a sign-in 15 minutes after it
   started.
 
@@ -126,10 +128,24 @@ shows the management key once; otherwise it shows no key and names
 `pluxy key rotate-management --show-key`, which makes a new one and shows it once. It never replaces a
 file and refuses a `.yaml` path.
 
+With `--json` it prints one JSON object on standard output and nothing on standard error, and never
+a management key or its hash, also on a terminal:
+
+| Field | What it holds |
+| --- | --- |
+| `config` | The config file written. |
+| `listen` | The address core listens on. |
+| `home` | `true` when the file is pluxy's home config (no `-config`, and no `config.json` in the current folder). |
+| `app_config` | Only when `home` is `true` and the desktop app keeps a pluxy of its own: its config file, which shares no keys or accounts with this one. |
+| `management_key_command` | The command that makes a management key and shows it once. |
+
+Errors go to standard error as `{"error":{"code","message"}}`, with the exit codes of the table above.
+
 | Flag | What it does |
 | --- | --- |
 | `-config <file>` | Where to write the config (default: `config.json` in pluxy's home; when the current folder has a `config.json`, that one). |
 | `-port <n>` | The port core listens on (default: `8317`, or a free port when 8317 is taken; `0`: a free port). |
+| `-json` | Print the file written, its listen address and whether it is pluxy's home config as one JSON object on standard output, never a key; errors go to standard error as `{"error":{"code","message"}}`. |
 
 ### `pluxy -version`
 
@@ -251,7 +267,7 @@ were lost. With `--json` it prints each event as it came from core, one JSON obj
 
 | Flag | What it does |
 | --- | --- |
-| `--type <value>` | only events of this type, such as `package.changed` (repeat the flag or separate types with commas; default: every type) |
+| `--type <type>` | only events of this type, such as `package.changed` (repeat the flag or separate types with commas; default: every type) |
 
 ### `pluxy notifications`
 
@@ -314,7 +330,7 @@ Without terminals and without `--yes`, `pluxy setup` prints what core found and 
 | `--tool <id>` | with `--yes`, connect only this coding tool, such as `claude-code`, or `none` to connect none (may be repeated; default: every one found) |
 | `--update-check` | with `--yes`, check for updates once a day and turn off any extension withdrawn for safety (`--update-check=false` turns it off) |
 | `--unverified` | install picks that are unverified without asking on a terminal (a pick is unverified when no key core trusts vouches for it, such as one from a build whose bundled packages do not match the digest it was built with) |
-| `--sha256 <value>` | agree to install the unverified package whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
+| `--sha256 <digest>` | agree to install the unverified package whose digest (sha256, in hex) core showed in its consent text or gate, for agents and scripts that run without a terminal (may be repeated) |
 | `--json` | with `--yes`, print one JSON report at the end, as below; without `--yes`, print core's setup reply unchanged |
 
 `--cpa`, `--pick`, `--tool` and `--update-check` without `--yes` exit 2.
@@ -363,7 +379,7 @@ Install and enable setup picks.
 | `--pick <value>` | package ID to install and enable (may be repeated) |
 | `--yes` | apply suggested picks without asking when --pick is not given |
 | `--unverified` | install picks that are unverified without asking on a terminal (a pick is unverified when no key core trusts vouches for it, such as one from a build whose bundled packages do not match the digest it was built with) |
-| `--sha256 <value>` | agree to install the unverified package whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
+| `--sha256 <digest>` | agree to install the unverified package whose digest (sha256, in hex) core showed in its consent text or gate, for agents and scripts that run without a terminal (may be repeated) |
 | `--update-check` | check for updates once a day and turn off any extension withdrawn for safety (`--update-check=false` turns it off); with no `--pick`, only this is set |
 
 Picks that come with pluxy install with no question. In a build without the bundled registry's
@@ -443,17 +459,25 @@ Send one small request through core the way a connected coding tool would. Print
 
 ### `pluxy account methods`
 
-How each running extension can add an account: its sign-in methods and what each asks for.
+How each running extension can add an account: its sign-in methods and what each asks for. A table
+lists each method's inputs by name, marked `(secret)` or `(optional)`. Under it, each method with
+inputs gets a block that gives every input's label, as the extension sends it (for
+`pluxy/openai-compatible`, the label of `wire_api` lists its values), in the order a value is read
+from standard input. With `--json` it prints the API's reply unchanged.
 
 ### `pluxy account add <provider>`
 
-Add an account by signing in, following the sign-in to its end and asking for what it needs.
+Add an account by signing in, following the sign-in to its end and asking for what it needs. Without a
+terminal, values come from `--input name=value`, and every value not given there, secrets included,
+is read from standard input, one line each, in the order `pluxy account methods` lists the method's
+inputs; an empty line, or the end of standard input, leaves an optional input out. A sign-in that
+needs nothing beyond the `--input` values reads nothing from standard input.
 
 | Flag | What it does |
 | --- | --- |
 | `--id <value>` | the account's ID (default: a new one, account- and 12 hex digits) |
-| `--input <value>` | one value the sign-in asks for, name=value (may be repeated; a secret is read from a prompt or standard input instead) |
-| `--method <value>` | the sign-in method (default: the extension's only one) |
+| `--input <name=value>` | one value the sign-in asks for, name=value (may be repeated). Every value not given here is read from standard input, one line each, in the order pluxy account methods lists the inputs; an empty line, or the end of standard input, leaves an optional one out. A secret is never taken from here: it is read from standard input too (on a terminal, from a prompt with echo off) |
+| `--method <method>` | the sign-in method, one of those pluxy account methods lists for the extension (default: the extension's only one) |
 | `--no-wait` | print the sign-in's address or code and stop, leaving it to finish in core |
 
 ### `pluxy account login <id>`
@@ -462,8 +486,8 @@ Sign in to an account again, following the sign-in as account add does.
 
 | Flag | What it does |
 | --- | --- |
-| `--input <value>` | one value the sign-in asks for, name=value (may be repeated; a secret is read from a prompt or standard input instead) |
-| `--method <value>` | the sign-in method (default: the extension's only one) |
+| `--input <name=value>` | one value the sign-in asks for, name=value (may be repeated). Every value not given here is read from standard input, one line each, in the order pluxy account methods lists the inputs; an empty line, or the end of standard input, leaves an optional one out. A secret is never taken from here: it is read from standard input too (on a terminal, from a prompt with echo off) |
+| `--method <method>` | the sign-in method, one of those pluxy account methods lists for the extension (default: the extension's only one) |
 | `--no-wait` | print the sign-in's address or code and stop, leaving it to finish in core |
 
 ### `pluxy account remove <id>`
@@ -599,9 +623,9 @@ it.
 | --- | --- |
 | `--registry <value>` | the registry to install from (default: the first that has it) |
 | `--replace` | replace the package when it is installed from another source, or with other files at the same version |
-| `--sha256 <value>` | agree to install the unverified package whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
+| `--sha256 <digest>` | agree to install the unverified package whose digest (sha256, in hex) core showed in its consent text or gate, for agents and scripts that run without a terminal (may be repeated) |
 | `--unverified` | install it even when no key core trusts vouches for it, without asking on a terminal; with no terminal, use `--sha256` (it runs as you and can read pluxy's keys and every account's sign-in) |
-| `--version <value>` | the release to install (default: the newest this core can run) |
+| `--version <release>` | the release to install, such as 1.2.0 (default: the newest this core can run) |
 
 A package no key core trusts vouches for is unverified: everything from a git repository, a folder or
 a package file, and from a registry whose index is not signed by a trusted key. Before installing
@@ -658,9 +682,9 @@ it. Core refuses (exit 6) to try a package whose ID is installed already.
 | --- | --- |
 | `--registry <value>` | the registry to install from (default: the first that has it) |
 | `--replace` | replace the package when it is installed from another source, or with other files at the same version |
-| `--sha256 <value>` | agree to install the unverified package whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
+| `--sha256 <digest>` | agree to install the unverified package whose digest (sha256, in hex) core showed in its consent text or gate, for agents and scripts that run without a terminal (may be repeated) |
 | `--unverified` | install it even when no key core trusts vouches for it, without asking on a terminal; with no terminal, use `--sha256` (it runs as you and can read pluxy's keys and every account's sign-in) |
-| `--version <value>` | the release to install (default: the newest this core can run) |
+| `--version <release>` | the release to install, such as 1.2.0 (default: the newest this core can run) |
 
 ### `pluxy ext keep <id>`
 
@@ -713,6 +737,17 @@ It needs no core. `--kind` says what the package adds:
 | `--id <value>` | the package's ID, publisher/name (default: `local/` and the folder's name, in lower case) |
 | `--kind <value>` | what the package adds: `provider`, `theme`, `rules`, `hook`, `router` or `command` |
 | `--sdk <value>` | pluxy's `next` folder, for a provider, hook, router or command to build against instead of this build's commit |
+| `--json` | print the package's ID, kind, folder and next steps as one JSON object on standard output; errors go to standard error as `{"error":{"code","message"}}` |
+
+With `--json` it prints one JSON object on standard output and nothing on standard error:
+
+| Field | What it holds |
+| --- | --- |
+| `id` | The package's ID. |
+| `kind` | What the package adds. |
+| `folder` | The package's folder, as an absolute path. |
+| `next` | The next steps, as the text it prints without `--json`: first the `pluxy ext dev` command for the folder, then the lines for the kind. |
+| `warnings` | Only when `go mod tidy` failed (the files stay): what failed and how to go on. |
 
 ### `pluxy ext dev <folder>`
 
@@ -761,7 +796,7 @@ Check the registries for updates now, then install every update offered, or only
 | Flag | What it does |
 | --- | --- |
 | `--check` | only check for updates and list them; install nothing |
-| `--sha256 <value>` | agree to install the unverified update whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
+| `--sha256 <digest>` | agree to install the unverified package whose digest (sha256, in hex) core showed in its consent text or gate, for agents and scripts that run without a terminal (may be repeated) |
 | `--unverified` | install an update even when no key core trusts vouches for it, without asking on a terminal; with no terminal, use `--sha256` |
 
 `--check` prints a table of `ID`, `INSTALLED`, `UPDATE` and `TRUST` and the time of the check, or `No updates`. A registry that could not be read is reported on standard error. An update whose new release is unverified goes through the same question as `pluxy ext install`: it shows what the package is and asks `Install it? [y/N]`, and when standard input is not a terminal it exits 6 unless the digest it shows is given with `--sha256`. Each update is decided on its own: one that is not agreed to is reported and the others are still installed. Naming a package with no update offered exits 5. When some updates fail the others are still installed and the exit code is that of the last failure. With `--json` it prints `{"packages": [...]}`, the packages installed. A check you ask for never installs anything by itself; core installs updates on its own only as [`packages.auto_update`](config.md#packages) says.
@@ -776,7 +811,7 @@ Keep a package at its version: core never offers it an update and never installs
 
 | Flag | What it does |
 | --- | --- |
-| `--sha256 <value>` | agree to install the unverified version whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated) |
+| `--sha256 <digest>` | agree to install the unverified package whose digest (sha256, in hex) core showed in its consent text or gate, for agents and scripts that run without a terminal (may be repeated) |
 | `--unverified` | install the version even when no key core trusts vouches for it, without asking on a terminal; with no terminal, use `--sha256` |
 
 ### `pluxy ext unpin <id>`
@@ -893,10 +928,10 @@ the model, `-` when there is nothing to price.
 | Flag | What it does |
 | --- | --- |
 | `--account <value>` | only this account |
-| `--after <value>` | oldest first: only events with seq above this |
-| `--before <value>` | newest first: only events with seq below this (0 or no value for the latest page) |
+| `--after <seq>` | oldest first: only events with seq above this |
+| `--before <seq>` | newest first: only events with seq below this (0 or no value for the latest page) |
 | `--client-key <value>` | only this client key ID |
-| `--failed <value>` | only failed requests (true) or only successful ones (false) |
+| `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
 | `--limit <n>` | at most this many events (default: core's, 100) |
 | `--model <value>` | only this model |
 | `--provider <value>` | only this provider (extension) |
@@ -918,7 +953,7 @@ the file `pluxy usage import` reads back, for moving usage history to another co
 | --- | --- |
 | `--account <value>` | only this account |
 | `--client-key <value>` | only this client key ID |
-| `--failed <value>` | only failed requests (true) or only successful ones (false) |
+| `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
 | `--format <value>` | csv, or jsonl for every kept record as JSON lines (default: csv) |
 | `--model <value>` | only this model |
 | `--provider <value>` | only this provider (extension) |
@@ -945,7 +980,7 @@ Lines of core's log files. While core is not writing its log to a file it prints
 
 | Flag | What it does |
 | --- | --- |
-| `--after <value>` | only lines after this time (Unix seconds, as a reply's latest-timestamp) |
+| `--after <unix-seconds>` | only lines after this time, in unix-seconds as a reply's latest-timestamp gives it |
 | `--limit <n>` | at most this many lines (default: core's, 1000) |
 
 ### `pluxy logs errors [name]`
