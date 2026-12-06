@@ -320,9 +320,21 @@ func TestGeminiRESTResumableUpload(t *testing.T) {
 		t.Errorf("GET of the uploaded file = %v", got)
 	}
 
-	elsewhere := upload(f.a, "https://elsewhere.example.test/upload/v1beta/files?upload_id=x", []byte("x"), map[string]string{"x-goog-upload-command": "upload, finalize", "x-goog-upload-offset": "0"})
-	if elsewhere.err == nil || elsewhere.err.Code != llm.CodeInvalidRequest {
-		t.Errorf("a chunk for an upload URL off the account's base_url: %+v, want an invalid request", elsewhere)
+	calls := len(f.srv.ResourceCalls())
+	for _, u := range []string{
+		"https://elsewhere.example.test/upload/v1beta/files?upload_id=x",
+		f.srv.URL + "/upload/../v1beta/models/gemini-2.5-flash:generateContent",
+		f.srv.URL + "/upload/%2e%2e/v1beta/files",
+		f.srv.URL + "/upload/./v1beta/files?upload_id=x",
+		f.srv.URL + "/upload//v1beta/files?upload_id=x",
+	} {
+		off := upload(f.a, u, []byte("x"), map[string]string{"x-goog-upload-command": "upload, finalize", "x-goog-upload-offset": "0"})
+		if off.err == nil || off.err.Code != llm.CodeInvalidRequest {
+			t.Errorf("a chunk for the upload URL %s: %+v, want an invalid request", u, off)
+		}
+	}
+	if n := len(f.srv.ResourceCalls()); n != calls {
+		t.Errorf("chunks for upload URLs off the account's upload path reached the upstream %d times", n-calls)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/bounded"
@@ -185,8 +186,11 @@ func restURL(baseURL string, rc llm.GeminiREST, path string) (string, *llm.Error
 	}
 	if rc.Upload != nil && rc.Upload.URL != "" {
 		u, err := url.Parse(rc.Upload.URL)
-		if err != nil || !strings.EqualFold(u.Scheme, base.Scheme) || !strings.EqualFold(u.Host, base.Host) ||
-			!strings.HasPrefix(u.Path, strings.TrimRight(base.Path, "/")+"/upload/") || u.User != nil {
+		if err != nil || !strings.EqualFold(u.Scheme, base.Scheme) || !strings.EqualFold(u.Host, base.Host) || u.User != nil {
+			return "", restInvalid("the upload URL is not on the account's base_url")
+		}
+		rest, ok := strings.CutPrefix(u.Path, strings.TrimRight(base.Path, "/")+"/upload/")
+		if !ok || slices.ContainsFunc(strings.Split(rest, "/"), func(seg string) bool { return seg == "" || seg == "." || seg == ".." }) {
 			return "", restInvalid("the upload URL is not on the account's base_url")
 		}
 		return u.String(), nil
