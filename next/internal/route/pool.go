@@ -36,20 +36,20 @@ func (a *Account) members(model, thinking string, forcePrefix bool) []Name {
 	return nil
 }
 
-func newTarget(a *Account, upstream, reply string, step int) target {
-	model, _ := llm.SplitThinkingSuffix(upstream)
-	return target{a: a, model: model, upstream: upstream, reply: reply, step: step}
+func newTarget(a *Account, n Name, step int) target {
+	model, _ := llm.SplitThinkingSuffix(n.Upstream)
+	return target{a: a, model: model, upstream: n.Upstream, reply: n.reply(), step: step, spelled: n.spelledWithSuffix()}
 }
 
 func (a *Account) appendTargets(out []target, s Step, step int, forcePrefix bool, catalog []string) []target {
 	if a.pooled {
 		for _, n := range a.members(s.Model, s.thinking, forcePrefix) {
-			out = append(out, newTarget(a, n.Upstream, replyModel(n.Public, n.forceMapped), step))
+			out = append(out, newTarget(a, n, step))
 		}
 		return out
 	}
-	if up, reply, ok := a.resolve(s.Model, s.thinking, forcePrefix, catalog); ok {
-		out = append(out, newTarget(a, up, reply, step))
+	if n, ok := a.resolve(s.Model, s.thinking, forcePrefix, catalog); ok {
+		out = append(out, newTarget(a, n, step))
 	}
 	return out
 }
@@ -129,7 +129,7 @@ func (c *call) poolStart(a *Account, step, n int, advance bool) int {
 			return s.start
 		}
 	}
-	turn := c.r.state.poolTurn(poolKey(a, c.rotationKey(step), c.req.LLM.Model), advance)
+	turn := c.r.state.poolTurn(poolKey(a, c.rotationKey(step), c.name), advance)
 	start := int(turn % uint64(n))
 	if advance {
 		c.starts = append(c.starts, poolStart{a: a, step: step, start: start})

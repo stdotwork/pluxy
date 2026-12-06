@@ -346,7 +346,7 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `id` | string | required | The account's name in the config, in `pluxy` commands and in logs. |
 | `credential` | object | none | `{"kind": "api_key", "api_key": "..."}`, or `{"kind": "oauth", ...}` with `access_token`, `refresh_token`, `expires_at` (Unix seconds), `refresh_at` (Unix seconds; default 5 minutes before `expires_at`) and `data` (an object core stores and passes on). |
 | `settings` | object | none | Options the account's extension takes. |
-| `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>", "display_name": "...", "force_mapping": false}`; `alias`, `display_name` and `force_mapping` are optional. `display_name` is what model lists that carry a display name (Messages, Gemini, `GET /models`) show for the entry; without one they show its `alias`, or its `name` when it has none. A `model_alias` entry that renames it and has no `display_name` of its own keeps the entry's own `display_name`. Names may end in [thinking suffixes](#thinking-suffixes). Entries that give one client-facing name different upstream names make a [model pool](#model-pools); an entry repeating the same name and upstream counts once. See [`force_mapping`](#force_mapping). |
+| `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>", "display_name": "...", "force_mapping": false}`; `alias`, `display_name` and `force_mapping` are optional. `display_name` is what model lists that carry a display name (Messages, Gemini, `GET /models`) show for the entry; without one they show its `alias`, or its `name` when it has none. A `model_alias` entry that renames it and has no `display_name` of its own shows what the entry shows. Names may end in [thinking suffixes](#thinking-suffixes). Entries that give one client-facing name different upstream names make a [model pool](#model-pools); an entry repeating the same name and upstream counts once. See [`force_mapping`](#force_mapping). |
 | `excluded_models` | list of strings | none | Model name patterns the account does not serve. |
 | `model_alias` | list | none | `{"name": "...", "alias": "...", "fork": false, "display_name": "...", "force_mapping": false}`; `name` and `alias` are required. With `fork` the model is served under both names. See [`force_mapping`](#force_mapping). |
 | `prefix` | string | none | Clients name the account's models `<prefix>/<model>`, and also without the prefix unless `routing.force_model_prefix` is on. No `/`, no surrounding spaces. |
@@ -393,7 +393,10 @@ name and hands it to the extension as the thinking setting. Names in the config 
   before a `pro` entry, with and without the account's `prefix`; a request for `pro` or `pro(low)`
   does not take it. The part before the suffix matches as written, the suffix in any case. The
   client's suffix still sets the thinking. Model lists show the alias as written. A fallback chain
-  named with a suffix is chosen the same way.
+  named with a suffix is chosen the same way. Session affinity, the turns of a
+  [model pool](#model-pools) and `round-robin` count `pro(high)` as a name of its own then; a
+  suffix no name is written with leaves the name as it is, so a conversation keeps its account
+  across thinking levels.
 - An upstream name may end in a suffix: `{"name": "gemini-2.5-flash(low)", "alias": "fast"}`. The
   upstream is asked for `gemini-2.5-flash` with `low` as the thinking setting, whatever suffix or
   reasoning setting the client sent. `X-Pluxy-Model`, usage records and cooldowns name

@@ -140,7 +140,7 @@ func (a *Account) baseNames(catalog []string) []Name {
 			add(n, n.Public)
 		}
 		for _, r := range rules {
-			add(Name{Public: r.Alias, Upstream: n.Upstream, Base: n.Public, DisplayName: cmp.Or(r.DisplayName, n.DisplayName), forceMapped: r.ForceMapping}, n.Public)
+			add(Name{Public: r.Alias, Upstream: n.Upstream, Base: n.Public, DisplayName: cmp.Or(r.DisplayName, n.DisplayName), forceMapped: r.ForceMapping, alias: n.alias}, n.Public)
 		}
 	}
 	return out
@@ -192,17 +192,17 @@ func named(names []Name, model, thinking string) []Name {
 	return nil
 }
 
-func (a *Account) resolve(model, thinking string, forcePrefix bool, catalog []string) (upstream, reply string, ok bool) {
+func (a *Account) resolve(model, thinking string, forcePrefix bool, catalog []string) (Name, bool) {
 	for _, name := range a.unprefixed(model, forcePrefix) {
 		if len(a.Models) > 0 || len(catalog) > 0 {
 			if found := named(a.baseNames(catalog), name, thinking); len(found) > 0 {
-				return found[0].Upstream, replyModel(found[0].Public, found[0].forceMapped), true
+				return found[0], true
 			}
 			continue
 		}
 		if r, ok := a.aliasNamed(name, thinking); ok {
 			if !a.excluded(r.Name) {
-				return r.Name, replyModel(r.Alias, r.ForceMapping), true
+				return Name{Public: r.Alias, Upstream: r.Name, forceMapped: r.ForceMapping}, true
 			}
 			continue
 		}
@@ -211,10 +211,26 @@ func (a *Account) resolve(model, thinking string, forcePrefix bool, catalog []st
 			hidden = hidden || !r.Fork
 		}
 		if !hidden && !a.excluded(name) {
-			return name, "", true
+			return Name{Public: name, Upstream: name}, true
 		}
 	}
-	return "", "", false
+	return Name{}, false
+}
+
+func (n Name) reply() string {
+	return replyModel(n.Public, n.forceMapped)
+}
+
+func (n Name) spelledWithSuffix() bool {
+	_, suffix := llm.SplitThinkingSuffix(n.Public)
+	return suffix != ""
+}
+
+func routedName(model, thinking string, spelled bool) string {
+	if thinking == "" || !spelled {
+		return model
+	}
+	return model + "(" + thinking + ")"
 }
 
 func (a *Account) unprefixed(model string, forcePrefix bool) []string {
