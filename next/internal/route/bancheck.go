@@ -64,17 +64,31 @@ func (s *State) autoUnban(id string, ban banState, how string, now time.Time) {
 func (s *State) heldByBan(id string, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	held, due := s.banHolds(id, now)
+	if due {
+		ban := s.bans[id]
+		ban.pass = true
+		s.bans[id] = ban
+		s.notify()
+	}
+	return held
+}
+
+func (s *State) wouldHoldByBan(id string, now time.Time) (held, due bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.banHolds(id, now)
+}
+
+func (s *State) banHolds(id string, now time.Time) (held, due bool) {
 	ban, ok := s.bans[id]
 	switch {
 	case !ok || ban.pass:
-		return false
+		return false, false
 	case ban.check.IsZero() || ban.check.After(now):
-		return true
+		return true, false
 	}
-	ban.pass = true
-	s.bans[id] = ban
-	s.notify()
-	return false
+	return false, true
 }
 
 func (s *State) dueBans(now time.Time, routes map[string]bool) map[string]uint64 {

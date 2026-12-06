@@ -1,4 +1,4 @@
-# pluxy
+# pluxy WIP
 
 pluxy (plug + proxy) sits between your coding tools and the AI accounts you pay for. You put your
 subscriptions (such as Claude, ChatGPT or Kimi) and API keys into one pool, point every coding tool

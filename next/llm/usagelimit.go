@@ -22,9 +22,7 @@ type UsageLimit struct {
 	At time.Time
 }
 
-// codexSecondaryWindowMinutes: a usage window this long or longer is Codex's secondary
-// (weekly) window; a shorter one its primary (five-hour) window.
-const codexSecondaryWindowMinutes = 24 * 60
+const longWindowMinutes = 24 * 60
 
 func (u *UsageLimit) Message() string {
 	model := u.Model
@@ -84,12 +82,31 @@ func (u *UsageLimit) Headers() [][2]string {
 	h := [][2]string{{"X-Should-Retry", "false"}}
 	if u.WindowMinutes > 0 {
 		prefix := "X-Codex-Primary-"
-		if u.WindowMinutes >= codexSecondaryWindowMinutes {
+		if u.WindowMinutes >= longWindowMinutes {
 			prefix = "X-Codex-Secondary-"
 		}
 		h = append(h, [2]string{prefix + "Used-Percent", "100"},
 			[2]string{prefix + "Window-Minutes", strconv.FormatInt(u.WindowMinutes, 10)},
 			[2]string{prefix + "Reset-At", strconv.FormatInt(u.ResetsAt.Unix(), 10)})
+	}
+	return h
+}
+
+// AnthropicHeaders are the headers a Messages reply carries besides Headers: Anthropic's unified
+// rate-limit headers for a refused subscription, naming the five-hour or weekly window only when
+// the window's length is known.
+func (u *UsageLimit) AnthropicHeaders() [][2]string {
+	const prefix = "Anthropic-Ratelimit-Unified-"
+	reset := strconv.FormatInt(u.ResetsAt.Unix(), 10)
+	h := [][2]string{{prefix + "Status", "rejected"}, {prefix + "Reset", reset}, {prefix + "Overage-Status", "rejected"}}
+	if u.WindowMinutes > 0 {
+		claim, window := "five_hour", "5h"
+		if u.WindowMinutes >= longWindowMinutes {
+			claim, window = "seven_day", "7d"
+		}
+		h = append(h, [2]string{prefix + "Representative-Claim", claim},
+			[2]string{prefix + window + "-Status", "rejected"},
+			[2]string{prefix + window + "-Reset", reset})
 	}
 	return h
 }

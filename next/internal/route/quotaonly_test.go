@@ -101,7 +101,7 @@ func TestAChainStepNamingAQuotaOnlyAccountSkipsIt(t *testing.T) {
 	h.runOK("best")
 	h.wantAttempts("b")
 
-	p := h.r.Plan(context.Background(), "best")
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "best"})
 	if len(p.Order) != 1 || p.Order[0].ID != "b" {
 		t.Errorf("plan order = %+v, want b alone", p.Order)
 	}
@@ -123,7 +123,7 @@ func TestAChainStepNamingAQuotaOnlyAccountSkipsIt(t *testing.T) {
 
 func TestPlanShowsQuotaOnlyAccountsLeftOut(t *testing.T) {
 	h := newHarness(t, Config{}, Account{ID: "a"}, quotaOnlyAccount("q"), quotaOnlyAccount("other", "other-model"))
-	p := h.r.Plan(context.Background(), "m")
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
 	if len(p.Order) != 1 || p.Order[0].ID != "a" {
 		t.Errorf("order = %+v", p.Order)
 	}

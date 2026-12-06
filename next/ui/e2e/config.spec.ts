@@ -24,11 +24,13 @@ const row = (page: Page, name: string) =>
 const leaveQuestion = (page: Page) =>
   page.getByRole("dialog", { name: "You have edits that are not saved. Leave and lose them?", exact: true });
 
-function patches(page: Page) {
+function patches(page: Page, versions: unknown[] = []) {
   const sent: unknown[] = [];
   page.on("request", (r) => {
-    if (r.method() === "PATCH" && new URL(r.url()).pathname.endsWith("/v0/management/settings"))
-      sent.push(r.postDataJSON());
+    if (r.method() !== "PATCH" || !new URL(r.url()).pathname.endsWith("/v0/management/settings")) return;
+    const { base_hash, ...change } = r.postDataJSON();
+    versions.push(base_hash);
+    sent.push(change);
   });
   return sent;
 }
@@ -64,7 +66,8 @@ const unparsed = (route: Route) =>
 
 test("a Logging switch saves the moment it changes and is still on after a reload", async ({ page }) => {
   await core.mgmt("PATCH", "/settings", { observability: { logs: { "request-log": false } } });
-  const sent = patches(page);
+  const versions: unknown[] = [];
+  const sent = patches(page, versions);
   await openPanel(page, core, "/panel/#/config/logging");
   await signIn(page, core);
   const logEvery = page.getByRole("switch", { name: "Log every request", exact: true });
@@ -72,6 +75,7 @@ test("a Logging switch saves the moment it changes and is still on after a reloa
   await logEvery.check();
   await expect.poll(async () => (await settings()).observability.logs["request-log"]).toBe(true);
   expect(sent).toEqual([{ observability: { logs: { "request-log": true } } }]);
+  expect(versions).toEqual([expect.stringMatching(/^sha256:[0-9a-f]{64}$/)]);
   await expect(row(page, "Log every request")).not.toContainText("Saving…");
   await page.reload();
   await expect(logEvery).toBeChecked();
