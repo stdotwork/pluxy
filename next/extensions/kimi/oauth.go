@@ -318,5 +318,5 @@ func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) 
 	if c != nil {
 		_ = json.Unmarshal(c.Data, &stored)
 	}
-	return sdk.CallOnly(c, leaseData{DeviceID: stored.DeviceID})
+	return sdk.CallOnly(c, leaseData(stored))
 }

@@ -1,19 +1,19 @@
-// Package conformance is the extension conformance kit, version 0. It starts a provider
-// extension exactly as core does and checks it against the extension protocol: the handshake,
-// streamed and unstreamed replies, that a tool result with media and an error flag and a tool
-// choice naming the tools the model may call are accepted and the call still finishes,
-// cancellation, a crash, shutdown and structured errors; for an extension that signs in to
-// accounts, login, credential refresh and, when it lists lease, its leases; for one that lists models, its model list; and, when
-// its fixture arranges a quiet upstream, its alive frames; for one that takes settings, its
+// Package conformance is the extension conformance kit, version 0. It starts a provider extension
+// exactly as core does and checks it against the extension protocol: the handshake, streamed and
+// unstreamed replies, that a tool result with media and an error flag and a tool choice naming the
+// tools the model may call are accepted and the call still finishes, cancellation, a crash,
+// shutdown and structured errors; for an extension that signs in to accounts, login, credential
+// refresh and, when it lists lease, its leases; for one that lists models, its model list; and,
+// when its fixture arranges a quiet upstream, its alive frames; for one that takes settings, its
 // attach connection; and for a package that declares hooks, each hook: a representative call on a
-// hook connection, an answer its phase and mode allow, and a second call on the same connection.
-// A package whose manifest declares hooks or pieces and no provider is checked on its handshake,
+// hook connection, an answer its phase and mode allow, and a second call on the same connection. A
+// package whose manifest declares hooks or pieces and no provider is checked on its handshake,
 // attach connection, hooks and pieces only, and needs no fixture. For a package that declares
 // routing strategies or virtual models, each router: a representative route call on a hook
-// connection, an answer made of what the call allows (an order of the accounts it was given, or
-// one to eight model names and state within the limit) within its budget, and a second call on the
-// same connection. For a package that declares pieces its program gives the data of, each piece's
-// data, in its shape and limits, and a not_found answer for a piece it does not declare.
+// connection, an answer made of what the call allows (an order of the accounts it was given, or one
+// to eight model names and state within the limit) within its budget, and a second call on the same
+// connection. For a package that declares pieces its program gives the data of, each piece's data,
+// in its shape and limits, and a not_found answer for a piece it does not declare.
 //
 // The kit cannot know how to make an extension's upstream behave, so the extension's test gives
 // it a fixture: for each Scenario, the account that makes the extension act it out.
@@ -141,8 +141,7 @@ type Target struct {
 	PrepareLogin func(t *testing.T, s LoginScenario, method string) LoginSetup
 	// PrepareLease returns the account for the lease check (protocol minor version 52): its
 	// credential is a whole sign-in as login stores it (with its refresh token, for one that has
-	// one), and the account
-	// makes the upstream act out ScenarioText. The check leases it and requires a lease that
+	// one), and the account makes the upstream act out ScenarioText. The check leases it and requires a lease that
 	// protocol.LeaseProblem finds nothing wrong with, a refresh of the lease that fails, and a
 	// generate call with the lease in place of the credential that answers ReplyText. Required
 	// when the extension's describe lists lease.
