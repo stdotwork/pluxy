@@ -401,7 +401,8 @@ Change an account: disabled (true or false), label (its name), priority, weight,
 
 For an account set in core's config file, core writes the change into that account's entry in the
 file and keeps the rest of the file as it was; such an account takes no label, and its ID and key
-change only in the file.
+change only in the file. When core runs on a CLIProxyAPI `config.yaml`, its accounts change only in
+that file: the command is refused with a conflict and nothing is written.
 
 ### `pluxy account import <file>`
 

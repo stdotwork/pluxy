@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
 func (c *Core) configAccountsFileOnly() string {
@@ -16,9 +17,13 @@ func (c *Core) configAccountsFileOnly() string {
 	return ""
 }
 
-func (c *Core) editConfigAccount(w http.ResponseWriter, id string, fields map[string]json.RawMessage) bool {
+func (c *Core) editConfigAccount(w http.ResponseWriter, read *server.Config, id string, fields map[string]json.RawMessage) bool {
 	err := c.WriteConfig("management API: account "+id, func(cur []byte) ([]byte, error) {
-		if snap := c.cur.Load(); snap != nil && snap.hash != fileHash(cur) {
+		snap := c.cur.Load()
+		if snap != nil && snap.Config != read {
+			return nil, &editError{http.StatusConflict, "conflict", "the config changed after this account was read; read the account again"}
+		}
+		if snap != nil && snap.hash != fileHash(cur) {
 			return nil, c.unloaded(fileHash(cur), "try again in a moment")
 		}
 		d, err := configdoc.Parse(cur, c.isYAML())

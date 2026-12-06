@@ -27,7 +27,7 @@ func TestPatchConfigAccountFields(t *testing.T) {
 	m := NewManagement(func() *Config { return cfg }, nil, route.NewState())
 	m.Redactor = configdoc.NewRedactor()
 	m.ReadsOnlyQuota = func(ext string) bool { return ext == "pluxy/reader" }
-	m.EditConfigAccount = func(w http.ResponseWriter, id string, fields map[string]json.RawMessage) bool {
+	m.EditConfigAccount = func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool {
 		wrote = append(wrote, fields)
 		return true
 	}
@@ -121,7 +121,7 @@ func TestPatchConfigAccountQuotaReader(t *testing.T) {
 	cfg := &Config{Extensions: map[string]ExtensionConfig{"pluxy/reader": {ID: "pluxy/reader", Accounts: []route.Account{{ID: "r"}}}}}
 	m := NewManagement(func() *Config { return cfg }, nil, route.NewState())
 	m.ReadsOnlyQuota = func(ext string) bool { return ext == "pluxy/reader" }
-	m.EditConfigAccount = func(http.ResponseWriter, string, map[string]json.RawMessage) bool {
+	m.EditConfigAccount = func(http.ResponseWriter, *Config, string, map[string]json.RawMessage) bool {
 		t.Error("nothing is written")
 		return true
 	}
