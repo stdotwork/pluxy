@@ -683,7 +683,7 @@ func TestParseSiliconFlowQuota(t *testing.T) {
 	})
 
 	t.Run("invalid reply", func(t *testing.T) {
-		for _, raw := range []string{`not json`, `{}`, `{"data":{"balance":"1"}}`, `{"data":{"totalBalance":"abc"}}`, `{"status":false,"data":{"totalBalance":"1"}}`} {
+		for _, raw := range []string{`not json`, `{}`, `{"data":{"balance":"1"}}`, `{"data":{"totalBalance":"abc"}}`, `{"status":false,"data":{"totalBalance":"1"}}`, `{"code":401,"message":"Api key is invalid","status":true,"data":{"totalBalance":"0"}}`} {
 			_, err := parseSiliconFlowQuota([]byte(raw), "usd")
 			var e *llm.Error
 			if !errors.As(err, &e) || e.Code != llm.CodeUpstream {

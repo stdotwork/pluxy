@@ -192,12 +192,13 @@ func parseMoonshotQuota(body []byte, unit string) (*protocol.Quota, error) {
 func parseSiliconFlowQuota(body []byte, unit string) (*protocol.Quota, error) {
 	body = bytes.TrimSpace(body)
 	var r struct {
+		Code   *int  `json:"code"`
 		Status *bool `json:"status"`
 		Data   *struct {
 			TotalBalance quotaNum `json:"totalBalance"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(body, &r) != nil || r.Data == nil || !r.Data.TotalBalance.ok || (r.Status != nil && !*r.Status) {
+	if json.Unmarshal(body, &r) != nil || r.Data == nil || !r.Data.TotalBalance.ok || (r.Code != nil && *r.Code != 20000) || (r.Status != nil && !*r.Status) {
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "SiliconFlow's user info reply has no totalBalance", Scope: llm.ScopeEndpoint}
 	}
 	return &protocol.Quota{
