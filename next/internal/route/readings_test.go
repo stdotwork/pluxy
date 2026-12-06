@@ -28,7 +28,7 @@ func TestSoonestResetSeesTheRequestedModelsOwnWindow(t *testing.T) {
 	h, _ := soonestHarness(t, reads, Config{}, accts("a", "b")...)
 	wantOrder(t, planOrder(h, "big"), "a", "b")
 	wantOrder(t, planOrder(h, "small"), "b", "a")
-	p := h.r.Plan(context.Background(), "big")
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "big"})
 	if r := p.Order[0].Rank; r == nil || r.Reset == nil || !r.Reset.Equal(h.now.Add(day).UTC().Round(time.Hour)) {
 		t.Fatalf("a's rank for big = %+v, want its model window's reset", r)
 	}
@@ -40,10 +40,10 @@ func TestSoonestResetSeesTheRequestedModelsOwnWindow(t *testing.T) {
 	h.r.Refresh(context.Background())
 	wantOrder(t, planOrder(h, "big"), "b", "a")
 	wantOrder(t, planOrder(h, "small"), "b", "a")
-	if r := h.r.Plan(context.Background(), "big").Order[1].Rank; r == nil || r.FullUntil == nil {
+	if r := h.r.Plan(context.Background(), PlanRequest{Model: "big"}).Order[1].Rank; r == nil || r.FullUntil == nil {
 		t.Fatalf("a's rank for big = %+v, want full until its model window resets", r)
 	}
-	if r := h.r.Plan(context.Background(), "small").Order[1].Rank; r == nil || r.FullUntil != nil {
+	if r := h.r.Plan(context.Background(), PlanRequest{Model: "small"}).Order[1].Rank; r == nil || r.FullUntil != nil {
 		t.Fatalf("a's rank for small = %+v, want not full: the used-up window is big's alone", r)
 	}
 }
