@@ -226,6 +226,18 @@ func TestATurnedOffQuotaReaderStaysAQuotaReader(t *testing.T) {
 	if code := manage(t, base, http.MethodPost, "/packages/test/reader/disable", nil, nil); code != http.StatusOK {
 		t.Fatalf("turning the quota reader off: %d", code)
 	}
+	var route struct {
+		Account      string `json:"account"`
+		ProvidersOff []struct {
+			Provider, State string
+			Accounts        []string
+		} `json:"providers_off"`
+	}
+	if code := manage(t, base, http.MethodGet, "/route?model=m&account=read-1", nil, &route); code != http.StatusOK ||
+		route.Account != "read-1" || len(route.ProvidersOff) != 1 || route.ProvidersOff[0].Provider != "test/reader" ||
+		route.ProvidersOff[0].State != "turned_off" || !slices.Equal(route.ProvidersOff[0].Accounts, []string{"read-1"}) {
+		t.Errorf("GET /route pinned to an account whose provider is off: %d %+v", code, route)
+	}
 	wantReader := func(when string) {
 		t.Helper()
 		var pkgs struct {
