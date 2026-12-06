@@ -1,5 +1,5 @@
 {
-  "description": "Same-format passthrough, streamed: the upstream's Messages SSE events reach the client unchanged, including ping and the usage with cache counters, and the request body and beta header reach the upstream as the client sent them.",
+  "description": "Same-format passthrough, streamed: the upstream's Messages SSE events reach the client unchanged, including ping and the usage with cache counters, and the request body reaches the upstream as the client sent it, with cache breakpoints added because it has none, and the beta header as the client sent it.",
   "source": [
     "core/internal/runtime/executor/claude_messages_passthrough_test.go (TestClaudeExecutor_DirectMessagesOfficialUpstreamPreservesCallerShape)",
     "core/internal/translator/common/claude_native_sse_test.go (TestClaudeMessagesJSONToSSEPassthrough)",
@@ -36,18 +36,6 @@
     }
   ],
   "exceptions": [
-    {
-      "path": "upstream[0].body.messages[0].content",
-      "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
-      "want": "Say hello"
-    },
-    {
-      "path": "upstream[0].body.system",
-      "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
-      "want": "Be brief."
-    },
     {
       "path": "upstream[0].headers.Authorization",
       "kind": "intended",
