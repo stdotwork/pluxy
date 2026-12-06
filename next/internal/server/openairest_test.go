@@ -33,6 +33,7 @@ type restUpstream struct {
 	content     []byte
 	pause       time.Duration
 	refuse      func(account string) bool
+	cannotCount func(account string) bool
 	passthrough bool
 }
 
@@ -66,6 +67,10 @@ func (u *restUpstream) endpoint(_ context.Context, _ string, a protocol.Account,
 	u.tried = append(u.tried, a.ID)
 	u.reqs = append(u.reqs, req)
 	if req.Native != nil && (req.Native.Format == llm.FormatOpenAIResponsesCompact || req.Native.Format == llm.FormatOpenAIResponsesInputTokens) {
+		if u.cannotCount != nil && u.cannotCount(a.ID) && req.Native.Format == llm.FormatOpenAIResponsesInputTokens {
+			return restFail(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
+				Message: "this account's upstream speaks Chat Completions, which has no Responses input token count endpoint"})
+		}
 		if prev := previousResponse(req.Native.Body); prev != "" && u.owner[prev] != u.team[a.ID] {
 			return restFail(previousNotHere(prev))
 		}
@@ -514,7 +519,7 @@ func TestOpenAIRESTRefusesAnIDThatIsNotOneSegment(t *testing.T) {
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, nil, nil, restAccount("a", 0)))
 	h := NewHandler(src)
-	for _, path := range []string{"/v1/files/a%2Fb", "/v1/files/a%2F..%2F..%2Fmodels/content", "/v1/batches/" + strings.Repeat("x", 600)} {
+	for _, path := range []string{"/v1/files/a%2Fb", "/v1/files/a%2F..%2F..%2Fmodels/content", "/v1/files/..%5c..%5cadmin", "/v1/files/..%5C..%5Cadmin/content", "/v1/batches/a%5Cb", "/v1/batches/" + strings.Repeat("x", 600)} {
 		w := restCall(h, http.MethodGet, path, "", nil, nil)
 		if tried, _ := u.take(); w.Code != http.StatusBadRequest || len(tried) != 0 {
 			t.Errorf("%s: %d %s after %v, want 400 before any account", path, w.Code, w.Body, tried)

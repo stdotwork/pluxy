@@ -138,6 +138,7 @@ type Request struct {
 	Count         bool
 	AnyModel      bool
 	EveryKind     bool
+	ReadOnly      bool
 	Attempt       AttemptFunc
 	Attempting    func(Attempt)
 	AttemptFailed func(llm.Tried)
@@ -316,6 +317,8 @@ func (r *Router) routed(accounts []*Account) []*Account {
 func quotaOnly(accounts []*Account) []*Account {
 	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return !a.QuotaOnly })
 }
+
+const ProviderAccountNotFound = "account_not_found"
 
 func split(targets []target) (serving, held []target) {
 	for _, t := range targets {
@@ -511,6 +514,9 @@ func (c *call) attempts() llm.Event {
 				Message: fmt.Sprintf("account %q only shows its quota: pluxy sends it no requests", c.req.Pin)})
 		case c.req.Pin != "":
 			msg = fmt.Sprintf("account %q does not exist or does not serve model %q", c.req.Pin, model)
+			if !slices.ContainsFunc(accounts, c.pinned) {
+				return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: ProviderAccountNotFound})
+			}
 		default:
 			msg = r.notServed(c.ctx, model)
 		}
@@ -631,7 +637,7 @@ func (c *call) attempts() llm.Event {
 			if endpointFailure(last) {
 				perProvider[a.upstreamKey()]++
 			}
-			if !retrySafe(last) {
+			if !retrySafe(last) && !c.searchGoesOn(last) {
 				return ev
 			}
 			if last.IsTimeout() {
@@ -1019,6 +1025,10 @@ func (r *Router) failure(a *Account, model string, seq uint64, e *llm.Error) {
 		return
 	}
 	r.state.failure(a, model, seq, e, r.now(), time.Duration(r.cfg.TransientErrorCooldownMS)*time.Millisecond)
+}
+
+func (c *call) searchGoesOn(e *llm.Error) bool {
+	return c.req.ReadOnly && e.Scope != llm.ScopeRequest && e.Code != llm.CodeCancelled
 }
 
 func retrySafe(e *llm.Error) bool {

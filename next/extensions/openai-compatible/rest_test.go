@@ -171,7 +171,7 @@ func TestOpenAIRESTNotHere(t *testing.T) {
 
 func TestOpenAIRESTStaysUnderBaseURL(t *testing.T) {
 	base, seen := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	for _, p := range []string{"", "/files", "../models", "files/..%2F..%2Fadmin", "files/%2E%2E/%2E%2E/%2E%2E/admin", "files?purpose=x", "files#x"} {
+	for _, p := range []string{"", "/files", "../models", "files/..%2F..%2Fadmin", "files/%2E%2E/%2E%2E/%2E%2E/admin", "files/..%5C..%5Cadmin", "files/..%5c..%5c..%5cadmin/content", "files?purpose=x", "files#x"} {
 		_, _, err := runREST(t, restTestCall(base+"/v1", wireChat, "", false, llm.OpenAIREST{Method: http.MethodGet, Path: p}))
 		var e *llm.Error
 		if !errors.As(err, &e) || e.Code != llm.CodeInvalidRequest || e.Scope != llm.ScopeRequest {
@@ -205,12 +205,19 @@ func TestGenerateWithAFileThisAccountDoesNotHave(t *testing.T) {
 	for _, tc := range []struct {
 		status  int
 		body    string
+		fileID  string
 		notHere bool
 	}{
-		{http.StatusNotFound, `{"error":{"message":"No such File object: file-abc","type":"invalid_request_error","param":null,"code":null}}`, true},
-		{http.StatusBadRequest, `{"error":{"message":"Invalid file_id: 'file-abc'","type":"invalid_request_error","param":"messages","code":null}}`, true},
-		{http.StatusBadRequest, `{"error":{"message":"max_tokens is too large","type":"invalid_request_error","param":"max_tokens","code":null}}`, false},
-		{http.StatusInternalServerError, `{"error":{"message":"file-abc failed","type":"server_error"}}`, false},
+		{http.StatusNotFound, `{"error":{"message":"No such File object: file-abc","type":"invalid_request_error","param":null,"code":null}}`, "file-abc", true},
+		{http.StatusBadRequest, `{"error":{"message":"Invalid file_id: 'file-abc'","type":"invalid_request_error","param":"messages","code":null}}`, "file-abc", true},
+		{http.StatusBadRequest, `{"error":{"message":"max_tokens is too large","type":"invalid_request_error","param":"max_tokens","code":null}}`, "file-abc", false},
+		{http.StatusInternalServerError, `{"error":{"message":"file-abc failed","type":"server_error"}}`, "file-abc", false},
+		{http.StatusBadRequest, `{"error":{"message":"max_tokens is too large","type":"invalid_request_error","param":"max_tokens","code":null}}`, "e", false},
+		{http.StatusBadRequest, `{"error":{"message":"Invalid file_id: 'tokens'","type":"invalid_request_error","param":"messages","code":null}}`, "tokens", false},
+		{http.StatusBadRequest, `{"error":{"message":"max_tokens is too large","type":"invalid_request_error","param":"max_tokens","code":null}}`, "max_tok", false},
+		{http.StatusBadRequest, `{"error":{"message":"file-abc12 is not a valid purpose for this request","type":"invalid_request_error","param":"messages","code":null}}`, "file-abc", false},
+		{http.StatusNotFound, `{"error":{"message":"The model gpt-test does not exist or you do not have access to it.","type":"invalid_request_error","param":null,"code":"model_not_found"}}`, "e", false},
+		{http.StatusNotFound, `{"error":{"message":"The model gpt-test cannot read file-abc","type":"invalid_request_error","param":null,"code":"model_not_found"}}`, "file-abc", false},
 	} {
 		base, _ := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
@@ -219,7 +226,7 @@ func TestGenerateWithAFileThisAccountDoesNotHave(t *testing.T) {
 		})
 		call := restTestCall(base+"/v1", wireChat, "gpt-test", false, llm.OpenAIREST{})
 		call.Request = llm.Request{Model: "gpt-test", Items: []llm.Item{{Type: llm.ItemTypeMessage, Role: "user",
-			Content: []llm.Part{{Type: llm.PartText, Text: "read it"}, {Type: llm.PartFile, FileID: "file-abc"}}}}}
+			Content: []llm.Part{{Type: llm.PartText, Text: "read it"}, {Type: llm.PartFile, FileID: tc.fileID}}}}}
 		err := generate(context.Background(), call, nil)
 		var e *llm.Error
 		if !errors.As(err, &e) || e.Status != tc.status || string(e.Raw) != tc.body {
@@ -266,6 +273,8 @@ func TestAPreviousResponseThisAccountDoesNotHave(t *testing.T) {
 			{http.StatusBadRequest, `{"error":{"message":"Not supported on this proxy","type":"invalid_request_error","param":"previous_response_id","code":null}}`, true},
 			{http.StatusBadRequest, `{"error":{"message":"previous_response_id is not supported","code":400}}`, true},
 			{http.StatusBadRequest, `{"error":{"message":"max_output_tokens is too large","type":"invalid_request_error","param":"max_output_tokens","code":null}}`, false},
+			{http.StatusBadRequest, `{"error":{"message":"max_output_tokens of 1 is too small to continue resp_abc","type":"invalid_request_error","param":"max_output_tokens","code":"invalid_value"}}`, false},
+			{http.StatusBadRequest, `{"error":{"message":"previous_response_id and max_output_tokens of 1 cannot be used together","type":"invalid_request_error","param":"max_output_tokens","code":"invalid_value"}}`, false},
 			{http.StatusInternalServerError, `{"error":{"message":"resp_abc failed","type":"server_error"}}`, false},
 		} {
 			base, seen := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -305,5 +314,28 @@ func TestBackgroundResponseNeedsAResponsesWire(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].method != http.MethodPost || got[0].path != "/v1/responses" ||
 		string(got[0].body) != `{"background":true,"input":"hi","model":"gpt-test"}` || rec.contentType != "application/json" || !strings.Contains(string(reply), "resp_1") {
 		t.Fatalf("a background create on a Responses wire: %v, upstream got %+v, reply %q", err, got, reply)
+	}
+}
+
+func TestAContinuationNeedsAResponsesWire(t *testing.T) {
+	body := `{"model":"gpt-test","previous_response_id":"resp_abc","input":"more"}`
+	turn := []llm.Item{{Type: llm.ItemTypeMessage, Role: "user", Content: []llm.Part{{Type: llm.PartText, Text: "more"}}}}
+	for _, tc := range []struct {
+		wire, format string
+		run          func(call sdk.Call) error
+	}{
+		{wireChat, llm.FormatOpenAIResponses, func(call sdk.Call) error { return generate(context.Background(), call, nil) }},
+		{wireMessages, llm.FormatOpenAIResponses, func(call sdk.Call) error { return generate(context.Background(), call, nil) }},
+		{wireGemini, llm.FormatOpenAIResponses, func(call sdk.Call) error { return generate(context.Background(), call, nil) }},
+		{wireChat, llm.FormatOpenAIResponsesCompact, func(call sdk.Call) error { return compactTo(context.Background(), call, &compactRecorder{}) }},
+	} {
+		base, seen := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
+		call := restTestCall(base+"/v1", tc.wire, "gpt-test", false, llm.OpenAIREST{})
+		call.Request = llm.Request{Model: "gpt-test", Items: turn, Native: &llm.Native{Format: tc.format, Body: json.RawMessage(body)}}
+		err := tc.run(call)
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable || e.Status != 0 || len(seen()) != 0 {
+			t.Errorf("%s %s continuing resp_abc: err = %+v, want a retryable credential unsupported before any upstream call", tc.wire, tc.format, err)
+		}
 	}
 }

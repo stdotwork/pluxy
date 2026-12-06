@@ -69,12 +69,18 @@ func videos(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	} else {
 		hreq.Header.Set("User-Agent", "pluxy-xai/"+version)
 	}
+	retryable := sdk.Retryable
+	if !retrieve {
+		var sent func() bool
+		hreq, sent = sdk.TrackSend(hreq)
+		retryable = func(error) bool { return !sent() }
+	}
 	resp, err := client.Do(hreq)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err), Message: "upstream unreachable: " + err.Error()}
+		return &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: retryable(err), Message: "upstream unreachable: " + err.Error()}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
