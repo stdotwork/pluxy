@@ -309,6 +309,7 @@ func runAccountFinish(x *invocation) error {
 	}
 	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
 	defer lines.close()
+	x.joinedLogin = true
 	answered := ""
 	if answersPrompt(l.Prompt, given, in.kept) {
 		if err := x.sendInput(x.ctx, l.ID, given); err != nil {
@@ -590,6 +591,10 @@ func (x *invocation) followLogin(l management.Login, body []byte, in signInInput
 		var input <-chan lineRead
 		if field != nil {
 			if err := x.asks(*field); err != nil {
+				if x.joinedLogin {
+					lines.show()
+					return err
+				}
 				return x.cancelLogin(l.ID, err)
 			}
 			if x.prompts() && !ended {

@@ -110,6 +110,7 @@ type invocation struct {
 	stderr      io.Writer
 	tty         bool
 	restoreEcho func()
+	joinedLogin bool
 	target      target
 	configFlag  string
 	getenv      func(string) string
