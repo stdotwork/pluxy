@@ -80,6 +80,9 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	if err != nil {
 		return err
 	}
+	if call.Request.Native.Format == llm.FormatOpenAIImagesEdits && len(body) > maxGeminiInlineRequestBytes {
+		return unsupportedImage(fmt.Sprintf("images: inline image edit request exceeds Gemini's %d MB inline limit", maxGeminiInlineRequestBytes/1_000_000))
+	}
 	resp, err := postBody(ctx, t, body, false, call.Request.Model)
 	if err != nil {
 		return err
@@ -248,8 +251,7 @@ func unappliedEditField(body map[string]json.RawMessage) error {
 				continue
 			}
 		}
-		return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeCredential, Retryable: true,
-			Message: fmt.Sprintf("%s: Gemini image edits cannot apply %s; they serve %s", f.name, raw, strings.Join(f.served, " or "))}
+		return unsupportedImage(fmt.Sprintf("%s: Gemini image edits cannot apply %s; they serve %s", f.name, raw, strings.Join(f.served, " or ")))
 	}
 	return nil
 }
@@ -268,6 +270,10 @@ func sniffed(url string) string {
 
 func badImageRequest(message string) *llm.Error {
 	return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: message}
+}
+
+func unsupportedImage(message string) *llm.Error {
+	return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeCredential, Retryable: true, Message: message}
 }
 
 func geminiImageAspectRatio(size string) (string, error) {

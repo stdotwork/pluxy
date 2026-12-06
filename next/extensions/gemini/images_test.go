@@ -302,6 +302,23 @@ func TestGeminiImagesEditRefusals(t *testing.T) {
 	}
 }
 
+func TestGeminiImagesEditInlineLimit(t *testing.T) {
+	ext, srv, acct := imageTestExtension(t)
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, req geminitest.Request) {
+		t.Errorf("an edit over the inline limit reached the upstream: %+v", req)
+		http.Error(w, "unexpected", http.StatusInternalServerError)
+	}
+	big := base64.StdEncoding.EncodeToString(append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte("a"), 15_000_000)...))
+	events := imageEvents(t, ext, acct, llm.FormatOpenAIImagesEdits,
+		`{"model":"gemini-3.1-flash-image","prompt":"add a hat","images":[{"image_url":"data:image/png;base64,`+big+`"}]}`)
+	if len(events) != 1 || events[0].Error == nil {
+		t.Fatalf("events = %+v, want one error", events)
+	}
+	if e := events[0].Error; e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable || !strings.Contains(e.Message, "inline limit") {
+		t.Fatalf("error = %+v, want a retryable unsupported on the credential naming the inline limit", e)
+	}
+}
+
 func TestGeminiImagesReplySizeLimit(t *testing.T) {
 	ext, srv, acct := imageTestExtension(t)
 	srv.Generate = func(w http.ResponseWriter, r *http.Request, req geminitest.Request) {
