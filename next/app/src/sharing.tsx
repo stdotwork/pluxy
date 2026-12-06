@@ -5,7 +5,7 @@ import { LinkRow } from "../../ui/kit/pages/settingRows";
 import { SettingRow } from "../../ui/kit/parts";
 import type { PageDef } from "../../ui/kit/shell";
 import { strings } from "../../ui/kit/strings";
-import { Button, Notice, PageHead, Switch, useKit, useLoad } from "../../ui/kit/ui";
+import { Button, Notice, PageHead, Switch, useKit, useLoad, usePoll } from "../../ui/kit/ui";
 import {
   onShareChanged,
   type ShareTailnet,
@@ -35,7 +35,7 @@ const t = strings("sharing", {
     "MagicDNS is off on tailnet {name}. Other devices find this pluxy by its MagicDNS name, so sharing needs it on.",
   share: "Share on your tailnet",
   shareAbout: "Quitting the app stops sharing.",
-  shareAt: "Your other devices will reach it at {url}. Quitting the app stops sharing.",
+  shareAt: "Your other devices will reach it at {url} while this app is open.",
   starting: "Starting…",
   elsewhere: "pluxy runs on another computer. Share it from the app there.",
   noCore: "pluxy is not running on this computer. Start it in Where pluxy runs, then share it.",
@@ -83,6 +83,8 @@ function reachText(tailnet: ShareTailnet): string {
     : t("reachAny", { count, name: tailnet.name });
 }
 
+const RECHECK_MS = 5000;
+
 function useShare() {
   const [view, setView] = useState<ShareView>();
   const [readError, setReadError] = useState<string>();
@@ -98,11 +100,12 @@ function useShare() {
   };
   const load = useCallback(() => {
     const n = ++sent.current.asked;
-    shareGet().then(
+    return shareGet().then(
       (next) => show(n, next),
       (e) => live.current && n >= sent.current.shown && setReadError(String(e)),
     );
   }, []);
+  usePoll(load, RECHECK_MS, saving === undefined);
   useEffect(() => {
     live.current = true;
     load();
