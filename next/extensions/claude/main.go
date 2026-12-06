@@ -137,7 +137,12 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 type boundBaseKey struct{}
 
 func authorize(req *http.Request, cred *protocol.Credential) (*http.Request, error) {
-	if bound := boundBase(cred); bound != "" {
+	bound, ok := boundBase(cred)
+	if !ok {
+		return req, &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
+			Message: "this account's key carries an address pluxy cannot read, so pluxy does not send it; sign in again"}
+	}
+	if bound != "" {
 		if !underBase(req.URL, bound) {
 			return req, &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
 				Message: "this account's key was added for another address than its base_url (" + req.URL.Scheme + "://" + req.URL.Host +
@@ -181,18 +186,28 @@ func accountSettings(account protocol.Account) (settings, error) {
 		BaseURL string `json:"base_url"`
 	}
 	_ = json.Unmarshal(account.Settings, &own)
-	if bound := boundBase(account.Credential); bound != "" && strings.TrimSpace(own.BaseURL) == "" {
+	if bound, ok := boundBase(account.Credential); ok && bound != "" && strings.TrimSpace(own.BaseURL) == "" {
 		s.BaseURL = bound
 	}
 	return s, nil
 }
 
-func boundBase(cred *protocol.Credential) string {
-	var d credentialData
-	if cred == nil || json.Unmarshal(cred.Data, &d) != nil {
-		return ""
+func boundBase(cred *protocol.Credential) (string, bool) {
+	if cred == nil || len(cred.Data) == 0 || string(cred.Data) == "null" {
+		return "", true
 	}
-	return d.BaseURL
+	var d credentialData
+	if json.Unmarshal(cred.Data, &d) != nil {
+		return "", false
+	}
+	if d.BaseURL == "" {
+		return "", true
+	}
+	u, err := url.Parse(d.BaseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+		return "", false
+	}
+	return d.BaseURL, true
 }
 
 func setAuth(h http.Header, cred *protocol.Credential) error {
