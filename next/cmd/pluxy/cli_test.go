@@ -500,8 +500,11 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	if _, _, code := runWith("", false, "client", "show", "claude-code", "--key-id", "missing"); code != 5 {
 		t.Errorf("client show --key-id missing: code=%d, want 5", code)
 	}
-	if _, _, code := runWith("", false, "client", "show", "unknown-tool"); code != 2 {
-		t.Errorf("client show unknown: code=%d, want 2", code)
+	if _, errOut, code := runWith("", false, "client", "show", "unknown-tool"); code != exitNotFound || !strings.Contains(errOut, `unknown client tool "unknown-tool" (supported: `) {
+		t.Errorf("client show unknown: code=%d err=%q, want %d naming the supported tools", code, errOut, exitNotFound)
+	}
+	if _, errOut, code := runWith("", false, "client", "show", "unknown-tool", "--json"); code != exitNotFound || !strings.Contains(errOut, `"code":"not_found"`) {
+		t.Errorf("client show unknown --json: code=%d err=%q, want %d with code not_found", code, errOut, exitNotFound)
 	}
 }
 
@@ -1333,7 +1336,7 @@ func TestCLIExitCodesAndStreams(t *testing.T) {
 	if o, e, code := run("route", "nosuch"); code != exitNotFound || o != "" || !strings.Contains(e, "no account serves nosuch") {
 		t.Errorf("route nosuch: code=%d out=%q err=%q", code, o, e)
 	}
-	if o, e, code := run("route", "nosuch", "--json"); code != exitNotFound || !strings.Contains(e, `"not_found"`) || !strings.Contains(o, `"order":[]`) {
+	if o, e, code := run("route", "nosuch", "--json"); code != exitNotFound || e != "" || !strings.Contains(o, `"order":[]`) {
 		t.Errorf("route nosuch --json: code=%d out=%q err=%q", code, o, e)
 	}
 	if o, e, code := run("route", "leftout"); code != exitOK || e != "" || !strings.Contains(o, "left out:") {
