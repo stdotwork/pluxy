@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
 	"sync"
 	"testing"
@@ -428,10 +429,15 @@ func TestIdleTimeoutIsRetryableOnlyBeforeTheFirstByte(t *testing.T) {
 
 func TestRetrySafeAfterTheCallsOwnTimerCutTheAttempt(t *testing.T) {
 	cut := callCtx("acct-cut", true, nil)
-	timeoutRecordFrom(cut).note(&timeoutError{kind: timeoutIdle, limit: time.Second, retryable: true})
+	timeoutRecordFrom(cut).note(cut, &timeoutError{kind: timeoutIdle, limit: time.Second, retryable: true})
 	notRetryable := callCtx("acct-after-byte", true, nil)
-	timeoutRecordFrom(notRetryable).note(&timeoutError{kind: timeoutIdle, limit: time.Second})
+	timeoutRecordFrom(notRetryable).note(notRetryable, &timeoutError{kind: timeoutIdle, limit: time.Second})
 	untouched := callCtx("acct-untouched", true, nil)
+	written, _ := TrackSendContext(callCtx("acct-written", true, nil))
+	httptrace.ContextClientTrace(written).WroteHeaders()
+	timeoutRecordFrom(written).note(written, &timeoutError{kind: timeoutHeader, limit: time.Second, retryable: true})
+	unwritten, _ := TrackSendContext(callCtx("acct-unwritten", true, nil))
+	timeoutRecordFrom(unwritten).note(unwritten, &timeoutError{kind: timeoutHeader, limit: time.Second, retryable: true})
 	for _, tc := range []struct {
 		name   string
 		ctx    context.Context
@@ -444,6 +450,8 @@ func TestRetrySafeAfterTheCallsOwnTimerCutTheAttempt(t *testing.T) {
 		{"an event went out already", cut, &Stream{began: true}, &llm.Error{Code: llm.CodeUpstream, Message: "stream broke"}, false},
 		{"the timeout fired after a byte", notRetryable, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "stream broke"}, false},
 		{"no timer fired", untouched, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: unexpected EOF"}, false},
+		{"a tracked request that may have been written", written, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable"}, false},
+		{"a tracked request that was not written", unwritten, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable"}, true},
 	} {
 		in := *tc.err
 		got := tc.stream.retrySafeTimeout(tc.ctx, &in)
