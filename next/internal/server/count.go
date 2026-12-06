@@ -222,7 +222,7 @@ func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation) {
 	if q := r.URL.Query(); cmp.Or(q.Get("alt"), q.Get("$alt")) != "sse" {
 		f = geminiArrayFormat
 	}
-	serve(w, r, g, f)
+	serve(w, r, g, f, nil)
 }
 
 func isCannotCount(e *llm.Error) bool {
@@ -231,12 +231,17 @@ func isCannotCount(e *llm.Error) bool {
 
 type countWatch struct {
 	route.Stream
-	cannot *atomic.Bool
+	cannot  *atomic.Bool
+	notHere *atomic.Pointer[llm.Error]
 }
 
 func (s *countWatch) Next() llm.Event {
 	ev := s.Stream.Next()
-	if ev.Type == llm.EventError && isCannotCount(ev.Error) {
+	switch {
+	case ev.Type != llm.EventError:
+	case s.notHere != nil && s.notHere.Load() != nil:
+		s.cannot.Store(false)
+	case isCannotCount(ev.Error):
 		s.cannot.Store(true)
 	}
 	return ev

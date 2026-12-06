@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -49,10 +51,14 @@ type endpoint struct {
 	errorBody func(e *llm.Error) (int, []byte)
 	// estimate builds the endpoint's reply when no account can serve it. It is called with the
 	// client's body after every capable account has answered unsupported.
-	estimate func(body []byte) ([]byte, *llm.Error)
-	tidy     func(body []byte) []byte
-	made     func(reply []byte) []string
-	uses     func(body map[string]json.RawMessage) []string
+	estimate  func(body []byte) ([]byte, *llm.Error)
+	tidy      func(body []byte) []byte
+	lookup    string
+	continues bool
+	binds     func(reply []byte) []binding
+	bindings  *resources.Store
+	made      func(reply []byte) []string
+	uses      func(body map[string]json.RawMessage) []string
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -187,6 +193,9 @@ var endpointRoutes = map[string]endpoint{
 	"/v1/embeddings":                       embeddingsEndpoint,
 	"/v1beta/interactions":                 interactionsEndpoint,
 	"/v1/interactions":                     interactionsEndpoint,
+	"/v1/videos/generations":               videoCreateEndpoint(llm.FormatXAIVideosGenerations),
+	"/v1/videos/edits":                     videoContinueEndpoint(llm.FormatXAIVideosEdits),
+	"/v1/videos/extensions":                videoContinueEndpoint(llm.FormatXAIVideosExtensions),
 }
 
 // serveEndpoint serves a client request to a provider endpoint: the body, a JSON object, goes to
@@ -261,10 +270,31 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 	if rest, ok := strings.CutPrefix(strings.TrimSpace(model), ep.modelPrefix); ok && ep.modelPrefix != "" && rest != "" {
 		model = rest
 	}
+	pin := namedResources(ep.format, body)
 	if strings.TrimSpace(model) == "" {
 		model = ep.defaultModel
+		if ep.continues && len(pin) > 0 {
+			model = ""
+		}
 	}
-	req := llm.Request{Model: model, Stream: string(fields["stream"]) == "true", Native: &llm.Native{Format: ep.format, Body: body}}
+	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: body, model: model, stream: string(fields["stream"]) == "true", pin: pin})
+}
+
+type endpointCall struct {
+	arrived    time.Time
+	body       []byte
+	model      string
+	stream     bool
+	resourceID string
+	what       string
+	pin        []binding
+	forgets    bool
+	refusal    string
+}
+
+func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep endpoint, c endpointCall) {
+	f := clientFormat{errorBody: ep.errorBody}
+	req := llm.Request{Model: c.model, Stream: c.stream, Native: &llm.Native{Format: ep.format, Body: c.body}}
 	TakeThinkingSuffix(&req)
 	clientFormat{headers: ep.headers}.nativeHeaders(r, &req)
 	if g.Contributions != nil {
@@ -275,50 +305,132 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 	}
 
 	r, t := requestTrace(r)
-	m := g.newMeter(r, arrived, req, clientToken(r, ep.googleKeys))
+	pin := c.pin
+	if ep.lookup != "" {
+		pin = []binding{{kind: ep.lookup, id: c.resourceID}}
+	}
+	var bound resources.Owner
+	boundPin := false
+	if strings.TrimSpace(r.Header.Get(PinHeader)) == "" {
+		bound, boundPin = soleOwner(ep.bindings, pin)
+	}
+	namesJob := ep.continues && len(c.pin) > 0
+	named := req.Model
+	if namesJob && req.Model == "" {
+		req.Model = bound.Model
+	}
+	metered := req
+	metered.Model = cmp.Or(req.Model, bound.Model)
+	m := g.newMeter(r, c.arrived, metered, clientToken(r, ep.googleKeys))
 	if m != nil {
 		m.untimed = true
 	}
 	if cancelledBeforeRouting(w, r, f, m) {
 		return
 	}
-	rr := routeRequest(r, req, body)
+	rr := routeRequest(r, req, c.body)
+	if boundPin {
+		rr.Pin = bound.Account
+	}
 	var uses *resourceUse
 	if ep.uses != nil {
-		uses = g.usesResources(&rr, ep.uses(fields))
+		uses = g.usesResources(&rr, ep.uses(readObject(c.body)))
 	}
 	var cannot atomic.Bool
+	var notHere, refused, failed atomic.Pointer[llm.Error]
+	rest := ep.lookup != "" || ep.continues || ep.format == llm.FormatOpenAIREST
+	findsOwner := rest || len(pin) > 0
+	isNotHere := notHereError
+	if !rest {
+		isNotHere = namedNotHere
+	}
 	rr.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
-		return &countWatch{Stream: g.Endpoint(ctx, ext, a, req), cannot: &cannot}
+		var s route.Stream = g.Endpoint(ctx, ext, a, req)
+		if !findsOwner {
+			return &countWatch{Stream: s, cannot: &cannot}
+		}
+		return &countWatch{Stream: &notHereWatch{Stream: s, is: isNotHere, notHere: &notHere, refused: &refused, failed: &failed}, cannot: &cannot, notHere: &notHere}
 	}
 	rr.Endpoint = true
-	rr.AnyModel = ep.modelOptional
-	var served atomic.Pointer[string]
+	rr.AnyModel = ep.modelOptional || namesJob
+	rr.EveryKind = ep.lookup != "" || namesJob
+	rr.ReadOnly = ep.lookup != "" && r.Method == http.MethodGet
+	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
-		served.Store(&a.Account)
 		t.attempt(a)
 		m.attempt(a, t.id)
+		served.Store(&a)
 	}
 	rr.AttemptFailed = m.attemptFailed
-	stream := meterStream(g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr), m)
+	ctx := host.WithPayloadClient(r.Context(), req.Model, r.Header)
+	ownerModel := metered.Model
+	var stream Stream = g.Router.Generate(ctx, rr)
+	if boundPin || findsOwner {
+		ls := &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }}
+		if boundPin {
+			ls.unpinned = func() Stream {
+				forgetAll(ep.bindings, pin)
+				rr.Pin, rr.LLM.Model, ownerModel = "", named, named
+				return g.Router.Generate(ctx, rr)
+			}
+		}
+		if findsOwner {
+			what := cmp.Or(c.what, "this resource")
+			ls.notFound = func(e *llm.Error) *llm.Error {
+				if from := failed.Load(); from != nil {
+					return from
+				}
+				if from := notHere.Load(); from != nil {
+					return resourceNotFound(what, from)
+				}
+				if from := refused.Load(); from != nil && c.refusal != "" {
+					return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
+						Message: c.refusal + ": " + from.Message}
+				}
+				return e
+			}
+		}
+		stream = ls
+	}
+	if ep.lookup != "" || ep.binds != nil {
+		stream = &bindingStream{Stream: stream, done: func(reply []byte) {
+			a := served.Load()
+			if a == nil {
+				return
+			}
+			owner := resources.Owner{Account: a.Account, Model: ownerModel}
+			switch {
+			case ep.lookup != "" && c.forgets:
+				ep.bindings.Forget(ep.lookup, c.resourceID)
+			case ep.lookup != "":
+				ep.bindings.Bind(ep.lookup, c.resourceID, owner)
+			}
+			if ep.binds != nil && !c.forgets {
+				for _, b := range ep.binds(reply) {
+					ep.bindings.BindUntil(b.kind, b.id, owner, b.expires)
+				}
+			}
+		}}
+	}
+	stream = meterStream(stream, m)
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryEndpoint, req.Model, stream)
 	}
 	if (ep.made != nil || uses != nil) && g.Resources != nil {
 		stream = &learning{Stream: stream, done: func(reply []byte) {
-			p := served.Load()
-			if p == nil {
+			a := served.Load()
+			if a == nil {
 				return
 			}
 			if ep.made != nil {
-				g.Resources.Remember(*p, ep.made(reply)...)
+				g.Resources.Remember(a.Account, ep.made(reply)...)
 			}
 			if uses != nil {
-				g.Resources.Remember(*p, uses.names...)
+				g.Resources.Remember(a.Account, uses.names...)
 			}
 		}}
 	}
-	writeEndpointReplyFor(w, r, stream, ep, f, m, body, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
+	writeEndpointReplyFor(w, r, stream, ep, f, m, c.body, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
 }
 
 // writeEndpointReply checks and writes an endpoint's events. A nil meter records nothing.
@@ -365,8 +477,9 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		return
 	}
 	sse := strings.HasPrefix(reply.ContentType, "text/event-stream")
-	comments := sse && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatGeminiREST
-	binary := audioBodyIsBase64(ep.format, reply.ContentType)
+	comments := sse && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatGeminiREST && ep.format != llm.FormatOpenAIREST
+	binary := llm.EndpointBodyIsBase64(ep.format, reply.ContentType)
+	var decoded base64Pieces
 	w.Header().Set("Content-Type", reply.ContentType)
 	if sse {
 		w.Header().Set("Cache-Control", "no-cache")
@@ -400,8 +513,8 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			data := []byte(chunk)
 			if binary {
 				var err error
-				if data, err = decodeAudioBody(chunk); err != nil {
-					e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "a binary audio reply's body piece is not base64"}
+				if data, err = decoded.next(chunk); err != nil {
+					e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "a binary reply's body piece is not base64"}
 					logFailure(r, e)
 					m.fail(e, http.StatusOK)
 					return
@@ -420,6 +533,12 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		case llm.EventFinish:
 			if ka != nil {
 				ka.finish()
+			}
+			if binary && decoded.pending != "" {
+				e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "a binary reply's body ends inside a base64 group"}
+				logFailure(r, e)
+				m.fail(e, http.StatusOK)
+				return
 			}
 			m.finish(ev)
 			return
@@ -445,4 +564,13 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			return
 		}
 	}
+}
+
+type base64Pieces struct{ pending string }
+
+func (d *base64Pieces) next(piece string) ([]byte, error) {
+	s := d.pending + piece
+	n := len(s) - len(s)%4
+	d.pending = s[n:]
+	return base64.StdEncoding.DecodeString(s[:n])
 }

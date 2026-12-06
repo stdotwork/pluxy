@@ -67,7 +67,7 @@ func compactResponses(ctx context.Context, call sdk.Call, s settings, wire wireI
 	call.Request.Stream = false
 	resp, err := postBody(ctx, call, s, wire, key, "/responses/compact", call.Request.Native.Body)
 	if err != nil {
-		return noEndpoint(err, "compaction", "/responses/compact")
+		return noEndpoint(storedFileNotHere(err, call.Request), "compaction", "/responses/compact")
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
@@ -111,6 +111,9 @@ func noCountEndpoint(err error, name, path string) error {
 }
 
 func compactChat(ctx context.Context, call sdk.Call, s settings, wire wireInfo, key string, out bodySender) error {
+	if err := continuesOffResponsesWire(call.Request, wire); err != nil {
+		return err
+	}
 	req, err := compactionRequest(call.Request)
 	if err != nil {
 		return err
