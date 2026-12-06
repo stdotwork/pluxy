@@ -23,6 +23,7 @@ type restUpstream struct {
 	tried   []string
 	calls   []llm.Request
 	made    int
+	pad     int
 }
 
 func googleNotFound(status int) *llm.Error {
@@ -86,6 +87,9 @@ func (u *restUpstream) reply(account string, req llm.Request) []llm.Event {
 	if rc.Method == http.MethodDelete {
 		delete(u.holders, name)
 		return jsonReply(llm.FormatGeminiREST, `{}`)
+	}
+	if u.pad > 0 {
+		return jsonReply(llm.FormatGeminiREST, `{"name":"`+name+`","pad":"`+strings.Repeat("x", u.pad)+`"}`)
 	}
 	return jsonReply(llm.FormatGeminiREST, `{"name":"`+name+`"}`)
 }
@@ -203,6 +207,22 @@ func TestGeminiRESTFindsAndRemembersTheAccount(t *testing.T) {
 	googleRequest(h, http.MethodGet, "/v1beta/"+made.Name, "")
 	if tried := up.takeTried(); !slices.Equal(tried, []string{holder}) {
 		t.Errorf("GET of the new cache tried %v, want %s alone", tried, holder)
+	}
+}
+
+func TestGeminiRESTRemembersTheAccountOfALongReply(t *testing.T) {
+	h, up, res := restHandler(t, map[string]string{"files/f1": "g2"})
+	up.pad = maxLearnedReply
+	if w := googleRequest(h, http.MethodGet, "/v1beta/files/f1", ""); w.Code != http.StatusOK || w.Body.Len() <= maxLearnedReply {
+		t.Fatalf("status %d, %d bytes", w.Code, w.Body.Len())
+	}
+	up.takeTried()
+	if res.Account("files/f1") != "g2" {
+		t.Errorf("remembered %q for files/f1 after a reply over %d bytes, want g2", res.Account("files/f1"), maxLearnedReply)
+	}
+	googleRequest(h, http.MethodGet, "/v1beta/files/f1", "")
+	if tried := up.takeTried(); !slices.Equal(tried, []string{"g2"}) {
+		t.Errorf("second call tried %v, want only the account that holds it", tried)
 	}
 }
 
