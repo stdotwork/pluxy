@@ -85,6 +85,11 @@ func TestEndpointRepliesFinishWithTheirUsage(t *testing.T) {
 				"event: image_generation.completed\r\ndata: {\"type\":\"image_generation.completed\",\"b64_json\":\"AAAA\",\"usage\":{\"total_tokens\":100,\"input_tokens\":50,\"output_tokens\":50,\"input_tokens_details\":{\"text_tokens\":10,\"image_tokens\":40}}}\r\n\r\n",
 		},
 		{
+			name: "transcription stream framed by bare CR", format: llm.FormatOpenAIAudioTranscriptions, body: `{"model":"gpt-4o-transcribe","stream":true,"file":{"filename":"a.wav","data":"AAAA"}}`,
+			contentType: "text/event-stream", run: audioTo, input: i64(3), output: i64(4),
+			reply: "data: {\"type\":\"transcript.text.done\",\"usage\":{\"input_tokens\":3,\"output_tokens\":4}}\rdata: {\"type\":\"done\"}\r\r",
+		},
+		{
 			name: "transcription by tokens", format: llm.FormatOpenAIAudioTranscriptions, body: `{"model":"gpt-4o-transcribe","file":{"filename":"a.wav","data":"AAAA"}}`,
 			contentType: "application/json", run: audioTo, input: i64(14), output: i64(31),
 			reply: `{"text":"hello","usage":` + tokens + `}`,
@@ -142,6 +147,9 @@ func TestEndpointRepliesWithoutUsageFinishWithNone(t *testing.T) {
 		{"transcription billed by duration", llm.FormatOpenAIAudioTranscriptions, `{"model":"whisper-1","file":{"filename":"a.wav","data":"AAAA"}}`, "application/json", `{"text":"hi","usage":{"type":"duration","seconds":12}}`, audioTo},
 		{"transcription as text", llm.FormatOpenAIAudioTranscriptions, `{"model":"whisper-1","file":{"filename":"a.wav","data":"AAAA"}}`, "text/plain", `hello "usage": {"input_tokens": 3}`, audioTo},
 		{"speech audio", llm.FormatOpenAIAudioSpeech, `{"model":"tts-1","input":"hi"}`, "audio/mpeg", `ID3 "usage":{"input_tokens":3,"output_tokens":4}`, audioTo},
+		{"embeddings with negative counts", llm.FormatOpenAIEmbeddings, `{"model":"m","input":"hi"}`, "application/json", `{"object":"list","data":[],"usage":{"prompt_tokens":-5,"output_tokens":-2}}`, embeddingsTo},
+		{"embeddings with one negative count", llm.FormatOpenAIEmbeddings, `{"model":"m","input":"hi"}`, "application/json", `{"object":"list","data":[],"usage":{"prompt_tokens":5,"output_tokens":-2}}`, embeddingsTo},
+		{"image whose counts overflow", llm.FormatOpenAIImagesGenerations, `{"model":"m","prompt":"a cat"}`, "application/json", `{"created":1,"data":[],"usage":{"input_tokens":9223372036854775807,"output_tokens":1}}`, imagesTo},
 		{"stream without usage", llm.FormatOpenAIImagesGenerations, `{"model":"m","prompt":"a","stream":true}`, "text/event-stream", "data: {\"type\":\"image_generation.partial_image\"}\n\n", imagesTo},
 	}
 	for _, c := range cases {
@@ -212,6 +220,35 @@ func TestLargeEndpointReplyIsRelayedWholeWithBoundedUsageParsing(t *testing.T) {
 	}
 	if u := stream.Usage(); u == nil || !equalCount(u.InputTokens, i64(1)) || !equalCount(u.OutputTokens, i64(2)) {
 		t.Errorf("usage after oversized lines = %+v, want the later event's 1 and 2", u)
+	}
+}
+
+func TestUsageTapSplitsSSELinesOnAnyLineEnd(t *testing.T) {
+	const event = `data: {"usage":{"input_tokens":3,"output_tokens":4}}`
+	cases := []struct {
+		name   string
+		chunks []string
+	}{
+		{"LF", []string{event + "\n\n"}},
+		{"CRLF", []string{event + "\r\n\r\n"}},
+		{"CRLF split between writes", []string{event + "\r", "\ndata: {\"type\":\"done\"}\r\n"}},
+		{"bare CR", []string{event + "\rdata: {\"type\":\"done\"}\r"}},
+		{"bare CR split between writes", []string{event + "\r", "data: {\"type\":\"done\"}\r"}},
+		{"event split mid-line", []string{event[:20], event[20:] + "\r\n"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tap := newUsageTap(true)
+			for _, chunk := range c.chunks {
+				if _, err := tap.Write([]byte(chunk)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			u := tap.Usage()
+			if u == nil || !equalCount(u.InputTokens, i64(3)) || !equalCount(u.OutputTokens, i64(4)) {
+				t.Errorf("usage = %s, want input 3 output 4", mustJSON(u))
+			}
+		})
 	}
 }
 

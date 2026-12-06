@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"math"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -24,12 +25,13 @@ type streamOut struct{ *sdk.Stream }
 func (s streamOut) BodyWriter() io.WriteCloser { return s.Stream.BodyWriter() }
 
 type usageTap struct {
-	sse    bool
-	limit  int
-	buf    []byte
-	skip   bool
-	tooBig bool
-	usage  json.RawMessage
+	sse     bool
+	limit   int
+	buf     []byte
+	skip    bool
+	afterCR bool
+	tooBig  bool
+	usage   json.RawMessage
 }
 
 func newUsageTap(sse bool) *usageTap {
@@ -50,13 +52,21 @@ func (t *usageTap) Write(p []byte) (int, error) {
 		return n, nil
 	}
 	for len(p) > 0 {
-		i := bytes.IndexByte(p, '\n')
+		if t.afterCR {
+			t.afterCR = false
+			if p[0] == '\n' {
+				p = p[1:]
+				continue
+			}
+		}
+		i := bytes.IndexAny(p, "\r\n")
 		if i < 0 {
 			t.hold(p)
 			break
 		}
 		t.hold(p[:i])
 		t.endLine()
+		t.afterCR = p[i] == '\r'
 		p = p[i+1:]
 	}
 	return n, nil
@@ -74,9 +84,8 @@ func (t *usageTap) hold(p []byte) {
 }
 
 func (t *usageTap) endLine() {
-	line := bytes.TrimSuffix(t.buf, []byte("\r"))
-	if !t.skip && bytes.HasPrefix(line, []byte("data:")) && bytes.Contains(line, []byte(`"usage"`)) {
-		if raw := usageField(bytes.TrimSpace(line[len("data:"):])); raw != nil {
+	if !t.skip && bytes.HasPrefix(t.buf, []byte("data:")) && bytes.Contains(t.buf, []byte(`"usage"`)) {
+		if raw := usageField(bytes.TrimSpace(t.buf[len("data:"):])); raw != nil {
 			t.usage = raw
 		}
 	}
@@ -124,6 +133,12 @@ func endpointUsage(raw json.RawMessage) *llm.Usage {
 		input = u.PromptTokens
 	}
 	if input == nil && u.OutputTokens == nil {
+		return nil
+	}
+	if input != nil && *input < 0 || u.OutputTokens != nil && *u.OutputTokens < 0 {
+		return nil
+	}
+	if input != nil && u.OutputTokens != nil && *input > math.MaxInt64-*u.OutputTokens {
 		return nil
 	}
 	usage := &llm.Usage{InputTokens: input, OutputTokens: u.OutputTokens}
