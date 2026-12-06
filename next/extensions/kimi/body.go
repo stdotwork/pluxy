@@ -58,6 +58,18 @@ func encodeChat(req llm.Request) ([]byte, []llm.Loss, error) {
 	return b, losses, nil
 }
 
+func withoutTaggedThinking(req llm.Request) ([]byte, []llm.Loss, error) {
+	body, losses, err := anthropicmessages.DropTaggedThinking(req.Native.Body)
+	if err != nil {
+		return nil, nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "request body is not a JSON object", Scope: llm.ScopeRequest}
+	}
+	if tr := (&llm.Translation{Losses: losses}); req.DropPolicy == llm.DropReject && tr.Dropped() {
+		return nil, nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: tr.DroppedPaths(),
+			Message: "Kimi's Messages API cannot carry parts of this request"}
+	}
+	return body, losses, nil
+}
+
 func buildBody(req llm.Request, up upstream, turn *replayTurn) ([]byte, *llm.Translation, error) {
 	tr := &llm.Translation{To: up.format}
 	if n := req.Native; n != nil {
@@ -68,15 +80,11 @@ func buildBody(req llm.Request, up upstream, turn *replayTurn) ([]byte, *llm.Tra
 		tr.Passthrough = true
 		body = req.Native.Body
 		if up == upMessages {
-			b, losses, err := anthropicmessages.DropTaggedThinking(body)
+			b, losses, err := withoutTaggedThinking(req)
 			if err != nil {
-				return nil, nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "request body is not a JSON object", Scope: llm.ScopeRequest}
+				return nil, nil, err
 			}
 			body, tr.Losses = b, losses
-			if req.DropPolicy == llm.DropReject && tr.Dropped() {
-				return nil, nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: tr.DroppedPaths(),
-					Message: "Kimi's Messages API cannot carry parts of this request"}
-			}
 		}
 	} else {
 		b, losses, err := encodeChat(req)
