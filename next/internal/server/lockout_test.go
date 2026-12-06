@@ -234,6 +234,27 @@ func TestManagementLockoutPerCallerBehindARootProxy(t *testing.T) {
 	}
 }
 
+func TestManagementLockoutKeepsARootProxysCallersApartFromDirectCallers(t *testing.T) {
+	fakeSocketOwner(t, 0, true)
+	m := lockoutManagement()
+	for i := range lockoutFailures {
+		if w := proxiedCall(m, "100.64.0.5", "wrong"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("failure %d answered %d", i+1, w.Code)
+		}
+	}
+	if w := lockoutCall(m, "100.64.0.5", "right-key"); w.Code != http.StatusNoContent {
+		t.Errorf("the named device connecting straight to core: %d %s, want 204", w.Code, w.Body)
+	}
+	for i := range lockoutFailures {
+		if w := lockoutCall(m, "100.64.0.6", "wrong"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("direct failure %d answered %d", i+1, w.Code)
+		}
+	}
+	if w := proxiedCall(m, "100.64.0.6", "right-key"); w.Code != http.StatusNoContent {
+		t.Errorf("a device blocked on its own connection, through the root proxy: %d %s, want 204", w.Code, w.Body)
+	}
+}
+
 func TestManagementLockoutIgnoresAForwardedClientFromALocalProgram(t *testing.T) {
 	var m *Management
 	for _, owner := range []struct {

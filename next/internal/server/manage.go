@@ -95,6 +95,7 @@ type Management struct {
 	state          *route.State
 	lockout        *lockout
 	proxyLockout   *lockout
+	proxiedLockout *lockout
 	routes         []string
 	Redactor       AccountRedactor
 	Keys           *KeyCheck
@@ -114,7 +115,7 @@ var ErrSecretCopy = errors.New("settings")
 
 func NewManagement(cfg func() *Config, creds *cred.Manager, state *route.State) *Management {
 	m := &Management{mux: http.NewServeMux(), cfg: cfg, creds: creds, state: state, lockout: newLockout(lockoutFailures),
-		proxyLockout: newLockout(lockoutProxyFailures), Keys: NewKeyCheck()}
+		proxyLockout: newLockout(lockoutProxyFailures), proxiedLockout: newLockout(lockoutFailures), Keys: NewKeyCheck()}
 	m.Handle("GET /accounts", m.list)
 	m.Handle("POST /accounts", m.add)
 	m.Handle("PATCH /accounts/{id}", m.patch)
@@ -150,12 +151,12 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	here := FromThisMachine(r)
-	client, proxy := ClientIP(r), netip.Addr{}
+	client, proxy, counts := ClientIP(r), netip.Addr{}, m.lockout
 	if a, ok := rootProxied(r); ok {
-		client, proxy = a, client
+		client, proxy, counts = a, client, m.proxiedLockout
 	}
 	if !here {
-		left := m.lockout.blocked(client)
+		left := counts.blocked(client)
 		if proxy.IsValid() {
 			left = max(left, m.proxyLockout.blocked(proxy))
 		}
@@ -181,7 +182,7 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.mux.ServeHTTP(w, r)
 		return
 	}
-	left, blockedNow := m.lockout.attempt(client, right)
+	left, blockedNow := counts.attempt(client, right)
 	if left == 0 && proxy.IsValid() {
 		var proxyBlockedNow bool
 		left, proxyBlockedNow = m.proxyLockout.attempt(proxy, right)
