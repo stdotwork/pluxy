@@ -331,7 +331,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		if !findsOwner {
 			return &countWatch{Stream: s, cannot: &cannot}
 		}
-		return &countWatch{Stream: &notHereWatch{Stream: s, is: isNotHere, notHere: &notHere, refused: &refused}, cannot: &cannot, notHere: isNotHere}
+		return &countWatch{Stream: &notHereWatch{Stream: s, is: isNotHere, notHere: &notHere, refused: &refused}, cannot: &cannot, notHere: &notHere}
 	}
 	rr.Endpoint = true
 	rr.AnyModel = ep.modelOptional

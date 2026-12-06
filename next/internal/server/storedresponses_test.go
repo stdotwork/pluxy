@@ -190,3 +190,21 @@ func TestGeneratePinsByPreviousResponse(t *testing.T) {
 	}
 	nobodyHeldBack(t, state)
 }
+
+func TestInputTokensAfterAnAccountSaidThePreviousResponseIsNotThere(t *testing.T) {
+	for _, order := range [][]string{{"responses", "chat"}, {"chat", "responses"}} {
+		u := newRESTUpstream(map[string]string{"responses": "team-a", "chat": "team-b"})
+		u.cannotCount = func(account string) bool { return account == "chat" }
+		src := &swapSource{}
+		src.g.Store(restGeneration(t, u, nil, nil, restAccount(order[0], 10), restAccount(order[1], 0)))
+		w := postEndpoint(NewHandler(src), "/v1/responses/input_tokens", `{"model":"gpt-test","previous_response_id":"resp_nowhere","input":"the previous turns are long"}`, nil)
+		tried, _ := u.take()
+		if w.Code == http.StatusOK || !slices.Equal(tried, order) {
+			t.Errorf("%v: %d %s after %v, want the not-here error, not core's estimate", order, w.Code, w.Body, tried)
+			continue
+		}
+		if _, _, code := openAIError(t, w.Body.String()); code != "previous_response_not_found" {
+			t.Errorf("%v: %d %s, want the upstream's previous_response_not_found", order, w.Code, w.Body)
+		}
+	}
+}

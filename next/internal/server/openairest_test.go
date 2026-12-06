@@ -33,6 +33,7 @@ type restUpstream struct {
 	content     []byte
 	pause       time.Duration
 	refuse      func(account string) bool
+	cannotCount func(account string) bool
 	passthrough bool
 }
 
@@ -66,6 +67,10 @@ func (u *restUpstream) endpoint(_ context.Context, _ string, a protocol.Account,
 	u.tried = append(u.tried, a.ID)
 	u.reqs = append(u.reqs, req)
 	if req.Native != nil && (req.Native.Format == llm.FormatOpenAIResponsesCompact || req.Native.Format == llm.FormatOpenAIResponsesInputTokens) {
+		if u.cannotCount != nil && u.cannotCount(a.ID) && req.Native.Format == llm.FormatOpenAIResponsesInputTokens {
+			return restFail(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
+				Message: "this account's upstream speaks Chat Completions, which has no Responses input token count endpoint"})
+		}
 		if prev := previousResponse(req.Native.Body); prev != "" && u.owner[prev] != u.team[a.ID] {
 			return restFail(previousNotHere(prev))
 		}
