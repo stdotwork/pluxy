@@ -231,3 +231,37 @@ func TestPoolPlanListsEveryMember(t *testing.T) {
 		t.Errorf("plan left out %+v, want m3 cooling", p.LeftOut)
 	}
 }
+
+func TestPoolFailsOverFromTheSessionMemberToTheNext(t *testing.T) {
+	h := newHarness(t, Config{SessionAffinity: &AffinityConfig{}}, pooled("p", "m1", "m2", "m3"))
+	m := h.members()
+	s1 := Request{LLM: llm.Request{Model: "pub"}, Tenant: "t", Session: "s1"}
+	m.ask(s1)
+	m.ask(h.req("pub"))
+	m.want("p/m1", "p/m2")
+
+	m.on("p/m1", modelDown(time.Minute))
+	m.ask(s1)
+	m.want("p/m1", "p/m2")
+}
+
+func TestPoolIsRankedByTheMemberItWouldSend(t *testing.T) {
+	perModel := func(soon, late string) func(time.Time) *protocol.Quota {
+		return func(now time.Time) *protocol.Quota {
+			return &protocol.Quota{Limits: []protocol.QuotaLimit{
+				{ID: "weekly_" + soon, UsedPercent: pct(10), ResetsAt: now.Add(day).Unix(), WindowSeconds: int64(week / time.Second), Models: []string{soon}},
+				{ID: "weekly_" + late, UsedPercent: pct(10), ResetsAt: now.Add(5 * day).Unix(), WindowSeconds: int64(week / time.Second), Models: []string{late}},
+			}}
+		}
+	}
+	h, _ := soonestHarness(t, map[string]func(time.Time) *protocol.Quota{
+		"p": perModel("m1", "m2"),
+		"b": weeklyIn(3 * day),
+	}, Config{}, pooled("p", "m1", "m2"), Account{ID: "b", Models: []ModelEntry{{Name: "b-up", Alias: "pub"}}})
+	m := h.members()
+	m.ask(h.req("pub"))
+	m.want("p/m1")
+	wantOrder(t, planOrder(h, "pub"), "b", "p", "p")
+	m.ask(h.req("pub"))
+	m.want("b/b-up")
+}
