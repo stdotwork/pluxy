@@ -391,6 +391,7 @@ type call struct {
 	skipped bool
 	again   *target
 	why     string
+	missing *llm.Error
 	vm      VirtualModel
 	vmName  string
 }
@@ -606,6 +607,9 @@ func (c *call) attempts() llm.Event {
 				return ev
 			}
 			last = ev.Error
+			if missingHere(last) {
+				c.missing = last
+			}
 			failed := llm.Tried{Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model, Result: ResultCode(last)}
 			c.tried = append(c.tried, triedAttempt{t.key(), failed})
 			if c.req.AttemptFailed != nil {
@@ -1142,8 +1146,11 @@ func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
 
 func (c *call) noAccountEvent(last *llm.Error) llm.Event {
 	if !c.req.Endpoint || last == nil || last.Code != llm.CodeUnsupported || last.Scope == "" || last.Scope == llm.ScopeRequest ||
-		last.Status == http.StatusBadRequest || last.Status == http.StatusForbidden || last.Status == http.StatusNotFound {
+		last.Status == http.StatusBadRequest || missingHere(last) {
 		return errorEvent(last)
+	}
+	if c.missing != nil {
+		return errorEvent(c.missing)
 	}
 	return errorEvent(&llm.Error{
 		Code:         llm.CodeUnavailable,
@@ -1151,6 +1158,11 @@ func (c *call) noAccountEvent(last *llm.Error) llm.Event {
 		ProviderCode: "auth_not_found",
 		Message:      "no auth available",
 	})
+}
+
+func missingHere(e *llm.Error) bool {
+	return e.Code == llm.CodeUnsupported && e.Scope != "" && e.Scope != llm.ScopeRequest &&
+		(e.Status == http.StatusForbidden || e.Status == http.StatusNotFound)
 }
 
 func errorEvent(e *llm.Error) llm.Event {
