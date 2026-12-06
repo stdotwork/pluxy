@@ -562,6 +562,21 @@ func (s *State) hold(a *Account, model string, now time.Time) holdBack {
 	return h
 }
 
+func (s *State) passing(a *Account, model string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range keysFor(a, model) {
+		if st := s.scopes[k]; st != nil {
+			for i := range st.blocks {
+				if b := &st.blocks[i]; b.pass && b.until.After(now) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (s *State) full(a *Account) bool {
 	return a.MaxConcurrency > 0 && s.active[a.ID] >= a.MaxConcurrency
 }

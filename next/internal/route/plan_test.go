@@ -192,3 +192,89 @@ func TestPlanLimitsAndPin(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanSaysWhatHoldsAnAccountWhoseBanIsDue(t *testing.T) {
+	h, _ := bannedHarness(t, nil)
+	h.now = h.now.Add(banCheckFirst)
+	cooling := &scopeState{}
+	cooling.blocks[kindIndex(blockRateLimit)] = block{until: h.now.Add(30 * time.Minute)}
+	h.r.state.mu.Lock()
+	h.r.state.scopes[scopeKey{kind: scopeModel, id: "a", model: "m"}] = cooling
+	h.r.state.mu.Unlock()
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	if l, ok := leftOutBy(p, "a"); !ok || l.Reason != HealthCooling || l.Until == nil || !l.Until.Equal(h.now.Add(30*time.Minute)) {
+		t.Errorf("a = %+v, want cooling for 30 minutes: a request tries it once the cooldown ends", l)
+	}
+}
+
+func TestPlanTakesReasonUntilAndWhyFromOneBlock(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b")...)
+	a := h.account("a")
+	h.r.state.failure(a, "m", 0, &llm.Error{Code: llm.CodeQuota, Status: 429, Scope: llm.ScopeCredential, RetryAfterMS: time.Hour.Milliseconds(), QuotaWindowMinutes: 300}, h.now, 0)
+	h.r.state.failure(a, "m", 0, &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeModel, RetryAfterMS: (2 * time.Hour).Milliseconds()}, h.now, 0)
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	l, _ := leftOutBy(p, "a")
+	if l.Reason != HealthCooling || l.State != HealthCooling || l.Until == nil || !l.Until.Equal(h.now.Add(2*time.Hour)) || l.Why != "model m: rate limited" {
+		t.Errorf("a = %+v, want the two-hour rate limit throughout", l)
+	}
+	h = newHarness(t, Config{}, accts("a", "b")...)
+	h.r.state.failure(h.account("a"), "m", 0, &llm.Error{Code: llm.CodeQuota, Status: 429, Scope: llm.ScopeCredential, RetryAfterMS: time.Hour.Milliseconds(), QuotaWindowMinutes: 300}, h.now, 0)
+	if l, _ := leftOutBy(h.r.Plan(context.Background(), PlanRequest{Model: "m"}), "a"); l.Reason != HealthExhausted || l.State != HealthExhausted {
+		t.Errorf("a = %+v, want exhausted", l)
+	}
+}
+
+func TestPlanWeightZeroIsNotPooled(t *testing.T) {
+	five, zero := 5, 0
+	h := newHarness(t, Config{Strategy: StrategyWeighted},
+		Account{ID: "A", Extension: claudeExt, Models: []ModelEntry{{Name: "m"}}, Weight: &five, Kind: protocol.CredentialOAuth},
+		Account{ID: "B", Extension: "pluxy/codex", Models: []ModelEntry{{Name: "m"}}, Weight: &zero, Kind: protocol.CredentialOAuth},
+		Account{ID: "C", Extension: "pluxy/codex", Models: []ModelEntry{{Name: "m"}}, Weight: &zero, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk"}},
+		Account{ID: "D", Extension: claudeExt, Models: []ModelEntry{{Name: "other"}}, Weight: &zero})
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	for id, want := range map[string]string{"B": LeftWeightZero, "C": LeftWeightZero, "D": MissNotOffered} {
+		if l, ok := leftOutBy(p, id); !ok || l.Reason != want {
+			t.Errorf("%s = %+v, want %s", id, l, want)
+		}
+	}
+}
+
+func TestPlanKeepsTheStrongestReason(t *testing.T) {
+	h := newHarness(t, Config{Chains: map[string][]Step{"big": {{Model: "m2", Accounts: []string{"c"}}}}},
+		Account{ID: "b", Models: []ModelEntry{{Name: "m1"}}}, Account{ID: "c", Models: []ModelEntry{{Name: "m2"}}})
+	if l, _ := leftOutBy(h.r.Plan(context.Background(), PlanRequest{Model: "big"}), "b"); l.Reason != DropNotInStep {
+		t.Errorf("b = %+v, want not_in_step", l)
+	}
+	h = newHarness(t, Config{}, oauth("a"), apiKey("k", 0), Account{ID: "x", Extension: claudeExt, Models: []ModelEntry{{Name: "other"}}})
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m", Pin: "a"})
+	for _, id := range []string{"k", "x"} {
+		if l, _ := leftOutBy(p, id); l.Reason != LeftNotPinned {
+			t.Errorf("%s = %+v, want not_pinned", id, l)
+		}
+	}
+}
+
+func TestPlanStopsOnlyAtMaxAttempts(t *testing.T) {
+	h := newHarness(t, Config{MaxAccounts: 1, RequestRetry: rounds(3)}, accts("a", "b", "c")...)
+	if p := h.r.Plan(context.Background(), PlanRequest{Model: "m"}); p.TriesAtMost != 0 || len(p.Order) != 3 {
+		t.Errorf("plan = %+v, want three accounts and no stop", p)
+	}
+}
+
+func TestPlanMarksAnAccountABlockLetsTryOnce(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b")...)
+	a := h.account("a")
+	h.r.state.failure(a, "m", 0, &llm.Error{Code: llm.CodeQuota, Status: 429, Scope: llm.ScopeCredential, RetryAfterMS: time.Hour.Milliseconds(), QuotaWindowMinutes: 300}, h.now, 0)
+	for _, st := range h.r.state.scopes {
+		for i := range st.blocks {
+			if st.blocks[i].until.After(h.now) {
+				st.blocks[i].pass = true
+			}
+		}
+	}
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	i := slices.IndexFunc(p.Order, func(s PlanStep) bool { return s.ID == "a" })
+	if i < 0 || !p.Order[i].Check {
+		t.Errorf("order = %+v, want a on trial", p.Order)
+	}
+}

@@ -78,9 +78,9 @@ func TestRouteOutput(t *testing.T) {
 		"\n" +
 		"TRY NAME PROVIDER MODEL WHY QUOTA NOTE\n" +
 		"1 Work Max pluxy/claude claude-opus-4-7 (alias) takes turns 30% of 5-hour left -\n" +
-		"2 Home pluxy/claude claude-opus-4-7 (via prefix team/) last free in its group - on trial\n" +
+		"2 Home pluxy/claude claude-opus-4-7 (via prefix team/) takes turns - on trial\n" +
 		"3 a3 pluxy/claude claude-opus-4-7 backup - provider crashed until " + localTime(t, "2026-11-20T09:00:00Z") + ": tries it and moves on\n" +
-		"a request stops after 2 tries (routing.max_accounts / routing.max_attempts)\n" +
+		"a request stops after 2 tries (routing.max_attempts)\n" +
 		"a conversation already under way stays on its account\n" +
 		"\n" +
 		"left out:\n" +
@@ -172,7 +172,7 @@ func TestRouteAccountsThatDoNotOfferTheModel(t *testing.T) {
 	if out, _, code := run("route", "stepped"); code != exitOK || squeeze(out) != want {
 		t.Errorf("route stepped: code=%d out:\n%s", code, out)
 	}
-	if out, _, code := run("route", "once"); code != exitOK || !strings.HasSuffix(out, "a request stops after 1 try (routing.max_accounts / routing.max_attempts)\n") {
+	if out, _, code := run("route", "once"); code != exitOK || !strings.HasSuffix(out, "a request stops after 1 try (routing.max_attempts)\n") {
 		t.Errorf("route once: code=%d out:\n%s", code, out)
 	}
 }

@@ -153,12 +153,15 @@ func (r *Router) stepTargetsWhy(s Step, i int, accounts []*Account, served map[s
 		up, via, miss := a.lookup(s.Model, r.cfg.ForceModelPrefix, served[a.ID], drop != nil)
 		t := target{a: a, model: up, step: i, via: via}
 		switch {
+		case outside:
+			drop(dropped{t, Miss{Reason: DropNotInStep, Rule: s.String()}})
+			if miss.Reason != "" {
+				drop(dropped{t, miss})
+			}
 		case miss.Reason != "":
 			if drop != nil {
 				drop(dropped{t, miss})
 			}
-		case outside:
-			drop(dropped{t, Miss{Reason: DropNotInStep, Rule: s.String()}})
 		default:
 			out = append(out, t)
 		}

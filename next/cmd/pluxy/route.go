@@ -110,13 +110,13 @@ func printRoute(x *invocation, r management.RouteReply) {
 	if len(r.Order) == 0 {
 		x.printf("no account would be tried for %s\n", x.cell(r.Model))
 	} else {
-		printRouteOrder(x, r.Order, chain)
+		printRouteOrder(x, r.Order, r.Strategy, chain)
 		if n := r.TriesAtMost; n > 0 {
 			tries := "tries"
 			if n == 1 {
 				tries = "try"
 			}
-			x.printf("a request stops after %d %s (routing.max_accounts / routing.max_attempts)\n", n, tries)
+			x.printf("a request stops after %d %s (routing.max_attempts)\n", n, tries)
 		}
 		if r.Affinity {
 			x.printf("a conversation already under way stays on its account\n")
@@ -140,7 +140,7 @@ func routeHead(chain bool, cells ...string) []string {
 	return append([]string{"STEP"}, cells...)
 }
 
-func printRouteOrder(x *invocation, order []route.PlanStep, chain bool) {
+func printRouteOrder(x *invocation, order []route.PlanStep, strategy string, chain bool) {
 	ranked := slices.ContainsFunc(order, func(s route.PlanStep) bool { return s.Rank != nil })
 	noted := slices.ContainsFunc(order, func(s route.PlanStep) bool { return s.Check || s.Extension != nil })
 	head := routeHead(chain, "TRY", "NAME", "PROVIDER", "MODEL", "WHY", "QUOTA")
@@ -153,7 +153,7 @@ func printRouteOrder(x *invocation, order []route.PlanStep, chain bool) {
 	rows := [][]string{head}
 	for i, s := range order {
 		cells := stepRow(chain, s.Step, strconv.Itoa(i+1), cmp.Or(s.Name, s.ID), s.Provider, routeModel(s),
-			dash(cmp.Or(pickWords[s.Pick], s.Pick)), routeQuota(s.Quota))
+			dash(pickText(order, s, strategy)), routeQuota(s.Quota))
 		if ranked {
 			cells = append(cells, routeReset(s.Rank))
 		}
@@ -163,6 +163,19 @@ func printRouteOrder(x *invocation, order []route.PlanStep, chain bool) {
 		rows = append(rows, cells)
 	}
 	x.table(rows)
+}
+
+func pickText(order []route.PlanStep, s route.PlanStep, strategy string) string {
+	group := 0
+	for _, o := range order {
+		if o.Step == s.Step && o.Priority == s.Priority {
+			group++
+		}
+	}
+	if s.Pick == route.WhyOnlyFree && group > 1 && pickWords[strategy] != "" {
+		return pickWords[strategy]
+	}
+	return cmp.Or(pickWords[s.Pick], s.Pick)
 }
 
 func routeModel(s route.PlanStep) string {
