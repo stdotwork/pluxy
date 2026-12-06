@@ -121,7 +121,7 @@ func restURL(baseURL, p, query string) (string, error) {
 	if err != nil || u.Scheme != base.Scheme || u.Host != base.Host {
 		return "", restRefused("the openai.rest call's path is not a path under base_url")
 	}
-	if !strings.HasPrefix(path.Clean(u.Path), base.Path+"/") {
+	if !strings.HasPrefix(path.Clean(strings.ReplaceAll(u.Path, `\`, "/")), base.Path+"/") {
 		return "", restRefused("the openai.rest call's path leaves base_url")
 	}
 	u.RawQuery = query
@@ -190,7 +190,7 @@ func storedFileNotHere(err error, req llm.Request) error {
 
 func storedNotHere(err error, fileIDs []string, previousResponse string) error {
 	e, ok := err.(*llm.Error)
-	if !ok || e.Status != http.StatusBadRequest && e.Status != http.StatusNotFound {
+	if !ok || e.Status != http.StatusBadRequest && e.Status != http.StatusNotFound || e.Code == llm.CodeNotFound && e.Retryable {
 		return err
 	}
 	if previousResponse != "" && namesPreviousResponse(e, previousResponse) || slices.ContainsFunc(fileIDs, func(id string) bool { return errorNames(e, id) }) {
@@ -200,7 +200,7 @@ func storedNotHere(err error, fileIDs []string, previousResponse string) error {
 }
 
 func errorNames(e *llm.Error, id string) bool {
-	return bytes.Contains(e.Raw, []byte(id))
+	return namesID(e.Raw, id)
 }
 
 func namesPreviousResponse(e *llm.Error, id string) bool {
@@ -244,6 +244,29 @@ func previousResponseID(body []byte) string {
 	}
 	_ = json.Unmarshal(body, &req)
 	return strings.TrimSpace(req.PreviousResponseID)
+}
+
+const minNamedIDBytes = 8
+
+func namesID(text []byte, id string) bool {
+	if len(id) < minNamedIDBytes {
+		return false
+	}
+	for from := 0; ; {
+		i := bytes.Index(text[from:], []byte(id))
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(id)
+		if (start == 0 || !idByte(text[start-1])) && (end == len(text) || !idByte(text[end])) {
+			return true
+		}
+		from = start + 1
+	}
+}
+
+func idByte(b byte) bool {
+	return b == '-' || b == '_' || '0' <= b && b <= '9' || 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z'
 }
 
 func requestFileIDs(req llm.Request) []string {

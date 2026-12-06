@@ -162,7 +162,7 @@ func routeOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt r
 }
 
 func checkResourceID(id string) *llm.Error {
-	if strings.TrimSpace(id) == "" || len(id) > resources.MaxIDBytes || id == "." || id == ".." || strings.Contains(id, "/") {
+	if strings.TrimSpace(id) == "" || len(id) > resources.MaxIDBytes || id == "." || id == ".." || strings.ContainsAny(id, `/\`) {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
 			Message: fmt.Sprintf("the id in the path is empty, longer than %d bytes, or not one path segment", resources.MaxIDBytes)}
 	}
