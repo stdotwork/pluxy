@@ -424,6 +424,12 @@
       "kind": "intended",
       "reason": "The new core asks a streaming upstream for text/event-stream; today's Gemini provider sends no Accept header. Gemini answers alt=sse either way.",
       "want": "text/event-stream"
+    },
+    {
+      "path": "upstream[0].body.toolConfig",
+      "kind": "intended",
+      "reason": "pluxy keeps function calling on: GenerateContent cannot limit a reply to one function call, so the flag leaves the tool choice as the request sets it and is reported as approximated. Today's core sends mode NONE, which stops the model from calling any tool.",
+      "absent": true
     }
   ]
 }

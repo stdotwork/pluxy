@@ -222,10 +222,25 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   account as someone else.
 - Claude's Anthropic-only features (token counting, service tier, web search and code execution
   carried from other formats) apply only when `base_url` is an `https` URL on `api.anthropic.com`: the scheme and host in any letter case, port 443 or none, any path, and no user name or password.
+- Claude takes each model's limits, capabilities and deprecation time from the account's
+  `GET /v1/models`. A model whose entry leaves out image input, PDF input, structured outputs or
+  thinking is listed with no capabilities of the account's own, since the protocol cannot say
+  "unknown"; tool use, which Anthropic does not report, is true whenever capabilities are given. A
+  translated request that sets no output limit gets the pulled `max_tokens` as its default, then
+  the built-in list's (`next/extensions/claude/models.json`). The pulled limits are held in memory:
+  after the extension restarts, the built-in list applies until core asks for the list again.
 - The Codex client catalog (`next/extensions/codex/client_models.json`) is refreshed by hand from
   `codex_client_models.json` in the router-for-me/models repository; `TestClientModelTemplates`
   counts its templates, and the desktop app's Codex setup tool embeds the same file
-  (`next/app-tools/codex/src/catalog.rs`). The routing list is `next/extensions/codex/models.json`.
+  (`next/app-tools/codex/src/catalog.rs`).
+- A Codex account's routing list is read from its upstream: a ChatGPT subscription's from the
+  backend's `/models`, an API key's from `GET /models` under its `base_url` (`https://api.openai.com/v1`
+  by default). An API key's list keeps the ids whose name does not mark a model the Responses API
+  cannot serve as text (embeddings, speech, audio, realtime, moderation, legacy completions, images,
+  video, Chat Completions search), plus the image models the extension serves
+  (`next/extensions/codex/models.go`). When the read fails, and for Sign in with ChatGPT accounts,
+  the list is the built-in `next/extensions/codex/models.json`. An account's `models` setting names
+  the models itself instead.
 
 ## Translation
 
@@ -315,6 +330,10 @@ match.
   prices in `next/internal/catalogue` (`PriceFor`) and kept with the record, so day summaries and
   later reads sum stored costs and a price change never rewrites one. Token
   counts and WebSocket warmups are not recorded. The meter also runs, without storing, when usage statistics are off and a stream listens: `Generation.Finished` (set by core, `internal/core/requestevents.go`) then publishes each record as `request.finished`, and with no listener the request path does one nil check and one atomic load.
+- Resources an upstream keeps for an account (files, caches, batches, background jobs):
+  `next/internal/resources` remembers which account (and model) holds each one, by a kind and id
+  the caller names, so later calls on it go to that account. A binding lasts its kind's lifetime or
+  the expiry the upstream gave, and the least recently used of the 10,000 kept goes first.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
   needs a redaction test against `next/internal/secretshapes/shapes.go`. Provider error text is also

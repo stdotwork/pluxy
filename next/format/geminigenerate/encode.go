@@ -103,20 +103,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		gen["stopSequences"] = o.Stop
 	}
 	if o.CandidateCount >= 1 {
-		own := req.SourceFormat() == format
-		switch {
-		case own:
-			gen["candidateCount"] = o.CandidateCount
-		case o.CandidateCount == 1:
-		case !opts.CandidateCount:
-			e.lose(llm.LossDropped, llm.CandidateCountPath(req), llm.CandidateCountUnsent)
-		case !supportsCandidateCount(req.Model):
-			e.lose(llm.LossDropped, llm.CandidateCountPath(req), fmt.Sprintf("GenerateContent model %q does not support candidateCount > 1", req.Model))
-		case o.CandidateCount > maxGeminiCandidates:
-			e.lose(llm.LossDropped, llm.CandidateCountPath(req), fmt.Sprintf("GenerateContent candidateCount must be at most %d", maxGeminiCandidates))
-		default:
-			gen["candidateCount"] = o.CandidateCount
-		}
+		e.candidateCount(req, opts, o.CandidateCount, llm.CandidateCountPath(req), gen)
 	}
 	if rf := o.ResponseFormat; rf != nil {
 		switch rf.Type {
@@ -137,6 +124,8 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		e.lose(llm.LossDropped, llm.VerbosityPath(req), "GenerateContent has no verbosity setting")
 	}
 
+	chatRest := e.chatOptions(req, opts, gen, out)
+
 	toolNameMap := ToolNames(req)
 	hasFunctionTools := false
 	for _, t := range req.Tools {
@@ -155,9 +144,11 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		path string
 	}
 	var codeTools []translatedCode
-	searchSent := false
-	for i, t := range req.Tools {
-		p := pathOf(t.Origin, fmt.Sprintf("tools[%d]", i))
+	searchSent, searchConfigured, urlContextSent := false, false, false
+	var strictPaths []string
+	structured := structuredOutput(gen)
+	for _, t := range e.encodedTools(req.Tools) {
+		p := t.path
 		if t.Type == llm.ToolCodeExecution {
 			if t.Origin != nil && t.Origin.Format == format {
 				tools = append(tools, t.Origin.Raw)
@@ -179,13 +170,13 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				droppedBuiltIn = true
 				continue
 			}
-			if rf := o.ResponseFormat; rf != nil && (rf.Type == llm.ResponseFormatJSONObject || rf.Type == llm.ResponseFormatJSONSchema) && !combinesStructuredOutput(req.Model) {
+			if structured && !combinesStructuredOutput(req.Model) {
 				e.lose(llm.LossDropped, p, fmt.Sprintf("GenerateContent model %q does not combine codeExecution with structured output", req.Model))
 				droppedBuiltIn = true
 				continue
 			}
-			codeTools = append(codeTools, translatedCode{t, len(tools), p})
-			tools = append(tools, json.RawMessage(`{"codeExecution":{}}`))
+			codeTools = append(codeTools, translatedCode{t.Tool, len(tools), p})
+			tools = append(tools, builtInTool("codeExecution", t.config))
 			continue
 		}
 		if t.Type == llm.ToolWebSearch {
@@ -210,16 +201,40 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				e.lose(llm.LossDropped, p, "GenerateContent does not combine googleSearch with functionDeclarations")
 				continue
 			}
-			if rf := o.ResponseFormat; rf != nil && (rf.Type == llm.ResponseFormatJSONObject || rf.Type == llm.ResponseFormatJSONSchema) && !combinesStructuredOutput(req.Model) {
+			if structured && !combinesStructuredOutput(req.Model) {
 				e.lose(llm.LossDropped, p, fmt.Sprintf("GenerateContent model %q does not combine googleSearch with structured output", req.Model))
 				droppedBuiltIn = true
 				continue
 			}
 			searchSent = true
-			tools = append(tools, json.RawMessage(`{"googleSearch":{}}`))
-			for _, l := range rawjson.WebSearchLosses(t, p, format, rawjson.WebSearchCarried{}) {
+			if !searchConfigured {
+				tools = append(tools, builtInTool("googleSearch", t.config))
+				searchConfigured = t.config != nil
+			}
+			for _, l := range rawjson.WebSearchLosses(t.Tool, p, format, rawjson.WebSearchCarried{}) {
 				e.losses = llm.AddLoss(e.losses, l)
 			}
+			continue
+		}
+		if t.Type == toolURLContext {
+			var why string
+			switch {
+			case !opts.WebSearch:
+				why = "nothing says this upstream takes a URL context tool, so it is not sent"
+			case !supportsGoogleSearch(req.Model):
+				why = fmt.Sprintf("GenerateContent model %q does not support urlContext", req.Model)
+			case hasFunctionTools:
+				why = "GenerateContent does not combine urlContext with functionDeclarations"
+			case structured && !combinesStructuredOutput(req.Model):
+				why = fmt.Sprintf("GenerateContent model %q does not combine urlContext with structured output", req.Model)
+			}
+			if why != "" {
+				e.lose(llm.LossDropped, p, why)
+				droppedBuiltIn = true
+				continue
+			}
+			urlContextSent = true
+			tools = append(tools, builtInTool("urlContext", t.config))
 			continue
 		}
 		if t.Type == llm.ToolNative {
@@ -239,13 +254,15 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			fd["parametersJsonSchema"] = t.Parameters
 		}
 		if t.Strict != nil && *t.Strict {
-			e.lose(llm.LossDropped, rawjson.Join(p, "strict"), "GenerateContent has no strict function arguments")
+			strictPaths = append(strictPaths, rawjson.Join(p, "strict"))
 		}
 		decls = append(decls, marshalWith(fd, e.kept(t.Origin)))
 	}
 	if len(codeTools) > 0 {
 		var why string
 		switch {
+		case urlContextSent && opts.Vertex:
+			why = "Vertex AI allows several tools in one request only when all are search tools, so codeExecution is not sent beside urlContext"
 		case searchSent && opts.Vertex:
 			why = "Vertex AI allows several tools in one request only when all are search tools, so codeExecution is not sent beside googleSearch"
 		case searchSent && !allowsSearchWithCode(req.Model):
@@ -274,16 +291,11 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		e.lose(llm.LossDropped, "tool_choice", "GenerateContent toolConfig cannot force codeExecution")
 		if len(tools) > 0 {
 			out["tools"] = tools
-			if (len(decls) > 0 || hasOwnTools) && o.ParallelToolCalls != nil && !*o.ParallelToolCalls {
-				if fc := e.functionCalling(nil, o.ParallelToolCalls, toolNameMap); fc != nil {
-					out["toolConfig"] = map[string]any{"functionCallingConfig": fc}
-				}
-			}
 		}
 	} else if len(tools) > 0 {
 		out["tools"] = tools
 		if len(decls) > 0 || hasOwnTools {
-			if fc := e.functionCalling(o.ToolChoice, o.ParallelToolCalls, toolNameMap); fc != nil {
+			if fc := e.functionCalling(o.ToolChoice, toolNameMap); fc != nil {
 				out["toolConfig"] = map[string]any{"functionCallingConfig": fc}
 			}
 		} else if o.ToolChoice != nil && (o.ToolChoice.Mode == llm.ToolChoiceRequired || o.ToolChoice.Mode == llm.ToolChoiceTool) {
@@ -292,6 +304,12 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	} else if droppedBuiltIn && o.ToolChoice != nil && (o.ToolChoice.Mode == llm.ToolChoiceRequired || o.ToolChoice.Mode == llm.ToolChoiceTool) {
 		e.lose(llm.LossDropped, "tool_choice", "GenerateContent has no tools left to force")
 	}
+
+	if (len(decls) > 0 || hasOwnTools) && o.ParallelToolCalls != nil && !*o.ParallelToolCalls {
+		e.lose(llm.LossApproximated, "parallel_tool_calls", "GenerateContent cannot limit a reply to one function call, so the model may return several")
+	}
+
+	e.validateStrict(o.ToolChoice, strictPaths, out)
 
 	var system []json.RawMessage
 	var contents []*outContent
@@ -319,6 +337,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		put(role, part)
 	}
 	callName := map[string]string{}
+	callPath := map[string]string{}
 	for i, it := range req.Items {
 		p := pathOf(it.Origin, fmt.Sprintf("items[%d]", i))
 		switch it.Type {
@@ -346,6 +365,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				break
 			}
 			callName[it.CallID] = ToolName(toolNameMap, it.Name)
+			callPath[it.CallID] = p
 			args := json.RawMessage(it.Arguments)
 			var m map[string]json.RawMessage
 			if json.Unmarshal(args, &m) != nil || m == nil {
@@ -407,6 +427,9 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		}
 	}
 	flush()
+	if req.SourceFormat() != format {
+		e.answerCalls(contents, callPath)
+	}
 	for i := 1; i < len(contents); i++ {
 		if contents[i-1].role == "model" && contents[i].role != "model" {
 			contents[i].parts, _ = orderResponses(callsOf(contents[i-1].parts), contents[i].parts)
@@ -427,18 +450,50 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	if err != nil {
 		return nil, nil, err
 	}
-	body := rawjson.Merge(b, e.kept(req.Origin))
+	body := rawjson.Merge(b, e.kept(chatRest))
 	if path, found := cloudStorageFileURI(body); found {
 		return nil, nil, invalid("%s: %s", path, cloudStorageRefused)
 	}
 	return body, e.losses, nil
 }
 
-func (e *encoder) functionCalling(tc *llm.ToolChoice, parallel *bool, names map[string]string) map[string]any {
-	if parallel != nil && !*parallel {
-		e.lose(llm.LossApproximated, "parallel_tool_calls", "GenerateContent cannot limit a reply to one function call; function calling is turned off")
-		return map[string]any{"mode": "NONE"}
+func (e *encoder) candidateCount(req llm.Request, opts EncodeOptions, n int, path string, gen map[string]any) {
+	switch {
+	case req.SourceFormat() == format:
+		gen["candidateCount"] = n
+	case n == 1:
+	case !opts.CandidateCount:
+		e.lose(llm.LossDropped, path, llm.CandidateCountUnsent)
+	case !supportsCandidateCount(req.Model):
+		e.lose(llm.LossDropped, path, fmt.Sprintf("GenerateContent model %q does not support candidateCount > 1", req.Model))
+	case n > maxGeminiCandidates:
+		e.lose(llm.LossDropped, path, fmt.Sprintf("GenerateContent candidateCount must be at most %d", maxGeminiCandidates))
+	default:
+		gen["candidateCount"] = n
 	}
+}
+
+func (e *encoder) validateStrict(tc *llm.ToolChoice, strictPaths []string, out map[string]any) {
+	if len(strictPaths) == 0 {
+		return
+	}
+	config, _ := out["toolConfig"].(map[string]any)
+	calling, _ := config["functionCallingConfig"].(map[string]any)
+	automatic := tc == nil || tc.Mode == llm.ToolChoiceAuto
+	if automatic && (calling == nil || calling["mode"] == "AUTO" || calling["mode"] == "VALIDATED") {
+		if calling == nil {
+			calling = map[string]any{}
+			out["toolConfig"] = map[string]any{"functionCallingConfig": calling}
+		}
+		calling["mode"] = "VALIDATED"
+		return
+	}
+	for _, p := range strictPaths {
+		e.lose(llm.LossDropped, p, "GenerateContent holds function arguments to their schema in VALIDATED mode, which is not sent for this tool choice")
+	}
+}
+
+func (e *encoder) functionCalling(tc *llm.ToolChoice, names map[string]string) map[string]any {
 	if tc == nil {
 		return nil
 	}

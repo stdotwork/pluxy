@@ -352,6 +352,39 @@
       "generation_methods": [
         "generateContent"
       ]
+    },
+    {
+      "id": "gemini-embedding-2",
+      "name": "models/gemini-embedding-2",
+      "display_name": "Gemini Embedding 2",
+      "description": "Our first multimodal embedding model, mapping text, images, video, audio, and PDFs into a unified embedding space for advanced semantic search and RAG systems.",
+      "owned_by": "google",
+      "input_token_limit": 8192,
+      "input_modalities": [
+        "text",
+        "image",
+        "audio",
+        "video",
+        "pdf"
+      ],
+      "generation_methods": [
+        "embedContent"
+      ]
+    },
+    {
+      "id": "gemini-embedding-001",
+      "name": "models/gemini-embedding-001",
+      "display_name": "Gemini Embedding",
+      "description": "High-dimensional vector representations for advanced semantic search, text classification, and RAG systems.",
+      "version": "001",
+      "owned_by": "google",
+      "input_token_limit": 2048,
+      "input_modalities": [
+        "text"
+      ],
+      "generation_methods": [
+        "embedContent"
+      ]
     }
   ],
   "owned_by": "google"
