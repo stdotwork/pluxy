@@ -288,6 +288,22 @@
       "owned_by": "anthropic",
       "context_length": 128000,
       "max_completion_tokens": 8192
+    },
+    {
+      "id": "claude-fable-5-2",
+      "display_name": "Claude Fable 5.2",
+      "description": "For demanding reasoning and long-horizon agentic work",
+      "created": 1794182400,
+      "owned_by": "anthropic",
+      "context_length": 1000000,
+      "max_completion_tokens": 128000,
+      "input_modalities": [
+        "text",
+        "image"
+      ],
+      "output_modalities": [
+        "text"
+      ]
     }
   ],
   "owned_by": "anthropic"
