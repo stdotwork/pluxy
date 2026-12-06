@@ -206,12 +206,33 @@ func errorNames(e *llm.Error, id string) bool {
 func namesPreviousResponse(e *llm.Error, id string) bool {
 	var body struct {
 		Error struct {
-			Param string `json:"param"`
+			Param *string `json:"param"`
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(e.Raw, &body)
-	return e.ProviderCode == openairesponses.CodePreviousResponseNotFound || body.Error.Param == "previous_response_id" ||
-		bytes.Contains(e.Raw, []byte("previous_response_id")) || errorNames(e, id)
+	if e.ProviderCode == openairesponses.CodePreviousResponseNotFound {
+		return true
+	}
+	if param := body.Error.Param; param != nil && *param != "" {
+		return *param == "previous_response_id"
+	}
+	return bytes.Contains(e.Raw, []byte("previous_response_id")) || errorNames(e, id)
+}
+
+func continuesOffResponsesWire(req llm.Request, wire wireInfo) error {
+	if wire.format == llm.FormatOpenAIResponses || req.Native == nil {
+		return nil
+	}
+	switch req.Native.Format {
+	case llm.FormatOpenAIResponses, llm.FormatOpenAIResponsesCompact:
+	default:
+		return nil
+	}
+	if previousResponseID(req.Native.Body) == "" {
+		return nil
+	}
+	return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
+		Message: "this account's upstream speaks " + formatNames[wire.format] + ", which cannot continue a stored response (previous_response_id)"}
 }
 
 func previousResponseID(body []byte) string {
