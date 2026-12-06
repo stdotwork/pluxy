@@ -369,6 +369,20 @@ func TestCLIAccountFinish(t *testing.T) {
 	})
 }
 
+func TestCLIAccountFinishJSONOnTerminalLeavesTheSignInRunning(t *testing.T) {
+	f := startedSignIn(t, "browser")
+	out, errOut, code := f.runIn("", true, "account", "finish", "L1", "--json")
+	if code != 2 || out != "" || !strings.Contains(errOut, "--json") {
+		t.Fatalf("code=%d out=%q err=%q, want 2 and why", code, out, errOut)
+	}
+	if _, cancelled := f.start(); len(cancelled) != 0 {
+		t.Errorf("the sign-in was cancelled: %v", cancelled)
+	}
+	if strings.Contains(errOut, "not cancelled") {
+		t.Errorf("err=%q", errOut)
+	}
+}
+
 func TestCLIAccountFinishNoWait(t *testing.T) {
 	t.Run("done", func(t *testing.T) {
 		f := startedSignIn(t, "browser")
