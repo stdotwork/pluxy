@@ -1607,7 +1607,7 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 			}
 			models = slices.DeleteFunc(models, func(m any) bool {
 				e, isMap := m.(map[string]any)
-				return isMap && e["alias"] == pub || m == pub
+				return isMap && (e["alias"] == pub || e["alias"] == nil && e["name"] == pub) || m == pub
 			})
 			for _, n := range members {
 				if !slices.ContainsFunc(models, func(m any) bool {

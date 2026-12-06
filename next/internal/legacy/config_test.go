@@ -912,6 +912,27 @@ openai-compatibility:
 	}
 }
 
+func TestPoolNamedLikeItsFirstMemberLeavesForceMappingOut(t *testing.T) {
+	r := translate(t, `
+openai-compatibility:
+  - name: compat
+    base-url: https://compat.example.com/v1
+    api-key-entries: [{api-key: k2}]
+    models:
+      - {name: gpt-4o, force-mapping: true}
+      - {name: gpt-4o-mini, alias: gpt-4o, force-mapping: true}
+`)
+	exts := asJSON(t, r.Config["extensions"]).(map[string]any)
+	equalJSON(t, exts[OpenAICompatible].(map[string]any)["accounts"].([]any)[0].(map[string]any)["models"], `["gpt-4o", "gpt-4o-mini"]`)
+	equalJSON(t, asJSON(t, r.Config["routing"]).(map[string]any)["chains"], `{"gpt-4o": [
+		{"model": "gpt-4o", "provider": "pluxy/openai-compatible", "accounts": ["compat"]},
+		{"model": "gpt-4o-mini", "provider": "pluxy/openai-compatible", "accounts": ["compat"]}
+	]}`)
+	if n := notices(r); !strings.Contains(n, `force-mapping on the pooled alias "gpt-4o" not brought`) {
+		t.Errorf("notices lack the force-mapping left out:\n%s", n)
+	}
+}
+
 func TestTLS(t *testing.T) {
 	want := map[string]any{"enable": true, "cert": "certs/c.pem", "key": "/etc/k.pem"}
 	for _, yaml := range []string{
