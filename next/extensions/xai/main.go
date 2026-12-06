@@ -175,10 +175,21 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
+	body, fitLosses, err := fitEffort(body, call.Account.ID, call.Request)
+	if err != nil {
+		return err
+	}
+	for _, l := range fitLosses {
+		tr.Losses = llm.AddLoss(tr.Losses, l)
+	}
 	rep := &reporting{Stream: out, tr: tr}
 	var send eventSender = rep
 	if bridge != nil {
 		send = bridgeSender{b: bridge, next: rep}
+	}
+	body, conv, err := withPromptCacheKey(body, call.Request, call.Account.ID)
+	if err != nil {
+		return err
 	}
 	url := tg.base + "/responses"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
@@ -197,7 +208,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	} else {
 		req.Header.Set("Accept", "application/json")
 	}
-	if conv := promptCacheKey(body); conv != "" {
+	if conv != "" {
 		req.Header.Set("x-grok-conv-id", conv)
 	}
 
