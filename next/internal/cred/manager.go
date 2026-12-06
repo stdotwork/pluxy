@@ -196,12 +196,13 @@ func (m *Manager) StoredCredential(extension, id string) (*protocol.Credential, 
 func (m *Manager) LastRenewalError(r Record) *llm.Error {
 	m.mu.Lock()
 	rn := m.renewalFor(r)
+	renewing := m.flights[r.ID] != nil
 	m.mu.Unlock()
 	var last *llm.Error
 	if rn != nil && rn.err != nil && rn.until.After(m.now()) {
 		last = rn.err
 	}
-	if r.Renewing == nil {
+	if r.Renewing == nil || renewing {
 		return last
 	}
 	msg := fmt.Sprintf("a renewal sent at %s got no clear answer, so the provider may have spent the sign-in; "+
