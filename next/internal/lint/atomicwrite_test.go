@@ -34,15 +34,14 @@ func handWrittenWrites(f *source) []ast.Node {
 }
 
 var atomicwriteAllowed = map[string]int{
-	"internal/catalogue/catalogue.go": 2,
-	"internal/configdoc/redact.go":    1,
-	"internal/core/manageconfig.go":   1,
-	"internal/core/routingstate.go":   3,
-	"internal/core/setup_connect.go":  1,
-	"internal/cred/file.go":           1,
-	"internal/packages/state.go":      2,
-	"internal/server/requestlog.go":   1,
-	"internal/usage/disk.go":          1,
+	"internal/configdoc/redact.go":   1,
+	"internal/core/manageconfig.go":  1,
+	"internal/core/routingstate.go":  3,
+	"internal/core/setup_connect.go": 1,
+	"internal/cred/file.go":          1,
+	"internal/packages/state.go":     2,
+	"internal/server/requestlog.go":  1,
+	"internal/usage/disk.go":         1,
 }
 
 func TestAtomicwriteRuleFindsTheHandWrittenForms(t *testing.T) {
