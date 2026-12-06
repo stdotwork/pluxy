@@ -53,3 +53,23 @@ func TestUsageLimitCountdownRoundsUp(t *testing.T) {
 		t.Errorf("1.2s left: reset_time %v, reset_seconds %v, ResetAfter %v; want 2s, 2 and 2s", o["reset_time"], o["reset_seconds"], u.ResetAfter())
 	}
 }
+
+func TestUsageLimitAnthropicHeaders(t *testing.T) {
+	at := time.Unix(1_800_000_000, 0)
+	refused := [][2]string{{"Anthropic-Ratelimit-Unified-Status", "rejected"}, {"Anthropic-Ratelimit-Unified-Reset", "1800007200"},
+		{"Anthropic-Ratelimit-Unified-Overage-Status", "rejected"}}
+	for _, tc := range []struct {
+		window        int64
+		claim, prefix string
+	}{{0, "", ""}, {5 * 60, "five_hour", "Anthropic-Ratelimit-Unified-5h-"}, {7 * 24 * 60, "seven_day", "Anthropic-Ratelimit-Unified-7d-"}} {
+		u := &UsageLimit{ResetsAt: at.Add(2 * time.Hour), WindowMinutes: tc.window, At: at}
+		want := slices.Clone(refused)
+		if tc.claim != "" {
+			want = append(want, [2]string{"Anthropic-Ratelimit-Unified-Representative-Claim", tc.claim},
+				[2]string{tc.prefix + "Status", "rejected"}, [2]string{tc.prefix + "Reset", "1800007200"})
+		}
+		if h := u.AnthropicHeaders(); !slices.Equal(h, want) {
+			t.Errorf("window %d: headers = %v, want %v", tc.window, h, want)
+		}
+	}
+}

@@ -2,7 +2,6 @@ package route
 
 import (
 	"slices"
-	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -28,29 +27,39 @@ func servesUnder(names []Name, n Name) bool {
 }
 
 func (a *Account) members(model string, forcePrefix bool) []Name {
-	for _, name := range a.unprefixed(model, forcePrefix) {
-		var out []Name
-		for _, n := range a.baseNames(nil) {
-			if n.Public == name {
-				out = append(out, n)
-			}
-		}
-		if len(out) > 0 {
-			return out
+	name, ok := a.unprefixedName(model, forcePrefix)
+	if !ok {
+		return nil
+	}
+	var out []Name
+	for _, n := range a.baseNames(nil) {
+		if n.Public == name {
+			out = append(out, n)
 		}
 	}
-	return nil
+	return out
 }
 
 func (a *Account) appendTargets(out []target, model string, step int, forcePrefix bool, catalog []string) []target {
-	if a.pooled {
-		for _, n := range a.members(model, forcePrefix) {
-			out = append(out, target{a: a, model: n.Upstream, reply: replyModel(n.Public, n.forceMapped), step: step})
-		}
+	up, reply, via, miss := a.lookup(model, forcePrefix, catalog, false)
+	if miss.Reason != "" {
 		return out
 	}
-	if up, reply, ok := a.resolve(model, forcePrefix, catalog); ok {
-		out = append(out, target{a: a, model: up, reply: reply, step: step})
+	return append(out, a.poolTargets(target{a: a, model: up, reply: reply, step: step, via: via}, model, forcePrefix)...)
+}
+
+func (a *Account) poolTargets(t target, model string, forcePrefix bool) []target {
+	if !a.pooled {
+		return []target{t}
+	}
+	var out []target
+	for _, n := range a.members(model, forcePrefix) {
+		m := t
+		m.model, m.reply, m.via.Alias = n.Upstream, replyModel(n.Public, n.forceMapped), ""
+		if n.Base != n.Public {
+			m.via.Alias = n.Base
+		}
+		out = append(out, m)
 	}
 	return out
 }
@@ -163,7 +172,7 @@ func (c *call) stayed(cands []target) int {
 	return c.member(cands, c.stay.step, c.stay.a)
 }
 
-func (r *Router) planMembers(capable []target, step int, a *Account, model, key string, now time.Time) []target {
+func (r *Router) planMembers(capable, free []target, step int, a *Account, model, key string) []target {
 	members := membersOf(capable, step, a)
 	start := 0
 	if a.pooled {
@@ -171,8 +180,7 @@ func (r *Router) planMembers(capable []target, step int, a *Account, model, key 
 	}
 	var out []target
 	for k := range members {
-		t := members[(start+k)%len(members)]
-		if until, _, _ := r.state.availability(a, t.model, now); until.IsZero() {
+		if t := members[(start+k)%len(members)]; slices.Contains(free, t) {
 			out = append(out, t)
 		}
 	}

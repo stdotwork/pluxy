@@ -158,43 +158,114 @@ func (a *Account) prefixed(names []Name, forcePrefix bool) []Name {
 }
 
 func (a *Account) resolve(model string, forcePrefix bool, catalog []string) (upstream, reply string, ok bool) {
-	for _, name := range a.unprefixed(model, forcePrefix) {
-		if len(a.Models) > 0 || len(catalog) > 0 {
-			for _, n := range a.baseNames(catalog) {
-				if n.Public == name {
-					return n.Upstream, replyModel(n.Public, n.forceMapped), true
-				}
-			}
-			continue
-		}
-		if r, ok := a.aliasNamed(name); ok {
-			if !a.excluded(r.Name) {
-				return r.Name, replyModel(r.Alias, r.ForceMapping), true
-			}
-			continue
-		}
-		hidden := false
-		for _, r := range a.aliasesOf(name) {
-			hidden = hidden || !r.Fork
-		}
-		if !hidden && !a.excluded(name) {
-			return name, "", true
-		}
-	}
-	return "", "", false
+	up, reply, _, miss := a.lookup(model, forcePrefix, catalog, false)
+	return up, reply, miss.Reason == ""
 }
 
-func (a *Account) unprefixed(model string, forcePrefix bool) []string {
+type Via struct {
+	Alias    string `json:"alias,omitempty"`
+	Prefix   string `json:"prefix,omitempty"`
+	Unlisted bool   `json:"unlisted,omitempty"`
+}
+
+type Miss struct {
+	Reason string
+	Rule   string
+}
+
+const (
+	MissNotOffered = "not_offered"
+	MissExcluded   = "excluded"
+	MissAlias      = "alias"
+	MissPrefix     = "prefix"
+)
+
+func (a *Account) lookup(model string, forcePrefix bool, catalog []string, explain bool) (upstream, reply string, via Via, miss Miss) {
+	name, ok := a.unprefixedName(model, forcePrefix)
+	if !ok {
+		return "", "", Via{}, Miss{Reason: MissPrefix, Rule: a.Prefix}
+	}
+	if name != model {
+		via.Prefix = a.Prefix
+	}
+	if len(a.Models) > 0 || len(catalog) > 0 {
+		for _, n := range a.baseNames(catalog) {
+			if n.Public == name {
+				if n.Base != n.Public {
+					via.Alias = n.Base
+				}
+				return n.Upstream, replyModel(n.Public, n.forceMapped), via, Miss{}
+			}
+		}
+		if !explain {
+			return "", "", via, Miss{Reason: MissNotOffered}
+		}
+		return "", "", via, a.listedMiss(name, catalog)
+	}
+	via.Unlisted = true
+	if r, ok := a.aliasNamed(name); ok {
+		if p := a.excludedBy(r.Name); p != "" {
+			return "", "", via, Miss{Reason: MissExcluded, Rule: p}
+		}
+		via.Alias = r.Name
+		return r.Name, replyModel(r.Alias, r.ForceMapping), via, Miss{}
+	}
+	for _, r := range a.aliasesOf(name) {
+		if !r.Fork {
+			return "", "", via, Miss{Reason: MissAlias, Rule: r.Alias}
+		}
+	}
+	if p := a.excludedBy(name); p != "" {
+		return "", "", via, Miss{Reason: MissExcluded, Rule: p}
+	}
+	return name, "", via, Miss{}
+}
+
+func (a *Account) listedMiss(name string, catalog []string) Miss {
+	var base []Name
+	if len(a.Models) > 0 {
+		for _, m := range a.Models {
+			base = append(base, Name{Public: m.public(), Upstream: m.Name})
+		}
+	} else {
+		for _, id := range catalog {
+			base = append(base, Name{Public: id, Upstream: id})
+		}
+	}
+	for _, n := range base {
+		switch {
+		case n.Public == name:
+			if p := a.excludedBy(n.Public); p != "" {
+				return Miss{Reason: MissExcluded, Rule: p}
+			}
+			for _, r := range a.aliasesOf(n.Public) {
+				if !r.Fork {
+					return Miss{Reason: MissAlias, Rule: r.Alias}
+				}
+			}
+		case n.Upstream == name:
+			return Miss{Reason: MissAlias, Rule: n.Public}
+		}
+		for _, r := range a.aliasesOf(n.Public) {
+			if r.Alias != name {
+				continue
+			}
+			if p := a.excludedBy(n.Public); p != "" {
+				return Miss{Reason: MissExcluded, Rule: p}
+			}
+		}
+	}
+	return Miss{Reason: MissNotOffered}
+}
+
+func (a *Account) unprefixedName(model string, forcePrefix bool) (string, bool) {
 	if a.Prefix == "" {
-		return []string{model}
+		return model, true
 	}
 	if rest, ok := strings.CutPrefix(model, a.Prefix+"/"); ok && rest != "" {
-		return []string{rest}
+		return rest, true
 	}
-	if !forcePrefix || model == a.Prefix {
-		return []string{model}
-	}
-	return nil
+	return model, !forcePrefix || model == a.Prefix
 }
 
 func (a *Account) aliasesOf(name string) []ModelAlias {
@@ -216,14 +287,16 @@ func (a *Account) aliasNamed(name string) (ModelAlias, bool) {
 	return ModelAlias{}, false
 }
 
-func (a *Account) excluded(name string) bool {
+func (a *Account) excluded(name string) bool { return a.excludedBy(name) != "" }
+
+func (a *Account) excludedBy(name string) string {
 	name = strings.ToLower(name)
 	for _, p := range a.ExcludedModels {
 		if matchPattern(strings.ToLower(strings.TrimSpace(p)), name) {
-			return true
+			return p
 		}
 	}
-	return false
+	return ""
 }
 
 func matchPattern(pattern, s string) bool {

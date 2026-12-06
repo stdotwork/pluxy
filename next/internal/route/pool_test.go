@@ -219,10 +219,13 @@ func TestPoolPlanListsEveryMember(t *testing.T) {
 	m.ask(h.req("pub"))
 	m.ask(h.req("pub"))
 	m.want("p/m1", "p/m2", "p/m3", "p/m1")
-	p := h.r.Plan(context.Background(), "pub")
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "pub"})
 	var order []string
 	for _, s := range p.Order {
 		order = append(order, s.ID+"/"+s.Model)
+		if s.Pick != WhyOnly || s.Via == nil || s.Via.Alias != s.Model {
+			t.Errorf("plan entry %s/%s picked %q via %+v, want %q via its own member", s.ID, s.Model, s.Pick, s.Via, WhyOnly)
+		}
 	}
 	if want := []string{"p/m1", "p/m2"}; !slices.Equal(order, want) {
 		t.Errorf("plan order %v, want %v", order, want)
