@@ -106,7 +106,7 @@ func TestAPIKeyLoginKeepsTheAccountsAddress(t *testing.T) {
 	if g.Settings != nil || srv.ModelRequests() != 1 {
 		t.Errorf("without an address: settings %s, %d checks at the account's base_url; want none and 1", g.Settings, srv.ModelRequests())
 	}
-	if got := boundBase(g.Credential); got != srv.URL {
+	if got, _ := boundBase(g.Credential); got != srv.URL {
 		t.Errorf("a key checked at the account's base_url is bound to %q, want %q, so a later change of base_url does not send it elsewhere", got, srv.URL)
 	}
 	if _, err := addKey(srv.Settings(""), key, srv.URL+"/v1"); err != nil {
@@ -154,7 +154,7 @@ func TestAGatewayKeyGoesOnlyToItsAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := boundBase(g.Credential); got != srv.URL {
+	if got, _ := boundBase(g.Credential); got != srv.URL {
 		t.Fatalf("the key is bound to %q, want the address it was checked against, %q", got, srv.URL)
 	}
 	send := func(cred *protocol.Credential, url string) (http.Header, error) {
@@ -181,9 +181,22 @@ func TestAGatewayKeyGoesOnlyToItsAddress(t *testing.T) {
 	if h, err := send(g.Credential, srv.URL+"/v1/messages?beta=true"); err != nil || h.Get("X-Api-Key") != key {
 		t.Errorf("at its own address: %v, X-Api-Key %q; want the key sent", err, h.Get("X-Api-Key"))
 	}
-	unbound := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}
-	if h, err := send(unbound, defaultBaseURL+"/v1/messages"); err != nil || h.Get("X-Api-Key") != key {
-		t.Errorf("a key added without an address: %v, X-Api-Key %q; want it sent as before", err, h.Get("X-Api-Key"))
+	for _, data := range []string{"", "null", "{}", `{"base_url":""}`} {
+		unbound := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key, Data: json.RawMessage(data)}
+		if h, err := send(unbound, defaultBaseURL+"/v1/messages"); err != nil || h.Get("X-Api-Key") != key {
+			t.Errorf("a key added without an address (data %q): %v, X-Api-Key %q; want it sent as before", data, err, h.Get("X-Api-Key"))
+		}
+	}
+	for _, data := range []string{`{"base_url":`, `"` + srv.URL + `"`, `[]`, `{"base_url":5}`, `{"base_url":"ftp://gateway.example"}`, `{"base_url":"gateway.example"}`} {
+		unreadable := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key, Data: json.RawMessage(data)}
+		h, err := send(unreadable, defaultBaseURL+"/v1/messages")
+		if err == nil || h.Get("X-Api-Key") != "" {
+			t.Errorf("a key whose bound address cannot be read (data %s): %v, X-Api-Key %q; want it refused and not sent", data, err, h.Get("X-Api-Key"))
+			continue
+		}
+		if e := llmError(t, err); e.Code != llm.CodeAuth || e.Scope != llm.ScopeCredential {
+			t.Errorf("data %s: error = %+v, want an auth error about the credential", data, e)
+		}
 	}
 }
 
