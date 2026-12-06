@@ -142,16 +142,18 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 	case errors.As(err, &he):
 		switch he.Code {
 		case "invalid_request":
-			manage.WriteError(w, http.StatusBadRequest, he.Code, he.Message)
-		case "link_closed", "conflict", "too_many_requests":
-			manage.WriteError(w, http.StatusConflict, he.Code, he.Message)
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", he.Message)
+		case "link_closed":
+			manage.WriteError(w, http.StatusConflict, "link_closed", he.Message)
+		case "conflict":
+			manage.WriteError(w, http.StatusConflict, "conflict", he.Message)
 		default:
 			manage.WriteError(w, http.StatusBadGateway, "home_refused", he.Message)
 		}
 	case errors.Is(err, link.ErrUnreachable):
 		manage.WriteError(w, http.StatusBadGateway, "home_unreachable", err.Error())
 	default:
-		manage.WriteError(w, http.StatusInternalServerError, "failed", err.Error())
+		manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 	}
 	return true
 }
