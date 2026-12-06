@@ -99,6 +99,28 @@ Core makes these folders in the config file's folder:
 | `usage` | 0700, files 0600 | The usage record's day files and summaries. |
 | `state` | 0700, files 0600 | `local-management-key` (core's local key, written anew at each start and removed at a clean stop; see [management-api.md](management-api.md#where-the-key-is-kept)), `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue), `extensions.json` (each package's check, kept while it is turned off), `updates.json` (the last check for package updates), `counters.json` (each package's daily counts behind its UI pieces, for 8 days), `checks.json` (account check results), `models.json` (each account's last model list), `turned-off.json` (the accounts set in this config that a person turned off, with `pluxy account disable`, the panel or `PATCH /accounts/{id}`; an account turned off here stays off across a reload and a restart, and `pluxy account enable` turns it on), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
 
+### Secrets on disk
+
+Core keeps only the management key as a hash. These are on disk in clear, readable by your user
+only (the modes above, or an access list on Windows):
+
+- sign-ins and API keys of accounts added by a login, in `credentials`;
+- client keys, and the API keys of accounts set in the config, in the config file: pluxy shows a
+  client key again when asked and writes it into the coding tools it connects;
+- extensions' settings that hold a secret, in `packages/.settings`;
+- core's local key, in `state/local-management-key`, while core runs.
+
+Core removes the keys and tokens it holds from its logs and request logs before it writes them, and
+the usage record holds none.
+
+Why they are not encrypted: core has to read them with nobody there to unlock anything (a
+background service started at boot, a container, a machine you manage from elsewhere), so any key
+that opened them would sit on the same disk, or in a system keyring that stays locked until you log
+in. On Linux, a program running as your user can read an unlocked keyring as easily as these files.
+What protects them is that only your user can read them and one core at a time uses them. Against a
+stolen or copied disk, use full-disk encryption; keep pluxy's folder out of backups, synced folders
+and folders you let other tools or agents read.
+
 ## Format
 
 The file's name decides how it is read: a name ending in `.yaml` or `.yml` (any letter case) is read
