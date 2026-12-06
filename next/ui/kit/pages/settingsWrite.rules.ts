@@ -17,7 +17,7 @@ export async function changeSettingGuarded(
   seen: CoreSettings | undefined,
   key: string,
   value: unknown,
-  changedElsewhere: string,
+  words: { changedElsewhere: string; notLoaded: string },
 ): Promise<GuardedChange> {
   const change = nest(key, value);
   let base = seen?.hash;
@@ -30,9 +30,10 @@ export async function changeSettingGuarded(
     if (read.status < 200 || read.status >= 300 || !read.body) return { reply, fresh };
     fresh = read.body;
     if (!same(settingAt(fresh, key), settingAt(seen, key))) {
-      return { reply: { status: 409, error: { code: "conflict", message: changedElsewhere } }, fresh };
+      return { reply: { status: 409, error: { code: "conflict", message: words.changedElsewhere } }, fresh };
     }
-    if (fresh.hash === base) return { reply, fresh };
+    if (fresh.hash === base)
+      return { reply: { status: 409, error: { code: "conflict", message: words.notLoaded } }, fresh };
     base = fresh.hash;
   }
 }

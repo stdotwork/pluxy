@@ -146,7 +146,10 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
 
   const change: ChangeSetting = async (key, value) => {
     sent.current.lastSave = ++sent.current.requests;
-    const sending = changeSettingGuarded(api, shown.current, key, value, t("changedElsewhere"));
+    const sending = changeSettingGuarded(api, shown.current, key, value, {
+      changedElsewhere: t("changedElsewhere"),
+      notLoaded: t("notLoadedYet"),
+    });
     saving.current.add(sending);
     const { reply, fresh } = await sending.finally(() => saving.current.delete(sending));
     if (!live.current) return reply;

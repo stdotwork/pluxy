@@ -42,13 +42,10 @@ function useSave(settings: CoreSettings, reload: () => void) {
     };
   }, []);
   const save = async (key: string, value: unknown) => {
-    const { reply, fresh } = await changeSettingGuarded(
-      api,
-      seen.current,
-      key,
-      value,
-      configText("changedElsewhere"),
-    );
+    const { reply, fresh } = await changeSettingGuarded(api, seen.current, key, value, {
+      changedElsewhere: configText("changedElsewhere"),
+      notLoaded: configText("notLoadedYet"),
+    });
     if (fresh || (reply.status >= 200 && reply.status < 300)) reload();
     if (reply.status >= 200 && reply.status < 300) {
       if (live.current) {
