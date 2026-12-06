@@ -23,7 +23,7 @@ func TestAPIKeyLoginFieldLabels(t *testing.T) {
 		"base_url": "Service address (the API URL, including /v1 for most services, or /v1beta for gemini)",
 		"api_key":  "API key",
 		"wire_api": "How pluxy talks to it. Leave blank for most services (uses chat). Other values: responses, messages, gemini.",
-		"quota":    "How pluxy checks your remaining balance. Leave blank for most services (detected from the address). Values: openrouter, deepseek, none.",
+		"quota":    "How pluxy checks your remaining balance. Leave blank for most services (detected from the address). Values: openrouter, deepseek, moonshot, siliconflow, none.",
 	}
 	got := map[string]string{}
 	for _, in := range loginMethods[0].Inputs {
