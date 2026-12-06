@@ -198,6 +198,29 @@ test("keyboard focus stays on the same account's button after a move, and the we
   await expect(weightButton(page, "route-focus")).toBeFocused();
 });
 
+test("keyboard focus follows the moved account when the order redrew just before the key press", async ({
+  page,
+}) => {
+  await open(page);
+  const before = await priority("route-weight");
+  const down = arrow(page, "route-weight", "down");
+  await down.focus();
+  const read = accountsRead(page);
+  await row(page, "route-weight").evaluate(async (el) => {
+    const handle = el.querySelector(".order-handle") as HTMLElement;
+    const redrawn = () => new Promise<void>((resolve) => queueMicrotask(() => queueMicrotask(resolve)));
+    handle.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: new DataTransfer() }));
+    await redrawn();
+    handle.dispatchEvent(new DragEvent("dragend", { bubbles: true }));
+    await redrawn();
+    (document.activeElement as HTMLElement).click();
+  });
+  await expect.poll(async () => priority("route-weight")).toBeLessThan(before);
+  await read;
+  await settled(page);
+  await expect(down).toBeFocused();
+});
+
 test("a row dragged onto a group joins it", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1100 });
   await open(page);

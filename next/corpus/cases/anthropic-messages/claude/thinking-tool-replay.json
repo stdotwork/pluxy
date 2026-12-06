@@ -86,77 +86,71 @@
     {
       "path": "upstream[0].body.messages[1].content[0].data",
       "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
+      "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m.",
       "absent": true
     },
     {
       "path": "upstream[0].body.messages[1].content[0].signature",
       "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
+      "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m.",
       "want": "EqQBCgIYAhIMdGhpbmtpbmctcmVwbGF5LWZha2U="
     },
     {
       "path": "upstream[0].body.messages[1].content[0].thinking",
       "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
+      "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m.",
       "want": "The user wants the weather, so I should call get_weather for Paris."
     },
     {
       "path": "upstream[0].body.messages[1].content[0].type",
       "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints."
+      "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m."
     },
     {
       "path": "upstream[0].body.messages[1].content[1].data",
       "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
+      "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m.",
       "want": "EmwKAhgBEmRmYWtlLXJlZGFjdGVkLXRoaW5raW5n"
     },
     {
       "path": "upstream[0].body.messages[1].content[1].id",
       "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
+      "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m.",
       "absent": true
     },
     {
       "path": "upstream[0].body.messages[1].content[1].input",
       "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
+      "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m.",
       "absent": true
     },
     {
       "path": "upstream[0].body.messages[1].content[1].name",
       "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
+      "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m.",
       "absent": true
     },
     {
       "path": "upstream[0].body.messages[1].content[1].type",
       "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints."
+      "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m."
     },
     {
       "path": "upstream[0].body.messages[1].content[2]",
       "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
+      "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m.",
       "want": {"id":"toolu_01A","input":{"city":"Paris"},"name":"get_weather","type":"tool_use"}
     },
     {
       "path": "upstream[0].body.stream",
       "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
+      "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m.",
       "absent": true
-    },
-    {
-      "path": "upstream[0].body.system[1].cache_control.ttl",
-      "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
-      "want": "1h"
     },
     {
       "path": "upstream[0].body.thinking",
       "kind": "intended",
-      "reason": "A Messages request goes to Claude unchanged (passthrough): today's Claude API-key provider rewrites it: it adds cache_control breakpoints when the body has none, removes the thinking setting and thinking blocks for models missing from its catalog, sets stream false on a non-streamed request and drops a 1h cache TTL that follows a 5m one. The new core keeps the client's body, thinking blocks, signatures and cache markers as sent; a Claude Code client places its own breakpoints.",
+      "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m.",
       "want": {"budget_tokens":2048,"type":"enabled"}
     },
     {
@@ -175,12 +169,6 @@
       "kind": "intended",
       "reason": "The Claude extension sends an API key in x-api-key, as Anthropic's API defines it; today's core sends it as a bearer token whenever the base URL is not api.anthropic.com (it uses x-api-key only there).",
       "want": "sk-Cq7Vx2Np9Lw4Zr8"
-    },
-    {
-      "path": "upstream[0].headers.Anthropic-Beta",
-      "kind": "gap",
-      "want": "extended-cache-ttl-2025-04-11",
-      "reason": "The body has a 1h cache breakpoint after a 5-minute one. Today's core turns it into a 5-minute one (it removes the ttl), so the body needs no extended cache beta. This core keeps the client's 1h ttl, so it sends the beta that ttl needs; the rule for the TTL order comes in a later PR."
     }
   ],
   "recorded_old_core": {
