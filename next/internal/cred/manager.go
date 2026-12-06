@@ -39,6 +39,7 @@ type LoginCall interface {
 
 var (
 	refreshLead        = 5 * time.Minute
+	unansweredLead     = 2 * time.Minute
 	failedBackoff      = 5 * time.Minute
 	ineffectiveBackoff = 30 * time.Second
 	renewedRecently    = time.Minute
@@ -194,11 +195,29 @@ func (m *Manager) StoredCredential(extension, id string) (*protocol.Credential, 
 
 func (m *Manager) LastRenewalError(r Record) *llm.Error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if rn := m.renewalFor(r); rn != nil && rn.err != nil && rn.until.After(m.now()) {
-		return rn.err
+	rn := m.renewalFor(r)
+	m.mu.Unlock()
+	var last *llm.Error
+	if rn != nil && rn.err != nil && rn.until.After(m.now()) {
+		last = rn.err
 	}
-	return nil
+	if r.Renewing == nil {
+		return last
+	}
+	msg := fmt.Sprintf("a renewal sent at %s got no clear answer, so the provider may have spent the sign-in; "+
+		"pluxy keeps using the current sign-in and renews it again shortly before it expires", r.Renewing.Since.UTC().Format(time.RFC3339))
+	if last == nil {
+		return credentialError(llm.CodeUnavailable, msg)
+	}
+	out := *last
+	out.Message = msg + ": " + last.Message
+	return &out
+}
+
+func unansweredWaits(rec Record, now time.Time) bool {
+	c := rec.Credential
+	return rec.Renewing != nil && !keyless(c) && c.ExpiresAt != 0 &&
+		now.Before(time.Unix(c.ExpiresAt, 0).Add(-unansweredLead))
 }
 
 func (m *Manager) renewalFor(r Record) *renewal {
@@ -350,6 +369,9 @@ func (m *Manager) due(rec Record) bool {
 			return false
 		}
 	}
+	if unansweredWaits(rec, now) {
+		return false
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rn := m.renewalFor(rec)
@@ -452,9 +474,11 @@ func (m *Manager) runRenewal(seen Record, f *flight) {
 			rec, e = cur, credentialError(llm.CodeExtensionUnavailable, fmt.Sprintf("extension %s does not run", cur.Extension))
 			break
 		}
+		earlier := cur.Renewing
+		cur = m.claim(cur)
 		acct := protocol.Account{ID: cur.ID, Settings: cur.Account.Settings, Credential: &cur.Credential, ProxyURL: cur.Account.ProxyURL, Headers: cur.Account.Headers}
 		cred, perr := m.refresh(p, acct)
-		rec, e = m.apply(cur, cred, perr)
+		rec, e = m.apply(cur, earlier, cred, perr)
 	}
 	m.mu.Lock()
 	f.rec, f.err = rec, e
@@ -463,11 +487,47 @@ func (m *Manager) runRenewal(seen Record, f *flight) {
 	close(f.done)
 }
 
+func (m *Manager) claim(cur Record) Record {
+	since := m.now()
+	if cur.Renewing != nil {
+		since = cur.Renewing.Since
+	}
+	next, err := m.store.SetRenewing(cur.ID, cur.Registration, cur.Version, &Renewing{Since: since.UTC()})
+	if err != nil {
+		log.Printf("error: credentials: account %s: recording the renewal before sending it failed, so a lost reply would not be known after a restart: %v", route.LogName(cur.ID, cur.Name()), err)
+		return cur
+	}
+	return next
+}
+
+func (m *Manager) unclaim(cur Record, earlier *Renewing) Record {
+	if cur.Renewing == earlier {
+		return cur
+	}
+	next, err := m.store.SetRenewing(cur.ID, cur.Registration, cur.Version, earlier)
+	if err != nil {
+		log.Printf("error: credentials: account %s: clearing the record of a renewal that never reached the provider failed: %v", route.LogName(cur.ID, cur.Name()), err)
+		return cur
+	}
+	return next
+}
+
+func (m *Manager) unclaimStale(latest, cur Record, earlier *Renewing) Record {
+	if latest.Registration != cur.Registration || !sameCredential(latest.Credential, cur.Credential) {
+		return latest
+	}
+	return m.unclaim(latest, earlier)
+}
+
+func neverSent(e *llm.Error) bool {
+	return e.Retryable || e.Code == llm.CodeExtensionUnavailable
+}
+
 func rejectedGrant(e *llm.Error) bool {
 	return e != nil && e.Code == llm.CodeAuth && e.Scope == llm.ScopeCredential && !e.Retryable
 }
 
-func (m *Manager) apply(cur Record, cred *protocol.Credential, perr *llm.Error) (Record, *llm.Error) {
+func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential, perr *llm.Error) (Record, *llm.Error) {
 	now := m.now()
 	switch {
 	case perr == nil:
@@ -495,14 +555,18 @@ func (m *Manager) apply(cur Record, cred *protocol.Credential, perr *llm.Error) 
 		m.credentialChanged(next.ID)
 		return next, nil
 	case rejectedGrant(perr):
+		reason := perr.Message
+		if earlier != nil {
+			reason += fmt.Sprintf(" (a renewal sent at %s got no answer, and the provider had spent the sign-in then)", earlier.Since.UTC().Format(time.RFC3339))
+		}
 		next, err := m.updateRenewed(m.store.Update, cur, true, func(r *Record) {
-			r.State, r.Reason = StateReauth, perr.Message
+			r.State, r.Reason, r.Renewing = StateReauth, reason, nil
 		})
 		switch {
 		case errors.Is(err, ErrNotFound):
 			return Record{}, credentialError(llm.CodeUnavailable, "the account was removed")
 		case errors.Is(err, ErrStale):
-			return next, nil
+			return m.unclaimStale(next, cur, earlier), nil
 		case err != nil:
 			log.Printf("error: credentials: account %s: the provider refused the grant, and saving that failed: %v", route.LogName(cur.ID, cur.Name()), err)
 			m.setRenewal(cur, &renewal{at: now, until: now.Add(failedBackoff), err: perr, refused: true})
@@ -519,13 +583,25 @@ func (m *Manager) apply(cur Record, cred *protocol.Credential, perr *llm.Error) 
 			return Record{}, credentialError(llm.CodeUnavailable, "the account was removed")
 		} else if latest.Registration != cur.Registration || !sameCredential(latest.Credential, cur.Credential) ||
 			!bytes.Equal(latest.Account.Settings, cur.Account.Settings) {
+			if neverSent(perr) {
+				latest = m.unclaimStale(latest, cur, earlier)
+			}
 			return latest, nil
 		}
 		wait := failedBackoff
 		if perr.RetryAfterMS > 0 {
 			wait = time.Duration(perr.RetryAfterMS) * time.Millisecond
 		}
-		log.Printf("credentials: account %s: renewing the credential failed (next try in %s): %s", route.LogName(cur.ID, cur.Name()), llm.WholeSeconds(wait), perr.Message)
+		if neverSent(perr) {
+			cur = m.unclaim(cur, earlier)
+		}
+		if unansweredWaits(cur, now) {
+			at := time.Unix(cur.Credential.ExpiresAt, 0).Add(-unansweredLead)
+			log.Printf("credentials: account %s: renewing the credential got no clear answer, so the provider may have spent the sign-in; pluxy keeps using the current one and renews again at %s: %s",
+				route.LogName(cur.ID, cur.Name()), at.UTC().Format(time.RFC3339), perr.Message)
+		} else {
+			log.Printf("credentials: account %s: renewing the credential failed (next try in %s): %s", route.LogName(cur.ID, cur.Name()), llm.WholeSeconds(wait), perr.Message)
+		}
 		m.setRenewal(cur, &renewal{at: now, until: now.Add(wait), err: perr})
 		return cur, perr
 	}

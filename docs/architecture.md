@@ -322,7 +322,10 @@ match.
 - Credentials: `next/internal/cred`. One core holds a credentials folder at a time, through its
   `.lock` file. Requests keep using a credential that is due for renewal while it is still valid; a
   renewed credential whose save fails is used and saved again until the save works or core stops; a
-  core that stops before a save works leaves the old credential on disk.
+  core that stops before a save works leaves the old credential on disk. Before each renewal core
+  notes in the record (`renewing`) that one is out; while a note that got no clear answer stands,
+  core keeps using the access token and sends the refresh token again only shortly before it expires
+  ([protocol.md](protocol.md#refresh)).
   Usage: `next/internal/usage` (events in memory, one `usage/YYYY-MM-DD.jsonl` per UTC day,
   closed-day summaries in `usage/summary/`), metered in `next/internal/server/usage.go`. Each
   record carries its time to first token (the meter notes the first output event that passes) and
