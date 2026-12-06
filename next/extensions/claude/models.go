@@ -144,7 +144,7 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 		}
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("Anthropic-Version", anthropicVersion)
-		if err := authorize(req, call.Account.Credential); err != nil {
+		if req, err = authorize(req, call.Account.Credential); err != nil {
 			return fail("the account has no usable credential")
 		}
 

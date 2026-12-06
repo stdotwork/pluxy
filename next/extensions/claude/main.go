@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -124,19 +125,47 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 	if req.URL.Scheme != first.Scheme || req.URL.Host != first.Host {
 		return http.ErrUseLastResponse
 	}
+	if bound, ok := req.Context().Value(boundBaseKey{}).(string); ok && !underBase(req.URL, bound) {
+		return http.ErrUseLastResponse
+	}
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
 	}
 	return nil
 }
 
-func authorize(req *http.Request, cred *protocol.Credential) error {
-	if bound := boundBase(cred); bound != "" && !strings.HasPrefix(req.URL.String(), bound+"/") {
-		return &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
-			Message: "this account's key was added for another address than its base_url (" + req.URL.Scheme + "://" + req.URL.Host +
-				"), so pluxy does not send it there; set base_url to the address given with the key, remove base_url, or sign in again"}
+type boundBaseKey struct{}
+
+func authorize(req *http.Request, cred *protocol.Credential) (*http.Request, error) {
+	if bound := boundBase(cred); bound != "" {
+		if !underBase(req.URL, bound) {
+			return req, &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
+				Message: "this account's key was added for another address than its base_url (" + req.URL.Scheme + "://" + req.URL.Host +
+					"), so pluxy does not send it there; set base_url to the address given with the key, remove base_url, or sign in again"}
+		}
+		req = req.WithContext(context.WithValue(req.Context(), boundBaseKey{}, bound))
 	}
-	return setAuth(req.Header, cred)
+	return req, setAuth(req.Header, cred)
+}
+
+func underBase(u *url.URL, base string) bool {
+	b, err := url.Parse(base)
+	if err != nil || u.User != nil || strings.Contains(u.Path, `\`) ||
+		!strings.EqualFold(u.Scheme, b.Scheme) || !strings.EqualFold(u.Hostname(), b.Hostname()) || portOf(u) != portOf(b) {
+		return false
+	}
+	p, root := path.Clean("/"+u.Path), strings.TrimSuffix(path.Clean("/"+b.Path), "/")
+	return p == root || strings.HasPrefix(p, root+"/")
+}
+
+func portOf(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "http") {
+		return "80"
+	}
+	return "443"
 }
 
 type credentialData struct {
@@ -286,7 +315,7 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 	if fast {
 		req.Header.Set("Anthropic-Beta", withBeta(req.Header.Get("Anthropic-Beta"), fastBeta))
 	}
-	if err := authorize(req, call.Account.Credential); err != nil {
+	if req, err = authorize(req, call.Account.Credential); err != nil {
 		return nil, err
 	}
 	if list := addBetas(req.Header.Get("Anthropic-Beta"), betas); list != "" {
@@ -329,7 +358,7 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
 	req.Header.Set("Anthropic-Version", anthropicVersion)
-	if err := authorize(req, cred); err != nil {
+	if req, err = authorize(req, cred); err != nil {
 		return nil, err
 	}
 	resp, err := client.Do(req)

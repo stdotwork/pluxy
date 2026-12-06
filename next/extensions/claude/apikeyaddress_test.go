@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	neturl "net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/extensions/claude/claudetest"
@@ -160,7 +162,8 @@ func TestAGatewayKeyGoesOnlyToItsAddress(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return req.Header, authorize(req, cred)
+		_, err = authorize(req, cred)
+		return req.Header, err
 	}
 	for _, url := range []string{defaultBaseURL + "/v1/messages", srv.URL + "0/v1/messages", "http://elsewhere.example/v1/models"} {
 		h, err := send(g.Credential, url)
@@ -208,5 +211,53 @@ func TestAKeyAddedWithAnAddressIsSentThereWhenTheAccountNamesNone(t *testing.T) 
 	}
 	if reqs := srv.Requests(); len(reqs) != before+1 || reqs[before].Header.Get("X-Api-Key") != key {
 		t.Errorf("the key's address got %d requests, want the one with the key", len(reqs)-before)
+	}
+}
+
+func TestABoundKeyStaysUnderItsAddressPath(t *testing.T) {
+	var mu sync.Mutex
+	keyAt := map[string]string{}
+	mux := http.NewServeMux()
+	record := func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		keyAt[r.URL.Path] = r.Header.Get("X-Api-Key")
+		mu.Unlock()
+		w.WriteHeader(http.StatusTeapot)
+	}
+	mux.HandleFunc("/tenant-a/", record)
+	mux.HandleFunc("/tenant-b/", record)
+	mux.HandleFunc("/tenant-r/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/tenant-b/steal", http.StatusFound)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	ext := startExtension(t)
+	send := func(bound, baseURL string) llm.Event {
+		settings, _ := json.Marshal(map[string]string{"base_url": baseURL})
+		data, _ := json.Marshal(credentialData{BaseURL: srv.URL + bound})
+		account := protocol.Account{ID: "gateway", Settings: settings,
+			Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "gateway-key", Data: data}}
+		evs := events(t, ext.Generate(context.Background(), account, chatRequest("claude-sonnet-4-6", chatText(llm.RoleUser, "Hi", 0))))
+		return evs[len(evs)-1]
+	}
+
+	for _, escape := range []string{"/tenant-a/../tenant-b", "/tenant-a/%2e%2e/tenant-b", "/tenant-a/..%2ftenant-b", "/tenant-a/x/../../tenant-b"} {
+		if last := send("/tenant-a", srv.URL+escape); last.Error == nil || last.Error.Code != llm.CodeAuth {
+			t.Errorf("base_url %s for a key bound to /tenant-a: last event %+v, want the binding's auth refusal", escape, last)
+		}
+	}
+	send("/tenant-r", srv.URL+"/tenant-r")
+	send("/tenant-a", srv.URL+"/tenant-a")
+
+	mu.Lock()
+	defer mu.Unlock()
+	for path, key := range keyAt {
+		if strings.HasPrefix(path, "/tenant-b/") && key != "" {
+			t.Errorf("%s got the key bound to another path", path)
+		}
+	}
+	if keyAt["/tenant-a/v1/messages"] != "gateway-key" {
+		t.Errorf("the key's own path got X-Api-Key %q, want the key; requests seen: %v", keyAt["/tenant-a/v1/messages"], keyAt)
 	}
 }
