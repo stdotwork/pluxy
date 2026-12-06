@@ -141,8 +141,9 @@ to 50 tries, since there each caller can name its own address.
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
   | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine |
   | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
-  | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request or command; for `POST /vertex/import`, no installed provider that takes the file |
+  | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request, command, device or link request; for `POST /vertex/import`, no installed provider that takes the file |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages |
+  | 409 | `link_closed` | `POST /link`: the pluxy at that address takes no link requests now ([link.md](link.md)) |
   | 409 | `logging_off` | `GET /logs` or `DELETE /logs` while logging to file is off |
   | 412 | `conflict` | A call that changes the config file sent an `If-Match` that names no version the file has now (see [Changing the config](#changing-the-config)) |
   | 413 | `invalid_request` | The body is larger than core reads |
@@ -154,6 +155,8 @@ to 50 tries, since there each caller can name its own address.
   | 429 | `rate_limit` | A package already runs 8 commands, or two uploads without `allow_unverified` are already being read |
   | 500 | `internal` | Core could not finish the call, because of its own error rather than the request's |
   | 502 | `fetch_failed` | A package registry or archive could not be fetched |
+  | 502 | `home_unreachable` | `POST /link`: nothing answered at the home's address |
+  | 502 | `home_refused` | `POST /link`: the home refused the link request for another reason (`message` gives the home's), or did not answer as a pluxy home |
   | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `internal`, `invalid_request`, `not_found`, `permission`, `quota`, `rate_limit`, `unavailable`, `unsupported`, `upstream` | An account call ended on an extension's or a provider's error, with that error's code; `POST /vertex/import` turns an `auth`, `invalid_request` or `internal` error into its own 400 or 500 instead |
   | 503 | `unavailable` | The program of the package that declares a command cannot start; or core waited 2 seconds to check a management key while other checks ran (see [Where the key is kept](#where-the-key-is-kept)); try again |
   | 503 | `extension_unavailable` | The extension that would answer an account's models or quota call, or an account test that must list models first, is not running |

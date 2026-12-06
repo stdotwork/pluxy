@@ -70,7 +70,7 @@ func (h *Home) serveAsk(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrTooMany):
 		writeError(w, http.StatusTooManyRequests, "too_many_requests", err.Error())
 	case err != nil:
-		writeError(w, http.StatusInternalServerError, "failed", err.Error())
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
 	default:
 		writeJSON(w, http.StatusAccepted, reply)
 	}
@@ -138,7 +138,7 @@ func (h *Home) serveLeave(w http.ResponseWriter, r *http.Request, gate Gate) {
 		return
 	}
 	if _, err := h.Remove(d.ID); err != nil && !errors.Is(err, ErrNotFound) {
-		writeError(w, http.StatusInternalServerError, "failed", err.Error())
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
