@@ -98,6 +98,25 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			wantOut: []string{"no account would be tried for {cell}\n"},
 		},
 		{
+			name: "route: headers, fold and providers off",
+			args: []string{"route", "m"},
+			routes: map[string]string{"GET /route": `{"model":` + q + `,"account":` + q + `,"chain":[{"model":"x"}],"decided_by":` + q +
+				`,"order":[{"id":"a1","provider":"p","model":"x","step":1}],"left_out":[{"id":` + q + `,"reason":"not_offered"}],"providers_off":[{"provider":` + q + `,"state":` + q + `,"accounts":["z"]}]}`},
+			wantOut: []string{
+				"chain {cell}: x\n",
+				"{cell} picks among the first group",
+				"the request names account {cell}, so",
+				"{cell} does not offer a model of chain {cell}\n",
+				"1 account of {cell} is not considered: the provider is {cell}\n",
+			},
+		},
+		{
+			name:    "route: a virtual model and its router",
+			args:    []string{"route", "m"},
+			routes:  map[string]string{"GET /route": `{"model":` + q + `,"virtual":` + q + `,"order":[],"left_out":[]}`},
+			wantOut: []string{"{cell} is a virtual model: {cell} chooses"},
+		},
+		{
 			name: "notifications: package, tone, title and body",
 			args: []string{"notifications"},
 			routes: map[string]string{"GET /notifications": `{"notifications":[{"id":"n-2","package":` + q + `,"tone":` + q + `,"title":` + q + `,"body":` + q + `,"at":"2026-01-01T00:00:00Z"},` +

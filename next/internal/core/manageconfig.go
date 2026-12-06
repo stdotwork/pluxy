@@ -400,16 +400,58 @@ func (c *Core) settingsFor(r *http.Request) settingsView {
 }
 
 func (c *Core) staleSettings(base, onDisk string) error {
-	if snap := c.cur.Load(); snap == nil || snap.hash != base {
-		return &editError{http.StatusConflict, "conflict", "the config file changed since these settings were read; read them again"}
+	return c.stale(http.StatusConflict, []string{base}, onDisk, "the config file changed since these settings were read; read them again")
+}
+
+func (c *Core) stale(status int, sent []string, onDisk, changed string) error {
+	if snap := c.cur.Load(); snap == nil || !slices.Contains(sent, snap.hash) {
+		return &editError{status, "conflict", changed}
 	}
 	c.mu.Lock()
 	desired := c.desired
 	c.mu.Unlock()
 	if desired.Hash == onDisk && desired.Error != "" {
-		return &editError{http.StatusConflict, "conflict", "the config file has a change pluxy could not load, so nothing is saved until it is fixed: " + desired.Error}
+		return &editError{status, "conflict", "the config file has a change pluxy could not load, so nothing is saved until it is fixed: " + desired.Error}
 	}
-	return &editError{http.StatusConflict, "conflict", "the config file has a change pluxy has not loaded yet; read the settings again in a moment"}
+	return &editError{status, "conflict", "the config file has a change pluxy has not loaded yet; read it again in a moment"}
+}
+
+func ifMatch(h http.Header) ([]string, bool) {
+	values := h.Values("If-Match")
+	var tags []string
+	for _, v := range values {
+		for t := range strings.SplitSeq(v, ",") {
+			t = strings.TrimSpace(t)
+			switch {
+			case t == "*":
+				return nil, false
+			case t != "" && !strings.HasPrefix(t, "W/"):
+				tags = append(tags, strings.Trim(t, `"`))
+			}
+		}
+	}
+	return tags, len(values) > 0
+}
+
+func etag(hash string) string { return `"` + hash + `"` }
+
+func (c *Core) setLoadedETag(w http.ResponseWriter) {
+	if snap := c.cur.Load(); snap != nil && snap.hash != "" {
+		w.Header().Set("ETag", etag(snap.hash))
+	}
+}
+
+func (c *Core) writeConfigFor(r *http.Request, why string, edit func(cur []byte) ([]byte, error)) error {
+	tags, ok := ifMatch(r.Header)
+	if !ok {
+		return c.WriteConfig(why, edit)
+	}
+	return c.WriteConfig(why, func(cur []byte) ([]byte, error) {
+		if onDisk := fileHash(cur); !slices.Contains(tags, onDisk) {
+			return nil, c.stale(http.StatusPreconditionFailed, tags, onDisk, "the config file changed since it was read (If-Match names another version); read it again")
+		}
+		return edit(cur)
+	})
 }
 
 func docTLS(d *configdoc.Doc) server.TLSFiles {
@@ -448,6 +490,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		case err != nil:
 			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 		default:
+			w.Header().Set("ETag", etag(v.Hash))
 			manage.WriteJSON(w, http.StatusOK, v)
 		}
 	})
@@ -506,7 +549,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		var current, written []byte
 		var newKey *hashedKey
-		err := c.WriteConfig("management API: config document", func(cur []byte) ([]byte, error) {
+		err := c.writeConfigFor(r, "management API: config document", func(cur []byte) ([]byte, error) {
 			current = cur
 			if req.BaseHash != "" && req.BaseHash != fileHash(cur) {
 				return nil, &editError{http.StatusConflict, "conflict", "the config file changed since it was read; read it again"}
@@ -534,6 +577,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
+		w.Header().Set("ETag", etag(v.Hash))
 		manage.WriteJSON(w, http.StatusOK, v)
 	})
 
@@ -542,6 +586,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		for _, k := range c.Config().ClientKeys {
 			keys = append(keys, c.keyView(k))
 		}
+		c.setLoadedETag(w)
 		manage.WriteJSON(w, http.StatusOK, management.ClientKeysReply{Keys: keys})
 	})
 
@@ -557,7 +602,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			return
 		}
 		key := "sk-" + newKey()
-		err := c.WriteConfig("management API: new client key", c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfigFor(r, "management API: new client key", c.edit(func(d *configdoc.Doc) error {
 			if err := d.AddClientKey(key); err != nil {
 				return err
 			}
@@ -606,7 +651,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			}
 		}
 		var masked string
-		err := c.WriteConfig("management API: client key label", c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfigFor(r, "management API: client key label", c.edit(func(d *configdoc.Doc) error {
 			keys, err := d.ClientKeys()
 			if err != nil {
 				return err
@@ -627,7 +672,7 @@ func (c *Core) handleConfig(m *server.Management) {
 
 	m.Handle("DELETE /client-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		err := c.WriteConfig("management API: client key removed", c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfigFor(r, "management API: client key removed", c.edit(func(d *configdoc.Doc) error {
 			found := false
 			left, err := d.RemoveClientKeys(func(k string) bool {
 				drop := c.keyID(k) == id
@@ -656,7 +701,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		key := newKey()
 		hash, err := hashKey(key)
 		if err == nil {
-			err = c.WriteConfig("management API: management key rotated", c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(hash) }))
+			err = c.writeConfigFor(r, "management API: management key rotated", c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(hash) }))
 		}
 		if err != nil {
 			c.writeChangeError(w, err)
@@ -689,7 +734,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		err := func() error {
 			c.staged.lock()
 			defer c.staged.mu.Unlock()
-			err := c.WriteConfig("management API: management key changed", func(cur []byte) ([]byte, error) {
+			err := c.writeConfigFor(r, "management API: management key changed", func(cur []byte) ([]byte, error) {
 				switch {
 				case c.keys.Matches(c.Config().ManagementKey, req.Value):
 					return nil, errKeyInUse
@@ -719,7 +764,9 @@ func (c *Core) handleConfig(m *server.Management) {
 	})
 
 	m.Handle("GET /settings", func(w http.ResponseWriter, r *http.Request) {
-		manage.WriteJSON(w, http.StatusOK, c.settingsFor(r))
+		v := c.settingsFor(r)
+		w.Header().Set("ETag", etag(v.Hash))
+		manage.WriteJSON(w, http.StatusOK, v)
 	})
 
 	m.Handle("PATCH /settings", func(w http.ResponseWriter, r *http.Request) {
@@ -755,7 +802,7 @@ func (c *Core) handleConfig(m *server.Management) {
 				return
 			}
 		}
-		err := c.WriteConfig("management API: settings", func(cur []byte) ([]byte, error) {
+		err := c.writeConfigFor(r, "management API: settings", func(cur []byte) ([]byte, error) {
 			if req.BaseHash != "" && req.BaseHash != fileHash(cur) {
 				return nil, c.staleSettings(req.BaseHash, fileHash(cur))
 			}
@@ -790,6 +837,8 @@ func (c *Core) handleConfig(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, c.settingsFor(r))
+		v := c.settingsFor(r)
+		w.Header().Set("ETag", etag(v.Hash))
+		manage.WriteJSON(w, http.StatusOK, v)
 	})
 }

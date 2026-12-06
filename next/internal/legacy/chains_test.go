@@ -53,7 +53,7 @@ claude-api-key:
 		"other": {"compat-1/fast", "compat-1/kimi-k2.5", "compat-2/fast", "compat-2/kimi-k2.5"},
 	} {
 		var got []string
-		for _, s := range r.Plan(context.Background(), name).Order {
+		for _, s := range r.Plan(context.Background(), route.PlanRequest{Model: name}).Order {
 			got = append(got, s.ID+"/"+s.Model)
 		}
 		slices.Sort(got)
