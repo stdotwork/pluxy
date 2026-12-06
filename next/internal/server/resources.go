@@ -2,7 +2,6 @@ package server
 
 import (
 	"crypto/rand"
-	"encoding/hex"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +20,7 @@ type Resources struct {
 	mu      sync.Mutex
 	uploads map[string]openUpload
 	now     func() time.Time
+	newID   func() string
 }
 
 type openUpload struct {
@@ -38,6 +38,7 @@ func NewResources() *Resources {
 		held:    resources.New(0, map[string]time.Duration{"files": fileLife}),
 		uploads: map[string]openUpload{},
 		now:     time.Now,
+		newID:   rand.Text,
 	}
 }
 
@@ -80,11 +81,12 @@ func (s *Resources) Forget(name string) {
 }
 
 func (s *Resources) StartUpload(account, url string) string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	id := hex.EncodeToString(b)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	id := s.newID()
+	for _, taken := s.uploads[id]; taken; _, taken = s.uploads[id] {
+		id = s.newID()
+	}
 	now := s.now()
 	if len(s.uploads) >= maxUploads {
 		var oldest string
