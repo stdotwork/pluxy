@@ -269,9 +269,10 @@ match.
 - An account's `models` may give one name several upstream models, a model pool
   (`next/internal/route/pool.go`). Each routing target is one account and upstream model, so
   blocks, cooldowns, tried attempts and session bindings are per member; `choose` picks the
-  account as for any name and then the member. The member tried first moves on by one for each
-  request sent to that account (`State.poolTurn`, per account, rotation key and requested name, in
-  memory). After a retry-safe failure the attempt loop tries the same account's next free member
+  account as for any name and then the member, ranking a pooled account by the member it would
+  send. The member tried first moves on by one for each request sent to that account that session
+  affinity did not place (`State.poolTurn`, per account, rotation key and requested name, in
+  memory); a request placed by affinity walks on from its bound member. After a retry-safe failure the attempt loop tries the same account's next free member
   before choosing again (`call.stay`); a block on the whole account leaves no member free, so the
   request moves to other accounts. An upstream error on a member, which is not retry-safe, blocks
   that member alone and moves only to the account's next free member (`call.poolOnly`). `Plan` lists the members as lines of their own.
