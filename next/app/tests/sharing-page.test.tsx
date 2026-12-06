@@ -175,7 +175,10 @@ test("ready to share: Tailscale reads as this computer on its tailnet, the switc
   expect(all(m.root, "p").filter((p) => m.attr(p, "class") === "notice")).toEqual([]);
   expect(shareBox(m).disabled).toBe(false);
   expect(shareSwitch(m).checked).toBe(false);
-  expect(m.text()).not.toContain(url);
+  expect(row(m, "Share on your tailnet").textContent).toContain(
+    `Your other devices will reach it at ${url}. Quitting the app stops sharing.`,
+  );
+  expect(all(m.root, "code").filter((c) => m.attr(c, "class") === "mono share-url")).toEqual([]);
   shareSwitch(m).checked = true;
   await m.fire(shareSwitch(m), "change");
   expect(m.commands("share_set")).toEqual([{ on: true }]);
@@ -227,7 +230,8 @@ test("shared: the address to copy, keys, who can reach it, and that managing sta
   shareSwitch(m).checked = false;
   await m.fire(shareSwitch(m), "change");
   expect(m.commands("share_set")).toEqual([{ on: false }]);
-  expect(m.text()).not.toContain(url);
+  expect(all(m.root, "code").filter((c) => m.attr(c, "class") === "mono share-url")).toEqual([]);
+  expect(m.text()).not.toContain("Who can reach it");
 });
 
 test("with remote management on, the page says a device with the management key can manage pluxy too", async () => {
