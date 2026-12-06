@@ -1,14 +1,23 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/conformance"
+	"github.com/stdotwork/pluxy/next/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/next/format/openairesponses"
+	"github.com/stdotwork/pluxy/next/format/sse"
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -377,5 +386,153 @@ func TestCloudflareChallenge(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: %+v; want a challenge: %v", c.name, e, c.want)
 		}
+	}
+}
+
+func subAgentHeaders() map[string]string {
+	return map[string]string{
+		"x-openai-subagent":             "collab_spawn",
+		"x-codex-parent-thread-id":      "0199a2b3-parent-thread",
+		"x-codex-exclude":               "tools,usage.attribution",
+		"x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
+	}
+}
+
+func TestSubAgentAndExclusionHeadersGoUpstream(t *testing.T) {
+	req := responsesReq("gpt-6.1-sol", `{"model":"gpt-6.1-sol","input":"hi"}`, subAgentHeaders())
+	for _, c := range []struct {
+		name string
+		a    account
+		sent bool
+	}{
+		{"subscription", account{subscription: true}, true},
+		{"API key", account{}, true},
+		{"SIWC", account{siwc: true}, false},
+	} {
+		ur, err := buildRequest(req, "acct", settings{}, c.a, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := http.Header{}
+		setHeaders(h, req, ur, settings{}, c.a)
+		for name, value := range subAgentHeaders() {
+			want := ""
+			if c.sent {
+				want = value
+			}
+			if got := h.Get(name); got != want {
+				t.Errorf("%s: %s = %q, want %q", c.name, name, got, want)
+			}
+		}
+	}
+}
+
+func TestRemoteCompactionThroughResponses(t *testing.T) {
+	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	srv := codextest.New(t)
+	acct := testAccount(srv, subscription(srv.IssueToken("text"), ""))
+	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ext.Stop)
+
+	turn := func(body string) (llm.Request, []llm.Event, []any) {
+		t.Helper()
+		req, err := openairesponses.ParseRequest([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := len(srv.Requests())
+		s := ext.Generate(context.Background(), acct, req)
+		defer s.Close()
+		var events []llm.Event
+		for {
+			ev := s.Next()
+			if ev.Type == llm.EventError {
+				t.Fatalf("the call failed: %+v", ev.Error)
+			}
+			events = append(events, ev)
+			if ev.Terminal() {
+				break
+			}
+		}
+		all := srv.Requests()
+		if len(all) != before+1 {
+			t.Fatalf("%d requests reached the upstream after %d, want one more", len(all), before)
+		}
+		input, _ := all[before].Body["input"].([]any)
+		return req, events, input
+	}
+	decoded := func(js string) any {
+		t.Helper()
+		var v any
+		if err := json.Unmarshal([]byte(js), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+
+	const user = `{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}`
+	item := decoded(`{"id":"` + codextest.CompactionID + `","type":"compaction","encrypted_content":"` + codextest.CompactionContent + `"}`)
+	for _, stream := range []bool{true, false} {
+		req, events, input := turn(`{"model":"gpt-6.1-sol","stream":` + strconv.FormatBool(stream) + `,"input":[` + user + `,{"type":"compaction_trigger"}]}`)
+		if want := []any{decoded(user), decoded(`{"type":"compaction_trigger"}`)}; !reflect.DeepEqual(input, want) {
+			t.Errorf("stream %v: input upstream = %v, want %v", stream, input, want)
+		}
+		var got []any
+		if stream {
+			var out bytes.Buffer
+			w := openairesponses.NewStreamWriter(&out, req)
+			for _, ev := range events {
+				if err := w.Write(ev); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := sse.NewReader(&out)
+			for e, err := r.Next(); err == nil; e, err = r.Next() {
+				var done struct {
+					Type string `json:"type"`
+					Item any    `json:"item"`
+				}
+				if json.Unmarshal([]byte(e.Data), &done) == nil && done.Type == "response.output_item.done" {
+					got = append(got, done.Item)
+				}
+			}
+		} else {
+			a := openairesponses.NewAggregator(req)
+			for _, ev := range events {
+				a.Add(ev)
+			}
+			body, err := a.Response()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reply struct {
+				Output []any `json:"output"`
+			}
+			if err := json.Unmarshal(body, &reply); err != nil {
+				t.Fatal(err)
+			}
+			got = reply.Output
+		}
+		if !reflect.DeepEqual(got, []any{item}) {
+			t.Errorf("stream %v: the client got %v, want the upstream's compaction item", stream, got)
+		}
+	}
+
+	long := "cmp_" + strings.Repeat("a1", 40)
+	for _, c := range []struct{ name, id, sent string }{
+		{"the upstream's id", codextest.CompactionID, codextest.CompactionID},
+		{"an id over 64 characters", long, shortItemID(long, 0)},
+	} {
+		_, _, input := turn(`{"model":"gpt-6.1-sol","input":[{"type":"compaction","id":"` + c.id + `","encrypted_content":"` + codextest.CompactionContent + `"},` + user + `]}`)
+		want := decoded(`{"id":"` + c.sent + `","type":"compaction","encrypted_content":"` + codextest.CompactionContent + `"}`)
+		if len(input) != 2 || !reflect.DeepEqual(input[0], want) {
+			t.Errorf("%s: input upstream = %v, want %v first", c.name, input, want)
+		}
+	}
+	if sent := shortItemID(long, 0); len(sent) != itemIDLimit || !strings.HasPrefix(sent, long[:47]+"_") {
+		t.Errorf("shortened id = %q, want 47 characters of the id, an underscore and 16 of its hash", sent)
 	}
 }

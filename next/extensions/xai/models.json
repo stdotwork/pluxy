@@ -15,7 +15,20 @@
       ],
       "output_modalities": [
         "text"
-      ]
+      ],
+      "capabilities": {
+        "tools": true,
+        "structured_output": true,
+        "vision": true,
+        "pdf": false,
+        "reasoning": true,
+        "reasoning_levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ]
+      }
     },
     {
       "id": "grok-4.7-build-fast",
@@ -32,7 +45,20 @@
       ],
       "output_modalities": [
         "text"
-      ]
+      ],
+      "capabilities": {
+        "tools": true,
+        "structured_output": true,
+        "vision": true,
+        "pdf": false,
+        "reasoning": true,
+        "reasoning_levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ]
+      }
     },
     {
       "id": "grok-4.6",
@@ -49,24 +75,20 @@
       ],
       "output_modalities": [
         "text"
-      ]
-    },
-    {
-      "id": "grok-build-0.1",
-      "name": "grok-build-0.1",
-      "display_name": "Grok Build 0.1",
-      "description": "Grok Build 0.1 is xAI\u2019s fast coding model trained specifically for agentic software engineering workflows.",
-      "created": 1779321600,
-      "owned_by": "xai",
-      "context_length": 256000,
-      "max_completion_tokens": 256000,
-      "input_modalities": [
-        "text",
-        "image"
       ],
-      "output_modalities": [
-        "text"
-      ]
+      "capabilities": {
+        "tools": true,
+        "structured_output": true,
+        "vision": true,
+        "pdf": false,
+        "reasoning": true,
+        "reasoning_levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ]
+      }
     },
     {
       "id": "grok-4.5",
@@ -83,7 +105,19 @@
       ],
       "output_modalities": [
         "text"
-      ]
+      ],
+      "capabilities": {
+        "tools": true,
+        "structured_output": true,
+        "vision": true,
+        "pdf": false,
+        "reasoning": true,
+        "reasoning_levels": [
+          "low",
+          "medium",
+          "high"
+        ]
+      }
     },
     {
       "id": "grok-4.3",
@@ -100,7 +134,19 @@
       ],
       "output_modalities": [
         "text"
-      ]
+      ],
+      "capabilities": {
+        "tools": true,
+        "structured_output": true,
+        "vision": true,
+        "pdf": false,
+        "reasoning": true,
+        "reasoning_levels": [
+          "none",
+          "low",
+          "medium"
+        ]
+      }
     },
     {
       "id": "grok-4.20-0309-reasoning",
@@ -117,7 +163,14 @@
       ],
       "output_modalities": [
         "text"
-      ]
+      ],
+      "capabilities": {
+        "tools": true,
+        "structured_output": true,
+        "vision": true,
+        "pdf": false,
+        "reasoning": true
+      }
     },
     {
       "id": "grok-4.20-0309-non-reasoning",
@@ -134,7 +187,14 @@
       ],
       "output_modalities": [
         "text"
-      ]
+      ],
+      "capabilities": {
+        "tools": true,
+        "structured_output": true,
+        "vision": true,
+        "pdf": false,
+        "reasoning": false
+      }
     },
     {
       "id": "grok-4.20-multi-agent-0309",
@@ -151,39 +211,20 @@
       ],
       "output_modalities": [
         "text"
-      ]
-    },
-    {
-      "id": "grok-3-mini",
-      "name": "grok-3-mini",
-      "display_name": "Grok 3 Mini",
-      "description": "xAI Grok 3 Mini model for the Responses API.",
-      "created": 1740960000,
-      "owned_by": "xai",
-      "context_length": 131072,
-      "max_completion_tokens": 32768,
-      "input_modalities": [
-        "text"
       ],
-      "output_modalities": [
-        "text"
-      ]
-    },
-    {
-      "id": "grok-3-mini-fast",
-      "name": "grok-3-mini-fast",
-      "display_name": "Grok 3 Mini Fast",
-      "description": "xAI Grok 3 Mini Fast model for the Responses API.",
-      "created": 1740960000,
-      "owned_by": "xai",
-      "context_length": 131072,
-      "max_completion_tokens": 32768,
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ]
+      "capabilities": {
+        "tools": true,
+        "structured_output": true,
+        "vision": true,
+        "pdf": false,
+        "reasoning": true,
+        "reasoning_levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ]
+      }
     },
     {
       "id": "grok-composer-2.5-fast",
@@ -194,6 +235,104 @@
       "owned_by": "xai",
       "context_length": 200000,
       "max_completion_tokens": 32768
+    },
+    {
+      "id": "grok-imagine-image",
+      "name": "grok-imagine-image",
+      "display_name": "Grok Imagine Image",
+      "description": "xAI image generation and editing model.",
+      "owned_by": "xai",
+      "input_modalities": [
+        "text",
+        "image"
+      ],
+      "output_modalities": [
+        "image"
+      ]
+    },
+    {
+      "id": "grok-imagine-image-2.0",
+      "name": "grok-imagine-image-2.0",
+      "display_name": "Grok Imagine Image 2.0",
+      "description": "xAI image generation and editing model, version 2.0.",
+      "owned_by": "xai",
+      "input_modalities": [
+        "text",
+        "image"
+      ],
+      "output_modalities": [
+        "image"
+      ]
+    },
+    {
+      "id": "grok-imagine-video",
+      "name": "grok-imagine-video",
+      "display_name": "Grok Imagine Video",
+      "description": "xAI video generation model; also edits and extends videos.",
+      "owned_by": "xai",
+      "input_modalities": [
+        "text",
+        "image",
+        "video"
+      ],
+      "output_modalities": [
+        "video"
+      ]
+    },
+    {
+      "id": "grok-imagine-video-1.5",
+      "name": "grok-imagine-video-1.5",
+      "display_name": "Grok Imagine Video 1.5",
+      "description": "xAI video generation model with reference images and voices, up to 1080p.",
+      "owned_by": "xai",
+      "input_modalities": [
+        "text",
+        "image",
+        "audio"
+      ],
+      "output_modalities": [
+        "video"
+      ]
+    },
+    {
+      "id": "grok-imagine-video-1.5-lite",
+      "name": "grok-imagine-video-1.5-lite",
+      "display_name": "Grok Imagine Video 1.5 Lite",
+      "description": "xAI video generation model at the lowest price per second.",
+      "owned_by": "xai",
+      "input_modalities": [
+        "text",
+        "image"
+      ],
+      "output_modalities": [
+        "video"
+      ]
+    },
+    {
+      "id": "grok-tts",
+      "name": "grok-tts",
+      "display_name": "Grok TTS",
+      "description": "xAI text-to-speech.",
+      "owned_by": "xai",
+      "input_modalities": [
+        "text"
+      ],
+      "output_modalities": [
+        "audio"
+      ]
+    },
+    {
+      "id": "grok-voice-transcribe-2.0",
+      "name": "grok-voice-transcribe-2.0",
+      "display_name": "Grok Voice Transcribe 2.0",
+      "description": "xAI speech-to-text.",
+      "owned_by": "xai",
+      "input_modalities": [
+        "audio"
+      ],
+      "output_modalities": [
+        "text"
+      ]
     }
   ],
   "owned_by": "xai"

@@ -163,6 +163,7 @@
             }
           ],
           "plan": "Max 5x",
+          "plan_tier": "100",
           "raw": {
             "profile": {
               "account": {"has_claude_max":true,"has_claude_pro":false},

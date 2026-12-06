@@ -31,8 +31,8 @@ func TestCheckAPIKeyListsModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res == nil || res.Detail != "the upstream lists 1 models" {
-		t.Errorf("result = %+v, want the upstream lists 1 models", res)
+	if res == nil || res.Detail != "the upstream lists 2 models" {
+		t.Errorf("result = %+v, want the upstream lists 2 models", res)
 	}
 	if n := srv.ModelRequests(); n != 1 {
 		t.Errorf("model list requests = %d, want 1", n)

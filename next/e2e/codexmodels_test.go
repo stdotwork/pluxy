@@ -23,6 +23,7 @@ func TestCodexClientModels(t *testing.T) {
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
 				"id": "codex", "credential": map[string]any{"kind": "api_key", "api_key": "catalog-test"},
+				"settings":        map[string]any{"base_url": "http://127.0.0.1:1/v1"},
 				"models":          []any{map[string]any{"name": "gpt-6.1-sol", "alias": "coding"}, "gpt-6-luna", "gpt-6-astra", "gpt-6.1-terra", "unknown-model"},
 				"excluded_models": []string{"gpt-6-astra"}, "prefix": "team",
 			}},

@@ -32,6 +32,9 @@ type Server struct {
 	Billing    func(w http.ResponseWriter, r *http.Request)
 	Answer     func(w http.ResponseWriter, r *http.Request) bool
 
+	ListModels   bool
+	ModelsStatus int
+
 	mu       sync.Mutex
 	n        int
 	keys     map[string]bool
@@ -39,6 +42,7 @@ type Server struct {
 	devices  map[string]*device
 	requests []Request
 	models   int
+	lists    []Request
 }
 
 type device struct {
@@ -107,6 +111,12 @@ func (s *Server) ModelRequests() int {
 	return s.models
 }
 
+func (s *Server) ListRequests() []Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Request(nil), s.lists...)
+}
+
 func (s *Server) Requests() []Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -139,17 +149,28 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.token(w, r)
 		return
 	}
-	if r.URL.Path == "/v1/models" && r.Method == http.MethodGet {
+	if r.Method == http.MethodGet && (r.URL.Path == "/v1/models" || s.ListModels && modelListPaths[r.URL.Path]) {
 		key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		s.mu.Lock()
-		s.models++
+		if r.URL.Path == "/v1/models" {
+			s.models++
+		}
+		s.lists = append(s.lists, Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Header: r.Header.Clone()})
 		ok := s.keys[key]
 		s.mu.Unlock()
 		if !ok {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"code": "Client specified an invalid argument", "error": "Incorrect API key provided."})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": []map[string]any{{"id": "grok-test", "object": "model"}}})
+		if s.ModelsStatus != 0 {
+			writeJSON(w, s.ModelsStatus, map[string]any{"code": "models-unavailable", "error": "the model list is not available"})
+			return
+		}
+		if !s.ListModels {
+			writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": []map[string]any{{"id": "grok-test", "object": "model"}, {"id": "grok-4.7", "object": "model"}}})
+			return
+		}
+		writeRaw(w, modelListBody(r))
 		return
 	}
 	billing := r.Method == http.MethodGet && (r.URL.Path == "/v1/billing" || r.URL.Path == "/v1/user" || r.URL.Path == "/v1/settings")

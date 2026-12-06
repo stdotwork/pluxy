@@ -124,293 +124,264 @@
       "reason": "Different management API by design: the new management API answers application/json; today's core's gin handlers add a charset."
     },
     {
-      "path": "client.body.models[12]",
+      "path": "client.body.from",
       "kind": "intended",
-      "absent": true,
-      "reason": "Today's core lists xAI's image, video and speech models (grok-imagine-*, grok-tts, grok-voice-*) and sends them to xAI's image, video and speech endpoints; the new core has no image, video or speech routes yet, so the xAI extension does not list them."
+      "want": "extension",
+      "reason": "Different management API by design: the new per-account list says where its models came from; the old list does not. Here the account's own list could not be read, so the extension's list is served."
     },
     {
-      "path": "client.body.models[13]",
+      "path": "client.body.models",
       "kind": "intended",
-      "absent": true,
-      "reason": "Today's core lists xAI's image, video and speech models (grok-imagine-*, grok-tts, grok-voice-*) and sends them to xAI's image, video and speech endpoints; the new core has no image, video or speech routes yet, so the xAI extension does not list them."
-    },
-    {
-      "path": "client.body.models[14]",
-      "kind": "intended",
-      "absent": true,
-      "reason": "Today's core lists xAI's image, video and speech models (grok-imagine-*, grok-tts, grok-voice-*) and sends them to xAI's image, video and speech endpoints; the new core has no image, video or speech routes yet, so the xAI extension does not list them."
-    },
-    {
-      "path": "client.body.models[15]",
-      "kind": "intended",
-      "absent": true,
-      "reason": "Today's core lists xAI's image, video and speech models (grok-imagine-*, grok-tts, grok-voice-*) and sends them to xAI's image, video and speech endpoints; the new core has no image, video or speech routes yet, so the xAI extension does not list them."
-    },
-    {
-      "path": "client.body.models[16]",
-      "kind": "intended",
-      "absent": true,
-      "reason": "Today's core lists xAI's image, video and speech models (grok-imagine-*, grok-tts, grok-voice-*) and sends them to xAI's image, video and speech endpoints; the new core has no image, video or speech routes yet, so the xAI extension does not list them."
-    },
-    {
-      "path": "client.body.models[17]",
-      "kind": "intended",
-      "absent": true,
-      "reason": "Today's core lists xAI's image, video and speech models (grok-imagine-*, grok-tts, grok-voice-*) and sends them to xAI's image, video and speech endpoints; the new core has no image, video or speech routes yet, so the xAI extension does not list them."
-    },
-    {
-      "path": "client.body.models[18]",
-      "kind": "intended",
-      "absent": true,
-      "reason": "Today's core lists xAI's image, video and speech models (grok-imagine-*, grok-tts, grok-voice-*) and sends them to xAI's image, video and speech endpoints; the new core has no image, video or speech routes yet, so the xAI extension does not list them."
-    },
-    {
-      "path": "client.body.models[19]",
-      "kind": "intended",
-      "absent": true,
-      "reason": "Today's core lists xAI's image, video and speech models (grok-imagine-*, grok-tts, grok-voice-*) and sends them to xAI's image, video and speech endpoints; the new core has no image, video or speech routes yet, so the xAI extension does not list them."
-    },
-    {
-      "path": "client.body.models[20]",
-      "kind": "intended",
-      "absent": true,
-      "reason": "Today's core lists xAI's image, video and speech models (grok-imagine-*, grok-tts, grok-voice-*) and sends them to xAI's image, video and speech endpoints; the new core has no image, video or speech routes yet, so the xAI extension does not list them."
-    },
-    {
-      "path": "client.body.models[*].type",
-      "kind": "intended",
-      "absent": true,
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The old list's type is not carried."
-    },
-    {
-      "path": "client.body.models[*].context_length",
-      "kind": "intended",
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's context_length is not in the old list."
-    },
-    {
-      "path": "client.body.models[*].created",
-      "kind": "intended",
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's created is not in the old list."
-    },
-    {
-      "path": "client.body.models[*].description",
-      "kind": "intended",
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's description is not in the old list."
-    },
-    {
-      "path": "client.body.models[0].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[1].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[2].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[3].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[4].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[5].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[6].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[7].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[8].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[9].input_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[10].input_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[*].max_completion_tokens",
-      "kind": "intended",
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's max_completion_tokens is not in the old list."
-    },
-    {
-      "path": "client.body.models[*].name",
-      "kind": "intended",
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's name is not in the old list."
-    },
-    {
-      "path": "client.body.models[0].names",
-      "kind": "intended",
-      "want": ["grok-4.7"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[1].names",
-      "kind": "intended",
-      "want": ["grok-4.7-build-fast"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[2].names",
-      "kind": "intended",
-      "want": ["grok-4.6"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[3].names",
-      "kind": "intended",
-      "want": ["grok-build-0.1"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[4].names",
-      "kind": "intended",
-      "want": ["grok-4.5"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[5].names",
-      "kind": "intended",
-      "want": ["grok-4.3"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[6].names",
-      "kind": "intended",
-      "want": ["grok-4.20-0309-reasoning"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[7].names",
-      "kind": "intended",
-      "want": ["grok-4.20-0309-non-reasoning"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[8].names",
-      "kind": "intended",
-      "want": ["grok-4.20-multi-agent-0309"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[9].names",
-      "kind": "intended",
-      "want": ["grok-3-mini"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[10].names",
-      "kind": "intended",
-      "want": ["grok-3-mini-fast"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[11].names",
-      "kind": "intended",
-      "want": ["grok-composer-2.5-fast"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[0].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[1].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[2].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[3].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[4].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[5].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[6].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[7].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[8].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[9].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[10].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
+      "want": [
+        {
+          "capabilities": {
+            "pdf": false,
+            "reasoning": true,
+            "reasoning_levels": ["low","medium","high","xhigh"],
+            "structured_output": true,
+            "tools": true,
+            "vision": true
+          },
+          "context_length": 500000,
+          "created": 1789948800,
+          "description": "SpaceXAI's frontier model for coding, agentic tasks, and knowledge work.",
+          "display_name": "Grok 4.7",
+          "id": "grok-4.7",
+          "input_modalities": ["text","image"],
+          "max_completion_tokens": 500000,
+          "name": "grok-4.7",
+          "names": ["grok-4.7"],
+          "output_modalities": ["text"],
+          "owned_by": "xai"
+        },
+        {
+          "capabilities": {
+            "pdf": false,
+            "reasoning": true,
+            "reasoning_levels": ["low","medium","high","xhigh"],
+            "structured_output": true,
+            "tools": true,
+            "vision": true
+          },
+          "context_length": 500000,
+          "created": 1789948800,
+          "description": "Grok 4.7 Fast as served by the Grok Build chat-proxy. Same model as grok-4.7 on the faster tier.",
+          "display_name": "Grok 4.7 Fast",
+          "id": "grok-4.7-build-fast",
+          "input_modalities": ["text","image"],
+          "max_completion_tokens": 500000,
+          "name": "grok-4.7-build-fast",
+          "names": ["grok-4.7-build-fast"],
+          "output_modalities": ["text"],
+          "owned_by": "xai"
+        },
+        {
+          "capabilities": {
+            "pdf": false,
+            "reasoning": true,
+            "reasoning_levels": ["low","medium","high","xhigh"],
+            "structured_output": true,
+            "tools": true,
+            "vision": true
+          },
+          "context_length": 500000,
+          "created": 1785974400,
+          "description": "SpaceXAI's smartest model built for long-running agents, interactive and visual work.",
+          "display_name": "Grok 4.6",
+          "id": "grok-4.6",
+          "input_modalities": ["text","image"],
+          "max_completion_tokens": 65536,
+          "name": "grok-4.6",
+          "names": ["grok-4.6"],
+          "output_modalities": ["text"],
+          "owned_by": "xai"
+        },
+        {
+          "capabilities": {
+            "pdf": false,
+            "reasoning": true,
+            "reasoning_levels": ["low","medium","high"],
+            "structured_output": true,
+            "tools": true,
+            "vision": true
+          },
+          "context_length": 500000,
+          "created": 1783526400,
+          "description": "SpaceXAI's intelligent coding model for agentic software, engineering, and workflow tasks.",
+          "display_name": "Grok 4.5",
+          "id": "grok-4.5",
+          "input_modalities": ["text","image"],
+          "max_completion_tokens": 65536,
+          "name": "grok-4.5",
+          "names": ["grok-4.5"],
+          "output_modalities": ["text"],
+          "owned_by": "xai"
+        },
+        {
+          "capabilities": {
+            "pdf": false,
+            "reasoning": true,
+            "reasoning_levels": ["none","low","medium"],
+            "structured_output": true,
+            "tools": true,
+            "vision": true
+          },
+          "context_length": 1000000,
+          "created": 1775606400,
+          "description": "xAI Grok 4.3 model for the Responses API.",
+          "display_name": "Grok 4.3",
+          "id": "grok-4.3",
+          "input_modalities": ["text","image"],
+          "max_completion_tokens": 65536,
+          "name": "grok-4.3",
+          "names": ["grok-4.3"],
+          "output_modalities": ["text"],
+          "owned_by": "xai"
+        },
+        {
+          "capabilities": {
+            "pdf": false,
+            "reasoning": true,
+            "structured_output": true,
+            "tools": true,
+            "vision": true
+          },
+          "context_length": 2000000,
+          "created": 1773014400,
+          "description": "xAI Grok 4.20 0309 reasoning model for the Responses API.",
+          "display_name": "Grok 4.20 0309 Reasoning",
+          "id": "grok-4.20-0309-reasoning",
+          "input_modalities": ["text","image"],
+          "max_completion_tokens": 65536,
+          "name": "grok-4.20-0309-reasoning",
+          "names": ["grok-4.20-0309-reasoning"],
+          "output_modalities": ["text"],
+          "owned_by": "xai"
+        },
+        {
+          "capabilities": {
+            "pdf": false,
+            "reasoning": false,
+            "structured_output": true,
+            "tools": true,
+            "vision": true
+          },
+          "context_length": 2000000,
+          "created": 1773014400,
+          "description": "xAI Grok 4.20 0309 non-reasoning model for the Responses API.",
+          "display_name": "Grok 4.20 0309 Non Reasoning",
+          "id": "grok-4.20-0309-non-reasoning",
+          "input_modalities": ["text","image"],
+          "max_completion_tokens": 65536,
+          "name": "grok-4.20-0309-non-reasoning",
+          "names": ["grok-4.20-0309-non-reasoning"],
+          "output_modalities": ["text"],
+          "owned_by": "xai"
+        },
+        {
+          "capabilities": {
+            "pdf": false,
+            "reasoning": true,
+            "reasoning_levels": ["low","medium","high","xhigh"],
+            "structured_output": true,
+            "tools": true,
+            "vision": true
+          },
+          "context_length": 2000000,
+          "created": 1773014400,
+          "description": "xAI Grok 4.20 multi-agent model for the Responses API.",
+          "display_name": "Grok 4.20 Multi Agent 0309",
+          "id": "grok-4.20-multi-agent-0309",
+          "input_modalities": ["text","image"],
+          "max_completion_tokens": 65536,
+          "name": "grok-4.20-multi-agent-0309",
+          "names": ["grok-4.20-multi-agent-0309"],
+          "output_modalities": ["text"],
+          "owned_by": "xai"
+        },
+        {
+          "context_length": 200000,
+          "created": 1740960000,
+          "description": "xAI Composer 2.5 Fast model for the Responses API.",
+          "display_name": "Composer 2.5 Fast",
+          "id": "grok-composer-2.5-fast",
+          "max_completion_tokens": 32768,
+          "name": "grok-composer-2.5-fast",
+          "names": ["grok-composer-2.5-fast"],
+          "owned_by": "xai"
+        },
+        {
+          "description": "xAI image generation and editing model.",
+          "display_name": "Grok Imagine Image",
+          "id": "grok-imagine-image",
+          "input_modalities": ["text","image"],
+          "name": "grok-imagine-image",
+          "names": ["grok-imagine-image"],
+          "output_modalities": ["image"],
+          "owned_by": "xai"
+        },
+        {
+          "description": "xAI image generation and editing model, version 2.0.",
+          "display_name": "Grok Imagine Image 2.0",
+          "id": "grok-imagine-image-2.0",
+          "input_modalities": ["text","image"],
+          "name": "grok-imagine-image-2.0",
+          "names": ["grok-imagine-image-2.0"],
+          "output_modalities": ["image"],
+          "owned_by": "xai"
+        },
+        {
+          "description": "xAI video generation model; also edits and extends videos.",
+          "display_name": "Grok Imagine Video",
+          "id": "grok-imagine-video",
+          "input_modalities": ["text","image","video"],
+          "name": "grok-imagine-video",
+          "names": ["grok-imagine-video"],
+          "output_modalities": ["video"],
+          "owned_by": "xai"
+        },
+        {
+          "description": "xAI video generation model with reference images and voices, up to 1080p.",
+          "display_name": "Grok Imagine Video 1.5",
+          "id": "grok-imagine-video-1.5",
+          "input_modalities": ["text","image","audio"],
+          "name": "grok-imagine-video-1.5",
+          "names": ["grok-imagine-video-1.5"],
+          "output_modalities": ["video"],
+          "owned_by": "xai"
+        },
+        {
+          "description": "xAI video generation model at the lowest price per second.",
+          "display_name": "Grok Imagine Video 1.5 Lite",
+          "id": "grok-imagine-video-1.5-lite",
+          "input_modalities": ["text","image"],
+          "name": "grok-imagine-video-1.5-lite",
+          "names": ["grok-imagine-video-1.5-lite"],
+          "output_modalities": ["video"],
+          "owned_by": "xai"
+        },
+        {
+          "description": "xAI text-to-speech.",
+          "display_name": "Grok TTS",
+          "id": "grok-tts",
+          "input_modalities": ["text"],
+          "name": "grok-tts",
+          "names": ["grok-tts"],
+          "output_modalities": ["audio"],
+          "owned_by": "xai"
+        },
+        {
+          "description": "xAI speech-to-text.",
+          "display_name": "Grok Voice Transcribe 2.0",
+          "id": "grok-voice-transcribe-2.0",
+          "input_modalities": ["audio"],
+          "name": "grok-voice-transcribe-2.0",
+          "names": ["grok-voice-transcribe-2.0"],
+          "output_modalities": ["text"],
+          "owned_by": "xai"
+        }
+      ],
+      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model: names, description, context length, modalities, capabilities) and carries no type, where the old list has only id, display_name, type and owned_by. The extension's models also differ from CLIProxyAPI's catalog: today's core still lists grok-build-0.1 (end of life on 2026-11-19), grok-3-mini and grok-3-mini-fast (not on xAI's models page), grok-imagine-image-quality (retired on 2026-11-02), grok-imagine-video-1.5-preview and grok-voice-tts-1.0 (names only today's core knows), which the xAI extension does not."
     }
   ]
 }

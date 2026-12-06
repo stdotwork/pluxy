@@ -25,7 +25,34 @@
   "unordered": [
     "client.body.models"
   ],
+  "upstream": [
+    {
+      "body": {
+        "access_token": "ya29.Hk3Rt8Bw2Mz5",
+        "expires_in": 3599,
+        "token_type": "Bearer"
+      }
+    }
+  ],
+  "volatile": [
+    "upstream[0].body"
+  ],
   "exceptions": [
+    {
+      "path": "upstream[0]",
+      "kind": "intended",
+      "reason": "pluxy asks Google for a Vertex account's models, so it fetches an access token first; today's core serves its embedded catalog without contacting Google. The corpus answers the list request itself with 404, so pluxy serves its built-in list here.",
+      "want": {
+        "body": "(volatile)",
+        "headers": {
+          "Accept-Encoding": "gzip",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "Go-http-client/1.1"
+        },
+        "method": "POST",
+        "path": "/token"
+      }
+    },
     {
       "path": "client.body.models",
       "kind": "intended",
