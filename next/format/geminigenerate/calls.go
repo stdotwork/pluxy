@@ -2,10 +2,12 @@ package geminigenerate
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 
@@ -94,32 +96,7 @@ func orderResponses(calls []fnRef, parts []json.RawMessage) ([]json.RawMessage, 
 	if len(slots) == 0 || len(calls) == 0 {
 		return parts, false
 	}
-	match := make([]int, len(refs))
-	used := make([]bool, len(calls))
-	take := func(i int, ok func(fnRef) bool) {
-		for j, c := range calls {
-			if !used[j] && ok(c) {
-				used[j], match[i] = true, j
-				return
-			}
-		}
-	}
-	for i := range match {
-		match[i] = -1
-		if id := refs[i].id; id != "" {
-			take(i, func(c fnRef) bool { return c.id == id })
-		}
-	}
-	for i, r := range refs {
-		if match[i] < 0 && r.name != "" {
-			take(i, func(c fnRef) bool { return c.name == r.name })
-		}
-	}
-	for i, r := range refs {
-		if match[i] < 0 && r.name == "" {
-			take(i, func(fnRef) bool { return true })
-		}
-	}
+	match := matchResponses(calls, refs)
 	order := make([]int, len(refs))
 	for i := range order {
 		order[i] = i
@@ -150,6 +127,93 @@ func orderResponses(calls []fnRef, parts []json.RawMessage) ([]json.RawMessage, 
 		return parts, false
 	}
 	return out, true
+}
+
+func matchResponses(calls, refs []fnRef) []int {
+	match := make([]int, len(refs))
+	used := make([]bool, len(calls))
+	take := func(i int, ok func(fnRef) bool) {
+		for j, c := range calls {
+			if !used[j] && ok(c) {
+				used[j], match[i] = true, j
+				return
+			}
+		}
+	}
+	for i := range match {
+		match[i] = -1
+		if id := refs[i].id; id != "" {
+			take(i, func(c fnRef) bool { return c.id == id })
+		}
+	}
+	for i, r := range refs {
+		if match[i] < 0 && r.name != "" {
+			take(i, func(c fnRef) bool { return c.name == r.name })
+		}
+	}
+	for i, r := range refs {
+		if match[i] < 0 && r.name == "" {
+			take(i, func(fnRef) bool { return true })
+		}
+	}
+	return match
+}
+
+func unanswered(calls []fnRef, parts []json.RawMessage) []fnRef {
+	var refs []fnRef
+	for _, p := range parts {
+		if k, r := fnOf(p, responseKeys); k != "" {
+			refs = append(refs, r)
+		}
+	}
+	answered := make([]bool, len(calls))
+	for i, j := range matchResponses(calls, refs) {
+		if j >= 0 && (refs[i].id == "" || calls[j].id == "" || refs[i].id == calls[j].id) {
+			answered[j] = true
+		}
+	}
+	var out []fnRef
+	for j, c := range calls {
+		if !answered[j] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+const unansweredCallError = "The client sent no result for this call."
+
+func (e *encoder) answerCalls(contents []*outContent, paths map[string]string) {
+	for i := 0; i+1 < len(contents); i++ {
+		calls := callsOf(contents[i].parts)
+		if contents[i].role != "model" || len(calls) == 0 {
+			continue
+		}
+		var later []json.RawMessage
+		for _, c := range contents[i+1:] {
+			if c.role == "model" && len(callsOf(c.parts)) > 0 {
+				break
+			}
+			later = append(later, c.parts...)
+		}
+		var added []json.RawMessage
+		for _, c := range unanswered(calls, later) {
+			resp := map[string]any{"name": c.name, "response": map[string]any{"error": unansweredCallError}}
+			if c.id != "" {
+				resp["id"] = c.id
+			}
+			added = append(added, marshalWith(map[string]any{"functionResponse": resp}, nil))
+			e.lose(llm.LossApproximated, cmp.Or(paths[c.id], "tool_calls"), "a tool call with no result, answered with an error")
+		}
+		next := contents[i+1]
+		at := 0
+		for k, p := range next.parts {
+			if key, _ := fnOf(p, responseKeys); key != "" {
+				at = k + 1
+			}
+		}
+		next.parts = slices.Insert(next.parts, at, added...)
+	}
 }
 
 func withName(part json.RawMessage, key, name string) (json.RawMessage, bool) {
