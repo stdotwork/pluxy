@@ -118,11 +118,12 @@ type outCompletion struct {
 
 type upstream struct {
 	native bool
+	gemini bool
 	fields []byte
 }
 
 func newUpstream(r *llm.ResponseInfo) upstream {
-	u := upstream{native: r.Format == llm.FormatOpenAIChat}
+	u := upstream{native: r.Format == llm.FormatOpenAIChat, gemini: r.Format == llm.FormatGeminiGenerate}
 	if !u.native || len(r.Raw) == 0 {
 		return u
 	}
@@ -209,7 +210,7 @@ func reportsAnyCount(u *llm.Usage) bool {
 		u.CacheWriteInputTokens != nil || u.ReasoningTokens != nil
 }
 
-func finishReason(f *llm.Finish, native bool) string {
+func (u upstream) finishReason(f *llm.Finish, native bool) string {
 	if f == nil {
 		return "stop"
 	}
@@ -220,10 +221,10 @@ func finishReason(f *llm.Finish, native bool) string {
 	if native && f.RawReason != "" {
 		return f.RawReason
 	}
-	switch f.RawReason {
-	case "", "pause_turn":
+	switch {
+	case f.RawReason == "", f.RawReason == "pause_turn", u.gemini:
 		return "stop"
-	case "sensitive":
+	case f.RawReason == "sensitive":
 		return llm.FinishContentFilter
 	}
 	return f.RawReason
@@ -445,7 +446,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			}
 			s.loseMedia(c.Media)
 		case llm.CandidateFinish:
-			reason := finishReason(c.Finish, false)
+			reason := s.up.finishReason(c.Finish, false)
 			cs.finished = true
 			return s.chunk([]outChoice{{Index: c.Index, Delta: &outDelta{}, FinishReason: &reason}}, nil)
 		}
@@ -486,7 +487,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 				}
 			}
 		}
-		reason := finishReason(ev.Finish, s.up.native)
+		reason := s.up.finishReason(ev.Finish, s.up.native)
 		if s.up.native && s.refused && ev.Finish != nil && ev.Finish.RawReason != "" {
 			reason = ev.Finish.RawReason
 		}
@@ -1141,7 +1142,7 @@ func (a *Aggregator) Response() ([]byte, error) {
 		msg.Audio = a.audio.value()
 	}
 	msg.Images = buildImages(a.images)
-	reason := finishReason(a.finish, a.up.native)
+	reason := a.up.finishReason(a.finish, a.up.native)
 	if a.up.native && a.refused && a.finish != nil && a.finish.RawReason != "" {
 		reason = a.finish.RawReason
 	}
@@ -1171,7 +1172,7 @@ func (a *Aggregator) Response() ([]byte, error) {
 				cm.ReasoningContent = &r
 			}
 			cm.Images = buildImages(ca.images)
-			creason := finishReason(ca.finish, a.up.native)
+			creason := a.up.finishReason(ca.finish, a.up.native)
 			choices = append(choices, outChoice{Index: idx, Message: cm, FinishReason: &creason})
 		}
 	}
