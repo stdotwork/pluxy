@@ -22,8 +22,11 @@ func compactBaseURL(base string) string {
 
 func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	req := call.Request
+	if req.Native != nil && isVideoFormat(req.Native.Format) {
+		return videos(ctx, call, out)
+	}
 	if req.Native == nil || req.Native.Format != llm.FormatOpenAIResponsesCompact {
-		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Message: "the xAI extension serves only Responses compaction endpoint calls"}
+		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Message: "the xAI extension serves only Responses compaction and video endpoint calls"}
 	}
 	if req.Stream {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeRequest, Message: "compaction does not support streaming"}

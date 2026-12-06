@@ -17,7 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-type restUpstream struct {
+type geminiRESTUpstream struct {
 	mu      sync.Mutex
 	holders map[string]string
 	tried   []string
@@ -43,7 +43,7 @@ func jsonReply(format, body string) []llm.Event {
 	}
 }
 
-func (u *restUpstream) reply(account string, req llm.Request) []llm.Event {
+func (u *geminiRESTUpstream) reply(account string, req llm.Request) []llm.Event {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.tried = append(u.tried, account)
@@ -94,7 +94,7 @@ func (u *restUpstream) reply(account string, req llm.Request) []llm.Event {
 	return jsonReply(llm.FormatGeminiREST, `{"name":"`+name+`"}`)
 }
 
-func (u *restUpstream) takeTried() []string {
+func (u *geminiRESTUpstream) takeTried() []string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	t := u.tried
@@ -102,12 +102,12 @@ func (u *restUpstream) takeTried() []string {
 	return t
 }
 
-func restHandler(t *testing.T, holders map[string]string) (http.Handler, *restUpstream, *Resources) {
+func restHandler(t *testing.T, holders map[string]string) (http.Handler, *geminiRESTUpstream, *Resources) {
 	t.Helper()
 	if holders == nil {
 		holders = map[string]string{}
 	}
-	up := &restUpstream{holders: holders}
+	up := &geminiRESTUpstream{holders: holders}
 	accounts := []route.Account{{ID: "g1", Extension: "pluxy/gemini"}, {ID: "c1", Extension: "pluxy/claude"}, {ID: "g2", Extension: "pluxy/gemini"}}
 	gen := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
 		t.Error("a resource request went to generate")
@@ -263,20 +263,36 @@ func TestGeminiRESTNoAccountHoldsIt(t *testing.T) {
 
 func TestGeminiRESTV1IsGoogleOnly(t *testing.T) {
 	h, up, _ := restHandler(t, nil)
+	calls := func(format string) int {
+		n := 0
+		for _, c := range up.calls {
+			if c.Native.Format == format {
+				n++
+			}
+		}
+		return n
+	}
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/v1/files", nil)
+	r := httptest.NewRequest(http.MethodGet, "/v1/cachedContents", nil)
 	r.Header.Set("Authorization", "Bearer k")
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusNotFound || len(up.calls) != 0 {
-		t.Errorf("an OpenAI client's GET /v1/files: status %d, %d calls; want 404 and none", w.Code, len(up.calls))
+		t.Errorf("an OpenAI client's GET /v1/cachedContents: status %d, %d calls; want 404 and none", w.Code, len(up.calls))
+	}
+	w = httptest.NewRecorder()
+	r = httptest.NewRequest(http.MethodGet, "/v1/cachedContents", nil)
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusNotFound {
+		t.Errorf("GET /v1/cachedContents with no key: status %d, want 404 as for any unknown route", w.Code)
 	}
 	w = httptest.NewRecorder()
 	r = httptest.NewRequest(http.MethodGet, "/v1/files", nil)
+	r.Header.Set("Authorization", "Bearer k")
 	h.ServeHTTP(w, r)
-	if w.Code != http.StatusNotFound {
-		t.Errorf("GET /v1/files with no key: status %d, want 404 as for any unknown route", w.Code)
+	if calls(llm.FormatGeminiREST) != 0 || calls(llm.FormatOpenAIREST) == 0 {
+		t.Errorf("an OpenAI client's GET /v1/files made %d gemini.rest and %d openai.rest calls; want it served as openai.rest", calls(llm.FormatGeminiREST), calls(llm.FormatOpenAIREST))
 	}
-	if w := googleRequest(h, http.MethodGet, "/v1/files", ""); w.Code != http.StatusOK || len(up.calls) != 1 {
+	if w := googleRequest(h, http.MethodGet, "/v1/files", ""); w.Code != http.StatusOK || calls(llm.FormatGeminiREST) != 1 {
 		t.Errorf("a Google client's GET /v1/files: status %d: %s", w.Code, w.Body)
 	}
 }

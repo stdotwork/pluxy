@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -207,6 +209,7 @@ type Source interface {
 // NewHandler returns core's client API handler. Each request takes the current generation from
 // src when it starts and keeps it until it ends.
 func NewHandler(src Source) http.Handler {
+	bindings := resources.New(resources.DefaultMax, resourceLifetimes)
 	mux := http.NewServeMux()
 	client := func(f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) http.HandlerFunc {
 		return accessLog(func(w http.ResponseWriter, r *http.Request) {
@@ -226,15 +229,24 @@ func NewHandler(src Source) http.Handler {
 			logged(w, r, g, func(w http.ResponseWriter, r *http.Request) { h(w, r, g) })
 		})
 	}
+	googleV1 := map[string]http.HandlerFunc{}
+	serveClient := func(pattern string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
+		handler := client(f, h)
+		if google, ok := googleV1[pattern]; ok {
+			delete(googleV1, pattern)
+			handler = forGoogleClients(google, handler)
+		}
+		mux.HandleFunc(pattern, handler)
+	}
 	handle := func(path string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
-		mux.HandleFunc("POST "+path, client(f, h))
+		serveClient("POST "+path, f, h)
 	}
 	// The Codex CLI sends its requests to /backend-api/codex/responses when its chatgpt_base_url
 	// points at core; as in today's core, that path is an alias of /v1/responses. Droid's OpenAI
 	// provider posts to the bare /responses, which is the same route.
 	for path, f := range map[string]clientFormat{"/v1/chat/completions": chatFormat, "/v1/completions": completionsFormat,
 		"/v1/responses": responsesFormat, "/responses": responsesFormat, "/backend-api/codex/responses": responsesFormat, "/v1/messages": messagesFormat} {
-		handle(path, f, func(w http.ResponseWriter, r *http.Request, g *Generation) { serve(w, r, g, f) })
+		handle(path, f, func(w http.ResponseWriter, r *http.Request, g *Generation) { serve(w, r, g, f, bindings) })
 	}
 	handle("/v1/messages/count_tokens", messagesFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
 		serveCount(w, r, g, messagesCount)
@@ -243,22 +255,16 @@ func NewHandler(src Source) http.Handler {
 		handle(version+"/models/{action...}", geminiFormat, geminiAction)
 	}
 	for _, version := range []string{"v1beta", "v1"} {
-		googleOnly := func(h http.HandlerFunc) http.HandlerFunc {
-			if version == "v1beta" {
-				return h
-			}
-			return func(w http.ResponseWriter, r *http.Request) {
-				if !googleClient(r) {
-					http.NotFound(w, r)
-					return
-				}
-				h(w, r)
-			}
-		}
 		for _, rt := range geminiResourceRoutes {
-			mux.HandleFunc(rt.method+" /"+version+"/"+rt.pattern, googleOnly(client(geminiRESTFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
+			pattern := rt.method + " /" + version + "/" + rt.pattern
+			h := client(geminiRESTFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
 				serveGeminiResource(w, r, g, version)
-			})))
+			})
+			if version == "v1" {
+				googleV1[pattern] = h
+				continue
+			}
+			mux.HandleFunc(pattern, h)
 		}
 		uploads := geminiRESTFormat
 		uploads.uploadChunks = true
@@ -267,7 +273,20 @@ func NewHandler(src Source) http.Handler {
 		}))
 	}
 	for path, ep := range endpointRoutes {
+		ep.bindings = bindings
 		handle(path, clientFormat{googleKeys: ep.googleKeys, errorBody: ep.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveEndpoint(w, r, g, ep) })
+	}
+	for _, rt := range openAIRESTRoutes {
+		ep := rt.endpoint(bindings)
+		serveClient(rt.pattern(), clientFormat{}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveOpenAIREST(w, r, g, rt, ep) })
+	}
+	retrieve := videoRetrieveEndpoint
+	retrieve.bindings = bindings
+	serveClient(videoRetrievePattern, clientFormat{errorBody: retrieve.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) {
+		serveVideoRetrieve(w, r, g, retrieve)
+	})
+	for pattern, google := range googleV1 {
+		mux.HandleFunc(pattern, forGoogleClients(google, http.NotFound))
 	}
 	// The WebSocket, on /v1/responses and on its aliases (see above).
 	for _, path := range []string{"/v1/responses", "/responses", "/backend-api/codex/responses"} {
@@ -282,6 +301,16 @@ func NewHandler(src Source) http.Handler {
 	// so it is not refused, counted or logged as a client request.
 	mux.HandleFunc("GET /healthz", serveHealthz)
 	return withCORS(src, mux)
+}
+
+func forGoogleClients(google, other http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if googleClient(r) {
+			google(w, r)
+			return
+		}
+		other(w, r)
+	}
 }
 
 // serveClaudeCodeProbe answers a Claude Code probe with the status it expects. A GET pattern
@@ -422,7 +451,7 @@ func retryAfter(ms int64) string {
 	return strconv.FormatInt(int64(llm.WholeSeconds(time.Duration(ms)*time.Millisecond)/time.Second), 10)
 }
 
-func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat) {
+func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat, bindings *resources.Store) {
 	arrived := time.Now()
 	body, e, ok := readRequestBody(w, r)
 	if !ok {
@@ -431,6 +460,10 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	}
 	if e != nil {
 		f.writeError(w, e)
+		return
+	}
+	if f.format == llm.FormatOpenAIResponses && backgroundRequested(body) {
+		serveBackgroundResponse(w, r, g, bindings, arrived, body)
 		return
 	}
 	keepBody(r, body)
@@ -465,8 +498,16 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	if f.format == llm.FormatGeminiGenerate {
 		uses = g.usesResources(&rr, geminigenerate.UsedResources(body))
 	}
+	pinned := false
+	if rr.Pin == "" {
+		if owner, ok := soleOwner(bindings, namedResources(f.format, body)); ok {
+			rr.Pin, pinned = owner.Account, true
+		}
+	}
+	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
 		uses.attempt(a)
+		served.Store(&a)
 		t.attempt(a)
 		m.attempt(a, t.id)
 	}
@@ -477,7 +518,15 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		defer open.stop()
 		w = open
 	}
-	stream := meterStream(g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr), m)
+	ctx := host.WithPayloadClient(r.Context(), req.Model, r.Header)
+	var routed Stream = g.Router.Generate(ctx, rr)
+	if pinned {
+		routed = &lookupStream{Stream: routed, attempted: func() bool { return served.Load() != nil }, unpinned: func() Stream {
+			rr.Pin = ""
+			return g.Router.Generate(ctx, rr)
+		}}
+	}
+	stream := meterStream(routed, m)
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryGenerate, req.Model, stream)
 	}
@@ -506,6 +555,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	if ev.Type == llm.EventResponseStart && ev.Response != nil {
 		request = ev.Response.Translation
 		replyHeaders = ev.Response.Headers
+		if f.format == llm.FormatOpenAIResponses {
+			bindStoredResponse(bindings, ev.Response, req, served.Load())
+		}
 	}
 	if !req.Stream {
 		open.shareHeaders(func(w http.ResponseWriter) { f.writeRateLimitHeaders(w, replyHeaders) })

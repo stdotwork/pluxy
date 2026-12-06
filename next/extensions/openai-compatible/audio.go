@@ -80,7 +80,7 @@ func audio(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	bw := out.BodyWriter()
-	if format == llm.FormatOpenAIAudioSpeech && !strings.HasPrefix(replyType, "text/event-stream") {
+	if llm.EndpointBodyIsBase64(format, replyType) {
 		enc := base64.NewEncoder(base64.StdEncoding, bw)
 		if _, err := io.Copy(enc, resp.Body); err != nil {
 			_ = enc.Close()
