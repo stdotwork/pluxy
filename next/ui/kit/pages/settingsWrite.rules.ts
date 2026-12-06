@@ -12,12 +12,30 @@ export interface GuardedChange {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+export function withSetting(settings: CoreSettings, key: string, value: unknown): CoreSettings {
+  const [first, ...rest] = key.split(".");
+  const at = settings as unknown as Record<string, unknown>;
+  const inner = rest.length
+    ? withSetting((at[first as string] ?? {}) as CoreSettings, rest.join("."), value)
+    : value;
+  return { ...at, [first as string]: inner } as unknown as CoreSettings;
+}
+
+export function settingsAfterSave(
+  before: CoreSettings,
+  key: string,
+  saved: CoreSettings,
+  fresh?: CoreSettings,
+): CoreSettings {
+  return { ...withSetting(fresh ?? before, key, settingAt(saved, key)), hash: saved.hash };
+}
+
 export async function changeSettingGuarded(
   api: Pick<Api, "coreSettings" | "changeCoreSettings">,
   seen: CoreSettings | undefined,
   key: string,
   value: unknown,
-  words: { changedElsewhere: string; notLoaded: string },
+  words: { changedElsewhere: string },
 ): Promise<GuardedChange> {
   const change = nest(key, value);
   let base = seen?.hash;
@@ -25,15 +43,16 @@ export async function changeSettingGuarded(
   let fresh: CoreSettings | undefined;
   for (let sends = 1; ; sends++) {
     const reply = await api.changeCoreSettings({ ...change, base_hash: base });
-    if (reply.status !== 409 || sends === MAX_SENDS) return { reply, fresh };
+    if ((reply.status !== 409 && reply.status !== 0) || sends === MAX_SENDS) return { reply, fresh };
     const read = await api.coreSettings();
     if (read.status < 200 || read.status >= 300 || !read.body) return { reply, fresh };
     fresh = read.body;
+    if (same(settingAt(fresh, key), value)) return { reply: { status: 200, body: fresh }, fresh };
+    if (reply.status === 0) return { reply, fresh };
     if (!same(settingAt(fresh, key), settingAt(seen, key))) {
       return { reply: { status: 409, error: { code: "conflict", message: words.changedElsewhere } }, fresh };
     }
-    if (fresh.hash === base)
-      return { reply: { status: 409, error: { code: "conflict", message: words.notLoaded } }, fresh };
+    if (fresh.hash === base) return { reply, fresh };
     base = fresh.hash;
   }
 }

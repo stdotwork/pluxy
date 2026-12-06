@@ -18,7 +18,7 @@ import {
   switchValue,
   withPackageStrategies,
 } from "./routing.rules";
-import { changeSettingGuarded } from "./settingsWrite.rules";
+import { changeSettingGuarded, settingsAfterSave } from "./settingsWrite.rules";
 
 const t = strings("routing.rulesPane", {
   moreStrategies: "More ways to choose an account",
@@ -44,8 +44,10 @@ function useSave(settings: CoreSettings, reload: () => void) {
   const save = async (key: string, value: unknown) => {
     const { reply, fresh } = await changeSettingGuarded(api, seen.current, key, value, {
       changedElsewhere: configText("changedElsewhere"),
-      notLoaded: configText("notLoadedYet"),
     });
+    if (reply.status >= 200 && reply.status < 300 && reply.body) {
+      seen.current = settingsAfterSave(seen.current, key, reply.body, fresh);
+    } else if (fresh) seen.current = fresh;
     if (fresh || (reply.status >= 200 && reply.status < 300)) reload();
     if (reply.status >= 200 && reply.status < 300) {
       if (live.current) {
