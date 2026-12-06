@@ -1,6 +1,6 @@
 use super::*;
 use crate::conn::CoreView;
-use crate::tailscale::{parse_status, Os, OPERATOR_COMMAND};
+use crate::tailscale::parse_status;
 use serde_json::json;
 
 const PEERS_AND_PEOPLE: &str = r#"{
@@ -229,7 +229,7 @@ mod running {
             Hooks {
                 find: Box::new(move || Some(Cli::at(program.clone()))),
                 here: Here {
-                    os: Os::this(),
+                    os: crate::tailscale::Os::this(),
                     app: None,
                 },
                 emit: Box::new(move || {
@@ -454,7 +454,7 @@ mod running {
             problem.next,
             Some(Next::Command {
                 label: "Copy the command".into(),
-                command: OPERATOR_COMMAND.into()
+                command: crate::tailscale::OPERATOR_COMMAND.into()
             })
         );
         assert!(!retrying);
