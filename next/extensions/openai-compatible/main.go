@@ -141,6 +141,9 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
+	if err := continuesOffResponsesWire(call.Request, wire); err != nil {
+		return err
+	}
 	body, tr, err := upstreamBody(call.Request, wire.format, s)
 	if err != nil {
 		return err

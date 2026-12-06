@@ -266,6 +266,8 @@ func TestAPreviousResponseThisAccountDoesNotHave(t *testing.T) {
 			{http.StatusBadRequest, `{"error":{"message":"Not supported on this proxy","type":"invalid_request_error","param":"previous_response_id","code":null}}`, true},
 			{http.StatusBadRequest, `{"error":{"message":"previous_response_id is not supported","code":400}}`, true},
 			{http.StatusBadRequest, `{"error":{"message":"max_output_tokens is too large","type":"invalid_request_error","param":"max_output_tokens","code":null}}`, false},
+			{http.StatusBadRequest, `{"error":{"message":"max_output_tokens of 1 is too small to continue resp_abc","type":"invalid_request_error","param":"max_output_tokens","code":"invalid_value"}}`, false},
+			{http.StatusBadRequest, `{"error":{"message":"previous_response_id and max_output_tokens of 1 cannot be used together","type":"invalid_request_error","param":"max_output_tokens","code":"invalid_value"}}`, false},
 			{http.StatusInternalServerError, `{"error":{"message":"resp_abc failed","type":"server_error"}}`, false},
 		} {
 			base, seen := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -305,5 +307,28 @@ func TestBackgroundResponseNeedsAResponsesWire(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].method != http.MethodPost || got[0].path != "/v1/responses" ||
 		string(got[0].body) != `{"background":true,"input":"hi","model":"gpt-test"}` || rec.contentType != "application/json" || !strings.Contains(string(reply), "resp_1") {
 		t.Fatalf("a background create on a Responses wire: %v, upstream got %+v, reply %q", err, got, reply)
+	}
+}
+
+func TestAContinuationNeedsAResponsesWire(t *testing.T) {
+	body := `{"model":"gpt-test","previous_response_id":"resp_abc","input":"more"}`
+	turn := []llm.Item{{Type: llm.ItemTypeMessage, Role: "user", Content: []llm.Part{{Type: llm.PartText, Text: "more"}}}}
+	for _, tc := range []struct {
+		wire, format string
+		run          func(call sdk.Call) error
+	}{
+		{wireChat, llm.FormatOpenAIResponses, func(call sdk.Call) error { return generate(context.Background(), call, nil) }},
+		{wireMessages, llm.FormatOpenAIResponses, func(call sdk.Call) error { return generate(context.Background(), call, nil) }},
+		{wireGemini, llm.FormatOpenAIResponses, func(call sdk.Call) error { return generate(context.Background(), call, nil) }},
+		{wireChat, llm.FormatOpenAIResponsesCompact, func(call sdk.Call) error { return compactTo(context.Background(), call, &compactRecorder{}) }},
+	} {
+		base, seen := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
+		call := restTestCall(base+"/v1", tc.wire, "gpt-test", false, llm.OpenAIREST{})
+		call.Request = llm.Request{Model: "gpt-test", Items: turn, Native: &llm.Native{Format: tc.format, Body: json.RawMessage(body)}}
+		err := tc.run(call)
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable || e.Status != 0 || len(seen()) != 0 {
+			t.Errorf("%s %s continuing resp_abc: err = %+v, want a retryable credential unsupported before any upstream call", tc.wire, tc.format, err)
+		}
 	}
 }
