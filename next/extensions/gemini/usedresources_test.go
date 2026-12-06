@@ -118,6 +118,37 @@ func TestGenerateRefusalsThatAreNotAResourceMiss(t *testing.T) {
 	if e == nil || e.Code != llm.CodeNotFound || e.Scope != llm.ScopeModel {
 		t.Errorf("a model 404 on a request that names a cache: %+v, want the model's 404", e)
 	}
+
+	for _, name := range []string{"files/not", "cachedContents/c", "files/2", "files/abc"} {
+		f.srv.Hold(f.a.Credential.APIKey, name)
+	}
+	withFile := func(uri string) string {
+		return `{"contents":[{"role":"user","parts":[{"fileData":{"mimeType":"text/plain","fileUri":"` + uri + `"}},{"text":"hi"}]}]}`
+	}
+	for _, c := range []struct {
+		name, status, body, message string
+		code                        string
+	}{
+		{"a file id that is a word of the error", "PERMISSION_DENIED", withFile("files/not"), "The caller does not have permission", llm.CodePermission},
+		{"a cache id that is part of a word of the error", "PERMISSION_DENIED", `{"cachedContent":"cachedContents/c","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`,
+			"The caller does not have permission", llm.CodePermission},
+		{"a file id inside the model's name", "NOT_FOUND", withFile("files/2"), "models/gemini-2.5-flash is not found for API version v1beta", llm.CodeNotFound},
+		{"a file id that begins another file's id", "PERMISSION_DENIED", withFile("files/abc"),
+			"You do not have permission to access the File abc-1 or it may not exist.", llm.CodePermission},
+	} {
+		status := http.StatusForbidden
+		if c.status == "NOT_FOUND" {
+			status = http.StatusNotFound
+		}
+		f.srv.Generate = func(w http.ResponseWriter, _ *http.Request, _ geminitest.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			fmt.Fprintf(w, `{"error":{"code":%d,"message":%q,"status":%q}}`, status, c.message, c.status)
+		}
+		if e := f.generate(t, f.a, c.body); e == nil || e.Code != c.code {
+			t.Errorf("%s: %+v, want the account's %s error", c.name, e, c.code)
+		}
+	}
 }
 
 func uploadDirect(t *testing.T, srv *geminitest.Server, key string) string {

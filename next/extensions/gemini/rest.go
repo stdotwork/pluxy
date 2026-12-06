@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -266,13 +267,21 @@ func resourceMiss(err error, body []byte) error {
 	}
 	msg := strings.ToLower(e.Message)
 	for _, name := range geminigenerate.UsedResources(body) {
-		kind, id, _ := strings.Cut(name, "/")
-		if strings.Contains(msg, strings.ToLower(id)) || kind == "cachedContents" && strings.Contains(msg, "cachedcontent") {
+		if namesResource(msg, name) {
 			notOnAccount(e)
 			break
 		}
 	}
 	return err
+}
+
+func namesResource(msg, name string) bool {
+	kind, id, _ := strings.Cut(name, "/")
+	if kind == "cachedContents" {
+		return strings.Contains(msg, "cachedcontent")
+	}
+	named := regexp.MustCompile(`(^|[^a-z])files?[ /]` + regexp.QuoteMeta(strings.ToLower(id)) + `($|[^a-z0-9_-])`)
+	return named.MatchString(msg)
 }
 
 func previousInteractionMiss(err error, body []byte, model string) error {
