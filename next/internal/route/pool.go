@@ -2,7 +2,6 @@ package route
 
 import (
 	"slices"
-	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -28,12 +27,11 @@ func servesUnder(names []Name, n Name) bool {
 }
 
 func (a *Account) members(model, thinking string, forcePrefix bool) []Name {
-	for _, name := range a.unprefixed(model, forcePrefix) {
-		if out := named(a.baseNames(nil), name, thinking); len(out) > 0 {
-			return out
-		}
+	name, ok := a.unprefixedName(model, forcePrefix)
+	if !ok {
+		return nil
 	}
-	return nil
+	return named(a.baseNames(nil), name, thinking)
 }
 
 func newTarget(a *Account, n Name, step int) target {
@@ -42,14 +40,28 @@ func newTarget(a *Account, n Name, step int) target {
 }
 
 func (a *Account) appendTargets(out []target, s Step, step int, forcePrefix bool, catalog []string) []target {
-	if a.pooled {
-		for _, n := range a.members(s.Model, s.thinking, forcePrefix) {
-			out = append(out, newTarget(a, n, step))
-		}
+	n, via, miss := a.lookup(s.Model, s.thinking, forcePrefix, catalog, false)
+	if miss.Reason != "" {
 		return out
 	}
-	if n, ok := a.resolve(s.Model, s.thinking, forcePrefix, catalog); ok {
-		out = append(out, newTarget(a, n, step))
+	t := newTarget(a, n, step)
+	t.via = via
+	return append(out, a.poolTargets(t, s, forcePrefix)...)
+}
+
+func (a *Account) poolTargets(t target, s Step, forcePrefix bool) []target {
+	if !a.pooled {
+		return []target{t}
+	}
+	var out []target
+	for _, n := range a.members(s.Model, s.thinking, forcePrefix) {
+		m := newTarget(a, n, t.step)
+		m.via = t.via
+		m.via.Alias = ""
+		if n.Base != n.Public {
+			m.via.Alias = n.Base
+		}
+		out = append(out, m)
 	}
 	return out
 }
@@ -162,7 +174,7 @@ func (c *call) stayed(cands []target) int {
 	return c.member(cands, c.stay.step, c.stay.a)
 }
 
-func (r *Router) planMembers(capable []target, step int, a *Account, model, key string, now time.Time) []target {
+func (r *Router) planMembers(capable, free []target, step int, a *Account, model, key string) []target {
 	members := membersOf(capable, step, a)
 	start := 0
 	if a.pooled {
@@ -170,8 +182,7 @@ func (r *Router) planMembers(capable []target, step int, a *Account, model, key 
 	}
 	var out []target
 	for k := range members {
-		t := members[(start+k)%len(members)]
-		if until, _, _ := r.state.availability(a, t.model, now); until.IsZero() {
+		if t := members[(start+k)%len(members)]; slices.Contains(free, t) {
 			out = append(out, t)
 		}
 	}

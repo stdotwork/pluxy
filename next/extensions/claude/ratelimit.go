@@ -47,7 +47,7 @@ func rateLimit(h http.Header, body []byte, modelLevelCooling bool, now time.Time
 		}
 	}
 
-	var latest, reset5h, reset7d time.Time
+	var latest, reset5h, reset7d, reset7dOI time.Time
 	consider := func(t time.Time, ok bool) time.Time {
 		if !ok || !t.After(now) || t.Sub(now) > maxLimitWait {
 			return time.Time{}
@@ -67,7 +67,7 @@ func rateLimit(h http.Header, body []byte, modelLevelCooling bool, now time.Time
 		reset7d = consider(parseReset(h.Get(h7dReset)))
 	}
 	if s7dOI == "rejected" && !modelOnly {
-		consider(parseReset(h.Get(h7dOIReset)))
+		reset7dOI = consider(parseReset(h.Get(h7dOIReset)))
 	}
 	unifiedApplies := !modelOnly && (unified == "rejected" || s5h == "rejected" || s7d == "rejected" || s7dOI == "rejected" ||
 		(unified == "" && !windowAllowed(s5h) && !windowAllowed(s7d)))
@@ -77,13 +77,18 @@ func rateLimit(h http.Header, body []byte, modelLevelCooling bool, now time.Time
 	if latest.IsZero() {
 		return code, scope, 0, 0
 	}
-	switch {
-	case latest.Equal(reset7d):
-		window = 7 * 24 * 60
-	case latest.Equal(reset5h):
-		window = 5 * 60
+	return code, scope, latest.Sub(now), windowOf(latest, reset5h, reset7d, reset7dOI)
+}
+
+func windowOf(latest, reset5h, reset7d, reset7dOI time.Time) int64 {
+	governing, window := reset7d, int64(7*24*60)
+	if reset5h.After(governing) {
+		governing, window = reset5h, 5*60
 	}
-	return code, scope, latest.Sub(now), window
+	if governing.IsZero() || reset7dOI.After(governing) || latest.Sub(governing) > time.Minute {
+		return 0
+	}
+	return window
 }
 
 func limitStatus(h http.Header, name string) string {

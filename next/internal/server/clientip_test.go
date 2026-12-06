@@ -1,9 +1,13 @@
 package server
 
 import (
+	"context"
+	"crypto/tls"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -92,5 +96,97 @@ func TestWithClientIPFollowsTheActiveConfig(t *testing.T) {
 	req()
 	if seen.String() != "198.51.100.1" {
 		t.Errorf("after: client %s, want the forwarded client", seen)
+	}
+}
+
+func TestRootProxied(t *testing.T) {
+	trusted, err := parseTrustedProxies([]string{"10.0.0.0/8", "127.0.0.2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, peer string
+		uid        uint32
+		known      bool
+		xff        []string
+		want       string
+	}{
+		{"tailscaled names the tailnet device", "127.0.0.1:40000", 0, true, []string{"100.64.0.2"}, "100.64.0.2"},
+		{"over IPv6 loopback", "[::1]:40000", 0, true, []string{"fd7a:115c:a1e0::a01:203"}, "fd7a:115c:a1e0::a01:203"},
+		{"IPv4 in IPv6 loopback", "[::ffff:127.0.0.1]:40000", 0, true, []string{"100.64.0.2"}, "100.64.0.2"},
+		{"a proxy that appends: its own entry", "127.0.0.1:40000", 0, true, []string{"203.0.113.9, 100.64.0.2"}, "100.64.0.2"},
+		{"several lines: the last entry of the last", "127.0.0.1:40000", 0, true, []string{"203.0.113.9", "100.64.0.2"}, "100.64.0.2"},
+		{"a program of another user", "127.0.0.1:40000", 1000, true, []string{"100.64.0.2"}, ""},
+		{"an owner core cannot find", "127.0.0.1:40000", 0, false, []string{"100.64.0.2"}, ""},
+		{"another machine", "203.0.113.5:40000", 0, true, []string{"100.64.0.2"}, ""},
+		{"a trusted proxy from the config", "127.0.0.2:40000", 0, true, []string{"100.64.0.2"}, ""},
+		{"no X-Forwarded-For", "127.0.0.1:40000", 0, true, nil, ""},
+		{"an entry that is not an address", "127.0.0.1:40000", 0, true, []string{"100.64.0.2, unknown"}, ""},
+	} {
+		asked := fakeSocketOwner(t, c.uid, c.known)
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = c.peer
+		local := &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 8318}
+		r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, net.Addr(local)))
+		for _, v := range c.xff {
+			r.Header.Add("X-Forwarded-For", v)
+		}
+		if c.xff == nil {
+			r.Header.Set("X-Real-IP", "100.64.0.2")
+		}
+		r = r.WithContext(context.WithValue(r.Context(), clientKey{}, clientOf(trusted, r)))
+		got, ok := rootProxied(r)
+		if c.want == "" {
+			if ok {
+				t.Errorf("%s: client %s, want none", c.name, got)
+			}
+			continue
+		}
+		if !ok || got != netip.MustParseAddr(c.want) {
+			t.Errorf("%s: client %s (%v), want %s", c.name, got, ok, c.want)
+		}
+		peer := netip.MustParseAddrPort(c.peer)
+		if want := []netip.AddrPort{netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()), netip.MustParseAddrPort("127.0.0.1:8318")}; !slices.Equal(*asked, want) {
+			t.Errorf("%s: asked the owner of %v, want %v", c.name, *asked, want)
+		}
+	}
+}
+
+func TestReachedURLScheme(t *testing.T) {
+	trusted, err := parseTrustedProxies([]string{"10.0.0.0/8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, peer string
+		uid        uint32
+		proto      string
+		tls        bool
+		want       string
+	}{
+		{"Tailscale Serve", "127.0.0.1:40000", 0, "https", false, "https://box.tail1234.ts.net"},
+		{"Tailscale Serve over plain HTTP", "127.0.0.1:40000", 0, "", false, "http://box.tail1234.ts.net"},
+		{"a local program of another user", "127.0.0.1:40000", 1000, "https", false, "http://box.tail1234.ts.net"},
+		{"a trusted proxy from the config", "10.1.2.3:40000", 1000, "HTTPS, http", false, "https://box.tail1234.ts.net"},
+		{"another machine", "203.0.113.5:40000", 0, "https", false, "http://box.tail1234.ts.net"},
+		{"TLS to core itself", "203.0.113.5:40000", 0, "http", true, "https://box.tail1234.ts.net"},
+		{"a scheme core does not know", "127.0.0.1:40000", 0, "ftp", false, "http://box.tail1234.ts.net"},
+	} {
+		fakeSocketOwner(t, c.uid, true)
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Host = "box.tail1234.ts.net"
+		r.RemoteAddr = c.peer
+		r.Header.Set("X-Forwarded-For", "100.64.0.2")
+		if c.proto != "" {
+			r.Header.Set("X-Forwarded-Proto", c.proto)
+		}
+		if c.tls {
+			r.TLS = &tls.ConnectionState{}
+		}
+		r = r.WithContext(context.WithValue(r.Context(), clientKey{}, clientOf(trusted, r)))
+		got, err := ReachedURL(r)
+		if err != nil || got != c.want {
+			t.Errorf("%s: %q, %v; want %q", c.name, got, err, c.want)
+		}
 	}
 }
