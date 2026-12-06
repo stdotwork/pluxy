@@ -876,6 +876,7 @@ type replyBridge struct {
 	hold  *dispatchHold
 	patch *patchBridge
 	ns    *nsRestorer
+	alias *aliasRestorer
 }
 
 func (r *replyBridge) Transform(ev llm.Event) ([]llm.Event, error) {
@@ -888,6 +889,12 @@ func (r *replyBridge) Transform(ev llm.Event) ([]llm.Event, error) {
 	}
 	var out []llm.Event
 	for _, e := range events {
+		if r.alias != nil {
+			var err error
+			if e, err = r.alias.Transform(e); err != nil {
+				return nil, err
+			}
+		}
 		if r.ns != nil {
 			var err error
 			if e, err = r.ns.Transform(e); err != nil {
