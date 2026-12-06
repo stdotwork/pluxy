@@ -131,6 +131,17 @@ func TestVideoErrors(t *testing.T) {
 			return false
 		}
 		w.Header().Set("Content-Type", "application/json")
+		body, _ := io.ReadAll(r.Body)
+		switch {
+		case strings.Contains(string(body), "video_gone"):
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"code":"not-found","error":"Video video_gone not found"}`)
+			return true
+		case strings.Contains(string(body), "model_gone"):
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"code":"not-found","error":"The model grok-imagine-video does not exist or your team does not have access to it."}`)
+			return true
+		}
 		switch r.URL.Path {
 		case "/v1/videos/generations":
 			w.WriteHeader(http.StatusNotFound)
@@ -160,6 +171,9 @@ func TestVideoErrors(t *testing.T) {
 		{llm.FormatXAIVideosExtensions, `{"prompt":"x"}`, llm.CodeUpstream, llm.ScopeEndpoint, false},
 		{llm.FormatXAIVideosGenerations, `[1]`, llm.CodeInvalidRequest, llm.ScopeRequest, false},
 		{llm.FormatXAIVideosRetrieve, `{}`, llm.CodeInvalidRequest, llm.ScopeRequest, false},
+		{llm.FormatXAIVideosEdits, `{"prompt":"x","video":{"id":"video_gone"}}`, llm.CodeUnsupported, llm.ScopeCredential, true},
+		{llm.FormatXAIVideosExtensions, `{"prompt":"x","video":{"id":"video_gone"}}`, llm.CodeUnsupported, llm.ScopeCredential, true},
+		{llm.FormatXAIVideosEdits, `{"prompt":"model_gone","video":{"id":"video_1"}}`, llm.CodeNotFound, llm.ScopeModel, true},
 	} {
 		_, e := videoCall(t, ext, account, llm.Request{Model: "grok-imagine-video", Native: &llm.Native{Format: tc.format, Body: json.RawMessage(tc.body)}})
 		if e == nil || e.Code != tc.code || e.Scope != tc.scope || e.Retryable != tc.retry {
