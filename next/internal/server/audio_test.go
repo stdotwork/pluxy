@@ -14,7 +14,8 @@ import (
 func TestAudioEndpoints(t *testing.T) {
 	h, _, seen := endpointHandler(t, func(_ string, req llm.Request) []llm.Event {
 		if req.Native.Format == llm.FormatOpenAIAudioSpeech {
-			evs := bodyReply("audio/mpeg", base64.StdEncoding.EncodeToString([]byte("ID3\x00\xff")))
+			encoded := base64.StdEncoding.EncodeToString([]byte("ID3\x00\xff"))
+			evs := bodyReply("audio/mpeg", encoded[:5], encoded[5:6], encoded[6:])
 			evs[0].Response.Format = req.Native.Format
 			return evs
 		}
