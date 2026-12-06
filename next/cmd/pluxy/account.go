@@ -572,12 +572,12 @@ func (x *invocation) newPromptInput(p *protocol.Prompt, in signInInputs) (*promp
 		if !ok {
 			continue
 		}
+		delete(in.vals, f.Name)
 		if f.Secret {
 			return nil, usageError{fmt.Sprintf("%s is secret: the sign-in reads it from a prompt or standard input, never from --input", fieldName(f))}
 		}
 		g.got[f.Name] = v
 		g.done[f.Name] = true
-		delete(in.vals, f.Name)
 	}
 	return g, nil
 }
