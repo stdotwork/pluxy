@@ -297,3 +297,90 @@ func TestLoginAccountsSurviveReload(t *testing.T) {
 		t.Errorf("refresh calls = %d, want 1", c)
 	}
 }
+
+type renewalView struct {
+	Accounts []struct {
+		ID           string `json:"id"`
+		State        string `json:"state"`
+		RenewalError *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"renewal_error"`
+	} `json:"accounts"`
+}
+
+func TestLostRenewalReplyKeepsTheSignInAcrossARestart(t *testing.T) {
+	t.Parallel()
+	srv := oauthtest.New(t)
+	srv.AccessTTL = func(n int) time.Duration {
+		if n == 1 {
+			return 5*time.Minute + 2*time.Second
+		}
+		return time.Hour
+	}
+	credDir := filepath.Join(t.TempDir(), "credentials")
+	cfg := map[string]any{
+		"listen":          "127.0.0.1:0",
+		"client_keys":     []string{clientKey},
+		"management_key":  managementKeyHash,
+		"credentials_dir": credDir,
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
+			"accounts": []any{},
+		},
+	}
+	b, _ := json.Marshal(cfg)
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pluxy := filepath.Join(binDir, "pluxy")
+	base, _, stop, err := startCoreStoppable(t, pluxy, "-config", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deviceLogin(t, base, srv, "work")
+	time.Sleep(2500 * time.Millisecond)
+
+	srv.DropRefreshReplies(1)
+	postOK(t, base, plainBody)
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		var v renewalView
+		manage(t, base, "GET", "/accounts", nil, &v)
+		calls := srv.RefreshCalls()
+		if calls > 1 {
+			t.Fatalf("%d refresh calls reached the token server after one lost reply, want 1", calls)
+		}
+		if calls == 1 && len(v.Accounts) == 1 && v.Accounts[0].RenewalError != nil && strings.Contains(v.Accounts[0].RenewalError.Message, "no clear answer") {
+			if v.Accounts[0].State != "active" {
+				t.Fatalf("after the lost reply the account is %s", v.Accounts[0].State)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("within 15s the lost renewal reply was not reported after it reached the token server (%d refresh calls): %+v", calls, v)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	stop()
+	base, _, _, err = startCoreStoppable(t, pluxy, "-config", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postOK(t, base, plainBody)
+	time.Sleep(time.Second)
+	postOK(t, base, plainBody)
+	var v renewalView
+	manage(t, base, "GET", "/accounts", nil, &v)
+	if len(v.Accounts) != 1 || v.Accounts[0].State != "active" {
+		t.Errorf("after the restart the account is %+v, want active", v.Accounts)
+	}
+	if c := srv.RefreshCalls(); c != 1 {
+		t.Errorf("refresh calls = %d after the restart, want 1: the spent refresh token was sent again", c)
+	}
+	if tokens := srv.ChatTokens(); len(tokens) != 3 || tokens[1] != tokens[0] || tokens[2] != tokens[0] {
+		t.Errorf("chat tokens = %v, want the signed-in access token each time", tokens)
+	}
+}
