@@ -336,6 +336,7 @@ test.describe("a core with accounts and requests", () => {
 
   test("a refused settings change shows its error and a link to the settings file", async ({ page }) => {
     await page.route("**/v0/management/status", async (route) => {
+      if (route.request().headers().authorization === undefined) return route.fallback();
       const reply = await route.fetch();
       const body = await reply.json();
       body.desired = {
