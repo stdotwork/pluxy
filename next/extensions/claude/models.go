@@ -49,6 +49,58 @@ func builtinModels() (*protocol.ModelList, error) {
 	return &list, nil
 }
 
+type support struct {
+	Supported bool `json:"supported"`
+}
+
+type listedCapabilities struct {
+	ImageInput        *support `json:"image_input"`
+	PDFInput          *support `json:"pdf_input"`
+	StructuredOutputs *support `json:"structured_outputs"`
+	Thinking          *support `json:"thinking"`
+	Effort            struct {
+		Low    *support `json:"low"`
+		Medium *support `json:"medium"`
+		High   *support `json:"high"`
+		XHigh  *support `json:"xhigh"`
+		Max    *support `json:"max"`
+	} `json:"effort"`
+}
+
+func (c *listedCapabilities) model(deprecatedAt int64) *protocol.ModelCapabilities {
+	if c == nil || c.ImageInput == nil || c.PDFInput == nil || c.StructuredOutputs == nil || c.Thinking == nil {
+		return nil
+	}
+	var levels []string
+	for _, l := range []struct {
+		name    string
+		support *support
+	}{{"low", c.Effort.Low}, {"medium", c.Effort.Medium}, {"high", c.Effort.High}, {"xhigh", c.Effort.XHigh}, {"max", c.Effort.Max}} {
+		if l.support != nil && l.support.Supported {
+			levels = append(levels, l.name)
+		}
+	}
+	return &protocol.ModelCapabilities{
+		// Anthropic's list has no capability for tool use; every Claude model has it:
+		// https://platform.claude.com/docs/en/models/overview
+		Tools:            true,
+		StructuredOutput: c.StructuredOutputs.Supported,
+		Vision:           c.ImageInput.Supported,
+		PDF:              c.PDFInput.Supported,
+		Reasoning:        c.Thinking.Supported || len(levels) > 0,
+		ReasoningLevels:  levels,
+		DeprecatedAt:     deprecatedAt,
+	}
+}
+
+func unixSeconds(rfc3339 string) int64 {
+	t, err := time.Parse(time.RFC3339Nano, rfc3339)
+	if err != nil {
+		return 0
+	}
+	return t.Unix()
+}
+
 func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bool) {
 	fail := func(reason string) ([]protocol.Model, bool) {
 		if errors.Is(ctx.Err(), context.Canceled) {
@@ -111,11 +163,13 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 
 		var page struct {
 			Data []struct {
-				ID             string `json:"id"`
-				DisplayName    string `json:"display_name"`
-				CreatedAt      string `json:"created_at"`
-				MaxInputTokens int    `json:"max_input_tokens"`
-				MaxTokens      int    `json:"max_tokens"`
+				ID             string              `json:"id"`
+				DisplayName    string              `json:"display_name"`
+				CreatedAt      string              `json:"created_at"`
+				DeprecatedAt   string              `json:"deprecated_at"`
+				MaxInputTokens int                 `json:"max_input_tokens"`
+				MaxTokens      int                 `json:"max_tokens"`
+				Capabilities   *listedCapabilities `json:"capabilities"`
 			} `json:"data"`
 			HasMore bool   `json:"has_more"`
 			LastID  string `json:"last_id"`
@@ -129,19 +183,14 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 				continue
 			}
 			seen[id] = true
-			var created int64
-			if item.CreatedAt != "" {
-				if t, err := time.Parse(time.RFC3339Nano, item.CreatedAt); err == nil {
-					created = t.Unix()
-				}
-			}
 			models = append(models, protocol.Model{
 				ID:                  id,
 				DisplayName:         strings.TrimSpace(item.DisplayName),
-				Created:             created,
+				Created:             unixSeconds(item.CreatedAt),
 				OwnedBy:             "anthropic",
 				ContextLength:       max(item.MaxInputTokens, 0),
 				MaxCompletionTokens: max(item.MaxTokens, 0),
+				Capabilities:        item.Capabilities.model(max(unixSeconds(item.DeprecatedAt), 0)),
 			})
 		}
 		if !page.HasMore {
@@ -160,43 +209,83 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 		return fail("the list holds no models")
 	}
 	modelReadOK(call.Account.ID)
+	pulledOutputLimits.Store(call.Account.ID, outputLimits(models))
 	return models, true
 }
 
-var limits = sync.OnceValue(func() map[string]int {
-	var list struct {
-		Models []struct {
-			ID                  string `json:"id"`
-			MaxCompletionTokens int    `json:"max_completion_tokens"`
-		} `json:"models"`
+var pulledOutputLimits sync.Map
+
+var limitReads sync.Map
+
+const limitRereadAfter = 5 * time.Minute
+
+func listedOutputLimits(accountID string) map[string]int {
+	v, _ := pulledOutputLimits.Load(accountID)
+	l, _ := v.(map[string]int)
+	return l
+}
+
+func listedOrReadOutputLimits(account protocol.Account, model string) map[string]int {
+	if l := listedOutputLimits(account.ID); l != nil {
+		return l
 	}
+	if _, known := maxOutputTokens(model, nil); known {
+		return nil
+	}
+	now := time.Now()
+	if v, ok := limitReads.Load(account.ID); ok && now.Sub(v.(time.Time)) < limitRereadAfter {
+		return nil
+	}
+	limitReads.Store(account.ID, now)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		fetchModels(ctx, sdk.ModelsCall{Account: account})
+	}()
+	return nil
+}
+
+func outputLimits(models []protocol.Model) map[string]int {
 	out := map[string]int{}
-	if json.Unmarshal(modelsJSON, &list) != nil {
-		return out
-	}
-	for _, m := range list.Models {
+	for _, m := range models {
 		if m.MaxCompletionTokens > 0 {
-			out[m.ID] = m.MaxCompletionTokens
+			out[strings.ToLower(m.ID)] = m.MaxCompletionTokens
 		}
 	}
 	return out
+}
+
+var builtinOutputLimits = sync.OnceValue(func() map[string]int {
+	list, err := builtinModels()
+	if err != nil {
+		return nil
+	}
+	return outputLimits(list.Models)
 })
 
 var dated = regexp.MustCompile(`-\d{8}$`)
 
-func maxOutputTokens(model string) (n int, ok bool) {
+func maxOutputTokens(model string, listed map[string]int) (n int, ok bool) {
 	name := strings.ToLower(strings.TrimSpace(model))
 	name, _, _ = strings.Cut(name, "[")
 	name, _, _ = strings.Cut(name, "@")
 	if _, rest, found := strings.Cut(name, "anthropic."); found {
 		name = rest
 	}
-	l := limits()
-	if n, ok := l[name]; ok {
+	for _, limits := range []map[string]int{listed, builtinOutputLimits()} {
+		if n, ok := outputLimit(limits, name); ok {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+func outputLimit(limits map[string]int, name string) (int, bool) {
+	if n, ok := limits[name]; ok {
 		return n, true
 	}
 	name = dated.ReplaceAllString(name, "")
-	for id, n := range l {
+	for id, n := range limits {
 		if dated.ReplaceAllString(id, "") == name {
 			return n, true
 		}

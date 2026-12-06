@@ -130,6 +130,7 @@ func (s *Server) Revoke(credential string) {
 }
 
 var (
+	publisherPath = regexp.MustCompile(`^(.*)/v1beta1/publishers/google/models$`)
 	geminiPath    = regexp.MustCompile(`^(.*)/v1beta/models/([^/:]+):([A-Za-z]+)$`)
 	modelsPath    = regexp.MustCompile(`^(.*)/v1beta/models$`)
 	vertexPath    = regexp.MustCompile(`^(.*)/v1/projects/([^/]+)/locations/([^/]+)/publishers/google/models/([^/:]+):([A-Za-z]+)$`)
@@ -152,6 +153,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"models":[{"name":"models/gemini-test"}]}`)
+		return
+	}
+	if publisherPath.MatchString(p) && r.Method == http.MethodGet {
+		s.publisherModels(w, r)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -200,6 +205,31 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSONText(w, "Hello")
+}
+
+func (s *Server) publisherModels(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.models++
+	s.mu.Unlock()
+	if !s.validKey(r) && !s.validToken(r) {
+		googleError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "Request had invalid authentication credentials.", "")
+		return
+	}
+	ids, next := []string{"gemini-2.5-pro", "imagen-4.0-generate-001", "text-embedding-005"}, "geminitest-page-2"
+	if r.URL.Query().Get("pageToken") == next {
+		ids, next = []string{"gemini-embedding-001", "gemini-test"}, ""
+	}
+	models := make([]map[string]any, len(ids))
+	for i, id := range ids {
+		models[i] = map[string]any{"name": "publishers/google/models/" + id, "versionId": "default",
+			"openSourceCategory": "PROPRIETARY", "launchStage": "GA", "publisherModelTemplate": "projects/{user-project}/locations/{location}/publishers/google/models/" + id + "@default"}
+	}
+	page := map[string]any{"publisherModels": models}
+	if next != "" {
+		page["nextPageToken"] = next
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(page)
 }
 
 func (s *Server) validKey(r *http.Request) bool {

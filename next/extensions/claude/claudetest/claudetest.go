@@ -1,6 +1,7 @@
 package claudetest
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -53,6 +54,7 @@ type Server struct {
 
 	Messages       func(w http.ResponseWriter, r *http.Request, req Request)
 	Usage, Profile string
+	ModelList      string
 	ProfileStatus  int
 	DenySignIn     bool
 	TokenDown      bool
@@ -255,13 +257,14 @@ func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.listings++
 	ok := s.apiKeys[r.Header.Get("X-Api-Key")]
+	list := cmp.Or(s.ModelList, `{"data":[{"type":"model","id":"claude-test","display_name":"Claude Test"}],"has_more":false}`)
 	s.mu.Unlock()
 	if !ok {
 		apiError(w, http.StatusUnauthorized, "authentication_error", "invalid x-api-key")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	io.WriteString(w, `{"data":[{"type":"model","id":"claude-test","display_name":"Claude Test"}],"has_more":false}`)
+	io.WriteString(w, list)
 }
 
 func (s *Server) messages(w http.ResponseWriter, r *http.Request, prefix string) {
