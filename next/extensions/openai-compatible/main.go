@@ -198,7 +198,39 @@ func upstreamBody(req llm.Request, format string, s settings) ([]byte, *llm.Tran
 	if tr.Passthrough && (len(tr.Losses) > 0 || !bytes.Equal(sent, body)) {
 		tr.Passthrough = false
 	}
+	if format == llm.FormatOpenAIChat && req.Stream {
+		body = withStreamUsage(body)
+	}
 	return body, tr, nil
+}
+
+func withStreamUsage(body []byte) []byte {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(body, &top) != nil || top == nil {
+		return body
+	}
+	var opts map[string]json.RawMessage
+	if raw, ok := top["stream_options"]; ok && string(raw) != "null" {
+		if json.Unmarshal(raw, &opts) != nil || opts == nil {
+			return body
+		}
+	}
+	if opts == nil {
+		opts = map[string]json.RawMessage{}
+	}
+	if string(opts["include_usage"]) == "true" {
+		return body
+	}
+	opts["include_usage"] = json.RawMessage("true")
+	var err error
+	if top["stream_options"], err = json.Marshal(opts); err != nil {
+		return body
+	}
+	out, err := json.Marshal(top)
+	if err != nil {
+		return body
+	}
+	return out
 }
 
 func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {
@@ -210,6 +242,7 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
+	req.URL.RawQuery = openRouterModelsQuery(s.BaseURL)
 	setKey(req, wire, key, nil)
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
@@ -231,12 +264,7 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream model list: " + err.Error(), Scope: llm.ScopeEndpoint}
 	}
 	var payload struct {
-		Data []struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"display_name"`
-			Created     int64  `json:"created"`
-			OwnedBy     string `json:"owned_by"`
-		} `json:"data"`
+		Data   []json.RawMessage `json:"data"`
 		Models []struct {
 			Name                       string   `json:"name"`
 			DisplayName                string   `json:"displayName"`
@@ -259,13 +287,8 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		seen[m.ID] = true
 		models = append(models, m)
 	}
-	for _, item := range payload.Data {
-		add(protocol.Model{
-			ID:          strings.TrimSpace(item.ID),
-			DisplayName: strings.TrimSpace(item.DisplayName),
-			Created:     item.Created,
-			OwnedBy:     strings.TrimSpace(item.OwnedBy),
-		})
+	for _, raw := range payload.Data {
+		add(decodeListedModel(raw).protocolModel())
 	}
 	for _, item := range payload.Models {
 		if len(item.SupportedGenerationMethods) > 0 && !slices.ContainsFunc(item.SupportedGenerationMethods, generationMethod) {
@@ -468,12 +491,21 @@ var formatNames = map[string]string{
 
 func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Translation, error) {
 	tr := &llm.Translation{To: target}
+	dropBilling := !keepsBillingLine(s)
 	if n := req.Native; n != nil {
 		tr.From = n.Format
 		if n.Format == target {
 			tr.Passthrough = true
+			if target == llm.FormatAnthropicMessages && dropBilling {
+				if body, err := withoutBillingBlock(n.Body); err == nil {
+					return body, tr, nil
+				}
+			}
 			return n.Body, tr, nil
 		}
+	}
+	if dropBilling {
+		req.Items = withoutBillingLine(req.Items)
 	}
 	f := tierFieldsOf(s, target)
 	var encode func(llm.Request) ([]byte, []llm.Loss, error)

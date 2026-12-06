@@ -73,16 +73,14 @@
       "reason": "Today's core's Codex translator sends empty instructions on every Responses request; the extension sends the request's instructions as the client wrote them."
     },
     {
-      "absent": true,
-      "kind": "gap",
+      "kind": "intended",
       "path": "upstream[0].body.prompt_cache_key",
-      "reason": "Today's core derives a session ID per conversation and sends it as prompt_cache_key; the extension has no session identity to derive from, so it sends only the client's own prompt_cache_key."
+      "reason": "When the client names no key, both cores derive one from the conversation's start so every turn of it shares the upstream's prompt cache; today's core hashes its own session identity, the new core's xAI extension a Claude Code session and agent, or else the account, the model and the first developer and user messages. The values differ; each core's is stable across a conversation."
     },
     {
-      "absent": true,
-      "kind": "gap",
+      "kind": "intended",
       "path": "upstream[0].headers.X-Grok-Conv-Id",
-      "reason": "Today's core sends its session ID as the x-grok-conv-id header; the extension sends the header only when the client's body carries a prompt_cache_key, since it has no session identity of its own."
+      "reason": "Both cores send the prompt cache key they derived (or the client's own) as the x-grok-conv-id header too; the values differ for the reason given for prompt_cache_key."
     },
     {
       "path": "client.events",
