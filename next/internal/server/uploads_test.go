@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -55,7 +57,7 @@ func (u *uploadUpstream) reply(account string, req llm.Request) []llm.Event {
 	return jsonReply(llm.FormatGeminiREST, string(raw))
 }
 
-func uploadHandler(t *testing.T) (http.Handler, *uploadUpstream, *Resources, *Config) {
+func uploadHandler(t *testing.T, log *RequestLog) (http.Handler, *uploadUpstream, *Resources, *Config) {
 	t.Helper()
 	up := &uploadUpstream{received: map[string][]byte{}}
 	gen := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
@@ -72,7 +74,7 @@ func uploadHandler(t *testing.T) (http.Handler, *uploadUpstream, *Resources, *Co
 	}
 	res := NewResources()
 	cfg := &Config{ClientKeys: []string{"k"}}
-	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep, Resources: res}}), up, res, cfg
+	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep, Resources: res, RequestLog: log}}), up, res, cfg
 }
 
 func uploadRequest(h http.Handler, target, body string, headers map[string]string) *httptest.ResponseRecorder {
@@ -89,7 +91,7 @@ func uploadRequest(h http.Handler, target, body string, headers map[string]strin
 var ownUploadURL = regexp.MustCompile(`^http://pluxy\.example\.test:8318/upload/v1beta/files\?upload_id=[A-Z2-7]{26}$`)
 
 func TestResumableUploadStaysOnItsAccount(t *testing.T) {
-	h, up, res, _ := uploadHandler(t)
+	h, up, res, _ := uploadHandler(t, nil)
 	w := uploadRequest(h, "http://pluxy.example.test:8318/upload/v1beta/files?key=k", `{"file":{"displayName":"notes"}}`, map[string]string{
 		"X-Pluxy-Account": "g2", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start",
 		"X-Goog-Upload-Header-Content-Length": "10", "X-Goog-Upload-Header-Content-Type": "text/plain", "Content-Type": "application/json"})
@@ -138,7 +140,7 @@ func TestResumableUploadStaysOnItsAccount(t *testing.T) {
 }
 
 func TestUploadURLBehindATrustedProxy(t *testing.T) {
-	h, _, _, cfg := uploadHandler(t)
+	h, _, _, cfg := uploadHandler(t, nil)
 	start := map[string]string{"X-Goog-Api-Key": "k", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start",
 		"X-Forwarded-Proto": "https", "X-Forwarded-Host": "ai.example.test"}
 	if got := uploadRequest(h, "http://10.0.0.5:8318/upload/v1/files", "", start).Header().Get("X-Goog-Upload-URL"); !strings.HasPrefix(got, "http://10.0.0.5:8318/upload/v1/files?upload_id=") {
@@ -151,7 +153,7 @@ func TestUploadURLBehindATrustedProxy(t *testing.T) {
 }
 
 func TestMultipartUpload(t *testing.T) {
-	h, up, res, _ := uploadHandler(t)
+	h, up, res, _ := uploadHandler(t, nil)
 	body := "--b\r\nContent-Type: application/json\r\n\r\n{}\r\n--b\r\nContent-Type: image/png\r\n\r\n\x89PNG\x00\xff\r\n--b--\r\n"
 	w := uploadRequest(h, "http://pluxy.example.test/upload/v1beta/files", body, map[string]string{
 		"X-Goog-Api-Key": "k", "X-Goog-Upload-Protocol": "multipart", "Content-Type": "multipart/related; boundary=b"})
@@ -169,7 +171,7 @@ func TestMultipartUpload(t *testing.T) {
 }
 
 func TestUploadRefusals(t *testing.T) {
-	h, up, _, _ := uploadHandler(t)
+	h, up, _, _ := uploadHandler(t, nil)
 	for _, c := range []struct {
 		name    string
 		headers map[string]string
@@ -228,5 +230,36 @@ func TestUploadIDsAreNotReused(t *testing.T) {
 	}
 	if account, url, ok := res.Upload(first); !ok || account != "a" || url != "https://google.example/ua" {
 		t.Errorf("the first upload now resolves to %q, %q, %v; want a and its own URL", account, url, ok)
+	}
+}
+
+func TestUploadIDsStayOutOfRequestLogs(t *testing.T) {
+	dir := t.TempDir()
+	h, up, _, _ := uploadHandler(t, &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor()})
+	w := uploadRequest(h, "http://pluxy.example.test/upload/v1beta/files", `{}`, map[string]string{
+		"X-Goog-Api-Key": "k", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "Content-Type": "application/json"})
+	own := w.Header().Get("X-Goog-Upload-URL")
+	_, id, _ := strings.Cut(own, "upload_id=")
+	if w.Code != http.StatusOK || id == "" {
+		t.Fatalf("start: status %d, upload URL %q", w.Code, own)
+	}
+	if w = uploadRequest(h, own, "01234", map[string]string{"X-Goog-Upload-Command": "upload", "X-Goog-Upload-Offset": "0"}); w.Code != http.StatusOK {
+		t.Fatalf("chunk: status %d: %s", w.Code, w.Body)
+	}
+	if len(up.calls) != 2 {
+		t.Fatalf("the upload made %d calls, want 2", len(up.calls))
+	}
+	logs, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+	if len(logs) != 2 {
+		t.Fatalf("request logs: %v, want the start's and the chunk's", logs)
+	}
+	for _, name := range logs {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), id) {
+			t.Errorf("%s holds the open upload's id %s:\n%s", filepath.Base(name), id, raw)
+		}
 	}
 }

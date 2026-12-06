@@ -20,6 +20,8 @@ func TestUpstreamURL(t *testing.T) {
 		{name: "semicolon", raw: "https://api.example.test/v1?api_key=other-secret;mode=test", want: "https://api.example.test/v1?[redacted]"},
 		{name: "bad escape", raw: "https://api.example.test/v1?api_key=other-secret%ZZ", want: "https://api.example.test/v1?[redacted]"},
 		{name: "bad escape in the key", raw: "https://api.example.test/v1?api_key%ZZ=other-secret", want: "https://api.example.test/v1?[redacted]"},
+		{name: "upload id", raw: "https://generativelanguage.googleapis.com/upload/v1beta/files?upload_id=other-secret&upload_protocol=resumable",
+			want: "https://generativelanguage.googleapis.com/upload/v1beta/files?upload_id=%5Bredacted%5D&upload_protocol=resumable"},
 		{name: "does not parse", raw: "https://user:pw-fake@api.example.test/v1%zz?api_key=other-secret", want: unloggedURL},
 		{name: "does not parse, bad host", raw: "https://user:pw-fake@api example.test/v1?api_key=other-secret", want: unloggedURL},
 	} {
@@ -46,6 +48,11 @@ func TestWriteUpstreamHeadersCountsLeftOut(t *testing.T) {
 	b.Reset()
 	writeUpstreamHeaders(&b, map[string][]string{"X-A": {"1"}}, 0)
 	if got, want := b.String(), "X-A: 1\n"; got != want {
+		t.Errorf("headers = %q, want %q", got, want)
+	}
+	b.Reset()
+	writeUpstreamHeaders(&b, map[string][]string{"X-Goog-Upload-Url": {"https://generativelanguage.googleapis.com/upload/v1beta/files?upload_id=other-secret"}}, 0)
+	if got, want := b.String(), "X-Goog-Upload-Url: [redacted]\n"; got != want {
 		t.Errorf("headers = %q, want %q", got, want)
 	}
 }
