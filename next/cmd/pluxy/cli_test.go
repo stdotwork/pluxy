@@ -163,7 +163,7 @@ func TestCLIOutput(t *testing.T) {
 			}
 			w.Write([]byte(`{"account":{"id":"a/b","source":"login","state":"active","disabled":true,"refreshable":false}}`))
 		case "GET /v0/management/route":
-			w.Write([]byte(`{"model":"m","order":[{"id":"soon","account":"acc_1","provider":"p","model":"m","rank":{"reset":"2026-11-21T10:00:00Z","window_seconds":604800}},` +
+			w.Write([]byte(`{"model":"m","order":[{"id":"soon","account":"acc_1","provider":"p","model":"m","pick":"soonest-reset","rank":{"reset":"2026-11-21T10:00:00Z","window_seconds":604800}},` +
 				`{"id":"unread","account":"acc_2","provider":"p","model":"m","rank":{}},` +
 				`{"id":"spent","account":"acc_3","provider":"p","model":"m","rank":{"reset":"2026-11-20T10:00:00Z","window_seconds":604800,"full_until":"2026-11-20T08:00:00Z"}}],"left_out":[]}`))
 		case "GET /v0/management/accounts/a1/models":
@@ -268,8 +268,8 @@ func TestCLIOutput(t *testing.T) {
 	out, _, code := run("route", "m")
 	soon := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC).Local().Format("2006-01-02 15:04") + " (7d window)"
 	spent := "used up until " + time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC).Local().Format(time.DateTime)
-	if lines := strings.Split(out, "\n"); code != 0 || len(lines) < 4 || !strings.Contains(lines[0], "RESET") ||
-		!strings.Contains(lines[1], soon) || !strings.Contains(lines[2], "none known") || !strings.Contains(lines[3], spent) {
+	if lines := strings.Split(out, "\n"); code != 0 || len(lines) < 4 || !strings.HasSuffix(strings.Join(strings.Fields(lines[0]), " "), "WHY QUOTA RESET") ||
+		!strings.Contains(lines[1], "soonest reset") || !strings.Contains(lines[1], soon) || !strings.Contains(lines[2], "none known") || !strings.Contains(lines[3], spent) {
 		t.Errorf("route m: %d %q, want each account's reset", code, out)
 	}
 	if out, errOut, code := run("account", "models", "a1"); code != 0 || !strings.Contains(out, "from: account") || !strings.Contains(out, "m1") || !strings.Contains(out, "200000") || !strings.Contains(out, "64000") || !strings.Contains(out, "m2") {

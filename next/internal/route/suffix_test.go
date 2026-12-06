@@ -146,7 +146,7 @@ func TestSuffixedChainAndPlan(t *testing.T) {
 		}
 	}
 	for model, want := range map[string]string{"pro": "up-c", "pro(high)": "up-d", "pro(low)": "up-c", "best(high)": "up-b"} {
-		p := h.r.Plan(context.Background(), model)
+		p := h.r.Plan(context.Background(), PlanRequest{Model: model})
 		if len(p.Order) != 1 || p.Order[0].Model != want {
 			t.Errorf("Plan(%q) = %+v, want one line for %s", model, p.Order, want)
 		}
