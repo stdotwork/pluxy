@@ -20,6 +20,7 @@ type thinkingRules struct {
 	off             string
 	offUpToHigh     bool
 	noForcedTools   bool
+	boundThinking   bool
 }
 
 func rulesFor(model string) (r thinkingRules, ok bool) {
@@ -49,22 +50,22 @@ func rulesFor(model string) (r thinkingRules, ok bool) {
 	}
 	switch family {
 	case "fable", "mythos":
-		r.thinksByDefault, r.off, r.noForcedTools = true, "", from(5, 1)
+		r.thinksByDefault, r.off, r.noForcedTools, r.boundThinking = true, "", from(5, 1), from(5, 1)
 	case "opus":
 		r.thinksByDefault = from(5, 0)
 		switch {
 		case from(5, 5):
-			r.off, r.noForcedTools = "", true
+			r.off, r.noForcedTools, r.boundThinking = "", true, true
 		case from(5, 0):
 			r.offUpToHigh = true
 		}
 	case "sonnet":
 		r.thinksByDefault = from(5, 0)
 		if from(5, 5) {
-			r.off, r.offUpToHigh, r.noForcedTools = "between_tools", true, true
+			r.off, r.offUpToHigh, r.noForcedTools, r.boundThinking = "between_tools", true, true, true
 		}
 	case "haiku":
-		r.thinksByDefault, r.offUpToHigh = from(5, 5), from(5, 5)
+		r.thinksByDefault, r.offUpToHigh, r.boundThinking = from(5, 5), from(5, 5), from(5, 5)
 	}
 	return r, true
 }
@@ -351,6 +352,69 @@ func (f *fitter) history(model string) error {
 	}
 	f.set("messages", raw[:n])
 	return nil
+}
+
+func replaysSignedThinking(messages json.RawMessage) bool {
+	var msgs []struct {
+		Content json.RawMessage `json:"content"`
+	}
+	if rawjson.Unmarshal(messages, &msgs) != nil {
+		return false
+	}
+	for _, m := range msgs {
+		var blocks []struct {
+			Type      string `json:"type"`
+			Signature string `json:"signature"`
+			Data      string `json:"data"`
+		}
+		if rawjson.Unmarshal(m.Content, &blocks) != nil {
+			continue
+		}
+		for _, b := range blocks {
+			switch {
+			case b.Type == "thinking" && strings.TrimSpace(b.Signature) != "",
+				b.Type == "redacted_thinking" && strings.TrimSpace(b.Data) != "":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// DropUnboundThinking sets thinking.block_binding.prefix_mismatch_behavior to drop_block on a
+// body that replays signed thinking to a model that binds each thinking block to the
+// conversation before it, so a changed system, tools or earlier message drops the blocks it
+// invalidates instead of failing the request. A body whose thinking has no type, is turned
+// off, or already sets the behavior is left as it is. It reports whether it set it.
+func DropUnboundThinking(body []byte, model string) ([]byte, bool, error) {
+	r, ok := rulesFor(model)
+	if !ok || !r.boundThinking {
+		return body, false, nil
+	}
+	var m map[string]json.RawMessage
+	if err := rawjson.Unmarshal(body, &m); err != nil {
+		return nil, false, err
+	}
+	f := &fitter{m: m, r: r}
+	th, typ := f.thinking()
+	switch {
+	case th == nil && r.thinksByDefault:
+		th = map[string]json.RawMessage{"type": json.RawMessage(`"adaptive"`)}
+	case typ != "adaptive":
+		return body, false, nil
+	}
+	binding := rawjson.Object(th["block_binding"])
+	if _, set := binding["prefix_mismatch_behavior"]; set || !replaysSignedThinking(m["messages"]) {
+		return body, false, nil
+	}
+	if binding == nil {
+		binding = map[string]json.RawMessage{}
+	}
+	binding["prefix_mismatch_behavior"] = json.RawMessage(`"drop_block"`)
+	th["block_binding"], _ = json.Marshal(binding)
+	f.setThinking(th)
+	out, err := json.Marshal(m)
+	return out, err == nil, err
 }
 
 func FitThinking(body []byte, model string) ([]byte, []llm.Loss, error) {

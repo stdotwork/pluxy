@@ -384,10 +384,23 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         (|| {
             let mut page = Page::open(app, main, WRITER)?;
             watch(page.webview())?;
+            let applied = apply(
+                app,
+                main,
+                json!({"key": secret, "file": at("config-report")}),
+            )?;
+            require(
+                applied["ok"] == true,
+                format!("the apply the page reports on: {applied}"),
+            )?;
             let r = page.call(WRITER, "report", json!({}))?;
             require(
                 r["result"]["echo"] == REDACTED && r["result"]["calls"].is_u64(),
-                format!("the writer's page reading its report: {r}"),
+                format!(
+                    "the writer's page reading its report: {r}; the writer: {}",
+                    ok(main, "program_status", json!({"package": WRITER}))
+                        .unwrap_or_else(|e| json!(e))
+                ),
             )?;
             let (r, asked) = unasked(|| {
                 page.call(

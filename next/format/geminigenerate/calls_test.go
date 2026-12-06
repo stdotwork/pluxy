@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
+	"github.com/stdotwork/pluxy/next/format/openaichat"
+	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -71,6 +74,95 @@ func TestEncodeOrdersFunctionResponsesByCall(t *testing.T) {
 				t.Errorf("function responses in order %q, want %q: %s", got, c.want, body)
 			}
 		})
+	}
+}
+
+func TestEncodeAnswersEveryFunctionCall(t *testing.T) {
+	const noResult = `"response":{"error":"The client sent no result for this call."}}}`
+	missing := func(id, name string) string {
+		return `{"functionResponse":{"id":"` + id + `","name":"` + name + `",` + noResult
+	}
+	result := func(id, name string) string {
+		return `{"functionResponse":{"id":"` + id + `","name":"` + name + `","response":{"result":"4C"}}}`
+	}
+	chat := func(after string) llm.Request {
+		req, err := openaichat.ParseRequest([]byte(`{"model":"m","messages":[{"role":"user","content":"hi"},
+			{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"f","arguments":"{}"}},
+			{"id":"b","type":"function","function":{"name":"g","arguments":"{}"}}]}` + after + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+	responses := func(after string) llm.Request {
+		req, err := openairesponses.ParseRequest([]byte(`{"model":"m","input":[{"role":"user","content":"hi"},
+			{"type":"function_call","call_id":"a","name":"f","arguments":"{}"},
+			{"type":"function_call","call_id":"b","name":"g","arguments":"{}"}` + after + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+	for _, c := range []struct {
+		name  string
+		req   llm.Request
+		turns []string
+		lost  int
+	}{
+		{"chat, the second call unanswered", chat(`,{"role":"tool","tool_call_id":"a","content":"4C"}`),
+			[]string{`[` + result("a", "f") + `,` + missing("b", "g") + `]`}, 1},
+		{"chat, the first call unanswered", chat(`,{"role":"tool","tool_call_id":"b","content":"4C"}`),
+			[]string{`[` + missing("a", "f") + `,` + result("b", "g") + `]`}, 1},
+		{"chat, no result before the next user message", chat(`,{"role":"user","content":"stop"}`),
+			[]string{`[` + missing("a", "f") + `,` + missing("b", "g") + `,{"text":"stop"}]`}, 2},
+		{"responses, one output and then a user message", responses(`,{"type":"function_call_output","call_id":"a","output":"4C"},{"role":"user","content":"stop"}`),
+			[]string{`[` + result("a", "f") + `,` + missing("b", "g") + `,{"text":"stop"}]`}, 1},
+		{"responses, a result after a later model message", responses(`,{"type":"function_call_output","call_id":"a","output":"4C"},{"role":"assistant","content":"wait"},{"type":"function_call_output","call_id":"b","output":"4C"}`),
+			[]string{`[` + result("a", "f") + `]`, `[{"text":"wait"}]`, `[` + result("b", "g") + `]`}, 0},
+		{"responses, the calls are the last turn", responses(""), nil, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			body, losses, err := EncodeRequest(c.req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Contents []struct {
+					Parts json.RawMessage `json:"parts"`
+				} `json:"contents"`
+			}
+			if err := json.Unmarshal(body, &got); err != nil || len(got.Contents) != 2+len(c.turns) {
+				t.Fatalf("want %d turns after the calls: %s (%v)", len(c.turns), body, err)
+			}
+			for i, want := range c.turns {
+				sameJSON(t, "turn after the calls", got.Contents[2+i].Parts, want)
+			}
+			lost := 0
+			for _, l := range losses {
+				if l.Kind == llm.LossApproximated && strings.Contains(l.Detail, "no result") {
+					lost++
+				}
+			}
+			if lost != c.lost {
+				t.Errorf("losses = %+v, want %d calls with no result", losses, c.lost)
+			}
+		})
+	}
+}
+
+func TestEncodeAnswersMessagesToolUse(t *testing.T) {
+	req, err := anthropicmessages.ParseRequest([]byte(`{"model":"m","max_tokens":9,"messages":[{"role":"user","content":"hi"},
+		{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"f","input":{}},{"type":"tool_use","id":"b","name":"g","input":{}}]},
+		{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":"4C"}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _, err := EncodeRequest(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(responseOrder(t, body, 2), " "); got != "a b" {
+		t.Errorf("function responses %q, want the client's own and one for the call it left unanswered: %s", got, body)
 	}
 }
 

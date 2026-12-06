@@ -497,7 +497,8 @@ Optional query parameters:
   models `GET /models` lists (sorted by name): a model made for the tool (for Claude Code, one whose
   name holds `claude-opus`, `claude-sonnet`, `claude`, `opus` or `sonnet`; for Codex, `codex` or
   `gpt-`), else the first chat model by name (not an embedding, image, audio, speech, moderation or
-  realtime model). When core serves no chat model, `model` is left out and the files hold `<model-id>`.
+  realtime model, and not one whose listed `generation_methods` name neither `generateContent` nor
+  `streamGenerateContent`). When core serves no chat model, `model` is left out and the files hold `<model-id>`.
 
 Errors: 400 `invalid_request` for a caller on another machine whose `Host` header core cannot use.
 404 `not_found` for a tool core has no text for, and for a `key_id` core does not hold.

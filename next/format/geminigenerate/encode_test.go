@@ -2,6 +2,7 @@ package geminigenerate
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,18 +45,69 @@ func TestEncodeChatRequest(t *testing.T) {
 	}
 }
 
-func TestEncodeParallelToolCallsFalse(t *testing.T) {
-	req, _ := openaichat.ParseRequest([]byte(`{"model":"m","parallel_tool_calls":false,"tool_choice":"required",
-		"tools":[{"type":"function","function":{"name":"f"}}],"messages":[{"role":"user","content":"hi"}]}`))
-	body, losses, err := EncodeRequest(req)
-	if err != nil {
-		t.Fatal(err)
+func TestEncodeParallelToolCallsFalseKeepsFunctionCalling(t *testing.T) {
+	chat := func(extra string) llm.Request {
+		req, err := openaichat.ParseRequest([]byte(`{"model":"m","parallel_tool_calls":false,` + extra +
+			`"tools":[{"type":"function","function":{"name":"f"}}],"messages":[{"role":"user","content":"hi"}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
 	}
-	if !strings.Contains(string(body), `"toolConfig":{"functionCallingConfig":{"mode":"NONE"}}`) {
-		t.Errorf("body %s: want function calling mode NONE", body)
+	responses := func(extra string) llm.Request {
+		req, err := openairesponses.ParseRequest([]byte(`{"model":"m","parallel_tool_calls":false,` + extra +
+			`"tools":[{"type":"function","name":"f"}],"input":"hi"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
 	}
-	if len(losses) != 1 || losses[0].Path != "parallel_tool_calls" || losses[0].Kind != llm.LossApproximated {
-		t.Errorf("losses = %+v, want parallel_tool_calls approximated", losses)
+	messages := func(choice string) llm.Request {
+		req, err := anthropicmessages.ParseRequest([]byte(`{"model":"m","max_tokens":9,"tool_choice":{` + choice + `,"disable_parallel_tool_use":true},
+			"tools":[{"name":"f","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":"hi"}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+	for _, c := range []struct {
+		name string
+		req  llm.Request
+		want string
+	}{
+		{"chat, no choice", chat(""), ""},
+		{"chat, required", chat(`"tool_choice":"required",`), `{"functionCallingConfig":{"mode":"ANY"}}`},
+		{"responses, no choice", responses(""), ""},
+		{"responses, auto", responses(`"tool_choice":"auto",`), `{"functionCallingConfig":{"mode":"AUTO"}}`},
+		{"responses, none", responses(`"tool_choice":"none",`), `{"functionCallingConfig":{"mode":"NONE"}}`},
+		{"messages, auto", messages(`"type":"auto"`), `{"functionCallingConfig":{"mode":"AUTO"}}`},
+		{"messages, named tool", messages(`"type":"tool","name":"f"`), `{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["f"]}}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			body, losses, err := EncodeRequest(c.req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]json.RawMessage
+			if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatal(err)
+			}
+			if c.want == "" {
+				if got["toolConfig"] != nil {
+					t.Errorf("toolConfig = %s, want none", got["toolConfig"])
+				}
+			} else {
+				sameJSON(t, "toolConfig", got["toolConfig"], c.want)
+			}
+			if got["tools"] == nil {
+				t.Errorf("body %s: want the function tools", body)
+			}
+			if !slices.ContainsFunc(losses, func(l llm.Loss) bool {
+				return l.Path == "parallel_tool_calls" && l.Kind == llm.LossApproximated && strings.Contains(l.Detail, "may return several")
+			}) {
+				t.Errorf("losses = %+v, want parallel_tool_calls approximated", losses)
+			}
+		})
 	}
 }
 

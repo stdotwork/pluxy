@@ -38,6 +38,10 @@ func newVerifyImageUpstream(t *testing.T, handle func(http.ResponseWriter, *http
 	t.Helper()
 	u := &verifyImageUpstream{}
 	u.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
