@@ -13,6 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -66,7 +67,7 @@ var geminiCount = countFormat{
 	},
 }
 
-func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFormat) {
+func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFormat, bindings *resources.Store) {
 	if g.Count == nil {
 		f.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Message: "token counting is not served"})
 		return
@@ -109,27 +110,39 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	}
 	rr := routeRequest(r, req, body)
 	rr.Count = true
-	var uses *resourceUse
-	if f.format == llm.FormatGeminiGenerate {
-		uses = g.usesResources(&rr, geminigenerate.UsedResources(body))
+	used := usedResources(f.format, body)
+	pinned := false
+	if rr.Pin == "" {
+		if owner, ok := soleOwner(bindings, used); ok {
+			rr.Pin, pinned = owner.Account, true
+		}
 	}
 	var cannot atomic.Bool
 	rr.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
 		return &countWatch{Stream: g.Count(ctx, ext, a, req), cannot: &cannot}
 	}
+	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
-		uses.attempt(a)
+		served.Store(&a)
 		t.attempt(a)
 	}
-	var stream Stream = g.Router.Generate(host.WithPayloadClient(r.Context(), req.Model, r.Header), rr)
+	ctx := host.WithPayloadClient(r.Context(), req.Model, r.Header)
+	var stream Stream = g.Router.Generate(ctx, rr)
+	if pinned {
+		stream = &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }, unpinned: func() Stream {
+			forgetAll(bindings, used)
+			rr.Pin = ""
+			return g.Router.Generate(ctx, rr)
+		}}
+	}
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryCount, req.Model, stream)
 	}
 	defer stream.Close()
 	ev := stream.Next()
 	t.setHeaders(w, g.Config.Routing.ExplainOn())
-	if ev.Type != llm.EventError {
-		uses.served()
+	if a := served.Load(); a != nil && ev.Type != llm.EventError {
+		bindAll(bindings, used, resources.Owner{Account: a.Account})
 	}
 	var format string
 	var replyHeaders map[string]string
@@ -195,11 +208,11 @@ func splitAction(action string) (model, method string) {
 	return action, ""
 }
 
-func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation) {
+func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation, bindings *resources.Store) {
 	model, method := splitAction(r.PathValue("action"))
 	switch method {
 	case countMethod:
-		serveCount(w, r, g, geminiCount)
+		serveCount(w, r, g, geminiCount, bindings)
 		return
 	case embedContentMethod, batchEmbedContentsMethod:
 		if strings.TrimSpace(model) == "" {
@@ -215,14 +228,14 @@ func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation) {
 		return
 	case batchGenerateContentMethod, asyncBatchEmbedContentMethod:
 		version, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-		serveGeminiREST(w, r, g, version, "models/"+r.PathValue("action"), strings.TrimPrefix(model, "models/"))
+		serveGeminiREST(w, r, g, bindings, version, "models/"+r.PathValue("action"), strings.TrimPrefix(model, "models/"))
 		return
 	}
 	f := geminiFormat
 	if q := r.URL.Query(); cmp.Or(q.Get("alt"), q.Get("$alt")) != "sse" {
 		f = geminiArrayFormat
 	}
-	serve(w, r, g, f, nil)
+	serve(w, r, g, f, bindings)
 }
 
 func isCannotCount(e *llm.Error) bool {

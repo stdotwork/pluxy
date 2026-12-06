@@ -188,8 +188,7 @@ type Generation struct {
 	KeyID func(key string) string
 	// Requests lists the requests being served; nil: none are listed. Every generation of one
 	// core has the same one.
-	Requests  *Requests
-	Resources *Resources
+	Requests *Requests
 
 	Contributions *contrib.Registry
 }
@@ -209,13 +208,16 @@ type Source interface {
 // NewHandler returns core's client API handler. Each request takes the current generation from
 // src when it starts and keeps it until it ends.
 func NewHandler(src Source) http.Handler {
-	bindings := resources.New(resources.DefaultMax, resourceLifetimes)
+	return newHandler(src, resources.New(resources.DefaultMax, resourceLifetimes), newOpenUploads())
+}
+
+func newHandler(src Source, bindings *resources.Store, uploads *openUploads) http.Handler {
 	mux := http.NewServeMux()
 	client := func(f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) http.HandlerFunc {
 		return accessLog(func(w http.ResponseWriter, r *http.Request) {
 			g, release := src.Acquire()
 			defer release()
-			if e := refused(g.Config, r, f.googleKeys); e != nil && !(f.uploadChunks && openUploadChunk(g, r)) {
+			if e := refused(g.Config, r, f.googleKeys); e != nil && !(f.uploadChunks && openUploadChunk(uploads, r)) {
 				f.writeError(w, e)
 				return
 			}
@@ -249,16 +251,18 @@ func NewHandler(src Source) http.Handler {
 		handle(path, f, func(w http.ResponseWriter, r *http.Request, g *Generation) { serve(w, r, g, f, bindings) })
 	}
 	handle("/v1/messages/count_tokens", messagesFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
-		serveCount(w, r, g, messagesCount)
+		serveCount(w, r, g, messagesCount, bindings)
 	})
 	for _, version := range []string{"/v1beta", "/v1"} {
-		handle(version+"/models/{action...}", geminiFormat, geminiAction)
+		handle(version+"/models/{action...}", geminiFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
+			geminiAction(w, r, g, bindings)
+		})
 	}
 	for _, version := range []string{"v1beta", "v1"} {
 		for _, rt := range geminiResourceRoutes {
 			pattern := rt.method + " /" + version + "/" + rt.pattern
 			h := client(geminiRESTFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
-				serveGeminiResource(w, r, g, version)
+				serveGeminiResource(w, r, g, bindings, version)
 			})
 			if version == "v1" {
 				googleV1[pattern] = h
@@ -266,10 +270,10 @@ func NewHandler(src Source) http.Handler {
 			}
 			mux.HandleFunc(pattern, h)
 		}
-		uploads := geminiRESTFormat
-		uploads.uploadChunks = true
-		mux.HandleFunc("POST /upload/"+version+"/files", client(uploads, func(w http.ResponseWriter, r *http.Request, g *Generation) {
-			serveGeminiUpload(w, r, g, version)
+		uploadFormat := geminiRESTFormat
+		uploadFormat.uploadChunks = true
+		mux.HandleFunc("POST /upload/"+version+"/files", client(uploadFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
+			serveGeminiUpload(w, r, g, bindings, uploads, version)
 		}))
 	}
 	for path, ep := range endpointRoutes {
@@ -494,19 +498,16 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		return
 	}
 	rr := routeRequest(r, req, body)
-	var uses *resourceUse
-	if f.format == llm.FormatGeminiGenerate {
-		uses = g.usesResources(&rr, geminigenerate.UsedResources(body))
-	}
+	used := usedResources(f.format, body)
+	refs := slices.Concat(namedResources(f.format, body), used)
 	pinned := false
 	if rr.Pin == "" {
-		if owner, ok := soleOwner(bindings, namedResources(f.format, body)); ok {
+		if owner, ok := soleOwner(bindings, refs); ok {
 			rr.Pin, pinned = owner.Account, true
 		}
 	}
 	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
-		uses.attempt(a)
 		served.Store(&a)
 		t.attempt(a)
 		m.attempt(a, t.id)
@@ -522,6 +523,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	var routed Stream = g.Router.Generate(ctx, rr)
 	if pinned {
 		routed = &lookupStream{Stream: routed, attempted: func() bool { return served.Load() != nil }, unpinned: func() Stream {
+			forgetAll(bindings, refs)
 			rr.Pin = ""
 			return g.Router.Generate(ctx, rr)
 		}}
@@ -549,7 +551,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		fail(ev.Error)
 		return
 	}
-	uses.served()
+	if a := served.Load(); a != nil {
+		bindAll(bindings, used, resources.Owner{Account: a.Account})
+	}
 	var request *llm.Translation
 	var replyHeaders map[string]string
 	if ev.Type == llm.EventResponseStart && ev.Response != nil {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -57,8 +58,6 @@ type endpoint struct {
 	continues bool
 	binds     func(reply []byte) []binding
 	bindings  *resources.Store
-	made      func(reply []byte) []string
-	uses      func(body map[string]json.RawMessage) []string
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -145,8 +144,7 @@ var interactionsEndpoint = endpoint{
 	modelPrefix:   "models/",
 	googleKeys:    true,
 	errorBody:     interactionsError,
-	made:          madeInteraction,
-	uses:          previousInteraction,
+	binds:         madeInteraction,
 	check: func(body map[string]json.RawMessage, _ bool) *llm.Error {
 		bad := func(msg string) *llm.Error {
 			return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: msg}
@@ -277,7 +275,8 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 			model = ""
 		}
 	}
-	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: body, model: model, stream: string(fields["stream"]) == "true", pin: pin})
+	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: body, model: model, stream: string(fields["stream"]) == "true", pin: pin,
+		uses: usedResources(ep.format, body)})
 }
 
 type endpointCall struct {
@@ -288,6 +287,7 @@ type endpointCall struct {
 	resourceID string
 	what       string
 	pin        []binding
+	uses       []binding
 	forgets    bool
 	refusal    string
 }
@@ -309,10 +309,11 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	if ep.lookup != "" {
 		pin = []binding{{kind: ep.lookup, id: c.resourceID}}
 	}
+	owners := slices.Concat(pin, c.uses)
 	var bound resources.Owner
 	boundPin := false
 	if strings.TrimSpace(r.Header.Get(PinHeader)) == "" {
-		bound, boundPin = soleOwner(ep.bindings, pin)
+		bound, boundPin = soleOwner(ep.bindings, owners)
 	}
 	namesJob := ep.continues && len(c.pin) > 0
 	named := req.Model
@@ -320,7 +321,9 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		req.Model = bound.Model
 	}
 	metered := req
-	metered.Model = cmp.Or(req.Model, bound.Model)
+	if len(pin) > 0 {
+		metered.Model = cmp.Or(req.Model, bound.Model)
+	}
 	m := g.newMeter(r, c.arrived, metered, clientToken(r, ep.googleKeys))
 	if m != nil {
 		m.untimed = true
@@ -331,10 +334,6 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	rr := routeRequest(r, req, c.body)
 	if boundPin {
 		rr.Pin = bound.Account
-	}
-	var uses *resourceUse
-	if ep.uses != nil {
-		uses = g.usesResources(&rr, ep.uses(readObject(c.body)))
 	}
 	var cannot atomic.Bool
 	var notHere, refused, failed atomic.Pointer[llm.Error]
@@ -369,7 +368,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		ls := &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }}
 		if boundPin {
 			ls.unpinned = func() Stream {
-				forgetAll(ep.bindings, pin)
+				forgetAll(ep.bindings, owners)
 				rr.Pin, rr.LLM.Model, ownerModel = "", named, named
 				return g.Router.Generate(ctx, rr)
 			}
@@ -392,7 +391,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		}
 		stream = ls
 	}
-	if ep.lookup != "" || ep.binds != nil {
+	if ep.lookup != "" || ep.binds != nil || len(c.uses) > 0 {
 		stream = &bindingStream{Stream: stream, done: func(reply []byte) {
 			a := served.Load()
 			if a == nil {
@@ -405,30 +404,18 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 			case ep.lookup != "":
 				ep.bindings.Bind(ep.lookup, c.resourceID, owner)
 			}
-			if ep.binds != nil && !c.forgets {
-				for _, b := range ep.binds(reply) {
-					ep.bindings.BindUntil(b.kind, b.id, owner, b.expires)
-				}
+			if c.forgets {
+				return
+			}
+			bindAll(ep.bindings, c.uses, owner)
+			if ep.binds != nil {
+				bindAll(ep.bindings, ep.binds(reply), owner)
 			}
 		}}
 	}
 	stream = meterStream(stream, m)
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryEndpoint, req.Model, stream)
-	}
-	if (ep.made != nil || uses != nil) && g.Resources != nil {
-		stream = &learning{Stream: stream, done: func(reply []byte) {
-			a := served.Load()
-			if a == nil {
-				return
-			}
-			if ep.made != nil {
-				g.Resources.Remember(a.Account, ep.made(reply)...)
-			}
-			if uses != nil {
-				g.Resources.Remember(a.Account, uses.names...)
-			}
-		}}
 	}
 	writeEndpointReplyFor(w, r, stream, ep, f, m, c.body, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
 }

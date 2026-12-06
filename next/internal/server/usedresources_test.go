@@ -46,7 +46,7 @@ func (u *usingUpstream) takeTried() []string {
 	return t
 }
 
-func usingHandler(t *testing.T, holders map[string]string) (http.Handler, *usingUpstream, *Resources) {
+func usingHandler(t *testing.T, holders map[string]string) (http.Handler, *usingUpstream, heldNames) {
 	t.Helper()
 	up := &usingUpstream{holders: holders}
 	gen := func(_ context.Context, _ string, a protocol.Account, req llm.Request) route.Stream {
@@ -63,9 +63,9 @@ func usingHandler(t *testing.T, holders map[string]string) (http.Handler, *using
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := NewResources()
+	res := newHeldNames()
 	cfg := &Config{ClientKeys: []string{"k"}}
-	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Count: count, Endpoint: ep, Resources: res}}), up, res
+	return newHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Count: count, Endpoint: ep}}, res.store, newOpenUploads()), up, res
 }
 
 func TestGenerateGoesToTheAccountThatHoldsItsResource(t *testing.T) {

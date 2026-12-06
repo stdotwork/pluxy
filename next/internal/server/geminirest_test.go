@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -102,7 +103,28 @@ func (u *geminiRESTUpstream) takeTried() []string {
 	return t
 }
 
-func restHandler(t *testing.T, holders map[string]string) (http.Handler, *geminiRESTUpstream, *Resources) {
+type heldNames struct{ store *resources.Store }
+
+func newHeldNames() heldNames {
+	return heldNames{store: resources.New(resources.DefaultMax, resourceLifetimes)}
+}
+
+func (h heldNames) Account(name string) string {
+	owner, _ := soleOwner(h.store, []binding{geminiBinding(name, time.Time{})})
+	return owner.Account
+}
+
+func (h heldNames) Remember(account string, names ...string) {
+	for _, name := range names {
+		bindAll(h.store, []binding{geminiBinding(name, time.Time{})}, resources.Owner{Account: account})
+	}
+}
+
+func (h heldNames) RememberMade(account string, made []binding) {
+	bindAll(h.store, made, resources.Owner{Account: account})
+}
+
+func restHandler(t *testing.T, holders map[string]string) (http.Handler, *geminiRESTUpstream, heldNames) {
 	t.Helper()
 	if holders == nil {
 		holders = map[string]string{}
@@ -120,9 +142,9 @@ func restHandler(t *testing.T, holders map[string]string) (http.Handler, *gemini
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := NewResources()
+	res := newHeldNames()
 	cfg := &Config{ClientKeys: []string{"k"}}
-	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep, Resources: res}}), up, res
+	return newHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep}}, res.store, newOpenUploads()), up, res
 }
 
 func googleRequest(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -212,13 +234,13 @@ func TestGeminiRESTFindsAndRemembersTheAccount(t *testing.T) {
 
 func TestGeminiRESTRemembersTheAccountOfALongReply(t *testing.T) {
 	h, up, res := restHandler(t, map[string]string{"files/f1": "g2"})
-	up.pad = maxLearnedReply
-	if w := googleRequest(h, http.MethodGet, "/v1beta/files/f1", ""); w.Code != http.StatusOK || w.Body.Len() <= maxLearnedReply {
+	up.pad = maxBoundReplyBytes
+	if w := googleRequest(h, http.MethodGet, "/v1beta/files/f1", ""); w.Code != http.StatusOK || w.Body.Len() <= maxBoundReplyBytes {
 		t.Fatalf("status %d, %d bytes", w.Code, w.Body.Len())
 	}
 	up.takeTried()
 	if res.Account("files/f1") != "g2" {
-		t.Errorf("remembered %q for files/f1 after a reply over %d bytes, want g2", res.Account("files/f1"), maxLearnedReply)
+		t.Errorf("remembered %q for files/f1 after a reply over %d bytes, want g2", res.Account("files/f1"), maxBoundReplyBytes)
 	}
 	googleRequest(h, http.MethodGet, "/v1beta/files/f1", "")
 	if tried := up.takeTried(); !slices.Equal(tried, []string{"g2"}) {
@@ -323,7 +345,7 @@ func TestResourcesLastUntilTheUpstreamExpiry(t *testing.T) {
 		{"name":"cachedContents/live","expireTime":"` + soon + `"},
 		{"name":"cachedContents/over","expireTime":"` + gone + `"}],
 		"file":{"name":"files/f1","expirationTime":"` + gone + `"}}`))
-	res := NewResources()
+	res := newHeldNames()
 	res.RememberMade("a", made)
 	res.Remember("a", "batches/b1")
 	for name, want := range map[string]string{"cachedContents/live": "a", "cachedContents/over": "", "files/f1": "", "batches/b1": "a"} {
