@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -262,6 +263,94 @@ func TestPresets(t *testing.T) {
 	}
 }
 
+func limitFields(t *testing.T, settingsJSON string, req llm.Request) map[string]any {
+	t.Helper()
+	var s settings
+	if err := json.Unmarshal([]byte(settingsJSON), &s); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := upstreamBody(req, llm.FormatOpenAIChat, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var top map[string]any
+	if err := json.Unmarshal(out, &top); err != nil {
+		t.Fatalf("body %s: %v", out, err)
+	}
+	got := map[string]any{}
+	for _, k := range []string{"max_tokens", "max_completion_tokens"} {
+		if v, ok := top[k]; ok {
+			got[k] = v
+		}
+	}
+	return got
+}
+
+func TestMaxTokensField(t *testing.T) {
+	translated, err := openairesponses.ParseRequest([]byte(`{"model":"m","max_output_tokens":77,"input":[{"type":"message","role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	asTokens := chatRequest(t, `{"model":"m","max_tokens":55,"messages":[{"role":"user","content":"hi"}]}`)
+	asCompletion := chatRequest(t, `{"model":"m","max_completion_tokens":66,"messages":[{"role":"user","content":"hi"}]}`)
+	both := chatRequest(t, `{"model":"m","max_tokens":55,"max_completion_tokens":66,"messages":[{"role":"user","content":"hi"}]}`)
+	none := chatRequest(t, `{"model":"m","messages":[{"role":"user","content":"hi"}]}`)
+	for _, c := range []struct {
+		name, settings string
+		req            llm.Request
+		want           map[string]any
+	}{
+		{"translated, no setting", `{"base_url":"https://example.test/v1"}`, translated, map[string]any{"max_tokens": 77.0}},
+		{"translated, completion tokens", `{"base_url":"https://example.test/v1","max_tokens_field":"max_completion_tokens"}`, translated, map[string]any{"max_completion_tokens": 77.0}},
+		{"translated, max tokens", `{"base_url":"https://example.test/v1","max_tokens_field":"max_tokens"}`, translated, map[string]any{"max_tokens": 77.0}},
+		{"client max_tokens, no setting", `{"base_url":"https://example.test/v1"}`, asTokens, map[string]any{"max_tokens": 55.0}},
+		{"client max_completion_tokens, no setting", `{"base_url":"https://example.test/v1"}`, asCompletion, map[string]any{"max_completion_tokens": 66.0}},
+		{"client max_tokens, completion tokens", `{"base_url":"https://example.test/v1","max_tokens_field":"max_completion_tokens"}`, asTokens, map[string]any{"max_completion_tokens": 55.0}},
+		{"client max_completion_tokens, max tokens", `{"base_url":"https://example.test/v1","max_tokens_field":"max_tokens"}`, asCompletion, map[string]any{"max_tokens": 66.0}},
+		{"client both, completion tokens", `{"base_url":"https://example.test/v1","max_tokens_field":"max_completion_tokens"}`, both, map[string]any{"max_completion_tokens": 66.0}},
+		{"client both, max tokens", `{"base_url":"https://example.test/v1","max_tokens_field":"max_tokens"}`, both, map[string]any{"max_tokens": 55.0}},
+		{"no limit", `{"base_url":"https://example.test/v1","max_tokens_field":"max_completion_tokens"}`, none, map[string]any{}},
+		{"openai preset, translated", `{"base_url":"https://api.openai.com/v1"}`, translated, map[string]any{"max_completion_tokens": 77.0}},
+		{"openai preset, client max_tokens", `{"base_url":"https://api.openai.com/v1"}`, asTokens, map[string]any{"max_completion_tokens": 55.0}},
+		{"openai preset, client both", `{"base_url":"https://api.openai.com/v1"}`, both, map[string]any{"max_completion_tokens": 66.0}},
+		{"openai preset, setting wins", `{"base_url":"https://api.openai.com/v1","max_tokens_field":"max_tokens"}`, asCompletion, map[string]any{"max_tokens": 66.0}},
+		{"other host has no preset", `{"base_url":"https://api.groq.com/openai/v1"}`, translated, map[string]any{"max_tokens": 77.0}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := limitFields(t, c.settings, c.req); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("limit fields = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestMaxTokensFieldIsChatOnly(t *testing.T) {
+	req, err := openairesponses.ParseRequest([]byte(`{"model":"m","max_output_tokens":77,"input":[{"type":"message","role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := upstreamBody(req, llm.FormatOpenAIResponses, settings{BaseURL: "https://api.openai.com/v1", MaxTokensField: "max_completion_tokens"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "max_completion_tokens") || !strings.Contains(string(out), `"max_output_tokens":77`) {
+		t.Errorf("Responses body = %s, want max_output_tokens as the encoder wrote it", out)
+	}
+}
+
+func TestZhipuPresets(t *testing.T) {
+	for _, host := range []string{"https://api.z.ai/api/paas/v4", "https://api.z.ai/api/coding/paas/v4", "https://open.bigmodel.cn/api/paas/v4", "https://open.bigmodel.cn/api/coding/paas/v4"} {
+		msgs, _, _ := shaped(t, `{"base_url":"`+host+`"}`, developerRequest)
+		if msgs[0]["role"] != "system" {
+			t.Errorf("%s: role %v, want system", host, msgs[0]["role"])
+		}
+		msgs, _, _ = shaped(t, `{"base_url":"`+host+`","developer_role":"developer"}`, developerRequest)
+		if msgs[0]["role"] != "developer" {
+			t.Errorf("%s with developer_role set: role %v, want the account's value", host, msgs[0]["role"])
+		}
+	}
+}
+
 func TestShapingIsChatOnly(t *testing.T) {
 	req, err := openaichat.ParseRequest([]byte(developerRequest))
 	if err != nil {
@@ -283,6 +372,12 @@ func TestShapingSettingsAreChecked(t *testing.T) {
 	}
 	if err := call(`{"base_url":"https://example.test/v1","developer_role":"system","string_content":true,"reasoning_passback":false}`); err != nil {
 		t.Errorf("valid settings refused: %v", err)
+	}
+	if err := call(`{"base_url":"https://example.test/v1","max_tokens_field":"max_completion_tokens"}`); err != nil {
+		t.Errorf("max_tokens_field max_completion_tokens refused: %v", err)
+	}
+	if err := call(`{"base_url":"https://example.test/v1","max_tokens_field":"limit"}`); err == nil || !strings.Contains(err.Error(), "max_tokens_field") {
+		t.Errorf("max_tokens_field limit: err = %v, want it refused", err)
 	}
 	if err := call(`{"base_url":"https://example.test/v1","developer_role":"admin"}`); err == nil || !strings.Contains(err.Error(), "developer_role") {
 		t.Errorf("developer_role admin: err = %v, want it refused", err)

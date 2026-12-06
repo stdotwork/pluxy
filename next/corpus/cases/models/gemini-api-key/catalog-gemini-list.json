@@ -51,6 +51,221 @@
       "kind": "intended",
       "reason": "Gemini's own inputTokenLimit and outputTokenLimit follow the merged limits: the smaller positive limit of the account's list, core's models.dev catalogue (its google section) and the extension's built-in list. models.dev gives these image models smaller windows than the built-in list.",
       "want": 32768
+    },
+    {
+      "path": "client.body.models[8]",
+      "kind": "intended",
+      "reason": "pluxy's built-in list also holds Google's embedding models (gemini-embedding-001 and gemini-embedding-2), which today's core's catalog does not, so an embeddings request finds an account; the entries from here on are sorted around them.",
+      "want": {
+        "description": "High-dimensional vector representations for advanced semantic search, text classification, and RAG systems.",
+        "displayName": "Gemini Embedding",
+        "inputTokenLimit": 2048,
+        "name": "models/gemini-embedding-001",
+        "outputTokenLimit": 1,
+        "supportedGenerationMethods": [
+          "embedContent"
+        ],
+        "supportedInputModalities": [
+          "text"
+        ],
+        "supportedOutputModalities": [
+          "text"
+        ],
+        "version": "001"
+      }
+    },
+    {
+      "path": "client.body.models[9]",
+      "kind": "intended",
+      "reason": "pluxy's built-in list also holds Google's embedding models (gemini-embedding-001 and gemini-embedding-2), which today's core's catalog does not, so an embeddings request finds an account; the entries from here on are sorted around them.",
+      "want": {
+        "description": "Our first multimodal embedding model, mapping text, images, video, audio, and PDFs into a unified embedding space for advanced semantic search and RAG systems.",
+        "displayName": "Gemini Embedding 2",
+        "inputTokenLimit": 8192,
+        "name": "models/gemini-embedding-2",
+        "outputTokenLimit": 1,
+        "supportedGenerationMethods": [
+          "embedContent"
+        ],
+        "supportedInputModalities": [
+          "text",
+          "image",
+          "audio",
+          "video",
+          "pdf"
+        ],
+        "supportedOutputModalities": [
+          "text"
+        ]
+      }
+    },
+    {
+      "path": "client.body.models[10]",
+      "kind": "intended",
+      "reason": "pluxy's built-in list also holds Google's embedding models (gemini-embedding-001 and gemini-embedding-2), which today's core's catalog does not, so an embeddings request finds an account; the entries from here on are sorted around them.",
+      "want": {
+        "description": "Our most intelligent model built for speed, combining frontier intelligence with superior search and grounding.",
+        "displayName": "Gemini 3 Flash Preview",
+        "inputTokenLimit": 1048576,
+        "name": "models/gemini-3-flash-preview",
+        "outputTokenLimit": 65536,
+        "supportedGenerationMethods": [
+          "generateContent",
+          "countTokens",
+          "createCachedContent",
+          "batchGenerateContent"
+        ],
+        "supportedInputModalities": [
+          "text",
+          "image",
+          "audio",
+          "video"
+        ],
+        "supportedOutputModalities": [
+          "text"
+        ],
+        "version": "3.0"
+      }
+    },
+    {
+      "path": "client.body.models[11]",
+      "kind": "intended",
+      "reason": "pluxy's built-in list also holds Google's embedding models (gemini-embedding-001 and gemini-embedding-2), which today's core's catalog does not, so an embeddings request finds an account; the entries from here on are sorted around them.",
+      "want": {
+        "description": "Our most intelligent model built for speed, combining frontier intelligence with superior search and grounding.",
+        "displayName": "Gemini 3.5 Flash",
+        "inputTokenLimit": 1048576,
+        "name": "models/gemini-3.5-flash",
+        "outputTokenLimit": 65536,
+        "supportedGenerationMethods": [
+          "generateContent",
+          "countTokens",
+          "createCachedContent",
+          "batchGenerateContent"
+        ],
+        "supportedInputModalities": [
+          "text",
+          "image",
+          "audio",
+          "video"
+        ],
+        "supportedOutputModalities": [
+          "text"
+        ],
+        "version": "3.5"
+      }
+    },
+    {
+      "path": "client.body.models[12]",
+      "kind": "intended",
+      "reason": "pluxy's built-in list also holds Google's embedding models (gemini-embedding-001 and gemini-embedding-2), which today's core's catalog does not, so an embeddings request finds an account; the entries from here on are sorted around them.",
+      "want": {
+        "description": "Our smallest and most cost effective model, built for at scale usage.",
+        "displayName": "Gemini 2.5 Flash Lite",
+        "inputTokenLimit": 1048576,
+        "name": "models/gemini-2.5-flash-lite",
+        "outputTokenLimit": 65536,
+        "supportedGenerationMethods": [
+          "generateContent",
+          "countTokens",
+          "createCachedContent",
+          "batchGenerateContent"
+        ],
+        "supportedInputModalities": [
+          "text",
+          "image",
+          "audio",
+          "video"
+        ],
+        "supportedOutputModalities": [
+          "text"
+        ],
+        "version": "2.5"
+      }
+    },
+    {
+      "path": "client.body.models[13]",
+      "kind": "intended",
+      "reason": "pluxy's built-in list also holds Google's embedding models (gemini-embedding-001 and gemini-embedding-2), which today's core's catalog does not, so an embeddings request finds an account; the entries from here on are sorted around them.",
+      "want": {
+        "description": "Our smallest and most cost effective model, built for at scale usage.",
+        "displayName": "Gemini 3.1 Flash Lite Preview",
+        "inputTokenLimit": 1048576,
+        "name": "models/gemini-3.1-flash-lite-preview",
+        "outputTokenLimit": 65536,
+        "supportedGenerationMethods": [
+          "generateContent",
+          "countTokens",
+          "createCachedContent",
+          "batchGenerateContent"
+        ],
+        "supportedInputModalities": [
+          "text",
+          "image",
+          "audio",
+          "video"
+        ],
+        "supportedOutputModalities": [
+          "text"
+        ],
+        "version": "3.1"
+      }
+    },
+    {
+      "path": "client.body.models[14]",
+      "kind": "intended",
+      "reason": "pluxy's built-in list also holds Google's embedding models (gemini-embedding-001 and gemini-embedding-2), which today's core's catalog does not, so an embeddings request finds an account; the entries from here on are sorted around them.",
+      "want": {
+        "description": "Stable release (June 17th, 2025) of Gemini 2.5 Pro",
+        "displayName": "Gemini 2.5 Pro",
+        "inputTokenLimit": 1048576,
+        "name": "models/gemini-2.5-pro",
+        "outputTokenLimit": 65536,
+        "supportedGenerationMethods": [
+          "generateContent",
+          "countTokens",
+          "createCachedContent",
+          "batchGenerateContent"
+        ],
+        "supportedInputModalities": [
+          "text",
+          "image",
+          "audio",
+          "video"
+        ],
+        "supportedOutputModalities": [
+          "text"
+        ],
+        "version": "2.5"
+      }
+    },
+    {
+      "path": "client.body.models[15]",
+      "kind": "intended",
+      "reason": "pluxy's built-in list also holds Google's embedding models (gemini-embedding-001 and gemini-embedding-2), which today's core's catalog does not, so an embeddings request finds an account; the entries from here on are sorted around them.",
+      "want": {
+        "description": "Stable version of Gemini 2.5 Flash, our mid-size multimodal model that supports up to 1 million tokens, released in June of 2025.",
+        "displayName": "Gemini 2.5 Flash",
+        "inputTokenLimit": 1048576,
+        "name": "models/gemini-2.5-flash",
+        "outputTokenLimit": 65536,
+        "supportedGenerationMethods": [
+          "generateContent",
+          "countTokens",
+          "createCachedContent",
+          "batchGenerateContent"
+        ],
+        "supportedInputModalities": [
+          "text",
+          "image",
+          "audio",
+          "video"
+        ],
+        "supportedOutputModalities": [
+          "text"
+        ],
+        "version": "001"
+      }
     }
   ],
   "recorded_old_core": {

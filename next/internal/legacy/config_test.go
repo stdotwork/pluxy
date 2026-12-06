@@ -412,7 +412,7 @@ models: {catalog: "https://example.com/models.json", codex-catalog: /etc/codex.j
 		"api-keys.openai-compatibility.request-scoped-errors",
 		"api-keys.openai-compatibility.models.display-name", "api-keys.openai-compatibility.models.max-context-length",
 		"api-keys.openai-compatibility.models.input-modalities", "api-keys.openai-compatibility.models.output-modalities",
-		"api-keys.openai-compatibility.models.is-compat", "api-keys.openai-compatibility.models.use-max-completion-tokens",
+		"api-keys.openai-compatibility.models.is-compat",
 		"api-keys.openai-compatibility.models.thinking",
 		"api-keys.openai-compatibility.models.image", "api-keys.vertex.models.support-configuration-update",
 		"api-keys.xai.websockets", "routing.session-affinity-subagents (",
@@ -1496,5 +1496,49 @@ func TestSessionAffinityStaysOffWithoutItsKey(t *testing.T) {
 		r := translate(t, in)
 		routing, _ := asJSON(t, r.Config["routing"]).(map[string]any)
 		equalJSON(t, routing["session_affinity"], want)
+	}
+}
+
+func TestImportUseMaxCompletionTokens(t *testing.T) {
+	r, err := ImportConfig([]byte(`
+api-keys:
+  openai-compatibility:
+    - name: all
+      base-url: https://all.example.com/v1
+      keys: [{api-key: k1}]
+      models:
+        - {name: a, use-max-completion-tokens: true}
+        - {name: b, use-max-completion-tokens: true}
+    - name: some
+      base-url: https://some.example.com/v1
+      keys: [{api-key: k2}]
+      models:
+        - {name: a, use-max-completion-tokens: true}
+        - {name: b}
+    - name: none
+      base-url: https://none.example.com/v1
+      keys: [{api-key: k3}]
+      models:
+        - {name: a, use-max-completion-tokens: false}
+`), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts := asJSON(t, r.Config["extensions"]).(map[string]any)["pluxy/openai-compatible"].(map[string]any)["accounts"].([]any)
+	got := map[string]any{}
+	for _, a := range accounts {
+		m := a.(map[string]any)
+		got[m["id"].(string)] = m["settings"].(map[string]any)["max_tokens_field"]
+	}
+	want := map[string]any{"all": "max_completion_tokens", "some": "max_completion_tokens", "none": nil}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("max_tokens_field by account = %v, want %v", got, want)
+	}
+	notices := strings.Join(r.Notices, "\n")
+	if !strings.Contains(notices, "key some: use-max-completion-tokens is set on 1 of 2 models") || !strings.Contains(notices, "applies to all of the entry's models") {
+		t.Errorf("no note that the switch now applies to every model:\n%s", notices)
+	}
+	if strings.Contains(notices, "key all:") || strings.Contains(notices, "key none:") {
+		t.Errorf("a note for an entry that needs none:\n%s", notices)
 	}
 }

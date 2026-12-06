@@ -58,6 +58,7 @@ func compactTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 	if s.Vertex != nil && !vertexCallIDs(tr.From) {
 		body = stripCallIDs(body)
 	}
+	body = capOutputTokens(body, accountModel(call.Account.ID, s, call.Request.Model).OutputTokenLimit, tr)
 	resp, err := postBody(ctx, t, body, false, call.Request.Model)
 	if err != nil {
 		return err
