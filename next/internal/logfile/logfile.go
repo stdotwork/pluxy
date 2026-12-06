@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
 )
@@ -20,6 +22,8 @@ import (
 const Main = "main.log"
 
 const MaxFileSize = 10 << 20
+
+const maxReadLine = 1 << 20
 
 const timeLayout = "2006-01-02 15:04:05.000"
 
@@ -148,15 +152,22 @@ func (l *Files) Write(p []byte) (int, error) {
 		fmt.Fprintf(&b, "[%s] [%s] %s\n", stamp, level, line)
 	}
 	if b.Len() > MaxFileSize {
-		b.Truncate(MaxFileSize - 64)
+		cut := MaxFileSize - 64
+		for cut > 0 && !utf8.RuneStart(b.Bytes()[cut]) {
+			cut--
+		}
+		b.Truncate(cut)
 		b.WriteString("\n[... the rest of this log message was cut]\n")
 	}
 	if l.size > 0 && l.size+int64(b.Len()) > MaxFileSize {
 		l.rotate()
 	}
 	if l.f != nil {
-		n, _ := l.f.Write(b.Bytes())
+		n, err := l.f.Write(b.Bytes())
 		l.size += int64(n)
+		if err != nil {
+			return 0, err
+		}
 	}
 	return len(p), nil
 }
@@ -281,9 +292,14 @@ func (l *Files) Read(after float64, limit int) (Lines, error) {
 	var chunks [][]line
 	have := 0
 	for i := len(names) - 1; i >= 0; i-- {
-		lines, first, err := readFile(filepath.Join(l.dir, names[i]), after)
+		f, err := os.Open(filepath.Join(l.dir, names[i]))
 		if err != nil {
 			continue
+		}
+		lines, first, err := readLines(f, after)
+		f.Close()
+		if err != nil {
+			return Lines{}, fmt.Errorf("read %s: %w", names[i], err)
 		}
 		chunks = append(chunks, lines)
 		have += len(lines)
@@ -313,17 +329,17 @@ func (l *Files) Read(after float64, limit int) (Lines, error) {
 	return out, nil
 }
 
-func readFile(path string, after float64) (lines []line, first float64, err error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
+func readLines(r io.Reader, after float64) (lines []line, first float64, err error) {
+	br := bufio.NewReaderSize(r, 64<<10)
 	var cur float64
-	for sc.Scan() {
-		text := sc.Text()
+	for {
+		text, err := readLine(br)
+		if err == io.EOF {
+			return lines, first, nil
+		}
+		if err != nil {
+			return nil, 0, err
+		}
 		if t, ok := lineTime(text); ok {
 			cur = t
 			if first == 0 {
@@ -334,7 +350,20 @@ func readFile(path string, after float64) (lines []line, first float64, err erro
 			lines = append(lines, line{text, cur})
 		}
 	}
-	return lines, first, nil
+}
+
+func readLine(br *bufio.Reader) (string, error) {
+	var buf []byte
+	for {
+		chunk, more, err := br.ReadLine()
+		if err != nil {
+			return "", err
+		}
+		buf = append(buf, chunk[:min(len(chunk), maxReadLine-len(buf))]...)
+		if !more {
+			return string(buf), nil
+		}
+	}
 }
 
 func lineTime(line string) (float64, bool) {
