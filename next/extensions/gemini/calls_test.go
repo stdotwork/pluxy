@@ -56,6 +56,20 @@ func TestFixTurnsOrdersNativeFunctionResponses(t *testing.T) {
 	}
 }
 
+func TestNativeUnansweredCallIsSentAsWritten(t *testing.T) {
+	native := `{"contents":[{"role":"user","parts":[{"text":"hi"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"id":"a","name":"f","args":{}}},{"functionCall":{"id":"b","name":"g","args":{}}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"id":"a","name":"f","response":{"c":4}}}]}]}`
+	body, tr, err := buildBody(llm.Request{Model: "gemini-x",
+		Native: &llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(native)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := fixTurns(body, false, false, !tr.Passthrough); string(out) != native {
+		t.Errorf("a native body changed: %s", out)
+	}
+}
+
 func jsonEqual(a json.RawMessage, b string) bool {
 	var x, y any
 	return json.Unmarshal(a, &x) == nil && json.Unmarshal([]byte(b), &y) == nil && fmt.Sprint(x) == fmt.Sprint(y)

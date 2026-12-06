@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -55,18 +56,26 @@ func SuggestClientModel(tool string, names []string) string {
 	return ""
 }
 
+func generatesContent(methods []string) bool {
+	return len(methods) == 0 || slices.Contains(methods, "generateContent") || slices.Contains(methods, "streamGenerateContent")
+}
+
 func (c *Core) clientModel(ctx context.Context, tool, asked string) (string, []string) {
 	s, release := c.acquire()
 	served := s.Router.ServedModels(ctx)
 	release()
 	names := make([]string, len(served))
+	var generating []string
 	for i, m := range served {
 		names[i] = m.ID
+		if generatesContent(m.GenerationMethods) {
+			generating = append(generating, m.ID)
+		}
 	}
 	if asked != "" {
 		return asked, names
 	}
-	return SuggestClientModel(tool, names), names
+	return SuggestClientModel(tool, generating), names
 }
 
 func containsAny(s string, words []string) bool {
