@@ -19,16 +19,18 @@ import (
 )
 
 const (
-	quotaOpenRouter = "openrouter"
-	quotaDeepSeek   = "deepseek"
-	quotaNone       = "none"
+	quotaOpenRouter  = "openrouter"
+	quotaDeepSeek    = "deepseek"
+	quotaMoonshot    = "moonshot"
+	quotaSiliconFlow = "siliconflow"
+	quotaNone        = "none"
 
 	maxQuotaBody = 1 << 20
 )
 
 func quotaVendor(s settings) (string, error) {
 	switch q := strings.TrimSpace(s.Quota); q {
-	case quotaOpenRouter, quotaDeepSeek, quotaNone:
+	case quotaOpenRouter, quotaDeepSeek, quotaMoonshot, quotaSiliconFlow, quotaNone:
 		return q, nil
 	case "":
 		u, err := url.Parse(strings.TrimSpace(s.BaseURL))
@@ -40,13 +42,17 @@ func quotaVendor(s settings) (string, error) {
 			return quotaOpenRouter, nil
 		case "api.deepseek.com":
 			return quotaDeepSeek, nil
+		case "api.moonshot.ai", "api.moonshot.cn":
+			return quotaMoonshot, nil
+		case "api.siliconflow.cn", "api.siliconflow.com":
+			return quotaSiliconFlow, nil
 		default:
 			return quotaNone, nil
 		}
 	default:
 		return "", &llm.Error{
 			Code:    llm.CodeInvalidRequest,
-			Message: fmt.Sprintf("account setting quota must be %q, %q or %q", quotaOpenRouter, quotaDeepSeek, quotaNone),
+			Message: fmt.Sprintf("account setting quota must be %q, %q, %q, %q or %q", quotaOpenRouter, quotaDeepSeek, quotaMoonshot, quotaSiliconFlow, quotaNone),
 			Scope:   llm.ScopeCredential,
 		}
 	}
@@ -71,6 +77,10 @@ func quotaURL(baseURL, vendor string) string {
 			}
 		}
 		return base + "/user/balance"
+	case quotaMoonshot:
+		return strings.TrimSuffix(base, "/v1") + "/v1/users/me/balance"
+	case quotaSiliconFlow:
+		return strings.TrimSuffix(base, "/v1") + "/v1/user/info"
 	default:
 		return ""
 	}
@@ -127,9 +137,74 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		return parseOpenRouterQuota(body)
 	case quotaDeepSeek:
 		return parseDeepSeekQuota(body)
+	case quotaMoonshot:
+		return parseMoonshotQuota(body, balanceUnit(vendor, s.BaseURL))
+	case quotaSiliconFlow:
+		return parseSiliconFlowQuota(body, balanceUnit(vendor, s.BaseURL))
 	default:
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "this account's upstream has no quota endpoint", Scope: llm.ScopeCredential}
 	}
+}
+
+func balanceUnit(vendor, baseURL string) string {
+	u, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil {
+		return "credits"
+	}
+	host := strings.ToLower(u.Hostname())
+	switch {
+	case vendor == quotaMoonshot && host == "api.moonshot.cn", vendor == quotaSiliconFlow && host == "api.siliconflow.cn":
+		return "cny"
+	case vendor == quotaMoonshot && host == "api.moonshot.ai", vendor == quotaSiliconFlow && host == "api.siliconflow.com":
+		return "usd"
+	default:
+		return "credits"
+	}
+}
+
+func balanceLimit(unit string, remaining float64) protocol.QuotaLimit {
+	id, label := "balance", "Balance"
+	if unit != "credits" {
+		id = "balance_" + unit
+		label = "Balance (" + strings.ToUpper(unit) + ")"
+	}
+	return protocol.QuotaLimit{ID: id, Label: label, Remaining: &remaining, Unit: unit}
+}
+
+func parseMoonshotQuota(body []byte, unit string) (*protocol.Quota, error) {
+	body = bytes.TrimSpace(body)
+	var r struct {
+		Code   *int  `json:"code"`
+		Status *bool `json:"status"`
+		Data   *struct {
+			Available quotaNum `json:"available_balance"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &r) != nil || r.Data == nil || !r.Data.Available.ok || (r.Code != nil && *r.Code != 0) || (r.Status != nil && !*r.Status) {
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "Moonshot's balance reply has no available_balance", Scope: llm.ScopeEndpoint}
+	}
+	return &protocol.Quota{
+		Limits: []protocol.QuotaLimit{balanceLimit(unit, r.Data.Available.v)},
+		Raw:    json.RawMessage(body),
+	}, nil
+}
+
+func parseSiliconFlowQuota(body []byte, unit string) (*protocol.Quota, error) {
+	body = bytes.TrimSpace(body)
+	var r struct {
+		Code   *int  `json:"code"`
+		Status *bool `json:"status"`
+		Data   *struct {
+			TotalBalance quotaNum `json:"totalBalance"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &r) != nil || r.Data == nil || !r.Data.TotalBalance.ok || (r.Code != nil && *r.Code != 20000) || (r.Status != nil && !*r.Status) {
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "SiliconFlow's user info reply has no totalBalance", Scope: llm.ScopeEndpoint}
+	}
+	return &protocol.Quota{
+		Limits: []protocol.QuotaLimit{balanceLimit(unit, r.Data.TotalBalance.v)},
+		Raw:    json.RawMessage(body),
+	}, nil
 }
 
 type quotaNum struct {
