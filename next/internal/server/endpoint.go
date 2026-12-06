@@ -309,17 +309,18 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		rr.Pin = bound.Account
 	}
 	var cannot atomic.Bool
-	var notHere atomic.Pointer[llm.Error]
+	var notHere, failed atomic.Pointer[llm.Error]
 	rr.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
 		var s route.Stream = g.Endpoint(ctx, ext, a, req)
 		if ep.retrieves != nil {
-			s = &notHereWatch{Stream: s, notHere: &notHere}
+			s = &notHereWatch{Stream: s, notHere: &notHere, failed: &failed}
 		}
 		return &countWatch{Stream: s, cannot: &cannot}
 	}
 	rr.Endpoint = true
 	rr.AnyModel = ep.modelOptional
 	rr.EveryKind = ep.retrieves != nil
+	rr.ReadOnly = ep.retrieves != nil
 	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
 		t.attempt(a)
@@ -338,7 +339,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	case ep.creates != nil:
 		stream = &createdStream{Stream: stream, idField: ep.creates.idField, created: bind}
 	case ep.retrieves != nil:
-		ls := &lookupStream{Stream: stream, id: c.resourceID, notHere: &notHere, found: func() { bind(c.resourceID) },
+		ls := &lookupStream{Stream: stream, id: c.resourceID, notHere: &notHere, failed: &failed, found: func() { bind(c.resourceID) },
 			attempted: func() bool { return served.Load() != nil }}
 		if boundPin {
 			ls.unpinned = func() Stream {

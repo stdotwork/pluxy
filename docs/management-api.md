@@ -1347,7 +1347,8 @@ reads `error`). `state` is the account's `health` state, `busy` for an account a
 it before reaching, or `quota_only` for one a chain step names that only shows its quota. An account
 that only shows its quota is otherwise never named: a model only such accounts serve fails as one
 no account serves, and a request that pins one (`X-Pluxy-Account`) fails with 404 and the code
-`account_quota_only`. The member holds codes and times, never an upstream's words. An account that is
+`account_quota_only`. A request that pins an account that does not exist fails with 404 and the code
+`account_not_found`. The member holds codes and times, never an upstream's words. An account that is
 turned off or waits for a sign-in is named in `left_out` only when it serves the model (its own
 `models` name it, or the model list it had read before it went out of service) and belongs to the
 provider the model's name goes to. The public IDs come from the key in `state/account-key`: when that
