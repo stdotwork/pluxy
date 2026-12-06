@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -66,6 +67,17 @@ func buildBody(req llm.Request, up upstream, turn *replayTurn) ([]byte, *llm.Tra
 	if passesThrough(req, up) {
 		tr.Passthrough = true
 		body = req.Native.Body
+		if up == upMessages {
+			b, losses, err := anthropicmessages.DropTaggedThinking(body)
+			if err != nil {
+				return nil, nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "request body is not a JSON object", Scope: llm.ScopeRequest}
+			}
+			body, tr.Losses = b, losses
+			if req.DropPolicy == llm.DropReject && tr.Dropped() {
+				return nil, nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: tr.DroppedPaths(),
+					Message: "Kimi's Messages API cannot carry parts of this request"}
+			}
+		}
 	} else {
 		b, losses, err := encodeChat(req)
 		if err != nil {
