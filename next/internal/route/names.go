@@ -140,7 +140,7 @@ func (a *Account) baseNames(catalog []string) []Name {
 			add(n, n.Public)
 		}
 		for _, r := range rules {
-			add(Name{Public: r.Alias, Upstream: n.Upstream, Base: n.Public, DisplayName: cmp.Or(r.DisplayName, n.DisplayName), forceMapped: r.ForceMapping}, n.Public)
+			add(Name{Public: r.Alias, Upstream: n.Upstream, Base: n.Public, DisplayName: cmp.Or(r.DisplayName, n.DisplayName), forceMapped: r.ForceMapping, alias: n.alias}, n.Public)
 		}
 	}
 	return out

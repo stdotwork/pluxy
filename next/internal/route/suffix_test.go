@@ -161,15 +161,24 @@ func TestSuffixedChainAndPlan(t *testing.T) {
 
 func TestModelEntryDisplayName(t *testing.T) {
 	h := newHarness(t, Config{}, Account{ID: "a", Prefix: "team",
-		Models:     []ModelEntry{{Name: "up-a", Alias: "named", DisplayName: "Named A"}, {Name: "up-b", DisplayName: "Plain B"}, {Name: "up-c"}},
-		ModelAlias: []ModelAlias{{Name: "named", Alias: "again", Fork: true}, {Name: "named", Alias: "other", DisplayName: "Other A"}}})
-	got := map[string]string{}
+		Models: []ModelEntry{{Name: "up-a", Alias: "named", DisplayName: "Named A"}, {Name: "up-b", DisplayName: "Plain B"}, {Name: "up-c"},
+			{Name: "up-d", Alias: "dee"}, {Name: "up-e", Alias: "e"}},
+		ModelAlias: []ModelAlias{{Name: "named", Alias: "again", Fork: true}, {Name: "named", Alias: "other", DisplayName: "Other A"},
+			{Name: "dee", Alias: "dee-again", Fork: true}, {Name: "e", Alias: "e-renamed"}}})
+	got, names := map[string]string{}, map[string]string{}
 	for _, m := range h.r.ServedModels(context.Background()) {
 		got[m.ID] = m.DisplayName
 	}
-	for id, want := range map[string]string{"named": "Named A", "team/named": "Named A", "again": "Named A", "other": "Other A", "up-b": "Plain B", "up-c": "up-c"} {
+	for _, n := range h.r.ModelNames(context.Background(), "") {
+		names[n.Public] = n.DisplayName
+	}
+	for id, want := range map[string]string{"named": "Named A", "team/named": "Named A", "again": "Named A", "other": "Other A", "up-b": "Plain B", "up-c": "up-c",
+		"dee": "dee", "dee-again": "dee", "team/dee-again": "dee", "e-renamed": "e"} {
 		if got[id] != want {
 			t.Errorf("%s listed as %q, want %q (all: %v)", id, got[id], want, got)
+		}
+		if names[id] != want {
+			t.Errorf("%s named as %q, want %q (all: %v)", id, names[id], want, names)
 		}
 	}
 }
