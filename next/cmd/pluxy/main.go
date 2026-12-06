@@ -57,7 +57,8 @@ func serve(args []string) {
 	var tries sourceFlags
 	fs.Var(&tries, "ext", "try a package for this run of core: a source as pluxy ext install takes it, with a registry URL's package ID after a space (may be repeated)")
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: pluxy [serve] [flags]   run core; pluxy help lists the client commands")
+		fmt.Fprintln(fs.Output(), "usage: pluxy [serve] [flags]   run core in the foreground until Ctrl-C; pluxy help lists the client commands")
+		fmt.Fprintln(fs.Output(), "  to keep pluxy running in the background, pluxy setup starts it for you (a service where systemd runs, else a background process that logs to background.log in the logs folder beside its config); pluxy service install makes it a service")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -148,7 +149,7 @@ func initListen(getenv func(string) string) (host string, port int, err error) {
 		}
 		return h, n, nil
 	}
-	if v, ok := os.LookupEnv(initPortEnv); ok {
+	if v := getenv(initPortEnv); v != "" {
 		p, err := strconv.Atoi(v)
 		if err != nil || p < 0 || p > 65535 {
 			return "", 0, fmt.Errorf("%s=%q is not a port", initPortEnv, v)
