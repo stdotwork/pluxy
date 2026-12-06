@@ -417,23 +417,20 @@ func (c *Core) stale(status int, sent []string, onDisk, changed string) error {
 }
 
 func ifMatch(h http.Header) ([]string, bool) {
+	values := h.Values("If-Match")
 	var tags []string
-	sent := false
-	for _, v := range h.Values("If-Match") {
+	for _, v := range values {
 		for t := range strings.SplitSeq(v, ",") {
 			t = strings.TrimSpace(t)
 			switch {
-			case t == "":
-				continue
 			case t == "*":
 				return nil, false
-			case !strings.HasPrefix(t, "W/"):
+			case t != "" && !strings.HasPrefix(t, "W/"):
 				tags = append(tags, strings.Trim(t, `"`))
 			}
-			sent = true
 		}
 	}
-	return tags, sent
+	return tags, len(values) > 0
 }
 
 func etag(hash string) string { return `"` + hash + `"` }

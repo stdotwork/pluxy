@@ -1,12 +1,14 @@
 package core
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -82,13 +84,35 @@ func TestIfMatchWithTheCurrentETagWrites(t *testing.T) {
 	if got, want := rec.Header().Get("ETag"), etag(onDiskHash(t, path)); got != want || got == read {
 		t.Errorf("reply ETag = %q, want the new file's %q", got, want)
 	}
-	for _, any := range []string{"*", ""} {
-		var tags []string
-		if any != "" {
-			tags = []string{any}
-		}
+	for _, tags := range [][]string{{"*"}, nil} {
 		if rec := manageIf(t, h, http.MethodPatch, "/settings", `{"token_count_estimate": false}`, tags...); rec.Code != http.StatusOK {
-			t.Errorf("PATCH with If-Match %q = %d %s, want 200", any, rec.Code, rec.Body)
+			t.Errorf("PATCH with If-Match %q = %d %s, want 200", tags, rec.Code, rec.Body)
+		}
+	}
+	if rec := manageIf(t, h, http.MethodPatch, "/settings", `{"token_count_estimate": true}`, ""); rec.Code != http.StatusPreconditionFailed {
+		t.Errorf("PATCH with an empty If-Match = %d %s, want 412", rec.Code, rec.Body)
+	}
+}
+
+func TestTrustedKeyWriteKeepsKeysOnlyInTheFile(t *testing.T) {
+	h, path := startManagementCore(t, ifMatchConfig)
+	onDisk := newKeyPair(t)
+	edited, _ := json.Marshal(map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{"fake-client-key-1"}, "management_key": "mgmt-key",
+		"packages": map[string]any{"trusted_keys": []packages.TrustedKey{{Name: "on-disk", Key: onDisk.Public}}}})
+	if err := os.WriteFile(path, edited, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read := manageIf(t, h, http.MethodGet, "/config", "").Header().Get("ETag")
+	added := newKeyPair(t)
+	body, _ := json.Marshal(packages.TrustedKey{Name: "added", Key: added.Public})
+	rec := manageIf(t, h, http.MethodPost, "/trusted-keys", string(body), read)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /trusted-keys = %d %s", rec.Code, rec.Body)
+	}
+	after, _ := os.ReadFile(path)
+	for _, name := range []string{"on-disk", "added"} {
+		if !strings.Contains(string(after), name) {
+			t.Errorf("the file lost the trusted key %q:\n%s", name, after)
 		}
 	}
 }
@@ -116,7 +140,8 @@ func TestIfMatchParsing(t *testing.T) {
 		sent   bool
 	}{
 		{nil, nil, false},
-		{[]string{""}, nil, false},
+		{[]string{""}, nil, true},
+		{[]string{" , "}, nil, true},
 		{[]string{"*"}, nil, false},
 		{[]string{`"sha256:a"`}, []string{"sha256:a"}, true},
 		{[]string{`"sha256:a", W/"sha256:b"`, `sha256:c`}, []string{"sha256:a", "sha256:c"}, true},
