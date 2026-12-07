@@ -1041,6 +1041,10 @@ claude-api-key:
     models:
       - {name: m(high), alias: z}
       - {name: m}
+  - api-key: k7
+    models:
+      - {name: pro}
+      - {name: pro-x, alias: pro (high)}
 openai-compatibility:
   - name: one
     base-url: https://one.example.com/v1
@@ -1059,9 +1063,10 @@ openai-compatibility:
 	claude := exts[Claude].(map[string]any)["accounts"].([]any)
 	for i, want := range []string{
 		`[{"name": "pro-x", "alias": "pro"}, {"name": "pro-x", "alias": "pro(high)"}]`,
-		`[{"name": "q-x", "alias": "q(high)", "force_mapping": true}, {"name": "q-x", "alias": "q", "force_mapping": true}]`,
+		`[{"name": "q-x", "alias": "q", "force_mapping": true}]`,
 		`[{"name": "pro-x", "alias": "pro(high)"}, {"name": "pro-x", "alias": "pro", "force_mapping": true}]`,
 		`[{"name": "m(high)", "alias": "z"}, {"name": "m(high)", "alias": "m"}]`,
+		`[{"name": "pro-x", "alias": "pro"}, {"name": "pro-x", "alias": "pro (high)"}]`,
 	} {
 		equalJSON(t, claude[i].(map[string]any)["models"], want)
 	}
@@ -1071,7 +1076,7 @@ openai-compatibility:
 	n := notices(r)
 	for _, want := range []string{
 		`api-keys.claude key claude-api-key-1: models: "pro" sent as "pro-x": CLIProxyAPI sends a request for "pro" to "pro-x" here`,
-		`api-keys.claude key claude-api-key-2: models: "q(high)" sent as "q-x": CLIProxyAPI sends a request for "q(high)" to "q-x" here`,
+		`api-keys.claude key claude-api-key-2: models: "q(high)" left out: CLIProxyAPI sends a request for "q(high)" to "q-x", as pluxy does through "q" with its thinking suffix`,
 		`api-keys.claude key claude-api-key-3: models: "pro-y" under the name "pro" sent as "pro-x": CLIProxyAPI sends a request for "pro" to "pro-x" here`,
 		`api-keys.claude key claude-api-key-4: models: "m" sent as "m(high)": CLIProxyAPI sends a request for "m" to "m(high)" here`,
 		`openai-compatibility key two: models: "q(high)" left out: CLIProxyAPI sends a request for "q(high)" to the entries that carry "q" as an alias ("q-x"), never to this one`,
