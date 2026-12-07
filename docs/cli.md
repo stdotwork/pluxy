@@ -506,6 +506,11 @@ Renew an account's credential now.
 
 Change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back).
 
+For an account set in core's config file, core writes the change into that account's entry in the
+file and keeps the rest of the file as it was; such an account takes no label, and its ID and key
+change only in the file. When core runs on a CLIProxyAPI `config.yaml`, its accounts change only in
+that file: the command is refused with a conflict and nothing is written.
+
 ### `pluxy account import <file>`
 
 Add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, any other file as a CLIProxyAPI credential file (- reads a service account key from standard input).

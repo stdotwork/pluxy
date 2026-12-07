@@ -262,6 +262,7 @@ type Account struct {
 	Timeouts        *protocol.Timeouts `json:"timeouts,omitempty"`
 	Settings        json.RawMessage    `json:"settings,omitempty"`
 	SettingsInexact bool               `json:"settings_inexact,omitempty"`
+	EditInFile      string             `json:"edit_in_file,omitempty"`
 
 	Health Health `json:"health"`
 

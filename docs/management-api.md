@@ -951,10 +951,12 @@ An account is one way into a provider: a sign-in or an API key.
 | `POST /accounts/import` | Adds the accounts of one CLIProxyAPI credential file: `{"name": "<file>.json", "content": "<its text>"}`. Core reads no file of its own machine for it. `name` is a `.json` file name with no folder, and gives the account its ID. Replies `{"imported": [{"id", "extension", "ignored"}], "skipped": [...]}`: `ignored` lists the file's settings core does not support yet, and `skipped` says why another account of the file was not added (a Codex file can hold two). 400 when nothing could be added: a `name` that is not a `.json` file name, a file that is not a JSON object, of a type the import does not take, with no token, or with routing fields the router refuses. 409 when every account was one core already has: the store or the config has the ID, a running sign-in will take it (letter case aside), or the ID or its public ID is another account's. 413 for a file over 1 MiB. Neither the reply nor core's log holds anything of the file but the account IDs, the extension and the names of the settings it ignored |
 | `POST /vertex/import` | Adds a Google service account key as a Vertex account, through the login method of an installed provider that takes such a file (the Gemini provider's `service_account`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the key in the field `file` and an optional `location` (a form field or a query parameter; a new account gets `us-central1` without one). Importing a key whose account `vertex-<project>` exists keeps that account's location, and a different `location` is 409 `conflict`, as is an ID that a config account, another provider's account or a non-Vertex account holds, and a key that more than one installed provider's login method takes. Replies `{"status": "ok", "account", "project_id", "email", "location"}` |
 
-Calls that name an account by `{id}` take its ID. Accounts set in the config are changed only in the
-config: the calls above that would change one answer 409 `conflict`, except that `PATCH` with only
-`"disabled"` on a config account turns it off (`true`) or on (`false`, which also lifts its ban),
-as it does for any account. Core keeps the config accounts a person turned off in
+Calls that name an account by `{id}` take its ID. An account set in the config is signed in to and
+removed only in the config: `DELETE` and `POST /accounts/{id}/login` on one answer 409 `conflict`.
+`PATCH` changes one as it changes any account (see below): core writes the change into the account's
+entry in the config file, leaving every other byte of the file as it was, and loads the file at once.
+`disabled` on a config account turns it off (`true`) or on (`false`, which also lifts its ban)
+without touching the file. Core keeps the config accounts a person turned off in
 `state/turned-off.json` beside the config, so they stay off across a reload and a restart; a reload
 drops an ID the config no longer has, so an account removed and later added back starts on. The calls that change nothing about the
 account (`cooldown/reset`, `test`, `models` and `quota`) work on a config account as on any other.
@@ -965,8 +967,8 @@ An account's credential goes only to the extension the account belongs to, the o
 
 | Member | Meaning |
 | --- | --- |
-| `disabled` | `true` or `false`. For an account set in the config it is the only member accepted, alone; any other member sent for one is 409 `conflict` |
-| `label` | The account's name for people: trimmed, one line, at most 64 characters (400 otherwise). `""` or `null` takes it away, which leaves the last label the provider gave the account (an imported credential file's e-mail address, for example), or none when it never gave one. An account with no provider's label on record treats its label as the provider's |
+| `disabled` | `true` or `false` |
+| `label` | The account's name for people: trimmed, one line, at most 64 characters (400 otherwise). `""` or `null` takes it away, which leaves the last label the provider gave the account (an imported credential file's e-mail address, for example), or none when it never gave one. An account with no provider's label on record treats its label as the provider's. An account set in the config has no label (its `id` is its name): 409 `conflict` |
 | `settings` | The extension's settings for the account, an object that replaces all of its settings (core passes them to the extension as they are); `null` removes them. A placeholder as `GET /accounts` shows it is accepted only where that secret is now: a list item may move within its list, a placeholder anywhere else is 400 `invalid_request`, and one that matches no secret the account's settings hold now (or that was made before core restarted) is 409 `conflict` |
 | `priority`, `weight`, `quota_only`, `disable_cooling`, `max_concurrency`, `request_retry`, `prefix`, `models`, `excluded_models`, `model_alias`, `proxy_url`, `headers`, `timeouts` | The account's routing fields, by their config names ([Accounts](config.md#accounts)); `null` sets one back to its default. `quota_only` `false` (or `null`) for an account of a quota reader is 400 `invalid_request`: its accounts only show their quota |
 
@@ -974,6 +976,14 @@ A name not in this table is 400 `invalid_request`. The change is checked as a wh
 member changes nothing. Placeholders in `headers` and `settings` go back as they do in the config
 ([Placeholders](#placeholders)); one that stands for no secret the account holds is 409 or 400. An
 account's `proxy_url` sent back as `GET /accounts` shows it keeps its password.
+
+For an account set in the config, a member whose value is the one the account has now is not
+written; `null` or a default value removes the field from the entry. The account's `id`, `endpoint`
+and `credential` (its key) change only in the file. The change is refused, and the file left as it
+is, with 409 `conflict` when core runs on a CLIProxyAPI `config.yaml` (the account's `edit_in_file`
+says so), when the file on disk holds a change core has not loaded yet or could not load (the reply
+quotes why), when core loaded a new config while the edit was being made, and when the file no
+longer holds the account; and with 422 `refused` when the edited file would not load.
 
 ### Account fields
 
@@ -983,6 +993,7 @@ account's `proxy_url` sent back as `GET /accounts` shows it keeps its password.
 | `name` | What to call the account for people, always set: its `label`; else, for an account added by a login, the e-mail address its provider gave (the identity's `email`, or another identity field ending in `email`), else `API key …` and an API key's last 4 characters (keys of 20 characters or more); else its `id`. An account set in the config is named by its `id` |
 | `public_id` | The short stable ID client replies name the account by, never an email address or a label: `acc_` and 8 hex digits, a keyed digest of the ID. An ID of that shape is its own `public_id`. The key is made at the first start and kept in `state/account-key` beside the config. `X-Pluxy-Account`, the header a request pins an account by, takes either ID |
 | `source` | `config` for an account set in the config, `login` for one added by a login |
+| `edit_in_file` | For an account set in the config whose fields `PATCH` cannot write, why: core runs on a CLIProxyAPI `config.yaml`, so they change only in that file. Absent otherwise |
 | `extension`, `kind`, `state`, `label` | The provider's extension, the credential's kind (such as `api_key` or `oauth`), `state` of its credential (`active`, or `reauth_required` when the provider refused the grant itself, so only a new sign-in brings the account back), and its label |
 | `disabled`, `reason` | Whether a person turned it off (an account set in the config too: see `PATCH /accounts/{id}`); why it needs a new sign-in |
 | `health` | The account's state in one word (below) |
