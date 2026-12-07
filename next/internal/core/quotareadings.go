@@ -32,7 +32,10 @@ func (c *Core) replyQuota(extension, account string, q *protocol.Quota, read tim
 	if !read.IsZero() && read.Before(now) {
 		asked = read
 	}
-	r, changed := c.state.NoteReplyQuota(account, q, asked, now)
+	r, kept, changed := c.state.NoteReplyQuota(account, q, asked, now)
+	if !kept {
+		return
+	}
 	c.keepReading(account, r)
 	if changed {
 		c.publishQuota(route.Account{ID: account, Extension: extension}, r)

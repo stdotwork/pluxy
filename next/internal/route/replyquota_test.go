@@ -34,7 +34,7 @@ func TestAReplyReadingReplacesOnlyTheLimitsItShows(t *testing.T) {
 	}}, checked, checked)
 
 	at := h.now.Add(time.Minute)
-	r, changed := s.NoteReplyQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{
+	r, _, changed := s.NoteReplyQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{
 		{ID: "five_hour", UsedPercent: pct(12), ResetsAt: h.now.Add(time.Hour).Unix()},
 	}}, at, at)
 	if !changed || r.Source != SourceReply || !r.At.Equal(at) || !r.Checked.Equal(checked) {
@@ -53,10 +53,31 @@ func TestAReplyReadingReplacesOnlyTheLimitsItShows(t *testing.T) {
 		t.Fatalf("last reading = %+v, want the plan and the other limits kept and five_hour at 12%%", last.Quota)
 	}
 
-	if _, changed := s.NoteReplyQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{
+	if _, _, changed := s.NoteReplyQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{
 		{ID: "five_hour", UsedPercent: pct(12), ResetsAt: h.now.Add(time.Hour).Unix()},
 	}}, at.Add(time.Second), at.Add(time.Second)); changed {
 		t.Error("the same values again counted as a change")
+	}
+}
+
+func TestAReplyReadBeforeTheLastReadingLeavesIt(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a")...)
+	s := h.r.state
+	read := h.now
+	checked := read.Add(10 * time.Second)
+	s.NoteQuota("a", windows(checked, 30, time.Hour, 5, day), checked, checked)
+	arrived := checked.Add(10 * time.Second)
+	if _, kept, changed := s.NoteReplyQuota("a", windows(read, 95, time.Hour, 5, day), read, arrived); kept || changed {
+		t.Errorf("a reply read before the last reading was kept %v, changed %v; want neither", kept, changed)
+	}
+	if last, _ := s.LastQuota("a"); last.Source != SourceCheck || !last.At.Equal(checked) || *last.Quota.Limits[0].UsedPercent != 30 {
+		t.Fatalf("last reading = %v%% from a %s at %v, want the check's 30%% at %v", *last.Quota.Limits[0].UsedPercent, last.Source, last.At, checked)
+	}
+
+	later := arrived.Add(time.Minute)
+	r, kept, changed := s.NoteReplyQuota("a", windows(checked, 40, time.Hour, 5, day), later, later.Add(time.Minute))
+	if !kept || !changed || !r.At.Equal(later) || *r.Quota.Limits[0].UsedPercent != 40 {
+		t.Fatalf("a reply read after the check = %v%% at %v, kept %v, changed %v; want 40%% kept at its read time %v", *r.Quota.Limits[0].UsedPercent, r.At, kept, changed, later)
 	}
 }
 

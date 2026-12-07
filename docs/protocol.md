@@ -854,8 +854,10 @@ rate-limit headers or a stream event. An extension that reads them puts what the
 upstream's headers arrived, in Unix milliseconds; the earliest such time when the report joins
 several reads. A reply's event can come long after its headers, when the extension reads the whole
 body first, and in that time a refusal can put the account in a quota block: core keeps a block
-that started after `account_quota_at`, and ends or moves only one that started before it. Without
-it, or with a time after core takes the event, core uses the time it takes the event.
+that started after `account_quota_at`, and ends or moves only one that started before it. Core
+ignores the report when its last reading of the account is newer than `account_quota_at`, and gives a
+reading it takes that time as its `fetched_at`. Without `account_quota_at`, or with a time after
+core takes the event, core uses the time it takes the event.
 
 It may hold only some of the account's limits: core replaces each limit of the same `id` in its last
 reading of the account and keeps the rest, and keeps the reading's `plan`, `plan_tier` and
