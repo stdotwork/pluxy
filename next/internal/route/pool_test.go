@@ -292,3 +292,22 @@ func TestOverlappingPoolRequestsSendDifferentMembers(t *testing.T) {
 		t.Errorf("turn after two requests = %d, want 2", next)
 	}
 }
+
+func TestPoolRankedAgainLaterInACallReadsTheTurnAgain(t *testing.T) {
+	h := newHarness(t, Config{}, pooled("p", "m1", "m2"))
+	r := h.r
+	accounts, creds := r.knownSnapshot()
+	c := r.Generate(context.Background(), h.req("pub")).(*call)
+	c.steps, c.chain = r.stepsFor("pub")
+	c.capable, _ = split(r.targets(c.steps, accounts, r.served(context.Background(), accounts, creds, r.catalogFunc())))
+	a := c.capable[0].a
+	c.nextMember(c.capable, 0, a)
+	r.state.poolTurn(poolKey(a, c.rotationKey(0), "pub"), true)
+	ranked := c.capable[c.nextMember(c.capable, 0, a)]
+	if ranked.model != "m2" {
+		t.Errorf("ranked again by %s after another request took the first turn, want m2", ranked.model)
+	}
+	if sent := c.capable[c.member(c.capable, 0, a)]; sent != ranked {
+		t.Errorf("ranked by %s, sent %s", ranked.model, sent.model)
+	}
+}
