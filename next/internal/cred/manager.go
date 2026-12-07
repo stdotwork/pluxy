@@ -838,6 +838,7 @@ func (m *Manager) Remove(id string) error {
 	}
 	m.mu.Lock()
 	delete(m.renewals, id)
+	delete(m.leased, id)
 	for _, l := range m.logins {
 		if l.account == id && l.state == LoginPending {
 			l.cancel()

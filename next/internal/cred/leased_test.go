@@ -147,3 +147,14 @@ func TestLeasedAccountAddedLater(t *testing.T) {
 		t.Errorf("refresh calls = %d, want 1 for an account signed in after it was marked leased", n)
 	}
 }
+
+func TestRemovedAccountIsNoLongerLeased(t *testing.T) {
+	m := leasedManager(t, &fakeProvider{}, signIn(time.Hour))
+	m.SetLeased("acct", true)
+	if err := m.Remove("acct"); err != nil {
+		t.Fatal(err)
+	}
+	if m.Leased("acct") {
+		t.Error("the removed account is still leased, so an account added again under its ID would be too")
+	}
+}
