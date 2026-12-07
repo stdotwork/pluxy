@@ -20,6 +20,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 type Result struct {
@@ -1605,6 +1606,15 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 				continue
 			}
 			pub := cmp.Or(alias, name)
+			_, direct := sentTo[strings.ToLower(pub)]
+			if base, level := llm.SplitThinkingSuffix(pub); f.v8 != "openai-compatibility" && alias == "" && !direct && level != "" {
+				if to, ok := firstOf(sentTo, pub); ok && to != name {
+					why := fmt.Sprintf("%q left out: CLIProxyAPI sends a request for %q to %q, as pluxy does through %q with its thinking suffix", name, name, to, strings.TrimSpace(base))
+					x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: %s", display(path), id, why))
+					x.whyFor[x.item] = append(x.whyFor[x.item], why)
+					continue
+				}
+			}
 			if to, ok := firstOf(sentTo, pub); ok && to != name && f.v8 != "openai-compatibility" && public[pub] == nil {
 				why := fmt.Sprintf("%s sent as %q: CLIProxyAPI sends a request for %q to %q here", modelEntry(name, alias), to, pub, to)
 				x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: %s", display(path), id, why))
@@ -2337,7 +2347,7 @@ func quoteAll(names []string) string {
 
 func unsuffixed(name string) string {
 	if i := strings.LastIndexByte(name, '('); i >= 0 && strings.HasSuffix(name, ")") {
-		return name[:i]
+		return strings.TrimSpace(name[:i])
 	}
 	return name
 }
