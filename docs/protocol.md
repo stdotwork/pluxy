@@ -1683,8 +1683,9 @@ extension-specific account settings. It must never hold a secret: secrets belong
 `credential`. The extension validates and normalises these settings before returning them.
 When adding an account, core merges the grant's settings with those supplied by the caller:
 caller-supplied properties win, including explicit `null`; nested objects are replaced as a
-whole. On a login to an existing account, core ignores the grant's settings and keeps the
-account's existing settings. A grant without settings leaves the caller's settings as they are.
+whole. On a login to an existing account, core adds each of the grant's settings that the
+account's settings do not have, and changes none they already have, explicit `null` included. A
+grant without settings leaves the caller's settings as they are.
 Core validates grant settings at the extension boundary: `null` is treated as absent; any
 other value must be an object with an encoded size of at most 8192 bytes. A non-object or oversized
 value fails the login with `extension_protocol`. Caller settings must be an object or
