@@ -466,6 +466,9 @@ func TestFailedSaveIsRetried(t *testing.T) {
 }
 
 func TestReadingsWaitingOnAFailingSaveStayWithinTheCap(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only folder, so the save cannot be made to fail")
+	}
 	o, c := options(t)
 	each := int64(len(line(t, reading("a", 0, 10))) + 1)
 	o.MaxBytes = 4 * each
