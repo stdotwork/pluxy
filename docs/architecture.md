@@ -80,6 +80,9 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
 1. `next/internal/server/server.go` receives the request, checks the client key, and parses the
    body into an `llm.Request` (`next/llm/llm.go`) with the `ParseRequest` of the client's format in
    `next/format/<format>/request.go`.
+   Gemini clients are served under both `/v1beta` and `/v1`; a model and its method are split at
+   the last colon, a stream asked for without `alt=sse` is one JSON array as Google sends it, and
+   `models.go` answers a Google client's model list in Google's shape, a page at a time.
    Before parsing, and again after, the request passes the revision's contribution registry
    (`next/internal/server/contributions.go`): the body step may edit or refuse the body, so the parsed
    request, the native body and the request log all come from the edited one; the step after parsing
@@ -215,8 +218,15 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   and the approving reply's `access_token`, `refresh_token` and `id_token` from the error the
   extension's grant step returns. An error that held a secret, in its text or in an error it wraps,
   is replaced by one that wraps nothing.
-  `next/examples/oauth` uses both logins; the provider extensions still carry their own copies of
-  these helpers.
+- `sdk.ListenCallback` runs the browser half of an authorization-code sign-in: it listens on
+  127.0.0.1 for the redirect, on the first of the extension's ports it can take (0: any free port),
+  before the extension builds the authorize URL with its `RedirectURI`. `Await` prompts with the URL
+  and waits for the redirect or a pasted address, whichever comes first, answers another sign-in's
+  redirect with a 400, asks again after a paste that is not this sign-in's result, and closes the
+  listener when it returns. `sdk.CallbackPorts` reads a method's `callback_port` input. The Codex,
+  Claude and Antigravity browser sign-ins use it.
+  `next/examples/oauth` uses all three; the provider extensions still carry their own copies of
+  the API key and device-code helpers.
 - A `check` handler never generates, and a quota read never spends from the plan.
 - A login's identity must tell upstream accounts apart: core refuses a later sign-in to the same
   account as someone else.
@@ -271,6 +281,11 @@ match.
   `next/internal/route/route.go` leave it out of every pick, chain step, strategy, model list and
   background quota read, while quota reads on demand and account checks still reach it. `GET /route`
   and a chain step that names it show it in `left_out` as `quota_only`.
+- `GET /route` (`Router.Plan` in `next/internal/route/explain.go`) answers what a request would do
+  without sending one, through the request path's own functions: name matching (`Account.lookup`),
+  targets (`stepTargetsWhy`), the free-now check (`standing`) and the pick (`topTier`, `whyChosen`,
+  a preview of the rotation). A matching or filtering rule changed for requests changes the plan
+  with it; `TestPlanIsTheOrderARequestTries` runs both side by side.
 - Session affinity keeps a conversation on one account, per client key and model, for 1 hour after
   the last request; it is on by default in a JSON config. The session key is the first of the
   headers `X-Claude-Code-Session-Id`, `Session-Id`, `Session_id`, `X-Session-Id`,
@@ -322,7 +337,10 @@ match.
 - Credentials: `next/internal/cred`. One core holds a credentials folder at a time, through its
   `.lock` file. Requests keep using a credential that is due for renewal while it is still valid; a
   renewed credential whose save fails is used and saved again until the save works or core stops; a
-  core that stops before a save works leaves the old credential on disk.
+  core that stops before a save works leaves the old credential on disk. Before each renewal core
+  notes in the record (`renewing`) that one is out; while a note that got no clear answer stands,
+  core keeps using the access token and sends the refresh token again only shortly before it expires
+  ([protocol.md](protocol.md#refresh)).
   Usage: `next/internal/usage` (events in memory, one `usage/YYYY-MM-DD.jsonl` per UTC day,
   closed-day summaries in `usage/summary/`), metered in `next/internal/server/usage.go`. Each
   record carries its time to first token (the meter notes the first output event that passes) and
@@ -429,7 +447,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/xai/xaitest` | xAI Responses, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
-| `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, and a server that redirects to another origin |
+| `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, a server that redirects to another origin, a login session run in the test's process, and free or held loopback ports |
 | `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends |
 | `next/sdk/testhost.go` | A host for running an extension in a test |
 | `next/internal/service/servicetest` | `systemctl --user`, `loginctl` and `journalctl` for the background service, with hooks on start and stop |

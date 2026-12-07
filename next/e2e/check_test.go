@@ -276,8 +276,8 @@ func TestLoginAccountCheck(t *testing.T) {
 		t.Fatalf("POST /reload: %d", code)
 	}
 	postOK(t, base, plainBody)
+	waitChecks(t, base, func(s map[string]string) bool { return s["work"] == "ok" })
 	if n := len(srv.CheckTokens()); n != 1 {
 		t.Errorf("check calls after a renewal and a reload = %d, want still 1", n)
 	}
-	waitChecks(t, base, func(s map[string]string) bool { return s["work"] == "ok" })
 }

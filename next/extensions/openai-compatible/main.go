@@ -104,6 +104,8 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
+const credentialNone = "none"
+
 type wireInfo struct{ format, endpoint string }
 
 func account(call sdk.Call) (settings, wireInfo, string, error) {
@@ -130,6 +132,9 @@ func account(call sdk.Call) (settings, wireInfo, string, error) {
 		return s, wireInfo{}, "", err
 	}
 	cred := call.Account.Credential
+	if cred != nil && cred.Kind == credentialNone {
+		return s, wire, "", nil
+	}
 	if cred == nil || cred.Kind != protocol.CredentialAPIKey || cred.APIKey == "" {
 		return s, wireInfo{}, "", &llm.Error{Code: llm.CodeAuth, Message: "account has no API key", Scope: llm.ScopeCredential}
 	}
@@ -355,9 +360,13 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 func setKey(req *http.Request, wire wireInfo, key string, native *llm.Native) {
 	switch wire.format {
 	case llm.FormatGeminiGenerate:
-		req.Header.Set("X-Goog-Api-Key", key)
+		if key != "" {
+			req.Header.Set("X-Goog-Api-Key", key)
+		}
 	case llm.FormatAnthropicMessages:
-		req.Header.Set("X-Api-Key", key)
+		if key != "" {
+			req.Header.Set("X-Api-Key", key)
+		}
 		req.Header.Set("Anthropic-Version", anthropicVersion)
 		if native != nil && native.Format == wire.format {
 			for _, h := range anthropicmessages.Headers {
@@ -367,7 +376,9 @@ func setKey(req *http.Request, wire wireInfo, key string, native *llm.Native) {
 			}
 		}
 	default:
-		req.Header.Set("Authorization", "Bearer "+key)
+		if key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
 	}
 	setUserAgent(req, native)
 }
@@ -496,12 +507,22 @@ func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Transla
 		tr.From = n.Format
 		if n.Format == target {
 			tr.Passthrough = true
-			if target == llm.FormatAnthropicMessages && dropBilling {
-				if body, err := withoutBillingBlock(n.Body); err == nil {
-					return body, tr, nil
+			if target != llm.FormatAnthropicMessages {
+				return n.Body, tr, nil
+			}
+			body := n.Body
+			if dropBilling {
+				if b, err := withoutBillingBlock(body); err == nil {
+					body = b
 				}
 			}
-			return n.Body, tr, nil
+			if dropped, losses, err := anthropicmessages.DropTaggedThinking(body); err == nil {
+				body, tr.Losses = dropped, losses
+			}
+			if err := refuseDrops(req, tr, target); err != nil {
+				return nil, nil, err
+			}
+			return body, tr, nil
 		}
 	}
 	if dropBilling {
@@ -535,12 +556,19 @@ func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Transla
 		return nil, nil, err
 	}
 	tr.Losses = losses
-	if req.DropPolicy == llm.DropReject && tr.Dropped() {
-		paths := tr.DroppedPaths()
-		return nil, nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: paths,
-			Message: formatNames[target] + " cannot carry parts of this request: " + strings.Join(paths, ", ")}
+	if err := refuseDrops(req, tr, target); err != nil {
+		return nil, nil, err
 	}
 	return body, tr, nil
+}
+
+func refuseDrops(req llm.Request, tr *llm.Translation, target string) error {
+	if req.DropPolicy == llm.DropReject && tr.Dropped() {
+		paths := tr.DroppedPaths()
+		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: paths,
+			Message: formatNames[target] + " cannot carry parts of this request: " + strings.Join(paths, ", ")}
+	}
+	return nil
 }
 
 type reporting struct {

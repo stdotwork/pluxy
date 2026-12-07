@@ -3,7 +3,7 @@
   "id": "pluxy/openai-compatible",
   "version": "0.1.0",
   "title": "OpenAI-compatible APIs",
-  "summary": "Any service with an OpenAI-style API and a key: OpenAI, OpenRouter, DeepSeek, local servers and more.",
+  "summary": "Any service with an OpenAI-style API, with or without a key: OpenAI, OpenRouter, DeepSeek, local servers and more.",
   "protocol": [0],
   "programs": {
     "linux/amd64": "openai-compatible",

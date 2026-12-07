@@ -43,6 +43,22 @@ func TestConformanceRateLimitHeaders(t *testing.T) {
 		t.Fatalf("valid error headers failed: %v", err)
 	}
 
+	codex := map[string]string{
+		"x-codex-primary-used-percent":         "42.5",
+		"x-codex-primary-window-minutes":       "300",
+		"x-codex-bengalfox-secondary-reset-at": "1794270000",
+		"x-codex-credits-has-credits":          "true",
+		"x-codex-credits-balance":              "12.50",
+		"x-codex-rate-limit-reached-type":      "rate_limit_reached",
+	}
+	validCodex := []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "m", Format: llm.FormatOpenAIResponses, Headers: codex}},
+		{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Message: "limited", Headers: codex}},
+	}
+	if err := checkReplyRateLimitHeaders(validCodex); err != nil {
+		t.Fatalf("valid Codex headers failed: %v", err)
+	}
+
 	invalidCases := []struct {
 		name string
 		evs  []llm.Event
@@ -73,6 +89,34 @@ func TestConformanceRateLimitHeaders(t *testing.T) {
 			evs: []llm.Event{{
 				Type:  llm.EventFinish,
 				Error: &llm.Error{Headers: map[string]string{"x-ratelimit-limit": "200"}},
+			}},
+		},
+		{
+			name: "Codex limit name, which is free text",
+			evs: []llm.Event{{
+				Type:     llm.EventResponseStart,
+				Response: &llm.ResponseInfo{ID: "r1", Headers: map[string]string{"x-codex-limit-name": "GPT-6-Luna"}},
+			}},
+		},
+		{
+			name: "Codex promotion message on error",
+			evs: []llm.Event{{
+				Type:  llm.EventError,
+				Error: &llm.Error{Code: llm.CodeRateLimit, Headers: map[string]string{"x-codex-promo-message": "Upgrade now"}},
+			}},
+		},
+		{
+			name: "Codex used percent holding a key",
+			evs: []llm.Event{{
+				Type:     llm.EventResponseStart,
+				Response: &llm.ResponseInfo{ID: "r1", Headers: map[string]string{"x-codex-primary-used-percent": "sk-leaked"}},
+			}},
+		},
+		{
+			name: "Codex reached type that is no enum word",
+			evs: []llm.Event{{
+				Type:  llm.EventError,
+				Error: &llm.Error{Code: llm.CodeRateLimit, Headers: map[string]string{"x-codex-rate-limit-reached-type": "anything"}},
 			}},
 		},
 		{

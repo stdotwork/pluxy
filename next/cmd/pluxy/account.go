@@ -135,10 +135,14 @@ func pickMethod(m *management.LoginMethods, want, account string) (protocol.Logi
 }
 
 func signInFlags(fs *flag.FlagSet, o *opts) {
-	fs.StringVar(&o.method, "method", "", "the sign-in method (default: the extension's only one)")
-	fs.Var(&o.input, "input", "one value the sign-in asks for, name=value (may be repeated; a secret is read from a prompt or standard input instead)")
-	fs.BoolVar(&o.noWait, "no-wait", false, "print the sign-in's address or code and stop, leaving it to finish in core")
+	fs.StringVar(&o.method, "method", "", "the sign-in `method`, one of those pluxy account methods lists for the extension (default: the extension's only one)")
+	signInValueFlag(fs, o)
+	fs.BoolVar(&o.noWait, "no-wait", false, "print the sign-in's address or code and the command that finishes it, then stop, leaving it running in core")
 	fs.StringVar(&o.loginProxy, "login-proxy", "", "sign in through this proxy (an http, https, socks5 or socks5h URL, or direct for none); it is used for this sign-in only")
+}
+
+func signInValueFlag(fs *flag.FlagSet, o *opts) {
+	fs.Var(&o.input, "input", "one value the sign-in asks for, `name=value` (may be repeated). Every value not given here is read from standard input, one line each, in the order pluxy account methods lists the inputs; an empty line, or the end of standard input, leaves an optional one out. A secret is never taken from here: it is read from standard input too (on a terminal, from a prompt with echo off)")
 }
 
 func newAccountID() string {
@@ -163,6 +167,19 @@ func runAccountMethods(x *invocation) error {
 			}
 		}
 		x.table(rows)
+		for _, ext := range r.Extensions {
+			for _, m := range ext.Methods {
+				if !slices.ContainsFunc(m.Inputs, func(in protocol.LoginInput) bool { return in.Label != "" }) {
+					continue
+				}
+				x.printf("\ninputs of %s %s, in the order a value is read from standard input:\n", x.cell(ext.Extension), x.cell(m.Method))
+				lines := make([][]string, len(m.Inputs))
+				for i, in := range m.Inputs {
+					lines[i] = []string{"  " + inputsText([]protocol.LoginInput{in}), dash(in.Label)}
+				}
+				x.table(lines)
+			}
+		}
 	})
 }
 
@@ -182,6 +199,68 @@ func inputsText(inputs []protocol.LoginInput) string {
 		names[i] = name
 	}
 	return strings.Join(names, ", ")
+}
+
+func takesOnlyItsInputs(method protocol.LoginMethod) bool {
+	return method.Kind == protocol.LoginAPIKey
+}
+
+func refuseUnknownInputs(ext *management.LoginMethods, method protocol.LoginMethod, given map[string]string) error {
+	if !takesOnlyItsInputs(method) {
+		return nil
+	}
+	var unknown []string
+	for name := range given {
+		if !slices.ContainsFunc(method.Inputs, func(in protocol.LoginInput) bool { return in.Name == name }) {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	slices.Sort(unknown)
+	for i, name := range unknown {
+		unknown[i] = strconv.Quote(name)
+	}
+	which := "sign-in"
+	if len(ext.Methods) > 1 {
+		which = method.Method + " sign-in"
+	}
+	noun := "input"
+	if len(unknown) > 1 {
+		noun = "inputs"
+	}
+	takes := "it takes no inputs"
+	if len(method.Inputs) > 0 {
+		takes = "it takes " + inputsText(method.Inputs)
+	}
+	msg := fmt.Sprintf("%s's %s has no %s %s; %s", ext.Extension, which, noun, strings.Join(unknown, ", "), takes)
+	var elsewhere []string
+	for _, other := range ext.Methods {
+		if other.Method == method.Method {
+			continue
+		}
+		for _, name := range unknown {
+			if slices.ContainsFunc(other.Inputs, func(in protocol.LoginInput) bool { return strconv.Quote(in.Name) == name }) {
+				elsewhere = append(elsewhere, fmt.Sprintf("%s is an input of --method %s", name, other.Method))
+			}
+		}
+	}
+	if len(elsewhere) > 0 {
+		msg += "; " + strings.Join(elsewhere, ", ")
+	}
+	return usageError{msg}
+}
+
+func (x *invocation) noteUnusedInputs(in signInInputs) {
+	if len(in.vals) == 0 {
+		return
+	}
+	names := slices.Sorted(maps.Keys(in.vals))
+	for i, name := range names {
+		names[i] = strconv.Quote(name)
+	}
+	x.eprintf("not used: the sign-in never asked for %s\n", strings.Join(names, ", "))
 }
 
 func runAccountAdd(x *invocation) error {
@@ -205,6 +284,9 @@ func runAccountAdd(x *invocation) error {
 	if err != nil {
 		return err
 	}
+	if err := refuseUnknownInputs(ext, method, x.opts.input.values); err != nil {
+		return err
+	}
 	id := x.opts.id
 	if id == "" {
 		id = newAccountID()
@@ -214,7 +296,7 @@ func runAccountAdd(x *invocation) error {
 	}
 	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
 	defer lines.close()
-	in := signInInputs{vals: maps.Clone(x.opts.input.values)}
+	in := signInInputs{vals: maps.Clone(x.opts.input.values), skipOptional: method.Kind == protocol.LoginBrowser}
 	input, ended, err := x.startInputs(method.Inputs, in, lines)
 	if err != nil {
 		return err
@@ -230,7 +312,7 @@ func runAccountAdd(x *invocation) error {
 	if reply.Login.ID == "" {
 		return errors.New("core started no sign-in")
 	}
-	return x.afterLoginStart(reply.Login, body, in, lines, ended, false)
+	return x.afterLoginStart(reply.Login, body, in, lines, ended, signedInAdded)
 }
 
 func runAccountLogin(x *invocation) error {
@@ -259,9 +341,12 @@ func runAccountLogin(x *invocation) error {
 	if err != nil {
 		return err
 	}
+	if err := refuseUnknownInputs(offered, method, x.opts.input.values); err != nil {
+		return err
+	}
 	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
 	defer lines.close()
-	in := signInInputs{vals: maps.Clone(x.opts.input.values), kept: settingsKeys(accounts.Accounts[i].Settings)}
+	in := signInInputs{vals: maps.Clone(x.opts.input.values), kept: settingsKeys(accounts.Accounts[i].Settings), skipOptional: method.Kind == protocol.LoginBrowser}
 	input, ended, err := x.startInputs(method.Inputs, in, lines)
 	if err != nil {
 		return err
@@ -276,10 +361,127 @@ func runAccountLogin(x *invocation) error {
 	if reply.Login.ID == "" {
 		return errors.New("core started no sign-in")
 	}
-	return x.afterLoginStart(reply.Login, body, in, lines, ended, true)
+	return x.afterLoginStart(reply.Login, body, in, lines, ended, signedInAgain)
 }
 
-func (x *invocation) afterLoginStart(l management.Login, body []byte, in signInInputs, lines *lineReader, ended, again bool) error {
+const (
+	signedInAdded = "added"
+	signedInAgain = "signed in again"
+	signedIn      = "signed in"
+)
+
+func runAccountFinish(x *invocation) error {
+	id := x.args[0]
+	var accounts management.AccountsReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/accounts", nil, nil, &accounts); err != nil {
+		return err
+	}
+	l, body, err := x.readLogin(x.ctx, id)
+	if err != nil {
+		return signInNotFound(id, err)
+	}
+	given := x.opts.input.values
+	if l.State != management.LoginPending {
+		if len(given) > 0 {
+			x.eprintf("the sign-in has already ended, so nothing was sent\n")
+		}
+		return x.loginEnded(l, body, signedIn)
+	}
+	done, in := signedInAdded, signInInputs{vals: maps.Clone(given)}
+	if i := slices.IndexFunc(accounts.Accounts, func(a management.Account) bool { return a.ID == l.Account }); i >= 0 {
+		done, in.kept = signedInAgain, settingsKeys(accounts.Accounts[i].Settings)
+	}
+	if err := checkSignInValues(l.Prompt, given); err != nil {
+		return err
+	}
+	if x.opts.noWait {
+		return x.finishOnce(l, body, given, done)
+	}
+	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
+	defer lines.close()
+	x.joinedLogin = true
+	answered := ""
+	if answersPrompt(l.Prompt, given, in.kept) {
+		if err := x.sendInput(x.ctx, l.ID, given); err != nil {
+			if x.ctx.Err() != nil {
+				return x.cancelLogin(l.ID, errors.New("sign-in cancelled"))
+			}
+			return err
+		}
+		answered, in.vals = promptKey(l.Prompt), nil
+	}
+	return x.followLogin(l, body, in, lines, false, done, answered)
+}
+
+func (x *invocation) finishOnce(l management.Login, body []byte, given map[string]string, done string) error {
+	if len(given) > 0 {
+		sentFor := promptKey(l.Prompt)
+		if err := x.sendInput(x.ctx, l.ID, given); err != nil {
+			return err
+		}
+		select {
+		case <-x.ctx.Done():
+			return errors.New("interrupted; the sign-in goes on in core")
+		case <-time.After(accountLoginWait):
+		}
+		var err error
+		if l, body, err = x.readLogin(x.ctx, l.ID); err != nil {
+			return err
+		}
+		if l.State == management.LoginPending && promptKey(l.Prompt) == sentFor {
+			x.eprintf("the value was sent, and the sign-in has not finished with it yet or did not take it; read it again with: %s --no-wait\n", x.errCell(x.finishCommand(l, false)))
+		}
+	}
+	if l.State != management.LoginPending {
+		return x.loginEnded(l, body, done)
+	}
+	return x.leaveWaiting(l, body)
+}
+
+func signInNotFound(id string, err error) error {
+	var ae *management.APIError
+	if !errors.As(err, &ae) || ae.Status != http.StatusNotFound || ae.Code != "not_found" {
+		return err
+	}
+	return &management.APIError{Status: http.StatusNotFound, Code: "not_found", Message: fmt.Sprintf("no such sign-in %q: core forgets a sign-in when it restarts and some time after it ends; pluxy account list shows the accounts", id)}
+}
+
+func checkSignInValues(p *protocol.Prompt, given map[string]string) error {
+	var fields []protocol.LoginInput
+	if p != nil {
+		fields = p.Inputs
+	}
+	for _, name := range slices.Sorted(maps.Keys(given)) {
+		i := slices.IndexFunc(fields, func(f protocol.LoginInput) bool { return f.Name == name })
+		if i < 0 {
+			asks := "no value"
+			if len(fields) > 0 {
+				asks = inputsText(fields)
+			}
+			return usageError{"--input names a value the sign-in does not ask for now; it asks for " + asks}
+		}
+		if fields[i].Secret {
+			return secretInInput(fields[i])
+		}
+	}
+	return nil
+}
+
+func answersPrompt(p *protocol.Prompt, given map[string]string, kept map[string]bool) bool {
+	if p == nil || len(given) == 0 {
+		return false
+	}
+	return !slices.ContainsFunc(p.Inputs, func(f protocol.LoginInput) bool {
+		_, ok := given[f.Name]
+		return !ok && !optionalInput(f, kept)
+	})
+}
+
+func secretInInput(f protocol.LoginInput) error {
+	return usageError{fmt.Sprintf("%s is secret: the sign-in reads it from a prompt or standard input, never from --input", fieldName(f))}
+}
+
+func (x *invocation) afterLoginStart(l management.Login, body []byte, in signInInputs, lines *lineReader, ended bool, done string) error {
 	if x.opts.noWait && l.State == management.LoginPending {
 		if l.Prompt != nil && l.Prompt.Kind == protocol.PromptInput {
 			var names []string
@@ -292,26 +494,117 @@ func (x *invocation) afterLoginStart(l management.Login, body []byte, in signInI
 			}
 			return x.cancelLogin(l.ID, usageError{fmt.Sprintf("the sign-in waits for %s, and --no-wait leaves nothing to answer it: run it again without --no-wait", need)})
 		}
-		x.loginPrompt(l.Prompt)
-		if x.json {
-			if err := x.writeBody(body); err != nil {
-				return err
-			}
-		}
-		return waitingError{fmt.Sprintf("waiting for the sign-in for %s to finish: it goes on in core, and the account appears in pluxy account list when it does", l.Account)}
+		return x.leaveWaiting(l, body)
 	}
-	return x.followLogin(l, body, in, lines, ended, again)
+	err := x.followLogin(l, body, in, lines, ended, done, "")
+	x.noteUnusedInputs(in)
+	return err
 }
 
-func (x *invocation) followLogin(l management.Login, body []byte, in signInInputs, lines *lineReader, ended, again bool) error {
+func (x *invocation) leaveWaiting(l management.Login, body []byte) error {
+	x.loginPrompt(l, "and put it in the command below.")
+	x.nextSteps(l)
+	if x.json {
+		if err := x.writeBody(body); err != nil {
+			return err
+		}
+	}
+	return waitingError{fmt.Sprintf("waiting for the sign-in for %s to finish: it goes on in core, and the account appears in pluxy account list when it does", l.Account)}
+}
+
+func (x *invocation) nextSteps(l management.Login) {
+	x.eprintf("sign-in: %s (core gives up on it %s after it started)\n", x.errCell(l.ID), humanSpan(cred.LoginTimeout))
+	var fields []protocol.LoginInput
+	if l.Prompt != nil {
+		fields = l.Prompt.Inputs
+	}
+	switch {
+	case len(fields) == 0:
+		x.eprintf("check on it with: %s\n", x.errCell(x.finishCommand(l, false)))
+	case len(valueFields(fields)) == 0:
+		x.eprintf("finish it with this, which reads %s from a prompt or standard input: %s\n", x.errCell(inputsText(fields)), x.errCell(x.finishCommand(l, false)))
+	default:
+		x.eprintf("finish it with: %s\n", x.errCell(x.finishCommand(l, true)))
+		if finishesItself(l) {
+			x.eprintf("or, once your browser shows that you are signed in, check on it with: %s\n", x.errCell(x.finishCommand(l, false)))
+		}
+	}
+}
+
+func finishesItself(l management.Login) bool {
+	return l.FromThisComputer && l.Prompt != nil && l.Prompt.Kind == protocol.PromptBrowser &&
+		!slices.ContainsFunc(l.Prompt.Inputs, func(f protocol.LoginInput) bool { return !f.Optional })
+}
+
+func valueFields(fields []protocol.LoginInput) []protocol.LoginInput {
+	var required, all []protocol.LoginInput
+	for _, f := range fields {
+		if f.Secret {
+			continue
+		}
+		all = append(all, f)
+		if !f.Optional {
+			required = append(required, f)
+		}
+	}
+	if len(required) > 0 {
+		return required
+	}
+	return all
+}
+
+func (x *invocation) finishCommand(l management.Login, withValues bool) string {
+	cmd := "pluxy account finish " + l.ID
+	if x.configFlag != "" {
+		cmd += " --config " + quoteArg(x.configFlag)
+	}
+	if x.target.urlFrom == "--url" {
+		cmd += " --url " + quoteArg(x.target.url)
+	}
+	if x.target.keyFrom == "--key" {
+		cmd += ` --key "<your management key>"`
+	}
+	if !withValues || l.Prompt == nil {
+		return cmd
+	}
+	value := "<value>"
+	if l.Prompt.Kind == protocol.PromptBrowser {
+		value = "<the address your browser ends on>"
+	}
+	for _, f := range valueFields(l.Prompt.Inputs) {
+		cmd += fmt.Sprintf(` --input %s="%s"`, f.Name, value)
+	}
+	return cmd
+}
+
+func (x *invocation) pasteHow(l management.Login, ended bool) string {
+	switch {
+	case ended:
+		return "and run: " + x.finishCommand(l, true)
+	case x.prompts():
+		return "and paste it here."
+	}
+	return "and give it on standard input, or run: " + x.finishCommand(l, true)
+}
+
+func (x *invocation) browserInputEnded(l management.Login) {
+	then, how := "", "Finish it from another shell with: "
+	if finishesItself(l) {
+		then, how = "The sign-in still finishes by itself when your browser returns to pluxy. ", "If the page your browser ends on does not load, finish it from another shell with: "
+	}
+	x.eprintf("standard input has ended, so nothing more can be pasted here. %sCore gives up on the sign-in %s after it started. Ctrl-C cancels it.\n", then, humanSpan(cred.LoginTimeout))
+	x.eprintf("%s%s\n", how, x.errCell(x.finishCommand(l, true)))
+}
+
+func (x *invocation) followLogin(l management.Login, body []byte, in signInInputs, lines *lineReader, ended bool, done, answeredPrompt string) error {
 	ctx, stop := context.WithTimeout(x.ctx, accountLoginTimeout)
 	defer stop()
 	x.restoreEcho = lines.show
 	defer func() { x.restoreEcho = nil }()
 
-	shown := ""
+	shown := answeredPrompt
 	var prompt *promptInput
-	answered, reshown := false, false
+	answered, reshown := answeredPrompt != "", false
 	var giveUp <-chan time.Time
 	var unanswered protocol.LoginInput
 	browserLeft, waitSaid := false, false
@@ -320,11 +613,17 @@ func (x *invocation) followLogin(l management.Login, body []byte, in signInInput
 	defer timer.Stop()
 	for {
 		if l.State != management.LoginPending {
-			return x.loginEnded(l, body, again)
+			if !ended {
+				x.leaveAskedLine(prompt)
+			}
+			return x.loginEnded(l, body, done)
 		}
 		if key := promptKey(l.Prompt); l.Prompt != nil && (key != shown || reshown) {
 			repeated := key == shown
 			shown, answered, reshown, giveUp, browserLeft = key, false, false, nil, false
+			if !ended {
+				x.leaveAskedLine(prompt)
+			}
 			var err error
 			if prompt, err = x.newPromptInput(l.Prompt, in); err != nil {
 				return x.cancelLogin(l.ID, err)
@@ -340,7 +639,11 @@ func (x *invocation) followLogin(l management.Login, body []byte, in signInInput
 				if repeated {
 					x.eprintf("the sign-in is still asking; give the value again if the last one was wrong\n")
 				}
-				x.loginPrompt(l.Prompt)
+				how := ""
+				if prompt.next() != nil {
+					how = x.pasteHow(l, ended)
+				}
+				x.loginPrompt(l, how)
 			}
 		}
 		var field *protocol.LoginInput
@@ -380,6 +683,10 @@ func (x *invocation) followLogin(l management.Login, body []byte, in signInInput
 		var input <-chan lineRead
 		if field != nil {
 			if err := x.asks(*field); err != nil {
+				if x.joinedLogin {
+					lines.show()
+					return err
+				}
 				return x.cancelLogin(l.ID, err)
 			}
 			if x.prompts() && !ended {
@@ -390,6 +697,7 @@ func (x *invocation) followLogin(l management.Login, body []byte, in signInInput
 		}
 		var inputEnd <-chan struct{}
 		if browserLeft && !waitSaid {
+			lines.start()
 			inputEnd = lines.finished
 		}
 		select {
@@ -402,7 +710,7 @@ func (x *invocation) followLogin(l management.Login, body []byte, in signInInput
 			return x.cancelLogin(l.ID, usageError{fmt.Sprintf("the sign-in still asks for %s after the value it was given: %s", fieldName(unanswered), inputHint(unanswered))})
 		case <-inputEnd:
 			waitSaid = true
-			x.eprintf("%s\n", browserWaitLine())
+			x.browserInputEnded(l)
 		case r := <-input:
 			if !r.ok {
 				if prompt.kind == protocol.PromptBrowser {
@@ -411,7 +719,7 @@ func (x *invocation) followLogin(l management.Login, body []byte, in signInInput
 						if x.prompts() && !ended {
 							x.eprintf("\n")
 						}
-						x.eprintf("%s\n", browserWaitLine())
+						x.browserInputEnded(l)
 					}
 				} else if lines.hidden() {
 					x.eprintf("\n")
@@ -471,8 +779,9 @@ func (x *invocation) followLogin(l management.Login, body []byte, in signInInput
 }
 
 type signInInputs struct {
-	vals map[string]string
-	kept map[string]bool
+	vals         map[string]string
+	kept         map[string]bool
+	skipOptional bool
 }
 
 func optionalInput(f protocol.LoginInput, kept map[string]bool) bool {
@@ -506,17 +815,21 @@ type promptInput struct {
 func (x *invocation) newPromptInput(p *protocol.Prompt, in signInInputs) (*promptInput, error) {
 	g := &promptInput{kind: p.Kind, fields: p.Inputs, kept: in.kept,
 		got: map[string]string{}, done: map[string]bool{}, asked: map[string]bool{}}
-	for _, f := range p.Inputs {
+	var secret *protocol.LoginInput
+	for i, f := range p.Inputs {
 		v, ok := in.vals[f.Name]
 		if !ok {
 			continue
 		}
-		if f.Secret {
-			return nil, usageError{fmt.Sprintf("%s is secret: the sign-in reads it from a prompt or standard input, never from --input", fieldName(f))}
+		delete(in.vals, f.Name)
+		if f.Secret && secret == nil {
+			secret = &p.Inputs[i]
 		}
 		g.got[f.Name] = v
 		g.done[f.Name] = true
-		delete(in.vals, f.Name)
+	}
+	if secret != nil {
+		return nil, secretInInput(*secret)
 	}
 	return g, nil
 }
@@ -542,6 +855,23 @@ func (g *promptInput) ask(x *invocation) {
 	}
 	g.asked[f.Name] = true
 	x.eprintf("%s: ", x.errCell(fieldName(*f)))
+}
+
+func (x *invocation) leaveAskedLine(g *promptInput) {
+	if g == nil || !x.prompts() {
+		return
+	}
+	if f := g.next(); f != nil && g.asked[f.Name] {
+		x.eprintf("\n")
+	}
+}
+
+func (g *promptInput) waitsPast(f protocol.LoginInput, line lineRead) bool {
+	if g.kind != protocol.PromptBrowser || g.value != nil || line.tooLong || strings.TrimSpace(line.text) != "" {
+		return false
+	}
+	skips := optionalInput(f, g.kept) && slices.ContainsFunc(g.fields, func(o protocol.LoginInput) bool { return !optionalInput(o, g.kept) })
+	return !skips
 }
 
 const maxInputValue = 1 << 20
@@ -620,6 +950,12 @@ func (g *promptInput) take(r lineRead) (bool, error) {
 	if f == nil {
 		return false, nil
 	}
+	if g.waitsPast(*f, r) {
+		if !hiddenField(*f) {
+			delete(g.asked, f.Name)
+		}
+		return false, nil
+	}
 	if g.value == nil {
 		g.value = newInputValue(*f)
 	}
@@ -694,7 +1030,7 @@ func (x *invocation) writeBody(body []byte) error {
 	return nil
 }
 
-func (x *invocation) loginEnded(l management.Login, body []byte, again bool) error {
+func (x *invocation) loginEnded(l management.Login, body []byte, done string) error {
 	if x.json {
 		if err := x.writeBody(body); err != nil {
 			return err
@@ -703,11 +1039,7 @@ func (x *invocation) loginEnded(l management.Login, body []byte, again bool) err
 	switch l.State {
 	case management.LoginDone:
 		if !x.json {
-			if again {
-				x.printf("account %s signed in again\n", x.cell(accountShown(l.Account, l.Name)))
-			} else {
-				x.printf("account %s added\n", x.cell(accountShown(l.Account, l.Name)))
-			}
+			x.printf("account %s %s\n", x.cell(accountShown(l.Account, l.Name)), done)
 		}
 		return nil
 	case management.LoginCancelled:
@@ -735,7 +1067,8 @@ func (x *invocation) cancelLogin(id string, err error) error {
 	return err
 }
 
-func (x *invocation) loginPrompt(p *protocol.Prompt) {
+func (x *invocation) loginPrompt(l management.Login, pasteHow string) {
+	p := l.Prompt
 	if p == nil {
 		return
 	}
@@ -751,6 +1084,9 @@ func (x *invocation) loginPrompt(p *protocol.Prompt) {
 	}
 	if u := promptURL(p); u != "" {
 		x.eprintf("open: %s\n", x.errCell(u))
+	}
+	if p.Kind == protocol.PromptBrowser && len(p.Inputs) > 0 && !l.FromThisComputer && pasteHow != "" {
+		x.eprintf("pluxy runs on another computer, so the page your browser ends on after you sign in will not load. Copy that page's whole address from the address bar %s\n", x.errCell(pasteHow))
 	}
 }
 
@@ -779,10 +1115,13 @@ func (x *invocation) startInputs(fields []protocol.LoginInput, in signInInputs, 
 	for _, f := range fields {
 		if v, ok := in.vals[f.Name]; ok {
 			if f.Secret {
-				return nil, false, usageError{fmt.Sprintf("%s is secret: the sign-in reads it from a prompt or standard input, never from --input", fieldName(f))}
+				return nil, false, secretInInput(f)
 			}
 			out[f.Name] = v
 			delete(in.vals, f.Name)
+			continue
+		}
+		if in.skipOptional && f.Optional {
 			continue
 		}
 		if err := x.asks(f); err != nil {
@@ -846,7 +1185,7 @@ func missingInputs(fields []protocol.LoginInput, in signInInputs, first protocol
 	secret, flagOK := false, false
 	started := false
 	for _, f := range fields {
-		if _, ok := in.vals[f.Name]; ok {
+		if _, ok := in.vals[f.Name]; ok || in.skipOptional && f.Optional {
 			continue
 		}
 		name := fieldName(f)
@@ -895,10 +1234,6 @@ func inputHint(f protocol.LoginInput) string {
 		return "write it on standard input, one line for each value the sign-in asks for (it is secret, so no flag takes it)"
 	}
 	return fmt.Sprintf("give it with --input %s=<value>, or on standard input, one line for each value the sign-in asks for", f.Name)
-}
-
-func browserWaitLine() string {
-	return fmt.Sprintf("standard input has ended, so nothing more can be pasted. The sign-in can now finish only if the browser's return reaches its provider; core gives up on it %s after it started. Ctrl-C cancels it.", humanSpan(cred.LoginTimeout))
 }
 
 type lineReader struct {
@@ -1135,7 +1470,7 @@ func runAccountImport(x *invocation) error {
 	} else {
 		var st os.FileInfo
 		if st, err = os.Stat(path); err != nil {
-			return err
+			return missingFile(err, path, "a credential file: a Google service account key or a CLIProxyAPI credential file")
 		}
 		if !st.Mode().IsRegular() {
 			return usageError{fmt.Sprintf("%s is not a regular file: give it a credential file", path)}

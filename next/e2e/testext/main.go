@@ -70,9 +70,10 @@ const (
 var loginMethods = []protocol.LoginMethod{
 	{Method: methodBrowser, Kind: protocol.LoginBrowser, Label: "Test browser"},
 	{Method: methodDevice, Kind: protocol.LoginDevice, Label: "Test device"},
-	{Method: methodSettings, Kind: protocol.LoginAPIKey, Label: "Test settings"},
+	{Method: methodSettings, Kind: protocol.LoginAPIKey, Label: "Test settings",
+		Inputs: []protocol.LoginInput{{Name: "settings", Label: "Settings", Optional: true}}},
 	{Method: methodAPIKey, Kind: protocol.LoginAPIKey, Label: "Test API key",
-		Inputs: []protocol.LoginInput{{Name: "api_key", Label: "API key", Secret: true}}},
+		Inputs: []protocol.LoginInput{{Name: "api_key", Label: "API key", Secret: true}, {Name: "label", Label: "Label", Optional: true}}},
 }
 
 const (

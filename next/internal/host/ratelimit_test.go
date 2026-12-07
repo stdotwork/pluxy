@@ -1,6 +1,8 @@
 package host
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -50,5 +52,27 @@ func TestRateLimitHeadersMinorGating(t *testing.T) {
 	gotNewErr := newExt.normalizeEvent(errEv)
 	if gotNewErr.Error.Headers["x-ratelimit-remaining"] != "0" {
 		t.Errorf("minor %d Error.Headers = %+v, want preserved", RateLimitHeadersMinor, gotNewErr.Error.Headers)
+	}
+}
+
+func TestCodexRateLimitHeadersNeedMinor50(t *testing.T) {
+	headers := func() map[string]string {
+		return map[string]string{"x-ratelimit-limit-requests": "60", "x-codex-primary-used-percent": "42", "x-codex-bengalfox-primary-reset-at": "1704069000"}
+	}
+	for _, tc := range []struct {
+		minor int
+		want  []string
+	}{
+		{CodexRateLimitHeadersMinor - 1, []string{"x-ratelimit-limit-requests"}},
+		{CodexRateLimitHeadersMinor, []string{"x-codex-bengalfox-primary-reset-at", "x-codex-primary-used-percent", "x-ratelimit-limit-requests"}},
+	} {
+		ext := &Extension{info: protocol.Info{ProtocolMinor: tc.minor}}
+		start := ext.normalizeEvent(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Format: llm.FormatOpenAIResponses, Headers: headers()}})
+		errEv := ext.normalizeEvent(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Message: "limited", Headers: headers()}})
+		for what, got := range map[string]map[string]string{"response.start": start.Response.Headers, "error": errEv.Error.Headers} {
+			if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, tc.want) {
+				t.Errorf("minor %d %s headers %v, want %v", tc.minor, what, keys, tc.want)
+			}
+		}
 	}
 }
