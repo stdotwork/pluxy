@@ -85,12 +85,21 @@ var isInteractive = func(r io.Reader) bool {
 func setupCommands() []command {
 	return []command{
 		{
-			words:   "setup",
-			routes:  []string{"GET /setup", "GET /accounts", "GET /login-methods"},
-			summary: "show what core found on this machine and suggested packages",
+			words:      "setup",
+			routes:     []string{"GET /setup", "GET /accounts", "GET /login-methods", "GET /status", "POST /setup/apply", "POST /setup/import", "POST /setup/switch", "POST /setup/clients/{id}/connect", "POST /setup/skip", "POST /setup/done"},
+			summary:    "set pluxy up on this computer: start it when it is not running, then find coding tools and a CLIProxyAPI setup, install the kinds of AI account you use, sign in, and connect your coding tools; on a terminal it asks at each step, with --yes it takes the usual answers and says what is left",
+			startsCore: true,
 			flags: func(fs *flag.FlagSet, o *opts) {
-				fs.BoolVar(&o.yes, "yes", false, "apply suggested picks without asking")
+				fs.BoolVar(&o.yes, "yes", false, "ask nothing and take each step's usual answer: start pluxy when it is not running, install the suggested picks, connect the coding tools found once an account works, and finish setup when nothing is left. A sign-in needs you, so it stops there (exit 7) and names the pluxy account add command for each kind of account, which opens a sign-in page or reads an API key; run it, then pluxy setup --yes again")
+				fs.StringVar(&o.start, "start", "", "how to start pluxy when it is not running on this computer: service (a background service that starts at boot; Linux with systemd), process (a background process that runs until the computer restarts) or no (start nothing); default: service where systemd runs, else process")
+				fs.StringVar(&o.cpa, "cpa", "", "with --yes, what to do with a CLIProxyAPI setup found on this computer: switch (bring it across, stop it and answer at its address), copy (bring its accounts, keys and settings across only) or skip (stop suggesting it); default: leave it")
+				fs.Var(&o.picks, "pick", "with --yes, install this pick instead of the suggested ones: an `ID` from the picks pluxy setup lists, such as pluxy/claude, or pluxy/openai-compatible for any service you reach with a base URL and an API key (may be repeated)")
+				fs.Var(&o.tools, "tool", "with --yes, connect only this coding tool, an `ID` from pluxy setup's list such as claude-code, or none to connect none (may be repeated; default: every one found)")
+				fs.Var(&o.updateCheck, "update-check", "check for updates once a day and turn off any extension withdrawn for safety (--update-check=false turns it off)")
 				consentFlags(fs, o, "install picks that are unverified without asking on a terminal (a pick is unverified when no key core trusts vouches for it, such as one from a build whose bundled packages do not match the digest it was built with)")
+				if f := fs.Lookup("json"); f != nil {
+					f.Usage = "with --yes, print one JSON report at the end: how pluxy was started, each step's state, and the next commands to run; without --yes, print core's setup reply unchanged"
+				}
 			},
 			run: runSetup,
 		},
@@ -117,7 +126,7 @@ func setupCommands() []command {
 			routes:  []string{"POST /setup/apply", "GET /setup", "GET /accounts", "GET /login-methods"},
 			summary: "install and enable setup picks",
 			flags: func(fs *flag.FlagSet, o *opts) {
-				fs.Var(&o.picks, "pick", "package ID to install and enable (may be repeated)")
+				fs.Var(&o.picks, "pick", "the `package` ID to install and enable (may be repeated)")
 				fs.BoolVar(&o.yes, "yes", false, "apply suggested picks without asking when --pick is not given")
 				consentFlags(fs, o, "install picks that are unverified without asking on a terminal (a pick is unverified when no key core trusts vouches for it, such as one from a build whose bundled packages do not match the digest it was built with)")
 				fs.Var(&o.updateCheck, "update-check", "check for updates once a day and turn off any extension withdrawn for safety (--update-check=false turns it off); with no --pick, only this is set")
@@ -246,7 +255,7 @@ func runClientConnect(x *invocation, verb string) error {
 			x.printf("%s: %s\n", x.cell(f.Path), x.cell(f.Change))
 		}
 		if verb == "connect" {
-			x.printf("Connected %s. Start it again so it reads the new settings.\n", name)
+			x.printf("Connected %s. Start it again if it is open, so it reads the new settings.\n", name)
 			x.printf("pluxy keeps the file as it was: pluxy client disconnect %s puts it back.\n", x.cell(r.Client.ID))
 			if r.Model == "" {
 				x.eprintf("pluxy serves no chat model yet, so %s's model was left as it was. Connect again after adding an account that serves one, or pass --model <name>.\n", x.errCell(cmpOr(r.Client.Name, r.Client.ID)))
@@ -272,18 +281,24 @@ func runSetupSkip(x *invocation) error {
 }
 
 func runSetup(x *invocation) error {
+	x.settingUp = true
+	if err := validStart(x.opts.start); err != nil {
+		return err
+	}
+	if err := validCPA(x.opts.cpa); err != nil {
+		return err
+	}
+	if !x.opts.yes && (x.opts.cpa != "" || len(x.opts.picks) > 0 || len(x.opts.tools) > 0 || x.opts.updateCheck.set) {
+		return usageError{"--cpa, --pick, --tool and --update-check choose what pluxy setup --yes does: add --yes"}
+	}
 	if !x.opts.yes && x.walksSetup() {
 		return walkSetup(x)
 	}
 	if x.opts.yes {
-		s, err := x.client.Setup(x.ctx)
-		if err != nil {
-			return err
-		}
-		if !x.json {
-			printSetup(x, s)
-		}
-		return applySuggested(x, s)
+		return runSetupYes(x)
+	}
+	if x.notRunning != nil {
+		return notRunningHint(x.notRunning)
 	}
 	var s management.Setup
 	if err := x.call(http.MethodGet, "/setup", nil, nil, &s, func() {
@@ -674,7 +689,7 @@ func printSetup(x *invocation, s management.Setup) {
 
 func runClientShow(x *invocation) error {
 	if _, ok := core.ClientSnippetFor(x.args[0], "", "", ""); !ok {
-		return usageError{fmt.Sprintf("unknown client tool %q (supported: %s)", x.args[0], strings.Join(core.ClientSnippetTools, ", "))}
+		return notFoundError{fmt.Sprintf("unknown client tool %q (supported: %s)", x.args[0], strings.Join(core.ClientSnippetTools, ", "))}
 	}
 	q := url.Values{}
 	if x.opts.keyID != "" {
