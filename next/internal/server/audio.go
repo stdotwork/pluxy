@@ -34,7 +34,3 @@ func needAudioFile(body map[string]json.RawMessage, _ bool) *llm.Error {
 	}
 	return nil
 }
-
-func audioBodyIsBase64(format, contentType string) bool {
-	return format == llm.FormatOpenAIAudioSpeech && !strings.HasPrefix(contentType, "text/event-stream")
-}
