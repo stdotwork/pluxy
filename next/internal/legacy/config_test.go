@@ -661,10 +661,10 @@ claude-api-key:
     headers:
       X-A: `+s+`
     models:
-      - name: `+s+`
-        alias: alias-4
       - name: name-3
         alias: `+s+`
+      - name: `+s+`
+        alias: alias-4
     excluded-models:
       - `+s+`
 api-keys:
@@ -701,7 +701,7 @@ api-keys:
 						"accounts": []any{map[string]any{
 							"id": "claude-api-key-1", "credential": map[string]any{"kind": "api_key", "api_key": s},
 							"prefix": s, "settings": map[string]any{"base_url": s}, "headers": map[string]any{"X-A": s},
-							"models":          []any{map[string]any{"name": s, "alias": "alias-4"}, map[string]any{"name": "name-3", "alias": s}},
+							"models":          []any{map[string]any{"name": "name-3", "alias": s}, map[string]any{"name": s, "alias": "alias-4"}},
 							"excluded_models": []any{lower},
 						}},
 					},
@@ -880,7 +880,7 @@ openai-compatibility:
 	}
 }
 
-func TestAliasPoolBecomesAChain(t *testing.T) {
+func TestAliasPoolStaysAPool(t *testing.T) {
 	r := translate(t, `
 codex-api-key:
   - api-key: k1
@@ -903,27 +903,33 @@ openai-compatibility:
 `)
 	exts := asJSON(t, r.Config["extensions"]).(map[string]any)
 	equalJSON(t, exts[OpenAICompatible].(map[string]any)["accounts"], `[{
-		"id": "compat", "models": [{"name": "kimi-k2.5", "force_mapping": true}, "plain", "deepseek-v3.1", "glm-5"],
+		"id": "compat", "models": [
+			{"name": "deepseek-v3.1", "alias": "claude-opus-4.66"},
+			{"name": "glm-5", "alias": "claude-opus-4.66", "force_mapping": true},
+			{"name": "kimi-k2.5", "alias": "claude-opus-4.66"},
+			{"name": "kimi-k2.5", "force_mapping": true},
+			"plain"
+		],
 		"settings": {"base_url": "https://compat.example.com/v1"},
 		"credential": {"kind": "api_key", "api_key": "k2"}
 	}]`)
-	equalJSON(t, asJSON(t, r.Config["routing"]).(map[string]any)["chains"], `{"claude-opus-4.66": [
-		{"model": "deepseek-v3.1", "provider": "pluxy/openai-compatible", "accounts": ["compat"]},
-		{"model": "glm-5", "provider": "pluxy/openai-compatible", "accounts": ["compat"]},
-		{"model": "kimi-k2.5", "provider": "pluxy/openai-compatible", "accounts": ["compat"]}
-	]}`)
+	equalJSON(t, exts[Codex].(map[string]any)["accounts"].([]any)[0].(map[string]any)["models"], `[{"name": "up-a", "alias": "pub-a"}]`)
+	if routing, _ := r.Config["routing"].(map[string]any); routing["chains"] != nil {
+		t.Errorf("a pool became the chains %v", routing["chains"])
+	}
 	n := notices(r)
-	for _, want := range []string{`openai-compatibility key compat`, `alias "claude-opus-4.66"`, `force-mapping on the pooled alias "claude-opus-4.66" not brought`, `lists 3 upstream models`, `fallback chain routing.chains.claude-opus-4.66`} {
+	for _, want := range []string{`openai-compatibility key compat`, `alias "claude-opus-4.66" lists 3 upstream models`, `as a model pool on the account`,
+		`api-keys.codex key codex-api-key-1: models: "up-c" under the name "pub-a" left out: CLIProxyAPI serves a repeated name from its first entry ("up-a")`} {
 		if !strings.Contains(n, want) {
 			t.Errorf("notices lack %q:\n%s", want, n)
 		}
 	}
-	if strings.Contains(n, "plain") || strings.Contains(n, "pub-a") {
-		t.Errorf("notices name more than the one pool:\n%s", n)
+	if strings.Contains(n, "plain") || strings.Contains(n, "force-mapping") || strings.Contains(n, "chain") {
+		t.Errorf("notices name more than the pool and the left-out entry:\n%s", n)
 	}
 }
 
-func TestPoolNamedLikeItsFirstMemberLeavesForceMappingOut(t *testing.T) {
+func TestBareEntryNamedLikeAnAliasIsLeftOut(t *testing.T) {
 	r := translate(t, `
 openai-compatibility:
   - name: compat
@@ -932,15 +938,81 @@ openai-compatibility:
     models:
       - {name: gpt-4o, force-mapping: true}
       - {name: gpt-4o-mini, alias: gpt-4o, force-mapping: true}
+  - name: three
+    base-url: https://three.example.com/v1
+    api-key-entries: [{api-key: k3}]
+    models:
+      - {name: m-x}
+      - {name: m-y, alias: m-x}
+      - {name: m-z, alias: m-x}
 `)
 	exts := asJSON(t, r.Config["extensions"]).(map[string]any)
-	equalJSON(t, exts[OpenAICompatible].(map[string]any)["accounts"].([]any)[0].(map[string]any)["models"], `["gpt-4o", "gpt-4o-mini"]`)
-	equalJSON(t, asJSON(t, r.Config["routing"]).(map[string]any)["chains"], `{"gpt-4o": [
-		{"model": "gpt-4o", "provider": "pluxy/openai-compatible", "accounts": ["compat"]},
-		{"model": "gpt-4o-mini", "provider": "pluxy/openai-compatible", "accounts": ["compat"]}
-	]}`)
-	if n := notices(r); !strings.Contains(n, `force-mapping on the pooled alias "gpt-4o" not brought`) {
-		t.Errorf("notices lack the force-mapping left out:\n%s", n)
+	compat := exts[OpenAICompatible].(map[string]any)["accounts"].([]any)
+	equalJSON(t, compat[0].(map[string]any)["models"], `[{"name": "gpt-4o-mini", "alias": "gpt-4o", "force_mapping": true}]`)
+	equalJSON(t, compat[1].(map[string]any)["models"], `[{"name": "m-y", "alias": "m-x"}, {"name": "m-z", "alias": "m-x"}]`)
+	n := notices(r)
+	for _, want := range []string{
+		`openai-compatibility key compat: models: "gpt-4o" left out: CLIProxyAPI sends a request for "gpt-4o" to the entries that carry it as an alias ("gpt-4o-mini"), never to this one`,
+		`openai-compatibility key three: models: "m-x" left out: CLIProxyAPI sends a request for "m-x" to the entries that carry it as an alias ("m-y", "m-z"), never to this one`,
+	} {
+		if !strings.Contains(n, want) {
+			t.Errorf("notices lack %q:\n%s", want, n)
+		}
+	}
+	if strings.Contains(n, `"gpt-4o" lists`) || strings.Contains(n, "force-mapping") {
+		t.Errorf("notices name a pool CLIProxyAPI does not have:\n%s", n)
+	}
+}
+
+func TestKeyEntrySendsWhatCLIProxyAPISends(t *testing.T) {
+	r := translate(t, `
+claude-api-key:
+  - api-key: k1
+    models:
+      - {name: claude-a}
+      - {name: claude-b, alias: claude-a, force-mapping: true}
+  - api-key: k2
+    models:
+      - {name: claude-d, alias: claude-c}
+      - {name: claude-c}
+      - {name: claude-e, alias: claude-e}
+      - {name: claude-e}
+      - {name: Claude-F}
+      - {name: claude-g, alias: claude-f}
+  - api-key: k3
+    models:
+      - {name: x, alias: a}
+      - {name: y, alias: x}
+      - {name: x}
+  - api-key: k4
+    models:
+      - {name: y, alias: x}
+      - {name: x, alias: a}
+      - {name: x}
+`)
+	claude := asJSON(t, r.Config["extensions"]).(map[string]any)[Claude].(map[string]any)["accounts"].([]any)
+	for i, want := range []string{
+		`[{"name": "claude-b", "alias": "claude-a", "force_mapping": true}]`,
+		`[{"name": "claude-d", "alias": "claude-c"}, "claude-e", {"name": "claude-g", "alias": "Claude-F"}, {"name": "claude-g", "alias": "claude-f"}]`,
+		`[{"name": "x", "alias": "a"}, "x"]`,
+		`[{"name": "y", "alias": "x"}, {"name": "x", "alias": "a"}]`,
+	} {
+		equalJSON(t, claude[i].(map[string]any)["models"], want)
+	}
+	n := notices(r)
+	for _, want := range []string{
+		`api-keys.claude key claude-api-key-1: models: "claude-a" sent as "claude-b": CLIProxyAPI sends a request for "claude-a" to "claude-b" here`,
+		`api-keys.claude key claude-api-key-2: models: "claude-c" left out: CLIProxyAPI serves a repeated name from its first entry ("claude-d") here`,
+		`api-keys.claude key claude-api-key-2: models: "Claude-F" sent as "claude-g": CLIProxyAPI sends a request for "Claude-F" to "claude-g" here`,
+		`api-keys.claude key claude-api-key-3: models: "y" under the name "x" sent as "x": CLIProxyAPI sends a request for "x" to "x" here`,
+		`api-keys.claude key claude-api-key-4: models: "x" left out: CLIProxyAPI serves a repeated name from its first entry ("y") here`,
+	} {
+		if !strings.Contains(n, want) {
+			t.Errorf("notices lack %q:\n%s", want, n)
+		}
+	}
+	if strings.Contains(n, `"claude-e" left out`) || strings.Contains(n, "carry it as an alias") || strings.Contains(n, `key claude-api-key-3: models: "x" left out`) {
+		t.Errorf("notices name an entry CLIProxyAPI still serves, or the openai-compatibility rule:\n%s", n)
 	}
 }
 
