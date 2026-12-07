@@ -61,15 +61,9 @@ func (a *Account) CheckNames() error {
 }
 
 func (a *Account) checkNames() error {
-	first := map[string]int{}
 	for i, m := range a.Models {
 		if strings.TrimSpace(m.Name) == "" {
 			return fmt.Errorf("models[%d] has no name", i)
-		}
-		if j, ok := first[m.public()]; !ok {
-			first[m.public()] = i
-		} else if a.Models[j].Name != m.Name {
-			return fmt.Errorf("models[%d]: the alias %q is already used by models[%d] (%q); an account serves one model under a name, and models do not pool yet", i, m.public(), j, a.Models[j].Name)
 		}
 	}
 	for i, r := range a.ModelAlias {
@@ -120,12 +114,13 @@ func (a *Account) baseNames(catalog []string) []Name {
 	}
 
 	var out []Name
-	seen := map[string]bool{}
-	add := func(n Name) {
-		if !seen[n.Public] {
-			seen[n.Public] = true
-			out = append(out, n)
+	origins := map[string]string{}
+	add := func(n Name, origin string) {
+		if o, ok := origins[n.Public]; ok && (o != origin || servesUnder(out, n)) {
+			return
 		}
+		origins[n.Public] = origin
+		out = append(out, n)
 	}
 	for _, n := range base {
 		if a.excluded(n.Public) {
@@ -137,10 +132,10 @@ func (a *Account) baseNames(catalog []string) []Name {
 			keep = keep || r.Fork
 		}
 		if keep {
-			add(n)
+			add(n, n.Public)
 		}
 		for _, r := range rules {
-			add(Name{Public: r.Alias, Upstream: n.Upstream, Base: n.Public, DisplayName: r.DisplayName, forceMapped: r.ForceMapping})
+			add(Name{Public: r.Alias, Upstream: n.Upstream, Base: n.Public, DisplayName: r.DisplayName, forceMapped: r.ForceMapping}, n.Public)
 		}
 	}
 	return out

@@ -216,6 +216,10 @@ var commandExamples = map[string][]example{
 	"account quota": {
 		{"pluxy account quota account-3f2a9c1b7e40", "how much of its limits an account has used, as its provider reports"},
 	},
+	"account quota-history": {
+		{"pluxy account quota-history account-3f2a9c1b7e40", "the quota readings pluxy kept of an account, oldest first"},
+		{"pluxy account quota-history account-3f2a9c1b7e40 --since 24h", "only the last day's readings"},
+	},
 	"account models": {
 		{"pluxy account models account-3f2a9c1b7e40", "the models an account serves"},
 	},

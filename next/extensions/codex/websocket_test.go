@@ -157,7 +157,7 @@ func TestSubscriptionSocketHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.dial(context.Background(), req, ur, a); err != nil {
+	if _, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{}); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
@@ -200,7 +200,7 @@ func TestSocketHandshakeCarriesSubAgentAndExclusionHeaders(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.dial(context.Background(), req, ur, a); err != nil {
+			if _, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{}); err != nil {
 				t.Fatal(err)
 			}
 			f.mu.Lock()
@@ -248,7 +248,7 @@ func TestSilentUpstreamIsLost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.dial(context.Background(), req, ur, a)
+	c, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func TestRelayEvents(t *testing.T) {
 	a, _ := accountOf(acct.Credential)
 	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
 	ur, _ := buildRequest(req, acct.ID, s.set, a, true)
-	c, err := s.dial(context.Background(), req, ur, a)
+	c, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func TestSessionRelayEmptyIncomplete(t *testing.T) {
 	a, _ := accountOf(acct.Credential)
 	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
 	ur, _ := buildRequest(req, acct.ID, s.set, a, true)
-	c, err := s.dial(context.Background(), req, ur, a)
+	c, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +402,7 @@ func TestSessionRelayFailedFirstMessage(t *testing.T) {
 	a, _ := accountOf(acct.Credential)
 	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
 	ur, _ := buildRequest(req, acct.ID, s.set, a, true)
-	c, err := s.dial(context.Background(), req, ur, a)
+	c, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +435,7 @@ func TestSessionRelayFailedWithStatus(t *testing.T) {
 	a, _ := accountOf(acct.Credential)
 	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
 	ur, _ := buildRequest(req, acct.ID, s.set, a, true)
-	c, err := s.dial(context.Background(), req, ur, a)
+	c, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}

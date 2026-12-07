@@ -60,6 +60,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `extconfig` | Extension settings: their schema and store |
 | `pkgstate` | Packages' own state for the `state.*` host calls: one file per key under `packages/.state/<publisher>/<name>/`, written atomically, with each package's key count and size kept in memory; deleted with the package |
 | `uipiece` | UI pieces as a manifest declares them: slots, sources, counters and the checks of a declaration |
+| `quotastore` | Accounts' quota readings on disk: the last one of each in `state/quota.json` and a history in `state/quota-history.jsonl` (30 days, 64 MiB, at most one reading per 5 minutes per account plus every change of plan, limits, reset or used-up state), written in the background |
 | `daycount` | Packages' daily counters behind their UI pieces (rule matches and refusals, hook refusals, timeouts and overloads): per local day, the last 8 days, saved to `state/counters.json` at most every 10 seconds; deleted with the package |
 | `pages` | Serves extension pages on a separate origin |
 | `panel` | Embeds the built web panel (`next/internal/panel/dist`, built by `go generate ./internal/panel`) |
@@ -277,6 +278,17 @@ match.
   pool the same way; chains (at most 8 steps) are the only way to cross providers, and a step that
   names accounts the only way to cross kinds. A request that names no model (Codex's search, a
   Gemini Interactions agent) may go to any provider, but to one kind of each.
+- An account's `models` may give one name several upstream models, a model pool
+  (`next/internal/route/pool.go`). Each routing target is one account and upstream model, so
+  blocks, cooldowns, tried attempts and session bindings are per member; `choose` picks the
+  account as for any name and then the member, ranking a pooled account by the member it would
+  send. The turn is read when ranking and taken when sending; when an overlapping request took it
+  meanwhile, the request takes the next one, so overlapping requests take different turns. The member tried first moves on by one for each request sent to that account that session
+  affinity did not place (`State.poolTurn`, per account, rotation key and requested name, in
+  memory); a request placed by affinity walks on from its bound member. After a retry-safe failure the attempt loop tries the same account's next free member
+  before choosing again (`call.stay`); a block on the whole account leaves no member free, so the
+  request moves to other accounts. An upstream error on a member, which is not retry-safe, blocks
+  that member alone and moves only to the account's next free member (`call.poolOnly`). `Plan` lists the members as lines of their own.
 - A `quota_only` account (and every account of a quota reader, a provider package whose program
   reads quota and does not generate) is never a candidate: `Router.routed` and `inService` in
   `next/internal/route/route.go` leave it out of every pick, chain step, strategy, model list and
@@ -312,6 +324,13 @@ match.
   a scheduled try finds the account works (`next/internal/route/bancheck.go`); a usage reading with
   room ends a quota block early
   (`applyReading` in `next/internal/route/check.go`).
+- A provider extension puts what a reply showed of the account's quota on the reply's events
+  (`account_quota`, with `account_quota_at`, when it read the upstream's headers); `host` takes it
+  off the event (`replyquota.go`) and core merges it into the account's last reading unless that
+  reading is newer (`NoteReplyQuota` in `next/internal/route/lastquota.go`) and keeps it
+  (`next/internal/core/quotareadings.go`, `quotastore`). `soonest-reset` reads an account from its
+  provider only when its reading is missing, older than `quota_refresh_ms`, past a window's reset,
+  or long without a check (`readDue` in `next/internal/route/running.go`).
 - A person turns an account set in the config off and on through the same `PATCH /accounts/{id}` as any
   account; core keeps those IDs in `state/turned-off.json` (`next/internal/core/turnedoff.go`) and
   holds each as a login account's turned-off record is held.
@@ -454,7 +473,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/gemini/geminitest` | Gemini API, Vertex AI, and Google service-account OAuth |
 | `next/extensions/kimi/kimitest` | Kimi device-code OAuth and the Kimi Code API |
 | `next/extensions/meta/metatest` | Meta device-code login, key minting, and Muse Responses |
-| `next/extensions/xai/xaitest` | xAI Responses, models, billing and profile, and Grok CLI sign-in |
+| `next/extensions/xai/xaitest` | xAI Responses, images, speech and transcription, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
 | `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, a server that redirects to another origin, a login session run in the test's process, and free or held loopback ports |
