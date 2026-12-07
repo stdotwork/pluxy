@@ -227,6 +227,7 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 			}
 			_, err := m.store.Update(l.account, cur.Registration, cur.Version, func(r *Record) {
 				r.Credential = *g.Credential
+				r.Account.Settings = withMissingSettings(r.Account.Settings, g.Settings)
 				r.State, r.Reason = StateActive, ""
 				if g.Label != "" {
 					if !r.Named {
@@ -282,6 +283,30 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	log.Printf("credentials: account %s added", route.LogName(rec.ID, rec.Name()))
 	m.changed()
 	return nil
+}
+
+func withMissingSettings(own, grant json.RawMessage) json.RawMessage {
+	var have, add map[string]json.RawMessage
+	if json.Unmarshal(grant, &add) != nil || len(add) == 0 {
+		return own
+	}
+	if len(own) > 0 && json.Unmarshal(own, &have) != nil {
+		return own
+	}
+	if have == nil {
+		have = map[string]json.RawMessage{}
+	}
+	added := false
+	for k, v := range add {
+		if _, ok := have[k]; !ok {
+			have[k], added = v, true
+		}
+	}
+	if !added {
+		return own
+	}
+	merged, _ := json.Marshal(have)
+	return merged
 }
 
 func sameIdentity(cur Record, g *protocol.Grant) error {

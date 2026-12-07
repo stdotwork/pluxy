@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net"
 	"net/netip"
 	"regexp"
@@ -270,15 +271,34 @@ type RoutingPatch struct {
 }
 
 type CooldownPatch struct {
-	DisableCooling                *bool   `json:"disable-cooling"`
-	TransientErrorCooldownSeconds *int64  `json:"transient-error-cooldown-seconds"`
-	QuotaResponseMode             *string `json:"quota-response-mode"`
+	DisableCooling                *bool    `json:"disable-cooling"`
+	TransientErrorCooldownSeconds *Seconds `json:"transient-error-cooldown-seconds"`
+	QuotaResponseMode             *string  `json:"quota-response-mode"`
 }
 
 type RetryPatch struct {
-	RequestRetry        *int64 `json:"request-retry"`
-	MaxRetryCredentials *int64 `json:"max-retry-credentials"`
-	MaxRetryInterval    *int64 `json:"max-retry-interval"`
+	RequestRetry        *int64   `json:"request-retry"`
+	MaxRetryCredentials *int64   `json:"max-retry-credentials"`
+	MaxRetryInterval    *Seconds `json:"max-retry-interval"`
+}
+
+type Seconds float64
+
+const maxPatchSeconds = 30 * 24 * 60 * 60
+
+func (s Seconds) milliseconds(field string) (int64, error) {
+	ms := math.Round(float64(s) * 1000)
+	if ms/1000 != float64(s) {
+		return 0, fmt.Errorf("%w: %s %v is not a whole number of milliseconds", ErrInvalid, field, float64(s))
+	}
+	return int64(ms), nil
+}
+
+func (s Seconds) wholeSeconds(field string) (int64, error) {
+	if s != Seconds(math.Trunc(float64(s))) {
+		return 0, fmt.Errorf("%w: %s %v is not whole seconds, which is all a config.yaml can hold", ErrYAMLConflict, field, float64(s))
+	}
+	return int64(s), nil
 }
 
 func (d *Doc) ApplySettings(p SettingsPatch) error {
@@ -687,12 +707,17 @@ func (d *Doc) applyRouting(r *RoutingPatch) error {
 			}
 		}
 		if n := t.MaxRetryInterval; n != nil {
-			if *n < 0 || *n > 30*24*60*60 {
-				return fmt.Errorf("%w: routing.retry.max-retry-interval must be between 0 and 2592000 seconds (30 days)", ErrInvalid)
+			const field = "routing.retry.max-retry-interval"
+			if *n < 0 || *n > maxPatchSeconds {
+				return fmt.Errorf("%w: %s must be between 0 and 2592000 seconds (30 days)", ErrInvalid, field)
 			}
-			v := *n
-			if !d.YAML {
-				v *= 1000
+			convert := (*n).milliseconds
+			if d.YAML {
+				convert = (*n).wholeSeconds
+			}
+			v, err := convert(field)
+			if err != nil {
+				return err
 			}
 			if err := d.Set(Int(v), d.place("routing.max_wait_ms", "routing.retry.max-retry-interval", "max-retry-interval")...); err != nil {
 				return err
@@ -706,12 +731,20 @@ func (d *Doc) applyRouting(r *RoutingPatch) error {
 			}
 		}
 		if n := c.TransientErrorCooldownSeconds; n != nil {
-			if *n < -1 || *n > 30*24*60*60 {
-				return fmt.Errorf("%w: routing.cooldown.transient-error-cooldown-seconds must be -1 (no cooldown), 0 (the default) or up to 2592000 seconds (30 days)", ErrInvalid)
+			const field = "routing.cooldown.transient-error-cooldown-seconds"
+			if *n != -1 && (*n < 0 || *n > maxPatchSeconds) {
+				return fmt.Errorf("%w: %s must be -1 (no cooldown), 0 (the default) or up to 2592000 seconds (30 days)", ErrInvalid, field)
 			}
-			v := *n
-			if !d.YAML && v > 0 {
-				v *= 1000
+			v := int64(-1)
+			if *n != -1 {
+				convert := (*n).milliseconds
+				if d.YAML {
+					convert = (*n).wholeSeconds
+				}
+				var err error
+				if v, err = convert(field); err != nil {
+					return err
+				}
 			}
 			if err := d.Set(Int(v), d.place("routing.transient_error_cooldown_ms", "routing.cooldown.transient-error-cooldown-seconds", "transient-error-cooldown-seconds")...); err != nil {
 				return err
