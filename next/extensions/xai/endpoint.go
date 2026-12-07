@@ -22,6 +22,9 @@ func officialBaseURL(base string) string {
 
 func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if call.Request.Native != nil {
+		if isVideoFormat(call.Request.Native.Format) {
+			return videos(ctx, call, out)
+		}
 		switch call.Request.Native.Format {
 		case llm.FormatOpenAIResponsesCompact:
 			return compact(ctx, call, out)

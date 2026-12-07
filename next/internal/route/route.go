@@ -137,6 +137,8 @@ type Request struct {
 	Endpoint      bool
 	Count         bool
 	AnyModel      bool
+	EveryKind     bool
+	ReadOnly      bool
 	Attempt       AttemptFunc
 	Attempting    func(Attempt)
 	AttemptFailed func(llm.Tried)
@@ -318,6 +320,8 @@ func quotaOnly(accounts []*Account) []*Account {
 	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return !a.QuotaOnly })
 }
 
+const ProviderAccountNotFound = "account_not_found"
+
 func split(targets []target) (serving, held []target) {
 	for _, t := range targets {
 		if t.a.Held != "" {
@@ -481,7 +485,9 @@ func (c *call) attempts() llm.Event {
 		for _, a := range eligible {
 			c.capable = append(c.capable, target{a: a})
 		}
-		c.capable = onePoolEach(c.capable)
+		if !c.req.EveryKind {
+			c.capable = onePoolEach(c.capable)
+		}
 		c.capable, c.held = split(c.capable)
 	} else {
 		served := r.served(c.ctx, eligible, creds, r.catalogFunc())
@@ -513,6 +519,9 @@ func (c *call) attempts() llm.Event {
 				Message: fmt.Sprintf("account %q only shows its quota: pluxy sends it no requests", c.req.Pin)})
 		case c.req.Pin != "":
 			msg = fmt.Sprintf("account %q does not exist or does not serve model %q", c.req.Pin, model)
+			if !slices.ContainsFunc(accounts, c.pinned) {
+				return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: ProviderAccountNotFound})
+			}
 		default:
 			msg = r.notServed(c.ctx, model)
 		}
@@ -641,7 +650,7 @@ func (c *call) attempts() llm.Event {
 			if endpointFailure(last) {
 				perProvider[a.upstreamKey()]++
 			}
-			if !retrySafe(last) {
+			if !retrySafe(last) && !c.searchGoesOn(last) {
 				if !c.memberMovesOn(t, last, tried) {
 					return ev
 				}
@@ -1077,6 +1086,10 @@ func (r *Router) failure(a *Account, model string, seq uint64, e *llm.Error) {
 	r.state.failure(a, model, seq, e, r.now(), time.Duration(r.cfg.TransientErrorCooldownMS)*time.Millisecond)
 }
 
+func (c *call) searchGoesOn(e *llm.Error) bool {
+	return c.req.ReadOnly && e.Scope != llm.ScopeRequest && e.Code != llm.CodeCancelled
+}
+
 func retrySafe(e *llm.Error) bool {
 	if e == nil || !e.Retryable {
 		return false
@@ -1150,8 +1163,13 @@ func heldMessage(held []target, model, pin string) string {
 	case HealthNeedsLogin:
 		verb = "needs a new sign-in"
 	}
-	if pin != "" {
+	switch {
+	case pin != "" && model == "":
+		return fmt.Sprintf("account %q %s", pin, verb)
+	case pin != "":
 		return fmt.Sprintf("account %q cannot serve model %q: it %s", pin, model, verb)
+	case model == "":
+		return "no account can take the request: every account " + verb
 	}
 	return fmt.Sprintf("no account can serve model %q: every account that serves it %s", model, verb)
 }
