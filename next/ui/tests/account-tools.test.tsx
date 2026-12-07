@@ -858,3 +858,178 @@ test("Models it serves shows a pool as one name with its members, a rename with 
     else Reflect.deleteProperty(globalThis.navigator, "clipboard");
   }
 });
+
+const signInPosts = (page: { calls: Call[] }) =>
+  page.calls.filter((c) => c.method === "POST" && c.path === "/accounts/acc-1/login").map((c) => c.body);
+
+async function giveProxy(root: FakeNode, address: string) {
+  const summary = all(root, "summary").find((n) => n.textContent === "Sign in through a proxy");
+  if (!summary) throw new Error("no proxy disclosure");
+  await click(summary);
+  const input = all(root, "label")
+    .find((l) => l.textContent.startsWith("Proxy address"))
+    ?.childNodes.flatMap((c) => all(c, "input"))[0];
+  if (!input) throw new Error("no proxy field");
+  input.value = address;
+  await act(async () => {
+    input.dispatchEvent(new Event("input"));
+  });
+}
+
+const RESTART = "Start the sign-in again with this proxy";
+
+const starting = (root: FakeNode, method: string) => {
+  const found = all(root, "button").find(
+    (n) => n.attributes.find((a) => a.name === "aria-label")?.value === `Start: ${method}`,
+  );
+  if (!found) throw new Error(`no start button for ${method}`);
+  return found;
+};
+
+test("signing in again can be started over through a proxy, waiting out the sign-in it replaces", async () => {
+  let asked = 0;
+  const page = await open(account({ state: "reauth_required" }), "#/accounts/acc-1/sign-in", {
+    reply: (c) => {
+      if (c.method === "POST" && c.path === "/accounts/acc-1/login" && ++asked === 2)
+        return {
+          status: 409,
+          error: { code: "conflict", message: 'a login for account "acc-1" is already running (login-1)' },
+        };
+      return pendingSignIn(c);
+    },
+  });
+  await painted();
+  expect(page.text()).not.toContain("Keep using it");
+  expect(controls(page.root, RESTART)).toHaveLength(0);
+  await giveProxy(page.root, "127.0.0.1:1080");
+  await click(button(page.root, RESTART));
+  expect(page.text()).toContain("Use an http, https, socks5 or socks5h address");
+  expect(signInPosts(page)).toEqual([{ method: "browser", input: {} }]);
+
+  const input = all(page.root, "input").find((n) => n.value === "127.0.0.1:1080");
+  if (!input) throw new Error("no proxy field");
+  input.value = "socks5h://127.0.0.1:1080";
+  await act(async () => {
+    input.dispatchEvent(new Event("input"));
+  });
+  await click(button(page.root, RESTART));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  });
+  await painted();
+  const through = { method: "browser", input: {}, login_proxy_url: "socks5h://127.0.0.1:1080" };
+  expect(signInPosts(page).slice(1)).toEqual([through, through]);
+  expect(page.changes().map((c) => `${c.method} ${c.path}`)).toContain("DELETE /logins/login-1");
+  expect(page.text()).not.toContain("already running");
+  expect(controls(page.root, "Open sign-in page")).toHaveLength(1);
+  expect(controls(page.root, RESTART)).toHaveLength(0);
+});
+
+function signInHeldByAnOldOne(refusedCancels: number) {
+  let running = false;
+  let cancels = 0;
+  return (c: Call) => {
+    if (c.method === "POST" && c.path === "/accounts/acc-1/login") {
+      if (running)
+        return {
+          status: 409,
+          error: { code: "conflict", message: 'a login for account "acc-1" is already running (login-1)' },
+        };
+      running = true;
+      return pendingSignIn(c);
+    }
+    if (c.method === "DELETE" && c.path === "/logins/login-1") {
+      if (++cancels <= refusedCancels)
+        return { status: 500, error: { code: "internal", message: "core is busy" } };
+      running = false;
+    }
+    return pendingSignIn(c);
+  };
+}
+
+async function restartThroughProxy(reply: (c: Call) => Reply<unknown> | undefined) {
+  const page = await open(account({ state: "reauth_required" }), "#/accounts/acc-1/sign-in", { reply });
+  await painted();
+  await giveProxy(page.root, "socks5h://127.0.0.1:1080");
+  await click(button(page.root, RESTART));
+  return page;
+}
+
+const waitOutRetry = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  });
+
+const cancels = (page: { changes(): Call[] }) =>
+  page.changes().filter((c) => c.method === "DELETE" && c.path === "/logins/login-1").length;
+
+test("starting the sign-in over through a proxy cancels the sign-in core names when the old page could not", async () => {
+  const page = await restartThroughProxy(signInHeldByAnOldOne(1));
+  await waitOutRetry();
+  await painted();
+  expect(cancels(page)).toBe(2);
+  expect(page.text()).not.toContain("already running");
+  expect(controls(page.root, "Open sign-in page")).toHaveLength(1);
+});
+
+test("a cancel core refuses stays on the page, with a way to cancel the running sign-in again", async () => {
+  const page = await restartThroughProxy(signInHeldByAnOldOne(2));
+  await waitOutRetry();
+  await painted();
+  expect(page.text()).toContain("Could not cancel the sign-in that is still running: core is busy");
+  expect(controls(page.root, "Open sign-in page")).toHaveLength(0);
+  await click(button(page.root, "Cancel the running sign-in and start again"));
+  await waitOutRetry();
+  await painted();
+  expect(cancels(page)).toBe(3);
+  expect(page.text()).not.toContain("Could not cancel");
+  expect(controls(page.root, "Open sign-in page")).toHaveLength(1);
+});
+
+test("a sign-in another client starts after a restart through a proxy is not cancelled by this page", async () => {
+  let posts = 0;
+  const held = (id: string) => ({
+    status: 409,
+    error: { code: "conflict", message: `a login for account "acc-1" is already running (${id})` },
+  });
+  const page = await open(account({ state: "reauth_required" }), "#/accounts/acc-1/sign-in", {
+    reply: (c) => {
+      if (c.method === "GET" && c.path === "/login-methods")
+        return {
+          status: 200,
+          body: {
+            extensions: [
+              {
+                extension: "pluxy/claude",
+                methods: [
+                  { method: "browser", kind: "browser", label: "Browser" },
+                  { method: "device", kind: "browser", label: "Device" },
+                ],
+              },
+            ],
+          },
+        };
+      if (c.method === "POST" && c.path === "/accounts/acc-1/login") {
+        posts++;
+        if (posts === 2) return held("login-1");
+        if (posts === 4) return held("login-cli");
+      }
+      return pendingSignIn(c);
+    },
+  });
+  await painted();
+  await click(starting(page.root, "Browser"));
+  await giveProxy(page.root, "socks5h://127.0.0.1:1080");
+  await click(button(page.root, RESTART));
+  await waitOutRetry();
+  await painted();
+  expect(cancels(page)).toBe(2);
+  await click(button(page.root, "Cancel"));
+  await painted();
+  await click(starting(page.root, "Device"));
+  await waitOutRetry();
+  await painted();
+  expect(posts).toBe(4);
+  expect(page.changes().filter((c) => c.path === "/logins/login-cli")).toEqual([]);
+  expect(page.text()).toContain("A sign-in for this account is already running.");
+});

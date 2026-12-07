@@ -1,6 +1,7 @@
 package cred
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -28,13 +29,14 @@ const (
 )
 
 type LoginRequest struct {
-	Account      route.Account
-	Extension    string
-	Label        string
-	Registration string
-	Method       string
-	Input        map[string]string
-	Reauth       bool
+	Account       route.Account
+	Extension     string
+	Label         string
+	Registration  string
+	Method        string
+	Input         map[string]string
+	Reauth        bool
+	LoginProxyURL string
 }
 
 type LoginView struct {
@@ -159,7 +161,8 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 	m.wg.Add(1)
 	m.mu.Unlock()
 
-	call := prov.Login(lctx, protocol.Account{ID: id, Settings: l.fields.Settings, ProxyURL: l.fields.ProxyURL, Headers: l.fields.Headers}, protocol.Login{Method: req.Method, Input: req.Input})
+	proxy := cmp.Or(strings.TrimSpace(req.LoginProxyURL), l.fields.ProxyURL)
+	call := prov.Login(lctx, protocol.Account{ID: id, Settings: l.fields.Settings, ProxyURL: proxy, Headers: l.fields.Headers}, protocol.Login{Method: req.Method, Input: req.Input})
 	m.mu.Lock()
 	l.call = call
 	m.mu.Unlock()
