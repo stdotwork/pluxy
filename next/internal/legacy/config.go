@@ -1542,13 +1542,16 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 		public := map[string][]string{}
 		var pooled []string
 		aliasedBy := map[string][]string{}
-		sentTo, forcedBy := map[string]string{}, map[string]bool{}
+		sentTo, forcedBy, published := map[string]string{}, map[string]bool{}, map[string]bool{}
 		for _, m := range list {
 			e, _ := m.(tree)
 			name, _ := scalar(e["name"], "")
 			alias, _ := scalar(e["alias"], "")
 			force, _ := boolean_(e["force-mapping"], "")
-			if name, alias = strings.TrimSpace(name), strings.TrimSpace(alias); name != "" && alias != "" {
+			if name, alias = strings.TrimSpace(name), strings.TrimSpace(alias); name != "" {
+				published[cmp.Or(alias, name)] = true
+			}
+			if name != "" && alias != "" {
 				aliasedBy[strings.ToLower(alias)] = append(aliasedBy[strings.ToLower(alias)], name)
 				for _, k := range []string{alias, unsuffixed(alias), name, unsuffixed(name)} {
 					if _, ok := sentTo[strings.ToLower(k)]; !ok && k != "" {
@@ -1607,9 +1610,9 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 			}
 			pub := cmp.Or(alias, name)
 			_, direct := sentTo[strings.ToLower(pub)]
-			if base, level := llm.SplitThinkingSuffix(pub); f.v8 != "openai-compatibility" && alias == "" && !direct && level != "" {
+			if base, level := llm.SplitThinkingSuffix(pub); f.v8 != "openai-compatibility" && alias == "" && !direct && level != "" && published[base] {
 				if to, ok := firstOf(sentTo, pub); ok && to != name {
-					why := fmt.Sprintf("%q left out: CLIProxyAPI sends a request for %q to %q, as pluxy does through %q with its thinking suffix", name, name, to, strings.TrimSpace(base))
+					why := fmt.Sprintf("%q left out: CLIProxyAPI sends a request for %q to %q, as pluxy does through %q with its thinking suffix", name, name, to, base)
 					x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: %s", display(path), id, why))
 					x.whyFor[x.item] = append(x.whyFor[x.item], why)
 					continue
