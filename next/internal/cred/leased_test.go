@@ -148,6 +148,60 @@ func TestLeasedAccountAddedLater(t *testing.T) {
 	}
 }
 
+func TestLeasedRenewalCountsFromWhenTheTokenWasIssued(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "credentials")
+	store, err := Open(FileBackend{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued := time.Now().Truncate(time.Second)
+	store.now = func() time.Time { return issued }
+	c := signIn(0)
+	c.ExpiresAt = issued.Add(20 * time.Minute).Unix()
+	if _, err := store.Create(Record{ID: "acct", Extension: provID, State: StateActive, Credential: c}); err != nil {
+		t.Fatal(err)
+	}
+	store.now = func() time.Time { return issued.Add(12 * time.Minute) }
+	m := NewManager(store, single{&fakeProvider{}}, Options{})
+	t.Cleanup(m.Close)
+	label := "renamed"
+	rec, err := m.SetAccount("acct", nil, nil, &label)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetLeased("acct", true)
+	if got, want := m.renewAtFor(rec), issued.Add(10*time.Minute).Unix(); got != want {
+		t.Errorf("after a label edit 12 minutes in, renews %ds after the sign-in, want %ds: half way through the token's life",
+			got-issued.Unix(), want-issued.Unix())
+	}
+
+	m.Close()
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(FileBackend{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	m = NewManager(reopened, single{&fakeProvider{}}, Options{})
+	t.Cleanup(m.Close)
+	m.SetLeased("acct", true)
+	rec, _ = m.Record("acct")
+	if got, want := m.renewAtFor(rec), issued.Add(10*time.Minute).Unix(); got != want {
+		t.Errorf("after a restart, renews %ds after the sign-in, want %ds", got-issued.Unix(), want-issued.Unix())
+	}
+
+	reopened.now = func() time.Time { return issued.Add(14 * time.Minute) }
+	c.AccessToken, c.ExpiresAt = "access-1", issued.Add(34*time.Minute).Unix()
+	if rec, err = reopened.Update("acct", rec.Registration, rec.Version, func(r *Record) { r.Credential = c }); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := m.renewAtFor(rec), issued.Add(24*time.Minute).Unix(); got != want {
+		t.Errorf("a token issued 14 minutes in renews %ds after the first sign-in, want %ds", got-issued.Unix(), want-issued.Unix())
+	}
+}
+
 func TestRemovedAccountIsNoLongerLeased(t *testing.T) {
 	m := leasedManager(t, &fakeProvider{}, signIn(time.Hour))
 	m.SetLeased("acct", true)
