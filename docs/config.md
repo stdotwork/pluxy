@@ -467,7 +467,7 @@ names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {
   count is kept per account, chain step and requested name, in memory, and starts again when core
   restarts. There are no weights. `soonest-reset` ranks the account by the member the request would
   be sent to; when an overlapping request takes that turn first, the request takes the next turn
-  instead, so two requests never start on the same member.
+  instead, so overlapping requests take different turns.
 - A member that is cooling down or blocked is skipped. A failure on a member cools only that
   member, unless it blocks the whole account, which moves the request on to other accounts. After a
   failure that is safe to retry (a rate limit on one model, an overload, a timeout, an unreachable
@@ -667,10 +667,19 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   at most 8 steps each.
 - `models` entries of an `openai-compatibility` group that share an `alias` are a
   [model pool](#model-pools) on each of the group's accounts, every entry kept with its `alias` and
-  `force-mapping`; the load notes it, and the import's row for the group names each pool. In the other `api-keys` sections a repeated
-  name keeps its first entry, as in CLIProxyAPI, and the load and the import name each entry left
-  out. In every `api-keys` section an entry without an `alias` whose name another entry gives as its `alias` is
-  left out and named, as CLIProxyAPI sends that name to the entries that carry it as an alias. `plugins.configs.lamplighter` is read
+  `force-mapping`; the load notes it, and the import's row for the group names each pool. There an
+  entry without an `alias` whose name, or whose name without its [thinking suffix](#thinking-suffixes),
+  another entry gives as its `alias` is left out and named, as CLIProxyAPI sends that name to the
+  entries that carry it as an alias. In the other `api-keys` sections CLIProxyAPI sends a name to the
+  upstream model of the first entry with both a `name` and an `alias` whose `alias` or `name`, as
+  written or without its thinking suffix, is that name, case aside, and to an entry without an
+  `alias` only when no such entry has it; a name with a suffix is looked for as written first, then
+  without it. So the first entry for a name is brought with the upstream model CLIProxyAPI sends the
+  name to and, when that is not its own, with the `force-mapping` of the first entry whose `alias` is
+  the name (as written, else without its suffix); the load and the import name each entry so changed.
+  A later entry for the same name is left out and named, as CLIProxyAPI serves a repeated name from
+  its first entry. In every section an entry that repeats a name and upstream model already brought
+  counts once and is not named. `plugins.configs.lamplighter` is read
   as `routing.ignition`, which core moves into the settings of package `pluxy/cache-keeper` once.
 - Ignored for good: Claude cloaking (`cloak`, `fingerprint-profile`, `disable-claude-cloak-mode`,
   `upstream.claude.header-defaults`) and the whole `oauth.providers.devin` section (its
@@ -680,6 +689,11 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
 - Where one `oauth.model-alias` channel or one auth file's aliases repeat an alias for another model,
   the first entry counts, as in CLIProxyAPI. Each entry left out is named: a channel's by the load
   and the import, an auth file's by the import.
+- An xAI auth file with `using_api: true` (CLIProxyAPI's "Use official API") becomes a `pluxy/xai`
+  account with the setting `official_api: true`: its Grok sign-in is sent to xAI's API
+  (`https://api.x.ai/v1`, or the file's `base_url`) with plain headers, not to the Grok CLI's chat
+  proxy. Its quota still comes from the chat proxy's billing; when that has nothing, from xAI's
+  `/v1/me`, which says whether the account is out of credits.
 - Keys match exactly (`Port:` is not `port:`). Environment variables CLIProxyAPI reads
   (`MANAGEMENT_PASSWORD`, `PGSTORE_*`, `GITSTORE_*`, `OBJECTSTORE_*`) and its `.env` file are not
   read.
