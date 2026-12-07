@@ -505,11 +505,9 @@ func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Transla
 					body = b
 				}
 			}
-			body, losses, err := anthropicmessages.DropTaggedThinking(body)
-			if err != nil {
-				return nil, nil, &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeRequest, Message: "request body is not a JSON object"}
+			if dropped, losses, err := anthropicmessages.DropTaggedThinking(body); err == nil {
+				body, tr.Losses = dropped, losses
 			}
-			tr.Losses = losses
 			if err := refuseDrops(req, tr, target); err != nil {
 				return nil, nil, err
 			}
