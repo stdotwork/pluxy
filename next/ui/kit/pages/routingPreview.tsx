@@ -1,0 +1,776 @@
+import { type ComponentChildren, Fragment } from "preact";
+import { useCallback, useEffect, useId, useMemo, useState } from "preact/hooks";
+import {
+  type Account,
+  type Chain,
+  isRoutePlan,
+  type ProviderOff,
+  problem,
+  type RouteLeftOut,
+  type RoutePlan,
+  type RouteStep,
+  type ServedModel,
+} from "../api";
+import { PlanPill, StateChip } from "../base";
+import { Icon } from "../icons";
+import {
+  accountHref,
+  MiniWindow,
+  ProviderMark,
+  providerColour,
+  providerName,
+  StatePane,
+  tryAgainWord,
+  useNaming,
+  type Windows,
+} from "../parts";
+import { accountIdentities, usePrivacy } from "../privacy";
+import { rich, strings } from "../strings";
+import { Time } from "../time";
+import { stateText, useKit, usePoll } from "../ui";
+import { entryHref } from "./extensions";
+import { planOf } from "./home.helpers";
+import {
+  answerOf,
+  blocksOf,
+  groupNumber,
+  groupSize,
+  isOutReason,
+  type LeftGroup,
+  leftGroups,
+  type Placed,
+  triesOf,
+} from "./routingPreview.helpers";
+
+const t = strings("routing.preview", {
+  heading: "Where would a request go?",
+  intro:
+    "Pick a model to see which accounts a request for it would reach, in what order, and why the others sit out. Nothing is sent.",
+  model: "Model",
+  modelHint: "Type or pick a model",
+  account: "Account",
+  anyAccount: "Any account",
+  loading: "Working out the route…",
+  failed: "Could not work out the route.",
+  unreadable: "pluxy sent a reply this page cannot read.",
+  goesOnly: "A request for {model} goes to {name}, the only account that can take it now.",
+  goesCut: "A request for {model} goes only to {name}: it tries at most 1 account.",
+  goesMore: {
+    one: "A request for {model} goes to {name} first, then 1 more account.",
+    other: "A request for {model} goes to {name} first, then {count} more accounts.",
+  },
+  goesSteps: {
+    one: "A request for {model} goes to {name} first, then 1 more account, across {steps} fallback steps.",
+    other:
+      "A request for {model} goes to {name} first, then {count} more accounts, across {steps} fallback steps.",
+  },
+  pinnedOut: "{name} can't take a request for {model} right now. Why is below.",
+  out: "Every account for {model} is out right now.",
+  outBack: "The first back is {name}, {when}.",
+  outNever: "None comes back on its own: see why below.",
+  unoffered: "No account offers {model}.",
+  unofferedRuled: {
+    one: "1 account could, but a setting leaves it out.",
+    other: "{count} accounts could, but a setting leaves them out.",
+  },
+  unofferedHelp: "Check the name on the {models} page, or give an account an alias for it in its settings.",
+  modelsPage: "Models",
+  virtual:
+    "{model} is a virtual model: {router} picks the real model for each request, so there is no fixed order.",
+  decidedBy:
+    "{router} picks among the first group when a request arrives. This is the order it falls back to.",
+  affinity: "A conversation already under way stays on its account, whatever this order says.",
+  orderLabel: "Accounts a request tries, in order",
+  step: "Step {n}: {model}",
+  stepOn: "Step {n}: {model} on {provider}",
+  stepEmpty: "No account can take this step right now.",
+  stop: {
+    one: "A request stops here: it tries at most 1 account.",
+    other: "A request stops here: it tries at most {count} accounts.",
+  },
+  stopRule: "Change it in {rules}",
+  rules: "Rules",
+  pinned: "Named by the request",
+  only: "The only account for this model",
+  onlyStep: "The only account for this step",
+  first: "First choice",
+  onlyFree: "Last free one in its group",
+  backup: "Backup, group {group}: used when every account above is out",
+  "round-robin": { one: "Takes turns with 1 other", other: "Takes turns with {count} others" },
+  "fill-first": {
+    one: "Shares its group with 1 other: each is used until it runs out",
+    other: "Shares its group with {count} others: each is used until it runs out",
+  },
+  weighted: {
+    one: "Shares its group with 1 other, by weight",
+    other: "Shares its group with {count} others, by weight",
+  },
+  "least-active": {
+    one: "Shares its group with 1 other: the less busy goes first",
+    other: "Shares its group with {count} others: the least busy goes first",
+  },
+  "soonest-reset": {
+    one: "Shares its group with 1 other: the sooner reset goes first",
+    other: "Shares its group with {count} others: the soonest reset goes first",
+  },
+  shares: { one: "Shares its group with 1 other", other: "Shares its group with {count} others" },
+  sentAs: "sent as {model}",
+  viaAlias: "sent as {model}, an alias",
+  viaPrefix: "sent as {model}, without its {prefix}/ prefix",
+  unlisted: "no model list, so any name is sent as asked",
+  trial: "On trial",
+  trialWhy: "It was out; the next request tries it once to see if it's back.",
+  crashedWhy: "A request here fails at once and moves on.",
+  crashedBack: "A request here fails at once and moves on. pluxy tries the program again {when}.",
+  leftHeading: "Left out",
+  back: "back {when}",
+  "left.cooling": "Cooling down",
+  "left.exhausted": "Limit used up",
+  "left.paused": "Provider paused",
+  "left.busy": "At their limit of requests at once",
+  "left.needs_login": "Needs sign-in",
+  "left.banned": "Closed by provider",
+  "left.disabled": "Turned off",
+  "left.quota_only": "Only show quota",
+  "left.not_pinned": "Not the account you picked",
+  "left.excluded": "Left out by a model filter",
+  "left.alias": "Renamed by an alias",
+  "left.prefix": "Only with a prefix",
+  "left.other_pool": "A different kind of account",
+  "left.not_in_step": "Not in a fallback step",
+  "left.weight_zero": "Weight 0",
+  "left.other": "Left out",
+  "about.paused":
+    "Its provider failed several times in a row, so pluxy holds back all its accounts for a while.",
+  "about.quota_only": "pluxy reads their quota and sends them no requests.",
+  "about.other_pool":
+    "pluxy never mixes subscriptions and API keys, or providers, for one model. To use these too, add a fallback below.",
+  "about.not_pinned": "The request names another account, so only that one is tried.",
+  "about.weight_zero": "With weighted turns, an account with weight 0 takes no share.",
+  "rule.excluded": "its excluded models match {rule}",
+  "rule.alias": "it serves this model as {rule}",
+  "rule.prefix": "ask for {name} to reach it",
+  "rule.other_pool.oauth": "{provider} subscriptions serve this model",
+  "rule.other_pool.api_key": "{provider} API keys serve this model",
+  "rule.not_in_step": "this step names other accounts or another provider",
+  notOffered: {
+    one: "1 account doesn't offer this model",
+    other: "{count} accounts don't offer this model",
+  },
+  "off.turned_off": {
+    one: "{provider} is turned off, so its account isn't counted.",
+    other: "{provider} is turned off, so its {count} accounts aren't counted.",
+  },
+  "off.not_running": {
+    one: "{provider} isn't running, so its account isn't counted.",
+    other: "{provider} isn't running, so its {count} accounts aren't counted.",
+  },
+  "off.not_installed": {
+    one: "{provider} isn't installed, so its account isn't counted.",
+    other: "{provider} isn't installed, so its {count} accounts aren't counted.",
+  },
+  "off.other": {
+    one: "{provider} can't take requests, so its account isn't counted.",
+    other: "{provider} can't take requests, so its {count} accounts aren't counted.",
+  },
+  openProvider: "Open {provider}",
+  findProvider: "Find it in Extensions",
+});
+
+export const ROUTE_POLL_MS = 15_000;
+const OPEN_UP_TO = 3;
+const SEP = "\u00a0· ";
+const MODELS_HREF = "#/settings/models";
+const RULES_HREF = "#/settings/routing/rules";
+
+type RouteState =
+  | { kind: "idle" }
+  | { kind: "loading"; key: string }
+  | { kind: "ready"; key: string; plan: RoutePlan }
+  | { kind: "failed"; key: string; error: string; plan?: RoutePlan };
+
+function useRoute(model: string, pin: string, version: unknown) {
+  const { api, unauthorized } = useKit();
+  const [state, setState] = useState<RouteState>({ kind: "idle" });
+  const [n, setN] = useState(0);
+  const key = `${model}\n${pin}`;
+  useEffect(() => {
+    if (!model) {
+      setState({ kind: "idle" });
+      return;
+    }
+    let live = true;
+    setState((s) => (s.kind !== "idle" && s.key === key ? s : { kind: "loading", key }));
+    const kept = (s: RouteState) =>
+      s.kind !== "idle" && s.kind !== "loading" && s.key === key ? s.plan : undefined;
+    api.route(model, pin || undefined).then(
+      (r) => {
+        if (!live) return;
+        if (r.status === 401) return unauthorized();
+        const error = problem(r);
+        const body = r.body;
+        setState((s) =>
+          error === undefined && isRoutePlan(body)
+            ? { kind: "ready", key, plan: body }
+            : { kind: "failed", key, error: error ?? t("unreadable"), plan: kept(s) },
+        );
+      },
+      (err) => {
+        if (!live) return;
+        const error = err instanceof Error ? err.message : String(err);
+        setState((s) => ({ kind: "failed", key, error, plan: kept(s) }));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [key, n, version, api, unauthorized]);
+  const reload = useCallback(() => setN((x) => x + 1), []);
+  usePoll(reload, ROUTE_POLL_MS, model !== "");
+  return { state, reload };
+}
+
+function useLookup(props: { accounts: Account[]; windows: ReadonlyMap<string, Windows> }) {
+  const naming = useNaming(props.accounts);
+  const byId = useMemo(() => {
+    const m = new Map<string, Account>();
+    for (const a of props.accounts) {
+      m.set(a.id, a);
+      if (a.public_id) m.set(a.public_id, a);
+    }
+    return m;
+  }, [props.accounts]);
+  return {
+    account: (id: string) => byId.get(id),
+    name: (id: string, stored?: string) => naming.byId(id, stored),
+    plan: (id: string) => {
+      const a = byId.get(id);
+      return a ? planOf(a, props.windows.get(a.id)) : undefined;
+    },
+  };
+}
+
+type Look = ReturnType<typeof useLookup>;
+
+const STRATEGIES = ["round-robin", "fill-first", "weighted", "least-active", "soonest-reset"] as const;
+
+const isStrategy = (name: string | undefined): name is (typeof STRATEGIES)[number] =>
+  (STRATEGIES as readonly (string | undefined)[]).includes(name);
+
+function pickText(plan: RoutePlan, entry: RouteStep): string {
+  const others = groupSize(plan, entry) - 1;
+  switch (entry.pick) {
+    case "pinned":
+      return t("pinned");
+    case "only":
+      return plan.chain?.length ? t("onlyStep") : t("only");
+    case "first":
+      return t("first");
+    case "only-free":
+      return others > 0 && isStrategy(plan.strategy) ? t(plan.strategy, { count: others }) : t("onlyFree");
+    case "backup":
+      return t("backup", { group: groupNumber(plan, entry) });
+    case "round-robin":
+    case "fill-first":
+    case "weighted":
+    case "least-active":
+    case "soonest-reset":
+      return t(entry.pick, { count: others });
+    default:
+      return t("shares", { count: others });
+  }
+}
+
+function viaText(plan: RoutePlan, entry: RouteStep): ComponentChildren {
+  const model = <code class="route-model">{entry.model}</code>;
+  if (entry.via?.alias) return rich(t("viaAlias"), { model });
+  if (entry.via?.prefix) return rich(t("viaPrefix", { prefix: entry.via.prefix }), { model });
+  if (entry.model !== plan.model) return rich(t("sentAs"), { model });
+  if (entry.via?.unlisted) return t("unlisted");
+  return null;
+}
+
+function StepRow(props: { plan: RoutePlan; placed: Placed; look: Look; now: number }) {
+  const { entry, position } = props.placed;
+  const name = props.look.name(entry.id, entry.name);
+  const plan = props.look.plan(entry.id);
+  const via = viaText(props.plan, entry);
+  const quota = entry.quota;
+  const resetsAt = quota?.resets_at ? Date.parse(quota.resets_at) : undefined;
+  const ext = entry.extension;
+  return (
+    <li
+      class="route-row"
+      data-part="route-step"
+      data-pick={entry.pick}
+      data-account={entry.id}
+      data-beyond={props.placed.beyond ? "" : undefined}
+      data-first={position === 1 ? "" : undefined}
+      style={{ "--b-colour": providerColour(entry.provider) }}
+    >
+      <span class="route-pos num" aria-hidden="true">
+        {position}
+      </span>
+      <span class="route-who">
+        <ProviderMark extension={entry.provider} size="small" named />
+        <a class="route-name" href={accountHref(entry.id)} title={name}>
+          {name}
+        </a>
+        {plan && <PlanPill name={plan.name} step={plan.step} about={plan.about} />}
+      </span>
+      <span class="route-why">
+        <span class="route-pick">{pickText(props.plan, entry)}</span>
+        {via && (
+          <span class="route-via">
+            {SEP}
+            {via}
+          </span>
+        )}
+      </span>
+      <span class="route-quota">
+        {quota && (
+          <MiniWindow
+            label={quota.label ?? ""}
+            member={{
+              id: entry.id,
+              name,
+              usedPercent: 100 - quota.left_percent,
+              resetsAt: Number.isFinite(resetsAt) ? resetsAt : undefined,
+            }}
+            now={props.now}
+          />
+        )}
+      </span>
+      {(entry.check || ext) && (
+        <span class="route-flags">
+          {entry.check && (
+            <span class="route-flag">
+              <StateChip tone="warn">{t("trial")}</StateChip>
+              <span>{t("trialWhy")}</span>
+            </span>
+          )}
+          {ext && (
+            <span class="route-flag">
+              <StateChip tone="bad">{`${providerName(entry.provider)}: ${stateText(ext.state, "extension")}`}</StateChip>
+              <span>
+                {ext.until ? rich(t("crashedBack"), { when: <Time value={ext.until} /> }) : t("crashedWhy")}
+              </span>
+            </span>
+          )}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function StepHead(props: { n: number; model: string; provider?: string }) {
+  return (
+    <h4 class="route-step-head">
+      {props.provider
+        ? t("stepOn", { n: props.n, model: props.model, provider: providerName(props.provider) })
+        : t("step", { n: props.n, model: props.model })}
+    </h4>
+  );
+}
+
+function Order(props: { plan: RoutePlan; look: Look; now: number }) {
+  const blocks = blocksOf(props.plan);
+  const tries = triesOf(props.plan);
+  const stop = (
+    <li class="route-stop" data-part="route-stop">
+      <span>{t("stop", { count: tries })}</span>{" "}
+      <span class="route-stop-rule">
+        {rich(t("stopRule"), { rules: <a href={RULES_HREF}>{t("rules")}</a> })}
+      </span>
+    </li>
+  );
+  return (
+    <div class="route-order">
+      {blocks.map((block) => (
+        <div key={block.step ?? 0} class="route-block">
+          {block.chain && block.step !== undefined && (
+            <StepHead n={block.step} model={block.chain.model} provider={block.chain.provider} />
+          )}
+          {block.rows.length === 0 ? (
+            <p class="route-empty-step">{t("stepEmpty")}</p>
+          ) : (
+            <ol class="route-rows" aria-label={t("orderLabel")}>
+              {block.rows.map((placed) => (
+                <Fragment key={placed.entry.id}>
+                  {placed.stopBefore && stop}
+                  <StepRow plan={props.plan} placed={placed} look={props.look} now={props.now} />
+                </Fragment>
+              ))}
+            </ol>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function groupTitle(reason: string): string {
+  switch (reason) {
+    case "cooling":
+    case "exhausted":
+    case "paused":
+    case "busy":
+    case "needs_login":
+    case "banned":
+    case "disabled":
+    case "quota_only":
+    case "not_pinned":
+    case "excluded":
+    case "alias":
+    case "prefix":
+    case "other_pool":
+    case "not_in_step":
+    case "weight_zero":
+      return t(`left.${reason}`);
+    default:
+      return t("left.other");
+  }
+}
+
+function groupAbout(reason: string): string | undefined {
+  switch (reason) {
+    case "paused":
+    case "quota_only":
+    case "other_pool":
+    case "not_pinned":
+    case "weight_zero":
+      return t(`about.${reason}`);
+    default:
+      return undefined;
+  }
+}
+
+function leftDetail(plan: RoutePlan, row: RouteLeftOut, text: (s: string) => string): ComponentChildren {
+  const rule = row.rule ? <code class="route-model">{row.rule}</code> : undefined;
+  const model = row.model ?? plan.model;
+  switch (row.reason) {
+    case "excluded":
+    case "alias":
+      return rule ? rich(t(`rule.${row.reason}`), { rule }) : undefined;
+    case "not_in_step":
+      return t("rule.not_in_step");
+    case "prefix":
+      return row.rule
+        ? rich(t("rule.prefix"), { name: <code class="route-model">{`${row.rule}/${model}`}</code> })
+        : undefined;
+    case "other_pool": {
+      const [provider = "", kind = ""] = (row.rule ?? "").split(" ");
+      if (kind === "oauth" || kind === "api_key")
+        return t(`rule.other_pool.${kind}`, { provider: providerName(provider) });
+      return row.why ? text(row.why) : undefined;
+    }
+    case "disabled":
+    case "quota_only":
+    case "not_pinned":
+    case "weight_zero":
+      return undefined;
+    default:
+      return row.why ? text(row.why) : undefined;
+  }
+}
+
+function LeftRows(props: { plan: RoutePlan; rows: RouteLeftOut[]; look: Look }) {
+  const p = usePrivacy();
+  return (
+    <ul class="route-left-rows">
+      {props.rows.map((row) => {
+        const name = props.look.name(row.id, row.name);
+        const a = props.look.account(row.id);
+        const ids = a ? [...accountIdentities(a), a.id] : [row.id];
+        const detail = leftDetail(props.plan, row, (s) => p.text(s, ids));
+        const back = isOutReason(row.reason) && row.until && Date.parse(row.until) > Date.now();
+        return (
+          <li key={`${row.id}:${row.step ?? 0}`} class="route-left-row" data-account={row.id}>
+            <ProviderMark extension={row.provider} size="small" named />
+            <a class="route-name" href={accountHref(row.id)} title={name}>
+              {name}
+            </a>
+            {row.step && props.plan.chain?.[row.step - 1] ? (
+              <span class="route-left-step">
+                {SEP}
+                {t("step", { n: row.step, model: props.plan.chain[row.step - 1]?.model ?? "" })}
+              </span>
+            ) : null}
+            {detail && (
+              <span class="route-left-detail">
+                {SEP}
+                {detail}
+              </span>
+            )}
+            {back && row.until && (
+              <span class="route-left-back">
+                {SEP}
+                {rich(t("back"), { when: <Time value={row.until} /> })}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function LeftGroupView(props: { plan: RoutePlan; group: LeftGroup; look: Look }) {
+  const { group } = props;
+  const folded = group.reason === "not_offered";
+  const about = groupAbout(group.reason);
+  return (
+    <details
+      class="route-left"
+      data-part="route-left"
+      data-reason={group.reason}
+      open={!folded && group.rows.length <= OPEN_UP_TO}
+    >
+      <summary>
+        <Icon name="chevron" size={14} />
+        {folded ? (
+          <span class="route-left-title">{t("notOffered", { count: group.rows.length })}</span>
+        ) : (
+          <span class="route-left-title">
+            {groupTitle(group.reason)} <span class="route-left-count num">{group.rows.length}</span>
+          </span>
+        )}
+      </summary>
+      {about && <p class="route-left-about">{about}</p>}
+      <LeftRows plan={props.plan} rows={group.rows} look={props.look} />
+    </details>
+  );
+}
+
+function offText(state: string, vars: { count: number; provider: string }): string {
+  switch (state) {
+    case "turned_off":
+    case "not_running":
+    case "not_installed":
+      return t(`off.${state}`, vars);
+    default:
+      return t("off.other", vars);
+  }
+}
+
+function OffLine(props: { off: ProviderOff }) {
+  const { off } = props;
+  const provider = providerName(off.provider);
+  const count = off.accounts.length;
+  return (
+    <li class="route-off" data-provider={off.provider}>
+      <ProviderMark extension={off.provider} size="small" />
+      <span>{offText(off.state, { count, provider })}</span>
+      {off.state === "not_installed" ? (
+        <a href="#/extensions">{t("findProvider")}</a>
+      ) : (
+        <a href={entryHref(off.provider)}>{t("openProvider", { provider })}</a>
+      )}
+    </li>
+  );
+}
+
+function Sentence(props: { plan: RoutePlan; look: Look; now: number }) {
+  const { plan } = props;
+  const answer = answerOf(plan, props.now);
+  const model = <code class="route-model">{plan.model}</code>;
+  switch (answer.kind) {
+    case "virtual":
+      return (
+        <p class="route-answer" data-answer="virtual">
+          {rich(t("virtual"), { model, router: <code class="route-model">{answer.router}</code> })}
+        </p>
+      );
+    case "goes": {
+      const name = <strong>{props.look.name(answer.first.id, answer.first.name)}</strong>;
+      const text =
+        answer.more === 0
+          ? plan.order.length > 1
+            ? t("goesCut")
+            : t("goesOnly")
+          : answer.steps > 1
+            ? t("goesSteps", { count: answer.more, steps: answer.steps })
+            : t("goesMore", { count: answer.more });
+      return (
+        <p class="route-answer" data-answer="goes">
+          {rich(text, { model, name })}
+        </p>
+      );
+    }
+    case "pinned-out": {
+      const name = <strong>{props.look.name(plan.account ?? "")}</strong>;
+      return (
+        <p class="route-answer" data-answer="none">
+          {rich(t("pinnedOut"), { model, name })}
+        </p>
+      );
+    }
+    case "out":
+      return (
+        <p class="route-answer" data-answer="none">
+          {rich(t("out"), { model })}{" "}
+          <span class="route-answer-more">
+            {answer.back?.until
+              ? rich(t("outBack"), {
+                  name: <strong>{props.look.name(answer.back.id, answer.back.name)}</strong>,
+                  when: <Time value={answer.back.until} />,
+                })
+              : t("outNever")}
+          </span>
+        </p>
+      );
+    case "unoffered":
+      return (
+        <div class="route-answer-group">
+          <p class="route-answer" data-answer="none">
+            {rich(t("unoffered"), { model })}
+            {answer.ruled > 0 && (
+              <>
+                {" "}
+                <span class="route-answer-more">{t("unofferedRuled", { count: answer.ruled })}</span>
+              </>
+            )}
+          </p>
+          <p class="route-note">
+            {rich(t("unofferedHelp"), { models: <a href={MODELS_HREF}>{t("modelsPage")}</a> })}
+          </p>
+        </div>
+      );
+    default: {
+      const never: never = answer;
+      return never;
+    }
+  }
+}
+
+function Answer(props: { plan: RoutePlan; look: Look }) {
+  const { plan } = props;
+  const now = Date.now();
+  const groups = leftGroups(plan.left_out);
+  const off = plan.providers_off ?? [];
+  return (
+    <div class="route-result" data-part="route-result">
+      <div aria-live="polite">
+        <Sentence plan={plan} look={props.look} now={now} />
+      </div>
+      {!plan.virtual && plan.order.length > 0 && (
+        <>
+          {plan.decided_by && (
+            <p class="route-note">
+              {rich(t("decidedBy"), { router: <code class="route-model">{plan.decided_by}</code> })}
+            </p>
+          )}
+          <Order plan={plan} look={props.look} now={now} />
+          {plan.affinity && !plan.account && <p class="route-note route-affinity">{t("affinity")}</p>}
+        </>
+      )}
+      {(groups.length > 0 || off.length > 0) && (
+        <section class="route-lefts" aria-label={t("leftHeading")}>
+          <h4 class="route-lefts-head">{t("leftHeading")}</h4>
+          {groups.map((group) => (
+            <LeftGroupView key={group.reason} plan={plan} group={group} look={props.look} />
+          ))}
+          {off.length > 0 && (
+            <ul class="route-offs">
+              {off.map((o) => (
+                <OffLine key={o.provider} off={o} />
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+const suggestionsOf = (models?: ServedModel[], chains?: Chain[]) => [
+  ...new Set([...(chains ?? []).map((c) => c.name), ...(models ?? []).map((m) => m.id)]),
+];
+
+export function RoutePreview(props: {
+  accounts: Account[];
+  windows: ReadonlyMap<string, Windows>;
+  models?: ServedModel[];
+  chains?: Chain[];
+  version: unknown;
+}) {
+  const list = useId();
+  const naming = useNaming(props.accounts);
+  const look = useLookup({ accounts: props.accounts, windows: props.windows });
+  const [typed, setTyped] = useState("");
+  const [asked, setAsked] = useState("");
+  const [pin, setPin] = useState("");
+  const suggestions = useMemo(() => suggestionsOf(props.models, props.chains), [props.models, props.chains]);
+  const { state, reload } = useRoute(asked, pin, props.version);
+  const choices = useMemo(
+    () =>
+      props.accounts
+        .filter((a) => !a.quota_only)
+        .map((a) => ({ id: a.id, name: naming.of(a) }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [props.accounts, naming],
+  );
+  const shown = state.kind === "ready" ? state.plan : state.kind === "failed" ? state.plan : undefined;
+  return (
+    <section class="routing-preview" aria-labelledby="routing-preview-h">
+      <div class="routing-section-head">
+        <h2 id="routing-preview-h">{t("heading")}</h2>
+      </div>
+      <p class="routing-section-intro">{t("intro")}</p>
+      <div class="route card" data-part="route-preview">
+        <form
+          class="route-ask"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setAsked(typed.trim());
+          }}
+        >
+          <datalist id={list}>
+            {suggestions.map((id) => (
+              <option key={id} value={id} />
+            ))}
+          </datalist>
+          <label class="field route-ask-model" data-part="field">
+            <span class="label">{t("model")}</span>
+            <input
+              type="text"
+              class="mono"
+              list={list}
+              value={typed}
+              placeholder={t("modelHint")}
+              autocomplete="off"
+              spellcheck={false}
+              onInput={(e) => {
+                const value = e.currentTarget.value;
+                setTyped(value);
+                if (value.trim() === "" || suggestions.includes(value.trim())) setAsked(value.trim());
+              }}
+              onChange={(e) => setAsked(e.currentTarget.value.trim())}
+            />
+          </label>
+          <label class="field route-ask-account" data-part="field">
+            <span class="label">{t("account")}</span>
+            <select value={pin} onChange={(e) => setPin(e.currentTarget.value)}>
+              <option value="">{t("anyAccount")}</option>
+              {choices.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </form>
+        {state.kind === "loading" && <StatePane kind="loading" title={t("loading")} rows={0} />}
+        {state.kind === "failed" && (
+          <StatePane
+            kind="failed"
+            title={t("failed")}
+            details={state.error}
+            primary={{ label: tryAgainWord(), onClick: reload }}
+          />
+        )}
+        {shown && <Answer plan={shown} look={look} />}
+      </div>
+    </section>
+  );
+}

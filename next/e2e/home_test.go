@@ -123,7 +123,7 @@ func TestPluxysHomeFromAnyFolder(t *testing.T) {
 func TestPluxysHomeNotFound(t *testing.T) {
 	h := newPluxyHome(t)
 	r := h.run(t, t.TempDir(), nil, "status")
-	if r.code != 1 || !strings.Contains(r.stderr, "no config.json in this folder") || !strings.Contains(r.stderr, h.homeCfg) || !strings.Contains(r.stderr, "pluxy serve") {
+	if r.code != 5 || !strings.Contains(r.stderr, "no config.json in this folder") || !strings.Contains(r.stderr, h.homeCfg) || !strings.Contains(r.stderr, "pluxy serve") {
 		t.Errorf("status with no config anywhere: %s", r)
 	}
 
@@ -141,7 +141,7 @@ func TestPluxysHomeNotFound(t *testing.T) {
 		t.Errorf("the refused serve made pluxy's home: %v", err)
 	}
 	r = h.run(t, t.TempDir(), nil, "status")
-	if r.code != 1 || !strings.Contains(r.stderr, "--config "+h.appCfg) || !strings.Contains(r.stderr, "pluxy init") {
+	if r.code != 5 || !strings.Contains(r.stderr, "--config "+h.appCfg) || !strings.Contains(r.stderr, "pluxy init") {
 		t.Errorf("status beside the app's own core: %s", r)
 	}
 	if strings.Count(r.stderr, "pluxy serve") != strings.Count(r.stderr, "pluxy serve -config ") {

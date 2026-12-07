@@ -133,3 +133,40 @@ func TestCountTokensSendsBodyWithoutBillingLine(t *testing.T) {
 		t.Errorf("count body = %s", got)
 	}
 }
+
+func TestBillingBlockRemovalKeepsTheRestOfTheBodyAsSent(t *testing.T) {
+	rest := `"messages":[{"role":"user","content":"a <b> & é \"q\""}],"metadata":{"user_id":"u"}`
+	cases := []struct{ name, body, want string }{
+		{"blocks", `{"model":"m",  "system":[{"type":"text","text":"` + billingText + `"},{"type":"text","text":"keep"}],` + rest + `}`,
+			`{"model":"m","system":[{"type":"text","text":"keep"}],` + rest + `}`},
+		{"string", `{"model":"m","system":"` + billingText + `",` + rest + `}`, `{"model":"m",` + rest + `}`},
+		{"escaped key", `{"model":"m","system":"` + billingText + `",` + rest + `}`, `{"model":"m",` + rest + `}`},
+		{"repeated key", `{"system":"keep","model":"m","system":"` + billingText + `",` + rest + `}`, `{"model":"m",` + rest + `}`},
+		{"no billing line", `{"model":"m",  "system":"keep",` + rest + `}`, `{"model":"m",  "system":"keep",` + rest + `}`},
+		{"no system", `{"model":"m",` + rest + `}`, `{"model":"m",` + rest + `}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := withoutBillingBlock([]byte(c.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != c.want {
+				t.Errorf("got  %s\nwant %s", got, c.want)
+			}
+		})
+	}
+}
+
+func TestBillingBlockRemovalLeavesABodyThatIsNotAnObject(t *testing.T) {
+	for _, body := range []string{`[1,2]`, `{"system":`, ``} {
+		if _, err := withoutBillingBlock([]byte(body)); err == nil {
+			t.Errorf("%q: no error", body)
+		}
+	}
+	out, _, err := upstreamBody(llm.Request{Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(`[1,2]`)}},
+		llm.FormatAnthropicMessages, settings{BaseURL: "https://example.test/v1"})
+	if err != nil || string(out) != `[1,2]` {
+		t.Errorf("body = %s, %v", out, err)
+	}
+}

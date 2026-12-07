@@ -395,7 +395,7 @@ func TestEachFailureHasItsMessageAndExitCode(t *testing.T) {
 		wantOut string
 	}{
 		{"unknown name", []string{"nosuch", "--x"}, refuseWith(404, "not_found", "no extension command nosuch"), exitUsage,
-			[]string{`pluxy: unknown command "nosuch"`, "usage: pluxy serve", "account list"}, ""},
+			[]string{`pluxy: unknown command "nosuch"; pluxy help lists the commands`}, ""},
 		{"unknown name with ext run", []string{"ext", "run", "acme/a", "nosuch"}, refuseWith(404, "not_found", "acme/a has no command nosuch"), exitUsage,
 			[]string{"pluxy: acme/a has no command nosuch"}, ""},
 		{"ambiguous", []string{"count"}, refuseWith(409, "conflict", "count is in acme/a and acme/b: name one, as pluxy ext run <package> count"), exitUsage,
@@ -426,6 +426,9 @@ func TestEachFailureHasItsMessageAndExitCode(t *testing.T) {
 				if !strings.Contains(errOut, want) {
 					t.Errorf("stderr lacks %q:\n%s", want, errOut)
 				}
+			}
+			if tc.name == "unknown name" && strings.Count(errOut, "\n") != 1 {
+				t.Errorf("an unknown command prints one line, got:\n%s", errOut)
 			}
 		})
 	}
