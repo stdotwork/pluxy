@@ -61,7 +61,10 @@ test("Edit settings sets priority and an excluded model, and asks before discard
   await expect(edit).toBeFocused();
   await edit.click();
   await form.getByLabel("Priority (priority)").fill("5");
-  await form.getByLabel("Excluded models (excluded_models)").fill("rate-*");
+  const hidden = form.getByRole("group", { name: "Excluded models (excluded_models)", exact: true });
+  await hidden.getByRole("button", { name: "Add a model to hide", exact: true }).click();
+  await hidden.getByLabel("Hidden model pattern", { exact: true }).fill("rate-*");
+  await expect(hidden.locator("summary").filter({ hasText: "matches 1 model" })).toBeVisible();
 
   await form.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(form.getByText("Discard unsaved changes?")).toBeVisible();

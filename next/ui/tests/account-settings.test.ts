@@ -3,7 +3,7 @@ import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
 import type { Account } from "../kit/api";
 import { AccountSettings } from "../kit/pages/accountSettings";
-import { accountChange, draftOf } from "../kit/pages/accountSettings.helpers";
+import { accountChange, draftOf, servedNames } from "../kit/pages/accountSettings.helpers";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 
 const account = (settingsJSON: string, inexact?: boolean): Account => ({
@@ -202,4 +202,122 @@ test("privacy mode masks a user name in Proxy URL, an address in Custom headers 
   expect(on).toContain("socks5://***@proxy.example:1080");
   expect(on).toContain("X-User: al***@e***.com");
   expect(on).toContain("X-Title: pluxy");
+});
+
+const plain: Account = { id: "a", source: "login", state: "active", refreshable: false };
+const row = (name: string, alias = "", more: { display_name?: string; force_mapping?: boolean } = {}) => ({
+  name,
+  alias,
+  display_name: more.display_name ?? "",
+  force_mapping: more.force_mapping ?? false,
+});
+
+test("two models under one alias are a pool: both entries are sent, and the summary shows one name with its members", () => {
+  const d = { ...draftOf(plain), models: [row("glm-5", "fast"), row(" kimi-k2.5 ", "fast"), row("opus")] };
+  expect(accountChange(plain, d)).toEqual({
+    change: {
+      models: [{ name: "glm-5", alias: "fast" }, { name: "kimi-k2.5", alias: "fast" }, { name: "opus" }],
+    },
+  });
+  expect(servedNames(d.models)).toEqual([
+    { name: "fast", members: ["glm-5", "kimi-k2.5"], inReplies: false, displayNames: [] },
+    { name: "opus", members: ["opus"], inReplies: false, displayNames: [] },
+  ]);
+  const pooled: Account = {
+    ...plain,
+    models: [
+      { name: "glm-5", alias: "fast" },
+      { name: "kimi-k2.5", alias: "fast", force_mapping: true },
+    ],
+  };
+  expect(renderToString(h(AccountSettings, { account: pooled }))).toContain(
+    "glm-5 + kimi-k2.5 → fast (pool, shown in replies)",
+  );
+});
+
+test("the summary gives each model's display name", () => {
+  const named: Account = {
+    ...plain,
+    models: [
+      { name: "alpha-model", alias: "shown", display_name: "Shown Model" },
+      { name: "alpha-model", alias: "plain" },
+      { name: "glm-5", alias: "fast", display_name: "Fast" },
+      { name: "kimi-k2.5", alias: "fast", force_mapping: true },
+    ],
+    model_alias: [{ name: "opus", alias: "big", display_name: "Big One" }],
+  };
+  const html = renderToString(h(AccountSettings, { account: named }));
+  expect(html).toContain("alpha-model → shown (display name “Shown Model”)");
+  expect(html).toContain("alpha-model → plain,");
+  expect(html).toContain("glm-5 + kimi-k2.5 → fast (pool, display name “Fast”, shown in replies)");
+  expect(html).toContain("opus → big (display name “Big One”)");
+});
+
+test("a model listed twice under one name and a model with no name are refused; a model under its own name and an alias of it is a pool", () => {
+  const twice = { ...draftOf(plain), models: [row("glm-5", "fast"), row("glm-5 ", " fast")] };
+  expect(accountChange(plain, twice)).toEqual({
+    invalid: "modelsRepeated",
+    about: { model: "glm-5", name: "fast" },
+  });
+  const bare = { ...draftOf(plain), models: [row("glm-5"), row("glm-5")] };
+  expect(accountChange(plain, bare)).toEqual({
+    invalid: "modelsRepeated",
+    about: { model: "glm-5", name: "glm-5" },
+  });
+  expect(accountChange(plain, { ...draftOf(plain), models: [row("", "fast")] })).toEqual({
+    invalid: "models",
+  });
+  expect(
+    accountChange(plain, { ...draftOf(plain), models: [row("", "", { display_name: "Fast" })] }),
+  ).toEqual({
+    invalid: "models",
+  });
+  const sameNameTwoWays = { ...draftOf(plain), models: [row("glm-5"), row("kimi-k2.5", "glm-5")] };
+  expect(accountChange(plain, sameNameTwoWays)).toEqual({
+    change: { models: [{ name: "glm-5" }, { name: "kimi-k2.5", alias: "glm-5" }] },
+  });
+  expect(accountChange(plain, { ...draftOf(plain), models: [row(""), row(" ")] })).toEqual({ change: {} });
+});
+
+test("Show this name in replies and the display name go on models and alias entries, and a saved entry opens as saved", () => {
+  const d = {
+    ...draftOf(plain),
+    models: [
+      row("glm-5", "fast", { force_mapping: true, display_name: " Fast " }),
+      row("opus", "", { force_mapping: true }),
+    ],
+    aliases: [{ name: "opus", alias: "big", display_name: "", fork: true, force_mapping: true }],
+  };
+  expect(accountChange(plain, d)).toEqual({
+    change: {
+      models: [
+        { name: "glm-5", alias: "fast", force_mapping: true, display_name: "Fast" },
+        { name: "opus", force_mapping: true },
+      ],
+      model_alias: [{ name: "opus", alias: "big", fork: true, force_mapping: true }],
+    },
+  });
+  const saved: Account = {
+    ...plain,
+    models: [
+      { name: "glm-5", alias: "fast", force_mapping: true, display_name: "Fast" },
+      { name: "opus", force_mapping: true },
+    ],
+    model_alias: [{ name: "opus", alias: "big", fork: true, force_mapping: true }],
+  };
+  expect(accountChange(saved, draftOf(saved))).toEqual({ change: {} });
+  expect(draftOf(saved).models[0]).toEqual(
+    row("glm-5", "fast", { force_mapping: true, display_name: "Fast" }),
+  );
+  expect(draftOf(saved).aliases[0]?.force_mapping).toBe(true);
+});
+
+test("hidden patterns are sent trimmed without empty rows, none is null, and * shows as every model", () => {
+  const a: Account = { ...plain, excluded_models: ["x-*"] };
+  expect(accountChange(a, { ...draftOf(a), excluded: [" x-* ", "", "*"] })).toEqual({
+    change: { excluded_models: ["x-*", "*"] },
+  });
+  expect(accountChange(a, { ...draftOf(a), excluded: [""] })).toEqual({ change: { excluded_models: null } });
+  const all: Account = { ...plain, excluded_models: ["*"] };
+  expect(renderToString(h(AccountSettings, { account: all }))).toContain("* (every model)");
 });

@@ -78,6 +78,8 @@ interface Init {
   models?: Reply<unknown>;
   address?: string | null;
   privacy?: boolean;
+  accounts?: unknown[];
+  accountModels?: Record<string, Reply<unknown>>;
 }
 
 function world(init: Init = {}) {
@@ -98,7 +100,10 @@ function world(init: Init = {}) {
       calls.push(`${method} ${path}`);
       if (path === "/status") return init.status ?? { status: 200, body: status() };
       if (path === "/models") return init.models ?? { status: 200, body: { models: MODELS } };
-      if (path === "/accounts") return { status: 200, body: { accounts: [{ id: "acc_1" }] } };
+      if (path === "/accounts")
+        return { status: 200, body: { accounts: init.accounts ?? [{ id: "acc_1" }] } };
+      const listed = init.accountModels?.[path];
+      if (listed) return listed;
       if (path === "/settings") return { status: 200, body: SETTINGS };
       if (path === "/config") return { status: 200, body: { format: "json", hash: "h1", content: "{}\n" } };
       return { status: 404 };
@@ -294,7 +299,7 @@ test("Copy puts an address, or a model's name, on the clipboard and says Copied"
   expect(w.copied).toEqual(["http://127.0.0.1:8317/backend-api/codex", "gpt-5"]);
 });
 
-test("models are grouped by provider, each with Copy, its other names and its accounts", async () => {
+test("models are grouped by provider, one row per name a tool asks for, with Copy, the model it uses and its accounts", async () => {
   const w = world();
   const m = await w.models();
   const models = card(m.root, "Models your tools can ask for");
@@ -303,9 +308,65 @@ test("models are grouped by provider, each with Copy, its other names and its ac
   expect(groups.map((g) => attribute(g, "aria-label"))).toEqual(["Claude", "Codex"]);
   const claude = groups[0] as FakeNode;
   expect(claude.textContent).toContain("pluxy/claude");
-  expect(claude.textContent).toContain("1 model");
-  expect(rows(claude)).toEqual([["claude-sonnetCopy", "sonnet", "acc_1"]]);
+  expect(claude.textContent).toContain("2 models");
+  expect(rows(claude)).toEqual([
+    ["claude-sonnetCopy", "", "acc_1"],
+    ["sonnetCopy", "claude-sonnet", "acc_1"],
+  ]);
   expect(rows(groups[1] as FakeNode)).toEqual([["gpt-5Copy", "", "alice@example.com"]]);
+});
+
+test("a pooled name lists its members, read from the accounts that pool, and each other name what it uses", async () => {
+  const w = world({
+    models: {
+      status: 200,
+      body: {
+        models: [
+          model("forced", "pluxy/openai-compatible", { upstream: "fake-model", accounts: ["pool"] }),
+          model("plain", "pluxy/openai-compatible", { upstream: "alpha-model", accounts: ["pool"] }),
+          model("pooled", "pluxy/openai-compatible", { upstream: "fake-model", accounts: ["pool"] }),
+          model("think(high)", "pluxy/openai-compatible", { upstream: "fake-model", accounts: ["pool"] }),
+        ],
+      },
+    },
+    accounts: [
+      { id: "plain" },
+      {
+        id: "pool",
+        models: [
+          { name: "fake-model", alias: "pooled" },
+          { name: "alpha-model", alias: "pooled" },
+          { name: "fake-model", alias: "forced" },
+          { name: "alpha-model", alias: "plain" },
+          { name: "fake-model", alias: "think(high)" },
+        ],
+      },
+    ],
+    accountModels: {
+      "/accounts/pool/models": {
+        status: 200,
+        body: {
+          models: [
+            { id: "fake-model", names: ["pooled", "forced", "think(high)"] },
+            { id: "alpha-model", names: ["pooled", "plain"] },
+          ],
+        },
+      },
+    },
+  });
+  const m = await w.models();
+  const models = card(m.root, "Models your tools can ask for");
+  expect(models.textContent).toContain("4 models");
+  const [group] = all(models, "section").filter((s) => attribute(s, "data-part") === "model-group");
+  expect((group as FakeNode).textContent).toContain("4 models");
+  expect(rows(group as FakeNode)).toEqual([
+    ["forcedCopy", "fake-model", "pool"],
+    ["plainCopy", "alpha-model", "pool"],
+    ["pooledCopy", "Pool: fake-model, alpha-model", "pool"],
+    ["think(high)Copy", "fake-model", "pool"],
+  ]);
+  expect(w.calls).toContain("GET /accounts/pool/models");
+  expect(w.calls).not.toContain("GET /accounts/plain/models");
 });
 
 test("with names hidden the accounts of a model are masked", async () => {
@@ -314,10 +375,24 @@ test("with names hidden the accounts of a model are masked", async () => {
   expect(m.text()).not.toContain("alice@example.com");
 });
 
-test("groupModels folds the names served for one upstream model into one row", () => {
+test("groupModels gives each name its own row, with a pool's members before the model it was listed under", () => {
   expect(groupModels(MODELS)).toEqual([
-    { extension: "pluxy/claude", rows: [{ id: "claude-sonnet", aliases: ["sonnet"], accounts: ["acc_1"] }] },
-    { extension: "pluxy/codex", rows: [{ id: "gpt-5", aliases: [], accounts: ["alice@example.com"] }] },
+    {
+      extension: "pluxy/claude",
+      rows: [
+        { id: "claude-sonnet", uses: ["claude-sonnet"], accounts: ["acc_1"] },
+        { id: "sonnet", uses: ["claude-sonnet"], accounts: ["acc_1"] },
+      ],
+    },
+    { extension: "pluxy/codex", rows: [{ id: "gpt-5", uses: ["gpt-5"], accounts: ["alice@example.com"] }] },
+  ]);
+  expect(
+    groupModels([model("fast", "pluxy/claude", { upstream: "opus" })], { fast: ["sonnet", "haiku"] }),
+  ).toEqual([
+    {
+      extension: "pluxy/claude",
+      rows: [{ id: "fast", uses: ["sonnet", "haiku", "opus"], accounts: ["acc_1"] }],
+    },
   ]);
 });
 
