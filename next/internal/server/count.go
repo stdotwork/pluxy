@@ -129,7 +129,7 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	ctx := host.WithPayloadClient(r.Context(), req.Model, r.Header)
 	var stream Stream = g.Router.Generate(ctx, rr)
 	if pinned {
-		stream = &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }, unpinned: func() Stream {
+		stream = &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }, router: g.Router, pin: rr.Pin, unpinned: func() Stream {
 			forgetAll(bindings, used)
 			rr.Pin = ""
 			return g.Router.Generate(ctx, rr)
