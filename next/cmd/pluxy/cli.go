@@ -519,7 +519,7 @@ var commands = []command{
 		run: func(x *invocation) error {
 			var r management.AccountsReply
 			return x.call(http.MethodGet, "/accounts", nil, nil, &r, func() {
-				rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "SOURCE", "HEALTH", "UNTIL", "WHY", "FIX"}}
+				rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "SOURCE", "HEALTH", "QUOTA", "UNTIL", "WHY", "FIX"}}
 				for _, a := range r.Accounts {
 					health := dash(a.Health.State)
 					if a.Health.Source == management.SourceUnverified {
@@ -532,7 +532,7 @@ var commands = []command{
 					case a.Health.NextCheck != nil:
 						until = "tries again " + a.Health.NextCheck.Local().Format(time.DateTime)
 					}
-					rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), a.Source, health, until,
+					rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), a.Source, health, quotaCell(a.Quota), until,
 						healthWhy(a.Health), healthFix(a.ID, a.Health.Action)})
 				}
 				x.table(rows)
@@ -608,6 +608,13 @@ var commands = []command{
 		}},
 	{words: "account quota", args: []string{"id"}, routes: []string{"GET /accounts/{id}/quota"}, summary: "an account's usage windows, as its provider reports them",
 		run: runAccountQuota},
+	{words: "account quota-history", args: []string{"id"}, routes: []string{"GET /accounts/{id}/quota/history"},
+		summary: "the quota readings pluxy kept of an account, oldest first, without asking its provider",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.StringVar(&o.since, "since", "", "from this time (RFC 3339) or this long ago (such as 24h or 7d)")
+			fs.StringVar(&o.until, "until", "", "up to this time (RFC 3339)")
+		},
+		run: runAccountQuotaHistory},
 	{words: "account models", args: []string{"id"}, routes: []string{"GET /accounts/{id}/models"}, summary: "the models an account serves",
 		run: func(x *invocation) error {
 			var r management.AccountModelsReply

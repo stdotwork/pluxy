@@ -59,7 +59,7 @@ func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if body, err = compactionBody(body); err != nil {
 		return err
 	}
-	resp, err := post(ctx, call, s, "/v1/messages", body, false, false)
+	resp, err := post(ctx, call, s, "/v1/messages", body, false, false, out)
 	if err != nil {
 		return err
 	}

@@ -830,6 +830,20 @@ func (r *Redactor) Event(ev llm.Event) llm.Event {
 		ev.Finish = &f
 	}
 	ev.Usage = r.usage(ev.Usage)
+	if ev.AccountQuota != nil {
+		q := *ev.AccountQuota
+		q.Plan, q.PlanTier, q.Raw = r.String(q.Plan), r.String(q.PlanTier), r.raw(q.Raw)
+		q.Limits = slices.Clone(q.Limits)
+		for i := range q.Limits {
+			l := &q.Limits[i]
+			l.ID, l.Label, l.Unit = r.String(l.ID), r.String(l.Label), r.String(l.Unit)
+			l.Models = slices.Clone(l.Models)
+			for j := range l.Models {
+				l.Models[j] = r.String(l.Models[j])
+			}
+		}
+		ev.AccountQuota = &q
+	}
 	if ev.Opaque != nil {
 		o := *ev.Opaque
 		o.Format, o.Data = r.field(o.Format, formats), r.String(o.Data)
