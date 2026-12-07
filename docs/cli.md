@@ -540,6 +540,62 @@ An account's usage windows, as its provider reports them.
 
 The models an account serves.
 
+## Home and devices
+
+How a home and its devices link is in [link.md](link.md).
+
+### `pluxy devices`
+
+The devices linked to this pluxy, its home, and the link requests waiting for an answer.
+
+### `pluxy devices add`
+
+Let devices ask to link to this pluxy for a while (10 minutes unless `--for` says otherwise); on the
+device, run `pluxy link` with this pluxy's address, then approve its match phrase here.
+
+| Flag | What it does |
+| --- | --- |
+| `--for <duration>` | how long link requests are taken, such as 30m (default 10m, at most 1h) |
+
+### `pluxy devices close`
+
+Stop taking link requests now, and decline those still waiting.
+
+### `pluxy devices approve <match>`
+
+Approve a link request, named by the match phrase the device shows (or its name or request ID): the
+device links to this pluxy.
+
+### `pluxy devices decline <match>`
+
+Decline a link request, named by its match phrase (or the device's name or the request ID).
+
+### `pluxy devices remove <device>`
+
+Unlink a device, named by its name or ID: its link token stops working, and a device online is told
+at once.
+
+### `pluxy link <home>`
+
+Link this pluxy to your home, the pluxy at the address given (`http://host:port`, `https://host`, or
+`host[:port]` for http on port 8317): prints a match phrase to approve on the home on standard error,
+then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
+request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
+
+| Flag | What it does |
+| --- | --- |
+| `--name <name>` | the name the home shows for this computer (default: its host name) |
+| `--no-wait` | print the match phrase and stop (exit 7), leaving the request to be answered on the home; `pluxy link status` shows the result |
+
+### `pluxy link status`
+
+Whether this pluxy is linked to a home, and its connection to it.
+
+### `pluxy unlink`
+
+Unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it
+can be reached.
+
 ## Routing and models
 
 ### `pluxy route <model>`
