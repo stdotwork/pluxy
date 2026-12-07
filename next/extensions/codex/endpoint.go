@@ -126,6 +126,7 @@ func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return requestFailed(ctx, err)
 	}
 	defer resp.Body.Close()
+	reportQuota(out, a, resp.Header)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return endpointStatusError(resp, req.Model, s.ModelLevelCooling)
 	}
@@ -277,6 +278,7 @@ func alphaSearch(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return requestFailed(ctx, err)
 	}
 	defer resp.Body.Close()
+	reportQuota(out, a, resp.Header)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return endpointStatusError(resp, req.Model, s.ModelLevelCooling)
 	}
@@ -431,6 +433,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream, path string) er
 		return requestFailed(ctx, err)
 	}
 	defer resp.Body.Close()
+	reportQuota(out, a, resp.Header)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return endpointStatusError(resp, model, s.ModelLevelCooling)
 	}

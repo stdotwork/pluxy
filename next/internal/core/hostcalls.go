@@ -175,6 +175,8 @@ func (h *hostCalls) Call(ctx context.Context, pkg, method string, params json.Ra
 		result, e = h.quotaGet(pkg, params)
 	case protocol.HostQuotaRefresh:
 		result, e = h.quotaRefresh(ctx, params)
+	case protocol.HostQuotaHistory:
+		result, e = h.quotaHistoryCall(params)
 	case protocol.HostAccountsModels:
 		result, e = h.accountModels(ctx, params)
 	case protocol.HostUsageQuery:
@@ -370,7 +372,7 @@ func (h *hostCalls) quotaGet(pkg string, params json.RawMessage) (any, *llm.Erro
 	for _, v := range views {
 		if q, ok := h.c.state.LastQuota(v.ID); ok {
 			out.Readings = append(out.Readings, protocol.QuotaReading{Account: v.ID, PublicID: v.PublicID, Label: v.Label, Provider: v.Extension,
-				FetchedAt: q.At.UTC(), Quota: q.Quota})
+				FetchedAt: q.At.UTC(), Source: q.Source, Quota: q.Quota})
 		}
 	}
 	return out, nil
@@ -406,7 +408,7 @@ func (h *hostCalls) quotaRefresh(ctx context.Context, params json.RawMessage) (a
 	if e != nil {
 		return nil, route.Brief(e)
 	}
-	return protocol.QuotaReading{Account: v.ID, PublicID: v.PublicID, Label: v.Label, Provider: v.Extension, FetchedAt: reply.FetchedAt.UTC(), Quota: reply.Quota}, nil
+	return protocol.QuotaReading{Account: v.ID, PublicID: v.PublicID, Label: v.Label, Provider: v.Extension, FetchedAt: reply.FetchedAt.UTC(), Source: reply.Source, Quota: reply.Quota}, nil
 }
 
 func (h *hostCalls) accountModels(ctx context.Context, params json.RawMessage) (any, *llm.Error) {
@@ -821,6 +823,7 @@ var hostRates = map[string]hostRate{
 	protocol.HostEventsEmit:     {3000, 100},
 	protocol.HostQuotaRefresh:   {60, 10},
 	protocol.HostAccountsModels: {600, 20},
+	protocol.HostQuotaHistory:   {60, 10},
 }
 
 type limitKey struct{ pkg, method string }

@@ -164,7 +164,7 @@ func (r *Router) stepTargetsWhy(s Step, i int, accounts []*Account, served map[s
 				drop(dropped{t, miss})
 			}
 		default:
-			out = append(out, t)
+			out = append(out, a.poolTargets(t, s.Model, r.cfg.ForceModelPrefix)...)
 		}
 	}
 	if len(s.Accounts) == 0 && len(out) > 1 {

@@ -49,7 +49,7 @@ func TestCredentialedRequestsDoNotFollowCrossOriginRedirects(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				resp, err := post(ctx, sdk.Call{ID: "c", Account: account}, s, "/v1/messages", []byte(`{"model":"claude-sonnet-4-6","max_tokens":1,"messages":[{"role":"user","content":"`+p.Secret+`"}]}`), false, false)
+				resp, err := post(ctx, sdk.Call{ID: "c", Account: account}, s, "/v1/messages", []byte(`{"model":"claude-sonnet-4-6","max_tokens":1,"messages":[{"role":"user","content":"`+p.Secret+`"}]}`), false, false, &sdk.Stream{})
 				if err == nil {
 					resp.Body.Close()
 				}
@@ -64,7 +64,7 @@ func TestCredentialedRequestsDoNotFollowCrossOriginRedirects(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				resp, err := post(ctx, sdk.Call{ID: "c", Account: account}, s, "/v1/messages/count_tokens", []byte(`{"model":"claude-sonnet-4-6","messages":[{"role":"user","content":"`+p.Secret+`"}]}`), false, false)
+				resp, err := post(ctx, sdk.Call{ID: "c", Account: account}, s, "/v1/messages/count_tokens", []byte(`{"model":"claude-sonnet-4-6","messages":[{"role":"user","content":"`+p.Secret+`"}]}`), false, false, &sdk.Stream{})
 				if err == nil {
 					resp.Body.Close()
 				}

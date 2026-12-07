@@ -146,7 +146,7 @@ func TestBuildBodyWithCacheTTLAndPost(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := len(srv.Requests())
-	resp, err := post(context.Background(), sdk.Call{Account: protocol.Account{ID: "a", Credential: cred}, Request: req}, s, "/v1/messages", body, false, false)
+	resp, err := post(context.Background(), sdk.Call{Account: protocol.Account{ID: "a", Credential: cred}, Request: req}, s, "/v1/messages", body, false, false, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestBuildBodyWithCacheTTLAndPost(t *testing.T) {
 		t.Errorf("passthrough under cache_ttl 1h: body %s, losses %+v; want %s and no losses", ptBody, tr.Losses, ptWant)
 	}
 	n = len(srv.Requests())
-	resp, err = post(context.Background(), sdk.Call{Account: protocol.Account{ID: "a", Credential: cred}, Request: ptReq}, s, "/v1/messages", ptBody, true, false)
+	resp, err = post(context.Background(), sdk.Call{Account: protocol.Account{ID: "a", Credential: cred}, Request: ptReq}, s, "/v1/messages", ptBody, true, false, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}

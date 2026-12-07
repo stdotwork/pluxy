@@ -140,9 +140,7 @@ func (r *Router) quotaOnlyTargets(steps []Step, accounts []*Account, served map[
 			if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
 				continue
 			}
-			if up, _, ok := a.resolve(s.Model, r.cfg.ForceModelPrefix, served[a.ID]); ok {
-				out = append(out, target{a: a, model: up, step: i})
-			}
+			out = a.appendTargets(out, s.Model, i, r.cfg.ForceModelPrefix, served[a.ID])
 		}
 	}
 	return out
@@ -326,36 +324,42 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 	ordered := map[targetKey]bool{}
 	for i := range steps {
 		var cands []target
-		checks := map[*Account]bool{}
+		checks := map[targetKey]bool{}
 		for _, t := range stepTargetsOf(capable, i) {
 			if ordered[t.key()] {
 				continue
 			}
 			if st := r.standing(t, now, false); st.free() {
 				cands = append(cands, t)
-				checks[t.a] = st.probe
+				checks[t.key()] = st.probe
 			}
 		}
 		key := rotationKey(model, chain, i)
 		preview := r.picker.preview(key)
 		for len(cands) > 0 {
 			best, models, top := topTier(cands, i)
+			for _, a := range best {
+				if a.pooled {
+					models[a] = r.planMembers(capable, cands, i, a, model, key)[0].model
+				}
+			}
 			a := preview.pick(key, best, r.state.activeCount, r.state.ranker(models), now)
-			t := cands[slices.IndexFunc(cands, func(t target) bool { return t.a == a })]
-			ps := PlanStep{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension,
-				Model: t.model, Priority: a.Priority, Pick: cmp.Or(pinPick(req.Pin), r.whyChosen(capable, i, top, len(best))), Check: checks[a],
-				Quota: r.state.quotaLeft(a.ID, t.model, now)}
-			if t.via != (Via{}) {
-				via := t.via
-				ps.Via = &via
+			pick := cmp.Or(pinPick(req.Pin), r.whyChosen(capable, i, top, len(best)))
+			for _, t := range r.planMembers(capable, cands, i, a, model, key) {
+				ps := PlanStep{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension,
+					Model: t.model, Priority: a.Priority, Pick: pick, Check: checks[t.key()], Quota: r.state.quotaLeft(a.ID, t.model, now)}
+				if t.via != (Via{}) {
+					via := t.via
+					ps.Via = &via
+				}
+				if r.picker.strategy == StrategySoonestReset {
+					known := r.state.rank(a, t.model, now)
+					ps.Rank = &known
+				}
+				p.Order = append(p.Order, ps)
+				ordered[t.key()] = true
 			}
-			if r.picker.strategy == StrategySoonestReset {
-				known := r.state.rank(a, t.model, now)
-				ps.Rank = &known
-			}
-			p.Order = append(p.Order, ps)
-			ordered[t.key()] = true
-			cands = slices.DeleteFunc(cands, func(c target) bool { return c.key() == t.key() })
+			cands = slices.DeleteFunc(cands, func(c target) bool { return c.a == a })
 		}
 	}
 	listed := map[string]bool{}

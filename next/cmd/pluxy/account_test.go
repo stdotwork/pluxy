@@ -21,22 +21,23 @@ import (
 )
 
 type fakeAccountCore struct {
-	mu          sync.Mutex
-	srv         *httptest.Server
-	logins      map[string]*fakeAccountLogin
-	nextLogin   int
-	starts      []map[string]any
-	relogins    []map[string]any
-	inputs      []map[string]string
-	cancelled   []string
-	patched     []map[string]any
-	removed     []string
-	imports     []management.AuthImportRequest
-	vertices    []string
-	failDelete  bool
-	deleteDelay time.Duration
-	onCreate    func(*fakeAccountLogin)
-	firstLabel  string
+	mu           sync.Mutex
+	srv          *httptest.Server
+	logins       map[string]*fakeAccountLogin
+	nextLogin    int
+	historyQuery string
+	starts       []map[string]any
+	relogins     []map[string]any
+	inputs       []map[string]string
+	cancelled    []string
+	patched      []map[string]any
+	removed      []string
+	imports      []management.AuthImportRequest
+	vertices     []string
+	failDelete   bool
+	deleteDelay  time.Duration
+	onCreate     func(*fakeAccountLogin)
+	firstLabel   string
 }
 
 type fakeAccountLogin struct {
@@ -429,7 +430,12 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 		write(map[string]any{"accounts": []any{
 			map[string]any{"id": "work", "public_id": "acc_1", "label": "Work account", "extension": "test/ext",
 				"source": "login", "state": "active", "settings": map[string]any{"base_url": "https://example.test/v1"},
-				"health": map[string]any{"state": "ok"}},
+				"health": map[string]any{"state": "ok"}, "quota": map[string]any{"fetched_at": "2026-11-21T09:00:00Z", "source": "reply",
+					"quota": map[string]any{"limits": []any{
+						map[string]any{"id": "five_hour", "label": "5-hour limit", "used_percent": 42, "resets_at": 4_000_000_000},
+						map[string]any{"id": "weekly", "label": "Weekly limit", "used_percent": 7, "resets_at": 4_000_086_400},
+						map[string]any{"id": "review", "label": "Code review", "used_percent": 90, "feature": true},
+					}}}},
 			map[string]any{"id": "spare", "public_id": "acc_2", "extension": "test/ext", "source": "login",
 				"state": "active", "health": map[string]any{"state": "cooling", "until": "2026-11-21T10:00:00Z", "why": "rate limited"}},
 		}})
@@ -443,6 +449,16 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasSuffix(path, "/refresh"):
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/accounts/"), "/refresh")
 		write(map[string]any{"account": map[string]any{"id": id, "expires_at": 2_000_000_000, "health": map[string]any{"state": "ok"}}})
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/quota/history"):
+		f.historyQuery = r.URL.RawQuery
+		write(map[string]any{"account": "work", "readings": []any{
+			map[string]any{"fetched_at": "2026-11-21T09:00:00Z", "source": "check", "quota": map[string]any{"limits": []any{
+				map[string]any{"id": "five_hour", "label": "5-hour limit", "used_percent": 40},
+				map[string]any{"id": "weekly", "label": "Weekly limit", "used_percent": 7}}}},
+			map[string]any{"fetched_at": "2026-11-21T09:05:00Z", "source": "reply", "quota": map[string]any{"limits": []any{
+				map[string]any{"id": "five_hour", "label": "5-hour limit", "used_percent": 42},
+				map[string]any{"id": "weekly", "label": "Weekly limit", "used_percent": 7}}}},
+		}})
 	case r.Method == http.MethodGet && strings.HasSuffix(path, "/quota"):
 		write(map[string]any{
 			"fetched_at": "2026-11-21T09:00:00Z",
@@ -1354,6 +1370,25 @@ func TestCLIAccountMethodsAndList(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "NAME") || !strings.Contains(out, "Work account") ||
 		!strings.Contains(out, "cooling") || !strings.Contains(out, "rate limited") {
 		t.Fatalf("account list: code=%d out=%q err=%q, want the name column", code, out, errOut)
+	}
+	if !strings.Contains(out, "42% 5-hour limit") || strings.Contains(out, "Code review") {
+		t.Fatalf("account list: %q, want the most used window, not a feature's", out)
+	}
+}
+
+func TestCLIAccountQuotaHistory(t *testing.T) {
+	f := newFakeAccountCore(t)
+	out, errOut, code := f.run("account", "quota-history", "work", "--since", "24h")
+	f.mu.Lock()
+	query := f.historyQuery
+	f.mu.Unlock()
+	if code != 0 || query != "since=24h" {
+		t.Fatalf("quota-history: code=%d query=%q err=%q", code, query, errOut)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], "check") || !strings.Contains(lines[1], "5-hour limit 40%, Weekly limit 7%") ||
+		!strings.Contains(lines[2], "reply") || !strings.Contains(lines[2], "5-hour limit 42%") {
+		t.Fatalf("quota-history printed %q, want the two readings oldest first with their windows", out)
 	}
 }
 

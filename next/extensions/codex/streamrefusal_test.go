@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 const (
@@ -81,7 +82,7 @@ func sessionRelay(t *testing.T, frames ...string) (*collected, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.dial(context.Background(), req, ur, a)
+	c, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}
