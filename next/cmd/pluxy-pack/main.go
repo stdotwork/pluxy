@@ -45,7 +45,7 @@ For every extension and platform it builds the program, writes
 <folder>/bundled/<publisher>-<name>-<version>-<goos>-<goarch>.tar.gz and lists every archive
 in <folder>/bundled/index.json, a registry index of version 1. Start core with
 -bundled <folder>/bundled/index.json (or put the bundled folder beside the pluxy program) to
-install and enable them on its first start.
+read them. Core installs none of them until asked, and setup offers the ones marked so.
 
 A package with no programs (one that only contributes data, such as themes) gets one archive for
 every platform, <publisher>-<name>-<version>.tar.gz, listed under the platform "any".
@@ -81,15 +81,20 @@ flags:
 `
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, "pluxy-pack:", err)
-		os.Exit(1)
+	os.Exit(execute(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func execute(args []string, stdout, stderr io.Writer) int {
+	if err := run(args, stdout, stderr); err != nil {
+		fmt.Fprintln(stderr, "pluxy-pack:", err)
+		return 1
 	}
+	return 0
 }
 
 func run(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("pluxy-pack", flag.ContinueOnError)
-	flags.SetOutput(stderr)
+	flags.SetOutput(io.Discard)
 	out := flags.String("out", "", "output folder (required)")
 	platformsFlag := flags.String("platforms", runtime.GOOS+"/"+runtime.GOARCH, "comma-separated GOOS/GOARCH platforms (default: the host platform)")
 	extensionsFlag := flags.String("extensions", "", "comma-separated extension folder names to pack (default: all)")
@@ -100,6 +105,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	signFlag := flags.String("sign", "", "sign this existing registry index in place with -sign-key and write <index.json>.sig")
 	flags.Usage = func() {
 		fmt.Fprint(stderr, usage)
+		flags.SetOutput(stderr)
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {

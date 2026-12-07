@@ -247,3 +247,73 @@ func TestClaudeAPIKey(t *testing.T) {
 		t.Errorf("upstream Anthropic-Beta = %q, want the client's", v)
 	}
 }
+
+func TestClaudeGatewayKeySignedInAgainStaysAtTheGateway(t *testing.T) {
+	gateway := claudetest.New(t)
+	key := gateway.IssueKey()
+	proxy := newHTTPProxy(t, false)
+	base := runCore(t, map[string]any{
+		"listen":          "127.0.0.1:0",
+		"client_keys":     []string{clientKey},
+		"management_key":  managementKeyHash,
+		"proxy_url":       proxy.URL("http"),
+		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json"),
+			"accounts": []any{},
+		},
+	})
+	signIn := func(path string, body map[string]any) loginReply {
+		t.Helper()
+		var l loginReply
+		if code := manage(t, base, "POST", path, body, &l); code != http.StatusAccepted {
+			t.Fatalf("%s: status %d", path, code)
+		}
+		deadline := time.Now().Add(15 * time.Second)
+		for l.Login.State == "pending" && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+			manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &l)
+		}
+		return l
+	}
+	settings := func() map[string]any {
+		t.Helper()
+		var list struct {
+			Accounts []struct {
+				ID       string         `json:"id"`
+				Settings map[string]any `json:"settings"`
+			} `json:"accounts"`
+		}
+		manage(t, base, "GET", "/accounts", nil, &list)
+		for _, a := range list.Accounts {
+			if a.ID == "claude" {
+				return a.Settings
+			}
+		}
+		t.Fatalf("no account claude in %+v", list.Accounts)
+		return nil
+	}
+
+	if l := signIn("/accounts", map[string]any{"id": "claude", "method": "setup_token", "input": map[string]string{"setup_token": gateway.SetupToken()}}); l.Login.State != "done" {
+		t.Fatalf("adding the account: %+v", l.Login)
+	}
+	if s := settings(); s["base_url"] != nil {
+		t.Fatalf("the account starts with base_url %v, want none", s["base_url"])
+	}
+	if l := signIn("/accounts/claude/login", map[string]any{"method": "api_key", "input": map[string]string{"api_key": key, "base_url": gateway.URL}}); l.Login.State != "done" {
+		t.Fatalf("signing in again with the gateway's address: %+v", l.Login)
+	}
+	if s := settings(); s["base_url"] != gateway.URL {
+		t.Errorf("after a sign-in with the gateway's address the account's base_url is %v, want %s", s["base_url"], gateway.URL)
+	}
+	l := signIn("/accounts/claude/login", map[string]any{"method": "api_key", "input": map[string]string{"api_key": key}})
+	if l.Login.State != "done" {
+		t.Errorf("signing in again with the address empty ended %s (%+v), want done with the key checked at the gateway", l.Login.State, l.Login.Error)
+	}
+	seen, _ := proxy.seen()
+	for _, s := range seen {
+		if strings.Contains(s, "anthropic.com") {
+			t.Errorf("the gateway's key was sent towards Anthropic: %s", s)
+		}
+	}
+}

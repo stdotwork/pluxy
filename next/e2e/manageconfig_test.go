@@ -1186,10 +1186,18 @@ func TestManageClientKeyLabelsRefusesBadFile(t *testing.T) {
 	first := c.keys(t)[0]
 	cur := c.config(t)
 	before := c.snap(t)
-	for name, label := range map[string]string{"long": strings.Repeat("x", 65), "two lines": "a\\nb", "a client key": clientKey, "the management key": managementKey} {
-		content := replaceOnce(t, cur.Content, `"client_keys"`, `"client_key_labels": {"`+first.ID+`": "`+label+`"}, "client_keys"`)
-		if code, b := c.call(t, http.MethodPut, "/config", map[string]string{"content": content, "base_hash": cur.Hash}); code < 400 || code >= 500 {
-			t.Errorf("%s label in the file: status %d: %s", name, code, b)
+	const oneLine = "label must be one line of at most 64 characters"
+	const notAKey = "a label must not be the same as a client key or the management key"
+	for name, bad := range map[string]struct{ label, refusal string }{
+		"long":               {strings.Repeat("x", 65), oneLine},
+		"two lines":          {"a\\nb", oneLine},
+		"a client key":       {clientKey, notAKey},
+		"the management key": {managementKey, notAKey},
+	} {
+		content := replaceOnce(t, cur.Content, `"client_keys"`, `"client_key_labels": {"`+first.ID+`": "`+bad.label+`"}, "client_keys"`)
+		code, b := c.call(t, http.MethodPut, "/config", map[string]string{"content": content, "base_hash": cur.Hash})
+		if code != http.StatusUnprocessableEntity || errorCode(t, b) != "refused" || !strings.Contains(string(b), bad.refusal) {
+			t.Errorf("%s label in the file: status %d: %s, want 422 refused with %q", name, code, b, bad.refusal)
 		}
 		c.wantSame(t, before, name+" label in the file")
 	}
