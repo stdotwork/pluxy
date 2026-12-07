@@ -1549,8 +1549,8 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 			force, _ := boolean_(e["force-mapping"], "")
 			if name, alias = strings.TrimSpace(name), strings.TrimSpace(alias); name != "" && alias != "" {
 				aliasedBy[strings.ToLower(alias)] = append(aliasedBy[strings.ToLower(alias)], name)
-				for _, k := range []string{alias, name} {
-					if _, ok := sentTo[strings.ToLower(k)]; !ok {
+				for _, k := range []string{alias, unsuffixed(alias), name, unsuffixed(name)} {
+					if _, ok := sentTo[strings.ToLower(k)]; !ok && k != "" {
 						sentTo[strings.ToLower(k)] = name
 					}
 				}
@@ -1592,20 +1592,25 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 					maxCompletion++
 				}
 			}
-			if by := aliasedBy[strings.ToLower(name)]; f.v8 == "openai-compatibility" && alias == "" && len(by) > 0 {
+			claimed, by := "it", aliasedBy[strings.ToLower(name)]
+			if base := unsuffixed(name); len(by) == 0 && base != name {
+				claimed, by = strconv.Quote(base), aliasedBy[strings.ToLower(base)]
+			}
+			if f.v8 == "openai-compatibility" && alias == "" && len(by) > 0 {
 				if !slices.ContainsFunc(by, func(n string) bool { return strings.EqualFold(n, name) }) {
-					why := fmt.Sprintf("%q left out: CLIProxyAPI sends a request for %q to the entries that carry it as an alias (%s), never to this one", name, name, quoteAll(by))
+					why := fmt.Sprintf("%q left out: CLIProxyAPI sends a request for %q to the entries that carry %s as an alias (%s), never to this one", name, name, claimed, quoteAll(by))
 					x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: %s", display(path), id, why))
 					x.whyFor[x.item] = append(x.whyFor[x.item], why)
 				}
 				continue
 			}
 			pub := cmp.Or(alias, name)
-			if to, ok := sentTo[strings.ToLower(pub)]; ok && to != name && f.v8 != "openai-compatibility" && public[pub] == nil {
+			if to, ok := firstOf(sentTo, pub); ok && to != name && f.v8 != "openai-compatibility" && public[pub] == nil {
 				why := fmt.Sprintf("%s sent as %q: CLIProxyAPI sends a request for %q to %q here", modelEntry(name, alias), to, pub, to)
 				x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: %s", display(path), id, why))
 				x.whyFor[x.item] = append(x.whyFor[x.item], why)
-				name, alias, force = to, pub, forcedBy[strings.ToLower(pub)]
+				name, alias = to, pub
+				force, _ = firstOf(forcedBy, pub)
 			}
 			if kept, seen := public[pub]; seen {
 				if slices.ContainsFunc(kept, func(k string) bool { return strings.EqualFold(k, name) }) {
@@ -2328,6 +2333,21 @@ func quoteAll(names []string) string {
 		q[i] = strconv.Quote(n)
 	}
 	return strings.Join(q, ", ")
+}
+
+func unsuffixed(name string) string {
+	if i := strings.LastIndexByte(name, '('); i >= 0 && strings.HasSuffix(name, ")") {
+		return name[:i]
+	}
+	return name
+}
+
+func firstOf[V any](byName map[string]V, name string) (V, bool) {
+	if v, ok := byName[strings.ToLower(name)]; ok {
+		return v, true
+	}
+	v, ok := byName[strings.ToLower(unsuffixed(name))]
+	return v, ok
 }
 
 func modelEntry(name, alias string) string {

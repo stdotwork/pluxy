@@ -1022,6 +1022,69 @@ claude-api-key:
 	}
 }
 
+func TestSuffixedNameSendsWhatCLIProxyAPISends(t *testing.T) {
+	r := translate(t, `
+claude-api-key:
+  - api-key: k1
+    models:
+      - {name: pro}
+      - {name: pro-x, alias: pro(high)}
+  - api-key: k2
+    models:
+      - {name: q(high)}
+      - {name: q-x, alias: q, force-mapping: true}
+  - api-key: k3
+    models:
+      - {name: pro-x, alias: pro(high)}
+      - {name: pro-y, alias: pro, force-mapping: true}
+  - api-key: k4
+    models:
+      - {name: m(high), alias: z}
+      - {name: m}
+openai-compatibility:
+  - name: one
+    base-url: https://one.example.com/v1
+    api-key-entries: [{api-key: k5}]
+    models:
+      - {name: pro}
+      - {name: pro-x, alias: pro(high)}
+  - name: two
+    base-url: https://two.example.com/v1
+    api-key-entries: [{api-key: k6}]
+    models:
+      - {name: q(high)}
+      - {name: q-x, alias: q, force-mapping: true}
+`)
+	exts := asJSON(t, r.Config["extensions"]).(map[string]any)
+	claude := exts[Claude].(map[string]any)["accounts"].([]any)
+	for i, want := range []string{
+		`[{"name": "pro-x", "alias": "pro"}, {"name": "pro-x", "alias": "pro(high)"}]`,
+		`[{"name": "q-x", "alias": "q(high)", "force_mapping": true}, {"name": "q-x", "alias": "q", "force_mapping": true}]`,
+		`[{"name": "pro-x", "alias": "pro(high)"}, {"name": "pro-x", "alias": "pro", "force_mapping": true}]`,
+		`[{"name": "m(high)", "alias": "z"}, {"name": "m(high)", "alias": "m"}]`,
+	} {
+		equalJSON(t, claude[i].(map[string]any)["models"], want)
+	}
+	compat := exts[OpenAICompatible].(map[string]any)["accounts"].([]any)
+	equalJSON(t, compat[0].(map[string]any)["models"], `["pro", {"name": "pro-x", "alias": "pro(high)"}]`)
+	equalJSON(t, compat[1].(map[string]any)["models"], `[{"name": "q-x", "alias": "q", "force_mapping": true}]`)
+	n := notices(r)
+	for _, want := range []string{
+		`api-keys.claude key claude-api-key-1: models: "pro" sent as "pro-x": CLIProxyAPI sends a request for "pro" to "pro-x" here`,
+		`api-keys.claude key claude-api-key-2: models: "q(high)" sent as "q-x": CLIProxyAPI sends a request for "q(high)" to "q-x" here`,
+		`api-keys.claude key claude-api-key-3: models: "pro-y" under the name "pro" sent as "pro-x": CLIProxyAPI sends a request for "pro" to "pro-x" here`,
+		`api-keys.claude key claude-api-key-4: models: "m" sent as "m(high)": CLIProxyAPI sends a request for "m" to "m(high)" here`,
+		`openai-compatibility key two: models: "q(high)" left out: CLIProxyAPI sends a request for "q(high)" to the entries that carry "q" as an alias ("q-x"), never to this one`,
+	} {
+		if !strings.Contains(n, want) {
+			t.Errorf("notices lack %q:\n%s", want, n)
+		}
+	}
+	if strings.Contains(n, "key one: models") {
+		t.Errorf("notices change an openai-compatibility entry CLIProxyAPI still sends:\n%s", n)
+	}
+}
+
 func TestTLS(t *testing.T) {
 	want := map[string]any{"enable": true, "cert": "certs/c.pem", "key": "/etc/k.pem"}
 	for _, yaml := range []string{
