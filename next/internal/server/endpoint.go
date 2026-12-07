@@ -332,7 +332,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	var stream Stream = g.Router.Generate(ctx, rr)
 	bind := func(id string) {
 		if a := served.Load(); a != nil {
-			ep.bindings.Bind(cmp.Or(ep.creates, ep.retrieves).kind, id, resources.Owner{Account: a.Account, Model: metered.Model})
+			ep.bindings.Bind(cmp.Or(ep.creates, ep.retrieves).kind, id, resources.Owner{Account: a.Public, Model: metered.Model})
 		}
 	}
 	switch {

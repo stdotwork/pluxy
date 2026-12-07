@@ -283,8 +283,8 @@ func TestVideoPollWhileItsAccountIsHeld(t *testing.T) {
 				Message string `json:"message"`
 			} `json:"error"`
 		}
-		if w.Code != http.StatusNotFound || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Error.Message != `account "maker" `+says {
-			t.Fatalf("%s maker: got %d %s, want 404 saying account \"maker\" %s", held, w.Code, w.Body, says)
+		if w.Code != http.StatusNotFound || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Error.Message != `account "`+state.PublicID("maker")+`" `+says {
+			t.Fatalf("%s maker: got %d %s, want 404 naming the maker by its public id and saying it %s", held, w.Code, w.Body, says)
 		}
 		other.Held = held
 		src.g.Store(videoGeneration(t, u, state, maker, other))
