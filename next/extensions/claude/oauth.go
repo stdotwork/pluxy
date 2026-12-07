@@ -351,3 +351,7 @@ func randomString(n int) string {
 	_, _ = rand.Read(b)
 	return base64.RawURLEncoding.EncodeToString(b)
 }
+
+func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+	return sdk.CallOnly(call.Account.Credential, nil)
+}
