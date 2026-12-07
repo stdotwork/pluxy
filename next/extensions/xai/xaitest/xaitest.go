@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -25,12 +26,14 @@ type Request struct {
 type Server struct {
 	*httptest.Server
 
-	Generate   func(w http.ResponseWriter, r *http.Request, req Request)
-	Media      func(w http.ResponseWriter, r *http.Request, req Request)
-	DenyDevice bool
-	TokenDown  bool
-	Billing    func(w http.ResponseWriter, r *http.Request)
-	Answer     func(w http.ResponseWriter, r *http.Request) bool
+	Generate         func(w http.ResponseWriter, r *http.Request, req Request)
+	Media            func(w http.ResponseWriter, r *http.Request, req Request)
+	DenyDevice       bool
+	TokenDown        bool
+	Billing          func(w http.ResponseWriter, r *http.Request)
+	Answer           func(w http.ResponseWriter, r *http.Request) bool
+	MinClientVersion string
+	TeamBlocked      bool
 
 	ListModels   bool
 	ModelsStatus int
@@ -173,7 +176,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeRaw(w, modelListBody(r))
 		return
 	}
-	billing := r.Method == http.MethodGet && (r.URL.Path == "/v1/billing" || r.URL.Path == "/v1/user" || r.URL.Path == "/v1/settings")
+	billing := r.Method == http.MethodGet && (r.URL.Path == "/v1/billing" || r.URL.Path == "/v1/user" || r.URL.Path == "/v1/settings" || r.URL.Path == "/v1/me")
 	media := r.Method == http.MethodPost && mediaPaths[r.URL.Path]
 	if !billing && !media && (r.URL.Path != "/v1/responses" || r.Method != http.MethodPost) {
 		http.NotFound(w, r)
@@ -192,12 +195,21 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, req)
 	s.mu.Unlock()
+	if s.tooOld(r) {
+		writeJSON(w, http.StatusUpgradeRequired, map[string]any{"code": "Upgrade required", "error": "Please update Grok to " + s.MinClientVersion + " or newer."})
+		return
+	}
 	if billing {
 		if s.Billing != nil {
 			s.Billing(w, r)
 			return
 		}
 		switch {
+		case r.URL.Path == "/v1/me":
+			writeJSON(w, http.StatusOK, map[string]any{"user_id": "user-1", "team_id": "team-1", "zdr_status": "no_zdr", "team_blocked": s.TeamBlocked,
+				"oauth": map[string]string{"client_id": "client-1"}})
+		case r.URL.Path == "/v1/settings" && s.MinClientVersion != "":
+			writeJSON(w, http.StatusOK, map[string]any{"subscription_tier_display": "SuperGrok", "force_update": true, "min_client_version": s.MinClientVersion})
 		case r.URL.Path == "/v1/billing" && r.URL.Query().Get("format") == "credits":
 			writeRaw(w, CreditsBody)
 		case r.URL.Path == "/v1/billing":
@@ -271,6 +283,27 @@ func mediaReply(w http.ResponseWriter, r *http.Request, req Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"created": 1700000000, "data": []any{item},
 			"usage": map[string]any{"input_tokens": 12, "output_tokens": 1290, "total_tokens": 1302, "cost_in_usd_ticks": 200000000}})
 	}
+}
+
+func (s *Server) tooOld(r *http.Request) bool {
+	v := r.Header.Get("x-grok-client-version")
+	if s.MinClientVersion == "" || v == "" || r.URL.Path == "/v1/settings" {
+		return false
+	}
+	have, want := strings.Split(v, "."), strings.Split(s.MinClientVersion, ".")
+	for i := range max(len(have), len(want)) {
+		h, w := 0, 0
+		if i < len(have) {
+			h, _ = strconv.Atoi(have[i])
+		}
+		if i < len(want) {
+			w, _ = strconv.Atoi(want[i])
+		}
+		if h != w {
+			return h < w
+		}
+	}
+	return false
 }
 
 func (s *Server) token(w http.ResponseWriter, r *http.Request) {
