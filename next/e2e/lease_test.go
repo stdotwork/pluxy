@@ -30,6 +30,7 @@ func TestLeasedSignInRenewsWithoutRequests(t *testing.T) {
 			"accounts": []any{},
 		},
 	})
+	loginStarted := time.Now()
 	deviceLogin(t, base, leasedSrv, "leased")
 	signedIn := time.Now()
 	deviceLogin(t, base, idleSrv, "idle")
@@ -39,9 +40,10 @@ func TestLeasedSignInRenewsWithoutRequests(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("the leased sign-in was not renewed")
 	}
-	renewedAfter := time.Since(signedIn)
-	if renewedAfter < 2*time.Second || renewedAfter > 10*time.Second {
-		t.Errorf("renewed %s after the sign-in; its token lasts %s and is due 5 minutes before it expires, so about 4s", renewedAfter, life)
+	renewed := time.Now()
+	if renewed.Sub(loginStarted) < 2*time.Second || renewed.Sub(signedIn) > 10*time.Second {
+		t.Errorf("renewed %s after the login started and %s after it finished; its token lasts %s and is due 5 minutes before it expires, so about 4s after it was issued",
+			renewed.Sub(loginStarted), renewed.Sub(signedIn), life)
 	}
 	if all := logs.waitFor(t, "renewing its leased credential in the background"); !strings.Contains(all, `"leased"`) {
 		t.Errorf("the renewal's log line does not name the account:\n%s", all)
