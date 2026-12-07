@@ -25,16 +25,23 @@ const (
 	kindBatch    = "batch"
 	kindResponse = "response"
 	kindVideo    = "video"
+
+	geminiKindPrefix = "gemini."
+	kindGeminiFile   = geminiKindPrefix + "files"
 )
 
-const storedThirtyDays = 30 * 24 * time.Hour
+const (
+	storedThirtyDays   = 30 * 24 * time.Hour
+	googleFileLifetime = 48 * time.Hour
+)
 
 var resourceLifetimes = map[string]time.Duration{
-	kindFile:     storedThirtyDays,
-	kindUpload:   time.Hour,
-	kindBatch:    storedThirtyDays,
-	kindResponse: storedThirtyDays,
-	kindVideo:    videoJobLifetime,
+	kindFile:       storedThirtyDays,
+	kindUpload:     time.Hour,
+	kindBatch:      storedThirtyDays,
+	kindResponse:   storedThirtyDays,
+	kindVideo:      videoJobLifetime,
+	kindGeminiFile: googleFileLifetime,
 }
 
 type binding struct {
@@ -58,6 +65,12 @@ func soleOwner(store *resources.Store, refs []binding) (resources.Owner, bool) {
 		}
 	}
 	return owner, found
+}
+
+func bindAll(store *resources.Store, refs []binding, owner resources.Owner) {
+	for _, ref := range refs {
+		store.BindUntil(ref.kind, ref.id, owner, ref.expires)
+	}
 }
 
 func forgetAll(store *resources.Store, refs []binding) {
@@ -162,8 +175,11 @@ type lookupStream struct {
 	Stream
 	started   bool
 	attempted func() bool
+	router    *route.Router
+	pin       string
+	pastHeld  bool
 	modelless func() Stream
-	unpinned  func() Stream
+	unpinned  func(forget bool) Stream
 	notFound  func(e *llm.Error) *llm.Error
 }
 
@@ -178,10 +194,13 @@ func (s *lookupStream) Next() llm.Event {
 		s.Stream = s.modelless()
 		ev = s.Stream.Next()
 	}
-	if ev.Type == llm.EventError && s.unpinned != nil && !s.attempted() && pinnedAccountGone(ev.Error) {
-		s.Stream.Close()
-		s.Stream = s.unpinned()
-		ev = s.Stream.Next()
+	if ev.Type == llm.EventError && s.unpinned != nil && !s.attempted() {
+		reach := s.router.Reach(s.pin)
+		if gone := reach == route.NeverRouted || pinnedAccountGone(ev.Error); gone || reach == route.RoutedOnceBack && s.pastHeld {
+			s.Stream.Close()
+			s.Stream = s.unpinned(gone)
+			ev = s.Stream.Next()
+		}
 	}
 	if ev.Type == llm.EventError && s.notFound != nil && nobodyHas(ev.Error) {
 		ev.Error = s.notFound(ev.Error)

@@ -63,7 +63,8 @@ type clientFormat struct {
 	streamType string
 	// googleKeys accepts the client key where Google's clients send it: in x-goog-api-key or
 	// the key query parameter.
-	googleKeys bool
+	googleKeys   bool
+	uploadChunks bool
 	// noKeepAlive keeps keep-alive comments off the format's streams: Google's clients read
 	// every SSE line as JSON, and Google's API never sends a comment.
 	noKeepAlive bool
@@ -207,13 +208,16 @@ type Source interface {
 // NewHandler returns core's client API handler. Each request takes the current generation from
 // src when it starts and keeps it until it ends.
 func NewHandler(src Source) http.Handler {
-	bindings := resources.New(resources.DefaultMax, resourceLifetimes)
+	return newHandler(src, resources.New(resources.DefaultMax, resourceLifetimes), newOpenUploads())
+}
+
+func newHandler(src Source, bindings *resources.Store, uploads *openUploads) http.Handler {
 	mux := http.NewServeMux()
-	serveClient := func(pattern string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
-		mux.HandleFunc(pattern, accessLog(func(w http.ResponseWriter, r *http.Request) {
+	client := func(f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) http.HandlerFunc {
+		return accessLog(func(w http.ResponseWriter, r *http.Request) {
 			g, release := src.Acquire()
 			defer release()
-			if e := refused(g.Config, r, f.googleKeys); e != nil {
+			if e := refused(g.Config, r, f.googleKeys); e != nil && !(f.uploadChunks && openUploadChunk(uploads, r)) {
 				f.writeError(w, e)
 				return
 			}
@@ -225,7 +229,16 @@ func NewHandler(src Source) http.Handler {
 			defer g.Requests.end(e)
 			w.Header().Set(TraceHeader, t.id)
 			logged(w, r, g, func(w http.ResponseWriter, r *http.Request) { h(w, r, g) })
-		}))
+		})
+	}
+	googleV1 := map[string]http.HandlerFunc{}
+	serveClient := func(pattern string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
+		handler := client(f, h)
+		if google, ok := googleV1[pattern]; ok {
+			delete(googleV1, pattern)
+			handler = forGoogleClients(google, handler)
+		}
+		mux.HandleFunc(pattern, handler)
 	}
 	handle := func(path string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
 		serveClient("POST "+path, f, h)
@@ -238,10 +251,30 @@ func NewHandler(src Source) http.Handler {
 		handle(path, f, func(w http.ResponseWriter, r *http.Request, g *Generation) { serve(w, r, g, f, bindings) })
 	}
 	handle("/v1/messages/count_tokens", messagesFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
-		serveCount(w, r, g, messagesCount)
+		serveCount(w, r, g, messagesCount, bindings)
 	})
 	for _, version := range []string{"/v1beta", "/v1"} {
-		handle(version+"/models/{action...}", geminiFormat, geminiAction)
+		handle(version+"/models/{action...}", geminiFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
+			geminiAction(w, r, g, bindings)
+		})
+	}
+	for _, version := range []string{"v1beta", "v1"} {
+		for _, rt := range geminiResourceRoutes {
+			pattern := rt.method + " /" + version + "/" + rt.pattern
+			h := client(geminiRESTFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
+				serveGeminiResource(w, r, g, bindings, version)
+			})
+			if version == "v1" {
+				googleV1[pattern] = h
+				continue
+			}
+			mux.HandleFunc(pattern, h)
+		}
+		uploadFormat := geminiRESTFormat
+		uploadFormat.uploadChunks = true
+		mux.HandleFunc("POST /upload/"+version+"/files", client(uploadFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
+			serveGeminiUpload(w, r, g, bindings, uploads, version)
+		}))
 	}
 	for path, ep := range endpointRoutes {
 		ep.bindings = bindings
@@ -256,6 +289,9 @@ func NewHandler(src Source) http.Handler {
 	serveClient(videoRetrievePattern, clientFormat{errorBody: retrieve.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) {
 		serveVideoRetrieve(w, r, g, retrieve)
 	})
+	for pattern, google := range googleV1 {
+		mux.HandleFunc(pattern, forGoogleClients(google, http.NotFound))
+	}
 	// The WebSocket, on /v1/responses and on its aliases (see above).
 	for _, path := range []string{"/v1/responses", "/responses", "/backend-api/codex/responses"} {
 		mux.HandleFunc("GET "+path, accessLog(func(w http.ResponseWriter, r *http.Request) { serveResponsesWebSocket(w, r, src) }))
@@ -269,6 +305,16 @@ func NewHandler(src Source) http.Handler {
 	// so it is not refused, counted or logged as a client request.
 	mux.HandleFunc("GET /healthz", serveHealthz)
 	return withCORS(src, mux)
+}
+
+func forGoogleClients(google, other http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if googleClient(r) {
+			google(w, r)
+			return
+		}
+		other(w, r)
+	}
 }
 
 // serveClaudeCodeProbe answers a Claude Code probe with the status it expects. A GET pattern
@@ -456,9 +502,12 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		return
 	}
 	rr := routeRequest(r, req, body)
+	used := usedResources(f.format, body)
+	named := namedResources(f.format, body)
+	refs := slices.Concat(named, used)
 	pinned := false
 	if rr.Pin == "" {
-		if owner, ok := soleOwner(bindings, namedResources(f.format, body)); ok {
+		if owner, ok := soleOwner(bindings, refs); ok {
 			rr.Pin, pinned = owner.Account, true
 		}
 	}
@@ -481,7 +530,10 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	ctx := host.WithPayloadClient(r.Context(), askedModel(req), r.Header)
 	var routed Stream = g.Router.Generate(ctx, rr)
 	if pinned {
-		routed = &lookupStream{Stream: routed, attempted: func() bool { return served.Load() != nil }, unpinned: func() Stream {
+		routed = &lookupStream{Stream: routed, attempted: func() bool { return served.Load() != nil }, router: g.Router, pin: rr.Pin, pastHeld: len(named) == 0, unpinned: func(forget bool) Stream {
+			if forget {
+				forgetAll(bindings, refs)
+			}
 			rr.Pin = ""
 			return g.Router.Generate(ctx, rr)
 		}}
@@ -508,6 +560,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	if ev.Type == llm.EventError {
 		fail(ev.Error)
 		return
+	}
+	if a := served.Load(); a != nil {
+		bindAll(bindings, used, resources.Owner{Account: a.Public})
 	}
 	if t.replyModel != "" {
 		stream, ev, req.Model = replyModelStream{stream, t.replyModel}, withReplyModel(ev, t.replyModel), t.replyModel

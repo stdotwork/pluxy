@@ -85,6 +85,16 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    Gemini clients are served under both `/v1beta` and `/v1`; a model and its method are split at
    the last colon, a stream asked for without `alt=sse` is one JSON array as Google sends it, and
    `models.go` answers a Google client's model list in Google's shape, a page at a time.
+   `geminirest.go` serves Gemini's account-bound resources (cached contents, files, batches,
+   Interactions by id, operations) as `gemini.rest` endpoint calls, and remembers the account that
+   holds each in the store `bindings.go` keeps (below), so later calls on it are pinned there, as
+   are generate, count and Interactions requests whose `cachedContent`, `fileData.fileUri` or
+   `previous_interaction_id` names one. On `/v1`, the paths both Gemini and OpenAI have
+   (`/v1/files`, `/v1/batches` and their ids) go to `gemini.rest` for a Google client and to
+   `openai.rest` for any other. `geminirest.go` also serves Google's file uploads, multipart and
+   resumable: core answers a resumable start with an upload URL of its own and sends each chunk to
+   the account and Google URL that the URL's id stands for, which `geminiuploads.go` keeps apart
+   from the store.
    Before parsing, and again after, the request passes the revision's contribution registry
    (`next/internal/server/contributions.go`): the body step may edit or refuse the body, so the parsed
    request, the native body and the request log all come from the edited one; the step after parsing
@@ -380,7 +390,12 @@ match.
   (`next/internal/server/openairest.go`, the `openai.rest` endpoint) and the video jobs of the
   `xai.videos.*` endpoints (`next/internal/server/videos.go`), in one store with the machinery in
   `next/internal/server/bindings.go`: files, batches and responses are kept 30 days, uploads an
-  hour and videos 24 hours. xAI's jobs and OpenAI-shaped ones share one kind, so
+  hour and videos 24 hours. Gemini's cached contents, files, batches, operations and
+  Interactions (`next/internal/server/geminirest.go`) are in the same store, each under a kind of
+  its own and by its full name (`files/abc`); Gemini's files are kept 48 hours, the others until
+  Google's reply gives an expiry or the store drops them, and a generate, count or Interactions
+  request that uses one also teaches core the account that served it. xAI's jobs and OpenAI-shaped
+  ones share one kind, so
   `GET /v1/videos/{id}` polls either, and an edit or extension that names a known `video.id` goes
   where that video is. The OpenAI-compatible extension serves the poll, edits and extensions
   through the same path as `openai.rest` (`next/extensions/openai-compatible/videos.go`). A call on
