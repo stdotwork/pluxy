@@ -43,6 +43,7 @@ export interface Login {
   method: string;
   state: "pending" | "done" | "failed" | "cancelled" | string;
   prompt?: LoginPrompt;
+  from_this_computer?: boolean;
   error?: LoginError;
 }
 

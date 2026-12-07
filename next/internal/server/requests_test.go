@@ -217,6 +217,8 @@ func TestRequestsListsEveryClientRoute(t *testing.T) {
 		{path: "/v1beta/models/m1:generateContent", body: `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, model: "m1", format: llm.FormatGeminiGenerate},
 		{path: "/v1beta/models/m1:streamGenerateContent", body: `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, model: "m1", format: llm.FormatGeminiGenerate, stream: true},
 		{path: "/v1beta/models/m1:countTokens", body: `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, model: "m1", format: llm.FormatGeminiGenerate},
+		{path: "/v1/models/m1:generateContent", body: `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, model: "m1", format: llm.FormatGeminiGenerate},
+		{path: "/v1/models/m1:embedContent", body: `{"content":{"parts":[{"text":"hi"}]}}`, model: "m1", format: llm.FormatGeminiEmbedContent},
 		{path: "/v1beta/models/m1:embedContent", body: `{"content":{"parts":[{"text":"hi"}]}}`, model: "m1", format: llm.FormatGeminiEmbedContent},
 	}
 	for path, ep := range endpointRoutes {

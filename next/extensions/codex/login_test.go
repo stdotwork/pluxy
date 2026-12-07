@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"runtime"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -81,65 +78,5 @@ func TestTokenEndpointRedirectIsNotFollowed(t *testing.T) {
 	}
 	if n := reached.Load(); n != 0 {
 		t.Errorf("the redirect target got %d requests carrying the refresh token", n)
-	}
-}
-
-func TestSignInResultChecksStateFirst(t *testing.T) {
-	const state = "state-of-this-login"
-	for _, tc := range []struct {
-		query    string
-		ok       bool
-		code     string
-		refusing bool
-	}{
-		{query: "error=access_denied&state=other"},
-		{query: "error=access_denied"},
-		{query: "code=c&state=other"},
-		{query: "error=access_denied&state=" + state, ok: true, refusing: true},
-		{query: "state=" + state, ok: true, refusing: true},
-		{query: "code=c&state=" + state, ok: true, code: "c"},
-	} {
-		params, _ := url.ParseQuery(tc.query)
-		code, ok, err := signInResult(params, state)
-		if ok != tc.ok || code != tc.code || (err != nil) != tc.refusing {
-			t.Errorf("%s: code %q, ok %v, err %v", tc.query, code, ok, err)
-		}
-	}
-
-	results := make(chan url.Values, 1)
-	h := callbackHandler(state, results)
-	rec := httptest.NewRecorder()
-	h(rec, httptest.NewRequest(http.MethodGet, callbackPath+"?error=access_denied&state=other", nil))
-	if rec.Code != http.StatusBadRequest || len(results) != 0 {
-		t.Errorf("unrelated callback: status %d, %d results passed on", rec.Code, len(results))
-	}
-	rec = httptest.NewRecorder()
-	h(rec, httptest.NewRequest(http.MethodGet, callbackPath+"?code=c&state="+state, nil))
-	if rec.Code != http.StatusOK || len(results) != 1 {
-		t.Errorf("this login's callback: status %d, %d results passed on", rec.Code, len(results))
-	}
-}
-
-func TestForwardInputsStops(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	input := func(ctx context.Context) (map[string]string, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		return map[string]string{"redirect_url": "x"}, nil
-	}
-	forwardInputs(ctx, input)
-	time.Sleep(50 * time.Millisecond)
-	cancel()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		buf := make([]byte, 1<<20)
-		if !strings.Contains(string(buf[:runtime.Stack(buf, true)]), "forwardInputs.func1") {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the input forwarder still runs after the login was cancelled")
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }

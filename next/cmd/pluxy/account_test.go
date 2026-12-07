@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -45,7 +46,9 @@ type fakeAccountLogin struct {
 	polls                  int
 	failPolls              int
 	failInputs             int
+	failStatus             int
 	failMessage            string
+	remote                 bool
 	gone                   bool
 	doneAfter              int
 	expireAfter            int
@@ -55,7 +58,7 @@ type fakeAccountLogin struct {
 }
 
 func (l *fakeAccountLogin) view(id string) map[string]any {
-	view := map[string]any{"id": id, "account": l.account, "extension": "test/ext", "method": l.method, "state": l.state}
+	view := map[string]any{"id": id, "account": l.account, "extension": "test/ext", "method": l.method, "state": l.state, "from_this_computer": !l.remote}
 	if l.prompt != nil {
 		view["prompt"] = l.prompt
 	}
@@ -113,6 +116,12 @@ func (f *fakeAccountCore) newLogin(account, method string, state string) string 
 
 func fakePrompt(method string) map[string]any {
 	switch method {
+	case "browser_opt":
+		p := fakePrompt("browser")
+		p["inputs"] = []any{map[string]any{"name": "redirect_url", "label": "Address the browser ended on", "optional": true}}
+		return p
+	case "browser_port":
+		return fakePrompt("browser")
 	case "browser":
 		return map[string]any{"kind": "browser", "message": "Open the link, sign in and paste the address the browser ends on.",
 			"url":    "https://login.example.test/authorize",
@@ -132,6 +141,10 @@ func fakePrompt(method string) map[string]any {
 	case "secret_prompt":
 		return map[string]any{"kind": "input", "message": "Enter the key.",
 			"inputs": []any{map[string]any{"name": "api_key", "label": "API key", "secret": true}}}
+	case "secret_and_plain":
+		return map[string]any{"kind": "input", "message": "Enter the key and the address.",
+			"inputs": []any{map[string]any{"name": "api_key", "label": "API key", "secret": true},
+				map[string]any{"name": "base_url", "label": "Base URL"}}}
 	case "switch":
 		return map[string]any{"kind": "input", "message": "Paste the address the browser ended on.",
 			"inputs": []any{map[string]any{"name": "url", "label": "Address"}}}
@@ -206,6 +219,9 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 				"inputs": []any{map[string]any{"name": "api_key", "label": "API key", "secret": true}}},
 			map[string]any{"method": "browser", "kind": "browser", "label": "Browser"},
 			map[string]any{"method": "device", "kind": "device", "label": "Device"},
+			map[string]any{"method": "browser_opt", "kind": "browser", "label": "Browser that can finish by itself"},
+			map[string]any{"method": "browser_port", "kind": "browser", "label": "Browser with a port",
+				"inputs": []any{map[string]any{"name": "callback_port", "label": "Callback port", "optional": true}}},
 			map[string]any{"method": "input", "kind": "input", "label": "Code"},
 			map[string]any{"method": "ask_later", "kind": "input", "label": "Asks later"},
 			map[string]any{"method": "triple", "kind": "api_key", "label": "Three values",
@@ -216,6 +232,7 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 				}},
 			map[string]any{"method": "optional", "kind": "input", "label": "Optional note"},
 			map[string]any{"method": "secret_prompt", "kind": "input", "label": "Secret prompt"},
+			map[string]any{"method": "secret_and_plain", "kind": "input", "label": "A secret and a plain value"},
 			map[string]any{"method": "switch", "kind": "input", "label": "Two prompts"},
 			map[string]any{"method": "back", "kind": "input", "label": "A secret, then a plain value"},
 			map[string]any{"method": "changing", "kind": "input", "label": "A prompt that keeps changing"},
@@ -240,7 +257,7 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 				"inputs": []any{
 					map[string]any{"name": "note", "label": "Note", "optional": true},
 				}},
-			map[string]any{"method": "opt_then_browser", "kind": "browser", "label": "Optional start then browser prompt",
+			map[string]any{"method": "opt_then_browser", "kind": "input", "label": "Optional start then browser prompt",
 				"inputs": []any{
 					map[string]any{"name": "note", "label": "Note", "optional": true},
 				}},
@@ -356,7 +373,7 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		if l.failInputs > 0 {
 			l.failInputs--
-			w.WriteHeader(http.StatusUnprocessableEntity)
+			w.WriteHeader(cmp.Or(l.failStatus, http.StatusUnprocessableEntity))
 			write(map[string]any{"error": map[string]any{"code": "invalid_request", "message": cmpOr(l.failMessage, "the test core did not take that value")}})
 			return
 		}
@@ -366,7 +383,7 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch l.method {
-		case "browser":
+		case "browser", "browser_opt", "browser_port":
 			switch {
 			case strings.Contains(in["redirect_url"], "code=ok"):
 				l.state, l.prompt = "done", nil
@@ -579,7 +596,7 @@ func TestCLIAccountLogin(t *testing.T) {
 	if strings.Contains(out+errOut, key) {
 		t.Errorf("the key reached the terminal: %q %q", out, errOut)
 	}
-	if _, errOut, _ := f.run("account", "login", "nobody", "--method", "api_key"); errOut != "pluxy: no such account \"nobody\" (not_found)\n" {
+	if _, errOut, _ := f.run("account", "login", "nobody", "--method", "api_key"); errOut != "pluxy: no such account \"nobody\" (not_found); pluxy account list shows the accounts\n" {
 		t.Errorf("account login for an account that is not there: %q", errOut)
 	}
 	if _, _, code := f.run("account", "login", "nobody", "--method", "api_key"); code != 5 {
@@ -822,7 +839,7 @@ func TestFollowLoginSaysWhenTheSignInWasNotCancelled(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		cancel()
 	}()
-	err := x.followLogin(reply.Login, nil, signInInputs{}, lines, false, false)
+	err := x.followLogin(reply.Login, nil, signInInputs{}, lines, false, signedInAdded, "")
 	if err == nil || !strings.Contains(err.Error(), "not cancelled") {
 		t.Fatalf("followLogin after an interrupt core would not cancel: %v, want it to say the sign-in is still running", err)
 	}
@@ -995,7 +1012,7 @@ func TestFollowLoginCancelsOnInterrupt(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		cancel()
 	}()
-	err := x.followLogin(reply.Login, nil, signInInputs{}, lines, false, false)
+	err := x.followLogin(reply.Login, nil, signInInputs{}, lines, false, signedInAdded, "")
 	if err == nil || !strings.Contains(err.Error(), "cancelled") {
 		t.Fatalf("followLogin after an interrupt: %v, want a cancelled sign-in", err)
 	}
@@ -1197,7 +1214,7 @@ func TestFollowLoginRepeatedPromptAtEndOfInput(t *testing.T) {
 	})
 }
 
-const browserWaitNotice = "standard input has ended, so nothing more can be pasted. The sign-in can now finish only if the browser's return reaches its provider; core gives up on it 15 minutes after it started. Ctrl-C cancels it.\n"
+const browserWaitNotice = "standard input has ended, so nothing more can be pasted here. Core gives up on the sign-in 15 minutes after it started. Ctrl-C cancels it.\n"
 
 func TestFollowLoginBrowserAtEndOfInput(t *testing.T) {
 	shortLoginWait(t)

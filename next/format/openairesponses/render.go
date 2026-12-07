@@ -684,7 +684,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			return nil
 		}
 		if ev.Opaque != nil {
-			it.opaque = ev.Opaque.Data
+			it.opaque = untagged(ev.Opaque.Data)
 		}
 		if len(ev.Citations) > 0 {
 			it.citations = ev.Citations
@@ -973,7 +973,7 @@ func (a *Aggregator) add(ev llm.Event) {
 		}
 		it.done = b.deliverable(it)
 		if ev.Opaque != nil {
-			it.opaque = ev.Opaque.Data
+			it.opaque = untagged(ev.Opaque.Data)
 			a.meter.Built(replysize.Text(ev.Opaque.Data))
 		}
 		if len(ev.Citations) > 0 {

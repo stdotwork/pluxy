@@ -232,7 +232,8 @@ test("a hostile extension page cannot reach the key, the panel, core or the outs
     expect(q.auth, q.url).toBeUndefined();
   }
   for (const q of requests.filter((x) => x.main && new URL(x.url).pathname.startsWith("/v0/management"))) {
-    expect(q.auth, q.url).toBe(`Bearer ${key}`);
+    if (q.auth === undefined) expect(q.url).toBe(`${base}/v0/management/status`);
+    else expect(q.auth, q.url).toBe(`Bearer ${key}`);
   }
   expect(await mgmt("GET", "/extensions/test/hostile/config")).toEqual(before);
   test.info().annotations.push({ type: "webrtc", description: r.webrtc ?? "not tried" });
