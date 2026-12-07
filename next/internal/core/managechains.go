@@ -17,6 +17,7 @@ import (
 
 func (c *Core) handleChains(m *server.Management) {
 	m.Handle("GET /chains", func(w http.ResponseWriter, r *http.Request) {
+		c.setLoadedETag(w)
 		manage.WriteJSON(w, http.StatusOK, chainsReply(c.Config().Routing.Chains))
 	})
 
@@ -57,7 +58,7 @@ func (c *Core) handleChains(m *server.Management) {
 			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
-		err = c.WriteConfig("management API: chain "+name+" set", c.edit(func(d *configdoc.Doc) error { return d.SetChain(name, steps) }))
+		err = c.writeConfigFor(r, "management API: chain "+name+" set", c.edit(func(d *configdoc.Doc) error { return d.SetChain(name, steps) }))
 		if err != nil {
 			c.writeChangeError(w, err)
 			return
@@ -67,7 +68,7 @@ func (c *Core) handleChains(m *server.Management) {
 
 	m.Handle("DELETE /chains/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
-		err := c.WriteConfig("management API: chain "+name+" removed", c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfigFor(r, "management API: chain "+name+" removed", c.edit(func(d *configdoc.Doc) error {
 			if d.YAML || !d.RemoveChain(name) {
 				return &editError{http.StatusNotFound, "not_found", fmt.Sprintf("there is no chain named %q", name)}
 			}

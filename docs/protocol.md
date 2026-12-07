@@ -1788,7 +1788,23 @@ one): only core shutting down, or the call running past its minute (see [Timeout
 it. When saving the renewed credential fails, core uses it anyway and saves it again later; while
 core runs, it never sends the old refresh token again. If core stops before a save works (a crash,
 or a last save at shutdown that fails), the old credential is what is on disk, and the next start
-renews from it. Core renews a credential at its `refresh_at` (on the first request after it), before
+treats it as below.
+
+Before it sends a refresh, core notes in the account's record that a renewal is out. A reply that
+says the request never reached the token endpoint (`retryable` true), or an extension that was not
+running, clears the note; so does a new credential or a refusal. Any other failure (a 5xx, a request
+that failed after it was sent, a call that ran past its minute or was cut off by core stopping)
+leaves it, since the provider may have spent the refresh token; so does a core that stops while the
+call runs. While the note is there and the credential has an `access_token` whose `expires_at` is
+more than 2 minutes away, or that has no `expires_at`, core keeps using that access token and does
+not renew on its own until 2 minutes before `expires_at`, or at all without one (a provider that spent the refresh token
+refuses it, and some then revoke the whole sign-in, access token included). An upstream that
+refuses the access token still renews, once 5 minutes have passed since the failed call, and a
+person asking for a renewal renews at once. The note is kept on disk with the credential, so a
+restart keeps to it; when it cannot be saved, core keeps it in memory, sends the refresh, and saves
+the note as it saves a renewed credential.
+
+Core renews a credential at its `refresh_at` (on the first request after it), before
 first use when it is an `oauth` credential with no `access_token` (core does not send one on a
 request while the extension can renew it; a renewal that returns one counts as giving a credential
 already due), and when the upstream refuses it with an `auth` error (once per request). After a
