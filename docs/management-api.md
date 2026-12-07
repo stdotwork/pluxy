@@ -1060,7 +1060,8 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
 - A sign-in's result may carry non-secret account settings (an object of at most 8192 bytes). They are
   defaults for the account that is added: a property of `settings` in the `POST /accounts` body wins
   over the same property there, a `null` too, and a nested object is replaced as a whole. A sign-in to
-  an existing account keeps the account's own settings and ignores any a result carries.
+  an existing account keeps the account's own settings, a `null` too, and adds only the result's
+  settings the account does not have.
 - If the config comes to give the account's ID or public ID to an account of its own while the sign-in
   runs, the sign-in ends `failed` with the error code `invalid_request` and a message that says it
   conflicts.

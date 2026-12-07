@@ -512,9 +512,10 @@ func edited(t *testing.T, src string, isYAML bool, change func(d *Doc) error) st
 	return string(b)
 }
 
-func str(s string) *string { return &s }
-func flag(b bool) *bool    { return &b }
-func num(n int64) *int64   { return &n }
+func str(s string) *string    { return &s }
+func flag(b bool) *bool       { return &b }
+func num(n int64) *int64      { return &n }
+func secs(n Seconds) *Seconds { return &n }
 
 const editJSON = `{
   "listen": "127.0.0.1:8400",
@@ -610,8 +611,8 @@ func TestApplySettingsJSON(t *testing.T) {
 				SessionAffinity:    flag(true),
 				SessionAffinityTTL: str("2h"),
 				ForceModelPrefix:   flag(true),
-				Retry:              &RetryPatch{RequestRetry: num(3), MaxRetryCredentials: num(2), MaxRetryInterval: num(5)},
-				Cooldown:           &CooldownPatch{DisableCooling: flag(true), TransientErrorCooldownSeconds: num(20)},
+				Retry:              &RetryPatch{RequestRetry: num(3), MaxRetryCredentials: num(2), MaxRetryInterval: secs(5)},
+				Cooldown:           &CooldownPatch{DisableCooling: flag(true), TransientErrorCooldownSeconds: secs(20)},
 			}})
 		})
 		r := loads(t, got, false).Routing
@@ -634,7 +635,7 @@ func TestApplySettingsJSON(t *testing.T) {
 		}
 	})
 	t.Run("no transient cooldown", func(t *testing.T) {
-		got, err := apply(editJSON, SettingsPatch{Routing: &RoutingPatch{Cooldown: &CooldownPatch{TransientErrorCooldownSeconds: num(-1)}}})
+		got, err := apply(editJSON, SettingsPatch{Routing: &RoutingPatch{Cooldown: &CooldownPatch{TransientErrorCooldownSeconds: secs(-1)}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -702,10 +703,10 @@ func TestApplySettingsJSON(t *testing.T) {
 			"unknown strategy":     {Strategy: str("random")},
 			"empty strategy":       {Strategy: str("")},
 			"negative accounts":    {Retry: &RetryPatch{MaxRetryCredentials: num(-1)}},
-			"negative interval":    {Retry: &RetryPatch{MaxRetryInterval: num(-1)}},
-			"interval over 30 day": {Retry: &RetryPatch{MaxRetryInterval: num(30*24*60*60 + 1)}},
+			"negative interval":    {Retry: &RetryPatch{MaxRetryInterval: secs(-1)}},
+			"interval over 30 day": {Retry: &RetryPatch{MaxRetryInterval: secs(30*24*60*60 + 1)}},
 			"negative rounds":      {Retry: &RetryPatch{RequestRetry: num(-1)}},
-			"transient below -1":   {Cooldown: &CooldownPatch{TransientErrorCooldownSeconds: num(-2)}},
+			"transient below -1":   {Cooldown: &CooldownPatch{TransientErrorCooldownSeconds: secs(-2)}},
 			"bad duration":         {SessionAffinity: flag(true), SessionAffinityTTL: str("soon")},
 			"zero duration":        {SessionAffinity: flag(true), SessionAffinityTTL: str("0s")},
 			"negative duration":    {SessionAffinity: flag(true), SessionAffinityTTL: str("-5m")},
@@ -717,7 +718,7 @@ func TestApplySettingsJSON(t *testing.T) {
 	})
 	t.Run("zero limits and the largest interval are allowed", func(t *testing.T) {
 		got := edited(t, editJSON, false, func(d *Doc) error {
-			return d.ApplySettings(SettingsPatch{Routing: &RoutingPatch{Retry: &RetryPatch{MaxRetryCredentials: num(0), MaxRetryInterval: num(30 * 24 * 60 * 60)}}})
+			return d.ApplySettings(SettingsPatch{Routing: &RoutingPatch{Retry: &RetryPatch{MaxRetryCredentials: num(0), MaxRetryInterval: secs(30 * 24 * 60 * 60)}}})
 		})
 		if w := loads(t, got, false).Routing.MaxWaitMS; w != 30*24*60*60*1000 {
 			t.Errorf("max_wait_ms = %d", w)
@@ -889,13 +890,13 @@ func TestApplySettingsYAML(t *testing.T) {
 		SessionAffinity:    flag(true),
 		SessionAffinityTTL: str("2h"),
 		ForceModelPrefix:   flag(true),
-		Retry:              &RetryPatch{MaxRetryCredentials: num(2), MaxRetryInterval: num(5)},
+		Retry:              &RetryPatch{MaxRetryCredentials: num(2), MaxRetryInterval: secs(5)},
 	}}
 	t.Run("retry and cooldown", func(t *testing.T) {
 		got := edited(t, editYAMLV8, true, func(d *Doc) error {
 			return d.ApplySettings(SettingsPatch{Routing: &RoutingPatch{
 				Retry:    &RetryPatch{RequestRetry: num(2)},
-				Cooldown: &CooldownPatch{DisableCooling: flag(true), TransientErrorCooldownSeconds: num(-1)},
+				Cooldown: &CooldownPatch{DisableCooling: flag(true), TransientErrorCooldownSeconds: secs(-1)},
 			}})
 		})
 		var raw struct {
@@ -991,7 +992,7 @@ func TestApplySettingsYAML(t *testing.T) {
 		for name, p := range map[string]RoutingPatch{
 			"unknown strategy":  {Strategy: str("random")},
 			"negative accounts": {Retry: &RetryPatch{MaxRetryCredentials: num(-1)}},
-			"huge interval":     {Retry: &RetryPatch{MaxRetryInterval: num(30*24*60*60 + 1)}},
+			"huge interval":     {Retry: &RetryPatch{MaxRetryInterval: secs(30*24*60*60 + 1)}},
 			"too many rounds":   {Retry: &RetryPatch{RequestRetry: num(1001)}},
 			"bad duration":      {SessionAffinityTTL: str("1 hour")},
 			"zero duration":     {SessionAffinityTTL: str("0")},
@@ -1384,5 +1385,84 @@ func TestParseJSONErrorsSayWhere(t *testing.T) {
 		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v, want it to hold %q", name, err, c.want)
 		}
+	}
+}
+
+func TestApplySettingsTakesTheSecondsTheSettingsReplyShows(t *testing.T) {
+	patch := func(t *testing.T, body string) (SettingsPatch, error) {
+		t.Helper()
+		dec := json.NewDecoder(strings.NewReader(body))
+		dec.DisallowUnknownFields()
+		var p SettingsPatch
+		err := dec.Decode(&p)
+		return p, err
+	}
+	for _, tc := range []struct {
+		seconds        string
+		wantWaitMS     int64
+		wantCooldownMS int64
+	}{
+		{"1.5", 1500, 1500},
+		{"0.001", 1, 1},
+		{"1.001", 1001, 1001},
+		{"2.345", 2345, 2345},
+		{"0.1", 100, 100},
+		{"7", 7000, 7000},
+		{"0", 0, 0},
+		{"2592000", 2592000000, 2592000000},
+		{"1e2", 100000, 100000},
+	} {
+		t.Run(tc.seconds, func(t *testing.T) {
+			body := `{"routing":{"retry":{"max-retry-interval":` + tc.seconds + `},"cooldown":{"transient-error-cooldown-seconds":` + tc.seconds + `}}}`
+			p, err := patch(t, body)
+			if err != nil {
+				t.Fatalf("%s: %v", body, err)
+			}
+			got := edited(t, editJSON, false, func(d *Doc) error { return d.ApplySettings(p) })
+			r := loads(t, got, false).Routing
+			if r.MaxWaitMS != tc.wantWaitMS || r.TransientErrorCooldownMS != tc.wantCooldownMS {
+				t.Errorf("%s: max_wait_ms = %d, transient_error_cooldown_ms = %d, want %d and %d", body, r.MaxWaitMS, r.TransientErrorCooldownMS, tc.wantWaitMS, tc.wantCooldownMS)
+			}
+		})
+	}
+	t.Run("a config.yaml keeps whole seconds", func(t *testing.T) {
+		p, err := patch(t, `{"routing":{"retry":{"max-retry-interval":5},"cooldown":{"transient-error-cooldown-seconds":20}}}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := edited(t, editYAMLV8, true, func(d *Doc) error { return d.ApplySettings(p) })
+		r := loads(t, got, true).Routing
+		if r.MaxWaitMS != 5000 || r.TransientErrorCooldownMS != 20000 {
+			t.Errorf("max_wait_ms = %d, transient_error_cooldown_ms = %d, want 5000 and 20000 in\n%s", r.MaxWaitMS, r.TransientErrorCooldownMS, got)
+		}
+	})
+	for name, tc := range map[string]struct {
+		body    string
+		isYAML  bool
+		wantErr error
+		message string
+	}{
+		"interval below zero":        {`{"routing":{"retry":{"max-retry-interval":-0.5}}}`, false, ErrInvalid, "routing.retry.max-retry-interval must be between 0 and 2592000 seconds (30 days)"},
+		"interval over 30 days":      {`{"routing":{"retry":{"max-retry-interval":2592000.001}}}`, false, ErrInvalid, "routing.retry.max-retry-interval must be between 0 and 2592000 seconds (30 days)"},
+		"interval finer than 1 ms":   {`{"routing":{"retry":{"max-retry-interval":1.0005}}}`, false, ErrInvalid, "routing.retry.max-retry-interval 1.0005 is not a whole number of milliseconds"},
+		"interval half second, yaml": {`{"routing":{"retry":{"max-retry-interval":1.5}}}`, true, ErrYAMLConflict, "routing.retry.max-retry-interval 1.5 is not whole seconds, which is all a config.yaml can hold"},
+		"cooldown below -1":          {`{"routing":{"cooldown":{"transient-error-cooldown-seconds":-1.5}}}`, false, ErrInvalid, "routing.cooldown.transient-error-cooldown-seconds must be -1 (no cooldown), 0 (the default) or up to 2592000 seconds (30 days)"},
+		"cooldown finer than 1 ms":   {`{"routing":{"cooldown":{"transient-error-cooldown-seconds":0.0004}}}`, false, ErrInvalid, "routing.cooldown.transient-error-cooldown-seconds 0.0004 is not a whole number of milliseconds"},
+		"cooldown half second, yaml": {`{"routing":{"cooldown":{"transient-error-cooldown-seconds":0.5}}}`, true, ErrYAMLConflict, "routing.cooldown.transient-error-cooldown-seconds 0.5 is not whole seconds, which is all a config.yaml can hold"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, err := patch(t, tc.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := editJSON
+			if tc.isYAML {
+				src = editYAMLV8
+			}
+			err = mustParse(t, src, tc.isYAML).ApplySettings(p)
+			if !errors.Is(err, tc.wantErr) || err == nil || !strings.Contains(err.Error(), tc.message) {
+				t.Errorf("err = %v, want %v saying %q", err, tc.wantErr, tc.message)
+			}
+		})
 	}
 }
