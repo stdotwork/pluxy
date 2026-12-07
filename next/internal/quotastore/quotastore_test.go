@@ -465,6 +465,29 @@ func TestFailedSaveIsRetried(t *testing.T) {
 	want(t, open(t, o).Latest(), "a@0s=1")
 }
 
+func TestReadingsWaitingOnAFailingSaveStayWithinTheCap(t *testing.T) {
+	o, c := options(t)
+	each := int64(len(line(t, reading("a", 0, 10))) + 1)
+	o.MaxBytes = 4 * each
+	if err := os.MkdirAll(o.Dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, o)
+	for i := range 20 {
+		note(s, c, "a", time.Duration(i)*5*time.Minute, quota(float64(10+i)))
+		s.flush()
+	}
+	waiting := history(t, s, "a")
+	if size := int64(len(waiting)) * each; size > o.MaxBytes || len(waiting) == 0 || points(waiting)[len(waiting)-1] != "a@1h35m0s=29" {
+		t.Fatalf("readings waiting to be saved = %q (%d bytes), want the newest within %d bytes", points(waiting), size, o.MaxBytes)
+	}
+	if err := os.Chmod(o.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.flush()
+	want(t, onDisk(t, o), points(waiting)...)
+}
+
 func TestConcurrentUse(t *testing.T) {
 	o, _ := options(t)
 	o.Now = nil
