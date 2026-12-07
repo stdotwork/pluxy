@@ -520,3 +520,42 @@ func TestAHomesErrorTextIsCleanedAndItsCoreIDChecked(t *testing.T) {
 		t.Error("the device took a descriptor whose core id is not 32 hex digits")
 	}
 }
+
+func TestClosingLinkingLetsTheCoreLinkElsewhere(t *testing.T) {
+	p := newPair(t)
+	p.link(t)
+	if err := p.home.LinkBlocker(); !errors.Is(err, ErrIsHome) {
+		t.Fatalf("with a request waiting: %v, want ErrIsHome", err)
+	}
+	p.home.Close()
+	if err := p.home.LinkBlocker(); err != nil {
+		t.Fatalf("after closing linking, with only declined requests left: %v, want nil", err)
+	}
+}
+
+func TestWithdrawingAfterApprovalUnlinksTheDevice(t *testing.T) {
+	p := newPair(t)
+	if _, err := p.home.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	_, b := linkCall(t, http.MethodPost, p.srv.URL+requestsPath, "", askBody{CoreID: nodeID, Name: "x"})
+	var r askReply
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.home.Approve(r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := linkCall(t, http.MethodDelete, p.srv.URL+requestsPath+"/"+r.ID, r.Secret, nil); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("withdrawing after approval: %d", resp.StatusCode)
+	}
+	if l := list(t, p.home); len(l.Devices) != 0 {
+		t.Fatalf("the home keeps a device whose request was withdrawn after approval: %+v", l.Devices)
+	}
+}
+
+func TestCleaningDropsLineAndParagraphSeparators(t *testing.T) {
+	if got := cleanTo("a b c\u0085d\x1be", maxReason); got != "abcde" {
+		t.Fatalf("cleanTo kept %q", got)
+	}
+}

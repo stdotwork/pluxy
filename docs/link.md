@@ -97,7 +97,8 @@ log, answers 503 `unavailable` to every link call and refuses `pluxy devices`, `
 `approve` and `remove` with the same error, so it never writes over the file; it cannot link to a
 home either. Its devices keep their links and keep trying until the file is fixed and the home
 restarted. Removing the file instead unlinks every device: the restarted home no longer knows them,
-so each one, at its next connection, finds the same home answering 404 and unlinks.
+so each one, at its next connection, finds the same home answering 404 (401 while it has other
+devices or takes link requests) and unlinks.
 
 `pluxy link status` (or `GET /v0/management/link`) shows the link: `online`, `connecting` or
 `offline`, since when, and the last error. `pluxy devices` on the home shows each device online or

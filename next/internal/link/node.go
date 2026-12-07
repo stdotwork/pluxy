@@ -389,7 +389,7 @@ func (n *Node) setConnection(l *homeLink, state, lastErr string) {
 		n.connection, n.since = state, n.now()
 	}
 	if lastErr != "" || state == management.ConnectionOnline {
-		n.lastErr = lastErr
+		n.lastErr = cleanTo(lastErr, maxReason)
 	}
 }
 
@@ -510,7 +510,7 @@ func (n *Node) forgotten(ctx context.Context, l *homeLink, dialErr error) error 
 var ErrUnreachable = errors.New("the home cannot be reached")
 
 func homeUnreachable(err error) error {
-	return fmt.Errorf("%w: %w", ErrUnreachable, err)
+	return fmt.Errorf("%w: %s", ErrUnreachable, cleanTo(err.Error(), maxReason))
 }
 
 func cmpOr(a, b string) string {

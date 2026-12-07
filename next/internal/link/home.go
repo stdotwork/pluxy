@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"slices"
 	"sync"
@@ -93,7 +94,11 @@ func (h *Home) LinkBlocker() error {
 	if h.broken != nil {
 		return h.broken
 	}
-	if h.Active() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.sweep()
+	pending := slices.ContainsFunc(slices.Collect(maps.Values(h.requests)), func(r *request) bool { return r.answer.State == answerPending })
+	if len(h.devices) > 0 || h.open() || pending {
 		return ErrIsHome
 	}
 	return nil
@@ -266,13 +271,26 @@ func (h *Home) answerOf(r *request) answer {
 	return r.answer
 }
 
-func (h *Home) withdraw(r *request) {
+func (h *Home) withdraw(r *request) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if r.answer.State == answerPending {
+	switch r.answer.State {
+	case answerPending:
 		delete(h.requests, r.view.ID)
 		h.settle(r, answer{})
+	case answerApproved:
+		sum := hashOf(r.answer.Token)
+		devices := slices.DeleteFunc(slices.Clone(h.devices), func(d storedDevice) bool { return d.ID == r.view.CoreID && d.TokenSHA256 == sum })
+		if len(devices) != len(h.devices) {
+			if err := h.save(devices); err != nil {
+				return err
+			}
+			h.devices = devices
+			log.Printf("link: %s (%s) withdrew its request after it was approved, so it is unlinked", r.view.Name, r.view.CoreID)
+		}
+		delete(h.requests, r.view.ID)
 	}
+	return nil
 }
 
 func (h *Home) Find(key string) (management.LinkRequest, bool) {
