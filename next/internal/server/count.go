@@ -205,7 +205,7 @@ func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation) {
 	if q := r.URL.Query(); cmp.Or(q.Get("alt"), q.Get("$alt")) != "sse" {
 		f = geminiArrayFormat
 	}
-	serve(w, r, g, f)
+	serve(w, r, g, f, nil)
 }
 
 func isCannotCount(e *llm.Error) bool {
