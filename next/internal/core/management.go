@@ -20,6 +20,8 @@ func (c *Core) newManagement() *server.Management {
 	m.Check = c.checks.result
 	m.TurnedOff = c.off.has
 	m.TurnOff = c.setConfigAccountOff
+	m.ConfigFileOnly = c.configAccountsFileOnly
+	m.EditConfigAccount = c.editConfigAccount
 	m.ReadsOnlyQuota = c.readsOnlyQuota
 	m.Redactor = accountRedactor{c.redactor}
 	m.Keys, m.LocalKey = c.keys, c.localKey
@@ -45,6 +47,7 @@ func (c *Core) Management() *server.Management {
 	c.handleThemes(m)
 	c.handlePieces(m)
 	c.handleRequests(m)
+	c.handleLink(m)
 	return m
 }
 

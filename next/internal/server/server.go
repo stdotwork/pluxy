@@ -483,6 +483,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		fail(ev.Error)
 		return
 	}
+	if t.replyModel != "" {
+		stream, ev, req.Model = replyModelStream{stream, t.replyModel}, withReplyModel(ev, t.replyModel), t.replyModel
+	}
 	var request *llm.Translation
 	var replyHeaders map[string]string
 	if ev.Type == llm.EventResponseStart && ev.Response != nil {

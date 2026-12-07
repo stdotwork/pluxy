@@ -82,6 +82,7 @@ func runLeak(t *testing.T, manifest, model string, credential, fields, settings 
 	if a := getAccount(t, base, "leak-1"); a.LastError != nil {
 		r.lastError = a.LastError.Code + ": " + a.LastError.Message
 	}
+	logs.settle(t, base)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		matches, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "logs", "v1-chat-completions-*.log"))
 		if len(matches) == 1 {

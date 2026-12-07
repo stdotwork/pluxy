@@ -1204,7 +1204,7 @@ func TestCLIMessages(t *testing.T) {
 				return
 			}
 			w.WriteHeader(http.StatusConflict)
-			w.Write([]byte(`{"error":{"code":"conflict","message":"account \"alpha-1\" is set in core's config; change it there"}}`))
+			w.Write([]byte(`{"error":{"code":"conflict","message":"account \"alpha-1\" is set in core's config; pluxy runs on a config.yaml, whose accounts are CLIProxyAPI's key entries, so they change only in config.yaml"}}`))
 		case "DELETE /v0/management/client-keys/nope":
 			w.WriteHeader(http.StatusNotFound)
 			w.Write([]byte(`{"error":{"code":"not_found","message":"no client key in the config file has this ID"}}`))
@@ -1260,7 +1260,7 @@ func TestCLIMessages(t *testing.T) {
 
 	_, errOut, code = run(map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "k"}, "account", "set", "alpha-1", "priority=2")
 	if code != exitChange || !strings.Contains(errOut, `"alpha-1"`) || !strings.Contains(errOut, "pluxy reload") {
-		t.Errorf("config-set account: code=%d err=%q", code, errOut)
+		t.Errorf("account set on a config.yaml account: code=%d err=%q", code, errOut)
 	}
 	for _, verb := range []string{"disable", "enable"} {
 		out, errOut, code = run(map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "k"}, "account", verb, "alpha-1")

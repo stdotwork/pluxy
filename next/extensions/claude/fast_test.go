@@ -112,7 +112,7 @@ func TestPostSeesFastModeBeforeBetasAreStripped(t *testing.T) {
 				Account: protocol.Account{ID: "a", Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-ant-api-test"}},
 				Request: llm.Request{Model: "claude-test", Native: &llm.Native{Format: llm.FormatAnthropicMessages, Headers: headers}},
 			}
-			_, err := post(context.Background(), call, s, "/v1/messages", []byte(c.body), true, false)
+			_, err := post(context.Background(), call, s, "/v1/messages", []byte(c.body), true, false, &sdk.Stream{})
 			e := llmError(t, err)
 			want := llm.ScopeEndpoint
 			if c.fast {
