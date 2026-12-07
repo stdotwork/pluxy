@@ -117,7 +117,8 @@ type lookupStream struct {
 	attempted func() bool
 	router    *route.Router
 	pin       string
-	unpinned  func() Stream
+	pastHeld  bool
+	unpinned  func(forget bool) Stream
 	notFound  func(e *llm.Error) *llm.Error
 }
 
@@ -127,10 +128,12 @@ func (s *lookupStream) Next() llm.Event {
 		return ev
 	}
 	s.started = true
-	if ev.Type == llm.EventError && s.unpinned != nil && !s.attempted() && s.router.Reach(s.pin) == route.NeverRouted {
-		s.Stream.Close()
-		s.Stream = s.unpinned()
-		ev = s.Stream.Next()
+	if ev.Type == llm.EventError && s.unpinned != nil && !s.attempted() {
+		if reach := s.router.Reach(s.pin); reach == route.NeverRouted || reach == route.RoutedOnceBack && s.pastHeld {
+			s.Stream.Close()
+			s.Stream = s.unpinned(reach == route.NeverRouted)
+			ev = s.Stream.Next()
+		}
 	}
 	if ev.Type == llm.EventError && s.notFound != nil && nobodyHas(ev.Error) {
 		ev.Error = s.notFound(ev.Error)

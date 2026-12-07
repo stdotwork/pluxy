@@ -151,6 +151,8 @@ func TestRequestNamingAResourceOnAnAccountOutOfService(t *testing.T) {
 	}{
 		{"quota-only", route.StrategyFillFirst, func(a *route.Account) { a.QuotaOnly = true }, false},
 		{"weight 0", route.StrategyWeighted, func(a *route.Account) { a.Weight = &zero }, false},
+		{"turned off", route.StrategyFillFirst, func(a *route.Account) { a.Held = route.HealthDisabled }, true},
+		{"waiting for a sign-in", route.StrategyFillFirst, func(a *route.Account) { a.Held = route.HealthNeedsLogin }, true},
 	} {
 		for _, req := range requests {
 			t.Run(c.name+"/"+req.name, func(t *testing.T) {
