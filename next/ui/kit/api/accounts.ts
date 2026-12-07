@@ -106,6 +106,8 @@ export function countAccounts(list: Account[], running?: ReadonlySet<string>): R
 export interface AccountModelEntry {
   name: string;
   alias?: string;
+  force_mapping?: boolean;
+  display_name?: string;
 }
 
 export interface AccountModelAlias {
@@ -113,6 +115,7 @@ export interface AccountModelAlias {
   alias: string;
   fork?: boolean;
   display_name?: string;
+  force_mapping?: boolean;
 }
 
 export interface AccountChange {
