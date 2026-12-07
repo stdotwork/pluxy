@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 import {
   accountRow,
   extensionRow,
@@ -23,6 +23,10 @@ interface Seen {
   auth?: string;
 }
 
+const signInProbe = (m: ConsoleMessage) =>
+  m.text() === "Failed to load resource: the server responded with a status of 401 (Unauthorized)" &&
+  m.location().url === `${core.base}/v0/management/status`;
+
 async function open(page: Page, path = "/panel/") {
   const requests: Seen[] = [];
   const problems: string[] = [];
@@ -33,7 +37,7 @@ async function open(page: Page, path = "/panel/") {
     problems.push(`page error: ${e.message}`);
   });
   page.on("console", (m) => {
-    if (m.type() === "error") problems.push(`console: ${m.text()}`);
+    if (m.type() === "error" && !signInProbe(m)) problems.push(`console: ${m.text()}`);
   });
   await openPanel(page, core, path);
   return { requests, problems };

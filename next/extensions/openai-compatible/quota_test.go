@@ -28,9 +28,16 @@ func TestQuotaPreset(t *testing.T) {
 		{name: "openrouter uppercase host", baseURL: "https://OPENROUTER.AI/api/v1", want: quotaOpenRouter},
 		{name: "deepseek preset", baseURL: "https://api.deepseek.com/v1", want: quotaDeepSeek},
 		{name: "deepseek root url", baseURL: "https://api.deepseek.com", want: quotaDeepSeek},
+		{name: "moonshot ai preset", baseURL: "https://api.moonshot.ai/v1", want: quotaMoonshot},
+		{name: "moonshot cn preset", baseURL: "https://API.MOONSHOT.CN/v1", want: quotaMoonshot},
+		{name: "siliconflow cn preset", baseURL: "https://api.siliconflow.cn/v1", want: quotaSiliconFlow},
+		{name: "siliconflow com preset", baseURL: "https://api.siliconflow.com", want: quotaSiliconFlow},
 		{name: "other vendor preset", baseURL: "https://api.openai.com/v1", want: quotaNone},
 		{name: "explicit openrouter on custom host", baseURL: "http://127.0.0.1:8080/api/v1", quota: "openrouter", want: quotaOpenRouter},
 		{name: "explicit deepseek on custom host", baseURL: "http://127.0.0.1:8080/v1", quota: "deepseek", want: quotaDeepSeek},
+		{name: "explicit moonshot on custom host", baseURL: "http://127.0.0.1:8080/v1", quota: "moonshot", want: quotaMoonshot},
+		{name: "explicit siliconflow on custom host", baseURL: "http://127.0.0.1:8080/v1", quota: "siliconflow", want: quotaSiliconFlow},
+		{name: "explicit deepseek overrides moonshot host", baseURL: "https://api.moonshot.ai/v1", quota: "deepseek", want: quotaDeepSeek},
 		{name: "explicit none overrides openrouter host", baseURL: "https://openrouter.ai/api/v1", quota: "none", want: quotaNone},
 		{name: "invalid quota setting", baseURL: "https://api.openai.com/v1", quota: "bogus", wantErr: true},
 	}
@@ -65,6 +72,11 @@ func TestQuotaURL(t *testing.T) {
 		{name: "deepseek beta v1", baseURL: "https://api.deepseek.com/beta/v1", vendor: quotaDeepSeek, want: "https://api.deepseek.com/user/balance"},
 		{name: "deepseek anthropic", baseURL: "https://api.deepseek.com/anthropic", vendor: quotaDeepSeek, want: "https://api.deepseek.com/user/balance"},
 		{name: "deepseek anthropic v1", baseURL: "https://api.deepseek.com/anthropic/v1", vendor: quotaDeepSeek, want: "https://api.deepseek.com/user/balance"},
+		{name: "moonshot root", baseURL: "https://api.moonshot.ai", vendor: quotaMoonshot, want: "https://api.moonshot.ai/v1/users/me/balance"},
+		{name: "moonshot v1", baseURL: "https://api.moonshot.cn/v1", vendor: quotaMoonshot, want: "https://api.moonshot.cn/v1/users/me/balance"},
+		{name: "moonshot v1 trailing slash", baseURL: "https://api.moonshot.cn/v1/", vendor: quotaMoonshot, want: "https://api.moonshot.cn/v1/users/me/balance"},
+		{name: "siliconflow root", baseURL: "https://api.siliconflow.com", vendor: quotaSiliconFlow, want: "https://api.siliconflow.com/v1/user/info"},
+		{name: "siliconflow v1", baseURL: "https://api.siliconflow.cn/v1", vendor: quotaSiliconFlow, want: "https://api.siliconflow.cn/v1/user/info"},
 		{name: "openrouter api v1", baseURL: "https://openrouter.ai/api/v1", vendor: quotaOpenRouter, want: "https://openrouter.ai/api/v1/key"},
 		{name: "openrouter leaves beta alone", baseURL: "https://openrouter.ai/beta", vendor: quotaOpenRouter, want: "https://openrouter.ai/beta/api/v1/key"},
 	}
@@ -571,6 +583,116 @@ func TestParseDeepSeekQuota(t *testing.T) {
 	})
 }
 
+func TestBalanceUnit(t *testing.T) {
+	cases := []struct{ vendor, baseURL, want string }{
+		{quotaMoonshot, "https://api.moonshot.ai/v1", "usd"},
+		{quotaMoonshot, "https://api.moonshot.cn/v1", "cny"},
+		{quotaSiliconFlow, "https://api.siliconflow.com/v1", "usd"},
+		{quotaSiliconFlow, "https://api.siliconflow.cn/v1", "cny"},
+		{quotaMoonshot, "http://127.0.0.1:8080/v1", "credits"},
+		{quotaSiliconFlow, "http://127.0.0.1:8080/v1", "credits"},
+	}
+	for _, tc := range cases {
+		if got := balanceUnit(tc.vendor, tc.baseURL); got != tc.want {
+			t.Errorf("balanceUnit(%q, %q) = %q, want %q", tc.vendor, tc.baseURL, got, tc.want)
+		}
+	}
+}
+
+func TestParseMoonshotQuota(t *testing.T) {
+	t.Run("documented reply", func(t *testing.T) {
+		raw := []byte(`{"code":0,"data":{"available_balance":49.58894,"voucher_balance":46.58893,"cash_balance":3.00001},"scode":"0x0","status":true}`)
+		q, err := parseMoonshotQuota(raw, "usd")
+		if err != nil {
+			t.Fatalf("parseMoonshotQuota: %v", err)
+		}
+		if q.Plan != "" || len(q.Limits) != 1 {
+			t.Fatalf("quota = %+v", q)
+		}
+		if l := q.Limits[0]; l.ID != "balance_usd" || l.Label != "Balance (USD)" || l.Unit != "usd" || l.Remaining == nil || *l.Remaining != 49.58894 {
+			t.Errorf("Limits[0] = %+v", l)
+		}
+		if !json.Valid(q.Raw) {
+			t.Errorf("Raw is not valid JSON: %s", q.Raw)
+		}
+	})
+
+	t.Run("cny and no currency", func(t *testing.T) {
+		raw := []byte(`{"code":0,"data":{"available_balance":10,"voucher_balance":10,"cash_balance":0},"scode":"0x0","status":true}`)
+		q, err := parseMoonshotQuota(raw, "cny")
+		if err != nil || q.Limits[0].ID != "balance_cny" || q.Limits[0].Unit != "cny" {
+			t.Fatalf("cny quota = %+v, %v", q, err)
+		}
+		q, err = parseMoonshotQuota(raw, "credits")
+		if err != nil || q.Limits[0].ID != "balance" || q.Limits[0].Label != "Balance" || q.Limits[0].Unit != "credits" {
+			t.Fatalf("credits quota = %+v, %v", q, err)
+		}
+	})
+
+	t.Run("zero and in arrears", func(t *testing.T) {
+		for want, raw := range map[float64]string{
+			0:    `{"code":0,"data":{"available_balance":0,"voucher_balance":0,"cash_balance":0},"status":true}`,
+			-1.5: `{"code":0,"data":{"available_balance":-1.5,"voucher_balance":0,"cash_balance":-1.5},"status":true}`,
+		} {
+			q, err := parseMoonshotQuota([]byte(raw), "usd")
+			if err != nil || len(q.Limits) != 1 || q.Limits[0].Remaining == nil || *q.Limits[0].Remaining != want {
+				t.Errorf("parseMoonshotQuota(%s) = %+v, %v; want remaining %v", raw, q, err, want)
+			}
+		}
+	})
+
+	t.Run("invalid reply", func(t *testing.T) {
+		for _, raw := range []string{`not json`, `{}`, `{"data":{}}`, `{"code":0,"data":null}`, `{"code":1,"data":{"available_balance":1}}`, `{"status":false,"data":{"available_balance":1}}`} {
+			_, err := parseMoonshotQuota([]byte(raw), "usd")
+			var e *llm.Error
+			if !errors.As(err, &e) || e.Code != llm.CodeUpstream {
+				t.Errorf("parseMoonshotQuota(%s) = %v, want upstream error", raw, err)
+			}
+		}
+	})
+}
+
+func TestParseSiliconFlowQuota(t *testing.T) {
+	t.Run("documented reply", func(t *testing.T) {
+		raw := []byte(`{"code":20000,"message":"OK","status":true,"data":{"id":"userid","name":"","image":"","email":"","isAdmin":false,"balance":"0.88","status":"normal","introduction":"","role":"","chargeBalance":"88.00","totalBalance":"88.88"}}`)
+		q, err := parseSiliconFlowQuota(raw, "cny")
+		if err != nil {
+			t.Fatalf("parseSiliconFlowQuota: %v", err)
+		}
+		if q.Plan != "" || len(q.Limits) != 1 {
+			t.Fatalf("quota = %+v", q)
+		}
+		if l := q.Limits[0]; l.ID != "balance_cny" || l.Label != "Balance (CNY)" || l.Unit != "cny" || l.Remaining == nil || *l.Remaining != 88.88 {
+			t.Errorf("Limits[0] = %+v", l)
+		}
+		if !json.Valid(q.Raw) {
+			t.Errorf("Raw is not valid JSON: %s", q.Raw)
+		}
+	})
+
+	t.Run("zero and negative", func(t *testing.T) {
+		for want, raw := range map[float64]string{
+			0:  `{"code":20000,"status":true,"data":{"totalBalance":"0.00"}}`,
+			-2: `{"code":20000,"status":true,"data":{"totalBalance":"-2.00"}}`,
+		} {
+			q, err := parseSiliconFlowQuota([]byte(raw), "credits")
+			if err != nil || len(q.Limits) != 1 || q.Limits[0].ID != "balance" || q.Limits[0].Remaining == nil || *q.Limits[0].Remaining != want {
+				t.Errorf("parseSiliconFlowQuota(%s) = %+v, %v; want remaining %v", raw, q, err, want)
+			}
+		}
+	})
+
+	t.Run("invalid reply", func(t *testing.T) {
+		for _, raw := range []string{`not json`, `{}`, `{"data":{"balance":"1"}}`, `{"data":{"totalBalance":"abc"}}`, `{"status":false,"data":{"totalBalance":"1"}}`, `{"code":401,"message":"Api key is invalid","status":true,"data":{"totalBalance":"0"}}`} {
+			_, err := parseSiliconFlowQuota([]byte(raw), "usd")
+			var e *llm.Error
+			if !errors.As(err, &e) || e.Code != llm.CodeUpstream {
+				t.Errorf("parseSiliconFlowQuota(%s) = %v, want upstream error", raw, err)
+			}
+		}
+	})
+}
+
 func TestQuotaCall(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -584,6 +706,10 @@ func TestQuotaCall(t *testing.T) {
 			io.WriteString(w, `{"data":{"limit":50,"limit_remaining":20,"usage":30,"usage_daily":2,"usage_weekly":10,"usage_monthly":30,"is_free_tier":false}}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/user/balance":
 			io.WriteString(w, `{"is_available":true,"balance_infos":[{"currency":"USD","total_balance":"42.00","granted_balance":"0.00","topped_up_balance":"42.00"}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/users/me/balance":
+			io.WriteString(w, `{"code":0,"data":{"available_balance":7.5,"voucher_balance":2.5,"cash_balance":5},"scode":"0x0","status":true}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/user/info":
+			io.WriteString(w, `{"code":20000,"message":"OK","status":true,"data":{"balance":"0.88","chargeBalance":"88.00","totalBalance":"88.88"}}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -629,6 +755,43 @@ func TestQuotaCall(t *testing.T) {
 		}
 		if q.Plan != "" || len(q.Limits) != 1 || q.Limits[0].ID != "balance_usd" || *q.Limits[0].Remaining != 42 {
 			t.Fatalf("quota = %+v", q)
+		}
+	})
+
+	for _, base := range []string{"/v1", ""} {
+		t.Run("moonshot "+base, func(t *testing.T) {
+			q, err := quota(context.Background(), callFor(map[string]string{"base_url": srv.URL + base, "quota": "moonshot"}, "made-up-quota-key"))
+			if err != nil {
+				t.Fatalf("quota: %v", err)
+			}
+			if len(q.Limits) != 1 || q.Limits[0].ID != "balance" || *q.Limits[0].Remaining != 7.5 {
+				t.Fatalf("quota = %+v", q)
+			}
+		})
+		t.Run("siliconflow "+base, func(t *testing.T) {
+			q, err := quota(context.Background(), callFor(map[string]string{"base_url": srv.URL + base, "quota": "siliconflow"}, "made-up-quota-key"))
+			if err != nil {
+				t.Fatalf("quota: %v", err)
+			}
+			if len(q.Limits) != 1 || q.Limits[0].ID != "balance" || *q.Limits[0].Remaining != 88.88 {
+				t.Fatalf("quota = %+v", q)
+			}
+		})
+	}
+
+	t.Run("moonshot unauthorized", func(t *testing.T) {
+		_, err := quota(context.Background(), callFor(map[string]string{"base_url": srv.URL + "/v1", "quota": "moonshot"}, "wrong-key"))
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeAuth {
+			t.Fatalf("unauthorized quota err = %v, want auth", err)
+		}
+	})
+
+	t.Run("siliconflow missing endpoint", func(t *testing.T) {
+		_, err := quota(context.Background(), callFor(map[string]string{"base_url": srv.URL + "/other/v1", "quota": "siliconflow"}, "made-up-quota-key"))
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeUpstream || e.Scope != llm.ScopeEndpoint {
+			t.Fatalf("missing endpoint err = %v, want upstream endpoint error", err)
 		}
 	})
 

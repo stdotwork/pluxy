@@ -539,6 +539,41 @@ func TestRequestLogAppearsWhole(t *testing.T) {
 	}
 }
 
+func TestRequestLogMasksEverySecretName(t *testing.T) {
+	headers := http.Header{}
+	for name, value := range map[string]string{
+		"Ocp-Apim-Subscription-Key": "fake-log-subscription",
+		"X-Auth-Key":                "fake-log-authkey",
+		"X-Session-Id":              "fake-log-session",
+		"X-Amz-Signature":           "fake-log-signature",
+		"Passphrase":                "fake-log-passphrase",
+		"x-sig":                     "fake-log-sig",
+		"X-Api-Key":                 "fake-log-apikey",
+		"X-Model":                   "gpt-fake",
+	} {
+		headers.Set(name, value)
+	}
+	u, err := url.Parse("/v1/models?X-Amz-Signature=fake-log-qsig&session_id=fake-log-qsession&SESSION=fake-log-qupper" +
+		"&credential=fake-log-qcredential&key=fake-log-qkey&model=gpt-fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &RequestLog{All: true}
+	got := string(l.format(&requestEntry{method: "GET", url: u, headers: headers, replyTitle: "RESPONSE"}))
+	if strings.Contains(got, "fake-log-") {
+		for _, line := range strings.Split(got, "\n") {
+			if strings.Contains(line, "fake-log-") {
+				t.Errorf("request log holds a secret in the clear: %s", line)
+			}
+		}
+	}
+	for _, kept := range []string{"X-Model: gpt-fake", "model=gpt-fake"} {
+		if !strings.Contains(got, kept) {
+			t.Errorf("request log lost %q:\n%s", kept, got)
+		}
+	}
+}
+
 func TestSensitiveNameUnicodeFolding(t *testing.T) {
 	for _, name := range []string{
 		"pa\u017f\u017fword",

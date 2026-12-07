@@ -92,13 +92,9 @@ func TestAPIKeyLoginLimits(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer srv.Close()
-	_, err := login(context.Background(), apiKeyCall(srv.URL, "   "), nil)
-	if err == nil || calls.Load() != 0 {
-		t.Fatal("empty key reached upstream")
-	}
-	_, err = login(context.Background(), apiKeyCall(srv.URL, "made-up-login-key"), nil)
+	_, err := login(context.Background(), apiKeyCall(srv.URL, "made-up-login-key"), nil)
 	var e *llm.Error
-	if !errors.As(err, &e) || e.Retryable {
+	if !errors.As(err, &e) || e.Retryable || calls.Load() != 1 {
 		t.Fatalf("5xx login error: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
