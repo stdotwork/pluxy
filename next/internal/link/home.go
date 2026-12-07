@@ -279,6 +279,9 @@ func (h *Home) withdraw(r *request) error {
 		delete(h.requests, r.view.ID)
 		h.settle(r, answer{})
 	case answerApproved:
+		if h.requests[r.view.ID] != r {
+			return nil
+		}
 		sum := hashOf(r.answer.Token)
 		devices := slices.DeleteFunc(slices.Clone(h.devices), func(d storedDevice) bool { return d.ID == r.view.CoreID && d.TokenSHA256 == sum })
 		if len(devices) != len(h.devices) {

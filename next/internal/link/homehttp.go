@@ -126,7 +126,8 @@ func (h *Home) serveWithdraw(w http.ResponseWriter, r *http.Request, gate Gate) 
 		return
 	}
 	if err := h.withdraw(req); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		log.Printf("error: %v", err)
+		writeError(w, http.StatusInternalServerError, "internal", "the home could not save its devices file")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -148,7 +149,8 @@ func (h *Home) serveLeave(w http.ResponseWriter, r *http.Request, gate Gate) {
 		return
 	}
 	if _, err := h.Remove(d.ID); err != nil && !errors.Is(err, ErrNotFound) {
-		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		log.Printf("error: %v", err)
+		writeError(w, http.StatusInternalServerError, "internal", "the home could not save its devices file")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
