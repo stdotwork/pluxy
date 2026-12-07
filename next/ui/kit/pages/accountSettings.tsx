@@ -169,14 +169,15 @@ export function AccountEdit(props: {
   disabled?: boolean;
 }) {
   const [alias] = useState(aliasInAddress);
-  const [open, setOpen] = useState(alias !== undefined);
+  const inFileOnly = !!props.account.edit_in_file;
+  const [open, setOpen] = useState(alias !== undefined && !inFileOnly);
   const close = () => {
     setOpen(false);
     if (alias !== undefined) forgetAlias();
   };
   return (
     <>
-      <Button disabled={props.disabled} onClick={() => setOpen(true)}>
+      <Button disabled={props.disabled || inFileOnly} onClick={() => setOpen(true)}>
         {t("edit")}
       </Button>
       {open && (

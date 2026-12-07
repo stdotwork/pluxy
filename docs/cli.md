@@ -109,8 +109,8 @@ With `--json` the `code` of an error is one of:
 | `waiting` | A sign-in waits for a person (exit 7) |
 | `failed` | Anything else pluxy ran into (exit 1) |
 
-Any other code is core's own, as [the management API](management-api.md#errors) lists them, or an
-extension command's (`extension_crashed`, `extension_timeout` and the like).
+Any other code is core's own, as [the management API](management-api.md#rules-every-call-follows)
+lists them, or an extension command's (`extension_crashed`, `extension_timeout` and the like).
 
 ## Running core
 
@@ -533,6 +533,11 @@ Renew an account's credential now.
 
 Change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back).
 
+For an account set in core's config file, core writes the change into that account's entry in the
+file and keeps the rest of the file as it was; such an account takes no label, and its ID and key
+change only in the file. When core runs on a CLIProxyAPI `config.yaml`, its accounts change only in
+that file: the command is refused with a conflict and nothing is written.
+
 ### `pluxy account import <file>`
 
 Add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, any other file as a CLIProxyAPI credential file (- reads a service account key from standard input).
@@ -570,6 +575,62 @@ An account's usage windows, as its provider reports them.
 ### `pluxy account models <id>`
 
 The models an account serves.
+
+## Home and devices
+
+How a home and its devices link is in [link.md](link.md).
+
+### `pluxy devices`
+
+The devices linked to this pluxy, its home, and the link requests waiting for an answer.
+
+### `pluxy devices add`
+
+Let devices ask to link to this pluxy for a while (10 minutes unless `--for` says otherwise); on the
+device, run `pluxy link` with this pluxy's address, then approve its match phrase here.
+
+| Flag | What it does |
+| --- | --- |
+| `--for <duration>` | how long link requests are taken, such as 30m (default 10m, at most 1h) |
+
+### `pluxy devices close`
+
+Stop taking link requests now, and decline those still waiting.
+
+### `pluxy devices approve <match>`
+
+Approve a link request, named by the match phrase the device shows (or its name or request ID): the
+device links to this pluxy.
+
+### `pluxy devices decline <match>`
+
+Decline a link request, named by its match phrase (or the device's name or the request ID).
+
+### `pluxy devices remove <device>`
+
+Unlink a device, named by its name or ID: its link token stops working, and a device online is told
+at once.
+
+### `pluxy link <home>`
+
+Link this pluxy to your home, the pluxy at the address given (`http://host:port`, `https://host`, or
+`host[:port]` for http on port 8317): prints a match phrase to approve on the home on standard error,
+then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
+request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
+
+| Flag | What it does |
+| --- | --- |
+| `--name <name>` | the name the home shows for this computer (default: its host name) |
+| `--no-wait` | print the match phrase and stop (exit 7), leaving the request to be answered on the home; `pluxy link status` shows the result |
+
+### `pluxy link status`
+
+Whether this pluxy is linked to a home, and its connection to it.
+
+### `pluxy unlink`
+
+Unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it
+can be reached.
 
 ## Routing and models
 

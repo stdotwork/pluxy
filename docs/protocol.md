@@ -1027,12 +1027,14 @@ A credential has a `kind` and the fields that kind uses:
 
 Every string in a credential except `kind` counts as secret: core removes each of them, in their
 JSON, URL and base64 forms and as quoted in core's own messages, from everything a call sends
-back. In events, it removes them from `message`, `provider_code`, `dropped`, every `raw` field,
-every `opaque` `data`, the response's `id`, `model` and `translation`, every item's `call_id`
-and the finish's `raw_reason`, before passing them on. In the error's `code` and `scope`, the
-response's `format`, the finish's `reason` and an opaque's `format`, a value core defines is
-passed on as it is, and any other value that holds the credential is replaced whole with
-`[redacted]`. Keep values that are not secret, especially short ones, out of the credential.
+back. A string with whitespace before or after it is also removed without that whitespace, when what is
+left is 8 bytes or more. In events, it removes them from `message`, `provider_code`, `dropped`,
+every `raw` field, every `opaque` `data`, the response's `id`, `model` and `translation`, every
+item's `call_id` and the finish's `raw_reason`, before passing them on. In the error's `code`
+and `scope`, the response's `format`, the finish's `reason` and an opaque's `format`, a value
+core defines is passed on as it is, and any other value that holds the credential is replaced
+whole with `[redacted]`. Keep values that are not secret, especially short ones, out of the
+credential.
 
 Core removes the secrets in the account's `settings` the same way: every value below a key named
 like a secret (such as `api_key`, `password`, `*_token`, `accessToken` or `aws_secret_access_key`:

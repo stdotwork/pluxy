@@ -268,11 +268,11 @@ func TestConfigYAMLPayloadNonJSONLikeOldCore(t *testing.T) {
 
 func TestLoginDefaults(t *testing.T) {
 	x := ExtensionConfig{
-		ModelAlias:     []route.ModelAlias{{Name: "m1", Alias: "one"}, {Name: "m2", Alias: "TWO"}},
+		ModelAlias:     []route.ModelAlias{{Name: "m1", Alias: "one", ForceMapping: true}, {Name: "m2", Alias: "TWO"}},
 		ExcludedModels: []string{"x-*"},
 	}
 	got := x.LoginDefaults(Account{ID: "a", ModelAlias: []route.ModelAlias{{Name: "m3", Alias: "two"}}}, protocol.CredentialOAuth)
-	if want := []route.ModelAlias{{Name: "m3", Alias: "two"}, {Name: "m1", Alias: "one"}}; !reflect.DeepEqual(got.ModelAlias, want) {
+	if want := []route.ModelAlias{{Name: "m3", Alias: "two"}, {Name: "m1", Alias: "one", ForceMapping: true}}; !reflect.DeepEqual(got.ModelAlias, want) {
 		t.Errorf("aliases = %+v, want %+v", got.ModelAlias, want)
 	}
 	if !reflect.DeepEqual(got.ExcludedModels, []string{"x-*"}) {
