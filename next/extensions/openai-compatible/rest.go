@@ -220,7 +220,7 @@ func namesPreviousResponse(e *llm.Error, id string) bool {
 }
 
 func continuesOffResponsesWire(req llm.Request, wire wireInfo) error {
-	if wire.format == llm.FormatOpenAIResponses || req.Native == nil {
+	if wire.format == llm.FormatOpenAIResponses || req.Native == nil || req.DropPolicy != llm.DropReject {
 		return nil
 	}
 	switch req.Native.Format {
