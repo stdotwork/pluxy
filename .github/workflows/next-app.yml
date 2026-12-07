@@ -340,6 +340,7 @@ jobs:
       # Each session's last screen, for a PR to link as proof of what the app showed. Kept 7 days.
       - name: Upload the native test screenshots
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-screenshots-${{ matrix.shard }}
