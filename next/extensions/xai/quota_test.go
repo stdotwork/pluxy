@@ -57,8 +57,12 @@ func TestQuota(t *testing.T) {
 	if q.Plan != "SuperGrok" {
 		t.Errorf("plan %q", q.Plan)
 	}
-	if len(q.Limits) != 4 {
+	if len(q.Limits) != 5 {
 		t.Fatalf("limits %+v", q.Limits)
+	}
+	pu := limitByID(t, q, "product_grok_build")
+	if pu.Label != "grok-build (share of the weekly limit)" || !same(pu.UsedPercent, f(30)) || !pu.Feature || pu.ResetsAt != 1794182400 || pu.WindowSeconds != 7*24*3600 {
+		t.Errorf("product row %+v", pu)
 	}
 	w := limitByID(t, q, "weekly")
 	if w.Label != "Weekly limit" || !same(w.UsedPercent, f(42.5)) || w.ResetsAt != 1794182400 || w.WindowSeconds != 7*24*3600 {
@@ -198,6 +202,17 @@ func TestLoginIdentity(t *testing.T) {
 	}
 	if len(g.Identity) != 2 || g.Identity["email"] != xaitest.Email || g.Identity["sub"] != "user-1" {
 		t.Errorf("identity %v", g.Identity)
+	}
+	var data credentialData
+	if err := json.Unmarshal(g.Credential.Data, &data); err != nil || data.Subject != "user-1" {
+		t.Errorf("credential data %s keeps no sub", g.Credential.Data)
+	}
+	renewed, err := refresh(context.Background(), sdk.RefreshCall{Account: protocol.Account{Settings: srv.Settings(), Credential: g.Credential}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(renewed.Data, &data); err != nil || data.Subject != "user-1" || data.TokenEndpoint != srv.URL+"/oauth2/token" {
+		t.Errorf("renewed credential data %s lost the sub or the token endpoint", renewed.Data)
 	}
 	for k, v := range g.Identity {
 		if strings.Contains(v, g.Credential.AccessToken) || strings.Contains(v, g.Credential.RefreshToken) || k == "" {

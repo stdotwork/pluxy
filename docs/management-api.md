@@ -44,13 +44,28 @@ where core did not take the client from that header (core never reads `Forwarded
 from this machine, whatever address the header names. So a proxy on this machine that forwards calls
 from elsewhere does not open the API to them.
 
+A proxy on this machine that runs as root, as Tailscale Serve and Funnel do (tailscaled runs as root
+on Linux), gets one more trust without `trusted_proxies`, on Linux only: core finds who opened the
+connection in `/proc/net/tcp` and `/proc/net/tcp6` and, when that is root, counts wrong keys by the
+last address in `X-Forwarded-For` (the tailnet device, or the Funnel caller), apart from the count of
+calls that address makes to core directly, and takes `X-Forwarded-Proto: https` for the address in
+setup snippets. A program of any other user that sends the same headers gets neither.
+Such calls still do not count as from this machine.
+
 **Wrong keys.** Five wrong keys in a row from one other-machine client block that client for 30
 minutes: every call, with any key, is 403 `blocked` with a `Retry-After` header before its key is
 checked, and core logs a line naming the client. A right key clears the count. A count is forgotten
 after 2 hours without a failure. An IPv6 client is counted by its /64 block. A call with no key at
 all is 401 `unauthorized` and does not count. A call from this machine is never counted or blocked.
 Behind a proxy on another machine that is not in `trusted_proxies`, every client has the proxy's
-address, so one client's wrong keys block all of them.
+address, so one client's wrong keys block all of them. A Tailscale address (`fd7a:115c:a1e0::/48`)
+is counted on its own, not by its /64, since each device of a tailnet has one there.
+
+Behind a root proxy on this machine (above), each client is counted on its own, and all of them
+together are counted too: 50 wrong keys in a row through that proxy, from any mix of clients, block
+every call through it for 30 minutes, and a right key from any of them clears that count. That
+holds a proxy that passes on what callers send (a raw TCP forward, such as `tailscale serve --tcp`)
+to 50 tries, since there each caller can name its own address.
 
 ### Where the key is kept
 
@@ -127,6 +142,7 @@ address, so one client's wrong keys block all of them.
   | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request or command; for `POST /vertex/import`, no installed provider that takes the file |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages |
   | 409 | `logging_off` | `GET /logs` or `DELETE /logs` while logging to file is off |
+  | 412 | `conflict` | A call that changes the config file sent an `If-Match` that names no version the file has now (see [Changing the config](#changing-the-config)) |
   | 413 | `invalid_request` | The body is larger than core reads |
   | 413 | `log_too_large` | A log file is larger than 2 MiB and `format=json` was asked for |
   | 422 | `invalid_config` | An extension's settings do not pass the checks its manifest declares, or `GET /config` found the config file does not parse |
@@ -174,6 +190,26 @@ symbolic link if the path is one). The new file keeps the old one's permissions:
 Windows its access list. A refused change leaves the file and the running config as they were. When
 another program writes the file while a change is being prepared, the change is dropped with 409
 `conflict`, so that write is not lost.
+
+Two writers (two panels, a panel and a script, or anyone and a hand edit of the file) can keep from
+overwriting each other's change without seeing it. `GET /config`, `GET /settings`, `GET /client-keys`,
+`GET /chains` and `GET /trusted-keys` send an `ETag` header: the version of the config file they show,
+`"sha256:<hex>"` (`GET /config`'s is the file on disk; the others' the file as core last loaded it).
+`PUT /config`, `PATCH /settings`, `POST`, `PATCH` and `DELETE` on `/client-keys`,
+`POST /management-key/rotate` and `POST /management-key/rotate/commit`, `PUT` and `DELETE` on `/chains/{name}`, and `POST`
+and `DELETE` on `/trusted-keys` take an `If-Match` header with one or more of those values,
+and the replies of `PUT /config` and `PATCH /settings` send the new file's `ETag`. When the file on
+disk is no longer a version `If-Match` names (another writer or a hand edit changed it, or it holds a
+change core has not loaded yet), the call is 412 `conflict`, says which, and writes nothing; read
+again and make the change on what is there now. An empty `If-Match` names no version, so it is 412
+too. `If-Match: *` and a call without `If-Match` write whatever the file holds. The setup, import,
+switch and connect calls take no `If-Match`: each changes only what it names, in the file as it is
+when it writes. `base_hash` in the bodies of `PUT /config` and `PATCH /settings` does the same
+with 409 `conflict`. The panel and the app send `base_hash` with each setting changed on their
+settings and routing pages: when only other settings changed since they read, they send the change
+again on the new version, and when the same setting changed, they show its new value and say the
+change was not saved. Their config file editor sends `base_hash` too, and when the file changed it
+saves nothing and asks you to refresh the file and make your edits again.
 
 A change made with the structured calls (client keys, management key, settings, chains) writes the
 file out again. A `config.yaml` keeps its comments and the order of its keys, and is written with
@@ -1024,7 +1060,8 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
 - A sign-in's result may carry non-secret account settings (an object of at most 8192 bytes). They are
   defaults for the account that is added: a property of `settings` in the `POST /accounts` body wins
   over the same property there, a `null` too, and a nested object is replaced as a whole. A sign-in to
-  an existing account keeps the account's own settings and ignores any a result carries.
+  an existing account keeps the account's own settings, a `null` too, and adds only the result's
+  settings the account does not have.
 - If the config comes to give the account's ID or public ID to an account of its own while the sign-in
   runs, the sign-in ends `failed` with the error code `invalid_request` and a message that says it
   conflicts.
@@ -1071,7 +1108,7 @@ random delay, and each read has 15 seconds. In safe mode `POST /models/refresh` 
 | `GET /chains` | `{"chains": [{"name", "steps"}]}`, sorted by name: the fallback chains |
 | `PUT /chains/{name}` | `{"steps": [{"model": "...", "provider": "pluxy/claude", "accounts": ["..."]}]}`: sets the chain of a model name. Replies with the chain, `{"name", "steps"}`. 422 `refused` for a step no account can serve, a step naming an account core does not know or one that does not serve it, a `provider` that is not an extension's ID (`publisher/name`), more than 8 steps, a step naming another chain, or a step that repeats another. 409 `conflict` for a `config.yaml`, which cannot hold chains |
 | `DELETE /chains/{name}` | Removes the chain; the name goes back to the accounts of one provider, the same model. 204. 404 `not_found` when there is no such chain |
-| `GET /route?model=<name>` | Says what a request for the model would do now, and sends nothing: `{"model", "order", "left_out"}`. `order` lists each account in the order it would be tried (`id`, `name`, `account`, `provider`, `model`); `left_out` lists each account left out, with its `name`, `state` and `until`; an account that serves the model but only shows its quota is there with `state` `quota_only`. `id` is the account's ID, which only this API shows, and `account` its public ID, which client replies use. For a model with a chain, `chain` holds its steps, each account has its `step` (from 1), and `left_out` entries name their `provider` and `model`. Under the `soonest-reset` strategy each `order` entry has `rank`: `reset` (the reset of its longest usage window that applies to the model, rounded to the hour), `window_seconds` and `full_until` when a reading gives them, `{}` when no reading is known. For a virtual model, `virtual` names its router (`<package>/<id>`) and `order` and `left_out` are empty: the router chooses when a request arrives. Under a package's strategy the order among accounts of the same priority is the strategy's, decided when the request arrives. 400 `invalid_request` without `model` |
+| `GET /route?model=<name>[&account=<id>]` | Says what a request for the model would do now, and sends nothing: `{"model", "order", "left_out"}`. `order` lists each account in the order it would be tried (`id`, `name`, `account`, `provider`, `model`); `left_out` lists each account left out, with its `name`, `state` and `until`; an account that serves the model but only shows its quota is there with `state` `quota_only`. `id` is the account's ID, which only this API shows, and `account` its public ID, which client replies use. For a model with a chain, `chain` holds its steps, each account has its `step` (from 1), and `left_out` entries name their `provider` and `model`. Under the `soonest-reset` strategy each `order` entry has `rank`: `reset` (the reset of its longest usage window that applies to the model, rounded to the hour), `window_seconds` and `full_until` when a reading gives them, `{}` when no reading is known. For a virtual model, `virtual` names its router (`<package>/<id>`) and `order` and `left_out` are empty: the router chooses when a request arrives. `account` (optional) is an account's ID or public ID, the values of the `X-Pluxy-Account` header: the reply is for a request that names it, `account` in the reply repeats it, its entry is the only one in `order` with `pick` `pinned`, and every other account is left out with `reason` `not_pinned`. Each `order` entry also has `priority`; `pick`, why it sits there: `pinned`, `only` (the only account for the model or chain step), `first` (alone in the highest priority group), `only-free` (the last free account of its group), `backup` (a lower priority group, used when every account above is out or fails), or the name of the built-in strategy that placed it among its group (`round-robin`, `fill-first`, `weighted`, `least-active`, `soonest-reset`); `via`, how the asked name reaches `model`, when it is not the same name on a listed model (`alias`, `prefix`, `unlisted`); `check` when the account was taken out but its check is due, so the next request tries it once; `quota`, the tightest window of the last quota reading for this model (`label`, `left_percent`, `resets_at`, `read_at`); and `extension` (`state`, `until`, `why`) when its provider program cannot take requests now: a request tries it, fails fast and moves on. The reply also has `strategy`, the built-in strategy in use; `decided_by`, the package (`<package>/<id>`) whose strategy picks among the first group when the request arrives (`order` is then what pluxy uses without it); `affinity` when session affinity is on, so a conversation already under way stays on its account whatever the order says; and `tries_at_most` when `routing.max_attempts` stops a request after that many tries (`max_accounts` counts accounts per pass, and a request may pass again after a wait, so it is not a stop). Each `left_out` entry also has `reason`, `why` (the reason in plain words) and `rule` (the pattern, alias, prefix, pool, chain step or pin behind it): `cooling` (until `until`), `exhausted` (its usage window is used up until `until`), `paused` (its provider failed several times in a row and pluxy holds back all its accounts until `until`), `busy` (at its `max_concurrency`), `banned`, `needs_login`, `disabled`, `quota_only`, `not_offered` (does not offer this model: most accounts of other providers), `excluded` (an `excluded_models` pattern), `alias` (`model_alias` or a `models` entry renames the model), `prefix` (the account serves its models only as `<prefix>/<model>`), `other_pool` (another provider or kind of access serves it: pluxy never mixes them by default), `not_in_step` (a chain step names other accounts or another provider), `weight_zero` and `not_pinned`. `providers_off` lists accounts of a provider that is `turned_off`, `not_installed` or `not_running`, which the router never sees: `[{"provider", "state", "accounts"}]`, the accounts as IDs. 404 `not_found` when `account` names no account; an account whose provider is off is known, and its reply has an empty `order` and the provider in `providers_off`. 400 `invalid_request` without `model` |
 
 Chains are kept in the JSON config.
 
@@ -1382,9 +1419,17 @@ same lists in its own log line for the error.
   `rate_limit_error` with a message that ends `(reset after 2h0m0s)`. When the upstream named the
   usage window, Codex's `X-Codex-Primary-*` (a window under a day) or `X-Codex-Secondary-*` headers
   come with it. Codex shows the reset from this reply, and a tool such as T3 Code can resume the work
-  then. A reset 5 minutes away or closer keeps the plain 429 with `Retry-After`. On a Responses
-  WebSocket the same error comes as an `error` message, with `Retry-After` or `X-Should-Retry` in its
-  `headers`, before the socket closes, and so does a plain 429 that stops the client, as over HTTP;
+  then. An Anthropic client (Messages and `count_tokens`) also gets Anthropic's
+  `anthropic-ratelimit-unified-*` headers: `status` and `overage-status` `rejected`, `reset` (Unix
+  seconds) and, when the upstream named the window, `representative-claim` (`five_hour` for a window
+  under a day, else `seven_day`) with that window's `5h-` or `7d-` `status` and `reset`. They describe
+  every account for the request together and come only with this reply. Claude Code reads them when it
+  takes pluxy for a Claude gateway (its `ANTHROPIC_AUTH_TOKEN` is a JWT whose `aud` is
+  `claude-gateway`), and then says the limit was hit and when it resets; with an ordinary client key
+  it shows the error's message instead. A reset 5 minutes away or closer keeps the plain 429 with
+  `Retry-After`. On a Responses WebSocket the same error comes as an `error` message, with
+  `Retry-After` or `X-Should-Retry` in its `headers`, before the socket closes, and so does a plain 429
+  that stops the client, as over HTTP;
   with `retryable` the socket closes without a message. While any account can still serve the
   request, nothing here applies.
 - `routing.explain: false` leaves out the `X-Pluxy-*` headers and `pluxy` (the trace ID header

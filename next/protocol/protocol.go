@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 49
+const Minor = 50
 
 // DeclaresMinor is the minor version that adds what a provider declares in describe in place of
 // core knowing it by its ID: Info's Catalogue, PayloadChannel, ModelLists and KeepsLiteOutput,
@@ -409,7 +409,7 @@ type Prompt struct {
 type Grant struct {
 	Credential *Credential `json:"credential"`
 	// Settings supplies non-secret defaults for a new account (minor version 9). Explicit
-	// caller properties win; a login to an existing account ignores these settings.
+	// caller properties win; a login to an existing account adds only the settings it lacks.
 	Settings json.RawMessage `json:"settings,omitempty"`
 	// Label names the account for people, for example the e-mail address it belongs to. Not
 	// secret; login only.

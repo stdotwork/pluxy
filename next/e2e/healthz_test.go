@@ -47,8 +47,8 @@ func checkHealthz(t *testing.T, client *http.Client, base string) {
 	}
 
 	resp, body = probe(t, client, http.MethodPost, base, nil)
-	if resp.StatusCode == http.StatusOK {
-		t.Errorf("POST /healthz answered 200 %q, want anything but 200", body)
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST /healthz: %d %q, want 405", resp.StatusCode, body)
 	}
 }
 

@@ -39,7 +39,7 @@ func weeklyIn(d time.Duration) func(time.Time) *protocol.Quota {
 
 func planOrder(h *harness, m string) []string {
 	var out []string
-	for _, s := range h.r.Plan(context.Background(), m).Order {
+	for _, s := range h.r.Plan(context.Background(), PlanRequest{Model: m}).Order {
 		out = append(out, s.ID)
 	}
 	return out
@@ -69,7 +69,7 @@ func TestSoonestResetOrder(t *testing.T) {
 	h.wantAttempts("b", "b", "b")
 	wantOrder(t, planOrder(h, "m"), "b", "d", "a", "c")
 
-	p := h.r.Plan(context.Background(), "m")
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
 	b := p.Order[0].Rank
 	wantReset := h.now.Add(2 * day).UTC().Round(time.Hour)
 	if b == nil || b.Reset == nil || !b.Reset.Equal(wantReset) || b.WindowSeconds != int64(week/time.Second) || b.FullUntil != nil {
@@ -100,7 +100,7 @@ func TestSoonestResetUnknownAndFullLast(t *testing.T) {
 	h.runOK("m")
 	h.wantAttempts("late")
 	wantOrder(t, planOrder(h, "m"), "late", "unknown", "full")
-	p := h.r.Plan(context.Background(), "m")
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
 	if f := p.Order[2].Rank; f == nil || f.FullUntil == nil || !f.FullUntil.Equal(h.now.Add(time.Hour).UTC()) {
 		t.Fatalf("full's rank %+v, want full until its five-hour reset", f)
 	}

@@ -67,7 +67,6 @@ func TestInitPagesListen(t *testing.T) {
 }
 
 func TestInitListen(t *testing.T) {
-	t.Setenv("PLUXY_INIT_PORT", "18555")
 	for _, c := range []struct {
 		env, host string
 		port      int
@@ -81,8 +80,11 @@ func TestInitListen(t *testing.T) {
 		{"0.0.0.0:70000", "", 0, true},
 	} {
 		host, port, err := initListen(func(k string) string {
-			if k == "PLUXY_INIT_LISTEN" {
+			switch k {
+			case "PLUXY_INIT_LISTEN":
 				return c.env
+			case "PLUXY_INIT_PORT":
+				return "18555"
 			}
 			return ""
 		})
