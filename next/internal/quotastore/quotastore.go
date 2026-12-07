@@ -334,7 +334,7 @@ func (s *Store) save(final bool) {
 			s.mu.Unlock()
 		}
 	}
-	data := encodePoints(points)
+	data, sizes := encodePoints(points)
 	written := false
 	if len(forgotten) > 0 || now.Sub(s.pruned) >= pruneEvery || s.historySize()+int64(len(data)) > s.maxBytes {
 		accounts, err := s.rewriteHistory(now, forgotten, data)
@@ -364,11 +364,21 @@ func (s *Store) save(final bool) {
 			s.mu.Unlock()
 		}
 	}
-	if written && len(points) > 0 {
-		done := map[uint64]bool{}
+	done := map[uint64]bool{}
+	if written {
 		for _, q := range points {
 			done[q.seq] = true
 		}
+	} else if size := int64(len(data)); size > s.maxBytes {
+		for i, q := range points {
+			if size <= s.trimmedBytes() {
+				break
+			}
+			done[q.seq] = true
+			size -= sizes[i]
+		}
+	}
+	if len(done) > 0 {
 		s.mu.Lock()
 		s.queue = slices.DeleteFunc(s.queue, func(q queued) bool { return done[q.seq] })
 		s.mu.Unlock()
@@ -423,16 +433,21 @@ func (s *Store) writeLatest(latest []Reading) error {
 	return private.WritePath(s.path(latestName), append(b, '\n'), private.WriteOptions{Mode: private.FileMode})
 }
 
-func encodePoints(points []queued) []byte {
+func encodePoints(points []queued) ([]byte, []int64) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
-	for _, q := range points {
+	sizes := make([]int64, len(points))
+	for i, q := range points {
+		before := buf.Len()
 		if err := enc.Encode(q.reading); err != nil {
 			log.Printf("error: quota history: a reading of %s cannot be written: %v", q.reading.Account, err)
 		}
+		sizes[i] = int64(buf.Len() - before)
 	}
-	return buf.Bytes()
+	return buf.Bytes(), sizes
 }
+
+func (s *Store) trimmedBytes() int64 { return s.maxBytes - s.maxBytes/8 }
 
 func (s *Store) historySize() int64 {
 	st, err := os.Stat(s.path(historyName))
@@ -508,7 +523,7 @@ func (s *Store) rewriteHistory(now time.Time, forgotten map[string]uint64, added
 	keep(b, forgotten)
 	keep(added, nil)
 	if size > s.maxBytes {
-		target := s.maxBytes - s.maxBytes/8
+		target := s.trimmedBytes()
 		oldest := make([]int, len(lines))
 		for i := range oldest {
 			oldest[i] = i
