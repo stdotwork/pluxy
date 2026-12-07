@@ -53,11 +53,15 @@ so a stray file in a folder cannot steer the key to another machine.
   standard error, then poll core every 2 seconds until the sign-in ends. Values come from
   `--input name=value`, else from standard input one line each, in the order `pluxy account methods`
   lists the method's inputs; an empty line, or the end of standard input, leaves an optional input
-  out. A secret is never taken from `--input`: it is read from standard input too. On a terminal a
-  secret is read with echo turned off; when pluxy cannot turn echo off it does not read the secret
-  from the terminal, says so, and exits 2: pipe it on standard input instead. When it cannot turn
-  echo back on afterwards, it says so on standard error, with how to get echo back (`stty echo`, or
-  closing the terminal), and the command's result is unchanged.
+  out. A secret is never taken from `--input`: it is read from standard input too. An `--input` name
+  that an `api_key` sign-in does not list is refused with exit 2 before anything is sent, naming the
+  inputs it takes (and the other method of the extension that takes the name, if one does). A browser
+  or device sign-in may ask for more once it has started, so there a name that nothing took is
+  reported on standard error when the sign-in ends. On a terminal a secret is read with echo turned
+  off; when pluxy cannot turn echo off it does not read the secret from the terminal, says so, and
+  exits 2: pipe it on standard input instead. When it cannot turn echo back on afterwards, it says so
+  on standard error, with how to get echo back (`stty echo`, or closing the terminal), and the
+  command's result is unchanged.
   Ctrl-C, `SIGTERM` and `SIGHUP` cancel the sign-in. Core ends a sign-in 15 minutes after it
   started.
 
@@ -97,8 +101,8 @@ With `--json` the `code` of an error is one of:
 | `waiting` | A sign-in waits for a person (exit 7) |
 | `failed` | Anything else pluxy ran into (exit 1) |
 
-Any other code is core's own, as [the management API](management-api.md#errors) lists them, or an
-extension command's (`extension_crashed`, `extension_timeout` and the like).
+Any other code is core's own, as [the management API](management-api.md#rules-every-call-follows)
+lists them, or an extension command's (`extension_crashed`, `extension_timeout` and the like).
 
 ## Running core
 
@@ -502,13 +506,20 @@ Renew an account's credential now.
 
 Change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back).
 
+For an account set in core's config file, core writes the change into that account's entry in the
+file and keeps the rest of the file as it was; such an account takes no label, and its ID and key
+change only in the file. When core runs on a CLIProxyAPI `config.yaml`, its accounts change only in
+that file: the command is refused with a conflict and nothing is written.
+
 ### `pluxy account import <file>`
 
 Add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, any other file as a CLIProxyAPI credential file (- reads a service account key from standard input).
 
 ### `pluxy account list`
 
-Every account and its state. `WHY` says what the provider said and, after refusals, how many in a row
+Every account and its state. `QUOTA` is the most used window of the account's last quota reading,
+which replies keep current (see [management-api.md](management-api.md#quota-readings)); listing
+reads nothing from providers. `WHY` says what the provider said and, after refusals, how many in a row
 since when; `UNTIL` is when a cooldown ends or when pluxy next tries an account it took out; `FIX` is
 the one thing that brings the account back, as a command where there is one.
 
@@ -534,11 +545,79 @@ Send one small request through an account. An account that only shows its quota 
 
 ### `pluxy account quota <id>`
 
-An account's usage windows, as its provider reports them.
+An account's usage windows, as its provider reports them: it asks the provider now.
+
+### `pluxy account quota-history <id>`
+
+The quota readings pluxy kept of an account, oldest first: when each was read, whether pluxy asked
+the provider (`check`) or a reply showed it (`reply`), and how much of each window was used. It
+asks the provider nothing. pluxy keeps them for 30 days
+([management-api.md](management-api.md#quota-readings)).
+
+| Flag | What it does |
+| --- | --- |
+| `--since <value>` | from this time (RFC 3339) or this long ago (such as 24h or 7d) |
+| `--until <value>` | up to this time (RFC 3339) |
 
 ### `pluxy account models <id>`
 
 The models an account serves.
+
+## Home and devices
+
+How a home and its devices link is in [link.md](link.md).
+
+### `pluxy devices`
+
+The devices linked to this pluxy, its home, and the link requests waiting for an answer.
+
+### `pluxy devices add`
+
+Let devices ask to link to this pluxy for a while (10 minutes unless `--for` says otherwise); on the
+device, run `pluxy link` with this pluxy's address, then approve its match phrase here.
+
+| Flag | What it does |
+| --- | --- |
+| `--for <duration>` | how long link requests are taken, such as 30m (default 10m, at most 1h) |
+
+### `pluxy devices close`
+
+Stop taking link requests now, and decline those still waiting.
+
+### `pluxy devices approve <match>`
+
+Approve a link request, named by the match phrase the device shows (or its name or request ID): the
+device links to this pluxy.
+
+### `pluxy devices decline <match>`
+
+Decline a link request, named by its match phrase (or the device's name or the request ID).
+
+### `pluxy devices remove <device>`
+
+Unlink a device, named by its name or ID: its link token stops working, and a device online is told
+at once.
+
+### `pluxy link <home>`
+
+Link this pluxy to your home, the pluxy at the address given (`http://host:port`, `https://host`, or
+`host[:port]` for http on port 8317): prints a match phrase to approve on the home on standard error,
+then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
+request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
+
+| Flag | What it does |
+| --- | --- |
+| `--name <name>` | the name the home shows for this computer (default: its host name) |
+| `--no-wait` | print the match phrase and stop (exit 7), leaving the request to be answered on the home; `pluxy link status` shows the result |
+
+### `pluxy link status`
+
+Whether this pluxy is linked to a home, and its connection to it.
+
+### `pluxy unlink`
+
+Unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it
+can be reached.
 
 ## Routing and models
 

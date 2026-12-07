@@ -22,6 +22,7 @@ func accessConfig(u *upstream) map[string]any {
 			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
 				"id":         "upstream-1",
+				"models":     []string{"gpt-test"},
 				"settings":   map[string]any{"base_url": u.URL + "/v1"},
 				"credential": map[string]any{"kind": "api_key", "api_key": upstreamKey},
 			}},
@@ -163,8 +164,8 @@ func TestManagementRemoteGate(t *testing.T) {
 			t.Errorf("Forwarded through a trusted proxy: %d, want 403", resp.StatusCode)
 		}
 	}
-	if code := postFrom(t, base, "198.51.100.9"); code == http.StatusForbidden || code == http.StatusUnauthorized {
-		t.Errorf("client API from another machine answered %d", code)
+	if code := postFrom(t, base, "198.51.100.9"); code != http.StatusOK {
+		t.Errorf("client API from another machine answered %d, want 200", code)
 	}
 
 	for range 6 {

@@ -2,6 +2,7 @@ package configdoc
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -254,5 +255,93 @@ api-keys: *s
 				}
 			}
 		})
+	}
+}
+
+func TestRedactAccountSettingNamedLikeAnAuthValue(t *testing.T) {
+	names := []string{
+		"authorization", "auth", "bearer", "cookie", "cookies", "key", "credentials", "pwd", "pass", "passwd",
+		"session", "signature", "jwt", "sig", "code", "api_key", "password", "token",
+	}
+	shown := []string{"base_url", "max_tokens", "token_url", "key_id", "partition_key", "secret_name", "keys"}
+	for _, name := range names {
+		t.Run("json/"+name, func(t *testing.T) {
+			src := `{"client_keys": ["fake-client-key-1"], "extensions": {"pluxy/x": {"accounts": [{"id": "b", "settings": {"` +
+				name + `": "fake-setting-value-123456", "` + strings.Join(shown, `": "kept-value", "`) + `": "kept-value"}}]}}}`
+			redactRoundTrip(t, src, false, []string{"fake-setting-value-123456"}, []string{`"base_url": "kept-value"`, `"token_url": "kept-value"`, `"keys": "kept-value"`})
+		})
+		t.Run("yaml/"+name, func(t *testing.T) {
+			src := "extensions:\n  pluxy/x:\n    accounts:\n      - id: b\n        settings:\n          " + name + ": fake-setting-value-123456\n"
+			for _, s := range shown {
+				src += "          " + s + ": kept-value\n"
+			}
+			redactRoundTrip(t, src, true, []string{"fake-setting-value-123456"}, []string{"base_url: kept-value", "token_url: kept-value", "keys: kept-value"})
+		})
+	}
+}
+
+func TestRedactKeepsCoreOwnKeyNamesVisible(t *testing.T) {
+	for _, tc := range []struct {
+		name, src string
+		isYAML    bool
+		shown     []string
+	}{
+		{"json", `{"client_keys": ["fake-client-key-1"], "tls": {"enable": true, "cert": "cert.pem", "key": "key.pem"},
+  "packages": {"trusted_keys": [{"name": "acme", "key": "RWQ1234567890abcdefghijklm"}]}}`, false,
+			[]string{`"key": "key.pem"`, `"key": "RWQ1234567890abcdefghijklm"`}},
+		{"yaml", `api-keys:
+  - fake-client-key-1
+tls:
+  enable: true
+  cert: cert.pem
+  key: key.pem
+packages:
+  trusted_keys:
+    - name: acme
+      key: RWQ1234567890abcdefghijklm
+`, true, []string{"key: key.pem", "key: RWQ1234567890abcdefghijklm"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			redactRoundTrip(t, tc.src, tc.isYAML, []string{"fake-client-key-1"}, tc.shown)
+			if got := mustParse(t, tc.src, tc.isYAML).TextSecrets(); !slices.Equal(got, []string{"fake-client-key-1"}) {
+				t.Errorf("TextSecrets() = %q, want only the client key", got)
+			}
+		})
+	}
+}
+
+func TestRedactAccountSettingNamedLikeAnAuthValueHoldingNoString(t *testing.T) {
+	const prefix = `"pluxy-redacted-`
+	src := `{"extensions": {"pluxy/x": {"accounts": [{"id": "b", "settings": {
+  "session": 123456789012,
+  "jwt": true,
+  "cookie": false,
+  "bearer": null,
+  "auth": {"user": "fake-auth-user", "on": true, "ids": [7654321098, "fake-auth-listed"]},
+  "cookies": ["fake-cookie-1", {"inner": "fake-cookie-2"}]}}]}}}`
+	red := redactRoundTrip(t, src, false,
+		[]string{"123456789012", "fake-auth-user", "7654321098", "fake-auth-listed", "fake-cookie-1", "fake-cookie-2"},
+		[]string{`"jwt": true`, `"cookie": false`, `"bearer": null`, `"on": true`})
+	if !regexp.MustCompile(`"session": "pluxy-redacted-[0-9a-f]{24}"`).MatchString(red) {
+		t.Errorf("session is not a placeholder:\n%s", red)
+	}
+	if n := strings.Count(red, prefix); n != 6 {
+		t.Errorf("%d placeholders in the redacted document, want 6:\n%s", n, red)
+	}
+}
+
+func TestRedactSettingsOfOneAccountOrAddOnUsesTheWiderNames(t *testing.T) {
+	src := `{"key": "fake-setting-key-123", "key_id": "kept", "tls": {"key": "fake-nested-key-123"}}`
+	r := NewRedactor()
+	red, err := r.RedactSettings([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(red), "fake-setting-key-123") || strings.Contains(string(red), "fake-nested-key-123") ||
+		!strings.Contains(string(red), `"key_id": "kept"`) {
+		t.Errorf("RedactSettings = %s", red)
+	}
+	if got := SettingsSecrets([]byte(src)); !slices.Equal(sorted(got), []string{"fake-nested-key-123", "fake-setting-key-123"}) {
+		t.Errorf("SettingsSecrets = %q", got)
 	}
 }

@@ -45,6 +45,7 @@ type Options struct {
 	Settings        func(m *Manifest) (Settings, error)
 	StateChanged    func()
 	Host            HostCalls
+	ReplyQuota      func(extension, account string, q *protocol.Quota, read time.Time)
 
 	generation uint64
 
@@ -810,6 +811,7 @@ func (s *Stream) Next() llm.Event {
 	if reply.Type == llm.EventResponseStart {
 		s.started = true
 	}
+	reply.Event = s.ext.takeQuota(s.account, reply.Event, s.redact, s.pieces)
 	var piece string
 	if s.body != nil && reply.Event.Type == llm.EventNative && json.Unmarshal(reply.Event.Raw, &piece) == nil {
 		ev := reply.Event
@@ -1101,7 +1103,32 @@ const OutputMediaMinor = 33
 
 const RateLimitHeadersMinor = 34
 
+const CodexRateLimitHeadersMinor = 50
+
 const GeminiEmbeddingsMinor = 36
+
+func hasCodexRateLimitHeader(h map[string]string) bool {
+	for k := range h {
+		if llm.CodexRateLimitHeaderName(k) {
+			return true
+		}
+	}
+	return false
+}
+
+func withoutCodexRateLimitHeaders(h map[string]string) map[string]string {
+	var out map[string]string
+	for k, v := range h {
+		if llm.CodexRateLimitHeaderName(k) {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string, len(h))
+		}
+		out[k] = v
+	}
+	return out
+}
 
 func (e *Extension) normalizeEvent(ev llm.Event) llm.Event {
 	if e == nil {
@@ -1138,6 +1165,18 @@ func (e *Extension) normalizeEvent(ev llm.Event) llm.Event {
 		if ev.Error != nil && len(ev.Error.Headers) > 0 {
 			errCopy := *ev.Error
 			errCopy.Headers = nil
+			ev.Error = &errCopy
+		}
+	}
+	if e.info.ProtocolMinor < CodexRateLimitHeadersMinor {
+		if ev.Response != nil && hasCodexRateLimitHeader(ev.Response.Headers) {
+			respCopy := *ev.Response
+			respCopy.Headers = withoutCodexRateLimitHeaders(respCopy.Headers)
+			ev.Response = &respCopy
+		}
+		if ev.Error != nil && hasCodexRateLimitHeader(ev.Error.Headers) {
+			errCopy := *ev.Error
+			errCopy.Headers = withoutCodexRateLimitHeaders(errCopy.Headers)
 			ev.Error = &errCopy
 		}
 	}

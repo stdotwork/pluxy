@@ -81,3 +81,35 @@ func TestCountTokensRefusesAsGenerating(t *testing.T) {
 		t.Errorf("no credential: err = %v, want auth", err)
 	}
 }
+
+func TestCountTokensDropsTaggedThinking(t *testing.T) {
+	var sent []string
+	old := client.Transport
+	client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		b, _ := io.ReadAll(r.Body)
+		sent = append(sent, string(b))
+		return &http.Response{StatusCode: 400, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","message":"upstream says no"}}`)), Request: r}, nil
+	})
+	t.Cleanup(func() { client.Transport = old })
+
+	body := `{"model":"kimi-k3","max_tokens":10,"messages":[{"role":"user","content":"Hi"},` +
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"Grok's.","signature":"grok#R3JvayBibG9i"},{"type":"text","text":"Hello."}]},` +
+		`{"role":"user","content":"Again."}]}`
+	count := func(policy string) error {
+		t.Helper()
+		sent = nil
+		req := llm.Request{Model: "kimi-k3", DropPolicy: policy, Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(body)}}
+		call := sdk.Call{Account: protocol.Account{ID: "a", Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-kimi-test"}}, Request: req}
+		return countTokens(context.Background(), call, nil)
+	}
+
+	_ = count(llm.DropReport)
+	if len(sent) != 1 || strings.Contains(sent[0], "R3JvayBibG9i") || !strings.Contains(sent[0], "Hello.") {
+		t.Errorf("count bodies sent %q, want one without the Grok thinking", sent)
+	}
+	var e *llm.Error
+	if err := count(llm.DropReject); !errors.As(err, &e) || e.Code != llm.CodeUnsupported || !slices.Equal(e.Dropped, []string{"messages[1].content[0]"}) || len(sent) != 0 {
+		t.Errorf("reject policy: err %v after %d requests, want unsupported with dropped [messages[1].content[0]] and nothing sent", err, len(sent))
+	}
+}

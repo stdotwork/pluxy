@@ -38,7 +38,10 @@ var (
 )
 
 func ThinkingOf(model string) (levels []string, minBudget, maxBudget int, zero, ok bool) {
-	model = strings.ToLower(strings.TrimPrefix(model, "models/"))
+	model = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "models/")
+	if strings.Contains(model, "-tts") {
+		return nil, 0, 0, false, false
+	}
 	switch model {
 	case "gemini-pro-latest":
 		return nil, 128, 32768, false, true
@@ -67,6 +70,8 @@ func ThinkingOf(model string) (levels []string, minBudget, maxBudget int, zero, 
 	switch {
 	case major == 2 && minor == 5:
 		switch {
+		case strings.Contains(model, "-image"):
+			return nil, 0, 0, false, false
 		case strings.Contains(model, "-pro"):
 			return nil, 128, 32768, false, true
 		case strings.Contains(model, "-flash-lite"):
