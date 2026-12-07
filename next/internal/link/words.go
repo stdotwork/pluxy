@@ -18,6 +18,11 @@ quill rabbit raven reef ripple river robin saffron sage salmon sapphire shell si
 spruce summit sunset thistle thunder tiger topaz tulip tundra velvet violet walnut willow
 `)
 
+func validMatch(s string) bool {
+	parts := strings.Split(s, "-")
+	return len(parts) == 3 && slices.Contains(matchWords, parts[0]) && slices.Contains(matchWords, parts[1]) && slices.Contains(matchWords, parts[2])
+}
+
 func matchPhrase() string {
 	var words []string
 	for len(words) < 3 {

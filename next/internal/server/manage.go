@@ -239,12 +239,10 @@ func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what str
 		writeManagementError(w, http.StatusUnauthorized, "unauthorized", "missing "+strings.TrimSuffix(what, "s"))
 		return "", false
 	}
-	right := valid(token)
-	if !g.record(w, right, what) {
-		return "", false
-	}
-	if !right {
-		writeManagementError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid "+strings.TrimSuffix(what, "s"))
+	if !valid(token) {
+		if g.record(w, false, what) {
+			writeManagementError(w, http.StatusUnauthorized, "unauthorized", "invalid "+strings.TrimSuffix(what, "s"))
+		}
 		return "", false
 	}
 	w.Header().Set("Cache-Control", "no-store")

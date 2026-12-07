@@ -186,6 +186,13 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 	if err := call(ctx, http.MethodPost, addr+requestsPath, "", askBody{CoreID: n.self.CoreID, Name: name, OS: n.self.OS, Version: n.self.Version}, &r); err != nil {
 		return fail(err)
 	}
+	if !wordy(r.ID, 64) || !wordy(r.Secret, 64) || !validMatch(r.Match) {
+		return fail(&HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: its link request reply is malformed", addr)})
+	}
+	d.Name, d.Version = clean(d.Name), clean(d.Version)
+	if latest := n.now().Add(requestFor); r.ExpiresAt.After(latest) || r.ExpiresAt.IsZero() {
+		r.ExpiresAt = latest
+	}
 	actx, cancel := context.WithDeadline(n.ctx, r.ExpiresAt.Add(time.Minute))
 	n.mu.Lock()
 	a.home = management.LinkHome{CoreID: d.CoreID, Name: d.Name, Address: addr, Version: d.Version}
@@ -206,6 +213,7 @@ func (n *Node) await(ctx context.Context, a *attempt) {
 	path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id) + "?wait=1"
 	backoff := time.Second
 	for {
+		next := time.Now().Add(pollAtLeast)
 		var ans answer
 		err := call(ctx, http.MethodGet, path, a.secret, nil, &ans)
 		var he *HomeError
@@ -230,6 +238,10 @@ func (n *Node) await(ctx context.Context, a *attempt) {
 		backoff = time.Second
 		switch ans.State {
 		case answerPending:
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Until(next)):
+			}
 			continue
 		case answerDeclined:
 			n.endAttempt(a, management.EndedDeclined, "the home declined the link request")
@@ -257,7 +269,7 @@ func (n *Node) endAttempt(a *attempt, why, msg string) {
 }
 
 func (n *Node) approved(a *attempt, ans answer) {
-	if ans.CoreID != a.home.CoreID || !strings.HasPrefix(ans.Token, "pxd_") {
+	if ans.CoreID != a.home.CoreID || !strings.HasPrefix(ans.Token, "pxd_") || !wordy(strings.TrimPrefix(ans.Token, "pxd_"), 64) {
 		n.endAttempt(a, management.EndedFailed, "the home's approval names another pluxy than the one asked")
 		return
 	}
@@ -288,9 +300,6 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 	case a != nil && a.cancel == nil:
 		return management.UnlinkReply{}, ErrWaiting
 	case a != nil:
-		path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id)
-		err := call(ctx, http.MethodDelete, path, a.secret, nil, nil)
-		a.cancel()
 		n.mu.Lock()
 		if n.attempt == a {
 			n.attempt = nil
@@ -299,6 +308,9 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 				Message: "the link request was withdrawn here"}
 		}
 		n.mu.Unlock()
+		a.cancel()
+		path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id)
+		err := call(ctx, http.MethodDelete, path, a.secret, nil, nil)
 		return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: err == nil}, nil
 	case l != nil:
 		n.mu.Lock()
@@ -428,9 +440,6 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	}
 	var hello message
 	if err := wsjson.Read(dctx, ws, &hello); err != nil {
-		if s := websocket.CloseStatus(err); s == websocket.StatusPolicyViolation || s == websocket.StatusNormalClosure {
-			return false, &goneError{why: closeReason(err)}
-		}
 		return false, homeUnreachable(err)
 	}
 	if hello.Type == msgUnlinked {
@@ -490,14 +499,6 @@ func (n *Node) forgotten(ctx context.Context, l *homeLink, dialErr error) error 
 		return fmt.Errorf("the address %s now answers as another pluxy (%s), not the home this one linked to", l.Address, cmpOr(d.Name, d.CoreID))
 	}
 	return &goneError{why: EndedByHome}
-}
-
-func closeReason(err error) string {
-	var ce websocket.CloseError
-	if errors.As(err, &ce) && ce.Reason != "" {
-		return ce.Reason
-	}
-	return EndedByHome
 }
 
 var ErrUnreachable = errors.New("the home cannot be reached")

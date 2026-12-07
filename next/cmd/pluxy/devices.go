@@ -119,9 +119,9 @@ func runDevices(x *invocation) error {
 				x.printf("\n")
 			}
 			x.printf("waiting for an answer (pluxy devices approve <match>):\n")
-			rows := [][]string{{"MATCH", "NAME", "OS", "FROM", "ASKED"}}
+			rows := [][]string{{"MATCH", "NAME", "OS", "FROM", "ASKED", "REPLACES"}}
 			for _, q := range r.Requests {
-				rows = append(rows, []string{q.Match, x.cell(q.Name), dash(x.cell(q.OS)), dash(q.Address), q.AskedAt.Local().Format(time.DateTime)})
+				rows = append(rows, []string{q.Match, x.cell(q.Name), dash(x.cell(q.OS)), dash(q.Address), q.AskedAt.Local().Format(time.DateTime), dash(x.cell(q.Replaces))})
 			}
 			x.table(rows)
 		}
@@ -190,6 +190,9 @@ func runAnswer(x *invocation, verb string) error {
 	var d management.DeviceReply
 	return x.call(http.MethodPost, management.LinkRequestPath(q.ID, verb), nil, nil, &d, func() {
 		x.printf("%s is linked to this pluxy (match %s)\n", x.cell(d.Device.Name), d.Device.Match)
+		if q.Replaces != "" {
+			x.printf("it took the place of %s, which is unlinked\n", x.cell(q.Replaces))
+		}
 	})
 }
 

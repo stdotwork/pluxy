@@ -20,6 +20,7 @@ const (
 	defaultOpen   = 10 * time.Minute
 	maxOpen       = time.Hour
 	longPoll      = 25 * time.Second
+	pollAtLeast   = time.Second
 	helloWithin   = 10 * time.Second
 	maxPending    = 16
 	maxPendingPer = 4
@@ -82,6 +83,18 @@ func randomText(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func wordy(s string, most int) bool {
+	if s == "" || len(s) > most {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 func hashOf(secret string) string {
