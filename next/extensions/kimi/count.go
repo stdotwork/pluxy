@@ -89,7 +89,11 @@ func countBody(req llm.Request) ([]byte, bool, error) {
 	native := req.Native != nil && req.Native.Format == llm.FormatAnthropicMessages
 	var body []byte
 	if native {
-		body = req.Native.Body
+		b, _, err := withoutTaggedThinking(req)
+		if err != nil {
+			return nil, false, err
+		}
+		body = b
 	} else {
 		b, _, err := anthropicmessages.EncodeRequest(req)
 		if err != nil {

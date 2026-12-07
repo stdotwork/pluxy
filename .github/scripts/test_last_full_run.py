@@ -216,6 +216,32 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("last full run 400", out)
 
+    def test_a_full_run_created_in_the_same_second_with_a_higher_id_is_the_one_that_counts(self):
+        peer = run(301, LIGHT["created_at"])
+        code, out, _ = check([[peer, self.older_full]], {301: FULL_PASSED, 50: FULL_FAILED})
+        self.assertEqual(code, 0)
+        self.assertIn("last full run 301", out)
+
+    def test_a_failed_full_run_created_in_the_same_second_fails_although_an_older_one_passed(self):
+        peer = run(301, LIGHT["created_at"], "failure")
+        code, out, _ = check([[peer, self.older_full]], {301: FULL_FAILED, 50: FULL_PASSED})
+        self.assertEqual(code, 1)
+        self.assertIn("last full run 301", out)
+
+    def test_a_light_run_created_in_the_same_second_is_not_waited_for(self):
+        peer = run(301, LIGHT["created_at"], None, "in_progress")
+        peer_jobs = [changes("skipped"), gate("skipped", conclusion=None, status="in_progress")]
+        code, _, sleeps = check([[peer, self.older_full]], {301: peer_jobs, 50: FULL_PASSED})
+        self.assertEqual((code, sleeps), (0, []))
+
+    def test_a_run_created_in_the_same_second_without_its_changes_job_finished_is_waited_for_then_judged(self):
+        peer = run(301, LIGHT["created_at"], None, "in_progress")
+        running = [dict(changes(), status="in_progress", conclusion=None)]
+        code, out, sleeps = check([[peer, self.older_full]], {301: replies([], running, LIGHT_JOBS), 50: FULL_PASSED})
+        self.assertEqual(code, 0)
+        self.assertEqual(sleeps, [lfr.POLL_SECONDS, lfr.POLL_SECONDS])
+        self.assertIn("waiting for GitHub to list the result", out)
+
     def test_jobs_on_several_pages_are_read_together(self):
         pages = ({"total_count": 2, "jobs": [changes()]}, {"total_count": 2, "jobs": [gate("success")]})
         code, _, sleeps = check([[self.full]], {100: pages})
