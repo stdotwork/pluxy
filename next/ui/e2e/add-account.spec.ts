@@ -485,6 +485,14 @@ test("an optional input sits under More options, and what is typed there is sent
     method.inputs = [...(method.inputs ?? []), { name: "region", label: "Region", optional: true }];
     await route.fulfill({ response, json: body });
   });
+  let sentInput: Record<string, string> | undefined;
+  await page.route("**/v0/management/accounts", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const body = route.request().postDataJSON();
+    sentInput = body.input;
+    const { region: _region, ...input } = body.input;
+    await route.continue({ postData: JSON.stringify({ ...body, input }) });
+  });
   await openAlpha(page);
   await start(page, "Test API key").click();
   const more = page.locator('[data-part="more-options"]');
@@ -495,14 +503,13 @@ test("an optional input sits under More options, and what is typed there is sent
   await expect(region).not.toHaveAttribute("required");
   await region.fill("test-region");
   await page.getByLabel("API key", { exact: true }).fill("test-metadata-key");
-  const request = page.waitForRequest(
-    (r) => r.method() === "POST" && r.url().endsWith("/v0/management/accounts"),
-  );
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  expect((await request).postDataJSON().input).toEqual({
-    api_key: "test-metadata-key",
-    region: "test-region",
-  });
+  await expect
+    .poll(() => sentInput)
+    .toEqual({
+      api_key: "test-metadata-key",
+      region: "test-region",
+    });
   await expect(page.getByRole("status").filter({ hasText: /^Added / })).toBeVisible();
 });
 

@@ -54,8 +54,12 @@ so a stray file in a folder cannot steer the key to another machine.
   come from `--input name=value`, else from standard input one line each, in the order
   `pluxy account methods` lists the method's inputs; an empty line, or the end of standard input,
   leaves an optional input out. A secret is never taken from `--input`: it is read from standard
-  input too. Before the sign-in starts, a browser method's optional values are not asked for or read
-  from standard input; give one with `--input`.
+  input too. An `--input` name that an `api_key` sign-in does not list is refused with exit 2 before
+  anything is sent, naming the inputs it takes (and the other method of the extension that takes the
+  name, if one does). A browser or device sign-in may ask for more once it has started, so there a
+  name that nothing took is reported on standard error when the sign-in ends. Before the sign-in
+  starts, a browser method's optional values are not asked for or read from standard input; give one
+  with `--input`.
 - In a browser sign-in an empty line is not an answer: the command waits on. When core says the
   command's call came from another computer, the command says that the page the browser ends on will
   not load there and that its address, from the address bar, has to be pasted, given on standard
