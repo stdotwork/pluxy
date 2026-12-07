@@ -25,6 +25,7 @@ const (
 	maxPending    = 16
 	maxPendingPer = 4
 	maxName       = 64
+	maxReason     = 300
 	maxBody       = 4 << 10
 	maxMessage    = 64 << 10
 )

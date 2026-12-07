@@ -270,15 +270,17 @@ func validCoreID(s string) bool {
 	return true
 }
 
-func clean(s string) string {
+func clean(s string) string { return cleanTo(s, maxName) }
+
+func cleanTo(s string, most int) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
 	}, strings.TrimSpace(s))
-	if r := []rune(s); len(r) > maxName {
-		s = string(r[:maxName])
+	if r := []rune(s); len(r) > most {
+		s = string(r[:most])
 	}
 	return s
 }

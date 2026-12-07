@@ -64,7 +64,7 @@ type Node struct {
 	path   string
 	self   Self
 	now    func() time.Time
-	isHome func() bool
+	isHome func() error
 	ctx    context.Context
 	stop   context.CancelFunc
 	wg     sync.WaitGroup
@@ -102,7 +102,7 @@ func NewNode(path string, self Self) *Node {
 	return n
 }
 
-func (n *Node) SetIsHome(f func() bool) { n.isHome = f }
+func (n *Node) SetIsHome(f func() error) { n.isHome = f }
 
 func (n *Node) Start() {
 	n.mu.Lock()
@@ -146,8 +146,10 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 	if err != nil {
 		return management.LinkStatus{}, err
 	}
-	if n.isHome != nil && n.isHome() {
-		return management.LinkStatus{}, ErrIsHome
+	if n.isHome != nil {
+		if err := n.isHome(); err != nil {
+			return management.LinkStatus{}, err
+		}
 	}
 	if name = clean(name); name == "" {
 		name = n.self.Name
@@ -177,6 +179,8 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 		return fail(err)
 	}
 	switch {
+	case !validCoreID(d.CoreID):
+		return fail(&HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: its core id is malformed", addr)})
 	case d.CoreID == n.self.CoreID:
 		return fail(&HomeError{Code: "conflict", Message: "that address is this pluxy: link to the pluxy on another computer"})
 	case d.Link != management.LinkOpen:
@@ -301,12 +305,14 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 		return management.UnlinkReply{}, ErrWaiting
 	case a != nil:
 		n.mu.Lock()
-		if n.attempt == a {
-			n.attempt = nil
-			home := a.home
-			n.ended = &management.LinkEnded{Why: management.EndedUnlinked, At: second(n.now()), Home: &home,
-				Message: "the link request was withdrawn here"}
+		if n.attempt != a {
+			n.mu.Unlock()
+			return n.Unlink(ctx)
 		}
+		n.attempt = nil
+		home := a.home
+		n.ended = &management.LinkEnded{Why: management.EndedUnlinked, At: second(n.now()), Home: &home,
+			Message: "the link request was withdrawn here"}
 		n.mu.Unlock()
 		a.cancel()
 		path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id)
@@ -496,7 +502,7 @@ func (n *Node) forgotten(ctx context.Context, l *homeLink, dialErr error) error 
 		return homeUnreachable(dialErr)
 	}
 	if d.CoreID != l.HomeID {
-		return fmt.Errorf("the address %s now answers as another pluxy (%s), not the home this one linked to", l.Address, cmpOr(d.Name, d.CoreID))
+		return fmt.Errorf("the address %s now answers as another pluxy (%s), not the home this one linked to", l.Address, cmpOr(clean(d.Name), clean(d.CoreID)))
 	}
 	return &goneError{why: EndedByHome}
 }
@@ -612,7 +618,11 @@ func call(ctx context.Context, method, u, token string, in, out any) error {
 		if json.Unmarshal(b, &e) != nil || e.Error.Code == "" {
 			return &HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: HTTP %d", u, resp.StatusCode)}
 		}
-		return &HomeError{Code: e.Error.Code, Message: "the home says: " + e.Error.Message}
+		code := e.Error.Code
+		if !wordy(code, maxName) {
+			code = "unexpected"
+		}
+		return &HomeError{Code: code, Message: "the home says: " + cleanTo(e.Error.Message, maxReason)}
 	}
 	if out == nil {
 		return nil

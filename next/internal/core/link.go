@@ -41,7 +41,7 @@ func (c *Core) startLink() {
 	c.home = link.NewHome(filepath.Join(dir, devicesFile), self)
 	c.node = link.NewNode(filepath.Join(dir, homeLinkFile), self)
 	c.home.SetIsNode(c.node.Busy)
-	c.node.SetIsHome(c.home.Active)
+	c.node.SetIsHome(c.home.LinkBlocker)
 	c.node.Start()
 }
 

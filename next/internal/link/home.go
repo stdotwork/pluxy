@@ -18,7 +18,7 @@ import (
 var (
 	ErrNotFound   = errors.New("not found")
 	ErrIsNode     = errors.New("this pluxy is linked to a home, so devices cannot link to it; pluxy unlink makes it standalone first")
-	ErrIsHome     = errors.New("devices are linked to this pluxy, so it cannot link to a home; pluxy devices remove takes them off first")
+	ErrIsHome     = errors.New("this pluxy is a home: devices are linked to it, or it takes link requests; pluxy devices remove and pluxy devices close make it standalone first")
 	ErrClosed     = errors.New("this pluxy is not taking link requests now: run pluxy devices add on it, then ask again")
 	ErrTooMany    = errors.New("too many link requests are waiting; approve or decline them on the home first")
 	ErrNotPending = errors.New("the link request was already answered")
@@ -79,7 +79,7 @@ func NewHome(path string, self Self) *Home {
 		err = json.Unmarshal(b, &f)
 	}
 	if err != nil {
-		h.broken = fmt.Errorf("%w: %s: %v; fix or remove it, then restart pluxy", ErrBroken, path, err)
+		h.broken = fmt.Errorf("%w: %s: %v; fix it, then restart pluxy (removing it unlinks every device)", ErrBroken, path, err)
 		log.Printf("error: link: %v. Until then devices cannot connect, and keep their link", h.broken)
 		return h
 	}
@@ -88,6 +88,16 @@ func NewHome(path string, self Self) *Home {
 }
 
 func (h *Home) Broken() error { return h.broken }
+
+func (h *Home) LinkBlocker() error {
+	if h.broken != nil {
+		return h.broken
+	}
+	if h.Active() {
+		return ErrIsHome
+	}
+	return nil
+}
 
 func (h *Home) SetIsNode(f func() bool) { h.isNode = f }
 
