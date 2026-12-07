@@ -313,6 +313,29 @@ func TestRedactorMultilineSecret(t *testing.T) {
 	}
 }
 
+func TestRedactorTrimmedSecret(t *testing.T) {
+	const echoed = "upstream says bad key sk-test-abcdef123456 here"
+	for stored, want := range map[string]string{
+		"sk-test-abcdef123456\t":     "upstream says bad key [redacted] here",
+		"\tsk-test-abcdef123456":     "upstream says bad key [redacted] here",
+		"sk-test-abcdef123456\r\n":   "upstream says bad key [redacted] here",
+		"\t sk-test-abcdef123456 \t": "upstream says bad key [redacted] here",
+	} {
+		r := NewRedactor(&Credential{Kind: "api_key", APIKey: stored})
+		if got := r.String(echoed); got != want {
+			t.Errorf("secret stored as %q: String(%q) = %q, want %q", stored, echoed, got, want)
+		}
+	}
+}
+
+func TestRedactorTrimmedSecretBelowMinimumIsKept(t *testing.T) {
+	r := NewRedactor(&Credential{Kind: "api_key", APIKey: "  abc    "})
+	const in = "the abc model"
+	if got := r.String(in); got != in {
+		t.Errorf("String(%q) = %q, want it unchanged", in, got)
+	}
+}
+
 func TestRedactorReplyIdentifiers(t *testing.T) {
 	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "sk-secret-123"})
 	start := r.Event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "chatcmpl-sk-secret-123", Model: "sk-secret-123"}})

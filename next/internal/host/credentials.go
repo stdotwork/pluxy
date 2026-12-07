@@ -166,6 +166,9 @@ func wholeSecrets(v string, secret bool) []string {
 		return []string{v}
 	}
 	t := strings.TrimSpace(v)
+	if shortNumber(t) {
+		return nil
+	}
 	u, err := url.Parse(t)
 	if err != nil || u.Host == "" || u.Opaque != "" || u.Scheme != "http" && u.Scheme != "https" ||
 		strings.ContainsAny(t, "?#") || strings.IndexFunc(t, unicode.IsSpace) >= 0 ||
@@ -193,6 +196,12 @@ func wholeSecrets(v string, secret bool) []string {
 		out = append(out, p, name+":"+p)
 	}
 	return out
+}
+
+const maxShownNumber = 5
+
+func shortNumber(s string) bool {
+	return s != "" && len(s) <= maxShownNumber && strings.Trim(s, "0123456789") == ""
 }
 
 func urlOnly(s string) []string {

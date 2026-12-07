@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,5 +76,53 @@ func TestAPIKeyLoginChecksTheKey(t *testing.T) {
 				t.Errorf("message %q", e.Message)
 			}
 		})
+	}
+}
+
+func TestBrowserLoginCatchesTheRedirect(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	srv := oauthtest.New(t)
+	s := sdktest.NewLoginSession()
+	type result struct {
+		g   *protocol.Grant
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		g, err := browserLogin(ctx, srv.URL, s)
+		done <- result{g, err}
+	}()
+	p := s.NextPrompt(t)
+	if !strings.HasPrefix(p.Message, "Open the URL and sign in. ") || len(p.Inputs) != 1 || !p.Inputs[0].Optional {
+		t.Errorf("prompt %+v, want the browser prompt with an optional pasted address", p)
+	}
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := noFollow.Get(p.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	back, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil || back.Hostname() != "localhost" {
+		t.Fatalf("the sign-in sent the browser to %q", resp.Header.Get("Location"))
+	}
+	port := back.Port()
+	back.Host = "127.0.0.1:" + port
+	page, err := http.Get(back.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Errorf("the callback answered %d", page.StatusCode)
+	}
+	select {
+	case r := <-done:
+		if r.err != nil || r.g.Credential.AccessToken == "" {
+			t.Errorf("grant %+v, err %v", r.g, r.err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the login did not end")
 	}
 }

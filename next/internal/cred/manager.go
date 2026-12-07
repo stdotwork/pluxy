@@ -81,10 +81,13 @@ type Manager struct {
 	onCredentialChange func(id string)
 	onReauth           func(id string)
 	onRemove           func(id string)
+	leased             map[string]bool
+	leaseWake          chan struct{}
 }
 
 type flight struct {
 	version uint64
+	noting  bool
 	done    chan struct{}
 	rec     Record
 	err     *llm.Error
@@ -112,7 +115,7 @@ func NewManager(store *Store, provs Providers, opts Options) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{store: store, provs: provs, reserved: opts.Reserved, publicID: opts.PublicID, taken: opts.Taken,
 		onReauth: opts.OnReauth, onRemove: opts.OnRemove, now: time.Now, random: rand.Reader, ctx: ctx, cancel: cancel,
-		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{}}
+		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{}, leased: map[string]bool{}}
 	if m.reserved == nil {
 		m.reserved = func(string) bool { return false }
 	}
@@ -128,6 +131,7 @@ func (m *Manager) OnChange(f func()) {
 func (m *Manager) changed() {
 	m.mu.Lock()
 	f := m.onChange
+	m.wakeLeasedLocked()
 	m.mu.Unlock()
 	if f != nil {
 		f()
@@ -143,6 +147,7 @@ func (m *Manager) OnCredentialChange(f func(id string)) {
 func (m *Manager) credentialChanged(id string) {
 	m.mu.Lock()
 	f := m.onCredentialChange
+	m.wakeLeasedLocked()
 	m.mu.Unlock()
 	if f != nil {
 		f(id)
@@ -196,12 +201,17 @@ func (m *Manager) StoredCredential(extension, id string) (*protocol.Credential, 
 func (m *Manager) LastRenewalError(r Record) *llm.Error {
 	m.mu.Lock()
 	rn := m.renewalFor(r)
+	f := m.flights[r.ID]
 	m.mu.Unlock()
+	return m.renewalError(r, rn, f != nil && f.noting)
+}
+
+func (m *Manager) renewalError(r Record, rn *renewal, noteIsInFlight bool) *llm.Error {
 	var last *llm.Error
 	if rn != nil && rn.err != nil && rn.until.After(m.now()) {
 		last = rn.err
 	}
-	if r.Renewing == nil {
+	if r.Renewing == nil || noteIsInFlight {
 		return last
 	}
 	msg := fmt.Sprintf("a renewal sent at %s got no clear answer, so the provider may have spent the sign-in; "+
@@ -365,7 +375,7 @@ func (m *Manager) due(rec Record) bool {
 	}
 	now := m.now()
 	if !keyless(rec.Credential) {
-		if at := renewAt(rec.Credential); at == 0 || now.Unix() < at {
+		if at := m.renewAtFor(rec); at == 0 || now.Unix() < at {
 			return false
 		}
 	}
@@ -415,8 +425,9 @@ func (m *Manager) renew(ctx context.Context, seen Record, force bool) (Record, *
 				return cur, rn.err
 			}
 			if !force && cur.Renewing != nil && m.now().Before(cur.Renewing.Since.Add(failedBackoff)) {
+				e := m.renewalError(cur, m.renewalFor(cur), false)
 				m.mu.Unlock()
-				return cur, m.LastRenewalError(cur)
+				return cur, e
 			}
 			f = m.startFlight(cur)
 		}
@@ -444,7 +455,7 @@ func (m *Manager) renewLater(seen Record) {
 }
 
 func (m *Manager) startFlight(cur Record) *flight {
-	f := &flight{version: cur.Version, done: make(chan struct{})}
+	f := &flight{version: cur.Version, noting: cur.Renewing == nil, done: make(chan struct{})}
 	m.flights[cur.ID] = f
 	m.wg.Add(1)
 	go m.runRenewal(cur, f)
@@ -570,7 +581,7 @@ func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential
 			m.saveLater(cur.ID)
 		}
 		rn := &renewal{at: now}
-		if at := renewAt(*cred); at != 0 && now.Unix() >= at || keyless(*cred) {
+		if at := m.renewAtFor(next); at != 0 && now.Unix() >= at || keyless(*cred) {
 			rn.until = now.Add(ineffectiveBackoff)
 		}
 		m.setRenewal(next, rn)
@@ -834,6 +845,7 @@ func (m *Manager) Remove(id string) error {
 	}
 	m.mu.Lock()
 	delete(m.renewals, id)
+	delete(m.leased, id)
 	for _, l := range m.logins {
 		if l.account == id && l.state == LoginPending {
 			l.cancel()

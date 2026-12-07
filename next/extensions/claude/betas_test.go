@@ -93,7 +93,7 @@ func TestPostAddsBodyBetas(t *testing.T) {
 			body := `{"model":"claude-test","max_tokens":5,"betas":["b1"],"thinking":{"type":"adaptive","block_binding":{}},` +
 				`"tools":[{"type":"advisor_20260301","name":"advisor"}],"messages":[{"role":"user","content":"hi"}]}`
 			n := len(srv.Requests())
-			resp, err := post(context.Background(), call, s, "/v1/messages", []byte(body), true, false)
+			resp, err := post(context.Background(), call, s, "/v1/messages", []byte(body), true, false, &sdk.Stream{})
 			if err != nil {
 				t.Fatalf("the fake refused the request: %v", err)
 			}
@@ -138,7 +138,7 @@ func TestPostClaudeCodeHeadersOnlyFromClaudeCode(t *testing.T) {
 				Request: llm.Request{Model: "claude-test", Native: &llm.Native{Format: llm.FormatAnthropicMessages, Headers: h}},
 			}
 			n := len(srv.Requests())
-			resp, err := post(context.Background(), call, s, "/v1/messages", []byte(`{"model":"claude-test","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`), true, false)
+			resp, err := post(context.Background(), call, s, "/v1/messages", []byte(`{"model":"claude-test","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`), true, false, &sdk.Stream{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -178,7 +178,7 @@ func TestPostToolChangeBetas(t *testing.T) {
 				Request: llm.Request{Model: "claude-test", Native: &llm.Native{Format: llm.FormatAnthropicMessages}},
 			}
 			n := len(srv.Requests())
-			resp, err := post(context.Background(), call, s, "/v1/messages", []byte(c.body), true, false)
+			resp, err := post(context.Background(), call, s, "/v1/messages", []byte(c.body), true, false, &sdk.Stream{})
 			if err != nil {
 				t.Fatal(err)
 			}

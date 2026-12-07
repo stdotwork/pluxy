@@ -482,7 +482,7 @@ test("the limits' other states are said in words", () => {
   expect(attr(failed, "title")).toBe("core said no");
 });
 
-test("a reset that has passed shows no countdown, and the limits are asked for again", async () => {
+test("a reset that has passed shows no countdown, and the limits are asked for again once core had time to read them", async () => {
   const past = limitsOf([
     { id: "five", window_seconds: 18000, used_percent: 50, resets_at: (NOW - 60_000) / 1000 },
   ]);
@@ -491,11 +491,15 @@ test("a reset that has passed shows no countdown, and the limits are asked for a
 
   const reply = (resetsAt: number) => ({
     quota: { limits: [{ id: "five", window_seconds: 18000, used_percent: 50, resets_at: resetsAt / 1000 }] },
-    fetched_at: iso(Date.now() - 2 * 60_000),
+    fetched_at: iso(Date.now() - 10 * 60_000),
   });
-  const stale = await mountWindows([account({ id: "stale", quota: reply(Date.now() - 60_000) })]);
+  const stale = await mountWindows([account({ id: "stale", quota: reply(Date.now() - 4 * 60_000) })]);
   expect(stale.calls).toEqual(["stale"]);
   await stale.m.unmount();
+  forgetWindows();
+  const justReset = await mountWindows([account({ id: "just", quota: reply(Date.now() - 60_000) })]);
+  expect(justReset.calls).toEqual([]);
+  await justReset.m.unmount();
   forgetWindows();
   const fresh = await mountWindows([account({ id: "fresh", quota: reply(Date.now() + HOUR) })]);
   expect(fresh.calls).toEqual([]);

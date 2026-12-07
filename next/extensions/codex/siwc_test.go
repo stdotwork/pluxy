@@ -39,7 +39,7 @@ func formKeys(v url.Values) []string {
 func TestSIWCAuthorizeURL(t *testing.T) {
 	const device = "8a4f2c1e-3b5d-4e6f-9a7b-1c2d3e4f5a6b"
 	for _, tc := range []struct{ setting, want string }{{"", "pluxy"}, {"  my-agent ", "my-agent"}} {
-		u, err := url.Parse(siwcAuthURL(settings{SIWCIdentifier: tc.setting}, "verifier", "state-1", "nonce-1", device))
+		u, err := url.Parse(siwcAuthURL(settings{SIWCIdentifier: tc.setting}, "http://127.0.0.1:1455/auth/callback", "verifier", "state-1", "nonce-1", device))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,7 +74,8 @@ func TestSIWCSignInAndRenewal(t *testing.T) {
 	const device = "8a4f2c1e-3b5d-4e6f-9a7b-1c2d3e4f5a6b"
 	verifier := randomString(64)
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Get(siwcAuthURL(set, verifier, "st", "nonce", device))
+	const redirect = "http://127.0.0.1:1457/auth/callback"
+	resp, err := client.Get(siwcAuthURL(set, redirect, verifier, "st", "nonce", device))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +84,7 @@ func TestSIWCSignInAndRenewal(t *testing.T) {
 	if err != nil || back.Query().Get("code") == "" {
 		t.Fatalf("sign-in answered %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	g, err := siwcExchange(context.Background(), set, back.Query(), verifier, device)
+	g, err := siwcExchange(context.Background(), set, back.Query(), redirect, verifier, device)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,7 @@ func TestSIWCSignInAndRenewal(t *testing.T) {
 		t.Errorf("exchange form has %v", got)
 	}
 	if exchange.Get("grant_type") != "authorization_code" || exchange.Get("client_id") != codextest.SIWCIssuedClientID ||
-		exchange.Get("code_verifier") != verifier || exchange.Get("redirect_uri") != siwcRedirectURI || exchange.Get("resource") != siwcResource {
+		exchange.Get("code_verifier") != verifier || exchange.Get("redirect_uri") != redirect || exchange.Get("resource") != siwcResource {
 		t.Errorf("exchange form %v", exchange)
 	}
 	c := g.Credential
@@ -143,7 +144,7 @@ func TestSIWCGrantChecks(t *testing.T) {
 	_, err := refresh(context.Background(), sdk.RefreshCall{Account: testAccount(srv, siwcCred("a", refreshToken))})
 	sdktest.WantError(t, err, llm.CodeAuth, false)
 
-	_, err = siwcExchange(context.Background(), set, url.Values{"code": {"c"}, "state": {"s"}}, "v", "d")
+	_, err = siwcExchange(context.Background(), set, url.Values{"code": {"c"}, "state": {"s"}}, "http://127.0.0.1:1455/auth/callback", "v", "d")
 	sdktest.WantError(t, err, llm.CodeAuth, false)
 	if n := len(srv.SIWCCalls()); n != 1 {
 		t.Errorf("a result without an issued client reached the token endpoint (%d calls)", n)
@@ -155,7 +156,7 @@ func TestSIWCGrantChecks(t *testing.T) {
 	defer noID.Close()
 	raw, _ := json.Marshal(map[string]any{"auth_base_url": noID.URL})
 	set, _ = readSettings(raw)
-	_, err = siwcExchange(context.Background(), set, url.Values{"code": {"c"}, "client_id": {"x"}}, "v", "d")
+	_, err = siwcExchange(context.Background(), set, url.Values{"code": {"c"}, "client_id": {"x"}}, "http://127.0.0.1:1455/auth/callback", "v", "d")
 	sdktest.WantError(t, err, llm.CodeUpstream, false)
 
 	noRefresh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -362,7 +363,7 @@ func TestSIWCSocket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.dial(context.Background(), req, ur, a); err != nil {
+	if _, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{}); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()

@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/internal/host"
 )
 
 var appToolFixtures = []string{"usage-fixture"}
@@ -81,10 +83,10 @@ func (m *appManifest) validate() error {
 	if m.ManifestVersion != 1 {
 		return fmt.Errorf("manifest_version %d is not an app tool's (1)", m.ManifestVersion)
 	}
-	if !idPattern.MatchString(m.ID) {
+	if !host.ValidID(m.ID) {
 		return fmt.Errorf("id %q is not of the form publisher/name", m.ID)
 	}
-	if !versionPattern.MatchString(m.Version) {
+	if !host.ValidVersion(m.Version) {
 		return fmt.Errorf("version %q is not 1 to 64 letters, digits, '.', '+', '_' and '-' starting with a letter or digit", m.Version)
 	}
 	if m.Kind == kindClient || m.Title != "" || m.Summary != "" {

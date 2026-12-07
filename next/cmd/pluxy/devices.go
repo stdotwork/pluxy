@@ -1,0 +1,322 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+var linkWait = time.Second
+
+func init() {
+	commands = append(commands, deviceCommands()...)
+	commandExamples["devices"] = []example{{"pluxy devices", "the linked devices, online or not, and the link requests waiting"}}
+	commandExamples["devices add"] = []example{
+		{"pluxy devices add", "take link requests for 10 minutes"},
+		{"pluxy devices add --for 30m", "take them for 30 minutes"},
+	}
+	commandExamples["devices close"] = []example{{"pluxy devices close", "stop taking link requests before the time is up"}}
+	commandExamples["devices approve"] = []example{{"pluxy devices approve amber-otter-maple", "link the device that shows this match phrase"}}
+	commandExamples["devices decline"] = []example{{"pluxy devices decline amber-otter-maple", "turn the request with this match phrase down"}}
+	commandExamples["devices remove"] = []example{{"pluxy devices remove laptop", "unlink the device named laptop"}}
+	commandExamples["link"] = []example{
+		{"pluxy link http://192.168.1.20:8317", "ask the pluxy at that address to be this computer's home, and wait for the answer"},
+		{"pluxy link server-x --no-wait --json", "ask the pluxy at server-x port 8317, print the request as JSON and stop"},
+	}
+	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
+	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
+	for _, words := range []string{"devices approve", "devices decline", "devices remove"} {
+		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy devices lists the devices and the link requests"}
+	}
+}
+
+func deviceCommands() []command {
+	return []command{
+		{words: "devices", routes: []string{"GET /devices"}, summary: "the devices linked to this pluxy, its home, and the link requests waiting for an answer",
+			run: runDevices},
+		{words: "devices add", routes: []string{"POST /devices/linking"},
+			summary: "let devices ask to link to this pluxy for a while (10 minutes unless --for says otherwise); on the device, run pluxy link with this pluxy's address, then approve its match phrase here",
+			flags: func(fs *flag.FlagSet, o *opts) {
+				fs.DurationVar(&o.linkFor, "for", 0, "how long link requests are taken, such as 30m (default 10m, at most 1h)")
+			},
+			run: runDevicesAdd},
+		{words: "devices close", routes: []string{"DELETE /devices/linking"}, summary: "stop taking link requests now, and decline those still waiting",
+			run: func(x *invocation) error {
+				var l management.Linking
+				return x.call(http.MethodDelete, "/devices/linking", nil, nil, &l, func() { x.printf("link requests are closed\n") })
+			}},
+		{words: "devices approve", args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/approve"},
+			summary: "approve a link request, named by the match phrase the device shows (or its name or request ID): the device links to this pluxy",
+			run:     func(x *invocation) error { return runAnswer(x, "approve") }},
+		{words: "devices decline", args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/decline"},
+			summary: "decline a link request, named by its match phrase (or the device's name or the request ID)",
+			run:     func(x *invocation) error { return runAnswer(x, "decline") }},
+		{words: "devices remove", args: []string{"device"}, routes: []string{"GET /devices", "DELETE /devices/{id}"},
+			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
+			run:     runDevicesRemove},
+		{words: "link", args: []string{"home"}, routes: []string{"POST /link", "GET /link", "DELETE /link"},
+			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 8317): prints a match phrase to approve on the home, then waits until it is answered",
+			flags: func(fs *flag.FlagSet, o *opts) {
+				fs.StringVar(&o.linkName, "name", "", "the name the home shows for this computer (default: its host name)")
+				fs.BoolVar(&o.noWait, "no-wait", false, "print the match phrase and stop (exit 7), leaving the request to be answered on the home; pluxy link status shows the result")
+			},
+			run: runLink},
+		{words: "link status", routes: []string{"GET /link"}, summary: "whether this pluxy is linked to a home, and its connection to it",
+			run: func(x *invocation) error {
+				var s management.LinkStatus
+				return x.call(http.MethodGet, "/link", nil, nil, &s, func() { printLinkStatus(x, s) })
+			}},
+		{words: "unlink", routes: []string{"DELETE /link"}, summary: "unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it can be reached",
+			run: func(x *invocation) error {
+				var r management.UnlinkReply
+				return x.call(http.MethodDelete, "/link", nil, nil, &r, func() {
+					if r.Ended == nil || r.Ended.Home == nil {
+						x.printf("this pluxy is not linked to a home\n")
+						return
+					}
+					x.printf("unlinked from %s\n", x.cell(r.Ended.Home.Name))
+					if !r.HomeTold {
+						x.eprintf("the home could not be reached, so it still lists this computer: remove it there with pluxy devices remove %s\n", x.errCell(r.Name))
+					}
+				})
+			}},
+	}
+}
+
+func runDevices(x *invocation) error {
+	var r management.DevicesReply
+	return x.call(http.MethodGet, "/devices", nil, nil, &r, func() {
+		if r.Linking.Open && r.Linking.Until != nil {
+			x.printf("link requests are taken until %s\n", r.Linking.Until.Local().Format(time.DateTime))
+		}
+		if len(r.Devices) == 0 && len(r.Requests) == 0 {
+			x.printf("no devices are linked to this pluxy; pluxy devices add lets one ask\n")
+			return
+		}
+		if len(r.Devices) > 0 {
+			rows := [][]string{{"NAME", "STATE", "VERSION", "OS", "LAST SEEN", "ADDRESS", "ID"}}
+			for _, d := range r.Devices {
+				state, seen := "offline", "-"
+				if d.Online {
+					state = "online"
+				}
+				if d.LastSeen != nil {
+					seen = d.LastSeen.Local().Format(time.DateTime)
+				}
+				rows = append(rows, []string{x.cell(d.Name), state, dash(x.cell(d.Version)), dash(x.cell(d.OS)), seen, dash(d.Address), d.ID})
+			}
+			x.table(rows)
+		}
+		if len(r.Requests) > 0 {
+			if len(r.Devices) > 0 {
+				x.printf("\n")
+			}
+			x.printf("waiting for an answer (pluxy devices approve <match>):\n")
+			rows := [][]string{{"MATCH", "NAME", "OS", "FROM", "ASKED", "REPLACES"}}
+			for _, q := range r.Requests {
+				rows = append(rows, []string{q.Match, x.cell(q.Name), dash(x.cell(q.OS)), dash(q.Address), q.AskedAt.Local().Format(time.DateTime), dash(x.cell(q.Replaces))})
+			}
+			x.table(rows)
+		}
+	})
+}
+
+func runDevicesAdd(x *invocation) error {
+	if x.opts.linkFor < 0 {
+		return usageError{"--for must be a positive duration, such as 10m"}
+	}
+	var l management.Linking
+	return x.call(http.MethodPost, "/devices/linking", nil, management.OpenLinkingRequest{Seconds: int(x.opts.linkFor / time.Second)}, &l, func() {
+		if l.Until != nil {
+			x.printf("devices may ask to link to this pluxy until %s\n", l.Until.Local().Format(time.DateTime))
+		}
+		x.printf("on the device, run: pluxy link %s\n", homeAddressHint(x.target.url))
+		x.printf("then approve the match phrase it shows: pluxy devices approve <match>\n")
+	})
+}
+
+func homeAddressHint(core string) string {
+	u, err := url.Parse(core)
+	if err != nil || u.Host == "" {
+		return "<this computer's address>"
+	}
+	host := u.Hostname()
+	if h := strings.ToLower(host); h == "localhost" || strings.HasPrefix(h, "127.") || h == "::1" || h == "0.0.0.0" || h == "::" {
+		host = "<this computer's address>"
+	}
+	port := u.Port()
+	if port == "" {
+		return u.Scheme + "://" + host
+	}
+	return u.Scheme + "://" + host + ":" + port
+}
+
+func runAnswer(x *invocation, verb string) error {
+	var r management.DevicesReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
+		return err
+	}
+	key := strings.TrimSpace(x.args[0])
+	var found []management.LinkRequest
+	for _, q := range r.Requests {
+		if q.Match == key || q.ID == key {
+			found = []management.LinkRequest{q}
+			break
+		}
+		if q.Name == key {
+			found = append(found, q)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return notFoundError{fmt.Sprintf("no link request %q is waiting; pluxy devices lists them", key)}
+	case 1:
+	default:
+		return usageError{fmt.Sprintf("%d link requests come from devices named %q: name one by its match phrase", len(found), key)}
+	}
+	q := found[0]
+	if verb == "decline" {
+		return x.call(http.MethodPost, management.LinkRequestPath(q.ID, verb), nil, nil, nil, func() {
+			x.printf("declined the link request of %s (%s)\n", x.cell(q.Name), q.Match)
+		})
+	}
+	var d management.DeviceReply
+	return x.call(http.MethodPost, management.LinkRequestPath(q.ID, verb), nil, nil, &d, func() {
+		x.printf("%s is linked to this pluxy (match %s)\n", x.cell(d.Device.Name), d.Device.Match)
+		if q.Replaces != "" {
+			x.printf("it took the place of %s, which is unlinked\n", x.cell(q.Replaces))
+		}
+	})
+}
+
+func runDevicesRemove(x *invocation) error {
+	var r management.DevicesReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
+		return err
+	}
+	key := strings.TrimSpace(x.args[0])
+	var found []management.Device
+	for _, d := range r.Devices {
+		if d.ID == key {
+			found = []management.Device{d}
+			break
+		}
+		if d.Name == key {
+			found = append(found, d)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return notFoundError{fmt.Sprintf("no device %q is linked to this pluxy; pluxy devices lists them", key)}
+	case 1:
+	default:
+		return usageError{fmt.Sprintf("%d devices are named %q: name one by its ID", len(found), key)}
+	}
+	var d management.DeviceReply
+	return x.call(http.MethodDelete, management.DevicePath(found[0].ID), nil, nil, &d, func() {
+		x.printf("unlinked %s\n", x.cell(d.Device.Name))
+	})
+}
+
+func runLink(x *invocation) error {
+	var s management.LinkStatus
+	body, err := x.client.Call(x.ctx, http.MethodPost, "/link", nil, management.LinkToHomeRequest{Address: x.args[0], Name: x.opts.linkName}, &s)
+	if err != nil {
+		return err
+	}
+	home := "the home"
+	if s.Home != nil {
+		home = fmt.Sprintf("%s (%s)", x.errCell(s.Home.Name), s.Home.Address)
+	}
+	x.eprintf("asked %s to link this pluxy\n", home)
+	x.eprintf("match phrase: %s\n", s.Match)
+	x.eprintf("on the home, check that it shows the same phrase, then run: pluxy devices approve %s\n", s.Match)
+	if x.opts.noWait {
+		if x.json {
+			if err := x.writeBody(body); err != nil {
+				return err
+			}
+		}
+		return waitingError{"waiting for the home to answer the link request: pluxy link status shows the result"}
+	}
+	for s.State == management.LinkWaiting {
+		select {
+		case <-x.ctx.Done():
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_, _ = x.client.Call(ctx, http.MethodDelete, "/link", nil, nil, nil)
+			return errors.New("stopped waiting: the link request was withdrawn")
+		case <-time.After(linkWait):
+		}
+		if body, err = x.client.Call(x.ctx, http.MethodGet, "/link", nil, nil, &s); err != nil && x.ctx.Err() == nil {
+			return err
+		}
+	}
+	if s.State != management.LinkLinked {
+		msg := "the link request ended"
+		if s.Ended != nil && s.Ended.Message != "" {
+			msg = s.Ended.Message
+		}
+		if s.Ended != nil && s.Ended.Why == management.EndedDeclined {
+			return &management.APIError{Status: http.StatusConflict, Code: "refused", Message: msg}
+		}
+		return errors.New(msg)
+	}
+	if x.json {
+		return x.writeBody(body)
+	}
+	x.printf("linked to your home, %s\n", x.cell(s.Home.Name))
+	return nil
+}
+
+func printLinkStatus(x *invocation, s management.LinkStatus) {
+	switch s.State {
+	case management.LinkLinked:
+		x.printf("linked to your home, %s (%s)\n", x.cell(s.Home.Name), s.Home.Address)
+		line := "connection: " + s.Connection
+		if s.Since != nil {
+			line += " since " + s.Since.Local().Format(time.DateTime)
+		}
+		x.printf("%s\n", line)
+		if s.Home.Version != "" {
+			x.printf("home version: %s\n", x.cell(s.Home.Version))
+		}
+		if s.LastError != "" && s.Connection != management.ConnectionOnline {
+			x.printf("last error: %s\n", x.cell(s.LastError))
+		}
+		if s.LinkedAt != nil {
+			x.printf("linked: %s, match %s\n", s.LinkedAt.Local().Format(time.DateTime), s.Match)
+		}
+	case management.LinkWaiting:
+		x.printf("waiting for %s (%s) to approve: match phrase %s\n", x.cell(s.Home.Name), s.Home.Address, s.Match)
+		if s.ExpiresAt != nil {
+			x.printf("the request expires at %s\n", s.ExpiresAt.Local().Format(time.DateTime))
+		}
+	default:
+		x.printf("not linked to a home\n")
+		if e := s.Ended; e != nil {
+			home := "the home"
+			if e.Home != nil && e.Home.Name != "" {
+				home = x.cell(e.Home.Name)
+			}
+			switch e.Why {
+			case management.EndedUnlinkedByHome:
+				x.printf("unlinked by home %s at %s\n", home, e.At.Local().Format(time.DateTime))
+			case management.EndedUnlinked:
+				x.printf("unlinked here from %s at %s\n", home, e.At.Local().Format(time.DateTime))
+			case management.EndedDeclined:
+				x.printf("%s declined the link request at %s\n", home, e.At.Local().Format(time.DateTime))
+			default:
+				x.printf("linking to %s ended at %s: %s\n", home, e.At.Local().Format(time.DateTime), x.cell(e.Message))
+			}
+		}
+	}
+	x.printf("this pluxy: %s, core id %s\n", x.cell(s.Name), s.CoreID)
+}
