@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.49
+# pluxy extension protocol, version 0.52
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -511,13 +511,13 @@ limits on calls that are not streamed (also under [Timeouts](#timeouts)).
 
 Anything the extension writes to stderr goes to core's log, prefixed with the extension ID. Never
 write credentials there. Anything written to stdout after the handshake line is also logged.
-Core removes the credentials it knows of from these lines. While a `refresh` or `login` runs,
-core holds each line that arrives and logs it once every refresh and login that was running when
+Core removes the credentials it knows of from these lines. While a `refresh`, `lease` or `login` runs,
+core holds each line that arrives and logs it once every refresh, lease and login that was running when
 the line arrived has ended, so this also covers the credential it returns. A line that arrives when
-none runs is logged at once. When a refresh or login ends without a credential (it fails, times
+none runs is logged at once. When a refresh, lease or login ends without a credential (it fails, times
 out, or the extension stops), the lines that arrived while it ran are left out instead, with notes
 saying so, since core cannot remove a credential it was never given. Core ends a login after 15
-minutes and a refresh after 1 minute (see [Timeouts](#timeouts)), so no line is held longer than 15
+minutes and a refresh or lease after 1 minute (see [Timeouts](#timeouts)), so no line is held longer than 15
 minutes. At most 1 MiB is held, counting 64 bytes for each line besides its
 text; past that, the rest of the held lines are left out, with notes saying so. When more than
 256 credentials are replaced while lines are held, all of the held lines are left out, with notes.
@@ -565,7 +565,7 @@ An extension does not send a frame that would overflow: it sends a small `error`
 The Go SDK does this, with code `internal` and a message that names the frame's type and size, for
 every frame of a reply (an event, the `native` piece of a body held back until `finish`, and a
 `diagnostic`), for the frames of a login (`login.prompt` and `login.done`), and for the results of
-`refresh`, `models`, `check` and `quota`. The `error` ends the reply, the login or the call, and the
+`refresh`, `lease`, `models`, `check` and `quota`. The `error` ends the reply, the login or the call, and the
 connection stays usable, so a session goes on to its next turn. A handler whose own write
 overflowed (an event it sends, a prompt) gets the same error back, and later writes of that reply
 or login fail; a frame the SDK writes after the handler has returned (`login.done`, a
@@ -583,8 +583,8 @@ Core opens a connection and writes one call frame:
 | Field | Meaning |
 | --- | --- |
 | `id` | Call ID for logs and traces. Unique among the calls core sends one program. |
-| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, since 0.39 `attach`, since 0.41 `hook`, and since 0.45 `command`. |
-| `account` | For `generate`, `count_tokens`, `endpoint`, `refresh`, `session`, `models`, `check` and `quota`: the account to use (below). For `login`: the account being signed in to, with its `id`, `settings`, `proxy_url` and `headers` but no `credential`. |
+| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, since 0.39 `attach`, since 0.41 `hook`, since 0.45 `command`, and since 0.52 `lease`. |
+| `account` | For `generate`, `count_tokens`, `endpoint`, `refresh`, `lease`, `session`, `models`, `check` and `quota`: the account to use (below). For `login`: the account being signed in to, with its `id`, `settings`, `proxy_url` and `headers` but no `credential`. |
 | `request` | For `generate`, `count_tokens` and `endpoint`: the model request (below). |
 | `login` | For `login`: what to sign in with (see [Login and refresh](#login-and-refresh)). |
 | `session` | For `session`: what kind of session to open (see [Sessions](#sessions)). |
@@ -616,7 +616,8 @@ accounts, `session` when it holds [sessions](#sessions), `count_tokens` when it
 `endpoint` when it serves [endpoint calls](#endpoint), `attach` when it takes its package's
 settings over the [attach connection](#the-attach-connection), and, since 0.45, `command` when it runs
 its package's [commands](#commands), with `commands` listing their names, and, since 0.47, `login_file` when a
-login method takes a credential file ([`login_file`](#login_file)). A provider whose program lists
+login method takes a credential file ([`login_file`](#login_file)), and, since 0.52, `lease` when it makes
+[leases](#lease) of its sign-ins. A provider whose program lists
 `quota` and not `generate` is a [quota reader](#kinds): core sends it no requests. An extension that lists `login` also lists
 its `login_methods` (see [Login and refresh](#login-and-refresh)). Since 0.27, a
 `native_parser` above 0 says the extension takes [native-only calls](#native-only-calls), and
@@ -781,10 +782,12 @@ account cannot be checked without a generation (the upstream has no such call), 
 
 Since 0.5. Core asks what an account's plan allows and how much of it is used, for the management
 API's quota view (`GET /v0/management/accounts/{id}/quota`). Core sends it only to an extension that
-reports `protocol_minor` 5 or more and lists `quota` in `operations`, and only when someone asks or
-to check an account that routing keeps out after a refusal (at most once every 15 minutes for each
-such account): core does not poll accounts
-that serve.
+reports `protocol_minor` 5 or more and lists `quota` in `operations`, and only when someone asks, to
+check an account that routing keeps out after a refusal (at most once every 15 minutes for each
+such account), or when `soonest-reset` needs a reading: none yet, one older than
+`routing.quota_refresh_ms`, or one a window of which has reset since. Replies that carry
+[quota](#quota-from-replies) keep the reading of an account that serves fresh, so core reads such an
+account only when a window resets and now and then for what replies do not show, such as the plan.
 
 ```json
 {"type": "call", "id": "c-22", "op": "quota", "account": {"id": "work", "settings": {...}, "credential": {...}}}
@@ -835,6 +838,47 @@ report (for example, an API key on a provider with no usage endpoint) answers wi
 `unsupported` and scope `credential`. Core removes the account's credential from every string and
 from `raw`, as from every other reply.
 
+### Quota from replies
+
+Since 0.51. Many upstreams say in every reply how much of the account's plan is used, such as in
+rate-limit headers or a stream event. An extension that reads them puts what the reply showed in
+`account_quota` on that reply's `response.start`, `finish` or `error` event, in the shape of a
+[`quota.result`](#quota)'s `quota` without `raw`:
+
+```json
+{"type": "response.start", "response": {"id": "msg_1", "model": "claude-sonnet-4-5"},
+ "account_quota": {"limits": [{"id": "five_hour", "label": "5-hour limit", "used_percent": 43, "resets_at": 1794268800, "window_seconds": 18000}]},
+ "account_quota_at": 1794250800123}
+```
+
+`account_quota_at` is when the extension read what `account_quota` shows, such as when the
+upstream's headers arrived, in Unix milliseconds; the earliest such time when the report joins
+several reads. A reply's event can come long after its headers, when the extension reads the whole
+body first, and in that time a refusal can put the account in a quota block: core keeps a block
+that started after `account_quota_at`, and ends or moves only one that started before it. Core
+ignores the report when its last reading of the account is newer than `account_quota_at`, and gives a
+reading it takes that time as its `fetched_at`. Without `account_quota_at`, or with a time after
+core takes the event, core uses the time it takes the event.
+
+It may hold only some of the account's limits: core replaces each limit of the same `id` in its last
+reading of the account and keeps the rest, and keeps the reading's `plan`, `plan_tier` and
+`plan_ends_at` unless `account_quota` sets them. So a limit sent here must have the `id`, `label`,
+units and window the extension's `quota` operation gives the same limit, and a window its
+`resets_at`: core replaces the whole limit, so a window the reply showed without a reset would wipe
+the reset core holds; leave such a window out. Core checks it as it
+checks a `quota.result` (an entry without `id`, or an amount that is not a number, drops the whole
+report, not the reply), removes the account's secrets from it, takes it out of the event before
+anything else reads the event, and uses it as any other reading: it shows in the account list and
+in `quota.get`, ends a quota block it shows room for, publishes `quota.updated` when it changed
+something, and is kept on disk with the others. Core ignores `account_quota` on any other event and
+from an extension below 0.51. With a reply keeping an account's reading fresh, core does not read
+that account's quota until a window it showed has reset or the reading is old (see
+[config.md](config.md), `routing.quota_refresh_ms`). Put in it only what the account's own plan
+shows; a pay-per-use key's per-minute limits are not a plan's quota. The Go SDK's
+`Stream.Quota` holds a report and sends it on the reply's next `response.start`, `finish` or
+`error` event, the error a handler returns included, with the time of the first call since the
+last report as `account_quota_at`.
+
 ### `endpoint`
 
 Since 0.7. A client request to one of the provider's endpoints beyond generation, which core
@@ -856,14 +900,18 @@ with `native.format` naming the endpoint:
 | `codex.models` | `GET /v1/models?client_version=<version>` | A body core builds (see [`codex.models`](#codexmodels) below); the reply is one JSON object in the Codex catalog shape. |
 | `codex.alpha_search` | `POST /v1/alpha/search` (and `/backend-api/codex/alpha/search`) | Codex's search request, in Codex's own shape; the reply is one JSON object. Its `model` is optional: a request without one is sent to any account, with `request.model` empty. |
 | `openai.images.generations` | `POST /v1/images/generations` | An Images API request; the reply is one JSON object, or server-sent events when it asks for `"stream": true`. Core refuses a request without a `prompt` and names `gpt-image-2` as the model when it names none. |
-| `openai.images.edits` | `POST /v1/images/edits` | As for generations. A `multipart/form-data` edit arrives in its JSON form: each field a member (`n`, `output_compression` and `partial_images` as numbers, `stream` as a boolean, `mask[file_id]` and `mask[image_url]` inside `mask`), the image files (`image[]`, else `image`) added to `images` as `{"image_url": "data:..."}` and the mask file as `mask.image_url`. Core refuses a form without an image file. |
-| `openai.audio.speech` | `POST /v1/audio/speech` | A JSON speech request whose body core passes unchanged, and whose reply is binary audio in the upstream's `Content-Type`. Served by OpenAI-compatible accounts (passthrough) and Gemini accounts (translated to `:generateContent` for `pcm` and `wav`; other formats and unsupported fields answer retryable credential-scoped `unsupported`). The reply's body pieces are base64-encoded; core decodes each piece independently. A `text/event-stream` reply is text and is not base64-encoded. |
-| `openai.audio.transcriptions` | `POST /v1/audio/transcriptions` | A transcription request whose `multipart/form-data` body arrives in its JSON form: each field a member, repeated fields as lists, and the uploaded `file` as `{"filename": "...", "content_type": "...", "data": "<base64>"}`. Served by OpenAI-compatible accounts (rebuilt as multipart passthrough) and Gemini accounts (translated to `:generateContent` inline audio for `json` and `text` within Google's 20 MB inline limit; timestamp/diarization formats and unsupported fields answer retryable credential-scoped `unsupported`). The reply is the upstream's JSON, text or event-stream body under its `Content-Type`; it is not base64-encoded. Core refuses a request without the file. |
-| `openai.audio.translations` | `POST /v1/audio/translations` | As for transcriptions, with the same JSON form and reply. Served by OpenAI-compatible accounts; Gemini accounts leave it unserved (retryable credential-scoped `unsupported`). |
+| `openai.images.edits` | `POST /v1/images/edits` | As for generations. A `multipart/form-data` edit arrives in its JSON form: each field a member (`n`, `output_compression` and `partial_images` as numbers, `stream` as a boolean, `mask[file_id]` and `mask[image_url]` inside `mask`, `markup[file_id]` and `markup[image_url]` inside `markup`), the image files (`image[]`, else `image`) added to `images` as `{"image_url": "data:..."}`, the mask file as `mask.image_url` and the markup file as `markup.image_url`. Core refuses a form without an image file. Served by OpenAI-compatible, Codex and Gemini accounts. Gemini accounts translate an edit to one `:generateContent` call, the images as inline data before the prompt, read `size` as for generations and, as for generations, refuse `n` above 1 and streaming; a `mask` or `markup`, a `file_id` and an image that is not a base64 data URL of an image type are refused as invalid requests; an `input_fidelity` other than `low`, a `quality` other than `auto`, a `background` other than `auto` or `opaque`, an `output_format` other than `png` and a `response_format` other than `b64_json` are refused as retryable `unsupported` for the credential, so another account can serve the edit, as is an edit whose request is over Gemini's 20 MB inline limit (the images come back as `b64_json`). |
+| `openai.audio.speech` | `POST /v1/audio/speech` | A JSON speech request whose body core passes unchanged, and whose reply is binary audio in the upstream's `Content-Type`. Served by OpenAI-compatible accounts (passthrough), Gemini accounts (translated to `:generateContent` for `pcm` and `wav`; other formats and unsupported fields answer retryable credential-scoped `unsupported`) and xAI accounts (translated to xAI's `POST /tts` on the official API, never the Grok CLI proxy, for `mp3`, `wav`, `pcm`, `mulaw` and `alaw`; streaming and other formats answer the same `unsupported`). The reply's body pieces are base64-encoded; core decodes them in order, and a piece need not end on a whole base64 group. A `text/event-stream` reply is text and is not base64-encoded. |
+| `openai.audio.transcriptions` | `POST /v1/audio/transcriptions` | A transcription request whose `multipart/form-data` body arrives in its JSON form: each field a member, repeated fields as lists, and the uploaded `file` as `{"filename": "...", "content_type": "...", "data": "<base64>"}`. Served by OpenAI-compatible accounts (rebuilt as multipart passthrough), Gemini accounts (translated to `:generateContent` inline audio for `json` and `text` within Google's 20 MB inline limit; timestamp/diarization formats and unsupported fields answer retryable credential-scoped `unsupported`) and xAI accounts (rebuilt as xAI's `POST /stt` on the official API and answered as `json`, `text` or `verbose_json` with the words xAI timed; `srt`, `vtt`, streaming and speaker or log-probability fields answer the same `unsupported`). The reply is the upstream's JSON, text or event-stream body under its `Content-Type`; it is not base64-encoded. Core refuses a request without the file. |
+| `openai.audio.translations` | `POST /v1/audio/translations` | As for transcriptions, with the same JSON form and reply. Served by OpenAI-compatible accounts and Gemini accounts (translated as a transcription is, with an instruction to translate into English and the same formats, limit and refusals); xAI accounts leave it unserved (retryable credential-scoped `unsupported`). |
 | `openai.embeddings` | `POST /v1/embeddings` | An OpenAI Embeddings API request, served by OpenAI-compatible accounts whose wire is Chat or Responses and by Gemini accounts; the reply is one JSON object. |
-| `gemini.embed_content` | `POST /v1beta/models/{model}:embedContent` | Since 0.36. A Gemini `EmbedContentRequest` JSON body (the model comes from the URL path and is placed in `request.model`), answered with one `EmbedContentResponse` JSON object. Core sends it only to an extension whose describe reports `protocol_minor` 36 or more (skipping older extensions with a retryable unsupported error). Served by Gemini accounts (passthrough on Gemini API; translated on Vertex AI) and OpenAI-compatible accounts (translated to `POST {base_url}/embeddings` on Chat or Responses wires; passthrough on a Gemini wire). Google's clients may send the client key in `x-goog-api-key` or `?key=`. |
-| `gemini.batch_embed_contents` | `POST /v1beta/models/{model}:batchEmbedContents` | Since 0.36. A Gemini `BatchEmbedContentsRequest` JSON body (the model comes from the URL path and is placed in `request.model`), answered with one `BatchEmbedContentsResponse` JSON object. Core gates it on `protocol_minor` 36 or more and routes it as for `gemini.embed_content`. |
-| `gemini.interactions` | `POST /v1beta/interactions` | Gemini's Interactions API request, in Google's own shape; the reply is one JSON object, or server-sent events when it asks for `"stream": true`, which the extension sends with each event's name. The request names a model or an agent: core refuses one that names both or neither, a `stream` that is not a boolean, and a body that is not JSON, removes a `models/` prefix from the model, and sends a request with an agent and no model to any account, with `request.model` empty. The client's `Api-Revision` header is in `native.headers` (`api-revision`). Google's clients may send the client key in `x-goog-api-key` or `?key=`. |
+| `gemini.embed_content` | `POST /v1beta/models/{model}:embedContent` (and `/v1/models/{model}:embedContent`) | Since 0.36. A Gemini `EmbedContentRequest` JSON body (the model comes from the URL path and is placed in `request.model`), answered with one `EmbedContentResponse` JSON object. Core sends it only to an extension whose describe reports `protocol_minor` 36 or more (skipping older extensions with a retryable unsupported error). Served by Gemini accounts (passthrough on Gemini API; translated on Vertex AI) and OpenAI-compatible accounts (translated to `POST {base_url}/embeddings` on Chat or Responses wires; passthrough on a Gemini wire). Google's clients may send the client key in `x-goog-api-key` or `?key=`. |
+| `gemini.batch_embed_contents` | `POST /v1beta/models/{model}:batchEmbedContents` (and `/v1/models/{model}:batchEmbedContents`) | Since 0.36. A Gemini `BatchEmbedContentsRequest` JSON body (the model comes from the URL path and is placed in `request.model`), answered with one `BatchEmbedContentsResponse` JSON object. Core gates it on `protocol_minor` 36 or more and routes it as for `gemini.embed_content`. |
+| `gemini.interactions` | `POST /v1beta/interactions` (and `/v1/interactions`) | Gemini's Interactions API request, in Google's own shape; the reply is one JSON object, or server-sent events when it asks for `"stream": true`, which the extension sends with each event's name. The request names a model or an agent: core refuses one that names both or neither, a `stream` that is not a boolean, and a body that is not JSON, removes a `models/` prefix from the model, and sends a request with an agent and no model to any account, with `request.model` empty. The client's `Api-Revision` header is in `native.headers` (`api-revision`). Google's clients may send the client key in `x-goog-api-key` or `?key=`. |
+| `xai.videos.generations` | `POST /v1/videos/generations` | xAI's video generation request, in xAI's own shape, as the client sent it; the reply is xAI's one JSON object, `{"request_id": "..."}`, which core reads to send later polls of the job to the account that made it. Core names `grok-imagine-video` as the model when the body names none. The client's `X-Idempotency-Key` header is in `native.headers` (`x-idempotency-key`). A create that fails once any of it may have reached xAI (a timeout before the reply) is not retryable, so core sends it to no other account; one whose connection failed before anything was written is. |
+| `xai.videos.edits` | `POST /v1/videos/edits` | As for generations. |
+| `xai.videos.extensions` | `POST /v1/videos/extensions` | As for generations. |
+| `xai.videos.retrieve` | `GET /v1/videos/{request_id}` | A body core builds, `{"request_id": "..."}`, with `request.model` empty; the reply is xAI's JSON status object as it came. A job lives on the account that made it: core sends the poll to that account when it knows it, and otherwise to each account in turn, of every credential kind. An account the job is not on answers a retryable, credential-scoped `unsupported` error with `status` 404 (xAI's error body in `raw`); core does not hold that against the account, and when every account answers so, the client gets 404 with that body. An account that fails for a reason of its own (its extension is out of service, an upstream 500) does not end that search either; when no account then has the job, the client gets that failure, not 404. When the account core knows for the job is turned off or waits for a sign-in, the poll fails without asking any other account, and core keeps the job on that account. |
 
 Adding an endpoint format uses the existing version 0.7 operation and frames; it does not
 require a new protocol minor version (as with `codex.alpha_search` and `gemini.interactions`).
@@ -1023,16 +1071,22 @@ A credential has a `kind` and the fields that kind uses:
 | `refresh_at` | When core should renew the credential, in Unix seconds. Absent: 5 minutes before `expires_at`. A provider whose tokens are best renewed well ahead (days, for some) sets it. |
 | `data` | A JSON object of anything else the provider needs (an ID token, a service-account key, an account ID). Core stores it and passes it on without reading it. |
 
+A call may carry a [lease](#lease) in place of the stored credential: an access token or key and
+the `data` calls need, with no refresh token. Make calls with it as with any other credential. Core
+never sends a lease to `refresh`.
+
 ### Secrets
 
 Every string in a credential except `kind` counts as secret: core removes each of them, in their
 JSON, URL and base64 forms and as quoted in core's own messages, from everything a call sends
-back. In events, it removes them from `message`, `provider_code`, `dropped`, every `raw` field,
-every `opaque` `data`, the response's `id`, `model` and `translation`, every item's `call_id`
-and the finish's `raw_reason`, before passing them on. In the error's `code` and `scope`, the
-response's `format`, the finish's `reason` and an opaque's `format`, a value core defines is
-passed on as it is, and any other value that holds the credential is replaced whole with
-`[redacted]`. Keep values that are not secret, especially short ones, out of the credential.
+back. A string with whitespace before or after it is also removed without that whitespace, when what is
+left is 8 bytes or more. In events, it removes them from `message`, `provider_code`, `dropped`,
+every `raw` field, every `opaque` `data`, the response's `id`, `model` and `translation`, every
+item's `call_id` and the finish's `raw_reason`, before passing them on. In the error's `code`
+and `scope`, the response's `format`, the finish's `reason` and an opaque's `format`, a value
+core defines is passed on as it is, and any other value that holds the credential is replaced
+whole with `[redacted]`. Keep values that are not secret, especially short ones, out of the
+credential.
 
 Core removes the secrets in the account's `settings` the same way: every value below a key named
 like a secret (such as `api_key`, `password`, `*_token`, `accessToken` or `aws_secret_access_key`:
@@ -1129,8 +1183,9 @@ The account's secrets for this rule are the credential's `api_key`, `access_toke
 password, and the secrets core's own rules find in `settings` (those `GET /accounts` hides), a
 URL counting by its user name, password and the values of its parameters named like a secret
 only, in its query or in the fragment an OAuth redirect carries, split on `&` or `;`; on a login,
-also each input the login method or prompt marks `secret`, and the same parts of an input that is
-a URL.
+also each value the user entered: whole when the login method or prompt marks its input `secret`,
+by the same parts when it is a plain `http` or `https` URL, not at all when it is a number of at
+most five digits (such as a port) in an input not marked `secret`, and whole otherwise.
 
 One rule says how a value counts: by its parts, so that only words known to be public stay out of
 the pieces. Those are a scheme, a public prefix, the names of a real cookie list, and Basic's user
@@ -1265,12 +1320,14 @@ it. The SDK also records when the timer of any of the three limits cut a call's 
 (`total_ms` only before the response headers): whatever error the handler then returns is sent as
 code `extension_timeout`, scope `endpoint` and retryable, unless the handler has sent an event or
 has made a later upstream request, so the timeout stays a timeout for core's one-retry rule
-whatever the handler's message says. Once a response byte has arrived, a timeout ends the stream or
+whatever the handler's message says. A request the handler sends through `sdk.TrackSend` is the
+exception once any of it may have been written: the handler's own error stands, so a request the
+upstream may have run (such as an xAI video create) is not moved to another account. Once a response byte has arrived, a timeout ends the stream or
 request with an error instead; a `total_ms` that fires after the response headers is not retry-safe
 either.
 
 Core also bounds the calls that are not streamed itself, for every extension and whatever the
-account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `models`, `check` or
+account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `lease`, `models`, `check` or
 `quota` call that has not finished after 1 minute, and a `login` after 15 minutes. It closes the
 call's connection, logs a line that names the call and the account, and fails the call with
 `extension_timeout`. A caller in core may give a call less time, as it does a `check` (30 seconds);
@@ -1496,18 +1553,22 @@ with deltas and closed, then one terminal event.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
-| `response.start` | `response`: `id`, `model`, `created` (Unix seconds), optional `format`, `raw`, `translation` and `headers` (0.34) | First event. `model` is the model that actually served the request. `format` names the upstream format the reply came from (for example `openai.chat`); `raw` is a JSON object of the upstream's reply-level fields that have no place in the model (for example `system_fingerprint`). `translation` is the translation report (above). `headers` (0.34) holds the upstream's documented rate-limit response headers by lower-case name (at most 32 entries, each value at most 256 bytes with no control characters); only explicit vendor-documented rate-limit headers are carried, and only values of a shape the vendors document: a non-negative integer (OpenRouter's reset is milliseconds since the Unix epoch) or exactly `-1`, an RFC 3339 time or a duration such as `1s`, `6m0s` or `17ms`, never cookies, tokens or other text. An all-digit ID cannot be told from a number, so it is carried. Core forwards to a client only headers documented for that client's format, with a value of those shapes; any other value is dropped. The conformance kit refuses an extension that sends any other header or value. |
+| `response.start` | `response`: `id`, `model`, `created` (Unix seconds), optional `format`, `raw`, `translation` and `headers` (0.34) | First event. `model` is the model that actually served the request. `format` names the upstream format the reply came from (for example `openai.chat`); `raw` is a JSON object of the upstream's reply-level fields that have no place in the model (for example `system_fingerprint`). `translation` is the translation report (above). `headers` (0.34) holds the upstream's documented rate-limit response headers by lower-case name (at most 32 entries, each value at most 256 bytes with no control characters); only explicit vendor-documented rate-limit headers are carried, and only values of a shape the vendors document: a non-negative integer (OpenRouter's reset is milliseconds since the Unix epoch) or exactly `-1`, an RFC 3339 time or a duration such as `1s`, `6m0s` or `17ms`, never cookies, tokens or other text. An all-digit ID cannot be told from a number, so it is carried. Since 0.50, `headers` on an `openai.responses` reply also holds the Codex usage-limit headers the Codex CLI reads: each limit family's window headers, named `x-codex`, then up to 8 parts of lower-case letters and digits each after a `-`, then `-primary-` or `-secondary-` and `used-percent`, `window-minutes` or `reset-at`, at most 96 bytes in all (for example `x-codex-primary-used-percent` or `x-codex-bengalfox-secondary-reset-at`); and `x-codex-credits-has-credits`, `x-codex-credits-unlimited`, `x-codex-credits-balance` and `x-codex-rate-limit-reached-type`. Their values are checked by name: a used percent is a non-negative decimal of at most 4 digits and 4 decimals; window minutes and reset times (Unix seconds) are non-negative integers that fit a signed 64-bit integer; the two credit flags are `true` or `false` in any ASCII case, `1` or `0`; the balance is a non-negative decimal of at most 10 digits and 4 decimals; the reached type is one of `rate_limit_reached`, `workspace_owner_credits_depleted`, `workspace_member_credits_depleted`, `workspace_owner_usage_limit_reached` and `workspace_member_usage_limit_reached`. A limit family's name is the one part of these headers that is not a fixed word, so core drops a window header in which a piece of the account's secrets overlaps the family name, as it removes them from values. Free-text Codex headers, such as a limit's name or a promotion message, are never carried. Core drops these names from an extension that reports below 0.50, forwards them only to `openai.responses` clients, and a core below 0.50 drops them. Core forwards to a client only headers documented for that client's format, with a value of those shapes; any other value is dropped. The conformance kit refuses an extension that sends any other header or value. |
 | `item.start` | `index`, `item`: `kind` (`message`, `reasoning`, `tool_call`), and for tool calls `call_id` and `name` | Opens output item `index`. |
 | `text.delta` | `index`, `delta` | Text for an open `message` item. |
 | `reasoning.delta` | `index`, `delta` | Reasoning text for an open `reasoning` item. |
 | `tool_input.delta` | `index`, `delta` | A fragment of the argument string for an open `tool_call` item. |
-| `item.end` | `index`; for a reasoning item, optional `opaque`: `format` and `data`; for a message item, optional `citations` (0.31): list of `{url, title?, start_index?, end_index?}` | Closes item `index`. `opaque` is the provider's opaque record of the reasoning, which it needs back to continue from it (for `anthropic.messages`, the thinking block's signature; for `openai.responses`, the reasoning item's `encrypted_content`). A client format with a place for it carries it: a Responses client gets a thinking signature as the reasoning item's `encrypted_content`, and a Messages client gets a Responses reasoning item's encrypted content as the thinking block's signature. When the client replays that item or block, the request builder for the provider's format turns it back into the provider's own. `citations` (0.31) holds web citations attached to the message item's text: each entry has an `http` or `https` `url`, optional `title`, and optional half-open `[start_index, end_index)` range in Unicode code points (runes) from the start of the message item's text. One reply holds at most 4 MiB of citations (`llm.MaxCitationBytes`, counting each entry's `url`, `title` and 64 bytes of overhead, on its `item.end` events together), and, apart from them, 4 MiB of sources on `finish`; an extension leaves out the rest and reports them as a dropped loss. |
+| `item.end` | `index`; for a reasoning item, optional `opaque`: `format` and `data`; for a message item, optional `citations` (0.31): list of `{url, title?, start_index?, end_index?}` | Closes item `index`. `opaque` is the provider's opaque record of the reasoning, which it needs back to continue from it (for `anthropic.messages`, the thinking block's signature; for `openai.responses`, the reasoning item's `encrypted_content`). A client format with a place for it carries it: a Responses client gets a thinking signature as the reasoning item's `encrypted_content`, and a Messages client gets a Responses reasoning item's encrypted content as the thinking block's signature when it is OpenAI's (a `gAAAA` blob) or tagged. An extension whose upstream speaks Responses but is not OpenAI tags its `openai.responses` data `<tag>#<blob>`, the tag being 1 to 32 lower-case letters, digits or hyphens (the xAI extension tags Grok's `grok`): a Messages client gets the tagged signature, which Anthropic and Gemini do not take for their own and which an extension sending a Messages thinking block to any other upstream (Claude, Devin, Kimi, openai-compatible) drops and reports as a loss, and a Responses client gets the blob untagged. When the client replays that item or block, the request builder for the provider's format turns it back into the provider's own; a Responses request built for a tag sends only signatures with that tag, without it. `citations` (0.31) holds web citations attached to the message item's text: each entry has an `http` or `https` `url`, optional `title`, and optional half-open `[start_index, end_index)` range in Unicode code points (runes) from the start of the message item's text. One reply holds at most 4 MiB of citations (`llm.MaxCitationBytes`, counting each entry's `url`, `title` and 64 bytes of overhead, on its `item.end` events together), and, apart from them, 4 MiB of sources on `finish`; an extension leaves out the rest and reports them as a dropped loss. |
 | `media` | `media` (0.33): `{kind, media_type, data}` | One image or audio part generated by the model, carried on its own event so each part fits a single protocol frame. `kind` is `image` or `audio`; `media_type` is one well-formed image or audio type from core's list (`image/png`, `image/jpeg`, `audio/wav` and the like; never `image/svg+xml`, and no type with text after the subtype); `data` is non-empty valid base64 up to 24 MiB per part and 96 MiB total per reply (parts beyond those limits or with unsafe/invalid data are dropped with a loss rather than failing the reply; an event whose `raw` also holds the part, and so would not fit one frame, is sent as `native` instead, with a loss). A part of a streamed upstream also has to fit one server-sent event (128 MiB), or the stream ends with an error. When core collects a reply to send whole to a Gemini client and the reply passes 128 MiB, core leaves out the last media parts, with a loss, until it fits. Core ignores `media` from an extension below 0.33 (turning an event with `raw` into `native`). |
 | `candidate` | `candidate` (0.35): `{index, kind, item?, delta?, call_id?, name?, media?, finish?}` | One step of a candidate reply after candidate 0 (`index >= 1`). `kind` is `text.delta`, `reasoning.delta`, `tool_call.start`, `tool_input.delta`, `tool_call.end`, `media`, or `finish`. Candidate 0 stays on the top-level item, delta, media and finish events unchanged so consumers that show one candidate never mix later candidates into candidate 0. Usage stays on the terminal `finish` event alone. Core ignores `candidate` from an extension below 0.35 (turning an event with `raw` into `native`). A candidate count on a request to an extension below 0.35 goes back into `origin.raw` where it can; see [Candidate count](#the-request). |
 | `native` | `raw` | Upstream data that has no place in the model, in the reply's `format`. For `openai.chat` it is `{"choices": [...]}`: choices after the first, as the upstream sent them, or `{"audio": ...}` for audio metadata chunks. For `openai.responses` and `anthropic.messages` it is an upstream stream event the model has no event for (for example `response.in_progress`, or `ping`, `message_delta` and a thinking block's `signature_delta`). For `gemini.generate_content` it is a stream chunk that produced no other event. |
 | `finish` | `finish`: `reason`, `raw_reason`; optional `usage`; optional `sources` (0.31): list of `{url, title?}`; optional `code_executions` (0.32): list of `{code?, language?, output?, failed?, files_omitted?}`; optional `search_queries` (0.48): list of strings | Terminal: success. `sources` (0.31) lists the `http` or `https` web sources returned by the upstream's hosted web searches in this reply. `search_queries` (0.48) lists the queries those searches ran, in order, each trimmed and not empty, without repeats; they share the 4 MiB of sources, each counting its bytes and 64 bytes of overhead. `code_executions` (0.32) lists the completed server-side code execution runs in this reply (code or command, optional language, text output, whether it failed, and whether non-text outputs such as files or images were omitted). One reply holds at most 4 MiB of runs (`llm.MaxCodeExecutionBytes`), and one run's code at most 1 MiB (`llm.MaxCodeExecutionCodeBytes`), streamed or not. A last record with only `files_omitted` set is not a run: it stands for runs the reply had that are not in the list, because they passed either limit or had no result the extension could read (a call with no result, a result in an unknown shape, a run still in progress, or an outcome the upstream left unspecified). `llm.CodeRuns` adds it once, and a client format reports it as a dropped loss. pluxy's provider extensions read a whole (not streamed) upstream reply to a `generate` call up to 128 MiB and answer a larger one with an `upstream` error. `finish` carries the whole upstream body in `raw` when the reply is not streamed or the upstream sent it in one event, and that body already holds the sources and runs; when `raw`, `sources` and `code_executions` together would pass the frame limit less 1 MiB, the extension leaves out the runs first (keeping the one `files_omitted` record) and then the sources, with a loss; it leaves out neither when `raw` alone passes that limit, since `raw` then goes in [`raw.part`](#events) events (0.49). `search_queries` counts with the sources here and is left out with them. |
 | `error` | `error` (below) | Terminal: failure. |
 | `raw.part` | `delta` (0.49) | A piece of the `raw` of the next event that is not a `raw.part`: `delta` is a JSON string holding the next piece of that `raw`'s JSON text, at most 4 MiB. Only on a call or turn with `raw_parts`, for an event whose `raw` would not fit one frame with it. Core joins the pieces in order and gives the text to that event as its `raw` before anything else reads the event, removing secrets from the whole of it; no client sees a `raw.part`. That event has no `raw` of its own, and the joined text must be valid JSON. Core ends the call with `extension_protocol` when a `raw.part` comes on a call without `raw_parts`, the event after the pieces has its own `raw`, the joined text is not valid JSON, or the connection ends after pieces with no event to take them; and with code `upstream` when the joined text passes 128 MiB, the most core collects for a reply it sends whole. |
+
+`response.start`, `finish` and `error` may also carry `account_quota` (0.51), the serving account's
+quota as the reply showed it, and `account_quota_at`, when the extension read it: see
+[Quota from replies](#quota-from-replies).
 
 Any event may carry `raw`: the upstream data it came from, for diagnostics. `raw` must be valid
 JSON; upstream bytes that are not JSON go in as a JSON string. Core writes upstream data back
@@ -1592,7 +1653,7 @@ Usage, in `finish.usage`; a field that is absent was not reported, which is diff
 | `usage` | Usage the upstream reported before the failure, in the same form as `finish.usage`; absent when it reported none. A reply that fails partway may still have cost tokens. |
 | `quota_window_minutes` | Since 0.6. For code `quota`: the length, in minutes, of the usage window that is used up, when the upstream said (such as 300 for a five-hour window). Core passes it on in its usage-limit reply (`routing.quota_response_mode: usage-limit`). |
 | `dropped` | Since 0.16. Only on a refusal under the request's `drop_policy` `reject`: the paths of the request's parts the upstream's format cannot carry, as the translation's losses name them. Core tells such a refusal from an account that cannot serve the call by it (see [`count_tokens`](#count_tokens)). |
-| `headers` | Since 0.34. Documented upstream rate-limit response headers on an error reply (such as a 429), by lower-case name, subject to the same explicit allowlist and bounds as `response.start`'s `headers`. Core removes the account's secrets and their pieces from them, and forwards only headers documented for the client's format. |
+| `headers` | Since 0.34. Documented upstream rate-limit response headers on an error reply (such as a 429), by lower-case name, subject to the same explicit allowlist, value checks and bounds as `response.start`'s `headers`, the Codex usage-limit headers (0.50) included. Core removes the account's secrets and their pieces from them, drops a Codex window header in which one overlaps the family name, and forwards only headers documented for the client's format. |
 
 Codes an extension sends:
 
@@ -1626,8 +1687,9 @@ reached the client.
 
 Core owns the record of every account added by login: it stores the credential, with a version,
 and decides when to renew it. The provider owns the protocol: how to sign in, and how to turn an
-old credential into a new one. An extension that signs in to accounts lists `login` and `refresh`
-in `operations`, and its ways of signing in in `login_methods`:
+old credential into a new one, and, since 0.52, how to make a [lease](#lease) of one. An extension
+that signs in to accounts lists `login` and `refresh` in `operations` (and `lease` when it makes
+leases), and its ways of signing in in `login_methods`:
 
 ```json
 "login_methods": [
@@ -1669,7 +1731,7 @@ A prompt tells the user what to do; a later prompt replaces an earlier one. Its 
 | `url` | For `browser`. |
 | `user_code`, `verification_uri`, `verification_uri_complete` | For `device`, as RFC 8628 section 3.2 names them. |
 | `expires_in` | Seconds the prompt stays valid. |
-| `inputs` | What the user may send back. A browser prompt usually accepts the URL the browser was redirected to, for when the extension's own callback cannot be reached (core runs on another machine). |
+| `inputs` | What the user may send back, with the same fields as a method's `inputs`. An input marked `optional` is one the login can end without. A browser prompt usually takes the address the browser was sent back to, for when the extension's own callback cannot be reached (the browser is on another machine than core): optional while that callback listens, since the login can end there, and required when it does not. |
 
 While a login runs, core may send `login.input` frames on the same connection with what the user
 entered for the last prompt; nothing else follows the call frame:
@@ -1806,6 +1868,51 @@ already due), and when the upstream refuses it with an `auth` error (once per re
 renewal that failed in a way that may pass (a refresh that ran past its minute is one), core waits 5
 minutes (or the `retry_after_ms` given) before renewing automatically again; after one that gave a
 credential already due for renewal, 30 seconds. An extension never refreshes on its own.
+
+### `lease`
+
+Since 0.52. A lease is a credential that makes calls on an account and nothing else: it cannot
+renew or re-create the sign-in it came from. Core asks for one to let a core on another device use
+the account while only the core that holds the sign-in renews it. Core sends `lease` only to an
+extension that reports `protocol_minor` 52 or more and lists `lease` in `operations`.
+
+```json
+{"type": "call", "id": "c-14", "op": "lease", "account": {"id": "work", "settings": {...}, "credential": {...}}}
+```
+
+The account carries the stored credential, whole. The reply is one frame: `lease.done` with the
+lease, or an `error`.
+
+```json
+{"type": "lease.done", "grant": {"credential": {"kind": "oauth", "access_token": "...", "expires_at": 1767229200, "data": {"account_id": "..."}}}}
+```
+
+A lease:
+
+- has the stored credential's `kind`, so the account stays in the same pool;
+- holds what `generate`, `count_tokens`, `endpoint`, `models`, `check`, `quota` and sessions need to
+  make calls on the account, and an extension's every operation works with it in place of the
+  stored credential;
+- never holds a `refresh_token`, a `refresh_at`, or anything else that renews or re-creates the
+  sign-in, such as a client secret, a service-account key, a login token or an ID token the
+  provider trades for an API key (OpenAI's does). Build it from the fields calls read (an
+  allow-list), never by removing the ones you know of from the stored credential, so that a field
+  the stored credential gains later stays out of leases;
+- has `expires_at` when its access token stops working, when that is known.
+
+Answer from the stored credential, without reaching the provider, unless the provider can mint a
+token for calls only (a service account's access token, a downscoped token); then the lease holds
+that token and its `expires_at`. Never start a sign-in or spend a refresh token to make a lease.
+
+| Failure | Report |
+| --- | --- |
+| The credential cannot be leased (a sign-in with no access token, or a kind the extension does not lease). | Code `unsupported`, scope `credential`. The account stays on the core that holds it. |
+| Minting a token failed. | As for [`refresh`](#refresh). |
+
+Core refuses a `lease.done` whose lease has another kind, holds neither `api_key` nor
+`access_token`, or holds a `refresh_token`, a `refresh_at` or the stored refresh token anywhere in
+it, as `extension_protocol`. In Go, `sdk.CallOnly` builds a lease from the stored credential and
+the `data` a type of the extension's own lists, and the SDK refuses a lease core would refuse.
 
 ### Errors in login and refresh calls
 
@@ -2130,8 +2237,9 @@ for its calls' results until core has started.
 | `state.delete` | none | `key` | `found` |
 | `state.list` | none | `prefix` (optional) | `keys`, sorted |
 | `accounts.list` | `accounts.read` | `provider` (optional, a package ID) | `accounts`: each with `id`, `public_id`, `label`, `provider`, `kind`, `state`, `until`, `reason`, `disabled`, `priority` and `quota_only` (`true` for an account core never sends a request to), as `GET /accounts` shows them, and never a credential |
-| `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `public_id`, `label`, `provider`, `fetched_at` and `quota` as in [`quota`](#quota); core reads nothing new for the call |
+| `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `public_id`, `label`, `provider`, `fetched_at`, `source` (0.51: `check` when core read it from the provider, `reply` when a reply showed it) and `quota` as in [`quota`](#quota); core reads nothing new for the call |
 | `quota.refresh` | `quota.read` | `account` | Since 0.46. One reading, read from the account's provider for the call, with the fields of a reading of `quota.get` |
+| `quota.history` | `quota.read` | `account`; `since` and `until` (optional, Unix seconds) | Since 0.51. `readings`: the readings core kept of the account, oldest first, with the fields of a reading of `quota.get`, as `GET /accounts/{id}/quota/history` gives them |
 | `accounts.models` | `accounts.read` | `account` | Since 0.46. `models`: the account's models as `GET /accounts/{id}/models` lists them, each with the provider's fields of a [model](#models) (`id` and those the provider gives), `names` (the names core serves it under) and `excluded` (true when the account's settings leave it out), and never a credential |
 | `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (up to 1000, 100 when left out or 0), each optional | `events` (usage records, as `request.finished` carries them but without `account_name`, which can be an e-mail address), `next` and `more`, as `GET /usage/events` pages them |
 | `notify` | `notify` | `title` (one line, 1 to 120 characters), `body` (up to 1000 characters), `tone` (`info`, `good`, `warn` or `bad`; `info` when left out), `account` (optional, the account it is about) | `id` |
@@ -2202,7 +2310,7 @@ Each package may call each method this often, with bursts of the second number:
 | --- | --- | --- |
 | `state.*` | 6000 | 200 |
 | `accounts.list`, `accounts.models`, `quota.get`, `usage.query` | 600 | 20 |
-| `quota.refresh` | 60 | 10 |
+| `quota.refresh`, `quota.history` | 60 | 10 |
 | `notify` | 10 | 10 |
 | `generate` | 30 | 5 |
 | `routing.reset` | 6 | 5 |
@@ -2778,7 +2886,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.49. An extension reports the minor version it
+raise the minor version: this document is version 0.52. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -2838,4 +2946,7 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.47 | [What a provider declares](#what-a-provider-declares) in describe: `catalogue`, `payload_channel`, `model_lists` and `keeps_lite_output`; a login method's `file` and the [`login_file`](#login_file) operation with its `login_file.result` frame. |
 | 0.48 | Web search queries on `finish` (`search_queries`; [Events](#events)). |
 | 0.49 | Events larger than a frame: the `raw_parts` of a `generate` call and a [session turn](#turns), and the [`raw.part`](#events) event. The Go SDK's splitting of long deltas and body pieces ([Framing](#framing)) needs no version. |
+| 0.50 | The Codex usage-limit headers in `response.start`'s and `error`'s `headers` on an `openai.responses` reply (`x-codex-` window, credit and reached-type headers; [Events](#events)). |
+| 0.51 | [Quota from replies](#quota-from-replies): `account_quota` and `account_quota_at` on `response.start`, `finish` and `error`; the [host call](#host-calls) `quota.history`, and `source` on a quota reading. |
+| 0.52 | [Leases](#lease): the `lease` operation and its `lease.done` frame. |
 

@@ -9,6 +9,7 @@ const secret = "sk-account-settings-panel";
 
 interface Listed {
   id: string;
+  prefix?: string;
   priority?: number;
   excluded_models?: string[];
   proxy_url?: string;
@@ -163,14 +164,27 @@ test("settings show a placeholder for a secret, and saving keeps the secret", as
   });
 });
 
-test("a config account's settings are read-only and changed in the settings file", async ({ page }) => {
+test("a config account's settings are edited on its page and saved into the settings file", async ({
+  page,
+}) => {
   await openPanel(page, core);
   await signIn(page, core);
   const detail = await openAccount(page, "alpha-1");
-  await expect(detail.locator('[data-part="account-settings"]')).toContainText("alpha-model");
-  await expect(detail.getByRole("button", { name: "Edit settings", exact: true })).toHaveCount(0);
-  await expect(detail.getByText("It is set in pluxy's settings file, so it is changed there.")).toBeVisible();
+  const settings = detail.locator('[data-part="account-settings"]');
+  await expect(settings).toContainText("alpha-model");
+  await expect(
+    detail.getByText(
+      "Changes here are saved into pluxy's settings file. Its ID and key can only be changed in that file.",
+    ),
+  ).toBeVisible();
   await expect(detail.getByRole("link", { name: "Open the settings file" })).toBeVisible();
+  await detail.getByRole("button", { name: "Edit settings", exact: true }).click();
+  const form = page.getByRole("dialog");
+  await form.getByLabel("Prefix (prefix)").fill("filed");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(settings).toContainText("filed");
+  expect((await listed("alpha-1"))?.prefix).toBe("filed");
 });
 
 test("Proxy URL shows without its password, and saving another field keeps the password", async ({

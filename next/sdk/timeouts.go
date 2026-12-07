@@ -93,8 +93,8 @@ func timeoutRecordFrom(ctx context.Context) *timeoutRecord {
 	return r
 }
 
-func (r *timeoutRecord) note(e *timeoutError) {
-	if r == nil || !e.retryable {
+func (r *timeoutRecord) note(ctx context.Context, e *timeoutError) {
+	if r == nil || !e.retryable || mayHaveSent(ctx) {
 		return
 	}
 	r.mu.Lock()
@@ -223,7 +223,7 @@ func (t timeoutTransport) roundTripWithHeaderLimit(req *http.Request, headerLimi
 			te := &timeoutError{kind: timeoutHeader, limit: headerLimit, account: t.info.AccountID, retryable: true}
 			fired = te
 			mu.Unlock()
-			timeoutRecordFrom(parentCtx).note(te)
+			timeoutRecordFrom(parentCtx).note(parentCtx, te)
 			LogTimeout(timeoutHeader, t.info.AccountID, headerLimit)
 			rtCancel(te)
 		})
@@ -426,7 +426,7 @@ func (b *idleTimeoutBody) fire(g uint64) {
 	te := &timeoutError{kind: timeoutIdle, limit: b.limit, account: b.accountID, retryable: !b.read}
 	b.fired = te
 	b.mu.Unlock()
-	b.record.note(te)
+	b.record.note(b.parentCtx, te)
 	LogTimeout(timeoutIdle, b.accountID, b.limit)
 	b.cancel(te)
 }
@@ -500,7 +500,7 @@ func (s *totalTimeoutState) fire() {
 	te := &timeoutError{kind: timeoutTotal, limit: s.limit, account: s.accountID, retryable: !s.headersDone}
 	s.fired = te
 	s.mu.Unlock()
-	timeoutRecordFrom(s.parentCtx).note(te)
+	timeoutRecordFrom(s.parentCtx).note(s.parentCtx, te)
 	LogTimeout(timeoutTotal, s.accountID, s.limit)
 	s.cancel(te)
 }

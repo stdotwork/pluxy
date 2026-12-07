@@ -124,9 +124,15 @@ func TestPatchConfigAccountTurnOffAndOn(t *testing.T) {
 	if v, _ := m.View("cfg-acct"); !v.Disabled || v.Health.State != mgmt.HealthDisabled || v.Source != "config" {
 		t.Fatalf("GET shows %+v, health %+v", v, v.Health)
 	}
-	for _, body := range []string{`{"disabled": true, "priority": 2}`, `{"disabled": null}`, `{"disabled": "yes"}`, `{"priority": 2}`, `{}`} {
-		if rec := patch(body); rec.Code != http.StatusConflict || !off["cfg-acct"] {
-			t.Errorf("PATCH %s: %d %s, want 409 and the account left as it was", body, rec.Code, rec.Body)
+	for body, want := range map[string]int{
+		`{"disabled": true, "priority": 2}`: http.StatusConflict,
+		`{"priority": 2}`:                   http.StatusConflict,
+		`{"disabled": null}`:                http.StatusBadRequest,
+		`{"disabled": "yes"}`:               http.StatusBadRequest,
+		`{}`:                                http.StatusBadRequest,
+	} {
+		if rec := patch(body); rec.Code != want || !off["cfg-acct"] {
+			t.Errorf("PATCH %s with no way to write the config: %d %s, want %d and the account left as it was", body, rec.Code, rec.Body, want)
 		}
 	}
 	rec = patch(`{"disabled": false}`)

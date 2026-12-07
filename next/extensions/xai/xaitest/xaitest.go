@@ -27,12 +27,14 @@ type Server struct {
 	*httptest.Server
 
 	Generate         func(w http.ResponseWriter, r *http.Request, req Request)
+	Media            func(w http.ResponseWriter, r *http.Request, req Request)
 	DenyDevice       bool
 	TokenDown        bool
 	Billing          func(w http.ResponseWriter, r *http.Request)
 	Answer           func(w http.ResponseWriter, r *http.Request) bool
 	MinClientVersion string
 	TeamBlocked      bool
+	VideoPending     int
 
 	ListModels   bool
 	ModelsStatus int
@@ -45,6 +47,12 @@ type Server struct {
 	requests []Request
 	models   int
 	lists    []Request
+	videos   map[string]*videoJob
+}
+
+type videoJob struct {
+	key, model string
+	polls      int
 }
 
 type device struct {
@@ -56,7 +64,7 @@ const Email = "grok-user@example.com"
 
 func New(t testing.TB) *Server {
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
-	s := &Server{keys: map[string]bool{}, refresh: map[string]bool{}, devices: map[string]*device{}}
+	s := &Server{keys: map[string]bool{}, refresh: map[string]bool{}, devices: map[string]*device{}, videos: map[string]*videoJob{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
@@ -176,7 +184,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	billing := r.Method == http.MethodGet && (r.URL.Path == "/v1/billing" || r.URL.Path == "/v1/user" || r.URL.Path == "/v1/settings" || r.URL.Path == "/v1/me")
-	if !billing && (r.URL.Path != "/v1/responses" || r.Method != http.MethodPost) {
+	video := strings.HasPrefix(r.URL.Path, "/v1/videos/")
+	media := r.Method == http.MethodPost && mediaPaths[r.URL.Path]
+	if !billing && !video && !media && (r.URL.Path != "/v1/responses" || r.Method != http.MethodPost) {
 		http.NotFound(w, r)
 		return
 	}
@@ -195,6 +205,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	if s.tooOld(r) {
 		writeJSON(w, http.StatusUpgradeRequired, map[string]any{"code": "Upgrade required", "error": "Please update Grok to " + s.MinClientVersion + " or newer."})
+		return
+	}
+	if video {
+		s.video(w, r, key, req)
 		return
 	}
 	if billing {
@@ -219,6 +233,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if media {
+		if s.Media != nil {
+			s.Media(w, r, req)
+			return
+		}
+		mediaReply(w, r, req)
+		return
+	}
 	if s.Generate != nil {
 		s.Generate(w, r, req)
 		return
@@ -232,6 +254,79 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSONText(w, "Hello")
+}
+
+func (s *Server) video(w http.ResponseWriter, r *http.Request, key string, req Request) {
+	kind := strings.TrimPrefix(r.URL.Path, "/v1/videos/")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case r.Method == http.MethodPost && (kind == "generations" || kind == "edits" || kind == "extensions"):
+		var in struct {
+			Model string `json:"model"`
+		}
+		_ = json.Unmarshal(req.Body, &in)
+		s.n++
+		id := fmt.Sprintf("xaitest-video-%d", s.n)
+		s.videos[id] = &videoJob{key: key, model: in.Model}
+		writeJSON(w, http.StatusOK, map[string]string{"request_id": id})
+	case r.Method == http.MethodGet:
+		job := s.videos[kind]
+		if job == nil || job.key != key {
+			writeJSON(w, http.StatusNotFound, map[string]string{"code": "not-found", "error": "video request " + kind + " not found"})
+			return
+		}
+		job.polls++
+		if job.polls <= s.VideoPending {
+			writeJSON(w, http.StatusOK, map[string]any{"status": "pending", "progress": 100 * job.polls / (s.VideoPending + 1), "model": job.model})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": "done", "progress": 100, "model": job.model,
+			"video": map[string]any{"url": "https://vidgen.x.ai/xai-vidgen-bucket/xai-video-" + kind + ".mp4", "duration": 8, "respect_moderation": true}})
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+var mediaPaths = map[string]bool{"/v1/images/generations": true, "/v1/images/edits": true, "/v1/tts": true, "/v1/stt": true}
+
+const ImageB64 = "aW1hZ2UtYnl0ZXM="
+
+var AudioContentTypes = map[string]string{"mp3": "audio/mpeg", "wav": "audio/wav", "pcm": "audio/pcm", "mulaw": "audio/basic", "alaw": "audio/alaw"}
+
+func AudioBytes(codec string) string { return "xaitest-audio:" + codec }
+
+const TranscriptBody = `{"text":"hello from xaitest","language":"en","duration":1.5,"words":[{"text":"hello","start":0,"end":0.5},{"text":"from","start":0.5,"end":0.9},{"text":"xaitest","start":0.9,"end":1.5}]}`
+
+func mediaReply(w http.ResponseWriter, r *http.Request, req Request) {
+	switch r.URL.Path {
+	case "/v1/tts":
+		var in struct {
+			OutputFormat struct {
+				Codec string `json:"codec"`
+			} `json:"output_format"`
+		}
+		_ = json.Unmarshal(req.Body, &in)
+		codec := in.OutputFormat.Codec
+		if codec == "" {
+			codec = "mp3"
+		}
+		w.Header().Set("Content-Type", AudioContentTypes[codec])
+		io.WriteString(w, AudioBytes(codec))
+	case "/v1/stt":
+		writeRaw(w, TranscriptBody)
+	default:
+		var in struct {
+			ResponseFormat string `json:"response_format"`
+		}
+		_ = json.Unmarshal(req.Body, &in)
+		item := map[string]any{"b64_json": ImageB64, "mime_type": "image/png"}
+		if in.ResponseFormat == "url" {
+			item = map[string]any{"url": "https://imgen.example/xaitest.png", "mime_type": "image/png"}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"created": 1700000000, "data": []any{item},
+			"usage": map[string]any{"input_tokens": 12, "output_tokens": 1290, "total_tokens": 1302, "cost_in_usd_ticks": 200000000}})
+	}
 }
 
 func (s *Server) tooOld(r *http.Request) bool {

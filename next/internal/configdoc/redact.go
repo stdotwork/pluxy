@@ -257,6 +257,10 @@ func secretName(key string) bool {
 	return false
 }
 
+func secretKey(key string, settings bool) bool {
+	return secretName(key) || settings && protocol.SecretFieldName(key)
+}
+
 func headersName(key string) bool { return strings.Contains(joinedName(key), "header") }
 
 func joinedName(key string) string { return strings.Join(words(key), "") }
@@ -345,8 +349,9 @@ func secretURL(s string) bool {
 var sectionLists, sectionNames = legacy.SectionLists(), legacy.SectionNames()
 
 type ctx struct {
-	role    role
-	section bool
+	role     role
+	section  bool
+	settings bool
 }
 
 type role int
@@ -463,7 +468,7 @@ func found(n *yaml.Node, strict bool) (out []*yaml.Node, texts map[*yaml.Node]st
 			}
 			return
 		}
-		plain := ctx{section: c.section}
+		plain := ctx{section: c.section, settings: c.settings}
 		switch {
 		case c.role == roleSecret:
 			all(v, true, below)
@@ -526,26 +531,28 @@ func found(n *yaml.Node, strict bool) (out []*yaml.Node, texts map[*yaml.Node]st
 		}
 	}
 	keyRule = func(key string, val *yaml.Node, c ctx) {
-		plain := ctx{section: c.section}
+		plain := ctx{section: c.section, settings: c.settings}
 		switch {
 		case strings.EqualFold(key, "credential"):
 			all(val, false, anywhere)
 		case strings.EqualFold(key, "headers"):
-			walk(val, ctx{role: roleHeaders, section: c.section})
-		case headersName(key) && !secretName(key):
-			walk(val, ctx{role: roleHeaders})
+			walk(val, ctx{role: roleHeaders, section: c.section, settings: c.settings})
+		case headersName(key) && !secretKey(key, c.settings):
+			walk(val, ctx{role: roleHeaders, settings: c.settings})
 		case c.role == roleTop && key == "api-keys" && resolved(val).Kind == yaml.MappingNode:
 			walk(val, ctx{role: roleSections})
 		case c.role == roleTop && slices.Contains(sectionLists, key):
 			walk(val, ctx{role: roleEntries})
-		case secretName(key):
+		case secretKey(key, c.settings):
 			walk(val, ctx{role: roleSecret, section: c.section})
+		case strings.EqualFold(key, "settings"):
+			walk(val, ctx{section: c.section, settings: true})
 		default:
 			walk(val, plain)
 		}
 	}
 	if strict {
-		walk(n, ctx{})
+		walk(n, ctx{settings: true})
 	} else {
 		walk(n, ctx{role: roleTop})
 	}

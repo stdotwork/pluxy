@@ -40,6 +40,7 @@ func main() {
 		LoginMethods: loginMethods,
 		Login:        login,
 		Refresh:      refresh,
+		Lease:        lease,
 		Models:       models,
 		Quota:        quota,
 		Catalogue:    &protocol.Catalogue{Providers: []string{"moonshotai"}},

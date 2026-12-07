@@ -58,6 +58,13 @@ test("settings holding a number the browser did not keep cannot be edited here",
   });
 });
 
+test("an account set in the settings file sends its edited settings", () => {
+  const a: Account = { ...account(`{"base_url":"https://one.example"}`), source: "config" };
+  expect(accountChange(a, draftOf(a))).toEqual({ change: {} });
+  const d = { ...draftOf(a), settings: `{"base_url":"https://two.example"}` };
+  expect(accountChange(a, d)).toEqual({ change: { settings: { base_url: "https://two.example" } } });
+});
+
 const proxied = (proxy?: string): Account => ({
   id: "a",
   source: "login",

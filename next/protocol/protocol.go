@@ -27,7 +27,11 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 49
+const Minor = 52
+
+// LeaseMinor is the minor version that adds the lease operation: a credential that makes calls
+// on an account and cannot renew or re-create its sign-in.
+const LeaseMinor = 52
 
 // DeclaresMinor is the minor version that adds what a provider declares in describe in place of
 // core knowing it by its ID: Info's Catalogue, PayloadChannel, ModelLists and KeepsLiteOutput,
@@ -80,6 +84,9 @@ const (
 	// minor version 47), without signing in or reaching the network: the extension answers with
 	// the account a login with the file adds (FileAccount).
 	OpLoginFile = "login_file"
+	// OpLease turns an account's stored credential into a lease (minor version 52): what calls
+	// need and nothing that renews or re-creates the sign-in.
+	OpLease = "lease"
 )
 
 const (
@@ -115,6 +122,8 @@ const (
 	TypeConfigure = "configure"
 	// TypeLoginFileResult answers a login_file call (minor version 47).
 	TypeLoginFileResult = "login_file.result"
+	// TypeLeaseDone answers a lease call (minor version 52).
+	TypeLeaseDone = "lease.done"
 )
 
 const (
@@ -495,17 +504,7 @@ type CheckResult struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-type Quota struct {
-	Plan string `json:"plan,omitempty"`
-	// PlanTier places the plan on a fixed ladder, one of PlanTiers (minor version 37). Core drops
-	// any other value, and the value from an extension below minor version 37.
-	PlanTier string `json:"plan_tier,omitempty"`
-	// PlanEndsAt is when the subscription ends, in Unix seconds; zero means unknown (0.10).
-	PlanEndsAt int64        `json:"plan_ends_at,omitempty"`
-	Limits     []QuotaLimit `json:"limits"`
-	// Raw holds the provider's replies the quota was read from, as one JSON object.
-	Raw json.RawMessage `json:"raw,omitempty"`
-}
+type Quota = llm.Quota
 
 const MaxQuotaLimits = 1000
 
@@ -513,31 +512,7 @@ const MaxQuotaLimits = 1000
 // in US dollars, "api" for pay-per-use keys, and "free".
 var PlanTiers = []string{"500", "200", "api", "100", "80", "50", "30", "20", "10", "3", "free"}
 
-// Every amount is optional: a provider reports a share used, amounts, or both.
-type QuotaLimit struct {
-	// ID names the limit within the extension, stable across calls (for example "five_hour").
-	ID    string `json:"id"`
-	Label string `json:"label,omitempty"`
-	// UsedPercent is the share of the limit used, from 0 to 100.
-	UsedPercent *float64 `json:"used_percent,omitempty"`
-	// Used, Limit and Remaining are amounts in Unit.
-	Used      *float64 `json:"used,omitempty"`
-	Limit     *float64 `json:"limit,omitempty"`
-	Remaining *float64 `json:"remaining,omitempty"`
-	// Unit is what the amounts count, for example "requests", "tokens", "credits" or "usd".
-	Unit      string `json:"unit,omitempty"`
-	Unlimited bool   `json:"unlimited,omitempty"`
-	// ResetsAt is when the limit resets, in Unix seconds.
-	ResetsAt      int64 `json:"resets_at,omitempty"`
-	WindowSeconds int64 `json:"window_seconds,omitempty"`
-	// Models are the models the limit applies to, when not all of the account's.
-	Models []string `json:"models,omitempty"`
-	// Feature is true when the limit counts one feature of the plan (code review, another
-	// app's allowance, a credit pool for one product) rather than the account's requests to its
-	// models (minor version 18). Core never holds an account or a model on such a limit. A
-	// feature's limit lists no Models.
-	Feature bool `json:"feature,omitempty"`
-}
+type QuotaLimit = llm.QuotaLimit
 
 // Diagnostic is what a captured call reports about its upstream exchanges (minor version 13),
 // for core's request log. Secrets are removed from it before it is sent.

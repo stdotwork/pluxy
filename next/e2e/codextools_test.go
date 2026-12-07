@@ -539,7 +539,7 @@ func TestCodexCustomToolCallNotWholeFailsAtTheHTTPSeam(t *testing.T) {
 				resp := postPath(t, context.Background(), base, "/v1/responses", clientKey, customBody(false))
 				defer resp.Body.Close()
 				raw, _ := io.ReadAll(resp.Body)
-				if resp.StatusCode < 500 || !strings.Contains(string(raw), "apply_patch") || strings.Contains(string(raw), "secret-looking-text") {
+				if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(raw), "invalid arguments for custom tool apply_patch received from upstream") || strings.Contains(string(raw), "secret-looking-text") {
 					t.Errorf("status %d: %s", resp.StatusCode, raw)
 				}
 			})

@@ -13,7 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-func compactBaseURL(base string) string {
+func officialBaseURL(base string) string {
 	if strings.TrimRight(base, "/") == cliChatBaseURL {
 		return defaultBaseURL
 	}
@@ -21,10 +21,93 @@ func compactBaseURL(base string) string {
 }
 
 func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	req := call.Request
-	if req.Native == nil || req.Native.Format != llm.FormatOpenAIResponsesCompact {
-		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Message: "the xAI extension serves only Responses compaction endpoint calls"}
+	if call.Request.Native != nil {
+		if isVideoFormat(call.Request.Native.Format) {
+			return videos(ctx, call, out)
+		}
+		switch call.Request.Native.Format {
+		case llm.FormatOpenAIResponsesCompact:
+			return compact(ctx, call, out)
+		case llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits:
+			return images(ctx, call, out)
+		case llm.FormatOpenAIAudioSpeech:
+			return speech(ctx, call, out)
+		case llm.FormatOpenAIAudioTranscriptions:
+			return transcription(ctx, call, out)
+		}
 	}
+	return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Message: "the xAI extension does not serve this endpoint call"}
+}
+
+func badRequest(message string) *llm.Error {
+	return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: "Invalid request: " + message}
+}
+
+func unsupportedEndpoint(message string) *llm.Error {
+	return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeCredential, Retryable: true, Message: message}
+}
+
+func officialRequest(ctx context.Context, call sdk.Call, path string, body []byte, contentType, accept string) (*http.Request, error) {
+	s, err := readSettings(call.Account.Settings)
+	if err != nil {
+		return nil, err
+	}
+	tg, err := accountTarget(s, call.Account.Credential)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, officialBaseURL(tg.base)+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeCredential, Message: "bad base_url: " + err.Error()}
+	}
+	req.Header.Set("Authorization", "Bearer "+tg.token)
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Accept", accept)
+	req.Header.Set("User-Agent", "pluxy-xai/"+version)
+	return req, nil
+}
+
+func sendEndpointRequest(ctx context.Context, req *http.Request, model string) (*http.Response, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err), Message: "upstream unreachable: " + err.Error()}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		defer resp.Body.Close()
+		e := upstreamError(resp, model)
+		if e.Code == llm.CodeNotFound && !e.Retryable {
+			e.Scope = llm.ScopeRequest
+		}
+		return nil, e
+	}
+	return resp, nil
+}
+
+func usageFrom(raw json.RawMessage) *llm.Usage {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var u struct {
+		Input        *int64 `json:"input_tokens"`
+		Output       *int64 `json:"output_tokens"`
+		InputDetails struct {
+			Cached *int64 `json:"cached_tokens"`
+		} `json:"input_tokens_details"`
+		OutputDetails struct {
+			Reasoning *int64 `json:"reasoning_tokens"`
+		} `json:"output_tokens_details"`
+	}
+	if json.Unmarshal(raw, &u) != nil {
+		return nil
+	}
+	return &llm.Usage{InputTokens: u.Input, OutputTokens: u.Output, CachedInputTokens: u.InputDetails.Cached, ReasoningTokens: u.OutputDetails.Reasoning, Raw: raw}
+}
+
+func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+	req := call.Request
 	if req.Stream {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeRequest, Message: "compaction does not support streaming"}
 	}
@@ -90,7 +173,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, compactBaseURL(s.BaseURL)+"/responses/compact", bytes.NewReader(body))
+	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, officialBaseURL(s.BaseURL)+"/responses/compact", bytes.NewReader(body))
 	if err != nil {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeCredential, Message: "bad base_url: " + err.Error()}
 	}
@@ -101,21 +184,11 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if conv := promptCacheKey(body); conv != "" {
 		hreq.Header.Set("x-grok-conv-id", conv)
 	}
-	resp, err := client.Do(hreq)
+	resp, err := sendEndpointRequest(ctx, hreq, req.Model)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err), Message: "upstream unreachable: " + err.Error()}
+		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		e := upstreamError(resp, req.Model)
-		if e.Code == llm.CodeNotFound && !e.Retryable {
-			e.Scope = llm.ScopeRequest
-		}
-		return e
-	}
 	reply, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame+1))
 	if err != nil {
 		if ctx.Err() != nil {
@@ -129,22 +202,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if len(reply) > protocol.MaxFrame || json.Unmarshal(reply, &r) != nil || !bytes.HasPrefix(bytes.TrimSpace(reply), []byte("{")) {
 		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "the upstream compaction reply is not a JSON object within the size limit"}
 	}
-	var usage *llm.Usage
-	if len(r.Usage) > 0 && string(r.Usage) != "null" {
-		var u struct {
-			Input        *int64 `json:"input_tokens"`
-			Output       *int64 `json:"output_tokens"`
-			InputDetails struct {
-				Cached *int64 `json:"cached_tokens"`
-			} `json:"input_tokens_details"`
-			OutputDetails struct {
-				Reasoning *int64 `json:"reasoning_tokens"`
-			} `json:"output_tokens_details"`
-		}
-		if json.Unmarshal(r.Usage, &u) == nil {
-			usage = &llm.Usage{InputTokens: u.Input, OutputTokens: u.Output, CachedInputTokens: u.InputDetails.Cached, ReasoningTokens: u.OutputDetails.Reasoning, Raw: r.Usage}
-		}
-	}
+	usage := usageFrom(r.Usage)
 	if err := out.StartBody(llm.FormatOpenAIResponsesCompact, "application/json"); err != nil {
 		return err
 	}

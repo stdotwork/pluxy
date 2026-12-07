@@ -81,4 +81,6 @@ pub const COMMANDS: &[&str] = &[
     "tailscale_pluxy_machines",
     "tailscale_action_preview",
     "tailscale_action_run",
+    "share_get",
+    "share_set",
 ];

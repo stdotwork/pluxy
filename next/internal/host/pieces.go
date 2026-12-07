@@ -3,6 +3,7 @@ package host
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -36,6 +37,25 @@ func (p pieces) add(q pieces) pieces {
 	return p
 }
 
+func (p pieces) lowerCase() pieces {
+	out := slices.Clone(p)
+	for _, s := range p {
+		if l := asciiLower(s); l != s {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
+}
+
 func (p pieces) event(ev llm.Event) llm.Event {
 	if len(p) == 0 {
 		return ev
@@ -60,8 +80,12 @@ func (p pieces) rateLimitHeaders(h map[string]string) map[string]string {
 	if len(h) == 0 {
 		return h
 	}
+	names := p.lowerCase()
 	out := make(map[string]string, len(h))
 	for k, v := range h {
+		if n, start, end := llm.CodexRateLimitFamily(k); start < end && names.overlap(n, start, end) {
+			continue
+		}
 		if llm.PlainRateLimitValue(v) {
 			out[k] = v
 			continue
@@ -69,6 +93,17 @@ func (p pieces) rateLimitHeaders(h map[string]string) map[string]string {
 		out[k] = protocol.RemovePieces(v, p...)
 	}
 	return out
+}
+
+func (p pieces) overlap(s string, start, end int) bool {
+	for _, secret := range p {
+		reach := protocol.PieceLen(secret) - 1
+		part := s[max(0, start-reach):min(len(s), end+reach)]
+		if protocol.RemovePieces(part, secret) != part {
+			return true
+		}
+	}
+	return false
 }
 
 func (p pieces) raw(b json.RawMessage) json.RawMessage {

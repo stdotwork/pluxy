@@ -1,19 +1,19 @@
-// Package conformance is the extension conformance kit, version 0. It starts a provider
-// extension exactly as core does and checks it against the extension protocol: the handshake,
-// streamed and unstreamed replies, that a tool result with media and an error flag and a tool
-// choice naming the tools the model may call are accepted and the call still finishes,
-// cancellation, a crash, shutdown and structured errors; for an extension that signs in to
-// accounts, login and credential refresh; for one that lists models, its model list; and, when
-// its fixture arranges a quiet upstream, its alive frames; for one that takes settings, its
+// Package conformance is the extension conformance kit, version 0. It starts a provider extension
+// exactly as core does and checks it against the extension protocol: the handshake, streamed and
+// unstreamed replies, that a tool result with media and an error flag and a tool choice naming the
+// tools the model may call are accepted and the call still finishes, cancellation, a crash,
+// shutdown and structured errors; for an extension that signs in to accounts, login, credential
+// refresh and, when it lists lease, its leases; for one that lists models, its model list; and,
+// when its fixture arranges a quiet upstream, its alive frames; for one that takes settings, its
 // attach connection; and for a package that declares hooks, each hook: a representative call on a
-// hook connection, an answer its phase and mode allow, and a second call on the same connection.
-// A package whose manifest declares hooks or pieces and no provider is checked on its handshake,
+// hook connection, an answer its phase and mode allow, and a second call on the same connection. A
+// package whose manifest declares hooks or pieces and no provider is checked on its handshake,
 // attach connection, hooks and pieces only, and needs no fixture. For a package that declares
 // routing strategies or virtual models, each router: a representative route call on a hook
-// connection, an answer made of what the call allows (an order of the accounts it was given, or
-// one to eight model names and state within the limit) within its budget, and a second call on the
-// same connection. For a package that declares pieces its program gives the data of, each piece's
-// data, in its shape and limits, and a not_found answer for a piece it does not declare.
+// connection, an answer made of what the call allows (an order of the accounts it was given, or one
+// to eight model names and state within the limit) within its budget, and a second call on the same
+// connection. For a package that declares pieces its program gives the data of, each piece's data,
+// in its shape and limits, and a not_found answer for a piece it does not declare.
 //
 // The kit cannot know how to make an extension's upstream behave, so the extension's test gives
 // it a fixture: for each Scenario, the account that makes the extension act it out.
@@ -139,6 +139,14 @@ type Target struct {
 	// scenarios). Required when the extension's describe lists login or refresh; called once
 	// per check.
 	PrepareLogin func(t *testing.T, s LoginScenario, method string) LoginSetup
+	// PrepareLease returns the account for the lease check (protocol minor version 52): its
+	// credential is a whole sign-in as login stores it (with its refresh token, for one that has
+	// one), and the account makes the upstream act out ScenarioText. The check leases it and requires a lease that
+	// protocol.LeaseProblem finds nothing wrong with, a refresh of the lease that fails, and a
+	// generate call with the lease in place of the credential that answers ReplyText (for a quota
+	// reader, a quota call with the lease that succeeds). Required when the extension's describe
+	// lists lease.
+	PrepareLease func(t *testing.T) Setup
 	// PrepareAccountClosed returns the setup for ScenarioAccountClosed when the extension maps
 	// closed-account replies. Optional: extensions that do not supply it skip that check.
 	PrepareAccountClosed func(t *testing.T) Setup
@@ -225,6 +233,7 @@ func Run(t *testing.T, target Target) {
 	if k.provider() && k.readsOnlyQuota(t) {
 		t.Run("login", k.login)
 		t.Run("refresh", k.refresh)
+		t.Run("lease", k.lease)
 		t.Run("models", k.models)
 		t.Run("check", k.check)
 		t.Run("quota", k.quota)
@@ -265,6 +274,7 @@ func Run(t *testing.T, target Target) {
 	t.Run("shutdown", k.shutdown)
 	t.Run("login", k.login)
 	t.Run("refresh", k.refresh)
+	t.Run("lease", k.lease)
 	t.Run("models", k.models)
 	t.Run("check", k.check)
 	t.Run("quota", k.quota)
@@ -1108,6 +1118,75 @@ func (k *kit) refresh(t *testing.T) {
 		_, _, e := run(t, RefreshUnavailable)
 		if e == nil || e.Code == llm.CodeAuth || e.Retryable {
 			t.Errorf("server failure on refresh got %s, want an error that is not code %s and not retryable", jsonString(e), llm.CodeAuth)
+		}
+	})
+}
+
+func (k *kit) lease(t *testing.T) {
+	info := k.start(t).Info()
+	if !host.Leases(info) {
+		if slices.Contains(info.Operations, protocol.OpLease) {
+			t.Fatalf("describe lists lease, but reports protocol minor %d, below %d", info.ProtocolMinor, protocol.LeaseMinor)
+		}
+		t.Run("unsupported", func(t *testing.T) {
+			_, e := k.start(t).Lease(context.Background(), protocol.Account{ID: "conformance",
+				Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "conformance-access-token", RefreshToken: "conformance-refresh-token"}})
+			if e == nil || e.Code != llm.CodeUnsupported {
+				t.Errorf("lease on an extension that does not list it got %s, want error %s", jsonString(e), llm.CodeUnsupported)
+			}
+		})
+		return
+	}
+	if k.target.PrepareLease == nil {
+		t.Fatal("describe lists lease, but the target has no PrepareLease")
+	}
+	ext := k.start(t)
+	setup := k.target.PrepareLease(t)
+	stored := setup.Account.Credential
+	if stored == nil {
+		t.Fatal("the lease setup has no credential")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	lease, e := ext.Lease(ctx, setup.Account)
+	if e != nil {
+		t.Fatalf("lease failed: %s", jsonString(e))
+	}
+	if problem := protocol.LeaseProblem(stored, lease); problem != "" {
+		t.Fatalf("the lease %s", problem)
+	}
+	leased := setup.Account
+	leased.Credential = lease
+	t.Run("cannot_refresh", func(t *testing.T) {
+		got, e := ext.Refresh(ctx, leased)
+		if e == nil {
+			t.Errorf("a refresh of the lease returned %s; a lease must hold nothing that renews the sign-in", jsonString(got))
+		}
+	})
+	if host.ReadsOnlyQuota(ext.Info()) {
+		t.Run("reads_quota", func(t *testing.T) {
+			if _, e := ext.Quota(ctx, leased); e != nil {
+				t.Errorf("a quota call with the lease failed: %s", jsonString(e))
+			}
+		})
+		return
+	}
+	t.Run("generates", func(t *testing.T) {
+		s := ext.Generate(context.Background(), leased, request(false))
+		defer s.Close()
+		evs := collect(t, s)
+		last := evs[len(evs)-1]
+		if last.Type != llm.EventFinish {
+			t.Fatalf("a generate call with the lease ended with %s: %v", last.Type, last.Error)
+		}
+		var text strings.Builder
+		for _, ev := range evs {
+			if ev.Type == llm.EventTextDelta {
+				text.WriteString(ev.Delta)
+			}
+		}
+		if text.String() != ReplyText {
+			t.Errorf("text = %q, want %q", text.String(), ReplyText)
 		}
 	})
 }

@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -49,8 +51,11 @@ type endpoint struct {
 	errorBody func(e *llm.Error) (int, []byte)
 	// estimate builds the endpoint's reply when no account can serve it. It is called with the
 	// client's body after every capable account has answered unsupported.
-	estimate func(body []byte) ([]byte, *llm.Error)
-	tidy     func(body []byte) []byte
+	estimate  func(body []byte) ([]byte, *llm.Error)
+	tidy      func(body []byte) []byte
+	creates   *resource
+	retrieves *resource
+	bindings  *resources.Store
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -182,6 +187,10 @@ var endpointRoutes = map[string]endpoint{
 	"/v1/audio/translations":               audioTranslationsEndpoint,
 	"/v1/embeddings":                       embeddingsEndpoint,
 	"/v1beta/interactions":                 interactionsEndpoint,
+	"/v1/videos/generations":               videoCreateEndpoint(llm.FormatXAIVideosGenerations),
+	"/v1/videos/edits":                     videoCreateEndpoint(llm.FormatXAIVideosEdits),
+	"/v1/videos/extensions":                videoCreateEndpoint(llm.FormatXAIVideosExtensions),
+	"/v1/interactions":                     interactionsEndpoint,
 }
 
 // serveEndpoint serves a client request to a provider endpoint: the body, a JSON object, goes to
@@ -259,7 +268,20 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 	if strings.TrimSpace(model) == "" {
 		model = ep.defaultModel
 	}
-	req := llm.Request{Model: model, Stream: string(fields["stream"]) == "true", Native: &llm.Native{Format: ep.format, Body: body}}
+	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: body, model: model, stream: string(fields["stream"]) == "true"})
+}
+
+type endpointCall struct {
+	arrived    time.Time
+	body       []byte
+	model      string
+	stream     bool
+	resourceID string
+}
+
+func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep endpoint, c endpointCall) {
+	f := clientFormat{errorBody: ep.errorBody}
+	req := llm.Request{Model: c.model, Stream: c.stream, Native: &llm.Native{Format: ep.format, Body: c.body}}
 	TakeThinkingSuffix(&req)
 	clientFormat{headers: ep.headers}.nativeHeaders(r, &req)
 	if g.Contributions != nil {
@@ -270,30 +292,71 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 	}
 
 	r, t := requestTrace(r)
-	m := g.newMeter(r, arrived, req, clientToken(r, ep.googleKeys))
+	var bound resources.Owner
+	boundPin := false
+	if ep.retrieves != nil && strings.TrimSpace(r.Header.Get(PinHeader)) == "" {
+		bound, boundPin = ep.bindings.Lookup(ep.retrieves.kind, c.resourceID)
+	}
+	metered := req
+	metered.Model = cmp.Or(req.Model, bound.Model)
+	m := g.newMeter(r, c.arrived, metered, clientToken(r, ep.googleKeys))
 	if m != nil {
 		m.untimed = true
 	}
 	if cancelledBeforeRouting(w, r, f, m) {
 		return
 	}
-	rr := routeRequest(r, req, body)
+	rr := routeRequest(r, req, c.body)
+	if boundPin {
+		rr.Pin = bound.Account
+	}
 	var cannot atomic.Bool
+	var notHere, failed atomic.Pointer[llm.Error]
 	rr.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
-		return &countWatch{Stream: g.Endpoint(ctx, ext, a, req), cannot: &cannot}
+		var s route.Stream = g.Endpoint(ctx, ext, a, req)
+		if ep.retrieves != nil {
+			s = &notHereWatch{Stream: s, notHere: &notHere, failed: &failed}
+		}
+		return &countWatch{Stream: s, cannot: &cannot}
 	}
 	rr.Endpoint = true
 	rr.AnyModel = ep.modelOptional
+	rr.EveryKind = ep.retrieves != nil
+	rr.ReadOnly = ep.retrieves != nil
+	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
 		t.attempt(a)
 		m.attempt(a, t.id)
+		served.Store(&a)
 	}
 	rr.AttemptFailed = m.attemptFailed
-	stream := meterStream(g.Router.Generate(host.WithPayloadClient(r.Context(), askedModel(req), r.Header), rr), m)
+	ctx := host.WithPayloadClient(r.Context(), askedModel(req), r.Header)
+	var stream Stream = g.Router.Generate(ctx, rr)
+	bind := func(id string) {
+		if a := served.Load(); a != nil {
+			ep.bindings.Bind(cmp.Or(ep.creates, ep.retrieves).kind, id, resources.Owner{Account: a.Public, Model: metered.Model})
+		}
+	}
+	switch {
+	case ep.creates != nil:
+		stream = &createdStream{Stream: stream, idField: ep.creates.idField, created: bind}
+	case ep.retrieves != nil:
+		ls := &lookupStream{Stream: stream, id: c.resourceID, notHere: &notHere, failed: &failed, found: func() { bind(c.resourceID) },
+			attempted: func() bool { return served.Load() != nil }}
+		if boundPin {
+			ls.unpinned = func() Stream {
+				ep.bindings.Forget(ep.retrieves.kind, c.resourceID)
+				rr.Pin = ""
+				return g.Router.Generate(ctx, rr)
+			}
+		}
+		stream = ls
+	}
+	stream = meterStream(stream, m)
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryEndpoint, req.Model, stream)
 	}
-	writeEndpointReplyFor(w, r, stream, ep, f, m, body, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
+	writeEndpointReplyFor(w, r, stream, ep, f, m, c.body, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
 }
 
 // writeEndpointReply checks and writes an endpoint's events. A nil meter records nothing.
@@ -342,6 +405,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	sse := strings.HasPrefix(reply.ContentType, "text/event-stream")
 	comments := sse && ep.format != llm.FormatGeminiInteractions
 	binary := audioBodyIsBase64(ep.format, reply.ContentType)
+	var decoded base64Pieces
 	w.Header().Set("Content-Type", reply.ContentType)
 	if sse {
 		w.Header().Set("Cache-Control", "no-cache")
@@ -376,7 +440,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			data := []byte(chunk)
 			if binary {
 				var err error
-				if data, err = decodeAudioBody(chunk); err != nil {
+				if data, err = decoded.next(chunk); err != nil {
 					e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "a binary audio reply's body piece is not base64"}
 					logFailure(r, e)
 					m.fail(e, http.StatusOK)
@@ -401,6 +465,12 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		case llm.EventFinish:
 			if ka != nil {
 				ka.finish()
+			}
+			if binary && decoded.pending != "" {
+				e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "a binary audio reply's body ends inside a base64 group"}
+				logFailure(r, e)
+				m.fail(e, http.StatusOK)
+				return
 			}
 			if rest := renamed.rest(); len(rest) > 0 {
 				if _, err := out.Write(rest); err != nil {
@@ -435,4 +505,13 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			return
 		}
 	}
+}
+
+type base64Pieces struct{ pending string }
+
+func (d *base64Pieces) next(piece string) ([]byte, error) {
+	s := d.pending + piece
+	n := len(s) - len(s)%4
+	d.pending = s[n:]
+	return base64.StdEncoding.DecodeString(s[:n])
 }
