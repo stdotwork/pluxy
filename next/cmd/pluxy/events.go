@@ -33,7 +33,7 @@ func (f *eventTypesFlag) Set(v string) error {
 var eventsCommand = command{words: "events", routes: []string{"GET /events"},
 	summary: "follow core's events as they happen, until Ctrl-C",
 	flags: func(fs *flag.FlagSet, o *opts) {
-		fs.Var(&o.eventTypes, "type", "only events of this type, such as package.changed (repeat the flag or separate types with commas; default: every type)")
+		fs.Var(&o.eventTypes, "type", "only events of this `type`, such as package.changed (repeat the flag or separate types with commas; default: every type)")
 	},
 	run: runEvents}
 

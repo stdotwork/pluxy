@@ -377,7 +377,11 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 	switch {
 	case e.UsageLimit != nil:
 		// The usage-limit reply tells the client to stop until the reset, not when to retry.
-		for _, h := range e.UsageLimit.Headers() {
+		headers := e.UsageLimit.Headers()
+		if f.format == llm.FormatAnthropicMessages {
+			headers = append(headers, e.UsageLimit.AnthropicHeaders()...)
+		}
+		for _, h := range headers {
 			w.Header().Set(h[0], h[1])
 		}
 	case e == errClientKey:

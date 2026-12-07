@@ -203,18 +203,18 @@ func TestPlanFollowsTheRouter(t *testing.T) {
 	accounts := accts("a", "b", "c", "d")
 	accounts[2].Priority = 5
 	h := newHarness(t, Config{}, accounts...)
-	p := h.r.Plan(context.Background(), "m")
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
 	if got, want := planIDs(p), []string{"c", "d", "a", "b"}; !slices.Equal(got, want) {
 		t.Fatalf("order = %v, want %v", got, want)
 	}
-	if again := planIDs(h.r.Plan(context.Background(), "m")); !slices.Equal(again, planIDs(p)) {
+	if again := planIDs(h.r.Plan(context.Background(), PlanRequest{Model: "m"})); !slices.Equal(again, planIDs(p)) {
 		t.Errorf("a second plan = %v, the first %v: asking moved the rotation", again, planIDs(p))
 	}
 	h.runOK("m")
 	h.wantAttempts("c")
 	h.on("c", rateLimited(time.Hour))
 	_ = h.run(h.req("m"))
-	p = h.r.Plan(context.Background(), "m")
+	p = h.r.Plan(context.Background(), PlanRequest{Model: "m"})
 	if got, want := planIDs(p), []string{"a", "b", "d"}; !slices.Equal(got, want) {
 		t.Errorf("order after turns = %v, want %v", got, want)
 	}
@@ -240,8 +240,9 @@ func TestResultCode(t *testing.T) {
 func TestPlanNamesHeldAccounts(t *testing.T) {
 	h := newHarness(t, Config{}, Account{ID: "a"}, Account{ID: "off", Models: []ModelEntry{{Name: "m"}}, Held: HealthDisabled},
 		Account{ID: "other", Models: []ModelEntry{{Name: "other-model"}}, Held: HealthNeedsLogin})
-	p := h.r.Plan(context.Background(), "m")
-	if len(p.LeftOut) != 1 || p.LeftOut[0].ID != "off" || p.LeftOut[0].State != HealthDisabled {
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	if len(p.LeftOut) != 2 || p.LeftOut[0].ID != "off" || p.LeftOut[0].State != HealthDisabled ||
+		p.LeftOut[1].ID != "other" || p.LeftOut[1].Reason != MissNotOffered {
 		t.Errorf("left out = %+v", p.LeftOut)
 	}
 }
