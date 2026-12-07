@@ -169,7 +169,7 @@ func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held 
 	ctx := host.WithPayloadClient(r.Context(), req.Model, r.Header)
 	var routed Stream = g.Router.Generate(ctx, rr)
 	if pinned {
-		routed = &lookupStream{Stream: routed, attempted: func() bool { return served.Load() != nil }, router: g.Router, pin: rr.Pin, unpinned: func() Stream {
+		routed = &lookupStream{Stream: routed, attempted: func() bool { return served.Load() != nil }, router: g.Router, pin: rr.Pin, unpinned: func(bool) Stream {
 			forgetAll(held, named)
 			rr.Pin = ""
 			return g.Router.Generate(ctx, rr)

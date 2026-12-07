@@ -499,7 +499,8 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	}
 	rr := routeRequest(r, req, body)
 	used := usedResources(f.format, body)
-	refs := slices.Concat(namedResources(f.format, body), used)
+	named := namedResources(f.format, body)
+	refs := slices.Concat(named, used)
 	pinned := false
 	if rr.Pin == "" {
 		if owner, ok := soleOwner(bindings, refs); ok {
@@ -522,8 +523,10 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	ctx := host.WithPayloadClient(r.Context(), req.Model, r.Header)
 	var routed Stream = g.Router.Generate(ctx, rr)
 	if pinned {
-		routed = &lookupStream{Stream: routed, attempted: func() bool { return served.Load() != nil }, router: g.Router, pin: rr.Pin, unpinned: func() Stream {
-			forgetAll(bindings, refs)
+		routed = &lookupStream{Stream: routed, attempted: func() bool { return served.Load() != nil }, router: g.Router, pin: rr.Pin, pastHeld: len(named) == 0, unpinned: func(forget bool) Stream {
+			if forget {
+				forgetAll(bindings, refs)
+			}
 			rr.Pin = ""
 			return g.Router.Generate(ctx, rr)
 		}}
