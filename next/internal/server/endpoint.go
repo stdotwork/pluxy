@@ -369,7 +369,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 			if a == nil {
 				return
 			}
-			owner := resources.Owner{Account: a.Account, Model: metered.Model}
+			owner := resources.Owner{Account: a.Public, Model: metered.Model}
 			switch {
 			case ep.lookup != "" && c.forgets:
 				ep.bindings.Forget(ep.lookup, c.resourceID)
