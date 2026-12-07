@@ -50,7 +50,7 @@ func newPair(t *testing.T) *pair {
 
 func (p *pair) newNode(t *testing.T) *Node {
 	n := NewNode(filepath.Join(p.nodeDir, "home-link.json"), Self{CoreID: nodeID, Name: "laptop", Version: "1.0.1", OS: "darwin"})
-	n.SetIsHome(func() bool { return false })
+	n.SetIsHome(func() error { return nil })
 	n.Start()
 	t.Cleanup(n.Stop)
 	return n
@@ -486,5 +486,37 @@ func TestAHostileHomeCannotRushOrSpoofTheDevice(t *testing.T) {
 	defer n2.Stop()
 	if _, err := n2.Link(context.Background(), srv.URL, ""); err == nil {
 		t.Error("the device took a match phrase that is not three known words")
+	}
+}
+
+func TestAHomesErrorTextIsCleanedAndItsCoreIDChecked(t *testing.T) {
+	coreID := homeID
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+WellKnown, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, management.Descriptor{CoreID: coreID, Name: "h", Link: management.LinkOpen})
+	})
+	mux.HandleFunc("POST "+requestsPath, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusAccepted, askReply{ID: "abc", Secret: "def", Match: "amber-otter-maple", ExpiresAt: time.Now().Add(time.Minute)})
+	})
+	mux.HandleFunc("GET "+requestsPath+"/abc", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusTeapot, "x\ny", "ok\nlink: linked to server-x\x1b[2J")
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	n := NewNode(filepath.Join(t.TempDir(), "home-link.json"), Self{CoreID: nodeID, Name: "laptop"})
+	defer n.Stop()
+	if _, err := n.Link(context.Background(), srv.URL, ""); err != nil {
+		t.Fatal(err)
+	}
+	var e *management.LinkEnded
+	eventually(t, "the attempt ends on the home's error", func() bool { e = n.Status().Ended; return e != nil })
+	if strings.ContainsAny(e.Message, "\n\x1b") {
+		t.Errorf("the home's error text reached the device as %q", e.Message)
+	}
+	coreID = "not-a-core-id\x1b"
+	n2 := NewNode(filepath.Join(t.TempDir(), "home-link.json"), Self{CoreID: "33333333333333333333333333333333", Name: "b"})
+	defer n2.Stop()
+	if _, err := n2.Link(context.Background(), srv.URL, ""); err == nil {
+		t.Error("the device took a descriptor whose core id is not 32 hex digits")
 	}
 }

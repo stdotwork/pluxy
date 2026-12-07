@@ -16,9 +16,10 @@ builds on.
 
 A standalone pluxy runs no link code, writes no link file and answers 404 to everything under
 `/v0/link/`. A pluxy is at most one of home or device: a device cannot take link requests
-(`pluxy devices add` is refused with 409 `conflict` until `pluxy unlink`), and a home with devices,
-or with link requests open, cannot link to a home (`pluxy link` is refused until
-`pluxy devices remove` has taken its devices off).
+(`pluxy devices add` and `pluxy devices approve` are refused with 409 `conflict` until
+`pluxy unlink`), and a home with devices, with link requests open or with requests still waiting
+cannot link to a home (`pluxy link` is refused until `pluxy devices remove` has taken its devices
+off and `pluxy devices close` has closed linking).
 
 Each pluxy has a **core id**, 32 hex digits, made from the key in `state/account-key` beside its
 config, so it stays the same across restarts and changes only when that key is replaced. `GET
@@ -93,8 +94,10 @@ link and keeps trying. Any other answer, a closed connection or none, only makes
 
 A home that cannot read `state/devices.json` at start (a damaged file, a disk error) says so in its
 log, answers 503 `unavailable` to every link call and refuses `pluxy devices`, `devices add`,
-`approve` and `remove` with the same error, so it never writes over the file. Its devices keep
-their links and keep trying until the file is fixed or removed and the home restarted.
+`approve` and `remove` with the same error, so it never writes over the file; it cannot link to a
+home either. Its devices keep their links and keep trying until the file is fixed and the home
+restarted. Removing the file instead unlinks every device: the restarted home no longer knows them,
+so each one, at its next connection, finds the same home answering 404 and unlinks.
 
 `pluxy link status` (or `GET /v0/management/link`) shows the link: `online`, `connecting` or
 `offline`, since when, and the last error. `pluxy devices` on the home shows each device online or
