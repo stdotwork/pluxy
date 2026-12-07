@@ -101,8 +101,8 @@ With `--json` the `code` of an error is one of:
 | `waiting` | A sign-in waits for a person (exit 7) |
 | `failed` | Anything else pluxy ran into (exit 1) |
 
-Any other code is core's own, as [the management API](management-api.md#errors) lists them, or an
-extension command's (`extension_crashed`, `extension_timeout` and the like).
+Any other code is core's own, as [the management API](management-api.md#rules-every-call-follows)
+lists them, or an extension command's (`extension_crashed`, `extension_timeout` and the like).
 
 ## Running core
 
