@@ -137,6 +137,7 @@ type Request struct {
 	Endpoint      bool
 	Count         bool
 	AnyModel      bool
+	Extensions    func(extension string) bool
 	EveryKind     bool
 	ReadOnly      bool
 	Attempt       AttemptFunc
@@ -322,6 +323,28 @@ func quotaOnly(accounts []*Account) []*Account {
 
 const ProviderAccountNotFound = "account_not_found"
 
+type Reach int
+
+const (
+	NeverRouted Reach = iota
+	RoutedOnceBack
+	Routed
+)
+
+func (r *Router) Reach(account string) Reach {
+	accounts, _ := r.knownSnapshot()
+	for _, a := range r.routed(accounts) {
+		switch {
+		case a.ID != account && r.state.PublicID(a.ID) != account:
+		case a.Held != "":
+			return RoutedOnceBack
+		default:
+			return Routed
+		}
+	}
+	return NeverRouted
+}
+
 func split(targets []target) (serving, held []target) {
 	for _, t := range targets {
 		if t.a.Held != "" {
@@ -397,6 +420,7 @@ type call struct {
 	skipped  bool
 	again    *target
 	why      string
+	missing  *llm.Error
 	vm       VirtualModel
 	vmName   string
 	stay     target
@@ -476,7 +500,7 @@ func (c *call) attempts() llm.Event {
 	c.creds = creds
 	var eligible []*Account
 	for _, a := range r.routed(accounts) {
-		if c.req.Pin != "" && !c.pinned(a) {
+		if c.req.Pin != "" && !c.pinned(a) || c.req.Extensions != nil && !c.req.Extensions(a.Extension) {
 			continue
 		}
 		eligible = append(eligible, a)
@@ -629,6 +653,9 @@ func (c *call) attempts() llm.Event {
 				return ev
 			}
 			last = ev.Error
+			if missingHere(last) {
+				c.missing = last
+			}
 			failed := llm.Tried{Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model, Result: ResultCode(last)}
 			c.tried = append(c.tried, triedAttempt{t.key(), failed})
 			if c.req.AttemptFailed != nil {
@@ -1219,8 +1246,12 @@ func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
 }
 
 func (c *call) noAccountEvent(last *llm.Error) llm.Event {
-	if !c.req.Endpoint || last == nil || last.Code != llm.CodeUnsupported || last.Scope == "" || last.Scope == llm.ScopeRequest || last.Status == http.StatusBadRequest {
+	if !c.req.Endpoint || last == nil || last.Code != llm.CodeUnsupported || last.Scope == "" || last.Scope == llm.ScopeRequest ||
+		last.Status == http.StatusBadRequest || missingHere(last) {
 		return errorEvent(last)
+	}
+	if c.missing != nil {
+		return errorEvent(c.missing)
 	}
 	return errorEvent(&llm.Error{
 		Code:         llm.CodeUnavailable,
@@ -1228,6 +1259,11 @@ func (c *call) noAccountEvent(last *llm.Error) llm.Event {
 		ProviderCode: "auth_not_found",
 		Message:      "no auth available",
 	})
+}
+
+func missingHere(e *llm.Error) bool {
+	return e.Code == llm.CodeUnsupported && e.Scope != "" && e.Scope != llm.ScopeRequest &&
+		(e.Status == http.StatusForbidden || e.Status == http.StatusNotFound)
 }
 
 func errorEvent(e *llm.Error) llm.Event {

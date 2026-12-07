@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -143,6 +144,7 @@ var interactionsEndpoint = endpoint{
 	modelPrefix:   "models/",
 	googleKeys:    true,
 	errorBody:     interactionsError,
+	binds:         madeInteraction,
 	check: func(body map[string]json.RawMessage, _ bool) *llm.Error {
 		bad := func(msg string) *llm.Error {
 			return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: msg}
@@ -273,7 +275,8 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 			model = ""
 		}
 	}
-	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: body, model: model, stream: string(fields["stream"]) == "true", pin: pin})
+	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: body, model: model, stream: string(fields["stream"]) == "true", pin: pin,
+		uses: usedResources(ep.format, body)})
 }
 
 type endpointCall struct {
@@ -284,6 +287,7 @@ type endpointCall struct {
 	resourceID string
 	what       string
 	pin        []binding
+	uses       []binding
 	forgets    bool
 	refusal    string
 }
@@ -305,10 +309,11 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	if ep.lookup != "" {
 		pin = []binding{{kind: ep.lookup, id: c.resourceID}}
 	}
+	owners := slices.Concat(pin, c.uses)
 	var bound resources.Owner
 	boundPin := false
 	if strings.TrimSpace(r.Header.Get(PinHeader)) == "" {
-		bound, boundPin = soleOwner(ep.bindings, pin)
+		bound, boundPin = soleOwner(ep.bindings, owners)
 	}
 	namesJob := ep.continues && len(c.pin) > 0
 	named := req.Model
@@ -316,7 +321,9 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		req.Model = bound.Model
 	}
 	metered := req
-	metered.Model = cmp.Or(req.Model, bound.Model)
+	if len(pin) > 0 {
+		metered.Model = cmp.Or(req.Model, bound.Model)
+	}
 	m := g.newMeter(r, c.arrived, metered, clientToken(r, ep.googleKeys))
 	if m != nil {
 		m.untimed = true
@@ -361,7 +368,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	ownerModel := metered.Model
 	var stream Stream = g.Router.Generate(ctx, rr)
 	if boundPin || findsOwner {
-		ls := &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }}
+		ls := &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }, router: g.Router, pin: rr.Pin, pastHeld: len(pin) == 0}
 		if boundPin && namesJob && named == "" && req.Model != "" {
 			ls.modelless = func() Stream {
 				rr.LLM.Model, ownerModel = "", ""
@@ -369,8 +376,10 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 			}
 		}
 		if boundPin {
-			ls.unpinned = func() Stream {
-				forgetAll(ep.bindings, pin)
+			ls.unpinned = func(forget bool) Stream {
+				if forget {
+					forgetAll(ep.bindings, owners)
+				}
 				rr.Pin, rr.LLM.Model, ownerModel = "", named, named
 				return g.Router.Generate(ctx, rr)
 			}
@@ -393,7 +402,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		}
 		stream = ls
 	}
-	if ep.lookup != "" || ep.binds != nil {
+	if ep.lookup != "" || ep.binds != nil || len(c.uses) > 0 {
 		stream = &bindingStream{Stream: stream, done: func(reply []byte) {
 			a := served.Load()
 			if a == nil {
@@ -406,10 +415,12 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 			case ep.lookup != "":
 				ep.bindings.Bind(ep.lookup, c.resourceID, owner)
 			}
-			if ep.binds != nil && !c.forgets {
-				for _, b := range ep.binds(reply) {
-					ep.bindings.BindUntil(b.kind, b.id, owner, b.expires)
-				}
+			if c.forgets {
+				return
+			}
+			bindAll(ep.bindings, c.uses, owner)
+			if ep.binds != nil {
+				bindAll(ep.bindings, ep.binds(reply), owner)
 			}
 		}}
 	}
@@ -464,7 +475,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		return
 	}
 	sse := strings.HasPrefix(reply.ContentType, "text/event-stream")
-	comments := sse && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatOpenAIREST
+	comments := sse && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatGeminiREST && ep.format != llm.FormatOpenAIREST
 	binary := llm.EndpointBodyIsBase64(ep.format, reply.ContentType)
 	var decoded base64Pieces
 	w.Header().Set("Content-Type", reply.ContentType)

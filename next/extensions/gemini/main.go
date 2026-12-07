@@ -178,7 +178,7 @@ func generateTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 	for first := true; ; first = false {
 		resp, err := postBody(ctx, t, body, call.Request.Stream, call.Request.Model)
 		if err != nil {
-			return generateNotFound(err, model)
+			return generateNotFound(resourceMiss(err, body), model)
 		}
 		again, err := relayReply(ctx, resp, send, first, &call.Request)
 		if again {

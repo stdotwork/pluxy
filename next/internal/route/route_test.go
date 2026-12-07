@@ -339,6 +339,20 @@ func TestUnsupportedAccountPassesRequestOn(t *testing.T) {
 	}
 	h.wantAttempts("a", "b")
 
+	missing := fail(llm.Error{Code: llm.CodeUnsupported, Status: http.StatusNotFound, Scope: llm.ScopeCredential, Retryable: true, Message: "Requested entity was not found."})
+	for _, order := range [][2]script{{missing, refuse}, {refuse, missing}} {
+		h = newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+		h.on("a", order[0])
+		h.on("b", order[1])
+		req = h.req("m")
+		req.Endpoint = true
+		evs = h.run(req)
+		if e := evs[0].Error; e == nil || e.Code != llm.CodeUnsupported || e.Status != http.StatusNotFound || e.Message != "Requested entity was not found." {
+			t.Errorf("one account's 404 and another's refusal without a status: got %+v, want the 404", evs[0])
+		}
+		h.wantAttempts("a", "b")
+	}
+
 	featureRefuse := fail(llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeCredential, Retryable: true, Message: "input: token arrays unsupported"})
 	h = newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
 	h.on("a", featureRefuse)
