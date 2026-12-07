@@ -1017,7 +1017,9 @@ Core holds one quota reading of each account: the last one it read from the prov
 `check`), updated by each reply that shows the account's quota (`source` `reply`; the Claude and
 Codex providers read it from their upstream's rate-limit headers and stream events). A reply
 replaces only the limits it showed and keeps the plan and the others, so the list stays current for
-an account that serves without pluxy asking the provider anything. Core reads an account's quota
+an account that serves without pluxy asking the provider anything. A reply's reading is dated
+(`fetched_at`) when its extension read the upstream's headers, and a reply read before the reading
+core holds leaves that reading as it is. Core reads an account's quota
 itself only when it has no reading, when a window the reading showed has reset, when the reading is
 older than `routing.quota_refresh_ms`, or now and then for what replies do not show
 ([config.md](config.md)).

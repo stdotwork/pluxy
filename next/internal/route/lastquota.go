@@ -27,13 +27,16 @@ func (s *State) NoteQuota(id string, q *protocol.Quota, asked, at time.Time) {
 	kept.Limits = slices.Clone(q.Limits)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.keepReading(id, QuotaReading{At: at, Checked: at, Quota: &kept, Source: SourceCheck}, asked)
+	s.keepReading(id, QuotaReading{At: at, Checked: at, Quota: &kept, Source: SourceCheck}, asked, at)
 }
 
-func (s *State) NoteReplyQuota(id string, q *protocol.Quota, asked, at time.Time) (QuotaReading, bool) {
+func (s *State) NoteReplyQuota(id string, q *protocol.Quota, asked, at time.Time) (r QuotaReading, kept, changed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	prev, had := s.quotas[id]
+	if had && prev.At.After(asked) {
+		return prev, false, false
+	}
 	var merged protocol.Quota
 	if had {
 		merged = mergedQuota(prev.Quota, q)
@@ -41,19 +44,19 @@ func (s *State) NoteReplyQuota(id string, q *protocol.Quota, asked, at time.Time
 		merged = *q
 		merged.Limits = slices.Clone(q.Limits)
 	}
-	r := QuotaReading{At: at, Checked: prev.Checked, Quota: &merged, Source: SourceReply}
-	s.keepReading(id, r, asked)
-	return r, !had || !sameQuota(prev.Quota, &merged)
+	r = QuotaReading{At: asked, Checked: prev.Checked, Quota: &merged, Source: SourceReply}
+	s.keepReading(id, r, asked, at)
+	return r, true, !had || !sameQuota(prev.Quota, &merged)
 }
 
-func (s *State) keepReading(id string, r QuotaReading, asked time.Time) {
+func (s *State) keepReading(id string, r QuotaReading, asked, now time.Time) {
 	s.quotas[id] = r
 	if s.usage == nil {
 		s.usage = map[string]usageReading{}
 	}
 	s.usage[id] = usageReading{limits: r.Quota.Limits, at: r.At}
 	if _, banned := s.bans[id]; !banned {
-		s.applyReading(id, r.Quota, asked, r.At)
+		s.applyReading(id, r.Quota, asked, now)
 	}
 }
 
