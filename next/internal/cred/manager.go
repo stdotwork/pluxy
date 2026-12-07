@@ -85,6 +85,7 @@ type Manager struct {
 
 type flight struct {
 	version uint64
+	noting  bool
 	done    chan struct{}
 	rec     Record
 	err     *llm.Error
@@ -196,13 +197,17 @@ func (m *Manager) StoredCredential(extension, id string) (*protocol.Credential, 
 func (m *Manager) LastRenewalError(r Record) *llm.Error {
 	m.mu.Lock()
 	rn := m.renewalFor(r)
-	renewing := m.flights[r.ID] != nil
+	f := m.flights[r.ID]
 	m.mu.Unlock()
+	return m.renewalError(r, rn, f != nil && f.noting)
+}
+
+func (m *Manager) renewalError(r Record, rn *renewal, noteIsInFlight bool) *llm.Error {
 	var last *llm.Error
 	if rn != nil && rn.err != nil && rn.until.After(m.now()) {
 		last = rn.err
 	}
-	if r.Renewing == nil || renewing {
+	if r.Renewing == nil || noteIsInFlight {
 		return last
 	}
 	msg := fmt.Sprintf("a renewal sent at %s got no clear answer, so the provider may have spent the sign-in; "+
@@ -416,8 +421,9 @@ func (m *Manager) renew(ctx context.Context, seen Record, force bool) (Record, *
 				return cur, rn.err
 			}
 			if !force && cur.Renewing != nil && m.now().Before(cur.Renewing.Since.Add(failedBackoff)) {
+				e := m.renewalError(cur, m.renewalFor(cur), false)
 				m.mu.Unlock()
-				return cur, m.LastRenewalError(cur)
+				return cur, e
 			}
 			f = m.startFlight(cur)
 		}
@@ -445,7 +451,7 @@ func (m *Manager) renewLater(seen Record) {
 }
 
 func (m *Manager) startFlight(cur Record) *flight {
-	f := &flight{version: cur.Version, done: make(chan struct{})}
+	f := &flight{version: cur.Version, noting: cur.Renewing == nil, done: make(chan struct{})}
 	m.flights[cur.ID] = f
 	m.wg.Add(1)
 	go m.runRenewal(cur, f)
