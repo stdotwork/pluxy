@@ -239,3 +239,68 @@ func TestPackThemeOnlyPackageFromDir(t *testing.T) {
 		t.Errorf("archive holds %v", names)
 	}
 }
+
+func TestManifestIDAndVersionValidation(t *testing.T) {
+	long := strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		value   string
+		validID bool
+		validV  bool
+	}{
+		{"pluxy/codex", true, false},
+		{"a1.b-c/d2.e-f", true, false},
+		{"0/0", true, false},
+		{"pluxy", false, true},
+		{"Pluxy/codex", false, false},
+		{"pluxy/Codex", false, false},
+		{"-pluxy/codex", false, false},
+		{"pluxy/-codex", false, false},
+		{"pluxy/co/dex", false, false},
+		{"pluxy/co_dex", false, false},
+		{"", false, false},
+		{"1.2.3", false, true},
+		{"1.0.0-rc.1+build_5", false, true},
+		{"v1", false, true},
+		{"0", false, true},
+		{long, false, true},
+		{long + "a", false, false},
+		{"-1", false, false},
+		{".1", false, false},
+		{"1 2", false, false},
+		{"1/2", true, false},
+	} {
+		idErr := (&manifest{ID: tc.value, Version: "1.0.0", Protocol: []int{0}}).validate()
+		if gotID := idErr == nil || !strings.Contains(idErr.Error(), "is not of the form publisher/name"); gotID != tc.validID {
+			t.Errorf("manifest id %q: valid = %v, want %v (%v)", tc.value, gotID, tc.validID, idErr)
+		}
+		versionErr := (&manifest{ID: "pluxy/x", Version: tc.value, Protocol: []int{0}}).validate()
+		if gotV := versionErr == nil || !strings.Contains(versionErr.Error(), "starting with a letter or digit"); gotV != tc.validV {
+			t.Errorf("manifest version %q: valid = %v, want %v (%v)", tc.value, gotV, tc.validV, versionErr)
+		}
+		appIDErr := (&appManifest{ManifestVersion: 1, ID: tc.value, Version: "1.0.0"}).validate()
+		if gotID := appIDErr == nil || !strings.Contains(appIDErr.Error(), "is not of the form publisher/name"); gotID != tc.validID {
+			t.Errorf("app manifest id %q: valid = %v, want %v (%v)", tc.value, gotID, tc.validID, appIDErr)
+		}
+		appVersionErr := (&appManifest{ManifestVersion: 1, ID: "pluxy/x", Version: tc.value}).validate()
+		if gotV := appVersionErr == nil || !strings.Contains(appVersionErr.Error(), "starting with a letter or digit"); gotV != tc.validV {
+			t.Errorf("app manifest version %q: valid = %v, want %v (%v)", tc.value, gotV, tc.validV, appVersionErr)
+		}
+	}
+}
+
+func TestTierPicks(t *testing.T) {
+	picks := []string{
+		"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/antigravity", "pluxy/kimi",
+		"pluxy/secret-guard", "pluxy/claude-code", "pluxy/codex-setup", "pluxy/opencode", "pluxy/pi-setup", "pluxy/omp-setup", "pluxy/cache-keeper",
+	}
+	for _, id := range picks {
+		if got := tier(id); got != "pick" {
+			t.Errorf("tier(%q) = %q, want pick", id, got)
+		}
+	}
+	for _, id := range []string{"pluxy/themes", "fake/guard", "pluxy/codexx", ""} {
+		if got := tier(id); got != "verified" {
+			t.Errorf("tier(%q) = %q, want verified", id, got)
+		}
+	}
+}
