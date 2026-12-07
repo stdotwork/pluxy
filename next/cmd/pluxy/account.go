@@ -580,17 +580,21 @@ type promptInput struct {
 func (x *invocation) newPromptInput(p *protocol.Prompt, in signInInputs) (*promptInput, error) {
 	g := &promptInput{kind: p.Kind, fields: p.Inputs, kept: in.kept,
 		got: map[string]string{}, done: map[string]bool{}, asked: map[string]bool{}}
-	for _, f := range p.Inputs {
+	var secret *protocol.LoginInput
+	for i, f := range p.Inputs {
 		v, ok := in.vals[f.Name]
 		if !ok {
 			continue
 		}
 		delete(in.vals, f.Name)
-		if f.Secret {
-			return nil, usageError{fmt.Sprintf("%s is secret: the sign-in reads it from a prompt or standard input, never from --input", fieldName(f))}
+		if f.Secret && secret == nil {
+			secret = &p.Inputs[i]
 		}
 		g.got[f.Name] = v
 		g.done[f.Name] = true
+	}
+	if secret != nil {
+		return nil, usageError{fmt.Sprintf("%s is secret: the sign-in reads it from a prompt or standard input, never from --input", fieldName(*secret))}
 	}
 	return g, nil
 }

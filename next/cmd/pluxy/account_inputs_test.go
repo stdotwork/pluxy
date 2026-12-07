@@ -110,3 +110,15 @@ func TestCLIAccountAddDoesNotCallARefusedSecretUnused(t *testing.T) {
 		t.Errorf("err=%q names api_key unused, though the sign-in asked for it", errOut)
 	}
 }
+
+func TestCLIAccountAddDoesNotCallAPlainValueBesideARefusedSecretUnused(t *testing.T) {
+	f := newFakeAccountCore(t)
+	_, errOut, code := f.run("account", "add", "test/ext", "--method", "secret_and_plain", "--id", "secret-2",
+		"--input", "api_key=x", "--input", "base_url=https://example.test")
+	if code != 2 || !strings.Contains(errOut, "is secret") {
+		t.Fatalf("code=%d err=%q, want 2 and the secret refused", code, errOut)
+	}
+	if strings.Contains(errOut, `"base_url"`) {
+		t.Errorf("err=%q names base_url unused, though the sign-in asked for it", errOut)
+	}
+}
