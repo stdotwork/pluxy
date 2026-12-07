@@ -141,8 +141,9 @@ func TestReadAuthDir(t *testing.T) {
 		t.Errorf("codex credential: %+v", cc)
 	}
 	equalJSON(t, cc.Data, `{"id_token": "`+FakeIDToken("acct-1", "user@example.com")+`", "account_id": "acct-1"}`)
-	if len(c.Ignored) != 0 || !reflect.DeepEqual(c.Record.Account.Headers, map[string]string{"X-A": "b"}) {
-		t.Errorf("codex ignored = %v, headers = %v; want none ignored and headers X-A: b", c.Ignored, c.Record.Account.Headers)
+	repeated := []string{`model_aliases: "gpt-6" under the alias "SOL" (CLIProxyAPI keeps the first entry for an alias, "gpt-6.1-sol")`}
+	if !slices.Equal(c.Ignored, repeated) || !reflect.DeepEqual(c.Record.Account.Headers, map[string]string{"X-A": "b"}) {
+		t.Errorf("codex ignored = %q, headers = %v; want ignored %q and headers X-A: b", c.Ignored, c.Record.Account.Headers, repeated)
 	}
 	if a := c.Record.Account; a.Prefix != "team" || !reflect.DeepEqual(a.ExcludedModels, []string{"gpt-image-*", "gpt-x"}) ||
 		!reflect.DeepEqual(a.ModelAlias, []route.ModelAlias{{Name: "gpt-6.1-sol", Alias: "sol", Fork: true, DisplayName: "Sol"},

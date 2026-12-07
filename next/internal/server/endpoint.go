@@ -357,7 +357,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		served.Store(&a)
 	}
 	rr.AttemptFailed = m.attemptFailed
-	ctx := host.WithPayloadClient(r.Context(), req.Model, r.Header)
+	ctx := host.WithPayloadClient(r.Context(), askedModel(req), r.Header)
 	ownerModel := metered.Model
 	var stream Stream = g.Router.Generate(ctx, rr)
 	if boundPin || findsOwner {

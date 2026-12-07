@@ -269,13 +269,63 @@ func TestPoolIsRankedByTheMemberItWouldSend(t *testing.T) {
 	m.want("b/b-up")
 }
 
+func suffixedPool() Account {
+	a := pooled("p", "m1", "m2", "m3")
+	a.Models = append(a.Models, ModelEntry{Name: "m4", Alias: "pub(high)"})
+	return a
+}
+
+func thinkingReq(model, thinking, session string) Request {
+	return Request{LLM: llm.Request{Model: model, Options: llm.Options{ThinkingSuffix: thinking}}, Tenant: "t", Session: session}
+}
+
+func TestPoolTurnsApartFromANameWithASuffix(t *testing.T) {
+	h := newHarness(t, Config{}, suffixedPool())
+	m := h.members()
+	m.ask(thinkingReq("pub", "", ""))
+	m.ask(thinkingReq("pub", "high", ""))
+	m.ask(thinkingReq("pub", "", ""))
+	m.want("p/m1", "p/m4", "p/m2")
+}
+
+func TestPoolKeepsASessionOnItsMemberBesideANameWithASuffix(t *testing.T) {
+	h := newHarness(t, Config{SessionAffinity: &AffinityConfig{}}, suffixedPool())
+	m := h.members()
+	m.ask(thinkingReq("pub", "", "s1"))
+	m.ask(thinkingReq("pub", "high", "s1"))
+	m.ask(thinkingReq("pub", "", "s1"))
+	m.want("p/m1", "p/m4", "p/m1")
+}
+
+func TestPoolKeepsASessionOnItsMemberAcrossThinkingSuffixes(t *testing.T) {
+	h := newHarness(t, Config{SessionAffinity: &AffinityConfig{}}, pooled("p", "m1", "m2", "m3"))
+	m := h.members()
+	m.ask(thinkingReq("pub", "", "s1"))
+	m.ask(thinkingReq("pub", "high", "s1"))
+	m.ask(thinkingReq("pub", "low", ""))
+	m.ask(thinkingReq("pub", "", ""))
+	m.want("p/m1", "p/m1", "p/m2", "p/m3")
+}
+
+func TestPoolPlanTurnsApartFromANameWithASuffix(t *testing.T) {
+	h := newHarness(t, Config{}, suffixedPool())
+	m := h.members()
+	m.ask(thinkingReq("pub", "high", ""))
+	m.want("p/m4")
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "pub"})
+	if len(p.Order) == 0 || p.Order[0].Model != "m1" {
+		t.Errorf("plan order %+v, want m1 first", p.Order)
+	}
+}
+
 func TestOverlappingPoolRequestsSendDifferentMembers(t *testing.T) {
 	h := newHarness(t, Config{}, pooled("p", "m1", "m2"))
 	r := h.r
 	accounts, creds := r.knownSnapshot()
 	open := func() *call {
 		c := r.Generate(context.Background(), h.req("pub")).(*call)
-		c.steps, c.chain = r.stepsFor("pub")
+		c.name = "pub"
+		c.steps, c.chain, _ = r.stepsFor("pub", "")
 		c.capable, _ = split(r.targets(c.steps, accounts, r.served(context.Background(), accounts, creds, r.catalogFunc())))
 		return c
 	}
@@ -298,7 +348,8 @@ func TestPoolRankedAgainLaterInACallReadsTheTurnAgain(t *testing.T) {
 	r := h.r
 	accounts, creds := r.knownSnapshot()
 	c := r.Generate(context.Background(), h.req("pub")).(*call)
-	c.steps, c.chain = r.stepsFor("pub")
+	c.name = "pub"
+	c.steps, c.chain, _ = r.stepsFor("pub", "")
 	c.capable, _ = split(r.targets(c.steps, accounts, r.served(context.Background(), accounts, creds, r.catalogFunc())))
 	a := c.capable[0].a
 	c.nextMember(c.capable, 0, a)

@@ -156,7 +156,7 @@ func (c *Core) loginRecord(id string) (cred.Record, bool) {
 func (c *Core) account(s *snapshot, id string) (route.Account, bool) {
 	for _, a := range s.Config.Accounts() {
 		if a.ID == id {
-			return a, true
+			return c.configDefaults(s, a), true
 		}
 	}
 	for _, rec := range c.creds.Records() {
@@ -306,8 +306,8 @@ func (c *Core) testAccount(ctx context.Context, s *snapshot, id, model string) (
 		}
 	}
 	maxTokens := testMaxTokens
-	req := llm.Request{Model: model, Items: []llm.Item{{Type: llm.ItemMessage, Role: llm.RoleUser,
-		Content: []llm.Part{{Type: llm.PartText, Text: testPrompt}}}}, Options: llm.Options{MaxOutputTokens: &maxTokens}}
+	req := route.SentAs(llm.Request{Items: []llm.Item{{Type: llm.ItemMessage, Role: llm.RoleUser,
+		Content: []llm.Part{{Type: llm.PartText, Text: testPrompt}}}}, Options: llm.Options{MaxOutputTokens: &maxTokens}}, model)
 	res := TestResult{Model: model}
 	start := time.Now()
 	for try := 0; ; try++ {
