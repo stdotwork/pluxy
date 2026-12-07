@@ -8,8 +8,9 @@ import { StaleNotice, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
 import { Button, Notice, useKit } from "../ui";
 import { fileError, configText as t } from "./configStrings";
-import { nest, settingAt } from "./routing.rules";
+import { settingAt } from "./routing.rules";
 import { SettingsColumn, SettingsSearchScope } from "./settingGroup";
+import { changeSettingGuarded, settingsAfterSave, withSetting } from "./settingsWrite.rules";
 
 export type ChangeSetting = (key: string, value: unknown) => Promise<Reply<CoreSettings>>;
 
@@ -29,15 +30,6 @@ export interface CoreSettingsState {
   reload: () => void;
   refreshFile: () => void;
   refused: () => void;
-}
-
-function withSetting(settings: CoreSettings, key: string, value: unknown): CoreSettings {
-  const [first, ...rest] = key.split(".");
-  const at = settings as unknown as Record<string, unknown>;
-  const inner = rest.length
-    ? withSetting((at[first as string] ?? {}) as CoreSettings, rest.join("."), value)
-    : value;
-  return { ...at, [first as string]: inner } as unknown as CoreSettings;
 }
 
 function PaneCard(props: Parameters<typeof StatePane>[0]) {
@@ -61,6 +53,8 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
       live.current = false;
     };
   }, []);
+  const shown = useRef<CoreSettings | undefined>(undefined);
+  shown.current = settings.phase === "loading" ? undefined : settings.data;
 
   const sent = useRef({ requests: 0, lastSave: 0, latestLoad: 0, settled: 0 });
   const saving = useRef(new Set<Promise<unknown>>());
@@ -135,7 +129,7 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
     setSettings((s) =>
       s.phase === "loading" || !s.data
         ? { phase: "ready", data: body, at: Date.now() }
-        : { phase: "ready", data: { ...s.data, [key]: body[key] }, at: Date.now() },
+        : { phase: "ready", data: { ...s.data, [key]: body[key], hash: body.hash }, at: Date.now() },
     );
     void loadFile();
     void loadStatus();
@@ -143,21 +137,26 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
 
   const change: ChangeSetting = async (key, value) => {
     sent.current.lastSave = ++sent.current.requests;
-    const sending = api.changeCoreSettings(nest(key, value));
+    const sending = changeSettingGuarded(api, shown.current, key, value, {
+      changedElsewhere: t("changedElsewhere"),
+    });
     saving.current.add(sending);
-    const reply = await sending.finally(() => saving.current.delete(sending));
+    const { reply, fresh } = await sending.finally(() => saving.current.delete(sending));
     if (!live.current) return reply;
     if (reply.status >= 200 && reply.status < 300 && reply.body) {
+      if (shown.current) shown.current = settingsAfterSave(shown.current, key, reply.body, fresh);
       const held = settingAt(reply.body, key);
       const waiting = reply.body.listen_after_restart;
       const tlsWaiting = reply.body.tls_after_restart;
+      const hash = reply.body.hash;
       setSettings((s) =>
         s.phase === "loading" || !s.data
           ? s
           : {
               phase: "ready",
               data: {
-                ...withSetting(s.data, key, held),
+                ...withSetting(fresh ?? s.data, key, held),
+                hash,
                 ...(key === "listen" ? { listen_after_restart: waiting } : {}),
                 ...(key === "tls" || key.startsWith("tls.") ? { tls_after_restart: tlsWaiting } : {}),
               },
@@ -166,6 +165,10 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
       );
       void loadFile();
       void loadStatus();
+    } else if (fresh) {
+      shown.current = fresh;
+      setSettings({ phase: "ready", data: fresh, at: Date.now() });
+      void loadFile();
     } else if (reply.status === 422) refused();
     return reply;
   };

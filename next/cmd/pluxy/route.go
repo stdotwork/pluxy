@@ -1,0 +1,300 @@
+package main
+
+import (
+	"cmp"
+	"flag"
+	"fmt"
+	"math"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+var pickWords = map[string]string{
+	route.WhyPinned:            "pinned",
+	route.WhyOnly:              "only account",
+	route.WhyFirst:             "first choice",
+	route.WhyOnlyFree:          "last free in its group",
+	route.WhyBackup:            "backup",
+	route.StrategyRoundRobin:   "takes turns",
+	route.StrategyFillFirst:    "fills first",
+	route.StrategyWeighted:     "by weight",
+	route.StrategyLeastActive:  "least busy",
+	route.StrategySoonestReset: "soonest reset",
+}
+
+var leftOutWords = map[string]string{
+	route.HealthCooling:    "cooling down",
+	route.HealthExhausted:  "usage used up",
+	route.LeftPaused:       "provider paused",
+	route.LeftBusy:         "busy",
+	route.HealthBanned:     "banned",
+	route.HealthNeedsLogin: "needs sign-in",
+	route.HealthDisabled:   "turned off",
+	route.LeftQuotaOnly:    "quota only",
+	route.MissExcluded:     "excluded",
+	route.MissAlias:        "renamed",
+	route.MissPrefix:       "needs prefix",
+	route.DropOtherPool:    "other pool",
+	route.DropNotInStep:    "not in step",
+	route.LeftWeightZero:   "weight 0",
+	route.LeftNotPinned:    "not the named account",
+}
+
+var providerOffWords = map[string]string{
+	"turned_off":    "turned off",
+	"not_installed": "not installed",
+	"not_running":   "not running",
+}
+
+func routeCommand() command {
+	return command{words: "route", args: []string{"model"}, routes: []string{"GET /route"},
+		summary: "the accounts a request for a model would try now, in order, and why the others are left out",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.StringVar(&o.account, "account", "", "answer for a request that names this account, as the X-Pluxy-Account header does: its ID or public ID")
+		},
+		run: runRoute}
+}
+
+func runRoute(x *invocation) error {
+	q := url.Values{"model": {x.args[0]}}
+	if x.opts.account != "" {
+		q.Set("account", x.opts.account)
+	}
+	var r management.RouteReply
+	noAccount := func() bool {
+		return len(r.Order) == 0 && len(r.Chain) == 0 && r.Virtual == "" &&
+			!slices.ContainsFunc(r.LeftOut, func(l route.PlanLeftOut) bool { return l.Reason != route.MissNotOffered })
+	}
+	err := x.call(http.MethodGet, "/route", q, nil, &r, func() {
+		if noAccount() {
+			printProvidersOff(x, r.ProvidersOff)
+			return
+		}
+		printRoute(x, r)
+	})
+	if err != nil {
+		return err
+	}
+	if noAccount() {
+		if x.json {
+			return exitStatus(exitNotFound)
+		}
+		return notFoundError{fmt.Sprintf("no account serves %s. See pluxy model list.", r.Model)}
+	}
+	return nil
+}
+
+func printRoute(x *invocation, r management.RouteReply) {
+	if r.Virtual != "" {
+		x.printf("%s is a virtual model: %s chooses the real model for each request when it arrives\n", x.cell(r.Model), x.cell(r.Virtual))
+		return
+	}
+	chain := len(r.Chain) > 0
+	if chain {
+		x.printf("chain %s: %s\n", x.cell(r.Model), x.cell(chainText(r.Chain)))
+	}
+	decided := r.DecidedBy != "" && len(r.Order) > 0
+	if decided {
+		x.printf("%s picks among the first group when the request arrives; without it pluxy uses this order\n", x.cell(r.DecidedBy))
+	}
+	if r.Pin != "" {
+		x.printf("the request names account %s, so no other account is tried\n", x.cell(r.Pin))
+	}
+	if chain || decided || r.Pin != "" {
+		x.printf("\n")
+	}
+	if len(r.Order) == 0 {
+		x.printf("no account would be tried for %s\n", x.cell(r.Model))
+	} else {
+		printRouteOrder(x, r.Order, r.Strategy, chain)
+		if n := r.TriesAtMost; n > 0 {
+			tries := "tries"
+			if n == 1 {
+				tries = "try"
+			}
+			x.printf("a request stops after %d %s (routing.max_attempts)\n", n, tries)
+		}
+		if r.Affinity {
+			x.printf("a conversation already under way stays on its account\n")
+		}
+	}
+	printRouteLeftOut(x, r, chain)
+	printProvidersOff(x, r.ProvidersOff)
+}
+
+func stepRow(chain bool, step int, cells ...string) []string {
+	if !chain {
+		return cells
+	}
+	return append([]string{strconv.Itoa(step)}, cells...)
+}
+
+func routeHead(chain bool, cells ...string) []string {
+	if !chain {
+		return cells
+	}
+	return append([]string{"STEP"}, cells...)
+}
+
+func printRouteOrder(x *invocation, order []route.PlanStep, strategy string, chain bool) {
+	ranked := slices.ContainsFunc(order, func(s route.PlanStep) bool { return s.Rank != nil })
+	noted := slices.ContainsFunc(order, func(s route.PlanStep) bool { return s.Check || s.Extension != nil })
+	head := routeHead(chain, "TRY", "NAME", "PROVIDER", "MODEL", "WHY", "QUOTA")
+	if ranked {
+		head = append(head, "RESET")
+	}
+	if noted {
+		head = append(head, "NOTE")
+	}
+	rows := [][]string{head}
+	for i, s := range order {
+		cells := stepRow(chain, s.Step, strconv.Itoa(i+1), cmp.Or(s.Name, s.ID), s.Provider, routeModel(s),
+			dash(pickText(order, s, strategy)), routeQuota(s.Quota))
+		if ranked {
+			cells = append(cells, routeReset(s.Rank))
+		}
+		if noted {
+			cells = append(cells, routeNote(s))
+		}
+		rows = append(rows, cells)
+	}
+	x.table(rows)
+}
+
+func pickText(order []route.PlanStep, s route.PlanStep, strategy string) string {
+	group := 0
+	for _, o := range order {
+		if o.Step == s.Step && o.Priority == s.Priority {
+			group++
+		}
+	}
+	if s.Pick == route.WhyOnlyFree && group > 1 && pickWords[strategy] != "" {
+		return pickWords[strategy]
+	}
+	return cmp.Or(pickWords[s.Pick], s.Pick)
+}
+
+func routeModel(s route.PlanStep) string {
+	if s.Via == nil {
+		return s.Model
+	}
+	var how []string
+	switch s.Via.Alias {
+	case "":
+	case s.Model:
+		how = append(how, "alias")
+	default:
+		how = append(how, "alias of "+s.Via.Alias)
+	}
+	if s.Via.Prefix != "" {
+		how = append(how, "via prefix "+s.Via.Prefix+"/")
+	}
+	if len(how) == 0 {
+		return s.Model
+	}
+	return s.Model + " (" + strings.Join(how, ", ") + ")"
+}
+
+func routeQuota(q *route.PlanQuota) string {
+	if q == nil {
+		return "-"
+	}
+	left := strconv.FormatFloat(math.Round(q.LeftPercent*100)/100, 'f', -1, 64) + "%"
+	if q.Label == "" {
+		return left + " left"
+	}
+	return left + " of " + q.Label + " left"
+}
+
+func routeReset(k *route.Rank) string {
+	switch {
+	case k == nil:
+	case k.FullUntil != nil:
+		return "used up until " + k.FullUntil.Local().Format(time.DateTime)
+	case k.Reset != nil:
+		reset := k.Reset.Local().Format("2006-01-02 15:04")
+		if k.WindowSeconds > 0 {
+			reset += " (" + windowText(k.WindowSeconds) + " window)"
+		}
+		return reset
+	}
+	return "none known"
+}
+
+func routeNote(s route.PlanStep) string {
+	var notes []string
+	if s.Check {
+		notes = append(notes, "on trial")
+	}
+	if e := s.Extension; e != nil {
+		note := "provider " + e.State
+		if e.Until != nil {
+			note += " until " + e.Until.Local().Format(time.DateTime)
+		}
+		notes = append(notes, note+": tries it and moves on")
+	}
+	return dash(strings.Join(notes, "; "))
+}
+
+func printRouteLeftOut(x *invocation, r management.RouteReply, chain bool) {
+	if len(r.LeftOut) == 0 {
+		return
+	}
+	x.printf("\nleft out:\n")
+	rows := [][]string{routeHead(chain, "NAME", "PROVIDER", "REASON", "UNTIL", "DETAIL")}
+	var notOffering []string
+	for _, l := range r.LeftOut {
+		name := cmp.Or(l.Name, l.ID)
+		if l.Reason == route.MissNotOffered {
+			notOffering = append(notOffering, name)
+			continue
+		}
+		reason := cmp.Or(l.Reason, l.State)
+		until := "-"
+		if l.Until != nil {
+			until = l.Until.Local().Format(time.DateTime)
+		}
+		rows = append(rows, stepRow(chain, l.Step, name, dash(l.Provider), cmp.Or(leftOutWords[reason], reason), until, dash(l.Why)))
+	}
+	if len(rows) > 1 {
+		x.table(rows)
+	}
+	if len(notOffering) == 0 {
+		return
+	}
+	model := x.cell(r.Model)
+	if chain {
+		model = "a model of chain " + model
+	}
+	for i := range notOffering {
+		notOffering[i] = x.cell(notOffering[i])
+	}
+	switch n := len(notOffering); {
+	case n == 1:
+		x.printf("%s does not offer %s\n", notOffering[0], model)
+	case n <= 3:
+		x.printf("%s and %s do not offer %s\n", strings.Join(notOffering[:n-1], ", "), notOffering[n-1], model)
+	default:
+		x.printf("%d accounts do not offer %s\n", n, model)
+	}
+}
+
+func printProvidersOff(x *invocation, off []route.ProviderOff) {
+	if len(off) > 0 {
+		x.printf("\n")
+	}
+	for _, p := range off {
+		accounts := "accounts of %s are"
+		if len(p.Accounts) == 1 {
+			accounts = "account of %s is"
+		}
+		x.printf("%d "+accounts+" not considered: the provider is %s\n", len(p.Accounts), x.cell(p.Provider), x.cell(cmp.Or(providerOffWords[p.State], p.State)))
+	}
+}

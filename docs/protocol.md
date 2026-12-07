@@ -1539,7 +1539,7 @@ with deltas and closed, then one terminal event.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
-| `response.start` | `response`: `id`, `model`, `created` (Unix seconds), optional `format`, `raw`, `translation` and `headers` (0.34) | First event. `model` is the model that actually served the request. `format` names the upstream format the reply came from (for example `openai.chat`); `raw` is a JSON object of the upstream's reply-level fields that have no place in the model (for example `system_fingerprint`). `translation` is the translation report (above). `headers` (0.34) holds the upstream's documented rate-limit response headers by lower-case name (at most 32 entries, each value at most 256 bytes with no control characters); only explicit vendor-documented rate-limit headers are carried, and only values of a shape the vendors document: a non-negative integer (OpenRouter's reset is milliseconds since the Unix epoch) or exactly `-1`, an RFC 3339 time or a duration such as `1s`, `6m0s` or `17ms`, never cookies, tokens or other text. An all-digit ID cannot be told from a number, so it is carried. Core forwards to a client only headers documented for that client's format, with a value of those shapes; any other value is dropped. The conformance kit refuses an extension that sends any other header or value. |
+| `response.start` | `response`: `id`, `model`, `created` (Unix seconds), optional `format`, `raw`, `translation` and `headers` (0.34) | First event. `model` is the model that actually served the request. `format` names the upstream format the reply came from (for example `openai.chat`); `raw` is a JSON object of the upstream's reply-level fields that have no place in the model (for example `system_fingerprint`). `translation` is the translation report (above). `headers` (0.34) holds the upstream's documented rate-limit response headers by lower-case name (at most 32 entries, each value at most 256 bytes with no control characters); only explicit vendor-documented rate-limit headers are carried, and only values of a shape the vendors document: a non-negative integer (OpenRouter's reset is milliseconds since the Unix epoch) or exactly `-1`, an RFC 3339 time or a duration such as `1s`, `6m0s` or `17ms`, never cookies, tokens or other text. An all-digit ID cannot be told from a number, so it is carried. Since 0.50, `headers` on an `openai.responses` reply also holds the Codex usage-limit headers the Codex CLI reads: each limit family's window headers, named `x-codex`, then up to 8 parts of lower-case letters and digits each after a `-`, then `-primary-` or `-secondary-` and `used-percent`, `window-minutes` or `reset-at`, at most 96 bytes in all (for example `x-codex-primary-used-percent` or `x-codex-bengalfox-secondary-reset-at`); and `x-codex-credits-has-credits`, `x-codex-credits-unlimited`, `x-codex-credits-balance` and `x-codex-rate-limit-reached-type`. Their values are checked by name: a used percent is a non-negative decimal of at most 4 digits and 4 decimals; window minutes and reset times (Unix seconds) are non-negative integers that fit a signed 64-bit integer; the two credit flags are `true` or `false` in any ASCII case, `1` or `0`; the balance is a non-negative decimal of at most 10 digits and 4 decimals; the reached type is one of `rate_limit_reached`, `workspace_owner_credits_depleted`, `workspace_member_credits_depleted`, `workspace_owner_usage_limit_reached` and `workspace_member_usage_limit_reached`. A limit family's name is the one part of these headers that is not a fixed word, so core drops a window header in which a piece of the account's secrets overlaps the family name, as it removes them from values. Free-text Codex headers, such as a limit's name or a promotion message, are never carried. Core drops these names from an extension that reports below 0.50, forwards them only to `openai.responses` clients, and a core below 0.50 drops them. Core forwards to a client only headers documented for that client's format, with a value of those shapes; any other value is dropped. The conformance kit refuses an extension that sends any other header or value. |
 | `item.start` | `index`, `item`: `kind` (`message`, `reasoning`, `tool_call`), and for tool calls `call_id` and `name` | Opens output item `index`. |
 | `text.delta` | `index`, `delta` | Text for an open `message` item. |
 | `reasoning.delta` | `index`, `delta` | Reasoning text for an open `reasoning` item. |
@@ -1639,7 +1639,7 @@ Usage, in `finish.usage`; a field that is absent was not reported, which is diff
 | `usage` | Usage the upstream reported before the failure, in the same form as `finish.usage`; absent when it reported none. A reply that fails partway may still have cost tokens. |
 | `quota_window_minutes` | Since 0.6. For code `quota`: the length, in minutes, of the usage window that is used up, when the upstream said (such as 300 for a five-hour window). Core passes it on in its usage-limit reply (`routing.quota_response_mode: usage-limit`). |
 | `dropped` | Since 0.16. Only on a refusal under the request's `drop_policy` `reject`: the paths of the request's parts the upstream's format cannot carry, as the translation's losses name them. Core tells such a refusal from an account that cannot serve the call by it (see [`count_tokens`](#count_tokens)). |
-| `headers` | Since 0.34. Documented upstream rate-limit response headers on an error reply (such as a 429), by lower-case name, subject to the same explicit allowlist and bounds as `response.start`'s `headers`. Core removes the account's secrets and their pieces from them, and forwards only headers documented for the client's format. |
+| `headers` | Since 0.34. Documented upstream rate-limit response headers on an error reply (such as a 429), by lower-case name, subject to the same explicit allowlist, value checks and bounds as `response.start`'s `headers`, the Codex usage-limit headers (0.50) included. Core removes the account's secrets and their pieces from them, drops a Codex window header in which one overlaps the family name, and forwards only headers documented for the client's format. |
 
 Codes an extension sends:
 
@@ -1730,8 +1730,9 @@ extension-specific account settings. It must never hold a secret: secrets belong
 `credential`. The extension validates and normalises these settings before returning them.
 When adding an account, core merges the grant's settings with those supplied by the caller:
 caller-supplied properties win, including explicit `null`; nested objects are replaced as a
-whole. On a login to an existing account, core ignores the grant's settings and keeps the
-account's existing settings. A grant without settings leaves the caller's settings as they are.
+whole. On a login to an existing account, core adds each of the grant's settings that the
+account's settings do not have, and changes none they already have, explicit `null` included. A
+grant without settings leaves the caller's settings as they are.
 Core validates grant settings at the extension boundary: `null` is treated as absent; any
 other value must be an object with an encoded size of at most 8192 bytes. A non-object or oversized
 value fails the login with `extension_protocol`. Caller settings must be an object or
@@ -1829,7 +1830,23 @@ one): only core shutting down, or the call running past its minute (see [Timeout
 it. When saving the renewed credential fails, core uses it anyway and saves it again later; while
 core runs, it never sends the old refresh token again. If core stops before a save works (a crash,
 or a last save at shutdown that fails), the old credential is what is on disk, and the next start
-renews from it. Core renews a credential at its `refresh_at` (on the first request after it), before
+treats it as below.
+
+Before it sends a refresh, core notes in the account's record that a renewal is out. A reply that
+says the request never reached the token endpoint (`retryable` true), or an extension that was not
+running, clears the note; so does a new credential or a refusal. Any other failure (a 5xx, a request
+that failed after it was sent, a call that ran past its minute or was cut off by core stopping)
+leaves it, since the provider may have spent the refresh token; so does a core that stops while the
+call runs. While the note is there and the credential has an `access_token` whose `expires_at` is
+more than 2 minutes away, or that has no `expires_at`, core keeps using that access token and does
+not renew on its own until 2 minutes before `expires_at`, or at all without one (a provider that spent the refresh token
+refuses it, and some then revoke the whole sign-in, access token included). An upstream that
+refuses the access token still renews, once 5 minutes have passed since the failed call, and a
+person asking for a renewal renews at once. The note is kept on disk with the credential, so a
+restart keeps to it; when it cannot be saved, core keeps it in memory, sends the refresh, and saves
+the note as it saves a renewed credential.
+
+Core renews a credential at its `refresh_at` (on the first request after it), before
 first use when it is an `oauth` credential with no `access_token` (core does not send one on a
 request while the extension can renew it; a renewal that returns one counts as giving a credential
 already due), and when the upstream refuses it with an `auth` error (once per request). After a
@@ -2869,5 +2886,6 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.47 | [What a provider declares](#what-a-provider-declares) in describe: `catalogue`, `payload_channel`, `model_lists` and `keeps_lite_output`; a login method's `file` and the [`login_file`](#login_file) operation with its `login_file.result` frame. |
 | 0.48 | Web search queries on `finish` (`search_queries`; [Events](#events)). |
 | 0.49 | Events larger than a frame: the `raw_parts` of a `generate` call and a [session turn](#turns), and the [`raw.part`](#events) event. The Go SDK's splitting of long deltas and body pieces ([Framing](#framing)) needs no version. |
+| 0.50 | The Codex usage-limit headers in `response.start`'s and `error`'s `headers` on an `openai.responses` reply (`x-codex-` window, credit and reached-type headers; [Events](#events)). |
 | 0.51 | [Quota from replies](#quota-from-replies): `account_quota` and `account_quota_at` on `response.start`, `finish` and `error`; the [host call](#host-calls) `quota.history`, and `source` on a quota reading. |
 

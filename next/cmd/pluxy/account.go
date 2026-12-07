@@ -135,8 +135,8 @@ func pickMethod(m *management.LoginMethods, want, account string) (protocol.Logi
 }
 
 func signInFlags(fs *flag.FlagSet, o *opts) {
-	fs.StringVar(&o.method, "method", "", "the sign-in method (default: the extension's only one)")
-	fs.Var(&o.input, "input", "one value the sign-in asks for, name=value (may be repeated; a secret is read from a prompt or standard input instead)")
+	fs.StringVar(&o.method, "method", "", "the sign-in `method`, one of those pluxy account methods lists for the extension (default: the extension's only one)")
+	fs.Var(&o.input, "input", "one value the sign-in asks for, `name=value` (may be repeated). Every value not given here is read from standard input, one line each, in the order pluxy account methods lists the inputs; an empty line, or the end of standard input, leaves an optional one out. A secret is never taken from here: it is read from standard input too (on a terminal, from a prompt with echo off)")
 	fs.BoolVar(&o.noWait, "no-wait", false, "print the sign-in's address or code and stop, leaving it to finish in core")
 }
 
@@ -162,6 +162,19 @@ func runAccountMethods(x *invocation) error {
 			}
 		}
 		x.table(rows)
+		for _, ext := range r.Extensions {
+			for _, m := range ext.Methods {
+				if !slices.ContainsFunc(m.Inputs, func(in protocol.LoginInput) bool { return in.Label != "" }) {
+					continue
+				}
+				x.printf("\ninputs of %s %s, in the order a value is read from standard input:\n", x.cell(ext.Extension), x.cell(m.Method))
+				lines := make([][]string, len(m.Inputs))
+				for i, in := range m.Inputs {
+					lines[i] = []string{"  " + inputsText([]protocol.LoginInput{in}), dash(in.Label)}
+				}
+				x.table(lines)
+			}
+		}
 	})
 }
 
@@ -1126,7 +1139,7 @@ func runAccountImport(x *invocation) error {
 	} else {
 		var st os.FileInfo
 		if st, err = os.Stat(path); err != nil {
-			return err
+			return missingFile(err, path, "a credential file: a Google service account key or a CLIProxyAPI credential file")
 		}
 		if !st.Mode().IsRegular() {
 			return usageError{fmt.Sprintf("%s is not a regular file: give it a credential file", path)}

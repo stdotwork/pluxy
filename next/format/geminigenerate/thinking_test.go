@@ -38,8 +38,17 @@ func TestThinkingOf(t *testing.T) {
 		{"gemini-pro-latest", nil, 128, 32768, false, true},
 		{"gemini-flash-latest", nil, 0, 24576, true, true},
 		{"gemini-flash-lite-latest", nil, 512, 24576, true, true},
+		{"Models/gemini-2.5-pro", nil, 128, 32768, false, true},
+		{"MODELS/gemini-2.5-pro", nil, 128, 32768, false, true},
+		{" models/Gemini-2.5-Pro\n", nil, 128, 32768, false, true},
 		{"gemini-2.0-flash", nil, 0, 0, false, false},
 		{"gemini-corpus", nil, 0, 0, false, false},
+		{"gemini-2.5-flash-preview-tts", nil, 0, 0, false, false},
+		{"gemini-2.5-pro-preview-tts", nil, 0, 0, false, false},
+		{"models/Gemini-3.1-Flash-TTS-Preview", nil, 0, 0, false, false},
+		{"gemini-3.8-flash-tts", nil, 0, 0, false, false},
+		{"gemini-2.5-flash-image", nil, 0, 0, false, false},
+		{"gemini-embedding-001", nil, 0, 0, false, false},
 	} {
 		levels, minB, maxB, zero, ok := ThinkingOf(c.model)
 		if !slices.Equal(levels, c.wantLevel) || minB != c.minB || maxB != c.maxB || zero != c.zero || ok != c.ok {
@@ -87,8 +96,12 @@ func TestApplyEffort(t *testing.T) {
 		{"gemini-robotics-er-2-preview", "high", `{"includeThoughts":true,"thinkingLevel":"high"}`},
 		{"gemini-robotics-er-1.6-preview", "medium", `{"includeThoughts":true,"thinkingBudget":8192}`},
 		{"gemini-robotics-er-1.6-preview", "none", `{"thinkingBudget":0}`},
+		{"Models/gemini-2.5-pro", "high", `{"includeThoughts":true,"thinkingBudget":24576}`},
 		{"gemini-corpus", "high", ""},
 		{"gemini-2.5-pro", "turbo", ""},
+		{"gemini-2.5-flash-preview-tts", "high", ""},
+		{"gemini-2.5-pro-preview-tts", "none", ""},
+		{"gemini-2.5-flash-image", "high", ""},
 	} {
 		body := []byte(`{"contents":[],"generationConfig":{"temperature":1}}`)
 		out, ok, err := ApplyEffort(body, c.model, c.effort)

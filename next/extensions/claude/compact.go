@@ -36,7 +36,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 }
 
 func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	s, err := readSettings(call.Account.Settings)
+	s, err := accountSettings(call.Account)
 	if err != nil {
 		return err
 	}

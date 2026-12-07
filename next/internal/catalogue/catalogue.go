@@ -12,13 +12,13 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -69,6 +69,8 @@ type Catalogue struct {
 	timeout   time.Duration
 	declared  func() []string
 
+	refreshing chan struct{}
+
 	mu         sync.RWMutex
 	base       map[string]map[string]protocol.Model
 	byProvider map[string]map[string]protocol.Model
@@ -86,6 +88,8 @@ func New(opts Options) *Catalogue {
 		timeout:   opts.Timeout,
 		declared:  opts.Declared,
 		asked:     keptProviders,
+
+		refreshing: make(chan struct{}, 1),
 	}
 	if c.client == nil {
 		c.client = http.DefaultClient
@@ -240,6 +244,13 @@ func (c *Catalogue) Stale(now time.Time) bool {
 }
 
 func (c *Catalogue) Refresh(ctx context.Context) error {
+	select {
+	case c.refreshing <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-c.refreshing }()
+
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
@@ -295,7 +306,7 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 	}
 
 	if c.statePath != "" {
-		if err := writeStateFile(c.statePath, attachMeta(trimmedJSON, stateMeta{ETag: newETag, Asked: want})); err != nil {
+		if err := private.WritePath(c.statePath, attachMeta(trimmedJSON, stateMeta{ETag: newETag, Asked: want}), private.WriteOptions{}); err != nil {
 			return err
 		}
 	}
@@ -308,32 +319,6 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 	}
 	c.asked = want
 	c.mu.Unlock()
-	return nil
-}
-
-func writeStateFile(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".catalogue-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
 	return nil
 }
 
