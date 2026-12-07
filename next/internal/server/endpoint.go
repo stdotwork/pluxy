@@ -342,6 +342,9 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		}
 		return &countWatch{Stream: &notHereWatch{Stream: s, is: isNotHere, notHere: &notHere, refused: &refused, failed: &failed}, cannot: &cannot, notHere: &notHere}
 	}
+	if continuesResponse(ep.format, c.body) {
+		rr.Attempt = keepContinuationOnItsExtension(rr.Attempt)
+	}
 	rr.Endpoint = true
 	rr.AnyModel = ep.modelOptional || namesJob
 	rr.EveryKind = ep.lookup != "" || namesJob
@@ -389,7 +392,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 			if a == nil {
 				return
 			}
-			owner := resources.Owner{Account: a.Account, Model: ownerModel}
+			owner := resources.Owner{Account: a.Public, Model: ownerModel}
 			switch {
 			case ep.lookup != "" && c.forgets:
 				ep.bindings.Forget(ep.lookup, c.resourceID)

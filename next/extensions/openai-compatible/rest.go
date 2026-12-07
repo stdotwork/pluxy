@@ -205,7 +205,7 @@ func storedNotHere(err error, fileIDs []string, previousResponse string) error {
 }
 
 func errorNames(e *llm.Error, id string) bool {
-	return namesID(e.Raw, id)
+	return namesID(errorText(e), id)
 }
 
 func namesPreviousResponse(e *llm.Error, id string) bool {
@@ -221,11 +221,11 @@ func namesPreviousResponse(e *llm.Error, id string) bool {
 	if param := body.Error.Param; param != nil && *param != "" {
 		return *param == "previous_response_id"
 	}
-	return bytes.Contains(e.Raw, []byte("previous_response_id")) || errorNames(e, id)
+	return bytes.Contains(errorText(e), []byte("previous_response_id")) || errorNames(e, id)
 }
 
 func continuesOffResponsesWire(req llm.Request, wire wireInfo) error {
-	if wire.format == llm.FormatOpenAIResponses || req.Native == nil {
+	if wire.format == llm.FormatOpenAIResponses || req.Native == nil || req.DropPolicy != llm.DropReject {
 		return nil
 	}
 	switch req.Native.Format {
@@ -249,6 +249,18 @@ func previousResponseID(body []byte) string {
 	}
 	_ = json.Unmarshal(body, &req)
 	return strings.TrimSpace(req.PreviousResponseID)
+}
+
+func errorText(e *llm.Error) []byte {
+	var body struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(e.Raw, &body) == nil && body.Error.Message != "" {
+		return []byte(body.Error.Message)
+	}
+	return e.Raw
 }
 
 const minNamedIDBytes = 6
