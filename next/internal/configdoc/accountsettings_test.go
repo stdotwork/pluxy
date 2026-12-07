@@ -256,3 +256,25 @@ api-keys: *s
 		})
 	}
 }
+
+func TestRedactAccountSettingNamedLikeAnAuthValue(t *testing.T) {
+	names := []string{
+		"authorization", "auth", "bearer", "cookie", "cookies", "key", "credentials", "pwd", "pass", "passwd",
+		"session", "signature", "jwt", "sig", "code", "api_key", "password", "token",
+	}
+	shown := []string{"base_url", "max_tokens", "token_url", "key_id", "partition_key", "secret_name", "keys"}
+	for _, name := range names {
+		t.Run("json/"+name, func(t *testing.T) {
+			src := `{"client_keys": ["fake-client-key-1"], "extensions": {"pluxy/x": {"accounts": [{"id": "b", "settings": {"` +
+				name + `": "fake-setting-value-123456", "` + strings.Join(shown, `": "kept-value", "`) + `": "kept-value"}}]}}}`
+			redactRoundTrip(t, src, false, []string{"fake-setting-value-123456"}, []string{`"base_url": "kept-value"`, `"token_url": "kept-value"`, `"keys": "kept-value"`})
+		})
+		t.Run("yaml/"+name, func(t *testing.T) {
+			src := "extensions:\n  pluxy/x:\n    accounts:\n      - id: b\n        settings:\n          " + name + ": fake-setting-value-123456\n"
+			for _, s := range shown {
+				src += "          " + s + ": kept-value\n"
+			}
+			redactRoundTrip(t, src, true, []string{"fake-setting-value-123456"}, []string{"base_url: kept-value", "token_url: kept-value", "keys: kept-value"})
+		})
+	}
+}

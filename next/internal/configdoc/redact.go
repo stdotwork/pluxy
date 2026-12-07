@@ -257,6 +257,8 @@ func secretName(key string) bool {
 	return false
 }
 
+func secretKey(key string) bool { return protocol.SecretFieldName(key) || secretName(key) }
+
 func headersName(key string) bool { return strings.Contains(joinedName(key), "header") }
 
 func joinedName(key string) string { return strings.Join(words(key), "") }
@@ -532,13 +534,13 @@ func found(n *yaml.Node, strict bool) (out []*yaml.Node, texts map[*yaml.Node]st
 			all(val, false, anywhere)
 		case strings.EqualFold(key, "headers"):
 			walk(val, ctx{role: roleHeaders, section: c.section})
-		case headersName(key) && !secretName(key):
+		case headersName(key) && !secretKey(key):
 			walk(val, ctx{role: roleHeaders})
 		case c.role == roleTop && key == "api-keys" && resolved(val).Kind == yaml.MappingNode:
 			walk(val, ctx{role: roleSections})
 		case c.role == roleTop && slices.Contains(sectionLists, key):
 			walk(val, ctx{role: roleEntries})
-		case secretName(key):
+		case secretKey(key):
 			walk(val, ctx{role: roleSecret, section: c.section})
 		default:
 			walk(val, plain)
