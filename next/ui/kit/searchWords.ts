@@ -112,6 +112,7 @@ export const SECTION_WORDS: Record<string, string[]> = {
     "external cpa",
     "this computer",
   ],
+  sharing: ["tailscale", "tailnet", "share", "sharing", "other devices", "magicdns"],
   updates: ["version management", "upgrade", "new version", "download"],
   about: ["version", "build", "commit", "licence", "license", "system", "health", "troubleshoot"],
 };

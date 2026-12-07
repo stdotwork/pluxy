@@ -377,6 +377,12 @@ a remote core over `https://`, plain `http://` over Tailscale, or a network the 
 (`conn.rs`). A management key the user asks the app to keep for such a core goes to the system
 keyring (`kept_key.rs`: Secret Service, Keychain or Credential Manager); where there is none the app
 can use, it stays in the app's `connection.json`, readable by the user only, and the app says so.
+The app can also share the core it uses on this computer with the user's other devices on their
+tailnet (`share.rs`): while the user wants it, the app runs `tailscale serve` in the foreground as its
+own child process, so Tailscale drops the share when the app quits or dies (a small watcher process
+ends `tailscale serve` once the app is gone), and the app starts the share again against the new core
+when it switches cores. It never shares on a port Tailscale has Funnel on for, and it shares a core
+it does not run itself only while that core answers.
 The kit follows core's event stream (`GET /v0/management/events`) through one
 subscription per window (`next/ui/kit/events.ts`), so pages reload when core reports a change
 instead of polling: the panel reads the stream with `fetch` (`next/ui/panel/sse.ts`), the app through
