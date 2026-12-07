@@ -173,12 +173,24 @@ func storedFileNotHere(err error, req llm.Request) error {
 		return err
 	}
 	for _, id := range requestFileIDs(req) {
-		if namesID(e.Raw, id) {
+		if namesID(errorText(e), id) {
 			e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
 			return e
 		}
 	}
 	return err
+}
+
+func errorText(e *llm.Error) []byte {
+	var body struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(e.Raw, &body) == nil && body.Error.Message != "" {
+		return []byte(body.Error.Message)
+	}
+	return e.Raw
 }
 
 const minNamedIDBytes = 6
