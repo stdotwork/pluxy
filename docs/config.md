@@ -74,7 +74,7 @@ shows it once; `pluxy serve`, whose output goes to logs, never shows it. The `pl
 computer need no key while core runs: they use core's local key.
 
 The port is 8317, or a free port when 8317 is taken; `-port 0` always picks a free port, and
-`PLUXY_INIT_PORT` sets the port of the file `pluxy serve` writes (`PLUXY_INIT_LISTEN` its address and
+`PLUXY_INIT_PORT` sets the port of the file `pluxy serve`, `pluxy setup` and `pluxy service install` write (`PLUXY_INIT_LISTEN` its address and
 port, `PLUXY_INIT_PAGES_LISTEN` the address and port of its extension pages). A first config is never YAML.
 A `.yaml` or `.yml` path is refused.
 
@@ -97,7 +97,29 @@ Core makes these folders in the config file's folder:
 | `packages/.state` | 0700, files 0600 | Each package's own state, written with its program's `state.*` host calls ([protocol.md](protocol.md#host-calls)): one file per key in `<publisher>/<name>/`, named by the SHA-256 of the key. It stays while the package is turned off and across upgrades, and is deleted when the package is removed: core first moves the package's folder aside, to `.removed-<random>` in its publisher's folder, so a package installed again never reads it, then deletes it; whatever it cannot delete then, it deletes when it next starts or removes another package. Core reads and writes no state through a symbolic link: not the folder itself, a publisher's or package's folder in it, nor a key's file. |
 | `logs` | 0700, files 0600 | `main.log` and its rotations, request logs and error logs. |
 | `usage` | 0700, files 0600 | The usage record's day files and summaries. |
-| `state` | 0700, files 0600 | `local-management-key` (core's local key, written anew at each start and removed at a clean stop; see [management-api.md](management-api.md#where-the-key-is-kept)), `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue), `extensions.json` (each package's check, kept while it is turned off), `updates.json` (the last check for package updates), `counters.json` (each package's daily counts behind its UI pieces, for 8 days), `checks.json` (account check results), `models.json` (each account's last model list), `turned-off.json` (the accounts set in this config that a person turned off, with `pluxy account disable`, the panel or `PATCH /accounts/{id}`; an account turned off here stays off across a reload and a restart, and `pluxy account enable` turns it on), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
+| `state` | 0700, files 0600 | `local-management-key` (core's local key, written anew at each start and removed at a clean stop; see [management-api.md](management-api.md#where-the-key-is-kept)), `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue), `extensions.json` (each package's check, kept while it is turned off), `updates.json` (the last check for package updates), `counters.json` (each package's daily counts behind its UI pieces, for 8 days), `checks.json` (account check results), `devices.json` (on a home: its linked devices, each with its link token's SHA-256; see [link.md](link.md)), `home-link.json` (on a device: its home's address and the link token), `quota.json` (each account's last quota reading) and `quota-history.jsonl` (the readings kept for 30 days, at most 64 MiB; see [management-api.md](management-api.md#quota-readings)), `models.json` (each account's last model list), `turned-off.json` (the accounts set in this config that a person turned off, with `pluxy account disable`, the panel or `PATCH /accounts/{id}`; an account turned off here stays off across a reload and a restart, and `pluxy account enable` turns it on), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
+
+### Secrets on disk
+
+Core keeps only the management key as a hash. These are on disk in clear, readable by your user
+only (the modes above, or an access list on Windows):
+
+- sign-ins and API keys of accounts added by a login, in `credentials`;
+- client keys, and the API keys of accounts set in the config, in the config file: pluxy shows a
+  client key again when asked and writes it into the coding tools it connects;
+- extensions' settings that hold a secret, in `packages/.settings`;
+- core's local key, in `state/local-management-key`, while core runs.
+
+Core removes the keys and tokens it holds from its logs and request logs before it writes them, and
+the usage record holds none.
+
+Why they are not encrypted: core has to read them with nobody there to unlock anything (a
+background service started at boot, a container, a machine you manage from elsewhere), so any key
+that opened them would sit on the same disk, or in a system keyring that stays locked until you log
+in. On Linux, a program running as your user can read an unlocked keyring as easily as these files.
+What protects them is that only your user can read them and one core at a time uses them. Against a
+stolen or copied disk, use full-disk encryption; keep pluxy's folder out of backups, synced folders
+and folders you let other tools or agents read.
 
 ## Format
 
@@ -175,9 +197,12 @@ API stays open.
 reads all `X-Forwarded-For` lines as one list and takes the last address that is not a trusted
 proxy, reading from the right (the first address when all are trusted). Without a usable
 `X-Forwarded-For`, it takes the first `X-Real-IP`. A header with an entry that is not an IP address
-is not used. Otherwise it takes the connection's address. For a connection from a trusted proxy,
-core also reads `X-Forwarded-Proto` and `X-Forwarded-Host` to build the upload URL it gives a Gemini
-client that starts a resumable file upload.
+is not used. Otherwise it takes the connection's address. A trusted proxy's `X-Forwarded-Proto:
+https` (its first entry) also makes the address core names in setup snippets `https://`. For a
+connection from a trusted proxy, core also reads `X-Forwarded-Proto` and `X-Forwarded-Host` to build
+the upload URL it gives a Gemini client that starts a resumable file upload. A proxy on this machine
+that runs as root, such as Tailscale Serve, needs no entry here for wrong-key counts and setup
+addresses: see [Where a call comes from](management-api.md#where-a-call-comes-from).
 
 ### `routing`
 
@@ -190,7 +215,7 @@ client that starts a resumable file upload.
 | `request_retry` | whole number | unset | Rounds after the first, each trying every eligible account again. Unset: rounds are bounded only by `max_attempts` and the wait. |
 | `disable_cooling` | bool | `false` | Records no blocks after failures. An account's own value wins. |
 | `pause_provider_after` | whole number | `5` | Failures in a row of one provider's upstream (a 5xx, an overload, a timeout or an unreachable upstream, on any of its accounts) after which pluxy stops sending it requests for a while (see below). `0`: never. |
-| `max_provider_attempts` | whole number | `3` | Most attempts one request makes, in a round, that fail at one provider's upstream and move on to another account (an overload, a timeout or an unreachable upstream; a plain 5xx ends the request at once), counting every account that sends to it (see below); then the request moves to the next step of its fallback chain, or fails. An account's own refusal (a 401, a 429, a used-up limit) does not count. `0`: no limit. |
+| `max_provider_attempts` | whole number | `3` | Most attempts one request makes, in a round, that fail at one provider's upstream and move on to another account or pool member (an overload, a timeout or an unreachable upstream; a plain 5xx ends the request at once, except on a member of a [model pool](#model-pools), where it moves to the account's next member), counting every account that sends to it (see below); then the request moves to the next step of its fallback chain, or fails. An account's own refusal (a 401, a 429, a used-up limit) does not count. `0`: no limit. |
 | `transient_error_cooldown_ms` | whole number | `0` | Block time of an upstream that failed with a 5xx or timeout and sent no `Retry-After`. `0`: back off from 1 second to 1 minute, doubling. Above `0`: block that long. Below `0`: no block. |
 | `nonstream_keepalive_ms` | whole number | `15000` | Keeps a request that is not streamed from looking dead while the upstream works: when no reply is ready after this long, pluxy sends status 200 and a blank line, then another blank line each interval until the JSON answer follows (JSON allows leading whitespace). Once pluxy has started the reply to keep it open, an error that comes later arrives as the format's error body under status 200, and headers decided after that point (`X-Pluxy-Account` and the other routing headers, rate-limit headers, `Retry-After`, `X-Should-Retry`) are not sent. Streamed requests, token counting and the other endpoints are not affected. `0` turns it off. 0 to 30 days. |
 | `session_affinity` | object | on | Keeps each conversation on one account, so its prompt cache is reused. `{"enabled": false}` turns it off. `ttl_ms` (default `3600000`) is how long a conversation stays on its account after its last request. A conversation is known by the session ID its tool sends (Claude Code, Codex and OpenCode send one, Pi on its OpenAI routes); a tool that sends none gets one from the start of its system prompt, its messages up to the first reply and that reply, so requests that open with the same messages and reply share an account, while a request with no ID and no reply yet is placed by the routing strategy. A conversation cleared in Claude Code starts on the account it had, and so does one compacted by a tool that keeps the most recent turns, when that account can serve. Subagents of Claude Code, Codex and OpenCode send their parent's session ID, so they share its account for the same model. When the account goes out, the conversation moves once and stays where it moved. |
@@ -199,7 +224,7 @@ client that starts a resumable file upload.
 | `explain` | bool | `true` | `false` leaves the `X-Pluxy-*` headers and the `pluxy` member of errors out of replies. The trace ID header stays. |
 | `timeouts` | object | `{"header_ms": 60000, "idle_ms": 300000, "total_ms": 600000}` | Upstream timeouts of every account: time to response headers, longest gap between body bytes, total time. `0` turns a limit off; a field left out keeps its default. With a limit off, core still ends a call on which the extension has sent nothing for the longest of the limits it waits on, an off limit counting as one hour, plus a minute ([alive frames](protocol.md#alive-frames)). Each is 0 to 30 days. An account's own `timeouts` win per field. A request that is not streamed has no `header_ms` limit unless you set one, because the upstream sends its headers only after the whole answer (it keeps `total_ms`). A limit that fires before the first reply byte (no headers, or no body byte for `idle_ms`) moves the request to another account; after the first byte it ends the reply with an error. |
 | `chains` | object | none | Fallback chains by requested model name: a list of 1 to 8 steps `{"model": "...", "provider": "pluxy/claude", "accounts": ["id"]}`; `provider` and `accounts` are optional. A step names a model, never another chain, and no two steps are equal. A step without `accounts` uses one provider's accounts of one kind, as a request without a chain does (below); name accounts in a step to use the other kind. |
-| `quota_refresh_ms` | whole number | `1800000` | How often `soonest-reset` reads each account's usage while its provider runs. `0`: no readings. |
+| `quota_refresh_ms` | whole number | `1800000` | How old an account's usage reading may get before `soonest-reset` reads it from the provider while its provider runs. Replies keep the reading of an account that serves fresh, so such an account is read only when a window it showed has reset, and at least every 12 times this interval for what replies do not show (such as the plan). `0`: no readings. |
 | `ignition` | object | none | Moved out of core: starting usage windows early is now part of the package Keep the prompt cache warm. Core reads this key only to move it into that package's settings, as below. |
 
 `soonest-reset`, the default, sends a request to the account whose usage window resets soonest, so
@@ -212,12 +237,13 @@ equal accounts take turns, so a pool of API keys behaves as under `round-robin`.
 no strategy uses `soonest-reset`; name `round-robin` to take turns instead. Session affinity still
 keeps a conversation on its account.
 
-Any usage reading of an account (the one `soonest-reset` takes, the check of a block, or one the
-panel or `pluxy account quota` asks for) ends a quota block that began before the reading when the
-windows that apply to it have room, and moves the block's end to the window's reset when one is
-used up. A reading with no window for the block leaves it. A quota block shorter than the check
-interval (15 minutes) is left to run out, and so is a rate limit, except that the check of a rate
-limit longer than the interval reads usage too.
+Any usage reading of an account (the one `soonest-reset` takes, the check of a block, one the
+panel or `pluxy account quota` asks for, or one a reply showed) ends a quota block that began before
+the reading (for a reply, before its provider read the upstream's headers) when the windows that
+apply to it have room, and moves the block's end to the window's reset when one is used up. A
+reading with no window for the block leaves it. A quota block shorter than the check interval (15
+minutes) is left to run out, and so is a rate limit, except that the check of a rate limit longer
+than the interval reads usage too.
 
 When one provider's upstream fails `pause_provider_after` times in a row, counting every account
 that sends to it, pluxy stops sending it requests for a minute: a request for it fails at once with
@@ -331,8 +357,8 @@ which only `extension` takes: `extension.accounts` needs `extension.manifest`, a
 | `restart.max_backoff_ms` | whole number | `60000` | Most that wait grows to. Also the wait before core tries to start a quarantined extension once more; that wait doubles after each such try that fails, up to `restart.stable_ms` or `restart.max_backoff_ms`, whichever is longer. |
 | `restart.quarantine_after` | whole number | `5` | Crashes within `restart.stable_ms` after which the extension is quarantined: its requests fail with a 503 until core tries to start it once more after a wait (see `restart.max_backoff_ms`), or a reload starts it again at once. A start that fails counts as a crash. A crash after such a try, before the program has run for `restart.stable_ms`, quarantines it again with the wait doubled. |
 | `restart.stable_ms` | whole number | `600000` | How long a crash counts toward `restart.quarantine_after`: crashes older than this are dropped from the count. A program that ran this long, up to a crash or an idle stop, starts a new count and ends the doubling of the quarantine wait. |
-| `model_alias` | list | none | Renames models for every sign-in account of the extension (not API-key accounts), after the account's own `model_alias`. Same entries as an account's. |
-| `excluded_models` | list of strings | none | Model name patterns no sign-in account of the extension serves, unless the account has its own `excluded_models`. |
+| `model_alias` | list | none | Renames models for every sign-in account of the extension, after the account's own `model_alias`. Same entries as an account's. A sign-in account here is one added by sign-in, or one written in the config with a `credential` whose `kind` is not `api_key`; API-key accounts and accounts with no `credential` get none. |
+| `excluded_models` | list of strings | none | Model name patterns no sign-in account of the extension (as above) serves, unless the account has its own `excluded_models`. |
 
 These timings are 0 to 30 days. For the `restart` keys, `0` means the default.
 
@@ -348,9 +374,9 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `id` | string | required | The account's name in the config, in `pluxy` commands and in logs. |
 | `credential` | object | none | `{"kind": "api_key", "api_key": "..."}`, or `{"kind": "oauth", ...}` with `access_token`, `refresh_token`, `expires_at` (Unix seconds), `refresh_at` (Unix seconds; default 5 minutes before `expires_at`) and `data` (an object core stores and passes on). |
 | `settings` | object | none | Options the account's extension takes. |
-| `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>"}`. Two entries must not share a client-facing name. |
+| `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>", "display_name": "...", "force_mapping": false}`; `alias`, `display_name` and `force_mapping` are optional. `display_name` is what model lists that carry a display name (Messages, Gemini, `GET /models`) show for the entry; without one they show its `alias`, or its `name` when it has none. A `model_alias` entry that renames it and has no `display_name` of its own shows what the entry shows. Names may end in [thinking suffixes](#thinking-suffixes). Entries that give one client-facing name different upstream names make a [model pool](#model-pools); an entry repeating the same name and upstream counts once. See [`force_mapping`](#force_mapping). |
 | `excluded_models` | list of strings | none | Model name patterns the account does not serve. |
-| `model_alias` | list | none | `{"name": "...", "alias": "...", "fork": false, "display_name": "..."}`; `name` and `alias` are required. With `fork` the model is served under both names. |
+| `model_alias` | list | none | `{"name": "...", "alias": "...", "fork": false, "display_name": "...", "force_mapping": false}`; `name` and `alias` are required. With `fork` the model is served under both names. See [`force_mapping`](#force_mapping). |
 | `prefix` | string | none | Clients name the account's models `<prefix>/<model>`, and also without the prefix unless `routing.force_model_prefix` is on. No `/`, no surrounding spaces. |
 | `priority` | whole number | `0` | Only eligible accounts with the highest priority are used; lower ones of the same kind take over while every higher one is blocked. The highest-priority account also decides whether a model is served by sign-ins or by API keys (see `routing`). |
 | `weight` | whole number | `1` | Share under the `weighted` strategy. `0` leaves the account out of weighted routing. |
@@ -363,6 +389,24 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `headers` | object | none | Extra HTTP headers on every upstream request, over the extension's own of the same name. A value `$Name` copies that header from the client's request. Core refuses `Host`, `Content-Length`, `Transfer-Encoding` and `Connection`. |
 | `timeouts` | object | the `routing` value | Overrides `routing.timeouts` per field. |
 
+#### Browser sign-ins
+
+The browser sign-ins of `pluxy/codex` (methods `browser` and `siwc`), `pluxy/claude` (`subscription`) and
+`pluxy/antigravity` (`browser`) catch the address the browser is sent back to themselves, on `127.0.0.1` of
+the machine pluxy runs on, until the sign-in ends. Pasting that address into the sign-in works at the same time;
+it is the way when the browser is on another machine, and the only way when no port could be used, which the
+sign-in then says.
+
+| Extension | Ports tried | `callback_port` takes |
+| --- | --- | --- |
+| `pluxy/codex` | 1455, then 1457 | 1455 or 1457, the only ports OpenAI sends the browser back to |
+| `pluxy/claude` | 54545, then any free port | 1 to 65535 |
+| `pluxy/antigravity` | 51121, then any free port | 1 to 65535 |
+
+The optional sign-in input `callback_port` tries that port alone: when another program holds it, the sign-in
+says so and asks for the pasted address. The account setting `callback_listen` (default `true`) set to
+`false` leaves pasting only.
+
 #### `pluxy/openai-compatible` account settings
 
 The `settings` of an account of `pluxy/openai-compatible`, which serves any OpenAI-compatible host.
@@ -371,7 +415,7 @@ The `settings` of an account of `pluxy/openai-compatible`, which serves any Open
 | --- | --- |
 | `base_url` | Required. The host's base URL, such as `https://openrouter.ai/api/v1`; requests go to the wire's path under it. |
 | `wire_api` | Which API of the host pluxy speaks: `chat` (Chat Completions, the default), `responses`, `messages` (Anthropic Messages) or `gemini` (Gemini GenerateContent). |
-| `quota` | Which balance API reads the account's quota: `openrouter`, `deepseek` or `none`. Empty picks one from the host of `base_url` (`openrouter.ai`, `api.deepseek.com`), and `none` for any other. |
+| `quota` | Which balance API reads the account's quota: `openrouter`, `deepseek`, `moonshot`, `siliconflow` or `none`. Empty picks one from the host of `base_url` (`openrouter.ai`, `api.deepseek.com`, `api.moonshot.ai`, `api.moonshot.cn`, `api.siliconflow.cn`, `api.siliconflow.com`), and `none` for any other. Moonshot is read from [`GET /v1/users/me/balance`](https://platform.kimi.ai/docs/api/balance) (`available_balance`; USD on `api.moonshot.ai`, CNY on `api.moonshot.cn`) and SiliconFlow from [`GET /v1/user/info`](https://docs.siliconflow.com/en/api-reference/userinfo/get-user-info) (`totalBalance`; CNY on `api.siliconflow.cn`, USD on `api.siliconflow.com`); on another host the amount has no currency. |
 | `developer_role` | On the `chat` wire, `developer` (the default) sends a `developer` message as it is; `system` sends it as a `system` message, for hosts that refuse the role. |
 | `string_content` | On the `chat` wire, `true` sends a message whose content is only text parts as one string, for hosts that refuse a list. Default `false`. |
 | `reasoning_passback` | On the `chat` wire, `true` sends each earlier assistant turn's `reasoning_content` and, when tools are in the request and thinking is not off, a blank one for a turn that has none; `false` removes `reasoning_content` from earlier turns. Unset: the request goes as it is. |
@@ -382,6 +426,87 @@ Some hosts get these by default, chosen by the host of `base_url`, and a setting
 `api.deepseek.com` (`developer_role: system`, `string_content: true`, `reasoning_passback: true`),
 `api.mistral.ai` (`developer_role: system`, `reasoning_passback: false`), `api.openai.com`
 (`max_tokens_field: max_completion_tokens`), and `api.z.ai` and `open.bigmodel.cn` (`developer_role: system`).
+
+A local server that needs no key (Ollama, LM Studio, vLLM, llama.cpp) is added by leaving the API
+key blank. Its account's credential is `{"kind": "none"}`, and pluxy sends it no key header. At
+equal `priority`, a keyless account's kind is picked before `api_key` for a model both serve, so
+the model's API-key accounts then serve it only through a fallback chain.
+
+#### Thinking suffixes
+
+A client may end a model name in a thinking suffix: `gpt-5(high)`, with `none`, `auto`, `minimal`,
+`low`, `medium`, `high`, `xhigh`, `max` or a token budget such as `(8192)`. Core takes it off the
+name and hands it to the extension as the thinking setting. Names in the config may carry one too:
+
+- The name clients use (an `alias` of `models` or `model_alias`, an account's or an extension's, or
+  the `name` of a `models` entry without one) may end in a suffix:
+  `{"name": "gemini-2.5-pro", "alias": "pro(high)"}`. A request for `pro(high)` takes that entry
+  before a `pro` entry, with and without the account's `prefix`; a request for `pro` or `pro(low)`
+  does not take it. The part before the suffix matches as written, the suffix in any case. The
+  client's suffix still sets the thinking. Model lists show the alias as written. A fallback chain
+  named with a suffix is chosen the same way. Session affinity, the turns of a
+  [model pool](#model-pools) and `round-robin` count `pro(high)` as a name of its own then; a
+  suffix no name is written with leaves the name as it is, so a conversation keeps its account
+  across thinking levels.
+- An upstream name may end in a suffix: `{"name": "gemini-2.5-flash(low)", "alias": "fast"}`. The
+  upstream is asked for `gemini-2.5-flash` with `low` as the thinking setting, whatever suffix or
+  reasoning setting the client sent. `X-Pluxy-Model`, usage records and cooldowns name
+  `gemini-2.5-flash`.
+- A `model_alias` entry's `name` is matched against the names the account already has, so a suffix
+  there matches nothing unless one of those names carries it. An account that serves any model takes
+  it as an upstream name with a suffix.
+
+#### `force_mapping`
+
+A reply names the model the upstream reports, except a translated Responses reply, which repeats
+the name the client asked for. With `force_mapping` on a `models` or `model_alias` entry, a reply to
+a request that came by that entry's name says the `alias` as the config writes it (for a `models`
+entry without one, its `name`), with surrounding spaces trimmed and without the account's `prefix`
+or a thinking suffix of the request's own (a suffix the `alias` is written with stays).
+
+- It applies to Chat Completions, Completions, Responses (over HTTP and the WebSocket), Messages,
+  Gemini and provider endpoint replies, streamed or not. In the upstream's own data only `model`,
+  `modelVersion`, `response.model`, `response.modelVersion` and `message.model` change, and none is
+  added.
+- A provider endpoint's reply changes only when it is JSON or server-sent events. From a JSON body
+  or an event line over 128 MiB on, the reply is passed on as it came.
+- A request by any other name of the model keeps the reply as it is: the original name a `fork`
+  keeps, or the upstream name. When a `model_alias` entry renames the name a `models` entry gives,
+  the `model_alias` entry's `force_mapping` alone counts for the new name.
+- In a fallback chain or a model pool, or when routing moves to another account, the entry of the
+  attempt that answered counts.
+- Usage records and the `X-Pluxy-Model` header keep the upstream's names.
+
+#### Model pools
+
+Several `models` entries of one account with the same client-facing name and different upstream
+names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {"name": "kimi-k2.5", "alias": "fast"}]`.
+
+- Routing picks the account as for any other model (`priority`, `strategy`, session affinity), then
+  one of its members. Each request sent to the account starts one member further along the list,
+  wrapping round; a request that session affinity keeps on its member does not move it on. The
+  count is kept per account, chain step and requested name, in memory, and starts again when core
+  restarts. There are no weights. `soonest-reset` ranks the account by the member the request would
+  be sent to; when an overlapping request takes that turn first, the request takes the next turn
+  instead, so overlapping requests take different turns.
+- A member that is cooling down or blocked is skipped. A failure on a member cools only that
+  member, unless it blocks the whole account, which moves the request on to other accounts. After a
+  failure that is safe to retry (a rate limit on one model, an overload, a timeout, an unreachable
+  upstream), the account's next member is tried first; when no member is left, the request moves on
+  to other accounts as it would from an account without a pool. After an upstream error that is not
+  safe to retry (a plain 5xx), only the account's next member is tried; when no member is left the
+  error goes back to the client. Endpoint failures of members (an overload, a timeout, an unreachable
+  upstream, a plain 5xx) count toward `max_provider_attempts`, a rate limit on one member does not, and a
+  request ends at its second timeout, as everywhere. Nothing moves once the reply has started.
+- A conversation that session affinity keeps on one account stays on the member that served it
+  while that member can serve.
+- Cooldowns, usage and the `X-Pluxy-Model` header name the member's upstream model, and
+  `force_mapping` comes from the member's own entry. A `model_alias` entry that renames the
+  pool's name renames every member.
+- Members that differ only by a [thinking suffix](#thinking-suffixes) are one upstream model with
+  different settings: they take turns, and a cooldown on that model holds for all of them.
+- Model lists show the name once; `GET /accounts/{id}/models` lists each member with it, and
+  `GET /route` lists the members as lines of their own.
 
 ### `packages`
 
@@ -461,12 +586,13 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 | `PLUXY_HOME` | the folder in [pluxy's home](#pluxys-home) | Folder of the `config.json` that `pluxy serve`, `pluxy init` and the client commands use when given no config file and the current folder has none. Absolute path. |
 | `PLUXY_URL` | read from the config file | Core's base URL for the client commands; `--url` overrides it. |
 | `PLUXY_MANAGEMENT_KEY` | the config's key while it is in clear, else core's local key | Management key for the client commands; `--key` overrides it. |
-| `PLUXY_INIT_PORT` | unset: 8317, or a free port when taken | Port of the first config `pluxy serve` writes; `0` is a free port. A value that is not a port stops core. For tests. |
-| `PLUXY_INIT_LISTEN` | unset: `127.0.0.1` and the port above | IP address and port of the first config `pluxy serve` writes, such as `0.0.0.0:8400`; it wins over `PLUXY_INIT_PORT`. An address that is not loopback also sets `"management_allow_remote": true`. A value that is not an IP address and port stops core. The container image sets it. |
+| `PLUXY_INIT_PORT` | unset: 8317, or a free port when taken | Port of the first config `pluxy serve`, `pluxy setup` and `pluxy service install` write; `0` is a free port. A value that is not a port stops core. For tests. |
+| `PLUXY_INIT_LISTEN` | unset: `127.0.0.1` and the port above | IP address and port of the first config `pluxy serve`, `pluxy setup` and `pluxy service install` write, such as `0.0.0.0:8400`; it wins over `PLUXY_INIT_PORT`. An address that is not loopback also sets `"management_allow_remote": true`. A value that is not an IP address and port stops core. The container image sets it. |
 | `PLUXY_INIT_PAGES_LISTEN` | unset: the host of `listen`, a free port | IP address and port the first config `pluxy serve` writes for [`extension_pages.listen`](#extension_pages), such as `0.0.0.0:8401`. A value that is not an IP address and port stops core. The container image sets it, so the pages port is one a container can publish. |
 | `PLUXY_TEST_LOGIN_HOSTS` | unset | For tests: core passes it to every extension program, and when it is exactly `1`, extensions let account settings such as `auth_base_url` or `token_url` point sign-in, token and quota endpoints at a test server. |
 | `PLUXY_TEST_GITHUB_URL` | unset: `https://github.com` | For tests: the address a `github:owner/repo` install source reads releases from, so a test can serve a fake release. An `https://` URL. |
 | `PLUXY_TEST_GIT_FILE` | unset | For tests: when it is exactly `1`, a git install source may be a `file://` URL as well as `https://`. |
+| `PLUXY_TEST_LEASED_ACCOUNTS` | unset | For tests: account IDs, separated by commas, whose sign-ins core renews in the background as it will renew the sign-ins it shares with other devices: at the credential's `refresh_at`, and at the latest 15 minutes before it expires (half way through a shorter-lived token, counted from when core got it), with no request needed. Removing an account ends this for its ID, also for an account added again under it. |
 
 Pluxy's home also reads `XDG_DATA_HOME` and `HOME` (Linux and other Unix systems), `HOME` (macOS)
 and `LOCALAPPDATA` (Windows). Package registry downloads and the model catalogue refresh (while `models.catalogue_refresh` is on)
@@ -559,12 +685,41 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   fails the load. A header `Host`, `Content-Length`, `Transfer-Encoding` or `Connection` fails the
   load. A `payload` path outside the parts CLIProxyAPI's example config uses fails the load.
 - Fallback chains cannot be written in YAML. Editing chains through the management API on a YAML
-  config answers 409. Chains are made at load only from CLIProxyAPI's model pools (`openai-compatibility`
-  groups and model names shared by providers), at most 8 steps each. `plugins.configs.lamplighter` is read
+  config answers 409. Chains are made at load only for model names that several providers serve,
+  at most 8 steps each.
+- `models` entries of an `openai-compatibility` group that share an `alias` are a
+  [model pool](#model-pools) on each of the group's accounts, every entry kept with its `alias` and
+  `force-mapping`; the load notes it, and the import's row for the group names each pool. There an
+  entry without an `alias` whose name, or whose name without its [thinking suffix](#thinking-suffixes),
+  another entry gives as its `alias` is left out and named, as CLIProxyAPI sends that name to the
+  entries that carry it as an alias. In the other `api-keys` sections CLIProxyAPI sends a name to the
+  upstream model of the first entry with both a `name` and an `alias` whose `alias` or `name`, as
+  written or without its thinking suffix, is that name, case aside, and to an entry without an
+  `alias` only when no such entry has it; a name with a suffix is looked for as written first, then
+  without it. So the first entry for a name is brought with the upstream model CLIProxyAPI sends the
+  name to and, when that is not its own, with the `force-mapping` of the first entry whose `alias` is
+  the name (as written, else without its suffix); the load and the import name each entry so changed.
+  An entry without an `alias` whose name ends in a thinking suffix and is found only without it is
+  left out and named instead when another entry gives exactly the name without the suffix (same
+  case, no space before the suffix): pluxy sends that name through that entry, at that thinking
+  level, and answers with that entry's name when it forces mapping, as CLIProxyAPI does.
+  A later entry for the same name is left out and named, as CLIProxyAPI serves a repeated name from
+  its first entry. In every section an entry that repeats a name and upstream model already brought
+  counts once and is not named. `plugins.configs.lamplighter` is read
   as `routing.ignition`, which core moves into the settings of package `pluxy/cache-keeper` once.
 - Ignored for good: Claude cloaking (`cloak`, `fingerprint-profile`, `disable-claude-cloak-mode`,
   `upstream.claude.header-defaults`) and the whole `oauth.providers.devin` section (its
   `sensitive-words`). `disable-codex-cloaking` is not ignored: it sets `codex_identity: false`.
+- `force-mapping` on an `oauth.model-alias` entry, on an `api-keys` model, and on an alias in an auth
+  file is [`force_mapping`](#force_mapping). `display-name` on those entries is `display_name`.
+- Where one `oauth.model-alias` channel or one auth file's aliases repeat an alias for another model,
+  the first entry counts, as in CLIProxyAPI. Each entry left out is named: a channel's by the load
+  and the import, an auth file's by the import.
+- An xAI auth file with `using_api: true` (CLIProxyAPI's "Use official API") becomes a `pluxy/xai`
+  account with the setting `official_api: true`: its Grok sign-in is sent to xAI's API
+  (`https://api.x.ai/v1`, or the file's `base_url`) with plain headers, not to the Grok CLI's chat
+  proxy. Its quota still comes from the chat proxy's billing; when that has nothing, from xAI's
+  `/v1/me`, which says whether the account is out of credits.
 - Keys match exactly (`Port:` is not `port:`). Environment variables CLIProxyAPI reads
   (`MANAGEMENT_PASSWORD`, `PGSTORE_*`, `GITSTORE_*`, `OBJECTSTORE_*`) and its `.env` file are not
   read.

@@ -57,6 +57,7 @@ type command struct {
 	local         bool
 	noCore        bool
 	alone         bool
+	startsCore    bool
 	flags         func(fs *flag.FlagSet, o *opts)
 	verbatimAfter int
 	run           func(x *invocation) error
@@ -76,6 +77,8 @@ type opts struct {
 	method                                         string
 	input                                          inputFlag
 	noWait                                         bool
+	loginProxy                                     string
+	keepProxy                                      bool
 	showKey                                        bool
 	replace                                        bool
 	unverified                                     bool
@@ -85,10 +88,14 @@ type opts struct {
 	format                                         string
 	check                                          bool
 	updateCheck                                    optionalBool
+	start, cpa                                     string
+	tools                                          stringSliceFlag
+	linkFor                                        time.Duration
+	linkName                                       string
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {
-	fs.StringVar(&o.version, "version", "", "the release to install (default: the newest this core can run)")
+	fs.StringVar(&o.version, "version", "", "the `release` to install, such as 1.2.0 (default: the newest this core can run)")
 	fs.StringVar(&o.registry, "registry", "", "the registry to install from (default: the first that has it)")
 	fs.BoolVar(&o.replace, "replace", false, "replace the package when it is installed from another source, or with other files at the same version")
 	consentFlags(fs, o, "install it even when no key core trusts vouches for it, without asking on a terminal (it runs as you and can read pluxy's keys and every account's sign-in)")
@@ -96,7 +103,7 @@ func installSourceFlags(fs *flag.FlagSet, o *opts) {
 
 func consentFlags(fs *flag.FlagSet, o *opts, unverifiedHelp string) {
 	fs.BoolVar(&o.unverified, "unverified", false, unverifiedHelp)
-	fs.Var(&o.sha256, "sha256", "agree to install the unverified package whose digest core showed (the sha256 in its consent text or gate), for agents and scripts that run without a terminal (may be repeated)")
+	fs.Var(&o.sha256, "sha256", "agree to install the unverified package whose `digest` (sha256, in hex) core showed in its consent text or gate, for agents and scripts that run without a terminal (may be repeated)")
 }
 
 type invocation struct {
@@ -110,9 +117,13 @@ type invocation struct {
 	stderr      io.Writer
 	tty         bool
 	restoreEcho func()
+	joinedLogin bool
 	target      target
 	configFlag  string
 	getenv      func(string) string
+	urlGiven    bool
+	notRunning  error
+	settingUp   bool
 }
 
 func (x *invocation) call(method, path string, q url.Values, in, out any, show func()) error {
@@ -345,7 +356,7 @@ var commands = []command{
 		run: runKeyRotate},
 	{words: "logs", routes: []string{"GET /logs"}, summary: "lines of core's log files",
 		flags: func(fs *flag.FlagSet, o *opts) {
-			fs.StringVar(&o.after, "after", "", "only lines after this time (Unix seconds, as a reply's latest-timestamp)")
+			fs.StringVar(&o.after, "after", "", "only lines after this time, in `unix-seconds` as a reply's latest-timestamp gives it")
 			fs.IntVar(&o.limit, "limit", 0, "at most this many lines (default: core's, 1000)")
 		},
 		run: func(x *invocation) error {
@@ -491,12 +502,20 @@ var commands = []command{
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.id, "id", "", "the account's ID (default: a new one, account- and 12 hex digits)")
 			signInFlags(fs, o)
+			fs.BoolVar(&o.keepProxy, "keep-proxy", false, "with --login-proxy: save that proxy as the account's proxy_url, so its requests keep using it")
 		},
 		run: runAccountAdd},
 	{words: "account login", args: []string{"id"}, routes: []string{"POST /accounts/{id}/login"},
 		summary: "sign in to an account again, following the sign-in as account add does",
 		flags:   signInFlags,
 		run:     runAccountLogin},
+	{words: "account finish", args: []string{"sign-in"}, routes: []string{"GET /logins/{id}", "GET /accounts", "POST /logins/{id}/input", "DELETE /logins/{id}"},
+		summary: "finish or check on a sign-in that is still running, such as one --no-wait left, following it as account add does",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			signInValueFlag(fs, o)
+			fs.BoolVar(&o.noWait, "no-wait", false, "send the values, read the sign-in once and stop, leaving it running in core")
+		},
+		run: runAccountFinish},
 	{words: "account remove", args: []string{"id"}, routes: []string{"DELETE /accounts/{id}"}, summary: "remove an account and its credential",
 		run: runAccountRemove},
 	{words: "account refresh", args: []string{"id"}, routes: []string{"POST /accounts/{id}/refresh"}, summary: "renew an account's credential now",
@@ -511,7 +530,7 @@ var commands = []command{
 		run: func(x *invocation) error {
 			var r management.AccountsReply
 			return x.call(http.MethodGet, "/accounts", nil, nil, &r, func() {
-				rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "SOURCE", "HEALTH", "UNTIL", "WHY", "FIX"}}
+				rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "SOURCE", "HEALTH", "QUOTA", "UNTIL", "WHY", "FIX"}}
 				for _, a := range r.Accounts {
 					health := dash(a.Health.State)
 					if a.Health.Source == management.SourceUnverified {
@@ -524,88 +543,13 @@ var commands = []command{
 					case a.Health.NextCheck != nil:
 						until = "tries again " + a.Health.NextCheck.Local().Format(time.DateTime)
 					}
-					rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), a.Source, health, until,
+					rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), a.Source, health, quotaCell(a.Quota), until,
 						healthWhy(a.Health), healthFix(a.ID, a.Health.Action)})
 				}
 				x.table(rows)
 			})
 		}},
-	{words: "route", args: []string{"model"}, routes: []string{"GET /route"}, summary: "the accounts a request for a model would try now, in order, and those it would leave out",
-		run: func(x *invocation) error {
-			var r management.RouteReply
-			noAccount := func() bool { return len(r.Order) == 0 && len(r.LeftOut) == 0 && len(r.Chain) == 0 && r.Virtual == "" }
-			err := x.call(http.MethodGet, "/route", url.Values{"model": {x.args[0]}}, nil, &r, func() {
-				if noAccount() {
-					return
-				}
-				if r.Virtual != "" {
-					x.printf("%s is a virtual model: %s chooses the real model for each request when it arrives\n", x.cell(r.Model), r.Virtual)
-					return
-				}
-				chain := len(r.Chain) > 0
-				if chain {
-					x.printf("chain %s: %s\n\n", x.cell(r.Model), x.cell(chainText(r.Chain)))
-				}
-				row := func(step string, cells ...string) []string {
-					if !chain {
-						return cells
-					}
-					return append([]string{step}, cells...)
-				}
-				if len(r.Order) == 0 {
-					x.printf("no account would be tried for %s\n", x.cell(r.Model))
-				} else {
-					ranked := false
-					for _, s := range r.Order {
-						ranked = ranked || s.Rank != nil
-					}
-					head := row("STEP", "TRY", "NAME", "PUBLIC ID", "ID", "PROVIDER", "MODEL")
-					if ranked {
-						head = append(head, "RESET")
-					}
-					rows := [][]string{head}
-					for i, s := range r.Order {
-						cells := row(strconv.Itoa(s.Step), strconv.Itoa(i+1), cmp.Or(s.Name, s.ID), s.Account, s.ID, s.Provider, s.Model)
-						if ranked {
-							reset := "none known"
-							switch k := s.Rank; {
-							case k == nil:
-							case k.FullUntil != nil:
-								reset = "used up until " + k.FullUntil.Local().Format(time.DateTime)
-							case k.Reset != nil:
-								reset = k.Reset.Local().Format("2006-01-02 15:04")
-								if k.WindowSeconds > 0 {
-									reset += " (" + windowText(k.WindowSeconds) + " window)"
-								}
-							}
-							cells = append(cells, reset)
-						}
-						rows = append(rows, cells)
-					}
-					x.table(rows)
-				}
-				if len(r.LeftOut) == 0 {
-					return
-				}
-				x.printf("\nleft out:\n")
-				rows := [][]string{row("STEP", "NAME", "PUBLIC ID", "ID", "STATE", "UNTIL")}
-				for _, l := range r.LeftOut {
-					until := "-"
-					if l.Until != nil {
-						until = l.Until.Local().Format(time.DateTime)
-					}
-					rows = append(rows, row(strconv.Itoa(l.Step), cmp.Or(l.Name, l.ID), l.Account, l.ID, l.State, until))
-				}
-				x.table(rows)
-			})
-			if err != nil {
-				return err
-			}
-			if noAccount() {
-				return notFoundError{fmt.Sprintf("no account serves %s. See pluxy model list.", r.Model)}
-			}
-			return nil
-		}},
+	routeCommand(),
 	{words: "chain list", routes: []string{"GET /chains"}, summary: "the fallback chains",
 		run: func(x *invocation) error {
 			var r management.ChainsReply
@@ -675,6 +619,13 @@ var commands = []command{
 		}},
 	{words: "account quota", args: []string{"id"}, routes: []string{"GET /accounts/{id}/quota"}, summary: "an account's usage windows, as its provider reports them",
 		run: runAccountQuota},
+	{words: "account quota-history", args: []string{"id"}, routes: []string{"GET /accounts/{id}/quota/history"},
+		summary: "the quota readings pluxy kept of an account, oldest first, without asking its provider",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.StringVar(&o.since, "since", "", "from this time (RFC 3339) or this long ago (such as 24h or 7d)")
+			fs.StringVar(&o.until, "until", "", "up to this time (RFC 3339)")
+		},
+		run: runAccountQuotaHistory},
 	{words: "account models", args: []string{"id"}, routes: []string{"GET /accounts/{id}/models"}, summary: "the models an account serves",
 		run: func(x *invocation) error {
 			var r management.AccountModelsReply
@@ -849,8 +800,8 @@ var commands = []command{
 		}},
 	{words: "usage events", routes: []string{"GET /usage/events"}, summary: "recorded requests, oldest first or newest first with --before",
 		flags: func(fs *flag.FlagSet, o *opts) {
-			fs.StringVar(&o.after, "after", "", "oldest first: only events with seq above this")
-			fs.StringVar(&o.before, "before", "", "newest first: only events with seq below this (0 or no value for the latest page)")
+			fs.StringVar(&o.after, "after", "", "oldest first: only events with `seq` above this")
+			fs.StringVar(&o.before, "before", "", "newest first: only events with `seq` below this (0 or no value for the latest page)")
 			fs.IntVar(&o.limit, "limit", 0, "at most this many events (default: core's, 100)")
 			usageFilterFlags(fs, o)
 		},
@@ -962,7 +913,7 @@ var commands = []command{
 		run: func(x *invocation) error {
 			raw, err := os.ReadFile(x.args[0])
 			if err != nil {
-				return err
+				return missingFile(err, x.args[0], "a theme JSON file")
 			}
 			id := resolveThemeID(x.opts.id, x.args[0], raw)
 			if err := checkNewThemeID(id); err != nil {
@@ -1291,7 +1242,7 @@ func printStatus(x *invocation, s management.Status) {
 	}
 	x.printf("\n")
 	if s.FirstRun {
-		x.printf("first run: setup has not been completed (run pluxy setup)\n")
+		x.printf("first run: setup is not finished (pluxy setup --yes finishes what it can and names what is left; pluxy setup done marks it finished)\n")
 	}
 	if s.SafeMode {
 		x.printf("safe mode: no extension runs\n")
@@ -1565,11 +1516,16 @@ func isHelpFlag(arg string) bool {
 }
 
 func help(w io.Writer, prefix string) {
-	fmt.Fprintln(w, "usage: pluxy serve [-config file] [flags]   run core (pluxy with no subcommand does too)")
-	fmt.Fprintln(w, "       pluxy init [-config file] [-port n]  write a first config (pluxy serve does when there is none)")
+	fmt.Fprintln(w, "usage: pluxy serve [-config file] [flags]          run core (pluxy with no subcommand does too)")
+	fmt.Fprintln(w, "       pluxy init [-config file] [-port n] [-json]  write a first config (pluxy serve does when there is none)")
 	fmt.Fprintln(w, "       pluxy <command> [--json] [--verbose] [--config file | --url address --key key]")
-	fmt.Fprintln(w, "       pluxy -version                       print the build's version, commit and build date")
+	fmt.Fprintln(w, "       pluxy -version                              print the build's version, commit and build date")
 	if prefix == "" {
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, "start here:")
+		fmt.Fprintln(w, "  pluxy setup                         on a terminal: start pluxy, sign in and connect your coding tools, asking at each step")
+		fmt.Fprintln(w, "  pluxy setup --yes --json            for scripts and agents: the same with no questions; it lists what needs a person")
+		fmt.Fprintln(w, "  pluxy <command> -h                  a command's flags and examples")
 		fmt.Fprintln(w)
 		if dir, err := home.Dir(os.Getenv); err == nil {
 			fmt.Fprintf(w, "With no config file named, pluxy reads config.json in this folder when there is one, else in\npluxy's home, %s (%s names another).\n", dir, home.Env)
@@ -1598,6 +1554,16 @@ func help(w io.Writer, prefix string) {
 func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+	args, asJSON := takeJSONFlag(args)
+	if asJSON {
+		prefix := strings.Join(args, " ")
+		if !slices.ContainsFunc(commands, func(c command) bool { return strings.HasPrefix(c.words+" ", prefix) }) {
+			printError(stderr, true, usageError{fmt.Sprintf("no command %q. See pluxy help --json", prefix)})
+			return exitUsage
+		}
+		helpJSON(stdout, prefix)
+		return exitOK
+	}
 	if len(args) == 0 {
 		help(stdout, "")
 		extensionHelp(ctx, stdout, getenv)
@@ -1609,7 +1575,7 @@ func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string
 		return exitOK
 	}
 	if len(args) == 1 && args[0] == "init" {
-		fmt.Fprintln(stdout, "usage: pluxy init [-config file] [-port n]  write a first config (pluxy serve does when there is none)")
+		fmt.Fprintln(stdout, "usage: pluxy init [-config file] [-port n] [-json]  write a first config (pluxy serve does when there is none)")
 		fmt.Fprintln(stdout, "  run pluxy init -h for flags")
 		return exitOK
 	}
@@ -1637,6 +1603,7 @@ func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string
 		return exitUsage
 	}
 	help(stdout, prefix)
+	printExamples(stdout, prefix)
 	return exitOK
 }
 
@@ -1683,35 +1650,16 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		}
 		return exitUsage
 	}
-	fs := flag.NewFlagSet("pluxy "+cmd.words, flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
 	var o opts
-	var jsonOut, verbose *bool
-	var configPath, addr, key *string
-	switch {
-	case cmd.alone:
-		jsonOut, verbose, configPath, addr, key = new(bool), new(bool), new(string), new(string), new(string)
-	case cmd.noCore:
-		jsonOut = fs.Bool("json", false, "print the service's state as JSON")
-		configPath = fs.String("config", "", "the config file of the pluxy the service runs (default: config.json in this folder, else in pluxy's home)")
-		verbose, addr, key = new(bool), new(string), new(string)
-	default:
-		jsonOut = fs.Bool("json", false, "print the API's reply body unchanged")
-		configPath = fs.String("config", "", "the config file to read core's address from, and the management key: the config's while it is in clear, else core's local key beside it (default: config.json in this folder, else in pluxy's home)")
-		verbose = fs.Bool("verbose", false, "say on standard error which core is called and where its address and key came from")
-		addr = fs.String("url", "", "core's address, such as http://127.0.0.1:8317 (default: $PLUXY_URL, else from the config)")
-		key = fs.String("key", "", "the management key (default: $PLUXY_MANAGEMENT_KEY, else the config's while it is in clear, else core's local key on this computer)")
-	}
-	if cmd.flags != nil {
-		cmd.flags(fs, &o)
-	}
+	fs, jsonOut, verbose, configPath, addr, key := flagSetFor(cmd, &o)
 	fs.Usage = func() {
 		out := fs.Output()
 		fmt.Fprintf(out, "usage: pluxy %s%s [flags]\n", cmd.words, argsUsage(cmd))
 		if cmd.summary != "" {
 			fmt.Fprintf(out, "  %s\n", cmd.summary)
 		}
-		fmt.Fprintln(out)
+		printExamples(out, cmd.words)
+		fmt.Fprintln(out, "\nflags:")
 		fs.PrintDefaults()
 	}
 	if cmd.words == "usage events" {
@@ -1764,14 +1712,18 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		return exitUsage
 	}
 	var t target
-	var err error
+	var err, notRunning error
+	urlGiven := *addr != "" || getenv("PLUXY_URL") != ""
 	if !cmd.noCore && !cmd.alone {
 		t, err = findCore(where{configFlag: *configPath, urlFlag: *addr, keyFlag: *key, getenv: getenv, local: cmd.local})
 		if err == nil {
 			err = t.missingKey()
 		}
+		if err != nil && cmd.startsCore && !urlGiven && (errors.As(err, new(noConfigError)) || t.notStarted) {
+			notRunning, err = err, nil
+		}
 	}
-	if *verbose && err == nil && !cmd.local {
+	if *verbose && err == nil && notRunning == nil && !cmd.local {
 		printError(stderr, false, errors.New(t.describe()))
 	}
 	if err != nil {
@@ -1781,7 +1733,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	x := &invocation{ctx: ctx, client: &management.Client{URL: t.url, Key: t.key, HTTP: t.http}, args: pos, opts: o, json: *jsonOut, stdin: stdin, stdout: stdout, stderr: stderr, tty: tty, target: t,
-		configFlag: *configPath, getenv: getenv}
+		configFlag: *configPath, getenv: getenv, urlGiven: urlGiven, notRunning: notRunning}
 	err = cmd.run(x)
 	if err == nil {
 		return exitOK
@@ -1793,6 +1745,30 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	err = nameMissingAccount(cmd, pos, err)
 	printCLIError(stderr, *jsonOut, cmd, pos, t, err)
 	return exitCode(err, cmd.changesNothing())
+}
+
+func flagSetFor(cmd *command, o *opts) (fs *flag.FlagSet, jsonOut, verbose *bool, configPath, addr, key *string) {
+	fs = flag.NewFlagSet("pluxy "+cmd.words, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	switch {
+	case cmd.alone:
+		jsonOut = fs.Bool("json", false, "print the package's ID, kind, folder and next steps as one JSON object on standard output; errors go to standard error as {\"error\":{\"code\",\"message\"}}")
+		verbose, configPath, addr, key = new(bool), new(string), new(string), new(string)
+	case cmd.noCore:
+		jsonOut = fs.Bool("json", false, "print the service's state as JSON")
+		configPath = fs.String("config", "", "the config file of the pluxy the service runs (default: config.json in this folder, else in pluxy's home)")
+		verbose, addr, key = new(bool), new(string), new(string)
+	default:
+		jsonOut = fs.Bool("json", false, "print the API's reply body unchanged on standard output; errors go to standard error as {\"error\":{\"code\",\"message\"}}")
+		configPath = fs.String("config", "", "the config file to read core's address from, and the management key: the config's while it is in clear, else core's local key beside it (default: config.json in this folder, else in pluxy's home)")
+		verbose = fs.Bool("verbose", false, "say on standard error which core is called and where its address and key came from")
+		addr = fs.String("url", "", "core's address, such as http://127.0.0.1:8317 (default: $PLUXY_URL, else from the config)")
+		key = fs.String("key", "", "the management key (default: $PLUXY_MANAGEMENT_KEY, else the config's while it is in clear, else core's local key on this computer)")
+	}
+	if cmd.flags != nil {
+		cmd.flags(fs, o)
+	}
+	return fs, jsonOut, verbose, configPath, addr, key
 }
 
 func nameMissingAccount(cmd *command, pos []string, err error) error {
@@ -1873,8 +1849,71 @@ func formatHumanError(cmd *command, pos []string, t target, err error) string {
 		case ae.Status == http.StatusNotFound && ae.Code == "not_found" && cmd != nil && cmd.words == "key remove" && len(pos) > 0 && ae.Message == "no client key in the config file has this ID":
 			return fmt.Sprintf("no client key has ID %q. Run pluxy key list to see the configured keys", pos[0])
 		}
+		if next := nextStep(cmd, ae); next != "" {
+			return err.Error() + "; " + next
+		}
+	}
+	var refused extensionRefusal
+	if errors.As(err, &refused) && refused.code == "not_found" && cmd != nil && cmd.words == "ext run" {
+		return err.Error() + "; pluxy ext commands shows the commands"
 	}
 	return err.Error()
+}
+
+type withNextStep struct {
+	err  error
+	next string
+}
+
+func (e withNextStep) Error() string { return e.err.Error() + "; " + e.next }
+
+func (e withNextStep) Unwrap() error { return e.err }
+
+func missingFile(err error, path, wants string) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return usageError{fmt.Sprintf("%s does not exist: give %s", path, wants)}
+	}
+	return err
+}
+
+type listingStep struct {
+	status int
+	next   string
+}
+
+const installSourceNext = "pluxy ext available shows what the registries offer, or give a source such as github:owner/repo or a folder"
+
+var listingSteps = map[string]listingStep{
+	"key show":        {status: http.StatusNotFound, next: "pluxy key list shows the client keys"},
+	"request cancel":  {status: http.StatusNotFound, next: "pluxy requests shows the requests being served"},
+	"logs errors":     {status: http.StatusBadRequest, next: "pluxy logs errors shows the error logs"},
+	"ext keys remove": {status: http.StatusNotFound, next: "pluxy ext keys shows the trusted keys"},
+	"ext settings":    {status: http.StatusNotFound, next: "pluxy ext list shows the packages"},
+	"ext install":     {status: http.StatusNotFound, next: installSourceNext},
+	"ext try":         {status: http.StatusNotFound, next: installSourceNext},
+	"theme show":      {status: http.StatusNotFound, next: "pluxy theme list shows the stored themes"},
+	"theme remove":    {status: http.StatusNotFound, next: "pluxy theme list shows the stored themes"},
+	"chain remove":    {status: http.StatusNotFound, next: "pluxy chain list shows the chains"},
+}
+
+func init() {
+	for _, verb := range []string{"keep", "enable", "disable", "remove", "rollback", "pin", "unpin", "update"} {
+		listingSteps["ext "+verb] = listingStep{status: http.StatusNotFound, next: "pluxy ext list shows the packages"}
+	}
+}
+
+func nextStep(cmd *command, ae *management.APIError) string {
+	if cmd == nil {
+		return ""
+	}
+	if strings.HasPrefix(cmd.words, "account ") && len(cmd.args) > 0 && cmd.args[0] == "id" && ae.Status == http.StatusNotFound {
+		return "pluxy account list shows the accounts"
+	}
+	step, ok := listingSteps[cmd.words]
+	if !ok || ae.Status != step.status {
+		return ""
+	}
+	return step.next
 }
 
 func printError(stderr io.Writer, asJSON bool, err error) {
@@ -1916,7 +1955,7 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 		code, msg = ae.Code, ae.Message
 	case errors.As(err, &ue):
 		code = "invalid_request"
-	case errors.As(err, &nfe):
+	case errors.As(err, &nfe), errors.As(err, new(noConfigError)):
 		code = "not_found"
 	case errors.As(err, &we):
 		code = "waiting"
@@ -1958,6 +1997,8 @@ func exitCode(err error, readOnly bool) int {
 		return exitUnreachable
 	case errors.As(err, new(noLookup)):
 		return exitUsage
+	case errors.As(err, new(noConfigError)):
+		return exitNotFound
 	case errors.As(err, &oce), errors.As(err, new(consentError)):
 		return exitChange
 	case errors.As(err, &ae):

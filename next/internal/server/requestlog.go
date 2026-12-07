@@ -286,6 +286,14 @@ func sensitiveName(name string) bool {
 	return n == "key" // Google's key parameter
 }
 
+func secretLogName(name string) bool {
+	return sensitiveName(name) || protocol.SecretName(name)
+}
+
+func secretLogQueryName(name string) bool {
+	return sensitiveName(name) || protocol.SecretQueryName(name)
+}
+
 func maskValue(name, v string) string {
 	if scheme, _, ok := strings.Cut(v, " "); ok && strings.Contains(strings.ToLower(name), "authorization") && scheme != "" {
 		return scheme + " " + protocol.Redacted
@@ -302,7 +310,7 @@ func writeHeaders(b *bytes.Buffer, h http.Header) {
 		}
 	}) {
 		for _, v := range h[name] {
-			if sensitiveName(name) {
+			if secretLogName(name) {
 				v = maskValue(name, v)
 			}
 			fmt.Fprintf(b, "%s: %s\n", name, v)
@@ -314,7 +322,7 @@ func (l *RequestLog) format(e *requestEntry) []byte {
 	u := *e.url
 	if q := u.Query(); len(q) > 0 {
 		for k := range q {
-			if sensitiveName(k) {
+			if secretLogQueryName(k) {
 				q[k] = []string{protocol.Redacted}
 			}
 		}

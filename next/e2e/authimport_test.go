@@ -148,6 +148,7 @@ func TestImportAuthFile(t *testing.T) {
 	if code, _, _ := importAuthFile(t, base, "wrong-key", "kimi-nokey.json", string(other)); code != http.StatusUnauthorized {
 		t.Errorf("import with a wrong key: %d, want 401", code)
 	}
+	logs.settle(t, base)
 	noSecret("core's log", logs.waitFor(t, ""))
 }
 

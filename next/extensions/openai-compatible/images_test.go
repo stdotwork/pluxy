@@ -39,7 +39,8 @@ func TestImageBodyRebuildsMultipartEdit(t *testing.T) {
 			{"image_url":"data:image/png;base64,UE5HMQ=="},
 			{"image_url":"data:image/webp;base64,V0VCUDI="}
 		],
-		"mask":{"image_url":"data:image/png;base64,TUFTSw=="}
+		"mask":{"image_url":"data:image/png;base64,TUFTSw=="},
+		"markup":{"image_url":"data:image/png;base64,TUFSSw=="}
 	}`)
 	body, contentType, err := imageBody(call)
 	if err != nil {
@@ -86,6 +87,45 @@ func TestImageBodyRebuildsMultipartEdit(t *testing.T) {
 	mask.Close()
 	if string(maskData) != "MASK" {
 		t.Errorf("mask = %q, want MASK", maskData)
+	}
+	if got := form.Value["markup"]; len(got) != 0 {
+		t.Errorf("markup text fields = %q, want the markup as a file", got)
+	}
+	markups := form.File["markup"]
+	if len(markups) != 1 {
+		t.Fatalf("markup files = %d, want 1", len(markups))
+	}
+	markup, err := markups[0].Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	markupData, _ := io.ReadAll(markup)
+	markup.Close()
+	if string(markupData) != "MARK" {
+		t.Errorf("markup = %q, want MARK", markupData)
+	}
+}
+
+func TestImageBodyEditWithFileIDPartsKeepsJSON(t *testing.T) {
+	for _, part := range []string{"mask", "markup"} {
+		t.Run(part, func(t *testing.T) {
+			call := imageCall(llm.FormatOpenAIImagesEdits, "upstream-image",
+				`{"model":"client-alias","prompt":"p","images":[{"image_url":"data:image/png;base64,UE5HMQ=="}],"`+part+`":{"file_id":"file-1"}}`)
+			body, contentType, err := imageBody(call)
+			if err != nil {
+				t.Fatalf("imageBody: %v", err)
+			}
+			if contentType != "application/json" {
+				t.Fatalf("Content-Type = %q, want application/json", contentType)
+			}
+			var sent map[string]json.RawMessage
+			if err := json.Unmarshal(body, &sent); err != nil {
+				t.Fatalf("body %s: %v", body, err)
+			}
+			if got := string(sent[part]); got != `{"file_id":"file-1"}` {
+				t.Errorf("%s = %s, want the file_id object kept", part, got)
+			}
+		})
 	}
 }
 

@@ -307,3 +307,16 @@ func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant
 	}
 	return nil, clean(e)
 }
+
+type leaseData struct {
+	DeviceID string `json:"device_id,omitempty"`
+}
+
+func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+	c := call.Account.Credential
+	var stored credentialData
+	if c != nil {
+		_ = json.Unmarshal(c.Data, &stored)
+	}
+	return sdk.CallOnly(c, leaseData(stored))
+}

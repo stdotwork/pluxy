@@ -103,10 +103,20 @@ func (u *geminiRESTUpstream) takeTried() []string {
 	return t
 }
 
-type heldNames struct{ store *resources.Store }
+type heldNames struct {
+	store *resources.Store
+	state *route.State
+}
 
 func newHeldNames() heldNames {
-	return heldNames{store: resources.New(resources.DefaultMax, resourceLifetimes)}
+	return heldNames{store: resources.New(resources.DefaultMax, resourceLifetimes), state: route.NewState()}
+}
+
+func (h heldNames) on(account string) string {
+	if account == "" {
+		return ""
+	}
+	return h.state.PublicID(account)
 }
 
 func (h heldNames) Account(name string) string {
@@ -116,12 +126,12 @@ func (h heldNames) Account(name string) string {
 
 func (h heldNames) Remember(account string, names ...string) {
 	for _, name := range names {
-		bindAll(h.store, []binding{geminiBinding(name, time.Time{})}, resources.Owner{Account: account})
+		bindAll(h.store, []binding{geminiBinding(name, time.Time{})}, resources.Owner{Account: h.on(account)})
 	}
 }
 
 func (h heldNames) RememberMade(account string, made []binding) {
-	bindAll(h.store, made, resources.Owner{Account: account})
+	bindAll(h.store, made, resources.Owner{Account: h.on(account)})
 }
 
 func restHandler(t *testing.T, holders map[string]string) (http.Handler, *geminiRESTUpstream, heldNames) {
@@ -138,11 +148,11 @@ func restHandler(t *testing.T, holders map[string]string) (http.Handler, *gemini
 	ep := func(_ context.Context, _ string, a protocol.Account, req llm.Request) route.Stream {
 		return &events{evs: up.reply(a.ID, req)}
 	}
-	router, err := route.New(route.Config{Strategy: "fill-first"}, accounts, gen, nil)
+	res := newHeldNames()
+	router, err := route.New(route.Config{Strategy: "fill-first"}, accounts, gen, res.state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := newHeldNames()
 	cfg := &Config{ClientKeys: []string{"k"}}
 	return newHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep}}, res.store, newOpenUploads()), up, res
 }
@@ -198,7 +208,7 @@ func TestGeminiRESTFindsAndRemembersTheAccount(t *testing.T) {
 	if tried := up.takeTried(); !slices.Equal(tried, []string{"g1", "g2"}) {
 		t.Fatalf("tried %v, want each Gemini account in turn and no other", tried)
 	}
-	if res.Account("files/f1") != "g2" {
+	if res.Account("files/f1") != res.on("g2") {
 		t.Errorf("remembered %q for files/f1, want g2", res.Account("files/f1"))
 	}
 	googleRequest(h, http.MethodGet, "/v1beta/files/f1", "")
@@ -222,7 +232,7 @@ func TestGeminiRESTFindsAndRemembersTheAccount(t *testing.T) {
 	var made struct{ Name string }
 	_ = json.Unmarshal(w.Body.Bytes(), &made)
 	holder := up.holders[made.Name]
-	if res.Account(made.Name) != holder || holder == "" {
+	if res.Account(made.Name) != res.on(holder) || holder == "" {
 		t.Errorf("created %s on %q, remembered %q", made.Name, holder, res.Account(made.Name))
 	}
 	up.takeTried()
@@ -239,7 +249,7 @@ func TestGeminiRESTRemembersTheAccountOfALongReply(t *testing.T) {
 		t.Fatalf("status %d, %d bytes", w.Code, w.Body.Len())
 	}
 	up.takeTried()
-	if res.Account("files/f1") != "g2" {
+	if res.Account("files/f1") != res.on("g2") {
 		t.Errorf("remembered %q for files/f1 after a reply over %d bytes, want g2", res.Account("files/f1"), maxBoundReplyBytes)
 	}
 	googleRequest(h, http.MethodGet, "/v1beta/files/f1", "")
@@ -257,7 +267,7 @@ func TestGeminiRESTListsLearnTheirItems(t *testing.T) {
 	if w.Code != http.StatusOK || w.Body.String() != `{"batches":[{"name":"batches/b8"}]}` {
 		t.Fatalf("list: status %d: %s, want the first account's items only", w.Code, w.Body)
 	}
-	if res.Account("batches/b8") != "g1" || res.Account("batches/b7") != "" {
+	if res.Account("batches/b8") != res.on("g1") || res.Account("batches/b7") != "" {
 		t.Errorf("remembered b8 on %q and b7 on %q", res.Account("batches/b8"), res.Account("batches/b7"))
 	}
 }
@@ -326,7 +336,7 @@ func TestInteractionsCreateRemembersItsAccount(t *testing.T) {
 		t.Fatalf("create: status %d: %s", w.Code, w.Body)
 	}
 	maker := up.holders["interactions/i1"]
-	if maker == "" || res.Account("interactions/i1") != maker {
+	if maker == "" || res.Account("interactions/i1") != res.on(maker) {
 		t.Fatalf("made on %q, remembered %q", maker, res.Account("interactions/i1"))
 	}
 	up.takeTried()
@@ -349,7 +359,7 @@ func TestResourcesLastUntilTheUpstreamExpiry(t *testing.T) {
 	res.RememberMade("a", made)
 	res.Remember("a", "batches/b1")
 	for name, want := range map[string]string{"cachedContents/live": "a", "cachedContents/over": "", "files/f1": "", "batches/b1": "a"} {
-		if got := res.Account(name); got != want {
+		if got := res.Account(name); got != res.on(want) {
 			t.Errorf("%s held on %q, want %q", name, got, want)
 		}
 	}

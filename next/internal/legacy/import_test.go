@@ -110,8 +110,11 @@ func ruleDoc(t *testing.T, skip string) tree {
 					if m == "use-max-completion-tokens" && s == "openai-compatibility" {
 						models[0].(tree)[m] = true
 					}
-					if m == "name" || m == "alias" {
+					switch m {
+					case "name", "alias":
 						models[0].(tree)[m] = "model-" + m
+					case "force-mapping":
+						models[0].(tree)[m] = true
 					}
 					continue
 				}
@@ -584,16 +587,28 @@ codex-api-key:
 api-keys:
   codex:
     - {name: bare, keys: [{api-key: fake-codex}]}
+  claude:
+    - name: twice
+      keys: [{api-key: fake-claude}]
+      models:
+        - {name: c-a, alias: same}
+        - {name: c-b, alias: same}
   openai-compatibility:
     - name: pool
       base-url: "https://pool.example.com/v1"
       keys: [{api-key: fake-pool}]
       models:
-        - {name: m-a, alias: shared}
+        - {name: m-a, alias: shared, force-mapping: true}
         - {name: m-b, alias: shared}
       excluded-models: [m-x]
+    - name: renamed
+      base-url: "https://renamed.example.com/v1"
+      keys: [{api-key: fake-renamed}]
+      models:
+        - {name: m-c, alias: c, force-mapping: true}
 oauth:
   model-alias:
+    codex: [{name: a, alias: b, force-mapping: true}]
     qwen: [{name: a, alias: b}]
   excluded-models:
     qwen: [a]
@@ -617,16 +632,25 @@ totally-unknown-key: 1
 	if row, list := rowOf(t, res, "totally-unknown-key"); list != NotBrought || row.Why != "not a key CLIProxyAPI or pluxy reads" {
 		t.Errorf("totally-unknown-key: %d %+v", list, row)
 	}
-	if row, list := rowOf(t, res, "api-keys.openai-compatibility[0]"); list != Changed || !strings.Contains(row.Why, "it did nothing in CLIProxyAPI either") || !strings.Contains(row.Why, `CLIProxyAPI shared "shared" among`) {
-		t.Errorf("openai-compatibility[0]: %d %+v", list, row)
+	if row, list := rowOf(t, res, "api-keys.openai-compatibility[0]"); list != Changed || row.Why != "excluded-models not brought (it did nothing in CLIProxyAPI either)" ||
+		!strings.HasSuffix(row.As, ", model pool shared (2 models)") {
+		t.Errorf("openai-compatibility[0], a pool with force-mapping: %d %+v", list, row)
+	}
+	if row, list := rowOf(t, res, "api-keys.claude[0]"); list != Changed || row.Why != `"c-b" under the name "same" left out: CLIProxyAPI serves a repeated name from its first entry ("c-a") here, and pools models only under openai-compatibility` {
+		t.Errorf("claude[0], a repeated name: %d %+v", list, row)
+	}
+	for _, item := range []string{"oauth.model-alias.codex", "api-keys.openai-compatibility[1]"} {
+		if row, list := rowOf(t, res, item); list != Brought || row.Why != "" {
+			t.Errorf("%s with force-mapping: %d %+v, want brought whole", item, list, row)
+		}
 	}
 	allNotices := strings.Join(res.Notices, "\n")
 	for _, want := range []string{
 		"dropped, as CLIProxyAPI drops a Codex API key without one",
-		"which CLIProxyAPI rotates over as a pool; pluxy tries them in order as the fallback chain routing.chains.shared",
+		`the alias "shared" lists 2 upstream models, which CLIProxyAPI rotates over as a pool; pluxy brings them as a model pool on the account`,
+		`api-keys.claude key twice: models: "c-b" under the name "same" left out`,
 		"oauth.model-alias.qwen: no pluxy extension serves CLIProxyAPI's qwen accounts; ignored",
 		"oauth.excluded-models.qwen: no pluxy extension serves CLIProxyAPI's qwen accounts; ignored",
-		`CLIProxyAPI shared "shared" among`,
 	} {
 		if !strings.Contains(allNotices, want) {
 			t.Errorf("notices lack %q:\n%s", want, allNotices)

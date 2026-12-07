@@ -254,15 +254,70 @@ test("Send a test request sends the model chosen in Test with", async () => {
   expect(page.text()).toContain("420 ms");
 });
 
-test("an account set in the settings file offers Turn off but no Rename or Remove…, and says where it is changed", async () => {
+const savedInFile =
+  "Changes here are saved into pluxy's settings file. Its ID and key can only be changed in that file.";
+
+const settingsFileHref = (root: FakeNode) =>
+  controls(root, "Open the settings file")[0]?.attributes.find((a) => a.name === "href")?.value;
+
+async function typePrefix(root: FakeNode, value: string) {
+  const form = all(root, "form")[0];
+  const input = form && all(form, "input")[0];
+  if (!form || !input) throw new Error("no edit form");
+  input.value = value;
+  await act(async () => {
+    input.dispatchEvent(new Event("input"));
+  });
+  await act(async () => {
+    form.dispatchEvent(new Event("submit"));
+  });
+  await settle();
+}
+
+test("an account set in the settings file offers Turn off and Edit settings but no Rename or Remove…, and says where changes go", async () => {
   const page = await open(account({ source: "config", kind: "api_key" }));
-  for (const label of ["Rename", "Remove…", "Edit settings"])
-    expect(controls(page.root, label)).toHaveLength(0);
+  for (const label of ["Rename", "Remove…"]) expect(controls(page.root, label)).toHaveLength(0);
   expect(controls(page.root, "Turn off")).toHaveLength(1);
-  expect(page.text()).toContain("It is set in pluxy's settings file, so it is changed there.");
-  expect(
-    controls(page.root, "Open the settings file")[0]?.attributes.find((a) => a.name === "href")?.value,
-  ).toBe("#/settings/config-file?account=acc-1");
+  expect(button(page.root, "Edit settings").disabled).toBe(false);
+  expect(page.text()).toContain(savedInFile);
+  expect(settingsFileHref(page.root)).toBe("#/settings/config-file?account=acc-1");
+});
+
+test("Edit settings on an account set in the settings file sends its change", async () => {
+  const page = await open(account({ source: "config", kind: "api_key" }));
+  await click(button(page.root, "Edit settings"));
+  await typePrefix(page.root, "team");
+  expect(page.changes().map((c) => [c.method, c.path, c.body])).toEqual([
+    ["PATCH", "/accounts/acc-1", { prefix: "team" }],
+  ]);
+  expect(all(page.root, "form")).toHaveLength(0);
+});
+
+test("a save the settings file cannot take shows why and keeps the form open", async () => {
+  const why =
+    "the config file has a change pluxy could not load, so nothing is saved until it is fixed: line 3";
+  const page = await open(account({ source: "config", kind: "api_key" }), undefined, {
+    reply: (c) =>
+      c.method === "PATCH" ? { status: 409, error: { code: "conflict", message: why } } : undefined,
+  });
+  await click(button(page.root, "Edit settings"));
+  await typePrefix(page.root, "team");
+  expect(page.text()).toContain(why);
+  expect(all(page.root, "form")).toHaveLength(1);
+});
+
+test("an account whose fields change only in the file shows why beside a disabled Edit settings", async () => {
+  const why = "pluxy reads a CLIProxyAPI config.yaml, so this account is changed there.";
+  const page = await open(
+    account({ source: "config", kind: "api_key", prefix: "team", edit_in_file: why }),
+    "#/accounts/acc-1?alias=fast",
+  );
+  expect(button(page.root, "Edit settings").disabled).toBe(true);
+  expect(all(page.root, "form")).toHaveLength(0);
+  expect(page.text()).toContain(why);
+  expect(page.text()).toContain("team");
+  expect(page.text()).not.toContain(savedInFile);
+  expect(settingsFileHref(page.root)).toBe("#/settings/config-file?account=acc-1");
 });
 
 test("Rename refuses a name over 64 characters before sending, and sends one of 64 as the label", async () => {
@@ -755,4 +810,179 @@ test("More options names the ID tools know only when it differs from the account
   forgetWindows();
   const other = await open(account({ public_id: "acc_1234abcd" }));
   expect(other.text()).toContain("Known to tools asacc_1234abcd");
+});
+
+const signInPosts = (page: { calls: Call[] }) =>
+  page.calls.filter((c) => c.method === "POST" && c.path === "/accounts/acc-1/login").map((c) => c.body);
+
+async function giveProxy(root: FakeNode, address: string) {
+  const summary = all(root, "summary").find((n) => n.textContent === "Sign in through a proxy");
+  if (!summary) throw new Error("no proxy disclosure");
+  await click(summary);
+  const input = all(root, "label")
+    .find((l) => l.textContent.startsWith("Proxy address"))
+    ?.childNodes.flatMap((c) => all(c, "input"))[0];
+  if (!input) throw new Error("no proxy field");
+  input.value = address;
+  await act(async () => {
+    input.dispatchEvent(new Event("input"));
+  });
+}
+
+const RESTART = "Start the sign-in again with this proxy";
+
+const starting = (root: FakeNode, method: string) => {
+  const found = all(root, "button").find(
+    (n) => n.attributes.find((a) => a.name === "aria-label")?.value === `Start: ${method}`,
+  );
+  if (!found) throw new Error(`no start button for ${method}`);
+  return found;
+};
+
+test("signing in again can be started over through a proxy, waiting out the sign-in it replaces", async () => {
+  let asked = 0;
+  const page = await open(account({ state: "reauth_required" }), "#/accounts/acc-1/sign-in", {
+    reply: (c) => {
+      if (c.method === "POST" && c.path === "/accounts/acc-1/login" && ++asked === 2)
+        return {
+          status: 409,
+          error: { code: "conflict", message: 'a login for account "acc-1" is already running (login-1)' },
+        };
+      return pendingSignIn(c);
+    },
+  });
+  await painted();
+  expect(page.text()).not.toContain("Keep using it");
+  expect(controls(page.root, RESTART)).toHaveLength(0);
+  await giveProxy(page.root, "127.0.0.1:1080");
+  await click(button(page.root, RESTART));
+  expect(page.text()).toContain("Use an http, https, socks5 or socks5h address");
+  expect(signInPosts(page)).toEqual([{ method: "browser", input: {} }]);
+
+  const input = all(page.root, "input").find((n) => n.value === "127.0.0.1:1080");
+  if (!input) throw new Error("no proxy field");
+  input.value = "socks5h://127.0.0.1:1080";
+  await act(async () => {
+    input.dispatchEvent(new Event("input"));
+  });
+  await click(button(page.root, RESTART));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  });
+  await painted();
+  const through = { method: "browser", input: {}, login_proxy_url: "socks5h://127.0.0.1:1080" };
+  expect(signInPosts(page).slice(1)).toEqual([through, through]);
+  expect(page.changes().map((c) => `${c.method} ${c.path}`)).toContain("DELETE /logins/login-1");
+  expect(page.text()).not.toContain("already running");
+  expect(controls(page.root, "Open sign-in page")).toHaveLength(1);
+  expect(controls(page.root, RESTART)).toHaveLength(0);
+});
+
+function signInHeldByAnOldOne(refusedCancels: number) {
+  let running = false;
+  let cancels = 0;
+  return (c: Call) => {
+    if (c.method === "POST" && c.path === "/accounts/acc-1/login") {
+      if (running)
+        return {
+          status: 409,
+          error: { code: "conflict", message: 'a login for account "acc-1" is already running (login-1)' },
+        };
+      running = true;
+      return pendingSignIn(c);
+    }
+    if (c.method === "DELETE" && c.path === "/logins/login-1") {
+      if (++cancels <= refusedCancels)
+        return { status: 500, error: { code: "internal", message: "core is busy" } };
+      running = false;
+    }
+    return pendingSignIn(c);
+  };
+}
+
+async function restartThroughProxy(reply: (c: Call) => Reply<unknown> | undefined) {
+  const page = await open(account({ state: "reauth_required" }), "#/accounts/acc-1/sign-in", { reply });
+  await painted();
+  await giveProxy(page.root, "socks5h://127.0.0.1:1080");
+  await click(button(page.root, RESTART));
+  return page;
+}
+
+const waitOutRetry = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  });
+
+const cancels = (page: { changes(): Call[] }) =>
+  page.changes().filter((c) => c.method === "DELETE" && c.path === "/logins/login-1").length;
+
+test("starting the sign-in over through a proxy cancels the sign-in core names when the old page could not", async () => {
+  const page = await restartThroughProxy(signInHeldByAnOldOne(1));
+  await waitOutRetry();
+  await painted();
+  expect(cancels(page)).toBe(2);
+  expect(page.text()).not.toContain("already running");
+  expect(controls(page.root, "Open sign-in page")).toHaveLength(1);
+});
+
+test("a cancel core refuses stays on the page, with a way to cancel the running sign-in again", async () => {
+  const page = await restartThroughProxy(signInHeldByAnOldOne(2));
+  await waitOutRetry();
+  await painted();
+  expect(page.text()).toContain("Could not cancel the sign-in that is still running: core is busy");
+  expect(controls(page.root, "Open sign-in page")).toHaveLength(0);
+  await click(button(page.root, "Cancel the running sign-in and start again"));
+  await waitOutRetry();
+  await painted();
+  expect(cancels(page)).toBe(3);
+  expect(page.text()).not.toContain("Could not cancel");
+  expect(controls(page.root, "Open sign-in page")).toHaveLength(1);
+});
+
+test("a sign-in another client starts after a restart through a proxy is not cancelled by this page", async () => {
+  let posts = 0;
+  const held = (id: string) => ({
+    status: 409,
+    error: { code: "conflict", message: `a login for account "acc-1" is already running (${id})` },
+  });
+  const page = await open(account({ state: "reauth_required" }), "#/accounts/acc-1/sign-in", {
+    reply: (c) => {
+      if (c.method === "GET" && c.path === "/login-methods")
+        return {
+          status: 200,
+          body: {
+            extensions: [
+              {
+                extension: "pluxy/claude",
+                methods: [
+                  { method: "browser", kind: "browser", label: "Browser" },
+                  { method: "device", kind: "browser", label: "Device" },
+                ],
+              },
+            ],
+          },
+        };
+      if (c.method === "POST" && c.path === "/accounts/acc-1/login") {
+        posts++;
+        if (posts === 2) return held("login-1");
+        if (posts === 4) return held("login-cli");
+      }
+      return pendingSignIn(c);
+    },
+  });
+  await painted();
+  await click(starting(page.root, "Browser"));
+  await giveProxy(page.root, "socks5h://127.0.0.1:1080");
+  await click(button(page.root, RESTART));
+  await waitOutRetry();
+  await painted();
+  expect(cancels(page)).toBe(2);
+  await click(button(page.root, "Cancel"));
+  await painted();
+  await click(starting(page.root, "Device"));
+  await waitOutRetry();
+  await painted();
+  expect(posts).toBe(4);
+  expect(page.changes().filter((c) => c.path === "/logins/login-cli")).toEqual([]);
+  expect(page.text()).toContain("A sign-in for this account is already running.");
 });

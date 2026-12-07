@@ -1,5 +1,7 @@
-import { expect, type Page, test } from "@playwright/test";
-import type { LoginMethodsExtension } from "../kit/api/logins";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { expect, type Page, type Route, test } from "@playwright/test";
+import type { Login, LoginMethodsExtension } from "../kit/api/logins";
 import { accountRow, goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
@@ -264,6 +266,113 @@ test("the paste field takes its words from the provider's prompt and names no ad
   await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
 });
 
+async function seeLoginsAs(page: Page, change: (login: Login) => void) {
+  const rewrite = async (route: Route) => {
+    const reply = await route.fetch();
+    const body = (await reply.json()) as { login?: Login };
+    if (body.login) change(body.login);
+    await route.fulfill({ response: reply, json: body });
+  };
+  await page.route(/\/v0\/management\/accounts$/, (route) =>
+    route.request().method() === "POST" ? rewrite(route) : route.fallback(),
+  );
+  await page.route(/\/v0\/management\/logins\/[^/]+$/, (route) =>
+    route.request().method() === "GET" ? rewrite(route) : route.fallback(),
+  );
+}
+
+const listening = (fromThisComputer: boolean) => (login: Login) => {
+  login.from_this_computer = fromThisComputer;
+  for (const input of login.prompt?.inputs ?? []) input.optional = true;
+};
+
+async function shot(page: Page, name: string) {
+  const shots = process.env.SIGNIN_SHOTS;
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page
+    .locator('[data-extension="test/alpha"] [data-part="method"]')
+    .filter({ hasText: "Test browser" })
+    .screenshot({ path: join(shots, `${name}.png`), animations: "disabled" });
+}
+
+test("from another computer a browser sign-in is a numbered guide, and a pasted address finishes it", async ({
+  page,
+}) => {
+  await seeLoginsAs(page, listening(false));
+  await openAlpha(page);
+  await start(page, "Test browser").click();
+  const steps = page.locator('[data-part="flow"]').getByRole("list");
+  await expect(steps.getByRole("listitem")).toHaveText([
+    "Open the sign-in page and sign in.",
+    "Your browser then shows a page that cannot be reached. That is expected: pluxy runs on another computer.",
+    "Copy that page's whole address from the address bar and paste it here.",
+  ]);
+  await expect(
+    page.getByText("Open the link, sign in and paste the address the browser ends on."),
+  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+  const form = page.locator('[data-part="paste-redirect"]');
+  const paste = form.getByRole("textbox", { name: "Address of the page that could not be reached" });
+  await expect(paste).toBeFocused();
+  await expect(paste).toHaveAttribute("required");
+  await expect(page.getByText("Page could not be reached?")).toHaveCount(0);
+  await expect(page.getByText("Waiting for sign-in…", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/^Time left: \d+:\d{2}$/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+  await shot(page, "signin-remote");
+
+  await paste.fill("http://localhost:1455/auth/callback?state=only");
+  await form.getByRole("button", { name: "Finish sign-in", exact: true }).click();
+  await expect(form.getByRole("alert")).toHaveText(
+    "That address holds no sign-in code; sign in and paste the whole address the browser ended on.",
+  );
+  await expect(paste).toBeFocused();
+  await expect(paste).toHaveValue("");
+  await expect(steps).toBeVisible();
+
+  await paste.fill("http://localhost:1455/auth/callback?code=ok&state=ok");
+  await form.getByRole("button", { name: "Finish sign-in", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Added / })).toBeVisible();
+});
+
+test("on pluxy's computer a sign-in that can finish by itself waits, folds the paste away, and finishes without one", async ({
+  page,
+}) => {
+  await seeLoginsAs(page, listening(true));
+  await openAlpha(page);
+  const started = page.waitForResponse(
+    (r) => r.url().endsWith("/v0/management/accounts") && r.request().method() === "POST",
+  );
+  const pastes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/input")) pastes.push(r.url());
+  });
+  await start(page, "Test browser").click();
+  const login = ((await (await started).json()) as { login: Login }).login;
+  await expect(
+    page.getByText("Open the link, sign in and paste the address the browser ends on."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open sign-in page" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+  await expect(page.getByText("Waiting for sign-in…", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Time left: \d+:\d{2}$/)).toBeVisible();
+  const paste = page.getByRole("textbox", { name: "Address of the page that could not be reached" });
+  await expect(paste).toBeHidden();
+  await page.locator("summary").filter({ hasText: "Page could not be reached?" }).click();
+  await expect(paste).toBeVisible();
+  await expect(page.locator('details[open] [data-part="paste-redirect"]')).toHaveCount(1);
+  await shot(page, "signin-local-fold-open");
+
+  const finished = await core.mgmt("POST", `/logins/${login.id}/input`, {
+    input: { redirect_url: "http://localhost:1455/auth/callback?code=ok&state=ok" },
+  });
+  expect(finished.status).toBeLessThan(300);
+  await expect(page.getByRole("status").filter({ hasText: /^Added / })).toBeVisible();
+  expect(pastes).toEqual([]);
+});
+
 test("leaving a pending login cancels it and stops polling", async ({ page }) => {
   await startBrowser(page);
   const seen = loginRequests(page);
@@ -376,6 +485,14 @@ test("an optional input sits under More options, and what is typed there is sent
     method.inputs = [...(method.inputs ?? []), { name: "region", label: "Region", optional: true }];
     await route.fulfill({ response, json: body });
   });
+  let sentInput: Record<string, string> | undefined;
+  await page.route("**/v0/management/accounts", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const body = route.request().postDataJSON();
+    sentInput = body.input;
+    const { region: _region, ...input } = body.input;
+    await route.continue({ postData: JSON.stringify({ ...body, input }) });
+  });
   await openAlpha(page);
   await start(page, "Test API key").click();
   const more = page.locator('[data-part="more-options"]');
@@ -386,14 +503,13 @@ test("an optional input sits under More options, and what is typed there is sent
   await expect(region).not.toHaveAttribute("required");
   await region.fill("test-region");
   await page.getByLabel("API key", { exact: true }).fill("test-metadata-key");
-  const request = page.waitForRequest(
-    (r) => r.method() === "POST" && r.url().endsWith("/v0/management/accounts"),
-  );
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  expect((await request).postDataJSON().input).toEqual({
-    api_key: "test-metadata-key",
-    region: "test-region",
-  });
+  await expect
+    .poll(() => sentInput)
+    .toEqual({
+      api_key: "test-metadata-key",
+      region: "test-region",
+    });
   await expect(page.getByRole("status").filter({ hasText: /^Added / })).toBeVisible();
 });
 
@@ -567,4 +683,80 @@ test("an AI service that is not installed is a tile that installs it first", asy
   await install.getByRole("button", { name: "All AI services", exact: true }).click();
   await expect(install).toHaveCount(0);
   await expect(missing).toBeFocused();
+});
+
+test("a proxy for the sign-in is folded away, checked before anything is sent, and saved only when ticked", async ({
+  page,
+}) => {
+  await openAlpha(page);
+  const disclosure = page.locator('[data-part="login-proxy"]');
+  const address = page.getByLabel("Proxy address");
+  await expect(disclosure.getByText("Sign in through a proxy")).toBeVisible();
+  await expect(address).toHaveCount(0);
+  const sent: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/management/accounts")) sent.push(r.postDataJSON());
+  });
+
+  await disclosure.getByText("Sign in through a proxy").press("Enter");
+  await expect(address).toBeVisible();
+  await address.fill("127.0.0.1:1080");
+  await disclosure.getByText("Sign in through a proxy").click();
+  await expect(address).toHaveCount(0);
+  await start(page, "Test API key").click();
+  await expect(address).toBeFocused();
+  await expect(address).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByRole("alert")).toContainText(
+    "Use an http, https, socks5 or socks5h address, such as socks5://127.0.0.1:1080",
+  );
+  await expect(page.getByLabel("API key", { exact: true })).toHaveCount(0);
+
+  await address.fill("socks5://127.0.0.1:1080");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.getByLabel("Keep using it for this account's requests").check();
+  await start(page, "Test API key").click();
+  await page.getByLabel("API key", { exact: true }).fill("test-proxy-key");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.locator('[data-part="account-added"]')).toBeVisible();
+  expect(sent).toEqual([
+    {
+      extension: "test/alpha",
+      method: "api_key",
+      input: { api_key: "test-proxy-key" },
+      login_proxy_url: "socks5://127.0.0.1:1080",
+      proxy_url: "socks5://127.0.0.1:1080",
+    },
+  ]);
+  const listed = await core.mgmt<{ accounts: { proxy_url?: string }[] }>("GET", "/accounts");
+  const kept = listed.body.accounts.filter((a) => a.proxy_url === "socks5://127.0.0.1:1080");
+  expect(kept).toHaveLength(1);
+});
+
+test("signing in again can be started over through a proxy that is not saved", async ({ page }) => {
+  const made = await core.mgmt<{ login: { state: string } }>("POST", "/accounts", {
+    id: "proxy-again",
+    extension: "test/alpha",
+    method: "api_key",
+    input: { api_key: "ak-proxy-again-1" },
+  });
+  expect(made.status).toBe(202);
+  await openAlpha(page);
+  await page.goto(`${core.base}/panel/#/accounts/proxy-again/sign-in`);
+  const section = page.locator('[data-part="account-sign-in"]');
+  await section.getByText("Sign in through a proxy").click();
+  await section.getByLabel("Proxy address").fill("http://127.0.0.1:3128");
+  await expect(section.getByLabel("Keep using it for this account's requests")).toHaveCount(0);
+  const sent = page.waitForRequest(
+    (r) => r.method() === "POST" && r.url().endsWith("/accounts/proxy-again/login"),
+  );
+  await section.getByLabel("API key", { exact: true }).fill("ak-proxy-again-2");
+  await section.getByRole("button", { name: "Continue", exact: true }).click();
+  expect((await sent).postDataJSON()).toEqual({
+    method: "api_key",
+    input: { api_key: "ak-proxy-again-2" },
+    login_proxy_url: "http://127.0.0.1:3128",
+  });
+  await expect(page.getByText("Signed in again.")).toBeVisible();
+  const listed = await core.mgmt<{ accounts: { id: string; proxy_url?: string }[] }>("GET", "/accounts");
+  expect(listed.body.accounts.find((a) => a.id === "proxy-again")?.proxy_url).toBeUndefined();
 });

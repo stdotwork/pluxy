@@ -39,8 +39,14 @@ type Record struct {
 	Identity      map[string]string   `json:"identity,omitempty"`
 	Account       route.Account       `json:"account"`
 	Credential    protocol.Credential `json:"credential"`
+	Renewing      *Renewing           `json:"renewing,omitempty"`
 	CreatedAt     time.Time           `json:"created_at"`
 	UpdatedAt     time.Time           `json:"updated_at"`
+	IssuedAt      time.Time           `json:"issued_at,omitzero"`
+}
+
+type Renewing struct {
+	Since time.Time `json:"since"`
 }
 
 func (r Record) cleanReason() string {
@@ -210,7 +216,7 @@ func (s *Store) Create(r Record) (Record, error) {
 	}
 	r.Format, r.Version, r.Registration = RecordFormat, 1, newRegistration()
 	r.CreatedAt = s.now().UTC()
-	r.UpdatedAt = r.CreatedAt
+	r.UpdatedAt, r.IssuedAt = r.CreatedAt, r.CreatedAt
 	r.Account.ID, r.Account.Credential = r.ID, nil
 	if err := s.b.Save(r); err != nil {
 		return Record{}, err
@@ -241,9 +247,15 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 	next := cur
 	change(&next)
 	next.ID, next.Format, next.Registration, next.Extension, next.CreatedAt = cur.ID, RecordFormat, cur.Registration, cur.Extension, cur.CreatedAt
-	next.Account.ID, next.Account.Credential = cur.ID, nil
+	next.Account.ID, next.Account.Credential, next.IssuedAt = cur.ID, nil, cur.IssuedAt
+	if next.IssuedAt.IsZero() {
+		next.IssuedAt = cur.UpdatedAt
+	}
 	next.Version = cur.Version + 1
 	next.UpdatedAt = s.now().UTC()
+	if !sameCredential(next.Credential, cur.Credential) {
+		next.Renewing, next.IssuedAt = nil, next.UpdatedAt
+	}
 	if err := s.b.Save(next); err != nil {
 		if !keep {
 			return cur, err
@@ -253,6 +265,27 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 		return next, &UnsavedError{err}
 	}
 	s.recs[id] = next
+	delete(s.unsaved, id)
+	return next, nil
+}
+
+func (s *Store) SetRenewing(id, registration string, version uint64, renewing *Renewing) (Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.recs[id]
+	if !ok {
+		return Record{}, ErrNotFound
+	}
+	if cur.Registration != registration || cur.Version != version {
+		return cur, ErrStale
+	}
+	next := cur
+	next.Renewing = renewing
+	s.recs[id] = next
+	if err := s.b.Save(next); err != nil {
+		s.unsaved[id] = true
+		return next, &UnsavedError{err}
+	}
 	delete(s.unsaved, id)
 	return next, nil
 }

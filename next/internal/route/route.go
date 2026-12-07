@@ -154,6 +154,7 @@ type Attempt struct {
 	Model              string
 	Step               int
 	Why                string
+	ReplyModel         string
 }
 
 const (
@@ -239,6 +240,7 @@ func accountList(accounts []Account, gen uint64, state *State) ([]*Account, erro
 		seen[a.ID] = true
 		a.gen, a.rev = gen, state.revision(a.ID)
 		a.upstream = upstreamOf(&a)
+		a.pooled = a.hasPool()
 		out = append(out, &a)
 	}
 	state.knowUpstreams(out)
@@ -406,20 +408,24 @@ type call struct {
 	tried     []triedAttempt
 	steps     []Step
 	chain     bool
+	name      string
 	capable   []target
 	held      []target
 	quotaOnly []target
 	ended     bool
 
-	creds   Credentials
-	renewed map[string]bool
-	fresh   bool
-	skipped bool
-	again   *target
-	why     string
-	missing *llm.Error
-	vm      VirtualModel
-	vmName  string
+	creds    Credentials
+	renewed  map[string]bool
+	fresh    bool
+	skipped  bool
+	again    *target
+	why      string
+	missing  *llm.Error
+	vm       VirtualModel
+	vmName   string
+	stay     target
+	poolOnly *llm.Event
+	starts   []poolStart
 }
 
 func (c *call) Next() llm.Event {
@@ -510,7 +516,9 @@ func (c *call) attempts() llm.Event {
 		c.capable, c.held = split(c.capable)
 	} else {
 		served := r.served(c.ctx, eligible, creds, r.catalogFunc())
-		c.steps, c.chain = r.stepsFor(model)
+		thinking := c.req.LLM.Options.ThinkingSuffix
+		var spelled bool
+		c.steps, c.chain, spelled = r.stepsFor(model, thinking)
 		if !c.chain {
 			if vm := c.virtualModel(model, eligible, served); vm != nil {
 				steps, e := c.virtualSteps(vm, eligible, served)
@@ -525,6 +533,7 @@ func (c *call) attempts() llm.Event {
 			served = r.served(c.ctx, eligible, creds, r.catalogFunc())
 			c.capable, c.held = split(r.targets(c.steps, eligible, served))
 		}
+		c.name = routedName(model, thinking, spelled || anySpelled(c.capable, c.held))
 		c.quotaOnly = r.quotaOnlyTargets(c.steps, quotaOnly(accounts), nil, true)
 	}
 	capable := c.capable
@@ -575,13 +584,14 @@ func (c *call) attempts() llm.Event {
 		busy := false
 		for _, t := range capable {
 			a := t.a
-			if r.state.heldByBan(a.ID, now) {
+			st := r.standing(t, now, true)
+			if st.banned {
 				continue
 			}
 			if rounded && limit(a) < rounds {
 				continue
 			}
-			until, reason, full := r.state.availability(a, t.model, now)
+			until, reason, full := st.until, st.reason, st.busy
 			if at, ok := limited[a.ID]; ok && r.cooling(a) {
 				if floor := at.Add(roundRateLimitFloor); floor.After(now) && until.Before(floor) {
 					until = floor
@@ -612,13 +622,20 @@ func (c *call) attempts() llm.Event {
 		if r.cfg.MaxAttempts > 0 && attempts >= r.cfg.MaxAttempts {
 			return errorEvent(last)
 		}
+		if c.poolOnly != nil && c.stayed(cands) < 0 {
+			return *c.poolOnly
+		}
+		c.poolOnly = nil
 		if len(cands) > 0 {
 			var t target
 			if c.again != nil && slices.Contains(cands, *c.again) {
 				t = *c.again
+			} else if i := c.stayed(cands); i >= 0 {
+				t = cands[i]
 			} else {
 				t, c.why = c.choose(cands, now)
 			}
+			c.stay = target{}
 			c.again = nil
 			a := t.a
 			if r.beforeReserve != nil {
@@ -665,13 +682,20 @@ func (c *call) attempts() llm.Event {
 				perProvider[a.upstreamKey()]++
 			}
 			if !retrySafe(last) && !c.searchGoesOn(last) {
-				return ev
+				if !c.memberMovesOn(t, last, tried) {
+					return ev
+				}
+				c.stay, c.poolOnly = t, &ev
+				continue
 			}
 			if last.IsTimeout() {
 				timeouts++
 				if timeouts > 1 {
 					return errorEvent(last)
 				}
+			}
+			if a.pooled {
+				c.stay = t
 			}
 			continue
 		}
@@ -827,22 +851,15 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 	}
 	if r.affinity != nil && c.req.Session != "" {
 		if t, ok := c.affinityTarget(cands, now); ok {
+			c.startAt(t)
 			return t, cmp.Or(why, WhySession)
 		}
 	}
 	step := cands[0].step
-	top := cands[0].a.Priority
-	for _, t := range cands {
-		if t.step == step {
-			top = max(top, t.a.Priority)
-		}
-	}
-	var best []*Account
-	models := map[*Account]string{}
-	for _, t := range cands {
-		if t.step == step && t.a.Priority == top {
-			best = append(best, t.a)
-			models[t.a] = t.model
+	best, models, top := topTier(cands, step)
+	for _, a := range best {
+		if a.pooled {
+			models[a] = cands[c.nextMember(cands, step, a)].model
 		}
 	}
 	key := c.rotationKey(step)
@@ -856,25 +873,45 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 	if a == nil {
 		a = r.picker.pick(key, best, r.state.activeCount, r.state.ranker(models), now)
 	}
-	i := slices.IndexFunc(cands, func(t target) bool { return t.step == step && t.a == a })
-	w := c.whyChosen(step, top, len(best))
+	i := c.member(cands, step, a)
+	w := r.whyChosen(c.capable, step, top, len(best))
 	if decided != "" && w == r.picker.strategy {
 		w = decided
 	}
 	return cands[i], cmp.Or(why, w)
 }
 
-func (c *call) whyChosen(step, chosen, n int) string {
-	serving := stepTargetsOf(c.capable, step)
-	if len(serving) == 1 {
+func topTier(cands []target, step int) (best []*Account, models map[*Account]string, top int) {
+	first := true
+	for _, t := range cands {
+		if t.step == step && (first || t.a.Priority > top) {
+			top, first = t.a.Priority, false
+		}
+	}
+	models = map[*Account]string{}
+	for _, t := range cands {
+		if t.step == step && t.a.Priority == top && !slices.Contains(best, t.a) {
+			best = append(best, t.a)
+			models[t.a] = t.model
+		}
+	}
+	return best, models, top
+}
+
+func (r *Router) whyChosen(capable []target, step, chosen, n int) string {
+	serving := stepTargetsOf(capable, step)
+	top, accounts, inTop := serving[0].a.Priority, 0, 0
+	for i, t := range serving {
+		if !repeatsAccount(serving, i) {
+			accounts++
+			top = max(top, t.a.Priority)
+		}
+	}
+	if accounts == 1 {
 		return WhyOnly
 	}
-	top, inTop := serving[0].a.Priority, 0
-	for _, t := range serving {
-		top = max(top, t.a.Priority)
-	}
-	for _, t := range serving {
-		if t.a.Priority == top {
+	for i, t := range serving {
+		if t.a.Priority == top && !repeatsAccount(serving, i) {
 			inTop++
 		}
 	}
@@ -886,14 +923,14 @@ func (c *call) whyChosen(step, chosen, n int) string {
 	case n == 1:
 		return WhyOnlyFree
 	}
-	return c.r.picker.strategy
+	return r.picker.strategy
 }
 
 func (c *call) rotationKey(step int) string {
 	if c.vm != nil {
 		return c.steps[step].Model
 	}
-	return rotationKey(c.req.LLM.Model, c.chain, step)
+	return rotationKey(c.name, c.chain, step)
 }
 
 func (c *call) pinned(a *Account) bool {
@@ -901,7 +938,7 @@ func (c *call) pinned(a *Account) bool {
 }
 
 func (c *call) affinityKey() affinityKey {
-	return affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: c.req.Session}
+	return affinityKey{tenant: c.req.Tenant, model: c.name, session: c.req.Session}
 }
 
 func (c *call) continuationPairs() []uint64 {
@@ -924,7 +961,7 @@ func (c *call) parentSession() string {
 
 func matchCandidate(cands []target, b binding) (target, bool) {
 	for _, t := range cands {
-		if t.a.ID == b.account && t.model == b.model {
+		if t.a.ID == b.account && t.upstream == b.model {
 			return t, true
 		}
 	}
@@ -939,21 +976,21 @@ func (c *call) affinityTarget(cands []target, now time.Time) (target, bool) {
 		}
 	}
 	if p := c.parentSession(); p != "" {
-		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: p}, now); ok {
+		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.name, session: p}, now); ok {
 			if t, ok := matchCandidate(cands, b); ok {
 				return t, true
 			}
 		}
 	}
 	if c.derived && c.conv.hasOpening {
-		if b, ok := a.lookupOpening(openingKey{tenant: c.req.Tenant, model: c.req.LLM.Model, opening: c.conv.opening}, now); ok {
+		if b, ok := a.lookupOpening(openingKey{tenant: c.req.Tenant, model: c.name, opening: c.conv.opening}, now); ok {
 			if t, ok := matchCandidate(cands, b); ok {
 				return t, true
 			}
 		}
 	}
-	if sess, ok := a.continued(c.req.Tenant, c.req.LLM.Model, c.conv.sys, c.continuationPairs(), now); ok {
-		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.req.LLM.Model, session: sess}, now); ok {
+	if sess, ok := a.continued(c.req.Tenant, c.name, c.conv.sys, c.continuationPairs(), now); ok {
+		if b, ok := a.lookup(affinityKey{tenant: c.req.Tenant, model: c.name, session: sess}, now); ok {
 			if t, ok := matchCandidate(cands, b); ok {
 				return t, true
 			}
@@ -965,7 +1002,7 @@ func (c *call) affinityTarget(cands []target, now time.Time) (target, bool) {
 func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
 	if c.req.Attempting != nil {
-		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, Step: c.stepNumber(t), Why: c.why})
+		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why})
 	}
 	call := a.call()
 	var version uint64
@@ -986,7 +1023,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	if c.req.Attempt != nil {
 		attempt = c.req.Attempt
 	}
-	req := Renamed(c.req.LLM, t.model)
+	req := SentAs(c.req.LLM, t.upstream)
 	req.Caller = caller(a.Extension, c.req.Tenant)
 	if r.contrib != nil {
 		at := contrib.Attempt{Account: a.ID, Public: r.state.PublicID(a.ID), Extension: a.Extension, Model: t.model, LLM: &req, Headers: maps.Clone(call.Headers)}
@@ -1013,7 +1050,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 				return ev, false
 			}
 		}
-		r.failure(a, t.model, seq, ev.Error)
+		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error))
 		r.state.end(a, seq)
 		return ev, false
 	}
@@ -1023,9 +1060,9 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	c.req.Parent = nil
 	if r.affinity != nil && !c.req.Count {
 		if c.req.Session != "" {
-			r.affinity.bind(c.affinityKey(), a, t.model, c.conv.sys, c.conv.tail, c.conv.hasTail, r.now(), r.ttl)
+			r.affinity.bind(c.affinityKey(), a, t.upstream, c.conv.sys, c.conv.tail, c.conv.hasTail, r.now(), r.ttl)
 		} else if c.conv.hasOpening {
-			r.affinity.recordOpening(openingKey{tenant: c.req.Tenant, model: c.req.LLM.Model, opening: c.conv.opening}, a, t.model, r.now(), r.ttl)
+			r.affinity.recordOpening(openingKey{tenant: c.req.Tenant, model: c.name, opening: c.conv.opening}, a, t.upstream, r.now(), r.ttl)
 		}
 	}
 	c.conv.items = nil
@@ -1039,6 +1076,32 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 }
 
 const roundRateLimitFloor = 10 * time.Second
+
+type standing struct {
+	banned, probe bool
+	busy          bool
+	until         time.Time
+	reason        *llm.Error
+}
+
+func (r *Router) standing(t target, now time.Time, request bool) standing {
+	var st standing
+	if request {
+		st.banned = r.state.heldByBan(t.a.ID, now)
+	} else {
+		st.banned, st.probe = r.state.wouldHoldByBan(t.a.ID, now)
+	}
+	if st.banned {
+		return st
+	}
+	st.until, st.reason, st.busy = r.state.availability(t.a, t.model, now)
+	if !request && st.until.IsZero() {
+		st.probe = st.probe || r.state.passing(t.a, t.model, now)
+	}
+	return st
+}
+
+func (st standing) free() bool { return !st.banned && !st.busy && st.until.IsZero() }
 
 func (r *Router) cooling(a *Account) bool {
 	if a.DisableCooling != nil {
@@ -1131,8 +1194,13 @@ func heldMessage(held []target, model, pin string) string {
 	case HealthNeedsLogin:
 		verb = "needs a new sign-in"
 	}
-	if pin != "" {
+	switch {
+	case pin != "" && model == "":
+		return fmt.Sprintf("account %q %s", pin, verb)
+	case pin != "":
 		return fmt.Sprintf("account %q cannot serve model %q: it %s", pin, model, verb)
+	case model == "":
+		return "no account can take the request: every account " + verb
 	}
 	return fmt.Sprintf("no account can serve model %q: every account that serves it %s", model, verb)
 }

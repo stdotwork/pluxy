@@ -171,6 +171,20 @@ func TestLoginErrorShowsTheTypedAddress(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a short number shows, unless it is secret or longer", func(t *testing.T) {
+		in := map[string]string{"callback_port": "54545"}
+		if got := loginError(t, in, nil, "could not use port 54545 at http://localhost:54545/callback"); got != "could not use port 54545 at http://localhost:54545/callback" {
+			t.Errorf("a port the person chose: got %q", got)
+		}
+		in = map[string]string{"pin": "54545"}
+		if got := loginError(t, in, []string{"pin"}, "refused 54545 now"); strings.Contains(got, "54545") {
+			t.Errorf("a secret number: got %q", got)
+		}
+		in = map[string]string{"code": "545454"}
+		if got := loginError(t, in, nil, "refused 545454 now"); strings.Contains(got, "545454") {
+			t.Errorf("a six-digit number: got %q", got)
+		}
+	})
 	t.Run("a secret input that is a URL stays out", func(t *testing.T) {
 		in := map[string]string{"api_key": "https://gateway.invalid/v1"}
 		if got := loginError(t, in, secret, "refused https://gateway.invalid/v1 now"); strings.Contains(got, "gateway.invalid") {

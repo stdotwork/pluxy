@@ -111,6 +111,10 @@ export class FakeNode {
     return null;
   }
 
+  querySelectorAll() {
+    return [];
+  }
+
   showModal() {}
   close() {}
 

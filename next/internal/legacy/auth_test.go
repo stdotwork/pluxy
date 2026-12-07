@@ -70,6 +70,8 @@ func TestReadAuthDir(t *testing.T) {
 			"excluded_models": []any{"GPT-Image-*", " gpt-x "},
 			"model_aliases": []any{map[string]any{"name": "gpt-6.1-sol", "alias": "sol", "fork": true, "display-name": "Sol"},
 				map[string]any{"name": "gpt-6", "alias": "SOL"}, map[string]any{"name": "same", "alias": "same"}},
+			"model-aliases": []any{map[string]any{"name": "gpt-6-luna", "alias": "luna", "force-mapping": true}},
+			"models":        []any{map[string]any{"name": "gpt-6-astra", "alias": "astra", "force-mapping": true}, map[string]any{"name": "bare"}},
 		},
 		"claude-user@example.com.json": map[string]any{
 			"type": "claude", "access_token": "fake-claude-access", "refresh_token": "fake-claude-refresh",
@@ -95,7 +97,7 @@ func TestReadAuthDir(t *testing.T) {
 		"xai-user-ab12.json": map[string]any{
 			"type": "xai", "auth_kind": "oauth", "access_token": "fake-xai-access", "refresh_token": "fake-xai-refresh",
 			"expired": exp.Format(time.RFC3339), "email": "grok@example.com", "base_url": "http://127.0.0.1:3/v1",
-			"token_endpoint": "https://auth.x.ai/oauth2/token",
+			"token_endpoint": "https://auth.x.ai/oauth2/token", "sub": "grok-sub-1",
 		},
 		"meta-minted.json": map[string]any{
 			"type": "meta", "auth_kind": "oauth", "access_token": "fake-meta-key", "api_key": "fake-meta-key",
@@ -139,11 +141,13 @@ func TestReadAuthDir(t *testing.T) {
 		t.Errorf("codex credential: %+v", cc)
 	}
 	equalJSON(t, cc.Data, `{"id_token": "`+FakeIDToken("acct-1", "user@example.com")+`", "account_id": "acct-1"}`)
-	if len(c.Ignored) != 0 || !reflect.DeepEqual(c.Record.Account.Headers, map[string]string{"X-A": "b"}) {
-		t.Errorf("codex ignored = %v, headers = %v; want none ignored and headers X-A: b", c.Ignored, c.Record.Account.Headers)
+	repeated := []string{`model_aliases: "gpt-6" under the alias "SOL" (CLIProxyAPI keeps the first entry for an alias, "gpt-6.1-sol")`}
+	if !slices.Equal(c.Ignored, repeated) || !reflect.DeepEqual(c.Record.Account.Headers, map[string]string{"X-A": "b"}) {
+		t.Errorf("codex ignored = %q, headers = %v; want ignored %q and headers X-A: b", c.Ignored, c.Record.Account.Headers, repeated)
 	}
 	if a := c.Record.Account; a.Prefix != "team" || !reflect.DeepEqual(a.ExcludedModels, []string{"gpt-image-*", "gpt-x"}) ||
-		!reflect.DeepEqual(a.ModelAlias, []route.ModelAlias{{Name: "gpt-6.1-sol", Alias: "sol", Fork: true, DisplayName: "Sol"}}) {
+		!reflect.DeepEqual(a.ModelAlias, []route.ModelAlias{{Name: "gpt-6.1-sol", Alias: "sol", Fork: true, DisplayName: "Sol"},
+			{Name: "gpt-6-luna", Alias: "luna", ForceMapping: true}, {Name: "gpt-6-astra", Alias: "astra", ForceMapping: true}}) {
 		t.Errorf("codex naming: prefix %q, excluded %v, aliases %+v", a.Prefix, a.ExcludedModels, a.ModelAlias)
 	}
 
@@ -174,7 +178,7 @@ func TestReadAuthDir(t *testing.T) {
 		xc.ExpiresAt != exp.Unix() || xc.RefreshAt != exp.Add(-5*time.Minute).Unix() {
 		t.Errorf("xai: %+v", x.Record)
 	}
-	equalJSON(t, xc.Data, `{"token_endpoint": "https://auth.x.ai/oauth2/token"}`)
+	equalJSON(t, xc.Data, `{"token_endpoint": "https://auth.x.ai/oauth2/token", "sub": "grok-sub-1"}`)
 	equalJSON(t, x.Record.Account.Settings, `{"base_url": "http://127.0.0.1:3/v1"}`)
 
 	ag := got["antigravity-user-example.com"]
@@ -514,6 +518,37 @@ func TestXAIInjectXSearchImport(t *testing.T) {
 				t.Fatalf("imported %d accounts, want 1", len(files))
 			}
 			equalJSON(t, files[0].Record.Account.Settings, tc.want)
+		})
+	}
+}
+
+func TestXAIOfficialAPIImport(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		usingAPI any
+		want     string
+	}{
+		{"absent", nil, `{"base_url": "https://api.x.ai/v1"}`},
+		{"true", true, `{"base_url": "https://api.x.ai/v1", "official_api": true}`},
+		{"true as text", "true", `{"base_url": "https://api.x.ai/v1", "official_api": true}`},
+		{"false", false, `{"base_url": "https://api.x.ai/v1"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := map[string]any{"type": "xai", "auth_kind": "oauth", "access_token": "fake-xai-access", "refresh_token": "fake-xai-refresh", "base_url": "https://api.x.ai/v1"}
+			if tc.usingAPI != nil {
+				file["using_api"] = tc.usingAPI
+			}
+			files, _, err := ReadAuthDir(writeFiles(t, map[string]any{"xai-paid.json": file}), translate(t, "port: 8317").Import, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(files) != 1 {
+				t.Fatalf("imported %d accounts, want 1", len(files))
+			}
+			equalJSON(t, files[0].Record.Account.Settings, tc.want)
+			if len(files[0].Ignored) != 0 {
+				t.Errorf("ignored %v", files[0].Ignored)
+			}
 		})
 	}
 }

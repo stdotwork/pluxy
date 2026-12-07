@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 func nobodyHeldBack(t *testing.T, state *route.State) {
@@ -243,5 +244,46 @@ func TestOpenAIRequestNamingAResourceOnAHeldAccount(t *testing.T) {
 				t.Errorf("%s with b back in service went to %v, want only b, which core kept it on", tc.name, tried)
 			}
 		}
+	}
+}
+
+func TestAContinuationNoAccountHasStaysOffOtherExtensions(t *testing.T) {
+	other := restAccount("other", 0)
+	other.Extension = "pluxy/codex"
+	for _, path := range []string{"/v1/responses", "/v1/responses/compact", "/v1/responses/input_tokens"} {
+		u := newRESTUpstream(map[string]string{"a": "team-a"})
+		chain := route.Config{Chains: map[string][]route.Step{"gpt-test": {{Model: "gpt-test", Provider: "pluxy/openai-compatible"}, {Model: "gpt-test", Provider: "pluxy/codex"}}}}
+		router, err := route.New(chain, []route.Account{restAccount("a", 10), other}, u.generate, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := &swapSource{}
+		src.g.Store(&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: u.generate, Endpoint: u.endpoint})
+		w := postEndpoint(NewHandler(src), path, `{"model":"gpt-test","previous_response_id":"resp_nowhere","input":"more"}`, nil)
+		tried, _ := u.take()
+		if w.Code == http.StatusOK || !slices.Equal(tried, []string{"a"}) {
+			t.Errorf("%s: %d %s after %v, want a's not-here error and no call to the other extension's account", path, w.Code, w.Body, tried)
+			continue
+		}
+		if _, _, code := openAIError(t, w.Body.String()); code != "previous_response_not_found" {
+			t.Errorf("%s: %d %s, want the upstream's previous_response_not_found", path, w.Code, w.Body)
+		}
+	}
+}
+
+func TestAContinuationGoesOnToItsOwnExtensionOnlyUnderReject(t *testing.T) {
+	u := newRESTUpstream(map[string]string{"a": "team-a", "chat": "team-b"})
+	u.refuse = func(account string) bool { return account == "chat" }
+	src := &swapSource{}
+	src.g.Store(restGeneration(t, u, u.generate, nil, restAccount("a", 10), restAccount("chat", 0)))
+	w := postEndpoint(NewHandler(src), "/v1/responses", `{"model":"gpt-test","previous_response_id":"resp_nowhere","input":"more"}`, nil)
+	u.mu.Lock()
+	tried, reqs := u.tried, u.reqs
+	u.mu.Unlock()
+	if !slices.Equal(tried, []string{"a", "chat"}) || reqs[0].DropPolicy == llm.DropReject || reqs[1].DropPolicy != llm.DropReject {
+		t.Fatalf("tried %v with drop policies %q, %q; want a as sent, then chat under reject", tried, reqs[0].DropPolicy, reqs[1].DropPolicy)
+	}
+	if _, _, code := openAIError(t, w.Body.String()); w.Code == http.StatusOK || code != "previous_response_not_found" {
+		t.Fatalf("got %d %s, want a's not-here error rather than chat's refusal", w.Code, w.Body)
 	}
 }

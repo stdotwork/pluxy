@@ -1,6 +1,7 @@
 package route
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"reflect"
@@ -24,6 +25,13 @@ func TestModelEntryJSON(t *testing.T) {
 	if string(b) != `["a",{"name":"b","alias":"c"},"d"]` {
 		t.Errorf("marshalled %s", b)
 	}
+	forced := `[{"name":"a","force_mapping":true},{"name":"b","alias":"c","force_mapping":true}]`
+	if err := json.Unmarshal([]byte(forced), &got); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(got); string(b) != forced {
+		t.Errorf("marshalled %s, want %s", b, forced)
+	}
 	if err := json.Unmarshal([]byte(`[{"name": "b", "aliases": "c"}]`), &got); err == nil {
 		t.Error("an unknown field in a model entry was accepted")
 	}
@@ -33,13 +41,13 @@ func TestResolveConfigModels(t *testing.T) {
 	a := &Account{ID: "a", Models: []ModelEntry{{Name: "up-a", Alias: "pub-a"}, {Name: "up-b"}, {Name: "Up-C"}, {Name: "up-d", Alias: "pub-d"}},
 		ExcludedModels: []string{"up-d", "*-c"}}
 	for model, want := range map[string]string{"pub-a": "up-a", "up-b": "up-b", "pub-d": "up-d"} {
-		if got, ok := a.resolve(model, false, nil); !ok || got != want {
-			t.Errorf("resolve(%q) = %q, %v; want %q", model, got, ok, want)
+		if n, ok := a.resolve(model, "", false, nil); !ok || n.Upstream != want {
+			t.Errorf("resolve(%q) = %q, %v; want %q", model, n.Upstream, ok, want)
 		}
 	}
 	for _, model := range []string{"up-a", "PUB-A", "Up-C", "nope"} {
-		if got, ok := a.resolve(model, false, nil); ok {
-			t.Errorf("resolve(%q) = %q; want not served", model, got)
+		if n, ok := a.resolve(model, "", false, nil); ok {
+			t.Errorf("resolve(%q) = %q; want not served", model, n.Upstream)
 		}
 	}
 }
@@ -48,13 +56,13 @@ func TestResolveAnyModel(t *testing.T) {
 	a := &Account{ID: "a", ExcludedModels: []string{"gpt-6.1-sol", "astra", "*mini*"},
 		ModelAlias: []ModelAlias{{Name: "gpt-6.1-sol", Alias: "sol"}, {Name: "GPT-6-ASTRA", Alias: "astra", Fork: true}, {Name: "gpt-6-luna", Alias: "luna"}}}
 	for model, want := range map[string]string{"astra": "GPT-6-ASTRA", "gpt-6-astra": "gpt-6-astra", "luna": "gpt-6-luna", "LUNA": "LUNA", "anything": "anything"} {
-		if got, ok := a.resolve(model, false, nil); !ok || got != want {
-			t.Errorf("resolve(%q) = %q, %v; want %q", model, got, ok, want)
+		if n, ok := a.resolve(model, "", false, nil); !ok || n.Upstream != want {
+			t.Errorf("resolve(%q) = %q, %v; want %q", model, n.Upstream, ok, want)
 		}
 	}
 	for _, model := range []string{"sol", "gpt-6.1-sol", "gpt-6-luna", "GPT-6-Luna", "gpt-5-MINI-x"} {
-		if got, ok := a.resolve(model, false, nil); ok {
-			t.Errorf("resolve(%q) = %q; want not served", model, got)
+		if n, ok := a.resolve(model, "", false, nil); ok {
+			t.Errorf("resolve(%q) = %q; want not served", model, n.Upstream)
 		}
 	}
 }
@@ -71,14 +79,99 @@ func TestResolvePrefix(t *testing.T) {
 		{"team", true, "team"}, {"team/team", true, "team"},
 	}
 	for _, c := range cases {
-		got, ok := a.resolve(c.model, c.force, nil)
+		n, ok := a.resolve(c.model, "", c.force, nil)
+		got := n.Upstream
 		if (c.want == "") == ok || got != c.want {
 			t.Errorf("resolve(%q, force %v) = %q, %v; want %q", c.model, c.force, got, ok, c.want)
 		}
 	}
 	b := &Account{ID: "b"}
-	if got, ok := b.resolve("team/pub-a", true, nil); !ok || got != "team/pub-a" {
-		t.Errorf("resolve on an account without a prefix = %q, %v", got, ok)
+	if n, ok := b.resolve("team/pub-a", "", true, nil); !ok || n.Upstream != "team/pub-a" {
+		t.Errorf("resolve on an account without a prefix = %q, %v", n.Upstream, ok)
+	}
+}
+
+func TestResolveReplyModel(t *testing.T) {
+	models := &Account{ID: "m", Prefix: "team", Models: []ModelEntry{
+		{Name: "up-a", Alias: "pub-a", ForceMapping: true}, {Name: "up-b", ForceMapping: true}, {Name: "up-c", Alias: "pub-c"},
+		{Name: "up-d", Alias: "mid", ForceMapping: true},
+	}, ModelAlias: []ModelAlias{{Name: "mid", Alias: "outer", Fork: true}}}
+	rules := &Account{ID: "r", Prefix: "team", ModelAlias: []ModelAlias{
+		{Name: "up-x", Alias: "X", Fork: true, ForceMapping: true}, {Name: "up-y", Alias: "y"},
+	}}
+	cases := []struct {
+		a               *Account
+		catalog         []string
+		model           string
+		upstream, reply string
+	}{
+		{models, nil, "pub-a", "up-a", "pub-a"},
+		{models, nil, "team/pub-a", "up-a", "pub-a"},
+		{models, nil, "up-b", "up-b", "up-b"},
+		{models, nil, "pub-c", "up-c", ""},
+		{models, nil, "mid", "up-d", "mid"},
+		{models, nil, "outer", "up-d", ""},
+		{rules, []string{"up-x", "up-y", "plain"}, "X", "up-x", "X"},
+		{rules, []string{"up-x", "up-y", "plain"}, "team/X", "up-x", "X"},
+		{rules, []string{"up-x", "up-y", "plain"}, "up-x", "up-x", ""},
+		{rules, []string{"up-x", "up-y", "plain"}, "y", "up-y", ""},
+		{rules, []string{"up-x", "up-y", "plain"}, "plain", "plain", ""},
+		{rules, nil, "team/X", "up-x", "X"},
+		{rules, nil, "up-x", "up-x", ""},
+		{rules, nil, "anything", "anything", ""},
+	}
+	for _, c := range cases {
+		n, ok := c.a.resolve(c.model, "", false, c.catalog)
+		upstream, reply := n.Upstream, n.reply()
+		if !ok || upstream != c.upstream || reply != c.reply {
+			t.Errorf("account %s, list %v, resolve(%q) = %q, reply %q, %v; want %q, reply %q", c.a.ID, c.catalog, c.model, upstream, reply, ok, c.upstream, c.reply)
+		}
+	}
+}
+
+func TestEachAttemptCarriesItsOwnReplyModel(t *testing.T) {
+	h := newHarness(t, Config{Chains: map[string][]Step{"best": {{Model: "first"}, {Model: "second"}, {Model: "up-c"}}}},
+		Account{ID: "a", Models: []ModelEntry{{Name: "up-a", Alias: "first", ForceMapping: true}}},
+		Account{ID: "b", Models: []ModelEntry{{Name: "up-b", Alias: "second", ForceMapping: true}}},
+		Account{ID: "c", Models: []ModelEntry{{Name: "up-c"}}},
+	)
+	down := script{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Retryable: true, Scope: llm.ScopeModel, RetryAfterMS: 60000}}}
+	h.on("a", down)
+	h.on("b", ok(), down)
+	var carried []string
+	ask := func() {
+		req := h.req("best")
+		req.Attempting = func(a Attempt) { carried = append(carried, a.Account+"="+a.ReplyModel) }
+		h.run(req)
+	}
+	ask()
+	ask()
+	if want := []string{"a=first", "b=second", "b=second", "c="}; !slices.Equal(carried, want) {
+		t.Errorf("attempts carried %q, want %q", carried, want)
+	}
+}
+
+func TestReplyRenamed(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{`{"model":"up","x":1}`, `{"model":"a","x":1}`},
+		{` { "modelVersion" : "up" , "id":"up"} `, ` { "modelVersion" : "a" , "id":"up"} `},
+		{`{"type":"response.completed","response":{"id":"r","model":"up","modelVersion":"up","output":[{"model":"keep"}]}}`,
+			`{"type":"response.completed","response":{"id":"r","model":"a","modelVersion":"a","output":[{"model":"keep"}]}}`},
+		{`{"message": {"content":"\"model\":\"up\" é\\","model":"up","modelVersion":"keep"},"model":null}`,
+			`{"message": {"content":"\"model\":\"up\" é\\","model":"a","modelVersion":"keep"},"model":"a"}`},
+		{`{"mod\u0065l":"u\u0070"}`, `{"mod\u0065l":"a"}`},
+		{`{"delta":{"model":"keep"},"message":"model","response":null}`, ""},
+		{`[{"model":"keep"}]`, ""},
+		{`"model"`, ""},
+		{`{"model":"up"`, ""},
+		{`{"model":"up"} {"model":"up"}`, ""},
+		{`[DONE]`, ""},
+		{"", ""},
+	} {
+		want := cmp.Or(c.want, c.in)
+		if got := ReplyRenamed(json.RawMessage(c.in), "a"); string(got) != want {
+			t.Errorf("ReplyRenamed(%s) = %s, want %s", c.in, got, want)
+		}
 	}
 }
 
@@ -145,7 +238,7 @@ func TestRoutingUsesUpstreamNames(t *testing.T) {
 func TestRouterModels(t *testing.T) {
 	h := newHarness(t, Config{ForceModelPrefix: true},
 		Account{ID: "cfg", Extension: "pluxy/test", Models: []ModelEntry{{Name: "up-a", Alias: "pub-a"}, {Name: "shared"}}},
-		Account{ID: "cat", Prefix: "team", ModelAlias: []ModelAlias{{Name: "gemini-x", Alias: "gx", DisplayName: "GX"}}},
+		Account{ID: "cat", Prefix: "team", ModelAlias: []ModelAlias{{Name: "gemini-x", Alias: "gx", DisplayName: "GX"}, {Name: "gemini-x", Alias: "gx2"}}},
 		Account{ID: "broken", Models: []ModelEntry{{Name: "shared"}}},
 	)
 	catalog := func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
@@ -165,9 +258,10 @@ func TestRouterModels(t *testing.T) {
 	got := h.r.Models(context.Background())
 	created := h.r.created.Unix()
 	want := []protocol.Model{
-		{ID: "pub-a", DisplayName: "up-a", Created: created, OwnedBy: "openai"},
+		{ID: "pub-a", DisplayName: "pub-a", Created: created, OwnedBy: "openai"},
 		{ID: "shared", DisplayName: "shared", Created: created, OwnedBy: "openai"},
 		{ID: "team/gx", Name: "models/team/gx", DisplayName: "GX", Created: 7, ContextLength: 9, OwnedBy: "google"},
+		{ID: "team/gx2", Name: "models/team/gx2", DisplayName: "Gemini X", Created: 7, ContextLength: 9, OwnedBy: "google"},
 		{ID: "team/other", OwnedBy: "someone"},
 	}
 	if !reflect.DeepEqual(got, want) {

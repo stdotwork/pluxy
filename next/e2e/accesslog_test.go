@@ -27,13 +27,16 @@ func accessLines(l *coreLog) []accessEntry {
 		if m == nil {
 			continue
 		}
+		if strings.HasPrefix(m[6], settlePathPrefix) {
+			continue
+		}
 		out = append(out, accessEntry{warn: m[1] != "", status: m[2], latency: m[3], client: m[4],
 			method: m[5], path: m[6], trace: m[7], account: m[8]})
 	}
 	return out
 }
 
-func accessLinesSettled(t *testing.T, l *coreLog, n int) []accessEntry {
+func accessLinesSettled(t *testing.T, base string, l *coreLog, n int) []accessEntry {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for len(accessLines(l)) < n {
@@ -42,10 +45,7 @@ func accessLinesSettled(t *testing.T, l *coreLog, n int) []accessEntry {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	settle := time.Now().Add(300 * time.Millisecond)
-	for time.Now().Before(settle) {
-		time.Sleep(20 * time.Millisecond)
-	}
+	l.settle(t, base)
 	got := accessLines(l)
 	if len(got) != n {
 		t.Fatalf("want %d access lines, have %d: %+v", n, len(got), got)
@@ -83,7 +83,7 @@ func TestAccessLog(t *testing.T) {
 		t.Fatalf("a request with a query key: status %d", resp.StatusCode)
 	}
 
-	lines := accessLinesSettled(t, logs, 3)
+	lines := accessLinesSettled(t, base, logs, 3)
 	statuses := map[string]int{}
 	for _, e := range lines {
 		statuses[e.status]++
@@ -141,7 +141,7 @@ func TestAccessLog(t *testing.T) {
 	if code, b := mcall(t, base, managementKey, http.MethodGet, "/settings", nil); code != http.StatusOK {
 		t.Fatalf("GET /settings: status %d: %s", code, b)
 	}
-	for _, e := range accessLinesSettled(t, logs, 3) {
+	for _, e := range accessLinesSettled(t, base, logs, 3) {
 		if e.path == "/healthz" || strings.HasPrefix(e.path, "/v0/management/") {
 			t.Fatalf("a non-client request left an access line: %+v", e)
 		}

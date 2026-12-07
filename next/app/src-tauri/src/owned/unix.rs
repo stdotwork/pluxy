@@ -102,6 +102,86 @@ pub(crate) unsafe fn close_on_exec_from_3() -> io::Result<()> {
     Ok(())
 }
 
+pub(crate) unsafe fn end_with_parent(parent: libc::pid_t) -> io::Result<()> {
+    let watcher = libc::getpid();
+    match libc::fork() {
+        -1 => Err(io::Error::last_os_error()),
+        0 => {
+            #[cfg(target_os = "linux")]
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::getppid() != watcher {
+                return Err(io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        }
+        child => watch_for(parent, child),
+    }
+}
+
+const GRACE_TICKS: u32 = 20;
+
+unsafe fn watch_for(parent: libc::pid_t, child: libc::pid_t) -> ! {
+    close_all();
+    loop {
+        if let Some(code) = ended(child) {
+            libc::_exit(code);
+        }
+        if libc::getppid() != parent {
+            libc::kill(child, libc::SIGTERM);
+            for _ in 0..GRACE_TICKS {
+                pause();
+                if let Some(code) = ended(child) {
+                    libc::_exit(code);
+                }
+            }
+            libc::kill(child, libc::SIGKILL);
+            let mut status = 0;
+            libc::waitpid(child, &mut status, 0);
+            libc::_exit(code_of(status));
+        }
+        pause();
+    }
+}
+
+unsafe fn ended(child: libc::pid_t) -> Option<i32> {
+    let mut status = 0;
+    match libc::waitpid(child, &mut status, libc::WNOHANG) {
+        0 => None,
+        -1 if io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) => None,
+        -1 => Some(1),
+        _ => Some(code_of(status)),
+    }
+}
+
+fn code_of(status: libc::c_int) -> i32 {
+    if libc::WIFEXITED(status) {
+        libc::WEXITSTATUS(status)
+    } else if libc::WIFSIGNALED(status) {
+        128 + libc::WTERMSIG(status)
+    } else {
+        1
+    }
+}
+
+unsafe fn pause() {
+    let t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: TICK.as_nanos() as libc::c_long,
+    };
+    libc::nanosleep(&t, std::ptr::null_mut());
+}
+
+unsafe fn close_all() {
+    #[cfg(target_os = "linux")]
+    libc::syscall(libc::SYS_close_range, 0u32, u32::MAX, 0u32);
+    #[cfg(not(target_os = "linux"))]
+    for fd in 0..libc::getdtablesize() {
+        libc::close(fd);
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Writers {
     Nobody,

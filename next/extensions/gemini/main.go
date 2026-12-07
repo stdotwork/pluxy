@@ -39,6 +39,7 @@ func main() {
 		LoginMethods: loginMethods,
 		Login:        login,
 		LoginFile:    loginFile,
+		Lease:        lease,
 		CountTokens:  masked(countTokens),
 		Models:       listModels,
 		Check:        check,

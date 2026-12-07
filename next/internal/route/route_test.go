@@ -1570,17 +1570,11 @@ func TestAccountRequestRetryMustNotBeNegative(t *testing.T) {
 	}
 }
 
-func TestAccountCheckRefusesRepeatedModelName(t *testing.T) {
-	a := Account{ID: "pool", Models: []ModelEntry{{Name: "up-a", Alias: "pub"}, {Name: "up-b", Alias: "pub"}}}
-	err := a.Check()
-	if err == nil || !strings.Contains(err.Error(), `"pub"`) || !strings.Contains(err.Error(), `"pool"`) {
-		t.Errorf("Check = %v, want a refusal naming the alias \"pub\" and the account \"pool\"", err)
-	}
-	a.Models = []ModelEntry{{Name: "m"}, {Name: "up-b", Alias: "m"}}
-	if err := a.Check(); err == nil {
-		t.Error("an alias equal to another entry's name passed the check")
-	}
+func TestAccountCheckAcceptsAModelPool(t *testing.T) {
+	a := Account{ID: "pool"}
 	for _, models := range [][]ModelEntry{
+		{{Name: "up-a", Alias: "pub"}, {Name: "up-b", Alias: "pub"}},
+		{{Name: "m"}, {Name: "up-b", Alias: "m"}},
 		{{Name: "up-a", Alias: "pub"}, {Name: "up-a", Alias: "pub"}},
 		{{Name: "up-a", Alias: "pub-a"}, {Name: "up-b", Alias: "pub-b"}, {Name: "up-c"}},
 	} {
