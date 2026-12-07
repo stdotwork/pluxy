@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +39,13 @@ func TestUsageLimitReplies(t *testing.T) {
 			h.Get("X-Codex-Primary-Used-Percent") != "100" || h.Get("X-Codex-Primary-Reset-At") == "" {
 			t.Errorf("%s: headers %v", name, h)
 		}
+		wantUnified := 0
+		if name == "messages" {
+			wantUnified = 6
+		}
+		if got := unifiedHeaders(h); len(got) != wantUnified {
+			t.Errorf("%s: unified rate-limit headers %v, want %d", name, got, wantUnified)
+		}
 		var b struct {
 			Type  string
 			Error map[string]any
@@ -63,6 +72,78 @@ func TestUsageLimitReplies(t *testing.T) {
 	chatFormat.writeError(w, &llm.Error{Code: llm.CodeQuota, Status: 429, RetryAfterMS: 1500})
 	if w.Header().Get("Retry-After") != "2" || w.Header().Get("X-Should-Retry") != "" {
 		t.Errorf("plain 429 headers = %v", w.Header())
+	}
+}
+
+func unifiedHeaders(h http.Header) map[string]string {
+	out := map[string]string{}
+	for k := range h {
+		if rest, ok := strings.CutPrefix(strings.ToLower(k), "anthropic-ratelimit-unified-"); ok {
+			out[rest] = h.Get(k)
+		}
+	}
+	return out
+}
+
+func TestUsageLimitTellsAMessagesClientWhenQuotaReturns(t *testing.T) {
+	const messages = `{"model":"m","max_tokens":8,"messages":[{"role":"user","content":"hi"}]`
+	for _, tc := range []struct {
+		name  string
+		reset time.Duration
+		told  bool
+	}{{"reset hours away", 2 * time.Hour, true}, {"reset minutes away", 4 * time.Minute, false}} {
+		for _, call := range []struct{ name, path, body string }{
+			{"messages", "/v1/messages", messages + `}`},
+			{"stream", "/v1/messages", messages + `,"stream":true}`},
+			{"count_tokens", "/v1/messages/count_tokens", messages + `}`},
+		} {
+			t.Run(tc.name+" "+call.name, func(t *testing.T) {
+				attempt := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
+					return &events{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeQuota, Status: 429, Retryable: true,
+						Scope: llm.ScopeCredential, RetryAfterMS: tc.reset.Milliseconds(), QuotaWindowMinutes: 7 * 24 * 60, Message: "used up",
+						Headers: map[string]string{"anthropic-ratelimit-unified-7d-utilization": "1"}}}}}
+				}
+				router, err := route.New(route.Config{}, []route.Account{{ID: "a"}}, attempt, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg := &Config{ClientKeys: []string{"k"}}
+				if err := cfg.CORS.prepare(); err != nil {
+					t.Fatal(err)
+				}
+				src := &swapSource{}
+				src.g.Store(&Generation{Config: cfg, Router: router, Attempt: attempt, Count: attempt})
+				srv := httptest.NewServer(NewHandler(src))
+				t.Cleanup(srv.Close)
+				req, _ := http.NewRequest("POST", srv.URL+call.path, strings.NewReader(call.body))
+				req.Header.Set("X-Api-Key", "k")
+				before := time.Now()
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				if resp.StatusCode != 429 {
+					t.Fatalf("status %d, headers %v", resp.StatusCode, resp.Header)
+				}
+				got := unifiedHeaders(resp.Header)
+				if !tc.told {
+					if len(got) != 0 {
+						t.Errorf("unified headers on the retryable 429: %v", got)
+					}
+					return
+				}
+				reset, err := strconv.ParseInt(got["reset"], 10, 64)
+				if err != nil || reset < before.Add(tc.reset).Unix() || reset > time.Now().Add(tc.reset).Unix() {
+					t.Errorf("reset = %q, want Unix seconds %v from now", got["reset"], tc.reset)
+				}
+				want := map[string]string{"status": "rejected", "reset": got["reset"], "overage-status": "rejected",
+					"representative-claim": "seven_day", "7d-status": "rejected", "7d-reset": got["reset"]}
+				if !maps.Equal(got, want) {
+					t.Errorf("unified headers = %v, want %v", got, want)
+				}
+			})
+		}
 	}
 }
 
