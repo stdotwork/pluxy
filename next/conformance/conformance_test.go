@@ -51,10 +51,13 @@ func TestMain(m *testing.M) {
 		serveFakeEvents()
 		return
 	case "quota-reader":
-		serveFakeQuotaReader(false)
+		serveFakeQuotaReader(false, false)
 		return
 	case "quota-reader-settings":
-		serveFakeQuotaReader(true)
+		serveFakeQuotaReader(true, false)
+		return
+	case "quota-reader-lease":
+		serveFakeQuotaReader(false, true)
 		return
 	case "login-file":
 		serveFakeLoginFile(os.Getenv("PLUXY_CONFORMANCE_LOGIN_FILE_FLAW"))

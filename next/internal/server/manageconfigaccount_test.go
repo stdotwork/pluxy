@@ -1,0 +1,137 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/route"
+	mgmt "github.com/stdotwork/pluxy/next/management"
+)
+
+func TestPatchConfigAccountFields(t *testing.T) {
+	two := 2
+	cfg := &Config{Extensions: map[string]ExtensionConfig{"pluxy/claude": {ID: "pluxy/claude", Accounts: []route.Account{{
+		ID:       "claude-api-key-1",
+		Models:   []route.ModelEntry{{Name: "claude-x"}},
+		Priority: 1,
+		Weight:   &two,
+		ProxyURL: "http://user:fake-proxy-pass@proxy.example:3128",
+		Headers:  map[string]string{"X-Gateway-Key": "fake-gateway-key-1", "X-Team": "a"},
+		Settings: json.RawMessage(`{"base_url":"https://gw.example/v1","api_key":"fake-settings-key"}`),
+	}}}}}
+	var wrote []map[string]json.RawMessage
+	m := NewManagement(func() *Config { return cfg }, nil, route.NewState())
+	m.Redactor = configdoc.NewRedactor()
+	m.ReadsOnlyQuota = func(ext string) bool { return ext == "pluxy/reader" }
+	m.EditConfigAccount = func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool {
+		wrote = append(wrote, fields)
+		return true
+	}
+	patch := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPatch, "/accounts/claude-api-key-1", strings.NewReader(body))
+		req.SetPathValue("id", "claude-api-key-1")
+		rec := httptest.NewRecorder()
+		m.patch(rec, req)
+		return rec
+	}
+	view, _ := m.View("claude-api-key-1")
+	if strings.Contains(view.ProxyURL, "fake-proxy-pass") || strings.Contains(view.Headers["X-Gateway-Key"], "fake-gateway-key-1") {
+		t.Fatalf("the view shows a secret: %s %v", view.ProxyURL, view.Headers)
+	}
+	if strings.Contains(string(view.Settings), "fake-settings-key") || !strings.Contains(string(view.Settings), "gw.example") {
+		t.Fatalf("a config account's settings are shown with their secrets hidden, got %s", view.Settings)
+	}
+	if view.EditInFile != "" {
+		t.Fatalf("edit_in_file = %q on a JSON config", view.EditInFile)
+	}
+
+	wrote = nil
+	rec := patch(`{"priority": 5, "weight": 2, "models": ["claude-x", {"name": "claude-y", "alias": "y"}], "excluded_models": ["*-mini"], "prefix": null}`)
+	if rec.Code != http.StatusOK || len(wrote) != 1 {
+		t.Fatalf("PATCH: %d %s, writes %v", rec.Code, rec.Body, wrote)
+	}
+	got := map[string]string{}
+	for k, v := range wrote[0] {
+		got[k] = string(v)
+	}
+	want := map[string]string{"priority": "5", "models": `["claude-x",{"name":"claude-y","alias":"y"}]`, "excluded_models": `["*-mini"]`}
+	if mustJSON(got) != mustJSON(want) {
+		t.Errorf("written fields %v, want %v (an unchanged value is not written)", got, want)
+	}
+
+	wrote = nil
+	shownSettings := strings.Replace(string(view.Settings), "gw.example", "gw2.example", 1)
+	rec = patch(`{"proxy_url": ` + mustJSON(view.ProxyURL) + `, "headers": {"X-Gateway-Key": ` + mustJSON(view.Headers["X-Gateway-Key"]) + `, "X-Team": "b"}, "settings": ` + shownSettings + `}`)
+	if rec.Code != http.StatusOK || len(wrote) != 1 {
+		t.Fatalf("PATCH with redacted secrets: %d %s, writes %v", rec.Code, rec.Body, wrote)
+	}
+	if _, sent := wrote[0]["proxy_url"]; sent {
+		t.Errorf("the proxy URL sent back redacted is unchanged and not written, got %s", wrote[0]["proxy_url"])
+	}
+	if h := string(wrote[0]["headers"]); !strings.Contains(h, "fake-gateway-key-1") || !strings.Contains(h, `"X-Team":"b"`) {
+		t.Errorf("headers keep their secret and take the change, got %s", h)
+	}
+	if s := string(wrote[0]["settings"]); !strings.Contains(s, "fake-settings-key") || !strings.Contains(s, "gw2.example") {
+		t.Errorf("settings keep their secret and take the change, got %s", s)
+	}
+
+	wrote = nil
+	if rec := patch(`{"headers": null, "settings": null}`); rec.Code != http.StatusOK || len(wrote) != 1 || wrote[0]["headers"] != nil || wrote[0]["settings"] != nil {
+		t.Errorf("null removes the field: %d %s, writes %v", rec.Code, rec.Body, wrote)
+	}
+
+	wrote = nil
+	for body, code := range map[string]int{
+		`{"label": "Mine"}`:                   http.StatusConflict,
+		`{"credential": {"kind": "api_key"}}`: http.StatusBadRequest,
+		`{"id": "other"}`:                     http.StatusBadRequest,
+		`{"max_concurrency": -1}`:             http.StatusBadRequest,
+		`{"proxy_url": "ftp://x"}`:            http.StatusBadRequest,
+		`{"model_alias": [{"name": "a"}]}`:    http.StatusBadRequest,
+		`{"settings": [1]}`:                   http.StatusBadRequest,
+		`{"priority": "high"}`:                http.StatusBadRequest,
+	} {
+		if rec := patch(body); rec.Code != code {
+			t.Errorf("PATCH %s: %d %s, want %d", body, rec.Code, rec.Body, code)
+		}
+	}
+	if len(wrote) != 0 {
+		t.Errorf("a refused PATCH wrote %v", wrote)
+	}
+
+	wrote = nil
+	if rec := patch(`{"priority": 1}`); rec.Code != http.StatusOK || len(wrote) != 0 {
+		t.Errorf("a PATCH that changes nothing: %d %s, writes %v", rec.Code, rec.Body, wrote)
+	}
+
+	m.ConfigFileOnly = func() string { return "it is in config.yaml" }
+	if v, _ := m.View("claude-api-key-1"); v.EditInFile != "it is in config.yaml" {
+		t.Errorf("edit_in_file = %q", v.EditInFile)
+	}
+	if rec := patch(`{"priority": 3}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "it is in config.yaml") || len(wrote) != 0 {
+		t.Errorf("PATCH when the file cannot be written here: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestPatchConfigAccountQuotaReader(t *testing.T) {
+	cfg := &Config{Extensions: map[string]ExtensionConfig{"pluxy/reader": {ID: "pluxy/reader", Accounts: []route.Account{{ID: "r"}}}}}
+	m := NewManagement(func() *Config { return cfg }, nil, route.NewState())
+	m.ReadsOnlyQuota = func(ext string) bool { return ext == "pluxy/reader" }
+	m.EditConfigAccount = func(http.ResponseWriter, *Config, string, map[string]json.RawMessage) bool {
+		t.Error("nothing is written")
+		return true
+	}
+	req := httptest.NewRequest(http.MethodPatch, "/accounts/r", strings.NewReader(`{"quota_only": false}`))
+	req.SetPathValue("id", "r")
+	rec := httptest.NewRecorder()
+	m.patch(rec, req)
+	var e mgmt.ErrorBody
+	_ = json.Unmarshal(rec.Body.Bytes(), &e)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(e.Error.Message, "only reads quota") {
+		t.Errorf("quota_only false on a quota reader's account: %d %s", rec.Code, rec.Body)
+	}
+}

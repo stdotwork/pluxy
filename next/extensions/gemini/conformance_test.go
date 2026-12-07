@@ -50,6 +50,7 @@ func TestConformance(t *testing.T) {
 				Manifest:             manifest,
 				Prepare:              func(t *testing.T, s conformance.Scenario) conformance.Setup { return prepare(t, s, kind) },
 				PrepareLogin:         prepareLogin,
+				PrepareLease:         func(t *testing.T) conformance.Setup { return prepare(t, conformance.ScenarioText, kind) },
 				PrepareAccountClosed: func(t *testing.T) conformance.Setup { return prepare(t, conformance.ScenarioAccountClosed, kind) },
 				LoginFiles:           files,
 			})

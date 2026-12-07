@@ -18,7 +18,15 @@ func TestConformance(t *testing.T) {
 		Prepare:              prepare,
 		PrepareLogin:         prepareLogin,
 		PrepareAccountClosed: func(t *testing.T) conformance.Setup { return prepare(t, conformance.ScenarioAccountClosed) },
+		PrepareLease:         prepareLease,
 	})
+}
+
+func prepareLease(t *testing.T) conformance.Setup {
+	t.Helper()
+	srv := codextest.New(t)
+	access, refresh, _ := srv.Grant()
+	return conformance.Setup{Account: testAccount(srv, subscription(access, refresh))}
 }
 
 func testAccount(srv *codextest.Server, cred *protocol.Credential) protocol.Account {

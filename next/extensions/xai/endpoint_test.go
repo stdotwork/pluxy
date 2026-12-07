@@ -88,7 +88,7 @@ func TestCompactBaseURL(t *testing.T) {
 		{cliChatBaseURL + "/", defaultBaseURL},
 		{"https://custom.example/v1", "https://custom.example/v1"},
 	} {
-		if got := compactBaseURL(tc.base); got != tc.want {
+		if got := officialBaseURL(tc.base); got != tc.want {
 			t.Errorf("compact base %q = %q, want %q", tc.base, got, tc.want)
 		}
 	}

@@ -47,6 +47,9 @@ func NewRedactor(cs ...*Credential) *Redactor {
 		secrets = collectStrings(m, secrets)
 	}
 	for _, s := range secrets {
+		if t := strings.TrimSpace(s); t != s && len(t) >= minFragment {
+			secrets = append(secrets, t)
+		}
 		if strings.Contains(s, "\n") {
 			for _, line := range strings.Split(s, "\n") {
 				if line = strings.TrimSpace(line); len(line) >= minFragment {
@@ -827,6 +830,20 @@ func (r *Redactor) Event(ev llm.Event) llm.Event {
 		ev.Finish = &f
 	}
 	ev.Usage = r.usage(ev.Usage)
+	if ev.AccountQuota != nil {
+		q := *ev.AccountQuota
+		q.Plan, q.PlanTier, q.Raw = r.String(q.Plan), r.String(q.PlanTier), r.raw(q.Raw)
+		q.Limits = slices.Clone(q.Limits)
+		for i := range q.Limits {
+			l := &q.Limits[i]
+			l.ID, l.Label, l.Unit = r.String(l.ID), r.String(l.Label), r.String(l.Unit)
+			l.Models = slices.Clone(l.Models)
+			for j := range l.Models {
+				l.Models[j] = r.String(l.Models[j])
+			}
+		}
+		ev.AccountQuota = &q
+	}
 	if ev.Opaque != nil {
 		o := *ev.Opaque
 		o.Format, o.Data = r.field(o.Format, formats), r.String(o.Data)

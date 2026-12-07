@@ -224,9 +224,12 @@ func (w *lineWriter) flush() {
 }
 
 type coreLog struct {
-	mu    sync.Mutex
-	lines []string
+	mu      sync.Mutex
+	lines   []string
+	settles int
 }
+
+const settlePathPrefix = "/v1/models/settle-"
 
 func (l *coreLog) add(line string) {
 	l.mu.Lock()
@@ -260,6 +263,26 @@ func (l *coreLog) waitFor(t *testing.T, s string) string {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+func (l *coreLog) settle(t *testing.T, base string) {
+	t.Helper()
+	l.mu.Lock()
+	l.settles++
+	path := fmt.Sprintf("%s%d", settlePathPrefix, l.settles)
+	l.mu.Unlock()
+	req, err := http.NewRequest(http.MethodGet, base+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+clientKey)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	l.waitFor(t, " | GET "+path+" | ")
 }
 
 func withoutFiller(cfg map[string]any) {

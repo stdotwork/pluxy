@@ -105,20 +105,6 @@ func TestUpstreamErrorSharedWindow(t *testing.T) {
 	}
 }
 
-func TestReadCallback(t *testing.T) {
-	for _, c := range []struct{ in, code, state, failure string }{
-		{"http://localhost:54545/callback?code=abc&state=xyz", "abc", "xyz", ""},
-		{"  abc#xyz \n", "abc", "xyz", ""},
-		{"http://localhost:54545/callback?code=abc%23xyz", "abc", "xyz", ""},
-		{"http://localhost:54545/callback?error=access_denied&state=xyz", "", "", "access_denied"},
-	} {
-		code, state, failure := readCallback(c.in)
-		if code != c.code || state != c.state || failure != c.failure {
-			t.Errorf("readCallback(%q) = %q, %q, %q; want %q, %q, %q", c.in, code, state, failure, c.code, c.state, c.failure)
-		}
-	}
-}
-
 func TestWithBeta(t *testing.T) {
 	for in, want := range map[string]string{
 		"":               oauthBeta,

@@ -110,9 +110,8 @@ func builtinModels(c *protocol.Credential) *protocol.ModelList {
 		if len(c.Data) > 0 {
 			_ = json.Unmarshal(c.Data, &d)
 		}
-		if d.IDToken != "" {
-			claims, _ := parseIDToken(d.IDToken)
-			switch p := strings.ToLower(strings.TrimSpace(claims.planType)); p {
+		if p, signedIn := d.plan(); signedIn {
+			switch p := strings.ToLower(strings.TrimSpace(p)); p {
 			case "", "free":
 				plan = "free"
 			case "plus", "team":
