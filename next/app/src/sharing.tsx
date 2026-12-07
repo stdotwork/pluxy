@@ -38,7 +38,12 @@ const t = strings("sharing", {
   shareAt: "Your other devices will reach it at {url} while this app is open.",
   starting: "Starting…",
   elsewhere: "pluxy runs on another computer. Share it from the app there.",
+  elsewhereWanted:
+    "pluxy runs on another computer. Sharing starts by itself once this app uses pluxy on this computer again.",
   noCore: "pluxy is not running on this computer. Start it in Where pluxy runs, then share it.",
+  noCoreWanted: "pluxy is not running on this computer. Sharing starts by itself once it runs.",
+  unshareable:
+    "Sharing needs this app to reach pluxy at a loopback http:// address, such as http://127.0.0.1:8317.",
   needsTailscale: "Sharing needs Tailscale running on this computer.",
   needsMagicDns: "Sharing needs MagicDNS on your tailnet.",
   startsByItself: "Sharing starts by itself once that is fixed.",
@@ -245,6 +250,7 @@ function ProblemNotice(props: {
   after?: string;
   actions: Actions;
   refresh: () => void;
+  retry?: () => void;
 }) {
   const { problem } = props;
   return (
@@ -254,6 +260,7 @@ function ProblemNotice(props: {
         {props.after && <span>{props.after}</span>}
         <Command next={problem.next} />
         {problem.next && <NextControl next={problem.next} actions={props.actions} refresh={props.refresh} />}
+        {props.retry && <Button onClick={props.retry}>{t("tryAgain")}</Button>}
       </span>
     </Notice>
   );
@@ -296,6 +303,7 @@ function TailscaleRow(props: { view: ShareView; actions: Actions; refresh: () =>
   switch (view.state) {
     case "elsewhere":
     case "no_core":
+    case "unshareable":
       return null;
     case "tailscale": {
       const status = actions.ran?.login_url && !view.tailscale.login_url ? actions.ran : view.tailscale;
@@ -335,9 +343,11 @@ function TailscaleRow(props: { view: ShareView; actions: Actions; refresh: () =>
 function blocked(view: ShareView): string | undefined {
   switch (view.state) {
     case "elsewhere":
-      return t("elsewhere");
+      return view.wanted ? t("elsewhereWanted") : t("elsewhere");
     case "no_core":
-      return t("noCore");
+      return view.wanted ? t("noCoreWanted") : t("noCore");
+    case "unshareable":
+      return view.wanted ? `${t("unshareable")} ${t("startsByItself")}` : t("unshareable");
     case "tailscale":
       return view.wanted ? `${t("needsTailscale")} ${t("startsByItself")}` : t("needsTailscale");
     case "no_magic_dns":
@@ -349,6 +359,9 @@ function blocked(view: ShareView): string | undefined {
 
 function shared(view: ShareView): boolean {
   switch (view.state) {
+    case "elsewhere":
+    case "no_core":
+    case "unshareable":
     case "tailscale":
     case "no_magic_dns":
       return view.wanted;
@@ -364,17 +377,19 @@ function shared(view: ShareView): boolean {
 function ShareRow(props: { share: ReturnType<typeof useShare>; view: ShareView }) {
   const { share, view } = props;
   const starting = view.state === "starting";
+  const on = shared(view);
+  const why = blocked(view);
   return (
     <SettingRow
       name={t("share")}
       description={view.state === "off" ? t("shareAt", { url: view.url }) : t("shareAbout")}
-      note={starting ? t("starting") : undefined}
+      note={starting ? t("starting") : on ? why : undefined}
       saving={share.saving !== undefined}
-      disabled={blocked(view)}
+      disabled={on ? undefined : why}
       error={share.saveError}
     >
       <span class="share-switch" aria-busy={starting ? "true" : undefined}>
-        <Switch label={t("share")} checked={share.saving ?? shared(view)} onChange={share.save} />
+        <Switch label={t("share")} checked={share.saving ?? on} onChange={share.save} />
       </span>
     </SettingRow>
   );
@@ -458,6 +473,7 @@ export function SharingPage() {
                   after={view.retrying ? t("triesAgain") : undefined}
                   actions={actions}
                   refresh={share.load}
+                  retry={view.retrying ? undefined : () => share.save(true)}
                 />
               )}
             </SettingGroup>

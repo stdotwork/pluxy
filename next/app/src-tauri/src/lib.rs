@@ -3505,6 +3505,7 @@ pub fn run() {
             });
             let window_prefs = window::Store::open(config.join("window.json"));
             let emitter = app.handle().clone();
+            let asker = app.handle().clone();
             let share = share::Share::new(
                 window_prefs.prefs.share,
                 share::Hooks {
@@ -3512,6 +3513,10 @@ pub fn run() {
                     here: tailscale::Here::this(),
                     emit: Box::new(move || {
                         let _ = emitter.emit_to(EventTarget::webview(MAIN), "pluxy-share", ());
+                    }),
+                    answers: Box::new(move |target| {
+                        let caller = asker.try_state::<App>().map(|st| st.conn.grab().caller());
+                        share::answers_as_itself(caller.as_ref(), target)
                     }),
                 },
                 share::Timing::standard(),

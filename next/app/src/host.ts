@@ -354,7 +354,10 @@ export type TailscaleProblemCode =
   | "changed"
   | "no_answer"
   | "tailscale_refused"
-  | "refused";
+  | "refused"
+  | "ended"
+  | "ports_taken"
+  | "funnel";
 export interface TailscaleProblem {
   code: TailscaleProblemCode;
   message: string;
@@ -435,8 +438,9 @@ export interface ShareTailnet {
   people: string[];
 }
 export type ShareView =
-  | { state: "elsewhere" }
-  | { state: "no_core" }
+  | { state: "elsewhere"; wanted: boolean }
+  | { state: "no_core"; wanted: boolean }
+  | { state: "unshareable"; wanted: boolean }
   | { state: "tailscale"; wanted: boolean; tailscale: TailscaleStatus }
   | { state: "no_magic_dns"; wanted: boolean; tailnet: ShareTailnet; next: TailscaleNext }
   | { state: "off"; tailnet: ShareTailnet; url: string; https: boolean }

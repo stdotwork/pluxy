@@ -1,4 +1,5 @@
-use crate::conn::{Mode, View as Connection};
+use crate::client::Client;
+use crate::conn::{Caller, Mode, View as Connection};
 use crate::owned::Leader;
 use crate::tailscale::{
     self, first_line, serve_address, Cli, Here, Next, Problem, Proc, State, Status,
@@ -16,9 +17,11 @@ use url::{Host, Url};
 
 pub const DNS_SETTINGS: &str = "https://login.tailscale.com/admin/dns";
 const SERVE_STATUS_LIMIT: Duration = Duration::from_secs(10);
+const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 const STARTING_POLL: Duration = Duration::from_millis(50);
 const RUNNING_POLL: Duration = Duration::from_millis(250);
 const LINE_LIMIT: u64 = 4 << 10;
+const LINES_KEPT: usize = 64;
 const TAKEN: &str = "listener already exists for port";
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -32,8 +35,15 @@ pub struct Tailnet {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum View {
-    Elsewhere,
-    NoCore,
+    Elsewhere {
+        wanted: bool,
+    },
+    NoCore {
+        wanted: bool,
+    },
+    Unshareable {
+        wanted: bool,
+    },
     Tailscale {
         wanted: bool,
         tailscale: Status,
@@ -71,7 +81,8 @@ pub enum View {
 pub enum Core {
     None,
     Elsewhere,
-    Here(String),
+    Unshareable,
+    Here { target: String, owned: bool },
 }
 
 pub fn core_of(c: &Connection) -> Option<Core> {
@@ -79,12 +90,19 @@ pub fn core_of(c: &Connection) -> Option<Core> {
         return None;
     }
     let running = c.core.as_ref().is_some_and(|k| k.state == "running");
+    let background = c.core.as_ref().is_some_and(|k| k.background);
     Some(match (c.mode, &c.target) {
         (None, _) => Core::None,
         (Some(Mode::Remote), _) => Core::Elsewhere,
         (Some(Mode::Managed), _) if !running => Core::None,
         (Some(_), None) => Core::None,
-        (Some(_), Some(t)) => serve_target(t).map_or(Core::Elsewhere, Core::Here),
+        (Some(mode), Some(t)) => match serve_target(t) {
+            None => Core::Unshareable,
+            Some(target) => Core::Here {
+                target,
+                owned: mode == Mode::Managed && !background,
+            },
+        },
     })
 }
 
@@ -105,6 +123,20 @@ pub fn serve_target(origin: &str) -> Option<String> {
         _ => return None,
     };
     Some(format!("http://{host}:{port}"))
+}
+
+pub fn answers_as_itself(caller: Option<&Caller>, target: &str) -> bool {
+    let ours =
+        |c: &&Caller| c.signed_in() && c.base().and_then(serve_target).as_deref() == Some(target);
+    match caller.filter(ours) {
+        Some(c) => c.call_within("GET", "/status", ANSWER_LIMIT).status == 200,
+        None => tailscale::pluxy_answer(
+            &Client::new(target, None)
+                .reply_limit(tailscale::PROBE_REPLY_LIMIT)
+                .call_within("", "GET", "/status", None, ANSWER_LIMIT),
+        )
+        .is_some(),
+    }
 }
 
 pub fn tailnet_of(s: &Status) -> Tailnet {
@@ -133,9 +165,29 @@ struct RawServe {
     tcp: Option<BTreeMap<String, Value>>,
     #[serde(rename = "Foreground", default)]
     foreground: Option<BTreeMap<String, RawServe>>,
+    #[serde(rename = "AllowFunnel", default)]
+    allow_funnel: Option<BTreeMap<String, bool>>,
 }
 
 impl RawServe {
+    fn parse(json: &[u8]) -> Option<RawServe> {
+        serde_json::from_slice::<Option<RawServe>>(json)
+            .ok()
+            .map(Option::unwrap_or_default)
+    }
+
+    fn nested(&self) -> impl Iterator<Item = &RawServe> {
+        self.foreground.iter().flat_map(|f| f.values())
+    }
+
+    fn funnel_ports(&self) -> impl Iterator<Item = u16> + '_ {
+        self.allow_funnel
+            .iter()
+            .flatten()
+            .filter(|(_, on)| **on)
+            .filter_map(|(hp, _)| hp.rsplit_once(':')?.1.parse::<u16>().ok())
+    }
+
     fn ports(&self, into: &mut BTreeSet<u16>) {
         into.extend(
             self.tcp
@@ -143,29 +195,36 @@ impl RawServe {
                 .flatten()
                 .filter_map(|(p, _)| p.parse::<u16>().ok()),
         );
-        for nested in self.foreground.iter().flat_map(|f| f.values()) {
+        into.extend(self.funnel_ports());
+        for nested in self.nested() {
             nested.ports(into);
         }
+    }
+
+    fn funnels(&self, port: u16) -> bool {
+        self.funnel_ports().any(|p| p == port) || self.nested().any(|n| n.funnels(port))
     }
 }
 
 pub fn ports_in_use(json: &[u8]) -> BTreeSet<u16> {
     let mut used = BTreeSet::new();
-    if let Ok(Some(raw)) = serde_json::from_slice::<Option<RawServe>>(json) {
+    if let Some(raw) = RawServe::parse(json) {
         raw.ports(&mut used);
     }
     used
 }
 
-fn serve_status(cli: &Cli) -> Result<BTreeSet<u16>, Problem> {
+fn serve_status(cli: &Cli) -> Result<RawServe, Problem> {
     let args = ["serve", "status", "--json"].map(String::from);
     match cli.run(&args, SERVE_STATUS_LIMIT) {
-        Ok(r) if r.ok => Ok(ports_in_use(&r.stdout)),
-        Ok(r) => match tailscale::refused(&r.stderr, "") {
-            p if p.code == "not_operator" => Err(p),
-            _ => Ok(BTreeSet::new()),
-        },
-        Err(_) => Ok(BTreeSet::new()),
+        Ok(r) if r.ok => RawServe::parse(&r.stdout).ok_or_else(|| {
+            Problem::new(
+                "tailscale_refused",
+                "Tailscale's list of what it shares could not be read.",
+            )
+        }),
+        Ok(r) => Err(tailscale::refused(&r.stderr, "")),
+        Err(_) => Err(Problem::no_answer()),
     }
 }
 
@@ -173,6 +232,15 @@ fn ended() -> Problem {
     Problem::new(
         "ended",
         "Tailscale stopped sharing pluxy, for example because Tailscale restarted, signed out or another app changed what it shares.",
+    )
+}
+
+fn funnel_on(port: u16) -> Problem {
+    Problem::new(
+        "funnel",
+        format!(
+            "Tailscale Funnel is on for port {port} of this computer, which would put pluxy on the internet. pluxy shares only on your tailnet."
+        ),
     )
 }
 
@@ -194,6 +262,7 @@ struct Plan {
     ports: [u16; 2],
     free: Vec<u16>,
     target: String,
+    owned: bool,
     refused: Option<Problem>,
 }
 
@@ -223,6 +292,7 @@ pub struct Timing {
     pub start_limit: Duration,
     pub stop_limit: Duration,
     pub settle: Duration,
+    pub recheck: Duration,
 }
 
 impl Timing {
@@ -233,6 +303,7 @@ impl Timing {
             start_limit: Duration::from_secs(20),
             stop_limit: Duration::from_secs(2),
             settle: Duration::from_secs(25),
+            recheck: Duration::from_secs(5),
         }
     }
 }
@@ -241,6 +312,7 @@ pub struct Hooks {
     pub find: Box<dyn Fn() -> Option<Cli> + Send + Sync>,
     pub here: Here,
     pub emit: Box<dyn Fn() + Send + Sync>,
+    pub answers: Box<dyn Fn(&str) -> bool + Send + Sync>,
 }
 
 struct St {
@@ -495,10 +567,7 @@ impl Inner {
                 last = Some(era);
             }
             let (view, retrying) = match self.check(&core, true) {
-                Err(v) => {
-                    let waits = !matches!(*v, View::Elsewhere | View::NoCore);
-                    (v, waits)
-                }
+                Err(v) => (v, matches!(core, Core::Here { .. })),
                 Ok(plan) => match self.serve(era, &plan) {
                     Served::Changed => continue,
                     Served::Failed(v, retrying) => (v, retrying),
@@ -523,11 +592,15 @@ impl Inner {
     }
 
     fn check(&self, core: &Core, wanted: bool) -> Result<Plan, Box<View>> {
-        let target = match core {
-            Core::None => return Err(Box::new(View::NoCore)),
-            Core::Elsewhere => return Err(Box::new(View::Elsewhere)),
-            Core::Here(t) => t.clone(),
+        let (target, owned) = match core {
+            Core::None => return Err(Box::new(View::NoCore { wanted })),
+            Core::Elsewhere => return Err(Box::new(View::Elsewhere { wanted })),
+            Core::Unshareable => return Err(Box::new(View::Unshareable { wanted })),
+            Core::Here { target, owned } => (target.clone(), *owned),
         };
+        if !owned && !(self.hooks.answers)(&target) {
+            return Err(Box::new(View::NoCore { wanted }));
+        }
         let cli = (self.hooks.find)();
         let status = tailscale::status_on(cli.as_ref(), &self.hooks.here);
         let Some(cli) = cli.filter(|_| status.state == State::Running) else {
@@ -554,10 +627,14 @@ impl Inner {
             HTTP_SHARE_PORTS
         };
         let (free, refused) = match serve_status(&cli) {
-            Ok(used) => (
-                ports.into_iter().filter(|p| !used.contains(p)).collect(),
-                None,
-            ),
+            Ok(raw) => {
+                let mut used = BTreeSet::new();
+                raw.ports(&mut used);
+                (
+                    ports.into_iter().filter(|p| !used.contains(p)).collect(),
+                    None,
+                )
+            }
             Err(p) => (ports.to_vec(), Some(p)),
         };
         Ok(Plan {
@@ -568,8 +645,25 @@ impl Inner {
             ports,
             free,
             target,
+            owned,
             refused,
         })
+    }
+
+    fn unsafe_now(&self, plan: &Plan, port: u16, url: &str) -> Option<Served> {
+        if !plan.owned && !(self.hooks.answers)(&plan.target) {
+            return Some(Served::Failed(
+                Box::new(View::NoCore { wanted: true }),
+                true,
+            ));
+        }
+        match serve_status(&plan.cli) {
+            Ok(raw) if raw.funnels(port) => Some(Served::Failed(
+                plan.trouble(url.to_string(), funnel_on(port), true),
+                true,
+            )),
+            _ => None,
+        }
     }
 
     fn serve(&self, era: u64, plan: &Plan) -> Served {
@@ -596,13 +690,14 @@ impl Inner {
             if !self.still(era) {
                 return Served::Changed;
             }
+            let said = [format!("{url}/"), url.clone()];
             let scheme = if plan.https { "https" } else { "http" };
             let args = [
                 "serve".to_string(),
                 format!("--{scheme}={port}"),
                 plan.target.clone(),
             ];
-            let held = match Held::start(&plan.cli, &args, self.timing.stop_limit) {
+            let mut held = match Held::start(&plan.cli, &args, &said, &self.timing) {
                 Ok(h) => h,
                 Err(e) => {
                     let p = Problem::new(
@@ -613,12 +708,11 @@ impl Inner {
                 }
             };
             let began = Instant::now();
-            let said = [format!("{url}/"), url.clone()];
             loop {
                 if !self.tick(era, STARTING_POLL) {
                     return Served::Changed;
                 }
-                if held.printed(&said) {
+                if held.printed() {
                     break;
                 }
                 if held.ended() {
@@ -638,6 +732,9 @@ impl Inner {
                     return Served::Failed(plan.trouble(url, Problem::no_answer(), true), true);
                 }
             }
+            if let Some(stop) = self.unsafe_now(plan, port, &url) {
+                return stop;
+            }
             self.publish(
                 era,
                 View::On {
@@ -647,12 +744,19 @@ impl Inner {
                 },
             );
             let on = Instant::now();
+            let mut checked = Instant::now();
             loop {
                 if !self.tick(era, RUNNING_POLL) {
                     return Served::Changed;
                 }
                 if held.ended() {
                     return Served::Ended(url, on.elapsed());
+                }
+                if checked.elapsed() >= self.timing.recheck {
+                    if let Some(stop) = self.unsafe_now(plan, port, &url) {
+                        return stop;
+                    }
+                    checked = Instant::now();
                 }
             }
         }
@@ -667,11 +771,15 @@ struct Held {
     child: Option<Proc>,
     out: Receiver<String>,
     err: Drained,
+    said: [String; 2],
+    answered: bool,
+    began: Instant,
+    start_limit: Duration,
     stop_limit: Duration,
 }
 
 fn lines(from: Option<impl Read + Send + 'static>) -> Receiver<String> {
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(LINES_KEPT);
     std::thread::spawn(move || {
         let Some(from) = from else { return };
         let mut r = BufReader::new(from);
@@ -681,7 +789,7 @@ fn lines(from: Option<impl Read + Send + 'static>) -> Receiver<String> {
             match (&mut r).take(LINE_LIMIT).read_until(b'\n', &mut line) {
                 Ok(0) | Err(_) => return,
                 Ok(_) => {
-                    let _ = tx.send(String::from_utf8_lossy(&line).trim().to_string());
+                    let _ = tx.try_send(String::from_utf8_lossy(&line).trim().to_string());
                 }
             }
         }
@@ -710,7 +818,8 @@ fn launch(cli: &Cli, args: &[String]) -> std::io::Result<Proc> {
             if libc::getppid() != parent {
                 return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
             }
-            crate::owned::close_on_exec_from_3()
+            crate::owned::close_on_exec_from_3()?;
+            crate::owned::end_with_parent(parent)
         });
     }
     crate::managed::start_when_free(crate::managed::BUSY_PAUSE, || cmd.spawn())
@@ -722,7 +831,12 @@ fn launch(cli: &Cli, args: &[String]) -> std::io::Result<Proc> {
 }
 
 impl Held {
-    fn start(cli: &Cli, args: &[String], stop_limit: Duration) -> std::io::Result<Held> {
+    fn start(
+        cli: &Cli,
+        args: &[String],
+        said: &[String; 2],
+        timing: &Timing,
+    ) -> std::io::Result<Held> {
         let mut child = launch(cli, args)?;
         let out = lines(child.stdout.take());
         let err = drain(child.stderr.take());
@@ -730,12 +844,20 @@ impl Held {
             child: Some(child),
             out,
             err,
-            stop_limit,
+            said: said.clone(),
+            answered: false,
+            began: Instant::now(),
+            start_limit: timing.start_limit,
+            stop_limit: timing.stop_limit,
         })
     }
 
-    fn printed(&self, said: &[String]) -> bool {
-        self.out.try_iter().any(|l| said.contains(&l))
+    fn printed(&mut self) -> bool {
+        if !self.answered {
+            let said = &self.said;
+            self.answered = self.out.try_iter().any(|l| said.contains(&l));
+        }
+        self.answered
     }
 
     fn ended(&self) -> bool {
@@ -751,10 +873,18 @@ impl Held {
             .unwrap_or_default();
         String::from_utf8_lossy(&said).trim().to_string()
     }
+
+    fn until_answered(&mut self) {
+        let deadline = self.began + self.start_limit;
+        while !self.printed() && !self.ended() && Instant::now() < deadline {
+            std::thread::sleep(STARTING_POLL);
+        }
+    }
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
+        self.until_answered();
         let Some(mut child) = self.child.take() else {
             return;
         };
