@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -224,6 +225,25 @@ func (h *Host) RefreshQuota(ctx context.Context, account string) (protocol.Quota
 	var v protocol.QuotaReading
 	err := h.Call(ctx, protocol.HostQuotaRefresh, protocol.AccountRef{Account: account}, &v)
 	return v, err
+}
+
+// QuotaHistory returns the readings core kept of the account named by account, oldest first:
+// those taken at since or later and, unless until is zero, at until or earlier. Core keeps
+// at most one reading every few minutes of each account, and every one that saw a window reset or
+// run out, for 30 days. It needs the permission quota.read (protocol minor version 51).
+func (h *Host) QuotaHistory(ctx context.Context, account string, since, until time.Time) ([]protocol.QuotaReading, error) {
+	q := protocol.QuotaHistoryQuery{Account: account}
+	if !since.IsZero() {
+		q.Since = since.Unix()
+	}
+	if !until.IsZero() {
+		q.Until = until.Unix()
+	}
+	var v protocol.QuotaReadings
+	if err := h.Call(ctx, protocol.HostQuotaHistory, q, &v); err != nil {
+		return nil, err
+	}
+	return v.Readings, nil
 }
 
 // AccountModels lists the models of the account named by account, as its provider lists them,

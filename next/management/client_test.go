@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGettersReturnTheDecodedReply(t *testing.T) {
@@ -122,8 +123,57 @@ func TestStreamBrokenMidway(t *testing.T) {
 	defer srv.Close()
 	var out bytes.Buffer
 	err := (&Client{URL: srv.URL}).Stream(context.Background(), http.MethodGet, "/x", nil, &out)
-	if err == nil || out.String() != "partial" {
-		t.Errorf("Stream of a broken reply = %v, wrote %q; want an error after the bytes that arrived", err, out.String())
+	want := "the reply of GET /x from " + srv.URL + " was cut off: unexpected EOF"
+	if err == nil || err.Error() != want || IsUnreachable(err) || out.String() != "partial" {
+		t.Errorf("Stream of a broken reply = %v, wrote %q; want %q after the bytes that arrived", err, out.String(), want)
+	}
+}
+
+func TestStreamStopsWhenCoreGoesSilent(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("one\n"))
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c := &Client{URL: srv.URL, IdleTimeout: 200 * time.Millisecond}
+	var out bytes.Buffer
+	err := c.Stream(ctx, http.MethodGet, "/x", nil, &out)
+	if want := "core at " + srv.URL + " sent nothing for 200ms on GET /x"; err == nil || err.Error() != want {
+		t.Errorf("Stream of a silent core = %v, want %q", err, want)
+	}
+	if IsUnreachable(err) {
+		t.Errorf("Stream of a silent core = %v, want an error that is not unreachable", err)
+	}
+	if out.String() != "one\n" {
+		t.Errorf("Stream wrote %q, want the event that arrived", out.String())
+	}
+}
+
+func TestStreamKeepsGoingWhileCoreSendsWithinTheIdleLimit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for range 12 {
+			w.Write([]byte("x"))
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}))
+	defer srv.Close()
+	c := &Client{URL: srv.URL, IdleTimeout: 500 * time.Millisecond}
+	var out bytes.Buffer
+	if err := c.Stream(context.Background(), http.MethodGet, "/x", nil, &out); err != nil || out.String() != strings.Repeat("x", 12) {
+		t.Errorf("Stream of a slow steady reply = %v, wrote %q; want all 12 bytes", err, out.String())
 	}
 }
 
@@ -271,4 +321,41 @@ func TestReplyOverLimitFails(t *testing.T) {
 		b, err := c.Call(ctx, http.MethodGet, "/mib-over", nil, nil, nil)
 		checkOverLimit(t, b, err, "1 MiB")
 	})
+}
+
+func TestCallReplyCutOffAfterTheStatusIsNotUnreachable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, buf, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		buf.WriteString("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"accounts\":[{\"id\":")
+		buf.Flush()
+		conn.Close()
+	}))
+	defer srv.Close()
+	c := &Client{URL: srv.URL}
+	calls := map[string]func() error{
+		"Call": func() error {
+			_, err := c.Call(context.Background(), http.MethodGet, "/accounts", nil, nil, new(AccountsReply))
+			return err
+		},
+		"CallBytes": func() error {
+			_, err := c.CallBytes(context.Background(), http.MethodGet, "/accounts", nil, nil, new(AccountsReply))
+			return err
+		},
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			err := call()
+			want := "the reply of GET /accounts from " + srv.URL + " was cut off: unexpected EOF"
+			if err == nil || err.Error() != want {
+				t.Errorf("got %v, want %q", err, want)
+			}
+			if IsUnreachable(err) || !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Errorf("got %#v, want a wrapped io.ErrUnexpectedEOF that is not unreachable", err)
+			}
+		})
+	}
 }

@@ -219,6 +219,13 @@
     margin: 0;
   }
 
+  .login-steps {
+    display: grid;
+    gap: var(--s);
+    margin: 0;
+    padding-inline-start: calc(var(--s) * 5);
+  }
+
   .method .login-flow {
     margin: 0 calc(var(--px-size-card-padding) * -1);
     padding: calc(var(--s) * 3) var(--px-size-card-padding) calc(var(--s) * 4);

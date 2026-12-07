@@ -23,13 +23,13 @@ const (
 )
 
 func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
-	s, err := readSettings(call.Account.Settings)
+	s, err := accountSettings(call.Account)
 	if err != nil {
 		return nil, err
 	}
 	c := call.Account.Credential
 	setupToken := isSetupToken(c)
-	if c != nil && c.Kind == protocol.CredentialAPIKey && !setupToken {
+	if !hasPlan(c) {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "an API key has no subscription plan to report", Scope: llm.ScopeCredential}
 	}
 	usage, err := getJSON(ctx, call.Account.Credential, s.BaseURL+usagePath)
@@ -54,6 +54,10 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	return q, nil
 }
 
+func hasPlan(c *protocol.Credential) bool {
+	return c == nil || c.Kind != protocol.CredentialAPIKey || isSetupToken(c)
+}
+
 func getJSON(ctx context.Context, cred *protocol.Credential, url string) (json.RawMessage, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -61,7 +65,7 @@ func getJSON(ctx context.Context, cred *protocol.Credential, url string) (json.R
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Anthropic-Version", anthropicVersion)
-	if err := authorize(req.Header, cred); err != nil {
+	if req, err = authorize(req, cred); err != nil {
 		return nil, err
 	}
 	resp, err := client.Do(req)

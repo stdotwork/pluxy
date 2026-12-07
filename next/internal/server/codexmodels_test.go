@@ -36,10 +36,13 @@ func declaresCodexModels(extensions ...string) func(string) protocol.Info {
 	}
 }
 
-func catalogGET(t *testing.T, g *Generation) *httptest.ResponseRecorder {
+func catalogGET(t *testing.T, g *Generation, headers ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	r := httptest.NewRequest("GET", "/v1/models?client_version=0.153.0", nil)
 	r.Header.Set("Authorization", "Bearer k")
+	for i := 0; i+1 < len(headers); i += 2 {
+		r.Header.Set(headers[i], headers[i+1])
+	}
 	w := httptest.NewRecorder()
 	NewHandler(fixedSource{g}).ServeHTTP(w, r)
 	return w
@@ -128,12 +131,15 @@ func TestCatalogServedByDeclaringExtension(t *testing.T) {
 		evs[0].Response.Format = "codex.models"
 		return &events{evs: evs}
 	}
-	w := catalogGET(t, g)
-	if w.Code != 200 || w.Body.String() != `{"models":[{"slug":"gpt-6.1-sol"}]}` {
-		t.Errorf("catalog: status %d body %s", w.Code, w.Body)
-	}
-	if served.ext != "acme/codex-like" || served.account != "d" {
-		t.Errorf("catalog served by %+v; want extension acme/codex-like and its account d", served)
+	for _, headers := range [][]string{nil, {"X-Goog-Api-Client", "google-genai-sdk/3.7.0"}} {
+		served.ext, served.account = "", ""
+		w := catalogGET(t, g, headers...)
+		if w.Code != 200 || w.Body.String() != `{"models":[{"slug":"gpt-6.1-sol"}]}` {
+			t.Errorf("catalog with headers %v: status %d body %s", headers, w.Code, w.Body)
+		}
+		if served.ext != "acme/codex-like" || served.account != "d" {
+			t.Errorf("catalog with headers %v served by %+v; want extension acme/codex-like and its account d", headers, served)
+		}
 	}
 }
 

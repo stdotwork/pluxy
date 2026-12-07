@@ -232,11 +232,13 @@ func fetchVertexModels(ctx context.Context, accountID string, s settings, cred *
 		}
 	case cred.Kind == CredentialServiceAccount:
 		var err error
-		if sa, err = readServiceAccount(cred.Data); err != nil {
+		if sa, token, _, err = serviceAccountAccess(cred); err != nil {
 			return nil, modelsRead(ctx, accountID, cred, "the service account key is not usable")
 		}
-		if token, err = tokens.get(ctx, sa); err != nil {
-			return nil, modelsRead(ctx, accountID, cred, "no access token for the service account")
+		if sa != nil {
+			if token, err = tokens.get(ctx, sa); err != nil {
+				return nil, modelsRead(ctx, accountID, cred, "no access token for the service account")
+			}
 		}
 		authorize = func(h http.Header) { h.Set("Authorization", "Bearer "+token) }
 		if host == "" {

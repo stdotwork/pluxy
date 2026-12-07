@@ -21,6 +21,7 @@ func TestConformance(t *testing.T) {
 				Manifest:             manifest,
 				Prepare:              func(t *testing.T, s conformance.Scenario) conformance.Setup { return prepare(t, s, kind) },
 				PrepareLogin:         prepareLogin,
+				PrepareLease:         func(t *testing.T) conformance.Setup { return prepareLease(t, kind) },
 				PrepareAccountClosed: func(t *testing.T) conformance.Setup { return prepare(t, conformance.ScenarioAccountClosed, kind) },
 			})
 		})
@@ -87,6 +88,32 @@ func prepare(t *testing.T, s conformance.Scenario, kind string) conformance.Setu
 		setup.Account.Credential = &protocol.Credential{Kind: kind, AccessToken: access, RefreshToken: refresh}
 	}
 	return setup
+}
+
+func prepareLease(t *testing.T, kind string) conformance.Setup {
+	t.Helper()
+	srv := claudetest.New(t)
+	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {
+		var in struct {
+			Stream bool `json:"stream"`
+		}
+		_ = json.Unmarshal(req.Body, &in)
+		if in.Stream {
+			claudetest.StreamText(w, conformance.ReplyText[:6], conformance.ReplyText[6:])
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		text, _ := json.Marshal(conformance.ReplyText)
+		fmt.Fprintf(w, `{"id":"msg_k","type":"message","role":"assistant","model":"claude-test","content":[{"type":"text","text":%s}],`+
+			`"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":%d}}`,
+			text, conformance.InputTokens, conformance.OutputTokens)
+	}
+	cred := &protocol.Credential{Kind: kind, APIKey: srv.IssueKey()}
+	if kind == protocol.CredentialOAuth {
+		access, refresh := srv.Grant()
+		cred = &protocol.Credential{Kind: kind, AccessToken: access, RefreshToken: refresh, ExpiresAt: time.Now().Add(time.Hour).Unix()}
+	}
+	return conformance.Setup{Account: protocol.Account{ID: "conformance", Settings: srv.Settings(""), Credential: cred}}
 }
 
 func prepareLogin(t *testing.T, s conformance.LoginScenario, method string) conformance.LoginSetup {
