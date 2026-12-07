@@ -290,6 +290,10 @@ func (s *StreamWriter) lose(path, detail string) {
 	s.losses = llm.AddLoss(s.losses, llm.Loss{Kind: llm.LossDropped, Path: path, Detail: detail})
 }
 
+func (s *StreamWriter) loseUnstarted(ev llm.Event) {
+	s.lose(fmt.Sprintf("choices[0].delta.tool_calls[%d]", ev.Index), fmt.Sprintf("a %s event for an item that never started", ev.Type))
+}
+
 func (s *StreamWriter) loseMedia(m *llm.OutputMedia) {
 	if m == nil {
 		return
@@ -365,7 +369,11 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		d := ev.Delta
 		return s.delta(outDelta{ReasoningContent: &d})
 	case llm.EventToolInputDelta:
-		n := s.tools[ev.Index]
+		n, ok := s.tools[ev.Index]
+		if !ok {
+			s.loseUnstarted(ev)
+			return nil
+		}
 		tc := outToolCall{Index: &n}
 		tc.Function.Arguments = ev.Delta
 		return s.delta(outDelta{ToolCalls: []outToolCall{tc}})
