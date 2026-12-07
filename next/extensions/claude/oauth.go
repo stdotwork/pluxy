@@ -25,14 +25,18 @@ const (
 	defaultClientID     = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 )
 
-const redirectURI = "http://localhost:54545/callback"
+const callbackPath = "/callback"
+
+var defaultCallbackPort = 54545
 
 const scopes = "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
 
 const renewAhead = time.Hour
 
 var loginMethods = []protocol.LoginMethod{
-	{Method: "subscription", Kind: protocol.LoginBrowser, Label: "Claude subscription"},
+	{Method: "subscription", Kind: protocol.LoginBrowser, Label: "Claude subscription", Inputs: []protocol.LoginInput{
+		{Name: sdk.CallbackPortInput, Label: "Callback port", Optional: true},
+	}},
 	{Method: "api_key", Kind: protocol.LoginAPIKey, Label: "API key", Inputs: []protocol.LoginInput{
 		{Name: "api_key", Label: "Anthropic API key", Secret: true},
 		{Name: "base_url", Label: "Address, for an Anthropic-compatible service; leave empty for Anthropic", Optional: true},
@@ -49,7 +53,7 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	}
 	switch call.Method {
 	case "subscription":
-		return subscriptionLogin(ctx, set, s)
+		return subscriptionLogin(ctx, set, s, call.Input)
 	case "api_key":
 		return apiKeyLoginAt(ctx, set, call.Account.Settings, call.Input["api_key"], call.Input["base_url"])
 	case "setup_token":
@@ -58,47 +62,39 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("unknown login method %q", call.Method), Scope: llm.ScopeRequest}
 }
 
-func subscriptionLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*protocol.Grant, error) {
+func subscriptionLogin(ctx context.Context, set settings, s sdk.LoginPrompter, input map[string]string) (*protocol.Grant, error) {
+	ports, err := sdk.CallbackPorts(input, defaultCallbackPort, 0)
+	if err != nil {
+		return nil, err
+	}
 	verifier := randomString(32)
 	sum := sha256.Sum256([]byte(verifier))
 	state := randomString(32)
+	cb, _ := sdk.ListenCallback(sdk.Callback{Host: "localhost", Path: callbackPath, State: state, Ports: ports,
+		NoListen: set.CallbackListen != nil && !*set.CallbackListen})
+	defer cb.Close()
 	authURL := set.AuthorizeURL + "?" + url.Values{
 		"code":                  {"true"},
 		"client_id":             {set.ClientID},
 		"response_type":         {"code"},
-		"redirect_uri":          {redirectURI},
+		"redirect_uri":          {cb.RedirectURI()},
 		"scope":                 {scopes},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(sum[:])},
 		"code_challenge_method": {"S256"},
 		"state":                 {state},
 	}.Encode()
-	err := s.Prompt(protocol.Prompt{
-		Kind:    protocol.PromptBrowser,
-		Message: "Open the URL and sign in to Claude. Then paste the address the browser was sent to (it starts with " + redirectURI + "), or the code the page shows.",
-		URL:     authURL,
-		Inputs:  []protocol.LoginInput{{Name: "redirect_url", Label: "Redirect address or code"}},
-	})
+	res, err := cb.Await(ctx, s, authURL, "Open the URL and sign in to Claude.")
 	if err != nil {
 		return nil, err
 	}
-	in, err := s.Input(ctx)
-	if err != nil {
-		return nil, err
-	}
-	code, gotState, failure := readCallback(in["redirect_url"])
-	switch {
-	case failure != "":
-		return nil, callbackRefusal(failure)
-	case code == "":
-		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the pasted text has no code", Scope: llm.ScopeRequest}
-	case gotState != state:
-		return nil, refused("the pasted code belongs to another sign-in")
+	if res.Error != "" {
+		return nil, callbackRefusal(res.Error)
 	}
 	var tr tokenResponse
 	if f := tokenPost(ctx, set.TokenURL, map[string]string{
 		"grant_type":    "authorization_code",
-		"code":          code,
-		"redirect_uri":  redirectURI,
+		"code":          res.Code,
+		"redirect_uri":  cb.RedirectURI(),
 		"client_id":     set.ClientID,
 		"code_verifier": verifier,
 		"state":         state,
@@ -109,23 +105,6 @@ func subscriptionLogin(ctx context.Context, set settings, s *sdk.LoginSession) (
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "the token endpoint sent no access token", Scope: llm.ScopeEndpoint}
 	}
 	return &protocol.Grant{Credential: tr.credential(time.Now()), Label: tr.Account.EmailAddress, Identity: tr.identity()}, nil
-}
-
-func readCallback(pasted string) (code, state, failure string) {
-	pasted = strings.TrimSpace(pasted)
-	if u, err := url.Parse(pasted); err == nil && u.Scheme != "" && u.Host != "" {
-		q := u.Query()
-		if e := q.Get("error"); e != "" {
-			return "", "", e
-		}
-		code, state = q.Get("code"), q.Get("state")
-		if c, s, ok := strings.Cut(code, "#"); ok && state == "" {
-			code, state = c, s
-		}
-		return code, state, ""
-	}
-	code, state, _ = strings.Cut(pasted, "#")
-	return code, state, ""
 }
 
 func setupTokenLogin(token string) (*protocol.Grant, error) {
@@ -371,4 +350,8 @@ func randomString(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+	return sdk.CallOnly(call.Account.Credential, nil)
 }

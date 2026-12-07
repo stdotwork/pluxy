@@ -160,13 +160,13 @@ func resolveInteractions(ctx context.Context, s settings, cred *protocol.Credent
 		key := cred.APIKey
 		return target{url: u + query, authorize: func(h http.Header) { h.Set("X-Goog-Api-Key", key) }}, nil
 	case cred != nil && cred.Kind == CredentialServiceAccount:
-		sa, err := readServiceAccount(cred.Data)
+		sa, token, keyProject, err := serviceAccountAccess(cred)
 		if err != nil {
 			return target{}, err
 		}
 		project := s.Vertex.Project
 		if project == "" {
-			project = sa.ProjectID
+			project = keyProject
 		}
 		if project == "" {
 			return target{}, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the account needs vertex.project: its service account key names no project_id", Scope: llm.ScopeCredential}
@@ -175,9 +175,10 @@ func resolveInteractions(ctx context.Context, s settings, cred *protocol.Credent
 		if base == "" {
 			base = vertexHost("global")
 		}
-		token, err := tokens.get(ctx, sa)
-		if err != nil {
-			return target{}, err
+		if sa != nil {
+			if token, err = tokens.get(ctx, sa); err != nil {
+				return target{}, err
+			}
 		}
 		u := fmt.Sprintf("%s/v1beta1/projects/%s/locations/global/interactions%s", base, url.PathEscape(project), query)
 		return target{url: u, authorize: func(h http.Header) { h.Set("Authorization", "Bearer "+token) }, token: token, sa: sa}, nil

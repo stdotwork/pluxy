@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.51
+# pluxy extension protocol, version 0.52
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -511,13 +511,13 @@ limits on calls that are not streamed (also under [Timeouts](#timeouts)).
 
 Anything the extension writes to stderr goes to core's log, prefixed with the extension ID. Never
 write credentials there. Anything written to stdout after the handshake line is also logged.
-Core removes the credentials it knows of from these lines. While a `refresh` or `login` runs,
-core holds each line that arrives and logs it once every refresh and login that was running when
+Core removes the credentials it knows of from these lines. While a `refresh`, `lease` or `login` runs,
+core holds each line that arrives and logs it once every refresh, lease and login that was running when
 the line arrived has ended, so this also covers the credential it returns. A line that arrives when
-none runs is logged at once. When a refresh or login ends without a credential (it fails, times
+none runs is logged at once. When a refresh, lease or login ends without a credential (it fails, times
 out, or the extension stops), the lines that arrived while it ran are left out instead, with notes
 saying so, since core cannot remove a credential it was never given. Core ends a login after 15
-minutes and a refresh after 1 minute (see [Timeouts](#timeouts)), so no line is held longer than 15
+minutes and a refresh or lease after 1 minute (see [Timeouts](#timeouts)), so no line is held longer than 15
 minutes. At most 1 MiB is held, counting 64 bytes for each line besides its
 text; past that, the rest of the held lines are left out, with notes saying so. When more than
 256 credentials are replaced while lines are held, all of the held lines are left out, with notes.
@@ -565,7 +565,7 @@ An extension does not send a frame that would overflow: it sends a small `error`
 The Go SDK does this, with code `internal` and a message that names the frame's type and size, for
 every frame of a reply (an event, the `native` piece of a body held back until `finish`, and a
 `diagnostic`), for the frames of a login (`login.prompt` and `login.done`), and for the results of
-`refresh`, `models`, `check` and `quota`. The `error` ends the reply, the login or the call, and the
+`refresh`, `lease`, `models`, `check` and `quota`. The `error` ends the reply, the login or the call, and the
 connection stays usable, so a session goes on to its next turn. A handler whose own write
 overflowed (an event it sends, a prompt) gets the same error back, and later writes of that reply
 or login fail; a frame the SDK writes after the handler has returned (`login.done`, a
@@ -583,8 +583,8 @@ Core opens a connection and writes one call frame:
 | Field | Meaning |
 | --- | --- |
 | `id` | Call ID for logs and traces. Unique among the calls core sends one program. |
-| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, since 0.39 `attach`, since 0.41 `hook`, and since 0.45 `command`. |
-| `account` | For `generate`, `count_tokens`, `endpoint`, `refresh`, `session`, `models`, `check` and `quota`: the account to use (below). For `login`: the account being signed in to, with its `id`, `settings`, `proxy_url` and `headers` but no `credential`. |
+| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, since 0.39 `attach`, since 0.41 `hook`, since 0.45 `command`, and since 0.52 `lease`. |
+| `account` | For `generate`, `count_tokens`, `endpoint`, `refresh`, `lease`, `session`, `models`, `check` and `quota`: the account to use (below). For `login`: the account being signed in to, with its `id`, `settings`, `proxy_url` and `headers` but no `credential`. |
 | `request` | For `generate`, `count_tokens` and `endpoint`: the model request (below). |
 | `login` | For `login`: what to sign in with (see [Login and refresh](#login-and-refresh)). |
 | `session` | For `session`: what kind of session to open (see [Sessions](#sessions)). |
@@ -616,7 +616,8 @@ accounts, `session` when it holds [sessions](#sessions), `count_tokens` when it
 `endpoint` when it serves [endpoint calls](#endpoint), `attach` when it takes its package's
 settings over the [attach connection](#the-attach-connection), and, since 0.45, `command` when it runs
 its package's [commands](#commands), with `commands` listing their names, and, since 0.47, `login_file` when a
-login method takes a credential file ([`login_file`](#login_file)). A provider whose program lists
+login method takes a credential file ([`login_file`](#login_file)), and, since 0.52, `lease` when it makes
+[leases](#lease) of its sign-ins. A provider whose program lists
 `quota` and not `generate` is a [quota reader](#kinds): core sends it no requests. An extension that lists `login` also lists
 its `login_methods` (see [Login and refresh](#login-and-refresh)). Since 0.27, a
 `native_parser` above 0 says the extension takes [native-only calls](#native-only-calls), and
@@ -907,6 +908,10 @@ with `native.format` naming the endpoint:
 | `gemini.embed_content` | `POST /v1beta/models/{model}:embedContent` (and `/v1/models/{model}:embedContent`) | Since 0.36. A Gemini `EmbedContentRequest` JSON body (the model comes from the URL path and is placed in `request.model`), answered with one `EmbedContentResponse` JSON object. Core sends it only to an extension whose describe reports `protocol_minor` 36 or more (skipping older extensions with a retryable unsupported error). Served by Gemini accounts (passthrough on Gemini API; translated on Vertex AI) and OpenAI-compatible accounts (translated to `POST {base_url}/embeddings` on Chat or Responses wires; passthrough on a Gemini wire). Google's clients may send the client key in `x-goog-api-key` or `?key=`. |
 | `gemini.batch_embed_contents` | `POST /v1beta/models/{model}:batchEmbedContents` (and `/v1/models/{model}:batchEmbedContents`) | Since 0.36. A Gemini `BatchEmbedContentsRequest` JSON body (the model comes from the URL path and is placed in `request.model`), answered with one `BatchEmbedContentsResponse` JSON object. Core gates it on `protocol_minor` 36 or more and routes it as for `gemini.embed_content`. |
 | `gemini.interactions` | `POST /v1beta/interactions` (and `/v1/interactions`) | Gemini's Interactions API request, in Google's own shape; the reply is one JSON object, or server-sent events when it asks for `"stream": true`, which the extension sends with each event's name. The request names a model or an agent: core refuses one that names both or neither, a `stream` that is not a boolean, and a body that is not JSON, removes a `models/` prefix from the model, and sends a request with an agent and no model to any account, with `request.model` empty. The client's `Api-Revision` header is in `native.headers` (`api-revision`). Google's clients may send the client key in `x-goog-api-key` or `?key=`. |
+| `xai.videos.generations` | `POST /v1/videos/generations` | xAI's video generation request, in xAI's own shape, as the client sent it; the reply is xAI's one JSON object, `{"request_id": "..."}`, which core reads to send later polls of the job to the account that made it. Core names `grok-imagine-video` as the model when the body names none. The client's `X-Idempotency-Key` header is in `native.headers` (`x-idempotency-key`). A create that fails once any of it may have reached xAI (a timeout before the reply) is not retryable, so core sends it to no other account; one whose connection failed before anything was written is. |
+| `xai.videos.edits` | `POST /v1/videos/edits` | As for generations. |
+| `xai.videos.extensions` | `POST /v1/videos/extensions` | As for generations. |
+| `xai.videos.retrieve` | `GET /v1/videos/{request_id}` | A body core builds, `{"request_id": "..."}`, with `request.model` empty; the reply is xAI's JSON status object as it came. A job lives on the account that made it: core sends the poll to that account when it knows it, and otherwise to each account in turn, of every credential kind. An account the job is not on answers a retryable, credential-scoped `unsupported` error with `status` 404 (xAI's error body in `raw`); core does not hold that against the account, and when every account answers so, the client gets 404 with that body. An account that fails for a reason of its own (its extension is out of service, an upstream 500) does not end that search either; when no account then has the job, the client gets that failure, not 404. When the account core knows for the job is turned off or waits for a sign-in, the poll fails without asking any other account, and core keeps the job on that account. |
 
 Adding an endpoint format uses the existing version 0.7 operation and frames; it does not
 require a new protocol minor version (as with `codex.alpha_search` and `gemini.interactions`).
@@ -1066,6 +1071,10 @@ A credential has a `kind` and the fields that kind uses:
 | `refresh_at` | When core should renew the credential, in Unix seconds. Absent: 5 minutes before `expires_at`. A provider whose tokens are best renewed well ahead (days, for some) sets it. |
 | `data` | A JSON object of anything else the provider needs (an ID token, a service-account key, an account ID). Core stores it and passes it on without reading it. |
 
+A call may carry a [lease](#lease) in place of the stored credential: an access token or key and
+the `data` calls need, with no refresh token. Make calls with it as with any other credential. Core
+never sends a lease to `refresh`.
+
 ### Secrets
 
 Every string in a credential except `kind` counts as secret: core removes each of them, in their
@@ -1174,8 +1183,9 @@ The account's secrets for this rule are the credential's `api_key`, `access_toke
 password, and the secrets core's own rules find in `settings` (those `GET /accounts` hides), a
 URL counting by its user name, password and the values of its parameters named like a secret
 only, in its query or in the fragment an OAuth redirect carries, split on `&` or `;`; on a login,
-also each input the login method or prompt marks `secret`, and the same parts of an input that is
-a URL.
+also each value the user entered: whole when the login method or prompt marks its input `secret`,
+by the same parts when it is a plain `http` or `https` URL, not at all when it is a number of at
+most five digits (such as a port) in an input not marked `secret`, and whole otherwise.
 
 One rule says how a value counts: by its parts, so that only words known to be public stay out of
 the pieces. Those are a scheme, a public prefix, the names of a real cookie list, and Basic's user
@@ -1310,12 +1320,14 @@ it. The SDK also records when the timer of any of the three limits cut a call's 
 (`total_ms` only before the response headers): whatever error the handler then returns is sent as
 code `extension_timeout`, scope `endpoint` and retryable, unless the handler has sent an event or
 has made a later upstream request, so the timeout stays a timeout for core's one-retry rule
-whatever the handler's message says. Once a response byte has arrived, a timeout ends the stream or
+whatever the handler's message says. A request the handler sends through `sdk.TrackSend` is the
+exception once any of it may have been written: the handler's own error stands, so a request the
+upstream may have run (such as an xAI video create) is not moved to another account. Once a response byte has arrived, a timeout ends the stream or
 request with an error instead; a `total_ms` that fires after the response headers is not retry-safe
 either.
 
 Core also bounds the calls that are not streamed itself, for every extension and whatever the
-account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `models`, `check` or
+account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `lease`, `models`, `check` or
 `quota` call that has not finished after 1 minute, and a `login` after 15 minutes. It closes the
 call's connection, logs a line that names the call and the account, and fails the call with
 `extension_timeout`. A caller in core may give a call less time, as it does a `check` (30 seconds);
@@ -1675,8 +1687,9 @@ reached the client.
 
 Core owns the record of every account added by login: it stores the credential, with a version,
 and decides when to renew it. The provider owns the protocol: how to sign in, and how to turn an
-old credential into a new one. An extension that signs in to accounts lists `login` and `refresh`
-in `operations`, and its ways of signing in in `login_methods`:
+old credential into a new one, and, since 0.52, how to make a [lease](#lease) of one. An extension
+that signs in to accounts lists `login` and `refresh` in `operations` (and `lease` when it makes
+leases), and its ways of signing in in `login_methods`:
 
 ```json
 "login_methods": [
@@ -1718,7 +1731,7 @@ A prompt tells the user what to do; a later prompt replaces an earlier one. Its 
 | `url` | For `browser`. |
 | `user_code`, `verification_uri`, `verification_uri_complete` | For `device`, as RFC 8628 section 3.2 names them. |
 | `expires_in` | Seconds the prompt stays valid. |
-| `inputs` | What the user may send back. A browser prompt usually accepts the URL the browser was redirected to, for when the extension's own callback cannot be reached (core runs on another machine). |
+| `inputs` | What the user may send back, with the same fields as a method's `inputs`. An input marked `optional` is one the login can end without. A browser prompt usually takes the address the browser was sent back to, for when the extension's own callback cannot be reached (the browser is on another machine than core): optional while that callback listens, since the login can end there, and required when it does not. |
 
 While a login runs, core may send `login.input` frames on the same connection with what the user
 entered for the last prompt; nothing else follows the call frame:
@@ -1855,6 +1868,51 @@ already due), and when the upstream refuses it with an `auth` error (once per re
 renewal that failed in a way that may pass (a refresh that ran past its minute is one), core waits 5
 minutes (or the `retry_after_ms` given) before renewing automatically again; after one that gave a
 credential already due for renewal, 30 seconds. An extension never refreshes on its own.
+
+### `lease`
+
+Since 0.52. A lease is a credential that makes calls on an account and nothing else: it cannot
+renew or re-create the sign-in it came from. Core asks for one to let a core on another device use
+the account while only the core that holds the sign-in renews it. Core sends `lease` only to an
+extension that reports `protocol_minor` 52 or more and lists `lease` in `operations`.
+
+```json
+{"type": "call", "id": "c-14", "op": "lease", "account": {"id": "work", "settings": {...}, "credential": {...}}}
+```
+
+The account carries the stored credential, whole. The reply is one frame: `lease.done` with the
+lease, or an `error`.
+
+```json
+{"type": "lease.done", "grant": {"credential": {"kind": "oauth", "access_token": "...", "expires_at": 1767229200, "data": {"account_id": "..."}}}}
+```
+
+A lease:
+
+- has the stored credential's `kind`, so the account stays in the same pool;
+- holds what `generate`, `count_tokens`, `endpoint`, `models`, `check`, `quota` and sessions need to
+  make calls on the account, and an extension's every operation works with it in place of the
+  stored credential;
+- never holds a `refresh_token`, a `refresh_at`, or anything else that renews or re-creates the
+  sign-in, such as a client secret, a service-account key, a login token or an ID token the
+  provider trades for an API key (OpenAI's does). Build it from the fields calls read (an
+  allow-list), never by removing the ones you know of from the stored credential, so that a field
+  the stored credential gains later stays out of leases;
+- has `expires_at` when its access token stops working, when that is known.
+
+Answer from the stored credential, without reaching the provider, unless the provider can mint a
+token for calls only (a service account's access token, a downscoped token); then the lease holds
+that token and its `expires_at`. Never start a sign-in or spend a refresh token to make a lease.
+
+| Failure | Report |
+| --- | --- |
+| The credential cannot be leased (a sign-in with no access token, or a kind the extension does not lease). | Code `unsupported`, scope `credential`. The account stays on the core that holds it. |
+| Minting a token failed. | As for [`refresh`](#refresh). |
+
+Core refuses a `lease.done` whose lease has another kind, holds neither `api_key` nor
+`access_token`, or holds a `refresh_token`, a `refresh_at` or the stored refresh token anywhere in
+it, as `extension_protocol`. In Go, `sdk.CallOnly` builds a lease from the stored credential and
+the `data` a type of the extension's own lists, and the SDK refuses a lease core would refuse.
 
 ### Errors in login and refresh calls
 
@@ -2828,7 +2886,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.51. An extension reports the minor version it
+raise the minor version: this document is version 0.52. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -2890,4 +2948,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.49 | Events larger than a frame: the `raw_parts` of a `generate` call and a [session turn](#turns), and the [`raw.part`](#events) event. The Go SDK's splitting of long deltas and body pieces ([Framing](#framing)) needs no version. |
 | 0.50 | The Codex usage-limit headers in `response.start`'s and `error`'s `headers` on an `openai.responses` reply (`x-codex-` window, credit and reached-type headers; [Events](#events)). |
 | 0.51 | [Quota from replies](#quota-from-replies): `account_quota` and `account_quota_at` on `response.start`, `finish` and `error`; the [host call](#host-calls) `quota.history`, and `source` on a quota reading. |
+| 0.52 | [Leases](#lease): the `lease` operation and its `lease.done` frame. |
 

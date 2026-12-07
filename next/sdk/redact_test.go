@@ -82,6 +82,7 @@ func redactionExtension() Extension {
 		Quota:        func(ctx context.Context, _ QuotaCall) (*protocol.Quota, error) { return nil, leak(ctx, true) },
 		Models:       func(ctx context.Context, _ ModelsCall) (*protocol.ModelList, error) { return nil, leak(ctx, true) },
 		Refresh:      func(ctx context.Context, _ RefreshCall) (*protocol.Credential, error) { return nil, leak(ctx, true) },
+		Lease:        func(ctx context.Context, _ LeaseCall) (*protocol.Credential, error) { return nil, leak(ctx, true) },
 		LoginMethods: []protocol.LoginMethod{{Method: "api_key", Kind: protocol.LoginAPIKey}},
 		Login: func(ctx context.Context, _ LoginCall, _ *LoginSession) (*protocol.Grant, error) {
 			return nil, leak(ctx, true)
@@ -145,7 +146,7 @@ func TestHandlerErrorsAreRedacted(t *testing.T) {
 	for _, c := range []struct {
 		op    string
 		login bool
-	}{{op: protocol.OpGenerate}, {op: protocol.OpCheck}, {op: protocol.OpQuota}, {op: protocol.OpModels}, {op: protocol.OpRefresh}, {op: protocol.OpLogin, login: true}} {
+	}{{op: protocol.OpGenerate}, {op: protocol.OpCheck}, {op: protocol.OpQuota}, {op: protocol.OpModels}, {op: protocol.OpRefresh}, {op: protocol.OpLease}, {op: protocol.OpLogin, login: true}} {
 		t.Run(c.op, func(t *testing.T) {
 			call := protocol.Call{Type: protocol.TypeCall, ID: "c", Op: c.op, Account: account, Request: &llm.Request{Model: "returned"}}
 			secrets := []string{testAccessToken, testDerived}
