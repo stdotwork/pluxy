@@ -271,7 +271,7 @@ match.
   blocks, cooldowns, tried attempts and session bindings are per member; `choose` picks the
   account as for any name and then the member, ranking a pooled account by the member it would
   send. The turn is read when ranking and taken when sending; when an overlapping request took it
-  meanwhile, the request takes the next one, so two requests never start on the same member. The member tried first moves on by one for each request sent to that account that session
+  meanwhile, the request takes the next one, so overlapping requests take different turns. The member tried first moves on by one for each request sent to that account that session
   affinity did not place (`State.poolTurn`, per account, rotation key and requested name, in
   memory); a request placed by affinity walks on from its bound member. After a retry-safe failure the attempt loop tries the same account's next free member
   before choosing again (`call.stay`); a block on the whole account leaves no member free, so the
