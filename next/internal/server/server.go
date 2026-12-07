@@ -424,6 +424,10 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		f.writeError(w, e)
 		return
 	}
+	if f.format == llm.FormatOpenAIResponses && backgroundRequested(body) {
+		serveBackgroundResponse(w, r, g, bindings, arrived, body)
+		return
+	}
 	keepBody(r, body)
 	if g.Contributions != nil {
 		if r, body, e = g.bodyPhase(r, contrib.EntryGenerate, f.format, body); e != nil {
@@ -458,9 +462,12 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			rr.Pin, pinned = owner.Account, true
 		}
 	}
-	var attempted atomic.Bool
+	if continuesResponse(f.format, body) {
+		rr.Attempt = keepContinuationOnItsExtension(g.Attempt)
+	}
+	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
-		attempted.Store(true)
+		served.Store(&a)
 		t.attempt(a)
 		m.attempt(a, t.id)
 	}
@@ -474,7 +481,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	ctx := host.WithPayloadClient(r.Context(), askedModel(req), r.Header)
 	var routed Stream = g.Router.Generate(ctx, rr)
 	if pinned {
-		routed = &lookupStream{Stream: routed, attempted: attempted.Load, unpinned: func() Stream {
+		routed = &lookupStream{Stream: routed, attempted: func() bool { return served.Load() != nil }, unpinned: func() Stream {
 			rr.Pin = ""
 			return g.Router.Generate(ctx, rr)
 		}}
@@ -510,6 +517,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	if ev.Type == llm.EventResponseStart && ev.Response != nil {
 		request = ev.Response.Translation
 		replyHeaders = ev.Response.Headers
+		if f.format == llm.FormatOpenAIResponses {
+			bindStoredResponse(bindings, ev.Response, req, served.Load())
+		}
 	}
 	if !req.Stream {
 		open.shareHeaders(func(w http.ResponseWriter) { f.writeRateLimitHeaders(w, replyHeaders) })

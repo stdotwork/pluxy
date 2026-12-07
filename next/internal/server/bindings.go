@@ -1,10 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -12,6 +15,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
@@ -66,9 +70,77 @@ func notHereError(e *llm.Error) bool {
 	return e != nil && e.Code == llm.CodeUnsupported && (e.Status == http.StatusNotFound || e.Status == http.StatusMethodNotAllowed)
 }
 
+func namedNotHere(e *llm.Error) bool {
+	return e != nil && e.Code == llm.CodeUnsupported && e.Scope == llm.ScopeCredential && e.Retryable &&
+		(e.Status == http.StatusNotFound || e.Status == http.StatusBadRequest)
+}
+
+func refusedByAccount(e *llm.Error) bool {
+	return e != nil && e.Code == llm.CodeUnsupported && e.Status == 0 && e.Scope != llm.ScopeRequest
+}
+
+func continuesResponse(format string, body []byte) bool {
+	return slices.ContainsFunc(namedResources(format, body), func(b binding) bool { return b.kind == kindResponse })
+}
+
+type continuationMiss struct {
+	extension string
+	err       *llm.Error
+}
+
+func keepContinuationOnItsExtension(next route.AttemptFunc) route.AttemptFunc {
+	var miss atomic.Pointer[continuationMiss]
+	return func(ctx context.Context, extension string, a protocol.Account, req llm.Request) route.Stream {
+		m := miss.Load()
+		if m != nil && m.extension != extension {
+			e := *m.err
+			return failedTurn(&e)
+		}
+		if m != nil {
+			req.DropPolicy = llm.DropReject
+		}
+		return &continuationWatch{Stream: next(ctx, extension, a, req), extension: extension, miss: &miss}
+	}
+}
+
+type continuationWatch struct {
+	route.Stream
+	extension string
+	miss      *atomic.Pointer[continuationMiss]
+}
+
+func (s *continuationWatch) Next() llm.Event {
+	ev := s.Stream.Next()
+	if ev.Type != llm.EventError {
+		return ev
+	}
+	switch m := s.miss.Load(); {
+	case m == nil && previousResponseNotHere(ev.Error):
+		s.miss.Store(&continuationMiss{extension: s.extension, err: ev.Error})
+	case m != nil && refusedByAccount(ev.Error):
+		e := *m.err
+		ev.Error = &e
+	}
+	return ev
+}
+
+func previousResponseNotHere(e *llm.Error) bool {
+	if namedNotHere(e) {
+		return true
+	}
+	var body struct {
+		Error struct {
+			Param string `json:"param"`
+		} `json:"error"`
+	}
+	return e != nil && e.Status == http.StatusBadRequest && json.Unmarshal(e.Raw, &body) == nil && body.Error.Param == "previous_response_id"
+}
+
 type notHereWatch struct {
 	Stream
+	is      func(e *llm.Error) bool
 	notHere *atomic.Pointer[llm.Error]
+	refused *atomic.Pointer[llm.Error]
 	failed  *atomic.Pointer[llm.Error]
 }
 
@@ -76,8 +148,10 @@ func (s *notHereWatch) Next() llm.Event {
 	ev := s.Stream.Next()
 	switch {
 	case ev.Type != llm.EventError:
-	case notHereError(ev.Error):
+	case s.is(ev.Error):
 		s.notHere.Store(ev.Error)
+	case refusedByAccount(ev.Error):
+		s.refused.Store(ev.Error)
 	case ev.Error.Code != llm.CodeUnsupported:
 		s.failed.Store(ev.Error)
 	}
@@ -136,6 +210,7 @@ func resourceNotFound(what string, from *llm.Error) *llm.Error {
 type bindingStream struct {
 	Stream
 	collect bool
+	sse     bool
 	over    bool
 	reply   []byte
 	done    func(reply []byte)
@@ -148,10 +223,11 @@ func (s *bindingStream) Next() llm.Event {
 		var start llm.EndpointReply
 		if ev.Response != nil && json.Unmarshal(ev.Response.Raw, &start) == nil {
 			s.collect = wirecase.IsJSON(start.ContentType)
+			s.sse = wirecase.IsEventStream(start.ContentType)
 		}
 	case llm.EventNative:
 		var chunk string
-		if !s.collect || s.over || json.Unmarshal(ev.Raw, &chunk) != nil {
+		if !s.collect && !s.sse || s.over || s.done == nil || json.Unmarshal(ev.Raw, &chunk) != nil {
 			break
 		}
 		if len(s.reply)+len(chunk) > maxBoundReplyBytes {
@@ -159,13 +235,47 @@ func (s *bindingStream) Next() llm.Event {
 			break
 		}
 		s.reply = append(s.reply, chunk...)
-	case llm.EventFinish:
-		if s.done != nil {
-			s.done(s.reply)
-			s.done = nil
+		if s.sse {
+			if data, ok := firstEventData(s.reply); ok {
+				s.finish(data)
+			}
 		}
+	case llm.EventFinish:
+		if s.sse {
+			s.reply = nil
+		}
+		s.finish(s.reply)
 	}
 	return ev
+}
+
+func (s *bindingStream) finish(reply []byte) {
+	if s.done != nil {
+		s.done(reply)
+		s.done = nil
+	}
+	s.reply = nil
+}
+
+func firstEventData(stream []byte) ([]byte, bool) {
+	var data [][]byte
+	for {
+		end := bytes.IndexAny(stream, "\r\n")
+		if end < 0 {
+			return nil, false
+		}
+		line := stream[:end]
+		if stream[end] == '\r' && end+1 < len(stream) && stream[end+1] == '\n' {
+			end++
+		}
+		stream = stream[end+1:]
+		if len(line) == 0 && len(data) > 0 {
+			return bytes.Join(data, []byte("\n")), true
+		}
+		if value, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			data = append(data, bytes.TrimPrefix(value, []byte(" ")))
+		}
+	}
 }
 
 type jsonObject map[string]json.RawMessage
@@ -202,6 +312,23 @@ func (o jsonObject) list(field string) []jsonObject {
 		out = append(out, readObject(item))
 	}
 	return out
+}
+
+func bindStoredResponse(store *resources.Store, reply *llm.ResponseInfo, req llm.Request, a *route.Attempt) {
+	if a == nil || reply.Format != llm.FormatOpenAIResponses || reply.Translation == nil || !reply.Translation.Passthrough || notStored(req) {
+		return
+	}
+	store.Bind(kindResponse, reply.ID, resources.Owner{Account: a.Public, Model: req.Model})
+}
+
+func notStored(req llm.Request) bool {
+	if req.Origin == nil || !bytes.Contains(req.Origin.Raw, []byte(`"store"`)) {
+		return false
+	}
+	var fields struct {
+		Store *bool `json:"store"`
+	}
+	return json.Unmarshal(req.Origin.Raw, &fields) == nil && fields.Store != nil && !*fields.Store
 }
 
 func bindField(kind, field string) func(reply []byte) []binding {

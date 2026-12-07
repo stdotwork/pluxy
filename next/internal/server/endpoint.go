@@ -281,6 +281,7 @@ type endpointCall struct {
 	what       string
 	pin        []binding
 	forgets    bool
+	refusal    string
 }
 
 func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep endpoint, c endpointCall) {
@@ -319,14 +320,22 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		rr.Pin = bound.Account
 	}
 	var cannot atomic.Bool
-	var notHere, failed atomic.Pointer[llm.Error]
-	findsOwner := ep.lookup != "" || ep.format == llm.FormatOpenAIREST
+	var notHere, refused, failed atomic.Pointer[llm.Error]
+	rest := ep.lookup != "" || ep.format == llm.FormatOpenAIREST
+	findsOwner := rest || len(pin) > 0
+	isNotHere := notHereError
+	if !rest {
+		isNotHere = namedNotHere
+	}
 	rr.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
 		var s route.Stream = g.Endpoint(ctx, ext, a, req)
-		if findsOwner {
-			s = &notHereWatch{Stream: s, notHere: &notHere, failed: &failed}
+		if !findsOwner {
+			return &countWatch{Stream: s, cannot: &cannot}
 		}
-		return &countWatch{Stream: s, cannot: &cannot}
+		return &countWatch{Stream: &notHereWatch{Stream: s, is: isNotHere, notHere: &notHere, refused: &refused, failed: &failed}, cannot: &cannot, notHere: &notHere}
+	}
+	if continuesResponse(ep.format, c.body) {
+		rr.Attempt = keepContinuationOnItsExtension(rr.Attempt)
 	}
 	rr.Endpoint = true
 	rr.AnyModel = ep.modelOptional
@@ -358,6 +367,10 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 				}
 				if from := notHere.Load(); from != nil {
 					return resourceNotFound(what, from)
+				}
+				if from := refused.Load(); from != nil && c.refusal != "" {
+					return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
+						Message: c.refusal + ": " + from.Message}
 				}
 				return e
 			}

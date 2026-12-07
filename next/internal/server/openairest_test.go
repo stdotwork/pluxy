@@ -22,16 +22,19 @@ import (
 )
 
 type restUpstream struct {
-	mu      sync.Mutex
-	n       int
-	team    map[string]string
-	owner   map[string]string
-	tried   []string
-	calls   []llm.OpenAIREST
-	reqs    []llm.Request
-	missing func(account string) bool
-	content []byte
-	pause   time.Duration
+	mu          sync.Mutex
+	n           int
+	team        map[string]string
+	owner       map[string]string
+	tried       []string
+	calls       []llm.OpenAIREST
+	reqs        []llm.Request
+	missing     func(account string) bool
+	content     []byte
+	pause       time.Duration
+	refuse      func(account string) bool
+	cannotCount func(account string) bool
+	passthrough bool
 }
 
 func newRESTUpstream(team map[string]string) *restUpstream {
@@ -63,6 +66,22 @@ func (u *restUpstream) endpoint(_ context.Context, _ string, a protocol.Account,
 	defer u.mu.Unlock()
 	u.tried = append(u.tried, a.ID)
 	u.reqs = append(u.reqs, req)
+	if req.Native != nil && (req.Native.Format == llm.FormatOpenAIResponsesCompact || req.Native.Format == llm.FormatOpenAIResponsesInputTokens) {
+		if u.cannotCount != nil && u.cannotCount(a.ID) && req.Native.Format == llm.FormatOpenAIResponsesInputTokens {
+			return restFail(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
+				Message: "this account's upstream speaks Chat Completions, which has no Responses input token count endpoint"})
+		}
+		if prev := previousResponse(req.Native.Body); prev != "" && u.owner[prev] != u.team[a.ID] {
+			return restFail(previousNotHere(prev))
+		}
+		evs := bodyReply("application/json", `{"object":"response.compaction"}`)
+		evs[0].Response.Format = req.Native.Format
+		return &events{evs: evs}
+	}
+	if u.refuse != nil && u.refuse(a.ID) {
+		return restFail(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
+			Message: "this account's upstream speaks Chat Completions, which does not serve background responses"})
+	}
 	team, serves := u.team[a.ID]
 	if !serves || req.Native == nil || req.Native.Format != llm.FormatOpenAIREST {
 		return restFail(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Message: "not served"})
@@ -141,12 +160,78 @@ func (u *restUpstream) endpoint(_ context.Context, _ string, a protocol.Account,
 		}
 		_ = json.Unmarshal(call.Body, &body)
 		return reply(`{"id":"` + made("batch_") + `","object":"batch","input_file_id":"` + body.InputFileID + `","output_file_id":null}`)
+	case "POST responses":
+		var body struct {
+			Stream             bool   `json:"stream"`
+			PreviousResponseID string `json:"previous_response_id"`
+		}
+		_ = json.Unmarshal(call.Body, &body)
+		if body.PreviousResponseID != "" && u.owner[body.PreviousResponseID] != team {
+			return restFail(previousNotHere(body.PreviousResponseID))
+		}
+		id := made("resp_")
+		if body.Stream {
+			return &events{evs: restReply("text/event-stream", `event: response.created`+"\r\n"+`data: {"type":"response.created","sequence_number":0,"response":{"id":"`,
+				id+`","object":"response","status":"queued","background":true}}`+"\r\n", "\r\n", "event: response.queued\ndata: {\"sequence_number\":1}\n\n")}
+		}
+		return reply(`{"id":"` + id + `","object":"response","status":"queued","background":true}`)
+	case "GET responses/{id}":
+		if strings.Contains(call.Query, "stream=true") {
+			return &slowEvents{events: events{evs: restReply("text/event-stream", "data: {\"sequence_number\":3}\n\n", "data: {\"sequence_number\":4}\n\n")}, pause: u.pause}
+		}
+		return reply(`{"id":"` + id + `","object":"response","status":"completed"}`)
+	case "DELETE responses/{id}":
+		delete(u.owner, id)
+		return reply(`{"id":"` + id + `","object":"response.deleted","deleted":true}`)
+	case "POST responses/{id}/cancel":
+		return reply(`{"id":"` + id + `","object":"response","status":"cancelled"}`)
+	case "GET responses/{id}/input_items":
+		return reply(`{"object":"list","data":[{"id":"msg_1","type":"message"}],"has_more":false}`)
 	case "GET batches/{id}", "POST batches/{id}/cancel":
 		out := "file-out-" + id
 		u.owner[out] = team
 		return reply(`{"id":"` + id + `","object":"batch","status":"completed","output_file_id":"` + out + `","error_file_id":null}`)
 	}
 	return restFail(&llm.Error{Code: llm.CodeInternal, Message: "the fake upstream has no route " + call.Method + " " + call.Path})
+}
+
+func (u *restUpstream) generate(_ context.Context, _ string, a protocol.Account, req llm.Request) route.Stream {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.tried = append(u.tried, a.ID)
+	u.reqs = append(u.reqs, req)
+	team := u.team[a.ID]
+	if u.refuse != nil && u.refuse(a.ID) && req.DropPolicy == llm.DropReject {
+		return restFail(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
+			Message: "this account's upstream speaks Chat Completions, which cannot continue a stored response (previous_response_id)"})
+	}
+	if prev := previousResponse(req.Native.Body); prev != "" && u.owner[prev] != team {
+		return restFail(previousNotHere(prev))
+	}
+	u.n++
+	id := fmt.Sprintf("resp_upstream%d", u.n)
+	if !bytes.Contains(req.Native.Body, []byte(`"store":false`)) {
+		u.owner[id] = team
+	}
+	evs := hello(req)
+	evs[0].Response = &llm.ResponseInfo{ID: id, Model: req.Model, Format: llm.FormatOpenAIResponses,
+		Translation: &llm.Translation{From: llm.FormatOpenAIResponses, To: llm.FormatOpenAIResponses, Passthrough: u.passthrough}}
+	return &events{evs: evs}
+}
+
+func previousResponse(body []byte) string {
+	var req struct {
+		PreviousResponseID string `json:"previous_response_id"`
+	}
+	_ = json.Unmarshal(body, &req)
+	return req.PreviousResponseID
+}
+
+func previousNotHere(id string) *llm.Error {
+	msg := "Previous response with id '" + id + "' not found."
+	return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Status: http.StatusBadRequest,
+		ProviderCode: "previous_response_not_found", Message: msg,
+		Raw: json.RawMessage(`{"error":{"message":"` + msg + `","type":"invalid_request_error","param":"previous_response_id","code":"previous_response_not_found"}}`)}
 }
 
 func (u *restUpstream) take() ([]string, []llm.OpenAIREST) {
