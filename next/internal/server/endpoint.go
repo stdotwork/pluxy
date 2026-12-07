@@ -182,6 +182,7 @@ var endpointRoutes = map[string]endpoint{
 	"/v1/audio/translations":               audioTranslationsEndpoint,
 	"/v1/embeddings":                       embeddingsEndpoint,
 	"/v1beta/interactions":                 interactionsEndpoint,
+	"/v1/interactions":                     interactionsEndpoint,
 }
 
 // serveEndpoint serves a client request to a provider endpoint: the body, a JSON object, goes to
