@@ -346,9 +346,10 @@
               "user_id": "user-corpus"
             }
           }
-        }
+        },
+        "source": "check"
       },
-      "reason": "Different management API by design: the old core's api-call relay answers with the upstream's reply wrapped as {status_code, header, body} for the panel to read, and the panel works out the plan and windows itself; the new core's quota call reads the usage itself and answers {quota, fetched_at}. The want pins the new quota for this usage reply."
+      "reason": "Different management API by design: the old core's api-call relay answers with the upstream's reply wrapped as {status_code, header, body} for the panel to read, and the panel works out the plan and windows itself; the new core's quota call reads the usage itself and answers {quota, fetched_at, source}. The want pins the new quota for this usage reply."
     },
     {
       "path": "client.headers.Content-Type",

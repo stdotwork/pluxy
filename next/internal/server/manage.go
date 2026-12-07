@@ -50,7 +50,7 @@ func setFields(v *AccountView, a route.Account, state *route.State, hold route.H
 	v.DisableCooling, v.RequestRetry = a.DisableCooling, a.RequestRetry
 	if state != nil {
 		if q, ok := state.LastQuota(a.ID); ok {
-			v.Quota = &management.QuotaReply{FetchedAt: q.At.UTC(), Quota: q.Quota}
+			v.Quota = &management.QuotaReply{FetchedAt: q.At.UTC(), Source: q.Source, Quota: q.Quota}
 		}
 	}
 	v.Models, v.ExcludedModels, v.ModelAlias, v.Endpoint = a.Models, a.ExcludedModels, a.ModelAlias, a.Endpoint

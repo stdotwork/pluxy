@@ -408,7 +408,13 @@ type TestReply struct {
 
 type QuotaReply struct {
 	FetchedAt time.Time       `json:"fetched_at"`
+	Source    string          `json:"source,omitempty"`
 	Quota     *protocol.Quota `json:"quota"`
+}
+
+type QuotaHistoryReply struct {
+	Account  string       `json:"account"`
+	Readings []QuotaReply `json:"readings"`
 }
 
 type AccountModel struct {

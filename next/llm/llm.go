@@ -433,6 +433,15 @@ type Event struct {
 	// reply after candidate 0 (index >= 1).
 	Candidate *CandidateEvent `json:"candidate,omitempty"`
 	Error     *Error          `json:"error,omitempty"`
+	// AccountQuota, on response.start, finish or error (protocol minor version 51), is the serving
+	// account's quota as this reply showed it, such as from the upstream's rate-limit headers. It
+	// may hold only some of the account's limits; each one replaces the limit of the same ID in
+	// core's last reading. Core takes it out of the event before anything else reads the event.
+	AccountQuota *Quota `json:"account_quota,omitempty"`
+	// AccountQuotaAt is when the extension read what AccountQuota shows, such as the upstream's
+	// headers, in Unix milliseconds; the earliest such time when it joins several reads. Core keeps
+	// a quota block that started after it. Zero means the time core takes the event.
+	AccountQuotaAt int64 `json:"account_quota_at,omitempty"`
 
 	// Raw is the upstream data the event came from, for diagnostics. In a native event it is the
 	// event's content: upstream data the model has no place for, such as OpenAI choices after

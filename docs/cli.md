@@ -517,7 +517,9 @@ Add an account from a credential file: a Google service account key (a JSON obje
 
 ### `pluxy account list`
 
-Every account and its state. `WHY` says what the provider said and, after refusals, how many in a row
+Every account and its state. `QUOTA` is the most used window of the account's last quota reading,
+which replies keep current (see [management-api.md](management-api.md#quota-readings)); listing
+reads nothing from providers. `WHY` says what the provider said and, after refusals, how many in a row
 since when; `UNTIL` is when a cooldown ends or when pluxy next tries an account it took out; `FIX` is
 the one thing that brings the account back, as a command where there is one.
 
@@ -543,7 +545,19 @@ Send one small request through an account. An account that only shows its quota 
 
 ### `pluxy account quota <id>`
 
-An account's usage windows, as its provider reports them.
+An account's usage windows, as its provider reports them: it asks the provider now.
+
+### `pluxy account quota-history <id>`
+
+The quota readings pluxy kept of an account, oldest first: when each was read, whether pluxy asked
+the provider (`check`) or a reply showed it (`reply`), and how much of each window was used. It
+asks the provider nothing. pluxy keeps them for 30 days
+([management-api.md](management-api.md#quota-readings)).
+
+| Flag | What it does |
+| --- | --- |
+| `--since <value>` | from this time (RFC 3339) or this long ago (such as 24h or 7d) |
+| `--until <value>` | up to this time (RFC 3339) |
 
 ### `pluxy account models <id>`
 

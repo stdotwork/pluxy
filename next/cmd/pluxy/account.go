@@ -1299,6 +1299,28 @@ func runAccountQuota(x *invocation) error {
 	return x.call(http.MethodGet, accountPath(x.args[0])+"/quota", nil, nil, &r, func() { printQuota(x, r) })
 }
 
+func runAccountQuotaHistory(x *invocation) error {
+	q := url.Values{}
+	if x.opts.since != "" {
+		q.Set("since", x.opts.since)
+	}
+	if x.opts.until != "" {
+		q.Set("until", x.opts.until)
+	}
+	var r management.QuotaHistoryReply
+	return x.call(http.MethodGet, accountPath(x.args[0])+"/quota/history", q, nil, &r, func() {
+		if len(r.Readings) == 0 {
+			x.printf("no quota readings kept\n")
+			return
+		}
+		rows := [][]string{{"READ", "FROM", "USED"}}
+		for _, k := range r.Readings {
+			rows = append(rows, []string{k.FetchedAt.Local().Format(time.DateTime), dash(k.Source), quotaWindows(k.Quota)})
+		}
+		x.table(rows)
+	})
+}
+
 func printQuota(x *invocation, r management.QuotaReply) {
 	q := r.Quota
 	if q == nil {
@@ -1339,6 +1361,41 @@ func printQuota(x *invocation, r management.QuotaReply) {
 	}
 	x.printf("\n")
 	x.table(rows)
+}
+
+func quotaCell(r *management.QuotaReply) string {
+	if r == nil || r.Quota == nil {
+		return "-"
+	}
+	var most *protocol.QuotaLimit
+	for i := range r.Quota.Limits {
+		l := &r.Quota.Limits[i]
+		if l.Feature || l.UsedPercent == nil || l.ResetsAt != 0 && l.ResetsAt <= time.Now().Unix() {
+			continue
+		}
+		if most == nil || *l.UsedPercent > *most.UsedPercent {
+			most = l
+		}
+	}
+	if most == nil {
+		return "-"
+	}
+	return quotaPercent(*most) + " " + quotaLabel(*most)
+}
+
+func quotaWindows(q *protocol.Quota) string {
+	var parts []string
+	if q != nil {
+		for _, l := range q.Limits {
+			if !l.Feature && l.UsedPercent != nil {
+				parts = append(parts, quotaLabel(l)+" "+quotaPercent(l))
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return "-"
+	}
+	return strings.Join(parts, ", ")
 }
 
 func quotaLabel(l protocol.QuotaLimit) string {
