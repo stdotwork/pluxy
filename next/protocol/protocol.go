@@ -409,7 +409,7 @@ type Prompt struct {
 type Grant struct {
 	Credential *Credential `json:"credential"`
 	// Settings supplies non-secret defaults for a new account (minor version 9). Explicit
-	// caller properties win; a login to an existing account ignores these settings.
+	// caller properties win; a login to an existing account adds only the settings it lacks.
 	Settings json.RawMessage `json:"settings,omitempty"`
 	// Label names the account for people, for example the e-mail address it belongs to. Not
 	// secret; login only.
