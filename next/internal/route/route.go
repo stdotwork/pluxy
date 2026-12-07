@@ -1104,8 +1104,13 @@ func heldMessage(held []target, model, pin string) string {
 	case HealthNeedsLogin:
 		verb = "needs a new sign-in"
 	}
-	if pin != "" {
+	switch {
+	case pin != "" && model == "":
+		return fmt.Sprintf("account %q %s", pin, verb)
+	case pin != "":
 		return fmt.Sprintf("account %q cannot serve model %q: it %s", pin, model, verb)
+	case model == "":
+		return "no account can take the request: every account " + verb
 	}
 	return fmt.Sprintf("no account can serve model %q: every account that serves it %s", model, verb)
 }
