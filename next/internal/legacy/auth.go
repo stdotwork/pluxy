@@ -304,7 +304,9 @@ func readAuthFile(name string, b []byte, opts ImportOptions, now time.Time) (f A
 		}
 	}
 	r.Account.ExcludedModels = authExcluded(m)
-	r.Account.ModelAlias = authAliases(m)
+	var repeated []string
+	r.Account.ModelAlias, repeated = authAliases(m)
+	f.Ignored = append(f.Ignored, repeated...)
 	for _, k := range []string{"proxy_url", "proxy-url"} {
 		if v, ok := m[k]; ok && !isZero(v) {
 			p, isText := v.(string)
@@ -403,22 +405,26 @@ func authExcluded(m map[string]any) []string {
 	return patterns(list)
 }
 
-func authAliases(m map[string]any) []route.ModelAlias {
-	var out []route.ModelAlias
+func authAliases(m map[string]any) (out []route.ModelAlias, repeated []string) {
 	for _, k := range []string{"model_aliases", "model-aliases", "models"} {
 		list, _ := m[k].([]any)
 		for _, e := range list {
 			o, _ := e.(map[string]any)
 			name, alias := strings.TrimSpace(text(o, "name")), strings.TrimSpace(text(o, "alias"))
-			if name == "" || alias == "" || strings.EqualFold(name, alias) ||
-				slices.ContainsFunc(out, func(r route.ModelAlias) bool { return strings.EqualFold(r.Alias, alias) }) {
+			if name == "" || alias == "" || strings.EqualFold(name, alias) {
+				continue
+			}
+			if i := slices.IndexFunc(out, func(r route.ModelAlias) bool { return strings.EqualFold(r.Alias, alias) }); i >= 0 {
+				if kept := out[i].Name; !strings.EqualFold(kept, name) {
+					repeated = append(repeated, fmt.Sprintf("%s: %q under the alias %q (CLIProxyAPI keeps the first entry for an alias, %q)", k, name, alias, kept))
+				}
 				continue
 			}
 			out = append(out, route.ModelAlias{Name: name, Alias: alias, Fork: boolean(o["fork"]),
 				DisplayName: strings.TrimSpace(text(o, "display-name")), ForceMapping: boolean(o["force-mapping"])})
 		}
 	}
-	return out
+	return out, repeated
 }
 
 const MaxAuthFile = 1 << 20

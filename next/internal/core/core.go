@@ -1041,10 +1041,17 @@ func (c *Core) configured(s *snapshot) []route.Account {
 				a.Held = route.HealthDisabled
 			}
 			a.QuotaOnly = a.QuotaOnly || c.quotaReader(s, a.Extension)
-			out = append(out, a)
+			out = append(out, c.configDefaults(s, a))
 		}
 	}
 	return out
+}
+
+func (c *Core) configDefaults(s *snapshot, a route.Account) route.Account {
+	if a.Credential == nil {
+		return a
+	}
+	return c.extensionConfig(s, a.Extension).LoginDefaults(a, a.Credential.Kind)
 }
 
 func (c *Core) routed(s *snapshot) []route.Account {

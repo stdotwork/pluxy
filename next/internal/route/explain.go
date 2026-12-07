@@ -140,7 +140,7 @@ func (r *Router) quotaOnlyTargets(steps []Step, accounts []*Account, served map[
 			if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
 				continue
 			}
-			out = a.appendTargets(out, s.Model, i, r.cfg.ForceModelPrefix, served[a.ID])
+			out = a.appendTargets(out, s, i, r.cfg.ForceModelPrefix, served[a.ID])
 		}
 	}
 	return out
@@ -286,8 +286,9 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 		zero = slices.DeleteFunc(slices.Clone(known), func(a *Account) bool { return a.QuotaOnly || a.weight() != 0 })
 	}
 	served := r.served(ctx, slices.Concat(routed, zero), creds, r.catalogFunc())
-	steps, chain := r.stepsFor(model)
-	if vm := r.virtual(model); !chain && vm != nil && len(r.targets(steps, eligible, served)) == 0 {
+	name, thinking := llm.SplitThinkingSuffix(model)
+	steps, chain, spelled := r.stepsFor(name, thinking)
+	if vm := r.virtual(name); !chain && vm != nil && len(r.targets(steps, eligible, served)) == 0 {
 		return Plan{Model: model, Pin: req.Pin, Virtual: vm.Name(), Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
 	}
 	p := Plan{Model: model, Pin: req.Pin, Strategy: r.picker.strategy, Affinity: r.affinity != nil,
@@ -298,9 +299,12 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 	var drops []dropped
 	record := func(d dropped) { drops = append(drops, d) }
 	capable, held := split(r.targetsWhy(steps, eligible, served, record))
+	routedAs := routedName(name, thinking, spelled || anySpelled(capable, held))
 	for _, a := range aside {
-		up, _, via, _ := a.lookup(steps[0].Model, r.cfg.ForceModelPrefix, served[a.ID], false)
-		drops = append(drops, dropped{target{a: a, model: up, via: via}, Miss{Reason: LeftNotPinned, Rule: req.Pin}})
+		n, via, _ := a.lookup(steps[0].Model, steps[0].thinking, r.cfg.ForceModelPrefix, served[a.ID], false)
+		t := newTarget(a, n, 0)
+		t.via = via
+		drops = append(drops, dropped{t, Miss{Reason: LeftNotPinned, Rule: req.Pin}})
 	}
 	for _, a := range zero {
 		for i, s := range steps {
@@ -334,18 +338,18 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 				checks[t.key()] = st.probe
 			}
 		}
-		key := rotationKey(model, chain, i)
+		key := rotationKey(routedAs, chain, i)
 		preview := r.picker.preview(key)
 		for len(cands) > 0 {
 			best, models, top := topTier(cands, i)
 			for _, a := range best {
 				if a.pooled {
-					models[a] = r.planMembers(capable, cands, i, a, model, key)[0].model
+					models[a] = r.planMembers(capable, cands, i, a, routedAs, key)[0].model
 				}
 			}
 			a := preview.pick(key, best, r.state.activeCount, r.state.ranker(models), now)
 			pick := cmp.Or(pinPick(req.Pin), r.whyChosen(capable, i, top, len(best)))
-			for _, t := range r.planMembers(capable, cands, i, a, model, key) {
+			for _, t := range r.planMembers(capable, cands, i, a, routedAs, key) {
 				ps := PlanStep{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension,
 					Model: t.model, Priority: a.Priority, Pick: pick, Check: checks[t.key()], Quota: r.state.quotaLeft(a.ID, t.model, now)}
 				if t.via != (Via{}) {
