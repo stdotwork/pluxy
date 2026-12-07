@@ -46,6 +46,7 @@ func main() {
 		LoginMethods: loginMethods,
 		Login:        login,
 		Refresh:      refresh,
+		Lease:        lease,
 		Check:        check,
 		Quota:        quota,
 	})
@@ -341,6 +342,10 @@ func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, e
 		g.RefreshToken = c.RefreshToken
 	}
 	return g, nil
+}
+
+func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+	return sdk.CallOnly(call.Account.Credential, nil)
 }
 
 type tokenResponse struct {
