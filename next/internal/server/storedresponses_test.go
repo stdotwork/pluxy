@@ -208,3 +208,40 @@ func TestInputTokensAfterAnAccountSaidThePreviousResponseIsNotThere(t *testing.T
 		}
 	}
 }
+
+func TestOpenAIRequestNamingAResourceOnAHeldAccount(t *testing.T) {
+	for _, held := range []string{route.HealthDisabled, route.HealthNeedsLogin} {
+		u := newRESTUpstream(map[string]string{"a": "team-a", "b": "team-b"})
+		u.passthrough = true
+		state := route.NewState()
+		src := &swapSource{}
+		a, b := restAccount("a", 10), restAccount("b", 0)
+		src.g.Store(restGeneration(t, u, u.generate, state, a, b))
+		h := NewHandler(src)
+		pinB := map[string]string{PinHeader: state.PublicID("b")}
+		response := replyID(t, postEndpoint(h, "/v1/responses", `{"model":"gpt-test","input":"hi"}`, pinB))
+		file := replyID(t, restCall(h, http.MethodPost, "/v1/files", "text/plain", []byte("x"), pinB))
+		u.take()
+
+		for _, tc := range []struct{ name, path, body string }{
+			{"a Responses previous_response_id", "/v1/responses", `{"model":"gpt-test","previous_response_id":"` + response + `","input":"more"}`},
+			{"a Chat file_id", "/v1/chat/completions", `{"model":"gpt-test","messages":[{"role":"user","content":[{"type":"text","text":"read"},{"type":"file","file":{"file_id":"` + file + `"}}]}]}`},
+		} {
+			b.Held = held
+			src.g.Store(restGeneration(t, u, u.generate, state, a, b))
+			w := postEndpoint(h, tc.path, tc.body, nil)
+			if tried, _ := u.take(); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "cannot serve model") || len(tried) != 0 {
+				t.Errorf("%s on a %s account: %d %s after %v, want the held account's error and no upstream call", tc.name, held, w.Code, w.Body, tried)
+			}
+
+			b.Held = ""
+			src.g.Store(restGeneration(t, u, u.generate, state, a, b))
+			if w := postEndpoint(h, tc.path, tc.body, nil); w.Code != http.StatusOK {
+				t.Errorf("%s with b back in service: %d %s", tc.name, w.Code, w.Body)
+			}
+			if tried, _ := u.take(); !slices.Equal(tried, []string{"b"}) {
+				t.Errorf("%s with b back in service went to %v, want only b, which core kept it on", tc.name, tried)
+			}
+		}
+	}
+}
