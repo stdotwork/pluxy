@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
@@ -30,6 +32,11 @@ func openAIRESTTo(ctx context.Context, call sdk.Call, out bodySender, bw io.Writ
 	var in llm.OpenAIREST
 	if json.Unmarshal(call.Request.Native.Body, &in) != nil {
 		return restRefused("the openai.rest call is not an OpenAIREST object")
+	}
+	createsResponse := in.Method == http.MethodPost && in.Path == "responses"
+	if createsResponse && wire.format != llm.FormatOpenAIResponses {
+		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
+			Message: "this account's upstream speaks " + formatNames[wire.format] + ", which does not serve background responses"}
 	}
 	switch in.Method {
 	case http.MethodGet, http.MethodPost, http.MethodDelete:
@@ -63,6 +70,9 @@ func openAIRESTTo(ctx context.Context, call sdk.Call, out bodySender, bw io.Writ
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		e := upstreamError(resp, call.Request.Model)
 		e.Headers = llm.ExtractRateLimitHeaders(wire.format, resp.Header)
+		if createsResponse {
+			storedNotHere(e, nil, previousResponseID(in.Body))
+		}
 		return restNotHere(e, in.Path)
 	}
 	replyType := resp.Header.Get("Content-Type")
@@ -168,17 +178,72 @@ func namesResource(p string) bool {
 }
 
 func storedFileNotHere(err error, req llm.Request) error {
+	previous := ""
+	if n := req.Native; n != nil {
+		switch n.Format {
+		case llm.FormatOpenAIResponses, llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens:
+			previous = previousResponseID(n.Body)
+		}
+	}
+	return storedNotHere(err, requestFileIDs(req), previous)
+}
+
+func storedNotHere(err error, fileIDs []string, previousResponse string) error {
 	e, ok := err.(*llm.Error)
 	if !ok || e.Status != http.StatusBadRequest && e.Status != http.StatusNotFound || e.Code == llm.CodeNotFound && e.Retryable {
 		return err
 	}
-	for _, id := range requestFileIDs(req) {
-		if namesID(errorText(e), id) {
-			e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
-			return e
-		}
+	if previousResponse != "" && namesPreviousResponse(e, previousResponse) || slices.ContainsFunc(fileIDs, func(id string) bool { return errorNames(e, id) }) {
+		e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
 	}
 	return err
+}
+
+func errorNames(e *llm.Error, id string) bool {
+	return namesID(errorText(e), id)
+}
+
+func namesPreviousResponse(e *llm.Error, id string) bool {
+	var body struct {
+		Error struct {
+			Param *string `json:"param"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(e.Raw, &body)
+	if e.ProviderCode == openairesponses.CodePreviousResponseNotFound {
+		return true
+	}
+	if param := body.Error.Param; param != nil && *param != "" {
+		return *param == "previous_response_id"
+	}
+	return bytes.Contains(errorText(e), []byte("previous_response_id")) || errorNames(e, id)
+}
+
+func continuesOffResponsesWire(req llm.Request, wire wireInfo) error {
+	if wire.format == llm.FormatOpenAIResponses || req.Native == nil || req.DropPolicy != llm.DropReject {
+		return nil
+	}
+	switch req.Native.Format {
+	case llm.FormatOpenAIResponses, llm.FormatOpenAIResponsesCompact:
+	default:
+		return nil
+	}
+	if previousResponseID(req.Native.Body) == "" {
+		return nil
+	}
+	return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
+		Message: "this account's upstream speaks " + formatNames[wire.format] + ", which cannot continue a stored response (previous_response_id)"}
+}
+
+func previousResponseID(body []byte) string {
+	if !bytes.Contains(body, []byte(`"previous_response_id"`)) {
+		return ""
+	}
+	var req struct {
+		PreviousResponseID string `json:"previous_response_id"`
+	}
+	_ = json.Unmarshal(body, &req)
+	return strings.TrimSpace(req.PreviousResponseID)
 }
 
 func errorText(e *llm.Error) []byte {
