@@ -1056,6 +1056,7 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
           replacing={replacing}
           onSuccess={props.onDone}
           onReset={() => {
+            setReplacing(false);
             if (available.length > 1) {
               setChosen(undefined);
               setAttempt((n) => n + 1);
