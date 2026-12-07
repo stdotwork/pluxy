@@ -202,6 +202,36 @@ func TestLeasedRenewalCountsFromWhenTheTokenWasIssued(t *testing.T) {
 	}
 }
 
+func TestLeasedRenewalOfARecordWithoutIssueTimeCountsFromItsLastUpdate(t *testing.T) {
+	store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued := time.Now().Truncate(time.Second)
+	store.now = func() time.Time { return issued }
+	c := signIn(0)
+	c.ExpiresAt = issued.Add(20 * time.Minute).Unix()
+	if _, err := store.Create(Record{ID: "acct", Extension: provID, State: StateActive, Credential: c}); err != nil {
+		t.Fatal(err)
+	}
+	old := store.recs["acct"]
+	old.IssuedAt = time.Time{}
+	store.recs["acct"] = old
+	store.now = func() time.Time { return issued.Add(12 * time.Minute) }
+	m := NewManager(store, single{&fakeProvider{}}, Options{})
+	t.Cleanup(m.Close)
+	label := "renamed"
+	rec, err := m.SetAccount("acct", nil, nil, &label)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetLeased("acct", true)
+	if got, want := m.renewAtFor(rec), issued.Add(10*time.Minute).Unix(); got != want {
+		t.Errorf("a record saved before issue times, edited 12 minutes in, renews %ds after the sign-in, want %ds",
+			got-issued.Unix(), want-issued.Unix())
+	}
+}
+
 func TestRemovedAccountIsNoLongerLeased(t *testing.T) {
 	m := leasedManager(t, &fakeProvider{}, signIn(time.Hour))
 	m.SetLeased("acct", true)
