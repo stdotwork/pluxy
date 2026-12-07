@@ -1174,8 +1174,9 @@ The account's secrets for this rule are the credential's `api_key`, `access_toke
 password, and the secrets core's own rules find in `settings` (those `GET /accounts` hides), a
 URL counting by its user name, password and the values of its parameters named like a secret
 only, in its query or in the fragment an OAuth redirect carries, split on `&` or `;`; on a login,
-also each input the login method or prompt marks `secret`, and the same parts of an input that is
-a URL.
+also each value the user entered: whole when the login method or prompt marks its input `secret`,
+by the same parts when it is a plain `http` or `https` URL, not at all when it is a number of at
+most five digits (such as a port) in an input not marked `secret`, and whole otherwise.
 
 One rule says how a value counts: by its parts, so that only words known to be public stay out of
 the pieces. Those are a scheme, a public prefix, the names of a real cookie list, and Basic's user
@@ -1718,7 +1719,7 @@ A prompt tells the user what to do; a later prompt replaces an earlier one. Its 
 | `url` | For `browser`. |
 | `user_code`, `verification_uri`, `verification_uri_complete` | For `device`, as RFC 8628 section 3.2 names them. |
 | `expires_in` | Seconds the prompt stays valid. |
-| `inputs` | What the user may send back. A browser prompt usually accepts the URL the browser was redirected to, for when the extension's own callback cannot be reached (core runs on another machine). |
+| `inputs` | What the user may send back, with the same fields as a method's `inputs`. An input marked `optional` is one the login can end without. A browser prompt usually takes the address the browser was sent back to, for when the extension's own callback cannot be reached (the browser is on another machine than core): optional while that callback listens, since the login can end there, and required when it does not. |
 
 While a login runs, core may send `login.input` frames on the same connection with what the user
 entered for the last prompt; nothing else follows the call frame:

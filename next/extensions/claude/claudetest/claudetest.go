@@ -82,11 +82,12 @@ func New(t testing.TB) *Server {
 }
 
 func (s *Server) Settings(prefix string) json.RawMessage {
-	b, _ := json.Marshal(map[string]string{
-		"base_url":      s.URL + prefix,
-		"authorize_url": s.URL + "/oauth/authorize",
-		"token_url":     s.URL + "/v1/oauth/token",
-		"client_id":     ClientID,
+	b, _ := json.Marshal(map[string]any{
+		"base_url":        s.URL + prefix,
+		"authorize_url":   s.URL + "/oauth/authorize",
+		"token_url":       s.URL + "/v1/oauth/token",
+		"client_id":       ClientID,
+		"callback_listen": false,
 	})
 	return b
 }
