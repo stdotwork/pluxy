@@ -27,6 +27,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const ManagementPrefix = management.Prefix
@@ -151,17 +152,10 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	here := FromThisMachine(r)
-	client, proxy, counts := ClientIP(r), netip.Addr{}, m.lockout
-	if a, ok := rootProxied(r); ok {
-		client, proxy, counts = a, client, m.proxiedLockout
-	}
+	g := m.gateFor(r)
 	if !here {
-		left := counts.blocked(client)
-		if proxy.IsValid() {
-			left = max(left, m.proxyLockout.blocked(proxy))
-		}
-		if left > 0 {
-			writeBlocked(w, left)
+		if left := g.blocked(); left > 0 {
+			writeBlocked(w, left, "management keys")
 			return
 		}
 	}
@@ -182,22 +176,10 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.mux.ServeHTTP(w, r)
 		return
 	}
-	left, blockedNow := counts.attempt(client, right)
-	if left == 0 && proxy.IsValid() {
-		var proxyBlockedNow bool
-		left, proxyBlockedNow = m.proxyLockout.attempt(proxy, right)
-		if proxyBlockedNow {
-			log.Printf("management: %d failed management keys in a row through the proxy at %s; refusing every call through it for %s", lockoutProxyFailures, proxy, lockoutFor)
-		}
-	}
-	if left > 0 {
-		writeBlocked(w, left)
+	if !g.record(w, right, "management keys") {
 		return
 	}
 	if !right {
-		if blockedNow {
-			log.Printf("management: %d failed management keys in a row from %s; refusing it for %s", lockoutFailures, client, lockoutFor)
-		}
 		writeManagementError(w, http.StatusUnauthorized, "unauthorized", "invalid management key")
 		return
 	}
@@ -205,15 +187,77 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	m.mux.ServeHTTP(w, r)
 }
 
+type gate struct {
+	m             *Management
+	client, proxy netip.Addr
+	counts        *lockout
+}
+
+func (m *Management) gateFor(r *http.Request) gate {
+	g := gate{m: m, client: ClientIP(r), counts: m.lockout}
+	if a, ok := rootProxied(r); ok {
+		g.client, g.proxy, g.counts = a, g.client, m.proxiedLockout
+	}
+	return g
+}
+
+func (g gate) blocked() time.Duration {
+	left := g.counts.blocked(g.client)
+	if g.proxy.IsValid() {
+		left = max(left, g.m.proxyLockout.blocked(g.proxy))
+	}
+	return left
+}
+
+func (g gate) record(w http.ResponseWriter, right bool, what string) bool {
+	left, blockedNow := g.counts.attempt(g.client, right)
+	if left == 0 && g.proxy.IsValid() {
+		var proxyBlockedNow bool
+		left, proxyBlockedNow = g.m.proxyLockout.attempt(g.proxy, right)
+		if proxyBlockedNow {
+			log.Printf("management: %d failed %s in a row through the proxy at %s; refusing every call through it for %s", lockoutProxyFailures, what, g.proxy, lockoutFor)
+		}
+	}
+	if left > 0 {
+		writeBlocked(w, left, what)
+		return false
+	}
+	if !right && blockedNow {
+		log.Printf("management: %d failed %s in a row from %s; refusing it for %s", lockoutFailures, what, g.client, lockoutFor)
+	}
+	return true
+}
+
+func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what string, valid func(token string) bool) (string, bool) {
+	g := m.gateFor(r)
+	if left := g.blocked(); left > 0 {
+		writeBlocked(w, left, what)
+		return "", false
+	}
+	token, _ := wirecase.Bearer(r.Header.Get("Authorization"))
+	if token == "" {
+		writeManagementError(w, http.StatusUnauthorized, "unauthorized", "missing "+strings.TrimSuffix(what, "s"))
+		return "", false
+	}
+	if !valid(token) {
+		if g.record(w, false, what) {
+			writeManagementError(w, http.StatusUnauthorized, "unauthorized", "invalid "+strings.TrimSuffix(what, "s"))
+		}
+		return "", false
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	return token, true
+}
+
 func (m *Management) isLocalKey(token string) bool {
 	return m.LocalKey != "" && sameKey(token, sha256.Sum256([]byte(m.LocalKey)))
 }
 
-func writeBlocked(w http.ResponseWriter, left time.Duration) {
+func writeBlocked(w http.ResponseWriter, left time.Duration, what string) {
 	wait := llm.WholeSeconds(left)
 	w.Header().Set("Retry-After", strconv.FormatInt(int64(wait/time.Second), 10))
 	writeManagementError(w, http.StatusForbidden, "blocked",
-		fmt.Sprintf("too many failed management keys from this address; try again in %s", wait))
+		fmt.Sprintf("too many failed %s from this address; try again in %s", what, wait))
 }
 
 func (m *Management) isManagementKey(cfg *Config, token string) (bool, error) {

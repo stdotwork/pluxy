@@ -45,6 +45,7 @@ func (c *Core) Management() *server.Management {
 	c.handleThemes(m)
 	c.handlePieces(m)
 	c.handleRequests(m)
+	c.handleLink(m)
 	return m
 }
 

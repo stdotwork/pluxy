@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/subtle"
@@ -56,7 +57,8 @@ type clientFormat struct {
 	errorBody func(e *llm.Error) (int, []byte)
 	// headers are client request headers that belong to the format's body; they travel with
 	// the native body.
-	headers []string
+	headers    []string
+	streamType string
 	// googleKeys accepts the client key where Google's clients send it: in x-goog-api-key or
 	// the key query parameter.
 	googleKeys bool
@@ -129,14 +131,10 @@ var messagesFormat = clientFormat{
 	headers:   slices.Concat(anthropicmessages.Headers, anthropicmessages.ClientHeaders, anthropicmessages.ClaudeCodeHeaders),
 }
 
-// geminiFormat serves Gemini's GenerateContent at /v1beta/models/{model}:{method}. The model may
-// hold slashes ("publisher/model"), as today's core's catch-all route accepts it. The method
-// says whether the reply streams; a stream is always server-sent events, with or without
-// alt=sse, as today's core serves it.
 var geminiFormat = clientFormat{
 	format: llm.FormatGeminiGenerate,
 	parse: func(r *http.Request, body []byte) (llm.Request, error) {
-		model, method, _ := strings.Cut(r.PathValue("action"), ":")
+		model, method := splitAction(r.PathValue("action"))
 		switch method {
 		case "generateContent", "streamGenerateContent":
 		default:
@@ -152,6 +150,13 @@ var geminiFormat = clientFormat{
 	googleKeys:  true,
 	noKeepAlive: true,
 }
+
+var geminiArrayFormat = func() clientFormat {
+	f := geminiFormat
+	f.stream = func(w io.Writer, _ llm.Request) eventWriter { return geminigenerate.NewArrayStreamWriter(w) }
+	f.streamType = "application/json"
+	return f
+}()
 
 // Generation is what one request runs on from start to end: a config snapshot and the router
 // built for it, bound to the extension generation that config named. A reload publishes a new
@@ -229,7 +234,9 @@ func NewHandler(src Source) http.Handler {
 	handle("/v1/messages/count_tokens", messagesFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
 		serveCount(w, r, g, messagesCount)
 	})
-	handle("/v1beta/models/{action...}", geminiFormat, geminiAction)
+	for _, version := range []string{"/v1beta", "/v1"} {
+		handle(version+"/models/{action...}", geminiFormat, geminiAction)
+	}
 	for path, ep := range endpointRoutes {
 		handle(path, clientFormat{googleKeys: ep.googleKeys, errorBody: ep.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveEndpoint(w, r, g, ep) })
 	}
@@ -463,6 +470,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		fail(ev.Error)
 		return
 	}
+	if t.replyModel != "" {
+		stream, ev, req.Model = replyModelStream{stream, t.replyModel}, withReplyModel(ev, t.replyModel), t.replyModel
+	}
 	var request *llm.Translation
 	var replyHeaders map[string]string
 	if ev.Type == llm.EventResponseStart && ev.Response != nil {
@@ -518,7 +528,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 
 	f.writeRateLimitHeaders(w, replyHeaders)
 	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
+	h.Set("Content-Type", cmp.Or(f.streamType, "text/event-stream"))
 	h.Set("Cache-Control", "no-cache")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)

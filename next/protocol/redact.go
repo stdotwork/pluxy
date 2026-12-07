@@ -47,6 +47,9 @@ func NewRedactor(cs ...*Credential) *Redactor {
 		secrets = collectStrings(m, secrets)
 	}
 	for _, s := range secrets {
+		if t := strings.TrimSpace(s); t != s && len(t) >= minFragment {
+			secrets = append(secrets, t)
+		}
 		if strings.Contains(s, "\n") {
 			for _, line := range strings.Split(s, "\n") {
 				if line = strings.TrimSpace(line); len(line) >= minFragment {
