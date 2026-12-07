@@ -32,11 +32,11 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 		return geminiEmbedContent(ctx, call, out)
 	case llm.FormatGeminiBatchEmbedContents:
 		return geminiBatchEmbedContents(ctx, call, out)
-	case llm.FormatOpenAIImagesGenerations:
+	case llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits:
 		return images(ctx, call, out)
 	case llm.FormatOpenAIAudioSpeech:
 		return audioSpeech(ctx, call, out)
-	case llm.FormatOpenAIAudioTranscriptions:
+	case llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations:
 		return audioTranscriptions(ctx, call, out)
 	case llm.FormatOpenAIResponsesCompact:
 		return compact(ctx, call, out)

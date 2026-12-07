@@ -419,7 +419,8 @@
   }
 
   .setting-control .field > .label,
-  .setting-control fieldset > .switch .label {
+  .setting-control fieldset > .switch .label,
+  .setting-control fieldset > .share-switch > .switch .label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -906,5 +907,68 @@
     margin: 0;
     padding: 0 calc(var(--s) * 1);
     color: var(--px-tone-bad-text);
+  }
+
+  .share > .page-intro {
+    margin: 0;
+    padding-inline: calc(var(--s) * 1);
+  }
+
+  .share-address {
+    display: grid;
+    gap: calc(var(--s) * 2);
+  }
+
+  .share-address-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 3);
+    min-width: 0;
+  }
+
+  .share-url {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: var(--px-font-size-title);
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+
+  .share-quiet {
+    margin: 0;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .share-command {
+    display: block;
+    padding: calc(var(--s) * 2) calc(var(--s) * 3);
+    border: var(--px-shape-border) solid var(--px-color-border);
+    border-radius: var(--px-shape-radius);
+    background: var(--px-color-surface);
+    font-size: var(--px-font-size-small);
+    overflow-wrap: anywhere;
+  }
+
+  .share-plan {
+    display: grid;
+    gap: calc(var(--s) * 2);
+  }
+
+  .share-plan p,
+  .share-plan ol {
+    margin: 0;
+  }
+
+  .share-plan ol {
+    padding-inline-start: calc(var(--s) * 5);
+  }
+
+  .share-problem {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
   }
 }

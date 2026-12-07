@@ -46,11 +46,11 @@ type Server struct {
 	DenyBrowser    bool
 	RefreshFailure string
 	Usage          string
+	ReplyHeaders   http.Header
 	Subscriptions  string
 	ResetCredits   string
 	AccessTTL      func(n int) time.Duration
 	SIWCGrantScope string
-	ReplyHeaders   http.Header
 
 	mu          sync.Mutex
 	codes       map[string]codeGrant
@@ -470,6 +470,9 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	switch behaviour {
 	case "text", "hang":
+	case "usage_limit":
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": map[string]string{"type": "usage_limit_reached", "message": "The usage limit has been reached"}})
+		return
 	case "rate_limited":
 		w.Header().Set("Retry-After", "20")
 		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": map[string]string{"type": "rate_limit_error", "code": "rate_limit_exceeded", "message": "Rate limit reached"}})

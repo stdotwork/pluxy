@@ -239,3 +239,32 @@ func TestPackThemeOnlyPackageFromDir(t *testing.T) {
 		t.Errorf("archive holds %v", names)
 	}
 }
+
+func TestBadFlagIsReportedOnce(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := execute([]string{"-bogus"}, &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if n := strings.Count(stderr.String(), "flag provided but not defined: -bogus"); n != 1 {
+		t.Fatalf("the error is printed %d times, want once:\n%s", n, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "usage: pluxy-pack -out <folder>") {
+		t.Fatalf("usage text missing:\n%s", stderr.String())
+	}
+}
+
+func TestHelpSaysCoreInstallsNothingUntilAsked(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := execute([]string{"-h"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	help := strings.Join(strings.Fields(stderr.String()), " ")
+	if strings.Contains(help, "on its first start") {
+		t.Fatalf("help still claims core installs them on its first start:\n%s", help)
+	}
+	want := "Core installs none of them until asked, and setup offers the ones marked so."
+	if !strings.Contains(help, want) {
+		t.Fatalf("help lacks %q:\n%s", want, help)
+	}
+}

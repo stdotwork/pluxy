@@ -55,6 +55,7 @@ func devinChatError(t *testing.T, token string, answer http.HandlerFunc) (int, s
 	if err != nil {
 		t.Fatal(err)
 	}
+	logs.settle(t, base)
 	return resp.StatusCode, string(got), logs
 }
 

@@ -162,7 +162,7 @@ test("an account set in the settings file offers no Remove… on its page; one a
   await expect(page.locator('[data-part="account-page"]')).toContainText("Set in pluxy's settings file");
   await page.locator('[data-part="account-more"] summary').click();
   await expect(page.locator('[data-part="account-more"]')).toContainText(
-    "It is set in pluxy's settings file, so it is changed there.",
+    "Changes here are saved into pluxy's settings file. Its ID and key can only be changed in that file.",
   );
   await expect(page.getByRole("button", { name: "Remove…", exact: true })).toHaveCount(0);
   await page.goto(`${core.base}/panel/#/accounts/gone-01`);

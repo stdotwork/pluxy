@@ -70,6 +70,8 @@ func TestReadAuthDir(t *testing.T) {
 			"excluded_models": []any{"GPT-Image-*", " gpt-x "},
 			"model_aliases": []any{map[string]any{"name": "gpt-6.1-sol", "alias": "sol", "fork": true, "display-name": "Sol"},
 				map[string]any{"name": "gpt-6", "alias": "SOL"}, map[string]any{"name": "same", "alias": "same"}},
+			"model-aliases": []any{map[string]any{"name": "gpt-6-luna", "alias": "luna", "force-mapping": true}},
+			"models":        []any{map[string]any{"name": "gpt-6-astra", "alias": "astra", "force-mapping": true}, map[string]any{"name": "bare"}},
 		},
 		"claude-user@example.com.json": map[string]any{
 			"type": "claude", "access_token": "fake-claude-access", "refresh_token": "fake-claude-refresh",
@@ -143,7 +145,8 @@ func TestReadAuthDir(t *testing.T) {
 		t.Errorf("codex ignored = %v, headers = %v; want none ignored and headers X-A: b", c.Ignored, c.Record.Account.Headers)
 	}
 	if a := c.Record.Account; a.Prefix != "team" || !reflect.DeepEqual(a.ExcludedModels, []string{"gpt-image-*", "gpt-x"}) ||
-		!reflect.DeepEqual(a.ModelAlias, []route.ModelAlias{{Name: "gpt-6.1-sol", Alias: "sol", Fork: true, DisplayName: "Sol"}}) {
+		!reflect.DeepEqual(a.ModelAlias, []route.ModelAlias{{Name: "gpt-6.1-sol", Alias: "sol", Fork: true, DisplayName: "Sol"},
+			{Name: "gpt-6-luna", Alias: "luna", ForceMapping: true}, {Name: "gpt-6-astra", Alias: "astra", ForceMapping: true}}) {
 		t.Errorf("codex naming: prefix %q, excluded %v, aliases %+v", a.Prefix, a.ExcludedModels, a.ModelAlias)
 	}
 

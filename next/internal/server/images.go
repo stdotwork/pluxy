@@ -74,7 +74,7 @@ func formJSON(contentType string, body []byte) (json.RawMessage, *llm.Error) {
 	}
 	defer func() { _ = form.RemoveAll() }()
 	out := map[string]any{}
-	mask := map[string]any{}
+	parts := map[string]map[string]any{"mask": {}, "markup": {}}
 	for key, values := range form.Value {
 		key = strings.TrimSpace(key)
 		if key == "" || len(values) == 0 {
@@ -88,24 +88,23 @@ func formJSON(contentType string, body []byte) (json.RawMessage, *llm.Error) {
 		if len(vals) == 1 {
 			v = vals[0]
 		}
-		switch key {
-		case "mask[file_id]":
-			mask["file_id"] = v
-		case "mask[image_url]":
-			mask["image_url"] = v
-		default:
+		if name, field, ok := imagePartField(key); ok {
+			parts[name][field] = v
+		} else {
 			out[key] = v
 		}
 	}
-	if files := form.File["mask"]; len(files) > 0 {
-		u, err := dataURL(files[0])
-		if err != nil {
-			return nil, badImagesRequest(err.Error())
+	for name, part := range parts {
+		if files := form.File[name]; len(files) > 0 {
+			u, err := dataURL(files[0])
+			if err != nil {
+				return nil, badImagesRequest(err.Error())
+			}
+			part["image_url"] = u
 		}
-		mask["image_url"] = u
-	}
-	if len(mask) > 0 {
-		out["mask"] = mask
+		if len(part) > 0 {
+			out[name] = part
+		}
 	}
 	if files := form.File["file"]; len(files) > 0 {
 		vals := make([]any, len(files))
@@ -147,6 +146,18 @@ func formJSON(contentType string, body []byte) (json.RawMessage, *llm.Error) {
 		return nil, badImagesRequest(err.Error())
 	}
 	return b, nil
+}
+
+func imagePartField(key string) (name, field string, ok bool) {
+	for _, name := range []string{"mask", "markup"} {
+		switch key {
+		case name + "[file_id]":
+			return name, "file_id", true
+		case name + "[image_url]":
+			return name, "image_url", true
+		}
+	}
+	return "", "", false
 }
 
 func formValue(key, v string) any {
