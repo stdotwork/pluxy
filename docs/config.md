@@ -668,15 +668,18 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
 - `models` entries of an `openai-compatibility` group that share an `alias` are a
   [model pool](#model-pools) on each of the group's accounts, every entry kept with its `alias` and
   `force-mapping`; the load notes it, and the import's row for the group names each pool. There an
-  entry without an `alias` whose name another entry gives as its `alias` is left out and named, as
-  CLIProxyAPI sends that name to the entries that carry it as an alias. In the other `api-keys`
-  sections CLIProxyAPI sends a name to the upstream model of the first entry with both a `name` and
-  an `alias` that has the name as either, case aside, and to an entry without an `alias` only when
-  no such entry has it. So the first entry for a name is brought with the upstream model CLIProxyAPI
-  sends the name to and, when that is not its own, with the `force-mapping` of the first entry that
-  has the name as its `alias`; the load and the import name each entry so changed. A later entry for the same name is left out and named, as CLIProxyAPI serves a repeated
-  name from its first entry. In every section an entry that repeats a name and upstream model already
-  brought counts once and is not named. `plugins.configs.lamplighter` is read
+  entry without an `alias` whose name, or whose name without its [thinking suffix](#thinking-suffixes),
+  another entry gives as its `alias` is left out and named, as CLIProxyAPI sends that name to the
+  entries that carry it as an alias. In the other `api-keys` sections CLIProxyAPI sends a name to the
+  upstream model of the first entry with both a `name` and an `alias` whose `alias` or `name`, as
+  written or without its thinking suffix, is that name, case aside, and to an entry without an
+  `alias` only when no such entry has it; a name with a suffix is looked for as written first, then
+  without it. So the first entry for a name is brought with the upstream model CLIProxyAPI sends the
+  name to and, when that is not its own, with the `force-mapping` of the first entry whose `alias` is
+  the name (as written, else without its suffix); the load and the import name each entry so changed.
+  A later entry for the same name is left out and named, as CLIProxyAPI serves a repeated name from
+  its first entry. In every section an entry that repeats a name and upstream model already brought
+  counts once and is not named. `plugins.configs.lamplighter` is read
   as `routing.ignition`, which core moves into the settings of package `pluxy/cache-keeper` once.
 - Ignored for good: Claude cloaking (`cloak`, `fingerprint-profile`, `disable-claude-cloak-mode`,
   `upstream.claude.header-defaults`) and the whole `oauth.providers.devin` section (its
