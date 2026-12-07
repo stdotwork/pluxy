@@ -489,8 +489,17 @@ needs nothing beyond the `--input` values reads nothing from standard input.
 | --- | --- |
 | `--id <value>` | the account's ID (default: a new one, account- and 12 hex digits) |
 | `--input <name=value>` | one value the sign-in asks for, name=value (may be repeated). Every value not given here is read from standard input, one line each, in the order pluxy account methods lists the inputs; an empty line, or the end of standard input, leaves an optional one out. A secret is never taken from here: it is read from standard input too (on a terminal, from a prompt with echo off) |
+| `--keep-proxy` | with --login-proxy: save that proxy as the account's proxy_url, so its requests keep using it |
+| `--login-proxy <value>` | sign in through this proxy (an http, https, socks5 or socks5h URL, or direct for none); it is used for this sign-in only |
 | `--method <method>` | the sign-in method, one of those pluxy account methods lists for the extension (default: the extension's only one) |
 | `--no-wait` | print the sign-in's address or code and the command that finishes it, then stop, leaving it running in core |
+
+`--login-proxy socks5://127.0.0.1:1080` sends this sign-in through that proxy instead of core's global
+`proxy_url`; `--login-proxy direct` sends it through none. The proxy is not saved unless you add
+`--keep-proxy`, which sets the new account's `proxy_url` to it; `--keep-proxy` without
+`--login-proxy` exits 2. The URL is `scheme://[user:password@]host[:port]`; a proxy core refuses
+exits 2 with core's message. The command line, with any password in it, can be seen by other programs
+on this computer and may be kept in the shell's history.
 
 ### `pluxy account login <id>`
 
@@ -499,8 +508,11 @@ Sign in to an account again, following the sign-in as account add does.
 | Flag | What it does |
 | --- | --- |
 | `--input <name=value>` | one value the sign-in asks for, name=value (may be repeated). Every value not given here is read from standard input, one line each, in the order pluxy account methods lists the inputs; an empty line, or the end of standard input, leaves an optional one out. A secret is never taken from here: it is read from standard input too (on a terminal, from a prompt with echo off) |
+| `--login-proxy <value>` | sign in through this proxy (an http, https, socks5 or socks5h URL, or direct for none); it is used for this sign-in only |
 | `--method <method>` | the sign-in method, one of those pluxy account methods lists for the extension (default: the extension's only one) |
 | `--no-wait` | print the sign-in's address or code and the command that finishes it, then stop, leaving it running in core |
+
+Without `--login-proxy` the sign-in goes through the account's own `proxy_url`, else core's global one.
 
 ### `pluxy account finish <sign-in>`
 

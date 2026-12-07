@@ -2,15 +2,19 @@ package route
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 type ModelEntry struct {
 	Name         string `json:"name"`
 	Alias        string `json:"alias,omitempty"`
+	DisplayName  string `json:"display_name,omitempty"`
 	ForceMapping bool   `json:"force_mapping,omitempty"`
 }
 
@@ -24,14 +28,14 @@ func (m *ModelEntry) UnmarshalJSON(b []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p); err != nil {
-		return fmt.Errorf("a model is a name or {\"name\": ..., \"alias\": ..., \"force_mapping\": ...}: %w", err)
+		return fmt.Errorf("a model is a name or {\"name\": ..., \"alias\": ..., \"display_name\": ..., \"force_mapping\": ...}: %w", err)
 	}
 	*m = ModelEntry(p)
 	return nil
 }
 
 func (m ModelEntry) MarshalJSON() ([]byte, error) {
-	if !m.ForceMapping && (m.Alias == "" || m.Alias == m.Name) {
+	if !m.ForceMapping && m.DisplayName == "" && (m.Alias == "" || m.Alias == m.Name) {
 		return json.Marshal(m.Name)
 	}
 	type plain ModelEntry
@@ -84,6 +88,7 @@ type Name struct {
 	DisplayName    string
 	OtherExtension bool
 	forceMapped    bool
+	alias          string
 }
 
 func replyModel(configured string, forceMapped bool) string {
@@ -105,7 +110,7 @@ func (a *Account) baseNames(catalog []string) []Name {
 	var base []Name
 	if len(a.Models) > 0 {
 		for _, m := range a.Models {
-			base = append(base, Name{Public: m.public(), Upstream: m.Name, Base: m.Name, forceMapped: m.ForceMapping})
+			base = append(base, Name{Public: m.public(), Upstream: m.Name, Base: m.Name, DisplayName: m.DisplayName, forceMapped: m.ForceMapping, alias: m.Alias})
 		}
 	} else {
 		for _, id := range catalog {
@@ -135,7 +140,7 @@ func (a *Account) baseNames(catalog []string) []Name {
 			add(n, n.Public)
 		}
 		for _, r := range rules {
-			add(Name{Public: r.Alias, Upstream: n.Upstream, Base: n.Public, DisplayName: r.DisplayName, forceMapped: r.ForceMapping}, n.Public)
+			add(Name{Public: r.Alias, Upstream: n.Upstream, Base: n.Public, DisplayName: cmp.Or(r.DisplayName, n.DisplayName), forceMapped: r.ForceMapping, alias: n.alias}, n.Public)
 		}
 	}
 	return out
@@ -157,9 +162,55 @@ func (a *Account) prefixed(names []Name, forcePrefix bool) []Name {
 	return out
 }
 
-func (a *Account) resolve(model string, forcePrefix bool, catalog []string) (upstream, reply string, ok bool) {
-	up, reply, _, miss := a.lookup(model, forcePrefix, catalog, false)
-	return up, reply, miss.Reason == ""
+func spellings(thinking string) []string {
+	if thinking == "" {
+		return []string{""}
+	}
+	return []string{thinking, ""}
+}
+
+func nameIs(configured, model, thinking string) bool {
+	if thinking == "" {
+		return configured == model
+	}
+	base, suffix := llm.SplitThinkingSuffix(configured)
+	return suffix == thinking && base == model
+}
+
+func named(names []Name, model, thinking string) []Name {
+	for _, suffix := range spellings(thinking) {
+		var out []Name
+		for _, n := range names {
+			if nameIs(n.Public, model, suffix) {
+				out = append(out, n)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return nil
+}
+
+func (a *Account) resolve(model, thinking string, forcePrefix bool, catalog []string) (Name, bool) {
+	n, _, miss := a.lookup(model, thinking, forcePrefix, catalog, false)
+	return n, miss.Reason == ""
+}
+
+func (n Name) reply() string {
+	return replyModel(n.Public, n.forceMapped)
+}
+
+func (n Name) spelledWithSuffix() bool {
+	_, suffix := llm.SplitThinkingSuffix(n.Public)
+	return suffix != ""
+}
+
+func routedName(model, thinking string, spelled bool) string {
+	if thinking == "" || !spelled {
+		return model
+	}
+	return model + "(" + thinking + ")"
 }
 
 type Via struct {
@@ -180,45 +231,44 @@ const (
 	MissPrefix     = "prefix"
 )
 
-func (a *Account) lookup(model string, forcePrefix bool, catalog []string, explain bool) (upstream, reply string, via Via, miss Miss) {
+func (a *Account) lookup(model, thinking string, forcePrefix bool, catalog []string, explain bool) (Name, Via, Miss) {
 	name, ok := a.unprefixedName(model, forcePrefix)
 	if !ok {
-		return "", "", Via{}, Miss{Reason: MissPrefix, Rule: a.Prefix}
+		return Name{}, Via{}, Miss{Reason: MissPrefix, Rule: a.Prefix}
 	}
+	var via Via
 	if name != model {
 		via.Prefix = a.Prefix
 	}
 	if len(a.Models) > 0 || len(catalog) > 0 {
-		for _, n := range a.baseNames(catalog) {
-			if n.Public == name {
-				if n.Base != n.Public {
-					via.Alias = n.Base
-				}
-				return n.Upstream, replyModel(n.Public, n.forceMapped), via, Miss{}
+		if found := named(a.baseNames(catalog), name, thinking); len(found) > 0 {
+			if n := found[0]; n.Base != n.Public {
+				via.Alias = n.Base
 			}
+			return found[0], via, Miss{}
 		}
 		if !explain {
-			return "", "", via, Miss{Reason: MissNotOffered}
+			return Name{}, via, Miss{Reason: MissNotOffered}
 		}
-		return "", "", via, a.listedMiss(name, catalog)
+		return Name{}, via, a.listedMiss(name, catalog)
 	}
 	via.Unlisted = true
-	if r, ok := a.aliasNamed(name); ok {
+	if r, ok := a.aliasNamed(name, thinking); ok {
 		if p := a.excludedBy(r.Name); p != "" {
-			return "", "", via, Miss{Reason: MissExcluded, Rule: p}
+			return Name{}, via, Miss{Reason: MissExcluded, Rule: p}
 		}
 		via.Alias = r.Name
-		return r.Name, replyModel(r.Alias, r.ForceMapping), via, Miss{}
+		return Name{Public: r.Alias, Upstream: r.Name, forceMapped: r.ForceMapping}, via, Miss{}
 	}
 	for _, r := range a.aliasesOf(name) {
 		if !r.Fork {
-			return "", "", via, Miss{Reason: MissAlias, Rule: r.Alias}
+			return Name{}, via, Miss{Reason: MissAlias, Rule: r.Alias}
 		}
 	}
 	if p := a.excludedBy(name); p != "" {
-		return "", "", via, Miss{Reason: MissExcluded, Rule: p}
+		return Name{}, via, Miss{Reason: MissExcluded, Rule: p}
 	}
-	return name, "", via, Miss{}
+	return Name{Public: name, Upstream: name}, via, Miss{}
 }
 
 func (a *Account) listedMiss(name string, catalog []string) Miss {
@@ -278,10 +328,12 @@ func (a *Account) aliasesOf(name string) []ModelAlias {
 	return out
 }
 
-func (a *Account) aliasNamed(name string) (ModelAlias, bool) {
-	for _, r := range a.ModelAlias {
-		if r.Alias == name && !strings.EqualFold(r.Name, r.Alias) {
-			return r, true
+func (a *Account) aliasNamed(name, thinking string) (ModelAlias, bool) {
+	for _, suffix := range spellings(thinking) {
+		for _, r := range a.ModelAlias {
+			if nameIs(r.Alias, name, suffix) && !strings.EqualFold(r.Name, r.Alias) {
+				return r, true
+			}
 		}
 	}
 	return ModelAlias{}, false
@@ -324,4 +376,11 @@ func matchPattern(pattern, s string) bool {
 		s = s[i+len(mid):]
 	}
 	return true
+}
+
+func (n Name) listedDisplayName() string {
+	if n.alias != "" && n.alias != n.Upstream {
+		return n.alias
+	}
+	return n.Upstream
 }

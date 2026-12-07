@@ -1491,3 +1491,81 @@ test("the end card's plan pill takes core's tier, from the account and from a qu
   const read = must(withAttr(second.root, "data-part", "plan-pill")[0], "plan pill");
   expect(attr(read, "data-tier")).toBe("80");
 });
+
+const proxyField = async (root: FakeNode) => {
+  await click(must(all(root, "summary")[0], "Sign in through a proxy"));
+  return field(root, "Proxy address");
+};
+const keepBox = (root: FakeNode) =>
+  must(
+    all(root, "input").find(
+      (i) =>
+        attr(i, "type") === "checkbox" &&
+        i.parentNode?.textContent === "Keep using it for this account's requests",
+    ),
+    "keep checkbox",
+  );
+
+test("the proxy is folded away: untouched, a sign-in carries no proxy and the page has no field for one", async () => {
+  const w = world();
+  const page = await w.mount(<AddAccountPage />);
+  await click(must(tile(page.root, "Claude"), "Claude tile"));
+  expect(page.text()).toContain("Sign in through a proxy");
+  expect(page.text()).not.toContain("Proxy address");
+  await click(start(page.root, "Claude subscription", true));
+  expect(w.posts()[0]?.body).toEqual({ extension: "pluxy/claude", method: "browser", input: {} });
+  expect(page.text()).not.toContain("Sign in through a proxy");
+});
+
+test("a proxy given before a sign-in that starts at once goes with it, and is saved only when ticked", async () => {
+  for (const keep of [false, true]) {
+    restoreDom();
+    const w = world();
+    const page = await w.mount(<AddAccountPage />);
+    await click(must(tile(page.root, "Claude"), "Claude tile"));
+    await type(await proxyField(page.root), " socks5://127.0.0.1:1080 ");
+    if (keep) {
+      const box = keepBox(page.root);
+      box.checked = true;
+      await act(async () => {
+        box.dispatchEvent(new Event("change"));
+      });
+    }
+    await click(start(page.root, "Claude subscription", true));
+    expect(w.posts()[0]?.body).toEqual({
+      extension: "pluxy/claude",
+      method: "browser",
+      input: {},
+      login_proxy_url: "socks5://127.0.0.1:1080",
+      ...(keep ? { proxy_url: "socks5://127.0.0.1:1080" } : {}),
+    });
+  }
+});
+
+test("a proxy given before a sign-in with a form goes with it when the form is sent", async () => {
+  const w = world();
+  const page = await w.mount(<AddAccountPage />);
+  await click(must(tile(page.root, "Claude"), "Claude tile"));
+  await type(await proxyField(page.root), "direct");
+  await click(start(page.root, "API key"));
+  await type(field(page.root, "API key"), "sk-test");
+  await submit(must(all(page.root, "form")[0], "form"));
+  expect(w.posts()[0]?.body).toMatchObject({ method: "api_key", login_proxy_url: "direct" });
+});
+
+test("an address core would refuse is said in plain words and nothing is started", async () => {
+  const w = world();
+  const page = await w.mount(<AddAccountPage />);
+  await click(must(tile(page.root, "Claude"), "Claude tile"));
+  const address = await proxyField(page.root);
+  await type(address, "127.0.0.1:1080");
+  await click(start(page.root, "Claude subscription", true));
+  expect(page.text()).toContain(
+    "Use an http, https, socks5 or socks5h address, such as socks5://127.0.0.1:1080",
+  );
+  expect(w.changes()).toEqual([]);
+  await type(address, "http://127.0.0.1:3128");
+  expect(page.text()).not.toContain("Use an http, https, socks5 or socks5h address");
+  await click(start(page.root, "Claude subscription", true));
+  expect(w.posts()[0]?.body).toMatchObject({ login_proxy_url: "http://127.0.0.1:3128" });
+});

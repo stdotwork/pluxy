@@ -1243,7 +1243,10 @@ Core decides the proxy; the extension never chooses one. It sends the account's 
 `proxy_url` setting, else core's global `proxy_url`; an account set to `direct` or `none` gets
 none even when the global one is set, and then `proxy_url` is absent. A `login` that adds a new
 account carries the `proxy_url` the request to add it named, else the global one, so even a
-first sign-in goes through the proxy. Core sends a call that has a proxy only to an extension
+first sign-in goes through the proxy. The request that starts a sign-in, a new account's or an
+existing one's, may name a proxy for that sign-in alone (`login_proxy_url` in the
+[management API](management-api.md#sign-ins)); the `login` call then carries it as `proxy_url`
+instead (absent for `direct` or `none`), and later calls do not. Core sends a call that has a proxy only to an extension
 whose describe reports `protocol_minor` 11 or more; for any other it fails the call itself with
 `unsupported` (scope `credential`), so routing moves on, and the traffic never leaves without the
 proxy.
