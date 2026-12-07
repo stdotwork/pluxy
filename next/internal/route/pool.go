@@ -26,36 +26,38 @@ func servesUnder(names []Name, n Name) bool {
 	return false
 }
 
-func (a *Account) members(model string, forcePrefix bool) []Name {
+func (a *Account) members(model, thinking string, forcePrefix bool) []Name {
 	name, ok := a.unprefixedName(model, forcePrefix)
 	if !ok {
 		return nil
 	}
-	var out []Name
-	for _, n := range a.baseNames(nil) {
-		if n.Public == name {
-			out = append(out, n)
-		}
-	}
-	return out
+	return named(a.baseNames(nil), name, thinking)
 }
 
-func (a *Account) appendTargets(out []target, model string, step int, forcePrefix bool, catalog []string) []target {
-	up, reply, via, miss := a.lookup(model, forcePrefix, catalog, false)
+func newTarget(a *Account, n Name, step int) target {
+	model, _ := llm.SplitThinkingSuffix(n.Upstream)
+	return target{a: a, model: model, upstream: n.Upstream, reply: n.reply(), step: step, spelled: n.spelledWithSuffix()}
+}
+
+func (a *Account) appendTargets(out []target, s Step, step int, forcePrefix bool, catalog []string) []target {
+	n, via, miss := a.lookup(s.Model, s.thinking, forcePrefix, catalog, false)
 	if miss.Reason != "" {
 		return out
 	}
-	return append(out, a.poolTargets(target{a: a, model: up, reply: reply, step: step, via: via}, model, forcePrefix)...)
+	t := newTarget(a, n, step)
+	t.via = via
+	return append(out, a.poolTargets(t, s, forcePrefix)...)
 }
 
-func (a *Account) poolTargets(t target, model string, forcePrefix bool) []target {
+func (a *Account) poolTargets(t target, s Step, forcePrefix bool) []target {
 	if !a.pooled {
 		return []target{t}
 	}
 	var out []target
-	for _, n := range a.members(model, forcePrefix) {
-		m := t
-		m.model, m.reply, m.via.Alias = n.Upstream, replyModel(n.Public, n.forceMapped), ""
+	for _, n := range a.members(s.Model, s.thinking, forcePrefix) {
+		m := newTarget(a, n, t.step)
+		m.via = t.via
+		m.via.Alias = ""
 		if n.Base != n.Public {
 			m.via.Alias = n.Base
 		}
@@ -135,7 +137,7 @@ func memberFrom(cands, members []target, start int) int {
 }
 
 func (c *call) poolStart(a *Account, step, n int, claim bool) int {
-	key := poolKey(a, c.rotationKey(step), c.req.LLM.Model)
+	key := poolKey(a, c.rotationKey(step), c.name)
 	for i := range c.starts {
 		s := &c.starts[i]
 		if s.a == a && s.step == step {

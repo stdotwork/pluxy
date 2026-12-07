@@ -27,6 +27,16 @@ func Renamed(req llm.Request, upstream string) llm.Request {
 	return req
 }
 
+func SentAs(req llm.Request, upstream string) llm.Request {
+	model, thinking := llm.SplitThinkingSuffix(upstream)
+	req = Renamed(req, model)
+	if thinking != "" {
+		req.Options.ThinkingSuffix = thinking
+		req.Options.ReasoningEffort = llm.ThinkingEffort(thinking)
+	}
+	return req
+}
+
 func ReplyRenamed(raw json.RawMessage, model string) json.RawMessage {
 	if !json.Valid(raw) {
 		return raw

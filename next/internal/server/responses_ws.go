@@ -482,6 +482,9 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 			}
 			send := route.Renamed(httpReq, req.Model)
 			send.Caller = req.Caller
+			if s := req.Options.ThinkingSuffix; s != "" {
+				send.Options.ThinkingSuffix, send.Options.ReasoningEffort = s, req.Options.ReasoningEffort
+			}
 			return g.Attempt(ctx, ext, a, send)
 		}
 	}
@@ -508,7 +511,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		}
 	}
 	rr.AttemptFailed = m.attemptFailed
-	stream := meterStream(g.Router.Generate(host.WithPayloadClient(ctx, sessReq.Model, s.r.Header), rr), m)
+	stream := meterStream(g.Router.Generate(host.WithPayloadClient(ctx, askedModel(sessReq), s.r.Header), rr), m)
 	if g.Contributions != nil {
 		stream = g.replyPhase(ctx, s.r, contrib.EntryWebSocket, sessReq.Model, stream)
 	}

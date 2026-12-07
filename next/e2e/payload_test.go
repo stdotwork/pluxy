@@ -607,3 +607,37 @@ func TestPayloadRefusedAndManaged(t *testing.T) {
 		}
 	}
 }
+
+func TestPayloadSeesTheClientsSuffixWhenTheUpstreamHasItsOwn(t *testing.T) {
+	up := newPayloadUpstream(t, false)
+	base := runCore(t, map[string]any{
+		"listen":         "127.0.0.1:0",
+		"client_keys":    []string{clientKey},
+		"management_key": managementKeyHash,
+		"payload": map[string]any{"override": []any{map[string]any{
+			"models": []any{map[string]any{"name": "fast(high)"}},
+			"params": map[string]any{"generationConfig.temperature": 0.25},
+		}}},
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "gemini", "pluxy-extension.json"),
+			"accounts": []any{map[string]any{"id": "g", "models": []any{map[string]any{"name": "gemini-2.5-pro(low)", "alias": "fast"}},
+				"settings": map[string]any{"base_url": up.URL + "/g"}, "credential": map[string]any{"kind": "api_key", "api_key": upstreamKey}}},
+		},
+	})
+	for model, want := range map[string]any{"fast(high)": 0.25, "fast(medium)": nil, "fast": nil} {
+		before := len(up.under("/g/"))
+		clientPost(t, base, "/v1/chat/completions", `{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`, nil)
+		posts := up.under("/g/")
+		if len(posts) != before+1 {
+			t.Fatalf("%s: %d new POSTs, want 1", model, len(posts)-before)
+		}
+		p := posts[len(posts)-1]
+		got, ok := at(p.body, "generationConfig.temperature")
+		if want == nil && ok || want != nil && got != want {
+			t.Errorf("%s: temperature %v (present %v), want %v; body %s", model, got, ok, want, p.raw)
+		}
+		if !strings.Contains(p.path, "gemini-2.5-pro:") {
+			t.Errorf("%s: sent to %s, want the bare upstream model", model, p.path)
+		}
+	}
+}
