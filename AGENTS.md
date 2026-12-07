@@ -145,9 +145,9 @@ works. Label a PR whose change is mainly native or platform code, so failures sh
 queued; docs, core-only and CI PRs go without it.
 
 A pull request or merge-queue group whose files are all docs (Markdown files in `docs/` and at
-the top of the repository, `README.md` files in `next/`, and the PR template) runs only
-`docs-check.yml`, the Go tests that read the docs, instead of the folder workflows, and lands in
-minutes. A change with any other file runs as before.
+the top of the repository, the `README.md` files `TestDocs` reads, and the PR template) runs only
+`docs-check.yml`, the Go tests that read the docs, instead of the folder workflows (a pull request
+also runs its PR checks), and lands in minutes. A change with any other file runs as before.
 
 When you add a workflow, add a row to the table in [`docs/ci.md`](docs/ci.md). A workflow that must
 pass before a merge to `main` runs through `ci.yml`: give it a `workflow_call` trigger instead of a

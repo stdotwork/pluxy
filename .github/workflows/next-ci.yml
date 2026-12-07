@@ -10,7 +10,13 @@ on:
       - main
     paths:
       - 'next/**'
-      - '!next/**/README.md'
+      - '!next/README.md'
+      - '!next/management/README.md'
+      - '!next/ui/README.md'
+      - '!next/app/README.md'
+      - '!next/protocol/README.md'
+      - '!next/corpus/README.md'
+      - '!next/app-tools/README.md'
       - '.github/workflows/next-ci.yml'
 
 concurrency:

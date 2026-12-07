@@ -102,7 +102,10 @@ jobs:
           echo "$changed changed files"
           is_doc() {
             case $1 in
-              docs/*.md | next/README.md | next/*/README.md | .github/pull_request_template.md) return 0 ;;
+              docs/*.md | .github/pull_request_template.md | next/README.md | next/management/README.md | \
+                next/ui/README.md | next/app/README.md | next/protocol/README.md | next/corpus/README.md | \
+                next/app-tools/README.md)
+                return 0 ;;
               */*) return 1 ;;
               *.md) return 0 ;;
             esac
