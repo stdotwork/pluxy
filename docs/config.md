@@ -97,7 +97,7 @@ Core makes these folders in the config file's folder:
 | `packages/.state` | 0700, files 0600 | Each package's own state, written with its program's `state.*` host calls ([protocol.md](protocol.md#host-calls)): one file per key in `<publisher>/<name>/`, named by the SHA-256 of the key. It stays while the package is turned off and across upgrades, and is deleted when the package is removed: core first moves the package's folder aside, to `.removed-<random>` in its publisher's folder, so a package installed again never reads it, then deletes it; whatever it cannot delete then, it deletes when it next starts or removes another package. Core reads and writes no state through a symbolic link: not the folder itself, a publisher's or package's folder in it, nor a key's file. |
 | `logs` | 0700, files 0600 | `main.log` and its rotations, request logs and error logs. |
 | `usage` | 0700, files 0600 | The usage record's day files and summaries. |
-| `state` | 0700, files 0600 | `local-management-key` (core's local key, written anew at each start and removed at a clean stop; see [management-api.md](management-api.md#where-the-key-is-kept)), `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue), `extensions.json` (each package's check, kept while it is turned off), `updates.json` (the last check for package updates), `counters.json` (each package's daily counts behind its UI pieces, for 8 days), `checks.json` (account check results), `models.json` (each account's last model list), `turned-off.json` (the accounts set in this config that a person turned off, with `pluxy account disable`, the panel or `PATCH /accounts/{id}`; an account turned off here stays off across a reload and a restart, and `pluxy account enable` turns it on), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
+| `state` | 0700, files 0600 | `local-management-key` (core's local key, written anew at each start and removed at a clean stop; see [management-api.md](management-api.md#where-the-key-is-kept)), `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue), `extensions.json` (each package's check, kept while it is turned off), `updates.json` (the last check for package updates), `counters.json` (each package's daily counts behind its UI pieces, for 8 days), `checks.json` (account check results), `devices.json` (on a home: its linked devices, each with its link token's SHA-256; see [link.md](link.md)), `home-link.json` (on a device: its home's address and the link token), `models.json` (each account's last model list), `turned-off.json` (the accounts set in this config that a person turned off, with `pluxy account disable`, the panel or `PATCH /accounts/{id}`; an account turned off here stays off across a reload and a restart, and `pluxy account enable` turns it on), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
 
 ### Secrets on disk
 
@@ -371,9 +371,9 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `id` | string | required | The account's name in the config, in `pluxy` commands and in logs. |
 | `credential` | object | none | `{"kind": "api_key", "api_key": "..."}`, or `{"kind": "oauth", ...}` with `access_token`, `refresh_token`, `expires_at` (Unix seconds), `refresh_at` (Unix seconds; default 5 minutes before `expires_at`) and `data` (an object core stores and passes on). |
 | `settings` | object | none | Options the account's extension takes. |
-| `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>"}`. Two entries must not share a client-facing name. |
+| `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>", "force_mapping": false}`; `alias` and `force_mapping` are optional. Two entries must not share a client-facing name. See [`force_mapping`](#force_mapping). |
 | `excluded_models` | list of strings | none | Model name patterns the account does not serve. |
-| `model_alias` | list | none | `{"name": "...", "alias": "...", "fork": false, "display_name": "..."}`; `name` and `alias` are required. With `fork` the model is served under both names. |
+| `model_alias` | list | none | `{"name": "...", "alias": "...", "fork": false, "display_name": "...", "force_mapping": false}`; `name` and `alias` are required. With `fork` the model is served under both names. See [`force_mapping`](#force_mapping). |
 | `prefix` | string | none | Clients name the account's models `<prefix>/<model>`, and also without the prefix unless `routing.force_model_prefix` is on. No `/`, no surrounding spaces. |
 | `priority` | whole number | `0` | Only eligible accounts with the highest priority are used; lower ones of the same kind take over while every higher one is blocked. The highest-priority account also decides whether a model is served by sign-ins or by API keys (see `routing`). |
 | `weight` | whole number | `1` | Share under the `weighted` strategy. `0` leaves the account out of weighted routing. |
@@ -410,6 +410,27 @@ A local server that needs no key (Ollama, LM Studio, vLLM, llama.cpp) is added b
 key blank. Its account's credential is `{"kind": "none"}`, and pluxy sends it no key header. At
 equal `priority`, a keyless account's kind is picked before `api_key` for a model both serve, so
 the model's API-key accounts then serve it only through a fallback chain.
+
+#### `force_mapping`
+
+A reply names the model the upstream reports, except a translated Responses reply, which repeats
+the name the client asked for. With `force_mapping` on a `models` or `model_alias` entry, a reply to
+a request that came by that entry's name says the `alias` as the config writes it (for a `models`
+entry without one, its `name`), with surrounding spaces trimmed and without the account's `prefix`
+or the request's thinking suffix.
+
+- It applies to Chat Completions, Completions, Responses (over HTTP and the WebSocket), Messages,
+  Gemini and provider endpoint replies, streamed or not. In the upstream's own data only `model`,
+  `modelVersion`, `response.model`, `response.modelVersion` and `message.model` change, and none is
+  added.
+- A provider endpoint's reply changes only when it is JSON or server-sent events. From a JSON body
+  or an event line over 128 MiB on, the reply is passed on as it came.
+- A request by any other name of the model keeps the reply as it is: the original name a `fork`
+  keeps, or the upstream name. When a `model_alias` entry renames the name a `models` entry gives,
+  the `model_alias` entry's `force_mapping` alone counts for the new name.
+- In a fallback chain, or when routing moves to another account, the entry of the attempt that
+  answered counts.
+- Usage records and the `X-Pluxy-Model` header keep the upstream's names.
 
 ### `packages`
 
@@ -593,6 +614,9 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
 - Ignored for good: Claude cloaking (`cloak`, `fingerprint-profile`, `disable-claude-cloak-mode`,
   `upstream.claude.header-defaults`) and the whole `oauth.providers.devin` section (its
   `sensitive-words`). `disable-codex-cloaking` is not ignored: it sets `codex_identity: false`.
+- `force-mapping` on an `oauth.model-alias` entry, on an `api-keys` model, and on an alias in an auth
+  file is [`force_mapping`](#force_mapping). On a pooled alias it is not read: the fallback chain
+  made for the pool does not rewrite replies to its own name, and the load and the import say so.
 - An xAI auth file with `using_api: true` (CLIProxyAPI's "Use official API") becomes a `pluxy/xai`
   account with the setting `official_api: true`: its Grok sign-in is sent to xAI's API
   (`https://api.x.ai/v1`, or the file's `base_url`) with plain headers, not to the Grok CLI's chat

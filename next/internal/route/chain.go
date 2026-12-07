@@ -92,6 +92,7 @@ func ValidateChains(chains map[string][]Step) error {
 type target struct {
 	a     *Account
 	model string
+	reply string
 	step  int
 	via   Via
 }
@@ -150,8 +151,8 @@ func (r *Router) stepTargetsWhy(s Step, i int, accounts []*Account, served map[s
 		if outside && drop == nil {
 			continue
 		}
-		up, via, miss := a.lookup(s.Model, r.cfg.ForceModelPrefix, served[a.ID], drop != nil)
-		t := target{a: a, model: up, step: i, via: via}
+		up, reply, via, miss := a.lookup(s.Model, r.cfg.ForceModelPrefix, served[a.ID], drop != nil)
+		t := target{a: a, model: up, reply: reply, step: i, via: via}
 		switch {
 		case outside:
 			drop(dropped{t, Miss{Reason: DropNotInStep, Rule: s.String()}})

@@ -6,18 +6,23 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 func images(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+	return imagesTo(ctx, call, streamOut{out})
+}
+
+func imagesTo(ctx context.Context, call sdk.Call, out bodyOut) error {
 	s, wire, key, err := account(call)
 	if err != nil {
 		return err
@@ -69,7 +74,8 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	bw := out.BodyWriter()
-	if _, err := io.Copy(bw, resp.Body); err != nil {
+	usage, err := relayWithUsage(bw, resp.Body, wirecase.IsEventStream(ct))
+	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -78,7 +84,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err := bw.Close(); err != nil {
 		return err
 	}
-	return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+	return out.Finish(llm.Finish{Reason: llm.FinishStop}, usage)
 }
 
 func imageBody(call sdk.Call) ([]byte, string, error) {
@@ -108,6 +114,8 @@ type multipartImage struct {
 	contentType string
 }
 
+var imageEditOverlays = []string{"mask", "markup"}
+
 func buildImageEdit(body map[string]json.RawMessage, model string) (multipartImage, bool, error) {
 	images, err := imageParts(body["images"])
 	if err != nil {
@@ -121,20 +129,24 @@ func buildImageEdit(body map[string]json.RawMessage, model string) (multipartIma
 			return multipartImage{}, false, nil
 		}
 	}
-	var mask *imagePart
-	if raw := body["mask"]; len(raw) > 0 && string(raw) != "null" {
+	overlays := map[string]string{}
+	for _, name := range imageEditOverlays {
+		raw := body[name]
+		if len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
 		var m struct {
 			FileID   string `json:"file_id"`
 			ImageURL string `json:"image_url"`
 		}
 		if err := json.Unmarshal(raw, &m); err != nil {
-			return multipartImage{}, false, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the Images API mask is not an object", Scope: llm.ScopeRequest}
+			return multipartImage{}, false, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the Images API " + name + " is not an object", Scope: llm.ScopeRequest}
 		}
 		if m.ImageURL != "" {
 			if _, _, ok := parseDataURL(m.ImageURL); !ok {
 				return multipartImage{}, false, nil
 			}
-			mask = &imagePart{url: m.ImageURL}
+			overlays[name] = m.ImageURL
 		} else if m.FileID != "" {
 			return multipartImage{}, false, nil
 		}
@@ -148,8 +160,7 @@ func buildImageEdit(body map[string]json.RawMessage, model string) (multipartIma
 		}
 	}
 	for name, raw := range body {
-		switch name {
-		case "model", "images", "mask":
+		if name == "model" || name == "images" || slices.Contains(imageEditOverlays, name) {
 			continue
 		}
 		if err := writeImageFormField(writer, name, raw); err != nil {
@@ -166,9 +177,13 @@ func buildImageEdit(body map[string]json.RawMessage, model string) (multipartIma
 			return multipartImage{}, false, err
 		}
 	}
-	if mask != nil {
-		mediaType, data, _ := parseDataURL(mask.url)
-		if err := writeImageFile(writer, "mask", "mask"+extensionForMediaType(mediaType), mediaType, data); err != nil {
+	for _, name := range imageEditOverlays {
+		url, ok := overlays[name]
+		if !ok {
+			continue
+		}
+		mediaType, data, _ := parseDataURL(url)
+		if err := writeImageFile(writer, name, name+extensionForMediaType(mediaType), mediaType, data); err != nil {
 			return multipartImage{}, false, err
 		}
 	}

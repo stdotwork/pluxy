@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const maxImagesReply = 64 << 20
@@ -29,7 +32,8 @@ type imagesContent struct {
 }
 
 type imagesPart struct {
-	Text string `json:"text"`
+	Text       string      `json:"text,omitempty"`
+	InlineData *inlineData `json:"inlineData,omitempty"`
 }
 
 type imagesGenerationConfig struct {
@@ -50,9 +54,6 @@ type imagesGenerationReply struct {
 	Data    []imageData `json:"data"`
 }
 
-// images serves OpenAI Images API generations through one non-streamed GenerateContent call.
-// Gemini's imageConfig has no image count, so n above one is refused; the documented response
-// may also hold fewer images than a prompt asks for.
 func images(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	req, err := readImagesRequest(call.Request)
 	if err != nil {
@@ -78,6 +79,9 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return err
+	}
+	if call.Request.Native.Format == llm.FormatOpenAIImagesEdits && len(body) > maxGeminiInlineRequestBytes {
+		return unsupportedImage(fmt.Sprintf("images: inline image edit request exceeds Gemini's %d MB inline limit", maxGeminiInlineRequestBytes/1_000_000))
 	}
 	resp, err := postBody(ctx, t, body, false, call.Request.Model)
 	if err != nil {
@@ -127,7 +131,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := send.StartBody(llm.FormatOpenAIImagesGenerations, "application/json"); err != nil {
+	if err := send.StartBody(call.Request.Native.Format, "application/json"); err != nil {
 		return err
 	}
 	if err := send.Body(string(reply)); err != nil {
@@ -178,7 +182,13 @@ func readImagesRequest(r llm.Request) (imagesRequestBody, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Contents = append(out.Contents, imagesContent{Parts: []imagesPart{{Text: prompt}}})
+	var parts []imagesPart
+	if r.Native.Format == llm.FormatOpenAIImagesEdits {
+		if parts, err = editInputs(body); err != nil {
+			return out, err
+		}
+	}
+	out.Contents = append(out.Contents, imagesContent{Parts: append(parts, imagesPart{Text: prompt})})
 	out.GenerationConfig.ResponseModalities = []string{"IMAGE"}
 	if ratio != "" {
 		out.GenerationConfig.ImageConfig = &imagesImageConfig{AspectRatio: ratio}
@@ -186,8 +196,84 @@ func readImagesRequest(r llm.Request) (imagesRequestBody, error) {
 	return out, nil
 }
 
+func editInputs(body map[string]json.RawMessage) ([]imagesPart, error) {
+	for _, field := range []string{"mask", "markup"} {
+		if hasNonEmptyField(body[field]) {
+			return nil, badImageRequest(field + ": Gemini edits an image from the prompt alone; describe the change in prompt")
+		}
+	}
+	var images []struct {
+		ImageURL string `json:"image_url"`
+		FileID   string `json:"file_id"`
+	}
+	if raw, ok := body["images"]; ok && json.Unmarshal(raw, &images) != nil {
+		return nil, badImageRequest("images must be a list of objects with an image_url")
+	}
+	if len(images) == 0 {
+		return nil, badImageRequest("images is required")
+	}
+	parts := make([]imagesPart, 0, len(images))
+	for i, image := range images {
+		if image.FileID != "" {
+			return nil, badImageRequest(fmt.Sprintf("images[%d]: Gemini cannot read an OpenAI file_id; send the image itself", i))
+		}
+		mediaType, data, problem := geminigenerate.InlineImage(sniffed(image.ImageURL))
+		if problem != "" {
+			return nil, badImageRequest(fmt.Sprintf("images[%d]: Gemini cannot take this image: %s", i, problem))
+		}
+		parts = append(parts, imagesPart{InlineData: &inlineData{MIMEType: mediaType, Data: data}})
+	}
+	if err := unappliedEditField(body); err != nil {
+		return nil, err
+	}
+	return parts, nil
+}
+
+func unappliedEditField(body map[string]json.RawMessage) error {
+	for _, f := range []struct {
+		name   string
+		served []string
+	}{
+		{"input_fidelity", []string{"low"}},
+		{"quality", []string{"auto"}},
+		{"background", []string{"auto", "opaque"}},
+		{"output_format", []string{"png"}},
+		{"response_format", []string{"b64_json"}},
+	} {
+		raw, ok := body[f.name]
+		if !ok || string(raw) == "null" {
+			continue
+		}
+		var v string
+		if json.Unmarshal(raw, &v) == nil {
+			v = strings.ToLower(strings.TrimSpace(v))
+			if v == "" || slices.Contains(f.served, v) {
+				continue
+			}
+		}
+		return unsupportedImage(fmt.Sprintf("%s: Gemini image edits cannot apply %s; they serve %s", f.name, raw, strings.Join(f.served, " or ")))
+	}
+	return nil
+}
+
+func sniffed(url string) string {
+	mediaType, data, ok := wirecase.DataURL(url)
+	if !ok || !wirecase.IsMediaType(mediaType, "application/octet-stream") {
+		return url
+	}
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return url
+	}
+	return "data:" + http.DetectContentType(raw) + ";base64," + data
+}
+
 func badImageRequest(message string) *llm.Error {
 	return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: message}
+}
+
+func unsupportedImage(message string) *llm.Error {
+	return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeCredential, Retryable: true, Message: message}
 }
 
 func geminiImageAspectRatio(size string) (string, error) {

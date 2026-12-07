@@ -69,6 +69,7 @@ mod release_native;
 pub mod route;
 #[cfg(target_os = "linux")]
 pub mod savefile;
+pub mod share;
 #[cfg_attr(not(native_stack), allow(dead_code))]
 pub mod spawn;
 mod startup;
@@ -156,6 +157,7 @@ struct App {
     held_key: conn::Held,
     rotation_open: AtomicBool,
     updater: updater::State,
+    share: share::Share,
 }
 
 #[cfg(any(test, feature = "native-test"))]
@@ -281,6 +283,9 @@ fn tray_presentation(v: &View, busy: bool) -> (String, [bool; 3]) {
 }
 
 fn show_status(app: &AppHandle, v: &View) {
+    if let Some(st) = app.try_state::<App>() {
+        st.share.follow(v);
+    }
     let handle = app.clone();
     let v = v.clone();
     let _ = app.run_on_main_thread(move || {
@@ -572,6 +577,7 @@ fn quit(app: &AppHandle) {
 }
 
 fn stop_owned(st: &App) {
+    st.share.stop();
     #[cfg(native_stack)]
     st.programs.stop_all();
     #[cfg(native_stack)]
@@ -1005,6 +1011,39 @@ async fn background_set(webview: Webview, on: bool) -> Result<background::View, 
         r?;
         let query = st.conn.grab().background_query();
         Ok(query.background_row())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn share_get(webview: Webview) -> Result<share::View, String> {
+    trusted(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || app.state::<App>().share.view())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn share_set(webview: Webview, on: bool) -> Result<share::View, String> {
+    trusted(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<App>();
+        if st.quitting.load(Ordering::SeqCst) {
+            return Err("the app is quitting".to_string());
+        }
+        {
+            let mut store = st.window.lock().unwrap();
+            let before = store.prefs.share;
+            store.prefs.share = on;
+            if let Err(e) = store.save() {
+                store.prefs.share = before;
+                return Err(e);
+            }
+        }
+        Ok(st.share.set(on))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3345,6 +3384,8 @@ pub fn run() {
             tailscale_pluxy_machines,
             tailscale_action_preview,
             tailscale_action_run,
+            share_get,
+            share_set,
             updater::app_update_get,
             updater::app_update_start,
             updater::app_update_cancel,
@@ -3463,6 +3504,23 @@ pub fn run() {
                 });
             });
             let window_prefs = window::Store::open(config.join("window.json"));
+            let emitter = app.handle().clone();
+            let asker = app.handle().clone();
+            let share = share::Share::new(
+                window_prefs.prefs.share,
+                share::Hooks {
+                    find: Box::new(tailscale::Cli::find),
+                    here: tailscale::Here::this(),
+                    emit: Box::new(move || {
+                        let _ = emitter.emit_to(EventTarget::webview(MAIN), "pluxy-share", ());
+                    }),
+                    answers: Box::new(move |target| {
+                        let caller = asker.try_state::<App>().map(|st| st.conn.grab().caller());
+                        share::answers_as_itself(caller.as_ref(), target)
+                    }),
+                },
+                share::Timing::standard(),
+            );
             let accepting = updater::accept(app.handle());
             let bundled = bundled_core::compiled().and_then(|m| {
                 let exe = std::env::current_exe().ok()?;
@@ -3550,6 +3608,7 @@ pub fn run() {
                 held_key: conn::Held::default(),
                 rotation_open: AtomicBool::new(false),
                 updater: updater::State::new(updater_plugin.clone()),
+                share,
             });
             let handle = app.handle().clone();
             #[cfg(native_stack)]

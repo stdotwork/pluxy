@@ -4,6 +4,12 @@
   "client": {"method":"GET","path":"/v1beta/models/nope"},
   "old_core": {"account":{"models":[{"name":"up-model-a","alias":"pub-a"},{"name":"up-model-b"}]}},
   "new_core": {"account":{"models":[{"name":"up-model-a","alias":"pub-a"},"up-model-b"]}},
+  "exceptions": [
+    {"path": "client.body.error.code", "kind": "intended", "reason": "A Gemini client asking for a model nobody serves gets Google's error shape (code, message, status), which Google's SDKs read; today's core answers an OpenAI-like body with a type.", "want": 404},
+    {"path": "client.body.error.status", "kind": "intended", "reason": "A Gemini client asking for a model nobody serves gets Google's error shape (code, message, status), which Google's SDKs read; today's core answers an OpenAI-like body with a type.", "want": "NOT_FOUND"},
+    {"path": "client.body.error.message", "kind": "intended", "reason": "A Gemini client asking for a model nobody serves gets Google's error shape (code, message, status), which Google's SDKs read; today's core answers an OpenAI-like body with a type.", "want": "models/nope is not found"},
+    {"path": "client.body.error.type", "kind": "intended", "reason": "A Gemini client asking for a model nobody serves gets Google's error shape (code, message, status), which Google's SDKs read; today's core answers an OpenAI-like body with a type.", "absent": true}
+  ],
   "recorded_old_core": {
     "client": {
       "body": {"error":{"message":"Not Found","type":"not_found"}},
