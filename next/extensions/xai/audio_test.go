@@ -173,7 +173,7 @@ func TestSpeechUpstreamErrors(t *testing.T) {
 		{"unknown voice", 404, `{"error":"voice 'nobody' not found"}`, llm.CodeNotFound, llm.ScopeRequest, false},
 		{"model missing", 404, `{"error":"The model grok-tts does not exist"}`, llm.CodeNotFound, llm.ScopeModel, true},
 		{"bad key", 401, `{"error":"Incorrect API key"}`, llm.CodeAuth, llm.ScopeCredential, true},
-		{"no credits", 403, `{"error":"You have run out of credits. [WKE=personal-team-blocked:spending-limit]"}`, llm.CodePermission, llm.ScopeCredential, true},
+		{"no credits", 403, `{"error":"You have run out of credits. [WKE=personal-team-blocked:spending-limit]"}`, llm.CodeQuota, llm.ScopeCredential, true},
 		{"language", 400, `{"error":"unsupported language"}`, llm.CodeInvalidRequest, llm.ScopeRequest, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

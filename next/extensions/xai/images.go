@@ -117,7 +117,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	hreq.Header.Set("Content-Type", "application/json")
 	hreq.Header.Set("Accept", "application/json")
 	if tg.cli {
-		setCLIIdentity(hreq, s)
+		setCLIIdentity(hreq, floors.cachedClientVersion(tg.base, s))
 	} else {
 		hreq.Header.Set("User-Agent", "pluxy-xai/"+version)
 	}
