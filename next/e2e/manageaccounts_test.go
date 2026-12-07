@@ -931,7 +931,7 @@ func TestManageAccountIDAndLabel(t *testing.T) {
 		Error struct{ Code, Message string }
 	}
 	if code := manage(t, base, "PATCH", "/accounts/fine", map[string]any{"label": "Mine"}, &e); code != http.StatusConflict ||
-		!strings.Contains(e.Error.Message, "set in core's config; change it there") {
+		!strings.Contains(e.Error.Message, "where its ID is its name; it takes no label") {
 		t.Fatalf("PATCH label of a config account: %d, %+v", code, e)
 	}
 
