@@ -70,7 +70,7 @@ type RefreshHandler func(ctx context.Context, call RefreshCall) (*protocol.Crede
 
 type LeaseCall struct {
 	ID string
-	// Account holds the stored credential, whole and current.
+	// Account holds the stored credential, whole.
 	Account protocol.Account
 }
 
