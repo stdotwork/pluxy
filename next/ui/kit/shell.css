@@ -941,4 +941,33 @@
     width: 100%;
     min-height: var(--px-size-control-main);
   }
+
+  .signin-address {
+    display: grid;
+    gap: calc(var(--s) * 1.5);
+  }
+
+  .signin-address-value {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    min-width: 0;
+  }
+
+  .signin-address-value > .mono {
+    overflow-wrap: anywhere;
+  }
+
+  .signin-owner > summary {
+    min-height: var(--px-size-control);
+    padding-block: var(--s);
+    cursor: pointer;
+  }
+
+  .signin-owner-body {
+    display: grid;
+    gap: calc(var(--s) * 4);
+    margin-top: calc(var(--s) * 2);
+  }
 }
