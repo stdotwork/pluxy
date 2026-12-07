@@ -1339,9 +1339,14 @@ func (x *translator) providers(v8 tree) error {
 			if err != nil {
 				return err
 			}
+			keyless := f.v8 == "openai-compatibility"
 			if len(keys) == 0 && !disabled {
-				x.keyless(path)
-				why = append(why, "it has no keys (an upstream that needs no key is not supported yet)")
+				if keyless {
+					keys = []any{tree{}}
+				} else {
+					x.keyless(path)
+					why = append(why, "it has no keys")
+				}
 			}
 			for ki, kv := range keys {
 				k, ok := kv.(tree)
@@ -1354,9 +1359,9 @@ func (x *translator) providers(v8 tree) error {
 				}
 				if key, err := scalar(field(g, k, "api-key"), path+".keys.api-key"); err != nil {
 					return err
-				} else if strings.TrimSpace(key) == "" {
+				} else if strings.TrimSpace(key) == "" && !keyless {
 					x.keyless(path)
-					why = append(why, fmt.Sprintf("keys[%d] has no api-key (an upstream that needs no key is not supported yet)", ki))
+					why = append(why, fmt.Sprintf("keys[%d] has no api-key", ki))
 					continue
 				}
 				id := f.old + "-" + strconv.Itoa(n)
@@ -1485,6 +1490,9 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 	key, _ := scalar(field(g, k, "api-key"), path)
 	key = strings.TrimSpace(key)
 	cred := map[string]any{"kind": "api_key", "api_key": key}
+	if key == "" && f.v8 == "openai-compatibility" {
+		cred = map[string]any{"kind": "none"}
+	}
 	if f.extension == Claude && strings.Contains(key, "sk-ant-oat") {
 		cred = map[string]any{"kind": "oauth", "access_token": key}
 	}

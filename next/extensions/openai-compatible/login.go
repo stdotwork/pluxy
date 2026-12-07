@@ -18,7 +18,7 @@ import (
 var loginMethods = []protocol.LoginMethod{
 	{Method: "api_key", Kind: protocol.LoginAPIKey, Label: "OpenAI-compatible API key", Inputs: []protocol.LoginInput{
 		{Name: "base_url", Label: "Service address (the API URL, including /v1 for most services, or /v1beta for gemini)"},
-		{Name: "api_key", Label: "API key", Secret: true},
+		{Name: "api_key", Label: "API key. Leave blank for a local server that needs no key (Ollama, LM Studio, vLLM, llama.cpp).", Secret: true, Optional: true},
 		{Name: "wire_api", Label: "How pluxy talks to it. Leave blank for most services (uses chat). Other values: responses, messages, gemini.", Optional: true},
 		{Name: "quota", Label: "How pluxy checks your remaining balance. Leave blank for most services (detected from the address). Values: openrouter, deepseek, moonshot, siliconflow, none.", Optional: true},
 	}},
@@ -76,10 +76,10 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 		return nil, bad("quota must be openrouter, deepseek, moonshot, siliconflow or none")
 	}
 	key := strings.TrimSpace(call.Input["api_key"])
-	if key == "" {
-		return nil, bad("enter an API key")
-	}
 	credential := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}
+	if key == "" {
+		credential = &protocol.Credential{Kind: credentialNone}
+	}
 	redact := protocol.NewRedactor(credential)
 	clean := func(e *llm.Error) error {
 		e = redact.Event(llm.Event{Type: llm.EventError, Error: e}).Error
@@ -107,6 +107,9 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		e := upstreamError(resp, "")
+		if key == "" && (e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden) {
+			e.Message = "this service needs an API key: it refused the request without one"
+		}
 		if e.Status >= 500 || e.Code == llm.CodeAuth || e.Code == llm.CodePermission {
 			e.Retryable = false
 		}

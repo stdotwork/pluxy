@@ -41,8 +41,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
 	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("Authorization", "Bearer "+key)
-	setUserAgent(req, call.Request.Native)
+	setKey(req, wire, key, call.Request.Native)
 	if call.Request.Stream {
 		req.Header.Set("Accept", "text/event-stream")
 	} else {
