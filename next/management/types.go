@@ -326,15 +326,18 @@ type LoginReply struct {
 }
 
 type AddAccountRequest struct {
-	ID        string            `json:"id"`
-	Extension string            `json:"extension,omitempty"`
-	Method    string            `json:"method"`
-	Input     map[string]string `json:"input,omitempty"`
+	ID            string            `json:"id"`
+	Extension     string            `json:"extension,omitempty"`
+	Method        string            `json:"method"`
+	Input         map[string]string `json:"input,omitempty"`
+	ProxyURL      string            `json:"proxy_url,omitempty"`
+	LoginProxyURL string            `json:"login_proxy_url,omitempty"`
 }
 
 type LoginAgainRequest struct {
-	Method string            `json:"method"`
-	Input  map[string]string `json:"input,omitempty"`
+	Method        string            `json:"method"`
+	Input         map[string]string `json:"input,omitempty"`
+	LoginProxyURL string            `json:"login_proxy_url,omitempty"`
 }
 
 type LoginInputRequest struct {
