@@ -21,7 +21,7 @@ func (c *Core) editConfigAccount(w http.ResponseWriter, read *server.Config, id 
 	err := c.WriteConfig("management API: account "+id, func(cur []byte) ([]byte, error) {
 		snap := c.cur.Load()
 		if snap != nil && snap.Config != read {
-			return nil, &editError{http.StatusConflict, "conflict", "the config changed after this account was read; read the account again"}
+			return nil, &editError{http.StatusConflict, "conflict", "the config changed while this edit was being made; try again in a moment"}
 		}
 		if snap != nil && snap.hash != fileHash(cur) {
 			return nil, c.unloaded(http.StatusConflict, fileHash(cur), "try again in a moment")
