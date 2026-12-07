@@ -144,6 +144,19 @@ func TestVertexLeaseOfLease(t *testing.T) {
 	}
 }
 
+func TestVertexLeasesShareTheCachedToken(t *testing.T) {
+	srv := geminitest.New(t)
+	stored, first := vertexLease(t, srv)
+	grants := srv.Grants()
+	again, err := leaseOf(context.Background(), srv, stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.AccessToken != first.AccessToken || again.ExpiresAt != first.ExpiresAt || srv.Grants() != grants {
+		t.Errorf("a second lease of the key = %+v, %d new grants; want the first lease's token and none", again, srv.Grants()-grants)
+	}
+}
+
 func TestVertexLeaseMintFailures(t *testing.T) {
 	srv := geminitest.New(t)
 	tokens = &tokenCache{entries: map[string]*tokenEntry{}}

@@ -192,24 +192,29 @@ var tokens = &tokenCache{entries: map[string]*tokenEntry{}}
 const tokenLead = 5 * time.Minute
 
 func (c *tokenCache) get(ctx context.Context, sa *serviceAccount) (string, error) {
+	token, _, err := c.grant(ctx, sa)
+	return token, err
+}
+
+func (c *tokenCache) grant(ctx context.Context, sa *serviceAccount) (string, time.Time, error) {
 	e := c.enter(sa)
 	defer c.leave(e)
 	select {
 	case e.turn <- struct{}{}:
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return "", time.Time{}, ctx.Err()
 	}
 	defer func() { <-e.turn }()
 	if e.token != "" && time.Until(e.expires) > tokenLead {
-		return e.token, nil
+		return e.token, e.expires, nil
 	}
 	token, expires, err := fetchToken(ctx, sa)
 	if err != nil {
 		e.token = ""
-		return "", err
+		return "", time.Time{}, err
 	}
 	e.token, e.expires = token, expires
-	return token, nil
+	return token, expires, nil
 }
 
 func (c *tokenCache) invalidate(sa *serviceAccount, token string) {
@@ -389,7 +394,7 @@ func lease(ctx context.Context, call sdk.LeaseCall) (*protocol.Credential, error
 	if err != nil {
 		return nil, err
 	}
-	token, expires, err := fetchToken(ctx, sa)
+	token, expires, err := tokens.grant(ctx, sa)
 	if err != nil {
 		return nil, err
 	}
