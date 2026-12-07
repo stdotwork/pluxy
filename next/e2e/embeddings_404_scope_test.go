@@ -41,10 +41,18 @@ func TestEmbedding404DoesNotBlockGeneration(t *testing.T) {
 			t.Fatalf("generateContent after an embedding 404: status %d: %s, want 200", code, body)
 		}
 	}
-	embedRoutes := []struct{ name, path, body string }{
-		{"embedContent", "/v1beta/models/" + model + ":embedContent", `{"content":{"parts":[{"text":"hello"}]}}`},
-		{"batchEmbedContents", "/v1beta/models/" + model + ":batchEmbedContents", `{"requests":[{"content":{"parts":[{"text":"hello"}]}}]}`},
-		{"v1 embeddings", "/v1/embeddings", `{"model":"` + model + `","input":"hello"}`},
+	const geminiRefusal = `"status":"INVALID_ARGUMENT"`
+	const openAIRefusal = `"code":"unsupported"`
+	embedRoutes := []struct{ name, path, body, refusal string }{
+		{"embedContent", "/v1beta/models/" + model + ":embedContent", `{"content":{"parts":[{"text":"hello"}]}}`, geminiRefusal},
+		{"batchEmbedContents", "/v1beta/models/" + model + ":batchEmbedContents", `{"requests":[{"content":{"parts":[{"text":"hello"}]}}]}`, geminiRefusal},
+		{"v1 embeddings", "/v1/embeddings", `{"model":"` + model + `","input":"hello"}`, openAIRefusal},
+	}
+	wantRefused := func(t *testing.T, path, refusal string, code int, body string) {
+		t.Helper()
+		if code != http.StatusBadRequest || !strings.Contains(body, refusal) || !strings.Contains(body, "this account cannot embed with model") {
+			t.Fatalf("%s answered %d: %s, want 400 with %s and \"this account cannot embed with model\"", path, code, body, refusal)
+		}
 	}
 	geminiAccount := func(id, baseURL string) map[string]any {
 		return map[string]any{
@@ -76,9 +84,7 @@ func TestEmbedding404DoesNotBlockGeneration(t *testing.T) {
 				})
 				geminiGenerate(t, base)
 				code, body := post(t, base, rt.path, rt.body)
-				if code < 400 || code == http.StatusTooManyRequests {
-					t.Fatalf("embedding answered %d: %s, want its own failure", code, body)
-				}
+				wantRefused(t, rt.path, rt.refusal, code, body)
 				if n := embeds.Load(); n != 2 {
 					t.Errorf("the embedding reached the upstream %d times, want 2 (both accounts tried)", n)
 				}
@@ -145,9 +151,7 @@ func TestEmbedding404DoesNotBlockGeneration(t *testing.T) {
 					}}},
 				})
 				code, body := post(t, base, rt.path, rt.body)
-				if code < 400 || code == http.StatusTooManyRequests {
-					t.Fatalf("embedding answered %d: %s, want its own failure", code, body)
-				}
+				wantRefused(t, rt.path, rt.refusal, code, body)
 				geminiGenerate(t, base)
 			})
 		}
@@ -172,14 +176,12 @@ func TestEmbedding404DoesNotBlockGeneration(t *testing.T) {
 				"credential": map[string]any{"kind": "api_key", "api_key": upstreamKey},
 			}}},
 		})
-		for _, rt := range []struct{ path, body string }{
-			{"/v1/embeddings", `{"model":"` + model + `","input":"hello"}`},
-			{embedRoutes[0].path, embedRoutes[0].body},
+		for _, rt := range []struct{ path, body, refusal string }{
+			{embedRoutes[2].path, embedRoutes[2].body, openAIRefusal},
+			{embedRoutes[0].path, embedRoutes[0].body, geminiRefusal},
 		} {
 			code, body := post(t, base, rt.path, rt.body)
-			if code < 400 || code == http.StatusTooManyRequests {
-				t.Fatalf("%s answered %d: %s, want its own failure", rt.path, code, body)
-			}
+			wantRefused(t, rt.path, rt.refusal, code, body)
 		}
 		code, body := post(t, base, "/v1/chat/completions", `{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`)
 		if code != http.StatusOK {

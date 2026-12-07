@@ -2,19 +2,24 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 func TestAudioEndpoints(t *testing.T) {
 	h, _, seen := endpointHandler(t, func(_ string, req llm.Request) []llm.Event {
 		if req.Native.Format == llm.FormatOpenAIAudioSpeech {
-			evs := bodyReply("audio/mpeg", base64.StdEncoding.EncodeToString([]byte("ID3\x00\xff")))
+			encoded := base64.StdEncoding.EncodeToString([]byte("ID3\x00\xff"))
+			evs := bodyReply("audio/mpeg", encoded[:5], encoded[5:6], encoded[6:])
 			evs[0].Response.Format = req.Native.Format
 			return evs
 		}
@@ -71,5 +76,37 @@ func TestAudioTranscriptionNeedsFile(t *testing.T) {
 	w := postEndpoint(h, "/v1/audio/transcriptions", b, map[string]string{"Content-Type": "multipart/form-data; boundary=x"})
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "file is required") || len(*accounts) != 0 {
 		t.Fatalf("got %d %s after %v", w.Code, w.Body, *accounts)
+	}
+}
+
+func TestAudioSpeechEndingInsideABase64GroupFails(t *testing.T) {
+	encoded := base64.StdEncoding.EncodeToString([]byte("ID3\x00\xff"))
+	ep := func(_ context.Context, _ string, _ protocol.Account, req llm.Request) route.Stream {
+		evs := bodyReply("audio/mpeg", encoded[:5], encoded[5:len(encoded)-1])
+		evs[0].Response.Format = req.Native.Format
+		return &events{evs: evs}
+	}
+	gen := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
+		t.Error("an endpoint request went to generate")
+		return &events{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeInternal}}}}
+	}
+	router, err := route.New(route.Config{}, []route.Account{{ID: "a"}}, gen, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := usage.Open(usage.Options{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep, Usage: store}})
+
+	w := postEndpoint(h, "/v1/audio/speech", `{"model":"tts-1","input":"hi","voice":"alloy"}`, nil)
+	if w.Code != http.StatusOK || w.Body.String() != "ID3" {
+		t.Fatalf("speech: got %d %q, want 200 with the whole groups only", w.Code, w.Body)
+	}
+	evs := store.Events(usage.Filter{}, 0, 10).Events
+	if len(evs) != 1 || !evs[0].Failed || evs[0].ErrorCode != llm.CodeExtensionProtocol {
+		t.Fatalf("usage events = %+v, want one failed with %s", evs, llm.CodeExtensionProtocol)
 	}
 }

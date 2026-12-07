@@ -61,8 +61,10 @@ func TestLoginGrantSettings(t *testing.T) {
 	}
 	check()
 	grant["base_url"] = "https://other.example/v1"
+	grant["added"] = "by the new login"
 	raw, _ = json.Marshal(grant)
 	finish("/accounts/defaults/login", map[string]any{"method": "settings", "input": map[string]string{"settings": string(raw)}})
+	want["added"] = "by the new login"
 	check()
 }
 

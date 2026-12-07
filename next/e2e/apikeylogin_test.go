@@ -209,6 +209,7 @@ func TestProviderAPIKeyLogin(t *testing.T) {
 				t.Fatal("no config files inspected")
 			}
 			verify()
+			logs.settle(t, base)
 			logs.mu.Lock()
 			all := strings.Join(logs.lines, "\n")
 			logs.mu.Unlock()

@@ -68,6 +68,22 @@ type RefreshCall struct {
 // it was sent, are not retryable: the endpoint may have run the request.
 type RefreshHandler func(ctx context.Context, call RefreshCall) (*protocol.Credential, error)
 
+type LeaseCall struct {
+	ID string
+	// Account holds the stored credential, whole.
+	Account protocol.Account
+}
+
+// LeaseHandler returns a lease of call.Account's credential (protocol minor version 52): a
+// credential of the same kind that every other operation can make calls with, built only from the
+// fields calls need (CallOnly builds one), never with a refresh token, a refresh_at, or anything
+// else that renews or re-creates the sign-in. It answers without reaching the provider, unless the
+// provider can mint a token for calls (a service account's access token); it never starts a
+// sign-in or spends a refresh token. A credential that cannot be leased is code unsupported with
+// scope credential; a failed mint is reported as RefreshHandler's failures are. The SDK refuses a
+// lease that protocol.LeaseProblem finds fault with, as code internal.
+type LeaseHandler func(ctx context.Context, call LeaseCall) (*protocol.Credential, error)
+
 type ModelsCall struct {
 	ID      string
 	Account protocol.Account
@@ -166,6 +182,8 @@ type Extension struct {
 	LoginMethods []protocol.LoginMethod
 	Login        LoginHandler
 	Refresh      RefreshHandler
+	// Lease, when set, answers lease calls (protocol minor version 52).
+	Lease LeaseHandler
 	// Session, when set, holds sessions (protocol minor version 1).
 	Session SessionHandler
 	// CountTokens, when set, counts a request's input tokens (protocol minor version 2). It
@@ -262,6 +280,9 @@ func (ext Extension) operations() []string {
 	}
 	if ext.Refresh != nil {
 		ops = append(ops, protocol.OpRefresh)
+	}
+	if ext.Lease != nil {
+		ops = append(ops, protocol.OpLease)
 	}
 	if ext.Session != nil {
 		ops = append(ops, protocol.OpSession)
@@ -428,6 +449,8 @@ func (s *server) handle(conn net.Conn) {
 		s.login(conn, call)
 	case protocol.OpRefresh:
 		s.refresh(conn, call)
+	case protocol.OpLease:
+		s.lease(conn, call)
 	case protocol.OpSession:
 		s.session(conn, call)
 	case protocol.OpModels:
@@ -954,6 +977,50 @@ func (s *server) refresh(conn net.Conn, call protocol.Call) {
 	writeResult(conn, reply)
 }
 
+func (s *server) lease(conn net.Conn, call protocol.Call) {
+	ctx, cancel, ok := s.begin(conn)
+	if !ok {
+		return
+	}
+	defer cancel()
+	ctx, _ = withUpstreamInfo(ctx, call)
+	ctx = withRedaction(ctx, newRedaction(accountCredential(call.Account)))
+	go func() {
+		_, _ = io.Copy(io.Discard, conn)
+		cancel()
+	}()
+	c := LeaseCall{ID: call.ID}
+	if call.Account != nil {
+		c.Account = *call.Account
+	}
+	var cred *protocol.Credential
+	var err error
+	if s.ext.Lease == nil {
+		err = &llm.Error{Code: llm.CodeUnsupported, Message: "this extension does not lease credentials", Scope: llm.ScopeRequest}
+	} else {
+		cred, err = runLease(ctx, s.ext.Lease, c)
+	}
+	if err == nil {
+		if problem := protocol.LeaseProblem(c.Account.Credential, cred); problem != "" {
+			err = &llm.Error{Code: llm.CodeInternal, Message: "the extension's lease " + problem}
+		}
+	}
+	reply := protocol.Reply{Event: llm.Event{Type: protocol.TypeLeaseDone}, Grant: &protocol.Grant{Credential: cred}}
+	if err != nil {
+		reply = protocol.Reply{Event: errorEvent(ctx, err)}
+	}
+	writeResult(conn, reply)
+}
+
+func runLease(ctx context.Context, h LeaseHandler, c LeaseCall) (cred *protocol.Credential, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = &llm.Error{Code: llm.CodeInternal, Message: fmt.Sprintf("the extension panicked: %v", r)}
+		}
+	}()
+	return h(ctx, c)
+}
+
 func (s *server) models(conn net.Conn, call protocol.Call) {
 	ctx, cancel, ok := s.begin(conn)
 	if !ok {
@@ -1209,6 +1276,54 @@ type Stream struct {
 	bodyGen  int
 	turn     *sessionTurn
 	rawParts bool
+	quota    *protocol.Quota
+	quotaAt  time.Time
+}
+
+// Quota reports the serving account's quota as this reply showed it, such as from the upstream's
+// rate-limit headers (protocol minor version 51). The SDK sends it on the reply's next
+// response.start, finish or error event, including the error a handler returns. A later call before
+// that event adds to the report: its limits replace those of the same ID, and its plan fields, when
+// set, the report's. Report only the limits the reply showed, with the IDs and labels the
+// extension's quota operation gives them: core replaces those limits in its last reading of the
+// account and keeps the others. Call it as soon as the upstream shows the quota, such as when its
+// headers arrive, before reading the body: the SDK sends the time of the first call since the last
+// report as account_quota_at, and core keeps a quota block that started after that time.
+func (s *Stream) Quota(q *protocol.Quota) {
+	if q == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.quota == nil {
+		s.quotaAt = time.Now()
+	}
+	s.quota = addQuota(s.quota, q)
+}
+
+func addQuota(held, q *protocol.Quota) *protocol.Quota {
+	out := protocol.Quota{Limits: []protocol.QuotaLimit{}}
+	if held != nil {
+		out = *held
+		out.Limits = slices.Clone(held.Limits)
+	}
+	if q.Plan != "" {
+		out.Plan = q.Plan
+	}
+	if q.PlanTier != "" {
+		out.PlanTier = q.PlanTier
+	}
+	if q.PlanEndsAt != 0 {
+		out.PlanEndsAt = q.PlanEndsAt
+	}
+	for _, l := range q.Limits {
+		if i := slices.IndexFunc(out.Limits, func(o protocol.QuotaLimit) bool { return o.ID == l.ID }); i >= 0 {
+			out.Limits[i] = l
+		} else {
+			out.Limits = append(out.Limits, l)
+		}
+	}
+	return &out
 }
 
 func (s *Stream) Send(ev llm.Event) error {
@@ -1286,6 +1401,9 @@ func (s *Stream) write(ev llm.Event) error {
 				return err
 			}
 		}
+	}
+	if s.quota != nil && ev.AccountQuota == nil && (ev.Type == llm.EventResponseStart || ev.Terminal()) {
+		ev.AccountQuota, ev.AccountQuotaAt, s.quota = s.quota, s.quotaAt.UnixMilli(), nil
 	}
 	now := aliveClock()
 	if err := s.writeEvent(s.red.event(ev)); err != nil {
