@@ -254,15 +254,70 @@ test("Send a test request sends the model chosen in Test with", async () => {
   expect(page.text()).toContain("420 ms");
 });
 
-test("an account set in the settings file offers Turn off but no Rename or Remove…, and says where it is changed", async () => {
+const savedInFile =
+  "Changes here are saved into pluxy's settings file. Its ID and key can only be changed in that file.";
+
+const settingsFileHref = (root: FakeNode) =>
+  controls(root, "Open the settings file")[0]?.attributes.find((a) => a.name === "href")?.value;
+
+async function typePrefix(root: FakeNode, value: string) {
+  const form = all(root, "form")[0];
+  const input = form && all(form, "input")[0];
+  if (!form || !input) throw new Error("no edit form");
+  input.value = value;
+  await act(async () => {
+    input.dispatchEvent(new Event("input"));
+  });
+  await act(async () => {
+    form.dispatchEvent(new Event("submit"));
+  });
+  await settle();
+}
+
+test("an account set in the settings file offers Turn off and Edit settings but no Rename or Remove…, and says where changes go", async () => {
   const page = await open(account({ source: "config", kind: "api_key" }));
-  for (const label of ["Rename", "Remove…", "Edit settings"])
-    expect(controls(page.root, label)).toHaveLength(0);
+  for (const label of ["Rename", "Remove…"]) expect(controls(page.root, label)).toHaveLength(0);
   expect(controls(page.root, "Turn off")).toHaveLength(1);
-  expect(page.text()).toContain("It is set in pluxy's settings file, so it is changed there.");
-  expect(
-    controls(page.root, "Open the settings file")[0]?.attributes.find((a) => a.name === "href")?.value,
-  ).toBe("#/settings/config-file?account=acc-1");
+  expect(button(page.root, "Edit settings").disabled).toBe(false);
+  expect(page.text()).toContain(savedInFile);
+  expect(settingsFileHref(page.root)).toBe("#/settings/config-file?account=acc-1");
+});
+
+test("Edit settings on an account set in the settings file sends its change", async () => {
+  const page = await open(account({ source: "config", kind: "api_key" }));
+  await click(button(page.root, "Edit settings"));
+  await typePrefix(page.root, "team");
+  expect(page.changes().map((c) => [c.method, c.path, c.body])).toEqual([
+    ["PATCH", "/accounts/acc-1", { prefix: "team" }],
+  ]);
+  expect(all(page.root, "form")).toHaveLength(0);
+});
+
+test("a save the settings file cannot take shows why and keeps the form open", async () => {
+  const why =
+    "the config file has a change pluxy could not load, so nothing is saved until it is fixed: line 3";
+  const page = await open(account({ source: "config", kind: "api_key" }), undefined, {
+    reply: (c) =>
+      c.method === "PATCH" ? { status: 409, error: { code: "conflict", message: why } } : undefined,
+  });
+  await click(button(page.root, "Edit settings"));
+  await typePrefix(page.root, "team");
+  expect(page.text()).toContain(why);
+  expect(all(page.root, "form")).toHaveLength(1);
+});
+
+test("an account whose fields change only in the file shows why beside a disabled Edit settings", async () => {
+  const why = "pluxy reads a CLIProxyAPI config.yaml, so this account is changed there.";
+  const page = await open(
+    account({ source: "config", kind: "api_key", prefix: "team", edit_in_file: why }),
+    "#/accounts/acc-1?alias=fast",
+  );
+  expect(button(page.root, "Edit settings").disabled).toBe(true);
+  expect(all(page.root, "form")).toHaveLength(0);
+  expect(page.text()).toContain(why);
+  expect(page.text()).toContain("team");
+  expect(page.text()).not.toContain(savedInFile);
+  expect(settingsFileHref(page.root)).toBe("#/settings/config-file?account=acc-1");
 });
 
 test("Rename refuses a name over 64 characters before sending, and sends one of 64 as the label", async () => {

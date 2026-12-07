@@ -25,6 +25,7 @@ func (c *Core) loadPublicKey() {
 	if b, err := os.ReadFile(path); err == nil {
 		if key, err := hex.DecodeString(strings.TrimSpace(string(b))); err == nil && len(key) == route.PublicKeyLen {
 			c.state.SetPublicKey(key)
+			c.coreID = coreIDFrom(key)
 			return
 		}
 		log.Printf("routing: %s is not a key core made: it is replaced, and accounts get new public IDs", path)
@@ -34,6 +35,7 @@ func (c *Core) loadPublicKey() {
 		log.Printf("error: routing: saving %s failed, so accounts' public IDs change at the next start: %v", path, err)
 	}
 	c.state.SetPublicKey(key)
+	c.coreID = coreIDFrom(key)
 }
 
 func (c *Core) handleRoute(m *server.Management) {

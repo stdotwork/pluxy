@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stdotwork/pluxy/next/extensions/antigravity/agtest"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -94,9 +92,9 @@ func TestRefreshDropsTheTypedSecret(t *testing.T) {
 	}
 }
 
-func TestLoginAsksForNoInput(t *testing.T) {
+func TestLoginAsksOnlyForAnOptionalCallbackPort(t *testing.T) {
 	for _, m := range loginMethods {
-		if len(m.Inputs) != 0 {
+		if len(m.Inputs) != 1 || m.Inputs[0].Name != "callback_port" || !m.Inputs[0].Optional {
 			t.Errorf("login method %q asks for %v", m.Method, m.Inputs)
 		}
 	}
@@ -529,30 +527,6 @@ func TestStreamErrorAfterOutput(t *testing.T) {
 type discard struct{}
 
 func (discard) Send(llm.Event) error { return nil }
-
-func TestForwardInputsStops(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	input := func(ctx context.Context) (map[string]string, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		return map[string]string{"redirect_url": "x"}, nil
-	}
-	forwardInputs(ctx, input)
-	time.Sleep(50 * time.Millisecond)
-	cancel()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		buf := make([]byte, 1<<20)
-		if !strings.Contains(string(buf[:runtime.Stack(buf, true)]), "forwardInputs.func1") {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the input forwarder still runs after the login was cancelled")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
 
 func TestUpstreamErrorBounds(t *testing.T) {
 	for _, c := range []struct {

@@ -158,7 +158,7 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 		if prev != "" {
 			return openairesponses.PreviousResponseNotFound()
 		}
-		if c, err = s.dial(ctx, call.Request, ur, a); err != nil {
+		if c, err = s.dial(ctx, call.Request, ur, a, out); err != nil {
 			return err
 		}
 	}
@@ -179,7 +179,9 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 		}
 		return openairesponses.UpstreamWebsocketLost()
 	}
-	err = s.relay(ctx, c, renamer{&reporting{Stream: out, tr: ur.tr}, ur.names}, ur.repairs())
+	rep := ur.repairs()
+	rep.followQuota(out, a)
+	err = s.relay(ctx, c, renamer{&reporting{Stream: out, tr: ur.tr}, ur.names}, rep)
 	var e *llm.Error
 	if errors.As(err, &e) && e.ProviderCode != openairesponses.CodePreviousResponseNotFound {
 		s.drop(c)
@@ -218,6 +220,7 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 		if idle != nil {
 			idle.Reset(idleLimit)
 		}
+		rep.frameQuota(data)
 		repaired, err := rep.apply(data)
 		if err != nil {
 			return err
@@ -265,11 +268,10 @@ func frameError(data []byte, err error, model string, modelLevelCooling bool) er
 		return err
 	}
 	var f struct {
-		Type       string                     `json:"type"`
-		Status     int                        `json:"status"`
-		StatusCode int                        `json:"status_code"`
-		Headers    map[string]json.RawMessage `json:"headers"`
-		Error      json.RawMessage            `json:"error"`
+		Type       string          `json:"type"`
+		Status     int             `json:"status"`
+		StatusCode int             `json:"status_code"`
+		Error      json.RawMessage `json:"error"`
 		Body       struct {
 			Error json.RawMessage `json:"error"`
 		} `json:"body"`
@@ -290,6 +292,15 @@ func frameError(data []byte, err error, model string, modelLevelCooling bool) er
 		errObj, _ = json.Marshal(map[string]string{"type": "server_error", "message": http.StatusText(status)})
 	}
 	body, _ := json.Marshal(map[string]json.RawMessage{"error": errObj})
+	return statusError(&http.Response{StatusCode: status, Status: fmt.Sprintf("%d %s", status, http.StatusText(status)),
+		Header: frameHeaders(data), Body: io.NopCloser(bytes.NewReader(body))}, model, modelLevelCooling)
+}
+
+func frameHeaders(data []byte) http.Header {
+	var f struct {
+		Headers map[string]json.RawMessage `json:"headers"`
+	}
+	_ = json.Unmarshal(data, &f)
 	h := http.Header{}
 	for k, v := range f.Headers {
 		var s string
@@ -298,11 +309,10 @@ func frameError(data []byte, err error, model string, modelLevelCooling bool) er
 		}
 		h.Set(k, s)
 	}
-	return statusError(&http.Response{StatusCode: status, Status: fmt.Sprintf("%d %s", status, http.StatusText(status)),
-		Header: h, Body: io.NopCloser(bytes.NewReader(body))}, model, modelLevelCooling)
+	return h
 }
 
-func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamRequest, a account) (*wsConn, error) {
+func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamRequest, a account, out *sdk.Stream) (*wsConn, error) {
 	base := s.set.BaseURL
 	if base == "" {
 		base = defaultAPIBaseURL
@@ -349,6 +359,7 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 		CompressionMode: websocket.CompressionNoContextTakeover})
 	if err != nil {
 		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
+			reportQuota(out, a, resp.Header)
 			return nil, statusError(resp, ur.model, s.set.ModelLevelCooling)
 		}
 		if ctx.Err() != nil {

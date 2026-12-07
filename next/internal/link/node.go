@@ -1,0 +1,634 @@
+package link
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
+	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/internal/private"
+	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/wirecase"
+)
+
+var (
+	ErrLinked  = errors.New("this pluxy is already linked to a home; pluxy unlink first")
+	ErrWaiting = errors.New("this pluxy is already waiting for a home to approve it; pluxy unlink cancels that")
+)
+
+type HomeError struct {
+	Code    string
+	Message string
+}
+
+func (e *HomeError) Error() string { return e.Message }
+
+type homeLink struct {
+	HomeID   string    `json:"home_id"`
+	HomeName string    `json:"home_name"`
+	Name     string    `json:"name"`
+	Address  string    `json:"address"`
+	Token    string    `json:"token"`
+	CoreID   string    `json:"core_id"`
+	Match    string    `json:"match"`
+	LinkedAt time.Time `json:"linked_at"`
+}
+
+type attempt struct {
+	name    string
+	home    management.LinkHome
+	id      string
+	secret  string
+	match   string
+	expires time.Time
+	cancel  context.CancelFunc
+}
+
+type Node struct {
+	path   string
+	self   Self
+	now    func() time.Time
+	isHome func() error
+	ctx    context.Context
+	stop   context.CancelFunc
+	wg     sync.WaitGroup
+
+	mu         sync.Mutex
+	link       *homeLink
+	attempt    *attempt
+	connection string
+	since      time.Time
+	lastErr    string
+	homeVer    string
+	ended      *management.LinkEnded
+	cancelConn context.CancelFunc
+}
+
+func NewNode(path string, self Self) *Node {
+	ctx, stop := context.WithCancel(context.Background())
+	n := &Node{path: path, self: self, now: time.Now, ctx: ctx, stop: stop}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return n
+	}
+	var l homeLink
+	if err == nil {
+		err = json.Unmarshal(b, &l)
+	}
+	if err == nil && (l.Token == "" || l.Address == "" || l.HomeID == "") {
+		err = errors.New("it names no home, address or token")
+	}
+	if err != nil {
+		log.Printf("error: link: %s cannot be read, so this pluxy does not connect to its home until it is fixed or removed: %v", path, err)
+		return n
+	}
+	n.link = &l
+	return n
+}
+
+func (n *Node) SetIsHome(f func() error) { n.isHome = f }
+
+func (n *Node) Start() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.link != nil {
+		n.connect()
+	}
+}
+
+func (n *Node) Stop() {
+	n.stop()
+	n.wg.Wait()
+}
+
+func (n *Node) Busy() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.link != nil || n.attempt != nil
+}
+
+func (n *Node) Status() management.LinkStatus {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	s := management.LinkStatus{State: management.LinkNone, CoreID: n.self.CoreID, Name: n.self.Name, Ended: n.ended}
+	switch {
+	case n.link != nil:
+		s.Name = cmpOr(n.link.Name, s.Name)
+		at, since := n.link.LinkedAt, second(n.since)
+		s.State, s.LinkedAt, s.Match = management.LinkLinked, &at, n.link.Match
+		s.Home = &management.LinkHome{CoreID: n.link.HomeID, Name: n.link.HomeName, Address: n.link.Address, Version: n.homeVer}
+		s.Connection, s.Since, s.LastError = n.connection, &since, n.lastErr
+	case n.attempt != nil && n.attempt.id != "":
+		home, expires := n.attempt.home, n.attempt.expires
+		s.State, s.Home, s.Match, s.ExpiresAt = management.LinkWaiting, &home, n.attempt.match, &expires
+	}
+	return s
+}
+
+func (n *Node) Link(ctx context.Context, address, name string) (management.LinkStatus, error) {
+	addr, err := NormalizeAddress(address)
+	if err != nil {
+		return management.LinkStatus{}, err
+	}
+	if n.isHome != nil {
+		if err := n.isHome(); err != nil {
+			return management.LinkStatus{}, err
+		}
+	}
+	if name = clean(name); name == "" {
+		name = n.self.Name
+	}
+	n.mu.Lock()
+	switch {
+	case n.link != nil:
+		n.mu.Unlock()
+		return management.LinkStatus{}, ErrLinked
+	case n.attempt != nil:
+		n.mu.Unlock()
+		return management.LinkStatus{}, ErrWaiting
+	}
+	a := &attempt{name: name}
+	n.attempt = a
+	n.mu.Unlock()
+	fail := func(err error) (management.LinkStatus, error) {
+		n.mu.Lock()
+		if n.attempt == a {
+			n.attempt = nil
+		}
+		n.mu.Unlock()
+		return management.LinkStatus{}, err
+	}
+	var d management.Descriptor
+	if err := call(ctx, http.MethodGet, addr+WellKnown, "", nil, &d); err != nil {
+		return fail(err)
+	}
+	switch {
+	case !validCoreID(d.CoreID):
+		return fail(&HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: its core id is malformed", addr)})
+	case d.CoreID == n.self.CoreID:
+		return fail(&HomeError{Code: "conflict", Message: "that address is this pluxy: link to the pluxy on another computer"})
+	case d.Link != management.LinkOpen:
+		return fail(&HomeError{Code: "link_closed", Message: fmt.Sprintf("the pluxy at %s is not taking link requests: run pluxy devices add on it, then try again", addr)})
+	}
+	var r askReply
+	if err := call(ctx, http.MethodPost, addr+requestsPath, "", askBody{CoreID: n.self.CoreID, Name: name, OS: n.self.OS, Version: n.self.Version}, &r); err != nil {
+		return fail(err)
+	}
+	if !wordy(r.ID, 64) || !wordy(r.Secret, 64) || !validMatch(r.Match) {
+		return fail(&HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: its link request reply is malformed", addr)})
+	}
+	d.Name, d.Version = clean(d.Name), clean(d.Version)
+	if latest := n.now().Add(requestFor); r.ExpiresAt.After(latest) || r.ExpiresAt.IsZero() {
+		r.ExpiresAt = latest
+	}
+	actx, cancel := context.WithDeadline(n.ctx, r.ExpiresAt.Add(time.Minute))
+	n.mu.Lock()
+	a.home = management.LinkHome{CoreID: d.CoreID, Name: d.Name, Address: addr, Version: d.Version}
+	a.id, a.secret, a.match, a.expires, a.cancel = r.ID, r.Secret, r.Match, r.ExpiresAt, cancel
+	n.ended = nil
+	n.mu.Unlock()
+	log.Printf("link: asked %s (%s) to link; match: %s", d.Name, addr, r.Match)
+	n.wg.Add(1)
+	go func() {
+		defer n.wg.Done()
+		defer cancel()
+		n.await(actx, a)
+	}()
+	return n.Status(), nil
+}
+
+func (n *Node) await(ctx context.Context, a *attempt) {
+	path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id) + "?wait=1"
+	backoff := time.Second
+	for {
+		next := time.Now().Add(pollAtLeast)
+		var ans answer
+		err := call(ctx, http.MethodGet, path, a.secret, nil, &ans)
+		var he *HomeError
+		switch {
+		case ctx.Err() != nil:
+			n.endAttempt(a, management.EndedExpired, "the home did not answer before the request expired")
+			return
+		case errors.As(err, &he) && he.Code == "not_found":
+			n.endAttempt(a, management.EndedExpired, "the link request expired before anyone approved it")
+			return
+		case errors.As(err, &he):
+			n.endAttempt(a, management.EndedFailed, he.Message)
+			return
+		case err != nil:
+			select {
+			case <-ctx.Done():
+			case <-time.After(backoff):
+			}
+			backoff = min(backoff*2, 30*time.Second)
+			continue
+		}
+		backoff = time.Second
+		switch ans.State {
+		case answerPending:
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Until(next)):
+			}
+			continue
+		case answerDeclined:
+			n.endAttempt(a, management.EndedDeclined, "the home declined the link request")
+			return
+		case answerApproved:
+			n.approved(a, ans)
+			return
+		default:
+			n.endAttempt(a, management.EndedFailed, fmt.Sprintf("the home answered %q, which this pluxy does not know", ans.State))
+			return
+		}
+	}
+}
+
+func (n *Node) endAttempt(a *attempt, why, msg string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.attempt != a {
+		return
+	}
+	n.attempt = nil
+	home := a.home
+	n.ended = &management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg}
+	log.Printf("link: linking to %s ended: %s", home.Name, msg)
+}
+
+func (n *Node) approved(a *attempt, ans answer) {
+	if ans.CoreID != a.home.CoreID || !strings.HasPrefix(ans.Token, "pxd_") || !wordy(strings.TrimPrefix(ans.Token, "pxd_"), 64) {
+		n.endAttempt(a, management.EndedFailed, "the home's approval names another pluxy than the one asked")
+		return
+	}
+	l := &homeLink{HomeID: a.home.CoreID, HomeName: cmpOr(clean(ans.Name), a.home.Name), Address: a.home.Address, Token: ans.Token,
+		Name: a.name, CoreID: n.self.CoreID, Match: a.match, LinkedAt: second(n.now())}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.attempt != a {
+		return
+	}
+	n.attempt = nil
+	if err := n.save(l); err != nil {
+		home := a.home
+		n.ended = &management.LinkEnded{Why: management.EndedFailed, At: second(n.now()), Home: &home, Message: err.Error()}
+		log.Printf("error: %v", err)
+		return
+	}
+	n.link = l
+	log.Printf("link: linked to %s (%s)", l.HomeName, l.Address)
+	n.connect()
+}
+
+func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
+	n.mu.Lock()
+	a, l := n.attempt, n.link
+	n.mu.Unlock()
+	switch {
+	case a != nil && a.cancel == nil:
+		return management.UnlinkReply{}, ErrWaiting
+	case a != nil:
+		n.mu.Lock()
+		if n.attempt != a {
+			n.mu.Unlock()
+			return n.Unlink(ctx)
+		}
+		n.attempt = nil
+		home := a.home
+		n.ended = &management.LinkEnded{Why: management.EndedUnlinked, At: second(n.now()), Home: &home,
+			Message: "the link request was withdrawn here"}
+		n.mu.Unlock()
+		a.cancel()
+		path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id)
+		err := call(ctx, http.MethodDelete, path, a.secret, nil, nil)
+		return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: err == nil}, nil
+	case l != nil:
+		n.mu.Lock()
+		if n.link == l && n.cancelConn != nil {
+			n.cancelConn()
+			n.cancelConn = nil
+		}
+		n.mu.Unlock()
+		err := call(ctx, http.MethodDelete, l.Address+devicePath, l.Token, nil, nil)
+		var he *HomeError
+		told := err == nil || errors.As(err, &he) && he.Code == "unauthorized"
+		if err := n.drop(l, management.EndedUnlinked, "unlinked here"); err != nil {
+			return management.UnlinkReply{}, err
+		}
+		return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: told}, nil
+	}
+	return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: true}, nil
+}
+
+func (n *Node) drop(l *homeLink, why, msg string) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.link != l {
+		return nil
+	}
+	if err := os.Remove(n.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("link: removing %s: %w", n.path, err)
+	}
+	if n.cancelConn != nil {
+		n.cancelConn()
+		n.cancelConn = nil
+	}
+	n.link, n.connection, n.lastErr, n.homeVer = nil, "", "", ""
+	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
+	n.ended = &management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg}
+	log.Printf("link: unlinked from %s: %s", l.HomeName, msg)
+	return nil
+}
+
+func (n *Node) save(l *homeLink) error {
+	b, err := json.MarshalIndent(l, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := private.WritePath(n.path, append(b, '\n'), private.WriteOptions{}); err != nil {
+		return fmt.Errorf("link: saving %s: %w", n.path, err)
+	}
+	return nil
+}
+
+func (n *Node) connect() {
+	ctx, cancel := context.WithCancel(n.ctx)
+	n.cancelConn = cancel
+	n.connection, n.since, n.lastErr = management.ConnectionConnecting, n.now(), ""
+	l := n.link
+	n.wg.Add(1)
+	go func() {
+		defer n.wg.Done()
+		n.run(ctx, l)
+	}()
+}
+
+func (n *Node) setConnection(l *homeLink, state, lastErr string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.link != l {
+		return
+	}
+	if n.connection != state {
+		n.connection, n.since = state, n.now()
+	}
+	if lastErr != "" || state == management.ConnectionOnline {
+		n.lastErr = cleanTo(lastErr, maxReason)
+	}
+}
+
+func (n *Node) run(ctx context.Context, l *homeLink) {
+	backoff := time.Second
+	for ctx.Err() == nil {
+		online, err := n.session(ctx, l)
+		if ctx.Err() != nil {
+			return
+		}
+		var gone *goneError
+		if errors.As(err, &gone) {
+			_ = n.drop(l, management.EndedUnlinkedByHome, gone.why)
+			return
+		}
+		if online {
+			backoff = time.Second
+		}
+		msg := "the connection to the home ended"
+		if err != nil {
+			msg = err.Error()
+		}
+		n.setConnection(l, management.ConnectionOffline, msg)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, 60*time.Second)
+		n.setConnection(l, management.ConnectionConnecting, "")
+	}
+}
+
+type goneError struct{ why string }
+
+func (e *goneError) Error() string { return e.why }
+
+func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
+	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	u := "ws" + strings.TrimPrefix(l.Address, "http") + connectPath
+	ws, resp, err := websocket.Dial(dctx, u, &websocket.DialOptions{HTTPClient: clientFor(l.Address),
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + l.Token}}, CompressionMode: websocket.CompressionDisabled})
+	if err != nil {
+		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound) {
+			return false, n.forgotten(ctx, l, err)
+		}
+		return false, homeUnreachable(err)
+	}
+	defer ws.CloseNow()
+	ws.SetReadLimit(maxMessage)
+	if err := wsjson.Write(dctx, ws, message{Type: msgHello, CoreID: n.self.CoreID, Name: cmpOr(l.Name, n.self.Name), Version: n.self.Version, OS: n.self.OS}); err != nil {
+		return false, homeUnreachable(err)
+	}
+	var hello message
+	if err := wsjson.Read(dctx, ws, &hello); err != nil {
+		return false, homeUnreachable(err)
+	}
+	if hello.Type == msgUnlinked {
+		return false, &goneError{why: cmpOr(clean(hello.Reason), EndedByHome)}
+	}
+	if hello.Type != msgHello || hello.CoreID != l.HomeID {
+		return false, errors.New("the address answers as another pluxy than the home this one linked to")
+	}
+	n.mu.Lock()
+	if n.link == l {
+		n.homeVer = clean(hello.Version)
+	}
+	n.mu.Unlock()
+	n.setConnection(l, management.ConnectionOnline, "")
+	log.Printf("link: connected to %s (%s)", l.HomeName, l.Address)
+	sctx, scancel := context.WithCancel(ctx)
+	defer scancel()
+	go func() {
+		t := time.NewTicker(pingEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-sctx.Done():
+				return
+			case <-t.C:
+				wctx, wcancel := context.WithTimeout(sctx, 10*time.Second)
+				err := wsjson.Write(wctx, ws, message{Type: msgPing})
+				wcancel()
+				if err != nil {
+					scancel()
+					return
+				}
+			}
+		}
+	}()
+	for {
+		rctx, rcancel := context.WithTimeout(sctx, downAfter)
+		var m message
+		err := wsjson.Read(rctx, ws, &m)
+		rcancel()
+		if err != nil {
+			return true, homeUnreachable(err)
+		}
+		if m.Type == msgUnlinked {
+			_ = ws.Close(websocket.StatusNormalClosure, "")
+			return true, &goneError{why: cmpOr(clean(m.Reason), EndedByHome)}
+		}
+	}
+}
+
+func (n *Node) forgotten(ctx context.Context, l *homeLink, dialErr error) error {
+	var d management.Descriptor
+	if err := call(ctx, http.MethodGet, l.Address+WellKnown, "", nil, &d); err != nil {
+		return homeUnreachable(dialErr)
+	}
+	if d.CoreID != l.HomeID {
+		return fmt.Errorf("the address %s now answers as another pluxy (%s), not the home this one linked to", l.Address, cmpOr(clean(d.Name), clean(d.CoreID)))
+	}
+	return &goneError{why: EndedByHome}
+}
+
+var ErrUnreachable = errors.New("the home cannot be reached")
+
+func homeUnreachable(err error) error {
+	return fmt.Errorf("%w: %s", ErrUnreachable, cleanTo(err.Error(), maxReason))
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func NormalizeAddress(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if !strings.Contains(s, "://") {
+		s = "http://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", &HomeError{Code: "invalid_request", Message: fmt.Sprintf("%q is not a home's address: give it as http://host:port or https://host", s)}
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+		return "", &HomeError{Code: "invalid_request", Message: fmt.Sprintf("%q is not a home's address: give only the scheme, host and port", s)}
+	}
+	host := u.Host
+	if u.Port() == "" && u.Scheme == "http" {
+		host = net.JoinHostPort(strings.Trim(u.Hostname(), "[]"), "8317")
+	}
+	return u.Scheme + "://" + host, nil
+}
+
+var errPlainPublic = errors.New("plain http goes only to this computer, a home network or a tailnet, as the link's token would cross the internet in clear: give the home's https:// address")
+
+func plainAllowed(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || tailnetV4.Contains(a)
+}
+
+var tailnetV4 = netip.MustParsePrefix("100.64.0.0/10")
+
+var plainClient, tlsClient = newClient(true), newClient(false)
+
+func clientFor(address string) *http.Client {
+	if wirecase.HasScheme(address, "http") {
+		return plainClient
+	}
+	return tlsClient
+}
+
+func newClient(plain bool) *http.Client {
+	d := &net.Dialer{Timeout: 10 * time.Second}
+	if plain {
+		d.Control = func(_, hostport string, _ syscall.RawConn) error {
+			ap, err := netip.ParseAddrPort(hostport)
+			if err != nil || !plainAllowed(ap.Addr()) {
+				return errPlainPublic
+			}
+			return nil
+		}
+	}
+	return &http.Client{
+		Transport: &http.Transport{Proxy: nil, DialContext: d.DialContext, TLSHandshakeTimeout: 10 * time.Second,
+			ResponseHeaderTimeout: longPoll + 10*time.Second, IdleConnTimeout: 90 * time.Second},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+func call(ctx context.Context, method, u, token string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	ctx, cancel := context.WithTimeout(ctx, longPoll+15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		return err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := clientFor(u).Do(req)
+	if err != nil {
+		if errors.Is(err, errPlainPublic) {
+			return &HomeError{Code: "invalid_request", Message: errPlainPublic.Error()}
+		}
+		return homeUnreachable(err)
+	}
+	defer resp.Body.Close()
+	b, err := bounded.ReadAll(resp.Body, maxMessage)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return &HomeError{Code: "unexpected", Message: fmt.Sprintf("%s answered with more than %d bytes, which no pluxy home sends", u, maxMessage)}
+	}
+	if err != nil {
+		return homeUnreachable(err)
+	}
+	if resp.StatusCode >= 300 {
+		var e struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		if json.Unmarshal(b, &e) != nil || e.Error.Code == "" {
+			return &HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: HTTP %d", u, resp.StatusCode)}
+		}
+		code := e.Error.Code
+		if !wordy(code, maxName) {
+			code = "unexpected"
+		}
+		return &HomeError{Code: code, Message: "the home says: " + cleanTo(e.Error.Message, maxReason)}
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(b, out); err != nil {
+		return &HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: %v", u, err)}
+	}
+	return nil
+}

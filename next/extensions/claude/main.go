@@ -44,6 +44,7 @@ func main() {
 		LoginMethods: loginMethods,
 		Login:        login,
 		Refresh:      refresh,
+		Lease:        lease,
 		CountTokens:  countTokens,
 		Models:       listModels,
 		Check:        check,
@@ -62,6 +63,7 @@ type settings struct {
 	AuthorizeURL            string `json:"authorize_url"`
 	TokenURL                string `json:"token_url"`
 	ClientID                string `json:"client_id"`
+	CallbackListen          *bool  `json:"callback_listen"`
 	RebuildMidSystemMessage bool   `json:"rebuild_mid_system_message"`
 	ModelLevelCooling       bool   `json:"model_level_cooling"`
 	CacheTTL                string `json:"cache_ttl"`
@@ -272,7 +274,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	send := &reporting{Stream: out, tr: tr, names: replyNames(call.Request, tr), account: call.Account.ID,
 		calls: openairesponses.NewCustomCallCheck(call.Request, tr)}
-	resp, err := post(ctx, call, s, "/v1/messages", body, tr.Passthrough, call.Request.Stream)
+	resp, err := post(ctx, call, s, "/v1/messages", body, tr.Passthrough, call.Request.Stream, out)
 	if err != nil {
 		return err
 	}
@@ -300,7 +302,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	return nil
 }
 
-func post(ctx context.Context, call sdk.Call, s settings, path string, body []byte, passthrough, stream bool) (*http.Response, error) {
+func post(ctx context.Context, call sdk.Call, s settings, path string, body []byte, passthrough, stream bool, out *sdk.Stream) (*http.Response, error) {
 	body, betas := bodyBetas(body, path == "/v1/messages/count_tokens")
 	// ?beta=true is how Anthropic's SDKs, Claude Code among them, call the API with betas.
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.BaseURL+path+"?beta=true", bytes.NewReader(body))
@@ -348,6 +350,9 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 			return nil, ctx.Err()
 		}
 		return nil, fail(&llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err)})
+	}
+	if q := headerQuota(resp.Header); q != nil && hasPlan(call.Account.Credential) {
+		out.Quota(q)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer resp.Body.Close()
@@ -423,7 +428,7 @@ func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if body, err = count(body); err != nil {
 		return err
 	}
-	resp, err := post(ctx, call, s, "/v1/messages/count_tokens", body, tr.Passthrough, false)
+	resp, err := post(ctx, call, s, "/v1/messages/count_tokens", body, tr.Passthrough, false, out)
 	if err != nil {
 		return err
 	}

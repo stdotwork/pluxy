@@ -41,6 +41,7 @@ export interface Account {
   endpoint?: string;
   settings?: Record<string, unknown>;
   settings_inexact?: boolean;
+  edit_in_file?: string;
   check?: { state: string; detail?: string; error?: AccountError; at?: string };
   cooldown_until?: string;
   cooldowns?: AccountCooldown[];

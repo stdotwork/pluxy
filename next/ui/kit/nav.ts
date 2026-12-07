@@ -87,6 +87,7 @@ const SECTION_IDS = [
   "network",
   "access",
   "connection",
+  "sharing",
   "config-file",
   "about",
 ] as const;
@@ -138,6 +139,7 @@ const SECTIONS: SectionDef[] = [
   },
   { id: "access", group: "connections", icon: "key", views: [{ id: "", page: "access" }] },
   { id: "connection", group: "connections", icon: "computer", views: [{ id: "", page: "connection" }] },
+  { id: "sharing", group: "connections", icon: "share", views: [{ id: "", page: "sharing" }] },
   { id: "config-file", group: "bottom", icon: "file", views: [{ id: "", page: "config" }] },
   { id: "about", group: "bottom", icon: "info", views: [{ id: "", page: "about" }] },
 ];
@@ -202,8 +204,10 @@ const viewLabel = (page: PageDef): string =>
   isViewPage(page.id) ? t(`view.${page.id}`) : (page.label ?? page.title);
 
 const isSectionId = (id: string): id is SectionId => (SECTION_IDS as readonly string[]).includes(id);
+const titledByPage = (id: SectionId): id is "connection" | "sharing" =>
+  id === "connection" || id === "sharing";
 const sectionLabel = (id: string, page: PageDef): string =>
-  isSectionId(id) && id !== "connection" ? t(`section.${id}`) : (page.label ?? page.title);
+  isSectionId(id) && !titledByPage(id) ? t(`section.${id}`) : (page.label ?? page.title);
 
 export const sectionAddress = (section: string, view = ""): string =>
   view ? `settings/${section}/${view}` : `settings/${section}`;

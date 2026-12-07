@@ -70,6 +70,7 @@ const (
 	HostEventsEmit     = "events.emit"
 	HostQuotaRefresh   = "quota.refresh"
 	HostAccountsModels = "accounts.models"
+	HostQuotaHistory   = "quota.history"
 )
 
 // Error codes of host calls besides the llm codes they share with error events.
@@ -108,6 +109,7 @@ var hostPermissions = map[string]string{
 	HostEventsEmit:     "",
 	HostQuotaRefresh:   PermQuotaRead,
 	HostAccountsModels: PermAccountsRead,
+	HostQuotaHistory:   PermQuotaRead,
 }
 
 // HostPermission returns the permission a host call method needs ("" for none), and whether
@@ -236,7 +238,18 @@ type QuotaReading struct {
 	Label     string    `json:"label,omitempty"`
 	Provider  string    `json:"provider,omitempty"`
 	FetchedAt time.Time `json:"fetched_at"`
-	Quota     *Quota    `json:"quota"`
+	// Source is how core got the reading (minor version 51): "check" when core asked the
+	// provider, "reply" when a reply the account served showed it.
+	Source string `json:"source,omitempty"`
+	Quota  *Quota `json:"quota"`
+}
+
+// QuotaHistoryQuery asks for the readings core kept of one account (minor version 51): those taken
+// at Since or later and, when Until is set, at Until or earlier, in Unix seconds.
+type QuotaHistoryQuery struct {
+	Account string `json:"account"`
+	Since   int64  `json:"since,omitempty"`
+	Until   int64  `json:"until,omitempty"`
 }
 
 // AccountModel is one model of an account as accounts.models shows it: the model as its provider

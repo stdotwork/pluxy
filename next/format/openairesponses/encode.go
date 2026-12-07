@@ -96,6 +96,10 @@ type EncodeOptions struct {
 	WebSearch              bool
 	WebSearchBare          bool
 	CodeExecution          bool
+	// ReasoningTag names the provider the request goes to, as TagReasoning tags its reasoning.
+	// When set, a carried signature with this tag is sent as its blob and any other is not sent;
+	// when empty, only OpenAI's encrypted reasoning is sent.
+	ReasoningTag string
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
@@ -338,7 +342,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				out.Input = append(out.Input, marshal(m, it.Origin.Raw))
 				break
 			}
-			if sig, rest := carriedReasoning(it.Origin); sig != "" {
+			if sig, rest := carriedReasoning(it.Origin, opts.ReasoningTag); sig != "" {
 				m := map[string]any{"type": "reasoning", "summary": []any{}, "content": nil, "encrypted_content": sig}
 				out.Input = append(out.Input, marshal(m, nil))
 				e.losses = append(e.losses, rawjson.Losses(&llm.Origin{Format: it.Origin.Format, Path: it.Origin.Path, Raw: rest}, format)...)
@@ -461,13 +465,20 @@ func partFormat(p llm.Part) string {
 	return p.Type
 }
 
-func carriedReasoning(o *llm.Origin) (string, json.RawMessage) {
+func carriedReasoning(o *llm.Origin, want string) (string, json.RawMessage) {
 	if o == nil || o.Format != llm.FormatAnthropicMessages {
 		return "", nil
 	}
 	m := rawjson.Object(o.Raw)
 	var sig string
-	if json.Unmarshal(m["signature"], &sig) != nil || !IsEncryptedReasoning(sig) {
+	if json.Unmarshal(m["signature"], &sig) != nil {
+		return "", nil
+	}
+	switch tag, blob, tagged := TaggedReasoning(sig); {
+	case want == "" && IsEncryptedReasoning(sig):
+	case want != "" && tagged && tag == want:
+		sig = blob
+	default:
 		return "", nil
 	}
 	return sig, rawjson.Rest(m, "signature")

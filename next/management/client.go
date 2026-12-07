@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -24,6 +25,8 @@ type Client struct {
 	URL  string
 	Key  string
 	HTTP *http.Client
+	// IdleTimeout is how long Stream waits for the next bytes of a reply; zero means defaultStreamIdle.
+	IdleTimeout time.Duration
 }
 
 type APIError struct {
@@ -50,6 +53,8 @@ func (e *UnreachableError) Error() string {
 func (e *UnreachableError) Unwrap() error { return e.Err }
 
 var defaultHTTP = &http.Client{Timeout: 2 * time.Minute}
+
+const defaultStreamIdle = 2 * time.Minute
 
 func (c *Client) Call(ctx context.Context, method, path string, query url.Values, in, out any) ([]byte, error) {
 	u := strings.TrimSuffix(c.URL, "/") + Prefix + path
@@ -105,12 +110,16 @@ func (c *Client) readReply(r io.Reader, method, path string) ([]byte, error) {
 	limit := maxReply
 	b, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
-		return nil, &UnreachableError{URL: c.URL, Err: err}
+		return nil, c.cutOff(method, path, err)
 	}
 	if int64(len(b)) > limit {
 		return nil, fmt.Errorf("reply of %s %s is over the %s limit", method, path, formatLimit(limit))
 	}
 	return b, nil
+}
+
+func (c *Client) cutOff(method, path string, err error) error {
+	return fmt.Errorf("the reply of %s %s from %s was cut off: %w", method, path, c.URL, err)
 }
 
 func formatLimit(n int64) string {
@@ -145,9 +154,21 @@ func (c *Client) Stream(ctx context.Context, method, path string, query url.Valu
 		}
 		return apiError(resp, b)
 	}
+	idle := c.IdleTimeout
+	if idle <= 0 {
+		idle = defaultStreamIdle
+	}
+	var silent atomic.Bool
+	timer := time.AfterFunc(idle, func() {
+		silent.Store(true)
+		done()
+	})
+	defer timer.Stop()
 	buf := make([]byte, 32<<10)
 	for {
+		timer.Reset(idle)
 		n, rerr := resp.Body.Read(buf)
+		timer.Stop()
 		if n > 0 {
 			if _, werr := w.Write(buf[:n]); werr != nil {
 				return werr
@@ -160,7 +181,10 @@ func (c *Client) Stream(ctx context.Context, method, path string, query url.Valu
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return &UnreachableError{URL: c.URL, Err: rerr}
+			if silent.Load() {
+				return fmt.Errorf("core at %s sent nothing for %s on %s %s", c.URL, idle, method, path)
+			}
+			return c.cutOff(method, path, rerr)
 		}
 	}
 }

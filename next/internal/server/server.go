@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/subtle"
@@ -21,6 +22,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -56,7 +58,8 @@ type clientFormat struct {
 	errorBody func(e *llm.Error) (int, []byte)
 	// headers are client request headers that belong to the format's body; they travel with
 	// the native body.
-	headers []string
+	headers    []string
+	streamType string
 	// googleKeys accepts the client key where Google's clients send it: in x-goog-api-key or
 	// the key query parameter.
 	googleKeys bool
@@ -129,14 +132,10 @@ var messagesFormat = clientFormat{
 	headers:   slices.Concat(anthropicmessages.Headers, anthropicmessages.ClientHeaders, anthropicmessages.ClaudeCodeHeaders),
 }
 
-// geminiFormat serves Gemini's GenerateContent at /v1beta/models/{model}:{method}. The model may
-// hold slashes ("publisher/model"), as today's core's catch-all route accepts it. The method
-// says whether the reply streams; a stream is always server-sent events, with or without
-// alt=sse, as today's core serves it.
 var geminiFormat = clientFormat{
 	format: llm.FormatGeminiGenerate,
 	parse: func(r *http.Request, body []byte) (llm.Request, error) {
-		model, method, _ := strings.Cut(r.PathValue("action"), ":")
+		model, method := splitAction(r.PathValue("action"))
 		switch method {
 		case "generateContent", "streamGenerateContent":
 		default:
@@ -152,6 +151,13 @@ var geminiFormat = clientFormat{
 	googleKeys:  true,
 	noKeepAlive: true,
 }
+
+var geminiArrayFormat = func() clientFormat {
+	f := geminiFormat
+	f.stream = func(w io.Writer, _ llm.Request) eventWriter { return geminigenerate.NewArrayStreamWriter(w) }
+	f.streamType = "application/json"
+	return f
+}()
 
 // Generation is what one request runs on from start to end: a config snapshot and the router
 // built for it, bound to the extension generation that config named. A reload publishes a new
@@ -197,12 +203,15 @@ type Source interface {
 	Acquire() (g *Generation, release func())
 }
 
+var resourceLifetimes = map[string]time.Duration{xaiVideo.kind: videoJobLifetime}
+
 // NewHandler returns core's client API handler. Each request takes the current generation from
 // src when it starts and keeps it until it ends.
 func NewHandler(src Source) http.Handler {
+	bindings := resources.New(resources.DefaultMax, resourceLifetimes)
 	mux := http.NewServeMux()
-	handle := func(path string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
-		mux.HandleFunc("POST "+path, accessLog(func(w http.ResponseWriter, r *http.Request) {
+	serveClient := func(pattern string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
+		mux.HandleFunc(pattern, accessLog(func(w http.ResponseWriter, r *http.Request) {
 			g, release := src.Acquire()
 			defer release()
 			if e := refused(g.Config, r, f.googleKeys); e != nil {
@@ -219,6 +228,9 @@ func NewHandler(src Source) http.Handler {
 			logged(w, r, g, func(w http.ResponseWriter, r *http.Request) { h(w, r, g) })
 		}))
 	}
+	handle := func(path string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
+		serveClient("POST "+path, f, h)
+	}
 	// The Codex CLI sends its requests to /backend-api/codex/responses when its chatgpt_base_url
 	// points at core; as in today's core, that path is an alias of /v1/responses. Droid's OpenAI
 	// provider posts to the bare /responses, which is the same route.
@@ -229,10 +241,18 @@ func NewHandler(src Source) http.Handler {
 	handle("/v1/messages/count_tokens", messagesFormat, func(w http.ResponseWriter, r *http.Request, g *Generation) {
 		serveCount(w, r, g, messagesCount)
 	})
-	handle("/v1beta/models/{action...}", geminiFormat, geminiAction)
+	for _, version := range []string{"/v1beta", "/v1"} {
+		handle(version+"/models/{action...}", geminiFormat, geminiAction)
+	}
 	for path, ep := range endpointRoutes {
+		ep.bindings = bindings
 		handle(path, clientFormat{googleKeys: ep.googleKeys, errorBody: ep.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveEndpoint(w, r, g, ep) })
 	}
+	retrieve := videoRetrieveEndpoint
+	retrieve.bindings = bindings
+	serveClient(videoRetrievePattern, clientFormat{errorBody: retrieve.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) {
+		serveVideoRetrieve(w, r, g, retrieve)
+	})
 	// The WebSocket, on /v1/responses and on its aliases (see above).
 	for _, path := range []string{"/v1/responses", "/responses", "/backend-api/codex/responses"} {
 		mux.HandleFunc("GET "+path, accessLog(func(w http.ResponseWriter, r *http.Request) { serveResponsesWebSocket(w, r, src) }))
@@ -521,7 +541,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 
 	f.writeRateLimitHeaders(w, replyHeaders)
 	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
+	h.Set("Content-Type", cmp.Or(f.streamType, "text/event-stream"))
 	h.Set("Cache-Control", "no-cache")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
