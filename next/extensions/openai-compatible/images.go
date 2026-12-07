@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -15,9 +14,14 @@ import (
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 func images(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+	return imagesTo(ctx, call, streamOut{out})
+}
+
+func imagesTo(ctx context.Context, call sdk.Call, out bodyOut) error {
 	s, wire, key, err := account(call)
 	if err != nil {
 		return err
@@ -69,7 +73,8 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	bw := out.BodyWriter()
-	if _, err := io.Copy(bw, resp.Body); err != nil {
+	usage, err := relayWithUsage(bw, resp.Body, wirecase.IsEventStream(ct))
+	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -78,7 +83,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err := bw.Close(); err != nil {
 		return err
 	}
-	return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+	return out.Finish(llm.Finish{Reason: llm.FinishStop}, usage)
 }
 
 func imageBody(call sdk.Call) ([]byte, string, error) {
