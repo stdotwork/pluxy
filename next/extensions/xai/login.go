@@ -425,3 +425,7 @@ func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant
 	}
 	return nil, clean(e)
 }
+
+func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+	return sdk.CallOnly(call.Account.Credential, nil)
+}

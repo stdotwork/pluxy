@@ -41,23 +41,6 @@ const (
 	maxClientConfig    = 2 << 20
 )
 
-var setupPickOrder = []string{
-	"pluxy/codex",
-	"pluxy/claude",
-	"pluxy/openai-compatible",
-	"pluxy/gemini",
-	"pluxy/xai",
-	"pluxy/antigravity",
-	"pluxy/kimi",
-	"pluxy/secret-guard",
-	"pluxy/claude-code",
-	"pluxy/codex-setup",
-	"pluxy/opencode",
-	"pluxy/pi-setup",
-	"pluxy/omp-setup",
-	"pluxy/cache-keeper",
-}
-
 type setupStateFile struct {
 	Format    int                                   `json:"format"`
 	FirstRun  bool                                  `json:"first_run"`
@@ -704,7 +687,7 @@ func buildSetupPicks(regs []management.Registry, installed packages.State, found
 		}
 	}
 	rank := map[string]int{}
-	for i, id := range setupPickOrder {
+	for i, id := range packages.SetupPickOrder {
 		rank[id] = i
 	}
 	slices.SortFunc(order, func(a, b string) int {

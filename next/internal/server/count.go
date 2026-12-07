@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -40,7 +41,7 @@ var messagesCount = countFormat{
 var geminiCount = countFormat{
 	clientFormat: clientFormat{
 		parse: func(r *http.Request, body []byte) (llm.Request, error) {
-			model, _, _ := strings.Cut(r.PathValue("action"), ":")
+			model, _ := splitAction(r.PathValue("action"))
 			var wrapped struct {
 				GenerateContentRequest json.RawMessage `json:"generateContentRequest"`
 			}
@@ -174,8 +175,15 @@ const (
 	batchEmbedContentsMethod = "batchEmbedContents"
 )
 
+func splitAction(action string) (model, method string) {
+	if i := strings.LastIndexByte(action, ':'); i >= 0 {
+		return action[:i], action[i+1:]
+	}
+	return action, ""
+}
+
 func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation) {
-	model, method, _ := strings.Cut(r.PathValue("action"), ":")
+	model, method := splitAction(r.PathValue("action"))
 	switch method {
 	case countMethod:
 		serveCount(w, r, g, geminiCount)
@@ -193,7 +201,11 @@ func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation) {
 		serveEndpointWithModel(w, r, g, ep, model)
 		return
 	}
-	serve(w, r, g, geminiFormat, nil)
+	f := geminiFormat
+	if q := r.URL.Query(); cmp.Or(q.Get("alt"), q.Get("$alt")) != "sse" {
+		f = geminiArrayFormat
+	}
+	serve(w, r, g, f, nil)
 }
 
 func isCannotCount(e *llm.Error) bool {

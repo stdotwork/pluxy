@@ -83,6 +83,10 @@ func TestUpstreamInfoHandlers(t *testing.T) {
 			observe(ctx)
 			return nil, ctx.Err()
 		},
+		Lease: func(ctx context.Context, _ LeaseCall) (*protocol.Credential, error) {
+			observe(ctx)
+			return nil, ctx.Err()
+		},
 		Models: func(ctx context.Context, _ ModelsCall) (*protocol.ModelList, error) {
 			observe(ctx)
 			return nil, ctx.Err()
@@ -131,7 +135,7 @@ func TestUpstreamInfoHandlers(t *testing.T) {
 			t.Fatal("core disconnect did not cancel handler")
 		}
 	}
-	for _, op := range []string{protocol.OpGenerate, protocol.OpCountTokens, protocol.OpModels, protocol.OpCheck, protocol.OpQuota, protocol.OpEndpoint, protocol.OpLogin, protocol.OpRefresh, protocol.OpSession} {
+	for _, op := range []string{protocol.OpGenerate, protocol.OpCountTokens, protocol.OpModels, protocol.OpCheck, protocol.OpQuota, protocol.OpEndpoint, protocol.OpLogin, protocol.OpRefresh, protocol.OpLease, protocol.OpSession} {
 		t.Run(op, func(t *testing.T) {
 			conn := dial(t, socket)
 			defer conn.Close()

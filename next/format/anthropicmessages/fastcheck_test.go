@@ -22,6 +22,9 @@ var fastPathBodies = []string{
 	`{"messages":[{"role":"assistant","content":[{"Type":"thinking","signature":"sig"}]}]}`,
 	`{"messages":[{"role":"assistant","content":[{"type":"thinking","Signature":"sig","signature":"EqQBCgIYAhIM"}]}]}`,
 	`{"messages":[{"role":"assistant","content":[{"type":"thinking","signature":"EqQBCgIYAhIM","signature":"sig"}]}]}`,
+	`{"messages":[{"role":"assistant","content":[{"type":"thinking","signature":"grok#R3Jvaw"}]}]}`,
+	`{"messages":[{"role":"assistant","content":[{"type":"thinking","signature":"grok\u0023R3Jvaw"}]}]}`,
+	`{"messages":[{"role":"assistant","content":[{"type":"thinking","signature":"grok#R3Jvaw","signature":"EqQBCgIYAhIM"}]}]}`,
 	`{"messages":[{"role":"assistant","content":[{"type":"thinking","signature":"sig"}],"content":"x"}]}`,
 	`{"messages":[{"role":"assistant","content":"x","content":[{"type":"thinking","signature":"sig"}]}]}`,
 	`{"messages":[null,{"role":"assistant","content":[{"type":"thinking","signature":"sig"}]}]}`,
@@ -59,8 +62,10 @@ func TestFastChecksSkipOnlyBodiesLeftAsTheyAre(t *testing.T) {
 	}
 	for _, body := range bodies {
 		b := []byte(body)
-		if out, losses, err := dropForeignThinking(b); changes(out, losses, err, b) && !mayHoldForeignThinking(b) {
-			t.Errorf("foreign thinking check skipped a body the full step changes: %s", body)
+		for name, drop := range map[string]func(string) bool{"foreign": notClaudeSignature, "tagged": taggedSignature} {
+			if out, losses, err := dropThinking(b, drop, ""); changes(out, losses, err, b) && !mayHoldThinking(b, drop) {
+				t.Errorf("%s thinking check skipped a body the full step changes: %s", name, body)
+			}
 		}
 		for _, model := range []string{"claude-sonnet-4-5", "claude-opus-4-7", "claude-unknown"} {
 			if out, losses, err := dropRefusedSampling(b, model); changes(out, losses, err, b) && !maySetSampling(b) {
@@ -75,7 +80,7 @@ func TestFastChecksSkipOnlyBodiesLeftAsTheyAre(t *testing.T) {
 
 func TestFastChecksPassBodiesThatNeedNothing(t *testing.T) {
 	b := claudeCodeBody(3)
-	if mayHoldForeignThinking(b) || maySetSampling(b) || !jsonscan.Valid(b) || !propertyNamesFit(b) {
+	if mayHoldThinking(b, notClaudeSignature) || mayHoldThinking(b, taggedSignature) || maySetSampling(b) || !jsonscan.Valid(b) || !propertyNamesFit(b) {
 		t.Fatal("a body that needs no fitting took the full path")
 	}
 }

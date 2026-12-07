@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,22 +21,23 @@ import (
 )
 
 type fakeAccountCore struct {
-	mu          sync.Mutex
-	srv         *httptest.Server
-	logins      map[string]*fakeAccountLogin
-	nextLogin   int
-	starts      []map[string]any
-	relogins    []map[string]any
-	inputs      []map[string]string
-	cancelled   []string
-	patched     []map[string]any
-	removed     []string
-	imports     []management.AuthImportRequest
-	vertices    []string
-	failDelete  bool
-	deleteDelay time.Duration
-	onCreate    func(*fakeAccountLogin)
-	firstLabel  string
+	mu           sync.Mutex
+	srv          *httptest.Server
+	logins       map[string]*fakeAccountLogin
+	nextLogin    int
+	historyQuery string
+	starts       []map[string]any
+	relogins     []map[string]any
+	inputs       []map[string]string
+	cancelled    []string
+	patched      []map[string]any
+	removed      []string
+	imports      []management.AuthImportRequest
+	vertices     []string
+	failDelete   bool
+	deleteDelay  time.Duration
+	onCreate     func(*fakeAccountLogin)
+	firstLabel   string
 }
 
 type fakeAccountLogin struct {
@@ -45,7 +47,9 @@ type fakeAccountLogin struct {
 	polls                  int
 	failPolls              int
 	failInputs             int
+	failStatus             int
 	failMessage            string
+	remote                 bool
 	gone                   bool
 	doneAfter              int
 	expireAfter            int
@@ -55,7 +59,7 @@ type fakeAccountLogin struct {
 }
 
 func (l *fakeAccountLogin) view(id string) map[string]any {
-	view := map[string]any{"id": id, "account": l.account, "extension": "test/ext", "method": l.method, "state": l.state}
+	view := map[string]any{"id": id, "account": l.account, "extension": "test/ext", "method": l.method, "state": l.state, "from_this_computer": !l.remote}
 	if l.prompt != nil {
 		view["prompt"] = l.prompt
 	}
@@ -113,6 +117,12 @@ func (f *fakeAccountCore) newLogin(account, method string, state string) string 
 
 func fakePrompt(method string) map[string]any {
 	switch method {
+	case "browser_opt":
+		p := fakePrompt("browser")
+		p["inputs"] = []any{map[string]any{"name": "redirect_url", "label": "Address the browser ended on", "optional": true}}
+		return p
+	case "browser_port":
+		return fakePrompt("browser")
 	case "browser":
 		return map[string]any{"kind": "browser", "message": "Open the link, sign in and paste the address the browser ends on.",
 			"url":    "https://login.example.test/authorize",
@@ -132,6 +142,10 @@ func fakePrompt(method string) map[string]any {
 	case "secret_prompt":
 		return map[string]any{"kind": "input", "message": "Enter the key.",
 			"inputs": []any{map[string]any{"name": "api_key", "label": "API key", "secret": true}}}
+	case "secret_and_plain":
+		return map[string]any{"kind": "input", "message": "Enter the key and the address.",
+			"inputs": []any{map[string]any{"name": "api_key", "label": "API key", "secret": true},
+				map[string]any{"name": "base_url", "label": "Base URL"}}}
 	case "switch":
 		return map[string]any{"kind": "input", "message": "Paste the address the browser ended on.",
 			"inputs": []any{map[string]any{"name": "url", "label": "Address"}}}
@@ -206,6 +220,9 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 				"inputs": []any{map[string]any{"name": "api_key", "label": "API key", "secret": true}}},
 			map[string]any{"method": "browser", "kind": "browser", "label": "Browser"},
 			map[string]any{"method": "device", "kind": "device", "label": "Device"},
+			map[string]any{"method": "browser_opt", "kind": "browser", "label": "Browser that can finish by itself"},
+			map[string]any{"method": "browser_port", "kind": "browser", "label": "Browser with a port",
+				"inputs": []any{map[string]any{"name": "callback_port", "label": "Callback port", "optional": true}}},
 			map[string]any{"method": "input", "kind": "input", "label": "Code"},
 			map[string]any{"method": "ask_later", "kind": "input", "label": "Asks later"},
 			map[string]any{"method": "triple", "kind": "api_key", "label": "Three values",
@@ -216,6 +233,7 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 				}},
 			map[string]any{"method": "optional", "kind": "input", "label": "Optional note"},
 			map[string]any{"method": "secret_prompt", "kind": "input", "label": "Secret prompt"},
+			map[string]any{"method": "secret_and_plain", "kind": "input", "label": "A secret and a plain value"},
 			map[string]any{"method": "switch", "kind": "input", "label": "Two prompts"},
 			map[string]any{"method": "back", "kind": "input", "label": "A secret, then a plain value"},
 			map[string]any{"method": "changing", "kind": "input", "label": "A prompt that keeps changing"},
@@ -240,7 +258,7 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 				"inputs": []any{
 					map[string]any{"name": "note", "label": "Note", "optional": true},
 				}},
-			map[string]any{"method": "opt_then_browser", "kind": "browser", "label": "Optional start then browser prompt",
+			map[string]any{"method": "opt_then_browser", "kind": "input", "label": "Optional start then browser prompt",
 				"inputs": []any{
 					map[string]any{"name": "note", "label": "Note", "optional": true},
 				}},
@@ -356,7 +374,7 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		if l.failInputs > 0 {
 			l.failInputs--
-			w.WriteHeader(http.StatusUnprocessableEntity)
+			w.WriteHeader(cmp.Or(l.failStatus, http.StatusUnprocessableEntity))
 			write(map[string]any{"error": map[string]any{"code": "invalid_request", "message": cmpOr(l.failMessage, "the test core did not take that value")}})
 			return
 		}
@@ -366,7 +384,7 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch l.method {
-		case "browser":
+		case "browser", "browser_opt", "browser_port":
 			switch {
 			case strings.Contains(in["redirect_url"], "code=ok"):
 				l.state, l.prompt = "done", nil
@@ -412,7 +430,12 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 		write(map[string]any{"accounts": []any{
 			map[string]any{"id": "work", "public_id": "acc_1", "label": "Work account", "extension": "test/ext",
 				"source": "login", "state": "active", "settings": map[string]any{"base_url": "https://example.test/v1"},
-				"health": map[string]any{"state": "ok"}},
+				"health": map[string]any{"state": "ok"}, "quota": map[string]any{"fetched_at": "2026-11-21T09:00:00Z", "source": "reply",
+					"quota": map[string]any{"limits": []any{
+						map[string]any{"id": "five_hour", "label": "5-hour limit", "used_percent": 42, "resets_at": 4_000_000_000},
+						map[string]any{"id": "weekly", "label": "Weekly limit", "used_percent": 7, "resets_at": 4_000_086_400},
+						map[string]any{"id": "review", "label": "Code review", "used_percent": 90, "feature": true},
+					}}}},
 			map[string]any{"id": "spare", "public_id": "acc_2", "extension": "test/ext", "source": "login",
 				"state": "active", "health": map[string]any{"state": "cooling", "until": "2026-11-21T10:00:00Z", "why": "rate limited"}},
 		}})
@@ -426,6 +449,16 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasSuffix(path, "/refresh"):
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/accounts/"), "/refresh")
 		write(map[string]any{"account": map[string]any{"id": id, "expires_at": 2_000_000_000, "health": map[string]any{"state": "ok"}}})
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/quota/history"):
+		f.historyQuery = r.URL.RawQuery
+		write(map[string]any{"account": "work", "readings": []any{
+			map[string]any{"fetched_at": "2026-11-21T09:00:00Z", "source": "check", "quota": map[string]any{"limits": []any{
+				map[string]any{"id": "five_hour", "label": "5-hour limit", "used_percent": 40},
+				map[string]any{"id": "weekly", "label": "Weekly limit", "used_percent": 7}}}},
+			map[string]any{"fetched_at": "2026-11-21T09:05:00Z", "source": "reply", "quota": map[string]any{"limits": []any{
+				map[string]any{"id": "five_hour", "label": "5-hour limit", "used_percent": 42},
+				map[string]any{"id": "weekly", "label": "Weekly limit", "used_percent": 7}}}},
+		}})
 	case r.Method == http.MethodGet && strings.HasSuffix(path, "/quota"):
 		write(map[string]any{
 			"fetched_at": "2026-11-21T09:00:00Z",
@@ -822,7 +855,7 @@ func TestFollowLoginSaysWhenTheSignInWasNotCancelled(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		cancel()
 	}()
-	err := x.followLogin(reply.Login, nil, signInInputs{}, lines, false, false)
+	err := x.followLogin(reply.Login, nil, signInInputs{}, lines, false, signedInAdded, "")
 	if err == nil || !strings.Contains(err.Error(), "not cancelled") {
 		t.Fatalf("followLogin after an interrupt core would not cancel: %v, want it to say the sign-in is still running", err)
 	}
@@ -995,7 +1028,7 @@ func TestFollowLoginCancelsOnInterrupt(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		cancel()
 	}()
-	err := x.followLogin(reply.Login, nil, signInInputs{}, lines, false, false)
+	err := x.followLogin(reply.Login, nil, signInInputs{}, lines, false, signedInAdded, "")
 	if err == nil || !strings.Contains(err.Error(), "cancelled") {
 		t.Fatalf("followLogin after an interrupt: %v, want a cancelled sign-in", err)
 	}
@@ -1197,7 +1230,7 @@ func TestFollowLoginRepeatedPromptAtEndOfInput(t *testing.T) {
 	})
 }
 
-const browserWaitNotice = "standard input has ended, so nothing more can be pasted. The sign-in can now finish only if the browser's return reaches its provider; core gives up on it 15 minutes after it started. Ctrl-C cancels it.\n"
+const browserWaitNotice = "standard input has ended, so nothing more can be pasted here. Core gives up on the sign-in 15 minutes after it started. Ctrl-C cancels it.\n"
 
 func TestFollowLoginBrowserAtEndOfInput(t *testing.T) {
 	shortLoginWait(t)
@@ -1337,6 +1370,25 @@ func TestCLIAccountMethodsAndList(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "NAME") || !strings.Contains(out, "Work account") ||
 		!strings.Contains(out, "cooling") || !strings.Contains(out, "rate limited") {
 		t.Fatalf("account list: code=%d out=%q err=%q, want the name column", code, out, errOut)
+	}
+	if !strings.Contains(out, "42% 5-hour limit") || strings.Contains(out, "Code review") {
+		t.Fatalf("account list: %q, want the most used window, not a feature's", out)
+	}
+}
+
+func TestCLIAccountQuotaHistory(t *testing.T) {
+	f := newFakeAccountCore(t)
+	out, errOut, code := f.run("account", "quota-history", "work", "--since", "24h")
+	f.mu.Lock()
+	query := f.historyQuery
+	f.mu.Unlock()
+	if code != 0 || query != "since=24h" {
+		t.Fatalf("quota-history: code=%d query=%q err=%q", code, query, errOut)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], "check") || !strings.Contains(lines[1], "5-hour limit 40%, Weekly limit 7%") ||
+		!strings.Contains(lines[2], "reply") || !strings.Contains(lines[2], "5-hour limit 42%") {
+		t.Fatalf("quota-history printed %q, want the two readings oldest first with their windows", out)
 	}
 }
 

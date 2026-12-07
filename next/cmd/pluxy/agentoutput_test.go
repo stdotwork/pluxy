@@ -168,7 +168,7 @@ func TestAccountMethodsShowsEachInputsLabel(t *testing.T) {
 			t.Errorf("account methods has no line matching %s:\n%s", line, out)
 		}
 	}
-	if strings.Contains(out, "inputs of test/ext browser") {
+	if strings.Contains(out, "inputs of test/ext browser,") {
 		t.Errorf("account methods lists a block for a method with no inputs: %q", out)
 	}
 
