@@ -10,9 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,8 +24,6 @@ import (
 
 const (
 	clientID            = "app_EMoamEEZ73f0CkXaXp7hrann"
-	redirectURI         = "http://localhost:1455/auth/callback"
-	callbackAddr        = "127.0.0.1:1455"
 	callbackPath        = "/auth/callback"
 	loginScope          = "openid email profile offline_access"
 	refreshScope        = "openid profile email"
@@ -35,10 +33,14 @@ const (
 	refreshLead         = 96 * time.Hour
 )
 
+var callbackPorts = []string{"1455", "1457"}
+
+var callbackPortField = protocol.LoginInput{Name: sdk.CallbackPortInput, Label: "Callback port", Optional: true}
+
 var loginMethods = []protocol.LoginMethod{
-	{Method: "browser", Kind: protocol.LoginBrowser, Label: "ChatGPT (browser)"},
+	{Method: "browser", Kind: protocol.LoginBrowser, Label: "ChatGPT (browser)", Inputs: []protocol.LoginInput{callbackPortField}},
 	{Method: "device", Kind: protocol.LoginDevice, Label: "ChatGPT (device code)"},
-	{Method: "siwc", Kind: protocol.LoginBrowser, Label: "Sign in with ChatGPT (SIWC)"},
+	{Method: "siwc", Kind: protocol.LoginBrowser, Label: "Sign in with ChatGPT (SIWC)", Inputs: []protocol.LoginInput{callbackPortField}},
 	{Method: "api_key", Kind: protocol.LoginAPIKey, Label: "OpenAI API key", Inputs: []protocol.LoginInput{
 		{Name: "api_key", Label: "API key", Secret: true},
 		{Name: "base_url", Label: "Base URL, for a compatible provider including its /v1 (default OpenAI's)", Optional: true},
@@ -60,11 +62,11 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	}
 	switch call.Method {
 	case "browser":
-		return browserLogin(ctx, set, s)
+		return browserLogin(ctx, set, s, call.Input)
 	case "device":
 		return deviceLogin(ctx, set, s)
 	case "siwc":
-		return siwcLogin(ctx, set, s)
+		return siwcLogin(ctx, set, s, call.Input)
 	case "api_key":
 		return apiKeyLogin(ctx, set, call.Input)
 	}
@@ -183,149 +185,68 @@ func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*p
 	return nil, clean(e)
 }
 
-func browserLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*protocol.Grant, error) {
+func browserLogin(ctx context.Context, set settings, s sdk.LoginPrompter, input map[string]string) (*protocol.Grant, error) {
 	verifier := randomString(64)
 	sum := sha256.Sum256([]byte(verifier))
 	state := randomString(32)
-	q := url.Values{
-		"client_id":                  {clientID},
-		"response_type":              {"code"},
-		"redirect_uri":               {redirectURI},
-		"scope":                      {loginScope},
-		"state":                      {state},
-		"code_challenge":             {base64.RawURLEncoding.EncodeToString(sum[:])},
-		"code_challenge_method":      {"S256"},
-		"prompt":                     {"login"},
-		"id_token_add_organizations": {"true"},
-		"codex_cli_simplified_flow":  {"true"},
-	}
-	authURL := strings.TrimRight(set.authBase(), "/") + "/oauth/authorize?" + q.Encode()
-	params, err := awaitRedirect(ctx, set, s, authURL, state,
-		"Open the link and sign in to ChatGPT. If the page you end on does not load, paste its address here.")
+	params, redirect, err := awaitRedirect(ctx, set, s, input, "localhost", state, "Open the link and sign in to ChatGPT.", func(redirect string) string {
+		q := url.Values{
+			"client_id":                  {clientID},
+			"response_type":              {"code"},
+			"redirect_uri":               {redirect},
+			"scope":                      {loginScope},
+			"state":                      {state},
+			"code_challenge":             {base64.RawURLEncoding.EncodeToString(sum[:])},
+			"code_challenge_method":      {"S256"},
+			"prompt":                     {"login"},
+			"id_token_add_organizations": {"true"},
+			"codex_cli_simplified_flow":  {"true"},
+		}
+		return strings.TrimRight(set.authBase(), "/") + "/oauth/authorize?" + q.Encode()
+	})
 	if err != nil {
 		return nil, err
 	}
-	tr, err := exchangeCode(ctx, set, params.Get("code"), verifier, redirectURI)
+	tr, err := exchangeCode(ctx, set, params.Get("code"), verifier, redirect)
 	if err != nil {
 		return nil, err
 	}
 	return grantFrom(tr, nil)
 }
 
-func awaitRedirect(ctx context.Context, set settings, s *sdk.LoginSession, authURL, state, message string) (url.Values, error) {
-	results := make(chan url.Values, 2)
-	if set.CallbackListen == nil || *set.CallbackListen {
-		if stop := listenCallback(callbackHandler(state, results)); stop != nil {
-			defer stop()
-		}
+func callbackPortsFor(input map[string]string) ([]int, error) {
+	if raw := strings.TrimSpace(input[sdk.CallbackPortInput]); raw != "" && !slices.Contains(callbackPorts, raw) {
+		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeRequest,
+			Message: "callback_port must be " + callbackPorts[0] + " or " + callbackPorts[1] + ": Codex's sign-in returns only to port " + callbackPorts[0] + " or " + callbackPorts[1]}
 	}
-	if err := s.Prompt(protocol.Prompt{Kind: protocol.LoginBrowser, URL: authURL, ExpiresIn: 900, Message: message,
-		Inputs: []protocol.LoginInput{{Name: "redirect_url", Label: "Address the browser ended on"}}}); err != nil {
-		return nil, err
+	ports := make([]int, 0, len(callbackPorts))
+	for _, p := range callbackPorts {
+		n, _ := strconv.Atoi(p)
+		ports = append(ports, n)
 	}
-	fwdCtx, stopInputs := context.WithCancel(ctx)
-	defer stopInputs()
-	inputs, inputErr := forwardInputs(fwdCtx, s.Input)
-	for {
-		var params url.Values
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case err := <-inputErr:
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			return nil, err
-		case params = <-results:
-		case in, ok := <-inputs:
-			if !ok {
-				inputs = nil
-				continue
-			}
-			if u, err := url.Parse(strings.TrimSpace(in["redirect_url"])); err == nil {
-				params = u.Query()
-			}
-		}
-		_, ok, err := signInResult(params, state)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			return params, nil
-		}
-		if err := s.Prompt(protocol.Prompt{Kind: protocol.LoginBrowser, URL: authURL,
-			Message: "That address is not the result of this sign-in; open the link, sign in, and paste the whole address the browser ended on.",
-			Inputs:  []protocol.LoginInput{{Name: "redirect_url", Label: "Address the browser ended on"}}}); err != nil {
-			return nil, err
-		}
-	}
+	return sdk.CallbackPorts(input, ports...)
 }
 
-func forwardInputs(ctx context.Context, input func(context.Context) (map[string]string, error)) (<-chan map[string]string, <-chan error) {
-	inputs := make(chan map[string]string, 1)
-	inputErr := make(chan error, 1)
-	go func() {
-		defer close(inputs)
-		for {
-			in, err := input(ctx)
-			if err != nil {
-				inputErr <- err
-				return
-			}
-			select {
-			case inputs <- in:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	return inputs, inputErr
-}
-
-func signInResult(params url.Values, state string) (code string, ok bool, err error) {
-	if params.Get("state") != state {
-		return "", false, nil
-	}
-	if e := params.Get("error"); e != "" {
-		return "", true, refused("sign-in was refused: " + sdk.LoginText(e))
-	}
-	if code = params.Get("code"); code == "" {
-		return "", true, refused("the sign-in result has no authorization code")
-	}
-	return code, true, nil
-}
-
-func callbackHandler(state string, results chan<- url.Values) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		if q.Get("state") != state {
-			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprintln(w, "This sign-in result is not for the login pluxy is waiting for.")
-			return
-		}
-		select {
-		case results <- q:
-		default:
-		}
-		if q.Get("error") != "" {
-			fmt.Fprintln(w, "Sign-in was refused. You can close this window and go back to pluxy.")
-			return
-		}
-		fmt.Fprintln(w, "Signed in. You can close this window and go back to pluxy.")
-	}
-}
-
-func listenCallback(h http.HandlerFunc) (stop func()) {
-	l, err := net.Listen("tcp", callbackAddr)
+func awaitRedirect(ctx context.Context, set settings, s sdk.LoginPrompter, input map[string]string, host, state, message string, authURL func(redirect string) string) (url.Values, string, error) {
+	ports, err := callbackPortsFor(input)
 	if err != nil {
-		return nil
+		return nil, "", err
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+callbackPath, h)
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = srv.Serve(l) }()
-	return func() { _ = srv.Close() }
+	cb, _ := sdk.ListenCallback(sdk.Callback{Host: host, Path: callbackPath, State: state, Ports: ports,
+		NoListen: set.CallbackListen != nil && !*set.CallbackListen})
+	defer cb.Close()
+	res, err := cb.Await(ctx, s, authURL(cb.RedirectURI()), message)
+	if err != nil {
+		return nil, "", err
+	}
+	if res.Error != "" {
+		return nil, "", callbackRefusal(res.Error)
+	}
+	return res.Params, cb.RedirectURI(), nil
+}
+
+func callbackRefusal(e string) error {
+	return refused("sign-in was refused: " + sdk.LoginText(e))
 }
 
 func deviceLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*protocol.Grant, error) {

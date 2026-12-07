@@ -24,6 +24,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/home"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
 	"github.com/stdotwork/pluxy/next/internal/pages"
 	"github.com/stdotwork/pluxy/next/internal/panel"
@@ -510,7 +511,10 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 	}
 	c.SetPagesPort(pagesLn.Addr().(*net.TCPAddr).Port)
 	mux := http.NewServeMux()
-	mux.Handle(core.ManagementPrefix, c.Management())
+	mgmt := c.Management()
+	mux.Handle(core.ManagementPrefix, mgmt)
+	mux.Handle(link.Prefix, c.LinkHandler(mgmt))
+	mux.HandleFunc("GET "+link.WellKnown, c.ServeDescriptor)
 	assets := panel.Assets()
 	if !panel.Built(assets) {
 		log.Print("warning: this core was built without its panel (go generate ./internal/panel builds it)")
@@ -529,16 +533,10 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 		pagesLn.Close()
 		return err
 	}
-	srv := &http.Server{
-		Handler:           server.WithClientIP(c.Config, mux),
-		ReadHeaderTimeout: 30 * time.Second,
-		TLSConfig:         tlsConfig,
-	}
+	srv := newHTTPServer(server.WithClientIP(c.Config, mux))
+	srv.TLSConfig = tlsConfig
 	srv.RegisterOnShutdown(c.Events().Close)
-	pagesSrv := &http.Server{
-		Handler:           pages.Handler(c.PagesFolder),
-		ReadHeaderTimeout: 30 * time.Second,
-	}
+	pagesSrv := newHTTPServer(pages.Handler(c.PagesFolder))
 	scheme := "http"
 	if tlsConfig != nil {
 		scheme = "https"

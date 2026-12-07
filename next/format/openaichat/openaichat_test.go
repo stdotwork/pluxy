@@ -482,6 +482,58 @@ func TestStreamWriter(t *testing.T) {
 	}
 }
 
+func TestStreamWriterLeavesOutToolInputForUnstartedIndex(t *testing.T) {
+	var b bytes.Buffer
+	w := NewStreamWriter(&b, false)
+	for _, ev := range []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "m", Created: 9}},
+		{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemToolCall, CallID: "call_a", Name: "f"}},
+		{Type: llm.EventToolInputDelta, Index: 0, Delta: `{"a":`},
+		{Type: llm.EventToolInputDelta, Index: 1, Delta: `{"b":2}`},
+		{Type: llm.EventToolInputDelta, Index: 0, Delta: `1}`},
+		{Type: llm.EventItemEnd, Index: 0},
+		{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishToolCalls}},
+	} {
+		if err := w.Write(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := map[int]string{}
+	for _, frame := range strings.Split(b.String(), "\n\n") {
+		data, ok := strings.CutPrefix(frame, "data: ")
+		if !ok || data == "[DONE]" {
+			continue
+		}
+		var chunk struct {
+			Choices []struct {
+				Delta struct {
+					ToolCalls []struct {
+						Index    int `json:"index"`
+						Function struct {
+							Arguments string `json:"arguments"`
+						} `json:"function"`
+					} `json:"tool_calls"`
+				} `json:"delta"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+			t.Fatalf("chunk %q: %v", data, err)
+		}
+		for _, c := range chunk.Choices {
+			for _, tc := range c.Delta.ToolCalls {
+				args[tc.Index] += tc.Function.Arguments
+			}
+		}
+	}
+	if want := map[int]string{0: `{"a":1}`}; !reflect.DeepEqual(args, want) {
+		t.Errorf("tool call arguments by index %v, want %v\nstream:\n%s", args, want, b.String())
+	}
+	want := []llm.Loss{{Kind: llm.LossDropped, Path: "choices[0].delta.tool_calls[1]", Detail: "a tool_input.delta event for an item that never started"}}
+	if got := w.Losses(); !reflect.DeepEqual(got, want) {
+		t.Errorf("losses %+v, want %+v", got, want)
+	}
+}
+
 func TestAggregatorMergesExtraChoicesInLinearWork(t *testing.T) {
 	call := func(i int) string {
 		return fmt.Sprintf(`{"index":%d,"id":"call_%d","type":"function","function":{"name":"f","arguments":"{}"}}`, i, i)

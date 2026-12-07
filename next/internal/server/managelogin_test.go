@@ -1,0 +1,133 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+type signInProvider struct{}
+
+func (signInProvider) Provider(string) cred.Provider { return signInProvider{} }
+
+func (signInProvider) Running() []string { return []string{"test/sign-in"} }
+
+func (signInProvider) Info() protocol.Info {
+	return protocol.Info{ID: "test/sign-in", Operations: []string{protocol.OpLogin},
+		LoginMethods: []protocol.LoginMethod{{Method: "browser", Kind: protocol.LoginBrowser}}}
+}
+
+func (signInProvider) Login(ctx context.Context, _ protocol.Account, _ protocol.Login) cred.LoginCall {
+	prompts := make(chan protocol.Reply, 1)
+	prompts <- protocol.Reply{Event: llm.Event{Type: protocol.TypeLoginPrompt}, Prompt: &protocol.Prompt{Kind: protocol.PromptBrowser}}
+	return signInCall{ctx, prompts}
+}
+
+func (signInProvider) Refresh(context.Context, protocol.Account) (*protocol.Credential, *llm.Error) {
+	return nil, &llm.Error{Code: llm.CodeUnsupported}
+}
+
+type signInCall struct {
+	ctx     context.Context
+	prompts chan protocol.Reply
+}
+
+func (c signInCall) Next() protocol.Reply {
+	select {
+	case r := <-c.prompts:
+		return r
+	case <-c.ctx.Done():
+		return protocol.Reply{Event: llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeCancelled}}}
+	}
+}
+
+func (signInCall) Send(map[string]string) error { return nil }
+
+func (signInCall) Close() {}
+
+func TestSignInRepliesSayWhetherTheViewerIsOnThisMachine(t *testing.T) {
+	store, err := cred.Open(cred.FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(cred.Record{ID: "had", Extension: "test/sign-in", State: cred.StateActive,
+		Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "fake-access"}}); err != nil {
+		t.Fatal(err)
+	}
+	creds := cred.NewManager(store, signInProvider{}, cred.Options{})
+	t.Cleanup(creds.Close)
+	cfg := &Config{ManagementKey: testHash(t, "fake-right-key"), ManagementAllowRemote: true}
+	m := NewManagement(func() *Config { return cfg }, creds, nil)
+
+	call := func(method, path, body, from, forwardedFor string) (login struct {
+		ID               string
+		FromThisComputer *bool `json:"from_this_computer"`
+	}) {
+		t.Helper()
+		r := httptest.NewRequest(method, ManagementPrefix+path, strings.NewReader(body))
+		r.RemoteAddr = from + ":1234"
+		r.Header.Set("Authorization", "Bearer fake-right-key")
+		if forwardedFor != "" {
+			r.Header.Set("X-Forwarded-For", forwardedFor)
+		}
+		w := httptest.NewRecorder()
+		m.ServeHTTP(w, r)
+		var reply map[string]json.RawMessage
+		if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil || w.Code/100 != 2 {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		if err := json.Unmarshal(reply["login"], &login); err != nil || login.FromThisComputer == nil {
+			t.Fatalf("%s %s: no from_this_computer: %s", method, path, w.Body)
+		}
+		return login
+	}
+
+	viewers := []struct {
+		name, from, forwardedFor string
+		here                     bool
+	}{
+		{name: "loopback", from: "127.0.0.1", here: true},
+		{name: "another address", from: "198.51.100.1"},
+		{name: "forwarded by an untrusted peer", from: "127.0.0.1", forwardedFor: "198.51.100.1"},
+	}
+	started := []string{
+		call(http.MethodPost, "/accounts", `{"id":"new-1","method":"browser"}`, "127.0.0.1", "").ID,
+	}
+	for _, v := range viewers {
+		check := func(what string, got *bool) {
+			if *got != v.here {
+				t.Errorf("%s, %s: from_this_computer = %t, want %t", what, v.name, *got, v.here)
+			}
+		}
+		added := call(http.MethodPost, "/accounts", `{"method":"browser"}`, v.from, v.forwardedFor)
+		check("POST /accounts", added.FromThisComputer)
+		again := call(http.MethodPost, "/accounts/had/login", `{"method":"browser"}`, v.from, v.forwardedFor)
+		check("POST /accounts/{id}/login", again.FromThisComputer)
+		check("GET /logins/{id}", call(http.MethodGet, "/logins/"+started[0], "", v.from, v.forwardedFor).FromThisComputer)
+		if err := creds.CancelLogin(again.ID); err != nil {
+			t.Fatal(err)
+		}
+		waitLoginEnd(t, creds, again.ID)
+	}
+}
+
+func waitLoginEnd(t *testing.T, creds *cred.Manager, id string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if l, ok := creds.Login(id); !ok || l.State != cred.LoginPending {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("login %s did not end", id)
+		}
+	}
+}

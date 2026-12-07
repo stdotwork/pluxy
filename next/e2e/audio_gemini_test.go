@@ -214,8 +214,16 @@ func TestGeminiAudioRoutesE2E(t *testing.T) {
 		}
 	})
 
-	t.Run("translations falls through to second account", func(t *testing.T) {
+	t.Run("translation served by gemini", func(t *testing.T) {
 		ct, body := multipartBody([][2]string{{"model", "shared-audio"}})
+		code, h, reply := post("/v1/audio/translations", ct, body)
+		if code != http.StatusOK || h.Get("Content-Type") != "application/json" || string(reply) != `{"text":"transcribed by gemini"}` {
+			t.Fatalf("got %d %q %s", code, h.Get("Content-Type"), reply)
+		}
+	})
+
+	t.Run("translation srt falls through to second account", func(t *testing.T) {
+		ct, body := multipartBody([][2]string{{"model", "shared-audio"}, {"response_format", "srt"}})
 		code, _, reply := post("/v1/audio/translations", ct, body)
 		if code != http.StatusOK || string(reply) != `{"text":"translated fallback"}` {
 			t.Fatalf("got %d %s", code, reply)

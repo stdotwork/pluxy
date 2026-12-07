@@ -15,6 +15,8 @@ func TestImagesEditFormToJSON(t *testing.T) {
 		"--x\r\nContent-Disposition: form-data; name=\"n\"\r\n\r\n2\r\n" +
 		"--x\r\nContent-Disposition: form-data; name=\"stream\"\r\n\r\ntrue\r\n" +
 		"--x\r\nContent-Disposition: form-data; name=\"mask[file_id]\"\r\n\r\nfile-m\r\n" +
+		"--x\r\nContent-Disposition: form-data; name=\"markup[file_id]\"\r\n\r\nfile-k\r\n" +
+		"--x\r\nContent-Disposition: form-data; name=\"markup\"; filename=\"k.png\"\r\nContent-Type: image/png\r\n\r\nKM\r\n" +
 		"--x\r\nContent-Disposition: form-data; name=\"image[]\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\nAB\r\n" +
 		"--x\r\nContent-Disposition: form-data; name=\"image[]\"; filename=\"b\"\r\n\r\n%PDF-1.4\r\n" +
 		"--x--\r\n"
@@ -27,7 +29,7 @@ func TestImagesEditFormToJSON(t *testing.T) {
 	if err := json.Unmarshal(req.Native.Body, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := `{"images":[{"image_url":"data:image/png;base64,QUI="},{"image_url":"data:application/pdf;base64,JVBERi0xLjQ="}],"mask":{"file_id":"file-m"},"n":2,"prompt":"add a hat","stream":true}`
+	want := `{"images":[{"image_url":"data:image/png;base64,QUI="},{"image_url":"data:application/pdf;base64,JVBERi0xLjQ="}],"markup":{"file_id":"file-k","image_url":"data:image/png;base64,S00="},"mask":{"file_id":"file-m"},"n":2,"prompt":"add a hat","stream":true}`
 	if b, _ := json.Marshal(got); string(b) != want {
 		t.Fatalf("body = %s\nwant %s", b, want)
 	}

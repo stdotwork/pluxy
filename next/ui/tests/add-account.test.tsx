@@ -701,6 +701,30 @@ test("Cancel stops a browser sign-in and goes back to the methods at once", asyn
   expect(w.posts()).toHaveLength(1);
 });
 
+test("a browser method whose only start input is optional starts at once and sends no input", async () => {
+  const withPort: LoginMethod = {
+    ...browser,
+    inputs: [{ name: "callback_port", label: "Callback port", optional: true }],
+  };
+  const w = world({
+    methods: [
+      ok({
+        extensions: [{ extension: "pluxy/claude", methods: [withPort, apiKey] }, ...EXTENSIONS.slice(1)],
+      }),
+    ],
+    reply: (c) =>
+      c.method === "POST" && c.path === "/accounts"
+        ? ok({ login: login("pending", { prompt: BROWSER_PROMPT }) })
+        : undefined,
+  });
+  const page = await w.mount(<AddAccountPage />);
+  await begin(page.root, "Claude subscription");
+  expect(page.text()).toContain("Waiting for sign-in…");
+  expect(page.text()).not.toContain("Callback port");
+  expect(w.posts()).toHaveLength(1);
+  expect(w.posts()[0]?.body).toMatchObject({ extension: "pluxy/claude", method: "browser", input: {} });
+});
+
 test("a refused Cancel says why and stays", async () => {
   const w = world({
     reply: (c) =>
@@ -1032,6 +1056,162 @@ test("signing in to an account again sends to that account, and its different-ac
   expect(details.textContent).toContain("the login signed in to a different account");
   await click(must(labelled(page.root, "Try again"), "Try again"));
   expect(f.seen.reset).toBe(1);
+});
+
+const FIRST_MESSAGE = "Open the link and sign in; pluxy finishes the sign-in by itself.";
+const WRONG_PASTE = "That address holds no sign-in code. Paste the whole address. 9:00 left.";
+const listening = (message = FIRST_MESSAGE, expires_in = 600) => ({
+  kind: "browser",
+  url: "https://claude.example/sign-in?x=1",
+  expires_in,
+  message,
+  inputs: [{ name: "redirect_url", label: "Address the browser ended on", optional: true }],
+});
+
+function signInWorld(fromThisComputer: boolean | undefined, first: Record<string, unknown>) {
+  const where = fromThisComputer === undefined ? {} : { from_this_computer: fromThisComputer };
+  let current: Record<string, unknown> = login("pending", { prompt: first, ...where });
+  const w = world({
+    reply: (c) =>
+      c.method === "POST" && c.path === "/accounts"
+        ? ok({ login: current })
+        : c.method === "GET" && c.path === "/logins/login-1"
+          ? ok({ login: current })
+          : undefined,
+  });
+  return {
+    w,
+    next: (more: Record<string, unknown>) => {
+      current = login("pending", { ...more, ...where });
+    },
+    done: () => {
+      current = login("done", where);
+    },
+  };
+}
+
+const parts = (root: FakeNode, name: string) => withAttr(root, "data-part", name);
+const pasteForm = (root: FakeNode) => must(parts(root, "paste-redirect")[0], "paste form");
+const inputPosts = (w: ReturnType<typeof world>) =>
+  w.calls.filter((c) => c.method === "POST" && c.path === "/logins/login-1/input").map((c) => c.body);
+
+test("from another computer a browser sign-in is a numbered guide that ends in a required paste and Finish sign-in", async () => {
+  const s = signInWorld(false, listening());
+  const page = await flow(s.w).mount();
+  const steps = must(all(page.root, "ol")[0], "guide");
+  expect(all(steps, "li").map((li) => li.textContent)).toEqual([
+    "Open the sign-in page and sign in.",
+    "Your browser then shows a page that cannot be reached. That is expected: pluxy runs on another computer.",
+    "Copy that page's whole address from the address bar and paste it here.",
+  ]);
+  expect(page.text()).not.toContain(FIRST_MESSAGE);
+  expect(all(page.root, "p").filter((p) => attr(p, "role") === "alert")).toHaveLength(0);
+  expect(labelled(page.root, "Open sign-in page")).toBeDefined();
+  expect(labelled(page.root, "Copy link")).toBeDefined();
+  expect(all(page.root, "details")).toHaveLength(0);
+  const paste = field(pasteForm(page.root), "Address of the page that could not be reached");
+  expect(attr(paste, "required")).toBeDefined();
+  expect(page.text()).not.toContain("Address the browser ended on");
+  expect(labelled(page.root, "Finish sign-in")).toBeDefined();
+  expect(labelled(page.root, "Continue")).toBeUndefined();
+  expect(page.text()).not.toContain("Waiting for sign-in…");
+  expect(page.text()).toMatch(/Time left: 10:00/);
+  expect(labelled(page.root, "Cancel")).toBeDefined();
+  await type(paste, "http://localhost:1455/auth/callback?code=c&state=s");
+  await submit(pasteForm(page.root));
+  expect(inputPosts(s.w)).toEqual([
+    { input: { redirect_url: "http://localhost:1455/auth/callback?code=c&state=s" } },
+  ]);
+});
+
+test("from another computer a wrong paste shows the provider's message above the field and keeps the guide", async () => {
+  const s = signInWorld(false, listening());
+  jest.useFakeTimers();
+  const page = await flow(s.w).mount();
+  await type(field(page.root, "Address of the page that could not be reached"), "http://localhost:1455/");
+  await submit(pasteForm(page.root));
+  s.next({ prompt: listening(WRONG_PASTE, 540) });
+  await advance(2000);
+  const form = pasteForm(page.root);
+  const notice = must(
+    all(form, "p").find((p) => attr(p, "role") === "alert"),
+    "notice in the paste form",
+  );
+  expect(notice.textContent).toBe(WRONG_PASTE);
+  expect(form.childNodes[0]).toBe(notice);
+  expect(all(page.root, "ol")).toHaveLength(1);
+  expect(field(form, "Address of the page that could not be reached").value).toBe("");
+  expect(page.text()).toMatch(/Time left: 9:00/);
+});
+
+test("on pluxy's computer with every input optional, the sign-in waits by itself and the paste is folded under Page could not be reached?", async () => {
+  const s = signInWorld(true, listening());
+  jest.useFakeTimers();
+  let added = "";
+  const page = await flow(s.w, { onSuccess: (id) => (added = id) }).mount();
+  expect(page.text()).toContain(FIRST_MESSAGE);
+  expect(all(page.root, "ol")).toHaveLength(0);
+  expect(labelled(page.root, "Open sign-in page")).toBeDefined();
+  expect(labelled(page.root, "Copy link")).toBeDefined();
+  expect(page.text()).toContain("Waiting for sign-in…");
+  expect(page.text()).toMatch(/Time left: 10:00/);
+  const fold = must(all(page.root, "details")[0], "disclosure");
+  expect(must(all(fold, "summary")[0], "summary").textContent).toBe("Page could not be reached?");
+  expect(attr(fold, "open")).toBeUndefined();
+  const form = pasteForm(page.root);
+  expect(all(fold, "form")).toEqual([form]);
+  expect(attr(field(form, "Address of the page that could not be reached"), "required")).toBeDefined();
+  expect(parts(fold, "more-options")).toHaveLength(0);
+  expect(labelled(page.root, "Finish sign-in")).toBeDefined();
+  s.done();
+  await advance(2000);
+  expect(added).toBe("acc_1a2b3c4d");
+  expect(inputPosts(s.w)).toEqual([]);
+});
+
+test("an older core that does not say where the panel is counts as pluxy's computer", async () => {
+  const page = await flow(signInWorld(undefined, listening()).w).mount();
+  expect(must(all(page.root, "details")[0], "disclosure").textContent).toContain(
+    "Page could not be reached?",
+  );
+  expect(all(page.root, "ol")).toHaveLength(0);
+});
+
+test("on pluxy's computer a wrong paste opens the fold, says what was wrong there, and keeps the first message", async () => {
+  const s = signInWorld(true, listening());
+  jest.useFakeTimers();
+  const page = await flow(s.w).mount();
+  await type(field(page.root, "Address of the page that could not be reached"), "nonsense");
+  await submit(pasteForm(page.root));
+  expect(inputPosts(s.w)).toEqual([{ input: { redirect_url: "nonsense" } }]);
+  s.next({ prompt: listening(WRONG_PASTE, 540) });
+  await advance(2000);
+  const fold = must(all(page.root, "details")[0], "disclosure");
+  expect(attr(fold, "open")).toBeDefined();
+  const notice = must(
+    all(fold, "p").find((p) => attr(p, "role") === "alert"),
+    "notice in the fold",
+  );
+  expect(notice.textContent).toBe(WRONG_PASTE);
+  expect(page.text()).toContain(FIRST_MESSAGE);
+  expect(page.text().split(WRONG_PASTE)).toHaveLength(2);
+  expect(page.text()).toMatch(/Time left: 9:00/);
+});
+
+test("on pluxy's computer with the paste required, the provider's message says why and the paste form is open", async () => {
+  const busy =
+    "Port 1455 is in use, so the sign-in cannot finish by itself. Paste the address the browser ends on.";
+  const s = signInWorld(true, { ...BROWSER_PROMPT, message: busy });
+  const page = await flow(s.w).mount();
+  expect(page.text()).toContain(busy);
+  expect(all(page.root, "ol")).toHaveLength(0);
+  expect(all(page.root, "details")).toHaveLength(0);
+  const form = pasteForm(page.root);
+  expect(attr(field(form, "Address the browser ended on"), "required")).toBeDefined();
+  expect(labelled(page.root, "Continue")).toBeDefined();
+  expect(labelled(page.root, "Finish sign-in")).toBeUndefined();
+  expect(page.text()).toContain("Waiting for sign-in…");
+  expect(labelled(page.root, "Cancel")).toBeDefined();
 });
 
 test("another failure reads Sign-in did not finish, with core's reason", async () => {
