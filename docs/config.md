@@ -636,7 +636,8 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   [model pool](#model-pools) on each of the group's accounts, every entry kept with its `alias` and
   `force-mapping`; the load notes it, and the import's row for the group names each pool. In the other `api-keys` sections a repeated
   name keeps its first entry, as in CLIProxyAPI, and the load and the import name each entry left
-  out. `plugins.configs.lamplighter` is read
+  out. In every `api-keys` section an entry without an `alias` whose name another entry gives as its `alias` is
+  left out and named, as CLIProxyAPI sends that name to the entries that carry it as an alias. `plugins.configs.lamplighter` is read
   as `routing.ignition`, which core moves into the settings of package `pluxy/cache-keeper` once.
 - Ignored for good: Claude cloaking (`cloak`, `fingerprint-profile`, `disable-claude-cloak-mode`,
   `upstream.claude.header-defaults`) and the whole `oauth.providers.devin` section (its
