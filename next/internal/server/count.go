@@ -126,7 +126,7 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 		served.Store(&a)
 		t.attempt(a)
 	}
-	ctx := host.WithPayloadClient(r.Context(), req.Model, r.Header)
+	ctx := host.WithPayloadClient(r.Context(), askedModel(req), r.Header)
 	var stream Stream = g.Router.Generate(ctx, rr)
 	if pinned {
 		stream = &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }, router: g.Router, pin: rr.Pin, pastHeld: true, unpinned: func(forget bool) Stream {
@@ -144,7 +144,7 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	ev := stream.Next()
 	t.setHeaders(w, g.Config.Routing.ExplainOn())
 	if a := served.Load(); a != nil && ev.Type != llm.EventError {
-		bindAll(bindings, used, resources.Owner{Account: a.Account})
+		bindAll(bindings, used, resources.Owner{Account: a.Public})
 	}
 	var format string
 	var replyHeaders map[string]string

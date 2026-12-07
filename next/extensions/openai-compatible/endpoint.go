@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 func endpointCall(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
@@ -53,6 +53,10 @@ func requireOpenAIWire(wire wireInfo, endpoint string) error {
 }
 
 func embeddings(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+	return embeddingsTo(ctx, call, streamOut{out})
+}
+
+func embeddingsTo(ctx context.Context, call sdk.Call, out bodyOut) error {
 	s, wire, key, err := account(call)
 	if err != nil {
 		return err
@@ -79,7 +83,8 @@ func embeddings(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	body := out.BodyWriter()
-	if _, err := io.Copy(body, resp.Body); err != nil {
+	usage, err := relayWithUsage(body, resp.Body, wirecase.IsEventStream(contentType))
+	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -88,7 +93,7 @@ func embeddings(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err := body.Close(); err != nil {
 		return err
 	}
-	return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+	return out.Finish(llm.Finish{Reason: llm.FinishStop}, usage)
 }
 
 func embeddingsBody(call sdk.Call) ([]byte, error) {

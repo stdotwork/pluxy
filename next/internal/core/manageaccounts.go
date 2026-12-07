@@ -80,6 +80,7 @@ func (c *Core) handleAccounts(m *server.Management) {
 		}
 		manage.WriteJSON(w, http.StatusOK, reply)
 	})
+	m.Handle("GET /accounts/{id}/quota/history", c.handleQuotaHistory)
 	m.Handle("POST /accounts/{id}/test", func(w http.ResponseWriter, r *http.Request) {
 		var req management.TestRequest
 		if r.ContentLength != 0 && !manage.ReadJSON(w, r, &req) {
@@ -155,7 +156,7 @@ func (c *Core) loginRecord(id string) (cred.Record, bool) {
 func (c *Core) account(s *snapshot, id string) (route.Account, bool) {
 	for _, a := range s.Config.Accounts() {
 		if a.ID == id {
-			return a, true
+			return c.configDefaults(s, a), true
 		}
 	}
 	for _, rec := range c.creds.Records() {
@@ -269,8 +270,10 @@ func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string) (*manag
 		if e == nil {
 			at := time.Now().UTC()
 			c.state.NoteQuota(a.ID, q, asked, at)
-			c.publishQuota(a, at, q)
-			return &management.QuotaReply{FetchedAt: at, Quota: q}, nil
+			r := route.QuotaReading{At: at, Checked: at, Quota: q, Source: route.SourceCheck}
+			c.keepReading(a.ID, r)
+			c.publishQuota(a, r)
+			return &management.QuotaReply{FetchedAt: at, Source: route.SourceCheck, Quota: q}, nil
 		}
 		if e.Code == llm.CodeAuth && a.Managed && try == 0 && c.creds.Rejected(ctx, a.ID, version) {
 			continue
@@ -303,8 +306,8 @@ func (c *Core) testAccount(ctx context.Context, s *snapshot, id, model string) (
 		}
 	}
 	maxTokens := testMaxTokens
-	req := llm.Request{Model: model, Items: []llm.Item{{Type: llm.ItemMessage, Role: llm.RoleUser,
-		Content: []llm.Part{{Type: llm.PartText, Text: testPrompt}}}}, Options: llm.Options{MaxOutputTokens: &maxTokens}}
+	req := route.SentAs(llm.Request{Items: []llm.Item{{Type: llm.ItemMessage, Role: llm.RoleUser,
+		Content: []llm.Part{{Type: llm.PartText, Text: testPrompt}}}}, Options: llm.Options{MaxOutputTokens: &maxTokens}}, model)
 	res := TestResult{Model: model}
 	start := time.Now()
 	for try := 0; ; try++ {

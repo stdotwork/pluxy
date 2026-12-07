@@ -23,6 +23,7 @@ func TestConformance(t *testing.T) {
 				Manifest:     manifest,
 				Prepare:      func(t *testing.T, s conformance.Scenario) conformance.Setup { return prepare(t, s, apiKey) },
 				PrepareLogin: prepareLogin,
+				PrepareLease: func(t *testing.T) conformance.Setup { return prepareLease(t, apiKey) },
 			})
 		})
 	}
@@ -70,6 +71,25 @@ func prepare(t *testing.T, s conformance.Scenario, apiKey bool) conformance.Setu
 		setup.UpstreamCancelled = cancelled
 	}
 	return setup
+}
+
+func prepareLease(t *testing.T, apiKey bool) conformance.Setup {
+	t.Helper()
+	srv := kimitest.New(t)
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, req kimitest.Request) {
+		if r.Header.Get("Accept") == "text/event-stream" {
+			kimitest.StreamText(w, conformance.ReplyText[:6], conformance.ReplyText[6:])
+			return
+		}
+		kimitest.JSONText(w, conformance.ReplyText)
+	}
+	access, refresh := srv.Grant()
+	cred := &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: access, RefreshToken: refresh, ExpiresAt: time.Now().Add(time.Hour).Unix(),
+		Data: []byte(`{"device_id":"conformance-device"}`)}
+	if apiKey {
+		cred = &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: access}
+	}
+	return conformance.Setup{Account: protocol.Account{ID: "conformance", Settings: srv.Settings(), Credential: cred}}
 }
 
 func prepareLogin(t *testing.T, s conformance.LoginScenario, method string) conformance.LoginSetup {

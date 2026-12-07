@@ -68,11 +68,11 @@ func uploadHandler(t *testing.T, log *RequestLog) (http.Handler, *uploadUpstream
 		return &events{evs: up.reply(a.ID, req)}
 	}
 	accounts := []route.Account{{ID: "g1", Extension: "pluxy/gemini"}, {ID: "g2", Extension: "pluxy/gemini"}}
-	router, err := route.New(route.Config{Strategy: "fill-first"}, accounts, gen, nil)
+	res := newHeldNames()
+	router, err := route.New(route.Config{Strategy: "fill-first"}, accounts, gen, res.state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := newHeldNames()
 	cfg := &Config{ClientKeys: []string{"k"}}
 	return newHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep, RequestLog: log}}, res.store, newOpenUploads()), up, res, cfg
 }
@@ -124,7 +124,7 @@ func TestResumableUploadStaysOnItsAccount(t *testing.T) {
 	if strings.Join(up.accounts, ",") != "g2,g2,g2" {
 		t.Errorf("the upload's calls went to %v, want each to g2", up.accounts)
 	}
-	if res.Account("files/up-g2") != "g2" {
+	if res.Account("files/up-g2") != res.on("g2") {
 		t.Errorf("the uploaded file is remembered on %q, want g2", res.Account("files/up-g2"))
 	}
 
@@ -165,7 +165,7 @@ func TestMultipartUpload(t *testing.T) {
 	if data, _ := base64.StdEncoding.DecodeString(rc.Upload.Data); string(data) != body || up.calls[0].Native.Headers["content-type"] != "multipart/related; boundary=b" {
 		t.Errorf("the call carried %q with headers %v, want the client's bytes and content type", data, up.calls[0].Native.Headers)
 	}
-	if res.Account("files/multi-g1") != "g1" {
+	if res.Account("files/multi-g1") != res.on("g1") {
 		t.Errorf("the uploaded file is remembered on %q", res.Account("files/multi-g1"))
 	}
 }

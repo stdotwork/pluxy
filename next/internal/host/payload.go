@@ -70,11 +70,7 @@ func (e *Extension) payload(ctx context.Context, req llm.Request, minor int) (*p
 		return nil, nil
 	}
 	client, _ := ctx.Value(payloadClientKey{}).(payloadClient)
-	requested := client.model
-	if s := req.Options.ThinkingSuffix; requested != "" && s != "" {
-		requested += "(" + s + ")"
-	}
-	in := payload.Input{Model: req.Model, RequestedModel: requested, Protocol: e.payloadChannel(), Headers: client.headers}
+	in := payload.Input{Model: req.Model, RequestedModel: client.model, Protocol: e.payloadChannel(), Headers: client.headers}
 	if req.Native != nil {
 		in.FromProtocol = FromProtocol(req.Native.Format)
 	}

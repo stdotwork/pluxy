@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/conformance"
 	"github.com/stdotwork/pluxy/next/examples/oauth/oauthtest"
@@ -16,7 +17,16 @@ func TestConformance(t *testing.T) {
 		Manifest:     manifest,
 		Prepare:      prepare,
 		PrepareLogin: prepareLogin,
+		PrepareLease: prepareLease,
 	})
+}
+
+func prepareLease(t *testing.T) conformance.Setup {
+	srv := oauthtest.New(t)
+	access, refresh := srv.Grant()
+	return conformance.Setup{Account: account(srv.URL, &protocol.Credential{
+		Kind: protocol.CredentialOAuth, AccessToken: access, RefreshToken: refresh, ExpiresAt: time.Now().Add(time.Hour).Unix(),
+	})}
 }
 
 func account(base string, cred *protocol.Credential) protocol.Account {

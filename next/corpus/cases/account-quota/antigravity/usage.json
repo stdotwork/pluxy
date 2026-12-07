@@ -237,9 +237,10 @@
               ]
             }
           }
-        }
+        },
+        "source": "check"
       },
-      "reason": "Different management API by design: the old core's api-call relay answers with the upstream's reply wrapped as {status_code, header, body} for the panel to read, and the panel works out the plan and limits itself; the new core's quota call reads the account's quota itself and answers {quota, fetched_at}. The want pins the new quota for this upstream reply."
+      "reason": "Different management API by design: the old core's api-call relay answers with the upstream's reply wrapped as {status_code, header, body} for the panel to read, and the panel works out the plan and limits itself; the new core's quota call reads the account's quota itself and answers {quota, fetched_at, source}. The want pins the new quota for this upstream reply."
     },
     {
       "path": "client.headers.Content-Type",

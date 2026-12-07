@@ -63,11 +63,11 @@ func usingHandlerWith(t *testing.T, strategy string, holders map[string]string, 
 	ep := func(_ context.Context, _ string, a protocol.Account, req llm.Request) route.Stream {
 		return up.answer(a.ID, req, jsonReply(llm.FormatGeminiInteractions, `{"id":"next","status":"completed"}`))
 	}
-	router, err := route.New(route.Config{Strategy: strategy}, accounts, gen, nil)
+	res := newHeldNames()
+	router, err := route.New(route.Config{Strategy: strategy}, accounts, gen, res.state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := newHeldNames()
 	cfg := &Config{ClientKeys: []string{"k"}}
 	return newHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Count: count, Endpoint: ep}}, res.store, newOpenUploads()), up, res
 }
@@ -96,7 +96,7 @@ func TestGenerateGoesToTheAccountThatHoldsItsResource(t *testing.T) {
 	if tried := up.takeTried(); !slices.Equal(tried, []string{"g1", "g2"}) {
 		t.Errorf("a file core does not know tried %v, want g1 and then g2", tried)
 	}
-	if res.Account("files/f1") != "g2" {
+	if res.Account("files/f1") != res.on("g2") {
 		t.Errorf("after g2 served it, files/f1 is remembered on %q", res.Account("files/f1"))
 	}
 	googleRequest(h, http.MethodPost, "/v1beta/models/m:generateContent", strings.Replace(body, "https://generativelanguage.googleapis.com/v1beta/", "", 1))
@@ -166,7 +166,7 @@ func TestRequestNamingAResourceOnAnAccountOutOfService(t *testing.T) {
 				}
 
 				w := googleRequest(h, http.MethodPost, req.path, req.body)
-				if tried := up.takeTried(); w.Code != req.missed || !slices.Equal(tried, []string{"g3"}) || res.Account(req.resource) != want {
+				if tried := up.takeTried(); w.Code != req.missed || !slices.Equal(tried, []string{"g3"}) || res.Account(req.resource) != res.on(want) {
 					t.Errorf("only g2 holds it: status %d %s after %v, held on %q; want %d after g3 answered Google's 403, and the resource held on %q", w.Code, w.Body, tried, res.Account(req.resource), req.missed, want)
 				}
 
@@ -174,7 +174,7 @@ func TestRequestNamingAResourceOnAnAccountOutOfService(t *testing.T) {
 				up.holders[req.resource] = "g3"
 				up.mu.Unlock()
 				w = googleRequest(h, http.MethodPost, req.path, req.body)
-				if tried := up.takeTried(); w.Code != http.StatusOK || !slices.Equal(tried, []string{"g3"}) || res.Account(req.resource) != "g3" {
+				if tried := up.takeTried(); w.Code != http.StatusOK || !slices.Equal(tried, []string{"g3"}) || res.Account(req.resource) != res.on("g3") {
 					t.Errorf("g3 holds it too: status %d %s after %v, held on %q; want g3 to serve it and the resource held on g3", w.Code, w.Body, tried, res.Account(req.resource))
 				}
 			})

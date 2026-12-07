@@ -57,6 +57,7 @@ type Status struct {
 	Commit        string                  `json:"commit"`
 	Built         string                  `json:"built"`
 	ManagementAPI int                     `json:"management_api"`
+	CoreID        string                  `json:"core_id"`
 }
 
 type StrategyStatus struct {
@@ -261,6 +262,7 @@ type Account struct {
 	Timeouts        *protocol.Timeouts `json:"timeouts,omitempty"`
 	Settings        json.RawMessage    `json:"settings,omitempty"`
 	SettingsInexact bool               `json:"settings_inexact,omitempty"`
+	EditInFile      string             `json:"edit_in_file,omitempty"`
 
 	Health Health `json:"health"`
 
@@ -324,15 +326,18 @@ type LoginReply struct {
 }
 
 type AddAccountRequest struct {
-	ID        string            `json:"id"`
-	Extension string            `json:"extension,omitempty"`
-	Method    string            `json:"method"`
-	Input     map[string]string `json:"input,omitempty"`
+	ID            string            `json:"id"`
+	Extension     string            `json:"extension,omitempty"`
+	Method        string            `json:"method"`
+	Input         map[string]string `json:"input,omitempty"`
+	ProxyURL      string            `json:"proxy_url,omitempty"`
+	LoginProxyURL string            `json:"login_proxy_url,omitempty"`
 }
 
 type LoginAgainRequest struct {
-	Method string            `json:"method"`
-	Input  map[string]string `json:"input,omitempty"`
+	Method        string            `json:"method"`
+	Input         map[string]string `json:"input,omitempty"`
+	LoginProxyURL string            `json:"login_proxy_url,omitempty"`
 }
 
 type LoginInputRequest struct {
@@ -406,7 +411,13 @@ type TestReply struct {
 
 type QuotaReply struct {
 	FetchedAt time.Time       `json:"fetched_at"`
+	Source    string          `json:"source,omitempty"`
 	Quota     *protocol.Quota `json:"quota"`
+}
+
+type QuotaHistoryReply struct {
+	Account  string       `json:"account"`
+	Readings []QuotaReply `json:"readings"`
 }
 
 type AccountModel struct {

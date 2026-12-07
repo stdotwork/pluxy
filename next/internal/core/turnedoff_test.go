@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -212,15 +213,124 @@ func TestAnUnreadableTurnedOffFileLeavesEveryAccountOn(t *testing.T) {
 	}
 }
 
-func TestAConfigAccountStillRefusesOtherChanges(t *testing.T) {
-	r := startEchoCore(t, nil)
-	for _, body := range []string{`{"priority": 2}`, `{"disabled": true, "priority": 2}`, `{"disabled": null}`, `{"label": "x"}`} {
-		rec := manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/a", body)
-		if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
-			t.Errorf("PATCH %s: %d %s, want 409 conflict", body, rec.Code, rec.Body)
+func indentConfig(path string) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		panic(err)
+	}
+	var out bytes.Buffer
+	if err := json.Indent(&out, b, "", "  "); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(path, out.Bytes(), 0o600); err != nil {
+		panic(err)
+	}
+}
+
+func TestEditingAnAccountSetInTheConfigWritesTheFile(t *testing.T) {
+	r := startEchoCoreAfter(t, twoConfigAccounts, indentConfig)
+	path := r.core.opts.ConfigPath
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := r.chatStatus("p/n"); code == http.StatusOK {
+		t.Fatalf("p/n is served before the change")
+	}
+
+	rec := manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/a", `{"models": ["m", "n"], "prefix": "p", "priority": 3}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH a: %d %s", rec.Code, rec.Body)
+	}
+	var reply management.AccountReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil || reply.Account.Prefix != "p" || reply.Account.Priority != 3 || len(reply.Account.Models) != 2 {
+		t.Fatalf("PATCH a replied %s", rec.Body)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := bytes.Index(before, []byte(`"id": "a"`))
+	rest := bytes.Index(before, []byte(`"id": "b"`))
+	if cut < 0 || rest < 0 || !bytes.HasPrefix(after, before[:cut]) {
+		t.Fatalf("the file changed before account a:\n%s", after)
+	}
+	tail := before[bytes.LastIndexByte(before[:rest], '{'):]
+	if !bytes.HasSuffix(after, tail) {
+		t.Fatalf("the file changed after account a:\n%s", after)
+	}
+	for _, want := range []string{"\"prefix\": \"p\"", "\"priority\": 3", "\"n\""} {
+		if !bytes.Contains(after, []byte(want)) {
+			t.Errorf("the file lacks %s:\n%s", want, after)
 		}
 	}
-	if a := r.account("a"); a.Disabled {
-		t.Fatalf("a refused change turned a off: %+v", a)
+	if code, body := r.chatStatus("p/n"); code != http.StatusOK {
+		t.Fatalf("p/n after the change: %d %s", code, body)
+	}
+
+	r.core.Stop()
+	c, err := Start(Options{ConfigPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	r.core, r.handler = c, server.NewHandler(c)
+	if a := r.account("a"); a.Prefix != "p" || a.Priority != 3 {
+		t.Fatalf("after a restart a is %+v", a)
+	}
+	if code, body := r.chatStatus("p/n"); code != http.StatusOK {
+		t.Fatalf("p/n after a restart: %d %s", code, body)
+	}
+}
+
+func TestEditingAConfigAccountLeavesAFileCoreCouldNotLoad(t *testing.T) {
+	r := startEchoCore(t, nil)
+	path := r.core.opts.ConfigPath
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := bytes.Replace(good, []byte(`"models":["m","limited"]`), []byte(`"models":["m","limited"],"max_concurrency":-4`), 1)
+	if bytes.Equal(broken, good) {
+		t.Fatalf("the test config changed shape: %s", good)
+	}
+	if err := os.WriteFile(path, broken, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.core.Reload("test"); err == nil {
+		t.Fatal("a config with a negative max_concurrency loaded")
+	}
+	rec := manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/a", `{"priority": 2}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "could not load") {
+		t.Fatalf("PATCH over a hand edit core could not load: %d %s", rec.Code, rec.Body)
+	}
+	if now, _ := os.ReadFile(path); !bytes.Equal(now, broken) {
+		t.Fatalf("the hand edit was overwritten:\n%s", now)
+	}
+
+	if err := os.WriteFile(path, bytes.Replace(good, []byte(`"m","limited"`), []byte(`"m"`), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec = manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/a", `{"priority": 2}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "not loaded yet") {
+		t.Fatalf("PATCH over a change core has not loaded: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestAConfigAccountRefusesWhatTheFileCannotTake(t *testing.T) {
+	r := startEchoCore(t, nil)
+	for body, code := range map[string]int{
+		`{"label": "x"}`:                       http.StatusConflict,
+		`{"disabled": null}`:                   http.StatusBadRequest,
+		`{"disabled": true, "priority": -0.5}`: http.StatusBadRequest,
+		`{"credential": {"kind": "api_key"}}`:  http.StatusBadRequest,
+	} {
+		rec := manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/a", body)
+		if rec.Code != code {
+			t.Errorf("PATCH %s: %d %s, want %d", body, rec.Code, rec.Body, code)
+		}
+	}
+	if a := r.account("a"); a.Disabled || a.Priority != 0 {
+		t.Fatalf("a refused change changed a: %+v", a)
 	}
 }

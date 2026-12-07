@@ -181,7 +181,7 @@ func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held 
 	}
 	write(w, r, stream, m, func() string {
 		if a := served.Load(); a != nil {
-			return a.Account
+			return a.Public
 		}
 		return ""
 	})

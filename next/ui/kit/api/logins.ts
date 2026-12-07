@@ -43,6 +43,7 @@ export interface Login {
   method: string;
   state: "pending" | "done" | "failed" | "cancelled" | string;
   prompt?: LoginPrompt;
+  from_this_computer?: boolean;
   error?: LoginError;
 }
 
@@ -53,9 +54,15 @@ export const loginsApi = (host: Host) => ({
     method: string;
     input?: Record<string, string>;
     quota_only?: boolean;
+    proxy_url?: string;
+    login_proxy_url?: string;
   }) => host.call<{ login: Login }>("POST", "/accounts", request),
-  signInAgain: (id: string, method: string, input?: Record<string, string>) =>
-    host.call<{ login: Login }>("POST", `/accounts/${one(id)}/login`, { method, input }),
+  signInAgain: (id: string, method: string, input?: Record<string, string>, loginProxy?: string) =>
+    host.call<{ login: Login }>("POST", `/accounts/${one(id)}/login`, {
+      method,
+      input,
+      ...(loginProxy ? { login_proxy_url: loginProxy } : {}),
+    }),
   login: (id: string) => host.call<{ login: Login }>("GET", `/logins/${one(id)}`),
   submitLoginInput: (id: string, input: Record<string, string>) =>
     host.call<void>("POST", `/logins/${one(id)}/input`, { input }),

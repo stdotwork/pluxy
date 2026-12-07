@@ -58,6 +58,7 @@ type prompter interface {
 
 type credentialData struct {
 	TokenEndpoint string `json:"token_endpoint,omitempty"`
+	Subject       string `json:"sub,omitempty"`
 }
 
 func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*protocol.Grant, error) {
@@ -193,7 +194,7 @@ func deviceLogin(ctx context.Context, set settings, s prompter) (*protocol.Grant
 		switch e.Error {
 		case "":
 			if status == http.StatusOK {
-				return grantFrom(body, ep.token, "")
+				return grantFrom(body, credentialData{TokenEndpoint: ep.token}, "")
 			}
 			if status == http.StatusTooManyRequests {
 				continue
@@ -217,7 +218,7 @@ func deviceLogin(ctx context.Context, set settings, s prompter) (*protocol.Grant
 	}
 }
 
-func grantFrom(body []byte, tokenEndpoint, oldRefresh string) (*protocol.Grant, error) {
+func grantFrom(body []byte, data credentialData, oldRefresh string) (*protocol.Grant, error) {
 	var t struct {
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
@@ -230,13 +231,16 @@ func grantFrom(body []byte, tokenEndpoint, oldRefresh string) (*protocol.Grant, 
 	if t.RefreshToken == "" {
 		t.RefreshToken = oldRefresh
 	}
-	data, _ := json.Marshal(credentialData{TokenEndpoint: tokenEndpoint})
-	c := &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: t.AccessToken, RefreshToken: t.RefreshToken, Data: data}
+	claims := idTokenClaims(t.IDToken)
+	if claims.Subject != "" {
+		data.Subject = claims.Subject
+	}
+	raw, _ := json.Marshal(data)
+	c := &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: t.AccessToken, RefreshToken: t.RefreshToken, Data: raw}
 	if exp := sdk.ExpiryUnix(time.Now(), t.ExpiresIn); exp > 0 {
 		c.ExpiresAt = exp
 		c.RefreshAt = c.ExpiresAt - int64(refreshLead.Seconds())
 	}
-	claims := idTokenClaims(t.IDToken)
 	return &protocol.Grant{Credential: c, Label: claims.Email, Identity: claims.identity()}, nil
 }
 
@@ -298,7 +302,7 @@ func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, e
 	if status != http.StatusOK {
 		return nil, loginFailure(status, body, h)
 	}
-	g, err := grantFrom(body, endpoint, c.RefreshToken)
+	g, err := grantFrom(body, credentialData{TokenEndpoint: endpoint, Subject: data.Subject}, c.RefreshToken)
 	if err != nil {
 		return nil, err
 	}
@@ -420,4 +424,8 @@ func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant
 		e.Retryable = false
 	}
 	return nil, clean(e)
+}
+
+func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+	return sdk.CallOnly(call.Account.Credential, nil)
 }

@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ type Step struct {
 	Model    string   `json:"model"`
 	Provider string   `json:"provider,omitempty"`
 	Accounts []string `json:"accounts,omitempty"`
+	thinking string
 }
 
 func (s Step) String() string {
@@ -90,16 +92,20 @@ func ValidateChains(chains map[string][]Step) error {
 }
 
 type target struct {
-	a     *Account
-	model string
-	step  int
+	a        *Account
+	model    string
+	upstream string
+	reply    string
+	step     int
+	spelled  bool
+	via      Via
 }
 
 type targetKey struct {
-	id, model string
+	id, upstream string
 }
 
-func (t target) key() targetKey { return targetKey{t.a.ID, t.model} }
+func (t target) key() targetKey { return targetKey{t.a.ID, t.upstream} }
 
 func (c *call) stepNumber(t target) int {
 	if !c.chain {
@@ -108,35 +114,91 @@ func (c *call) stepNumber(t target) int {
 	return t.step + 1
 }
 
-func (r *Router) stepsFor(model string) ([]Step, bool) {
-	if steps, ok := r.cfg.Chains[model]; ok {
-		return steps, true
+func (r *Router) stepsFor(model, thinking string) (steps []Step, chain, spelled bool) {
+	if thinking != "" {
+		for _, name := range slices.Sorted(maps.Keys(r.cfg.Chains)) {
+			if nameIs(name, model, thinking) {
+				return r.cfg.Chains[name], true, true
+			}
+		}
 	}
-	return []Step{{Model: model}}, false
+	if steps, ok := r.cfg.Chains[model]; ok {
+		return steps, true, false
+	}
+	return []Step{{Model: model, thinking: thinking}}, false, false
+}
+
+func anySpelled(targets ...[]target) bool {
+	for _, ts := range targets {
+		if slices.ContainsFunc(ts, func(t target) bool { return t.spelled }) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Router) targets(steps []Step, accounts []*Account, served map[string][]string) []target {
+	return r.targetsWhy(steps, accounts, served, nil)
+}
+
+func (r *Router) targetsWhy(steps []Step, accounts []*Account, served map[string][]string, drop func(dropped)) []target {
 	var out []target
 	for i, s := range steps {
-		out = append(out, r.stepTargets(s, i, accounts, served)...)
+		out = append(out, r.stepTargetsWhy(s, i, accounts, served, drop)...)
 	}
 	return out
 }
 
+type dropped struct {
+	target
+	Miss
+}
+
+const (
+	DropNotInStep = "not_in_step"
+	DropOtherPool = "other_pool"
+)
+
 func (r *Router) stepTargets(s Step, i int, accounts []*Account, served map[string][]string) []target {
+	return r.stepTargetsWhy(s, i, accounts, served, nil)
+}
+
+func (r *Router) stepTargetsWhy(s Step, i int, accounts []*Account, served map[string][]string, drop func(dropped)) []target {
 	var out []target
 	listed := func(t target) bool { return len(t.a.Models) > 0 || served[t.a.ID] != nil }
 	for _, a := range accounts {
-		if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
+		outside := s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID)
+		if outside && drop == nil {
 			continue
 		}
-		if up, ok := a.resolve(s.Model, r.cfg.ForceModelPrefix, served[a.ID]); ok {
-			out = append(out, target{a: a, model: up, step: i})
+		n, via, miss := a.lookup(s.Model, s.thinking, r.cfg.ForceModelPrefix, served[a.ID], drop != nil)
+		t := newTarget(a, n, i)
+		t.via = via
+		switch {
+		case outside:
+			drop(dropped{t, Miss{Reason: DropNotInStep, Rule: s.String()}})
+			if miss.Reason != "" {
+				drop(dropped{t, miss})
+			}
+		case miss.Reason != "":
+			if drop != nil {
+				drop(dropped{t, miss})
+			}
+		default:
+			out = append(out, a.poolTargets(t, s, r.cfg.ForceModelPrefix)...)
 		}
 	}
 	if len(s.Accounts) == 0 && len(out) > 1 {
 		extension, kind := pool(out, listed)
-		out = slices.DeleteFunc(out, func(t target) bool { return t.a.Extension != extension || t.a.kind() != kind })
+		other := func(t target) bool { return t.a.Extension != extension || t.a.kind() != kind }
+		if drop != nil {
+			for _, t := range out {
+				if other(t) {
+					drop(dropped{t, Miss{Reason: DropOtherPool, Rule: strings.TrimSpace(extension + " " + kind)}})
+				}
+			}
+		}
+		out = slices.DeleteFunc(out, other)
 	}
 	return out
 }

@@ -365,6 +365,9 @@ func TestVideoEditWithAModelItsAccountDoesNotList(t *testing.T) {
 	if tried, _ := u.take(); code == http.StatusOK || len(tried) != 0 {
 		t.Fatalf("an edit of b's video with a model b does not list: %d %s after %v, want an error before any account", code, body, tried)
 	}
+	if !strings.Contains(body, `account \"`+state.PublicID("b")+`\"`) {
+		t.Fatalf("the error names b as %s, want its public id %s", body, state.PublicID("b"))
+	}
 	restCall(h, http.MethodGet, "/v1/videos/"+job, "", nil, nil)
 	u.only(t, "a poll of b's video after that edit", "b")
 }
@@ -444,4 +447,18 @@ func TestVideoRoutesThatAreNotOpenAIVideoRoutes(t *testing.T) {
 	if tried, _ := u.take(); len(tried) != 0 {
 		t.Fatalf("requests core does not serve reached %v", tried)
 	}
+}
+
+func TestVideoEditAfterItsAccountStoppedListingItsModel(t *testing.T) {
+	u := newVideoHosts()
+	state := route.NewState()
+	h, src := videoHostsHandler(t, u, state, soraAccount("c", 0), soraAccount("d", 10))
+	job := createdJob(t, h, "/v1/videos", `{"model":"sora-test","prompt":"x"}`, map[string]string{PinHeader: state.PublicID("c")})
+	u.take()
+
+	renamed := soraAccount("c", 0)
+	renamed.Models = []route.ModelEntry{{Name: "another-model"}}
+	src.g.Store(videoHostsGeneration(t, u, state, renamed, soraAccount("d", 10)))
+	createdJob(t, h, "/v1/videos/edits", `{"prompt":"rain","video":{"id":"`+job+`"}}`, nil)
+	u.only(t, "an edit naming no model of a video whose account no longer lists its model", "c")
 }

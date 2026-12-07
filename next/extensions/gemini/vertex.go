@@ -88,13 +88,13 @@ func (v *vertexSettings) resolve(ctx context.Context, base string, cred *protoco
 		key := cred.APIKey
 		return target{url: u + method, authorize: func(h http.Header) { h.Set("X-Goog-Api-Key", key) }}, nil
 	case cred != nil && cred.Kind == CredentialServiceAccount:
-		sa, err := readServiceAccount(cred.Data)
+		sa, token, keyProject, err := serviceAccountAccess(cred)
 		if err != nil {
 			return target{}, err
 		}
 		project := v.Project
 		if project == "" {
-			project = sa.ProjectID
+			project = keyProject
 		}
 		if project == "" {
 			return target{}, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the account needs vertex.project: its service account key names no project_id", Scope: llm.ScopeCredential}
@@ -106,9 +106,10 @@ func (v *vertexSettings) resolve(ctx context.Context, base string, cred *protoco
 		if base == "" {
 			base = vertexHost(location)
 		}
-		token, err := tokens.get(ctx, sa)
-		if err != nil {
-			return target{}, err
+		if sa != nil {
+			if token, err = tokens.get(ctx, sa); err != nil {
+				return target{}, err
+			}
 		}
 		u := fmt.Sprintf("%s/v1/projects/%s/locations/%s/publishers/google/models/%s%s", base, url.PathEscape(project), location, m, method)
 		return target{url: u, authorize: func(h http.Header) { h.Set("Authorization", "Bearer "+token) }, token: token, sa: sa}, nil
@@ -191,24 +192,29 @@ var tokens = &tokenCache{entries: map[string]*tokenEntry{}}
 const tokenLead = 5 * time.Minute
 
 func (c *tokenCache) get(ctx context.Context, sa *serviceAccount) (string, error) {
+	token, _, err := c.grant(ctx, sa)
+	return token, err
+}
+
+func (c *tokenCache) grant(ctx context.Context, sa *serviceAccount) (string, time.Time, error) {
 	e := c.enter(sa)
 	defer c.leave(e)
 	select {
 	case e.turn <- struct{}{}:
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return "", time.Time{}, ctx.Err()
 	}
 	defer func() { <-e.turn }()
 	if e.token != "" && time.Until(e.expires) > tokenLead {
-		return e.token, nil
+		return e.token, e.expires, nil
 	}
 	token, expires, err := fetchToken(ctx, sa)
 	if err != nil {
 		e.token = ""
-		return "", err
+		return "", time.Time{}, err
 	}
 	e.token, e.expires = token, expires
-	return token, nil
+	return token, expires, nil
 }
 
 func (c *tokenCache) invalidate(sa *serviceAccount, token string) {
@@ -343,4 +349,55 @@ func loopback(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+type leaseData struct {
+	ProjectID   string `json:"project_id,omitempty"`
+	ClientEmail string `json:"client_email,omitempty"`
+}
+
+func leasedToken(cred *protocol.Credential) (string, bool) {
+	if cred.AccessToken == "" {
+		return "", false
+	}
+	var key struct {
+		PrivateKey string `json:"private_key"`
+	}
+	_ = json.Unmarshal(cred.Data, &key)
+	return cred.AccessToken, key.PrivateKey == ""
+}
+
+func serviceAccountAccess(cred *protocol.Credential) (sa *serviceAccount, token, project string, err error) {
+	if token, ok := leasedToken(cred); ok {
+		var d leaseData
+		_ = json.Unmarshal(cred.Data, &d)
+		return nil, token, d.ProjectID, nil
+	}
+	sa, err = readServiceAccount(cred.Data)
+	if err != nil {
+		return nil, "", "", err
+	}
+	return sa, "", sa.ProjectID, nil
+}
+
+func lease(ctx context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+	c := call.Account.Credential
+	if c == nil || c.Kind != CredentialServiceAccount {
+		return sdk.CallOnly(c, nil)
+	}
+	if _, ok := leasedToken(c); ok {
+		var d leaseData
+		_ = json.Unmarshal(c.Data, &d)
+		return sdk.CallOnly(c, d)
+	}
+	sa, err := readServiceAccount(c.Data)
+	if err != nil {
+		return nil, err
+	}
+	token, expires, err := tokens.grant(ctx, sa)
+	if err != nil {
+		return nil, err
+	}
+	data, _ := json.Marshal(leaseData{ProjectID: sa.ProjectID, ClientEmail: sa.ClientEmail})
+	return &protocol.Credential{Kind: CredentialServiceAccount, AccessToken: token, ExpiresAt: expires.Unix(), Data: data}, nil
 }

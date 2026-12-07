@@ -84,6 +84,23 @@ func (r Revocation) covers(id, version string) bool {
 
 const SuggestSetup = "setup"
 
+var SetupPickOrder = []string{
+	"pluxy/codex",
+	"pluxy/claude",
+	"pluxy/openai-compatible",
+	"pluxy/gemini",
+	"pluxy/xai",
+	"pluxy/antigravity",
+	"pluxy/kimi",
+	"pluxy/secret-guard",
+	"pluxy/claude-code",
+	"pluxy/codex-setup",
+	"pluxy/opencode",
+	"pluxy/pi-setup",
+	"pluxy/omp-setup",
+	"pluxy/cache-keeper",
+}
+
 var RedZone = []string{"cloaking", "filter-rewrite"}
 
 func (p Package) Suggests(place string) bool {

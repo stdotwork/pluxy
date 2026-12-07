@@ -430,7 +430,11 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 	switch {
 	case e.UsageLimit != nil:
 		// The usage-limit reply tells the client to stop until the reset, not when to retry.
-		for _, h := range e.UsageLimit.Headers() {
+		headers := e.UsageLimit.Headers()
+		if f.format == llm.FormatAnthropicMessages {
+			headers = append(headers, e.UsageLimit.AnthropicHeaders()...)
+		}
+		for _, h := range headers {
 			w.Header().Set(h[0], h[1])
 		}
 	case e == errClientKey:
@@ -507,6 +511,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			rr.Pin, pinned = owner.Account, true
 		}
 	}
+	if continuesResponse(f.format, body) {
+		rr.Attempt = keepContinuationOnItsExtension(g.Attempt)
+	}
 	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
 		served.Store(&a)
@@ -520,7 +527,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		defer open.stop()
 		w = open
 	}
-	ctx := host.WithPayloadClient(r.Context(), req.Model, r.Header)
+	ctx := host.WithPayloadClient(r.Context(), askedModel(req), r.Header)
 	var routed Stream = g.Router.Generate(ctx, rr)
 	if pinned {
 		routed = &lookupStream{Stream: routed, attempted: func() bool { return served.Load() != nil }, router: g.Router, pin: rr.Pin, pastHeld: len(named) == 0, unpinned: func(forget bool) Stream {
@@ -555,7 +562,10 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		return
 	}
 	if a := served.Load(); a != nil {
-		bindAll(bindings, used, resources.Owner{Account: a.Account})
+		bindAll(bindings, used, resources.Owner{Account: a.Public})
+	}
+	if t.replyModel != "" {
+		stream, ev, req.Model = replyModelStream{stream, t.replyModel}, withReplyModel(ev, t.replyModel), t.replyModel
 	}
 	var request *llm.Translation
 	var replyHeaders map[string]string

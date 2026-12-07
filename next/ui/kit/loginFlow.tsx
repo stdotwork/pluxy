@@ -23,9 +23,18 @@ const t = strings("loginFlow", {
   copied: "Copied",
   copyFailed: "Could not copy. Select and copy the text instead.",
   pasteAddress: "Paste the address you land on",
+  stepSignIn: "Open the sign-in page and sign in.",
+  stepPageFails:
+    "Your browser then shows a page that cannot be reached. That is expected: pluxy runs on another computer.",
+  stepPaste: "Copy that page's whole address from the address bar and paste it here.",
+  pageAddress: "Address of the page that could not be reached",
+  finish: "Finish sign-in",
+  pageUnreachable: "Page could not be reached?",
   remaining: "Time left: {time}",
   failed: "Sign-in did not finish: {reason}",
   alreadyRunning: "A sign-in for this account is already running.",
+  cancelFailed: "Could not cancel the sign-in that is still running: {reason}",
+  cancelRunning: "Cancel the running sign-in and start again",
   differentAccount:
     "That was a different {provider} account, so this one keeps its old sign-in. To use the other one, add it as a new account.",
   details: "Details",
@@ -176,9 +185,15 @@ export interface LoginFlowProps {
   identities?: readonly string[];
   keptInputs?: string[];
   quotaOnly?: boolean;
+  loginProxy?: string;
+  keepProxy?: boolean;
+  replacing?: boolean;
+  beforeStart?(): boolean;
   onSuccess(accountId: string): void;
   onReset(): void;
 }
+
+const RESTART_TRIES = 15;
 
 export function optionalInput(field: LoginInput, kept: string[]): boolean {
   return field.optional === true || (!field.secret && kept.includes(field.name));
@@ -188,8 +203,28 @@ export function signInRunning(r: Reply<unknown>): boolean {
   return r.status === 409 && r.error?.code === "conflict" && /already running/.test(r.error.message);
 }
 
+export function runningLogin(r: Reply<unknown>): string | undefined {
+  return signInRunning(r) ? /already running \(([^()\s]+)\)/.exec(r.error?.message ?? "")?.[1] : undefined;
+}
+
 export function differentAccount(message?: string): boolean {
   return /signed in to a different account/.test(message ?? "");
+}
+
+export type BrowserView = "remote" | "finishes-itself" | "paste";
+
+export function browserView(given: {
+  fromThisComputer?: boolean;
+  inputs: readonly LoginInput[];
+}): BrowserView {
+  const { fromThisComputer, inputs } = given;
+  if (inputs.length === 0) return "paste";
+  if (fromThisComputer === false) return "remote";
+  return inputs.every((field) => field.optional === true) ? "finishes-itself" : "paste";
+}
+
+function pasteField(field: LoginInput): LoginInput {
+  return { ...field, optional: false, label: field.name === "redirect_url" ? t("pageAddress") : field.label };
 }
 
 export function LoginFlow(props: LoginFlowProps) {
@@ -198,6 +233,9 @@ export function LoginFlow(props: LoginFlowProps) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [reading, setReading] = useState<Record<string, boolean>>({});
   const [answer, setAnswer] = useState<Record<string, string>>({});
+  const [retried, setRetried] = useState(false);
+  const [lead, setLead] = useState<string>();
+  const answered = useRef(false);
   const [login, setLogin] = useState<Login>();
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -206,6 +244,7 @@ export function LoginFlow(props: LoginFlowProps) {
   const [pollError, setPollError] = useState<string>();
   const [pollStopped, setPollStopped] = useState<{ reason: string; repeated: boolean }>();
   const [startError, setStartError] = useState<string>();
+  const [blocking, setBlocking] = useState<string>();
   const [deadline, setDeadline] = useState<number>();
   const [now, setNow] = useState(Date.now());
   const live = useRef(true);
@@ -227,6 +266,7 @@ export function LoginFlow(props: LoginFlowProps) {
     ...field,
     optional: optionalInput(field, kept),
   }));
+  const startsAtOnce = (props.method.inputs ?? []).every((field) => field.optional === true);
   const readingFile = Object.values(reading).some(Boolean);
   const fileReading = (name: string, active: boolean) => setReading((all) => ({ ...all, [name]: active }));
 
@@ -253,6 +293,10 @@ export function LoginFlow(props: LoginFlowProps) {
     const key = JSON.stringify(next.prompt) ?? "";
     if (key !== promptKey.current) {
       promptKey.current = key;
+      const again = answered.current && next.prompt !== undefined;
+      answered.current = false;
+      setRetried(again);
+      if (!again) setLead(next.prompt?.message);
       setAnswer({});
       setDeadline(next.prompt?.expires_in ? Date.now() + next.prompt.expires_in * 1000 : undefined);
       setNow(Date.now());
@@ -270,21 +314,43 @@ export function LoginFlow(props: LoginFlowProps) {
     return false;
   };
 
+  const send = () =>
+    props.existingAccountId
+      ? api.signInAgain(props.existingAccountId, props.method.method, values, props.loginProxy)
+      : api.startLogin({
+          extension: props.extension,
+          method: props.method.method,
+          input: values,
+          ...(props.quotaOnly ? { quota_only: true } : {}),
+          ...(props.loginProxy ? { login_proxy_url: props.loginProxy } : {}),
+          ...(props.loginProxy && props.keepProxy ? { proxy_url: props.loginProxy } : {}),
+        });
+
   const start = async () => {
-    if (locked.current || login || readingFile) return;
+    if (locked.current || login || readingFile || props.beforeStart?.() === false) return;
     locked.current = true;
     setStarting(true);
     setStartError(undefined);
+    setBlocking(undefined);
     const version = ++operation.current;
     try {
-      const r = props.existingAccountId
-        ? await api.signInAgain(props.existingAccountId, props.method.method, values)
-        : await api.startLogin({
-            extension: props.extension,
-            method: props.method.method,
-            input: values,
-            ...(props.quotaOnly ? { quota_only: true } : {}),
-          });
+      let r = await send();
+      for (let tries = 0; props.replacing && signInRunning(r) && tries < RESTART_TRIES; tries++) {
+        const running = runningLogin(r);
+        if (running) {
+          const cancelled = await api.cancelLogin(running);
+          if (!live.current || version !== operation.current || replyError(cancelled)) return;
+          const refusal = cancelled.status === 404 ? undefined : problem(cancelled);
+          if (refusal) {
+            setBlocking(running);
+            setStartError(t("cancelFailed", { reason: refusal }));
+            return;
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (!live.current || version !== operation.current) return;
+        r = await send();
+      }
       if (!live.current) {
         if (r.body?.login?.state === "pending") void api.cancelLogin(r.body.login.id);
         return;
@@ -292,9 +358,10 @@ export function LoginFlow(props: LoginFlowProps) {
       if (version !== operation.current) return;
       if (replyError(r)) return;
       const why = problem(r);
-      if (why || !r.body?.login)
+      if (why || !r.body?.login) {
         setStartError(signInRunning(r) ? t("alreadyRunning") : (why ?? t("invalidReply")));
-      else accept(r.body.login);
+        if (props.replacing) setBlocking(runningLogin(r));
+      } else accept(r.body.login);
     } finally {
       if (live.current && version === operation.current) {
         setStarting(false);
@@ -305,7 +372,7 @@ export function LoginFlow(props: LoginFlowProps) {
   };
 
   useEffect(() => {
-    if (!started.current && inputs.length === 0) {
+    if (!started.current && startsAtOnce) {
       started.current = true;
       void start();
     }
@@ -376,11 +443,14 @@ export function LoginFlow(props: LoginFlowProps) {
     setBusy(true);
     setError(undefined);
     const version = ++operation.current;
+    answered.current = true;
     try {
       const r = await api.submitLoginInput(login.id, answer);
       if (!live.current || version !== operation.current || replyError(r)) return;
-      setError(problem(r));
-      if (!problem(r)) setAnswer({});
+      const why = problem(r);
+      setError(why);
+      if (why) answered.current = false;
+      else setAnswer({});
     } finally {
       if (live.current && version === operation.current) {
         setBusy(false);
@@ -422,6 +492,11 @@ export function LoginFlow(props: LoginFlowProps) {
   const promptInputs =
     prompt?.inputs ??
     (prompt?.kind === "browser" ? [{ name: "redirect_url", label: t("pasteAddress") }] : []);
+  const view =
+    prompt?.kind === "browser"
+      ? browserView({ fromThisComputer: login?.from_this_computer, inputs: promptInputs })
+      : undefined;
+  const pasting = view === "remote" || view === "finishes-itself";
   const remaining = Math.max(0, Math.ceil(((deadline ?? now) - now) / 1000));
   const ended = login?.state === "failed" || login?.state === "cancelled";
   const terminalFailure = ended || startError || pollStopped;
@@ -442,10 +517,14 @@ export function LoginFlow(props: LoginFlowProps) {
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
+    const focused = element.ownerDocument.activeElement;
+    if (focused?.tagName === "INPUT" && focused.closest?.('[data-part="login-proxy"]')) return;
     const target =
       (error || pollError) && !terminalFailure
         ? element.querySelector<HTMLElement>('[role="alert"]')
-        : (element.querySelector<HTMLElement>("input:not([hidden]):not(:disabled)") ??
+        : ([...element.querySelectorAll<HTMLElement>("input:not([hidden]):not(:disabled)")].find(
+            (input) => !input.closest("details:not([open])"),
+          ) ??
           (prompt?.kind === "device"
             ? element.querySelector<HTMLElement>("[data-login-cancel] button")
             : null) ??
@@ -456,9 +535,41 @@ export function LoginFlow(props: LoginFlowProps) {
       target.focus();
     }
   }, [focusState]);
+  const timeLeft = deadline !== undefined && (
+    <p class="muted">
+      {t("remaining", {
+        time: `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`,
+      })}
+    </p>
+  );
+  const answerForm = promptInputs.length > 0 && (
+    <form
+      class="stack"
+      data-part={prompt?.kind === "browser" ? "paste-redirect" : undefined}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      {pasting && retried && prompt?.message && <Notice tone="danger">{mask(prompt.message)}</Notice>}
+      <LoginFields
+        key={promptKey.current}
+        fields={pasting ? promptInputs.map(pasteField) : promptInputs}
+        values={answer}
+        disabled={busy}
+        onReading={fileReading}
+        onChange={(name, value) => setAnswer((all) => ({ ...all, [name]: value }))}
+      />
+      <div>
+        <Button type="submit" variant="primary" disabled={busy || readingFile}>
+          {t(pasting ? "finish" : "continue")}
+        </Button>
+      </div>
+    </form>
+  );
   return (
     <section ref={root} class="login-flow stack" data-part="flow">
-      {!login && !starting && !startError && inputs.length > 0 && (
+      {!login && !starting && !startError && !startsAtOnce && (
         <form
           class="stack"
           onSubmit={(e) => {
@@ -491,7 +602,15 @@ export function LoginFlow(props: LoginFlowProps) {
       )}
       {prompt && (
         <>
-          {prompt.message ? (
+          {view === "remote" ? (
+            <ol class="login-steps">
+              <li>{t("stepSignIn")}</li>
+              <li>{t("stepPageFails")}</li>
+              <li>{t("stepPaste")}</li>
+            </ol>
+          ) : view === "finishes-itself" ? (
+            <p>{lead ? mask(lead) : t("authorize")}</p>
+          ) : prompt.message ? (
             <p>{mask(prompt.message)}</p>
           ) : (
             (prompt.kind === "browser" || prompt.kind === "device") && (
@@ -520,41 +639,21 @@ export function LoginFlow(props: LoginFlowProps) {
               </>
             )}
           </div>
-          {deadline !== undefined && (
-            <p class="muted">
-              {t("remaining", {
-                time: `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`,
-              })}
-            </p>
+          {view !== "remote" && timeLeft}
+          {view === "finishes-itself" ? (
+            <details key={retried ? promptKey.current : "first"} class="login-more" open={retried}>
+              <summary>{t("pageUnreachable")}</summary>
+              {answerForm}
+            </details>
+          ) : (
+            answerForm
           )}
-          {promptInputs.length > 0 && (
-            <form
-              class="stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void submit();
-              }}
-            >
-              <LoginFields
-                key={promptKey.current}
-                fields={promptInputs}
-                values={answer}
-                disabled={busy}
-                onReading={fileReading}
-                onChange={(name, value) => setAnswer((all) => ({ ...all, [name]: value }))}
-              />
-              <div>
-                <Button type="submit" variant="primary" disabled={busy || readingFile}>
-                  {t("continue")}
-                </Button>
-              </div>
-            </form>
-          )}
+          {view === "remote" && timeLeft}
         </>
       )}
       {login?.state === "pending" && !pollStopped && (
         <>
-          <Notice tone="muted">{t("waiting")}</Notice>
+          {view !== "remote" && <Notice tone="muted">{t("waiting")}</Notice>}
           <div data-login-cancel="">
             <Button onClick={() => void cancel()} disabled={busy}>
               {cancelling ? t("cancelling") : t("cancel")}
@@ -579,7 +678,8 @@ export function LoginFlow(props: LoginFlowProps) {
               <pre class="mono">{mask(reason)}</pre>
             </details>
           )}
-          <div>
+          <div class="actions">
+            {blocking && <Button onClick={() => void start()}>{t("cancelRunning")}</Button>}
             <Button onClick={props.onReset}>{t("tryAgain")}</Button>
           </div>
         </>

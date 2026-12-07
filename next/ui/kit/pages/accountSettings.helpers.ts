@@ -218,7 +218,7 @@ export function accountChange(
   if (aliases === undefined) return { invalid: "aliases" };
   if (differs(aliases, aliasRules(a.model_alias ?? []))) change.model_alias = aliases;
 
-  if (a.source === "login" && d.settings !== draftOf(a).settings) {
+  if (d.settings !== draftOf(a).settings) {
     const settings = settingsObject(d.settings);
     if (settings === undefined) return { invalid: "settings" };
     if (!exactNumbers(d.settings) || a.settings_inexact) return { invalid: "settingsNumber" };
