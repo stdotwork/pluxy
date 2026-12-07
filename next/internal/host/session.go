@@ -431,6 +431,7 @@ func (t *SessionStream) Next() llm.Event {
 	if f.reply.Type == llm.EventResponseStart {
 		t.started = true
 	}
+	f.reply.Event = t.s.ext.takeQuota(t.account, f.reply.Event, t.redact, t.pieces)
 	ev := withLosses(t.s.ext.normalizeEvent(t.pieces.event(t.redact.Event(f.reply.Event))), t.lost)
 	if ev.Terminal() {
 		if ev.Type == llm.EventFinish {

@@ -78,17 +78,19 @@ func remoteAddr(r *http.Request) netip.Addr {
 }
 
 // http.LocalAddrContextKey, which net/http sets for each connection, HTTP/2 over TLS included
-func localAddr(r *http.Request) netip.Addr {
+func localAddrPort(r *http.Request) netip.AddrPort {
 	a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
 	if !ok || a == nil {
-		return netip.Addr{}
+		return netip.AddrPort{}
 	}
 	ap, err := netip.ParseAddrPort(a.String())
 	if err != nil {
-		return netip.Addr{}
+		return netip.AddrPort{}
 	}
-	return ap.Addr().Unmap()
+	return netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
 }
+
+func localAddr(r *http.Request) netip.Addr { return localAddrPort(r).Addr() }
 
 type client struct {
 	addr      netip.Addr
@@ -97,6 +99,7 @@ type client struct {
 	// program on this machine can open such a connection: the other end of a TCP handshake sends
 	// its replies to the source address, which here is this machine's own.
 	ownAddress bool
+	proxied    bool
 }
 
 type clientKey struct{}
@@ -110,7 +113,7 @@ func WithClientIP(cfg func() *Config, next http.Handler) http.Handler {
 
 func clientOf(trusted []netip.Prefix, r *http.Request) client {
 	if a, ok := forwardedClient(trusted, r); ok {
-		return client{addr: a}
+		return client{addr: a, proxied: true}
 	}
 	c := client{addr: remoteAddr(r)}
 	if local := localAddr(r); c.addr.IsValid() && local == c.addr {
@@ -136,4 +139,41 @@ func ClientIP(r *http.Request) netip.Addr { return clientFor(r).addr }
 func FromThisMachine(r *http.Request) bool {
 	c := clientFor(r)
 	return (c.addr.IsLoopback() || c.ownAddress) && !c.forwarded
+}
+
+var socketOwner = connOwner
+
+func rootProxied(r *http.Request) (netip.Addr, bool) {
+	c := clientFor(r)
+	if !c.forwarded || !c.addr.IsLoopback() && !c.ownAddress {
+		return netip.Addr{}, false
+	}
+	vals := r.Header.Values("X-Forwarded-For")
+	if len(vals) == 0 {
+		return netip.Addr{}, false
+	}
+	items := strings.Split(vals[len(vals)-1], ",")
+	a, ok := parseClient(items[len(items)-1])
+	if !ok {
+		return netip.Addr{}, false
+	}
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	uid, ok := socketOwner(netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()), localAddrPort(r))
+	if !ok || uid != 0 {
+		return netip.Addr{}, false
+	}
+	return a, true
+}
+
+func forwardedProto(r *http.Request) string {
+	if !clientFor(r).proxied {
+		if _, ok := rootProxied(r); !ok {
+			return ""
+		}
+	}
+	first, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
+	return strings.ToLower(strings.TrimSpace(first))
 }

@@ -35,6 +35,7 @@ var loginMethods = []protocol.LoginMethod{
 	{Method: "subscription", Kind: protocol.LoginBrowser, Label: "Claude subscription"},
 	{Method: "api_key", Kind: protocol.LoginAPIKey, Label: "API key", Inputs: []protocol.LoginInput{
 		{Name: "api_key", Label: "Anthropic API key", Secret: true},
+		{Name: "base_url", Label: "Address, for an Anthropic-compatible service; leave empty for Anthropic", Optional: true},
 	}},
 	{Method: "setup_token", Kind: protocol.LoginAPIKey, Label: "Setup token", Inputs: []protocol.LoginInput{
 		{Name: "setup_token", Label: "Token from claude setup-token", Secret: true},
@@ -50,7 +51,7 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	case "subscription":
 		return subscriptionLogin(ctx, set, s)
 	case "api_key":
-		return apiKeyLogin(ctx, set, call.Input["api_key"])
+		return apiKeyLoginAt(ctx, set, call.Account.Settings, call.Input["api_key"], call.Input["base_url"])
 	case "setup_token":
 		return setupTokenLogin(call.Input["setup_token"])
 	}
@@ -138,6 +139,44 @@ func setupTokenLogin(token string) (*protocol.Grant, error) {
 	return &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: token}}, nil
 }
 
+func apiKeyLoginAt(ctx context.Context, set settings, existing json.RawMessage, key, address string) (*protocol.Grant, error) {
+	address = strings.TrimSpace(address)
+	if address == "" {
+		grant, err := apiKeyLogin(ctx, set, key)
+		if err == nil && !isAnthropicBase(set.BaseURL) {
+			grant.Credential.Data, _ = json.Marshal(credentialData{BaseURL: set.BaseURL})
+		}
+		return grant, err
+	}
+	base, err := givenBaseURL(address)
+	if err != nil {
+		return nil, err
+	}
+	var own map[string]json.RawMessage
+	_ = json.Unmarshal(existing, &own)
+	if _, ok := own["base_url"]; ok && base != set.BaseURL {
+		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the account's settings already have another base_url; change it there, or leave the address empty", Scope: llm.ScopeRequest}
+	}
+	set.BaseURL = base
+	grant, err := apiKeyLogin(ctx, set, key)
+	if err != nil {
+		return nil, err
+	}
+	grant.Settings, _ = json.Marshal(map[string]string{"base_url": base})
+	grant.Credential.Data, _ = json.Marshal(credentialData{BaseURL: base})
+	return grant, nil
+}
+
+func givenBaseURL(address string) (string, error) {
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || strings.ContainsAny(address, "?#") {
+		return "", &llm.Error{Code: llm.CodeInvalidRequest, Message: "the address must be an HTTP or HTTPS URL without user information, a query or a fragment", Scope: llm.ScopeRequest}
+	}
+	raw, _ := json.Marshal(map[string]string{"base_url": address})
+	set, err := readSettings(raw)
+	return set.BaseURL, err
+}
+
 func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant, error) {
 	key = strings.TrimSpace(key)
 	if key == "" {
@@ -152,24 +191,28 @@ func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant
 	}
 	req.Header.Set("X-Api-Key", key)
 	req.Header.Set("Anthropic-Version", anthropicVersion)
+	service := "Anthropic"
+	if !isAnthropicBase(set.BaseURL) {
+		service = "the service at the account's address"
+	}
 	req, sent := sdk.TrackSend(req)
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "could not reach Anthropic: " + err.Error(), Retryable: !sent(), Scope: llm.ScopeEndpoint}
+		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "could not reach " + service + ": " + err.Error(), Retryable: !sent(), Scope: llm.ScopeEndpoint}
 	}
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusOK:
 		return &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}}, nil
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return nil, refused("Anthropic refused the key")
+		return nil, refused(service + " refused the key")
 	default:
 		e := upstreamError(resp, "", false)
 		if e.Code == llm.CodeAccountClosed {
-			return nil, refused("Anthropic refused the key")
+			return nil, refused(service + " refused the key")
 		}
 		if e.Status >= 500 {
 			e.Retryable = false

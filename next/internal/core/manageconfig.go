@@ -407,13 +407,17 @@ func (c *Core) stale(status int, sent []string, onDisk, changed string) error {
 	if snap := c.cur.Load(); snap == nil || !slices.Contains(sent, snap.hash) {
 		return &editError{status, "conflict", changed}
 	}
+	return c.unloaded(status, onDisk, "read it again in a moment")
+}
+
+func (c *Core) unloaded(status int, onDisk, then string) error {
 	c.mu.Lock()
 	desired := c.desired
 	c.mu.Unlock()
 	if desired.Hash == onDisk && desired.Error != "" {
 		return &editError{status, "conflict", "the config file has a change pluxy could not load, so nothing is saved until it is fixed: " + desired.Error}
 	}
-	return &editError{status, "conflict", "the config file has a change pluxy has not loaded yet; read it again in a moment"}
+	return &editError{status, "conflict", "the config file has a change pluxy has not loaded yet; " + then}
 }
 
 func ifMatch(h http.Header) ([]string, bool) {

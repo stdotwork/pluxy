@@ -49,41 +49,49 @@ func (e *Extension) Quota(ctx context.Context, account protocol.Account) (*proto
 	}
 	switch {
 	case r.Type == protocol.TypeQuotaResult && r.Quota != nil:
-		q := r.Quota
-		if len(q.Limits) > protocol.MaxQuotaLimits {
-			return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s reported %d quota limits, more than %d", e.manifest.ID, len(q.Limits), protocol.MaxQuotaLimits)}
-		}
-		if raw := bytes.TrimSpace(q.Raw); len(raw) > 0 && raw[0] != '{' {
+		if raw := bytes.TrimSpace(r.Quota.Raw); len(raw) > 0 && raw[0] != '{' {
 			return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s sent a quota raw that is not a JSON object", e.manifest.ID)}
 		}
-		out := &protocol.Quota{Plan: redact.String(q.Plan), PlanEndsAt: q.PlanEndsAt, Limits: make([]protocol.QuotaLimit, 0, len(q.Limits)), Raw: redact.Raw(q.Raw)}
-		if e.info.ProtocolMinor >= planTierMinor && slices.Contains(protocol.PlanTiers, q.PlanTier) {
-			out.PlanTier = q.PlanTier
+		out, qerr := e.cleanQuota(r.Quota, redact.String)
+		if qerr != nil {
+			return nil, qerr
 		}
-		for i, l := range q.Limits {
-			if l.ID == "" {
-				return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s reported quota limit %d without an id", e.manifest.ID, i)}
-			}
-			for _, f := range []*float64{l.UsedPercent, l.Used, l.Limit, l.Remaining} {
-				if f != nil && (math.IsNaN(*f) || math.IsInf(*f, 0)) {
-					return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s reported quota limit %q with an amount that is not a number", e.manifest.ID, redact.String(l.ID))}
-				}
-			}
-			l.ID, l.Label, l.Unit = redact.String(l.ID), redact.String(l.Label), redact.String(l.Unit)
-			if e.info.ProtocolMinor < featureMinor {
-				l.Feature = false
-			}
-			l.Models = slices.Clone(l.Models)
-			for j := range l.Models {
-				l.Models[j] = redact.String(l.Models[j])
-			}
-			out.Limits = append(out.Limits, l)
-		}
+		out.Raw = redact.Raw(r.Quota.Raw)
 		return out, nil
 	case r.Type == llm.EventError && r.Error != nil:
 		return nil, e.normalizeEvent(e.accountPieces(account).event(redact.Event(r.Event))).Error
 	}
 	return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s replied %q to a quota call", e.manifest.ID, redact.String(r.Type))}
+}
+
+func (e *Extension) cleanQuota(q *protocol.Quota, str func(string) string) (*protocol.Quota, *llm.Error) {
+	if len(q.Limits) > protocol.MaxQuotaLimits {
+		return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s reported %d quota limits, more than %d", e.manifest.ID, len(q.Limits), protocol.MaxQuotaLimits)}
+	}
+	out := &protocol.Quota{Plan: str(q.Plan), PlanEndsAt: q.PlanEndsAt, Limits: make([]protocol.QuotaLimit, 0, len(q.Limits))}
+	if e.info.ProtocolMinor >= planTierMinor && slices.Contains(protocol.PlanTiers, q.PlanTier) {
+		out.PlanTier = q.PlanTier
+	}
+	for i, l := range q.Limits {
+		if l.ID == "" {
+			return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s reported quota limit %d without an id", e.manifest.ID, i)}
+		}
+		for _, f := range []*float64{l.UsedPercent, l.Used, l.Limit, l.Remaining} {
+			if f != nil && (math.IsNaN(*f) || math.IsInf(*f, 0)) {
+				return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s reported quota limit %q with an amount that is not a number", e.manifest.ID, str(l.ID))}
+			}
+		}
+		l.ID, l.Label, l.Unit = str(l.ID), str(l.Label), str(l.Unit)
+		if e.info.ProtocolMinor < featureMinor {
+			l.Feature = false
+		}
+		l.Models = slices.Clone(l.Models)
+		for j := range l.Models {
+			l.Models[j] = str(l.Models[j])
+		}
+		out.Limits = append(out.Limits, l)
+	}
+	return out, nil
 }
 
 func (g *Managed) Quota(ctx context.Context, account protocol.Account) (*protocol.Quota, *llm.Error) {

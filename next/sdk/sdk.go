@@ -1276,6 +1276,54 @@ type Stream struct {
 	bodyGen  int
 	turn     *sessionTurn
 	rawParts bool
+	quota    *protocol.Quota
+	quotaAt  time.Time
+}
+
+// Quota reports the serving account's quota as this reply showed it, such as from the upstream's
+// rate-limit headers (protocol minor version 51). The SDK sends it on the reply's next
+// response.start, finish or error event, including the error a handler returns. A later call before
+// that event adds to the report: its limits replace those of the same ID, and its plan fields, when
+// set, the report's. Report only the limits the reply showed, with the IDs and labels the
+// extension's quota operation gives them: core replaces those limits in its last reading of the
+// account and keeps the others. Call it as soon as the upstream shows the quota, such as when its
+// headers arrive, before reading the body: the SDK sends the time of the first call since the last
+// report as account_quota_at, and core keeps a quota block that started after that time.
+func (s *Stream) Quota(q *protocol.Quota) {
+	if q == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.quota == nil {
+		s.quotaAt = time.Now()
+	}
+	s.quota = addQuota(s.quota, q)
+}
+
+func addQuota(held, q *protocol.Quota) *protocol.Quota {
+	out := protocol.Quota{Limits: []protocol.QuotaLimit{}}
+	if held != nil {
+		out = *held
+		out.Limits = slices.Clone(held.Limits)
+	}
+	if q.Plan != "" {
+		out.Plan = q.Plan
+	}
+	if q.PlanTier != "" {
+		out.PlanTier = q.PlanTier
+	}
+	if q.PlanEndsAt != 0 {
+		out.PlanEndsAt = q.PlanEndsAt
+	}
+	for _, l := range q.Limits {
+		if i := slices.IndexFunc(out.Limits, func(o protocol.QuotaLimit) bool { return o.ID == l.ID }); i >= 0 {
+			out.Limits[i] = l
+		} else {
+			out.Limits = append(out.Limits, l)
+		}
+	}
+	return &out
 }
 
 func (s *Stream) Send(ev llm.Event) error {
@@ -1353,6 +1401,9 @@ func (s *Stream) write(ev llm.Event) error {
 				return err
 			}
 		}
+	}
+	if s.quota != nil && ev.AccountQuota == nil && (ev.Type == llm.EventResponseStart || ev.Terminal()) {
+		ev.AccountQuota, ev.AccountQuotaAt, s.quota = s.quota, s.quotaAt.UnixMilli(), nil
 	}
 	now := aliveClock()
 	if err := s.writeEvent(s.red.event(ev)); err != nil {

@@ -92,7 +92,9 @@ func ValidateChains(chains map[string][]Step) error {
 type target struct {
 	a     *Account
 	model string
+	reply string
 	step  int
+	via   Via
 }
 
 type targetKey struct {
@@ -116,27 +118,66 @@ func (r *Router) stepsFor(model string) ([]Step, bool) {
 }
 
 func (r *Router) targets(steps []Step, accounts []*Account, served map[string][]string) []target {
+	return r.targetsWhy(steps, accounts, served, nil)
+}
+
+func (r *Router) targetsWhy(steps []Step, accounts []*Account, served map[string][]string, drop func(dropped)) []target {
 	var out []target
 	for i, s := range steps {
-		out = append(out, r.stepTargets(s, i, accounts, served)...)
+		out = append(out, r.stepTargetsWhy(s, i, accounts, served, drop)...)
 	}
 	return out
 }
 
+type dropped struct {
+	target
+	Miss
+}
+
+const (
+	DropNotInStep = "not_in_step"
+	DropOtherPool = "other_pool"
+)
+
 func (r *Router) stepTargets(s Step, i int, accounts []*Account, served map[string][]string) []target {
+	return r.stepTargetsWhy(s, i, accounts, served, nil)
+}
+
+func (r *Router) stepTargetsWhy(s Step, i int, accounts []*Account, served map[string][]string, drop func(dropped)) []target {
 	var out []target
 	listed := func(t target) bool { return len(t.a.Models) > 0 || served[t.a.ID] != nil }
 	for _, a := range accounts {
-		if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
+		outside := s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID)
+		if outside && drop == nil {
 			continue
 		}
-		if up, ok := a.resolve(s.Model, r.cfg.ForceModelPrefix, served[a.ID]); ok {
-			out = append(out, target{a: a, model: up, step: i})
+		up, reply, via, miss := a.lookup(s.Model, r.cfg.ForceModelPrefix, served[a.ID], drop != nil)
+		t := target{a: a, model: up, reply: reply, step: i, via: via}
+		switch {
+		case outside:
+			drop(dropped{t, Miss{Reason: DropNotInStep, Rule: s.String()}})
+			if miss.Reason != "" {
+				drop(dropped{t, miss})
+			}
+		case miss.Reason != "":
+			if drop != nil {
+				drop(dropped{t, miss})
+			}
+		default:
+			out = append(out, a.poolTargets(t, s.Model, r.cfg.ForceModelPrefix)...)
 		}
 	}
 	if len(s.Accounts) == 0 && len(out) > 1 {
 		extension, kind := pool(out, listed)
-		out = slices.DeleteFunc(out, func(t target) bool { return t.a.Extension != extension || t.a.kind() != kind })
+		other := func(t target) bool { return t.a.Extension != extension || t.a.kind() != kind }
+		if drop != nil {
+			for _, t := range out {
+				if other(t) {
+					drop(dropped{t, Miss{Reason: DropOtherPool, Rule: strings.TrimSpace(extension + " " + kind)}})
+				}
+			}
+		}
+		out = slices.DeleteFunc(out, other)
 	}
 	return out
 }

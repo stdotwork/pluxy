@@ -33,9 +33,11 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
+	"github.com/stdotwork/pluxy/next/internal/quotastore"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/rules"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -91,6 +93,9 @@ type packageRules struct {
 
 type Core struct {
 	opts           Options
+	coreID         string
+	home           *link.Home
+	node           *link.Node
 	state          *route.State
 	creds          *cred.Manager
 	pkgDir         string
@@ -170,6 +175,7 @@ type Core struct {
 	accountViews accountViews
 
 	counts       *daycount.Store
+	quotas       *quotastore.Store
 	pieces       *pieceCache
 	pieceData    pieceData
 	pieceTimeout time.Duration
@@ -255,6 +261,8 @@ func Start(opts Options) (*Core, error) {
 	c.settings = extconfig.NewStore(filepath.Join(c.pkgDir, ".settings"))
 	c.calls = newHostCalls(c)
 	c.opts.Host.Host = c.calls
+	c.opts.Host.ReplyQuota = c.replyQuota
+	c.openQuotaReadings()
 	if c.initial, err = c.loadPackages(); err != nil {
 		_ = c.usage.Close()
 		bgCancel()
@@ -285,6 +293,7 @@ func Start(opts Options) (*Core, error) {
 	c.startModelRefresh()
 	c.startRouting()
 	c.startMovedSettings()
+	c.startLink()
 	c.publishCoreStarted(management.CoreStartReasonStart)
 	return c, nil
 }
@@ -714,7 +723,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 			return nil, err
 		}
 		c.creds = cred.NewManager(store, providers{c}, cred.Options{Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
-			OnReauth: func(id string) { c.state.Unban(id) }, OnRemove: func(id string) { c.state.Unban(id); c.state.ForgetQuota(id) }})
+			OnReauth: func(id string) { c.state.Unban(id) }, OnRemove: func(id string) { c.state.Unban(id); c.state.ForgetQuota(id); c.quotas.Forget(id) }})
 		for _, id := range strings.Split(os.Getenv(testLeasedEnv), ",") {
 			if id = strings.TrimSpace(id); id != "" {
 				c.creds.SetLeased(id, true)
@@ -919,8 +928,10 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 		}
 		known := func(id string) bool { _, ok := c.account(next, id); return ok }
 		c.state.RetainBans(known)
-		c.state.RetainQuotas(known)
 	}
+	known := func(id string) bool { _, ok := c.account(next, id); return ok }
+	c.state.RetainQuotas(known)
+	c.quotas.Retain(known)
 	for id, g := range next.exts {
 		g.SetPolicy(policy(c.extensionConfig(next, id)))
 	}
@@ -1184,6 +1195,7 @@ func policy(x server.ExtensionConfig) host.Policy {
 }
 
 func (c *Core) Stop() {
+	c.stopLink()
 	c.bgCancel()
 	if c.upkeep != nil {
 		c.upkeep.running.Wait()
@@ -1223,6 +1235,7 @@ func (c *Core) Stop() {
 	}
 	c.creds.Close()
 	c.counts.Close()
+	c.quotas.Close()
 	if c.usage != nil {
 		if err := c.usage.Close(); err != nil {
 			log.Printf("usage: %v", err)
@@ -1247,7 +1260,7 @@ func (c *Core) Status() Status {
 	c.mu.Lock()
 	firstRun := c.setup == nil || c.setup.isFirstRun()
 	s := Status{SafeMode: c.opts.SafeMode, FirstRun: firstRun, Desired: c.desired, Active: c.active, Extensions: []ExtensionStatus{},
-		Version: version, Commit: commit, Built: built, ManagementAPI: management.APIVersion}
+		Version: version, Commit: commit, Built: built, ManagementAPI: management.APIVersion, CoreID: c.coreID}
 	draining := append([]*host.Managed(nil), c.draining...)
 	cur := c.cur.Load()
 	c.mu.Unlock()

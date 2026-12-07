@@ -94,6 +94,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
+	reportQuota(out, a, resp.Header)
 	if failed(resp) {
 		e := statusError(resp, ur.model, s.ModelLevelCooling)
 		resp.Body.Close()
@@ -107,6 +108,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		if resp, err = post(ctx, call.Request, ur, body, s, a); err != nil {
 			return err
 		}
+		reportQuota(out, a, resp.Header)
 		if failed(resp) {
 			defer resp.Body.Close()
 			return statusError(resp, ur.model, s.ModelLevelCooling)
@@ -116,6 +118,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	headers := llm.ExtractRateLimitHeaders(llm.FormatOpenAIResponses, resp.Header)
 	rep := ur.repairs()
 	rep.req = &call.Request
+	rep.followQuota(out, a)
 	return relay(ctx, resp, renamer{&reporting{Stream: out, tr: ur.tr, headers: headers}, ur.names}, rep)
 }
 
@@ -275,6 +278,7 @@ func relayEvents(ctx context.Context, resp *http.Response, out eventSender, rep 
 			}
 			return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint}
 		default:
+			rep.frameQuota([]byte(e.Data))
 			var data []byte
 			if data, err = rep.apply([]byte(e.Data)); err != nil {
 				return err
@@ -311,6 +315,7 @@ type repairs struct {
 	model             string
 	modelLevelCooling bool
 	limit             string
+	quotaOut          *sdk.Stream
 }
 
 func newRepairs() *repairs { return &repairs{done: map[int]json.RawMessage{}} }

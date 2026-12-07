@@ -60,10 +60,12 @@ Core is one Go process. Its packages under `next/internal/`:
 | `extconfig` | Extension settings: their schema and store |
 | `pkgstate` | Packages' own state for the `state.*` host calls: one file per key under `packages/.state/<publisher>/<name>/`, written atomically, with each package's key count and size kept in memory; deleted with the package |
 | `uipiece` | UI pieces as a manifest declares them: slots, sources, counters and the checks of a declaration |
+| `quotastore` | Accounts' quota readings on disk: the last one of each in `state/quota.json` and a history in `state/quota-history.jsonl` (30 days, 64 MiB, at most one reading per 5 minutes per account plus every change of plan, limits, reset or used-up state), written in the background |
 | `daycount` | Packages' daily counters behind their UI pieces (rule matches and refusals, hook refusals, timeouts and overloads): per local day, the last 8 days, saved to `state/counters.json` at most every 10 seconds; deleted with the package |
 | `pages` | Serves extension pages on a separate origin |
 | `panel` | Embeds the built web panel (`next/internal/panel/dist`, built by `go generate ./internal/panel`) |
 | `home` | Finds pluxy's home folder |
+| `link` | A home and its devices ([link.md](link.md)): on a home, the devices file, link requests and each device's WebSocket, served under `/v0/link/` (`home.go`, `homehttp.go`); on a device, its link file and the connection to its home (`node.go`). Core makes both at start (`core/link.go`); a core that is neither answers 404 under `/v0/link/` and writes nothing |
 | `service` | Core as a systemd user service on Linux, behind `pluxy service install` and the other service commands (`next/cmd/pluxy/service.go`): writes and reads the unit `pluxy.service` (`unit.go`), and runs `systemctl --user`, `loginctl` lingering and `journalctl` for install, start, stop, restart, status and remove (`systemd.go`) |
 | `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
 | `secretshapes` | The table of secret shapes both redactors are tested against |
@@ -80,6 +82,9 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
 1. `next/internal/server/server.go` receives the request, checks the client key, and parses the
    body into an `llm.Request` (`next/llm/llm.go`) with the `ParseRequest` of the client's format in
    `next/format/<format>/request.go`.
+   Gemini clients are served under both `/v1beta` and `/v1`; a model and its method are split at
+   the last colon, a stream asked for without `alt=sse` is one JSON array as Google sends it, and
+   `models.go` answers a Google client's model list in Google's shape, a page at a time.
    Before parsing, and again after, the request passes the revision's contribution registry
    (`next/internal/server/contributions.go`): the body step may edit or refuse the body, so the parsed
    request, the native body and the request log all come from the edited one; the step after parsing
@@ -266,11 +271,27 @@ match.
   pool the same way; chains (at most 8 steps) are the only way to cross providers, and a step that
   names accounts the only way to cross kinds. A request that names no model (Codex's search, a
   Gemini Interactions agent) may go to any provider, but to one kind of each.
+- An account's `models` may give one name several upstream models, a model pool
+  (`next/internal/route/pool.go`). Each routing target is one account and upstream model, so
+  blocks, cooldowns, tried attempts and session bindings are per member; `choose` picks the
+  account as for any name and then the member, ranking a pooled account by the member it would
+  send. The turn is read when ranking and taken when sending; when an overlapping request took it
+  meanwhile, the request takes the next one, so overlapping requests take different turns. The member tried first moves on by one for each request sent to that account that session
+  affinity did not place (`State.poolTurn`, per account, rotation key and requested name, in
+  memory); a request placed by affinity walks on from its bound member. After a retry-safe failure the attempt loop tries the same account's next free member
+  before choosing again (`call.stay`); a block on the whole account leaves no member free, so the
+  request moves to other accounts. An upstream error on a member, which is not retry-safe, blocks
+  that member alone and moves only to the account's next free member (`call.poolOnly`). `Plan` lists the members as lines of their own.
 - A `quota_only` account (and every account of a quota reader, a provider package whose program
   reads quota and does not generate) is never a candidate: `Router.routed` and `inService` in
   `next/internal/route/route.go` leave it out of every pick, chain step, strategy, model list and
   background quota read, while quota reads on demand and account checks still reach it. `GET /route`
   and a chain step that names it show it in `left_out` as `quota_only`.
+- `GET /route` (`Router.Plan` in `next/internal/route/explain.go`) answers what a request would do
+  without sending one, through the request path's own functions: name matching (`Account.lookup`),
+  targets (`stepTargetsWhy`), the free-now check (`standing`) and the pick (`topTier`, `whyChosen`,
+  a preview of the rotation). A matching or filtering rule changed for requests changes the plan
+  with it; `TestPlanIsTheOrderARequestTries` runs both side by side.
 - Session affinity keeps a conversation on one account, per client key and model, for 1 hour after
   the last request; it is on by default in a JSON config. The session key is the first of the
   headers `X-Claude-Code-Session-Id`, `Session-Id`, `Session_id`, `X-Session-Id`,
@@ -296,9 +317,19 @@ match.
   a scheduled try finds the account works (`next/internal/route/bancheck.go`); a usage reading with
   room ends a quota block early
   (`applyReading` in `next/internal/route/check.go`).
+- A provider extension puts what a reply showed of the account's quota on the reply's events
+  (`account_quota`, with `account_quota_at`, when it read the upstream's headers); `host` takes it
+  off the event (`replyquota.go`) and core merges it into the account's last reading unless that
+  reading is newer (`NoteReplyQuota` in `next/internal/route/lastquota.go`) and keeps it
+  (`next/internal/core/quotareadings.go`, `quotastore`). `soonest-reset` reads an account from its
+  provider only when its reading is missing, older than `quota_refresh_ms`, past a window's reset,
+  or long without a check (`readDue` in `next/internal/route/running.go`).
 - A person turns an account set in the config off and on through the same `PATCH /accounts/{id}` as any
   account; core keeps those IDs in `state/turned-off.json` (`next/internal/core/turnedoff.go`) and
   holds each as a login account's turned-off record is held.
+  The same `PATCH` changes the rest of such an account by writing its entry in the config file
+  (`next/internal/core/configaccounts.go`): `configdoc`'s `SetAccount` splices the changed members
+  into a JSON file and leaves every other byte as it was.
 - A failure before the reply starts moves to another account only when the extension marks it
   retry-safe. The Codex extension holds a stream's `response.created` and `response.in_progress`
   until its first content, for at most 5 seconds or 48 events (`next/extensions/codex/bootstrap.go`),
@@ -368,6 +399,12 @@ a remote core over `https://`, plain `http://` over Tailscale, or a network the 
 (`conn.rs`). A management key the user asks the app to keep for such a core goes to the system
 keyring (`kept_key.rs`: Secret Service, Keychain or Credential Manager); where there is none the app
 can use, it stays in the app's `connection.json`, readable by the user only, and the app says so.
+The app can also share the core it uses on this computer with the user's other devices on their
+tailnet (`share.rs`): while the user wants it, the app runs `tailscale serve` in the foreground as its
+own child process, so Tailscale drops the share when the app quits or dies (a small watcher process
+ends `tailscale serve` once the app is gone), and the app starts the share again against the new core
+when it switches cores. It never shares on a port Tailscale has Funnel on for, and it shares a core
+it does not run itself only while that core answers.
 The kit follows core's event stream (`GET /v0/management/events`) through one
 subscription per window (`next/ui/kit/events.ts`), so pages reload when core reports a change
 instead of polling: the panel reads the stream with `fetch` (`next/ui/panel/sse.ts`), the app through
@@ -429,7 +466,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/gemini/geminitest` | Gemini API, Vertex AI, and Google service-account OAuth |
 | `next/extensions/kimi/kimitest` | Kimi device-code OAuth and the Kimi Code API |
 | `next/extensions/meta/metatest` | Meta device-code login, key minting, and Muse Responses |
-| `next/extensions/xai/xaitest` | xAI Responses, models, billing and profile, and Grok CLI sign-in |
+| `next/extensions/xai/xaitest` | xAI Responses, images, speech and transcription, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
 | `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, and a server that redirects to another origin |

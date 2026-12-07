@@ -114,6 +114,7 @@ type State struct {
 	takeOutAfter int
 	pauses       map[string]*pause
 	upstreams    map[string]string
+	turns        map[string]uint64
 }
 
 type banState struct {
@@ -257,7 +258,7 @@ func NewState() *State {
 	return &State{scopes: map[scopeKey]*scopeState{}, active: map[string]int{}, affinity: newAffinity(), rotation: newRotation(),
 		since: map[scopeKey]uint64{}, revs: map[string]uint64{}, last: map[string]lastFailure{}, running: map[uint64]struct{}{}, rand: rand.Float64,
 		bans: map[string]banState{}, banLevels: map[string]banLevel{}, unbannedSeq: map[string]uint64{}, usage: map[string]usageReading{},
-		quotas: map[string]QuotaReading{}, streaks: map[string]*streak{}, pauses: map[string]*pause{}, upstreams: map[string]string{}, takeOutAfter: defaultTakeOutAfter, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}
+		quotas: map[string]QuotaReading{}, streaks: map[string]*streak{}, pauses: map[string]*pause{}, upstreams: map[string]string{}, turns: map[string]uint64{}, takeOutAfter: defaultTakeOutAfter, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}
 }
 
 func (s *State) RetainBans(known func(id string) bool) {
@@ -501,6 +502,11 @@ func (s *State) forget(id string) {
 	delete(s.read, id)
 	delete(s.streaks, id)
 	delete(s.upstreams, id)
+	for k := range s.turns {
+		if strings.HasPrefix(k, id+"\x00") {
+			delete(s.turns, k)
+		}
+	}
 	s.revs[id]++
 	rev := s.revs[id]
 	s.mu.Unlock()
@@ -524,22 +530,82 @@ func keysFor(a *Account, model string) [3]scopeKey {
 func (s *State) availability(a *Account, model string, now time.Time) (until time.Time, reason *llm.Error, busy bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	h := s.hold(a, model, now)
+	until = h.until
+	switch {
+	case h.pause != nil:
+		reason = h.pause.error(now)
+	case h.block != nil:
+		reason = h.block.reason
+	}
+	return until, reason, s.full(a)
+}
+
+type holdBack struct {
+	until time.Time
+	block *block
+	key   scopeKey
+	kind  int
+	pause *pause
+}
+
+func (s *State) hold(a *Account, model string, now time.Time) holdBack {
+	var h holdBack
 	for _, k := range keysFor(a, model) {
 		st := s.scopes[k]
 		if st == nil {
 			continue
 		}
-		for _, b := range st.blocks {
-			if b.live(now) && b.until.After(until) {
-				until, reason = b.until, b.reason
+		for i := range st.blocks {
+			if b := &st.blocks[i]; b.live(now) && b.until.After(h.until) {
+				h.until, h.block, h.key, h.kind = b.until, b, k, i
 			}
 		}
 	}
-	if paused, p := s.pausedUntil(a, now); paused.After(until) {
-		until, reason = paused, p.error(now)
+	if paused, p := s.pausedUntil(a, now); paused.After(h.until) {
+		h.until, h.pause = paused, p
 	}
-	busy = a.MaxConcurrency > 0 && s.active[a.ID] >= a.MaxConcurrency
-	return until, reason, busy
+	return h
+}
+
+func (s *State) passing(a *Account, model string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range keysFor(a, model) {
+		if st := s.scopes[k]; st != nil {
+			for i := range st.blocks {
+				if b := &st.blocks[i]; b.pass && b.until.After(now) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (s *State) full(a *Account) bool {
+	return a.MaxConcurrency > 0 && s.active[a.ID] >= a.MaxConcurrency
+}
+
+type HeldBack struct {
+	Until     time.Time
+	Why       string
+	Exhausted bool
+	Paused    bool
+}
+
+func (s *State) heldBack(a *Account, model string, now time.Time) HeldBack {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.hold(a, model, now)
+	out := HeldBack{Until: h.until}
+	switch {
+	case h.pause != nil:
+		out.Why, out.Paused = h.pause.why(), true
+	case h.block != nil:
+		out.Why, out.Exhausted = blockWhy(h.block, h.key, h.kind), h.block.exhausted
+	}
+	return out
 }
 
 func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now time.Time, transient time.Duration) {
