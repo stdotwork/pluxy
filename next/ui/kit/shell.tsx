@@ -31,6 +31,7 @@ import {
   settingsLabel,
 } from "./nav";
 import { createNotificationFeed, NOTIFICATION_EVENT, notificationToast } from "./notifications";
+import { CopyButton } from "./pages/copyButton";
 import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
 import { SettingRow } from "./parts";
 import { expireWindows } from "./parts/hooks";
@@ -54,6 +55,14 @@ const t = strings("shell", {
   remember: "Remember on this device",
   signIn: "Sign in",
   refused: "pluxy no longer accepts the management key this page was using. Sign in with the current one.",
+  viewerTitle: "This pluxy runs on another computer",
+  viewerLead: "From this device you can use it in your coding tools.",
+  viewerAddress: "Address to give your tools",
+  viewerCopy: "Copy {address}",
+  viewerClientKey:
+    "Your tools also need a client key. Whoever runs pluxy can make one in pluxy on that computer.",
+  viewerManage: "Managing pluxy is done on the computer it runs on.",
+  viewerOwner: "I run pluxy on that computer",
   safeAddress: "If custom CSS hides the panel, add ?safe to the URL to disable it.",
   namesHidden: "Names hidden",
   showNames: "Show names again",
@@ -134,55 +143,105 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState(props.reason);
   const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string>();
+  const { host } = props;
+  useEffect(() => {
+    let live = true;
+    host.managementRefusal?.().then((why) => {
+      if (live) setRefusal(why);
+    });
+    return () => {
+      live = false;
+    };
+  }, [host]);
+  const where = (
+    <p data-part="signin-where">
+      {rich(t("signInWhere"), {
+        command: <code class="mono">pluxy key rotate-management --show-key</code>,
+      })}
+    </p>
+  );
+  const form = (head?: ComponentChildren) => (
+    <form
+      class="signin-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        const why = await host.signIn(key, remember);
+        setBusy(false);
+        if (why) setError(why);
+        else props.onDone();
+      }}
+    >
+      {head}
+      <label class="field" data-part="field">
+        <span class="label">{t("key")}</span>
+        <input
+          data-slot="input"
+          type="password"
+          autocomplete="current-password"
+          required
+          value={key}
+          onInput={(e) => setKey(e.currentTarget.value)}
+        />
+      </label>
+      <label class="check">
+        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.currentTarget.checked)} />
+        <span>{t("remember")}</span>
+      </label>
+      {error && <Notice tone="danger">{error}</Notice>}
+      <OldButton type="submit" variant="primary" disabled={busy || key === ""}>
+        {t("signIn")}
+      </OldButton>
+    </form>
+  );
+  const safeAddress = props.safeAddress && <p class="hint">{t("safeAddress")}</p>;
+  if (refusal !== undefined) {
+    const address = host.address;
+    return (
+      <Focus part="main" below={safeAddress || undefined}>
+        <div class="focus-head" data-part="signin-viewer">
+          <h1 data-part="page-title">{t("viewerTitle")}</h1>
+          <p class="focus-lead">{t("viewerLead")}</p>
+        </div>
+        {address && (
+          <div class="signin-address" data-part="signin-address">
+            <span class="label">{t("viewerAddress")}</span>
+            <span class="signin-address-value">
+              <span class="mono">{address}</span>
+              <CopyButton value={address} name={t("viewerCopy", { address })} />
+            </span>
+          </div>
+        )}
+        <p>{t("viewerClientKey")}</p>
+        <p>{t("viewerManage")}</p>
+        <details class="signin-owner" data-part="signin-owner" open={props.reason !== undefined}>
+          <summary>{t("viewerOwner")}</summary>
+          <div class="signin-owner-body">
+            {!error && <p>{refusal}</p>}
+            {form()}
+            {where}
+          </div>
+        </details>
+      </Focus>
+    );
+  }
   return (
     <Focus
       part="main"
       below={
         <>
-          <p data-part="signin-where">
-            {rich(t("signInWhere"), {
-              command: <code class="mono">pluxy key rotate-management --show-key</code>,
-            })}
-          </p>
-          {props.safeAddress && <p class="hint">{t("safeAddress")}</p>}
+          {where}
+          {safeAddress}
         </>
       }
     >
-      <form
-        class="signin-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          const why = await props.host.signIn(key, remember);
-          setBusy(false);
-          if (why) setError(why);
-          else props.onDone();
-        }}
-      >
+      {form(
         <div class="focus-head">
           <h1 data-part="page-title">{t("signInTitle")}</h1>
           <p class="focus-lead">{t("signInHint")}</p>
-        </div>
-        <label class="field" data-part="field">
-          <span class="label">{t("key")}</span>
-          <input
-            data-slot="input"
-            type="password"
-            autocomplete="current-password"
-            required
-            value={key}
-            onInput={(e) => setKey(e.currentTarget.value)}
-          />
-        </label>
-        <label class="check">
-          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.currentTarget.checked)} />
-          <span>{t("remember")}</span>
-        </label>
-        {error && <Notice tone="danger">{error}</Notice>}
-        <OldButton type="submit" variant="primary" disabled={busy || key === ""}>
-          {t("signIn")}
-        </OldButton>
-      </form>
+        </div>,
+      )}
     </Focus>
   );
 }
