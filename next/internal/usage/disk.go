@@ -836,30 +836,7 @@ func writeFileAtomic(dir, name string, b []byte) error {
 		return err
 	}
 	defer root.Close()
-	tmp, tmpName, err := private.CreateTemp(root, dir, "."+name+".tmp-")
-	if err != nil {
-		return err
-	}
-	cleanup := func() {
-		_ = tmp.Close()
-		_ = root.Remove(tmpName)
-	}
-	if n, err := tmp.Write(b); err != nil || n != len(b) {
-		cleanup()
-		if err != nil {
-			return err
-		}
-		return io.ErrShortWrite
-	}
-	if err := tmp.Close(); err != nil {
-		_ = root.Remove(tmpName)
-		return err
-	}
-	if err := root.Rename(tmpName, name); err != nil {
-		_ = root.Remove(tmpName)
-		return err
-	}
-	return private.SyncDir(root)
+	return private.Write(root, dir, "."+name+".tmp-", name, b, private.WriteOptions{})
 }
 
 func (s *Store) collectTodayEvents(todayDay string, todayStart time.Time, incompleteToday bool, openSeq uint64, ringEvents []Event) []Event {
