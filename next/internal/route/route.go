@@ -151,6 +151,7 @@ type Attempt struct {
 	Model              string
 	Step               int
 	Why                string
+	ReplyModel         string
 }
 
 const (
@@ -236,6 +237,7 @@ func accountList(accounts []Account, gen uint64, state *State) ([]*Account, erro
 		seen[a.ID] = true
 		a.gen, a.rev = gen, state.revision(a.ID)
 		a.upstream = upstreamOf(&a)
+		a.pooled = a.hasPool()
 		out = append(out, &a)
 	}
 	state.knowUpstreams(out)
@@ -384,14 +386,17 @@ type call struct {
 	quotaOnly []target
 	ended     bool
 
-	creds   Credentials
-	renewed map[string]bool
-	fresh   bool
-	skipped bool
-	again   *target
-	why     string
-	vm      VirtualModel
-	vmName  string
+	creds    Credentials
+	renewed  map[string]bool
+	fresh    bool
+	skipped  bool
+	again    *target
+	why      string
+	vm       VirtualModel
+	vmName   string
+	stay     target
+	poolOnly *llm.Event
+	starts   []poolStart
 }
 
 func (c *call) Next() llm.Event {
@@ -542,13 +547,14 @@ func (c *call) attempts() llm.Event {
 		busy := false
 		for _, t := range capable {
 			a := t.a
-			if r.state.heldByBan(a.ID, now) {
+			st := r.standing(t, now, true)
+			if st.banned {
 				continue
 			}
 			if rounded && limit(a) < rounds {
 				continue
 			}
-			until, reason, full := r.state.availability(a, t.model, now)
+			until, reason, full := st.until, st.reason, st.busy
 			if at, ok := limited[a.ID]; ok && r.cooling(a) {
 				if floor := at.Add(roundRateLimitFloor); floor.After(now) && until.Before(floor) {
 					until = floor
@@ -579,13 +585,20 @@ func (c *call) attempts() llm.Event {
 		if r.cfg.MaxAttempts > 0 && attempts >= r.cfg.MaxAttempts {
 			return errorEvent(last)
 		}
+		if c.poolOnly != nil && c.stayed(cands) < 0 {
+			return *c.poolOnly
+		}
+		c.poolOnly = nil
 		if len(cands) > 0 {
 			var t target
 			if c.again != nil && slices.Contains(cands, *c.again) {
 				t = *c.again
+			} else if i := c.stayed(cands); i >= 0 {
+				t = cands[i]
 			} else {
 				t, c.why = c.choose(cands, now)
 			}
+			c.stay = target{}
 			c.again = nil
 			a := t.a
 			if r.beforeReserve != nil {
@@ -629,13 +642,20 @@ func (c *call) attempts() llm.Event {
 				perProvider[a.upstreamKey()]++
 			}
 			if !retrySafe(last) {
-				return ev
+				if !c.memberMovesOn(t, last, tried) {
+					return ev
+				}
+				c.stay, c.poolOnly = t, &ev
+				continue
 			}
 			if last.IsTimeout() {
 				timeouts++
 				if timeouts > 1 {
 					return errorEvent(last)
 				}
+			}
+			if a.pooled {
+				c.stay = t
 			}
 			continue
 		}
@@ -791,22 +811,15 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 	}
 	if r.affinity != nil && c.req.Session != "" {
 		if t, ok := c.affinityTarget(cands, now); ok {
+			c.startAt(t)
 			return t, cmp.Or(why, WhySession)
 		}
 	}
 	step := cands[0].step
-	top := cands[0].a.Priority
-	for _, t := range cands {
-		if t.step == step {
-			top = max(top, t.a.Priority)
-		}
-	}
-	var best []*Account
-	models := map[*Account]string{}
-	for _, t := range cands {
-		if t.step == step && t.a.Priority == top {
-			best = append(best, t.a)
-			models[t.a] = t.model
+	best, models, top := topTier(cands, step)
+	for _, a := range best {
+		if a.pooled {
+			models[a] = cands[c.nextMember(cands, step, a)].model
 		}
 	}
 	key := c.rotationKey(step)
@@ -820,25 +833,45 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 	if a == nil {
 		a = r.picker.pick(key, best, r.state.activeCount, r.state.ranker(models), now)
 	}
-	i := slices.IndexFunc(cands, func(t target) bool { return t.step == step && t.a == a })
-	w := c.whyChosen(step, top, len(best))
+	i := c.member(cands, step, a)
+	w := r.whyChosen(c.capable, step, top, len(best))
 	if decided != "" && w == r.picker.strategy {
 		w = decided
 	}
 	return cands[i], cmp.Or(why, w)
 }
 
-func (c *call) whyChosen(step, chosen, n int) string {
-	serving := stepTargetsOf(c.capable, step)
-	if len(serving) == 1 {
+func topTier(cands []target, step int) (best []*Account, models map[*Account]string, top int) {
+	first := true
+	for _, t := range cands {
+		if t.step == step && (first || t.a.Priority > top) {
+			top, first = t.a.Priority, false
+		}
+	}
+	models = map[*Account]string{}
+	for _, t := range cands {
+		if t.step == step && t.a.Priority == top && !slices.Contains(best, t.a) {
+			best = append(best, t.a)
+			models[t.a] = t.model
+		}
+	}
+	return best, models, top
+}
+
+func (r *Router) whyChosen(capable []target, step, chosen, n int) string {
+	serving := stepTargetsOf(capable, step)
+	top, accounts, inTop := serving[0].a.Priority, 0, 0
+	for i, t := range serving {
+		if !repeatsAccount(serving, i) {
+			accounts++
+			top = max(top, t.a.Priority)
+		}
+	}
+	if accounts == 1 {
 		return WhyOnly
 	}
-	top, inTop := serving[0].a.Priority, 0
-	for _, t := range serving {
-		top = max(top, t.a.Priority)
-	}
-	for _, t := range serving {
-		if t.a.Priority == top {
+	for i, t := range serving {
+		if t.a.Priority == top && !repeatsAccount(serving, i) {
 			inTop++
 		}
 	}
@@ -850,7 +883,7 @@ func (c *call) whyChosen(step, chosen, n int) string {
 	case n == 1:
 		return WhyOnlyFree
 	}
-	return c.r.picker.strategy
+	return r.picker.strategy
 }
 
 func (c *call) rotationKey(step int) string {
@@ -929,7 +962,7 @@ func (c *call) affinityTarget(cands []target, now time.Time) (target, bool) {
 func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
 	if c.req.Attempting != nil {
-		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, Step: c.stepNumber(t), Why: c.why})
+		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why})
 	}
 	call := a.call()
 	var version uint64
@@ -977,7 +1010,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 				return ev, false
 			}
 		}
-		r.failure(a, t.model, seq, ev.Error)
+		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error))
 		r.state.end(a, seq)
 		return ev, false
 	}
@@ -1003,6 +1036,32 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 }
 
 const roundRateLimitFloor = 10 * time.Second
+
+type standing struct {
+	banned, probe bool
+	busy          bool
+	until         time.Time
+	reason        *llm.Error
+}
+
+func (r *Router) standing(t target, now time.Time, request bool) standing {
+	var st standing
+	if request {
+		st.banned = r.state.heldByBan(t.a.ID, now)
+	} else {
+		st.banned, st.probe = r.state.wouldHoldByBan(t.a.ID, now)
+	}
+	if st.banned {
+		return st
+	}
+	st.until, st.reason, st.busy = r.state.availability(t.a, t.model, now)
+	if !request && st.until.IsZero() {
+		st.probe = st.probe || r.state.passing(t.a, t.model, now)
+	}
+	return st
+}
+
+func (st standing) free() bool { return !st.banned && !st.busy && st.until.IsZero() }
 
 func (r *Router) cooling(a *Account) bool {
 	if a.DisableCooling != nil {

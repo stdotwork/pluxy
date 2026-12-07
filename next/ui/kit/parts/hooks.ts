@@ -43,10 +43,10 @@ export interface Windows {
   at?: number;
 }
 
-export const WINDOWS_KEEP_MS = 5 * 60_000;
+export const WINDOWS_KEEP_MS = 30 * 60_000;
 export const WINDOWS_AT_ONCE = 3;
 export const WINDOWS_PER_VIEW = 24;
-export const WINDOWS_PAST_RESET_MS = 30_000;
+export const WINDOWS_PAST_RESET_MS = 3 * 60_000;
 const LOOK_EVERY_MS = 30_000;
 
 const kept = new Map<string, Windows>();
@@ -91,9 +91,11 @@ export function windowsOf(r: Reply<QuotaReply>, at: number): Windows {
 }
 
 export function windowsFresh(w: Windows, now: number): boolean {
-  const age = now - (w.at ?? 0);
-  if (age >= WINDOWS_KEEP_MS) return false;
-  return !(age >= WINDOWS_PAST_RESET_MS && w.limits.some((l) => resetPassed(l, now)));
+  const at = w.at ?? 0;
+  if (now - at >= WINDOWS_KEEP_MS) return false;
+  return !w.limits.some(
+    (l) => !!l.resets_at && l.resets_at * 1000 > at && resetPassed(l, now - WINDOWS_PAST_RESET_MS),
+  );
 }
 
 export function useWindows(

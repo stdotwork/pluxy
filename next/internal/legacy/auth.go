@@ -214,9 +214,12 @@ func readAuthFile(name string, b []byte, opts ImportOptions, now time.Time) (f A
 	case "xai":
 		r.Extension = XAI
 		renewAhead(xaiRefreshLead)
-		c.Data = object(map[string]any{"token_endpoint": text(m, "token_endpoint")})
+		c.Data = object(map[string]any{"token_endpoint": text(m, "token_endpoint"), "sub": text(m, "sub")})
 		if u := text(m, "base_url"); u != "" {
 			settings["base_url"] = u
+		}
+		if boolean(m["using_api"]) {
+			settings["official_api"] = true
 		}
 		if opts.InjectXSearch {
 			settings["inject_x_search"] = true
@@ -412,7 +415,7 @@ func authAliases(m map[string]any) []route.ModelAlias {
 				continue
 			}
 			out = append(out, route.ModelAlias{Name: name, Alias: alias, Fork: boolean(o["fork"]),
-				DisplayName: strings.TrimSpace(text(o, "display-name"))})
+				DisplayName: strings.TrimSpace(text(o, "display-name")), ForceMapping: boolean(o["force-mapping"])})
 		}
 	}
 	return out

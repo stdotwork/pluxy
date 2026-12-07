@@ -32,6 +32,7 @@ import {
 } from "./host";
 import { launcherPage } from "./launcherPage";
 import { NativeExtensionPage } from "./nativePage";
+import { sharingPage } from "./sharing";
 import {
   createKeepRunningStore,
   createStartupStore,
@@ -218,6 +219,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
         section: "device",
         render: () => <ConnectionPage connection={shown} onChange={changed} />,
       },
+      sharingPage(),
       updatesPage(shown),
       devicePage(loadDevice),
       launcherPage(),

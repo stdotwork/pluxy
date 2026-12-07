@@ -1,6 +1,7 @@
 package geminigenerate
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -405,6 +406,8 @@ type StreamWriter struct {
 	w      io.Writer
 	b      builder
 	native bool
+	array  bool
+	opened bool
 
 	calls        map[int]*call
 	order        []int
@@ -426,22 +429,68 @@ func NewStreamWriter(w io.Writer) *StreamWriter {
 	}
 }
 
+// NewArrayStreamWriter returns a StreamWriter that writes a streamGenerateContent reply as Google
+// serves it without alt=sse: one JSON array that receives each response as it is generated. An
+// error is the array's last element. The array is closed by the stream's terminal event.
+func NewArrayStreamWriter(w io.Writer) *StreamWriter {
+	s := NewStreamWriter(w)
+	s.array = true
+	return s
+}
+
 func (s *StreamWriter) Losses() []llm.Loss { return s.b.losses }
+
+func (s *StreamWriter) send(name string, data []byte) error {
+	if !s.array {
+		return sse.WriteJSON(s.w, name, data)
+	}
+	var buf bytes.Buffer
+	if s.opened {
+		buf.WriteString("\n,")
+	} else {
+		buf.WriteByte('[')
+	}
+	if err := json.Compact(&buf, data); err != nil {
+		return err
+	}
+	s.opened = true
+	_, err := s.w.Write(buf.Bytes())
+	return err
+}
+
+func (s *StreamWriter) closeArray() error {
+	end := "]"
+	if !s.opened {
+		end = "[]"
+	}
+	_, err := io.WriteString(s.w, end)
+	return err
+}
 
 func (s *StreamWriter) emit(v obj) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	return sse.WriteJSON(s.w, "", data)
+	return s.send("", data)
 }
 
 func (s *StreamWriter) errorEvent(e *llm.Error) error {
 	_, body := ErrorResponse(e)
-	return sse.WriteJSON(s.w, "error", body)
+	return s.send("error", body)
 }
 
 func (s *StreamWriter) Write(ev llm.Event) error {
+	if err := s.write(ev); err != nil {
+		return err
+	}
+	if s.array && ev.Terminal() {
+		return s.closeArray()
+	}
+	return nil
+}
+
+func (s *StreamWriter) write(ev llm.Event) error {
 	if ev.Type == llm.EventResponseStart {
 		s.native = ev.Response.Format == format
 	}
@@ -450,7 +499,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			return s.errorEvent(ev.Error)
 		}
 		if len(ev.Raw) > 0 {
-			return sse.WriteJSON(s.w, "", ev.Raw)
+			return s.send("", ev.Raw)
 		}
 		return nil
 	}

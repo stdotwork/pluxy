@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -461,5 +462,48 @@ func TestEndpointInputTokensEstimatesWhenNoAccountCanCount(t *testing.T) {
 	req := (*seen)[0]
 	if req.Native == nil || req.Native.Format != llm.FormatOpenAIResponsesInputTokens || string(req.Native.Body) != body || req.Native.Headers["user-agent"] != "codex_cli_rs/0.154.0" {
 		t.Fatalf("endpoint request = %+v, want the client's Responses body and header", req.Native)
+	}
+}
+
+func TestEndpointFinishUsageIsRecordedAndPriced(t *testing.T) {
+	for _, c := range []struct {
+		path, format, body string
+	}{
+		{"/v1/embeddings", llm.FormatOpenAIEmbeddings, `{"model":"m","input":"hi"}`},
+		{"/v1/images/generations", llm.FormatOpenAIImagesGenerations, `{"model":"m","prompt":"a cat"}`},
+	} {
+		t.Run(c.path, func(t *testing.T) {
+			gen := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
+				return &events{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeInternal}}}}
+			}
+			ep := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
+				evs := bodyReply("application/json", `{"usage":{"input_tokens":1000000,"output_tokens":500000}}`)
+				evs[0].Response.Format = c.format
+				evs[len(evs)-1].Usage = &llm.Usage{InputTokens: i64(1_000_000), OutputTokens: i64(500_000)}
+				return &events{evs: evs}
+			}
+			router, err := route.New(route.Config{}, []route.Account{{ID: "a", Extension: "ext"}}, gen, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			store, err := usage.Open(usage.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { store.Close() })
+			g := &Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep, Usage: store,
+				Price: fixedPrice(usage.Price{Rates: usage.Rates{Input: 2, Output: 10}})}
+			w := postEndpoint(NewHandler(fixedSource{g}), c.path, c.body, nil)
+			if w.Code != 200 {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			e := onlyEvent(t, store)
+			if e.Tokens.Input == nil || *e.Tokens.Input != 1_000_000 || e.Tokens.Output == nil || *e.Tokens.Output != 500_000 {
+				t.Errorf("tokens %+v, want 1000000 in and 500000 out", e.Tokens)
+			}
+			if e.CostUSD == nil || *e.CostUSD != 7 || e.CostMissing != "" {
+				t.Errorf("cost %v missing %q, want 7 priced", e.CostUSD, e.CostMissing)
+			}
+		})
 	}
 }

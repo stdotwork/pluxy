@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 pub const DIRECT_PORT: u16 = 8317;
 pub const SHARE_PORTS: [u16; 2] = [443, 8443];
+pub const HTTP_SHARE_PORTS: [u16; 2] = [80, 8080];
 pub const PROBE_LIMIT: Duration = Duration::from_secs(2);
 pub const PROBES_AT_ONCE: usize = 16;
 pub const PEERS_AT_MOST: usize = 100;
@@ -25,6 +26,7 @@ pub const OPERATOR_COMMAND: &str = "sudo tailscale set --operator=$USER";
 pub const START_SERVICE_COMMAND: &str = "sudo systemctl enable --now tailscaled";
 const DAEMON_SOCKET: &str = "/var/run/tailscale/tailscaled.sock";
 const MULLVAD_SUFFIX: &str = ".mullvad.ts.net";
+const TAGGED: &str = "tagged-devices";
 const STATUS_LIMIT: Duration = Duration::from_secs(10);
 const ACTION_LIMIT: Duration = Duration::from_secs(20);
 const WATCH_EVERY: Duration = Duration::from_millis(250);
@@ -89,10 +91,10 @@ pub struct Cli {
     socket: Option<PathBuf>,
 }
 
-struct Ran {
-    ok: bool,
-    stdout: Vec<u8>,
-    stderr: String,
+pub(crate) struct Ran {
+    pub(crate) ok: bool,
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: String,
 }
 
 fn program_name() -> &'static str {
@@ -160,9 +162,9 @@ fn text(bytes: &[u8]) -> String {
 }
 
 #[cfg(unix)]
-type Proc = Child;
+pub(crate) type Proc = Child;
 #[cfg(windows)]
-type Proc = crate::owned::windows::Child;
+pub(crate) type Proc = crate::owned::windows::Child;
 
 fn finish(
     child: &mut impl Waiting,
@@ -203,7 +205,7 @@ fn launch(program: &Path, args: &[String], stdout: bool) -> std::io::Result<Proc
 }
 
 #[cfg(windows)]
-fn launch(program: &Path, args: &[String], stdout: bool) -> std::io::Result<Proc> {
+pub(crate) fn launch(program: &Path, args: &[String], stdout: bool) -> std::io::Result<Proc> {
     use crate::owned::windows::{self as w, Io, Kind};
     let held = std::fs::File::open(program)?;
     let pinned = w::pin_file(&held).map_err(std::io::Error::other)?;
@@ -244,6 +246,10 @@ impl Cli {
         }
     }
 
+    pub(crate) fn program(&self) -> &Path {
+        &self.program
+    }
+
     fn identity(&self) -> String {
         let meta = std::fs::metadata(&self.program).ok();
         let modified = meta
@@ -264,7 +270,7 @@ impl Cli {
             .map_err(|e| format!("starting {}: {e}", self.program.display()))
     }
 
-    fn run(&self, args: &[String], limit: Duration) -> Result<Ran, String> {
+    pub(crate) fn run(&self, args: &[String], limit: Duration) -> Result<Ran, String> {
         let mut child = self.start(args, true)?;
         let out = drain(child.stdout.take());
         let err = drain(child.stderr.take());
@@ -476,7 +482,7 @@ pub enum Next {
 }
 
 impl Next {
-    fn link(label: &str, url: &str) -> Next {
+    pub(crate) fn link(label: &str, url: &str) -> Next {
         Next::Link {
             label: label.into(),
             url: url.into(),
@@ -515,6 +521,8 @@ pub struct Machine {
     pub online: bool,
     #[serde(skip)]
     pub mullvad: bool,
+    #[serde(skip)]
+    pub owner: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -548,6 +556,29 @@ struct RawStatus {
     tailnet: Option<RawTailnet>,
     #[serde(rename = "Peer", default)]
     peers: Option<BTreeMap<String, RawPeer>>,
+    #[serde(rename = "User", default)]
+    users: Option<BTreeMap<String, RawUser>>,
+}
+
+#[derive(Deserialize, Default)]
+struct RawUser {
+    #[serde(rename = "LoginName", default)]
+    login_name: String,
+    #[serde(rename = "DisplayName", default)]
+    display_name: String,
+}
+
+impl RawUser {
+    fn person(&self) -> Option<String> {
+        if self.login_name == TAGGED {
+            return None;
+        }
+        [&self.display_name, &self.login_name]
+            .into_iter()
+            .map(|n| n.trim())
+            .find(|n| !n.is_empty())
+            .map(String::from)
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -576,10 +607,12 @@ struct RawPeer {
     capabilities: Option<Vec<String>>,
     #[serde(rename = "CapMap", default)]
     cap_map: Option<BTreeMap<String, Value>>,
+    #[serde(rename = "UserID", default)]
+    user_id: u64,
 }
 
 impl RawPeer {
-    fn machine(&self) -> Machine {
+    fn machine(&self, users: &BTreeMap<String, RawUser>) -> Machine {
         let dns = self.dns_name.trim().trim_end_matches('.');
         let name = if self.host_name.trim().is_empty() {
             dns.split('.').next().unwrap_or_default().to_string()
@@ -593,6 +626,9 @@ impl RawPeer {
             os: self.os.clone(),
             online: self.online,
             mullvad: self.exit_node_option && dns.ends_with(MULLVAD_SUFFIX),
+            owner: users
+                .get(&self.user_id.to_string())
+                .and_then(RawUser::person),
         }
     }
 
@@ -654,7 +690,7 @@ pub fn status_on(cli: Option<&Cli>, here: &Here) -> Status {
     guide(s, here)
 }
 
-fn first_line(s: &str) -> String {
+pub(crate) fn first_line(s: &str) -> String {
     let l = s
         .lines()
         .find(|l| !l.trim().is_empty())
@@ -688,11 +724,13 @@ pub fn parse_status(json: &[u8]) -> Status {
         .as_ref()
         .map(|t| t.name.trim().to_string())
         .filter(|n| !n.is_empty());
+    let none = BTreeMap::new();
+    let users = raw.users.as_ref().unwrap_or(&none);
     let mut peers: Vec<Machine> = raw
         .peers
         .iter()
         .flat_map(|m| m.values())
-        .map(RawPeer::machine)
+        .map(|p| p.machine(users))
         .collect();
     peers.sort_by(|a, b| {
         b.online
@@ -711,7 +749,7 @@ pub fn parse_status(json: &[u8]) -> Status {
         tailnet,
         magic_dns: raw.tailnet.as_ref().is_some_and(|t| t.magic_dns),
         https: raw.this.as_ref().is_some_and(|s| s.has("https")),
-        this_machine: raw.this.as_ref().map(RawPeer::machine),
+        this_machine: raw.this.as_ref().map(|p| p.machine(users)),
         peers,
         may_change: true,
     }
@@ -827,6 +865,7 @@ pub struct Discovery {
 
 pub struct Probing {
     pub serve_ports: Vec<u16>,
+    pub http_serve_ports: Vec<u16>,
     pub direct_ports: Vec<u16>,
     pub limit: Duration,
     pub at_once: usize,
@@ -839,6 +878,7 @@ impl Probing {
     pub fn standard() -> Probing {
         Probing {
             serve_ports: SHARE_PORTS.to_vec(),
+            http_serve_ports: HTTP_SHARE_PORTS.to_vec(),
             direct_ports: vec![DIRECT_PORT],
             limit: PROBE_LIMIT,
             at_once: PROBES_AT_ONCE,
@@ -857,11 +897,12 @@ pub struct Candidate {
     pub reach: Reach,
 }
 
-fn https_address(host: &str, port: u16) -> String {
-    if port == 443 {
-        format!("https://{host}")
+pub fn serve_address(https: bool, host: &str, port: u16) -> String {
+    let scheme = if https { "https" } else { "http" };
+    if port == if https { 443 } else { 80 } {
+        format!("{scheme}://{host}")
     } else {
-        format!("https://{host}:{port}")
+        format!("{scheme}://{host}:{port}")
     }
 }
 
@@ -882,10 +923,12 @@ pub fn candidates(peers: &[Machine], p: &Probing) -> Vec<Candidate> {
             continue;
         };
         if let Some(dns) = &m.dns_name {
-            for &port in &p.serve_ports {
+            let https = p.serve_ports.iter().map(|&port| (true, port));
+            let http = p.http_serve_ports.iter().map(|&port| (false, port));
+            for (secure, port) in https.chain(http) {
                 out.push(Candidate {
                     peer: i,
-                    url: https_address(dns, port),
+                    url: serve_address(secure, dns, port),
                     pin: Some(SocketAddr::new(ip, port)),
                     reach: Reach::Serve,
                 });
@@ -1039,7 +1082,7 @@ pub struct Problem {
 }
 
 impl Problem {
-    fn new(code: &'static str, message: impl Into<String>) -> Problem {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Problem {
         Problem {
             code,
             message: message.into(),
@@ -1072,7 +1115,7 @@ impl Problem {
         .then(Next::command(OPERATOR_COMMAND))
     }
 
-    fn no_answer() -> Problem {
+    pub(crate) fn no_answer() -> Problem {
         Problem::new(
             "no_answer",
             "Tailscale did not finish in time. Look at Tailscale, then try again.",
@@ -1103,7 +1146,7 @@ fn plan_id(shown: &impl Serialize) -> String {
         .collect()
 }
 
-fn refused(first: &str, then: &str) -> Problem {
+pub(crate) fn refused(first: &str, then: &str) -> Problem {
     let denied = [first, then]
         .iter()
         .any(|s| s.to_ascii_lowercase().contains("access denied"));
@@ -1281,4 +1324,4 @@ pub fn action_run(
 
 #[cfg(test)]
 #[path = "tailscale_tests.rs"]
-mod tests;
+pub(crate) mod tests;

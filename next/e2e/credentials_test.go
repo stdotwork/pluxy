@@ -232,10 +232,17 @@ func TestRefreshOfRemovedAccountIsRefused(t *testing.T) {
 	deviceLogin(t, base, srv, "work")
 
 	release := srv.BlockRefresh()
-	done := make(chan int, 1)
+	type refreshed struct {
+		code int
+		out  struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+	}
+	done := make(chan refreshed, 1)
 	go func() {
-		var out map[string]any
-		done <- manage(t, base, "POST", "/accounts/work/refresh", nil, &out)
+		var r refreshed
+		r.code = manage(t, base, "POST", "/accounts/work/refresh", nil, &r.out)
+		done <- r
 	}()
 	select {
 	case <-srv.RefreshStarted():
@@ -246,8 +253,8 @@ func TestRefreshOfRemovedAccountIsRefused(t *testing.T) {
 		t.Fatalf("removing: status %d", code)
 	}
 	release()
-	if code := <-done; code == http.StatusOK {
-		t.Error("the refresh of a removed account succeeded")
+	if r := <-done; r.code != http.StatusBadGateway || r.out.Error.Code != "unavailable" || r.out.Error.Message != "the account was removed" {
+		t.Errorf("the refresh of a removed account: %d %+v, want 502 unavailable \"the account was removed\"", r.code, r.out.Error)
 	}
 	if _, err := os.Stat(filepath.Join(credDir, "work.json")); !os.IsNotExist(err) {
 		t.Errorf("the removed account's file is back: %v", err)
@@ -348,19 +355,20 @@ func TestLostRenewalReplyKeepsTheSignInAcrossARestart(t *testing.T) {
 	for {
 		var v renewalView
 		manage(t, base, "GET", "/accounts", nil, &v)
-		if len(v.Accounts) == 1 && v.Accounts[0].RenewalError != nil {
+		calls := srv.RefreshCalls()
+		if calls > 1 {
+			t.Fatalf("%d refresh calls reached the token server after one lost reply, want 1", calls)
+		}
+		if calls == 1 && len(v.Accounts) == 1 && v.Accounts[0].RenewalError != nil && strings.Contains(v.Accounts[0].RenewalError.Message, "no clear answer") {
 			if v.Accounts[0].State != "active" {
 				t.Fatalf("after the lost reply the account is %s", v.Accounts[0].State)
 			}
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the lost renewal reply was never reported: %+v", v)
+			t.Fatalf("within 15s the lost renewal reply was not reported after it reached the token server (%d refresh calls): %+v", calls, v)
 		}
 		time.Sleep(50 * time.Millisecond)
-	}
-	if c := srv.RefreshCalls(); c != 1 {
-		t.Fatalf("refresh calls = %d, want 1", c)
 	}
 
 	stop()

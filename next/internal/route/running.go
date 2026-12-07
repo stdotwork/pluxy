@@ -47,10 +47,16 @@ func (s *State) wantedRecently(id string, now time.Time) bool {
 	return s.wanted[id].After(now.Add(-s.checkEvery))
 }
 
+const (
+	resetSettle  = time.Minute
+	checkedEvery = 12
+)
+
 func (s *State) readDue(id string, now time.Time, every time.Duration) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if at, ok := s.read[id]; ok && now.Sub(at) < every {
+	tried, wasTried := s.read[id]
+	if s.readingFresh(id, now, every) || wasTried && now.Sub(tried) < every && !s.resetSince(id, tried, now) {
 		return false
 	}
 	if s.read == nil {
@@ -58,6 +64,27 @@ func (s *State) readDue(id string, now time.Time, every time.Duration) bool {
 	}
 	s.read[id] = now
 	return true
+}
+
+func (s *State) readingFresh(id string, now time.Time, every time.Duration) bool {
+	r, ok := s.quotas[id]
+	u, read := s.usage[id]
+	if !ok || !read {
+		return false
+	}
+	return now.Sub(u.at) < every && now.Sub(r.Checked) < checkedEvery*every && !s.resetSince(id, u.at, now)
+}
+
+func (s *State) resetSince(id string, read, now time.Time) bool {
+	for _, l := range s.usage[id].limits {
+		if l.ResetsAt <= 0 || l.Feature || l.Unlimited {
+			continue
+		}
+		if due := time.Unix(l.ResetsAt, 0).Add(resetSettle); due.After(read) && !now.Before(due) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *State) forgetWanted(now time.Time) {

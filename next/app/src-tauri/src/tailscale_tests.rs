@@ -5,7 +5,7 @@ use std::net::{TcpListener, TcpStream};
 use std::process::ExitStatus;
 use std::sync::atomic::AtomicUsize;
 
-const LOGGED_IN: &str = r#"{
+pub(crate) const LOGGED_IN: &str = r#"{
   "Version": "1.90.6-t0123456789-gabcdef012",
   "TUN": true,
   "BackendState": "Running",
@@ -110,9 +110,9 @@ const LOGGED_OUT: &str = r#"{
 #[cfg(unix)]
 const NOT_RUNNING: &str = "failed to connect to local tailscaled; it doesn't appear to be running (sudo systemctl start tailscaled ?)";
 
-const HOST: &str = "desk.tail1234.ts.net";
+pub(crate) const HOST: &str = "desk.tail1234.ts.net";
 
-fn temp(name: &str) -> PathBuf {
+pub(crate) fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "pluxy-app-tailscale-{name}-{}",
         crate::managed::random_key()
@@ -239,6 +239,16 @@ fn candidates_are_online_peers_by_serve_name_then_address() {
                 pin("100.90.1.5:8443"),
                 Reach::Serve
             ),
+            (
+                "http://build-box.tail1234.ts.net",
+                pin("100.90.1.5:80"),
+                Reach::Serve
+            ),
+            (
+                "http://build-box.tail1234.ts.net:8080",
+                pin("100.90.1.5:8080"),
+                Reach::Serve
+            ),
             ("http://100.90.1.5:8317", None, Reach::Direct),
             (
                 "https://laptop.tail1234.ts.net",
@@ -248,6 +258,16 @@ fn candidates_are_online_peers_by_serve_name_then_address() {
             (
                 "https://laptop.tail1234.ts.net:8443",
                 pin("100.90.1.3:8443"),
+                Reach::Serve
+            ),
+            (
+                "http://laptop.tail1234.ts.net",
+                pin("100.90.1.3:80"),
+                Reach::Serve
+            ),
+            (
+                "http://laptop.tail1234.ts.net:8080",
+                pin("100.90.1.3:8080"),
                 Reach::Serve
             ),
             ("http://100.90.1.3:8317", None, Reach::Direct),
@@ -260,6 +280,7 @@ fn candidates_are_online_peers_by_serve_name_then_address() {
         os: "linux".into(),
         online: true,
         mullvad: false,
+        owner: None,
     };
     let list = candidates(&[v6], &Probing::standard());
     assert_eq!(list.len(), 1);
@@ -313,7 +334,7 @@ fn the_pool_keeps_order_and_never_runs_more_than_its_cap() {
     assert!(pool(&Vec::<u8>::new(), CAP, |_| 1).is_empty());
 }
 
-fn answer_once_each(reply: &'static str) -> (u16, std::thread::JoinHandle<()>) {
+pub(crate) fn answer_once_each(reply: &'static str) -> (u16, std::thread::JoinHandle<()>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let t = std::thread::spawn(move || {
@@ -330,7 +351,7 @@ fn answer_once_each(reply: &'static str) -> (u16, std::thread::JoinHandle<()>) {
     (port, t)
 }
 
-const NOT_PLUXY: &str = "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 50\r\nConnection: close\r\n\r\n{\"error\":{\"code\":\"unauthorized\",\"message\":\"nope\"}}";
+pub(crate) const NOT_PLUXY: &str = "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 50\r\nConnection: close\r\n\r\n{\"error\":{\"code\":\"unauthorized\",\"message\":\"nope\"}}";
 
 fn direct(port: u16, limit: Duration) -> (Candidate, Probing) {
     (
@@ -342,6 +363,7 @@ fn direct(port: u16, limit: Duration) -> (Candidate, Probing) {
         },
         Probing {
             serve_ports: Vec::new(),
+            http_serve_ports: Vec::new(),
             direct_ports: vec![port],
             limit,
             at_once: 4,
@@ -352,7 +374,7 @@ fn direct(port: u16, limit: Duration) -> (Candidate, Probing) {
     )
 }
 
-fn start_core_with_key(name: &str) -> (crate::managed::ManagedCore, PathBuf, String) {
+pub(crate) fn start_core_with_key(name: &str) -> (crate::managed::ManagedCore, PathBuf, String) {
     let program = crate::managed::real_core();
     let dir = temp(name);
     let config = crate::managed::ensure_config(&dir).unwrap();
@@ -479,6 +501,7 @@ fn discovery_finds_the_pluxy_among_the_tailnet_machines() {
             os: "linux".into(),
             online: true,
             mullvad: false,
+            owner: None,
         },
         Machine {
             name: "asleep".into(),
@@ -487,10 +510,12 @@ fn discovery_finds_the_pluxy_among_the_tailnet_machines() {
             os: "linux".into(),
             online: false,
             mullvad: false,
+            owner: None,
         },
     ];
     let p = Probing {
         serve_ports: Vec::new(),
+        http_serve_ports: Vec::new(),
         direct_ports: vec![other, port, silent.local_addr().unwrap().port()],
         limit: Duration::from_millis(500),
         at_once: 3,
@@ -534,17 +559,23 @@ fn ways_put_the_ones_that_can_be_managed_and_serve_first() {
         "https://laptop.tail1234.ts.net" => Some(false),
         "http://100.90.1.3:8317" => Some(true),
         "https://laptop.tail1234.ts.net:8443" => Some(true),
+        "http://laptop.tail1234.ts.net:8080" => Some(false),
+        "http://build-box.tail1234.ts.net" => Some(true),
         _ => None,
     });
     assert_eq!(d.checked, 2);
-    assert_eq!(d.machines.len(), 1);
-    let urls: Vec<&str> = d.machines[0].ways.iter().map(|w| w.url.as_str()).collect();
+    assert_eq!(d.machines.len(), 2);
+    let urls =
+        |i: usize| -> Vec<&str> { d.machines[i].ways.iter().map(|w| w.url.as_str()).collect() };
+    assert_eq!(urls(0), ["http://build-box.tail1234.ts.net"]);
+    assert_eq!(d.machines[0].ways[0].reach, Reach::Serve);
     assert_eq!(
-        urls,
+        urls(1),
         [
             "https://laptop.tail1234.ts.net:8443",
             "http://100.90.1.3:8317",
-            "https://laptop.tail1234.ts.net"
+            "https://laptop.tail1234.ts.net",
+            "http://laptop.tail1234.ts.net:8080"
         ]
     );
 }
@@ -640,19 +671,20 @@ fn core_treats_a_request_tailscale_serve_forwards_as_remote() {
 }
 
 #[cfg(unix)]
-struct Fake {
-    dir: PathBuf,
-    cli: Cli,
+pub(crate) struct Fake {
+    pub(crate) dir: PathBuf,
+    pub(crate) cli: Cli,
 }
 
 #[cfg(unix)]
 impl Fake {
-    fn new(name: &str) -> Fake {
+    pub(crate) fn new(name: &str) -> Fake {
         use std::os::unix::fs::PermissionsExt;
         let dir = temp(name);
         let bin = dir.join("bin");
         fs::create_dir_all(&bin).unwrap();
         let d = dir.display();
+        let host = HOST;
         let script = format!(
             r#"#!/bin/sh
 printf '%s\n' "$*" >> '{d}/args'
@@ -662,6 +694,22 @@ case "$*" in
     if [ -f '{d}/status.err' ]; then cat '{d}/status.err' >&2; exit 1; fi
     cat '{d}/status.json' ;;
   "debug prefs") cat '{d}/prefs.json' ;;
+  "serve status --json")
+    if [ -f '{d}/serve-status.err' ]; then cat '{d}/serve-status.err' >&2; exit 1; fi
+    if [ -f '{d}/serve-status.json' ]; then cat '{d}/serve-status.json'; else echo '{{}}'; fi ;;
+  "serve --https="*|"serve --http="*)
+    echo $$ >> '{d}/serve.pids'
+    flag=${{2%%=*}}; port=${{2#*=}}; scheme=${{flag#--}}
+    if [ -f "{d}/serve.taken.$port" ]; then echo "500 Internal Server Error: listener already exists for port $port" >&2; exit 1; fi
+    if [ -f '{d}/serve.denied' ]; then echo 'Access denied: serve config denied' >&2; exit 1; fi
+    if [ -f '{d}/serve.early' ]; then echo 'backend error: something broke' >&2; exit 1; fi
+    if [ -f '{d}/serve.silent' ]; then exec sleep 600; fi
+    if [ -f '{d}/serve.slow' ]; then trap "echo early >> '{d}/serve.early-term'; exit 143" TERM; sleep 1; trap - TERM; fi
+    part=":$port"
+    if [ "$scheme:$port" = https:443 ] || [ "$scheme:$port" = http:80 ]; then part=; fi
+    printf 'Available within your tailnet:\n\n%s://{host}%s/\n|-- proxy %s\n\nPress Ctrl+C to exit.\n' "$scheme" "$part" "$3"
+    while [ ! -f '{d}/serve.end' ]; do sleep 0.05; done
+    rm -f '{d}/serve.end' ;;
   "debug localapi POST login-interactive")
     echo '# doing request POST /localapi/v0/login-interactive' >&2
     if [ -f '{d}/login.err' ]; then cat '{d}/login.err'; echo '# Response status 403 Forbidden' >&2; echo '403 Forbidden' >&2; exit 1; fi
@@ -691,11 +739,11 @@ esac
         f
     }
 
-    fn put(&self, name: &str, text: &str) {
+    pub(crate) fn put(&self, name: &str, text: &str) {
         fs::write(self.dir.join(name), text).unwrap();
     }
 
-    fn calls(&self) -> Vec<String> {
+    pub(crate) fn calls(&self) -> Vec<String> {
         fs::read_to_string(self.dir.join("args"))
             .unwrap_or_default()
             .lines()
@@ -821,7 +869,7 @@ fn a_program_that_hangs_is_stopped() {
 }
 
 #[cfg(unix)]
-fn me() -> String {
+pub(crate) fn me() -> String {
     let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
     let mut buf = vec![0 as libc::c_char; 16 << 10];
     let mut found: *mut libc::passwd = std::ptr::null_mut();
@@ -841,14 +889,18 @@ fn me() -> String {
 }
 
 #[cfg(unix)]
-fn gone(pid_file: &Path) -> bool {
+pub(crate) fn gone(pid_file: &Path) -> bool {
     let pid: i32 = fs::read_to_string(pid_file)
         .unwrap()
         .trim()
         .parse()
         .unwrap();
-    let alive = unsafe { libc::kill(pid, 0) } == 0;
-    !alive
+    !alive(pid)
+}
+
+#[cfg(unix)]
+pub(crate) fn alive(pid: i32) -> bool {
+    unsafe { libc::kill(pid, 0) == 0 }
 }
 
 #[test]
@@ -1370,6 +1422,7 @@ fn peers(n: usize) -> Vec<Machine> {
             os: "linux".into(),
             online: true,
             mullvad: false,
+            owner: None,
         })
         .collect()
 }
@@ -1385,7 +1438,7 @@ fn discovery_probes_at_most_its_share_of_a_big_tailnet() {
     });
     assert_eq!(d.online, 1000);
     assert_eq!(d.checked, PEERS_AT_MOST);
-    assert_eq!(probed.load(Ordering::SeqCst), PEERS_AT_MOST * 3);
+    assert_eq!(probed.load(Ordering::SeqCst), PEERS_AT_MOST * 5);
     assert!(!d.complete);
     assert!(
         d.message.contains("looked at 100 of the 1000"),

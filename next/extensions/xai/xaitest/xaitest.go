@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -25,11 +26,14 @@ type Request struct {
 type Server struct {
 	*httptest.Server
 
-	Generate   func(w http.ResponseWriter, r *http.Request, req Request)
-	DenyDevice bool
-	TokenDown  bool
-	Billing    func(w http.ResponseWriter, r *http.Request)
-	Answer     func(w http.ResponseWriter, r *http.Request) bool
+	Generate         func(w http.ResponseWriter, r *http.Request, req Request)
+	Media            func(w http.ResponseWriter, r *http.Request, req Request)
+	DenyDevice       bool
+	TokenDown        bool
+	Billing          func(w http.ResponseWriter, r *http.Request)
+	Answer           func(w http.ResponseWriter, r *http.Request) bool
+	MinClientVersion string
+	TeamBlocked      bool
 
 	ListModels   bool
 	ModelsStatus int
@@ -172,8 +176,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeRaw(w, modelListBody(r))
 		return
 	}
-	billing := r.Method == http.MethodGet && (r.URL.Path == "/v1/billing" || r.URL.Path == "/v1/user" || r.URL.Path == "/v1/settings")
-	if !billing && (r.URL.Path != "/v1/responses" || r.Method != http.MethodPost) {
+	billing := r.Method == http.MethodGet && (r.URL.Path == "/v1/billing" || r.URL.Path == "/v1/user" || r.URL.Path == "/v1/settings" || r.URL.Path == "/v1/me")
+	media := r.Method == http.MethodPost && mediaPaths[r.URL.Path]
+	if !billing && !media && (r.URL.Path != "/v1/responses" || r.Method != http.MethodPost) {
 		http.NotFound(w, r)
 		return
 	}
@@ -190,12 +195,21 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, req)
 	s.mu.Unlock()
+	if s.tooOld(r) {
+		writeJSON(w, http.StatusUpgradeRequired, map[string]any{"code": "Upgrade required", "error": "Please update Grok to " + s.MinClientVersion + " or newer."})
+		return
+	}
 	if billing {
 		if s.Billing != nil {
 			s.Billing(w, r)
 			return
 		}
 		switch {
+		case r.URL.Path == "/v1/me":
+			writeJSON(w, http.StatusOK, map[string]any{"user_id": "user-1", "team_id": "team-1", "zdr_status": "no_zdr", "team_blocked": s.TeamBlocked,
+				"oauth": map[string]string{"client_id": "client-1"}})
+		case r.URL.Path == "/v1/settings" && s.MinClientVersion != "":
+			writeJSON(w, http.StatusOK, map[string]any{"subscription_tier_display": "SuperGrok", "force_update": true, "min_client_version": s.MinClientVersion})
 		case r.URL.Path == "/v1/billing" && r.URL.Query().Get("format") == "credits":
 			writeRaw(w, CreditsBody)
 		case r.URL.Path == "/v1/billing":
@@ -205,6 +219,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		default:
 			writeRaw(w, SettingsBody)
 		}
+		return
+	}
+	if media {
+		if s.Media != nil {
+			s.Media(w, r, req)
+			return
+		}
+		mediaReply(w, r, req)
 		return
 	}
 	if s.Generate != nil {
@@ -220,6 +242,68 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSONText(w, "Hello")
+}
+
+var mediaPaths = map[string]bool{"/v1/images/generations": true, "/v1/images/edits": true, "/v1/tts": true, "/v1/stt": true}
+
+const ImageB64 = "aW1hZ2UtYnl0ZXM="
+
+var AudioContentTypes = map[string]string{"mp3": "audio/mpeg", "wav": "audio/wav", "pcm": "audio/pcm", "mulaw": "audio/basic", "alaw": "audio/alaw"}
+
+func AudioBytes(codec string) string { return "xaitest-audio:" + codec }
+
+const TranscriptBody = `{"text":"hello from xaitest","language":"en","duration":1.5,"words":[{"text":"hello","start":0,"end":0.5},{"text":"from","start":0.5,"end":0.9},{"text":"xaitest","start":0.9,"end":1.5}]}`
+
+func mediaReply(w http.ResponseWriter, r *http.Request, req Request) {
+	switch r.URL.Path {
+	case "/v1/tts":
+		var in struct {
+			OutputFormat struct {
+				Codec string `json:"codec"`
+			} `json:"output_format"`
+		}
+		_ = json.Unmarshal(req.Body, &in)
+		codec := in.OutputFormat.Codec
+		if codec == "" {
+			codec = "mp3"
+		}
+		w.Header().Set("Content-Type", AudioContentTypes[codec])
+		io.WriteString(w, AudioBytes(codec))
+	case "/v1/stt":
+		writeRaw(w, TranscriptBody)
+	default:
+		var in struct {
+			ResponseFormat string `json:"response_format"`
+		}
+		_ = json.Unmarshal(req.Body, &in)
+		item := map[string]any{"b64_json": ImageB64, "mime_type": "image/png"}
+		if in.ResponseFormat == "url" {
+			item = map[string]any{"url": "https://imgen.example/xaitest.png", "mime_type": "image/png"}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"created": 1700000000, "data": []any{item},
+			"usage": map[string]any{"input_tokens": 12, "output_tokens": 1290, "total_tokens": 1302, "cost_in_usd_ticks": 200000000}})
+	}
+}
+
+func (s *Server) tooOld(r *http.Request) bool {
+	v := r.Header.Get("x-grok-client-version")
+	if s.MinClientVersion == "" || v == "" || r.URL.Path == "/v1/settings" {
+		return false
+	}
+	have, want := strings.Split(v, "."), strings.Split(s.MinClientVersion, ".")
+	for i := range max(len(have), len(want)) {
+		h, w := 0, 0
+		if i < len(have) {
+			h, _ = strconv.Atoi(have[i])
+		}
+		if i < len(want) {
+			w, _ = strconv.Atoi(want[i])
+		}
+		if h != w {
+			return h < w
+		}
+	}
+	return false
 }
 
 func (s *Server) token(w http.ResponseWriter, r *http.Request) {

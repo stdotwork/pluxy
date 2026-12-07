@@ -109,8 +109,12 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 	if !slices.Contains(info.Operations, protocol.OpLogin) {
 		return LoginView{}, fmt.Errorf("%w: extension %s does not log in", ErrConflict, info.ID)
 	}
-	if !slices.ContainsFunc(info.LoginMethods, func(lm protocol.LoginMethod) bool { return lm.Method == req.Method }) {
+	mi := slices.IndexFunc(info.LoginMethods, func(lm protocol.LoginMethod) bool { return lm.Method == req.Method })
+	if mi < 0 {
 		return LoginView{}, fmt.Errorf("%w: extension %s has no login method %q", ErrInvalid, info.ID, req.Method)
+	}
+	if err := checkLoginInputs(info.ID, info.LoginMethods[mi], req.Input); err != nil {
+		return LoginView{}, err
 	}
 	l := &login{account: id, extension: ext, method: req.Method, reauth: req.Reauth, fields: req.Account, label: req.Label, first: make(chan struct{}), state: LoginPending}
 	m.mu.Lock()
@@ -163,6 +167,32 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 	case <-ctx.Done():
 	}
 	return m.loginView(l), nil
+}
+
+func checkLoginInputs(extension string, method protocol.LoginMethod, input map[string]string) error {
+	var unknown []string
+	for name := range input {
+		if !slices.ContainsFunc(method.Inputs, func(in protocol.LoginInput) bool { return in.Name == name }) {
+			unknown = append(unknown, strconv.Quote(name))
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	slices.Sort(unknown)
+	takes := "it takes no inputs"
+	if len(method.Inputs) > 0 {
+		names := make([]string, len(method.Inputs))
+		for i, in := range method.Inputs {
+			names[i] = in.Name
+		}
+		takes = "its inputs are " + strings.Join(names, ", ")
+	}
+	noun := "input"
+	if len(unknown) > 1 {
+		noun = "inputs"
+	}
+	return fmt.Errorf("%w: extension %s's login method %q has no %s %s; %s", ErrInvalid, extension, method.Method, noun, strings.Join(unknown, ", "), takes)
 }
 
 func (m *Manager) loginView(l *login) LoginView {
@@ -227,6 +257,7 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 			}
 			_, err := m.store.Update(l.account, cur.Registration, cur.Version, func(r *Record) {
 				r.Credential = *g.Credential
+				r.Account.Settings = withMissingSettings(r.Account.Settings, g.Settings)
 				r.State, r.Reason = StateActive, ""
 				if g.Label != "" {
 					if !r.Named {
@@ -282,6 +313,30 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	log.Printf("credentials: account %s added", route.LogName(rec.ID, rec.Name()))
 	m.changed()
 	return nil
+}
+
+func withMissingSettings(own, grant json.RawMessage) json.RawMessage {
+	var have, add map[string]json.RawMessage
+	if json.Unmarshal(grant, &add) != nil || len(add) == 0 {
+		return own
+	}
+	if len(own) > 0 && json.Unmarshal(own, &have) != nil {
+		return own
+	}
+	if have == nil {
+		have = map[string]json.RawMessage{}
+	}
+	added := false
+	for k, v := range add {
+		if _, ok := have[k]; !ok {
+			have[k], added = v, true
+		}
+	}
+	if !added {
+		return own
+	}
+	merged, _ := json.Marshal(have)
+	return merged
 }
 
 func sameIdentity(cur Record, g *protocol.Grant) error {

@@ -498,9 +498,9 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	turnReq := sessReq
 	turnReq.Stream = true
 	m := g.newMeter(s.r, arrived, turnReq, clientToken(s.r, false))
-	var attemptExt string
+	var answered struct{ extension, replyModel string }
 	rr.Attempting = func(a route.Attempt) {
-		attemptExt = a.Extension
+		answered.extension, answered.replyModel = a.Extension, a.ReplyModel
 		m.attempt(a, "")
 		entry.attempt(a)
 		if turnTrace != nil {
@@ -529,6 +529,9 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	req := sessReq
 	if chosen == wsModeHTTP {
 		req = httpReq
+	}
+	if model := answered.replyModel; model != "" && ev.Type != llm.EventError {
+		stream, ev, req.Model = replyModelStream{stream, model}, withReplyModel(ev, model), model
 	}
 	var output []json.RawMessage
 	var completed json.RawMessage
@@ -573,7 +576,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		}
 		return s.send(data)
 	}, req)
-	sw.KeepOutput = g.info(attemptExt).KeepsLiteOutput && liteTurn(sessReq)
+	sw.KeepOutput = g.info(answered.extension).KeepsLiteOutput && liteTurn(sessReq)
 	defer func() { logTranslation(s.r, nil, sw) }()
 	if ev.Type != llm.EventError && chosen == wsModeHTTP && httpTurn.Warmup {
 		m.drop()
