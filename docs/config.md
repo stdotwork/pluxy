@@ -437,7 +437,8 @@ names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {
   wrapping round; a request that session affinity keeps on its member does not move it on. The
   count is kept per account, chain step and requested name, in memory, and starts again when core
   restarts. There are no weights. `soonest-reset` ranks the account by the member the request would
-  be sent to.
+  be sent to; when an overlapping request takes that turn first, the request takes the next turn
+  instead, so two requests never start on the same member.
 - A member that is cooling down or blocked is skipped. A failure on a member cools only that
   member, unless it blocks the whole account, which moves the request on to other accounts. After a
   failure that is safe to retry (a rate limit on one model, an overload, a timeout, an unreachable
