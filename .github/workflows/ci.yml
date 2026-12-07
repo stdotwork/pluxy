@@ -63,6 +63,7 @@ jobs:
       next-app-tools-pack: ${{ steps.paths.outputs.next-app-tools-pack }}
       comment-check: ${{ steps.paths.outputs.comment-check }}
       workflow-lint: ${{ steps.paths.outputs.workflow-lint }}
+      docs-check: ${{ steps.paths.outputs.docs-check }}
       # Whether next-app.yml runs its native shards: see FULL below.
       next-app-native: ${{ steps.paths.outputs.full }}
     steps:
@@ -97,13 +98,24 @@ jobs:
           # --no-renames lists a renamed file under its old and its new path, as path filters see it;
           # -z keeps git from quoting unusual paths.
           git diff --no-renames --name-only -z "${range[@]}" > "$RUNNER_TEMP/changed"
-          echo "$(tr -cd '\0' < "$RUNNER_TEMP/changed" | wc -c) changed files"
+          changed=$(tr -cd '\0' < "$RUNNER_TEMP/changed" | wc -c)
+          echo "$changed changed files"
+          is_doc() {
+            case $1 in
+              docs/*.md | next/README.md | next/*/README.md | .github/pull_request_template.md) return 0 ;;
+              */*) return 1 ;;
+              *.md) return 0 ;;
+            esac
+            return 1
+          }
           declare -A run=()
-          for w in next-ci next-app next-app-platforms next-app-tools-platforms next-app-tools-wsl next-app-tools-pack; do run[$w]=false; done
+          for w in next-ci next-app next-app-platforms next-app-tools-platforms next-app-tools-wsl next-app-tools-pack docs-check; do run[$w]=false; done
           run[comment-check]=true
           run[workflow-lint]=false
           native=false
+          docs_only=true
           while IFS= read -r -d '' path; do
+            is_doc "$path" || docs_only=false
             case $path in
               .github/workflows/ci.yml) for w in "${!run[@]}"; do run[$w]=true; done ;;
             esac
@@ -119,6 +131,7 @@ jobs:
             case $path in next/* | .github/workflows/next-ci.yml | README.md | AGENTS.md | docs/*.md) run[next-ci]=true ;; esac
             case $path in next/* | .github/workflows/next-app.yml | .github/actions/apt-install/*) run[next-app]=true ;; esac
             case $path in .github/*) run[workflow-lint]=true ;; esac
+            case $path in .github/workflows/docs-check.yml) run[docs-check]=true ;; esac
             case $path in
               next/app/* | next/ui/* | next/protocol/testdata/app-manifests/* | next/go.mod | next/go.sum | \
                 .github/workflows/next-app-platforms.yml | next/app-tools/execution/* | \
@@ -155,6 +168,13 @@ jobs:
                 run[next-app-tools-pack]=true ;;
             esac
           done < "$RUNNER_TEMP/changed"
+          if [ "$docs_only" = true ] && [ "$changed" -gt 0 ]; then
+            for w in "${!run[@]}"; do run[$w]=false; done
+            run[docs-check]=true
+            native=false
+            rm -f "$RUNNER_TEMP/next-other"
+            echo "only docs changed: the docs check runs instead of the workflows"
+          fi
           if [ "$FULL" != true ]; then
             run[next-app-platforms]=false
             native=false
@@ -289,6 +309,12 @@ jobs:
     if: needs.changes.outputs.workflow-lint == 'true'
     uses: ./.github/workflows/workflow-lint.yml
 
+  docs-check:
+    name: Docs check
+    needs: changes
+    if: needs.changes.outputs.docs-check == 'true'
+    uses: ./.github/workflows/docs-check.yml
+
   # The required check. It runs even when the run is cancelled (always()), so a cancelled run
   # fails it instead of leaving it skipped, which would count as passing. It passes only when
   # the changes job passed and every workflow it chose passed; a workflow it did not choose
@@ -308,6 +334,7 @@ jobs:
       - next-app-tools-pack
       - comment-check
       - workflow-lint
+      - docs-check
     # As changes: PLUXY_GATE_RUNNER in a merge group.
     runs-on: ${{ github.event_name == 'merge_group' && vars.PLUXY_GATE_RUNNER && fromJSON(vars.PLUXY_GATE_RUNNER) || 'ubuntu-latest' }}
     steps:

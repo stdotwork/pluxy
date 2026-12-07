@@ -17,6 +17,7 @@ on:
       - main
     paths:
       - 'next/**'
+      - '!next/**/README.md'
       - '.github/workflows/next-app.yml'
 
 concurrency:
