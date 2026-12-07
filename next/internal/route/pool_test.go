@@ -318,21 +318,27 @@ func TestPoolPlanTurnsApartFromANameWithASuffix(t *testing.T) {
 	}
 }
 
-func TestPoolSendsTheMemberItWasRankedByWhenAnotherRequestTookATurn(t *testing.T) {
+func TestOverlappingPoolRequestsSendDifferentMembers(t *testing.T) {
 	h := newHarness(t, Config{}, pooled("p", "m1", "m2"))
 	r := h.r
 	accounts, creds := r.knownSnapshot()
-	c := r.Generate(context.Background(), h.req("pub")).(*call)
-	c.name = "pub"
-	c.steps, c.chain, _ = r.stepsFor("pub", "")
-	c.capable, _ = split(r.targets(c.steps, accounts, r.served(context.Background(), accounts, creds, r.catalogFunc())))
-	a := c.capable[0].a
-	ranked := c.capable[c.nextMember(c.capable, 0, a)]
-	r.state.poolTurn(poolKey(a, c.rotationKey(0), "pub"), true)
-	if sent := c.capable[c.member(c.capable, 0, a)]; sent != ranked {
-		t.Errorf("ranked by %s, sent %s", ranked.model, sent.model)
+	open := func() *call {
+		c := r.Generate(context.Background(), h.req("pub")).(*call)
+		c.name = "pub"
+		c.steps, c.chain, _ = r.stepsFor("pub", "")
+		c.capable, _ = split(r.targets(c.steps, accounts, r.served(context.Background(), accounts, creds, r.catalogFunc())))
+		return c
 	}
-	if next := r.state.poolTurn(poolKey(a, c.rotationKey(0), "pub"), false); next != 2 {
+	first, second := open(), open()
+	a := first.capable[0].a
+	first.nextMember(first.capable, 0, a)
+	second.nextMember(second.capable, 0, a)
+	sentFirst := first.capable[first.member(first.capable, 0, a)].model
+	sentSecond := second.capable[second.member(second.capable, 0, a)].model
+	if sentFirst == sentSecond {
+		t.Errorf("two overlapping requests both sent %s", sentFirst)
+	}
+	if next := r.state.poolTurn(poolKey(a, first.rotationKey(0), "pub"), false); next != 2 {
 		t.Errorf("turn after two requests = %d, want 2", next)
 	}
 }
