@@ -329,6 +329,15 @@ func RemovePieces(s string, secrets ...string) string {
 	return ReplaceRuns(s, func(run, d string) bool { return holds(d) || d != run && holds(run) })
 }
 
+// PieceLen returns how many consecutive bytes of secret RemovePieces counts as a piece of it:
+// minPiece, or longPiece for a long token or a PEM private key.
+func PieceLen(secret string) int {
+	if isPEMPrivateKey(secret) || longToken(secret) {
+		return longPiece
+	}
+	return minPiece
+}
+
 func secretRunBytes(secrets []string) (extra [256]bool, ok bool) {
 	for _, secret := range secrets {
 		for i := range len(secret) {

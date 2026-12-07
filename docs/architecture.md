@@ -80,6 +80,9 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
 1. `next/internal/server/server.go` receives the request, checks the client key, and parses the
    body into an `llm.Request` (`next/llm/llm.go`) with the `ParseRequest` of the client's format in
    `next/format/<format>/request.go`.
+   Gemini clients are served under both `/v1beta` and `/v1`; a model and its method are split at
+   the last colon, a stream asked for without `alt=sse` is one JSON array as Google sends it, and
+   `models.go` answers a Google client's model list in Google's shape, a page at a time.
    Before parsing, and again after, the request passes the revision's contribution registry
    (`next/internal/server/contributions.go`): the body step may edit or refuse the body, so the parsed
    request, the native body and the request log all come from the edited one; the step after parsing

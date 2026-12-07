@@ -209,15 +209,15 @@ func TestDevinEscapedPieceIsCleaned(t *testing.T) {
 		fmt.Fprintf(&pct, "%%%02X", piece[i])
 		fmt.Fprintf(&uni, `\u%04x`, piece[i])
 	}
-	for _, tc := range []struct{ name, body string }{
-		{"percent", "redirected to https://auth.example/?t=" + pct.String() + " and refused"},
-		{"json escapes", "upstream said: bad token " + uni.String() + " refused"},
+	for _, tc := range []struct{ name, body, want string }{
+		{"percent", "redirected to https://auth.example/?t=" + pct.String() + " and refused", "[redacted] and refused"},
+		{"json escapes", "upstream said: bad token " + uni.String() + " refused", "bad token [redacted] refused"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := runDevinLeak(t, "devin-session-token$"+devinJWT, nil, textRefusal(tc.body))
 			r.wantNoPart(t, pct.String()[:30], uni.String()[:30])
-			if !strings.Contains(r.body, "[redacted] and refused") && !strings.Contains(r.body, "bad token [redacted] refused") {
-				t.Errorf("the client's error does not carry the cleaned text: %s", r.body)
+			if !strings.Contains(r.body, tc.want) {
+				t.Errorf("the client's error does not carry %q: %s", tc.want, r.body)
 			}
 		})
 	}
