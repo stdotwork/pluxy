@@ -385,11 +385,7 @@ func TestRenewalOnItsWayIsNotReportedAsUnanswered(t *testing.T) {
 	m, store, p, _, _ := unansweredSetup(t, time.Hour)
 	p.fakeProvider.gate = make(chan struct{})
 	p.fakeProvider.started = make(chan struct{}, 1)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		m.Credential(context.Background(), provID, "acct")
-	}()
+	m.Credential(context.Background(), provID, "acct")
 	wait(t, p.fakeProvider.started)
 	rec, _ := store.Get("acct")
 	if rec.Renewing == nil {
@@ -399,6 +395,28 @@ func TestRenewalOnItsWayIsNotReportedAsUnanswered(t *testing.T) {
 		t.Errorf("renewal error while the renewal is on its way = %v, want none", e)
 	}
 	close(p.fakeProvider.gate)
-	wait(t, done)
+	settled(t, m)
+}
+
+func TestEarlierUnansweredRenewalIsReportedWhileItsRetryIsOnItsWay(t *testing.T) {
+	m, store, p, c, _ := unansweredSetup(t, 4*24*time.Hour)
+	p.lose = 1
+	start := c.now()
+	credentialNow(t, m)
+
+	c.set(start.Add(4*24*time.Hour - unansweredLead))
+	p.fakeProvider.gate = make(chan struct{})
+	p.fakeProvider.started = make(chan struct{}, 1)
+	m.Credential(context.Background(), provID, "acct")
+	wait(t, p.fakeProvider.started)
+	rec, _ := store.Get("acct")
+	if rec.Renewing == nil || !rec.Renewing.Since.Equal(start) {
+		t.Fatalf("note while the retry is on its way = %+v, want the one from %v", rec.Renewing, start)
+	}
+	want := "a renewal sent at " + start.UTC().Format(time.RFC3339) + " got no clear answer"
+	if e := m.LastRenewalError(rec); e == nil || !strings.Contains(e.Message, want) {
+		t.Errorf("renewal error while the retry is on its way = %v, want it to say %q", e, want)
+	}
+	close(p.fakeProvider.gate)
 	settled(t, m)
 }
