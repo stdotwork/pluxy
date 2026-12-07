@@ -627,7 +627,7 @@ func ReachedURL(r *http.Request) (string, error) {
 		return "", fmt.Errorf("the request's Host %q is not an address core can name", r.Host)
 	}
 	scheme := "http"
-	if r.TLS != nil {
+	if r.TLS != nil || forwardedProto(r) == "https" {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host, nil

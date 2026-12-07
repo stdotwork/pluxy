@@ -376,8 +376,52 @@ func TestRouteSaysWhatARequestWouldDo(t *testing.T) {
 		t.Errorf("GET /route sent a request upstream")
 	}
 	res := runCLI(t, nil, "route", "gpt-test", "--url", base, "--key", managementKey)
-	if res.code != 0 || !strings.Contains(res.stdout, ids["acct-y"]) || !strings.Contains(res.stdout, ids["acct-z"]) || !strings.Contains(res.stdout, "cooling") {
+	if res.code != 0 || !strings.Contains(res.stdout, "acct-y") || !strings.Contains(res.stdout, "acct-z") || !strings.Contains(res.stdout, "cooling down") {
 		t.Errorf("pluxy route gpt-test: %s", res)
+	}
+}
+
+func TestRouteNamesThePinAndARealRequestGoesFirstWhereItSays(t *testing.T) {
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) { okReply(w) }
+	base := startExplainCore(t, u, nil,
+		explainAccount{id: "acct-a", key: "sk-a"}, explainAccount{id: "acct-b", key: "sk-b"}, explainAccount{id: "acct-c", key: "sk-c"})
+	ids, _ := publicIDs(t, base)
+	keys := map[string]string{ids["acct-a"]: "sk-a", ids["acct-b"]: "sk-b", ids["acct-c"]: "sk-c"}
+	for range 4 {
+		code, b := mcall(t, base, managementKey, http.MethodGet, "/route?model=gpt-test", nil)
+		var r struct {
+			Order []struct{ Account, Pick string } `json:"order"`
+		}
+		if code != http.StatusOK || json.Unmarshal(b, &r) != nil || len(r.Order) != 3 {
+			t.Fatalf("GET /route: %d %s", code, b)
+		}
+		before := len(usedKeys(u))
+		postOK(t, base, plainBody)
+		if used := usedKeys(u); len(used) != before+1 || used[before] != keys[r.Order[0].Account] {
+			t.Fatalf("the request went to %v, the route said %s first", used[before:], r.Order[0].Account)
+		}
+	}
+
+	code, b := mcall(t, base, managementKey, http.MethodGet, "/route?model=gpt-test&account="+ids["acct-b"], nil)
+	var r struct {
+		Account string `json:"account"`
+		Order   []struct{ Account, Pick string }
+		LeftOut []struct{ Account, Reason, Rule string } `json:"left_out"`
+	}
+	if code != http.StatusOK || json.Unmarshal(b, &r) != nil {
+		t.Fatalf("GET /route with a pin: %d %s", code, b)
+	}
+	if r.Account != ids["acct-b"] || len(r.Order) != 1 || r.Order[0].Account != ids["acct-b"] || r.Order[0].Pick != "pinned" || len(r.LeftOut) != 2 {
+		t.Errorf("pinned route = %s", b)
+	}
+	for _, l := range r.LeftOut {
+		if l.Reason != "not_pinned" || l.Rule != ids["acct-b"] {
+			t.Errorf("left out %+v, want not_pinned", l)
+		}
+	}
+	if code, b := mcall(t, base, managementKey, http.MethodGet, "/route?model=gpt-test&account=acc_00000000", nil); code != http.StatusNotFound {
+		t.Errorf("an unknown account: %d %s, want 404", code, b)
 	}
 }
 
