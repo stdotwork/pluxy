@@ -166,6 +166,10 @@ var commandExamples = map[string][]example{
 		{"pluxy account login account-3f2a9c1b7e40", "sign in again to an account whose sign-in ran out"},
 		{"pluxy account login account-3f2a9c1b7e40 --no-wait", "print the address to open and stop; the sign-in finishes in core (exit 7)"},
 	},
+	"account finish": {
+		{"pluxy account finish login-3 --input redirect_url=\"http://localhost:1455/auth/callback?code=...&state=...\"", "finish a browser sign-in that --no-wait left running, with the address the browser ended on"},
+		{"pluxy account finish login-3 --no-wait", "read a sign-in once: exit 0 when it is done, 7 while it still waits"},
+	},
 	"account remove": {
 		{"pluxy account remove account-3f2a9c1b7e40", "delete an account and its credential"},
 	},
