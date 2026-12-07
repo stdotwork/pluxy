@@ -248,6 +248,9 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 	change(&next)
 	next.ID, next.Format, next.Registration, next.Extension, next.CreatedAt = cur.ID, RecordFormat, cur.Registration, cur.Extension, cur.CreatedAt
 	next.Account.ID, next.Account.Credential, next.IssuedAt = cur.ID, nil, cur.IssuedAt
+	if next.IssuedAt.IsZero() {
+		next.IssuedAt = cur.UpdatedAt
+	}
 	next.Version = cur.Version + 1
 	next.UpdatedAt = s.now().UTC()
 	if !sameCredential(next.Credential, cur.Credential) {
