@@ -661,10 +661,10 @@ claude-api-key:
     headers:
       X-A: `+s+`
     models:
-      - name: `+s+`
-        alias: alias-4
       - name: name-3
         alias: `+s+`
+      - name: `+s+`
+        alias: alias-4
     excluded-models:
       - `+s+`
 api-keys:
@@ -701,7 +701,7 @@ api-keys:
 						"accounts": []any{map[string]any{
 							"id": "claude-api-key-1", "credential": map[string]any{"kind": "api_key", "api_key": s},
 							"prefix": s, "settings": map[string]any{"base_url": s}, "headers": map[string]any{"X-A": s},
-							"models":          []any{map[string]any{"name": s, "alias": "alias-4"}, map[string]any{"name": "name-3", "alias": s}},
+							"models":          []any{map[string]any{"name": "name-3", "alias": s}, map[string]any{"name": s, "alias": "alias-4"}},
 							"excluded_models": []any{lower},
 						}},
 					},
@@ -945,12 +945,33 @@ openai-compatibility:
       - {name: m-x}
       - {name: m-y, alias: m-x}
       - {name: m-z, alias: m-x}
+`)
+	exts := asJSON(t, r.Config["extensions"]).(map[string]any)
+	compat := exts[OpenAICompatible].(map[string]any)["accounts"].([]any)
+	equalJSON(t, compat[0].(map[string]any)["models"], `[{"name": "gpt-4o-mini", "alias": "gpt-4o", "force_mapping": true}]`)
+	equalJSON(t, compat[1].(map[string]any)["models"], `[{"name": "m-y", "alias": "m-x"}, {"name": "m-z", "alias": "m-x"}]`)
+	n := notices(r)
+	for _, want := range []string{
+		`openai-compatibility key compat: models: "gpt-4o" left out: CLIProxyAPI sends a request for "gpt-4o" to the entries that carry it as an alias ("gpt-4o-mini"), never to this one`,
+		`openai-compatibility key three: models: "m-x" left out: CLIProxyAPI sends a request for "m-x" to the entries that carry it as an alias ("m-y", "m-z"), never to this one`,
+	} {
+		if !strings.Contains(n, want) {
+			t.Errorf("notices lack %q:\n%s", want, n)
+		}
+	}
+	if strings.Contains(n, `"gpt-4o" lists`) || strings.Contains(n, "force-mapping") {
+		t.Errorf("notices name a pool CLIProxyAPI does not have:\n%s", n)
+	}
+}
+
+func TestKeyEntrySendsWhatCLIProxyAPISends(t *testing.T) {
+	r := translate(t, `
 claude-api-key:
-  - api-key: k4
+  - api-key: k1
     models:
       - {name: claude-a}
-      - {name: claude-b, alias: claude-a}
-  - api-key: k5
+      - {name: claude-b, alias: claude-a, force-mapping: true}
+  - api-key: k2
     models:
       - {name: claude-d, alias: claude-c}
       - {name: claude-c}
@@ -958,28 +979,40 @@ claude-api-key:
       - {name: claude-e}
       - {name: Claude-F}
       - {name: claude-g, alias: claude-f}
+  - api-key: k3
+    models:
+      - {name: x, alias: a}
+      - {name: y, alias: x}
+      - {name: x}
+  - api-key: k4
+    models:
+      - {name: y, alias: x}
+      - {name: x, alias: a}
+      - {name: x}
 `)
-	exts := asJSON(t, r.Config["extensions"]).(map[string]any)
-	compat := exts[OpenAICompatible].(map[string]any)["accounts"].([]any)
-	equalJSON(t, compat[0].(map[string]any)["models"], `[{"name": "gpt-4o-mini", "alias": "gpt-4o", "force_mapping": true}]`)
-	equalJSON(t, compat[1].(map[string]any)["models"], `[{"name": "m-y", "alias": "m-x"}, {"name": "m-z", "alias": "m-x"}]`)
-	claude := exts[Claude].(map[string]any)["accounts"].([]any)
-	equalJSON(t, claude[0].(map[string]any)["models"], `[{"name": "claude-b", "alias": "claude-a"}]`)
-	equalJSON(t, claude[1].(map[string]any)["models"], `[{"name": "claude-d", "alias": "claude-c"}, "claude-e", {"name": "claude-g", "alias": "claude-f"}]`)
+	claude := asJSON(t, r.Config["extensions"]).(map[string]any)[Claude].(map[string]any)["accounts"].([]any)
+	for i, want := range []string{
+		`[{"name": "claude-b", "alias": "claude-a", "force_mapping": true}]`,
+		`[{"name": "claude-d", "alias": "claude-c"}, "claude-e", {"name": "claude-g", "alias": "Claude-F"}, {"name": "claude-g", "alias": "claude-f"}]`,
+		`[{"name": "x", "alias": "a"}, "x"]`,
+		`[{"name": "y", "alias": "x"}, {"name": "x", "alias": "a"}]`,
+	} {
+		equalJSON(t, claude[i].(map[string]any)["models"], want)
+	}
 	n := notices(r)
 	for _, want := range []string{
-		`openai-compatibility key compat: models: "gpt-4o" left out: CLIProxyAPI sends a request for "gpt-4o" to the entries that carry it as an alias ("gpt-4o-mini"), never to this one`,
-		`openai-compatibility key three: models: "m-x" left out: CLIProxyAPI sends a request for "m-x" to the entries that carry it as an alias ("m-y", "m-z"), never to this one`,
-		`api-keys.claude key claude-api-key-1: models: "claude-a" left out: CLIProxyAPI sends a request for "claude-a" to the entries that carry it as an alias ("claude-b"), never to this one`,
-		`api-keys.claude key claude-api-key-2: models: "claude-c" left out: CLIProxyAPI sends a request for "claude-c" to the entries that carry it as an alias ("claude-d"), never to this one`,
-		`api-keys.claude key claude-api-key-2: models: "Claude-F" left out: CLIProxyAPI sends a request for "Claude-F" to the entries that carry it as an alias ("claude-g"), never to this one`,
+		`api-keys.claude key claude-api-key-1: models: "claude-a" sent as "claude-b": CLIProxyAPI sends a request for "claude-a" to "claude-b" here`,
+		`api-keys.claude key claude-api-key-2: models: "claude-c" left out: CLIProxyAPI serves a repeated name from its first entry ("claude-d") here`,
+		`api-keys.claude key claude-api-key-2: models: "Claude-F" sent as "claude-g": CLIProxyAPI sends a request for "Claude-F" to "claude-g" here`,
+		`api-keys.claude key claude-api-key-3: models: "y" under the name "x" sent as "x": CLIProxyAPI sends a request for "x" to "x" here`,
+		`api-keys.claude key claude-api-key-4: models: "x" left out: CLIProxyAPI serves a repeated name from its first entry ("y") here`,
 	} {
 		if !strings.Contains(n, want) {
 			t.Errorf("notices lack %q:\n%s", want, n)
 		}
 	}
-	if strings.Contains(n, `"gpt-4o" lists`) || strings.Contains(n, `"claude-e" left out`) || strings.Contains(n, "force-mapping") {
-		t.Errorf("notices name a pool CLIProxyAPI does not have, or an entry it still serves:\n%s", n)
+	if strings.Contains(n, `"claude-e" left out`) || strings.Contains(n, "carry it as an alias") || strings.Contains(n, `key claude-api-key-3: models: "x" left out`) {
+		t.Errorf("notices name an entry CLIProxyAPI still serves, or the openai-compatibility rule:\n%s", n)
 	}
 }
 
