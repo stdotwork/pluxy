@@ -53,6 +53,11 @@ func (e *Extension) Lease(ctx context.Context, account protocol.Account) (*proto
 }
 
 func (g *Managed) Lease(ctx context.Context, account protocol.Account) (*protocol.Credential, *llm.Error) {
+	if c := account.Credential; c != nil && c.Kind == protocol.CredentialAPIKey {
+		lease := *c
+		lease.Data = slices.Clone(c.Data)
+		return &lease, nil
+	}
 	if !Leases(g.Info()) {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Message: fmt.Sprintf("extension %s leases no credentials", g.Info().ID)}
 	}
