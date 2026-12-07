@@ -34,6 +34,7 @@ type Server struct {
 	Answer           func(w http.ResponseWriter, r *http.Request) bool
 	MinClientVersion string
 	TeamBlocked      bool
+	VideoPending     int
 
 	ListModels   bool
 	ModelsStatus int
@@ -46,6 +47,12 @@ type Server struct {
 	requests []Request
 	models   int
 	lists    []Request
+	videos   map[string]*videoJob
+}
+
+type videoJob struct {
+	key, model string
+	polls      int
 }
 
 type device struct {
@@ -57,7 +64,7 @@ const Email = "grok-user@example.com"
 
 func New(t testing.TB) *Server {
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
-	s := &Server{keys: map[string]bool{}, refresh: map[string]bool{}, devices: map[string]*device{}}
+	s := &Server{keys: map[string]bool{}, refresh: map[string]bool{}, devices: map[string]*device{}, videos: map[string]*videoJob{}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
@@ -177,8 +184,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	billing := r.Method == http.MethodGet && (r.URL.Path == "/v1/billing" || r.URL.Path == "/v1/user" || r.URL.Path == "/v1/settings" || r.URL.Path == "/v1/me")
+	video := strings.HasPrefix(r.URL.Path, "/v1/videos/")
 	media := r.Method == http.MethodPost && mediaPaths[r.URL.Path]
-	if !billing && !media && (r.URL.Path != "/v1/responses" || r.Method != http.MethodPost) {
+	if !billing && !video && !media && (r.URL.Path != "/v1/responses" || r.Method != http.MethodPost) {
 		http.NotFound(w, r)
 		return
 	}
@@ -197,6 +205,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	if s.tooOld(r) {
 		writeJSON(w, http.StatusUpgradeRequired, map[string]any{"code": "Upgrade required", "error": "Please update Grok to " + s.MinClientVersion + " or newer."})
+		return
+	}
+	if video {
+		s.video(w, r, key, req)
 		return
 	}
 	if billing {
@@ -242,6 +254,38 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSONText(w, "Hello")
+}
+
+func (s *Server) video(w http.ResponseWriter, r *http.Request, key string, req Request) {
+	kind := strings.TrimPrefix(r.URL.Path, "/v1/videos/")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case r.Method == http.MethodPost && (kind == "generations" || kind == "edits" || kind == "extensions"):
+		var in struct {
+			Model string `json:"model"`
+		}
+		_ = json.Unmarshal(req.Body, &in)
+		s.n++
+		id := fmt.Sprintf("xaitest-video-%d", s.n)
+		s.videos[id] = &videoJob{key: key, model: in.Model}
+		writeJSON(w, http.StatusOK, map[string]string{"request_id": id})
+	case r.Method == http.MethodGet:
+		job := s.videos[kind]
+		if job == nil || job.key != key {
+			writeJSON(w, http.StatusNotFound, map[string]string{"code": "not-found", "error": "video request " + kind + " not found"})
+			return
+		}
+		job.polls++
+		if job.polls <= s.VideoPending {
+			writeJSON(w, http.StatusOK, map[string]any{"status": "pending", "progress": 100 * job.polls / (s.VideoPending + 1), "model": job.model})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": "done", "progress": 100, "model": job.model,
+			"video": map[string]any{"url": "https://vidgen.x.ai/xai-vidgen-bucket/xai-video-" + kind + ".mp4", "duration": 8, "respect_moderation": true}})
+	default:
+		http.NotFound(w, r)
+	}
 }
 
 var mediaPaths = map[string]bool{"/v1/images/generations": true, "/v1/images/edits": true, "/v1/tts": true, "/v1/stt": true}

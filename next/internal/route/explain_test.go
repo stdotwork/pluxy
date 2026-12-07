@@ -301,6 +301,8 @@ func TestHeldModelErrorSaysWhy(t *testing.T) {
 			`no account serves model "m". pluxy serves: other. Set the tool's model to one of them, or add a model alias to an account so that "m" goes to one of them.`},
 		{"pinned account that does not exist", []Account{served("a", HealthDisabled)}, "nobody",
 			`account "nobody" does not exist or does not serve model "m"`},
+		{"pinned account that does not serve it", []Account{served("a", HealthDisabled), {ID: "c", Models: []ModelEntry{{Name: "other"}}}}, "c",
+			`account "c" does not exist or does not serve model "m"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newHarness(t, Config{}, c.accounts...)
@@ -310,8 +312,12 @@ func TestHeldModelErrorSaysWhy(t *testing.T) {
 			if e.Message != c.want {
 				t.Errorf("message = %q, want %q", e.Message, c.want)
 			}
-			if e.Code != llm.CodeNotFound || e.ProviderCode != "model_not_found" {
-				t.Errorf("code %q, provider code %q; want %q and model_not_found", e.Code, e.ProviderCode, llm.CodeNotFound)
+			code := "model_not_found"
+			if c.pin == "nobody" {
+				code = "account_not_found"
+			}
+			if e.Code != llm.CodeNotFound || e.ProviderCode != code {
+				t.Errorf("code %q, provider code %q; want %q and %s", e.Code, e.ProviderCode, llm.CodeNotFound, code)
 			}
 		})
 	}
