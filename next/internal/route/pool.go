@@ -140,8 +140,7 @@ func (c *call) poolStart(a *Account, step, n int, claim bool) int {
 		s := &c.starts[i]
 		if s.a == a && s.step == step {
 			if claim && s.peeked {
-				c.r.state.poolTurn(key, true)
-				s.peeked = false
+				s.start, s.peeked = int(c.r.state.poolTurn(key, true)%uint64(n)), false
 			}
 			return s.start
 		}
