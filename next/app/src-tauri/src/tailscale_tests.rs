@@ -334,7 +334,7 @@ fn the_pool_keeps_order_and_never_runs_more_than_its_cap() {
     assert!(pool(&Vec::<u8>::new(), CAP, |_| 1).is_empty());
 }
 
-fn answer_once_each(reply: &'static str) -> (u16, std::thread::JoinHandle<()>) {
+pub(crate) fn answer_once_each(reply: &'static str) -> (u16, std::thread::JoinHandle<()>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let t = std::thread::spawn(move || {
@@ -351,7 +351,7 @@ fn answer_once_each(reply: &'static str) -> (u16, std::thread::JoinHandle<()>) {
     (port, t)
 }
 
-const NOT_PLUXY: &str = "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 50\r\nConnection: close\r\n\r\n{\"error\":{\"code\":\"unauthorized\",\"message\":\"nope\"}}";
+pub(crate) const NOT_PLUXY: &str = "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 50\r\nConnection: close\r\n\r\n{\"error\":{\"code\":\"unauthorized\",\"message\":\"nope\"}}";
 
 fn direct(port: u16, limit: Duration) -> (Candidate, Probing) {
     (
@@ -374,7 +374,7 @@ fn direct(port: u16, limit: Duration) -> (Candidate, Probing) {
     )
 }
 
-fn start_core_with_key(name: &str) -> (crate::managed::ManagedCore, PathBuf, String) {
+pub(crate) fn start_core_with_key(name: &str) -> (crate::managed::ManagedCore, PathBuf, String) {
     let program = crate::managed::real_core();
     let dir = temp(name);
     let config = crate::managed::ensure_config(&dir).unwrap();
@@ -704,6 +704,7 @@ case "$*" in
     if [ -f '{d}/serve.denied' ]; then echo 'Access denied: serve config denied' >&2; exit 1; fi
     if [ -f '{d}/serve.early' ]; then echo 'backend error: something broke' >&2; exit 1; fi
     if [ -f '{d}/serve.silent' ]; then exec sleep 600; fi
+    if [ -f '{d}/serve.slow' ]; then trap "echo early >> '{d}/serve.early-term'; exit 143" TERM; sleep 1; trap - TERM; fi
     part=":$port"
     if [ "$scheme:$port" = https:443 ] || [ "$scheme:$port" = http:80 ]; then part=; fi
     printf 'Available within your tailnet:\n\n%s://{host}%s/\n|-- proxy %s\n\nPress Ctrl+C to exit.\n' "$scheme" "$part" "$3"

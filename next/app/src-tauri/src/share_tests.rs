@@ -57,35 +57,60 @@ fn only_a_core_on_this_computer_over_loopback_http_is_shared() {
         version: 1,
         ..Connection::default()
     };
-    let here = |t: &str| Some(Core::Here(t.into()));
+    let owned = |t: &str| {
+        Some(Core::Here {
+            target: t.into(),
+            owned: true,
+        })
+    };
+    let checked = |t: &str| {
+        Some(Core::Here {
+            target: t.into(),
+            owned: false,
+        })
+    };
     for (c, want) in [
         (
             running(Mode::Managed, "http://127.0.0.1:8400"),
-            here("http://127.0.0.1:8400"),
+            owned("http://127.0.0.1:8400"),
         ),
         (
             running(Mode::Managed, "http://0.0.0.0:8400"),
-            here("http://127.0.0.1:8400"),
+            owned("http://127.0.0.1:8400"),
         ),
         (
             running(Mode::Managed, "http://[::]:8400"),
-            here("http://[::1]:8400"),
+            owned("http://[::1]:8400"),
+        ),
+        (
+            Connection {
+                core: Some(CoreView {
+                    background: true,
+                    ..core("running")
+                }),
+                ..running(Mode::Managed, "http://127.0.0.1:8400")
+            },
+            checked("http://127.0.0.1:8400"),
         ),
         (
             running(Mode::Local, "http://localhost:8317"),
-            here("http://localhost:8317"),
+            checked("http://localhost:8317"),
         ),
         (
             running(Mode::Local, "http://[::1]:9000"),
-            here("http://[::1]:9000"),
+            checked("http://[::1]:9000"),
         ),
         (
             running(Mode::Local, "http://192.168.1.5:8317"),
-            Some(Core::Elsewhere),
+            Some(Core::Unshareable),
         ),
         (
             running(Mode::Local, "https://127.0.0.1:8317"),
-            Some(Core::Elsewhere),
+            Some(Core::Unshareable),
+        ),
+        (
+            running(Mode::Managed, "https://127.0.0.1:8400"),
+            Some(Core::Unshareable),
         ),
         (
             running(Mode::Remote, "https://desk.tail1234.ts.net"),
@@ -139,6 +164,29 @@ fn ports_in_use_include_background_and_foreground_listeners() {
 }
 
 #[test]
+fn a_port_left_open_to_funnel_counts_as_in_use() {
+    let used = |v: Value| ports_in_use(v.to_string().as_bytes());
+    assert_eq!(
+        used(json!({"AllowFunnel": {"desk.tail1234.ts.net:443": true}})),
+        BTreeSet::from([443])
+    );
+    assert_eq!(
+        used(json!({"Foreground": {"a1b2": {"AllowFunnel": {"desk.tail1234.ts.net:8443": true}}}})),
+        BTreeSet::from([8443])
+    );
+    assert!(used(json!({"AllowFunnel": {"desk.tail1234.ts.net:443": false}})).is_empty());
+}
+
+#[test]
+fn the_childs_output_is_kept_only_up_to_a_bound() {
+    let many: String = (0..1000).map(|i| format!("line {i}\n")).collect();
+    let rx = lines(Some(std::io::Cursor::new(many.into_bytes())));
+    std::thread::sleep(Duration::from_millis(300));
+    let kept = rx.try_iter().count();
+    assert!((1..=LINES_KEPT).contains(&kept), "{kept} lines kept");
+}
+
+#[test]
 fn the_view_has_the_shape_the_window_reads() {
     let tailnet = Tailnet {
         name: "example.com".into(),
@@ -173,9 +221,52 @@ fn the_view_has_the_shape_the_window_reads() {
         .unwrap()["next"],
         json!({"kind": "link", "label": "Open DNS settings", "url": "https://login.tailscale.com/admin/dns"})
     );
-    for (v, state) in [(View::Elsewhere, "elsewhere"), (View::NoCore, "no_core")] {
-        assert_eq!(serde_json::to_value(v).unwrap(), json!({ "state": state }));
+    for (v, state) in [
+        (View::Elsewhere { wanted: true }, "elsewhere"),
+        (View::NoCore { wanted: false }, "no_core"),
+        (View::Unshareable { wanted: true }, "unshareable"),
+    ] {
+        let wanted = !matches!(v, View::NoCore { .. });
+        assert_eq!(
+            serde_json::to_value(v).unwrap(),
+            json!({ "state": state, "wanted": wanted })
+        );
     }
+}
+
+#[test]
+fn a_core_answers_as_itself_to_the_apps_key_or_else_as_pluxy() {
+    use crate::tailscale::tests::{answer_once_each, start_core_with_key, NOT_PLUXY};
+    let (mut core, dir, key) = start_core_with_key("share-answers");
+    let base = core.base().to_string();
+    let target = serve_target(&base).unwrap();
+    assert!(answers_as_itself(
+        Some(&Caller::for_test(&base, &key)),
+        &target
+    ));
+    assert!(!answers_as_itself(
+        Some(&Caller::for_test(&base, "not-this-core")),
+        &target
+    ));
+    assert!(answers_as_itself(None, &target), "without a key, any pluxy");
+    let (other, _t) = answer_once_each(NOT_PLUXY);
+    assert!(!answers_as_itself(
+        None,
+        &format!("http://127.0.0.1:{other}")
+    ));
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let gone = closed.local_addr().unwrap().port();
+    drop(closed);
+    assert!(!answers_as_itself(
+        None,
+        &format!("http://127.0.0.1:{gone}")
+    ));
+    core.stop();
+    assert!(!answers_as_itself(
+        Some(&Caller::for_test(&base, &key)),
+        &target
+    ));
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 fn core(state: &'static str) -> CoreView {
@@ -204,6 +295,7 @@ mod running {
             start_limit: Duration::from_millis(1500),
             stop_limit: Duration::from_secs(1),
             settle: Duration::from_secs(10),
+            recheck: Duration::from_millis(200),
         }
     }
 
@@ -219,6 +311,22 @@ mod running {
         }
     }
 
+    fn hooks(
+        program: std::path::PathBuf,
+        down: std::path::PathBuf,
+        emit: impl Fn() + Send + Sync + 'static,
+    ) -> Hooks {
+        Hooks {
+            find: Box::new(move || Some(Cli::at(program.clone()))),
+            here: Here {
+                os: crate::tailscale::Os::this(),
+                app: None,
+            },
+            emit: Box::new(emit),
+            answers: Box::new(move |_| !down.exists()),
+        }
+    }
+
     fn rig(name: &str, wanted: bool) -> Rig {
         let fake = Fake::new(&format!("share-{name}"));
         let program = fake.cli.program().to_path_buf();
@@ -226,16 +334,9 @@ mod running {
         let counted = Arc::clone(&emitted);
         let share = Share::new(
             wanted,
-            Hooks {
-                find: Box::new(move || Some(Cli::at(program.clone()))),
-                here: Here {
-                    os: crate::tailscale::Os::this(),
-                    app: None,
-                },
-                emit: Box::new(move || {
-                    counted.fetch_add(1, Ordering::SeqCst);
-                }),
-            },
+            hooks(program, fake.dir.join("core.down"), move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+            }),
             quick(),
         );
         Rig {
@@ -252,6 +353,24 @@ mod running {
             core: Some(core("running")),
             version,
             ..Connection::default()
+        }
+    }
+
+    fn local(port: u16, version: u64) -> Connection {
+        Connection {
+            mode: Some(Mode::Local),
+            target: Some(format!("http://127.0.0.1:{port}")),
+            version,
+            ..Connection::default()
+        }
+    }
+
+    fn trouble(v: View) -> (Problem, bool) {
+        match v {
+            View::Trouble {
+                problem, retrying, ..
+            } => (problem, retrying),
+            other => panic!("not trouble: {other:?}"),
         }
     }
 
@@ -551,25 +670,40 @@ mod running {
             version: 3,
             ..Connection::default()
         });
-        assert_eq!(
-            r.until("elsewhere", |v| *v == View::Elsewhere),
-            View::Elsewhere
-        );
+        r.until("elsewhere", |v| *v == View::Elsewhere { wanted: true });
         assert!(!alive(r.pids()[1]), "a remote core ends the share");
         r.share.follow(&Connection {
             core: Some(core("stopped")),
             ..managed(8500, 4)
         });
-        r.until("no core", |v| *v == View::NoCore);
+        r.until("no core", |v| *v == View::NoCore { wanted: true });
         r.share.follow(&managed(8500, 5));
         r.on(&url);
         assert_eq!(r.serves().len(), 3);
     }
 
     #[test]
+    fn while_there_is_no_core_to_share_the_wish_shows_and_can_be_turned_off() {
+        let r = rig("wish", false);
+        r.share.follow(&Connection {
+            mode: Some(Mode::Remote),
+            target: Some("https://other.tail1234.ts.net".into()),
+            version: 1,
+            ..Connection::default()
+        });
+        assert_eq!(r.share.view(), View::Elsewhere { wanted: false });
+        assert_eq!(r.share.set(true), View::Elsewhere { wanted: true });
+        assert_eq!(r.share.set(false), View::Elsewhere { wanted: false });
+        r.share.follow(&managed(8400, 2));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(matches!(r.share.view(), View::Off { .. }));
+        assert!(r.serves().is_empty(), "a wish turned off stays off");
+    }
+
+    #[test]
     fn a_remembered_wish_shares_once_the_core_is_up_and_quitting_ends_it() {
         let r = rig("remembered", true);
-        r.until("no core yet", |v| *v == View::NoCore);
+        r.until("no core yet", |v| *v == View::NoCore { wanted: true });
         assert!(r.serves().is_empty());
         r.share.follow(&managed(8400, 1));
         r.on(&format!("https://{HOST}"));
@@ -620,5 +754,166 @@ mod running {
         r.clear("status.err");
         r.fake.put("status.json", LOGGED_IN);
         r.on(&format!("https://{HOST}"));
+    }
+
+    #[test]
+    fn a_port_tailscale_left_open_to_funnel_is_not_shared() {
+        let r = rig("funnel", false);
+        r.fake.put(
+            "serve-status.json",
+            &json!({"AllowFunnel": {format!("{HOST}:443"): true}}).to_string(),
+        );
+        r.share.follow(&managed(8400, 1));
+        r.share.set(true);
+        r.on(&format!("https://{HOST}:8443"));
+        assert_eq!(r.serves(), ["serve --https=8443 http://127.0.0.1:8400"]);
+        let pid = r.pids()[0];
+        r.fake.put(
+            "serve-status.json",
+            &json!({
+                "AllowFunnel": {format!("{HOST}:443"): true},
+                "Foreground": {"a1b2": {"AllowFunnel": {format!("{HOST}:8443"): true}}}
+            })
+            .to_string(),
+        );
+        let (problem, retrying) = trouble(r.until(
+            "funnel",
+            |v| matches!(v, View::Trouble { problem, .. } if problem.code == "funnel"),
+        ));
+        assert!(retrying);
+        assert!(problem.message.contains("8443"), "{}", problem.message);
+        assert!(
+            !alive(pid),
+            "funnel turned on for the shared port ends the share"
+        );
+        r.until(
+            "ports taken",
+            |v| matches!(v, View::Trouble { problem, .. } if problem.code == "ports_taken"),
+        );
+        assert_eq!(r.serves().len(), 1, "no port open to funnel is shared");
+    }
+
+    #[test]
+    fn when_what_tailscale_shares_cannot_be_read_nothing_is_shared() {
+        let r = rig("unread", false);
+        r.fake.put("serve-status.err", "backend error: busy");
+        r.share.follow(&managed(8400, 1));
+        r.share.set(true);
+        let (problem, retrying) =
+            trouble(r.until("trouble", |v| matches!(v, View::Trouble { .. })));
+        assert_eq!(problem.code, "tailscale_refused");
+        assert!(retrying);
+        assert!(r.serves().is_empty());
+        r.clear("serve-status.err");
+        r.on(&format!("https://{HOST}"));
+    }
+
+    #[test]
+    fn a_core_the_app_does_not_run_is_shared_only_while_it_answers() {
+        let r = rig("answers", false);
+        r.touch("core.down");
+        r.share.follow(&local(8317, 1));
+        assert_eq!(r.share.view(), View::NoCore { wanted: false });
+        r.share.set(true);
+        r.until("no core", |v| *v == View::NoCore { wanted: true });
+        assert!(r.serves().is_empty());
+        r.clear("core.down");
+        let url = format!("https://{HOST}");
+        r.on(&url);
+        assert_eq!(r.serves(), ["serve --https=443 http://127.0.0.1:8317"]);
+        let pid = r.pids()[0];
+        r.touch("core.down");
+        r.until("no core", |v| *v == View::NoCore { wanted: true });
+        assert!(!alive(pid), "a core that stops answering ends the share");
+        r.clear("core.down");
+        r.on(&url);
+        r.share.set(false);
+
+        r.touch("core.down");
+        r.share.follow(&managed(8400, 2));
+        r.share.set(true);
+        r.on(&url);
+    }
+
+    #[test]
+    fn stopping_a_share_that_is_still_starting_waits_for_tailscale_to_answer() {
+        let r = rig("slow", false);
+        r.touch("serve.slow");
+        r.share.follow(&managed(8400, 1));
+        r.share.set(true);
+        r.until("a serve", |_| r.pids().len() == 1);
+        let off = r.share.set(false);
+        assert!(matches!(off, View::Off { .. }), "{off:?}");
+        assert!(
+            !r.fake.dir.join("serve.early-term").exists(),
+            "tailscale serve was stopped before it answered"
+        );
+        assert!(!alive(r.pids()[0]));
+    }
+
+    const APP_ROLE: &str = "PLUXY_SHARE_TEST_APP";
+
+    struct Killed(std::process::Child);
+
+    impl Drop for Killed {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    fn the_share_ends_when_the_app_is_killed() {
+        if let Some(dir) = std::env::var_os(APP_ROLE) {
+            let dir = std::path::PathBuf::from(dir);
+            let share = Share::new(
+                true,
+                hooks(dir.join("bin/tailscale"), dir.join("core.down"), || {}),
+                quick(),
+            );
+            share.follow(&managed(8400, 1));
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !matches!(share.view(), View::On { .. }) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            fs::write(dir.join("app.ready"), "").unwrap();
+            loop {
+                std::thread::sleep(Duration::from_secs(60));
+            }
+        }
+        let fake = Fake::new("share-killed");
+        let app = Killed(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "share::tests::running::the_share_ends_when_the_app_is_killed",
+                    "--exact",
+                    "--test-threads=1",
+                ])
+                .env(APP_ROLE, &fake.dir)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !fake.dir.join("app.ready").exists() {
+            assert!(Instant::now() < deadline, "the app never shared");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let serve: i32 = fs::read_to_string(fake.dir.join("serve.pids"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(alive(serve));
+        drop(app);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while alive(serve) {
+            assert!(
+                Instant::now() < deadline,
+                "tailscale serve outlived the app that started it"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 }

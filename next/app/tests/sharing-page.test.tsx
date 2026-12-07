@@ -70,9 +70,12 @@ const shareSwitch = (m: Mounted) => all(row(m, "Share on your tailnet"), "input"
 const shareBox = (m: Mounted) => all(row(m, "Share on your tailnet"), "fieldset")[0] as FakeNode;
 const why = (m: Mounted) =>
   all(row(m, "Share on your tailnet"), "span").find((s) => m.attr(s, "class") === "setting-why")?.textContent;
+const note = (m: Mounted) =>
+  all(row(m, "Share on your tailnet"), "span").find((s) => m.attr(s, "class") === "setting-note")
+    ?.textContent;
 
 test("the page says what sharing is, and where pluxy runs on another computer the switch is off with the reason", async () => {
-  const m = await open({ state: "elsewhere" });
+  const m = await open({ state: "elsewhere", wanted: false });
   expect(m.text()).toContain("Other devices on your tailnet can use this pluxy while this app is open.");
   expect(rowNames(m)).toEqual(["Share on your tailnet"]);
   expect(shareBox(m).disabled).toBe(true);
@@ -82,9 +85,45 @@ test("the page says what sharing is, and where pluxy runs on another computer th
 });
 
 test("with no pluxy running here, the switch is off and says to start pluxy first", async () => {
-  const m = await open({ state: "no_core" });
+  const m = await open({ state: "no_core", wanted: false });
   expect(shareBox(m).disabled).toBe(true);
   expect(why(m)).toBe("pluxy is not running on this computer. Start it in Where pluxy runs, then share it.");
+});
+
+test("a core this app reaches at an address that is not loopback http says sharing needs one", async () => {
+  const m = await open({ state: "unshareable", wanted: false });
+  expect(shareBox(m).disabled).toBe(true);
+  expect(why(m)).toBe(
+    "Sharing needs this app to reach pluxy at a loopback http:// address, such as http://127.0.0.1:8317.",
+  );
+  expect(m.text()).not.toContain("another computer");
+});
+
+test("a wish to share stays on and can be turned off while there is no pluxy here to share", async () => {
+  for (const [view, reason] of [
+    [
+      { state: "no_core", wanted: true },
+      "pluxy is not running on this computer. Sharing starts by itself once it runs.",
+    ],
+    [
+      { state: "elsewhere", wanted: true },
+      "pluxy runs on another computer. Sharing starts by itself once this app uses pluxy on this computer again.",
+    ],
+    [
+      { state: "unshareable", wanted: true },
+      "Sharing needs this app to reach pluxy at a loopback http:// address, such as http://127.0.0.1:8317. Sharing starts by itself once that is fixed.",
+    ],
+  ] as const) {
+    const m = await open(view, { share_set: { ...view, wanted: false } });
+    expect(shareSwitch(m).checked).toBe(true);
+    expect(shareBox(m).disabled).toBe(false);
+    expect(note(m)).toBe(reason);
+    shareSwitch(m).checked = false;
+    await m.fire(shareSwitch(m), "change");
+    expect(m.commands("share_set")).toEqual([{ on: false }]);
+    expect(shareSwitch(m).checked).toBe(false);
+    restoreDom();
+  }
 });
 
 test("when Tailscale is not ready, its own message and next step show, and the switch waits for it", async () => {
@@ -124,7 +163,8 @@ test("a remembered wish to share stays on while Tailscale is not ready, and says
   expect(m.attr(link, "href")).toBe("https://tailscale.com/download");
   expect(m.attr(link, "target")).toBe("_blank");
   expect(shareSwitch(m).checked).toBe(true);
-  expect(why(m)).toBe(
+  expect(shareBox(m).disabled).toBe(false);
+  expect(note(m)).toBe(
     "Sharing needs Tailscale running on this computer. Sharing starts by itself once that is fixed.",
   );
 });
@@ -158,9 +198,11 @@ test("without MagicDNS the row says why sharing needs it and links to the tailne
   expect(m.attr(all(row(m, "Tailscale"), "a")[0] as FakeNode, "href")).toBe(
     "https://login.tailscale.com/admin/dns",
   );
-  expect(shareBox(m).disabled).toBe(true);
+  expect(shareBox(m).disabled).toBe(false);
   expect(shareSwitch(m).checked).toBe(true);
-  expect(why(m)).toBe("Sharing needs MagicDNS on your tailnet. Sharing starts by itself once that is fixed.");
+  expect(note(m)).toBe(
+    "Sharing needs MagicDNS on your tailnet. Sharing starts by itself once that is fixed.",
+  );
 });
 
 test("ready to share: Tailscale reads as this computer on its tailnet, the switch is off and can be turned on", async () => {
@@ -300,6 +342,8 @@ test("trouble shows Tailscale's problem and its next step, and whether pluxy tri
   expect(stuck.text()).toContain("sudo tailscale set --operator=$USER");
   expect(stuck.text()).not.toContain("tries again by itself");
   expect(stuck.attr(stuck.button("Copy"), "aria-label")).toBe("Copy the command");
+  await stuck.click("Try again");
+  expect(stuck.commands("share_set")).toEqual([{ on: true }]);
 });
 
 test("a pluxy-share event reads the sharing state again", async () => {
@@ -450,7 +494,7 @@ test("opening the Tailscale app needs no confirm: it runs right after the previe
 
 test("a sharing state that cannot be read says so, with a way to try again", async () => {
   let fail = true;
-  const m = await open(() => (fail ? Promise.reject("no answer") : { state: "no_core" }));
+  const m = await open(() => (fail ? Promise.reject("no answer") : { state: "no_core", wanted: false }));
   expect(m.text()).toContain("The app could not read whether pluxy is shared. no answer");
   fail = false;
   await m.click("Try again");
