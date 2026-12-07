@@ -125,7 +125,10 @@ func (h *Home) serveWithdraw(w http.ResponseWriter, r *http.Request, gate Gate) 
 	if !ok {
 		return
 	}
-	h.withdraw(req)
+	if err := h.withdraw(req); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -274,7 +277,7 @@ func clean(s string) string { return cleanTo(s, maxName) }
 
 func cleanTo(s string, most int) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return -1
 		}
 		return r
