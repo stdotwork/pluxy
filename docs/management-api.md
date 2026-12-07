@@ -242,9 +242,9 @@ JSON config, in a `config.yaml` and in an account's `settings`:
   `base64`, `hex`, `str`, `string`, `text` or `bytes` is read without that ending (`apiKey2`,
   `api_key_value`, `privateKeyPem`). The result is a secret name when it is `apikeys`,
   `managementkey` or `clientkeys`, or ends in `token`, `secret`, `secrets`, `password`, `passwords`,
-  `apikey`, `secretkey`, `privatekey`, `secretaccesskey` or `passphrase`. Below a `settings` key (an
-  account's or an extension's) and in the `settings` of one account or extension on its own, a name
-  is also a secret name when it is `authorization`, `auth`, `bearer`, `cookie`, `cookies`, `key`,
+  `apikey`, `secretkey`, `privatekey`, `secretaccesskey` or `passphrase`. Below any key named `settings` (an
+  account's, in any letter case) and in the `settings` of one account or package on their own, a
+  name is also a secret name when it is `authorization`, `auth`, `bearer`, `cookie`, `cookies`, `key`,
   `credentials`, `session`, `signature`, `jwt`, `sig`, `sas`, `pwd`, `passcode`, `code`,
   `codeverifier`, `pass` or `clientassertion`, or ends in `passwd`, `authorization`, `cookie`,
   `cookies`, `signature` or `jwt`. Elsewhere in the file those names show their values: `tls.key`
