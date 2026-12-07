@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -49,6 +50,7 @@ type Server struct {
 	ResetCredits   string
 	AccessTTL      func(n int) time.Duration
 	SIWCGrantScope string
+	ReplyHeaders   http.Header
 
 	mu          sync.Mutex
 	codes       map[string]codeGrant
@@ -462,6 +464,9 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 	s.requests = append(s.requests, Request{Path: r.URL.Path, Header: r.Header.Clone(), Body: body})
 	behaviour := s.access[tok]
 	hang := s.hangs[tok]
+	for k, vs := range s.ReplyHeaders {
+		w.Header()[k] = slices.Clone(vs)
+	}
 	s.mu.Unlock()
 	switch behaviour {
 	case "text", "hang":

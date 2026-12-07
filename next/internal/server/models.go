@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,11 +33,21 @@ func serveModels(mux *http.ServeMux, src Source) {
 				f.writeError(w, e)
 				return
 			}
-			if !google && r.URL.Path == "/v1/models" && r.URL.Query().Has("client_version") {
+			if !google && codexCatalog(r) {
 				serveCodexModels(w, r, g)
 				return
 			}
 			write(w, r, g.Router.ServedModels(r.Context()))
+		}
+	}
+	byClient := func(other, google func(w http.ResponseWriter, r *http.Request, models []route.ServedModel)) http.HandlerFunc {
+		others, googles := list(false, other), list(true, google)
+		return func(w http.ResponseWriter, r *http.Request) {
+			if googleClient(r) && !codexCatalog(r) {
+				googles(w, r)
+				return
+			}
+			others(w, r)
 		}
 	}
 	toModels := func(served []route.ServedModel) []protocol.Model {
@@ -45,7 +57,34 @@ func serveModels(mux *http.ServeMux, src Source) {
 		}
 		return out
 	}
-	mux.HandleFunc("GET /v1/models", accessLog(list(false, func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
+	geminiList := func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
+		start, end, e := geminiPage(r.URL.Query(), len(models))
+		if e != nil {
+			writeGeminiError(w, e)
+			return
+		}
+		out := make([]map[string]any, 0, end-start)
+		for _, m := range models[start:end] {
+			out = append(out, geminiModel(m.Model, true))
+		}
+		reply := map[string]any{"models": out}
+		if end < len(models) {
+			reply["nextPageToken"] = strconv.Itoa(end)
+		}
+		writeList(w, http.StatusOK, reply)
+	}
+	geminiGet := func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
+		name := r.PathValue("model")
+		for _, m := range models {
+			if n := cmp.Or(m.Name, m.ID); n == name || n == "models/"+name {
+				writeList(w, http.StatusOK, geminiModel(m.Model, false))
+				return
+			}
+		}
+		writeGeminiError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound,
+			Message: "models/" + strings.TrimPrefix(name, "models/") + " is not found"})
+	}
+	mux.HandleFunc("GET /v1/models", accessLog(byClient(func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
 		if anthropicClient(r) {
 			writeList(w, http.StatusOK, anthropicList(toModels(models)))
 			return
@@ -55,8 +94,8 @@ func serveModels(mux *http.ServeMux, src Source) {
 			data[i] = openAIModel(m)
 		}
 		writeList(w, http.StatusOK, map[string]any{"object": "list", "data": data})
-	})))
-	mux.HandleFunc("GET /v1/models/{model...}", accessLog(list(false, func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
+	}, geminiList)))
+	mux.HandleFunc("GET /v1/models/{model...}", accessLog(byClient(func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
 		id := r.PathValue("model")
 		var items []map[string]any
 		if anthropicClient(r) {
@@ -74,24 +113,45 @@ func serveModels(mux *http.ServeMux, src Source) {
 		}
 		writeList(w, http.StatusNotFound, map[string]any{"error": map[string]string{
 			"message": "Model not found", "type": "invalid_request_error", "code": "model_not_found"}})
-	})))
-	mux.HandleFunc("GET /v1beta/models", accessLog(list(true, func(w http.ResponseWriter, _ *http.Request, models []route.ServedModel) {
-		out := make([]map[string]any, len(models))
-		for i, m := range models {
-			out[i] = geminiModel(m.Model, true)
+	}, geminiGet)))
+	mux.HandleFunc("GET /v1beta/models", accessLog(list(true, geminiList)))
+	mux.HandleFunc("GET /v1beta/models/{model...}", accessLog(list(true, geminiGet)))
+}
+
+const (
+	geminiDefaultPageSize = 50
+	geminiMaxPageSize     = 1000
+)
+
+func geminiPage(query url.Values, total int) (start, end int, e *llm.Error) {
+	number := func(name string) (int, *llm.Error) {
+		v := query.Get(name)
+		if v == "" {
+			return 0, nil
 		}
-		writeList(w, http.StatusOK, map[string]any{"models": out})
-	})))
-	mux.HandleFunc("GET /v1beta/models/{name...}", accessLog(list(true, func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
-		name := r.PathValue("name")
-		for _, m := range models {
-			if n := cmp.Or(m.Name, m.ID); n == name || n == "models/"+name {
-				writeList(w, http.StatusOK, geminiModel(m.Model, false))
-				return
-			}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return 0, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
+				Message: "invalid " + name + " " + strconv.Quote(v)}
 		}
-		writeList(w, http.StatusNotFound, map[string]any{"error": map[string]string{"message": "Not Found", "type": "not_found"}})
-	})))
+		return n, nil
+	}
+	size, e := number("pageSize")
+	if e != nil {
+		return 0, 0, e
+	}
+	start, e = number("pageToken")
+	if e != nil {
+		return 0, 0, e
+	}
+	start = min(start, total)
+	size = min(cmp.Or(size, geminiDefaultPageSize), geminiMaxPageSize)
+	return start, min(start+size, total), nil
+}
+
+func writeGeminiError(w http.ResponseWriter, e *llm.Error) {
+	status, body := geminiFormat.errorBody(e)
+	writeList(w, status, json.RawMessage(body))
 }
 
 const codexModelsFormat = "codex.models"
@@ -133,6 +193,14 @@ func serveCodexModels(w http.ResponseWriter, r *http.Request, g *Generation) {
 
 func anthropicClient(r *http.Request) bool {
 	return r.Header.Get("Anthropic-Version") != "" || strings.HasPrefix(r.Header.Get("User-Agent"), "claude-cli")
+}
+
+func codexCatalog(r *http.Request) bool {
+	return r.URL.Path == "/v1/models" && r.URL.Query().Has("client_version")
+}
+
+func googleClient(r *http.Request) bool {
+	return !anthropicClient(r) && (r.Header.Get("X-Goog-Api-Key") != "" || r.Header.Get("X-Goog-Api-Client") != "" || r.URL.Query().Has("key"))
 }
 
 func openAIModel(m route.ServedModel) map[string]any {

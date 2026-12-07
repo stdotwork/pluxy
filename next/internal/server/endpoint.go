@@ -189,6 +189,7 @@ var endpointRoutes = map[string]endpoint{
 	"/v1/videos/generations":               videoCreateEndpoint(llm.FormatXAIVideosGenerations),
 	"/v1/videos/edits":                     videoCreateEndpoint(llm.FormatXAIVideosEdits),
 	"/v1/videos/extensions":                videoCreateEndpoint(llm.FormatXAIVideosExtensions),
+	"/v1/interactions":                     interactionsEndpoint,
 }
 
 // serveEndpoint serves a client request to a provider endpoint: the body, a JSON object, goes to
