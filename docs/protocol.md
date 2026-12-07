@@ -1817,15 +1817,14 @@ credential already due for renewal, 30 seconds. An extension never refreshes on 
 Since 0.52. A lease is a credential that makes calls on an account and nothing else: it cannot
 renew or re-create the sign-in it came from. Core asks for one to let a core on another device use
 the account while only the core that holds the sign-in renews it. Core sends `lease` only to an
-extension that reports `protocol_minor` 52 or more and lists `lease` in `operations`, and never for
-an `api_key` credential, which is its own lease.
+extension that reports `protocol_minor` 52 or more and lists `lease` in `operations`.
 
 ```json
 {"type": "call", "id": "c-14", "op": "lease", "account": {"id": "work", "settings": {...}, "credential": {...}}}
 ```
 
-The account carries the stored credential, whole; core renews it first when it is due. The reply
-is one frame: `lease.done` with the lease, or an `error`.
+The account carries the stored credential, whole. The reply is one frame: `lease.done` with the
+lease, or an `error`.
 
 ```json
 {"type": "lease.done", "grant": {"credential": {"kind": "oauth", "access_token": "...", "expires_at": 1767229200, "data": {"account_id": "..."}}}}
