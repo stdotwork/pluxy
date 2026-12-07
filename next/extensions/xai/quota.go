@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -23,7 +24,12 @@ const (
 	limitMonthly  = "monthly_credits"
 	limitOnDemand = "pay_as_you_go"
 	limitPrepaid  = "prepaid"
+
+	limitAPICredits = "api_credits"
+	limitProduct    = "product_"
 )
+
+const planOfficialAPI = "xAI API"
 
 const (
 	superGrokLimitCents      = 15_000
@@ -39,14 +45,33 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !tg.cli {
+	if !tg.login {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "an xAI API key has no plan to report; only a Grok login has", Scope: llm.ScopeCredential}
 	}
+	proxy := tg
+	proxy.base, proxy.cli = proxyBase(s), true
 
-	credits, creditsErr := quotaGet(ctx, tg, s, "/billing?format=credits")
-	monthly, monthlyErr := quotaGet(ctx, tg, s, "/billing")
+	sent := floors.cachedClientVersion(proxy.base, s)
+	credits, creditsErr := proxyGet(ctx, proxy, s, "/billing?format=credits")
+	monthly, monthlyErr := proxyGet(ctx, proxy, s, "/billing")
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if versionRefused(creditsErr) || versionRefused(monthlyErr) {
+		if floor := floors.reread(ctx, proxy, s); compareVersions(floor, sent) > 0 {
+			if versionRefused(creditsErr) {
+				credits, creditsErr = proxyGet(ctx, proxy, s, "/billing?format=credits")
+			}
+			if versionRefused(monthlyErr) {
+				monthly, monthlyErr = proxyGet(ctx, proxy, s, "/billing")
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+		}
+	}
+	if creditsErr != nil && monthlyErr != nil && s.OfficialAPI {
+		return officialQuota(ctx, tg)
 	}
 	for _, e := range []*llm.Error{creditsErr, monthlyErr} {
 		if e != nil && e.Code == llm.CodeAuth {
@@ -65,6 +90,9 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		fallback = parseBilling(monthly)
 	}
 	q := buildQuota(primary, fallback)
+	if q == nil && s.OfficialAPI {
+		return officialQuota(ctx, tg)
+	}
 	if q == nil {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "xAI reports no usage for this account", Scope: llm.ScopeCredential}
 	}
@@ -78,10 +106,13 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	keep("credits", credits, creditsErr)
 	keep("billing", monthly, monthlyErr)
 
-	user, userErr := quotaGet(ctx, tg, s, "/user?include=subscription")
-	settingsBody, settingsErr := quotaGet(ctx, tg, s, "/settings")
+	user, userErr := proxyGet(ctx, proxy, s, "/user?include=subscription")
+	settingsBody, settingsErr := proxyGet(ctx, proxy, s, "/settings")
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if settingsErr == nil {
+		floors.learn(proxy.base, settingsBody)
 	}
 	keep("user", user, userErr)
 	keep("settings", settingsBody, settingsErr)
@@ -93,14 +124,25 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	return q, nil
 }
 
-func quotaGet(ctx context.Context, tg target, s settings, path string) ([]byte, *llm.Error) {
+func proxyGet(ctx context.Context, tg target, s settings, path string) ([]byte, *llm.Error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tg.base+path, nil)
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
 	req.Header.Set("Authorization", "Bearer "+tg.token)
 	req.Header.Set("Accept", "application/json")
-	setCLIIdentity(req, s)
+	setCLIIdentity(req, floors.cachedClientVersion(tg.base, s))
+	if tg.user != "" {
+		req.Header.Set("x-userid", tg.user)
+	}
+	return readQuotaReply(ctx, req)
+}
+
+func versionRefused(e *llm.Error) bool {
+	return e != nil && e.Code == llm.CodeUnsupported
+}
+
+func readQuotaReply(ctx context.Context, req *http.Request) ([]byte, *llm.Error) {
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -117,6 +159,37 @@ func quotaGet(ctx context.Context, tg target, s settings, path string) ([]byte, 
 		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: true}
 	}
 	return body, nil
+}
+
+func officialQuota(ctx context.Context, tg target) (*protocol.Quota, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tg.base+"/me", nil)
+	if err != nil {
+		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
+	}
+	req.Header.Set("Authorization", "Bearer "+tg.token)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "pluxy-xai/"+version)
+	q := &protocol.Quota{Plan: planOfficialAPI, Limits: []protocol.QuotaLimit{}}
+	body, e := readQuotaReply(ctx, req)
+	var me struct {
+		TeamBlocked *bool `json:"team_blocked"`
+	}
+	switch {
+	case e != nil && e.Code == llm.CodeQuota && outOfCredits(e):
+		blocked := true
+		me.TeamBlocked = &blocked
+	case e != nil:
+		return nil, e
+	case json.Unmarshal(body, &me) != nil || me.TeamBlocked == nil:
+		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "xAI reports neither usage nor whether this account has credits", Scope: llm.ScopeCredential}
+	default:
+		q.Raw, _ = json.Marshal(map[string]json.RawMessage{"me": body})
+	}
+	if *me.TeamBlocked {
+		used := 100.0
+		q.Limits = append(q.Limits, protocol.QuotaLimit{ID: limitAPICredits, Label: "API credits (used up)", UsedPercent: &used})
+	}
+	return q, nil
 }
 
 // number is a JSON number that xAI may send as a string, or inside {"val": ...} (an amount in cents).
@@ -212,6 +285,7 @@ type billing struct {
 	usagePercent              *float64
 	periodStart, periodEnd    int64
 	hasProducts               bool
+	products                  []productShare
 	monthlyLimit, used        *float64
 	onDemandCap, onDemandUsed *float64
 	prepaid                   *float64
@@ -272,6 +346,7 @@ func parseBilling(body []byte) *billing {
 		var items []json.RawMessage
 		if json.Unmarshal(raw, &items) == nil && len(items) > 0 {
 			b.hasProducts = true
+			b.products = append(b.products, parseProducts(items)...)
 		}
 	}
 	b.monthlyLimit = firstNumber(c.MonthlyLimit, c.MonthlyLimitS)
@@ -353,6 +428,7 @@ func buildQuota(primary, fallback *billing) *protocol.Quota {
 			l.WindowSeconds = source.periodEnd - source.periodStart
 		}
 		q.Limits = append(q.Limits, l)
+		q.Limits = append(q.Limits, productLimits(source.products, l)...)
 	}
 
 	monthlyLimit := pick(primary, fallback, func(b *billing) *float64 { return b.monthlyLimit })
@@ -398,6 +474,46 @@ func buildQuota(primary, fallback *billing) *protocol.Quota {
 		q.Limits = append(q.Limits, protocol.QuotaLimit{ID: limitPrepaid, Label: "Prepaid", Unit: "usd", Remaining: usd(*bal)})
 	}
 	return q
+}
+
+type productShare struct {
+	name    string
+	percent *float64
+}
+
+const maxProducts = 50
+
+var productIDInvalid = regexp.MustCompile(`[^a-z0-9]+`)
+
+func parseProducts(items []json.RawMessage) []productShare {
+	var out []productShare
+	for _, raw := range items {
+		var p struct {
+			Product  string `json:"product"`
+			Percent  number `json:"usagePercent"`
+			PercentS number `json:"usage_percent"`
+		}
+		if json.Unmarshal(raw, &p) != nil || strings.TrimSpace(p.Product) == "" {
+			continue
+		}
+		out = append(out, productShare{name: strings.TrimSpace(p.Product), percent: firstNumber(p.Percent, p.PercentS)})
+	}
+	return out
+}
+
+func productLimits(products []productShare, weekly protocol.QuotaLimit) []protocol.QuotaLimit {
+	var out []protocol.QuotaLimit
+	seen := map[string]bool{}
+	for _, p := range products {
+		id := limitProduct + strings.Trim(productIDInvalid.ReplaceAllString(strings.ToLower(p.name), "_"), "_")
+		if id == limitProduct || p.percent == nil || seen[id] || len(out) >= maxProducts {
+			continue
+		}
+		seen[id] = true
+		v := clampPercent(*p.percent)
+		out = append(out, protocol.QuotaLimit{ID: id, Label: p.name + " (share of the weekly limit)", UsedPercent: &v, ResetsAt: weekly.ResetsAt, WindowSeconds: weekly.WindowSeconds, Feature: true})
+	}
+	return out
 }
 
 func planName(user []byte, userErr *llm.Error, settings []byte, settingsErr *llm.Error) string {

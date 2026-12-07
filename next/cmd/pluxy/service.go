@@ -270,49 +270,9 @@ func runServiceInstall(x *invocation) error {
 	if err != nil {
 		return err
 	}
-	program, err := serviceProgram()
+	s, res, err := installService(x, sd)
 	if err != nil {
-		return err
-	}
-	path, src, err := serviceConfig(x)
-	if err != nil {
-		return err
-	}
-	have, found, err := sd.ReadUnit()
-	if err != nil {
-		return err
-	}
-	if found && have.Config != path {
-		return &service.OtherConfigError{Config: have.Config}
-	}
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		if err := firstServiceConfig(x, path, src); err != nil {
-			return err
-		}
-	}
-	cfg, err := server.LoadConfig(path)
-	if err != nil {
-		return core.ScrubConfigError(path, err)
-	}
-	if _, port, err := net.SplitHostPort(cfg.Listen); err != nil || port == "0" {
-		return fmt.Errorf("%s listens on %q: a background service needs a fixed port, so coding tools find it after every start. Set \"listen\" to an address with a port, such as 127.0.0.1:8317", path, cfg.Listen)
-	}
-	st, err := sd.State(x.ctx)
-	if err != nil {
-		return err
-	}
-	if !(found && st.Running()) {
-		if err := portFree(cfg.Listen); err != nil {
-			return err
-		}
-	}
-	res, err := sd.Install(x.ctx, service.Unit{Program: program, Config: path, Path: filepath.SplitList(x.getenv("PATH"))})
-	if err != nil {
-		return err
-	}
-	s, err := waitAnswering(x, sd)
-	if err != nil {
-		if x.json {
+		if x.json && s.Installed {
 			_ = printServiceStatus(x, s)
 		}
 		return err
@@ -329,10 +289,69 @@ func runServiceInstall(x *invocation) error {
 		x.eprintf("To start it at boot, before anyone signs in: sudo loginctl enable-linger %s (%v)\n", sd.User, res.LingerErr)
 	}
 	x.table([][]string{
-		{"  config", path},
+		{"  config", s.Config},
 		{"  logs", "journalctl --user -u " + service.Name},
 	})
 	x.printf("pluxy service status shows how it is doing; pluxy service remove takes it out.\n")
+	return nil
+}
+
+func installService(x *invocation, sd *service.Systemd) (serviceStatus, service.Installed, error) {
+	program, err := serviceProgram()
+	if err != nil {
+		return serviceStatus{}, service.Installed{}, err
+	}
+	path, src, err := serviceConfig(x)
+	if err != nil {
+		return serviceStatus{}, service.Installed{}, err
+	}
+	have, found, err := sd.ReadUnit()
+	if err != nil {
+		return serviceStatus{}, service.Installed{}, err
+	}
+	if found && have.Config != path {
+		return serviceStatus{}, service.Installed{}, &service.OtherConfigError{Config: have.Config}
+	}
+	if err := fixedPortConfig(x, path, src); err != nil {
+		return serviceStatus{}, service.Installed{}, err
+	}
+	cfg, err := server.LoadConfig(path)
+	if err != nil {
+		return serviceStatus{}, service.Installed{}, core.ScrubConfigError(path, err)
+	}
+	st, err := sd.State(x.ctx)
+	if err != nil {
+		return serviceStatus{}, service.Installed{}, err
+	}
+	if !(found && st.Running()) {
+		if err := portFree(cfg.Listen); err != nil {
+			return serviceStatus{}, service.Installed{}, err
+		}
+	}
+	res, err := sd.Install(x.ctx, service.Unit{Program: program, Config: path, Path: filepath.SplitList(x.getenv("PATH"))})
+	if err != nil {
+		return serviceStatus{}, res, err
+	}
+	s, err := waitAnswering(x, sd)
+	if s.Config == "" {
+		s.Config = path
+	}
+	return s, res, err
+}
+
+func fixedPortConfig(x *invocation, path string, src configSource) error {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		if err := firstServiceConfig(x, path, src); err != nil {
+			return err
+		}
+	}
+	cfg, err := server.LoadConfig(path)
+	if err != nil {
+		return core.ScrubConfigError(path, err)
+	}
+	if _, port, err := net.SplitHostPort(cfg.Listen); err != nil || port == "0" {
+		return fmt.Errorf("%s listens on %q: pluxy in the background needs a fixed port, so coding tools find it after every start. Set \"listen\" to an address with a port, such as 127.0.0.1:8317", path, cfg.Listen)
+	}
 	return nil
 }
 
@@ -344,7 +363,15 @@ func firstServiceConfig(x *invocation, path string, src configSource) error {
 				path, app, quoteArg(app))
 		}
 	}
-	fc, err := core.WriteFirstConfig(path, -1)
+	host, port, err := initListen(x.getenv)
+	if err != nil {
+		return err
+	}
+	pages, err := initPagesListen(x.getenv)
+	if err != nil {
+		return err
+	}
+	fc, err := core.WriteFirstConfigOn(path, host, port, pages)
 	if errors.Is(err, fs.ErrExist) {
 		return nil
 	}
@@ -354,6 +381,12 @@ func firstServiceConfig(x *invocation, path string, src configSource) error {
 	}
 	if err != nil {
 		return fmt.Errorf("no config at %s, and a first one could not be written: %v", path, err)
+	}
+	if x.settingUp {
+		if !x.json {
+			x.eprintf("Wrote pluxy's config: %s\n", fc.Path)
+		}
+		return nil
 	}
 	x.eprintf("wrote a first config, %s: core listens on %s; its client key is in that file, and its management key only as a hash (pluxy key rotate-management --show-key makes a management key and shows it once)\n", fc.Path, fc.Listen)
 	return nil
