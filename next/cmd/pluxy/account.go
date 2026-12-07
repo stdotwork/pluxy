@@ -196,6 +196,68 @@ func inputsText(inputs []protocol.LoginInput) string {
 	return strings.Join(names, ", ")
 }
 
+func takesOnlyItsInputs(method protocol.LoginMethod) bool {
+	return method.Kind == protocol.LoginAPIKey
+}
+
+func refuseUnknownInputs(ext *management.LoginMethods, method protocol.LoginMethod, given map[string]string) error {
+	if !takesOnlyItsInputs(method) {
+		return nil
+	}
+	var unknown []string
+	for name := range given {
+		if !slices.ContainsFunc(method.Inputs, func(in protocol.LoginInput) bool { return in.Name == name }) {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	slices.Sort(unknown)
+	for i, name := range unknown {
+		unknown[i] = strconv.Quote(name)
+	}
+	which := "sign-in"
+	if len(ext.Methods) > 1 {
+		which = method.Method + " sign-in"
+	}
+	noun := "input"
+	if len(unknown) > 1 {
+		noun = "inputs"
+	}
+	takes := "it takes no inputs"
+	if len(method.Inputs) > 0 {
+		takes = "it takes " + inputsText(method.Inputs)
+	}
+	msg := fmt.Sprintf("%s's %s has no %s %s; %s", ext.Extension, which, noun, strings.Join(unknown, ", "), takes)
+	var elsewhere []string
+	for _, other := range ext.Methods {
+		if other.Method == method.Method {
+			continue
+		}
+		for _, name := range unknown {
+			if slices.ContainsFunc(other.Inputs, func(in protocol.LoginInput) bool { return strconv.Quote(in.Name) == name }) {
+				elsewhere = append(elsewhere, fmt.Sprintf("%s is an input of --method %s", name, other.Method))
+			}
+		}
+	}
+	if len(elsewhere) > 0 {
+		msg += "; " + strings.Join(elsewhere, ", ")
+	}
+	return usageError{msg}
+}
+
+func (x *invocation) noteUnusedInputs(in signInInputs) {
+	if len(in.vals) == 0 {
+		return
+	}
+	names := slices.Sorted(maps.Keys(in.vals))
+	for i, name := range names {
+		names[i] = strconv.Quote(name)
+	}
+	x.eprintf("not used: the sign-in never asked for %s\n", strings.Join(names, ", "))
+}
+
 func runAccountAdd(x *invocation) error {
 	provider := x.args[0]
 	methods, err := x.loginMethods()
@@ -208,6 +270,9 @@ func runAccountAdd(x *invocation) error {
 	}
 	method, err := pickMethod(ext, x.opts.method, "")
 	if err != nil {
+		return err
+	}
+	if err := refuseUnknownInputs(ext, method, x.opts.input.values); err != nil {
 		return err
 	}
 	id := x.opts.id
@@ -263,6 +328,9 @@ func runAccountLogin(x *invocation) error {
 	if err != nil {
 		return err
 	}
+	if err := refuseUnknownInputs(offered, method, x.opts.input.values); err != nil {
+		return err
+	}
 	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
 	defer lines.close()
 	in := signInInputs{vals: maps.Clone(x.opts.input.values), kept: settingsKeys(accounts.Accounts[i].Settings)}
@@ -304,7 +372,9 @@ func (x *invocation) afterLoginStart(l management.Login, body []byte, in signInI
 		}
 		return waitingError{fmt.Sprintf("waiting for the sign-in for %s to finish: it goes on in core, and the account appears in pluxy account list when it does", l.Account)}
 	}
-	return x.followLogin(l, body, in, lines, ended, again)
+	err := x.followLogin(l, body, in, lines, ended, again)
+	x.noteUnusedInputs(in)
+	return err
 }
 
 func (x *invocation) followLogin(l management.Login, body []byte, in signInInputs, lines *lineReader, ended, again bool) error {
@@ -510,17 +580,21 @@ type promptInput struct {
 func (x *invocation) newPromptInput(p *protocol.Prompt, in signInInputs) (*promptInput, error) {
 	g := &promptInput{kind: p.Kind, fields: p.Inputs, kept: in.kept,
 		got: map[string]string{}, done: map[string]bool{}, asked: map[string]bool{}}
-	for _, f := range p.Inputs {
+	var secret *protocol.LoginInput
+	for i, f := range p.Inputs {
 		v, ok := in.vals[f.Name]
 		if !ok {
 			continue
 		}
-		if f.Secret {
-			return nil, usageError{fmt.Sprintf("%s is secret: the sign-in reads it from a prompt or standard input, never from --input", fieldName(f))}
+		delete(in.vals, f.Name)
+		if f.Secret && secret == nil {
+			secret = &p.Inputs[i]
 		}
 		g.got[f.Name] = v
 		g.done[f.Name] = true
-		delete(in.vals, f.Name)
+	}
+	if secret != nil {
+		return nil, usageError{fmt.Sprintf("%s is secret: the sign-in reads it from a prompt or standard input, never from --input", fieldName(*secret))}
 	}
 	return g, nil
 }

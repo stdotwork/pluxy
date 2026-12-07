@@ -132,6 +132,10 @@ func fakePrompt(method string) map[string]any {
 	case "secret_prompt":
 		return map[string]any{"kind": "input", "message": "Enter the key.",
 			"inputs": []any{map[string]any{"name": "api_key", "label": "API key", "secret": true}}}
+	case "secret_and_plain":
+		return map[string]any{"kind": "input", "message": "Enter the key and the address.",
+			"inputs": []any{map[string]any{"name": "api_key", "label": "API key", "secret": true},
+				map[string]any{"name": "base_url", "label": "Base URL"}}}
 	case "switch":
 		return map[string]any{"kind": "input", "message": "Paste the address the browser ended on.",
 			"inputs": []any{map[string]any{"name": "url", "label": "Address"}}}
@@ -216,6 +220,7 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 				}},
 			map[string]any{"method": "optional", "kind": "input", "label": "Optional note"},
 			map[string]any{"method": "secret_prompt", "kind": "input", "label": "Secret prompt"},
+			map[string]any{"method": "secret_and_plain", "kind": "input", "label": "A secret and a plain value"},
 			map[string]any{"method": "switch", "kind": "input", "label": "Two prompts"},
 			map[string]any{"method": "back", "kind": "input", "label": "A secret, then a plain value"},
 			map[string]any{"method": "changing", "kind": "input", "label": "A prompt that keeps changing"},
