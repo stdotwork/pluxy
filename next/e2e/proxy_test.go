@@ -211,15 +211,22 @@ func TestOutboundProxyTunnelsHTTPS(t *testing.T) {
 		},
 	})
 	resp := post(t, context.Background(), base, clientKey, `{"model":"m-proxy","messages":[{"role":"user","content":"hi"}]}`)
-	_, _ = io.Copy(io.Discard, resp.Body)
+	raw, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	seen, creds := p.seen()
+	tunnelled := false
 	for i, s := range seen {
 		if s == "CONNECT "+target && creds[i] == proxyUser+":"+proxyPassword {
-			return
+			tunnelled = true
 		}
 	}
-	t.Fatalf("the proxy saw no CONNECT %s with the proxy's credentials: %v", target, seen)
+	if !tunnelled {
+		t.Fatalf("the proxy saw no CONNECT %s with the proxy's credentials: %v", target, seen)
+	}
+	const sawServerCertificate = "x509: certificate is valid for example.com, *.example.com, not " + proxiedHost
+	if resp.StatusCode != http.StatusServiceUnavailable || errorCode(t, raw) != "unavailable" || !strings.Contains(string(raw), sawServerCertificate) {
+		t.Fatalf("through the tunnel: %d %s, want 503 unavailable with %q (the handshake reached the TLS server)", resp.StatusCode, raw, sawServerCertificate)
+	}
 }
 
 func TestOutboundProxyWebSocket(t *testing.T) {

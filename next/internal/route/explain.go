@@ -140,7 +140,7 @@ func (r *Router) quotaOnlyTargets(steps []Step, accounts []*Account, served map[
 			if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
 				continue
 			}
-			if up, ok := a.resolve(s.Model, r.cfg.ForceModelPrefix, served[a.ID]); ok {
+			if up, _, ok := a.resolve(s.Model, r.cfg.ForceModelPrefix, served[a.ID]); ok {
 				out = append(out, target{a: a, model: up, step: i})
 			}
 		}
@@ -301,7 +301,7 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 	record := func(d dropped) { drops = append(drops, d) }
 	capable, held := split(r.targetsWhy(steps, eligible, served, record))
 	for _, a := range aside {
-		up, via, _ := a.lookup(steps[0].Model, r.cfg.ForceModelPrefix, served[a.ID], false)
+		up, _, via, _ := a.lookup(steps[0].Model, r.cfg.ForceModelPrefix, served[a.ID], false)
 		drops = append(drops, dropped{target{a: a, model: up, via: via}, Miss{Reason: LeftNotPinned, Rule: req.Pin}})
 	}
 	for _, a := range zero {

@@ -65,6 +65,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `pages` | Serves extension pages on a separate origin |
 | `panel` | Embeds the built web panel (`next/internal/panel/dist`, built by `go generate ./internal/panel`) |
 | `home` | Finds pluxy's home folder |
+| `link` | A home and its devices ([link.md](link.md)): on a home, the devices file, link requests and each device's WebSocket, served under `/v0/link/` (`home.go`, `homehttp.go`); on a device, its link file and the connection to its home (`node.go`). Core makes both at start (`core/link.go`); a core that is neither answers 404 under `/v0/link/` and writes nothing |
 | `service` | Core as a systemd user service on Linux, behind `pluxy service install` and the other service commands (`next/cmd/pluxy/service.go`): writes and reads the unit `pluxy.service` (`unit.go`), and runs `systemctl --user`, `loginctl` lingering and `journalctl` for install, start, stop, restart, status and remove (`systemd.go`) |
 | `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
 | `secretshapes` | The table of secret shapes both redactors are tested against |
@@ -81,6 +82,9 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
 1. `next/internal/server/server.go` receives the request, checks the client key, and parses the
    body into an `llm.Request` (`next/llm/llm.go`) with the `ParseRequest` of the client's format in
    `next/format/<format>/request.go`.
+   Gemini clients are served under both `/v1beta` and `/v1`; a model and its method are split at
+   the last colon, a stream asked for without `alt=sse` is one JSON array as Google sends it, and
+   `models.go` answers a Google client's model list in Google's shape, a page at a time.
    Before parsing, and again after, the request passes the revision's contribution registry
    (`next/internal/server/contributions.go`): the body step may edit or refuse the body, so the parsed
    request, the native body and the request log all come from the edited one; the step after parsing
@@ -381,6 +385,12 @@ a remote core over `https://`, plain `http://` over Tailscale, or a network the 
 (`conn.rs`). A management key the user asks the app to keep for such a core goes to the system
 keyring (`kept_key.rs`: Secret Service, Keychain or Credential Manager); where there is none the app
 can use, it stays in the app's `connection.json`, readable by the user only, and the app says so.
+The app can also share the core it uses on this computer with the user's other devices on their
+tailnet (`share.rs`): while the user wants it, the app runs `tailscale serve` in the foreground as its
+own child process, so Tailscale drops the share when the app quits or dies (a small watcher process
+ends `tailscale serve` once the app is gone), and the app starts the share again against the new core
+when it switches cores. It never shares on a port Tailscale has Funnel on for, and it shares a core
+it does not run itself only while that core answers.
 The kit follows core's event stream (`GET /v0/management/events`) through one
 subscription per window (`next/ui/kit/events.ts`), so pages reload when core reports a change
 instead of polling: the panel reads the stream with `fetch` (`next/ui/panel/sse.ts`), the app through

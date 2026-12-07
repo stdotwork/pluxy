@@ -207,6 +207,9 @@ func (b *builder) upstreamData(ev llm.Event) string {
 			b.carried = map[string]bool{}
 		}
 		b.carried[sig] = true
+		if _, blob, ok := openairesponses.TaggedReasoning(sig); ok {
+			b.carried[blob] = true
+		}
 	}
 	if b.upFormat != llm.FormatOpenAIResponses || len(ev.Raw) == 0 {
 		return sig
@@ -227,7 +230,7 @@ func signature(ev llm.Event) string {
 		return ""
 	}
 	switch {
-	case o.Format == llm.FormatOpenAIResponses && openairesponses.IsEncryptedReasoning(o.Data):
+	case o.Format == llm.FormatOpenAIResponses && openairesponses.IsCarriedReasoning(o.Data):
 		return o.Data
 	case o.Format == llm.FormatGeminiGenerate && o.Data != "":
 		return o.Data
