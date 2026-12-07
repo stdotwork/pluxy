@@ -201,6 +201,10 @@ func (u *restUpstream) generate(_ context.Context, _ string, a protocol.Account,
 	u.tried = append(u.tried, a.ID)
 	u.reqs = append(u.reqs, req)
 	team := u.team[a.ID]
+	if u.refuse != nil && u.refuse(a.ID) && req.DropPolicy == llm.DropReject {
+		return restFail(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
+			Message: "this account's upstream speaks Chat Completions, which cannot continue a stored response (previous_response_id)"})
+	}
 	if prev := previousResponse(req.Native.Body); prev != "" && u.owner[prev] != team {
 		return restFail(previousNotHere(prev))
 	}
