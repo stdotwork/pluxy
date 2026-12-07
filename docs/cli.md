@@ -403,8 +403,10 @@ The values given with `--input` are sent first; a name the sign-in does not ask 
 refused with exit 2 and nothing is sent. A value core refuses leaves the sign-in running. A sign-in
 that has already ended is only reported, and nothing is sent to it. With `--no-wait` the command
 exits 0 when the sign-in is done, 7 while it still waits, and as `pluxy account add` does when it
-failed. With `--json` on a terminal it asks for nothing: when the sign-in waits for a value it exits 2 and leaves the sign-in running (use `--no-wait` to read it). An ID core does not have exits 5. It reads the sign-in 2 seconds after sending a value, so a
-provider slower than that still shows as waiting (7): run it again.
+failed. With `--json` on a terminal it asks for nothing: when the sign-in waits for a value it exits
+2 and leaves the sign-in running (use `--no-wait` to read it). An ID core does not have exits 5. It
+reads the sign-in 2 seconds after sending a value, so a provider slower than that still shows as
+waiting (7): run it again.
 
 | Flag | What it does |
 | --- | --- |
