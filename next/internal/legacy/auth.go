@@ -415,7 +415,7 @@ func authAliases(m map[string]any) []route.ModelAlias {
 				continue
 			}
 			out = append(out, route.ModelAlias{Name: name, Alias: alias, Fork: boolean(o["fork"]),
-				DisplayName: strings.TrimSpace(text(o, "display-name"))})
+				DisplayName: strings.TrimSpace(text(o, "display-name")), ForceMapping: boolean(o["force-mapping"])})
 		}
 	}
 	return out

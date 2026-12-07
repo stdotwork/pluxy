@@ -90,6 +90,8 @@ type opts struct {
 	updateCheck                                    optionalBool
 	start, cpa                                     string
 	tools                                          stringSliceFlag
+	linkFor                                        time.Duration
+	linkName                                       string
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {

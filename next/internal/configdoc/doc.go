@@ -103,15 +103,18 @@ func parseJSON(b []byte) (*yaml.Node, map[*yaml.Node]span, error) {
 			case '{':
 				n = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 				for dec.More() {
+					at := next()
 					k, err := dec.Token()
 					if err != nil {
 						return nil, err
 					}
+					key := scalar("!!str", k.(string))
+					spans[key] = span{at, int(dec.InputOffset())}
 					v, err := value()
 					if err != nil {
 						return nil, err
 					}
-					n.Content = append(n.Content, scalar("!!str", k.(string)), v)
+					n.Content = append(n.Content, key, v)
 				}
 			case '[':
 				n = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
@@ -128,6 +131,7 @@ func parseJSON(b []byte) (*yaml.Node, map[*yaml.Node]span, error) {
 			if _, err := dec.Token(); err != nil {
 				return nil, err
 			}
+			spans[n] = span{from, int(dec.InputOffset())}
 			return n, nil
 		case string:
 			n = scalar("!!str", t)
