@@ -22,10 +22,47 @@
     font-size: var(--px-font-size-mono);
   }
   .account-model-list li {
-    padding: 2px calc(var(--s) * 2);
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 calc(var(--s) * 1.5);
+    max-width: 100%;
+    padding: 0 calc(var(--s) * 2);
     border: var(--px-shape-border) solid var(--px-color-border);
     border-radius: var(--r-chip);
     background: var(--px-color-surface-raised);
+    overflow-wrap: anywhere;
+  }
+  .account-model-copy {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    text-align: start;
+    cursor: copy;
+  }
+  .account-model-notes {
+    display: grid;
+    gap: calc(var(--s) * 1);
+  }
+  .account-model-notes p {
+    margin: 0;
+  }
+  .account-model-copy:hover {
+    text-decoration: underline;
+  }
+  .account-model-from,
+  .account-model-copied:not(:empty) {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+  .account-model-copied:empty {
+    display: none;
   }
   .account-test-row {
     display: flex;

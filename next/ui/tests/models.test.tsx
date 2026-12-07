@@ -12,6 +12,7 @@ import {
   extraConditionCount,
   flattenPayloadRules,
   formatPayloadValue,
+  matchesPattern,
   modelNamesSummary,
   parsePayloadValue,
   payloadRuleSummary,
@@ -214,6 +215,10 @@ const selectByLabel = (root: FakeNode, label: string) => {
   if (!found) throw new Error(`no select ${label}`);
   return found;
 };
+const checkboxesLabelled = (root: FakeNode, text: string) =>
+  all(root, "label")
+    .filter((l) => l.textContent === text)
+    .flatMap((l) => all(l, "input").filter((i) => attr(i, "type") === "checkbox"));
 const isDisabled = (n: FakeNode) => Boolean((n as unknown as { disabled?: boolean }).disabled);
 
 const press = async (btn: FakeNode) => {
@@ -251,7 +256,9 @@ test("helpers: channelOf mirrors host Channel", () => {
 test("helpers: summaries for model names and payload rules", () => {
   const labels = {
     renamed: (n: number) => `${n} renamed`,
+    inReplies: (n: number) => `${n} renamed in replies`,
     hidden: (n: number) => `${n} hidden`,
+    hiddenAll: "Every model hidden",
     none: "Nothing changed",
   };
   expect(modelNamesSummary(undefined, labels)).toBe("Nothing changed");
@@ -311,12 +318,14 @@ test("helpers: building PATCH bodies for model names and payload", () => {
   expect(
     buildModelNamesPatch(
       "pluxy/claude",
-      [{ name: " claude-sonnet ", alias: " fast ", fork: true, display_name: "Fast" }],
+      [{ name: " claude-sonnet ", alias: " fast ", fork: true, display_name: "Fast", force_mapping: true }],
       [" *-preview ", ""],
     ),
   ).toEqual({
     "pluxy/claude": {
-      model_alias: [{ name: "claude-sonnet", alias: "fast", fork: true, display_name: "Fast" }],
+      model_alias: [
+        { name: "claude-sonnet", alias: "fast", fork: true, display_name: "Fast", force_mapping: true },
+      ],
       excluded_models: ["*-preview"],
     },
   });
@@ -369,11 +378,11 @@ test("Model names: open editor, add rename keeping display_name, save PATCH body
 
   const modelInputs = all(dialog, "input").filter((i) => attr(i, "aria-label") === "Model");
   const newNameInputs = all(dialog, "input").filter((i) => attr(i, "aria-label") === "New name");
-  const checkboxes = all(dialog, "input").filter((i) => attr(i, "type") === "checkbox");
+  const keepOld = checkboxesLabelled(dialog, "Keep the old name too");
 
   await typeIn(must(modelInputs[1]), "claude-sonnet-4-5");
   await typeIn(must(newNameInputs[1]), "sonnet");
-  await flip(must(checkboxes[1]), true);
+  await flip(must(keepOld[1]), true);
   expect(isDisabled(buttonByText(dialog, "Save"))).toBe(false);
 
   await press(buttonByText(dialog, "Save"));
@@ -1558,4 +1567,146 @@ test("CAS: a read with no hash sends no base_hash, while a read with a hash send
       base_hash: "sha256:1",
     },
   ]);
+});
+
+test("helpers: a hidden pattern matches as core matches it", () => {
+  expect(matchesPattern("gpt-4o", "GPT-4o")).toBe(true);
+  expect(matchesPattern(" gpt-4o ", "gpt-4o")).toBe(true);
+  expect(matchesPattern("gpt-4o", "gpt-4o-mini")).toBe(false);
+  expect(matchesPattern("gpt-*", "gpt-4o-mini")).toBe(true);
+  expect(matchesPattern("*-preview", "gemini-2.5-pro-preview")).toBe(true);
+  expect(matchesPattern("gemini-*-preview", "gemini-2.5-pro-preview")).toBe(true);
+  expect(matchesPattern("gemini-*-preview", "gemini-2.5-pro")).toBe(false);
+  expect(matchesPattern("a*b*c", "aXbYc")).toBe(true);
+  expect(matchesPattern("a*b*c", "aXcYb")).toBe(false);
+  expect(matchesPattern("a*b*c", "aXYc")).toBe(false);
+  expect(matchesPattern("ab*ba", "aba")).toBe(false);
+  expect(matchesPattern("*", "anything")).toBe(true);
+  expect(matchesPattern("", "anything")).toBe(false);
+  expect(matchesPattern("  ", "anything")).toBe(false);
+});
+
+test("helpers: the summary counts names shown in replies and says when every model is hidden", () => {
+  const labels = {
+    renamed: (n: number) => `${n} renamed`,
+    inReplies: (n: number) => `${n} renamed in replies`,
+    hidden: (n: number) => `${n} hidden`,
+    hiddenAll: "Every model hidden",
+    none: "Nothing changed",
+  };
+  expect(
+    modelNamesSummary(
+      {
+        model_alias: [
+          { name: "a", alias: "b", force_mapping: true },
+          { name: "c", alias: "d" },
+        ],
+        excluded_models: ["x-*", " * "],
+      },
+      labels,
+    ),
+  ).toBe("2 renamed · 1 renamed in replies · Every model hidden");
+  expect(modelNamesSummary({ excluded_models: ["x-*"] }, labels)).toBe("1 hidden");
+});
+
+test("Model names: a rename's display name and Show the new name in replies are edited and saved", async () => {
+  const w = world({
+    models: [{ id: "opus", upstream: "claude-opus-4", extension: "pluxy/claude", accounts: ["a1"] }],
+    settings: {
+      model_names: { "pluxy/claude": { model_alias: [{ name: "claude-opus-4", alias: "opus" }] } },
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(rowByName(root, "Claude"), "Edit"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  expect(dialog.textContent).toContain("force-mapping");
+  await typeIn(inputByLabel(dialog, "Display name"), " Opus ");
+  await flip(must(checkboxesLabelled(dialog, "Show the new name in replies")[0]), true);
+  await press(buttonByText(dialog, "Save"));
+  expect(w.patches()).toEqual([
+    {
+      model_names: {
+        "pluxy/claude": {
+          model_alias: [{ name: "claude-opus-4", alias: "opus", display_name: "Opus", force_mapping: true }],
+          excluded_models: [],
+        },
+      },
+      base_hash: "sha256:1",
+    },
+  ]);
+  expect(rowByName(root, "Claude").textContent).toContain("1 renamed · 1 renamed in replies");
+});
+
+test("Model names: hidden patterns say what they match among every model the service's accounts know", async () => {
+  const w = world({
+    models: [
+      { id: "gemini-2.5-pro", upstream: "gemini-2.5-pro", extension: "pluxy/gemini", accounts: ["g1"] },
+      { id: "pro", upstream: "gemini-2.5-pro", extension: "pluxy/gemini", accounts: ["g1"] },
+      { id: "gpt-4o", upstream: "gpt-4o", extension: "pluxy/openai-compatible", accounts: ["o1"] },
+    ],
+    settings: { model_names: { "pluxy/gemini": { excluded_models: ["*-preview"] } } },
+    answer: (call) => {
+      if (call.method === "GET" && call.path === "/accounts")
+        return {
+          status: 200,
+          body: {
+            accounts: [
+              { id: "g1", extension: "pluxy/gemini", source: "login", state: "active", refreshable: false },
+              {
+                id: "o1",
+                extension: "pluxy/openai-compatible",
+                source: "login",
+                state: "active",
+                refreshable: false,
+              },
+            ],
+          },
+        };
+      if (call.method === "GET" && call.path === "/accounts/g1/models")
+        return {
+          status: 200,
+          body: {
+            models: [
+              { id: "gemini-2.5-pro", names: ["gemini-2.5-pro", "pro"] },
+              { id: "gemini-2.5-flash-preview", names: [], excluded: true },
+              { id: "gemini-3-pro-preview", names: [], excluded: true },
+            ],
+          },
+        };
+      return undefined;
+    },
+  });
+  const { root } = await w.mount();
+  await press(buttonByText(rowByName(root, "Gemini"), "Edit"));
+  await settle();
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  expect(w.calls.some((c) => c.path === "/accounts/o1/models")).toBe(false);
+  expect(dialog.textContent).toContain("matches 2 models");
+  expect(dialog.textContent).toContain("Hides 2 of 3 models.");
+  expect(dialog.textContent).toContain("Choose from the 3 models pluxy knows");
+  const ticks = all(dialog, "li")
+    .filter((li) => all(li, "label").length === 1)
+    .map((li) => ({ text: li.textContent, box: must(all(li, "input")[0]) }));
+  const preview = must(ticks.find((x) => x.text.startsWith("gemini-3-pro-preview")));
+  expect(preview.text).toContain("hidden by *-preview");
+  expect(isDisabled(preview.box)).toBe(true);
+  const pro = must(ticks.find((x) => x.text === "gemini-2.5-pro"));
+  await flip(pro.box, true);
+  expect(
+    all(dialog, "input")
+      .filter((i) => attr(i, "aria-label") === "Hidden model pattern")
+      .map((i) => i.value),
+  ).toEqual(["*-preview", "gemini-2.5-pro"]);
+  await press(buttonByText(dialog, "Hide all"));
+  expect(dialog.textContent).toContain("Every model is hidden.");
+  await press(buttonByText(dialog, "Clear"));
+  expect(all(dialog, "input").filter((i) => attr(i, "aria-label") === "Hidden model pattern")).toHaveLength(
+    0,
+  );
+  await press(buttonByText(dialog, "Hide all"));
+  await press(buttonByText(dialog, "Save"));
+  expect(w.patches()).toEqual([
+    { model_names: { "pluxy/gemini": { model_alias: [], excluded_models: ["*"] } }, base_hash: "sha256:1" },
+  ]);
+  expect(rowByName(root, "Gemini").textContent).toContain("Every model hidden");
 });
