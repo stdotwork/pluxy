@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -34,6 +35,8 @@ func main() {
 	log.SetFlags(0)
 	args := os.Args[1:]
 	switch {
+	case len(args) > 0 && isHelpFlag(args[0]):
+		os.Exit(runHelp(args[1:], os.Stdout, os.Stderr, os.Getenv))
 	case len(args) == 0 || strings.HasPrefix(args[0], "-"):
 		serve(args)
 	case args[0] == "serve":
@@ -55,9 +58,12 @@ func serve(args []string) {
 	version := fs.Bool("version", false, "print the build's version, commit and build date, then exit")
 	listenFD := fs.Int("listen-fd", -1, "serve on the listening TCP socket inherited at this file descriptor instead of binding listen (for a program that starts core and keeps the socket)")
 	var tries sourceFlags
-	fs.Var(&tries, "ext", "try a package for this run of core: a source as pluxy ext install takes it, with a registry URL's package ID after a space (may be repeated)")
+	fs.Var(&tries, "ext", "try a package for this run of core: a `source` as pluxy ext install takes it, with a registry URL's package ID after a space (may be repeated)")
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: pluxy [serve] [flags]   run core; pluxy help lists the client commands")
+		fmt.Fprintln(fs.Output(), "usage: pluxy [serve] [flags]   run core in the foreground until Ctrl-C; pluxy help lists the client commands")
+		fmt.Fprintln(fs.Output(), "  to keep pluxy running in the background, pluxy setup starts it for you (a service where systemd runs, else a background process that logs to background.log in the logs folder beside its config); pluxy service install makes it a service")
+		printExamples(fs.Output(), "serve")
+		fmt.Fprintln(fs.Output(), "\nflags:")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -148,7 +154,7 @@ func initListen(getenv func(string) string) (host string, port int, err error) {
 		}
 		return h, n, nil
 	}
-	if v, ok := os.LookupEnv(initPortEnv); ok {
+	if v := getenv(initPortEnv); v != "" {
 		p, err := strconv.Atoi(v)
 		if err != nil || p < 0 || p > 65535 {
 			return "", 0, fmt.Errorf("%s=%q is not a port", initPortEnv, v)
@@ -290,23 +296,40 @@ func otherComputerLine(listen string, allowRemote bool, file string, secure bool
 	}
 }
 
+type initResult struct {
+	Config               string `json:"config"`
+	Listen               string `json:"listen"`
+	Home                 bool   `json:"home"`
+	AppConfig            string `json:"app_config,omitempty"`
+	ManagementKeyCommand string `json:"management_key_command"`
+}
+
 func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs := flag.NewFlagSet("pluxy init", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	configPath := fs.String("config", "", "where to write the config file (default: config.json in pluxy's home; when this folder has a config.json, that one); an existing file is never replaced")
 	port := fs.Int("port", 0, "the port core listens on (default: 8317, or a free port when 8317 is taken; 0: a free port)")
+	asJSON := fs.Bool("json", false, "print the file written, its listen address and whether it is pluxy's home config as one JSON object on standard output, never a key; errors go to standard error as {\"error\":{\"code\",\"message\"}}")
 	fs.Usage = func() {
 		out := fs.Output()
-		fmt.Fprintln(out, "usage: pluxy init [-config file] [-port n]")
+		fmt.Fprintln(out, "usage: pluxy init [-config file] [-port n] [-json]")
 		fmt.Fprintln(out, "  write a first config: listening on 127.0.0.1, with a new client key and management key (the management key only as a hash; on a terminal it is shown once)")
-		fmt.Fprintln(out)
+		printExamples(out, "init")
+		fmt.Fprintln(out, "\nflags:")
 		fs.PrintDefaults()
+	}
+	fail := func(code int, err error) int {
+		printError(stderr, true, err)
+		return code
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fs.SetOutput(stdout)
 			fs.Usage()
 			return exitOK
+		}
+		if wantsJSON(args) {
+			return fail(exitUsage, usageError{err.Error() + ". See pluxy init -h."})
 		}
 		fmt.Fprintf(stderr, "pluxy: %v. See pluxy init -h.\n", err)
 		return exitUsage
@@ -318,12 +341,18 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 		}
 	})
 	if fs.NArg() > 0 {
-		fmt.Fprintln(stderr, "pluxy: usage: pluxy init [-config file] [-port n]")
+		if *asJSON {
+			return fail(exitUsage, usageError{"usage: pluxy init [-config file] [-port n] [-json]"})
+		}
+		fmt.Fprintln(stderr, "pluxy: usage: pluxy init [-config file] [-port n] [-json]")
 		return exitUsage
 	}
 	portVal := -1
 	if portSet {
 		if *port < 0 || *port > 65535 {
+			if *asJSON {
+				return fail(exitUsage, usageError{fmt.Sprintf("-port must be between 0 and 65535, got %d. See pluxy init -h.", *port)})
+			}
 			fmt.Fprintf(stderr, "pluxy: -port must be between 0 and 65535, got %d. See pluxy init -h.\n", *port)
 			return exitUsage
 		}
@@ -333,6 +362,9 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 	if path == "" {
 		p, s, err := defaultConfig(getenv)
 		if err != nil {
+			if *asJSON {
+				return fail(exitFailed, err)
+			}
 			fmt.Fprintf(stderr, "pluxy: %v\n", err)
 			return exitFailed
 		}
@@ -342,6 +374,9 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 	if err != nil {
 		var refused *home.Refusal
 		if errors.As(err, &refused) {
+			if *asJSON {
+				return fail(exitFailed, errors.New(refused.Text(stderrShows(stderr))))
+			}
 			fmt.Fprintf(stderr, "pluxy: %s\n", refused.Text(stderrShows(stderr)))
 			return exitFailed
 		}
@@ -350,18 +385,32 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 			if errors.As(err, &pe) && pe.Path != "" {
 				path = pe.Path
 			}
+			msg := fmt.Sprintf("%s already exists. Start core with: pluxy serve -config %s, or pick another file with -config.", path, path)
 			if src == fromHome {
-				fmt.Fprintf(stderr, "pluxy: %s already exists: pluxy's home has a config. Start core with: pluxy serve, or pick another file with -config.\n", path)
-				return exitFailed
+				msg = fmt.Sprintf("%s already exists: pluxy's home has a config. Start core with: pluxy serve, or pick another file with -config.", path)
 			}
-			fmt.Fprintf(stderr, "pluxy: %s already exists. Start core with: pluxy serve -config %s, or pick another file with -config.\n", path, path)
+			if *asJSON {
+				return fail(exitFailed, errors.New(msg))
+			}
+			fmt.Fprintf(stderr, "pluxy: %s\n", msg)
 			return exitFailed
 		}
-		printError(stderr, false, err)
+		printError(stderr, *asJSON, err)
 		return exitFailed
 	}
-	fmt.Fprintf(stdout, "wrote %s: core listens on %s; its client key is in that file, and its management key only as a hash\n", fc.Path, fc.Listen)
 	rotate := "pluxy key rotate-management --show-key --config " + quoteArg(fc.Path)
+	app := ""
+	if src == fromHome {
+		if p, err := home.AppCoreConfig(getenv); err == nil && exists(p) {
+			app = p
+		}
+	}
+	if *asJSON {
+		b, _ := json.Marshal(initResult{Config: fc.Path, Listen: fc.Listen, Home: src == fromHome, AppConfig: app, ManagementKeyCommand: rotate})
+		fmt.Fprintf(stdout, "%s\n", b)
+		return exitOK
+	}
+	fmt.Fprintf(stdout, "wrote %s: core listens on %s; its client key is in that file, and its management key only as a hash\n", fc.Path, fc.Listen)
 	if stdoutIsTerminal(stdout) {
 		fmt.Fprintf(stdout, "management key (shown once, kept nowhere in clear): %s\n", fc.ManagementKey)
 		fmt.Fprintf(stderr, "Keep it to sign in to the web panel, or to manage this pluxy from another computer: pluxy keeps only its hash. If it is lost, %s makes a new one while core runs.\n", rotate)
@@ -370,7 +419,7 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 	}
 	if src == fromHome {
 		fmt.Fprintf(stderr, "This is pluxy's home: pluxy serve and the pluxy commands find it from any folder without a config.json.\n")
-		if app, err := home.AppCoreConfig(getenv); err == nil && exists(app) {
+		if app != "" {
 			fmt.Fprintf(stderr, "The desktop app keeps a separate pluxy at %s, with its own keys and accounts; this new one shares none of them.\n", app)
 		}
 	}
