@@ -406,6 +406,11 @@ Some hosts get these by default, chosen by the host of `base_url`, and a setting
 `api.mistral.ai` (`developer_role: system`, `reasoning_passback: false`), `api.openai.com`
 (`max_tokens_field: max_completion_tokens`), and `api.z.ai` and `open.bigmodel.cn` (`developer_role: system`).
 
+A local server that needs no key (Ollama, LM Studio, vLLM, llama.cpp) is added by leaving the API
+key blank. Its account's credential is `{"kind": "none"}`, and pluxy sends it no key header. At
+equal `priority`, a keyless account's kind is picked before `api_key` for a model both serve, so
+the model's API-key accounts then serve it only through a fallback chain.
+
 ### `packages`
 
 | Key | Type | Default | What it does |
@@ -588,6 +593,11 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
 - Ignored for good: Claude cloaking (`cloak`, `fingerprint-profile`, `disable-claude-cloak-mode`,
   `upstream.claude.header-defaults`) and the whole `oauth.providers.devin` section (its
   `sensitive-words`). `disable-codex-cloaking` is not ignored: it sets `codex_identity: false`.
+- An xAI auth file with `using_api: true` (CLIProxyAPI's "Use official API") becomes a `pluxy/xai`
+  account with the setting `official_api: true`: its Grok sign-in is sent to xAI's API
+  (`https://api.x.ai/v1`, or the file's `base_url`) with plain headers, not to the Grok CLI's chat
+  proxy. Its quota still comes from the chat proxy's billing; when that has nothing, from xAI's
+  `/v1/me`, which says whether the account is out of credits.
 - Keys match exactly (`Port:` is not `port:`). Environment variables CLIProxyAPI reads
   (`MANAGEMENT_PASSWORD`, `PGSTORE_*`, `GITSTORE_*`, `OBJECTSTORE_*`) and its `.env` file are not
   read.

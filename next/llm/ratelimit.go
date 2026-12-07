@@ -2,13 +2,16 @@ package llm
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// Bounds on upstream rate-limit headers carried over the extension protocol (minor version 34).
+// Bounds on upstream rate-limit headers carried over the extension protocol (minor versions 34 and 50).
 const (
 	MaxRateLimitHeaders     = 32
 	MaxRateLimitHeaderValue = 256
@@ -61,10 +64,114 @@ var (
 		"x-ratelimit-reset",
 	}
 
+	// Codex usage limits as the official Codex CLI reads them from a Responses reply:
+	// https://github.com/openai/codex/blob/main/codex-rs/codex-api/src/rate_limits.rs.
+	codexRateLimitHeaders = []string{
+		"x-codex-primary-used-percent",
+		"x-codex-primary-window-minutes",
+		"x-codex-primary-reset-at",
+		"x-codex-secondary-used-percent",
+		"x-codex-secondary-window-minutes",
+		"x-codex-secondary-reset-at",
+		"x-codex-credits-has-credits",
+		"x-codex-credits-unlimited",
+		"x-codex-credits-balance",
+		"x-codex-rate-limit-reached-type",
+	}
+
 	anthropicRateLimitSet = headerSet(anthropicRateLimitHeaders)
 	openaiRateLimitSet    = headerSet(openaiRateLimitHeaders)
-	allRateLimitSet       = headerSet(append(append([]string(nil), anthropicRateLimitHeaders...), openaiRateLimitHeaders...))
+	codexRateLimitSet     = headerSet(codexRateLimitHeaders)
+	allRateLimitSet       = headerSet(slices.Concat(anthropicRateLimitHeaders, openaiRateLimitHeaders, codexRateLimitHeaders))
 )
+
+const (
+	maxCodexHeaderName  = 96
+	maxCodexFamilyParts = 8
+	codexUsedPercent    = "-used-percent"
+	codexWindowMinutes  = "-window-minutes"
+	codexResetAt        = "-reset-at"
+	codexHasCredits     = "x-codex-credits-has-credits"
+	codexUnlimited      = "x-codex-credits-unlimited"
+	codexCreditsBalance = "x-codex-credits-balance"
+	codexReachedType    = "x-codex-rate-limit-reached-type"
+)
+
+var (
+	codexWindowHeader = regexp.MustCompile(fmt.Sprintf(`^x-codex((?:-[a-z0-9]+){0,%d})-(?:primary|secondary)(?:%s|%s|%s)$`,
+		maxCodexFamilyParts, codexUsedPercent, codexWindowMinutes, codexResetAt))
+	codexPercent = regexp.MustCompile(`^[0-9]{1,4}(?:\.[0-9]{1,4})?$`)
+	codexBalance = regexp.MustCompile(`^[0-9]{1,10}(?:\.[0-9]{1,4})?$`)
+
+	codexReachedTypes = []string{
+		"rate_limit_reached",
+		"workspace_owner_credits_depleted",
+		"workspace_member_credits_depleted",
+		"workspace_owner_usage_limit_reached",
+		"workspace_member_usage_limit_reached",
+	}
+)
+
+func codexRateLimitHeader(name string) bool {
+	return codexRateLimitSet[name] || len(name) <= maxCodexHeaderName && codexWindowHeader.MatchString(name)
+}
+
+// CodexRateLimitHeaderName reports whether name (ASCII case-insensitive, surrounding spaces
+// ignored) is one of the Codex usage-limit headers that protocol minor version 50 adds to an
+// openai.responses reply.
+func CodexRateLimitHeaderName(name string) bool {
+	n, ok := asciiLower(strings.TrimSpace(name))
+	return ok && codexRateLimitHeader(n)
+}
+
+// CodexRateLimitFamily returns name ASCII-lower-cased with surrounding spaces removed, and the
+// bounds of its limit family part, such as "bengalfox" in x-codex-bengalfox-primary-used-percent:
+// the one part of a Codex usage-limit header name that is not a fixed word. start equals end for
+// the default family, for the fixed names and for any other name.
+func CodexRateLimitFamily(name string) (lower string, start, end int) {
+	n, ok := asciiLower(strings.TrimSpace(name))
+	if !ok || len(n) > maxCodexHeaderName {
+		return n, 0, 0
+	}
+	m := codexWindowHeader.FindStringSubmatchIndex(n)
+	if m == nil || m[2] == m[3] {
+		return n, 0, 0
+	}
+	return n, m[2] + 1, m[3]
+}
+
+func asciiLower(s string) (string, bool) {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return "", false
+		}
+	}
+	return strings.ToLower(s), true
+}
+
+func validCodexRateLimitValue(name, v string) bool {
+	switch {
+	case name == codexHasCredits || name == codexUnlimited:
+		b, ok := asciiLower(v)
+		return ok && (b == "0" || b == "1" || b == "true" || b == "false")
+	case name == codexCreditsBalance:
+		return codexBalance.MatchString(v)
+	case name == codexReachedType:
+		return slices.Contains(codexReachedTypes, v)
+	case strings.HasSuffix(name, codexUsedPercent):
+		return codexPercent.MatchString(v)
+	default:
+		_, err := strconv.ParseInt(v, 10, 64)
+		return RateLimitInteger(v) && err == nil
+	}
+}
+
+func validRateLimitHeader(name, v string) bool {
+	if codexRateLimitHeader(name) {
+		return validCodexRateLimitValue(name, v)
+	}
+	return ValidRateLimitHeaderValue(v)
+}
 
 func headerSet(names []string) map[string]bool {
 	m := make(map[string]bool, len(names))
@@ -76,14 +183,22 @@ func headerSet(names []string) map[string]bool {
 
 // AllowedRateLimitHeader reports whether name (case-insensitive) is a documented rate-limit
 // response header for format. Formats whose vendor documents no rate-limit headers (such as
-// Gemini GenerateContent) return false for every header.
+// Gemini GenerateContent) return false for every header. OpenAI Responses also allows the Codex
+// usage-limit headers: the fixed x-codex- names and every limit family's window headers, such as
+// x-codex-bengalfox-primary-used-percent.
 func AllowedRateLimitHeader(format, name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
 	switch format {
 	case FormatAnthropicMessages:
 		return anthropicRateLimitSet[n]
-	case FormatOpenAIChat, FormatOpenAIResponses:
+	case FormatOpenAIChat:
 		return openaiRateLimitSet[n]
+	case FormatOpenAIResponses:
+		if openaiRateLimitSet[n] {
+			return true
+		}
+		ascii, ok := asciiLower(strings.TrimSpace(name))
+		return ok && codexRateLimitHeader(ascii)
 	default:
 		return false
 	}
@@ -157,7 +272,9 @@ func RateLimitInteger(v string) bool {
 }
 
 // ExtractRateLimitHeaders reads the documented rate-limit headers for format from h, returning
-// a lower-case map of valid trimmed values, or nil when none are present.
+// a lower-case map of valid trimmed values, or nil when none are present. It keeps at most
+// MaxRateLimitHeaders: the fixed names first, then other Codex limit families' window headers in
+// name order.
 func ExtractRateLimitHeaders(format string, h http.Header) map[string]string {
 	if len(h) == 0 {
 		return nil
@@ -166,15 +283,20 @@ func ExtractRateLimitHeaders(format string, h http.Header) map[string]string {
 	switch format {
 	case FormatAnthropicMessages:
 		names = anthropicRateLimitHeaders
-	case FormatOpenAIChat, FormatOpenAIResponses:
+	case FormatOpenAIChat:
 		names = openaiRateLimitHeaders
+	case FormatOpenAIResponses:
+		names = slices.Concat(openaiRateLimitHeaders, codexRateLimitHeaders, codexFamilyHeaders(h))
 	default:
 		return nil
 	}
 	var out map[string]string
 	for _, name := range names {
+		if len(out) == MaxRateLimitHeaders {
+			break
+		}
 		v := strings.TrimSpace(h.Get(name))
-		if !ValidRateLimitHeaderValue(v) {
+		if !validRateLimitHeader(name, v) {
 			continue
 		}
 		if out == nil {
@@ -185,21 +307,56 @@ func ExtractRateLimitHeaders(format string, h http.Header) map[string]string {
 	return out
 }
 
+func fixedRateLimitHeader(name string) bool {
+	return allRateLimitSet[strings.ToLower(strings.TrimSpace(name))]
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	default:
+		return -1
+	}
+}
+
+func codexFamilyHeaders(h http.Header) []string {
+	var names []string
+	for k := range h {
+		n, ok := asciiLower(k)
+		if ok && !codexRateLimitSet[n] && codexRateLimitHeader(n) {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // FilterRateLimitHeaders returns only the entries of headers that are documented rate-limit
-// headers for format with valid trimmed values, keyed by lower-case name. Returns nil when none
-// remain.
+// headers for format with valid trimmed values, keyed by lower-case name: at most
+// MaxRateLimitHeaders of them: the fixed names first, then other Codex limit families' window
+// headers, each in name order. Returns nil when none remain.
 func FilterRateLimitHeaders(format string, headers map[string]string) map[string]string {
 	if len(headers) == 0 {
 		return nil
 	}
 	var out map[string]string
-	for k, v := range headers {
-		n := strings.ToLower(strings.TrimSpace(k))
-		if !AllowedRateLimitHeader(format, n) {
+	keys := slices.Sorted(maps.Keys(headers))
+	slices.SortStableFunc(keys, func(a, b string) int {
+		return compareBool(!fixedRateLimitHeader(a), !fixedRateLimitHeader(b))
+	})
+	for _, k := range keys {
+		if len(out) == MaxRateLimitHeaders {
+			break
+		}
+		if !AllowedRateLimitHeader(format, k) {
 			continue
 		}
-		v = strings.TrimSpace(v)
-		if !ValidRateLimitHeaderValue(v) {
+		n := strings.ToLower(strings.TrimSpace(k))
+		v := strings.TrimSpace(headers[k])
+		if !validRateLimitHeader(n, v) {
 			continue
 		}
 		if out == nil {
@@ -210,18 +367,21 @@ func FilterRateLimitHeaders(format string, headers map[string]string) map[string
 	return out
 }
 
-// ValidRateLimitHeaders checks that headers satisfies the protocol 0.34 invariants: at most
-// MaxRateLimitHeaders entries, every key is lower-case and in the explicit documented allowlist,
-// and every value passes ValidRateLimitHeaderValue.
+// ValidRateLimitHeaders checks that headers satisfies the protocol 0.34 and 0.50 invariants: at
+// most MaxRateLimitHeaders entries, every key is lower-case and in the explicit documented
+// allowlist or a Codex limit family's window header, and every value has the shape documented for
+// its name: ValidRateLimitHeaderValue for the OpenAI and Anthropic names, and the Codex CLI's
+// number, boolean or enum shapes for the x-codex- names.
 func ValidRateLimitHeaders(headers map[string]string) error {
 	if len(headers) > MaxRateLimitHeaders {
 		return fmt.Errorf("too many rate-limit headers: %d (max %d)", len(headers), MaxRateLimitHeaders)
 	}
 	for k, v := range headers {
-		if k != strings.ToLower(k) || !allRateLimitSet[k] {
+		ascii, ok := asciiLower(k)
+		if !ok || k != ascii || !allRateLimitSet[k] && !codexRateLimitHeader(k) {
 			return fmt.Errorf("header %q is not an allowed lower-case rate-limit header", k)
 		}
-		if !ValidRateLimitHeaderValue(v) {
+		if !validRateLimitHeader(k, v) {
 			return fmt.Errorf("header %q has invalid value", k)
 		}
 	}

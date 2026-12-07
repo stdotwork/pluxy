@@ -529,16 +529,10 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 		pagesLn.Close()
 		return err
 	}
-	srv := &http.Server{
-		Handler:           server.WithClientIP(c.Config, mux),
-		ReadHeaderTimeout: 30 * time.Second,
-		TLSConfig:         tlsConfig,
-	}
+	srv := newHTTPServer(server.WithClientIP(c.Config, mux))
+	srv.TLSConfig = tlsConfig
 	srv.RegisterOnShutdown(c.Events().Close)
-	pagesSrv := &http.Server{
-		Handler:           pages.Handler(c.PagesFolder),
-		ReadHeaderTimeout: 30 * time.Second,
-	}
+	pagesSrv := newHTTPServer(pages.Handler(c.PagesFolder))
 	scheme := "http"
 	if tlsConfig != nil {
 		scheme = "https"

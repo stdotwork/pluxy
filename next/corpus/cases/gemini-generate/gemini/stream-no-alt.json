@@ -1,5 +1,5 @@
 {
-  "description": "streamGenerateContent without an alt parameter streams as SSE, the same as alt=sse: the two text chunks reach the client as data events, and the upstream is called with alt=sse.",
+  "description": "streamGenerateContent without an alt parameter: the two text chunks reach the client as the elements of one JSON array (today's core sends them as data events, the same as alt=sse), and the upstream is called with alt=sse.",
   "source": [
     "core/sdk/api/handlers/handlers.go:556-575 (alt is read from alt or $alt; an empty alt means SSE)",
     "core/sdk/api/handlers/gemini/gemini_handlers.go:186-227,294-309,366-382 (SSE framing for the default alt)",
@@ -18,6 +18,9 @@
     }
   ],
   "exceptions": [
+    {"path": "client.body", "kind": "intended", "reason": "Google answers streamGenerateContent without alt=sse as one JSON array that receives each response as it is generated, and Google's REST client libraries read it that way; today's core streams server-sent events whether or not alt=sse is given. The new core streams server-sent events for alt=sse only.", "want": [{"candidates":[{"content":{"role":"model","parts":[{"text":"Hello"}]},"index":0}],"modelVersion":"gemini-corpus-upstream","responseId":"resp-corpus"},{"candidates":[{"content":{"role":"model","parts":[{"text":" world"}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":40,"cachedContentTokenCount":8,"candidatesTokenCount":12,"thoughtsTokenCount":20,"totalTokenCount":72},"modelVersion":"gemini-corpus-upstream","responseId":"resp-corpus"}]},
+    {"path": "client.events", "kind": "intended", "reason": "Google answers streamGenerateContent without alt=sse as one JSON array that receives each response as it is generated, and Google's REST client libraries read it that way; today's core streams server-sent events whether or not alt=sse is given. The new core streams server-sent events for alt=sse only.", "absent": true},
+    {"path": "client.headers.Content-Type", "kind": "intended", "reason": "Google answers streamGenerateContent without alt=sse as one JSON array that receives each response as it is generated, and Google's REST client libraries read it that way; today's core streams server-sent events whether or not alt=sse is given. The new core streams server-sent events for alt=sse only.", "want": "application/json"},
     {
       "path": "upstream[0].body.model",
       "kind": "intended",
