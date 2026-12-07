@@ -277,6 +277,22 @@ func TestVideoPollWhileItsAccountIsHeld(t *testing.T) {
 		if tried, _ := u.take(); len(tried) != 0 || w.Header().Get(PinHeader) == state.PublicID("other") {
 			t.Fatalf("%s maker: poll went to %v and named %q: got %d %s", held, tried, w.Header().Get(PinHeader), w.Code, w.Body)
 		}
+		says := map[string]string{route.HealthDisabled: "is turned off", route.HealthNeedsLogin: "needs a new sign-in"}[held]
+		var reply struct {
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if w.Code != http.StatusNotFound || json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Error.Message != `account "maker" `+says {
+			t.Fatalf("%s maker: got %d %s, want 404 saying account \"maker\" %s", held, w.Code, w.Body, says)
+		}
+		other.Held = held
+		src.g.Store(videoGeneration(t, u, state, maker, other))
+		w = getVideo(h, "on-no-account", nil)
+		if json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.Error.Message != "no account can take the request: every account "+says {
+			t.Fatalf("%s accounts, a job core does not know: got %d %s", held, w.Code, w.Body)
+		}
+		other.Held = ""
 
 		maker.Held = ""
 		src.g.Store(videoGeneration(t, u, state, maker, other))
