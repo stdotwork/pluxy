@@ -199,3 +199,41 @@ func TestResourceOnAnAccountRoutingLeavesOut(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamedInteractionRemembersItsID(t *testing.T) {
+	gem := &geminiRESTUpstream{holders: map[string]string{}}
+	ep := func(_ context.Context, _ string, a protocol.Account, req llm.Request) route.Stream {
+		if req.Native.Format != llm.FormatGeminiInteractions {
+			return &events{evs: gem.reply(a.ID, req)}
+		}
+		gem.mu.Lock()
+		gem.holders["interactions/s1"] = a.ID
+		gem.mu.Unlock()
+		evs := bodyReply("text/event-stream",
+			"event: interaction.start\ndata: {\"event_type\":\"interaction.start\",\"interaction\":{\"id\":\"s1\",\"status\":\"in_progress\"}}\n\n",
+			"event: interaction.complete\ndata: {\"event_type\":\"interaction.complete\",\"interaction\":{\"id\":\"s1\",\"status\":\"completed\"}}\n\n")
+		evs[0].Response.Format = llm.FormatGeminiInteractions
+		return &events{evs: evs}
+	}
+	held := newHeldNames()
+	g := geminiGeneration(t, gem, ep, route.Account{ID: "g1", Extension: "pluxy/gemini"}, route.Account{ID: "g2", Extension: "pluxy/gemini"})
+	h := newHandler(fixedSource{g}, held.store, newOpenUploads())
+
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/v1beta/interactions", strings.NewReader(`{"model":"m","input":"hi","stream":true}`))
+	r.Header.Set("X-Goog-Api-Key", "k")
+	r.Header.Set(PinHeader, "g2")
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "event: interaction.start") {
+		t.Fatalf("streamed create: status %d: %s", w.Code, w.Body)
+	}
+	if held.Account("interactions/s1") != "g2" {
+		t.Errorf("the streamed interaction is held on %q, want g2", held.Account("interactions/s1"))
+	}
+	if w := googleRequest(h, http.MethodGet, "/v1beta/interactions/s1", ""); w.Code != http.StatusOK {
+		t.Fatalf("GET the streamed interaction: status %d: %s", w.Code, w.Body)
+	}
+	if tried := gem.takeTried(); !slices.Equal(tried, []string{"g2"}) {
+		t.Errorf("GET the streamed interaction tried %v, want only g2", tried)
+	}
+}
