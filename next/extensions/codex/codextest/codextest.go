@@ -7,10 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -464,7 +464,9 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 	s.requests = append(s.requests, Request{Path: r.URL.Path, Header: r.Header.Clone(), Body: body})
 	behaviour := s.access[tok]
 	hang := s.hangs[tok]
-	maps.Copy(w.Header(), s.ReplyHeaders)
+	for k, vs := range s.ReplyHeaders {
+		w.Header()[k] = slices.Clone(vs)
+	}
 	s.mu.Unlock()
 	switch behaviour {
 	case "text", "hang":

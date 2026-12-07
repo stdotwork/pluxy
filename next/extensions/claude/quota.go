@@ -23,7 +23,7 @@ const (
 )
 
 func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
-	s, err := readSettings(call.Account.Settings)
+	s, err := accountSettings(call.Account)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +65,7 @@ func getJSON(ctx context.Context, cred *protocol.Credential, url string) (json.R
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Anthropic-Version", anthropicVersion)
-	if err := authorize(req.Header, cred); err != nil {
+	if req, err = authorize(req, cred); err != nil {
 		return nil, err
 	}
 	resp, err := client.Do(req)
