@@ -125,11 +125,11 @@ type audioContent struct {
 }
 
 type audioPart struct {
-	Text       string           `json:"text,omitempty"`
-	InlineData *audioInlineData `json:"inlineData,omitempty"`
+	Text       string      `json:"text,omitempty"`
+	InlineData *inlineData `json:"inlineData,omitempty"`
 }
 
-type audioInlineData struct {
+type inlineData struct {
 	MIMEType string `json:"mimeType"`
 	Data     string `json:"data"`
 }
@@ -271,6 +271,7 @@ func audioTranscriptionsTo(ctx context.Context, call sdk.Call, out sender) (err 
 	if err != nil {
 		return err
 	}
+	kind := audioTextKind(call.Request)
 	s, err := readSettings(call.Account.Settings)
 	if err != nil {
 		return err
@@ -291,13 +292,13 @@ func audioTranscriptionsTo(ctx context.Context, call sdk.Call, out sender) (err 
 		}()
 	}
 
-	instruction := buildTranscriptionInstruction(req.language, req.prompt)
+	instruction := buildTranscriptionInstruction(kind, req.language, req.prompt)
 	payload := transcriptionGenerateBody{
 		Contents: []audioContent{{
 			Role: "user",
 			Parts: []audioPart{
 				{Text: instruction},
-				{InlineData: &audioInlineData{MIMEType: req.mimeType, Data: req.dataBase64}},
+				{InlineData: &inlineData{MIMEType: req.mimeType, Data: req.dataBase64}},
 			},
 		}},
 	}
@@ -312,15 +313,15 @@ func audioTranscriptionsTo(ctx context.Context, call sdk.Call, out sender) (err 
 		return unsupportedAudio(fmt.Sprintf("file: inline audio request exceeds Gemini's %d MB inline limit", maxGeminiInlineRequestBytes/1_000_000))
 	}
 
-	raw, err := postAudioGenerateContent(ctx, t, model, body, "transcription")
+	raw, err := postAudioGenerateContent(ctx, t, model, body, kind)
 	if err != nil {
 		return err
 	}
 	var reply geminiAudioReply
 	if err := json.Unmarshal(raw, &reply); err != nil {
-		return upstreamAudioError("Gemini's transcription reply is not JSON")
+		return upstreamAudioError("Gemini's " + kind + " reply is not JSON")
 	}
-	text, err := extractTranscriptionText(&reply)
+	text, err := extractTranscriptionText(&reply, kind)
 	if err != nil {
 		return err
 	}
@@ -339,7 +340,7 @@ func audioTranscriptionsTo(ctx context.Context, call sdk.Call, out sender) (err 
 		}
 	}
 
-	if err := send.StartBody(llm.FormatOpenAIAudioTranscriptions, contentType); err != nil {
+	if err := send.StartBody(call.Request.Native.Format, contentType); err != nil {
 		return err
 	}
 	bw := newChunkedBodyWriter(send, audioTextChunkSize)
@@ -641,8 +642,16 @@ func stripWAVHeaderToPCM(wav []byte) ([]byte, error) {
 	return nil, upstreamAudioError("Gemini returned a WAV file with no data chunk")
 }
 
+func audioTextKind(r llm.Request) string {
+	if r.Native != nil && r.Native.Format == llm.FormatOpenAIAudioTranslations {
+		return "translation"
+	}
+	return "transcription"
+}
+
 func readTranscriptionRequest(r llm.Request) (transcriptionRequest, error) {
 	var out transcriptionRequest
+	kind := audioTextKind(r)
 	if r.Native == nil {
 		return out, badAudioRequest("the request body is missing")
 	}
@@ -664,13 +673,13 @@ func readTranscriptionRequest(r llm.Request) (transcriptionRequest, error) {
 	}
 
 	if r.Options.ThinkingSuffix != "" {
-		return out, unsupportedAudio("model: a thinking suffix on the model name is not supported for Gemini transcriptions")
+		return out, unsupportedAudio("model: a thinking suffix on the model name is not supported for Gemini " + kind + "s")
 	}
 	if string(body["stream"]) == "true" || r.Stream {
-		return out, unsupportedAudio("stream: Gemini transcription does not support streaming")
+		return out, unsupportedAudio("stream: Gemini " + kind + " does not support streaming")
 	}
 
-	mt, err := resolveGeminiAudioMIME(file.ContentType, file.Filename)
+	mt, err := resolveGeminiAudioMIME(kind, file.ContentType, file.Filename)
 	if err != nil {
 		return out, err
 	}
@@ -680,7 +689,7 @@ func readTranscriptionRequest(r llm.Request) (transcriptionRequest, error) {
 	format := "json"
 	if raw, ok := body["response_format"]; ok && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &format); err != nil {
-			return out, unsupportedAudio("response_format: Gemini transcription serves \"json\" and \"text\" only")
+			return out, unsupportedAudio("response_format: Gemini " + kind + " serves \"json\" and \"text\" only")
 		}
 		format = strings.ToLower(strings.TrimSpace(format))
 	}
@@ -688,7 +697,7 @@ func readTranscriptionRequest(r llm.Request) (transcriptionRequest, error) {
 	case "json", "text":
 		out.responseFormat = format
 	default:
-		return out, unsupportedAudio(fmt.Sprintf("response_format: Gemini transcription serves \"json\" and \"text\" only, not %q", format))
+		return out, unsupportedAudio(fmt.Sprintf("response_format: Gemini %s serves \"json\" and \"text\" only, not %q", kind, format))
 	}
 
 	for _, field := range []struct {
@@ -703,7 +712,7 @@ func readTranscriptionRequest(r llm.Request) (transcriptionRequest, error) {
 	} {
 		for _, k := range field.keys {
 			if hasNonEmptyField(body[k]) {
-				return out, unsupportedAudio(fmt.Sprintf("%s: Gemini generateContent transcription does not support %s", field.name, field.name))
+				return out, unsupportedAudio(fmt.Sprintf("%s: Gemini generateContent %s does not support %s", field.name, kind, field.name))
 			}
 		}
 	}
@@ -711,21 +720,21 @@ func readTranscriptionRequest(r llm.Request) (transcriptionRequest, error) {
 	if raw, ok := body["language"]; ok && string(raw) != "null" {
 		var lang string
 		if err := json.Unmarshal(raw, &lang); err != nil {
-			return out, unsupportedAudio("language: Gemini transcription expects language as a string")
+			return out, unsupportedAudio("language: Gemini " + kind + " expects language as a string")
 		}
 		out.language = strings.TrimSpace(lang)
 	}
 	if raw, ok := body["prompt"]; ok && string(raw) != "null" {
 		var p string
 		if err := json.Unmarshal(raw, &p); err != nil {
-			return out, unsupportedAudio("prompt: Gemini transcription expects prompt as a string")
+			return out, unsupportedAudio("prompt: Gemini " + kind + " expects prompt as a string")
 		}
 		out.prompt = strings.TrimSpace(p)
 	}
 	if raw, ok := body["temperature"]; ok && string(raw) != "null" {
 		temp, err := parseFormFloat(raw)
 		if err != nil || math.IsNaN(temp) || math.IsInf(temp, 0) || temp < 0 || temp > 1 {
-			return out, unsupportedAudio("temperature: Gemini transcription supports temperature between 0 and 1")
+			return out, unsupportedAudio("temperature: Gemini " + kind + " supports temperature between 0 and 1")
 		}
 		out.temperature = &temp
 	}
@@ -733,7 +742,7 @@ func readTranscriptionRequest(r llm.Request) (transcriptionRequest, error) {
 	return out, nil
 }
 
-func resolveGeminiAudioMIME(contentType, filename string) (string, error) {
+func resolveGeminiAudioMIME(kind, contentType, filename string) (string, error) {
 	mt := ""
 	if strings.TrimSpace(contentType) != "" {
 		parsed, _, err := mime.ParseMediaType(contentType)
@@ -746,12 +755,12 @@ func resolveGeminiAudioMIME(contentType, filename string) (string, error) {
 		if inferred, ok := audioExtToMIME[ext]; ok {
 			return inferred, nil
 		}
-		return "", unsupportedAudio("file: Gemini transcription does not recognise this audio file's media type")
+		return "", unsupportedAudio("file: Gemini " + kind + " does not recognise this audio file's media type")
 	}
 	if normalized, ok := supportedGeminiAudioMIMEs[mt]; ok {
 		return normalized, nil
 	}
-	return "", unsupportedAudio(fmt.Sprintf("file: Gemini transcription does not support media type %q", mt))
+	return "", unsupportedAudio(fmt.Sprintf("file: Gemini %s does not support media type %q", kind, mt))
 }
 
 func hasNonEmptyField(raw json.RawMessage) bool {
@@ -781,9 +790,13 @@ func parseFormFloat(raw json.RawMessage) (float64, error) {
 	return 0, errors.New("not a number")
 }
 
-func buildTranscriptionInstruction(language, prompt string) string {
+func buildTranscriptionInstruction(kind, language, prompt string) string {
 	var b strings.Builder
-	b.WriteString("Generate a verbatim transcript of the spoken words in this audio. Return only the transcript text, with no extra commentary.")
+	if kind == "translation" {
+		b.WriteString("Translate the spoken words in this audio into English; words already in English stay as spoken. Return only the English text, with no extra commentary.")
+	} else {
+		b.WriteString("Generate a verbatim transcript of the spoken words in this audio. Return only the transcript text, with no extra commentary.")
+	}
 	if language != "" {
 		b.WriteString("\nThe audio is in language: ")
 		b.WriteString(language)
@@ -796,9 +809,9 @@ func buildTranscriptionInstruction(language, prompt string) string {
 	return b.String()
 }
 
-func extractTranscriptionText(reply *geminiAudioReply) (string, error) {
+func extractTranscriptionText(reply *geminiAudioReply, kind string) (string, error) {
 	if len(reply.Candidates) == 0 {
-		msg := "Gemini returned no transcription candidate"
+		msg := "Gemini returned no " + kind + " candidate"
 		if reply.PromptFeedback != nil && reply.PromptFeedback.BlockReason != "" {
 			msg += " (blocked: " + reply.PromptFeedback.BlockReason + ")"
 		}
@@ -806,7 +819,7 @@ func extractTranscriptionText(reply *geminiAudioReply) (string, error) {
 	}
 	cand := reply.Candidates[0]
 	if cand.FinishReason != "" && cand.FinishReason != "STOP" {
-		return "", upstreamAudioError("Gemini transcription reply stopped early (finish reason " + cand.FinishReason + ")")
+		return "", upstreamAudioError("Gemini " + kind + " reply stopped early (finish reason " + cand.FinishReason + ")")
 	}
 	var parts []string
 	if cand.Content != nil {
