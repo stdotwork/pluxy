@@ -115,6 +115,7 @@ type invocation struct {
 	stderr      io.Writer
 	tty         bool
 	restoreEcho func()
+	joinedLogin bool
 	target      target
 	configFlag  string
 	getenv      func(string) string
@@ -505,6 +506,13 @@ var commands = []command{
 		summary: "sign in to an account again, following the sign-in as account add does",
 		flags:   signInFlags,
 		run:     runAccountLogin},
+	{words: "account finish", args: []string{"sign-in"}, routes: []string{"GET /logins/{id}", "GET /accounts", "POST /logins/{id}/input", "DELETE /logins/{id}"},
+		summary: "finish or check on a sign-in that is still running, such as one --no-wait left, following it as account add does",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			signInValueFlag(fs, o)
+			fs.BoolVar(&o.noWait, "no-wait", false, "send the values, read the sign-in once and stop, leaving it running in core")
+		},
+		run: runAccountFinish},
 	{words: "account remove", args: []string{"id"}, routes: []string{"DELETE /accounts/{id}"}, summary: "remove an account and its credential",
 		run: runAccountRemove},
 	{words: "account refresh", args: []string{"id"}, routes: []string{"POST /accounts/{id}/refresh"}, summary: "renew an account's credential now",

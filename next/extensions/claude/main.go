@@ -44,6 +44,7 @@ func main() {
 		LoginMethods: loginMethods,
 		Login:        login,
 		Refresh:      refresh,
+		Lease:        lease,
 		CountTokens:  countTokens,
 		Models:       listModels,
 		Check:        check,
@@ -62,6 +63,7 @@ type settings struct {
 	AuthorizeURL            string `json:"authorize_url"`
 	TokenURL                string `json:"token_url"`
 	ClientID                string `json:"client_id"`
+	CallbackListen          *bool  `json:"callback_listen"`
 	RebuildMidSystemMessage bool   `json:"rebuild_mid_system_message"`
 	ModelLevelCooling       bool   `json:"model_level_cooling"`
 	CacheTTL                string `json:"cache_ttl"`

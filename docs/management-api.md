@@ -1119,9 +1119,18 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
   a label a person gave), when both have one. Otherwise the sign-in ends `failed` with the code
   `invalid_request`, the account keeps its credential, and the message says to add the other account as
   a new one. A label a person gave stays; the provider's follows the new sign-in.
-- A `login` is `{"id", "account", "name", "extension", "method", "state", "prompt", "error"}`; `name` is the account's name once `state` is `done`. `state` is
+- A `login` is `{"id", "account", "name", "extension", "method", "state", "prompt", "error", "from_this_computer"}`; `name` is the account's name once `state` is `done`. `state` is
   `pending`, `done`, `failed` or `cancelled`. `prompt` is what the sign-in needs now: an address to
   open, a code to type, or fields to fill in.
+- `from_this_computer` is `true` when the call that reads the sign-in came from the computer core
+  runs on, by the same rule as in [Settings](#settings) (see
+  [Where a call comes from](#where-a-call-comes-from)). It is about the call, so two readers of one
+  sign-in can get different answers. Every reply that carries a `login` has it. A client whose reader
+  is on another computer should say that a browser sent back to an address on core's computer will
+  not get there, and ask for that address to be pasted.
+- No sign-in method is kept to calls from core's computer: a browser sign-in started from another
+  computer ends with the pasted address, and device-code and key sign-ins need nothing on core's
+  computer.
 
 | Call | What it does |
 | --- | --- |
@@ -1453,7 +1462,8 @@ reads `error`). `state` is the account's `health` state, `busy` for an account a
 it before reaching, or `quota_only` for one a chain step names that only shows its quota. An account
 that only shows its quota is otherwise never named: a model only such accounts serve fails as one
 no account serves, and a request that pins one (`X-Pluxy-Account`) fails with 404 and the code
-`account_quota_only`. The member holds codes and times, never an upstream's words. An account that is
+`account_quota_only`. A request that pins an account that does not exist fails with 404 and the code
+`account_not_found`. The member holds codes and times, never an upstream's words. An account that is
 turned off or waits for a sign-in is named in `left_out` only when it serves the model (its own
 `models` name it, or the model list it had read before it went out of service) and belongs to the
 provider the model's name goes to. The public IDs come from the key in `state/account-key`: when that

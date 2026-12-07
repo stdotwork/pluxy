@@ -387,6 +387,24 @@ config: they are in the credential store. Account IDs are unique across the whol
 | `headers` | object | none | Extra HTTP headers on every upstream request, over the extension's own of the same name. A value `$Name` copies that header from the client's request. Core refuses `Host`, `Content-Length`, `Transfer-Encoding` and `Connection`. |
 | `timeouts` | object | the `routing` value | Overrides `routing.timeouts` per field. |
 
+#### Browser sign-ins
+
+The browser sign-ins of `pluxy/codex` (methods `browser` and `siwc`), `pluxy/claude` (`subscription`) and
+`pluxy/antigravity` (`browser`) catch the address the browser is sent back to themselves, on `127.0.0.1` of
+the machine pluxy runs on, until the sign-in ends. Pasting that address into the sign-in works at the same time;
+it is the way when the browser is on another machine, and the only way when no port could be used, which the
+sign-in then says.
+
+| Extension | Ports tried | `callback_port` takes |
+| --- | --- | --- |
+| `pluxy/codex` | 1455, then 1457 | 1455 or 1457, the only ports OpenAI sends the browser back to |
+| `pluxy/claude` | 54545, then any free port | 1 to 65535 |
+| `pluxy/antigravity` | 51121, then any free port | 1 to 65535 |
+
+The optional sign-in input `callback_port` tries that port alone: when another program holds it, the sign-in
+says so and asks for the pasted address. The account setting `callback_listen` (default `true`) set to
+`false` leaves pasting only.
+
 #### `pluxy/openai-compatible` account settings
 
 The `settings` of an account of `pluxy/openai-compatible`, which serves any OpenAI-compatible host.
@@ -572,6 +590,7 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 | `PLUXY_TEST_LOGIN_HOSTS` | unset | For tests: core passes it to every extension program, and when it is exactly `1`, extensions let account settings such as `auth_base_url` or `token_url` point sign-in, token and quota endpoints at a test server. |
 | `PLUXY_TEST_GITHUB_URL` | unset: `https://github.com` | For tests: the address a `github:owner/repo` install source reads releases from, so a test can serve a fake release. An `https://` URL. |
 | `PLUXY_TEST_GIT_FILE` | unset | For tests: when it is exactly `1`, a git install source may be a `file://` URL as well as `https://`. |
+| `PLUXY_TEST_LEASED_ACCOUNTS` | unset | For tests: account IDs, separated by commas, whose sign-ins core renews in the background as it will renew the sign-ins it shares with other devices: at the credential's `refresh_at`, and at the latest 15 minutes before it expires (half way through a shorter-lived token, counted from when core got it), with no request needed. Removing an account ends this for its ID, also for an account added again under it. |
 
 Pluxy's home also reads `XDG_DATA_HOME` and `HOME` (Linux and other Unix systems), `HOME` (macOS)
 and `LOCALAPPDATA` (Windows). Package registry downloads and the model catalogue refresh (while `models.catalogue_refresh` is on)

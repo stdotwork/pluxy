@@ -23,7 +23,6 @@ const (
 	siwcAuthorizePath     = "/api/accounts/authorize"
 	siwcTokenPath         = "/api/accounts/oauth/token"
 	siwcResource          = "https://api.openai.com/v1"
-	siwcRedirectURI       = "http://127.0.0.1:1455/auth/callback"
 	siwcDirectScope       = "chatgpt.tokens.use.direct"
 	siwcScope             = "openid profile email offline_access resource.invoke " + siwcDirectScope
 	siwcRefreshLead       = 5 * time.Minute
@@ -41,27 +40,28 @@ func siwcUserAgent(s settings) string {
 	return fmt.Sprintf("%s (%s; %s)", s.siwcIdentifier(), runtime.GOOS, runtime.GOARCH)
 }
 
-func siwcLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*protocol.Grant, error) {
+func siwcLogin(ctx context.Context, set settings, s sdk.LoginPrompter, input map[string]string) (*protocol.Grant, error) {
 	verifier := randomString(64)
 	state := randomString(32)
+	nonce := randomString(32)
 	deviceID := randomUUID()
-	authURL := siwcAuthURL(set, verifier, state, randomString(32), deviceID)
-	params, err := awaitRedirect(ctx, set, s, authURL, state,
-		"Open the link and sign in with ChatGPT to let "+set.siwcIdentifier()+" use your plan. If the page you end on does not load, paste its address here.")
+	params, redirect, err := awaitRedirect(ctx, set, s, input, "127.0.0.1", state,
+		"Open the link and sign in with ChatGPT to let "+set.siwcIdentifier()+" use your plan.",
+		func(redirect string) string { return siwcAuthURL(set, redirect, verifier, state, nonce, deviceID) })
 	if err != nil {
 		return nil, err
 	}
-	return siwcExchange(ctx, set, params, verifier, deviceID)
+	return siwcExchange(ctx, set, params, redirect, verifier, deviceID)
 }
 
-func siwcAuthURL(set settings, verifier, state, nonce, deviceID string) string {
+func siwcAuthURL(set settings, redirect, verifier, state, nonce, deviceID string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	q := url.Values{
 		"client_id":             {siwcClientID},
 		"response_type":         {"code"},
 		"agent_name_hint":       {set.siwcIdentifier()},
 		"ext_agent_host_id":     {"urn:uuid:" + deviceID},
-		"redirect_uri":          {siwcRedirectURI},
+		"redirect_uri":          {redirect},
 		"resource":              {siwcResource},
 		"scope":                 {siwcScope},
 		"state":                 {state},
@@ -72,7 +72,7 @@ func siwcAuthURL(set settings, verifier, state, nonce, deviceID string) string {
 	return strings.TrimRight(set.authBase(), "/") + siwcAuthorizePath + "?" + q.Encode()
 }
 
-func siwcExchange(ctx context.Context, set settings, params url.Values, verifier, deviceID string) (*protocol.Grant, error) {
+func siwcExchange(ctx context.Context, set settings, params url.Values, redirect, verifier, deviceID string) (*protocol.Grant, error) {
 	issued := strings.TrimSpace(params.Get("client_id"))
 	if issued == "" {
 		return nil, refused("the sign-in result has no issued client ID; sign in again")
@@ -82,7 +82,7 @@ func siwcExchange(ctx context.Context, set settings, params url.Values, verifier
 		"client_id":     {issued},
 		"code":          {params.Get("code")},
 		"code_verifier": {verifier},
-		"redirect_uri":  {siwcRedirectURI},
+		"redirect_uri":  {redirect},
 		"resource":      {siwcResource},
 	}, true)
 	if err != nil {

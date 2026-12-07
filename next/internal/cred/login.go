@@ -46,6 +46,8 @@ type LoginView struct {
 	State     string           `json:"state"`
 	Prompt    *protocol.Prompt `json:"prompt,omitempty"`
 	Error     *llm.Error       `json:"error,omitempty"`
+
+	FromThisComputer bool `json:"from_this_computer"`
 }
 
 type login struct {

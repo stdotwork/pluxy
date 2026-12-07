@@ -17,7 +17,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -80,11 +79,6 @@ does not make.
 
 flags:
 `
-
-var (
-	idPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
-	versionPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$`)
-)
 
 func main() {
 	os.Exit(execute(os.Args[1:], os.Stdout, os.Stderr))
@@ -390,10 +384,10 @@ func (m *manifest) validate() error {
 	if m.ManifestVersion != 0 && m.ManifestVersion != 2 {
 		return fmt.Errorf("manifest_version %d is not supported (pluxy-pack packs 0 and 2)", m.ManifestVersion)
 	}
-	if !idPattern.MatchString(m.ID) {
+	if !host.ValidID(m.ID) {
 		return fmt.Errorf("id %q is not of the form publisher/name", m.ID)
 	}
-	if !versionPattern.MatchString(m.Version) {
+	if !host.ValidVersion(m.Version) {
 		return fmt.Errorf("version %q is not 1 to 64 letters, digits, '.', '+', '_' and '-' starting with a letter or digit", m.Version)
 	}
 	if len(m.Protocol) == 0 && (m.ManifestVersion == 0 || len(m.Programs) > 0) {
@@ -608,13 +602,8 @@ const (
 	kindClient   = "client"
 )
 
-var picks = []string{
-	"pluxy/codex", "pluxy/claude", "pluxy/openai-compatible", "pluxy/gemini", "pluxy/xai", "pluxy/kimi", "pluxy/antigravity", "pluxy/secret-guard",
-	"pluxy/claude-code", "pluxy/codex-setup", "pluxy/opencode", "pluxy/pi-setup", "pluxy/omp-setup", "pluxy/cache-keeper",
-}
-
 func tier(id string) string {
-	if slices.Contains(picks, id) {
+	if slices.Contains(packages.SetupPickOrder, id) {
 		return "pick"
 	}
 	return "verified"
@@ -639,7 +628,7 @@ func pieceSlots(decls []uipiece.Decl) []string {
 }
 
 func (e extension) suggest() []string {
-	if !e.standalone && slices.Contains(picks, e.manifest.ID) {
+	if !e.standalone && slices.Contains(packages.SetupPickOrder, e.manifest.ID) {
 		return []string{packages.SuggestSetup}
 	}
 	return nil
