@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -208,7 +209,12 @@ func buildRequest(req *llm.Request) (*chatRequest, error) {
 				t = last()
 			}
 			t.thinking = it.Text
-			t.signature = signatureOf(it.Origin)
+			sig, field := signatureOf(it.Origin)
+			if _, _, tagged := openairesponses.TaggedReasoning(string(sig)); tagged {
+				lose(llm.LossDropped, joinPath(path, field), "another provider's tagged reasoning, which Devin cannot read")
+				sig = nil
+			}
+			t.signature = sig
 			c.kept(it.Origin, "signature", "encrypted_content")
 		case llm.ItemTypeToolCall:
 			c.kept(it.Origin)
@@ -381,23 +387,23 @@ func dataImage(u string) (image, bool) {
 	return image{data: data, mediaType: mediaType}, true
 }
 
-func signatureOf(o *llm.Origin) []byte {
+func signatureOf(o *llm.Origin) ([]byte, string) {
 	if o == nil || len(o.Raw) == 0 {
-		return nil
+		return nil, ""
 	}
 	var raw struct {
 		Signature        string `json:"signature"`
 		EncryptedContent string `json:"encrypted_content"`
 	}
 	_ = json.Unmarshal(o.Raw, &raw)
-	s := raw.Signature
+	field, s := "signature", raw.Signature
 	if s == "" {
-		s = raw.EncryptedContent
+		field, s = "encrypted_content", raw.EncryptedContent
 	}
 	if s == "" {
-		return nil
+		return nil, ""
 	}
-	return []byte(s)
+	return []byte(s), field
 }
 
 func originPath(o *llm.Origin, fallback string) string {

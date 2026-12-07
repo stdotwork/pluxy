@@ -223,6 +223,17 @@ func TestGoogleProjectQuotaFailureKeepsRetryInfo(t *testing.T) {
 func TestGoogleProjectNotInInteractionsErrors(t *testing.T) {
 	const body = `{"model":"gemini-2.5-flash","input":"Hi"}`
 	streamBody := `{"model":"gemini-2.5-flash","input":"Hi","stream":true}`
+	type kept struct {
+		status int
+		text   []string
+	}
+	wantKept := map[string]kept{
+		"error status":                         {http.StatusForbidden, []string{`"reason":"SERVICE_DISABLED"`}},
+		"error event in stream":                {http.StatusOK, []string{"event: error", "is suspended."}},
+		"failed interaction in a 200 reply":    {http.StatusOK, []string{`"status":"failed"`, "Permission denied on resource project [redacted]."}},
+		"failed interaction in a stream event": {http.StatusOK, []string{"event: interaction.complete", `"status":"failed"`, "has not been used in project [redacted]"}},
+		"error in a 200 reply":                 {http.StatusOK, []string{"The consumer 'projects/[redacted]' is suspended."}},
+	}
 	for _, c := range []struct {
 		name, req string
 		reply     func(w http.ResponseWriter)
@@ -262,8 +273,14 @@ func TestGoogleProjectNotInInteractionsErrors(t *testing.T) {
 			resp.Header.Write(&all)
 			all.Write(raw)
 			noProject(t, "reply", all.String())
-			if !strings.Contains(string(raw), "error") && !strings.Contains(string(raw), "failed") {
-				t.Errorf("the client got no error:\n%s", raw)
+			want := wantKept[c.name]
+			if resp.StatusCode != want.status {
+				t.Errorf("status %d, want %d:\n%s", resp.StatusCode, want.status, raw)
+			}
+			for _, text := range want.text {
+				if !strings.Contains(string(raw), text) {
+					t.Errorf("the client's reply lost %q:\n%s", text, raw)
+				}
 			}
 			if c.name != "error in a 200 reply" && strings.Contains(c.req, `"stream":true`) && !strings.Contains(string(raw), "interaction.start") {
 				t.Errorf("the stream's first event is gone:\n%s", raw)

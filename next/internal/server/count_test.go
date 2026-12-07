@@ -66,6 +66,8 @@ func TestCountTokens(t *testing.T) {
 		{"gemini from gemini", "/v1beta/models/gemini-x:countTokens", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`,
 			counted(llm.FormatGeminiGenerate, 3, `{"totalTokens":3,"promptTokensDetails":[{"modality":"IMAGE","tokenCount":3}]}`),
 			`{"totalTokens":3,"promptTokensDetails":[{"modality":"IMAGE","tokenCount":3}]}`},
+		{"gemini v1", "/v1/models/gemini-x:countTokens", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`,
+			counted(llm.FormatGeminiGenerate, 3, `{"totalTokens":3}`), `{"totalTokens":3}`},
 		{"gemini from messages", "/v1beta/models/claude-x:countTokens", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`,
 			counted(llm.FormatAnthropicMessages, 5, `{"input_tokens":5}`), `{"totalTokens":5,"promptTokensDetails":[{"modality":"TEXT","tokenCount":5}]}`},
 	} {

@@ -110,8 +110,11 @@ func ruleDoc(t *testing.T, skip string) tree {
 					if m == "use-max-completion-tokens" && s == "openai-compatibility" {
 						models[0].(tree)[m] = true
 					}
-					if m == "name" || m == "alias" {
+					switch m {
+					case "name", "alias":
 						models[0].(tree)[m] = "model-" + m
+					case "force-mapping":
+						models[0].(tree)[m] = true
 					}
 					continue
 				}
@@ -589,11 +592,17 @@ api-keys:
       base-url: "https://pool.example.com/v1"
       keys: [{api-key: fake-pool}]
       models:
-        - {name: m-a, alias: shared}
+        - {name: m-a, alias: shared, force-mapping: true}
         - {name: m-b, alias: shared}
       excluded-models: [m-x]
+    - name: renamed
+      base-url: "https://renamed.example.com/v1"
+      keys: [{api-key: fake-renamed}]
+      models:
+        - {name: m-c, alias: c, force-mapping: true}
 oauth:
   model-alias:
+    codex: [{name: a, alias: b, force-mapping: true}]
     qwen: [{name: a, alias: b}]
   excluded-models:
     qwen: [a]
@@ -619,6 +628,14 @@ totally-unknown-key: 1
 	}
 	if row, list := rowOf(t, res, "api-keys.openai-compatibility[0]"); list != Changed || !strings.Contains(row.Why, "it did nothing in CLIProxyAPI either") || !strings.Contains(row.Why, `CLIProxyAPI shared "shared" among`) {
 		t.Errorf("openai-compatibility[0]: %d %+v", list, row)
+	}
+	if row, list := rowOf(t, res, "api-keys.openai-compatibility[0]"); list != Changed || !strings.Contains(row.Why, `force-mapping on the pooled alias "shared" not brought`) {
+		t.Errorf("force-mapping on a pool: %d %+v", list, row)
+	}
+	for _, item := range []string{"oauth.model-alias.codex", "api-keys.openai-compatibility[1]"} {
+		if row, list := rowOf(t, res, item); list != Brought || row.Why != "" {
+			t.Errorf("%s with force-mapping: %d %+v, want brought whole", item, list, row)
+		}
 	}
 	allNotices := strings.Join(res.Notices, "\n")
 	for _, want := range []string{

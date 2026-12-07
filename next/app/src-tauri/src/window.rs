@@ -30,6 +30,7 @@ pub struct Preferences {
     pub close_behavior: Close,
     pub geometry: Option<Geometry>,
     pub ask_without_tray: bool,
+    pub share: bool,
 }
 
 impl Default for Preferences {
@@ -38,6 +39,7 @@ impl Default for Preferences {
             close_behavior: Close::default(),
             geometry: None,
             ask_without_tray: true,
+            share: false,
         }
     }
 }
@@ -323,6 +325,7 @@ mod tests {
                 y: 90,
             }),
             ask_without_tray: false,
+            share: true,
         };
         s.save().unwrap();
         assert_eq!(Store::open(s.file.clone()).prefs, s.prefs);
@@ -335,8 +338,8 @@ mod tests {
         fs::write(&s.file, br#"{"close_behavior":"exit","later":1}"#).unwrap();
         let p = Store::open(s.file.clone()).prefs;
         assert_eq!(
-            (p.close_behavior, p.geometry, p.ask_without_tray),
-            (Close::Exit, None, true)
+            (p.close_behavior, p.geometry, p.ask_without_tray, p.share),
+            (Close::Exit, None, true, false)
         );
         fs::remove_dir_all(dir).unwrap();
     }

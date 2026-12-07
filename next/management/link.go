@@ -1,0 +1,135 @@
+package management
+
+import (
+	"net/url"
+	"time"
+)
+
+// Descriptor is what GET /.well-known/pluxy answers to anyone. Name and Link are set only on a
+// core that is a home: Link is "open" while it takes link requests, else "closed".
+type Descriptor struct {
+	CoreID  string `json:"core_id"`
+	Version string `json:"version"`
+	Name    string `json:"name,omitempty"`
+	Link    string `json:"link,omitempty"`
+}
+
+const (
+	LinkOpen   = "open"
+	LinkClosed = "closed"
+)
+
+// Device is a core linked to this one, its home.
+type Device struct {
+	ID       string     `json:"id"`
+	Name     string     `json:"name"`
+	OS       string     `json:"os,omitempty"`
+	Version  string     `json:"version,omitempty"`
+	Match    string     `json:"match"`
+	LinkedAt time.Time  `json:"linked_at"`
+	Online   bool       `json:"online"`
+	Since    *time.Time `json:"since,omitempty"`
+	LastSeen *time.Time `json:"last_seen,omitempty"`
+	Address  string     `json:"address,omitempty"`
+}
+
+// LinkRequest is a device asking to link, waiting for a person on the home.
+type LinkRequest struct {
+	ID        string    `json:"id"`
+	CoreID    string    `json:"core_id"`
+	Name      string    `json:"name"`
+	OS        string    `json:"os,omitempty"`
+	Version   string    `json:"version,omitempty"`
+	Match     string    `json:"match"`
+	Address   string    `json:"address,omitempty"`
+	Replaces  string    `json:"replaces,omitempty"`
+	AskedAt   time.Time `json:"asked_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type Linking struct {
+	Open  bool       `json:"open"`
+	Until *time.Time `json:"until,omitempty"`
+}
+
+type DevicesReply struct {
+	Linking  Linking       `json:"linking"`
+	Devices  []Device      `json:"devices"`
+	Requests []LinkRequest `json:"requests"`
+}
+
+type OpenLinkingRequest struct {
+	Seconds int `json:"seconds,omitempty"`
+}
+
+type DeviceReply struct {
+	Device Device `json:"device"`
+}
+
+const (
+	LinkNone    = "none"
+	LinkWaiting = "waiting"
+	LinkLinked  = "linked"
+)
+
+const (
+	ConnectionOnline     = "online"
+	ConnectionConnecting = "connecting"
+	ConnectionOffline    = "offline"
+)
+
+const (
+	EndedUnlinkedByHome = "unlinked_by_home"
+	EndedUnlinked       = "unlinked"
+	EndedDeclined       = "declined"
+	EndedExpired        = "expired"
+	EndedFailed         = "failed"
+)
+
+type LinkHome struct {
+	CoreID  string `json:"core_id"`
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	Version string `json:"version,omitempty"`
+}
+
+// LinkEnded is the last link, or attempt to link, that ended since core started.
+type LinkEnded struct {
+	Why     string    `json:"why"`
+	At      time.Time `json:"at"`
+	Home    *LinkHome `json:"home,omitempty"`
+	Message string    `json:"message,omitempty"`
+}
+
+// LinkStatus is this core's link to a home.
+type LinkStatus struct {
+	State      string     `json:"state"`
+	CoreID     string     `json:"core_id"`
+	Name       string     `json:"name"`
+	Home       *LinkHome  `json:"home,omitempty"`
+	Match      string     `json:"match,omitempty"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+	LinkedAt   *time.Time `json:"linked_at,omitempty"`
+	Connection string     `json:"connection,omitempty"`
+	Since      *time.Time `json:"since,omitempty"`
+	LastError  string     `json:"last_error,omitempty"`
+	Ended      *LinkEnded `json:"ended,omitempty"`
+}
+
+type LinkToHomeRequest struct {
+	Address string `json:"address"`
+	Name    string `json:"name,omitempty"`
+}
+
+// UnlinkReply is the link status after unlinking; HomeTold is false when the home could not be
+// reached to forget this device, so it still lists it until it is removed there.
+type UnlinkReply struct {
+	LinkStatus
+	HomeTold bool `json:"home_told"`
+}
+
+func DevicePath(id string) string { return "/devices/" + url.PathEscape(id) }
+
+func LinkRequestPath(id, verb string) string {
+	return "/devices/requests/" + url.PathEscape(id) + "/" + verb
+}
