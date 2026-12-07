@@ -918,7 +918,7 @@ openai-compatibility:
 	}
 }
 
-func TestPoolNamedLikeItsFirstMemberKeepsForceMapping(t *testing.T) {
+func TestBareEntryNamedLikeAnAliasIsLeftOut(t *testing.T) {
 	r := translate(t, `
 openai-compatibility:
   - name: compat
@@ -927,15 +927,48 @@ openai-compatibility:
     models:
       - {name: gpt-4o, force-mapping: true}
       - {name: gpt-4o-mini, alias: gpt-4o, force-mapping: true}
+  - name: three
+    base-url: https://three.example.com/v1
+    api-key-entries: [{api-key: k3}]
+    models:
+      - {name: m-x}
+      - {name: m-y, alias: m-x}
+      - {name: m-z, alias: m-x}
+claude-api-key:
+  - api-key: k4
+    models:
+      - {name: claude-a}
+      - {name: claude-b, alias: claude-a}
+  - api-key: k5
+    models:
+      - {name: claude-d, alias: claude-c}
+      - {name: claude-c}
+      - {name: claude-e, alias: claude-e}
+      - {name: claude-e}
+      - {name: Claude-F}
+      - {name: claude-g, alias: claude-f}
 `)
 	exts := asJSON(t, r.Config["extensions"]).(map[string]any)
-	equalJSON(t, exts[OpenAICompatible].(map[string]any)["accounts"].([]any)[0].(map[string]any)["models"],
-		`[{"name": "gpt-4o", "force_mapping": true}, {"name": "gpt-4o-mini", "alias": "gpt-4o", "force_mapping": true}]`)
-	if routing, _ := r.Config["routing"].(map[string]any); routing["chains"] != nil {
-		t.Errorf("a pool became the chains %v", routing["chains"])
+	compat := exts[OpenAICompatible].(map[string]any)["accounts"].([]any)
+	equalJSON(t, compat[0].(map[string]any)["models"], `[{"name": "gpt-4o-mini", "alias": "gpt-4o", "force_mapping": true}]`)
+	equalJSON(t, compat[1].(map[string]any)["models"], `[{"name": "m-y", "alias": "m-x"}, {"name": "m-z", "alias": "m-x"}]`)
+	claude := exts[Claude].(map[string]any)["accounts"].([]any)
+	equalJSON(t, claude[0].(map[string]any)["models"], `[{"name": "claude-b", "alias": "claude-a"}]`)
+	equalJSON(t, claude[1].(map[string]any)["models"], `[{"name": "claude-d", "alias": "claude-c"}, "claude-e", {"name": "claude-g", "alias": "claude-f"}]`)
+	n := notices(r)
+	for _, want := range []string{
+		`openai-compatibility key compat: models: "gpt-4o" left out: CLIProxyAPI sends a request for "gpt-4o" to the entries that carry it as an alias ("gpt-4o-mini"), never to this one`,
+		`openai-compatibility key three: models: "m-x" left out: CLIProxyAPI sends a request for "m-x" to the entries that carry it as an alias ("m-y", "m-z"), never to this one`,
+		`api-keys.claude key claude-api-key-1: models: "claude-a" left out: CLIProxyAPI sends a request for "claude-a" to the entries that carry it as an alias ("claude-b"), never to this one`,
+		`api-keys.claude key claude-api-key-2: models: "claude-c" left out: CLIProxyAPI sends a request for "claude-c" to the entries that carry it as an alias ("claude-d"), never to this one`,
+		`api-keys.claude key claude-api-key-2: models: "Claude-F" left out: CLIProxyAPI sends a request for "Claude-F" to the entries that carry it as an alias ("claude-g"), never to this one`,
+	} {
+		if !strings.Contains(n, want) {
+			t.Errorf("notices lack %q:\n%s", want, n)
+		}
 	}
-	if n := notices(r); strings.Contains(n, "force-mapping") {
-		t.Errorf("notices say force-mapping was left out:\n%s", n)
+	if strings.Contains(n, `"gpt-4o" lists`) || strings.Contains(n, `"claude-e" left out`) || strings.Contains(n, "force-mapping") {
+		t.Errorf("notices name a pool CLIProxyAPI does not have, or an entry it still serves:\n%s", n)
 	}
 }
 
