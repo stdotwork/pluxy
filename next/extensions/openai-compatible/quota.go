@@ -95,7 +95,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if err != nil {
 		return nil, err
 	}
-	if vendor == quotaNone {
+	if vendor == quotaNone || key == "" {
 		return nil, &llm.Error{
 			Code:    llm.CodeUnsupported,
 			Message: "this account's upstream has no quota endpoint",
