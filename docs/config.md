@@ -657,6 +657,11 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   `sensitive-words`). `disable-codex-cloaking` is not ignored: it sets `codex_identity: false`.
 - `force-mapping` on an `oauth.model-alias` entry, on an `api-keys` model, and on an alias in an auth
   file is [`force_mapping`](#force_mapping).
+- An xAI auth file with `using_api: true` (CLIProxyAPI's "Use official API") becomes a `pluxy/xai`
+  account with the setting `official_api: true`: its Grok sign-in is sent to xAI's API
+  (`https://api.x.ai/v1`, or the file's `base_url`) with plain headers, not to the Grok CLI's chat
+  proxy. Its quota still comes from the chat proxy's billing; when that has nothing, from xAI's
+  `/v1/me`, which says whether the account is out of credits.
 - Keys match exactly (`Port:` is not `port:`). Environment variables CLIProxyAPI reads
   (`MANAGEMENT_PASSWORD`, `PGSTORE_*`, `GITSTORE_*`, `OBJECTSTORE_*`) and its `.env` file are not
   read.
