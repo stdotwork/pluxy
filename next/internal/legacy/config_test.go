@@ -1045,6 +1045,18 @@ claude-api-key:
     models:
       - {name: pro}
       - {name: pro-x, alias: pro (high)}
+  - api-key: k8
+    models:
+      - {name: q-x, alias: q(low)}
+      - {name: q(high)}
+  - api-key: k9
+    models:
+      - {name: q(low), alias: z}
+      - {name: q(high)}
+  - api-key: k10
+    models:
+      - {name: q (high)}
+      - {name: q-x, alias: q}
 openai-compatibility:
   - name: one
     base-url: https://one.example.com/v1
@@ -1067,6 +1079,9 @@ openai-compatibility:
 		`[{"name": "pro-x", "alias": "pro(high)"}, {"name": "pro-x", "alias": "pro", "force_mapping": true}]`,
 		`[{"name": "m(high)", "alias": "z"}, {"name": "m(high)", "alias": "m"}]`,
 		`[{"name": "pro-x", "alias": "pro"}, {"name": "pro-x", "alias": "pro (high)"}]`,
+		`[{"name": "q-x", "alias": "q(low)"}, {"name": "q-x", "alias": "q(high)"}]`,
+		`[{"name": "q(low)", "alias": "z"}, {"name": "q(low)", "alias": "q(high)"}]`,
+		`[{"name": "q-x", "alias": "q (high)"}, {"name": "q-x", "alias": "q"}]`,
 	} {
 		equalJSON(t, claude[i].(map[string]any)["models"], want)
 	}

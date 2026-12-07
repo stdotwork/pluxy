@@ -678,9 +678,9 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   name to and, when that is not its own, with the `force-mapping` of the first entry whose `alias` is
   the name (as written, else without its suffix); the load and the import name each entry so changed.
   An entry without an `alias` whose name ends in a thinking suffix and is found only without it is
-  left out and named instead: pluxy sends that name through the entry for the name without its
-  suffix, at that thinking level, and answers with that entry's name when it forces mapping, as
-  CLIProxyAPI does.
+  left out and named instead when another entry gives exactly the name without the suffix (same
+  case, no space before the suffix): pluxy sends that name through that entry, at that thinking
+  level, and answers with that entry's name when it forces mapping, as CLIProxyAPI does.
   A later entry for the same name is left out and named, as CLIProxyAPI serves a repeated name from
   its first entry. In every section an entry that repeats a name and upstream model already brought
   counts once and is not named. `plugins.configs.lamplighter` is read
