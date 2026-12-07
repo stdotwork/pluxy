@@ -74,7 +74,11 @@ func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant
 		e.Retryable = false
 	}
 	r := protocol.NewRedactor(&protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key})
-	return nil, r.Event(llm.Event{Type: llm.EventError, Error: e}).Error
+	e = r.Event(llm.Event{Type: llm.EventError, Error: e}).Error
+	e.Message = sdk.UpstreamText(e.Message, key)
+	e.ProviderCode = sdk.LoginCode(e.ProviderCode)
+	e.Raw = nil
+	return nil, e
 }
 
 func serviceAccountLogin(ctx context.Context, set settings, key string) (*protocol.Grant, error) {
