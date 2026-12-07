@@ -270,6 +270,17 @@ match.
   pool the same way; chains (at most 8 steps) are the only way to cross providers, and a step that
   names accounts the only way to cross kinds. A request that names no model (Codex's search, a
   Gemini Interactions agent) may go to any provider, but to one kind of each.
+- An account's `models` may give one name several upstream models, a model pool
+  (`next/internal/route/pool.go`). Each routing target is one account and upstream model, so
+  blocks, cooldowns, tried attempts and session bindings are per member; `choose` picks the
+  account as for any name and then the member, ranking a pooled account by the member it would
+  send. The turn is read when ranking and taken when sending; when an overlapping request took it
+  meanwhile, the request takes the next one, so overlapping requests take different turns. The member tried first moves on by one for each request sent to that account that session
+  affinity did not place (`State.poolTurn`, per account, rotation key and requested name, in
+  memory); a request placed by affinity walks on from its bound member. After a retry-safe failure the attempt loop tries the same account's next free member
+  before choosing again (`call.stay`); a block on the whole account leaves no member free, so the
+  request moves to other accounts. An upstream error on a member, which is not retry-safe, blocks
+  that member alone and moves only to the account's next free member (`call.poolOnly`). `Plan` lists the members as lines of their own.
 - A `quota_only` account (and every account of a quota reader, a provider package whose program
   reads quota and does not generate) is never a candidate: `Router.routed` and `inService` in
   `next/internal/route/route.go` leave it out of every pick, chain step, strategy, model list and

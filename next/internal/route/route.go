@@ -237,6 +237,7 @@ func accountList(accounts []Account, gen uint64, state *State) ([]*Account, erro
 		seen[a.ID] = true
 		a.gen, a.rev = gen, state.revision(a.ID)
 		a.upstream = upstreamOf(&a)
+		a.pooled = a.hasPool()
 		out = append(out, &a)
 	}
 	state.knowUpstreams(out)
@@ -385,14 +386,17 @@ type call struct {
 	quotaOnly []target
 	ended     bool
 
-	creds   Credentials
-	renewed map[string]bool
-	fresh   bool
-	skipped bool
-	again   *target
-	why     string
-	vm      VirtualModel
-	vmName  string
+	creds    Credentials
+	renewed  map[string]bool
+	fresh    bool
+	skipped  bool
+	again    *target
+	why      string
+	vm       VirtualModel
+	vmName   string
+	stay     target
+	poolOnly *llm.Event
+	starts   []poolStart
 }
 
 func (c *call) Next() llm.Event {
@@ -581,13 +585,20 @@ func (c *call) attempts() llm.Event {
 		if r.cfg.MaxAttempts > 0 && attempts >= r.cfg.MaxAttempts {
 			return errorEvent(last)
 		}
+		if c.poolOnly != nil && c.stayed(cands) < 0 {
+			return *c.poolOnly
+		}
+		c.poolOnly = nil
 		if len(cands) > 0 {
 			var t target
 			if c.again != nil && slices.Contains(cands, *c.again) {
 				t = *c.again
+			} else if i := c.stayed(cands); i >= 0 {
+				t = cands[i]
 			} else {
 				t, c.why = c.choose(cands, now)
 			}
+			c.stay = target{}
 			c.again = nil
 			a := t.a
 			if r.beforeReserve != nil {
@@ -631,13 +642,20 @@ func (c *call) attempts() llm.Event {
 				perProvider[a.upstreamKey()]++
 			}
 			if !retrySafe(last) {
-				return ev
+				if !c.memberMovesOn(t, last, tried) {
+					return ev
+				}
+				c.stay, c.poolOnly = t, &ev
+				continue
 			}
 			if last.IsTimeout() {
 				timeouts++
 				if timeouts > 1 {
 					return errorEvent(last)
 				}
+			}
+			if a.pooled {
+				c.stay = t
 			}
 			continue
 		}
@@ -793,11 +811,17 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 	}
 	if r.affinity != nil && c.req.Session != "" {
 		if t, ok := c.affinityTarget(cands, now); ok {
+			c.startAt(t)
 			return t, cmp.Or(why, WhySession)
 		}
 	}
 	step := cands[0].step
 	best, models, top := topTier(cands, step)
+	for _, a := range best {
+		if a.pooled {
+			models[a] = cands[c.nextMember(cands, step, a)].model
+		}
+	}
 	key := c.rotationKey(step)
 	var a *Account
 	decided := ""
@@ -809,7 +833,7 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 	if a == nil {
 		a = r.picker.pick(key, best, r.state.activeCount, r.state.ranker(models), now)
 	}
-	i := slices.IndexFunc(cands, func(t target) bool { return t.step == step && t.a == a })
+	i := c.member(cands, step, a)
 	w := r.whyChosen(c.capable, step, top, len(best))
 	if decided != "" && w == r.picker.strategy {
 		w = decided
@@ -826,7 +850,7 @@ func topTier(cands []target, step int) (best []*Account, models map[*Account]str
 	}
 	models = map[*Account]string{}
 	for _, t := range cands {
-		if t.step == step && t.a.Priority == top {
+		if t.step == step && t.a.Priority == top && !slices.Contains(best, t.a) {
 			best = append(best, t.a)
 			models[t.a] = t.model
 		}
@@ -836,15 +860,18 @@ func topTier(cands []target, step int) (best []*Account, models map[*Account]str
 
 func (r *Router) whyChosen(capable []target, step, chosen, n int) string {
 	serving := stepTargetsOf(capable, step)
-	if len(serving) == 1 {
+	top, accounts, inTop := serving[0].a.Priority, 0, 0
+	for i, t := range serving {
+		if !repeatsAccount(serving, i) {
+			accounts++
+			top = max(top, t.a.Priority)
+		}
+	}
+	if accounts == 1 {
 		return WhyOnly
 	}
-	top, inTop := serving[0].a.Priority, 0
-	for _, t := range serving {
-		top = max(top, t.a.Priority)
-	}
-	for _, t := range serving {
-		if t.a.Priority == top {
+	for i, t := range serving {
+		if t.a.Priority == top && !repeatsAccount(serving, i) {
 			inTop++
 		}
 	}
@@ -983,7 +1010,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 				return ev, false
 			}
 		}
-		r.failure(a, t.model, seq, ev.Error)
+		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error))
 		r.state.end(a, seq)
 		return ev, false
 	}
