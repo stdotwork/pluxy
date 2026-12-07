@@ -376,9 +376,15 @@ match.
   `next/internal/resources` remembers which account (and model) holds each one, by a kind and id
   the caller names, so later calls on it go to that account. A binding lasts its kind's lifetime or
   the expiry the upstream gave, and the least recently used of the 10,000 kept goes first.
-  xAI video jobs are kept 24 hours (`next/internal/server/videos.go`): a poll of a job core does
-  not know goes to each account in turn, and an account that answers that the job is not its own
-  is skipped without counting against it.
+  Core binds OpenAI's files, uploads and batches (`next/internal/server/openairest.go`, the
+  `openai.rest` endpoint) and xAI's video jobs (`next/internal/server/videos.go`), in one store
+  with the machinery in `next/internal/server/bindings.go`: files and batches are kept 30 days,
+  uploads an hour and video jobs 24 hours. A call on a resource core does not know goes to each
+  account in turn, and an account that answers that the resource is not its own is skipped without
+  counting against it. A Chat Completions or Responses request (and a Responses compaction or
+  input token count) that names files core knows, all on one account, goes to that account unless
+  the client names one; an OpenAI-compatible upstream that answers such a request 400 or 404
+  naming one of its files is skipped the same way.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
   needs a redaction test against `next/internal/secretshapes/shapes.go`. Provider error text is also
