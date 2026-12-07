@@ -333,6 +333,9 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		}
 		return &countWatch{Stream: &notHereWatch{Stream: s, is: isNotHere, notHere: &notHere, refused: &refused, failed: &failed}, cannot: &cannot, notHere: &notHere}
 	}
+	if continuesResponse(ep.format, c.body) {
+		rr.Attempt = keepContinuationOnItsExtension(rr.Attempt)
+	}
 	rr.Endpoint = true
 	rr.AnyModel = ep.modelOptional
 	rr.EveryKind = ep.lookup != ""
