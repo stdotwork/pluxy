@@ -27,6 +27,7 @@ const panel = buildNav(corePages());
 const appPages = [
   ...corePages(),
   page("connection", { title: "Where pluxy runs" }),
+  page("sharing", { title: "Sharing" }),
   page("versions", { title: "Updates" }),
   page("device", { title: "Add-ons" }),
   page("launcher", { title: "Launcher" }),
@@ -130,7 +131,7 @@ describe("Settings", () => {
     expect(SETTINGS_GROUPS).toEqual(["top", "core", "connections", "bottom"]);
   });
 
-  test("the app adds Updates to pluxy and where pluxy runs to Connections", () => {
+  test("the app adds Updates to pluxy, and where pluxy runs and Sharing to Connections", () => {
     expect(app.sections.map((s) => s.label)).toEqual([
       "General",
       "Appearance",
@@ -141,6 +142,7 @@ describe("Settings", () => {
       "Network",
       "Keys & access",
       "Where pluxy runs",
+      "Sharing",
       "Config file",
       "About",
     ]);

@@ -272,7 +272,7 @@ var rules = map[string]rule{
 	"api-keys.*[].models[].alias":                                        {supported, ""},
 	"api-keys.*[].models[].display-name":                                 {dropped, "list metadata only, no need found"},
 	"api-keys.*[].models[].max-context-length":                           {dropped, "list metadata only, no need found"},
-	"api-keys.*[].models[].force-mapping":                                {later, "built when a client needs a reply's model to be the alias it asked for"},
+	"api-keys.*[].models[].force-mapping":                                {supported, ""},
 	"api-keys.*[].models[].is-compat":                                    {dropped, "a single-provider quirk, no need found"},
 	"api-keys.*[].models[].thinking":                                     {dropped, "the thinking suffix and extensions cover it"},
 	"api-keys.*[].models[].image":                                        {dropped, "a Chat or Responses OpenAI-compatible account serves the Images API for any model it lists"},
@@ -308,10 +308,7 @@ var rules = map[string]rule{
 	"api-keys.meta":                                                      {dropped, "the login is built; no need for a bare key"},
 }
 
-var aliasLater = map[string]string{
-	"force-mapping": "built when a client needs a reply's model to be the alias it asked for",
-	"openapi":       "built when someone calls Vertex partner models (Claude, Llama, Mistral) through a key",
-}
+const openAPILater = "built when someone calls Vertex partner models (Claude, Llama, Mistral) through a key"
 
 type tree = map[string]any
 
@@ -1546,6 +1543,7 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 		public := map[string]string{}
 		var pooled []string
 		dropped := map[string][]string{}
+		forced := map[string]bool{}
 		for _, m := range list {
 			e, ok := m.(tree)
 			if !ok {
@@ -1556,6 +1554,10 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 				return nil, err
 			}
 			alias, err := scalar(e["alias"], path+".models.alias")
+			if err != nil {
+				return nil, err
+			}
+			force, err := boolean_(e["force-mapping"], path+".models.force-mapping")
 			if err != nil {
 				return nil, err
 			}
@@ -1572,6 +1574,7 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 				}
 			}
 			pub := cmp.Or(alias, name)
+			forced[pub] = forced[pub] || force
 			if kept, seen := public[pub]; seen {
 				if f.v8 == "openai-compatibility" && kept != name && !slices.Contains(dropped[pub], name) {
 					if dropped[pub] == nil {
@@ -1582,10 +1585,17 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 				continue
 			}
 			public[pub] = name
-			if alias == "" || alias == name {
+			entry := map[string]any{"name": name}
+			if alias != "" && alias != name {
+				entry["alias"] = alias
+			}
+			if force {
+				entry["force_mapping"] = true
+			}
+			if len(entry) == 1 {
 				models = append(models, name)
 			} else {
-				models = append(models, map[string]any{"name": name, "alias": alias})
+				models = append(models, entry)
 			}
 		}
 		var names []string
@@ -1598,12 +1608,20 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 			x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: the alias %q lists %d upstream models, which CLIProxyAPI rotates over as a pool; pluxy tries them in order as the fallback chain routing.chains.%s",
 				display(path), id, pub, len(members), pub))
 			x.pools = append(x.pools, pool{name: pub, ext: f.extension, account: id, item: x.item, models: members})
+			if forced[pub] {
+				why := fmt.Sprintf("force-mapping on the pooled alias %q not brought: a fallback chain's reply is not rewritten to the chain's name", pub)
+				x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: %s", display(path), id, why))
+				x.whyFor[x.item] = append(x.whyFor[x.item], why)
+			}
 			models = slices.DeleteFunc(models, func(m any) bool {
 				e, isMap := m.(map[string]any)
-				return isMap && e["alias"] == pub || m == pub
+				return isMap && (e["alias"] == pub || e["alias"] == nil && e["name"] == pub) || m == pub
 			})
 			for _, n := range members {
-				if !slices.Contains(models, any(n)) {
+				if !slices.ContainsFunc(models, func(m any) bool {
+					e, isMap := m.(map[string]any)
+					return m == n || isMap && e["alias"] == nil && e["name"] == n
+				}) {
 					models = append(models, n)
 				}
 			}
@@ -1830,13 +1848,17 @@ func (x *translator) oauthModels() error {
 			if err != nil {
 				return err
 			}
+			force, err := boolean_(e["force-mapping"], "oauth.model-alias."+ch+".force-mapping")
+			if err != nil {
+				return err
+			}
 			for k, v := range e {
 				switch k {
-				case "name", "alias", "display-name", "fork":
-				case "force-mapping", "openapi":
+				case "name", "alias", "display-name", "fork", "force-mapping":
+				case "openapi":
 					if !isZero(v) {
-						x.laterKeys = append(x.laterKeys, "oauth.model-alias."+k+" ("+aliasLater[k]+")")
-						why = append(why, k+" not brought (not supported yet: "+aliasLater[k]+")")
+						x.laterKeys = append(x.laterKeys, "oauth.model-alias."+k+" ("+openAPILater+")")
+						why = append(why, k+" not brought (not supported yet: "+openAPILater+")")
 					}
 				default:
 					x.unknownKeys = append(x.unknownKeys, "oauth.model-alias."+k)
@@ -1851,6 +1873,9 @@ func (x *translator) oauthModels() error {
 			r := map[string]any{"name": name, "alias": alias}
 			if fork {
 				r["fork"] = true
+			}
+			if force {
+				r["force_mapping"] = true
 			}
 			if d := strings.TrimSpace(display); d != "" {
 				r["display_name"] = d

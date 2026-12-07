@@ -33,6 +33,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
@@ -91,6 +92,9 @@ type packageRules struct {
 
 type Core struct {
 	opts           Options
+	coreID         string
+	home           *link.Home
+	node           *link.Node
 	state          *route.State
 	creds          *cred.Manager
 	pkgDir         string
@@ -285,6 +289,7 @@ func Start(opts Options) (*Core, error) {
 	c.startModelRefresh()
 	c.startRouting()
 	c.startMovedSettings()
+	c.startLink()
 	c.publishCoreStarted(management.CoreStartReasonStart)
 	return c, nil
 }
@@ -1179,6 +1184,7 @@ func policy(x server.ExtensionConfig) host.Policy {
 }
 
 func (c *Core) Stop() {
+	c.stopLink()
 	c.bgCancel()
 	if c.upkeep != nil {
 		c.upkeep.running.Wait()
@@ -1242,7 +1248,7 @@ func (c *Core) Status() Status {
 	c.mu.Lock()
 	firstRun := c.setup == nil || c.setup.isFirstRun()
 	s := Status{SafeMode: c.opts.SafeMode, FirstRun: firstRun, Desired: c.desired, Active: c.active, Extensions: []ExtensionStatus{},
-		Version: version, Commit: commit, Built: built, ManagementAPI: management.APIVersion}
+		Version: version, Commit: commit, Built: built, ManagementAPI: management.APIVersion, CoreID: c.coreID}
 	draining := append([]*host.Managed(nil), c.draining...)
 	cur := c.cur.Load()
 	c.mu.Unlock()

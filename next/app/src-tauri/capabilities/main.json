@@ -90,6 +90,8 @@
     "allow-tailscale-status",
     "allow-tailscale-pluxy-machines",
     "allow-tailscale-action-preview",
-    "allow-tailscale-action-run"
+    "allow-tailscale-action-run",
+    "allow-share-get",
+    "allow-share-set"
   ]
 }
