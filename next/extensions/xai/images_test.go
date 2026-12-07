@@ -195,7 +195,7 @@ func TestImagesUpstreamErrors(t *testing.T) {
 		retry       bool
 	}{
 		{"bad key", protocol.CredentialAPIKey, 401, `{"code":"x","error":"Incorrect API key provided."}`, llm.CodeAuth, llm.ScopeCredential, true},
-		{"spending limit", protocol.CredentialAPIKey, 403, `{"code":"The caller does not have permission","error":"You have run out of credits. [WKE=personal-team-blocked:spending-limit]"}`, llm.CodePermission, llm.ScopeCredential, true},
+		{"spending limit", protocol.CredentialAPIKey, 403, `{"code":"The caller does not have permission","error":"You have run out of credits. [WKE=personal-team-blocked:spending-limit]"}`, llm.CodeQuota, llm.ScopeCredential, true},
 		{"sign-in without the endpoint", protocol.CredentialOAuth, 404, `<html>404 Not Found</html>`, llm.CodeNotFound, llm.ScopeRequest, false},
 		{"model missing", protocol.CredentialAPIKey, 404, `{"error":"The model grok-imagine-image does not exist"}`, llm.CodeNotFound, llm.ScopeModel, true},
 		{"rate limit", protocol.CredentialOAuth, 429, `{"error":"slow down"}`, llm.CodeRateLimit, llm.ScopeModel, true},
