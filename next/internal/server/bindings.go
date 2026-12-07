@@ -162,6 +162,7 @@ type lookupStream struct {
 	Stream
 	started   bool
 	attempted func() bool
+	modelless func() Stream
 	unpinned  func() Stream
 	notFound  func(e *llm.Error) *llm.Error
 }
@@ -172,6 +173,11 @@ func (s *lookupStream) Next() llm.Event {
 		return ev
 	}
 	s.started = true
+	if ev.Type == llm.EventError && s.modelless != nil && !s.attempted() && ev.Error.ProviderCode == "model_not_found" {
+		s.Stream.Close()
+		s.Stream = s.modelless()
+		ev = s.Stream.Next()
+	}
 	if ev.Type == llm.EventError && s.unpinned != nil && !s.attempted() && pinnedAccountGone(ev.Error) {
 		s.Stream.Close()
 		s.Stream = s.unpinned()

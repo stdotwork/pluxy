@@ -87,8 +87,10 @@ func videos(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		e := upstreamError(resp, req.Model)
+		continues := req.Native.Format == llm.FormatXAIVideosEdits || req.Native.Format == llm.FormatXAIVideosExtensions
 		switch {
-		case retrieve && resp.StatusCode == http.StatusNotFound:
+		case retrieve && resp.StatusCode == http.StatusNotFound,
+			continues && resp.StatusCode == http.StatusNotFound && !(e.Code == llm.CodeNotFound && e.Retryable):
 			e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
 		case e.Code == llm.CodeNotFound && !e.Retryable:
 			e.Scope = llm.ScopeRequest

@@ -22,6 +22,19 @@ func openAIREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 }
 
 func openAIRESTTo(ctx context.Context, call sdk.Call, out bodySender, bw io.WriteCloser) error {
+	var in llm.OpenAIREST
+	if json.Unmarshal(call.Request.Native.Body, &in) != nil {
+		return restRefused("the openai.rest call is not an OpenAIREST object")
+	}
+	switch in.Method {
+	case http.MethodGet, http.MethodPost, http.MethodDelete:
+	default:
+		return restRefused("the openai.rest call's method must be GET, POST or DELETE")
+	}
+	return sendREST(ctx, call, in, out, bw)
+}
+
+func sendREST(ctx context.Context, call sdk.Call, in llm.OpenAIREST, out bodySender, bw io.WriteCloser) error {
 	s, wire, key, err := account(call)
 	if err != nil {
 		return err
@@ -29,19 +42,10 @@ func openAIRESTTo(ctx context.Context, call sdk.Call, out bodySender, bw io.Writ
 	if err := requireOpenAIWire(wire, "OpenAI's files, uploads, batches, stored responses or videos"); err != nil {
 		return err
 	}
-	var in llm.OpenAIREST
-	if json.Unmarshal(call.Request.Native.Body, &in) != nil {
-		return restRefused("the openai.rest call is not an OpenAIREST object")
-	}
 	createsResponse := in.Method == http.MethodPost && in.Path == "responses"
 	if createsResponse && wire.format != llm.FormatOpenAIResponses {
 		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
 			Message: "this account's upstream speaks " + formatNames[wire.format] + ", which does not serve background responses"}
-	}
-	switch in.Method {
-	case http.MethodGet, http.MethodPost, http.MethodDelete:
-	default:
-		return restRefused("the openai.rest call's method must be GET, POST or DELETE")
 	}
 	target, err := restURL(s.BaseURL, in.Path, in.Query)
 	if err != nil {
@@ -79,12 +83,13 @@ func openAIRESTTo(ctx context.Context, call sdk.Call, out bodySender, bw io.Writ
 	if replyType == "" {
 		replyType = "application/octet-stream"
 	}
-	if err := out.StartBody(llm.FormatOpenAIREST, replyType); err != nil {
+	format := call.Request.Native.Format
+	if err := out.StartBody(format, replyType); err != nil {
 		return err
 	}
 	var dst io.Writer = bw
 	var enc io.WriteCloser
-	if llm.EndpointBodyIsBase64(llm.FormatOpenAIREST, replyType) {
+	if llm.EndpointBodyIsBase64(format, replyType) {
 		enc = base64.NewEncoder(base64.StdEncoding, bw)
 		dst = enc
 	}
