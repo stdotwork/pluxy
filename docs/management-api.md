@@ -57,8 +57,8 @@ minutes: every call, with any key, is 403 `blocked` with a `Retry-After` header 
 checked, and core logs a line naming the client. A right key clears the count. A count is forgotten
 after 2 hours without a failure. An IPv6 client is counted by its /64 block. A call with no key at
 all is 401 `unauthorized` and does not count. A call from this machine is never counted or blocked.
-A wrong token on a home's link routes counts toward the same count, from this machine too
-([link.md](link.md#link-routes)).
+A wrong token on a home's link routes counts toward the same count, from this machine too, and a
+right one does not clear it ([link.md](link.md#link-routes)).
 Behind a proxy on another machine that is not in `trusted_proxies`, every client has the proxy's
 address, so one client's wrong keys block all of them. A Tailscale address (`fd7a:115c:a1e0::/48`)
 is counted on its own, not by its /64, since each device of a tailnet has one there.
@@ -158,7 +158,7 @@ to 50 tries, since there each caller can name its own address.
   | 502 | `home_unreachable` | `POST /link`: nothing answered at the home's address |
   | 502 | `home_refused` | `POST /link`: the home refused the link request for another reason (`message` gives the home's), or did not answer as a pluxy home |
   | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `internal`, `invalid_request`, `not_found`, `permission`, `quota`, `rate_limit`, `unavailable`, `unsupported`, `upstream` | An account call ended on an extension's or a provider's error, with that error's code; `POST /vertex/import` turns an `auth`, `invalid_request` or `internal` error into its own 400 or 500 instead |
-  | 503 | `unavailable` | The program of the package that declares a command cannot start; or core waited 2 seconds to check a management key while other checks ran (see [Where the key is kept](#where-the-key-is-kept)); try again |
+  | 503 | `unavailable` | The program of the package that declares a command cannot start; or a home cannot read `state/devices.json` (the `/devices` calls); or core waited 2 seconds to check a management key while other checks ran (see [Where the key is kept](#where-the-key-is-kept)); try again |
   | 503 | `extension_unavailable` | The extension that would answer an account's models or quota call, or an account test that must list models first, is not running |
   | 504 | `unavailable` | The service account login in `POST /vertex/import` did not finish in time |
 
@@ -1189,7 +1189,7 @@ How a home and its devices link is in [link.md](link.md). On the home:
 
 | Call | What it does |
 | --- | --- |
-| `GET /devices` | `{"linking", "devices", "requests"}`. `linking` is `{"open", "until"}` (`until` only while open). Each device has `id` (its core id), `name`, `os`, `version`, `match` (the phrase it linked with), `linked_at`, `online`, `since` (while online: since when), `last_seen` and `address` (where it last connected from). Each request waiting for an answer has `id`, `core_id`, `name`, `os`, `version`, `match`, `address`, `asked_at` and `expires_at`, oldest first |
+| `GET /devices` | `{"linking", "devices", "requests"}`. `linking` is `{"open", "until"}` (`until` only while open). Each device has `id` (its core id), `name`, `os`, `version`, `match` (the phrase it linked with), `linked_at`, `online`, `since` (while online: since when), `last_seen` and `address` (where it last connected from). Each request waiting for an answer has `id`, `core_id`, `name`, `os`, `version`, `match`, `address`, `replaces` (when its core id is a linked device's: that device's name, which approving it unlinks), `asked_at` and `expires_at`, oldest first. 503 `unavailable` when `state/devices.json` cannot be read; so are the other calls below that change it ([link.md](link.md#the-connection)) |
 | `POST /devices/linking` | `{"seconds": n}` (optional; default 600, at most 3600): take link requests until then. Replies `linking`. 409 `conflict` while this pluxy is linked to a home or waiting for one; 400 `invalid_request` over an hour |
 | `DELETE /devices/linking` | Stop taking link requests now; the requests still waiting are declined. Replies `linking` |
 | `POST /devices/requests/{id}/approve` | Links the device that asked: it gets its link token with its next look at the answer. `{"device": {...}}`. 404 `not_found` for no such request (or one expired), 409 `conflict` when it was already answered |

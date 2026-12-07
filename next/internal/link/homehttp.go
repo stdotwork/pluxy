@@ -19,7 +19,10 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
-const EndedByHome = "unlinked by home"
+const (
+	EndedByHome = "unlinked by home"
+	idChanged   = "this device's core id changed since it linked: remove it on the home, then link it again"
+)
 
 type Gate interface {
 	CheckToken(w http.ResponseWriter, r *http.Request, what string, valid func(token string) bool) (string, bool)
@@ -40,6 +43,10 @@ func (h *Home) Handler(gate Gate) http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
+		if h.broken != nil {
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "this home cannot read its devices file; its owner has to fix it")
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -177,7 +184,7 @@ func (c *homeConn) send(ctx context.Context, m message) error {
 
 func (c *homeConn) end(why string) {
 	c.once.Do(func() {
-		if why == EndedByHome {
+		if why == EndedByHome || why == idChanged {
 			_ = c.send(context.Background(), message{Type: msgUnlinked, Reason: why})
 			_ = c.ws.Close(websocket.StatusNormalClosure, "unlinked")
 		} else {
@@ -192,12 +199,18 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	if !ok {
 		return
 	}
+	base, done, ok := h.handling()
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "this pluxy is stopping")
+		return
+	}
+	defer done()
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return
 	}
 	ws.SetReadLimit(maxMessage)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	now := h.stamp()
 	c := &homeConn{ws: ws, address: server.ClientIP(r).String(), since: now, last: now, cancel: cancel}
@@ -210,7 +223,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		return
 	}
 	if hello.CoreID != d.ID {
-		_ = ws.Close(websocket.StatusPolicyViolation, "this device's core id changed since it linked: unlink it and link it again")
+		c.end(idChanged)
 		return
 	}
 	hello.Name, hello.Version, hello.OS = clean(hello.Name), clean(hello.Version), clean(hello.OS)

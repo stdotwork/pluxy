@@ -42,6 +42,7 @@ type LinkRequest struct {
 	Version   string    `json:"version,omitempty"`
 	Match     string    `json:"match"`
 	Address   string    `json:"address,omitempty"`
+	Replaces  string    `json:"replaces,omitempty"`
 	AskedAt   time.Time `json:"asked_at"`
 	ExpiresAt time.Time `json:"expires_at"`
 }

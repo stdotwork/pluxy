@@ -56,7 +56,12 @@ request not answered in 10 minutes expires. `pluxy devices decline <match>` turn
 
 The match phrase is how you tell your device's request from anyone else's: anyone who can reach
 the home while it takes requests can ask, and the home links nothing without a person's approval.
-The home keeps at most 16 requests waiting, at most 4 from one address.
+The home keeps at most 16 requests waiting, at most 4 from one address. A request that carries the
+core id of a device already linked says so (`replaces` in `GET /devices`, and `pluxy devices`):
+approving it gives that core id's link to the new request and unlinks the old device.
+
+A pluxy linked to a home cannot approve requests, and one with requests still waiting cannot link
+to a home.
 
 ## What each side keeps
 
@@ -76,15 +81,20 @@ side sends JSON messages:
 
 | Message | From | What it says |
 | --- | --- | --- |
-| `{"type": "hello", "core_id", "name", "version", "os"}` | device first, then home | who is at each end. The home closes the connection when the device's core id is not the one it linked with |
+| `{"type": "hello", "core_id", "name", "version", "os"}` | device first, then home | who is at each end. The home keeps the name the device linked with |
 | `{"type": "ping"}`, `{"type": "pong"}` | device, home | a ping every 30 seconds; either side counts the connection as down after 90 seconds with no message |
-| `{"type": "unlinked", "reason"}` | home | the device was removed: it deletes `state/home-link.json` and is standalone again |
+| `{"type": "unlinked", "reason"}` | home | the device was removed, or its core id is not the one it linked with: it deletes `state/home-link.json` and is standalone again |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
 to 60 seconds. When the home answers 401 or 404 to its token, the device reads the address's
 `/.well-known/pluxy`: when it is still the same home (the same core id), the home has forgotten the
 device, which then unlinks as if it had been told; when it is another pluxy, the device keeps its
-link and keeps trying.
+link and keeps trying. Any other answer, a closed connection or none, only makes it try again.
+
+A home that cannot read `state/devices.json` at start (a damaged file, a disk error) says so in its
+log, answers 503 `unavailable` to every link call and refuses `pluxy devices`, `devices add`,
+`approve` and `remove` with the same error, so it never writes over the file. Its devices keep
+their links and keep trying until the file is fixed or removed and the home restarted.
 
 `pluxy link status` (or `GET /v0/management/link`) shows the link: `online`, `connecting` or
 `offline`, since when, and the last error. `pluxy devices` on the home shows each device online or
@@ -103,9 +113,12 @@ offline, with its version and when it was last seen.
 
 A device sends its token over `https` with the usual certificate checks, or over plain `http` only
 to an address on this computer (loopback), a home network (`10.0.0.0/8`, `172.16.0.0/12`,
-`192.168.0.0/16`, `fc00::/7`, link-local addresses) or a tailnet (`100.64.0.0/10`, whose WireGuard
-already encrypts the traffic). A plain `http` address that resolves anywhere else is refused before
-connecting, with a message to use the home's `https://` address. Link calls go to the home
+`192.168.0.0/16`, `fc00::/7`, link-local addresses) or `100.64.0.0/10`, the range a tailnet's
+devices get, where WireGuard encrypts the traffic. Some internet providers use that same range for
+their own address translation, so on such a connection, outside a tailnet, give the home's
+`https://` address. A plain `http` address that resolves anywhere else is refused before connecting,
+with a message to use the home's `https://` address. Anything that answers at a plain `http`
+address can read the device's token, so use plain `http` only on a network you trust. Link calls go to the home
 directly, never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
 
 ## Link routes
@@ -127,8 +140,10 @@ answers 404 to all of them. Errors are `{"error": {"code", "message"}}`, as in t
 A wrong secret or link token is 401 `unauthorized` and counts toward the same per-address lockout
 as a wrong management key ([management-api.md](management-api.md#where-a-call-comes-from)): five in
 a row block the address for 30 minutes, for link calls and management calls alike. Unlike a
-management call, a link call from this machine is counted too. A call with no token is 401 and does
-not count. An unknown request ID is 404 and does not count.
+management call, a link call from this machine is counted too, and a right secret or link token
+does not clear the count (anyone can get a request secret, so it must not undo wrong management
+keys). A call with no token is 401 and does not count. An unknown request ID is 404 and does not
+count.
 
 The management API's [Devices and home link](management-api.md#devices-and-home-link) calls are how
 `pluxy`, the panel and the app drive all of this.

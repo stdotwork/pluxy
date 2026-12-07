@@ -41,7 +41,7 @@ func (c *Core) startLink() {
 	c.home = link.NewHome(filepath.Join(dir, devicesFile), self)
 	c.node = link.NewNode(filepath.Join(dir, homeLinkFile), self)
 	c.home.SetIsNode(c.node.Busy)
-	c.node.SetIsHome(c.home.HasDevices)
+	c.node.SetIsHome(c.home.Active)
 	c.node.Start()
 }
 
@@ -62,7 +62,11 @@ func (c *Core) ServeDescriptor(w http.ResponseWriter, r *http.Request) { c.home.
 
 func (c *Core) handleLink(m *server.Management) {
 	m.Handle("GET /devices", func(w http.ResponseWriter, r *http.Request) {
-		manage.WriteJSON(w, http.StatusOK, c.home.List())
+		l, err := c.home.List()
+		if writeLinkError(w, err, "device") {
+			return
+		}
+		manage.WriteJSON(w, http.StatusOK, l)
 	})
 	m.Handle("POST /devices/linking", func(w http.ResponseWriter, r *http.Request) {
 		var req management.OpenLinkingRequest
@@ -75,8 +79,8 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		l, err := c.home.Open(time.Duration(req.Seconds) * time.Second)
 		switch {
-		case errors.Is(err, link.ErrIsNode):
-			manage.WriteError(w, http.StatusConflict, "conflict", err.Error())
+		case errors.Is(err, link.ErrIsNode), errors.Is(err, link.ErrBroken):
+			writeLinkError(w, err, "")
 		case err != nil:
 			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		default:
@@ -134,6 +138,8 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 	switch {
 	case err == nil:
 		return false
+	case errors.Is(err, link.ErrBroken):
+		manage.WriteError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 	case errors.Is(err, link.ErrNotFound):
 		manage.WriteError(w, http.StatusNotFound, "not_found", "no such "+what)
 	case errors.Is(err, link.ErrNotPending), errors.Is(err, link.ErrIsHome), errors.Is(err, link.ErrIsNode),
