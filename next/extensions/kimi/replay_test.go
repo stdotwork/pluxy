@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -188,6 +189,10 @@ func TestThinkingReplay(t *testing.T) {
 			resend: secondTurn(strings.Replace(keptToolUse, "Oslo", "Bergen", 1)), want: strings.Replace(asSent, "Oslo", "Bergen", 1)},
 		{name: "thinking kept by the client", first: turnCall{caller: "c1", session: "s-kept", stream: true}, again: turnCall{caller: "c1", session: "s-kept"},
 			resend: secondTurn(`{"type":"thinking","thinking":"Mine.","signature":"sig-mine"},` + keptToolUse), want: `[{"type":"thinking","thinking":"Mine.","signature":"sig-mine"},` + keptToolUse + `]`},
+		{name: "thinking tagged for Grok", first: turnCall{caller: "c1", session: "s-grok", stream: true}, again: turnCall{caller: "c1", session: "s-grok"},
+			resend: secondTurn(`{"type":"thinking","thinking":"Grok's.","signature":"grok#R3JvayBibG9i"},` + keptToolUse), want: full},
+		{name: "thinking tagged for Grok, nothing kept", first: turnCall{caller: "c1", session: "s-grok-a", stream: true}, again: turnCall{caller: "c1", session: "s-grok-b"},
+			resend: secondTurn(`{"type":"thinking","thinking":"Grok's.","signature":"grok#R3JvayBibG9i"},` + keptToolUse), want: asSent},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			k := newReplayKimi(t)
@@ -205,6 +210,15 @@ func TestThinkingReplay(t *testing.T) {
 		})
 	}
 
+	t.Run("thinking tagged for Grok, reject policy", func(t *testing.T) {
+		body := `{"model":"kimi-k3","max_tokens":256,"messages":` + secondTurn(`{"type":"thinking","thinking":"Grok's.","signature":"grok#R3JvayBibG9i"},`+keptToolUse) + `}`
+		req := llm.Request{Model: "kimi-k3", DropPolicy: llm.DropReject, Native: &llm.Native{Format: llm.FormatAnthropicMessages, Body: json.RawMessage(body)}}
+		_, _, err := buildBody(req, upMessages, nil)
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeUnsupported {
+			t.Errorf("err %v, want unsupported", err)
+		}
+	})
 	t.Run("refused", func(t *testing.T) {
 		k := newReplayKimi(t)
 		c := turnCall{caller: "c1", session: "s-refused", stream: true}
