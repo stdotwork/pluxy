@@ -451,6 +451,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			rr.Pin, pinned = owner.Account, true
 		}
 	}
+	if continuesResponse(f.format, body) {
+		rr.Attempt = keepContinuationOnItsExtension(g.Attempt)
+	}
 	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
 		served.Store(&a)
