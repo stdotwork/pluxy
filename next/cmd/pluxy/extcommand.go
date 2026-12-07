@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -212,12 +213,51 @@ func runExtensionName(args []string, stdout, stderr io.Writer, getenv func(strin
 	if errors.As(err, &es) {
 		return int(es)
 	}
-	printCLIError(stderr, asJSON, nil, nil, t, err)
 	var refused extensionRefusal
 	if errors.As(err, &refused) && refused.code == "not_found" && !asJSON {
-		help(stderr, "")
+		fmt.Fprintf(stderr, "pluxy: unknown command %q; %s\n", name, unknownCommandNext(name))
+		return exitCode(err, false)
 	}
+	printCLIError(stderr, asJSON, nil, nil, t, err)
 	return exitCode(err, false)
+}
+
+func unknownCommandNext(name string) string {
+	reach := 2
+	if len(name) <= 4 {
+		reach = 1
+	}
+	var near []string
+	for word := range builtinWords() {
+		if editDistance(word, name) <= reach {
+			near = append(near, "pluxy "+word)
+		}
+	}
+	if len(near) == 0 {
+		return "pluxy help lists the commands"
+	}
+	slices.Sort(near)
+	return "did you mean " + strings.Join(near, " or ") + "? pluxy help lists the commands"
+}
+
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
 }
 
 var builtinWords func() map[string]bool
