@@ -1838,9 +1838,10 @@ A lease:
   make calls on the account, and an extension's every operation works with it in place of the
   stored credential;
 - never holds a `refresh_token`, a `refresh_at`, or anything else that renews or re-creates the
-  sign-in, such as a client secret, a service-account key or a login token. Build it from the
-  fields calls read (an allow-list), never by removing the ones you know of from the stored
-  credential, so that a field the stored credential gains later stays out of leases;
+  sign-in, such as a client secret, a service-account key, a login token or an ID token the
+  provider trades for an API key (OpenAI's does). Build it from the fields calls read (an
+  allow-list), never by removing the ones you know of from the stored credential, so that a field
+  the stored credential gains later stays out of leases;
 - has `expires_at` when its access token stops working, when that is known.
 
 Answer from the stored credential, without reaching the provider, unless the provider can mint a

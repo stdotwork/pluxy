@@ -116,12 +116,32 @@ type account struct {
 }
 
 type credentialData struct {
-	IDToken   string `json:"id_token,omitempty"`
-	AccountID string `json:"account_id,omitempty"`
-	SIWC      bool   `json:"siwc,omitempty"`
-	ClientID  string `json:"client_id,omitempty"`
-	DeviceID  string `json:"device_id,omitempty"`
-	Scope     string `json:"scope,omitempty"`
+	IDToken   string  `json:"id_token,omitempty"`
+	PlanType  *string `json:"plan_type,omitempty"`
+	AccountID string  `json:"account_id,omitempty"`
+	SIWC      bool    `json:"siwc,omitempty"`
+	ClientID  string  `json:"client_id,omitempty"`
+	DeviceID  string  `json:"device_id,omitempty"`
+	Scope     string  `json:"scope,omitempty"`
+}
+
+func (d credentialData) plan() (plan string, signedIn bool) {
+	if d.IDToken != "" {
+		claims, _ := parseIDToken(d.IDToken)
+		return claims.planType, true
+	}
+	if d.PlanType != nil {
+		return *d.PlanType, true
+	}
+	return "", false
+}
+
+func (d credentialData) accountID() string {
+	if d.AccountID != "" {
+		return d.AccountID
+	}
+	claims, _ := parseIDToken(d.IDToken)
+	return claims.accountID
 }
 
 func accountOf(c *protocol.Credential) (account, error) {
@@ -134,19 +154,12 @@ func accountOf(c *protocol.Credential) (account, error) {
 			if len(c.Data) > 0 {
 				_ = json.Unmarshal(c.Data, &d)
 			}
+			plan, signedIn := d.plan()
 			if d.SIWC {
-				claims, _ := parseIDToken(d.IDToken)
-				return account{token: c.AccessToken, siwc: true, planType: claims.planType}, nil
+				return account{token: c.AccessToken, siwc: true, planType: plan}, nil
 			}
-			a := account{token: c.AccessToken, subscription: true}
-			a.accountID = d.AccountID
-			if claims, ok := parseIDToken(d.IDToken); ok {
-				if a.accountID == "" {
-					a.accountID = claims.accountID
-				}
-				a.planType = strings.TrimSpace(claims.planType)
-			}
-			if d.IDToken != "" && a.planType == "" {
+			a := account{token: c.AccessToken, subscription: true, accountID: d.accountID(), planType: strings.TrimSpace(plan)}
+			if signedIn && a.planType == "" {
 				a.planType = "free"
 			}
 			return a, nil

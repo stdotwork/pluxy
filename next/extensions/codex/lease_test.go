@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -50,12 +51,12 @@ func TestLeaseKeepsOnlyWhatCallsRead(t *testing.T) {
 		t.Errorf("lease %+v, want the stored kind, access token and expires_at", got)
 	}
 	keys := leaseDataKeys(t, got)
-	for _, k := range []string{"client_id", "device_id", "scope", "login_token"} {
+	for _, k := range []string{"id_token", "client_id", "device_id", "scope", "login_token"} {
 		if _, ok := keys[k]; ok {
 			t.Errorf("lease data holds %s: %s", k, got.Data)
 		}
 	}
-	for _, k := range []string{"id_token", "account_id", "siwc"} {
+	for _, k := range []string{"plan_type", "account_id", "siwc"} {
 		if _, ok := keys[k]; !ok {
 			t.Errorf("lease data lacks %s: %s", k, got.Data)
 		}
@@ -69,17 +70,52 @@ func TestLeaseKeepsOnlyWhatCallsRead(t *testing.T) {
 	}
 }
 
-func TestLeaseOfSubscriptionKeepsAccount(t *testing.T) {
-	stored := subscription("access", "refresh")
-	got := leaseOf(t, stored)
-	want, err := accountOf(stored)
-	if err != nil {
-		t.Fatal(err)
+func TestLeaseActsAsTheStoredCredential(t *testing.T) {
+	siwcWith := func(idToken string) *protocol.Credential {
+		data, _ := json.Marshal(credentialData{SIWC: true, IDToken: idToken})
+		return &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "a", RefreshToken: "r", Data: data}
 	}
-	have, err := accountOf(got)
-	if err != nil || have != want {
-		t.Errorf("accountOf(lease) = %+v, %v; want %+v", have, err, want)
+	noPlan := idTokenWithAuth(map[string]any{"chatgpt_account_id": "acct"})
+	for name, stored := range map[string]*protocol.Credential{
+		"subscription":                     subscription("access", "refresh"),
+		"plus":                             subscriptionWith(idTokenWithPlan("plus")),
+		"free":                             subscriptionWith(idTokenWithPlan("free")),
+		"team":                             subscriptionWith(idTokenWithPlan("team")),
+		"business":                         subscriptionWith(idTokenWithPlan("business")),
+		"padded plan":                      subscriptionWith(idTokenWithPlan(" Plus ")),
+		"no plan claim":                    subscriptionWith(noPlan),
+		"unreadable id token":              subscriptionWith("not-a-jwt"),
+		"no id token":                      subscriptionWith(""),
+		"SIWC":                             siwcCred("access", "refresh"),
+		"SIWC without a plan claim":        siwcWith(noPlan),
+		"SIWC without an id token":         siwcWith(""),
+		"SIWC with an unreadable id token": siwcWith("not-a-jwt"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := leaseOf(t, stored)
+			if strings.Contains(string(got.Data), "id_token") {
+				t.Errorf("lease data holds the id token: %s", got.Data)
+			}
+			want, err := accountOf(stored)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if have, err := accountOf(got); err != nil || have != want {
+				t.Errorf("accountOf(lease) = %+v, %v; want %+v", have, err, want)
+			}
+			if have, want := builtinModels(got), builtinModels(stored); !reflect.DeepEqual(have, want) {
+				t.Errorf("builtinModels(lease) = %v; want %v", ids(have), ids(want))
+			}
+		})
 	}
+}
+
+func ids(l *protocol.ModelList) []string {
+	var out []string
+	for _, m := range l.Models {
+		out = append(out, m.ID)
+	}
+	return out
 }
 
 func TestLeaseWithoutAnAccessToken(t *testing.T) {
