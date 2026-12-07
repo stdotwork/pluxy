@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
-import { type Account, api } from "../kit/api";
+import { type Account, api, type RouteLeftOut, type RoutePlan, type RouteStep } from "../kit/api";
 import type { CoreSettings } from "../kit/api/settings";
 import type { Host, Method, Reply } from "../kit/host";
 import { RoutingPage } from "../kit/pages/routing";
@@ -117,6 +117,8 @@ const byLabel = (root: FakeNode, tag: string, label: string) => {
   return found;
 };
 const text = (root: FakeNode, tag: string) => all(root, tag).map((n) => n.textContent);
+const editors = (root: FakeNode) =>
+  all(root, "form").filter((n) => attr(n, "data-part") === "fallback-editor");
 
 const toggle = (root: FakeNode, name: string) => {
   const label = all(root, "label").find((l) => l.textContent.startsWith(name));
@@ -342,7 +344,7 @@ test("Save checks the editor and asks core nothing while something is wrong", as
     button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
   });
   await act(async () => {
-    all(page.root, "form")[0]?.dispatchEvent(new Event("submit"));
+    editors(page.root)[0]?.dispatchEvent(new Event("submit"));
   });
   await settle();
   expect(page.text()).toContain("Enter the model a tool asks for.");
@@ -356,7 +358,7 @@ test("a fallback core refuses keeps the editor open with core's message", async 
   await act(async () => {
     button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
   });
-  const [name] = all(page.root, "form")[0] ? all(all(page.root, "form")[0] as FakeNode, "input") : [];
+  const [name] = editors(page.root)[0] ? all(editors(page.root)[0] as FakeNode, "input") : [];
   if (!name) throw new Error("no editor");
   name.value = "m";
   await act(async () => {
@@ -368,7 +370,7 @@ test("a fallback core refuses keeps the editor open with core's message", async 
     step2.dispatchEvent(new Event("input"));
   });
   await act(async () => {
-    all(page.root, "form")[0]?.dispatchEvent(new Event("submit"));
+    editors(page.root)[0]?.dispatchEvent(new Event("submit"));
   });
   await settle();
   expect(page.changes()).toEqual([
@@ -379,7 +381,7 @@ test("a fallback core refuses keeps the editor open with core's message", async 
     },
   ]);
   expect(page.text()).toContain("pluxy could not save this fallback: no account serves step 2");
-  expect(all(page.root, "form")).toHaveLength(1);
+  expect(editors(page.root)).toHaveLength(1);
 });
 
 test("account rows use the shared AccountRow with live limits, plan pill and at most one filled fix", async () => {
@@ -709,4 +711,406 @@ test("saving a rule shows a Saved tick beside it", async () => {
   const box = toggle(page.root, "Keep a conversation on one account");
   await flip(box);
   expect(page.text()).toContain("Saved");
+});
+
+const step = (id: string, more: Partial<RouteStep> = {}): RouteStep => ({
+  id,
+  account: `acc_${id}`,
+  provider: "pluxy/claude",
+  model: "claude-x",
+  priority: 0,
+  pick: "first",
+  ...more,
+});
+
+const left = (id: string, reason: string, more: Partial<RouteLeftOut> = {}): RouteLeftOut => ({
+  id,
+  account: `acc_${id}`,
+  provider: "pluxy/claude",
+  model: "claude-x",
+  state: "ok",
+  reason,
+  ...more,
+});
+
+const plan = (more: Partial<RoutePlan> = {}): RoutePlan => ({
+  model: "claude-x",
+  strategy: "round-robin",
+  affinity: false,
+  order: [],
+  left_out: [],
+  ...more,
+});
+
+const preview = (root: FakeNode) => {
+  const found = all(root, "div").find((n) => attr(n, "data-part") === "route-preview");
+  if (!found) throw new Error("no preview");
+  return found;
+};
+const answer = (root: FakeNode) =>
+  all(preview(root), "p").find((n) => attr(n, "class") === "route-answer")?.textContent;
+const stepNames = (root: FakeNode) =>
+  all(preview(root), "li")
+    .filter((n) => attr(n, "data-part") === "route-step")
+    .map((n) => attr(n, "data-account"));
+
+async function ask(page: { root: FakeNode }, model: string, event: "input" | "change" = "change") {
+  const input = all(preview(page.root), "input")[0];
+  if (!input) throw new Error("no model field");
+  input.value = model;
+  await act(async () => {
+    input.dispatchEvent(new Event("input"));
+    if (event === "change") input.dispatchEvent(new Event("change"));
+  });
+  await settle();
+}
+
+async function pickAccount(page: { root: FakeNode }, id: string) {
+  const select = all(preview(page.root), "select")[0];
+  if (!select) throw new Error("no account choice");
+  select.value = id;
+  await act(async () => {
+    select.dispatchEvent(new Event("change"));
+  });
+  await settle();
+}
+
+const routeCalls = (calls: Call[]) => calls.filter((c) => c.path.startsWith("/route")).map((c) => c.path);
+
+test("the preview asks core nothing until a model is chosen, and a typed part of a name is not asked", async () => {
+  const page = await mount({
+    "GET /models": ok({
+      models: [{ id: "claude-x", upstream: "claude-x", extension: "pluxy/claude", accounts: [] }],
+    }),
+  });
+  expect(preview(page.root).textContent).toContain("Model");
+  expect(routeCalls(page.calls)).toEqual([]);
+  await ask(page, "clau", "input");
+  expect(routeCalls(page.calls)).toEqual([]);
+  await ask(page, "claude-x", "input");
+  expect(routeCalls(page.calls)).toEqual(["/route?model=claude-x"]);
+});
+
+test("the answer names the first account and how many follow, then the order with why each is there", async () => {
+  const page = await mount({
+    "GET /route?model=claude-x": ok(
+      plan({
+        order: [
+          step("a1", { pick: "round-robin", priority: 10 }),
+          step("a2", { pick: "round-robin", priority: 10 }),
+          step("g1", {
+            pick: "backup",
+            provider: "pluxy/gemini",
+            model: "gemini-x",
+            via: { alias: "claude-x" },
+          }),
+        ],
+      }),
+    ),
+  });
+  await ask(page, "claude-x");
+  expect(answer(page.root)).toBe("A request for claude-x goes to a1 first, then 2 more accounts.");
+  expect(stepNames(page.root)).toEqual(["a1", "a2", "g1"]);
+  const text = preview(page.root).textContent;
+  expect(text.match(/Takes turns with 1 other/g)).toHaveLength(2);
+  expect(text).toContain("Backup, group 2: used when every account above is out");
+  expect(text).toContain("sent as gemini-x, an alias");
+  const link = all(preview(page.root), "a").find((a) => a.textContent === "a1");
+  expect(link && attr(link, "href")).toBe("#/accounts/a1");
+});
+
+test("the last free one of a group reads as its group's turn, and each backup group has its number", async () => {
+  const page = await mount({
+    "GET /route?model=claude-x": ok(
+      plan({
+        strategy: "round-robin",
+        order: [
+          step("a1", { pick: "round-robin", priority: 10 }),
+          step("a2", { pick: "only-free", priority: 10 }),
+          step("b1", { pick: "backup", priority: 5 }),
+          step("c1", { pick: "backup", priority: 0 }),
+        ],
+      }),
+    ),
+  });
+  await ask(page, "claude-x");
+  const text = preview(page.root).textContent;
+  expect(text.match(/Takes turns with 1 other/g)).toHaveLength(2);
+  expect(text).not.toContain("Last free one");
+  expect(text).toContain("Backup, group 2: used when");
+  expect(text).toContain("Backup, group 3: used when");
+});
+
+test("a pinned request leaves out the note on conversations under way", async () => {
+  const page = await mount({
+    "GET /route?model=claude-x": ok(plan({ affinity: true, order: [step("a1", { pick: "pinned" })] })),
+    "GET /route?model=claude-x&account=a1": ok(
+      plan({ affinity: true, account: "a1", order: [step("a1", { pick: "pinned" })] }),
+    ),
+  });
+  await ask(page, "claude-x");
+  expect(preview(page.root).textContent).toContain("A conversation already under way");
+  await pickAccount(page, "a1");
+  expect(routeCalls(page.calls)).toContain("/route?model=claude-x&account=a1");
+  expect(preview(page.root).textContent).not.toContain("A conversation already under way");
+});
+
+test("each pick has its own words", async () => {
+  const words: [string, string][] = [
+    ["first", "First choice"],
+    ["only", "The only account for this model"],
+    ["only-free", "Last free one in its group"],
+    ["pinned", "Named by the request"],
+    ["fill-first", "Shares its group with 0 others: each is used until it runs out"],
+    ["soonest-reset", "Shares its group with 0 others: the soonest reset goes first"],
+    ["acme-pick", "Shares its group with 0 others"],
+  ];
+  for (const [pick, said] of words) {
+    const page = await mount({ "GET /route?model=claude-x": ok(plan({ order: [step("a1", { pick })] })) });
+    await ask(page, "claude-x");
+    expect(preview(page.root).textContent).toContain(said);
+    await page.unmount();
+  }
+});
+
+test("left-out accounts are grouped by reason under plain headings, with each one's detail and when it comes back", async () => {
+  const soon = new Date(Date.now() + 100 * 60_000).toISOString();
+  const page = await mount({
+    "GET /route?model=claude-x": ok(
+      plan({
+        order: [step("a1")],
+        left_out: [
+          left("n1", "not_offered", { provider: "pluxy/gemini" }),
+          left("a2", "cooling", { until: soon, why: "rate limited on claude-x" }),
+          left("x1", "excluded", { rule: "claude-*" }),
+          left("x2", "alias", { rule: "claude-big" }),
+          left("x3", "prefix", { rule: "team" }),
+          left("x4", "other_pool", {
+            rule: "pluxy/claude oauth",
+            why: "this model goes to pluxy/claude subscription accounts",
+          }),
+          left("x5", "exhausted", { until: soon }),
+          left("x6", "disabled"),
+          left("n2", "not_offered", { provider: "pluxy/codex" }),
+        ],
+      }),
+    ),
+  });
+  await ask(page, "claude-x");
+  const groups = all(preview(page.root), "details").map((d) => attr(d, "data-reason"));
+  expect(groups).toEqual([
+    "cooling",
+    "exhausted",
+    "disabled",
+    "excluded",
+    "alias",
+    "prefix",
+    "other_pool",
+    "not_offered",
+  ]);
+  const text = preview(page.root).textContent;
+  for (const said of [
+    "Cooling down",
+    "rate limited on claude-x",
+    "back in 1h 40m",
+    "Limit used up",
+    "Turned off",
+    "Left out by a model filter",
+    "its excluded models match claude-*",
+    "Renamed by an alias",
+    "it serves this model as claude-big",
+    "Only with a prefix",
+    "ask for team/claude-x to reach it",
+    "A different kind of account",
+    "Claude subscriptions serve this model",
+    "pluxy never mixes subscriptions and API keys",
+    "2 accounts don't offer this model",
+  ])
+    expect(text).toContain(said);
+});
+
+test("accounts that don't offer the model fold into one closed line, and short groups start open", async () => {
+  const page = await mount({
+    "GET /route?model=claude-x": ok(
+      plan({
+        order: [step("a1")],
+        left_out: [
+          left("n1", "not_offered"),
+          left("c1", "cooling"),
+          ...["b1", "b2", "b3", "b4"].map((id) => left(id, "needs_login")),
+        ],
+      }),
+    ),
+  });
+  await ask(page, "claude-x");
+  const open = (reason: string) =>
+    attr(
+      all(preview(page.root), "details").find((d) => attr(d, "data-reason") === reason) as FakeNode,
+      "open",
+    );
+  expect(open("not_offered")).toBeUndefined();
+  expect(open("cooling")).toBeDefined();
+  expect(open("needs_login")).toBeUndefined();
+});
+
+test("a fallback chain groups the order by step and counts the steps in the answer", async () => {
+  const page = await mount({
+    "GET /route?model=claude-x": ok(
+      plan({
+        chain: [{ model: "claude-x" }, { model: "gpt-x", provider: "pluxy/codex" }],
+        order: [
+          step("a1", { step: 1, pick: "only" }),
+          step("c1", { step: 2, pick: "only", provider: "pluxy/codex", model: "gpt-x" }),
+        ],
+      }),
+    ),
+  });
+  await ask(page, "claude-x");
+  expect(answer(page.root)).toBe(
+    "A request for claude-x goes to a1 first, then 1 more account, across 2 fallback steps.",
+  );
+  expect(text(preview(page.root), "h4").slice(0, 2)).toEqual(["Step 1: claude-x", "Step 2: gpt-x on Codex"]);
+  expect(preview(page.root).textContent).toContain("The only account for this step");
+});
+
+test("a cut on tries marks where a request stops, and the answer counts only the tries", async () => {
+  const page = await mount({
+    "GET /route?model=claude-x": ok(
+      plan({
+        tries_at_most: 2,
+        order: [step("a1"), step("a2", { pick: "backup" }), step("a3", { pick: "backup" })],
+      }),
+    ),
+  });
+  await ask(page, "claude-x");
+  expect(answer(page.root)).toBe("A request for claude-x goes to a1 first, then 1 more account.");
+  const rows = all(preview(page.root), "li").filter((n) =>
+    ["route-step", "route-stop"].includes(attr(n, "data-part") ?? ""),
+  );
+  expect(rows.map((n) => attr(n, "data-account") ?? "stop")).toEqual(["a1", "a2", "stop", "a3"]);
+  expect(preview(page.root).textContent).toContain("A request stops here: it tries at most 2 accounts.");
+
+  const one = await mount({
+    "GET /route?model=claude-x": ok(plan({ tries_at_most: 1, order: [step("a1"), step("a2")] })),
+  });
+  await ask(one, "claude-x");
+  expect(answer(one.root)).toBe("A request for claude-x goes only to a1: it tries at most 1 account.");
+});
+
+test("choosing one account asks core with the pin, and an account the pin leaves out says so", async () => {
+  const page = await mount({
+    "GET /route?model=claude-x": ok(plan({ order: [step("a1"), step("a2", { pick: "backup" })] })),
+    "GET /route?model=claude-x&account=a2": ok(
+      plan({
+        account: "a2",
+        left_out: [left("a2", "cooling"), left("a1", "not_pinned", { rule: "a2" })],
+      }),
+    ),
+  });
+  await ask(page, "claude-x");
+  await pickAccount(page, "a2");
+  expect(routeCalls(page.calls)).toContain("/route?model=claude-x&account=a2");
+  expect(answer(page.root)).toBe("a2 can't take a request for claude-x right now. Why is below.");
+  expect(preview(page.root).textContent).toContain("Not the account you picked");
+});
+
+test("when every account is out the answer says when the first comes back", async () => {
+  const soon = new Date(Date.now() + 30 * 60_000).toISOString();
+  const later = new Date(Date.now() + 90 * 60_000).toISOString();
+  const page = await mount({
+    "GET /route?model=claude-x": ok(
+      plan({ left_out: [left("a1", "exhausted", { until: later }), left("a2", "cooling", { until: soon })] }),
+    ),
+  });
+  await ask(page, "claude-x");
+  expect(answer(page.root)).toBe(
+    "Every account for claude-x is out right now. The first back is a2, in 30m.",
+  );
+});
+
+test("when no account offers the model the answer says so and points at the models list", async () => {
+  const page = await mount({
+    "GET /route?model=claude-y": ok(
+      plan({
+        model: "claude-y",
+        left_out: [left("a1", "not_offered"), left("a2", "excluded", { rule: "claude-*" })],
+      }),
+    ),
+  });
+  await ask(page, "claude-y");
+  expect(answer(page.root)).toBe("No account offers claude-y. 1 account could, but a setting leaves it out.");
+  const models = all(preview(page.root), "a").find((a) => a.textContent === "Models");
+  expect(models && attr(models, "href")).toBe("#/settings/models");
+});
+
+test("an account on trial or behind a crashed provider program carries a warning", async () => {
+  const page = await mount({
+    "GET /route?model=claude-x": ok(
+      plan({
+        order: [
+          step("a1", { check: true }),
+          step("a2", { pick: "backup", extension: { state: "crashed", why: "exit 2" } }),
+        ],
+      }),
+    ),
+  });
+  await ask(page, "claude-x");
+  const text = preview(page.root).textContent;
+  expect(text).toContain("On trial");
+  expect(text).toContain("the next request tries it once");
+  expect(text).toContain("Claude: Crashed");
+  expect(text).toContain("A request here fails at once and moves on.");
+});
+
+test("a package strategy, session affinity and providers that are off each get one quiet line", async () => {
+  const page = await mount({
+    "GET /route?model=claude-x": ok(
+      plan({
+        decided_by: "acme/pacer",
+        affinity: true,
+        order: [step("a1")],
+        providers_off: [
+          { provider: "pluxy/codex", state: "turned_off", accounts: ["c1", "c2"] },
+          { provider: "acme/kimi", state: "not_installed", accounts: ["k1"] },
+        ],
+      }),
+    ),
+  });
+  await ask(page, "claude-x");
+  const text = preview(page.root).textContent;
+  expect(text).toContain("acme/pacer picks among the first group when a request arrives.");
+  expect(text).toContain("A conversation already under way stays on its account");
+  expect(text).toContain("Codex is turned off, so its 2 accounts aren't counted.");
+  expect(text).toContain("Kimi isn't installed, so its account isn't counted.");
+  const open = all(preview(page.root), "a").find((a) => a.textContent === "Open Codex");
+  expect(open && attr(open, "href")).toBe("#/extensions/pluxy/codex");
+});
+
+test("a virtual model says its router picks per request, with no order", async () => {
+  const page = await mount({
+    "GET /route?model=acme%2Fauto": ok(plan({ model: "acme/auto", virtual: "acme/router" })),
+  });
+  await ask(page, "acme/auto");
+  expect(answer(page.root)).toBe(
+    "acme/auto is a virtual model: acme/router picks the real model for each request, so there is no fixed order.",
+  );
+  expect(stepNames(page.root)).toEqual([]);
+});
+
+test("a route core cannot work out says so with its message and Try again", async () => {
+  const page = await mount({ "GET /route?model=claude-x": hiccup });
+  await ask(page, "claude-x");
+  expect(preview(page.root).textContent).toContain("Could not work out the route.");
+  expect(preview(page.root).textContent).toContain("core hiccup");
+});
+
+test("the page's Refresh reads the route again", async () => {
+  const page = await mount({ "GET /route?model=claude-x": ok(plan({ order: [step("a1")] })) });
+  await ask(page, "claude-x");
+  const before = routeCalls(page.calls).length;
+  await act(async () => {
+    button(page.root, "Refresh").dispatchEvent(new Event("click"));
+  });
+  await settle();
+  expect(routeCalls(page.calls).length).toBeGreaterThan(before);
 });
