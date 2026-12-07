@@ -137,7 +137,7 @@ answers 404 to all of them. Errors are `{"error": {"code", "message"}}`, as in t
 | `GET /.well-known/pluxy` | anyone | `{"core_id", "version"}`; a home adds `name` and `link`: `open` while it takes link requests, else `closed`. Served by every pluxy |
 | `POST /v0/link/requests` | a device | `{"core_id", "name", "os", "version"}` (at most 4 KiB; `name` at most 64 characters): asks to link. 202 `{"id", "secret", "match", "expires_at"}`. 403 `link_closed` while the home takes no requests, 429 `too_many_requests` over the limits above, 409 `conflict` when the core id is the home's own |
 | `GET /v0/link/requests/{id}` | the device that asked, with `Authorization: Bearer <secret>` | The answer so far: `{"state": "pending"}`, `{"state": "declined"}`, or `{"state": "approved", "token", "core_id", "name"}` with the home's core id and name. With `?wait=1` it waits up to 25 seconds for an answer. 404 once the request expired or was withdrawn |
-| `DELETE /v0/link/requests/{id}` | the device that asked, with its secret | Withdraws the request. 204 |
+| `DELETE /v0/link/requests/{id}` | the device that asked, with its secret | Withdraws the request. After an approval, before the device first connects, it also removes the device that approval linked. 204; 500 `internal` when the home cannot save its devices file |
 | `GET /v0/link/connect` | a device, with `Authorization: Bearer <link token>` | The WebSocket above |
 | `DELETE /v0/link/device` | a device, with its link token | The home forgets the device. 204 |
 
