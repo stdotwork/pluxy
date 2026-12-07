@@ -143,8 +143,9 @@ type Target struct {
 	// credential is a whole sign-in as login stores it (with its refresh token, for one that has
 	// one), and the account makes the upstream act out ScenarioText. The check leases it and requires a lease that
 	// protocol.LeaseProblem finds nothing wrong with, a refresh of the lease that fails, and a
-	// generate call with the lease in place of the credential that answers ReplyText. Required
-	// when the extension's describe lists lease.
+	// generate call with the lease in place of the credential that answers ReplyText (for a quota
+	// reader, a quota call with the lease that succeeds). Required when the extension's describe
+	// lists lease.
 	PrepareLease func(t *testing.T) Setup
 	// PrepareAccountClosed returns the setup for ScenarioAccountClosed when the extension maps
 	// closed-account replies. Optional: extensions that do not supply it skip that check.
@@ -1162,6 +1163,14 @@ func (k *kit) lease(t *testing.T) {
 			t.Errorf("a refresh of the lease returned %s; a lease must hold nothing that renews the sign-in", jsonString(got))
 		}
 	})
+	if host.ReadsOnlyQuota(ext.Info()) {
+		t.Run("reads_quota", func(t *testing.T) {
+			if _, e := ext.Quota(ctx, leased); e != nil {
+				t.Errorf("a quota call with the lease failed: %s", jsonString(e))
+			}
+		})
+		return
+	}
 	t.Run("generates", func(t *testing.T) {
 		s := ext.Generate(context.Background(), leased, request(false))
 		defer s.Close()
