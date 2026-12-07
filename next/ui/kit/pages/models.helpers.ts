@@ -12,7 +12,8 @@ export interface RenameDraft {
   name: string;
   alias: string;
   fork: boolean;
-  display_name?: string;
+  display_name: string;
+  force_mapping: boolean;
 }
 
 const PLAIN_PAYLOAD_KINDS = ["default", "default-raw", "override", "override-raw"] as const;
@@ -68,6 +69,12 @@ export function modelServices(
   return [...ids].sort((a, b) => a.localeCompare(b));
 }
 
+export function serviceUpstreams(models: readonly ServedModel[] | undefined, extension: string): string[] {
+  return [
+    ...new Set((models ?? []).filter((m) => m.extension === extension && m.upstream).map((m) => m.upstream)),
+  ];
+}
+
 export function serviceModelIds(models: readonly ServedModel[] | undefined, extension: string): string[] {
   const ids = new Set<string>();
   for (const m of models ?? []) {
@@ -78,14 +85,55 @@ export function serviceModelIds(models: readonly ServedModel[] | undefined, exte
   return [...ids].sort((a, b) => a.localeCompare(b));
 }
 
+export const HIDE_ALL = "*";
+
+export function matchesPattern(pattern: string, name: string): boolean {
+  const p = pattern.trim().toLowerCase();
+  if (p === "") return false;
+  const parts = p.split("*");
+  let rest = name.toLowerCase();
+  if (parts.length === 1) return p === rest;
+  const first = parts[0] ?? "";
+  const last = parts[parts.length - 1] ?? "";
+  if (!rest.startsWith(first)) return false;
+  rest = rest.slice(first.length);
+  if (!rest.endsWith(last)) return false;
+  rest = rest.slice(0, rest.length - last.length);
+  for (const mid of parts.slice(1, -1)) {
+    const at = rest.indexOf(mid);
+    if (at < 0) return false;
+    rest = rest.slice(at + mid.length);
+  }
+  return true;
+}
+
+export function patternMatches(pattern: string, names: readonly string[]): string[] {
+  return names.filter((name) => matchesPattern(pattern, name));
+}
+
+export function hidesAll(patterns: readonly string[]): boolean {
+  return patterns.some((p) => p.trim() === HIDE_ALL);
+}
+
 export function modelNamesSummary(
   entry: ModelNamesEntry | undefined,
-  labels: { renamed: (count: number) => string; hidden: (count: number) => string; none: string },
+  labels: {
+    renamed: (count: number) => string;
+    inReplies: (count: number) => string;
+    hidden: (count: number) => string;
+    hiddenAll: string;
+    none: string;
+  },
 ): string {
-  const renamed = entry?.model_alias?.length ?? 0;
-  const hidden = entry?.excluded_models?.length ?? 0;
-  if (renamed === 0 && hidden === 0) return labels.none;
-  return [renamed > 0 ? labels.renamed(renamed) : "", hidden > 0 ? labels.hidden(hidden) : ""]
+  const aliases = entry?.model_alias ?? [];
+  const patterns = entry?.excluded_models ?? [];
+  const inReplies = aliases.filter((a) => a.force_mapping).length;
+  if (aliases.length === 0 && patterns.length === 0) return labels.none;
+  return [
+    aliases.length > 0 ? labels.renamed(aliases.length) : "",
+    inReplies > 0 ? labels.inReplies(inReplies) : "",
+    hidesAll(patterns) ? labels.hiddenAll : patterns.length > 0 ? labels.hidden(patterns.length) : "",
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -99,19 +147,26 @@ export function modelNamesDraft(entry: ModelNamesEntry | undefined): {
       name: a.name,
       alias: a.alias,
       fork: !!a.fork,
-      ...(a.display_name !== undefined ? { display_name: a.display_name } : {}),
+      display_name: a.display_name ?? "",
+      force_mapping: !!a.force_mapping,
     })),
     excluded: [...(entry?.excluded_models ?? [])],
   };
 }
 
-export function normalizeAliases(aliases: readonly RenameDraft[]): ModelAlias[] {
-  return aliases.map((a) => ({
+function normalizeAlias(a: ModelAlias): ModelAlias {
+  const display = (a.display_name ?? "").trim();
+  return {
     name: a.name.trim(),
     alias: a.alias.trim(),
     ...(a.fork ? { fork: true } : {}),
-    ...(a.display_name !== undefined ? { display_name: a.display_name } : {}),
-  }));
+    ...(display ? { display_name: display } : {}),
+    ...(a.force_mapping ? { force_mapping: true } : {}),
+  };
+}
+
+export function normalizeAliases(aliases: readonly ModelAlias[]): ModelAlias[] {
+  return aliases.map(normalizeAlias);
 }
 
 export function normalizeExcluded(excluded: readonly string[]): string[] {
@@ -127,12 +182,7 @@ export function modelNamesChanged(
   aliases: readonly RenameDraft[],
   excluded: readonly string[],
 ): boolean {
-  const savedAliases = (entry?.model_alias ?? []).map((a) => ({
-    name: a.name.trim(),
-    alias: a.alias.trim(),
-    ...(a.fork ? { fork: true } : {}),
-    ...(a.display_name !== undefined ? { display_name: a.display_name } : {}),
-  }));
+  const savedAliases = normalizeAliases(entry?.model_alias ?? []);
   const savedExcluded = (entry?.excluded_models ?? []).map((s) => s.trim()).filter((s) => s.length > 0);
   const nextAliases = normalizeAliases(aliases);
   const nextExcluded = normalizeExcluded(excluded);

@@ -812,6 +812,53 @@ test("More options names the ID tools know only when it differs from the account
   expect(other.text()).toContain("Known to tools asacc_1234abcd");
 });
 
+test("Models it serves shows a pool as one name with its members, a rename with the model it uses, and copies a name on click", async () => {
+  const written: string[] = [];
+  const clipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, "clipboard");
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text: string) => void written.push(text) },
+  });
+  try {
+    const page = await open(account(), undefined, {
+      reply: (c) =>
+        c.method === "GET" && c.path === "/accounts/acc-1/models"
+          ? {
+              status: 200,
+              body: {
+                models: [
+                  { id: "glm-5", names: ["fast"] },
+                  { id: "kimi-k2.5", names: ["fast"] },
+                  { id: "claude-opus-4", names: ["claude-opus-4", "opus"] },
+                  { id: "rate-limited", names: [], excluded: true },
+                ],
+              },
+            }
+          : undefined,
+    });
+    await painted();
+    const [list] = parts(page.root, "account-models");
+    if (!list) throw new Error("no Models it serves");
+    const items = all(list, "li").map((li) => li.textContent);
+    expect(items).toEqual(["fastpool: glm-5, kimi-k2.5", "claude-opus-4", "opususes claude-opus-4"]);
+    expect(list.textContent).toContain(
+      "A pool takes turns between its models, and moves to the next when one fails before answering.",
+    );
+    expect(list.textContent).toContain("Click a model name to copy it.");
+    expect(list.textContent).toContain("1 model hidden by its settings.");
+    const copy = all(list, "button").find(
+      (b) => b.attributes.find((a) => a.name === "aria-label")?.value === "Copy fast",
+    );
+    if (!copy) throw new Error("no copy button for fast");
+    await click(copy);
+    expect(written).toEqual(["fast"]);
+    expect(list.textContent).toContain("fastCopied");
+  } finally {
+    if (clipboard) Object.defineProperty(globalThis.navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(globalThis.navigator, "clipboard");
+  }
+});
+
 const signInPosts = (page: { calls: Call[] }) =>
   page.calls.filter((c) => c.method === "POST" && c.path === "/accounts/acc-1/login").map((c) => c.body);
 

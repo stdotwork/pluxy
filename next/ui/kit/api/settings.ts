@@ -5,6 +5,7 @@ export interface ModelAlias {
   alias: string;
   fork?: boolean;
   display_name?: string;
+  force_mapping?: boolean;
 }
 
 export interface ModelNamesEntry {
