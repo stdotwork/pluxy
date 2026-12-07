@@ -776,6 +776,14 @@ async function giveProxy(root: FakeNode, address: string) {
 
 const RESTART = "Start the sign-in again with this proxy";
 
+const starting = (root: FakeNode, method: string) => {
+  const found = all(root, "button").find(
+    (n) => n.attributes.find((a) => a.name === "aria-label")?.value === `Start: ${method}`,
+  );
+  if (!found) throw new Error(`no start button for ${method}`);
+  return found;
+};
+
 test("signing in again can be started over through a proxy, waiting out the sign-in it replaces", async () => {
   let asked = 0;
   const page = await open(account({ state: "reauth_required" }), "#/accounts/acc-1/sign-in", {
@@ -874,4 +882,52 @@ test("a cancel core refuses stays on the page, with a way to cancel the running 
   expect(cancels(page)).toBe(3);
   expect(page.text()).not.toContain("Could not cancel");
   expect(controls(page.root, "Open sign-in page")).toHaveLength(1);
+});
+
+test("a sign-in another client starts after a restart through a proxy is not cancelled by this page", async () => {
+  let posts = 0;
+  const held = (id: string) => ({
+    status: 409,
+    error: { code: "conflict", message: `a login for account "acc-1" is already running (${id})` },
+  });
+  const page = await open(account({ state: "reauth_required" }), "#/accounts/acc-1/sign-in", {
+    reply: (c) => {
+      if (c.method === "GET" && c.path === "/login-methods")
+        return {
+          status: 200,
+          body: {
+            extensions: [
+              {
+                extension: "pluxy/claude",
+                methods: [
+                  { method: "browser", kind: "browser", label: "Browser" },
+                  { method: "device", kind: "browser", label: "Device" },
+                ],
+              },
+            ],
+          },
+        };
+      if (c.method === "POST" && c.path === "/accounts/acc-1/login") {
+        posts++;
+        if (posts === 2) return held("login-1");
+        if (posts === 4) return held("login-cli");
+      }
+      return pendingSignIn(c);
+    },
+  });
+  await painted();
+  await click(starting(page.root, "Browser"));
+  await giveProxy(page.root, "socks5h://127.0.0.1:1080");
+  await click(button(page.root, RESTART));
+  await waitOutRetry();
+  await painted();
+  expect(cancels(page)).toBe(2);
+  await click(button(page.root, "Cancel"));
+  await painted();
+  await click(starting(page.root, "Device"));
+  await waitOutRetry();
+  await painted();
+  expect(posts).toBe(4);
+  expect(page.changes().filter((c) => c.path === "/logins/login-cli")).toEqual([]);
+  expect(page.text()).toContain("A sign-in for this account is already running.");
 });
