@@ -258,7 +258,7 @@ func bindStoredResponse(store *resources.Store, reply *llm.ResponseInfo, req llm
 	if a == nil || reply.Format != llm.FormatOpenAIResponses || reply.Translation == nil || !reply.Translation.Passthrough || notStored(req) {
 		return
 	}
-	store.Bind(kindResponse, reply.ID, resources.Owner{Account: a.Account, Model: req.Model})
+	store.Bind(kindResponse, reply.ID, resources.Owner{Account: a.Public, Model: req.Model})
 }
 
 func notStored(req llm.Request) bool {
