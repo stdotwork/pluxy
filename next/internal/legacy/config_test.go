@@ -429,7 +429,7 @@ models: {catalog: "https://example.com/models.json", codex-catalog: /etc/codex.j
 		}
 	}
 	for _, want := range []string{
-		"api-keys.openai-compatibility.models.force-mapping (built when", "api-keys.vertex.openapi (built when",
+		"api-keys.vertex.openapi (built when",
 		"api-keys.vertex.openapi-location (built when", "api-keys.vertex.models.openapi (built when",
 		"client.codex.enable-apply-patch (built when", "client.codex.optimize-multi-agent-v2 (built when",
 	} {
@@ -811,7 +811,7 @@ oauth-model-alias:
     - {name: gpt-6-astra, alias: Astra, fork: true, display-name: Astra Display}
     - {name: gpt-6-astra, alias: astra}
     - {name: same, alias: SAME}
-    - {name: gpt-6-luna, alias: luna, force-mapping: true}
+    - {name: gpt-6-luna, alias: luna, force-mapping: true, openapi: true}
   kimi-ai:
     - {name: kimi-k2, alias: k2}
   antigravity:
@@ -832,6 +832,10 @@ codex-api-key:
       - {name: up-a, alias: pub-a}
       - {name: up-b}
       - {name: up-c, alias: pub-a}
+      - {name: up-d, alias: pub-d, force-mapping: true}
+      - {name: up-e, force-mapping: true}
+      - {name: up-f, alias: up-f, force-mapping: true}
+      - {name: up-g, alias: pub-g, force-mapping: false}
 openai-compatibility:
   - name: compat
     base-url: https://compat.example.com/v1
@@ -845,13 +849,14 @@ openai-compatibility:
 	equalJSON(t, exts[Codex].(map[string]any)["accounts"], `[{
 		"id": "codex-api-key-1", "prefix": "team", "excluded_models": ["*-mini"],
 		"settings": {"base_url": "https://codex.example.com"},
-		"models": [{"name": "up-a", "alias": "pub-a"}, "up-b"],
+		"models": [{"name": "up-a", "alias": "pub-a"}, "up-b", {"name": "up-d", "alias": "pub-d", "force_mapping": true},
+			{"name": "up-e", "force_mapping": true}, {"name": "up-f", "force_mapping": true}, {"name": "up-g", "alias": "pub-g"}],
 		"credential": {"kind": "api_key", "api_key": "k1"}
 	}]`)
 	equalJSON(t, exts[Codex].(map[string]any)["model_alias"], `[
 		{"name": "gpt-6.1-sol", "alias": "sol"},
 		{"name": "gpt-6-astra", "alias": "Astra", "fork": true, "display_name": "Astra Display"},
-		{"name": "gpt-6-luna", "alias": "luna"}
+		{"name": "gpt-6-luna", "alias": "luna", "force_mapping": true}
 	]`)
 	equalJSON(t, exts[Codex].(map[string]any)["excluded_models"], `["gpt-image-*"]`)
 	equalJSON(t, exts[Kimi], `{"model_alias": [{"name": "kimi-k2", "alias": "k2"}]}`)
@@ -865,12 +870,12 @@ openai-compatibility:
 		"credential": {"kind": "api_key", "api_key": "k2"}
 	}]`)
 	n := notices(r)
-	for _, want := range []string{"oauth.model-alias.force-mapping", "oauth.model-alias.gemini-cli: no pluxy extension serves CLIProxyAPI's gemini-cli accounts", "oauth.excluded-models.qwen: no pluxy extension serves CLIProxyAPI's qwen accounts"} {
+	for _, want := range []string{"oauth.model-alias.openapi", "oauth.model-alias.gemini-cli: no pluxy extension serves CLIProxyAPI's gemini-cli accounts", "oauth.excluded-models.qwen: no pluxy extension serves CLIProxyAPI's qwen accounts"} {
 		if !strings.Contains(n, want) {
 			t.Errorf("notices lack %q:\n%s", want, n)
 		}
 	}
-	if strings.Contains(n, "unknown") || strings.Contains(n, "force-model-prefix") || strings.Contains(n, "excluded-models,") {
+	if strings.Contains(n, "force-mapping") || strings.Contains(n, "unknown") || strings.Contains(n, "force-model-prefix") || strings.Contains(n, "excluded-models,") {
 		t.Errorf("notices name a key that is read:\n%s", n)
 	}
 }
@@ -889,15 +894,16 @@ openai-compatibility:
     api-key-entries: [{api-key: k2}]
     models:
       - {name: deepseek-v3.1, alias: claude-opus-4.66}
-      - {name: glm-5, alias: claude-opus-4.66}
+      - {name: glm-5, alias: claude-opus-4.66, force-mapping: true}
       - {name: kimi-k2.5, alias: claude-opus-4.66}
       - {name: glm-5, alias: claude-opus-4.66}
+      - {name: kimi-k2.5, force-mapping: true}
       - {name: plain}
       - {name: plain}
 `)
 	exts := asJSON(t, r.Config["extensions"]).(map[string]any)
 	equalJSON(t, exts[OpenAICompatible].(map[string]any)["accounts"], `[{
-		"id": "compat", "models": ["plain", "deepseek-v3.1", "glm-5", "kimi-k2.5"],
+		"id": "compat", "models": [{"name": "kimi-k2.5", "force_mapping": true}, "plain", "deepseek-v3.1", "glm-5"],
 		"settings": {"base_url": "https://compat.example.com/v1"},
 		"credential": {"kind": "api_key", "api_key": "k2"}
 	}]`)
@@ -907,13 +913,34 @@ openai-compatibility:
 		{"model": "kimi-k2.5", "provider": "pluxy/openai-compatible", "accounts": ["compat"]}
 	]}`)
 	n := notices(r)
-	for _, want := range []string{`openai-compatibility key compat`, `alias "claude-opus-4.66"`, `lists 3 upstream models`, `fallback chain routing.chains.claude-opus-4.66`} {
+	for _, want := range []string{`openai-compatibility key compat`, `alias "claude-opus-4.66"`, `force-mapping on the pooled alias "claude-opus-4.66" not brought`, `lists 3 upstream models`, `fallback chain routing.chains.claude-opus-4.66`} {
 		if !strings.Contains(n, want) {
 			t.Errorf("notices lack %q:\n%s", want, n)
 		}
 	}
 	if strings.Contains(n, "plain") || strings.Contains(n, "pub-a") {
 		t.Errorf("notices name more than the one pool:\n%s", n)
+	}
+}
+
+func TestPoolNamedLikeItsFirstMemberLeavesForceMappingOut(t *testing.T) {
+	r := translate(t, `
+openai-compatibility:
+  - name: compat
+    base-url: https://compat.example.com/v1
+    api-key-entries: [{api-key: k2}]
+    models:
+      - {name: gpt-4o, force-mapping: true}
+      - {name: gpt-4o-mini, alias: gpt-4o, force-mapping: true}
+`)
+	exts := asJSON(t, r.Config["extensions"]).(map[string]any)
+	equalJSON(t, exts[OpenAICompatible].(map[string]any)["accounts"].([]any)[0].(map[string]any)["models"], `["gpt-4o", "gpt-4o-mini"]`)
+	equalJSON(t, asJSON(t, r.Config["routing"]).(map[string]any)["chains"], `{"gpt-4o": [
+		{"model": "gpt-4o", "provider": "pluxy/openai-compatible", "accounts": ["compat"]},
+		{"model": "gpt-4o-mini", "provider": "pluxy/openai-compatible", "accounts": ["compat"]}
+	]}`)
+	if n := notices(r); !strings.Contains(n, `force-mapping on the pooled alias "gpt-4o" not brought`) {
+		t.Errorf("notices lack the force-mapping left out:\n%s", n)
 	}
 }
 
