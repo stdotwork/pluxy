@@ -204,14 +204,15 @@ func TestVideoFailuresBeforeAReply(t *testing.T) {
 		account protocol.Account
 		req     llm.Request
 		retry   bool
+		says    string
 	}{
-		{"a create that timed out after it was sent", slow, create, false},
-		{"a create whose dial was refused", refused, create, true},
-		{"a poll that timed out", slow, retrieve, true},
+		{"a create that timed out after it was sent", slow, create, false, "the video may have been created"},
+		{"a create whose dial was refused", refused, create, true, "upstream unreachable"},
+		{"a poll that timed out", slow, retrieve, true, "upstream unreachable"},
 	} {
 		_, e := videoCall(t, ext, tc.account, tc.req)
-		if e == nil || e.Retryable != tc.retry {
-			t.Errorf("%s: error = %+v, want retryable %v", tc.name, e, tc.retry)
+		if e == nil || e.Retryable != tc.retry || !strings.Contains(e.Message, tc.says) {
+			t.Errorf("%s: error = %+v, want retryable %v saying %q", tc.name, e, tc.retry, tc.says)
 		}
 	}
 }
