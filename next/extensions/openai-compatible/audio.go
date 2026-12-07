@@ -16,9 +16,14 @@ import (
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 func audio(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+	return audioTo(ctx, call, streamOut{out})
+}
+
+func audioTo(ctx context.Context, call sdk.Call, out bodyOut) error {
 	if call.Request.Native == nil {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "the request has no endpoint body", Scope: llm.ScopeRequest}
 	}
@@ -80,6 +85,7 @@ func audio(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	bw := out.BodyWriter()
+	var usage *llm.Usage
 	if format == llm.FormatOpenAIAudioSpeech && !strings.HasPrefix(replyType, "text/event-stream") {
 		enc := base64.NewEncoder(base64.StdEncoding, bw)
 		if _, err := io.Copy(enc, resp.Body); err != nil {
@@ -93,17 +99,21 @@ func audio(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		if err := enc.Close(); err != nil {
 			return err
 		}
-	} else if _, err := io.Copy(bw, resp.Body); err != nil {
-		_ = bw.Close()
-		if ctx.Err() != nil {
-			return ctx.Err()
+	} else {
+		var err error
+		usage, err = relayWithUsage(bw, resp.Body, wirecase.IsEventStream(replyType))
+		if err != nil {
+			_ = bw.Close()
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
 		}
-		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
 	}
 	if err := bw.Close(); err != nil {
 		return err
 	}
-	return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+	return out.Finish(llm.Finish{Reason: llm.FinishStop}, usage)
 }
 
 func audioEndpointStatusError(resp *http.Response, model string) *llm.Error {
