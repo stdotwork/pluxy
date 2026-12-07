@@ -107,10 +107,6 @@ func oneLine(s string) string {
 	return strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(s)
 }
 
-func secretUpstreamName(name string) bool {
-	return sensitiveName(name) || protocol.SecretName(name)
-}
-
 const unloggedURL = "[URL not logged]"
 
 func upstreamURL(raw string) string {
@@ -129,7 +125,7 @@ func upstreamURL(raw string) string {
 	}
 	masked := false
 	for k := range q {
-		if secretUpstreamName(k) {
+		if secretLogName(k) {
 			q[k] = []string{protocol.Redacted}
 			masked = true
 		}
@@ -150,7 +146,7 @@ func writeUpstreamHeaders(b *bytes.Buffer, h map[string][]string, leftOut int) {
 		}
 	}) {
 		for _, v := range h[name] {
-			if secretUpstreamName(name) {
+			if secretLogName(name) {
 				v = maskValue(name, v)
 			}
 			line := oneLine(name) + ": " + oneLine(v) + "\n"
