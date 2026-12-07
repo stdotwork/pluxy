@@ -1,0 +1,342 @@
+package main
+
+import (
+	"fmt"
+	"io"
+)
+
+type example struct{ line, what string }
+
+func printExamples(w io.Writer, words string) {
+	ex := commandExamples[words]
+	if len(ex) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "\nexamples:")
+	for _, e := range ex {
+		fmt.Fprintf(w, "  %s\n", e.line)
+		if e.what != "" {
+			fmt.Fprintf(w, "      %s\n", e.what)
+		}
+	}
+}
+
+var commandExamples = map[string][]example{
+	"init": {
+		{"pluxy init", "write a first config with a new client key and management key, without starting core"},
+		{"pluxy init -config ./config.json -port 9000", "write the config to this file, with core listening on port 9000"},
+	},
+	"serve": {
+		{"pluxy serve", "run core with the config in this folder or pluxy's home; Ctrl-C stops it"},
+		{"pluxy serve -config ./config.json -safe-mode", "run core with no extensions, to fix a config or an extension that breaks it"},
+		{"pluxy serve -ext ./my-package", "run core and try a package folder for this run only"},
+	},
+	"status": {
+		{"pluxy status", "core's version, config revision and the extensions that run"},
+		{"pluxy status --json", "the same as JSON, for a script"},
+	},
+	"reload": {
+		{"pluxy reload", "read the config file again after you edited it"},
+	},
+	"requests": {
+		{"pluxy requests", "the requests core is serving now, with the trace ID that pluxy request cancel takes"},
+	},
+	"events": {
+		{"pluxy events", "follow what core does, one line per event, until Ctrl-C"},
+		{"pluxy events --type request.finished --json", "only finished requests, one JSON object per line, for a script"},
+	},
+	"notifications": {
+		{"pluxy notifications", "the last notifications that packages raised, newest first"},
+	},
+	"request cancel": {
+		{"pluxy request cancel <trace>", "stop a request that is running; <trace> is from pluxy requests"},
+	},
+	"config show": {
+		{"pluxy config show", "the config file as core reads it, with its secrets hidden"},
+	},
+	"settings": {
+		{"pluxy settings", "the basic and routing settings with their names and values"},
+	},
+	"settings set": {
+		{"pluxy settings set routing.strategy=round-robin", "change one setting, by the name pluxy settings prints"},
+		{"pluxy settings set observability.logs.logging-to-file=true routing.retry.request-retry=3", "change several settings in one go; all change or none"},
+	},
+	"key list": {
+		{"pluxy key list", "the client keys that tools use to call pluxy, masked, with their IDs"},
+	},
+	"key add": {
+		{"pluxy key add", "make a new client key and print it"},
+	},
+	"key show": {
+		{"pluxy key show <id>", "print a client key in full; <id> is from pluxy key list"},
+	},
+	"key remove": {
+		{"pluxy key remove <id>", "delete a client key so tools that use it stop working; <id> is from pluxy key list"},
+	},
+	"key management": {
+		{"pluxy key management", "say where the management key these commands use comes from"},
+		{"pluxy key management --show-key", "print that key, when this computer holds it"},
+	},
+	"key rotate-management": {
+		{"pluxy key rotate-management --show-key", "replace the management key and print the new one, once; on a terminal it asks first"},
+		{"pluxy key rotate-management --yes --show-key", "the same with no question, for a script"},
+	},
+	"logs": {
+		{"pluxy logs --limit 200", "up to 200 lines of core's log"},
+		{"pluxy logs --after 1796640000", "only lines after this time, given in Unix seconds"},
+	},
+	"logs errors": {
+		{"pluxy logs errors", "list the error logs core kept"},
+		{"pluxy logs errors <name>", "print one error log; <name> is from the list"},
+	},
+	"logs request": {
+		{"pluxy logs request <trace>", "the log of one request; <trace> is from pluxy requests or pluxy usage events"},
+	},
+	"logs clear": {
+		{"pluxy logs clear", "empty the main log and delete its rotated files"},
+	},
+	"ext list": {
+		{"pluxy ext list", "installed packages with their version, state and where they came from"},
+	},
+	"ext available": {
+		{"pluxy ext available", "every package the configured registries offer, with its trust and versions"},
+	},
+	"ext install": {
+		{"pluxy ext install pluxy/quota-alerts", "install a package from the registries and turn it on"},
+		{"pluxy ext install ./my-package", "install a folder; it shows what the package is and the digest to agree to"},
+		{"pluxy ext install --sha256 <digest> ./my-package", "agree to that package with no terminal; <digest> is from the run before"},
+	},
+	"ext try": {
+		{"pluxy ext try ./my-package", "run a package folder until core stops; pluxy ext keep keeps it"},
+		{"pluxy ext try github:acme/pluxy-alerts@v0.3.0", "try the package in a GitHub release"},
+	},
+	"ext keep": {
+		{"pluxy ext keep local/my-package", "keep a package you tried so it stays after core stops"},
+	},
+	"ext search": {
+		{"pluxy ext search quota", "find packages whose name, publisher, title or summary has this word"},
+		{"pluxy ext search --kind provider openai", "only packages that add a provider"},
+	},
+	"ext new": {
+		{"pluxy ext new ./my-package --kind provider", "write a new package folder to start from; it needs no core"},
+		{"pluxy ext new ./sunset --kind theme --id acme/sunset", "a theme package, with its own ID"},
+	},
+	"ext commands": {
+		{"pluxy ext commands", "the commands installed packages add, which you run as pluxy <name>"},
+	},
+	"ext run": {
+		{"pluxy ext run acme/alerts report", "run a package's command by naming its package"},
+		{"pluxy ext run --json acme/alerts report --days 7", "pluxy's own flags go before the package; the rest goes to the command"},
+	},
+	"ext dev": {
+		{"pluxy ext dev ./my-package", "build and try a package folder, and reload it each time a file changes"},
+	},
+	"ext keys": {
+		{"pluxy ext keys", "the keys core trusts to vouch for packages"},
+	},
+	"ext keys add": {
+		{"pluxy ext keys add acme ./acme.pub", "trust a key from its .pub file; packages it signed show as Verified by acme"},
+	},
+	"ext keys remove": {
+		{"pluxy ext keys remove acme", "stop trusting a key; installed packages keep the trust they came with"},
+	},
+	"ext enable": {
+		{"pluxy ext enable pluxy/quota-alerts", "turn an installed package on"},
+	},
+	"ext disable": {
+		{"pluxy ext disable pluxy/quota-alerts", "turn a package off without removing it"},
+	},
+	"ext remove": {
+		{"pluxy ext remove acme/themes", "delete a package's files; its accounts stay"},
+	},
+	"ext settings": {
+		{"pluxy ext settings pluxy/quota-alerts", "show the settings a package declares, with their values"},
+		{"pluxy ext settings pluxy/quota-alerts low_percent=15 notify_back=false", "change settings by name; all change or none"},
+		{"printf '%s\\n' \"$TOKEN\" | pluxy ext settings acme/alerts webhook_token=-", "name=- reads a secret value from standard input, not the command line"},
+	},
+	"account methods": {
+		{"pluxy account methods", "how each provider can sign in, and what each method asks for"},
+	},
+	"account add": {
+		{"pluxy account add pluxy/claude --method subscription", "sign in to a Claude account; it prints an address to open in a browser"},
+		{"printf '%s\\n' \"$ANTHROPIC_API_KEY\" | pluxy account add pluxy/claude --method api_key", "add an API key account; the key comes in on standard input"},
+		{"printf '%s\\n' \"$OPENROUTER_API_KEY\" | pluxy account add pluxy/openai-compatible --input base_url=https://openrouter.ai/api/v1", "add a service that speaks the OpenAI API; --input gives a value that is not a secret"},
+	},
+	"account login": {
+		{"pluxy account login account-3f2a9c1b7e40", "sign in again to an account whose sign-in ran out"},
+		{"pluxy account login account-3f2a9c1b7e40 --no-wait", "print the address to open and stop; the sign-in finishes in core (exit 7)"},
+	},
+	"account remove": {
+		{"pluxy account remove account-3f2a9c1b7e40", "delete an account and its credential"},
+	},
+	"account refresh": {
+		{"pluxy account refresh account-3f2a9c1b7e40", "renew an account's credential now"},
+	},
+	"account set": {
+		{"pluxy account set account-3f2a9c1b7e40 label=work priority=10", "give an account a name and routing priority"},
+		{"pluxy account set account-3f2a9c1b7e40 priority=null", "null puts a setting back to its default"},
+	},
+	"account import": {
+		{"pluxy account import ./vertex-key.json", "add an account from a Google service account key or a CLIProxyAPI credential file"},
+		{"cat ./vertex-key.json | pluxy account import -", "read a service account key from standard input"},
+	},
+	"account list": {
+		{"pluxy account list", "every account with its state, why it is out of service and how to fix it"},
+	},
+	"route": {
+		{"pluxy route claude-sonnet-5-5", "the accounts a request for this model would try now, in order"},
+	},
+	"chain list": {
+		{"pluxy chain list", "the fallback chains"},
+	},
+	"chain set": {
+		{"pluxy chain set claude-sonnet-5-5 claude-sonnet-5-5@pluxy/claude gpt-6.1@pluxy/codex", "when Claude cannot answer, fall back to Codex"},
+		{"pluxy chain set claude-sonnet-5-5 claude-sonnet-5-5:account-3f2a9c1b7e40,account-a81d5c20f9b3", "a step can name the accounts to use"},
+	},
+	"chain remove": {
+		{"pluxy chain remove claude-sonnet-5-5", "remove a fallback chain"},
+	},
+	"account enable": {
+		{"pluxy account enable account-3f2a9c1b7e40", "turn an account on"},
+	},
+	"account disable": {
+		{"pluxy account disable account-3f2a9c1b7e40", "turn an account off so requests skip it"},
+	},
+	"account clear": {
+		{"pluxy account clear account-3f2a9c1b7e40", "forget a cooldown or refusal routing holds against an account"},
+	},
+	"account test": {
+		{"pluxy account test account-3f2a9c1b7e40", "send one small request through an account to see if it works"},
+		{"pluxy account test account-3f2a9c1b7e40 --model gpt-6.1", "ask a particular model"},
+	},
+	"account quota": {
+		{"pluxy account quota account-3f2a9c1b7e40", "how much of its limits an account has used, as its provider reports"},
+	},
+	"account models": {
+		{"pluxy account models account-3f2a9c1b7e40", "the models an account serves"},
+	},
+	"model list": {
+		{"pluxy model list", "every model clients can ask for, and the accounts that serve it"},
+	},
+	"strategy list": {
+		{"pluxy strategy list", "the routing strategies, which one is selected and what each does"},
+	},
+	"model refresh": {
+		{"pluxy model refresh", "ask every provider for its model list again now"},
+		{"pluxy model refresh --account account-3f2a9c1b7e40", "ask for one account's list only"},
+	},
+	"usage": {
+		{"pluxy usage", "request and token totals per model"},
+		{"pluxy usage --since 7d --by account", "totals per account over the last 7 days"},
+	},
+	"usage events": {
+		{"pluxy usage events --limit 20", "20 recorded requests, oldest first"},
+		{"pluxy usage events --failed true --since 24h", "only requests that failed in the last 24 hours"},
+	},
+	"usage export": {
+		{"pluxy usage export --since 7d", "the last 7 days of requests as CSV on standard output; redirect it to a file"},
+		{"pluxy usage export --format jsonl", "every kept record as JSON lines, which pluxy usage import reads"},
+	},
+	"usage import": {
+		{"pluxy usage import usage.jsonl", "add the records of a pluxy usage export --format jsonl file"},
+		{"pluxy usage import --url http://10.0.0.5:8317 usage.jsonl", "send them to a core on another computer; its key is in PLUXY_MANAGEMENT_KEY"},
+	},
+	"theme list": {
+		{"pluxy theme list", "the selected theme, stored themes and those of enabled packages"},
+	},
+	"theme show": {
+		{"pluxy theme show acme/sunset", "print a theme's JSON"},
+	},
+	"theme add": {
+		{"pluxy theme add ./sunset.json --id acme/sunset", "store a theme file under this ID"},
+	},
+	"theme remove": {
+		{"pluxy theme remove acme/sunset", "remove a stored theme"},
+	},
+	"theme set": {
+		{"pluxy theme set acme/sunset", "select a theme for the panel and the desktop app"},
+	},
+	"theme clear": {
+		{"pluxy theme clear", "go back to the default theme"},
+	},
+	"setup": {
+		{"pluxy setup", "on a terminal: start pluxy, sign in and connect your coding tools, asking at each step"},
+		{"pluxy setup --yes --json", "for scripts and agents: do the same with no questions; it lists what needs a person"},
+		{"pluxy setup --yes --pick pluxy/openai-compatible", "set up for a service you reach with a base URL and an API key; it then names the pluxy account add command that takes the key"},
+		{"pluxy setup --yes --cpa switch --tool claude-code", "also move from the CLIProxyAPI found here, and connect only Claude Code"},
+	},
+	"setup skip": {
+		{"pluxy setup skip tools", "stop asking about a setup step: switch, install, accounts or tools"},
+	},
+	"setup scan": {
+		{"pluxy setup scan", "look again for coding tools, sign-ins and an existing CLIProxyAPI setup"},
+	},
+	"setup apply": {
+		{"pluxy setup apply --yes", "install and turn on the suggested packages without asking"},
+		{"pluxy setup apply --pick pluxy/claude --pick pluxy/codex", "install only these packages"},
+		{"pluxy setup apply --yes --sha256 <digest>", "also agree to an unverified pick; <digest> is from the run that refused it"},
+	},
+	"setup done": {
+		{"pluxy setup done", "mark first-run setup finished"},
+	},
+	"import cpa": {
+		{"pluxy import cpa ~/cliproxyapi/config.yaml --dry-run", "see what bringing a CLIProxyAPI setup across would do, and change nothing"},
+		{"pluxy import cpa ~/cliproxyapi/config.yaml", "bring its accounts and settings across"},
+	},
+	"client show": {
+		{"pluxy client show claude-code", "print what to paste into Claude Code's config to point it at pluxy"},
+		{"pluxy client show codex --model gpt-6.1", "the same for Codex, starting with this model"},
+	},
+	"client connect": {
+		{"pluxy client connect claude-code", "point Claude Code on this computer at pluxy; the old settings are kept"},
+		{"pluxy client connect codex --model gpt-6.1", "connect Codex, starting with this model"},
+	},
+	"client disconnect": {
+		{"pluxy client disconnect claude-code", "put Claude Code's settings back as they were"},
+	},
+	"client test": {
+		{"pluxy client test claude-code", "send one small request the way Claude Code would, to see the setup works"},
+	},
+	"switch cpa": {
+		{"pluxy switch cpa --dry-run", "say what moving from CLIProxyAPI to pluxy would do, and change nothing"},
+		{"pluxy switch cpa ~/cliproxyapi/config.yaml --yes", "switch with no question, using this CLIProxyAPI config"},
+	},
+	"switch back": {
+		{"pluxy switch back --dry-run", "say what undoing the switch would do, and change nothing"},
+		{"pluxy switch back --yes", "hand everything back to CLIProxyAPI with no question"},
+	},
+	"ext update": {
+		{"pluxy ext update --check", "list the updates the registries offer; install nothing"},
+		{"pluxy ext update", "install every update offered"},
+		{"pluxy ext update --sha256 <digest> acme/themes", "update one package that is unverified; <digest> is from the run that refused it"},
+	},
+	"ext rollback": {
+		{"pluxy ext rollback acme/themes", "go back to the version before the last update"},
+	},
+	"ext pin": {
+		{"pluxy ext pin acme/themes", "keep a package at its version; it is never offered an update"},
+		{"pluxy ext pin acme/themes@1.2.0", "install that version first, then keep it"},
+	},
+	"ext unpin": {
+		{"pluxy ext unpin acme/themes", "let a pinned package be offered updates again"},
+	},
+	"service install": {
+		{"pluxy service install", "keep pluxy running in the background: it starts at boot (Linux, systemd)"},
+	},
+	"service status": {
+		{"pluxy service status", "whether the background service is installed, running and answering"},
+		{"pluxy service status --json", "the same as JSON, for a script"},
+	},
+	"service start": {
+		{"pluxy service start", "start the installed background service"},
+	},
+	"service stop": {
+		{"pluxy service stop", "stop it until the next start or boot"},
+	},
+	"service restart": {
+		{"pluxy service restart", "restart it, for example after pluxy was updated"},
+	},
+	"service remove": {
+		{"pluxy service remove", "stop and take out the background service; config, accounts and logs stay"},
+	},
+}
