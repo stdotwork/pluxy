@@ -321,6 +321,28 @@ func quotaOnly(accounts []*Account) []*Account {
 
 const ProviderAccountNotFound = "account_not_found"
 
+type Reach int
+
+const (
+	NeverRouted Reach = iota
+	RoutedOnceBack
+	Routed
+)
+
+func (r *Router) Reach(account string) Reach {
+	accounts, _ := r.knownSnapshot()
+	for _, a := range r.routed(accounts) {
+		switch {
+		case a.ID != account && r.state.PublicID(a.ID) != account:
+		case a.Held != "":
+			return RoutedOnceBack
+		default:
+			return Routed
+		}
+	}
+	return NeverRouted
+}
+
 func split(targets []target) (serving, held []target) {
 	for _, t := range targets {
 		if t.a.Held != "" {

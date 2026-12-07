@@ -522,7 +522,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	ctx := host.WithPayloadClient(r.Context(), req.Model, r.Header)
 	var routed Stream = g.Router.Generate(ctx, rr)
 	if pinned {
-		routed = &lookupStream{Stream: routed, attempted: func() bool { return served.Load() != nil }, unpinned: func() Stream {
+		routed = &lookupStream{Stream: routed, attempted: func() bool { return served.Load() != nil }, router: g.Router, pin: rr.Pin, unpinned: func() Stream {
 			forgetAll(bindings, refs)
 			rr.Pin = ""
 			return g.Router.Generate(ctx, rr)

@@ -16,6 +16,11 @@ import (
 
 func geminiGeneration(t *testing.T, up *geminiRESTUpstream, endpoint route.AttemptFunc, accounts ...route.Account) *Generation {
 	t.Helper()
+	return geminiGenerationWith(t, route.StrategyFillFirst, up, endpoint, accounts...)
+}
+
+func geminiGenerationWith(t *testing.T, strategy string, up *geminiRESTUpstream, endpoint route.AttemptFunc, accounts ...route.Account) *Generation {
+	t.Helper()
 	gen := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
 		t.Error("a resource request went to generate")
 		return &events{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeInternal}}}}
@@ -25,7 +30,7 @@ func geminiGeneration(t *testing.T, up *geminiRESTUpstream, endpoint route.Attem
 			return &events{evs: up.reply(a.ID, req)}
 		}
 	}
-	router, err := route.New(route.Config{Strategy: "fill-first"}, accounts, gen, nil)
+	router, err := route.New(route.Config{Strategy: strategy}, accounts, gen, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,5 +146,56 @@ func TestInteractionsContinuationRemembersItsPreviousInteraction(t *testing.T) {
 	googleRequest(h, http.MethodPost, "/v1beta/interactions", body)
 	if tried := up.takeTried(); !slices.Equal(tried, []string{"g2"}) {
 		t.Errorf("the next continuation tried %v, want only g2", tried)
+	}
+}
+
+func TestResourceOnAnAccountRoutingLeavesOut(t *testing.T) {
+	zero := 0
+	for _, c := range []struct {
+		name, strategy string
+		leaveOut       func(a *route.Account)
+	}{
+		{"quota-only", route.StrategyFillFirst, func(a *route.Account) { a.QuotaOnly = true }},
+		{"weight 0", route.StrategyWeighted, func(a *route.Account) { a.Weight = &zero }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			gem := &geminiRESTUpstream{holders: map[string]string{"cachedContents/c1": "g3"}}
+			oai := newRESTUpstream(map[string]string{"o2": "team", "o3": "team"})
+			oai.owner["file-1"] = "team"
+			ep := func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
+				if ext == "pluxy/gemini" {
+					return &events{evs: gem.reply(a.ID, req)}
+				}
+				return oai.endpoint(ctx, ext, a, req)
+			}
+			g2, o2 := route.Account{ID: "g2", Extension: "pluxy/gemini"}, route.Account{ID: "o2", Extension: "pluxy/openai-compatible"}
+			c.leaveOut(&g2)
+			c.leaveOut(&o2)
+			held := newHeldNames()
+			held.Remember("g2", "cachedContents/c1")
+			held.RememberMade("o2", []binding{{kind: kindFile, id: "file-1"}})
+			g := geminiGenerationWith(t, c.strategy, gem, ep,
+				g2, route.Account{ID: "g3", Extension: "pluxy/gemini"}, o2, route.Account{ID: "o3", Extension: "pluxy/openai-compatible"})
+			h := newHandler(fixedSource{g}, held.store, newOpenUploads())
+
+			if w := googleRequest(h, http.MethodGet, "/v1beta/cachedContents/c1", ""); w.Code != http.StatusOK {
+				t.Errorf("a cache on a %s account: status %d: %s", c.name, w.Code, w.Body)
+			}
+			if tried := gem.takeTried(); !slices.Equal(tried, []string{"g3"}) || held.Account("cachedContents/c1") != "g3" {
+				t.Errorf("a cache on a %s account tried %v and is held on %q; want g3 and g3", c.name, tried, held.Account("cachedContents/c1"))
+			}
+
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodGet, "/v1/files/file-1", nil)
+			r.Header.Set("Authorization", "Bearer k")
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusOK {
+				t.Errorf("an OpenAI file on a %s account: status %d: %s", c.name, w.Code, w.Body)
+			}
+			owner, _ := soleOwner(held.store, []binding{{kind: kindFile, id: "file-1"}})
+			if tried, _ := oai.take(); !slices.Equal(tried, []string{"o3"}) || owner.Account != "o3" {
+				t.Errorf("an OpenAI file on a %s account tried %v and is held on %q; want o3 and o3", c.name, tried, owner.Account)
+			}
+		})
 	}
 }

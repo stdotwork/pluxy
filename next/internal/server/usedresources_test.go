@@ -48,6 +48,11 @@ func (u *usingUpstream) takeTried() []string {
 
 func usingHandler(t *testing.T, holders map[string]string) (http.Handler, *usingUpstream, heldNames) {
 	t.Helper()
+	return usingHandlerWith(t, route.StrategyFillFirst, holders, route.Account{ID: "g1", Extension: "pluxy/gemini"}, route.Account{ID: "g2", Extension: "pluxy/gemini"})
+}
+
+func usingHandlerWith(t *testing.T, strategy string, holders map[string]string, accounts ...route.Account) (http.Handler, *usingUpstream, heldNames) {
+	t.Helper()
 	up := &usingUpstream{holders: holders}
 	gen := func(_ context.Context, _ string, a protocol.Account, req llm.Request) route.Stream {
 		return up.answer(a.ID, req, hello(req))
@@ -58,8 +63,7 @@ func usingHandler(t *testing.T, holders map[string]string) (http.Handler, *using
 	ep := func(_ context.Context, _ string, a protocol.Account, req llm.Request) route.Stream {
 		return up.answer(a.ID, req, jsonReply(llm.FormatGeminiInteractions, `{"id":"next","status":"completed"}`))
 	}
-	accounts := []route.Account{{ID: "g1", Extension: "pluxy/gemini"}, {ID: "g2", Extension: "pluxy/gemini"}}
-	router, err := route.New(route.Config{Strategy: "fill-first"}, accounts, gen, nil)
+	router, err := route.New(route.Config{Strategy: strategy}, accounts, gen, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,5 +131,51 @@ func TestGenerateNamingAResourceNoAccountHolds(t *testing.T) {
 	}
 	if tried := up.takeTried(); !slices.Equal(tried, []string{"g1"}) {
 		t.Errorf("a plain generate tried %v, want g1 as before: a resource miss must not cool or block it", tried)
+	}
+}
+
+func TestRequestNamingAResourceOnAnAccountOutOfService(t *testing.T) {
+	zero := 0
+	requests := []struct {
+		name, path, body, resource string
+		missed                     int
+	}{
+		{"generate", "/v1beta/models/m:generateContent", `{"cachedContent":"cachedContents/c1","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, "cachedContents/c1", http.StatusForbidden},
+		{"countTokens", "/v1beta/models/m:countTokens", `{"generateContentRequest":{"model":"models/m","cachedContent":"cachedContents/c1","contents":[{"parts":[{"text":"hi"}]}]}}`, "cachedContents/c1", http.StatusOK},
+		{"interactions", "/v1beta/interactions", `{"model":"m","input":"and then?","previous_interaction_id":"i1"}`, "interactions/i1", http.StatusForbidden},
+	}
+	for _, c := range []struct {
+		name, strategy string
+		outOfService   func(a *route.Account)
+		keeps          bool
+	}{
+		{"quota-only", route.StrategyFillFirst, func(a *route.Account) { a.QuotaOnly = true }, false},
+		{"weight 0", route.StrategyWeighted, func(a *route.Account) { a.Weight = &zero }, false},
+	} {
+		for _, req := range requests {
+			t.Run(c.name+"/"+req.name, func(t *testing.T) {
+				owner := route.Account{ID: "g2", Extension: "pluxy/gemini"}
+				c.outOfService(&owner)
+				h, up, res := usingHandlerWith(t, c.strategy, map[string]string{req.resource: "g2"}, owner, route.Account{ID: "g3", Extension: "pluxy/gemini"})
+				res.Remember("g2", req.resource)
+				want := ""
+				if c.keeps {
+					want = "g2"
+				}
+
+				w := googleRequest(h, http.MethodPost, req.path, req.body)
+				if tried := up.takeTried(); w.Code != req.missed || !slices.Equal(tried, []string{"g3"}) || res.Account(req.resource) != want {
+					t.Errorf("only g2 holds it: status %d %s after %v, held on %q; want %d after g3 answered Google's 403, and the resource held on %q", w.Code, w.Body, tried, res.Account(req.resource), req.missed, want)
+				}
+
+				up.mu.Lock()
+				up.holders[req.resource] = "g3"
+				up.mu.Unlock()
+				w = googleRequest(h, http.MethodPost, req.path, req.body)
+				if tried := up.takeTried(); w.Code != http.StatusOK || !slices.Equal(tried, []string{"g3"}) || res.Account(req.resource) != "g3" {
+					t.Errorf("g3 holds it too: status %d %s after %v, held on %q; want g3 to serve it and the resource held on g3", w.Code, w.Body, tried, res.Account(req.resource))
+				}
+			})
+		}
 	}
 }

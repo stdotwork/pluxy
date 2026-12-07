@@ -365,7 +365,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	ownerModel := metered.Model
 	var stream Stream = g.Router.Generate(ctx, rr)
 	if boundPin || findsOwner {
-		ls := &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }}
+		ls := &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }, router: g.Router, pin: rr.Pin}
 		if boundPin {
 			ls.unpinned = func() Stream {
 				forgetAll(ep.bindings, owners)

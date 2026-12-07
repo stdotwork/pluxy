@@ -115,6 +115,8 @@ type lookupStream struct {
 	Stream
 	started   bool
 	attempted func() bool
+	router    *route.Router
+	pin       string
 	unpinned  func() Stream
 	notFound  func(e *llm.Error) *llm.Error
 }
@@ -125,7 +127,7 @@ func (s *lookupStream) Next() llm.Event {
 		return ev
 	}
 	s.started = true
-	if ev.Type == llm.EventError && s.unpinned != nil && !s.attempted() && pinnedAccountGone(ev.Error) {
+	if ev.Type == llm.EventError && s.unpinned != nil && !s.attempted() && s.router.Reach(s.pin) == route.NeverRouted {
 		s.Stream.Close()
 		s.Stream = s.unpinned()
 		ev = s.Stream.Next()
@@ -134,10 +136,6 @@ func (s *lookupStream) Next() llm.Event {
 		ev.Error = s.notFound(ev.Error)
 	}
 	return ev
-}
-
-func pinnedAccountGone(e *llm.Error) bool {
-	return e != nil && e.Code == llm.CodeNotFound && e.ProviderCode == route.ProviderAccountNotFound
 }
 
 func nobodyHas(e *llm.Error) bool {
