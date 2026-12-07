@@ -213,7 +213,7 @@ setup addresses: see [Where a call comes from](management-api.md#where-a-call-co
 | `request_retry` | whole number | unset | Rounds after the first, each trying every eligible account again. Unset: rounds are bounded only by `max_attempts` and the wait. |
 | `disable_cooling` | bool | `false` | Records no blocks after failures. An account's own value wins. |
 | `pause_provider_after` | whole number | `5` | Failures in a row of one provider's upstream (a 5xx, an overload, a timeout or an unreachable upstream, on any of its accounts) after which pluxy stops sending it requests for a while (see below). `0`: never. |
-| `max_provider_attempts` | whole number | `3` | Most attempts one request makes, in a round, that fail at one provider's upstream and move on to another account (an overload, a timeout or an unreachable upstream; a plain 5xx ends the request at once), counting every account that sends to it (see below); then the request moves to the next step of its fallback chain, or fails. An account's own refusal (a 401, a 429, a used-up limit) does not count. `0`: no limit. |
+| `max_provider_attempts` | whole number | `3` | Most attempts one request makes, in a round, that fail at one provider's upstream and move on to another account or pool member (an overload, a timeout or an unreachable upstream; a plain 5xx ends the request at once, except on a member of a [model pool](#model-pools), where it moves to the account's next member), counting every account that sends to it (see below); then the request moves to the next step of its fallback chain, or fails. An account's own refusal (a 401, a 429, a used-up limit) does not count. `0`: no limit. |
 | `transient_error_cooldown_ms` | whole number | `0` | Block time of an upstream that failed with a 5xx or timeout and sent no `Retry-After`. `0`: back off from 1 second to 1 minute, doubling. Above `0`: block that long. Below `0`: no block. |
 | `nonstream_keepalive_ms` | whole number | `15000` | Keeps a request that is not streamed from looking dead while the upstream works: when no reply is ready after this long, pluxy sends status 200 and a blank line, then another blank line each interval until the JSON answer follows (JSON allows leading whitespace). Once pluxy has started the reply to keep it open, an error that comes later arrives as the format's error body under status 200, and headers decided after that point (`X-Pluxy-Account` and the other routing headers, rate-limit headers, `Retry-After`, `X-Should-Retry`) are not sent. Streamed requests, token counting and the other endpoints are not affected. `0` turns it off. 0 to 30 days. |
 | `session_affinity` | object | on | Keeps each conversation on one account, so its prompt cache is reused. `{"enabled": false}` turns it off. `ttl_ms` (default `3600000`) is how long a conversation stays on its account after its last request. A conversation is known by the session ID its tool sends (Claude Code, Codex and OpenCode send one, Pi on its OpenAI routes); a tool that sends none gets one from the start of its system prompt, its messages up to the first reply and that reply, so requests that open with the same messages and reply share an account, while a request with no ID and no reply yet is placed by the routing strategy. A conversation cleared in Claude Code starts on the account it had, and so does one compacted by a tool that keeps the most recent turns, when that account can serve. Subagents of Claude Code, Codex and OpenCode send their parent's session ID, so they share its account for the same model. When the account goes out, the conversation moves once and stays where it moved. |
@@ -461,14 +461,16 @@ names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {
   wrapping round; a request that session affinity keeps on its member does not move it on. The
   count is kept per account, chain step and requested name, in memory, and starts again when core
   restarts. There are no weights. `soonest-reset` ranks the account by the member the request would
-  be sent to.
+  be sent to; when an overlapping request takes that turn first, the request takes the next turn
+  instead, so two requests never start on the same member.
 - A member that is cooling down or blocked is skipped. A failure on a member cools only that
   member, unless it blocks the whole account, which moves the request on to other accounts. After a
   failure that is safe to retry (a rate limit on one model, an overload, a timeout, an unreachable
   upstream), the account's next member is tried first; when no member is left, the request moves on
   to other accounts as it would from an account without a pool. After an upstream error that is not
   safe to retry (a plain 5xx), only the account's next member is tried; when no member is left the
-  error goes back to the client. Failures of members count toward `max_provider_attempts`, and a
+  error goes back to the client. Endpoint failures of members (an overload, a timeout, an unreachable
+  upstream, a plain 5xx) count toward `max_provider_attempts`, a rate limit on one member does not, and a
   request ends at its second timeout, as everywhere. Nothing moves once the reply has started.
 - A conversation that session affinity keeps on one account stays on the member that served it
   while that member can serve.
@@ -662,7 +664,8 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   [model pool](#model-pools) on each of the group's accounts, every entry kept with its `alias` and
   `force-mapping`; the load notes it, and the import's row for the group names each pool. In the other `api-keys` sections a repeated
   name keeps its first entry, as in CLIProxyAPI, and the load and the import name each entry left
-  out. `plugins.configs.lamplighter` is read
+  out. In every `api-keys` section an entry without an `alias` whose name another entry gives as its `alias` is
+  left out and named, as CLIProxyAPI sends that name to the entries that carry it as an alias. `plugins.configs.lamplighter` is read
   as `routing.ignition`, which core moves into the settings of package `pluxy/cache-keeper` once.
 - Ignored for good: Claude cloaking (`cloak`, `fingerprint-profile`, `disable-claude-cloak-mode`,
   `upstream.claude.header-defaults`) and the whole `oauth.providers.devin` section (its

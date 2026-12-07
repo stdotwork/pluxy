@@ -1532,6 +1532,15 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 		var models []any
 		public := map[string][]string{}
 		var pooled []string
+		aliasedBy := map[string][]string{}
+		for _, m := range list {
+			e, _ := m.(tree)
+			name, _ := scalar(e["name"], "")
+			alias, _ := scalar(e["alias"], "")
+			if name, alias = strings.TrimSpace(name), strings.TrimSpace(alias); name != "" && alias != "" {
+				aliasedBy[strings.ToLower(alias)] = append(aliasedBy[strings.ToLower(alias)], name)
+			}
+		}
 		for _, m := range list {
 			e, ok := m.(tree)
 			if !ok {
@@ -1564,6 +1573,14 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 				} else if on {
 					maxCompletion++
 				}
+			}
+			if by := aliasedBy[strings.ToLower(name)]; alias == "" && len(by) > 0 {
+				if !slices.ContainsFunc(by, func(n string) bool { return strings.EqualFold(n, name) }) {
+					why := fmt.Sprintf("%q left out: CLIProxyAPI sends a request for %q to the entries that carry it as an alias (%s), never to this one", name, name, quoteAll(by))
+					x.notes = append(x.notes, fmt.Sprintf("config.yaml: %s key %s: models: %s", display(path), id, why))
+					x.whyFor[x.item] = append(x.whyFor[x.item], why)
+				}
+				continue
 			}
 			pub := cmp.Or(alias, name)
 			if kept, seen := public[pub]; seen {
