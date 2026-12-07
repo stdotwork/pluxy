@@ -186,6 +186,8 @@ pub struct View {
     pub link: Option<Link>,
     #[serde(skip)]
     pub version: u64,
+    #[serde(skip)]
+    pub working: bool,
 }
 
 impl PartialEq for View {
@@ -207,6 +209,7 @@ impl PartialEq for View {
             error,
             link,
             version: _,
+            working: _,
         } = self;
         (
             mode,
@@ -832,6 +835,18 @@ impl Caller {
 
     pub fn upload(&self, path: &str, data: &[u8]) -> Reply {
         self.send("POST", path, Payload::Gzip(data), None)
+    }
+
+    pub fn call_within(&self, method: &str, path: &str, limit: Duration) -> Reply {
+        self.send(method, path, Payload::from(None::<&Value>), Some(limit))
+    }
+
+    pub fn base(&self) -> Option<&str> {
+        self.client.as_ref().map(Client::base)
+    }
+
+    pub fn signed_in(&self) -> bool {
+        self.key.is_some()
     }
 
     fn send(&self, method: &str, path: &str, payload: Payload, limit: Option<Duration>) -> Reply {
@@ -2608,6 +2623,7 @@ impl Connection {
                 self.views += 1;
                 self.views
             },
+            working: self.working,
         }
     }
 }
