@@ -361,6 +361,12 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	var stream Stream = g.Router.Generate(ctx, rr)
 	if boundPin || findsOwner {
 		ls := &lookupStream{Stream: stream, attempted: func() bool { return served.Load() != nil }}
+		if boundPin && namesJob && named == "" && req.Model != "" {
+			ls.modelless = func() Stream {
+				rr.LLM.Model, ownerModel = "", ""
+				return g.Router.Generate(ctx, rr)
+			}
+		}
 		if boundPin {
 			ls.unpinned = func() Stream {
 				forgetAll(ep.bindings, pin)
