@@ -977,8 +977,8 @@ written; `null` or a default value removes the field from the entry. The account
 and `credential` (its key) change only in the file. The change is refused, and the file left as it
 is, with 409 `conflict` when core runs on a CLIProxyAPI `config.yaml` (the account's `edit_in_file`
 says so), when the file on disk holds a change core has not loaded yet or could not load (the reply
-quotes why), and when the file no longer holds the account; and with 422 `refused` when the edited
-file would not load.
+quotes why), when core loaded a new config while the edit was being made, and when the file no
+longer holds the account; and with 422 `refused` when the edited file would not load.
 
 ### Account fields
 
