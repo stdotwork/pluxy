@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/extensions/gemini/geminitest"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -500,6 +501,57 @@ func TestGeminiAudioSpeechUpstreamWAVAndVertex(t *testing.T) {
 		ct, data, _ := collectAudioReply(t, rec.events, true)
 		if ct != "audio/pcm" || !bytes.Equal(data, pcm) {
 			t.Fatalf("got %q %x, want audio/pcm %x", ct, data, pcm)
+		}
+	})
+}
+
+func TestGeminiAudioTranslations(t *testing.T) {
+	ext, srv, acct := imageTestExtension(t)
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, req geminitest.Request) {
+		geminitest.JSONText(w, "Good morning.")
+	}
+	events := func(fields string) []llm.Event {
+		return imageEvents(t, ext, acct, llm.FormatOpenAIAudioTranslations,
+			`{"model":"gemini-3.1-flash-image",`+fields+`"file":{"filename":"clip.mp3","content_type":"audio/mpeg","data":"c291bmQ="}}`)
+	}
+
+	for _, tc := range []struct {
+		format, contentType, body string
+	}{
+		{"json", "application/json", `{"text":"Good morning."}`},
+		{"text", "text/plain; charset=utf-8", "Good morning."},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			got := events(`"response_format":"` + tc.format + `","prompt":"a greeting","temperature":"0.2",`)
+			if len(got) < 3 || got[0].Response == nil || got[0].Response.Format != llm.FormatOpenAIAudioTranslations {
+				t.Fatalf("events = %+v, want a translation reply", got)
+			}
+			contentType, body, usage := collectAudioReply(t, got, false)
+			if contentType != tc.contentType || string(body) != tc.body {
+				t.Errorf("reply = %q %q, want %q %q", contentType, body, tc.contentType, tc.body)
+			}
+			if usage == nil || usage.InputTokens == nil || *usage.InputTokens != 11 {
+				t.Errorf("usage = %+v, want 11 input tokens", usage)
+			}
+			requests := srv.Requests()
+			up := requests[len(requests)-1]
+			want := `{"contents":[{"role":"user","parts":[{"text":"Translate the spoken words in this audio into English; words already in English stay as spoken. Return only the English text, with no extra commentary.\nContext or style hint: a greeting"},` +
+				`{"inlineData":{"mimeType":"audio/mpeg","data":"c291bmQ="}}]}],"generationConfig":{"temperature":0.2}}`
+			if up.Method != "generateContent" || string(up.Body) != want {
+				t.Errorf("upstream %s body = %s\nwant %s", up.Method, up.Body, want)
+			}
+		})
+	}
+
+	t.Run("refuses subtitles", func(t *testing.T) {
+		before := len(srv.Requests())
+		got := events(`"response_format":"srt",`)
+		if len(got) != 1 || got[0].Error == nil || got[0].Error.Code != llm.CodeUnsupported || !got[0].Error.Retryable ||
+			got[0].Error.Scope != llm.ScopeCredential || !strings.Contains(got[0].Error.Message, "translation") {
+			t.Fatalf("events = %+v, want a retryable credential-scoped unsupported naming translation", got)
+		}
+		if after := len(srv.Requests()); after != before {
+			t.Errorf("refused call reached the upstream")
 		}
 	})
 }

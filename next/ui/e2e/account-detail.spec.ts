@@ -17,7 +17,7 @@ async function addAccount(id: string, method = "api_key") {
     id,
     extension: "test/alpha",
     method,
-    input: { api_key: "ak-Rm5Tq8Wz3Lc6Vj9", label: id },
+    input: method === "api_key" ? { api_key: "ak-Rm5Tq8Wz3Lc6Vj9", label: id } : {},
   });
   expect(r.status).toBe(202);
   if (method === "browser") {
@@ -149,7 +149,8 @@ test("an account from the settings file leads to it; a signed-in one renews and 
     "href",
     "#/settings/config-file?account=alpha-1",
   );
-  for (const label of ["Rename", "Remove…", "Edit settings", "Renew sign-in now", "Sign in again"])
+  await expect(alpha.getByRole("button", { name: "Edit settings", exact: true })).toBeEnabled();
+  for (const label of ["Rename", "Remove…", "Renew sign-in now", "Sign in again"])
     await expect(page.getByRole("button", { name: label, exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Turn off", exact: true })).toBeVisible();
   await expect(alpha.locator('[data-part="account-models"]')).toContainText("alpha-model");

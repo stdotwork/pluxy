@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -182,6 +183,7 @@ var endpointRoutes = map[string]endpoint{
 	"/v1/audio/translations":               audioTranslationsEndpoint,
 	"/v1/embeddings":                       embeddingsEndpoint,
 	"/v1beta/interactions":                 interactionsEndpoint,
+	"/v1/interactions":                     interactionsEndpoint,
 }
 
 // serveEndpoint serves a client request to a provider endpoint: the body, a JSON object, goes to
@@ -342,6 +344,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	sse := strings.HasPrefix(reply.ContentType, "text/event-stream")
 	comments := sse && ep.format != llm.FormatGeminiInteractions
 	binary := audioBodyIsBase64(ep.format, reply.ContentType)
+	var decoded base64Pieces
 	w.Header().Set("Content-Type", reply.ContentType)
 	if sse {
 		w.Header().Set("Cache-Control", "no-cache")
@@ -376,7 +379,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			data := []byte(chunk)
 			if binary {
 				var err error
-				if data, err = decodeAudioBody(chunk); err != nil {
+				if data, err = decoded.next(chunk); err != nil {
 					e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "a binary audio reply's body piece is not base64"}
 					logFailure(r, e)
 					m.fail(e, http.StatusOK)
@@ -401,6 +404,12 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		case llm.EventFinish:
 			if ka != nil {
 				ka.finish()
+			}
+			if binary && decoded.pending != "" {
+				e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "a binary audio reply's body ends inside a base64 group"}
+				logFailure(r, e)
+				m.fail(e, http.StatusOK)
+				return
 			}
 			if rest := renamed.rest(); len(rest) > 0 {
 				if _, err := out.Write(rest); err != nil {
@@ -435,4 +444,13 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			return
 		}
 	}
+}
+
+type base64Pieces struct{ pending string }
+
+func (d *base64Pieces) next(piece string) ([]byte, error) {
+	s := d.pending + piece
+	n := len(s) - len(s)%4
+	d.pending = s[n:]
+	return base64.StdEncoding.DecodeString(s[:n])
 }
