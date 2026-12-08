@@ -142,26 +142,19 @@ func (r *Router) nextRefresh(now time.Time) time.Time {
 	return now.Add(catalogRefresh + j)
 }
 
-type listWait int
-
-const (
-	waitNone listWait = iota
-	waitFirst
-	waitAny
-)
-
 type listUse struct {
 	configured bool
-	wait       listWait
+	waitFirst  bool
 	wake       bool
 }
 
 var (
-	useRoute  = listUse{wait: waitNone}
-	useView   = listUse{wait: waitFirst}
-	useModels = listUse{configured: true, wait: waitFirst}
-	useNoWait = listUse{configured: true, wait: waitNone}
-	useSettle = listUse{wait: waitAny, wake: true}
+	useRoute  = listUse{}
+	useView   = listUse{waitFirst: true}
+	useModels = listUse{configured: true, waitFirst: true}
+	useNoWait = listUse{configured: true}
+	useFirst  = listUse{waitFirst: true}
+	useWake   = listUse{waitFirst: true, wake: true}
 )
 
 type listRead struct {
@@ -219,11 +212,9 @@ func (r *Router) peekLists(accounts []*Account, creds Credentials, catalog Catal
 		if len(a.Models) > 0 && !use.configured {
 			continue
 		}
-		if !slices.Contains(r.known, a) {
-			continue
-		}
 		e := c.entries[a.ID]
-		if a.Held == "" {
+		var woke chan struct{}
+		if a.Held == "" && slices.Contains(r.known, a) {
 			if e == nil {
 				e = &catalogEntry{}
 				if c.entries == nil {
@@ -231,8 +222,13 @@ func (r *Router) peekLists(accounts []*Account, creds Credentials, catalog Catal
 				}
 				c.entries[a.ID] = e
 			}
-			if e.reading == nil && (!e.read || e.retryDue(now, catalogRetry) || e.refreshDue(now) && (use.wake || r.running == nil || r.running(a.Extension))) {
+			stopped := r.running != nil && !r.running(a.Extension)
+			switch {
+			case e.reading != nil:
+			case !e.read || e.retryDue(now, catalogRetry) || e.refreshDue(now) && !stopped:
 				r.startReadLocked(e, *a, creds, catalog)
+			case e.refreshDue(now) && use.wake:
+				woke = r.startReadLocked(e, *a, creds, catalog)
 			}
 		}
 		if e == nil {
@@ -240,10 +236,10 @@ func (r *Router) peekLists(accounts []*Account, creds Credentials, catalog Catal
 		}
 		out[i].list, out[i].unread = e.list, !e.read
 		switch {
-		case use.wait == waitFirst && e.firstRead() != nil:
+		case use.waitFirst && e.firstRead() != nil:
 			out[i].reading = e.reading
-		case use.wait == waitAny && e.reading != nil:
-			out[i].reading = e.reading
+		case woke != nil:
+			out[i].reading = woke
 		}
 	}
 	return out
@@ -481,11 +477,20 @@ func (r *Router) servedNow(accounts []*Account, creds Credentials, catalog Catal
 	return servedBy(accounts, r.peekLists(accounts, creds, catalog, useRoute))
 }
 
-func (r *Router) settleLists(ctx context.Context, accounts []*Account, creds Credentials, catalog CatalogFunc) bool {
+func (r *Router) servedAfter(ctx context.Context, use listUse, accounts []*Account, creds Credentials, catalog CatalogFunc) map[string][]string {
 	if catalog == nil {
-		return false
+		return nil
 	}
-	return awaitReads(ctx, r.peekLists(accounts, creds, catalog, useSettle))
+	return servedBy(accounts, r.accountLists(ctx, accounts, creds, catalog, use))
+}
+
+func unread(served map[string][]string) bool {
+	for _, ids := range served {
+		if ids != nil && len(ids) == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func servedBy(accounts []*Account, lists []listRead) map[string][]string {

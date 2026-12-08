@@ -546,11 +546,10 @@ func (c *call) attempts() llm.Event {
 		thinking := c.req.LLM.Options.ThinkingSuffix
 		var spelled bool
 		c.steps, c.chain, spelled = r.stepsFor(model, thinking)
-		if first, _ := split(r.stepTargets(c.steps[0], 0, eligible, served)); len(first) == 0 && r.settleLists(c.ctx, eligible, creds, r.catalogFunc()) {
-			if c.ctx.Err() != nil {
+		if first, _ := split(r.stepTargets(c.steps[0], 0, eligible, served)); len(first) == 0 && unread(served) {
+			if served = r.servedAfter(c.ctx, useFirst, eligible, creds, r.catalogFunc()); c.ctx.Err() != nil {
 				return errorEvent(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
 			}
-			served = r.servedNow(eligible, creds, r.catalogFunc())
 		}
 		if !c.chain {
 			if vm := c.virtualModel(model, eligible, served); vm != nil {
@@ -562,6 +561,12 @@ func (c *call) attempts() llm.Event {
 			}
 		}
 		c.capable, c.held = split(r.targets(c.steps, eligible, served))
+		if len(c.capable) == 0 && len(c.held) == 0 {
+			if served = r.servedAfter(c.ctx, useWake, eligible, creds, r.catalogFunc()); c.ctx.Err() != nil {
+				return errorEvent(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
+			}
+			c.capable, c.held = split(r.targets(c.steps, eligible, served))
+		}
 		c.name = routedName(model, thinking, spelled || anySpelled(c.capable, c.held))
 		c.quotaOnly = r.quotaOnlyTargets(c.steps, quotaOnly(accounts), nil, true)
 	}
