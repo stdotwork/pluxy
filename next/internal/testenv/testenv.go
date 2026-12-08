@@ -1,0 +1,109 @@
+package testenv
+
+import (
+	"bufio"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/private"
+)
+
+const programEnvFile = "testenv-program.env"
+
+func Exe(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
+
+func Program(t testing.TB, dir, name string, env ...string) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := Exe(name)
+	dst := filepath.Join(dir, file)
+	if err := os.Link(self, dst); err != nil {
+		if err := copyFile(self, dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { os.Remove(dst) })
+	if len(env) > 0 {
+		if err := private.WritePath(filepath.Join(dir, programEnvFile), []byte(strings.Join(env, "\n")+"\n"), private.WriteOptions{Mode: 0o644}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return file
+}
+
+func ApplyProgramEnv() {
+	self, err := os.Executable()
+	if err != nil {
+		return
+	}
+	f, err := os.Open(filepath.Join(filepath.Dir(self), programEnvFile))
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	lines := bufio.NewScanner(f)
+	for lines.Scan() {
+		if k, v, ok := strings.Cut(lines.Text(), "="); ok {
+			os.Setenv(k, v)
+		}
+	}
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func Symlink(t testing.TB, oldname, newname string) {
+	t.Helper()
+	err := os.Symlink(oldname, newname)
+	if err == nil {
+		return
+	}
+	if runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(1314)) {
+		t.Skip("Windows refuses symbolic links to a user without Developer Mode or administrator rights (error 1314)")
+	}
+	t.Fatal(err)
+}
+
+func PrivateFile(path string) (bool, error) {
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			return false, err
+		}
+		return info.Mode().Perm() == 0o600, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	return private.FilePrivate(f)
+}
