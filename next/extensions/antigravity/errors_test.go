@@ -102,6 +102,12 @@ func TestAccountBlocks(t *testing.T) {
 			"Your account was blocked. (appeal: https://support.google.com/appeal)"},
 		{"verification, link carrying a sign-in token", verifyBody, llm.CodePermission, "VALIDATION_REQUIRED",
 			"Verify your account to continue. (learn more: https://support.google.com/accounts?p=al_alert)"},
+		{"verification as recorded, no learn-more link", `{"error":{"code":403,"message":"Verify your account to continue.","status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"VALIDATION_REQUIRED","domain":"cloudcode-pa.googleapis.com",` +
+			`"metadata":{"validation_url":"https://accounts.google.com/signin/continue?sarp=1&scc=1&continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini&plt=AKgnsbtExampleOnly","validation_url_link_text":"Verify your account"}}]}}`,
+			llm.CodePermission, "VALIDATION_REQUIRED", "Verify your account to continue. (open Antigravity signed in to this account to verify it)"},
+		{"verification, only a learn-more link", `{"error":{"code":403,"message":"Verify your account to continue.","status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"VALIDATION_REQUIRED",` +
+			`"metadata":{"validation_learn_more_url":"https://support.google.com/accounts?p=al_alert"}}]}}`,
+			llm.CodePermission, "VALIDATION_REQUIRED", "Verify your account to continue. (learn more: https://support.google.com/accounts?p=al_alert)"},
 		{"verification, plain link", strings.Replace(verifyBody, "https://accounts.google.com/signin/continue?sarp=1&scc=1&continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini&plt=AKgnsbtExampleOnly", "https://accounts.google.com/verify", 1),
 			llm.CodePermission, "VALIDATION_REQUIRED", "Verify your account to continue. (verify: https://accounts.google.com/verify)"},
 		{"plain 403", `{"error":{"code":403,"message":"The caller does not have permission","status":"PERMISSION_DENIED"}}`, llm.CodePermission, "PERMISSION_DENIED",
@@ -316,7 +322,7 @@ func TestOverloadRetryWaitsAsAsked(t *testing.T) {
 	}
 
 	calls = nil
-	overloadPause, maxOverloadPause = time.Hour, time.Hour
+	overloadPause, maxOverloadPause = 10*time.Second, 10*time.Second
 	srv.Generate = func(w http.ResponseWriter, r *http.Request, req agtest.Request) {
 		calls = append(calls, time.Now())
 		w.Header().Set("Content-Type", "application/json")
