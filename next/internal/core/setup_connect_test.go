@@ -558,6 +558,9 @@ func TestAnEarlierPluxysConnectIsNotConnectedOver(t *testing.T) {
 	if keys := clientKeys(t, h); len(keys) != 1 {
 		t.Errorf("client keys = %+v, want none made", keys)
 	}
+	if b, err := os.ReadFile(filepath.Join(filepath.Dir(record), "claude-code.earlier.json")); err != nil || !strings.Contains(string(b), `"original":"e30K"`) || !strings.Contains(body, "claude-code.earlier.json") {
+		t.Errorf("the earlier record, with the file as it was, is not kept aside and named: %v %s", err, body)
+	}
 	if code, _, body := connectCall(t, h, "connect", "claude-code"); code != http.StatusOK {
 		t.Errorf("connect once the record is gone = %d %s", code, body)
 	}

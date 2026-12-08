@@ -101,6 +101,20 @@ func (m *setupManager) saveRecord(tool string, r *toolRecord) error {
 	return private.Write(root, d.Path, ".tmp-", name, append(b, '\n'), private.WriteOptions{})
 }
 
+func (m *setupManager) setRecordAside(tool string) (string, error) {
+	d := m.toolsDir()
+	root, err := d.OpenRoot(false)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	aside := tool + ".earlier.json"
+	if err := root.Rename(tool+".json", aside); err != nil {
+		return "", err
+	}
+	return filepath.Join(d.Path, aside), private.SyncDir(root)
+}
+
 func (m *setupManager) refreshClient(tool, home, coreURL string) {
 	spec, ok := clientSpecByID(tool)
 	if !ok {
@@ -508,7 +522,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 		return management.ClientConnection{}, fileError(err)
 	}
 	if rec != nil && rec.Format < toolRecordFormat && !p.Applied {
-		return management.ClientConnection{}, c.forgetConnect(id, client.Name, "an earlier pluxy connected it and kept the file as it was itself; this pluxy cannot put that file back")
+		return management.ClientConnection{}, c.forgetConnect(id, client.Name, true)
 	}
 	input, model, err := c.connectInput(ctx, prog, id, model, p)
 	if err != nil {
@@ -552,8 +566,14 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	if err != nil {
 		if knownRefusal(err) {
 			undo()
+			return management.ClientConnection{}, fileError(err)
 		}
-		return management.ClientConnection{}, fileError(err)
+		var te *host.AppToolError
+		if errors.As(err, &te) {
+			return management.ClientConnection{}, fileError(err)
+		}
+		return management.ClientConnection{}, &editError{http.StatusServiceUnavailable, "unavailable",
+			err.Error() + "; whether it wrote the files is unknown, so the client key it was given stays"}
 	}
 	reply := management.ClientConnection{KeyMade: made, Model: model}
 	for _, t := range p.Targets {
@@ -611,11 +631,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		return management.ClientConnection{}, fileError(err)
 	}
 	if !p.Applied {
-		why := "its add-on keeps no copy of the files as they were (it lost it, or an earlier pluxy connected it)"
-		if rec.Format < toolRecordFormat {
-			why = "an earlier pluxy connected it and kept the file as it was itself; this pluxy cannot put that file back"
-		}
-		return management.ClientConnection{}, c.forgetConnect(id, client.Name, why)
+		return management.ClientConnection{}, c.forgetConnect(id, client.Name, rec.Format < toolRecordFormat)
 	}
 	out, err := callTool(ctx, prog, "clear", map[string]any{"targets": p.Targets}, nil)
 	if err != nil {
@@ -650,14 +666,21 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 	return reply, nil
 }
 
-func (c *Core) forgetConnect(id, name, why string) error {
+func (c *Core) forgetConnect(id, name string, earlier bool) error {
 	cfg, _ := ClientSnippetFor(id, "", "", "")
-	if err := c.setup.saveRecord(id, nil); err != nil {
+	why := "its add-on keeps no copy of these files as they were before pluxy connected it"
+	if earlier {
+		kept, err := c.setup.setRecordAside(id)
+		if err != nil {
+			return err
+		}
+		why = fmt.Sprintf("an earlier pluxy connected it and kept the file as it was itself, which this pluxy cannot put back; that copy is kept, base64-encoded in files[].original, in %s", kept)
+	} else if err := c.setup.saveRecord(id, nil); err != nil {
 		return err
 	}
 	log.Printf("setup: %s is no longer counted as connected by pluxy: %s", name, why)
 	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
-		"pluxy cannot put %s back: %s. Change %s by hand; pluxy no longer counts it as connected, and its client key stays until you remove it (pluxy key list)", name, why, cfg.Files[0].Path)}
+		"pluxy cannot put %s back: %s. Change %s by hand, to what it should be without pluxy, before connecting it again; pluxy no longer counts it as connected, and its client key stays until you remove it (pluxy key list)", name, why, cfg.Files[0].Path)}
 }
 
 func (c *Core) keyInRecords(id string) bool {
