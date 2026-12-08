@@ -306,8 +306,10 @@ match.
   memory; the name keeps its thinking suffix only when a name the request matched is written with
   it, `routedName`, and session affinity keys on the same name); a request placed by affinity walks on from its bound member. After a retry-safe failure the attempt loop tries the same account's next free member
   before choosing again (`call.stay`); a block on the whole account leaves no member free, so the
-  request moves to other accounts. An upstream error on a member, which is not retry-safe, blocks
-  that member alone and moves only to the account's next free member (`call.poolOnly`). `Plan` lists the members as lines of their own.
+  request moves to other accounts. An endpoint-scoped upstream error on a member, which is not retry-safe, blocks
+  that member alone and moves only to the account's next free member (`call.poolOnly`); a
+  request-scoped one (such as a 2xx stream that ended before the reply finished) blocks nothing and
+  ends the request. `Plan` lists the members as lines of their own.
 - A `quota_only` account (and every account of a quota reader, a provider package whose program
   reads quota and does not generate) is never a candidate: `Router.routed` and `inService` in
   `next/internal/route/route.go` leave it out of every pick, chain step, strategy, model list and

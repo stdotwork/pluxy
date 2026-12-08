@@ -6,6 +6,16 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
+func TestUnfinished(t *testing.T) {
+	in := int64(7)
+	usage := &llm.Usage{InputTokens: &in}
+	e := Unfinished(usage)
+	if e.Code != llm.CodeUpstream || e.Scope != llm.ScopeRequest || e.Retryable || e.Usage != usage ||
+		e.Message != "upstream stream ended before the reply finished" {
+		t.Fatalf("Unfinished = %+v, want code=%s scope=%s retryable=false usage=%p", e, llm.CodeUpstream, llm.ScopeRequest, usage)
+	}
+}
+
 func TestClassify(t *testing.T) {
 	for _, tc := range []struct {
 		name, typ, code, message string
