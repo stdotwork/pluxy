@@ -994,7 +994,7 @@ fn run(app: &AppHandle) -> Result<(), String> {
         "closed",
         json!({
             "webviews": left,
-            "tray": app.state::<App>().has_tray.load(std::sync::atomic::Ordering::SeqCst),
+            "tray": app.state::<App>().tray.built(),
             "core_pid": app.state::<App>().conn.grab().core_pid(),
         }),
     );
@@ -1107,7 +1107,7 @@ fn instances(app: &AppHandle) -> Result<(), String> {
         "up",
         json!({
             "window": window_state(app),
-            "tray": app.state::<App>().has_tray.load(std::sync::atomic::Ordering::SeqCst),
+            "tray": app.state::<App>().tray.built(),
             "core_pid": app.state::<App>().conn.grab().core_pid(),
         }),
     );
@@ -1189,7 +1189,7 @@ fn startup(app: &AppHandle, stage: &str) -> Result<(), String> {
             "autostart": std::env::args_os().any(|a| a == "--autostart"),
             "windows": app.windows().len(),
             "webviews": app.webviews().len(),
-            "tray": app.state::<App>().has_tray.load(std::sync::atomic::Ordering::SeqCst),
+            "tray": app.state::<App>().tray.built(),
             "core_pid": connection.core.and_then(|c| c.pid),
         }),
     );

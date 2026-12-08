@@ -78,6 +78,7 @@ pub mod tailscale;
 #[cfg(test)]
 mod test_dir;
 mod timed;
+mod tray;
 pub mod trust;
 #[cfg(feature = "native-test")]
 mod update_native;
@@ -101,8 +102,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::{Mutex, OnceLock};
 use tauri::http::{header, Response};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::window::WindowBuilder;
 use tauri::{
@@ -143,14 +142,9 @@ struct App {
     launcher: Mutex<launcher::Launcher>,
     #[cfg(native_stack)]
     environments: Mutex<environments::Environments>,
-    status: Mutex<Option<MenuItem<Wry>>>,
-    core_actions: Mutex<Vec<MenuItem<Wry>>>,
-    quit_item: Mutex<Option<MenuItem<Wry>>>,
-    shown: Mutex<Shown>,
-    busy: AtomicBool,
+    tray: tray::Tray,
     window: Mutex<window::Store>,
     appearance: Mutex<Option<Appearance>>,
-    has_tray: AtomicBool,
     quitting: AtomicBool,
     key_entry_open: AtomicBool,
     key_entry_after: Mutex<Option<std::time::Instant>>,
@@ -202,99 +196,11 @@ fn trusted(w: &Webview) -> Result<(), String> {
     }
 }
 
-fn status_text(v: &View) -> String {
-    if v.keyring_pending {
-        return "pluxy: Waiting for the keyring".into();
-    }
-    match (v.mode, &v.target, &v.core) {
-        (Some(Mode::Managed), Some(_), Some(c)) if c.state == "running" => "pluxy: Running".into(),
-        (Some(Mode::Managed), _, Some(c)) if c.state == "missing" => "pluxy: Not installed".into(),
-        (Some(Mode::Managed), _, Some(c)) if c.state == "paused" => {
-            "pluxy: Stopped restarting".into()
-        }
-        (Some(Mode::Managed), _, Some(c)) if c.state == "recovering" => "pluxy: Restarting".into(),
-        (Some(Mode::Managed), _, _) => "pluxy: Stopped".into(),
-        (Some(Mode::Local | Mode::Remote), Some(t), _) if v.signed_in => {
-            format!("pluxy: Connected to {}", host_of(t))
-        }
-        _ => "pluxy: Not connected".into(),
-    }
-}
-
-fn host_of(address: &str) -> String {
-    Url::parse(address)
-        .ok()
-        .and_then(|u| {
-            let host = u.host_str()?.to_string();
-            Some(match u.port() {
-                Some(p) => format!("{host}:{p}"),
-                None => host,
-            })
-        })
-        .unwrap_or_else(|| address.to_string())
-}
-
-fn quit_text(v: &View) -> &'static str {
-    if v.mode == Some(Mode::Managed) && !v.core.as_ref().is_some_and(|c| c.background) {
-        "Quit (stops pluxy)"
-    } else {
-        "Quit"
-    }
-}
-
-#[derive(Default)]
-struct Shown {
-    view: Option<View>,
-}
-
-impl Shown {
-    fn offer(&mut self, v: View) -> bool {
-        if self
-            .view
-            .as_ref()
-            .is_some_and(|old| old.version > v.version)
-        {
-            return false;
-        }
-        self.view = Some(v);
-        true
-    }
-}
-
-const CORE_ACTIONS: [&str; 3] = ["core-start", "core-stop", "core-restart"];
-const CORE_ACTION_TEXT: [&str; 3] = ["Start pluxy", "Stop pluxy", "Restart pluxy"];
-
-fn tray_presentation(v: &View, busy: bool) -> (String, [bool; 3]) {
-    let managed = v.mode == Some(Mode::Managed);
-    if managed && busy {
-        return ("pluxy: Working…".into(), [false; 3]);
-    }
-    let state = v.core.as_ref().map(|c| c.state);
-    let running = state == Some("running");
-    let recovering = state == Some("recovering");
-    (
-        status_text(v),
-        [
-            managed && !running,
-            managed && (running || recovering),
-            managed && running,
-        ],
-    )
-}
-
 fn show_status(app: &AppHandle, v: &View) {
     if let Some(st) = app.try_state::<App>() {
         st.share.follow(v);
     }
-    let handle = app.clone();
-    let v = v.clone();
-    let _ = app.run_on_main_thread(move || {
-        let st = handle.state::<App>();
-        let mut shown = st.shown.lock().unwrap();
-        if shown.offer(v) {
-            apply_tray(&handle, &shown);
-        }
-    });
+    tray::show(app, v.clone());
 }
 
 fn settle_kept_key_after_window(app: &AppHandle) {
@@ -331,89 +237,6 @@ fn show_keyring_notices(app: &AppHandle) {
     confirmation::ui_notice(app, confirmation::escape_format_characters(&text));
     #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     eprintln!("pluxy-app: {text}");
-}
-
-fn refresh_tray(app: &AppHandle) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        let st = handle.state::<App>();
-        let shown = st.shown.lock().unwrap();
-        apply_tray(&handle, &shown);
-    });
-}
-
-fn apply_tray(app: &AppHandle, shown: &Shown) {
-    let Some(v) = shown.view.as_ref() else {
-        return;
-    };
-    let st = app.state::<App>();
-    let (text, enabled) = tray_presentation(v, st.busy.load(Ordering::SeqCst));
-    if let Some(item) = st.status.lock().unwrap().as_ref() {
-        let _ = item.set_text(text);
-    }
-    for item in st.core_actions.lock().unwrap().iter() {
-        if let Some(i) = CORE_ACTIONS.iter().position(|a| item.id().as_ref() == *a) {
-            let _ = item.set_enabled(enabled[i]);
-        }
-    }
-    let quit = st.quit_item.lock().unwrap();
-    if let Some(item) = quit.as_ref() {
-        let _ = item.set_text(quit_text(v));
-    }
-}
-
-fn tray_action(app: &AppHandle, action: &str) {
-    let Some(index) = CORE_ACTIONS.iter().position(|a| *a == action) else {
-        return;
-    };
-    let st = app.state::<App>();
-    if st
-        .busy
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        tray_refused(action, None, "busy");
-        return;
-    }
-    refresh_tray(app);
-    let app = app.clone();
-    let action = action.to_string();
-    tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(feature = "native-test")]
-        native_test::tray_hold(&action);
-        let st = app.state::<App>();
-        let before = st.conn.grab().view();
-        if st.quitting.load(Ordering::SeqCst) {
-            tray_refused(&action, before.mode, "quitting");
-        } else if !tray_presentation(&before, false).1[index] {
-            tray_refused(&action, before.mode, "disabled");
-        } else {
-            #[cfg(feature = "native-test")]
-            native_test::log(
-                "tray-action",
-                serde_json::json!({"action": action, "mode": before.mode}),
-            );
-            let _ = long_conn(&app, |c| match index {
-                0 => c.resume_core(),
-                1 => c.stop_by_user(),
-                _ => c.restart_core(),
-            });
-        }
-        let v = st.conn.grab().view();
-        st.busy.store(false, Ordering::SeqCst);
-        show_status(&app, &v);
-        refresh_tray(&app);
-        let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
-    });
-}
-
-fn tray_refused(action: &str, mode: Option<Mode>, reason: &str) {
-    #[cfg(feature = "native-test")]
-    native_test::log(
-        "tray-refused",
-        serde_json::json!({"action": action, "mode": mode, "reason": reason}),
-    );
-    let _ = (action, mode, reason);
 }
 
 fn is_app_url(u: &Url) -> bool {
@@ -557,10 +380,6 @@ fn begin_quit(quitting: &AtomicBool) -> bool {
     !quitting.swap(true, Ordering::SeqCst)
 }
 
-fn tray_item_acts(id: &str, quitting: bool) -> bool {
-    !quitting || !(matches!(id, "open" | "quit" | "launch-settings") || id.starts_with("launch:"))
-}
-
 fn quit(app: &AppHandle) {
     let st = app.state::<App>();
     if !begin_quit(&st.quitting) {
@@ -597,13 +416,6 @@ fn remember_window(app: &AppHandle) {
     }
 }
 
-fn usable_tray(app: &AppHandle) -> Result<(), String> {
-    if !app.state::<App>().has_tray.load(Ordering::SeqCst) {
-        return Err("the app has no tray icon".into());
-    }
-    window::tray_host()
-}
-
 fn close_to_tray(app: &AppHandle) {
     app.state::<App>().held_key.drop_key();
     remember_window(app);
@@ -616,7 +428,7 @@ fn close_to_tray(app: &AppHandle) {
 fn close_requested(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let tray = usable_tray(&app);
+        let tray = tray::usable(&app);
         if let Err(e) = &tray {
             eprintln!(
                 "pluxy-app: no usable tray ({e}): closing the window quits (in managed mode it asks first)"
@@ -660,100 +472,11 @@ fn ask_on_close(app: &AppHandle, ask: window::Closing) -> bool {
     }) && rx.recv_timeout(std::time::Duration::from_secs(3)) == Ok(true)
 }
 
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let status = MenuItem::with_id(app, "status", "pluxy: Not connected", false, None::<&str>)?;
-    let open = MenuItem::with_id(
-        app,
-        "open",
-        format!("Open {DISPLAY_NAME}"),
-        true,
-        None::<&str>,
-    )?;
-    let quit_item =
-        MenuItem::with_id(app, "quit", quit_text(&View::default()), true, None::<&str>)?;
-    let access = MenuItem::with_id(
-        app,
-        "launch-settings",
-        "Remembered launches…",
-        cfg!(any(target_os = "linux", windows, target_os = "macos")),
-        None::<&str>,
-    )?;
-    let sep = PredefinedMenuItem::separator(app)?;
-    #[cfg(native_stack)]
-    let launches = launcher::tray_menu(app)?;
-    let [start, stop, restart] = [0, 1, 2].map(|i| {
-        MenuItem::with_id(
-            app,
-            CORE_ACTIONS[i],
-            CORE_ACTION_TEXT[i],
-            false,
-            None::<&str>,
-        )
-    });
-    let (start, stop, restart) = (start?, stop?, restart?);
-    let menu = Menu::with_items(
-        app,
-        &[
-            &status, &start, &stop, &restart, &sep, &open, &access, &quit_item,
-        ],
-    )?;
-    #[cfg(native_stack)]
-    menu.insert(&launches, 6)?;
-    let mut tray = TrayIconBuilder::with_id("pluxy")
-        .tooltip(DISPLAY_NAME)
-        .menu(&menu)
-        .on_menu_event(|app, e| tray_menu_event(app, e.id().as_ref()))
-        .on_tray_icon_event(|tray, e| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = e
-            {
-                let app = tray.app_handle();
-                if tray_item_acts("open", app.state::<App>().quitting.load(Ordering::SeqCst)) {
-                    let _ = open_window(app);
-                }
-            }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
-    *app.state::<App>().status.lock().unwrap() = Some(status);
-    *app.state::<App>().core_actions.lock().unwrap() = vec![start, stop, restart];
-    *app.state::<App>().quit_item.lock().unwrap() = Some(quit_item);
-    Ok(())
-}
-
-pub(crate) fn tray_menu_event(app: &AppHandle, id: &str) {
-    if tray_item_acts(id, app.state::<App>().quitting.load(Ordering::SeqCst)) {
-        tray_menu(app, id);
-    }
-}
-
-fn tray_menu(app: &AppHandle, id: &str) {
-    match id {
-        "open" => {
-            let _ = open_window(app);
-        }
-        "core-start" | "core-stop" | "core-restart" => tray_action(app, id),
-        "quit" => quit(app),
-        #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
-        "launch-settings" => {
-            let _ = confirmation::settings(app);
-        }
-        #[cfg(native_stack)]
-        id if id.starts_with("launch:") => launcher::tray_start(app, id),
-        _ => {}
-    }
-}
-
 fn window_view(app: &AppHandle) -> window::View {
     let prefs = app.state::<App>().window.lock().unwrap().prefs;
     window::View {
         close_behavior: prefs.close_behavior,
-        tray: usable_tray(app).is_ok(),
+        tray: tray::usable(app).is_ok(),
         ask_without_tray: prefs.ask_without_tray,
     }
 }
@@ -882,7 +605,7 @@ async fn window_close(
 ) -> Result<(), String> {
     trusted(&webview)?;
     let app = webview.app_handle().clone();
-    window::check(kind, action, || usable_tray(&app))?;
+    window::check(kind, action, || tray::usable(&app))?;
     if remember {
         let st = app.state::<App>();
         let mut store = st.window.lock().unwrap();
@@ -3596,14 +3319,9 @@ pub fn run() {
                 launcher: Mutex::new(launcher::Launcher::open(launcher_file)),
                 #[cfg(native_stack)]
                 environments: Mutex::new(environments::Environments::open(environments_file)),
-                status: Mutex::new(None),
-                core_actions: Mutex::new(Vec::new()),
-                quit_item: Mutex::new(None),
-                shown: Mutex::new(Shown::default()),
-                busy: AtomicBool::new(false),
+                tray: tray::Tray::default(),
                 window: Mutex::new(window_prefs),
                 appearance: Mutex::new(None),
-                has_tray: AtomicBool::new(false),
                 quitting: AtomicBool::new(false),
                 key_entry_open: AtomicBool::new(false),
                 key_entry_after: Mutex::new(None),
@@ -3659,10 +3377,7 @@ pub fn run() {
             {
                 confirmation::ui_notice(&handle, message);
             }
-            match build_tray(&handle) {
-                Ok(()) => handle.state::<App>().has_tray.store(true, Ordering::SeqCst),
-                Err(e) => eprintln!("pluxy-app: no tray icon: {e}"),
-            }
+            tray::build(&handle);
             let (plan, v) = {
                 let st = handle.state::<App>();
                 let mut c = st.conn.grab();
@@ -3680,7 +3395,7 @@ pub fn run() {
                 managed,
             );
             let usable_tray = silent
-                && handle.state::<App>().has_tray.load(Ordering::SeqCst)
+                && handle.state::<App>().tray.built()
                 && match startup::tray_host() {
                     Ok(()) => true,
                     Err(e) => {
@@ -3746,13 +3461,13 @@ pub fn run() {
             code: None, api, ..
         } => {
             let st = app.state::<App>();
-            if st.has_tray.load(Ordering::SeqCst) && !st.quitting.load(Ordering::SeqCst) {
+            if st.tray.built() && !st.quitting.load(Ordering::SeqCst) {
                 api.prevent_exit();
             }
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => {
-            if tray_item_acts("open", app.state::<App>().quitting.load(Ordering::SeqCst)) {
+            if tray::item_acts("open", app.state::<App>().quitting.load(Ordering::SeqCst)) {
                 let _ = open_window(app);
             }
         }
@@ -3834,172 +3549,11 @@ mod tests {
         }
     }
 
-    fn managed(state: &'static str, version: u64) -> View {
-        View {
-            mode: Some(Mode::Managed),
-            core: Some(conn::CoreView {
-                state,
-                pid: None,
-                version: None,
-                adopt: None,
-                detail: None,
-                stop_reason: None,
-                background: false,
-            }),
-            version,
-            ..View::default()
-        }
-    }
-
-    fn in_background(state: &'static str) -> View {
-        let mut v = managed(state, 1);
-        v.target = Some("http://127.0.0.1:8317".into());
-        if let Some(c) = v.core.as_mut() {
-            c.background = true;
-        }
-        v
-    }
-
     #[test]
-    fn tray_actions_follow_the_core_state() {
-        for (state, want) in [
-            ("running", [false, true, true]),
-            ("stopped", [true, false, false]),
-            ("recovering", [true, true, false]),
-            ("paused", [true, false, false]),
-        ] {
-            assert_eq!(
-                tray_presentation(&managed(state, 1), false).1,
-                want,
-                "{state}"
-            );
-            assert_eq!(
-                tray_presentation(&managed(state, 1), true),
-                ("pluxy: Working…".to_string(), [false; 3]),
-                "{state} while busy"
-            );
-        }
-        for mode in [Mode::Local, Mode::Remote] {
-            let v = View {
-                mode: Some(mode),
-                ..View::default()
-            };
-            assert_eq!(tray_presentation(&v, false).1, [false; 3]);
-            assert_eq!(tray_presentation(&v, true).1, [false; 3]);
-        }
-    }
-
-    #[test]
-    fn the_tray_says_pluxy_in_each_mode() {
-        let at = |mode, target: Option<&str>, signed_in| View {
-            mode,
-            target: target.map(String::from),
-            signed_in,
-            ..View::default()
-        };
-        let mut running = managed("running", 1);
-        running.target = Some("http://127.0.0.1:8317".into());
-        let managed_quit = "Quit (stops pluxy)";
-        let mut words = vec![];
-        for (v, status, quit) in [
-            (running, "pluxy: Running", managed_quit),
-            (managed("stopped", 1), "pluxy: Stopped", managed_quit),
-            (managed("recovering", 1), "pluxy: Restarting", managed_quit),
-            (
-                managed("paused", 1),
-                "pluxy: Stopped restarting",
-                managed_quit,
-            ),
-            (managed("missing", 1), "pluxy: Not installed", managed_quit),
-            (in_background("running"), "pluxy: Running", "Quit"),
-            (in_background("stopped"), "pluxy: Stopped", "Quit"),
-            (
-                at(Some(Mode::Local), Some("http://127.0.0.1:8317"), true),
-                "pluxy: Connected to 127.0.0.1:8317",
-                "Quit",
-            ),
-            (
-                at(Some(Mode::Remote), Some("https://pluxy.example"), true),
-                "pluxy: Connected to pluxy.example",
-                "Quit",
-            ),
-            (
-                at(Some(Mode::Remote), Some("https://[::1]:9443"), true),
-                "pluxy: Connected to [::1]:9443",
-                "Quit",
-            ),
-            (
-                at(Some(Mode::Local), Some("http://127.0.0.1:8317"), false),
-                "pluxy: Not connected",
-                "Quit",
-            ),
-            (
-                at(Some(Mode::Remote), Some("https://pluxy.example"), false),
-                "pluxy: Not connected",
-                "Quit",
-            ),
-            (
-                at(Some(Mode::Remote), None, false),
-                "pluxy: Not connected",
-                "Quit",
-            ),
-            (at(None, None, false), "pluxy: Not connected", "Quit"),
-            (
-                View {
-                    keyring_pending: true,
-                    ..at(Some(Mode::Remote), None, false)
-                },
-                "pluxy: Waiting for the keyring",
-                "Quit",
-            ),
-        ] {
-            assert_eq!(tray_presentation(&v, false).0, status, "{v:?}");
-            assert_eq!(quit_text(&v), quit, "{v:?}");
-            words.extend([status.to_string(), quit.to_string()]);
-        }
-        assert_eq!(
-            tray_presentation(&managed("running", 1), true).0,
-            "pluxy: Working…"
-        );
-        assert_eq!(
-            CORE_ACTION_TEXT,
-            ["Start pluxy", "Stop pluxy", "Restart pluxy"]
-        );
-        assert_eq!(format!("Open {}", display_name(false)), "Open pluxy");
-        words.extend(CORE_ACTION_TEXT.map(String::from));
-        for w in words {
-            assert!(!w.to_lowercase().contains("core"), "{w}");
-        }
-    }
-
-    #[test]
-    fn a_quitting_app_ignores_tray_open_quit_and_launches() {
-        for id in ["open", "quit", "launch-settings"] {
-            assert!(tray_item_acts(id, false), "{id}");
-            assert!(!tray_item_acts(id, true), "{id} while quitting");
-        }
-        assert!(tray_item_acts("core-start", true));
-        assert!(!tray_item_acts("launch:x", true));
-        assert!(tray_item_acts("launch:x", false));
+    fn a_second_quit_does_not_run() {
         let quitting = AtomicBool::new(false);
         assert!(begin_quit(&quitting));
         assert!(!begin_quit(&quitting), "a second quit must not run");
-    }
-
-    #[test]
-    fn the_tray_drops_a_view_older_than_the_one_it_shows() {
-        let mut shown = Shown::default();
-        assert!(shown.offer(managed("running", 2)));
-        assert!(!shown.offer(managed("stopped", 1)));
-        assert_eq!(
-            shown.view.as_ref().unwrap().core.as_ref().unwrap().state,
-            "running"
-        );
-        assert!(shown.offer(managed("stopped", 3)));
-        assert_eq!(
-            shown.view.as_ref().unwrap().core.as_ref().unwrap().state,
-            "stopped"
-        );
     }
 
     #[test]

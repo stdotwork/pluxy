@@ -300,7 +300,7 @@ fn tray_start(
             .map(|(id, _, _)| id.clone())
             .ok_or(format!("no Start… item {label:?}: {items:?}"))?;
         let handle = app.clone();
-        app.run_on_main_thread(move || crate::tray_menu_event(&handle, &id))
+        app.run_on_main_thread(move || crate::tray::menu_event(&handle, &id))
             .map_err(|e| e.to_string())
     }
 }
