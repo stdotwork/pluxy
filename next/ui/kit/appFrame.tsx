@@ -1,6 +1,7 @@
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { PageHeader } from "./base";
+import { BrandMark } from "./brand";
 import { type CoreStatus, type NavLink, type SearchButton, Sidebar } from "./sidebar";
 import { strings } from "./strings";
 import type { ThemeState } from "./theme/state";
@@ -283,7 +284,7 @@ export function FlowFrame(props: {
       <div class="flow" data-part="flow-frame">
         <header class="flow-bar">
           <span class="sb-brand" data-part="brand">
-            <span class="sb-mark" aria-hidden="true" />
+            <BrandMark />
             <span class="sb-label">{props.brand}</span>
           </span>
           {props.end && <div class="flow-bar-end">{props.end}</div>}
