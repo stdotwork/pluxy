@@ -124,6 +124,8 @@ offline, with its version and when it was last seen.
   the home cannot be reached, the device unlinks anyway and says so; the home lists it until it is
   removed there. `pluxy unlink` also withdraws a request still waiting.
 
+When the link ends, the device removes every account leased from its home.
+
 ## Addresses and transport
 
 A device sends its token over `https` with the usual certificate checks, or over plain `http` only

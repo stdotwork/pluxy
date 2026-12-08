@@ -288,7 +288,11 @@ func configured(cfg *Config, id string) (route.Account, bool) {
 }
 
 func (m *Management) view(r cred.Record) AccountView {
-	v := AccountView{ID: r.ID, Name: r.Name(), Source: "login", Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
+	source := "login"
+	if r.Home != "" {
+		source = "home"
+	}
+	v := AccountView{ID: r.ID, Name: r.Name(), Source: source, Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
 		Disabled: r.Disabled, Reason: r.Reason, Label: r.Label, Version: r.Version, ExpiresAt: r.Credential.ExpiresAt,
 		Refreshable: m.creds.Refreshable(r), RenewalError: m.creds.LastRenewalError(r)}
 	created, updated := r.CreatedAt, r.UpdatedAt
