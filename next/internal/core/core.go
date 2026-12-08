@@ -549,10 +549,10 @@ func (c *Core) fixed(cfg *server.Config, prev *snapshot) error {
 		return fmt.Errorf("config: extension_pages.listen cannot change while core runs (%q to %q); restart core to apply it", prev.Config.ExtensionPages.Listen, cfg.ExtensionPages.Listen)
 	}
 	if prev != nil && cfg.CredentialsDir != prev.Config.CredentialsDir {
-		return fmt.Errorf("config: credentials_dir cannot change while core runs (%q to %q); restart core to apply it", prev.Config.CredentialsDir, cfg.CredentialsDir)
+		return fmt.Errorf("config: credentials_dir cannot change while core runs (\"%s\" to \"%s\"); restart core to apply it", prev.Config.CredentialsDir, cfg.CredentialsDir)
 	}
 	if cfg.Packages.Dir != c.pkgDir {
-		return fmt.Errorf("config: packages.dir cannot change while core runs (%q to %q); restart core to apply it", c.pkgDir, cfg.Packages.Dir)
+		return fmt.Errorf("config: packages.dir cannot change while core runs (\"%s\" to \"%s\"); restart core to apply it", c.pkgDir, cfg.Packages.Dir)
 	}
 	if prev != nil && tlsChanged(cfg.TLS, prev.Config.TLS) {
 		if err := cfg.TLS.Check(); err != nil {
