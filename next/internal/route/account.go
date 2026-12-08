@@ -1,9 +1,12 @@
 package route
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
@@ -71,6 +74,31 @@ func (a *Account) kind() string {
 		return a.Credential.Kind
 	}
 	return a.Kind
+}
+
+type AccountPool struct {
+	Extension string
+	Kind      string
+	Accounts  []string
+}
+
+func AccountPools(accounts []Account) []AccountPool {
+	byPriority := slices.Clone(accounts)
+	slices.SortStableFunc(byPriority, func(a, b Account) int { return b.Priority - a.Priority })
+	var pools []AccountPool
+	for i := range byPriority {
+		a := &byPriority[i]
+		j := slices.IndexFunc(pools, func(p AccountPool) bool { return p.Extension == a.Extension && p.Kind == a.kind() })
+		if j < 0 {
+			pools = append(pools, AccountPool{Extension: a.Extension, Kind: a.kind()})
+			j = len(pools) - 1
+		}
+		pools[j].Accounts = append(pools[j].Accounts, a.ID)
+	}
+	slices.SortFunc(pools, func(a, b AccountPool) int {
+		return cmp.Or(strings.Compare(a.Extension, b.Extension), strings.Compare(a.Kind, b.Kind))
+	})
+	return pools
 }
 
 func (a *Account) kindRank() int {
