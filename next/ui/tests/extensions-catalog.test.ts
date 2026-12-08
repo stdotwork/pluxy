@@ -483,6 +483,37 @@ describe("what it can see and do", () => {
       "can't see what it adds",
     );
   });
+
+  test("the gate and registry listing say whether a virtual model reads prompts", () => {
+    const blindGate = gateCan(gate("a/b", { kinds: ["virtual_model"], reads_prompt: false }));
+    expect(blindGate).toContain(
+      "Adds a model that chooses which model answers, without reading your prompts.",
+    );
+    expect(blindGate.join(" ")).not.toContain("reads your prompts");
+
+    const readsGate = gateCan(gate("a/b", { kinds: ["virtual_model"], reads_prompt: true }));
+    expect(readsGate).toContain("Adds a model that reads your prompts to choose which model answers them.");
+
+    const reads = "Adds a model that reads your prompts to choose which model answers them.";
+    expect(gateCan(gate("a/b", { kinds: ["provider"], reads_prompt: true }))).toContain(reads);
+    expect(gateCan(gate("a/b", { kinds: undefined, reads_prompt: true }))).toContain(reads);
+
+    const entries = catalog(
+      [
+        registry("official", [
+          listed("a/blind", { kinds: ["virtual_model"], reads_prompt: false }),
+          listed("a/reader", { kinds: ["virtual_model"], reads_prompt: true }),
+        ]),
+      ],
+      [],
+    );
+    expect(entryCan(find(entries, "a/blind"))).toContain(
+      "Adds a model that chooses which model answers, without reading your prompts.",
+    );
+    expect(entryCan(find(entries, "a/reader"))).toContain(
+      "Adds a model that reads your prompts to choose which model answers them.",
+    );
+  });
 });
 
 describe("words for kinds, places and sources", () => {

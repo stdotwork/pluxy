@@ -84,6 +84,61 @@ func TestPackKinds(t *testing.T) {
 	}
 }
 
+func TestPackRecordsWhetherAModelReadsPrompts(t *testing.T) {
+	root := fakeModule(t)
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	writeModel := func(dir, id string, needs []string) {
+		model := map[string]any{"id": "auto", "title": "Auto", "summary": "Picks."}
+		if len(needs) > 0 {
+			model["needs"] = needs
+		}
+		b, err := json.Marshal(map[string]any{
+			"manifest_version": 2, "id": id, "version": "0.1.0", "title": "Router", "summary": "Routes.",
+			"protocol": []int{0}, "programs": map[string]string{platform: dir},
+			"contributes": map[string]any{"routing": map[string]any{"models": []any{model}}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(root, "extensions", dir)
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p, manifestFile), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeModel("reader", "fake/reader", []string{"prompt"})
+	writeModel("blind", "fake/blind", nil)
+
+	ix, out, err := packed(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ix.Packages["fake/reader"].ReadsPrompt {
+		t.Errorf("fake/reader ReadsPrompt = false, want true")
+	}
+	if ix.Packages["fake/blind"].ReadsPrompt {
+		t.Errorf("fake/blind ReadsPrompt = true, want false")
+	}
+	raw, err := os.ReadFile(filepath.Join(out, "bundled", "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Packages map[string]map[string]any `json:"packages"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc.Packages["fake/blind"]["reads_prompt"]; ok {
+		t.Errorf("fake/blind has reads_prompt in JSON, want omitted")
+	}
+}
+
 func TestPackSuggestsSetupForPicks(t *testing.T) {
 	root := fakeModule(t)
 	body, err := os.ReadFile(filepath.Join(root, "extensions", "current", manifestFile))

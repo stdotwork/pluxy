@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/host"
 )
 
 var signedAt = time.Unix(1700000000, 0)
@@ -768,6 +770,65 @@ func TestEntryKindsMustMatchWhatTheManifestAdds(t *testing.T) {
 			t.Errorf("%s: %v, want a refusal naming the manifest's and the entry's kinds", c.name, err)
 		}
 		nothingInstalled(t, r.root)
+	}
+}
+
+func TestRegistryGateCarriesReadsPrompt(t *testing.T) {
+	arc := archive(t, []entry{{name: "pluxy-extension.json", body: virtualModelManifest("prompt")}, {name: "bin/ext", body: "#!/bin/sh\n"}})
+	for name, c := range map[string]struct {
+		version int
+		pkg     Package
+		want    bool
+	}{
+		"v1 says true":          {1, Package{Kinds: []string{host.KindVirtualModel}, ReadsPrompt: true}, true},
+		"v1 omits flag":         {1, Package{Kinds: []string{host.KindVirtualModel}}, false},
+		"v0 with virtual_model": {0, Package{Kinds: []string{host.KindVirtualModel}}, true},
+		"v0 with provider only": {0, Package{Kinds: []string{KindProvider}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newTrustedRegistry(t, arc, c.version, c.pkg, nil)
+			_, err := r.in.Fetch(context.Background(), byName("test/ext"))
+			g := gateOf(t, err)
+			if g.ReadsPrompt != c.want {
+				t.Errorf("gate ReadsPrompt = %v, want %v", g.ReadsPrompt, c.want)
+			}
+			nothingInstalled(t, r.root)
+		})
+	}
+}
+
+func TestManifestPromptReadingMustBeListedByTheEntry(t *testing.T) {
+	reads := archive(t, []entry{{name: "pluxy-extension.json", body: virtualModelManifest("prompt")}, {name: "bin/ext", body: "#!/bin/sh\n"}})
+	blind := archive(t, []entry{{name: "pluxy-extension.json", body: virtualModelManifest()}, {name: "bin/ext", body: "#!/bin/sh\n"}})
+	for _, c := range []struct {
+		name    string
+		arc     []byte
+		version int
+		listed  bool
+		kind    string
+		refused bool
+	}{
+		{"reads prompt but v1 entry omits it", reads, 1, false, "", true},
+		{"reads prompt and v1 entry says so", reads, 1, true, "", false},
+		{"does not read prompt but v1 entry says so", blind, 1, true, "", false},
+		{"reads prompt in a v0 index that lists a virtual model", reads, 0, false, host.KindVirtualModel, false},
+		{"reads prompt in a v0 index that lists a provider", reads, 0, false, KindProvider, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newTrustedRegistry(t, c.arc, c.version, Package{ReadsPrompt: c.listed, Kind: c.kind}, nil)
+			s, err := r.in.Fetch(context.Background(), Request{Source: Source{Kind: SourceRegistry, ID: "test/ext"}, AllowUnverified: true})
+			if !c.refused {
+				if err != nil {
+					t.Fatalf("%v", err)
+				}
+				s.Discard()
+				return
+			}
+			if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "reads the text of your requests") || !strings.Contains(err.Error(), "registry entry does not say") {
+				t.Errorf("%v, want ErrRefused saying it reads prompts", err)
+			}
+			nothingInstalled(t, r.root)
+		})
 	}
 }
 

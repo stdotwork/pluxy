@@ -304,6 +304,9 @@ func (x *invocation) showGate(g packages.Gate) {
 	if len(g.Permissions) > 0 {
 		fmt.Fprintf(w, "  Asks to: %s\n", x.errCell(strings.Join(g.Permissions, ", ")))
 	}
+	if g.ReadsPrompt {
+		fmt.Fprintf(w, "  Reads: the text of your requests (a virtual model is sent each request's last message)\n")
+	}
 	if g.SHA256 != "" {
 		fmt.Fprintf(w, "  Digest: %s\n", x.errCell(g.SHA256))
 	}
