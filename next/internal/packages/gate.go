@@ -1,13 +1,9 @@
 package packages
 
 import (
-	"archive/tar"
 	"cmp"
-	"compress/gzip"
-	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 
@@ -125,50 +121,4 @@ func readFolderManifest(dir string) []byte {
 		return nil
 	}
 	return b
-}
-
-type ctxReader struct {
-	ctx context.Context
-	r   io.Reader
-}
-
-func (c ctxReader) Read(p []byte) (int, error) {
-	if err := c.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return c.r.Read(p)
-}
-
-func readArchiveManifest(ctx context.Context, path string) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, ctx.Err()
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(ctxReader{ctx, f})
-	if err != nil {
-		return nil, ctx.Err()
-	}
-	tr := tar.NewReader(&io.LimitedReader{R: gz, N: maxUnpacked + maxEntries*tarEntryOverhead})
-	for entries := 0; entries < maxEntries; entries++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		h, err := tr.Next()
-		if err != nil {
-			return nil, ctx.Err()
-		}
-		if name, _ := archiveEntryName(h.Name); h.Typeflag != tar.TypeReg || name != host.ManifestFile {
-			continue
-		}
-		if h.Size > maxGateManifest {
-			return nil, nil
-		}
-		b, err := bounded.ReadAll(tr, h.Size)
-		if err != nil || int64(len(b)) != h.Size {
-			return nil, ctx.Err()
-		}
-		return b, nil
-	}
-	return nil, nil
 }

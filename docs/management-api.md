@@ -837,7 +837,7 @@ and `permissions` (the manifest's `permissions` and the permissions its pages de
 it; an upload's `sha256` and `size` are those of the file, and a folder's `sha256` is the digest of
 the folder's contents: every file's path, mode and bytes (`.git` left out), which is also the `sha256` of the package once it is installed
 (a folder has no `size`). A folder core cannot install (it has no manifest at its top, has more than 10000 entries or 512 MiB, holds a link that
-leaves it or anything but files and folders) gets no gate: the call is 422 `refused` and says why. A folder install that carries `expect_sha256` is 409 `conflict` when
+leaves it or anything but files and folders), and a package file core cannot install (not a gzip-compressed tar, no manifest at its top, an entry that leaves it, a link or other special entry, two entries with one name, or more than 10000 entries or 512 MiB unpacked), get no gate: the call is 422 `refused` and says why, in the words an install would use. A folder install that carries `expect_sha256` is 409 `conflict` when
 the files core copies from the folder have another digest, a changed program as much as a changed manifest, and nothing is installed. When the manifest cannot be read or understood, the
 gate has no `id`, `version`, `title`, `summary`, `kinds` or `permissions` and the install itself reports the problem. For a `git` source, core makes a temporary shallow clone, reads its manifest and hashes its files the same way as a folder, sets `gate.source.commit` to the cloned commit, and removes the clone; a clone or hash failure is returned instead of a gate, and a `git` install carrying `expect_sha256` is 409 `conflict` when the cloned files have another digest. `gate` also has `tier`, `key_id` when the index is signed by a key core does not trust, `signed_by` when a key core
 trusts signed the index but its entry does not mark the package as verified, and `notice`, the text to
@@ -846,7 +846,7 @@ local key, which lets it manage pluxy. To install what the person saw, send the 
 gate's `version` and `"expect_sha256"` set to its `sha256`: if the registry now offers other files,
 the call is 409 `conflict` and nothing is installed. Core also refuses a package whose manifest adds
 other kinds, or asks for other permissions, than its version 1 registry entry lists. A `git`, `folder` or uploaded package is
-always `unverified`, so core answers 409 before installing it; for a folder core reads the folder to digest it, for a git source core reads a temporary clone and removes it, and for an upload only the manifest; none installs anything.
+always `unverified`, so core answers 409 before installing it; for a folder core reads the folder to digest it, for a git source core reads a temporary clone and removes it, and for an upload core unpacks the file into its working folder with the checks an install makes, reads the manifest and removes it; none installs anything.
 When an install is refused because of the package's manifest or files, the message
 names the source the person gave (the folder, or "an uploaded package file"), not a folder core uses while it works.
 
@@ -856,8 +856,8 @@ names the source the person gave (the folder, or "an uploaded package file"), no
 `sha256` the gate showed: core compares it with the digest of the file it receives before unpacking anything, and when the
 file is another one the call is 409 `conflict` and nothing is installed; an upload is
 always `unverified`, so without `allow_unverified=true` it is 409 `unverified` with the `gate` described above:
-core receives the file (within the same limit), reads only its top-level `pluxy-extension.json`, writes
-nothing outside its working folder, and discards the file; the scan stops when the request ends. At most 2 such uploads are read at
+core receives the file (within the same limit), unpacks it into its working folder as an install does, reads its top-level `pluxy-extension.json`, writes
+nothing outside its working folder, and discards both; the scan stops when the request ends. At most 2 such uploads are read at
 once: another is 429 `rate_limit` before core reads its body, and can be sent again once one has ended. An upload with
 `allow_unverified=true` is not counted. A file that is empty or too large is refused
 as for an install, not given a gate. Core checks the archive as it checks a
