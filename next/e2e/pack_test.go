@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 type packManifest struct {
@@ -107,7 +108,7 @@ func extensionManifests(t *testing.T) map[string]packManifest {
 
 func buildPackTool(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "pluxy-pack")
+	bin := filepath.Join(t.TempDir(), testenv.Exe("pluxy-pack"))
 	cmd := exec.Command("go", "build", "-o", bin, "./cmd/pluxy-pack")
 	cmd.Dir = ".."
 	if out, err := cmd.CombinedOutput(); err != nil {

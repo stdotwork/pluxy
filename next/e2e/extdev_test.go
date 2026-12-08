@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -80,6 +80,7 @@ func TestExtDevReloadsOnlyTheFolderItWatches(t *testing.T) {
 	outW := &lineWriter{fn: func(line string) { t.Logf("dev stdout: %s", line); out.add(line) }}
 	errW := &lineWriter{fn: func(line string) { t.Logf("dev stderr: %s", line); errs.add(line) }}
 	dev.Stdout, dev.Stderr = outW, errW
+	testenv.Interruptible(dev)
 	if err := dev.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +141,7 @@ func TestExtDevReloadsOnlyTheFolderItWatches(t *testing.T) {
 		t.Fatalf("after a failed build: %d %s", code, body)
 	}
 
-	if err := dev.Process.Signal(syscall.SIGINT); err != nil {
+	if err := testenv.Interrupt(dev.Process); err != nil {
 		t.Fatal(err)
 	}
 	select {

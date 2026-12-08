@@ -566,7 +566,7 @@ func TestUsageSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("usage file %s missing after stop: %v", dayFile, err)
 	}
-	if mode := info.Mode().Perm(); mode != 0o600 {
+	if mode := info.Mode().Perm(); !ownerOnly(t, dayFile) {
 		t.Errorf("usage file mode = %o, want 0600", mode)
 	}
 	rawFile, err := os.ReadFile(dayFile)
@@ -591,7 +591,7 @@ func TestUsageSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("state/key-id.key missing: %v", err)
 	}
-	if mode := keyInfo.Mode().Perm(); mode != 0o600 {
+	if mode := keyInfo.Mode().Perm(); !ownerOnly(t, filepath.Join(dir, "state", "key-id.key")) {
 		t.Errorf("state/key-id.key mode = %o, want 0600", mode)
 	}
 
@@ -711,7 +711,7 @@ func TestUsageMultiDayRangeAndCLI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("closed day summary missing: %v", err)
 	}
-	if mode := info.Mode().Perm(); mode != 0o600 {
+	if mode := info.Mode().Perm(); !ownerOnly(t, sumPath) {
 		t.Errorf("summary mode = %o, want 0600", mode)
 	}
 
