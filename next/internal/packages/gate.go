@@ -27,6 +27,7 @@ type Gate struct {
 	Summary     string   `json:"summary,omitempty"`
 	Kinds       []string `json:"kinds,omitempty"`
 	Permissions []string `json:"permissions"`
+	ReadsPrompt bool     `json:"reads_prompt,omitempty"`
 	SHA256      string   `json:"sha256,omitempty"`
 	Size        int64    `json:"size,omitempty"`
 	Tier        string   `json:"tier"`
@@ -88,6 +89,7 @@ func (g *Gate) describe(manifest []byte) {
 	}
 	g.ID, g.Version, g.Title, g.Summary, g.Kinds = m.ID, m.Version, m.Title, m.Summary, m.Kinds()
 	g.Permissions = append([]string{}, m.AllPermissions()...)
+	g.ReadsPrompt = m.ReadsPrompt()
 }
 
 func (g *Gate) describeDir(dir, shown string) error {

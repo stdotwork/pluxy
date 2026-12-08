@@ -339,6 +339,9 @@ func writeStoreRegistry(root, dir, name string, list []storePackage, secret []by
 		if kinds := newest.Kinds(); len(kinds) > 0 {
 			offer["kind"], offer["kinds"] = kinds[0], kinds
 		}
+		if newest.ReadsPrompt() {
+			offer["reads_prompt"] = true
+		}
 		slots := slices.Clone(s.slots)
 		for _, p := range newest.Contributions().Pieces {
 			if !slices.Contains(slots, p.Slot) {

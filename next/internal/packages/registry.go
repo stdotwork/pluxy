@@ -68,6 +68,7 @@ type Package struct {
 	Suggest     []string  `json:"suggest,omitempty"`
 	Slots       []string  `json:"slots,omitempty"`
 	Permissions []string  `json:"permissions,omitempty"`
+	ReadsPrompt bool      `json:"reads_prompt,omitempty"`
 	Categories  []string  `json:"categories,omitempty"`
 	Releases    []Release `json:"releases"`
 }
@@ -489,6 +490,10 @@ type Trust struct {
 func (ix *Index) Trust() Trust { return ix.trust }
 
 func (ix *Index) Verified() bool { return ix.trust.Signer != "" }
+
+func (ix *Index) ReadsPrompt(p Package) bool {
+	return p.ReadsPrompt || (ix.RegistryVersion < IndexVersion && slices.Contains(p.kinds(), host.KindVirtualModel))
+}
 
 func (ix *Index) TierOf(id string) (tier, signer string) {
 	if p, ok := ix.Packages[id]; ok && ix.trust.Signer != "" && p.claimsVerified() {

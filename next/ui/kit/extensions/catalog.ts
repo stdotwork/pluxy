@@ -269,6 +269,7 @@ export function catalog(registries: readonly Registry[], installed: readonly Pac
         permissions: [...(p.permissions ?? [])],
         categories: [...(p.categories ?? [])],
         trust: registryTrust(reg, p),
+        readsPrompt: p.reads_prompt === true,
         offer: offerOf(reg, p),
       };
       const had = byId.get(p.id);
@@ -375,9 +376,15 @@ function permissionWords(permissions: readonly string[]): string[] {
 }
 
 export function canDo(input: CanInput): string[] {
+  const reads = input.readsPrompt === true ? [t("can.virtual_model")] : [];
   if (!input.known)
     return [
-      ...new Set([t("can.unknown"), t("can.programUnverified"), ...permissionWords(input.permissions)]),
+      ...new Set([
+        t("can.unknown"),
+        t("can.programUnverified"),
+        ...reads,
+        ...permissionWords(input.permissions),
+      ]),
     ];
   const out: string[] = [];
   const unverified = input.trust.tier === "unverified" || input.trust.tier === "revoked";
@@ -388,7 +395,7 @@ export function canDo(input: CanInput): string[] {
       out.push(input.readsPrompt === false ? t("can.virtualModelBlind") : t("can.virtual_model"));
     else out.push(t(`can.${k}`));
   }
-  out.push(...permissionWords(input.permissions));
+  out.push(...reads, ...permissionWords(input.permissions));
   return [...new Set(out)];
 }
 
@@ -404,7 +411,13 @@ export function entryCan(e: Entry): string[] {
 
 export function gateCan(g: Gate): string[] {
   const kinds = g.kinds ?? [];
-  return canDo({ kinds, permissions: g.permissions ?? [], trust: gateTrust(g), known: kinds.length > 0 });
+  return canDo({
+    kinds,
+    permissions: g.permissions ?? [],
+    trust: gateTrust(g),
+    readsPrompt: g.reads_prompt === true,
+    known: kinds.length > 0,
+  });
 }
 
 const BUNDLED_REGISTRY = "bundled";
