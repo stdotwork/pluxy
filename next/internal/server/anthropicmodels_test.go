@@ -20,6 +20,11 @@ var anthropicHeaders = map[string]string{"X-Api-Key": "k", "Anthropic-Version": 
 
 func listedHandler(t *testing.T, models ...protocol.Model) http.Handler {
 	t.Helper()
+	return listHandler(t, &protocol.ModelList{OwnedBy: "anthropic", From: protocol.ModelListFromAccount, Models: models})
+}
+
+func listHandler(t *testing.T, list *protocol.ModelList) http.Handler {
+	t.Helper()
 	gen := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
 		t.Error("a model list reached an account")
 		return &events{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeInternal}}}}
@@ -29,7 +34,7 @@ func listedHandler(t *testing.T, models ...protocol.Model) http.Handler {
 		t.Fatal(err)
 	}
 	router.UseCatalog(func(context.Context, route.Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
-		return &protocol.ModelList{OwnedBy: "anthropic", From: protocol.ModelListFromAccount, Models: models}, nil
+		return list, nil
 	})
 	return NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen}})
 }
@@ -255,4 +260,22 @@ func TestAnthropicModelRetrieve(t *testing.T) {
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"type":"error"`) || !strings.Contains(w.Body.String(), `"not_found_error"`) {
 		t.Errorf("an unknown model: status %d: %s; want an Anthropic not_found_error", w.Code, w.Body)
 	}
+}
+
+func TestAnthropicModelListBuildsNothingForPassThroughModels(t *testing.T) {
+	h := listHandler(t, &protocol.ModelList{From: protocol.ModelListFromAccount, NativeFormat: protocol.NativeModelsAnthropic, Models: []protocol.Model{
+		{ID: "claude-haiku-4-5", Created: unix("2025-10-01T00:00:00Z"),
+			Capabilities: &protocol.ModelCapabilities{Vision: true, PDF: true, Reasoning: true, ReasoningLevels: []string{"low", "high"}, DeprecatedAt: unix("2026-10-01T00:00:00Z")}},
+		{ID: "claude-listed", Created: unix("2026-11-01T00:00:00Z"),
+			Native: nativeEntry(`{"id":"claude-listed","lifecycle":"active","line":"opus","capabilities":{"image_input":{"supported":true}}}`)},
+	}})
+	p := getAnthropicPage(t, h, "")
+	if got := p.ids(); !slices.Equal(got, []string{"claude-listed", "claude-haiku-4-5"}) {
+		t.Fatalf("ids = %v", got)
+	}
+	for field, want := range map[string]string{"capabilities": `null`, "lifecycle": `"active"`, "deprecated_at": `null`, "retires_at": `null`, "line": `null`,
+		"created_at": `"2025-10-01T00:00:00Z"`} {
+		sameJSON(t, "claude-haiku-4-5 "+field, p.Data[1][field], want)
+	}
+	sameJSON(t, "claude-listed capabilities", p.Data[0]["capabilities"], `{"batch":{"supported":false},"image_input":{"supported":true}}`)
 }

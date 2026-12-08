@@ -66,8 +66,17 @@ func TestListModels(t *testing.T) {
 		t.Errorf("models = %+v, want %+v", list.Models, want)
 	}
 
-	if _, err := listModels(context.Background(), callFor("messages")); err != nil || gotAPIKey != "sk-test" {
+	if list.NativeFormat != "" || slices.ContainsFunc(list.Models, func(m protocol.Model) bool { return m.Native != nil }) {
+		t.Errorf("chat wire: native_format %q or native entries, want none", list.NativeFormat)
+	}
+
+	messages, err := listModels(context.Background(), callFor("messages"))
+	if err != nil || gotAPIKey != "sk-test" {
 		t.Errorf("messages wire: err=%v x-api-key=%q", err, gotAPIKey)
+	}
+	if messages.NativeFormat != protocol.NativeModelsAnthropic || len(messages.Models) != 2 ||
+		messages.Models[0].Native == nil || string(messages.Models[0].Native.Entry) != `{"id":"gpt-a","created":10,"owned_by":"org"}` {
+		t.Errorf("messages wire: %+v, want the list marked as Anthropic's and each entry as listed", messages)
 	}
 	if _, err := listModels(context.Background(), callFor("gemini")); err != nil || gotGoogAPIKey != "sk-test" {
 		t.Errorf("gemini wire: err=%v x-goog-api-key=%q", err, gotGoogAPIKey)

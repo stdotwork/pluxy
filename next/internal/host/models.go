@@ -49,6 +49,9 @@ func (e *Extension) Models(ctx context.Context, account protocol.Account) (*prot
 		if e.info.ProtocolMinor >= 18 {
 			list.From = redact.String(r.Models.From)
 		}
+		if e.info.ProtocolMinor >= protocol.NativeModelsMinor && r.Models.NativeFormat == protocol.NativeModelsAnthropic {
+			list.NativeFormat = r.Models.NativeFormat
+		}
 		for _, m := range r.Models.Models {
 			if m.ID == "" {
 				return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s listed a model without an id", e.manifest.ID)}

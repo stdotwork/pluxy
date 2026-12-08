@@ -101,7 +101,7 @@ func serveModels(mux *http.ServeMux, src Source) {
 		id := r.PathValue("model")
 		if anthropicClient(r) {
 			if i := slices.IndexFunc(models, func(m route.ServedModel) bool { return m.ID == id }); i >= 0 {
-				writeList(w, http.StatusOK, anthropicEntry(models[i].Model))
+				writeList(w, http.StatusOK, anthropicEntry(models[i]))
 				return
 			}
 			messagesFormat.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Scope: llm.ScopeRequest,
@@ -254,7 +254,7 @@ var anthropicLifecycles = []string{"active", "deprecated", "retired"}
 func anthropicModels(models []route.ServedModel) []anthropicModel {
 	out := make([]anthropicModel, 0, len(models))
 	for _, m := range models {
-		out = append(out, anthropicEntry(m.Model))
+		out = append(out, anthropicEntry(m))
 	}
 	slices.SortStableFunc(out, func(a, b anthropicModel) int {
 		return cmp.Or(b.created.Compare(a.created), strings.Compare(a.ID, b.ID))
@@ -262,7 +262,7 @@ func anthropicModels(models []route.ServedModel) []anthropicModel {
 	return out
 }
 
-func anthropicEntry(m protocol.Model) anthropicModel {
+func anthropicEntry(m route.ServedModel) anthropicModel {
 	var native struct {
 		CreatedAt    string          `json:"created_at"`
 		Lifecycle    string          `json:"lifecycle"`
@@ -271,7 +271,8 @@ func anthropicEntry(m protocol.Model) anthropicModel {
 		Line         *string         `json:"line"`
 		Capabilities json.RawMessage `json:"capabilities"`
 	}
-	listed := m.Native != nil && m.Native.Format == protocol.NativeModelsAnthropic && json.Unmarshal(m.Native.Entry, &native) == nil
+	entry := m.Native != nil && m.Native.Format == protocol.NativeModelsAnthropic && json.Unmarshal(m.Native.Entry, &native) == nil
+	listed := entry || m.NativeFormat == protocol.NativeModelsAnthropic
 	out := anthropicModel{Type: "model", ID: m.ID, DisplayName: cmp.Or(m.DisplayName, m.ID), Description: m.Description,
 		Object: "model", OwnedBy: m.OwnedBy, Line: native.Line,
 		MaxInputTokens: cmp.Or(m.ContextLength, defaultMaxInputTokens),

@@ -423,11 +423,15 @@ func TestConfigNamedModelKeepsTheListedNativeEntry(t *testing.T) {
 	h := newHarness(t, Config{}, Account{ID: "named", Extension: "pluxy/claude",
 		Models: []ModelEntry{{Name: "claude-up", Alias: "claude-pub"}, {Name: "claude-unlisted"}}})
 	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
-		return &protocol.ModelList{From: protocol.ModelListFromAccount, Models: []protocol.Model{{ID: "claude-up", Native: native}, {ID: "claude-other"}}}, nil
+		return &protocol.ModelList{From: protocol.ModelListFromAccount, NativeFormat: protocol.NativeModelsAnthropic,
+			Models: []protocol.Model{{ID: "claude-up", Native: native}, {ID: "claude-other"}}}, nil
 	})
 	got := map[string]*protocol.NativeModel{}
 	for _, m := range h.r.ServedModels(context.Background()) {
 		got[m.ID] = m.Native
+		if m.NativeFormat != protocol.NativeModelsAnthropic {
+			t.Errorf("%s: native format %q, want the list's %q", m.ID, m.NativeFormat, protocol.NativeModelsAnthropic)
+		}
 	}
 	if len(got) != 2 || got["claude-pub"] != native || got["claude-unlisted"] != nil {
 		t.Errorf("served native entries = %v, want the listed entry under the alias and none for a model the list lacks", got)
