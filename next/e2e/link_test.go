@@ -95,28 +95,8 @@ func within(t *testing.T, d time.Duration, what string, ok func() bool) {
 	}
 }
 
-var matchShown = regexp.MustCompile(`match phrase: ([a-z]+-[a-z]+-[a-z]+)`)
-
-func TestLinkTwoCoresThroughTheCLI(t *testing.T) {
-	home, dev := startLinkCore(t), startLinkCore(t)
-	before := home.files(t)
-	if r := linkGet(t, home.base+"/v0/link/connect", "pxd_x"); r.StatusCode != http.StatusNotFound {
-		t.Fatalf("a standalone core under /v0/link/: %d, want 404", r.StatusCode)
-	}
-	var d mgmt.Descriptor
-	resp, err := http.Get(home.base + "/.well-known/pluxy")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = json.NewDecoder(resp.Body).Decode(&d)
-	resp.Body.Close()
-	if err != nil || len(d.CoreID) != 32 || d.Link != "" {
-		t.Fatalf("a standalone core's descriptor: %+v, %v", d, err)
-	}
-	if after := home.files(t); !slices.Equal(before, after) || slices.Contains(after, "devices.json") || slices.Contains(after, "home-link.json") {
-		t.Fatalf("a standalone core's state: %v, then %v", before, after)
-	}
-
+func linkDevice(t *testing.T, home, dev linkCore) {
+	t.Helper()
 	if r := home.cli(t, "devices", "add"); r.code != 0 || !strings.Contains(r.stdout, "pluxy link") {
 		t.Fatalf("pluxy devices add: %+v", r)
 	}
@@ -154,6 +134,31 @@ func TestLinkTwoCoresThroughTheCLI(t *testing.T) {
 	if err := cmd.Wait(); err != nil || !strings.Contains(stdout.String(), "linked to your home") {
 		t.Fatalf("pluxy link: %v, %q", err, stdout.String())
 	}
+}
+
+var matchShown = regexp.MustCompile(`match phrase: ([a-z]+-[a-z]+-[a-z]+)`)
+
+func TestLinkTwoCoresThroughTheCLI(t *testing.T) {
+	home, dev := startLinkCore(t), startLinkCore(t)
+	before := home.files(t)
+	if r := linkGet(t, home.base+"/v0/link/connect", "pxd_x"); r.StatusCode != http.StatusNotFound {
+		t.Fatalf("a standalone core under /v0/link/: %d, want 404", r.StatusCode)
+	}
+	var d mgmt.Descriptor
+	resp, err := http.Get(home.base + "/.well-known/pluxy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = json.NewDecoder(resp.Body).Decode(&d)
+	resp.Body.Close()
+	if err != nil || len(d.CoreID) != 32 || d.Link != "" {
+		t.Fatalf("a standalone core's descriptor: %+v, %v", d, err)
+	}
+	if after := home.files(t); !slices.Equal(before, after) || slices.Contains(after, "devices.json") || slices.Contains(after, "home-link.json") {
+		t.Fatalf("a standalone core's state: %v, then %v", before, after)
+	}
+
+	linkDevice(t, home, dev)
 	within(t, 5*time.Second, "the home shows the device online", func() bool {
 		l := home.devices(t).Devices
 		return len(l) == 1 && l[0].Online && l[0].Version != ""

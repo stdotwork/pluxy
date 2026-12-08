@@ -43,6 +43,7 @@ func (c *Core) startLink() {
 	c.node = link.NewNode(filepath.Join(dir, homeLinkFile), filepath.Join(dir, linkEndedFile), self)
 	c.home.SetIsNode(c.node.Busy)
 	c.node.SetIsHome(c.home.LinkBlocker)
+	c.home.OnLinkedChange(c.creds.SetSharing)
 	c.node.Start()
 }
 

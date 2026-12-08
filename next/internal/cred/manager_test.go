@@ -33,6 +33,7 @@ type fakeProvider struct {
 	noKey   bool
 	onInfo  func(n int)
 	infos   int
+	lends   bool
 }
 
 func (p *fakeProvider) Info() protocol.Info {
@@ -40,8 +41,12 @@ func (p *fakeProvider) Info() protocol.Info {
 		p.infos++
 		p.onInfo(p.infos)
 	}
-	return protocol.Info{ID: provID, Operations: []string{protocol.OpGenerate, protocol.OpLogin, protocol.OpRefresh},
+	info := protocol.Info{ID: provID, Operations: []string{protocol.OpGenerate, protocol.OpLogin, protocol.OpRefresh},
 		LoginMethods: []protocol.LoginMethod{{Method: "device", Kind: protocol.LoginDevice}}}
+	if p.lends {
+		info.ProtocolMinor, info.Operations = protocol.LeaseMinor, append(info.Operations, protocol.OpLease)
+	}
+	return info
 }
 
 func (p *fakeProvider) Login(context.Context, protocol.Account, protocol.Login) LoginCall {

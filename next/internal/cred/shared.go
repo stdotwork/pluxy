@@ -2,58 +2,68 @@ package cred
 
 import (
 	"log"
+	"slices"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 var (
-	leaseLead    = 15 * time.Minute
-	leaseRecheck = time.Minute
+	shareLead    = 15 * time.Minute
+	shareRecheck = time.Minute
 )
 
-func (m *Manager) SetLeased(id string, leased bool) {
+func (m *Manager) SetSharing(on bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if leased == m.leased[id] {
+	if on == m.sharing {
 		return
 	}
-	if leased {
-		m.leased[id] = true
-	} else {
-		delete(m.leased, id)
-	}
-	if m.leaseWake == nil {
-		m.leaseWake = make(chan struct{}, 1)
+	m.sharing = on
+	if m.shareWake == nil {
+		m.shareWake = make(chan struct{}, 1)
 		m.wg.Add(1)
-		go m.renewLeased()
+		go m.renewShared()
 	}
-	m.wakeLeasedLocked()
+	m.wakeSharedLocked()
 }
 
-func (m *Manager) wakeLeasedLocked() {
-	if m.leaseWake == nil {
+func (m *Manager) wakeSharedLocked() {
+	if m.shareWake == nil {
 		return
 	}
 	select {
-	case m.leaseWake <- struct{}{}:
+	case m.shareWake <- struct{}{}:
 	default:
 	}
 }
 
-func (m *Manager) Leased(id string) bool {
+func (m *Manager) Sharing() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.leased[id]
+	return m.sharing
+}
+
+func (m *Manager) Shared(r Record) bool {
+	if !m.Sharing() {
+		return false
+	}
+	p := m.provs.Provider(r.Extension)
+	if p == nil {
+		return false
+	}
+	info := p.Info()
+	return info.ProtocolMinor >= protocol.LeaseMinor && slices.Contains(info.Operations, protocol.OpLease)
 }
 
 func (m *Manager) renewAtFor(r Record) int64 {
 	at := renewAt(r.Credential)
 	exp := r.Credential.ExpiresAt
-	if exp == 0 || !m.Leased(r.ID) {
+	if exp == 0 || !m.Shared(r) {
 		return at
 	}
-	latest := exp - int64(leaseLead/time.Second)
+	latest := exp - int64(shareLead/time.Second)
 	issued := r.IssuedAt
 	if issued.IsZero() {
 		issued = r.UpdatedAt
@@ -67,58 +77,60 @@ func (m *Manager) renewAtFor(r Record) int64 {
 	return at
 }
 
-func (m *Manager) renewLeased() {
+func (m *Manager) renewShared() {
 	defer m.wg.Done()
 	t := time.NewTimer(time.Hour)
 	defer t.Stop()
 	for {
 		t.Stop()
 		var timeout <-chan time.Time
-		if wait, leased := m.renewDueLeased(); leased {
+		if wait, sharing := m.renewDueShared(); sharing {
 			t.Reset(wait)
 			timeout = t.C
 		}
 		select {
 		case <-m.ctx.Done():
 			return
-		case <-m.leaseWake:
+		case <-m.shareWake:
 		case <-timeout:
 		}
 	}
 }
 
-func (m *Manager) renewDueLeased() (time.Duration, bool) {
-	m.mu.Lock()
-	ids := make([]string, 0, len(m.leased))
-	for id := range m.leased {
-		ids = append(ids, id)
+func (m *Manager) renewDueShared() (time.Duration, bool) {
+	if !m.Sharing() {
+		return 0, false
 	}
-	m.mu.Unlock()
+	var shared []Record
+	for _, rec := range m.store.List() {
+		if m.Shared(rec) {
+			shared = append(shared, rec)
+		}
+	}
 	var started []string
-	for _, id := range ids {
-		rec, ok := m.store.Get(id)
-		if !ok || !rec.Usable() || !m.due(rec) {
+	for _, rec := range shared {
+		if !rec.Usable() || !m.due(rec) {
 			continue
 		}
-		log.Printf("credentials: account %s: renewing its leased credential in the background (expires %s)",
+		log.Printf("credentials: account %s: renewing the sign-in it shares with devices in the background (expires %s)",
 			route.LogName(rec.ID, rec.Name()), expiry(rec))
 		m.renewLater(rec)
-		started = append(started, id)
+		started = append(started, rec.ID)
 	}
 	for _, id := range started {
 		_ = m.Settle(m.ctx, id)
 	}
 	now := m.now()
-	next := now.Add(leaseRecheck)
-	for _, id := range ids {
-		if at, ok := m.nextLeasedRenewal(id, now); ok && at.Before(next) {
+	next := now.Add(shareRecheck)
+	for _, rec := range shared {
+		if at, ok := m.nextSharedRenewal(rec.ID, now); ok && at.Before(next) {
 			next = at
 		}
 	}
-	return max(next.Sub(now), time.Second), len(ids) > 0
+	return max(next.Sub(now), time.Second), true
 }
 
-func (m *Manager) nextLeasedRenewal(id string, now time.Time) (time.Time, bool) {
+func (m *Manager) nextSharedRenewal(id string, now time.Time) (time.Time, bool) {
 	rec, ok := m.store.Get(id)
 	if !ok || !rec.Usable() || !m.Refreshable(rec) {
 		return time.Time{}, false
