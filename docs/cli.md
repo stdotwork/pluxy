@@ -25,12 +25,13 @@ current folder, else `config.json` in pluxy's home; see [config.md](config.md)).
 its `listen` address and the management key: its `management_key` while that is still in clear, and
 otherwise core's local key, which core writes at each start to `state/local-management-key` beside
 the config and takes only from this computer
-([management-api.md](management-api.md#where-the-key-is-kept)). The local key is sent only to a core
-on this computer: an address that is a loopback IP, `localhost` or an IP address of one of this
-computer's network interfaces, whether it comes from `--url`, `PLUXY_URL` or the config's `listen`
-(where `0.0.0.0` and `::` are dialled at `127.0.0.1`); other names are not looked up. The local key
-never goes through a proxy (`HTTP_PROXY`, `HTTPS_PROXY`). For any other address the command does not
-read the local key, and exits 5 saying to give a key with `--key` or `PLUXY_MANAGEMENT_KEY`. The
+([management-api.md](management-api.md#where-the-key-is-kept)). A key from the config, in clear or
+local, is sent only to a core on this computer: an address that is a loopback IP, `localhost` or an
+IP address of one of this computer's network interfaces, whether it comes from `--url`, `PLUXY_URL`
+or the config's `listen` (where `0.0.0.0` and `::` are dialled at `127.0.0.1`); other names are not
+looked up. It never goes through a proxy (`HTTP_PROXY`, `HTTPS_PROXY`). For any other address the
+command takes no key from the config, sends nothing, and exits 5 saying to give that core's key with
+`--key` or `PLUXY_MANAGEMENT_KEY`. The
 command reads the local key only from a regular file, not a symbolic link, at most 256 bytes, and
 outside Windows owned by you and readable and writable by you only; it refuses any other, names the
 file and why, and exits 5. When core refuses the local key, the command reads the file once more and
