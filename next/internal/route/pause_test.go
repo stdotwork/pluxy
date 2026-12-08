@@ -1,10 +1,12 @@
 package route
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -83,6 +85,44 @@ func TestRequestErrorsNeverPauseAProvider(t *testing.T) {
 	})
 	h.now = h.now.Add(time.Hour)
 	h.runOK("m")
+}
+
+func TestUnfinishedStreamNeitherCoolsNorPausesProvider(t *testing.T) {
+	_, err := openairesponses.NewStreamDecoder().Close()
+	var unfinished *llm.Error
+	if !errors.As(err, &unfinished) {
+		t.Fatalf("Close() err = %v, want *llm.Error", err)
+	}
+
+	t.Run("request-scoped unfinished stream", func(t *testing.T) {
+		h := newHarness(t, Config{}, accts("a")...)
+		h.failing([]string{"a"}, 6, func() script { return fail(*unfinished) })
+		if got := h.r.state.Health(Account{ID: "a"}, h.now, Hold{}); got.State != HealthOK {
+			t.Fatalf("health = %+v, want %s", got, HealthOK)
+		}
+		if rt := h.r.state.Runtime(Account{ID: "a"}, h.now); len(rt.Cooldowns) != 0 {
+			t.Fatalf("cooldowns = %+v, want none", rt.Cooldowns)
+		}
+		h.runOK("m")
+	})
+
+	t.Run("unscoped upstream error still cools and pauses", func(t *testing.T) {
+		unscoped := *unfinished
+		unscoped.Scope = ""
+
+		hCool := newHarness(t, Config{}, accts("a")...)
+		hCool.failing([]string{"a"}, 1, func() script { return fail(unscoped) })
+		if got := hCool.r.state.Health(Account{ID: "a"}, hCool.now, Hold{}); got.State != HealthCooling {
+			t.Fatalf("health = %+v, want %s", got, HealthCooling)
+		}
+		if rt := hCool.r.state.Runtime(Account{ID: "a"}, hCool.now); len(rt.Cooldowns) != 1 || rt.Cooldowns[0].Scope != llm.ScopeEndpoint {
+			t.Fatalf("cooldowns = %+v, want one %s cooldown", rt.Cooldowns, llm.ScopeEndpoint)
+		}
+
+		hPause := newHarness(t, noBlocks(Config{}), accts("a")...)
+		hPause.failing([]string{"a"}, 5, func() script { return fail(unscoped) })
+		wantPaused(t, hPause.run(hPause.req("m")))
+	})
 }
 
 func TestAnAnswerResetsTheCount(t *testing.T) {
