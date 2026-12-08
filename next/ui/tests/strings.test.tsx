@@ -89,12 +89,20 @@ describe("locales", () => {
       unauthorized: () => {},
       extensionsChanged: () => {},
     };
-    const render = () =>
-      renderToString(
-        <KitContext.Provider value={kit}>
-          <AccountsPage />
-        </KitContext.Provider>,
-      );
+    const render = () => {
+      const had = Object.getOwnPropertyDescriptor(globalThis, "location");
+      Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: "#/accounts" } });
+      try {
+        return renderToString(
+          <KitContext.Provider value={kit}>
+            <AccountsPage />
+          </KitContext.Provider>,
+        );
+      } finally {
+        if (had) Object.defineProperty(globalThis, "location", had);
+        else Reflect.deleteProperty(globalThis, "location");
+      }
+    };
 
     expect(render()).toContain('<h1 data-part="page-title">Accounts</h1>');
 
