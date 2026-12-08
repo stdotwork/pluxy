@@ -150,7 +150,7 @@ func TestLoginProxyPasswordIsRemovedFromTheLoginsError(t *testing.T) {
 		t.Fatalf("login: %+v; want the extension's error with the proxy's password removed", e)
 	}
 	login.Close()
-	log.waitFor(t, "output left out")
+	log.waitForAny(t, "output left out", "[hosttest/echo-secrets] echo: ")
 	basic := base64.StdEncoding.EncodeToString([]byte("operator-account:" + pass))
 	for where, s := range map[string]string{"the login's error": e.Message, "the log": log.String()} {
 		for _, secret := range []string{pass, "operator-account", basic} {
