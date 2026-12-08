@@ -143,6 +143,21 @@ func TestExtNewRefusesWhatItCannotWrite(t *testing.T) {
 	}
 }
 
+func TestExtNewTakesAnSDKFolderWithCRLFLineEndings(t *testing.T) {
+	sdk := t.TempDir()
+	if err := os.WriteFile(filepath.Join(sdk, "go.mod"), []byte("module "+sdkModule+"\r\n\r\ngo 1.26\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "crlf-provider")
+	var out, errOut bytes.Buffer
+	if code := runCLI([]string{"ext", "new", dir, "--kind", "provider", "--sdk", sdk}, &out, &errOut, func(string) string { return "" }); code != exitOK {
+		t.Fatalf("ext new --sdk with a CRLF go.mod: exit %d %s", code, errOut.String())
+	}
+	if mod, err := os.ReadFile(filepath.Join(dir, "go.mod")); err != nil || !strings.Contains(string(mod), "replace "+sdkModule+" => ") {
+		t.Errorf("the new package's go.mod does not build against the --sdk folder: %s %v", mod, err)
+	}
+}
+
 func goModuleEnv(t *testing.T) string {
 	t.Helper()
 	next, err := filepath.Abs(filepath.Join("..", ".."))
