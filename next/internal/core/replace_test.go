@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -233,5 +235,127 @@ func TestStartRemovesCopiesNoInstallRecordNames(t *testing.T) {
 				t.Errorf("after the start: %+v, want acme/themes active", ps)
 			}
 		})
+	}
+}
+
+const holdModel = "hold"
+
+func finishRequest(t *testing.T, g *host.Managed) {
+	t.Helper()
+	s := g.Generate(context.Background(), protocol.Account{ID: "a"}, llm.Request{Model: "m"})
+	for !s.Next().Terminal() {
+	}
+	s.Close()
+	if !g.Running() {
+		t.Fatalf("after a request the program does not run: %s", g.State())
+	}
+}
+
+func TestASecondReplaceWhileTheFirstOldCopyRunsGoesInAFolderOfItsOwn(t *testing.T) {
+	const id = "coretest/replace"
+	dir := t.TempDir()
+	pkgDir := filepath.Join(dir, "packages")
+	c := trialCore(t, dir)
+	src := runningPackage(t, id)
+	install(t, c, src, false)
+	first := c.cur.Load().exts[id]
+	if !first.Acquire() {
+		t.Fatal("the first copy's generation takes no request")
+	}
+	held := first.Generate(context.Background(), protocol.Account{ID: "a"}, llm.Request{Model: holdModel})
+	release := sync.OnceFunc(func() {
+		held.Close()
+		first.Release()
+	})
+	defer release()
+	waitUntil(t, "the first copy's program to run", first.Running)
+
+	if err := os.WriteFile(filepath.Join(src, "notes.txt"), []byte("second copy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	install(t, c, src, true)
+	second := c.cur.Load().exts[id]
+	finishRequest(t, second)
+	if err := os.WriteFile(filepath.Join(src, "notes.txt"), []byte("third copy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	install(t, c, src, true)
+	third := c.cur.Load().exts[id]
+	finishRequest(t, third)
+
+	var got []string
+	for _, g := range []*host.Managed{first, second, third} {
+		got = append(got, filepath.Base(filepath.Dir(g.Path())))
+	}
+	if want := []string{"1.0.0", "1.0.0~2", "1.0.0~3"}; !slices.Equal(got, want) {
+		t.Fatalf("the three copies ran from %v, want %v", got, want)
+	}
+	waitGone(t, filepath.Dir(second.Path()))
+	if _, err := os.Stat(first.Path()); err != nil {
+		t.Fatalf("the first copy's files went while its request still ran: %v", err)
+	}
+	release()
+	waitGone(t, filepath.Dir(first.Path()))
+	wantOnlyRecordedFolders(t, pkgDir, id, 1)
+	if b, err := os.ReadFile(filepath.Join(filepath.Dir(third.Path()), "notes.txt")); err != nil || string(b) != "third copy" {
+		t.Errorf("the installed copy's notes: %q %v, want the third copy's", b, err)
+	}
+}
+
+func replaceThemesInPlace(t *testing.T, c *Core, pkgDir, src string) {
+	t.Helper()
+	install(t, c, src, false)
+	if err := os.WriteFile(filepath.Join(src, "themes", "dawn.json"), []byte(`{"name": "Dawn"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	install(t, c, src, true)
+	if got := recordedFolders(t, pkgDir, "acme/themes"); slices.Equal(got, []string{"1.0.0"}) {
+		t.Fatalf("the replaced copy is in the version's own folder: %v", got)
+	}
+	wantOnlyRecordedFolders(t, pkgDir, "acme/themes", 1)
+}
+
+func TestRollbackToAPreviousVersionInAFolderOfItsOwn(t *testing.T) {
+	dir := t.TempDir()
+	pkgDir := filepath.Join(dir, "packages")
+	c := trialCore(t, dir)
+	src := themeFolder(t)
+	replaceThemesInPlace(t, c, pkgDir, src)
+	setManifestVersion(t, src, "2.0.0")
+	install(t, c, src, false)
+	wantOnlyRecordedFolders(t, pkgDir, "acme/themes", 2)
+
+	v, _, err := c.Rollback(context.Background(), "acme/themes")
+	if err != nil || v.Version != "1.0.0" || v.Previous != nil || v.State != "active" {
+		t.Fatalf("rolling back to 1.0.0: %+v %v", v, err)
+	}
+	wantOnlyRecordedFolders(t, pkgDir, "acme/themes", 1)
+	st, _, err := packages.LoadState(pkgDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(st["acme/themes"].Dir(pkgDir), "themes", "dawn.json")); err != nil {
+		t.Fatalf("the copy rolled back to is not the replaced one: %v", err)
+	}
+
+	c.Stop()
+	c = trialCore(t, dir)
+	if ps := c.Packages(); len(ps) != 1 || ps[0].Version != "1.0.0" || ps[0].State != "active" || ps[0].Error != "" {
+		t.Fatalf("after a restart: %+v, want 1.0.0 active", ps)
+	}
+	wantOnlyRecordedFolders(t, pkgDir, "acme/themes", 1)
+}
+
+func TestRemovingAPackageWhoseCopyIsInAFolderOfItsOwn(t *testing.T) {
+	dir := t.TempDir()
+	pkgDir := filepath.Join(dir, "packages")
+	c := trialCore(t, dir)
+	replaceThemesInPlace(t, c, pkgDir, themeFolder(t))
+	if err := c.RemovePackage("acme/themes", false); err != nil {
+		t.Fatal(err)
+	}
+	waitGone(t, filepath.Join(pkgDir, "acme"))
+	if ids := savedIDs(t, pkgDir); len(ids) != 0 {
+		t.Errorf("packages.json lists %v after the removal", ids)
 	}
 }
