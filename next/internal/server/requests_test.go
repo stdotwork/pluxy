@@ -114,7 +114,7 @@ func newRequestsCoreWith(t *testing.T, key string, h2 bool, openSession OpenSess
 		t.Fatal(err)
 	}
 	c.g = &Generation{Config: cfg, Router: router, Attempt: attempt, Count: attempt, Endpoint: attempt, OpenSession: openSession, Usage: store, Requests: c.q,
-		KeyID: func(string) string { return "id-of-k" }}
+		KeyID: func(string) string { return "id-of-k" }, Info: servesGemini}
 	c.Server = httptest.NewUnstartedServer(NewHandler(fixedSource{c.g}))
 	if h2 {
 		c.EnableHTTP2 = true
