@@ -8,14 +8,6 @@ export interface CoreEvent {
   data?: unknown;
 }
 
-export interface PackageChanged {
-  id: string;
-  version?: string;
-  old_state: string;
-  state: string;
-  error?: string;
-}
-
 export type EventSignal = { kind: "event"; event: CoreEvent } | { kind: "resync" };
 
 export interface EventHub {

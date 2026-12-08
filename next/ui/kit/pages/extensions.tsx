@@ -39,14 +39,6 @@ const t = strings("extensions", {
   all: "All",
   showsOn: "Shows on",
   anywhere: "Anywhere",
-  clearSlot: "Show extensions for every place",
-  facts: {
-    one: "{count} installed",
-    other: "{count} installed",
-  },
-  factTrial: { one: "{count} on trial", other: "{count} on trial" },
-  factUpdates: { one: "{count} update", other: "{count} updates" },
-  factMore: { one: "{count} more to add", other: "{count} more to add" },
   updates: "Updates",
   installed: "Installed",
   available: "Add more",
@@ -64,7 +56,6 @@ const t = strings("extensions", {
   installedToast: "{name} is installed",
   updatedToast: "{name} is updated to {version}",
   updatedUndo: "Undo goes back to {version}.",
-  open: "Open {name}",
   failed: "Could not install {name}: {reason}",
   noneRunsHere: "Not for this computer",
   noMatch: 'No extension matches "{search}".',
@@ -79,7 +70,6 @@ const t = strings("extensions", {
   listsRead: "Lists: {names}",
   listFailed: "Could not read the list {name}: {error}",
   listsFailed: "Could not read the extension lists: {error}",
-  more: "More",
 });
 
 const POLL_MS = 5_000;

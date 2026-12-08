@@ -764,8 +764,6 @@ export const PARTS = [
   "raw-pane",
 ] as const;
 
-export type Part = (typeof PARTS)[number];
-
 /**
  * T3 Code's data-slot names, on the parts both UIs have, so CSS written for a T3 Code theme
  * matches them.

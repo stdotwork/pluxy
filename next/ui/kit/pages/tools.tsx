@@ -955,15 +955,6 @@ function ToolRows(props: {
   );
 }
 
-export function ToolList(props: ToolListProps) {
-  const state = useToolsState();
-  const refresh = async () => {
-    await state.scan();
-    props.onRefresh?.();
-  };
-  return <ToolListView {...props} state={state} refresh={refresh} />;
-}
-
 export function FreshKey(props: { value: string; name?: string; onClose: () => void }) {
   const p = usePrivacy();
   const { state, copy } = useCopy(props.value);

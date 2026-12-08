@@ -1,20 +1,6 @@
-import type { ComponentChildren } from "preact";
 import { type PlanPrice, planLook, type TierStep } from "./tiers";
 
 export type Tone = "good" | "warn" | "bad" | "info" | "muted";
-
-export function Pill(props: { hue?: string; children: ComponentChildren }) {
-  return (
-    <span
-      class="b-pill"
-      data-part="pill"
-      data-hue={props.hue ? "" : undefined}
-      style={props.hue ? { "--b-label": props.hue } : undefined}
-    >
-      {props.children}
-    </span>
-  );
-}
 
 export function PlanPill(props: { name: string; step?: TierStep; about?: string }) {
   const { about } = props;

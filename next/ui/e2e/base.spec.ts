@@ -172,7 +172,7 @@ for (const theme of THEMES) {
   }
 }
 
-test("the base components behave: tabs, segments, switches, row actions, toasts", async ({ page }) => {
+test("the base components behave: tabs, segments, toasts", async ({ page }) => {
   await openSpecimen(page, "", "light");
   const s = page.locator("#specimen");
 
@@ -188,36 +188,6 @@ test("the base components behave: tabs, segments, switches, row actions, toasts"
   await expect(range.getByRole("radio", { name: "30 d" })).toBeChecked();
   await page.keyboard.press("ArrowRight");
   await expect(range.getByRole("radio", { name: "90 d" })).toBeChecked();
-
-  const affinity = s.getByRole("switch", { name: "Keep a conversation on one account" }).first();
-  await expect(affinity).toHaveAttribute("aria-checked", "true");
-  await affinity.click();
-  await expect(affinity).toHaveAttribute("aria-checked", "false");
-  await expect(s.getByRole("switch", { name: "Fallback chains" }).first()).toBeDisabled();
-
-  const row = s.locator('[data-part="row"]').first();
-  const actions = row.locator('[data-part="row-actions"]');
-  await expect(actions).toHaveCSS("opacity", "0");
-  await expect(row.locator(".b-row-aside")).toHaveCSS("opacity", "1");
-  await row.hover();
-  await expect(actions).toHaveCSS("opacity", "1");
-  await expect(row.locator(".b-row-aside")).toHaveCSS("opacity", "0");
-  await actions.getByRole("button", { name: "Test" }).focus();
-  await page.mouse.move(0, 0);
-  await expect(actions).toHaveCSS("opacity", "1");
-  await row.getByRole("button", { name: /^Claude Max/ }).click();
-  await expect(row).toHaveAttribute("data-selected", "");
-
-  const narrow = await s
-    .locator(".sb-narrow .b-setting-grid")
-    .first()
-    .evaluate((el) => getComputedStyle(el).flexDirection);
-  expect(narrow).toBe("column");
-  const roomy = await s
-    .locator(".b-setting-grid")
-    .first()
-    .evaluate((el) => getComputedStyle(el).flexDirection);
-  expect(roomy).toBe("row");
 
   await s.getByRole("button", { name: "Show toasts" }).click();
   const stack = s.locator('[data-part="toast-stack"]');

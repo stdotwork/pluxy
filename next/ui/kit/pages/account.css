@@ -209,14 +209,8 @@
     align-items: start;
   }
 
-  .account-columns[data-even] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
-  }
-
   @container (max-width: 52em) {
-    .account-columns,
-    .account-columns[data-even] {
+    .account-columns {
       grid-template-columns: minmax(0, 1fr);
     }
   }
@@ -309,13 +303,11 @@
   }
 
   .account-about a,
-  .account-change a,
   .account-sign-in a {
     text-decoration: none;
   }
 
   .account-about a:hover,
-  .account-change a:hover,
   .account-sign-in a:hover {
     text-decoration: underline;
   }

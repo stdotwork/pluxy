@@ -61,7 +61,6 @@ const t = strings("usage", {
   showTop: "Show the top 10",
   seeThem: "See them",
   seeThese: "See these requests",
-  remove: "Remove this filter",
   share: "Share",
   chartShows: "What the chart shows",
   tileRequests: "Requests",

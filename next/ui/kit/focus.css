@@ -150,34 +150,8 @@
     gap: calc(var(--s) * 1.5);
   }
 
-  .focus-eyebrow {
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-label);
-    font-weight: var(--px-font-weight-medium);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-
   .focus-lead {
     color: var(--px-color-text-muted);
-  }
-
-  .focus-foot {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: calc(var(--s) * 2);
-    padding-top: calc(var(--s) * 4);
-    border-top: var(--px-shape-border) solid var(--px-color-border);
-  }
-
-  .focus-foot > .focus-foot-start {
-    margin-inline-end: auto;
-  }
-
-  .focus-foot .btn {
-    min-height: var(--px-size-control-main);
   }
 
   .focus-below {

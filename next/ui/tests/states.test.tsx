@@ -5,7 +5,6 @@ import { renderToString } from "preact-render-to-string";
 import type { Account } from "../kit/api";
 import { accountCondition, conditionState, conditionUnchecked, conditionWord, GroupMark } from "../kit/parts";
 import { stateText, stateTone } from "../kit/states";
-import { StateBadge } from "../kit/ui";
 
 function coreStates(file: string, prefix: string): string[] {
   const go = readFileSync(join(import.meta.dir, "../..", file), "utf8");
@@ -54,14 +53,6 @@ test("a state the kit does not know never shows raw", () => {
   expect(stateTone("some_new_state")).toBe("muted");
   expect(stateText("constructor")).toBe("Constructor");
   expect(stateTone("toString", "account")).toBe("muted");
-});
-
-test("the badge keeps what core sent, for support", () => {
-  expect(renderToString(<StateBadge state="reauth_required" of="account" />)).toBe(
-    '<span class="badge" data-part="badge" data-tone="danger" data-state="reauth_required" ' +
-      'title="reauth_required">Needs sign-in</span>',
-  );
-  expect(renderToString(<StateBadge state="quarantined" />)).toContain(">Stopped after crashes</span>");
 });
 
 test("an account's condition word: turned off first, then what keeps requests away", () => {

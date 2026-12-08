@@ -1,4 +1,3 @@
-import type { ComponentChildren } from "preact";
 import { useId, useRef } from "preact/hooks";
 
 export interface Choice<V extends string> {
@@ -65,14 +64,6 @@ export function Tabs<V extends string>(props: {
           </button>
         );
       })}
-    </div>
-  );
-}
-
-export function TabPanel(props: { id: string; label: string; children: ComponentChildren }) {
-  return (
-    <div class="b-tab-panel" id={props.id} role="tabpanel" aria-label={props.label}>
-      {props.children}
     </div>
   );
 }

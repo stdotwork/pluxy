@@ -4,20 +4,12 @@ import {
   Button,
   Dialog,
   Empty,
-  Group,
   PageHeader,
-  Pill,
   PlanPill,
   type PoolMember,
   ProviderPlanPill,
-  RawPane,
-  Row,
   SegmentedControl,
-  SettingRow,
-  Skeleton,
   StateChip,
-  Switch,
-  TabPanel,
   Tabs,
   type Timers,
   ToastStack,
@@ -104,21 +96,6 @@ const LADDER = [
   { name: "Free", step: "free" },
 ] as const;
 
-const CODE = `{
-  "model": "claude-opus-5.5",
-  "max_tokens": 4096,
-  "messages": [{ "role": "user", "content": "Summarise the failing test" }],
-  "stream": true
-}`;
-
-const LOG = `14:02:11 INFO  request served model=claude-opus-5.5 account="Claude Max 2" took=4.1s
-14:02:13 WARN  Claude Max is cooling down until 14:20 after a limit
-14:02:13 INFO  request served model=claude-opus-5.5 account="Claude Max" took=3.8s
-14:02:19 ERROR codex: sign-in refused for "Codex Plus 3"; it needs a new sign-in`;
-
-const MESSAGE =
-  "Summarise the failing test and suggest the smallest fix. Keep the model on claude-opus-5.5 for this conversation.";
-
 const toasts = new Toasts(held);
 const showToasts = () => {
   for (const t of toasts.list) toasts.dismiss(t.id);
@@ -146,66 +123,10 @@ function Section(props: { title: string; wide?: boolean; children: ComponentChil
   );
 }
 
-const Mark = (props: { colour: string; letter: string }) => (
-  <span class="sb-mark" style={{ "--sb-mark": props.colour }} aria-hidden="true">
-    {props.letter}
-  </span>
-);
-
-function Settings() {
-  const [affinity, setAffinity] = useState(true);
-  const [notify, setNotify] = useState(false);
-  const [cooldown, setCooldown] = useState<"short" | "normal" | "long">("normal");
-  return (
-    <Group title="Routing" description="How pluxy picks an account for each request.">
-      <SettingRow
-        title="Keep a conversation on one account"
-        description="Requests from one chat stay on the account that started it, so its cache keeps working."
-        control={(ids) => (
-          <Switch
-            checked={affinity}
-            onChange={setAffinity}
-            labelledBy={ids.label}
-            describedBy={ids.description}
-          />
-        )}
-      />
-      <SettingRow
-        title="Pause an account after a limit"
-        description="How long an account rests after its provider says it is out."
-        control={() => (
-          <SegmentedControl
-            label="Pause length"
-            value={cooldown}
-            onChange={setCooldown}
-            choices={[
-              { value: "short", label: "1 min" },
-              { value: "normal", label: "5 min" },
-              { value: "long", label: "30 min" },
-            ]}
-          />
-        )}
-      />
-      <SettingRow
-        title="Tell the tool when quota comes back"
-        description="When every account is out, the reply says when the first one resets."
-        control={(ids) => <Switch checked={notify} onChange={setNotify} labelledBy={ids.label} />}
-      />
-      <SettingRow
-        title="Fallback chains"
-        description="Experimental. Send a model's requests to another model when every account for it is out."
-        control={(ids) => <Switch checked={false} onChange={() => {}} labelledBy={ids.label} disabled />}
-      />
-      <SettingRow title="Routing order" control={() => <Button size="small">Edit order</Button>} />
-    </Group>
-  );
-}
-
 function Base() {
   const [tab, setTab] = useState<"tool" | "account" | "model" | "key">("tool");
   const [range, setRange] = useState<"24h" | "7d" | "30d" | "90d">("7d");
   const [dialog, setDialog] = useState(false);
-  const [selected, setSelected] = useState("c2");
   return (
     <div class="sb">
       <PageHeader
@@ -298,79 +219,6 @@ function Base() {
           </div>
         </Section>
 
-        <Section title="Rows">
-          <Group>
-            <Row
-              leading={<Mark colour={CLAUDE} letter="C" />}
-              title={
-                <>
-                  Claude Max <PlanPill name="Max 20x" step="200" />
-                </>
-              }
-              detail="78% left · resets in 3h 12m · 17:20"
-              aside="resets 17:20"
-              open={{ kind: "button", onOpen: () => setSelected("c1") }}
-              selected={selected === "c1"}
-              actions={
-                <>
-                  <Button size="small" variant="ghost">
-                    Test
-                  </Button>
-                  <Button size="small" variant="ghost">
-                    Pause
-                  </Button>
-                </>
-              }
-            />
-            <Row
-              leading={<Mark colour={CLAUDE} letter="C" />}
-              title={
-                <>
-                  Claude Max 2 <PlanPill name="Max 5x" step="100" />
-                </>
-              }
-              detail="26% left · resets in 48m · 14:50"
-              aside="resets 14:50"
-              open={{ kind: "button", onOpen: () => setSelected("c2") }}
-              selected={selected === "c2"}
-              actions={
-                <Button size="small" variant="ghost">
-                  Refresh
-                </Button>
-              }
-            />
-            <Row
-              leading={<Mark colour={CODEX} letter="X" />}
-              title={
-                <>
-                  Codex Plus 3 <StateChip tone="bad">Needs sign-in</StateChip>
-                </>
-              }
-              detail="Codex no longer accepts this account's sign-in"
-              aside={<Button size="small">Sign in again</Button>}
-              open={{ kind: "button", onOpen: () => setSelected("x2") }}
-            />
-            <Row
-              leading={<Mark colour={GEMINI} letter="G" />}
-              title={
-                <>
-                  Gemini 2 <PlanPill name="Free" step="free" />
-                </>
-              }
-              detail="Turned off"
-              aside="—"
-              quiet
-            />
-            <Row
-              leading={<Mark colour={CODEX} letter="X" />}
-              title="a-very-long-account-name-that-keeps-going-and-going@example.com"
-              detail="Serving · 64% left · resets in 3h · 17:00 · last used 2 min ago by Claude Code"
-              aside="2m"
-              open={{ kind: "link", href: "#" }}
-            />
-          </Group>
-        </Section>
-
         <Section title="Plans and states">
           <div class="sb-line">
             {LADDER.map((l) => (
@@ -391,12 +239,6 @@ function Base() {
             <StateChip tone="bad">Needs sign-in</StateChip>
             <StateChip tone="info">Update available</StateChip>
             <StateChip tone="muted">Turned off</StateChip>
-          </div>
-          <div class="sb-line">
-            <Pill>Coding tool</Pill>
-            <Pill hue={CLAUDE}>Claude</Pill>
-            <Pill hue={CODEX}>Codex</Pill>
-            <Pill hue={GEMINI}>Gemini</Pill>
           </div>
         </Section>
 
@@ -421,13 +263,6 @@ function Base() {
           ))}
         </Section>
 
-        <Section title="Settings">
-          <Settings />
-          <div class="sb-narrow">
-            <Settings />
-          </div>
-        </Section>
-
         <Section title="Tabs and controls">
           <Tabs
             label="Usage by"
@@ -441,13 +276,10 @@ function Base() {
               { value: "key", label: "By key", count: 2 },
             ]}
           />
-          <TabPanel id="sb-tab-panel" label="Usage by tool">
+          <div id="sb-tab-panel" role="tabpanel" aria-label="Usage by tool">
             <p class="sb-note">Showing usage grouped {tab === "tool" ? "by tool" : `by ${tab}`}.</p>
-          </TabPanel>
+          </div>
           <div class="sb-line">
-            <Switch checked onChange={() => {}} label="On" />
-            <Switch checked={false} onChange={() => {}} label="Off" />
-            <Switch checked onChange={() => {}} label="On, disabled" disabled />
             <SegmentedControl
               label="Appearance"
               value="system"
@@ -471,36 +303,19 @@ function Base() {
           </div>
         </Section>
 
-        <Section title="Empty and loading">
-          <div class="sb-grid">
-            <Group>
-              <Empty
-                question="Which account should pluxy use first?"
-                sentence="Add an account to start pooling."
-                actions={
-                  <>
-                    <Button variant="primary" size="small">
-                      Add account
-                    </Button>
-                    <Button size="small">Finish setup</Button>
-                  </>
-                }
-              />
-            </Group>
-            <Group>
-              <div class="sb-pad">
-                <Skeleton lines={4} />
-              </div>
-            </Group>
-          </div>
-        </Section>
-
-        <Section title="Raw panes">
-          <div class="sb-grid">
-            <RawPane kind="code" label="Request body" text={CODE} find="model" active={0} />
-            <RawPane kind="log" label="Core log" text={LOG} find="Claude Max" active={1} />
-          </div>
-          <RawPane kind="message" label="First message" text={MESSAGE} find="claude" active={0} />
+        <Section title="Empty">
+          <Empty
+            question="Which account should pluxy use first?"
+            sentence="Add an account to start pooling."
+            actions={
+              <>
+                <Button variant="primary" size="small">
+                  Add account
+                </Button>
+                <Button size="small">Finish setup</Button>
+              </>
+            }
+          />
         </Section>
 
         <Section title="Dialog and toasts">
@@ -522,11 +337,7 @@ function Base() {
               </>
             }
           >
-            <RawPane
-              kind="code"
-              label="What changes"
-              text={'~/.claude/settings.json\n+ "ANTHROPIC_BASE_URL": "http://127.0.0.1:8317"'}
-            />
+            <p class="sb-note">~/.claude/settings.json</p>
           </Dialog>
         </Section>
       </div>

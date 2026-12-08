@@ -91,7 +91,6 @@ export const coreInstall = (version: string) => invoke<void>("core_install", { v
 export const coreRollback = (version: string) => invoke<void>("core_rollback", { version });
 export const coreAdopt = () => invoke<void>("core_adopt");
 export const coreStart = () => invoke<Connection>("core_start");
-export const coreStop = () => invoke<Connection>("core_stop");
 export const coreAction = (c: Connection) => (c.core?.state === "running" ? coreRestart : coreStart);
 
 export function sameCore(a: Connection, b: Connection): boolean {
@@ -371,8 +370,6 @@ export interface TailscaleActionPlan {
   problem?: TailscaleProblem;
   status: TailscaleStatus;
 }
-export const tailscaleStatus = () => invoke<TailscaleStatus>("tailscale_status");
-export const tailscalePluxyMachines = () => invoke<TailscaleDiscovery>("tailscale_pluxy_machines");
 export const tailscaleActionPreview = (action: TailscaleAction) =>
   invoke<TailscaleActionPlan>("tailscale_action_preview", { action });
 export const tailscaleActionRun = (action: TailscaleAction, plan: string) =>

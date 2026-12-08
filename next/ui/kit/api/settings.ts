@@ -42,12 +42,6 @@ export interface PayloadRules {
   filter?: PayloadFilterRule[];
 }
 
-export interface TLSSettings {
-  enable: boolean;
-  cert: string;
-  key: string;
-}
-
 export interface CoreSettings {
   routing: {
     strategy: string;

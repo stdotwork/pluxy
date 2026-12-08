@@ -1,8 +1,6 @@
 import type { Host, Reply } from "../host";
 import { seg } from "./path";
 
-export type Tier = "verified" | "bundled" | "unverified";
-
 export type SourceKind = "registry" | "url" | "github" | "git" | "folder" | "file";
 
 export interface Source {
@@ -186,8 +184,6 @@ export function uploadQuery(o: InstallOptions & { id?: string } = {}): string {
 export const packagesApi = (host: Host) => ({
   packages: () => host.call<{ packages: Package[] }>("GET", "/packages"),
   registries: () => host.call<{ registries: Registry[] }>("GET", "/registries"),
-  install: (id: string, registry: string) =>
-    host.call<{ package: Package }>("POST", "/packages", { id, registry, enable: true }),
   installFrom: async (source: Source, o: InstallOptions = {}) =>
     settle(await host.call<{ package: Package }>("POST", "/packages", installBody(source, o))),
   canUpload: () => host.upload !== undefined,

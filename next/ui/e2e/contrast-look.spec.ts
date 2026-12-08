@@ -241,11 +241,6 @@ for (const theme of THEMES) {
         offRow.innerHTML =
           '<span class="account-mark"><span class="provider-mark">A</span><span class="group-mark" data-group="off" data-dot=""></span></span>';
         box?.append(offRow);
-        const poolBar = document.createElement("div");
-        poolBar.className = "pool-bar";
-        poolBar.innerHTML =
-          '<span class="pool-segment" data-kind="unknown"></span><span class="pool-segment" data-kind="out"></span>';
-        box?.append(poolBar);
       });
       const results = await page.evaluate(`(() => {
         ${rgbScript()}
@@ -283,19 +278,10 @@ for (const theme of THEMES) {
         const offDot = document.querySelector('#look-samples .account-row[data-group="off"] .group-mark[data-dot]');
         const offDotColor = over(withOpacity(rgb(getComputedStyle(offDot).color), effOpacity(offDot)), ground);
         out.push({ what: "turned-off dot on the row", ratio: ratio(offDotColor, ground) });
-        for (const seg of document.querySelectorAll("#look-samples .pool-segment")) {
-          const style = getComputedStyle(seg);
-          const track = over(rgb(style.backgroundColor), ground);
-          const stops = (style.backgroundImage.match(/(?:rgba?|color|oklab|oklch|lab|lch)\\([^()]*\\)/g) ?? [])
-            .map(rgb)
-            .filter((c) => c[3] > 0);
-          const stroke = stops[0] ? over(stops[0], track) : track;
-          out.push({ what: "pool hatch " + seg.dataset.kind + " on its track", ratio: ratio(stroke, track) });
-        }
         return out;
       })()`);
       const list = results as { what: string; ratio: number }[];
-      expect(list).toHaveLength(theme === "pluxy/terminal" ? 12 : 15);
+      expect(list).toHaveLength(theme === "pluxy/terminal" ? 10 : 13);
       const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.what}: ${r.ratio.toFixed(2)}:1`);
       expect(low).toEqual([]);
     });
