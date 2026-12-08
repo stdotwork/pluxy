@@ -3,7 +3,9 @@ package host
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +27,9 @@ import (
 
 const (
 	appToolContractVersion = 0
+	appToolMinSecret       = 8
+	appToolMaxSecret       = 4096
+	appToolMaxQueued       = 64
 	appToolMaxFrame        = 1 << 20
 	appToolMaxInput        = 64 << 10
 	appToolMaxOutbound     = 64 << 20
@@ -35,21 +40,23 @@ const (
 )
 
 var (
-	errAppFrameTooLarge = errors.New("frame exceeds 1 MiB limit")
-	appIdentityFields   = []string{"chain", "caller", "requester", "from", "origin", "context"}
-	appToolLocksMu      sync.Mutex
-	appToolLocks        = map[string]chan struct{}{}
+	errAppFrameTooLarge  = errors.New("frame exceeds 1 MiB limit")
+	errAppSessionStopped = errors.New("the program's session has ended")
+	appIdentityFields    = []string{"chain", "caller", "requester", "from", "origin", "context"}
+	appToolLocksMu       sync.Mutex
+	appToolLocks         = map[string]chan struct{}{}
 )
 
 type AppTool struct {
-	ID      string
-	Dir     string
-	Program string
-	SHA256  string
-	App     AppContribution
-	Home    string
-	Data    string
-	Log     io.Writer
+	ID            string
+	Dir           string
+	Program       string
+	ProgramSHA256 string
+	SHA256        string
+	App           AppContribution
+	Home          string
+	Data          string
+	Log           io.Writer
 
 	startupTimeout time.Duration
 	stopTimeout    time.Duration
@@ -94,6 +101,14 @@ func (t *AppTool) Call(ctx context.Context, op string, input map[string]any, sec
 	if err != nil {
 		return nil, err
 	}
+	describeID, err := mintOpaqueID("c")
+	if err != nil {
+		return nil, &AppToolError{Code: "unavailable", Message: err.Error()}
+	}
+	callID, err := mintOpaqueID("c")
+	if err != nil {
+		return nil, &AppToolError{Code: "unavailable", Message: err.Error()}
+	}
 	sem := appToolLock(t.ID)
 	select {
 	case sem <- struct{}{}:
@@ -122,6 +137,9 @@ func (t *AppTool) Call(ctx context.Context, op string, input map[string]any, sec
 		logHeld.add("call", cred)
 	}
 
+	if err := t.checkProgram(); err != nil {
+		return nil, err
+	}
 	sess, err := t.startSession(dataDir, &logHeld)
 	if err != nil {
 		return nil, err
@@ -150,7 +168,7 @@ func (t *AppTool) Call(ctx context.Context, op string, input map[string]any, sec
 	}
 	describeFrame := map[string]any{
 		"type":             "call",
-		"id":               "c-1",
+		"id":               describeID,
 		"op":               "describe",
 		"input":            map[string]any{},
 		"chain":            []any{},
@@ -163,7 +181,7 @@ func (t *AppTool) Call(ctx context.Context, op string, input map[string]any, sec
 		return nil, &AppToolError{Code: "extension_crashed", Message: fmt.Sprintf("%s stopped before describe: %v", t.ID, err)}
 	}
 
-	descFrame, err := t.waitDescribe(ctx, sess, vault, toldJournals, startupTimer.C, startupLimit, redactor)
+	descFrame, err := t.waitDescribe(ctx, sess, vault, describeID, toldJournals, startupTimer.C, startupLimit, redactor)
 	if err != nil {
 		sess.kill()
 		return nil, err
@@ -179,7 +197,7 @@ func (t *AppTool) Call(ctx context.Context, op string, input map[string]any, sec
 
 	callFrame := map[string]any{
 		"type":  "call",
-		"id":    "c-2",
+		"id":    callID,
 		"op":    op,
 		"input": callInput,
 		"chain": []any{},
@@ -187,22 +205,18 @@ func (t *AppTool) Call(ctx context.Context, op string, input map[string]any, sec
 	if len(frameSecrets) > 0 {
 		callFrame["secrets"] = frameSecrets
 	}
-	isWrite := decl.Effect != "read"
-	recordCrash := func() {
-		if isWrite {
-			_ = vault.recordUnknown(appVaultUnknown{ID: "c-2", Op: op, Generation: t.SHA256})
-		}
-	}
 	if err := sess.writeFrame(callFrame); err != nil {
 		sess.kill()
-		recordCrash()
-		return nil, &AppToolError{Code: "extension_crashed", Message: fmt.Sprintf("%s stopped before answering %s: %v", t.ID, op, err)}
+		return nil, &AppToolError{Code: "extension_crashed", Message: fmt.Sprintf("%s stopped before %s was sent: %v", t.ID, op, err)}
 	}
 
-	out, aerr, ok := t.waitCall(ctx, sess, vault, op, redactor)
+	out, aerr, ok := t.waitCall(ctx, sess, vault, callID, op, redactor)
 	if !ok {
 		sess.kill()
-		recordCrash()
+		aerr.Message += "; its outcome is unknown, and it is not sent again"
+		if err := vault.recordUnknown(appVaultUnknown{ID: callID, Op: op, Generation: t.SHA256}); err != nil {
+			aerr.Message += fmt.Sprintf(" (pluxy could not keep a note of it: %v)", err)
+		}
 		return nil, aerr
 	}
 	sess.stopGraceful(t.stopLimit())
@@ -210,6 +224,26 @@ func (t *AppTool) Call(ctx context.Context, op string, input map[string]any, sec
 		return nil, aerr
 	}
 	return out, nil
+}
+
+func (t *AppTool) checkProgram() error {
+	rel, err := filepath.Rel(t.Dir, t.Program)
+	if err != nil || !filepath.IsAbs(t.Program) || !filepath.IsLocal(rel) {
+		return &AppToolError{Code: "incompatible", Message: fmt.Sprintf("%s: its program is not a file inside its package folder", t.ID)}
+	}
+	f, err := os.Open(t.Program)
+	if err != nil {
+		return &AppToolError{Code: "extension_unavailable", Message: fmt.Sprintf("%s: %v", t.ID, err)}
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return &AppToolError{Code: "extension_unavailable", Message: fmt.Sprintf("%s: %v", t.ID, err)}
+	}
+	if t.ProgramSHA256 == "" || hex.EncodeToString(h.Sum(nil)) != t.ProgramSHA256 {
+		return &AppToolError{Code: "incompatible", Message: fmt.Sprintf("%s: its program changed since it was installed; install it again", t.ID)}
+	}
+	return nil
 }
 
 func (t *AppTool) operation(op string) (AppOperation, bool) {
@@ -241,10 +275,10 @@ func (t *AppTool) prepareInput(decl AppOperation, input map[string]any, secrets 
 			switch kind {
 			case "value":
 				val, ok := secrets[field]
-				if !ok || val == "" {
+				if !ok || len(val) < appToolMinSecret || len(val) > appToolMaxSecret {
 					return nil, nil, nil, nil, &AppToolError{
 						Code:    "invalid_request",
-						Message: fmt.Sprintf("%s: missing secret %q", t.ID, field),
+						Message: fmt.Sprintf("%s: the secret %q is %d to %d bytes", t.ID, field, appToolMinSecret, appToolMaxSecret),
 					}
 				}
 				ref, err := mintOpaqueID("r")
@@ -312,6 +346,9 @@ type appSession struct {
 	tree         processTree
 	stdin        *os.File
 	stdout       *os.File
+	outbound     chan []byte
+	closeOut     sync.Once
+	writerDone   chan struct{}
 	frames       chan appFrameRead
 	exited       chan struct{}
 	readerDone   chan struct{}
@@ -347,6 +384,8 @@ func (t *AppTool) startSession(dataDir string, logHeld *held) (*appSession, erro
 		cmd:          cmd,
 		stdin:        inW,
 		stdout:       outR,
+		outbound:     make(chan []byte, appToolMaxQueued),
+		writerDone:   make(chan struct{}),
 		frames:       make(chan appFrameRead, 1),
 		exited:       make(chan struct{}),
 		readerDone:   make(chan struct{}),
@@ -369,6 +408,19 @@ func (t *AppTool) startSession(dataDir string, logHeld *held) (*appSession, erro
 		_ = cmd.Wait()
 		s.tree.release()
 		close(s.exited)
+	}()
+	go func() {
+		defer close(s.writerDone)
+		defer inW.Close()
+		broken := false
+		for b := range s.outbound {
+			if broken {
+				continue
+			}
+			if _, err := inW.Write(b); err != nil {
+				broken = true
+			}
+		}
 	}()
 	go func() {
 		defer close(s.readerExited)
@@ -396,11 +448,22 @@ func (s *appSession) writeFrame(v any) error {
 	if len(b) > appToolMaxOutbound {
 		return errAppFrameTooLarge
 	}
+	if s.stopped {
+		return errAppSessionStopped
+	}
 	buf := make([]byte, 4+len(b))
 	binary.BigEndian.PutUint32(buf[:4], uint32(len(b)))
 	copy(buf[4:], b)
-	_, err = s.stdin.Write(buf)
-	return err
+	select {
+	case s.outbound <- buf:
+		return nil
+	default:
+		return fmt.Errorf("the program has not read the last %d frames sent to it", appToolMaxQueued)
+	}
+}
+
+func (s *appSession) endInput() {
+	s.closeOut.Do(func() { close(s.outbound) })
 }
 
 func (s *appSession) kill() {
@@ -408,12 +471,14 @@ func (s *appSession) kill() {
 		return
 	}
 	s.stopped = true
+	s.endInput()
 	_ = s.stdin.Close()
 	s.tree.kill()
 	if s.cmd.Process != nil {
 		_ = s.cmd.Process.Kill()
 	}
 	<-s.exited
+	<-s.writerDone
 	close(s.readerDone)
 	_ = s.stdout.Close()
 	<-s.readerExited
@@ -424,7 +489,7 @@ func (s *appSession) stopGraceful(limit time.Duration) {
 		return
 	}
 	s.stopped = true
-	_ = s.stdin.Close()
+	s.endInput()
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	select {
@@ -436,6 +501,7 @@ func (s *appSession) stopGraceful(limit time.Duration) {
 		}
 		<-s.exited
 	}
+	<-s.writerDone
 	close(s.readerDone)
 	_ = s.stdout.Close()
 	<-s.readerExited
@@ -470,7 +536,7 @@ func (s *appSession) readStartupFrame(ctx context.Context, timeout <-chan time.T
 func (t *AppTool) checkHello(frame map[string]json.RawMessage) error {
 	kind, ok := rawJSONString(frame["type"])
 	if !ok || kind != "hello" {
-		return &AppToolError{Code: "incompatible", Message: fmt.Sprintf("%s sent %q before hello", t.ID, kind)}
+		return &AppToolError{Code: "extension_crashed", Message: fmt.Sprintf("%s sent %q before hello", t.ID, kind)}
 	}
 	contract, ok := rawJSONString(frame["contract"])
 	if !ok || contract != "app" {
@@ -503,6 +569,7 @@ func (t *AppTool) waitDescribe(
 	ctx context.Context,
 	sess *appSession,
 	vault *appVault,
+	describeID string,
 	toldJournals []string,
 	timeout <-chan time.Time,
 	limit time.Duration,
@@ -523,16 +590,16 @@ func (t *AppTool) waitDescribe(
 		}
 		switch kind {
 		case "result":
-			if id == "c-1" {
+			if id == describeID {
 				return frame, nil
 			}
 		case "error":
-			if id == "c-1" {
+			if id == describeID {
 				_, msg := parseAppError(frame["error"], redactor)
 				return nil, &AppToolError{Code: "incompatible", Message: fmt.Sprintf("%s describe failed: %s", t.ID, msg)}
 			}
 		default:
-			if err := t.handleProgramFrame(sess, vault, "", true, "c-1", toldJournals, kind, id, frame); err != nil {
+			if err := t.handleProgramFrame(sess, vault, "", true, describeID, toldJournals, kind, id, frame); err != nil {
 				return nil, err
 			}
 		}
@@ -595,6 +662,7 @@ func (t *AppTool) waitCall(
 	ctx context.Context,
 	sess *appSession,
 	vault *appVault,
+	callID string,
 	op string,
 	redactor *protocol.Redactor,
 ) (json.RawMessage, *AppToolError, bool) {
@@ -610,7 +678,7 @@ func (t *AppTool) waitCall(
 		select {
 		case <-ctxC:
 			ctxC = nil
-			_ = sess.writeFrame(map[string]any{"type": "cancel", "id": "c-2"})
+			_ = sess.writeFrame(map[string]any{"type": "cancel", "id": callID})
 			cancelTimer = time.NewTimer(t.cancelLimit())
 			cancelC = cancelTimer.C
 		case <-cancelC:
@@ -636,7 +704,7 @@ func (t *AppTool) waitCall(
 			}
 			switch kind {
 			case "result":
-				if id != "c-2" {
+				if id != callID {
 					continue
 				}
 				out := frame["output"]
@@ -650,13 +718,13 @@ func (t *AppTool) waitCall(
 				}
 				return out, nil, true
 			case "error":
-				if id != "c-2" {
+				if id != callID {
 					continue
 				}
 				code, msg := parseAppError(frame["error"], redactor)
 				return nil, &AppToolError{Code: code, Message: msg}, true
 			default:
-				if err := t.handleProgramFrame(sess, vault, op, false, "c-2", nil, kind, id, frame); err != nil {
+				if err := t.handleProgramFrame(sess, vault, op, false, callID, nil, kind, id, frame); err != nil {
 					return nil, err, false
 				}
 			}
