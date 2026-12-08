@@ -81,8 +81,8 @@ type Manager struct {
 	onCredentialChange func(id string)
 	onReauth           func(id string)
 	onRemove           func(id string)
-	leased             map[string]bool
-	leaseWake          chan struct{}
+	sharing            bool
+	shareWake          chan struct{}
 }
 
 type flight struct {
@@ -115,7 +115,7 @@ func NewManager(store *Store, provs Providers, opts Options) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{store: store, provs: provs, reserved: opts.Reserved, publicID: opts.PublicID, taken: opts.Taken,
 		onReauth: opts.OnReauth, onRemove: opts.OnRemove, now: time.Now, random: rand.Reader, ctx: ctx, cancel: cancel,
-		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{}, leased: map[string]bool{}}
+		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{}}
 	if m.reserved == nil {
 		m.reserved = func(string) bool { return false }
 	}
@@ -131,7 +131,7 @@ func (m *Manager) OnChange(f func()) {
 func (m *Manager) changed() {
 	m.mu.Lock()
 	f := m.onChange
-	m.wakeLeasedLocked()
+	m.wakeSharedLocked()
 	m.mu.Unlock()
 	if f != nil {
 		f()
@@ -147,7 +147,7 @@ func (m *Manager) OnCredentialChange(f func(id string)) {
 func (m *Manager) credentialChanged(id string) {
 	m.mu.Lock()
 	f := m.onCredentialChange
-	m.wakeLeasedLocked()
+	m.wakeSharedLocked()
 	m.mu.Unlock()
 	if f != nil {
 		f(id)
@@ -845,7 +845,6 @@ func (m *Manager) Remove(id string) error {
 	}
 	m.mu.Lock()
 	delete(m.renewals, id)
-	delete(m.leased, id)
 	for _, l := range m.logins {
 		if l.account == id && l.state == LoginPending {
 			l.cancel()
