@@ -455,6 +455,17 @@ func TestGitGateCarriesDigestCommitAndFactsAndRefusesAChangedRepo(t *testing.T) 
 		t.Errorf("bad ref without consent: %v, want ErrFetch and no gate", err)
 	}
 	nothingInstalled(t, root)
+
+	runGitCmd("-C", work, "rm", "-q", "pluxy-extension.json")
+	runGitCmd("-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "three")
+	runGitCmd("-C", work, "push", "-q", bare, "main")
+	for _, allow := range []bool{false, true} {
+		_, err = in.Fetch(context.Background(), Request{Source: src, AllowUnverified: allow})
+		if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), src.String()+" is not a package") || strings.Contains(err.Error(), stagingDir) {
+			t.Errorf("repo with no manifest (allow_unverified %v): %v, want a refusal naming %s and no staging path", allow, err, src.String())
+		}
+	}
+	nothingInstalled(t, root)
 }
 
 func TestGitHubAndURLSources(t *testing.T) {

@@ -22,9 +22,9 @@ const signedTimesFileName = "signedtimes.json"
 
 func newSignedTimes(stateDir string) *packages.SignedTimes {
 	file := &stateFile{path: filepath.Join(stateDir, signedTimesFileName), version: 1, what: "registry signing times"}
-	var loaded map[string]int64
+	var loaded map[string]packages.SignedAt
 	file.load(&loaded)
-	return packages.NewSignedTimes(loaded, func(times map[string]int64) { file.save(times) })
+	return packages.NewSignedTimes(loaded, func(seen map[string]packages.SignedAt) { file.save(seen) })
 }
 
 func (c *Core) verifier(cfg *server.Config) packages.Verifier {
@@ -137,6 +137,7 @@ func (c *Core) handleTrust(m *server.Management) {
 			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no trusted key named %q", name))
 			return
 		}
+		removed := slices.DeleteFunc(c.trustedKeys(), func(k management.TrustedKey) bool { return k.Name != name || k.Official })
 		if err := c.writeConfigFor(r, "management API: trusted key "+name+" removed", c.edit(func(d *configdoc.Doc) error {
 			keys, err := trustedKeysIn(d)
 			if err != nil {
@@ -146,6 +147,9 @@ func (c *Core) handleTrust(m *server.Management) {
 		})); err != nil {
 			c.writeChangeError(w, err)
 			return
+		}
+		for _, k := range removed {
+			c.signedTimes.Forget(k.KeyID)
 		}
 		log.Printf("trusted key %s removed", name)
 		w.WriteHeader(http.StatusNoContent)

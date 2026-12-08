@@ -107,7 +107,7 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 			}
 			u.Gate.describe(raw)
 		case src.Kind == SourceFolder:
-			if err := u.Gate.describeDir(src.Path); err != nil {
+			if err := u.Gate.describeDir(src.Path, src.Path); err != nil {
 				return nil, wrapErr(err)
 			}
 		case src.Kind == SourceGit:
@@ -121,7 +121,7 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 			if err != nil {
 				return nil, wrapErr(err)
 			}
-			if err := u.Gate.describeDir(clone); err != nil {
+			if err := u.Gate.describeDir(clone, src.String()); err != nil {
 				return nil, wrapErr(err)
 			}
 			u.Gate.Source.Commit = commit
@@ -348,7 +348,11 @@ func (s *Staged) fromArchive(archive, pkg string, l *listing) error {
 }
 
 func (s *Staged) fromFolder(src, pkg, expect string) error {
-	sum, err := copyPackage(src, pkg)
+	shown := src
+	if s.Source.Kind == SourceGit {
+		shown = s.Source.String()
+	}
+	sum, err := copyPackage(src, shown, pkg)
 	if err != nil {
 		return err
 	}
@@ -687,7 +691,7 @@ func (in *Installer) Keep(p Installed) (*Staged, error) {
 	s := &Staged{in: in, dir: dir, Installed: p}
 	s.Trial = false
 	pkg := filepath.Join(dir, "pkg")
-	if _, err := copyPackage(p.Dir(in.Dir), pkg); err != nil {
+	if _, err := copyPackage(p.Dir(in.Dir), p.Dir(in.Dir), pkg); err != nil {
 		s.Discard()
 		return nil, fmt.Errorf("copying the trial of %s %s: %w", p.ID, p.Version, err)
 	}

@@ -94,8 +94,8 @@ func (g *Gate) describe(manifest []byte) {
 	g.Permissions = append([]string{}, m.AllPermissions()...)
 }
 
-func (g *Gate) describeDir(dir string) error {
-	sum, err := hashPackage(dir)
+func (g *Gate) describeDir(dir, shown string) error {
+	sum, err := hashPackage(dir, shown)
 	if err != nil {
 		return err
 	}

@@ -878,14 +878,14 @@ func signWithComment(t *testing.T, secret, index []byte, trusted string) []byte 
 
 func TestReplayedOlderSignedIndexIsRefused(t *testing.T) {
 	kp, pub := newKey(t, "acme")
-	untrusted, _ := newKey(t, "stranger")
+	untrusted, untrustedPub := newKey(t, "stranger")
 	t1 := signedAt
 	t2 := signedAt.Add(time.Hour)
 	t3 := signedAt.Add(2 * time.Hour)
 
 	var saves int
-	var saved map[string]int64
-	times := NewSignedTimes(nil, func(m map[string]int64) {
+	var saved map[string]SignedAt
+	times := NewSignedTimes(nil, func(m map[string]SignedAt) {
 		saves++
 		saved = m
 	})
@@ -896,7 +896,7 @@ func TestReplayedOlderSignedIndexIsRefused(t *testing.T) {
 	if _, err := readLocal(path, v, false); err != nil {
 		t.Fatalf("first read at t2: %v", err)
 	}
-	if saves != 1 || saved[signedTimeKey(path)] != t2.Unix() {
+	if saves != 1 || saved[signedTimeKey(path)] != (SignedAt{Time: t2.Unix(), KeyID: kp.ID}) {
 		t.Fatalf("after t2: saves=%d saved=%v, want 1 save with key %s=%d", saves, saved, signedTimeKey(path), t2.Unix())
 	}
 
@@ -920,7 +920,7 @@ func TestReplayedOlderSignedIndexIsRefused(t *testing.T) {
 	if _, err := readLocal(path, v, false); err != nil {
 		t.Fatalf("newer index at t3: %v", err)
 	}
-	if saves != 2 || saved[signedTimeKey(path)] != t3.Unix() {
+	if saves != 2 || saved[signedTimeKey(path)].Time != t3.Unix() {
 		t.Errorf("after t3: saves=%d saved=%v, want 2 saves with %d", saves, saved, t3.Unix())
 	}
 
@@ -938,6 +938,39 @@ func TestReplayedOlderSignedIndexIsRefused(t *testing.T) {
 		t.Errorf("untrusted or unsigned index recorded a time: saves=%d, want 2", saves)
 	}
 
+	writeSignedIndexAt(t, dir, tieredIndex(t, ""), nil, t3)
+	if _, err := readLocal(path, v, false); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "not signed by a key core trusts") {
+		t.Errorf("unsigned copy of a registry read signed before: %v, want ErrRefused", err)
+	}
+	writeSignedIndexAt(t, dir, tieredIndex(t, untrusted.ID), &untrusted, t3)
+	if _, err := readLocal(path, v, false); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "not signed by a key core trusts") {
+		t.Errorf("copy signed by an untrusted key of a registry read signed before: %v, want ErrRefused", err)
+	}
+	if ix, err := readLocal(path, Verifier{Keys: []PublicKey{untrustedPub}, Times: times}, false); err != nil || !ix.Verified() {
+		t.Errorf("once its key is no longer trusted, the time recorded under it binds nothing: %v", err)
+	}
+	if saves != 3 || saved[signedTimeKey(path)] != (SignedAt{Time: t3.Unix(), KeyID: untrusted.ID}) {
+		t.Errorf("a read verified by another trusted key records it: saves=%d saved=%v", saves, saved)
+	}
+	times.Forget(untrusted.ID)
+	if _, ok := saved[signedTimeKey(path)]; saves != 4 || ok {
+		t.Errorf("Forget left the time recorded under the key: saves=%d saved=%v", saves, saved)
+	}
+	writeSignedIndexAt(t, dir, tieredIndex(t, kp.ID), &kp, t1)
+	if _, err := readLocal(path, v, false); err != nil {
+		t.Errorf("after Forget, an older index reads: %v", err)
+	}
+	ahead := time.Now().Add(48 * time.Hour)
+	writeSignedIndexAt(t, dir, tieredIndex(t, kp.ID), &kp, ahead)
+	if _, err := readLocal(path, v, false); err != nil {
+		t.Fatalf("index signed ahead of core's clock: %v", err)
+	}
+	writeSignedIndexAt(t, dir, tieredIndex(t, kp.ID), &kp, t2)
+	if _, err := readLocal(path, v, false); err != nil {
+		t.Errorf("a time more than a day ahead of core's clock was recorded and refused the next index: %v", err)
+	}
+	saves = 0
+
 	bundledDir := t.TempDir()
 	bundledPath, bundledBody := writeSignedIndexAt(t, bundledDir, tieredIndex(t, kp.ID), &kp, t3)
 	bv := Verifier{Keys: []PublicKey{pub}, BundledDigest: digest(bundledBody), Times: times}
@@ -948,8 +981,8 @@ func TestReplayedOlderSignedIndexIsRefused(t *testing.T) {
 	if _, err := readLocal(bundledPath, bv, true); err != nil {
 		t.Fatalf("older bundled index: %v", err)
 	}
-	if saves != 2 {
-		t.Errorf("bundled index recorded a time: saves=%d, want 2", saves)
+	if saves != 0 {
+		t.Errorf("bundled index recorded a time: saves=%d, want 0", saves)
 	}
 
 	for name, comment := range map[string]string{
@@ -1009,7 +1042,7 @@ func TestReplayedOlderSignedIndexIsRefused(t *testing.T) {
 			t.Errorf("recorded key leaked URL: %q", k)
 		}
 	}
-	if saved[signedTimeKey(configuredURL)] != t2.Unix() {
+	if saved[signedTimeKey(configuredURL)].Time != t2.Unix() {
 		t.Errorf("redirected index not keyed by configured URL: %v", saved)
 	}
 	targetMu.Lock()
