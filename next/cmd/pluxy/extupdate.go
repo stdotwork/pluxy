@@ -124,14 +124,15 @@ func runExtUpdate(x *invocation) error {
 		})
 		if err != nil {
 			failed = append(failed, err)
+			if !strings.HasPrefix(err.Error(), u.ID+" ") {
+				err = fmt.Errorf("%s %s: %w", u.ID, u.Version, err)
+			}
 			switch {
 			case len(todo) <= 1:
 			case x.json:
-				printError(x.stderr, true, fmt.Errorf("%s %s: %w", u.ID, u.Version, err))
-			case strings.HasPrefix(err.Error(), u.ID+" "):
-				x.eprintf("%s\n", x.errCell(err.Error()))
+				printError(x.stderr, true, err)
 			default:
-				x.eprintf("%s %s: %s\n", x.errCell(u.ID), x.errCell(u.Version), x.errCell(err.Error()))
+				x.eprintf("%s\n", x.errCell(err.Error()))
 			}
 			continue
 		}
