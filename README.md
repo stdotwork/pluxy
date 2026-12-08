@@ -1,4 +1,8 @@
-# pluxy WIP
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
+  <img alt="pluxy" src="docs/assets/banner-dark.svg" width="100%">
+</picture>
 
 pluxy (plug + proxy) sits between your coding tools and the AI accounts you pay for. You put your
 subscriptions (such as Claude, ChatGPT or Kimi) and API keys into one pool, point every coding tool
@@ -19,9 +23,10 @@ scripts; a **web panel** that core serves, for a core on a machine without a scr
 Core and the provider extensions work: a fresh checkout builds, serves OpenAI- and Anthropic-style
 requests (streamed or not) through a pooled account, counts usage, and imports a CLIProxyAPI setup.
 Extensions can only be providers so far: Claude, Codex, Gemini, xAI, Antigravity, Kimi, Meta Muse,
-Devin and any OpenAI-compatible API. The web panel and the desktop app UI are placeholders that will be
-rebuilt. There is no release yet. [docs/design/product.md](docs/design/product.md) says where
-pluxy is going; [docs/architecture.md](docs/architecture.md) describes the code as it is.
+Devin and any OpenAI-compatible API. The web panel and the desktop app share one interface: a guided
+setup, then Home, Accounts, Usage, Requests, Tools, Extensions and Settings. There is no release yet.
+[docs/design/product.md](docs/design/product.md) says where pluxy is going;
+[docs/architecture.md](docs/architecture.md) describes the code as it is.
 
 ## Quick start
 
