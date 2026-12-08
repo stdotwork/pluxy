@@ -19,9 +19,9 @@ import {
   usageQuery,
   verdictOf,
 } from "../kit/pages/home.helpers";
-import { clock } from "../kit/parts/account";
 import type { Windows } from "../kit/parts/hooks";
 import { forgetWindows } from "../kit/parts/hooks";
+import { formatTime } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
@@ -208,7 +208,7 @@ describe("the status line", () => {
     expect(verdictOf({ counts: counts({ waiting: 1 }), now: NOW }).kind).toBe("nothing-serving");
     const v = verdictOf({ counts: counts({ serving: 3, needs: 1 }), providers: out, now: NOW });
     expect(v.kind).toBe("provider-out");
-    expect(v.headline).toBe(`Claude is out. Back at ${clock(NOW + HOUR)}.`);
+    expect(v.headline).toBe(`Claude is out. Back at ${formatTime(NOW + HOUR, "clock")}.`);
     expect(v.tone).toBe("warn");
     expect(verdictOf({ counts: counts({ serving: 3, needs: 1 }), providers, now: NOW }).headline).toBe(
       "1 account needs you.",
