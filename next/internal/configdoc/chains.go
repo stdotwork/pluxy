@@ -17,13 +17,13 @@ func (d *Doc) SetChain(name string, steps json.RawMessage) error {
 	if err := yaml.Unmarshal(steps, &n); err != nil || n.Kind != yaml.DocumentNode || len(n.Content) != 1 || n.Content[0].Kind != yaml.SequenceNode {
 		return fmt.Errorf("%w: routing.chains.%s: the steps must be a list", ErrInvalid, name)
 	}
-	if old := d.chainNamed(name); old != "" && old != name {
+	if old := d.ChainNamed(name); old != "" && old != name {
 		d.Delete("routing", "chains", old)
 	}
 	return d.Set(n.Content[0], "routing", "chains", name)
 }
 
-func (d *Doc) chainNamed(name string) string {
+func (d *Doc) ChainNamed(name string) string {
 	c := d.Get("routing", "chains")
 	if c == nil || c.Kind != yaml.MappingNode {
 		return ""
@@ -37,7 +37,7 @@ func (d *Doc) chainNamed(name string) string {
 }
 
 func (d *Doc) RemoveChain(name string) bool {
-	name = d.chainNamed(name)
+	name = d.ChainNamed(name)
 	if name == "" {
 		return false
 	}
