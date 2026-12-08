@@ -144,6 +144,17 @@ func TestChainServesFromTheNextStep(t *testing.T) {
 		t.Errorf("PUT a step with provider %q: %d, want 422", "bad", code)
 	}
 
+	if r := runCLI(t, env, "chain", "set", "CLAUDE-OPUS-5-5", "claude-opus-5-5@pluxy/claude", "gpt-6.1-sol"); r.code != 0 {
+		t.Fatalf("chain set under the name in capitals: %s", r)
+	}
+	var chains struct {
+		Chains []struct {
+			Name string `json:"name"`
+		} `json:"chains"`
+	}
+	if code := manage(t, base, http.MethodGet, "/chains", nil, &chains); code != http.StatusOK || len(chains.Chains) != 1 || chains.Chains[0].Name != "CLAUDE-OPUS-5-5" {
+		t.Errorf("after setting the chain under its name in capitals: %d %+v, want that one chain", code, chains.Chains)
+	}
 	if r := runCLI(t, env, "chain", "remove", "claude-opus-5-5"); r.code != 0 {
 		t.Fatalf("chain remove: %s", r)
 	}
