@@ -659,6 +659,50 @@ func ClearTrials(dir string) error {
 	return os.RemoveAll(filepath.Join(dir, trialDir))
 }
 
+func ClearUnrecorded(dir string, st State) (removed []string, err error) {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	var errs []error
+	for _, p := range st.Sorted() {
+		keep := []string{p.rel()}
+		if p.Previous != nil {
+			keep = append(keep, p.Previous.Restore(p.ID).rel())
+		}
+		parent := filepath.Dir(p.rel())
+		entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(parent))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, e := range entries {
+			name := filepath.Join(parent, e.Name())
+			if !e.IsDir() || !copyFolder(e.Name()) || slices.Contains(keep, name) {
+				continue
+			}
+			if err := root.RemoveAll(name); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			removed = append(removed, filepath.Join(dir, name))
+		}
+	}
+	return removed, errors.Join(errs...)
+}
+
+func copyFolder(name string) bool {
+	version, _, _ := strings.Cut(name, "~")
+	return host.ValidVersion(version) && (name == version || validFolder(version, name))
+}
+
 func (in *Installer) Keep(p Installed) (*Staged, error) {
 	if !p.Trial {
 		return nil, fmt.Errorf("%w: %s is not a trial", ErrConflict, p.ID)

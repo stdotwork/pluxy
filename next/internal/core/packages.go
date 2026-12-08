@@ -39,7 +39,17 @@ func (c *Core) loadPackages() (packages.State, error) {
 		log.Printf("error: %v; the staging folder %s is kept", err, filepath.Join(c.pkgDir, ".staging"))
 		return st, nil
 	}
-	return st, packages.ClearStaging(c.pkgDir, kept...)
+	if err := packages.ClearStaging(c.pkgDir, kept...); err != nil {
+		return st, err
+	}
+	removed, err := packages.ClearUnrecorded(c.pkgDir, st)
+	for _, r := range removed {
+		log.Printf("the package folder %s is removed: no install record names it", r)
+	}
+	if err != nil {
+		log.Printf("error: removing package folders no install record names: %v", err)
+	}
+	return st, nil
 }
 
 func (c *Core) installer(cfg *server.Config) *packages.Installer {

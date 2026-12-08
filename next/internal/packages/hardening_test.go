@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 func folderHeaderWithBody(name string, size int64) []byte {
@@ -342,5 +344,66 @@ func TestGitErrorRedactsAShortQueryNextToAUserName(t *testing.T) {
 		if strings.Contains(err.Error(), "abc") || strings.Contains(err.Error(), "def") {
 			t.Errorf("the git error for %s holds the URL's query: %v", loc, err)
 		}
+	}
+}
+
+func TestClearUnrecordedRemovesOnlyCopiesNoRecordNames(t *testing.T) {
+	root := t.TempDir()
+	st := State{"test/ext": {ID: "test/ext", Version: "1.0.0", Folder: "1.0.0~2", Previous: &Previous{Version: "0.9.0"}}}
+	folders := []string{
+		"test/ext/1.0.0~2", "test/ext/0.9.0", "test/ext/1.0.0", "test/ext/1.0.0~3", "test/ext/notes",
+		"test/ext/.hidden", "test/ext/x~y", "test/ext/1.0.0~1", "test/ext/1.0.0~2~3", "other/pkg/1.0.0", ".staging/install-1", ".trial/test/ext/1.0.0",
+	}
+	for _, f := range folders {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(f), "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "test", "ext", "1.1.0"), []byte("a file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := ClearUnrecorded(root, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := []string{"test/ext/1.0.0", "test/ext/1.0.0~3", "test/ext/notes"}
+	var want []string
+	for _, f := range gone {
+		want = append(want, filepath.Join(root, filepath.FromSlash(f)))
+	}
+	slices.Sort(removed)
+	if !slices.Equal(removed, want) {
+		t.Errorf("removed %v, want %v", removed, want)
+	}
+	for _, f := range append(folders, "test/ext/1.1.0") {
+		_, err := os.Lstat(filepath.Join(root, filepath.FromSlash(f)))
+		if slices.Contains(gone, f) != errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: Lstat = %v, want it removed: %v", f, err, slices.Contains(gone, f))
+		}
+	}
+	if removed, err := ClearUnrecorded(filepath.Join(root, "missing"), st); err != nil || len(removed) != 0 {
+		t.Errorf("in a packages folder that does not exist: %v %v", removed, err)
+	}
+}
+
+func TestClearUnrecordedLeavesALinkAndWhatItPointsTo(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "keep"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "test", "ext", "1.0.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "test", "ext", "2.0.0")
+	testenv.Symlink(t, outside, link)
+	removed, err := ClearUnrecorded(root, State{"test/ext": {ID: "test/ext", Version: "1.0.0"}})
+	if err != nil || len(removed) != 0 {
+		t.Errorf("ClearUnrecorded = %v, %v; want nothing removed", removed, err)
+	}
+	if _, err := os.Lstat(link); err != nil {
+		t.Errorf("the link is gone: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "keep")); err != nil {
+		t.Errorf("the file the link points to is gone: %v", err)
 	}
 }
