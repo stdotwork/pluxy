@@ -28,6 +28,4 @@ func openBindings(dir string) *bindings {
 
 func (b *bindings) save() { b.file.save(b.store.Saved()) }
 
-// Bindings is the store of which account holds each resource an upstream keeps, for
-// server.NewHandler. Core keeps it in its state folder across restarts.
 func (c *Core) Bindings() *resources.Store { return c.bindings.store }

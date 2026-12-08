@@ -26,8 +26,6 @@ type Store struct {
 	changes   chan struct{}
 }
 
-// Saved is one binding as Saved lists it and Restore takes it back, for keeping bindings across
-// a restart.
 type Saved struct {
 	Kind    string    `json:"kind"`
 	ID      string    `json:"id"`
@@ -58,8 +56,6 @@ func New(max int, lifetimes map[string]time.Duration) *Store {
 	}
 }
 
-// Changes signals after a binding was added, moved to another owner or removed. A binding bound
-// again to the same owner, which only renews its expiry, does not signal.
 func (s *Store) Changes() <-chan struct{} {
 	if s == nil {
 		return nil
@@ -74,7 +70,6 @@ func (s *Store) changed() {
 	}
 }
 
-// Saved lists the bindings that have not expired, the most recently used first.
 func (s *Store) Saved() []Saved {
 	if s == nil {
 		return nil
@@ -93,9 +88,6 @@ func (s *Store) Saved() []Saved {
 	return out
 }
 
-// Restore adds saved bindings, most recently used first, behind the ones the store holds. It
-// skips one that has expired, names no kind or account, has an id Bind would refuse, or is
-// already held, and stops when the store is full.
 func (s *Store) Restore(saved []Saved) {
 	if s == nil {
 		return
