@@ -113,6 +113,26 @@ describe("the kit and the theme contract", () => {
     }
   });
 
+  test("every part a theme can style is drawn by the kit or the app", () => {
+    const roots = [join(import.meta.dir, "..", "kit"), join(import.meta.dir, "..", "..", "app", "src")];
+    const source = roots
+      .flatMap((root) =>
+        (readdirSync(root, { recursive: true }) as string[])
+          .filter((f) => /\.tsx?$/.test(f) && !f.endsWith("contract.ts"))
+          .map((f) => readFileSync(join(root, f), "utf8")),
+      )
+      .join("\n");
+    const drawn = new Set<string>();
+    for (const m of source.matchAll(/\b(?:data-)?part=(?:"([^"]*)"|\{([^}]*)\})/g)) {
+      const names =
+        m[1] !== undefined
+          ? m[1].split(/\s+/)
+          : [...(m[2] ?? "").matchAll(/["'`]([a-z0-9-]+)["'`]/g)].map((n) => n[1]);
+      for (const name of names) if (name) drawn.add(name);
+    }
+    expect(PARTS.filter((part) => !drawn.has(part))).toEqual([]);
+  });
+
   test("the terminal selection variable keeps its name", () => {
     expect(APP_THEME_VARIABLES.terminalSelection).toBe("--app-theme-terminal-selection-background");
   });
