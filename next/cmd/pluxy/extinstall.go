@@ -391,3 +391,28 @@ func runExtKeysAdd(x *invocation) error {
 		x.printf("core now trusts the key %s (%s): packages from an index it signed show as verified by %s\n", x.cell(r.Key.Name), x.cell(r.Key.KeyID), x.cell(r.Key.Name))
 	})
 }
+
+func runExtKeys(x *invocation) error {
+	var r management.TrustedKeysReply
+	return x.call(http.MethodGet, "/trusted-keys", nil, nil, &r, func() {
+		if len(r.Keys) == 0 {
+			x.printf("Core trusts no keys yet. pluxy ext keys add <name> <key> adds one (pluxy-pack -keygen makes one).\n")
+			return
+		}
+		rows := [][]string{{"NAME", "KEY ID", "KIND", "KEY"}}
+		for _, k := range r.Keys {
+			kind := "yours"
+			if k.Official {
+				kind = "pluxy's own"
+			}
+			rows = append(rows, []string{k.Name, k.KeyID, kind, k.Key})
+		}
+		x.table(rows)
+	})
+}
+
+func runExtKeysRemove(x *invocation) error {
+	return x.call(http.MethodDelete, "/trusted-keys/"+url.PathEscape(x.args[0]), nil, nil, nil, func() {
+		x.printf("key %s removed\n", x.cell(x.args[0]))
+	})
+}

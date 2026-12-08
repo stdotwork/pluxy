@@ -98,3 +98,23 @@ func runExtSearch(x *invocation) error {
 	x.table(rows)
 	return nil
 }
+
+func runExtAvailable(x *invocation) error {
+	var r management.RegistriesReply
+	return x.call(http.MethodGet, "/registries", nil, nil, &r, func() {
+		if len(r.Registries) == 0 {
+			x.printf("This build has no extension registry.\nFrom next/ in the source tree, run: go run ./cmd/pluxy-pack -out <dir>\nThen put the bundled folder beside pluxy, or start core with -bundled <dir>/bundled/index.json.\n")
+			return
+		}
+		rows := [][]string{availableHeader}
+		for _, reg := range r.Registries {
+			if reg.Error != "" {
+				rows = append(rows, []string{reg.Name, "-", "-", "-", "-", "error: " + reg.Error})
+			}
+			for _, p := range reg.Packages {
+				rows = append(rows, availableRow(reg.Name, p))
+			}
+		}
+		x.table(rows)
+	})
+}

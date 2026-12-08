@@ -1,0 +1,169 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/buildinfo"
+	"github.com/stdotwork/pluxy/next/internal/hooks"
+	"github.com/stdotwork/pluxy/next/internal/routers"
+	"github.com/stdotwork/pluxy/next/internal/rules"
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+func runStatus(x *invocation) error {
+	var s management.Status
+	return x.call(http.MethodGet, "/status", nil, nil, &s, func() { printStatus(x, s) })
+}
+
+func runReload(x *invocation) error {
+	var s management.Status
+	err := x.call(http.MethodPost, "/reload", nil, nil, &s, func() { x.printf("config revision %d is active\n", s.Active.Revision) })
+	var ae *management.APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusUnprocessableEntity && json.Unmarshal(ae.Body, &s) == nil && s.Desired.Error != "" {
+		ae.Message = "core refused the config: " + s.Desired.Error
+	}
+	return err
+}
+
+func runRequests(x *invocation) error {
+	var r management.RequestsReply
+	return x.call(http.MethodGet, "/requests", nil, nil, &r, func() {
+		now := time.Now()
+		rows := [][]string{{"AGE", "MODEL", "ACCOUNT", "KEY", "ENDPOINT", "TRACE"}}
+		for _, q := range r.Requests {
+			rows = append(rows, []string{requestAge(now.Sub(q.StartedAt)), dash(q.Model), dash(accountShown(q.Account, q.AccountName)), dash(q.KeyID), q.Endpoint, q.ID})
+		}
+		x.table(rows)
+	})
+}
+
+func requestAge(d time.Duration) string {
+	return max(d, 0).Truncate(time.Second).String()
+}
+
+func runRequestCancel(x *invocation) error {
+	var r management.RequestReply
+	return x.call(http.MethodPost, management.RequestCancelPath(x.args[0]), nil, nil, &r, func() {
+		x.printf("request %s cancelled\n", x.cell(r.Request.ID))
+	})
+}
+
+func runConfigShow(x *invocation) error {
+	var c management.Config
+	return x.call(http.MethodGet, "/config", nil, nil, &c, func() {
+		if stdoutIsTerminal(x.stdout) {
+			_ = writeEscapedText(x.stdout, []byte(c.Content))
+		} else {
+			x.printf("%s", c.Content)
+		}
+		if !strings.HasSuffix(c.Content, "\n") {
+			x.printf("\n")
+		}
+	})
+}
+
+func printStatus(x *invocation, s management.Status) {
+	x.printf("%s\n", buildinfo.Format(s.Version, s.Commit, s.Built))
+	x.printf("config revision %d active", s.Active.Revision)
+	if s.Desired.Revision != s.Active.Revision {
+		x.printf("; revision %d refused: %s", s.Desired.Revision, x.cell(s.Desired.Error))
+	}
+	x.printf("\n")
+	if s.FirstRun {
+		x.printf("first run: setup is not finished (pluxy setup --yes finishes what it can and names what is left; pluxy setup done marks it finished)\n")
+	}
+	if s.SafeMode {
+		x.printf("safe mode: no extension runs\n")
+	}
+	if len(s.Extensions) > 0 {
+		rows := [][]string{{"EXTENSION", "VERSION", "STATE", "GENERATION", "CURRENT", "ACTIVE REQUESTS", "PID", "RESTARTS"}}
+		for _, e := range s.Extensions {
+			state := e.State
+			if e.LastError != "" {
+				state += ": " + e.LastError
+			}
+			pid := "-"
+			if e.PID > 0 {
+				pid = strconv.Itoa(e.PID)
+			}
+			rows = append(rows, []string{e.ID, e.Version, state, strconv.FormatUint(e.Generation, 10), yesNo(e.Current), strconv.Itoa(e.ActiveRequests), pid, strconv.Itoa(e.Restarts)})
+		}
+		x.table(rows)
+	}
+	printRules(x, s.Rules)
+	printHooks(x, s.Hooks)
+	printRouters(x, s.Routers, s.Strategy)
+}
+
+func printRouters(x *invocation, pkgs []routers.PackageStatus, strategy *management.StrategyStatus) {
+	if strategy != nil && !strategy.Installed {
+		x.printf("\nrouting strategy %s: no package that is turned on offers it, so requests are routed with %s\n", strategy.Name, strategy.Default)
+	}
+	if len(pkgs) == 0 {
+		return
+	}
+	x.printf("\n")
+	rows := [][]string{{"PACKAGE", "ROUTER", "KIND", "IN USE", "CALLS", "DECIDED", "FELL BACK", "TIMEOUTS", "OVERLOADS", "ERRORS", "SKIPPED", "P50", "P99", "BREAKER"}}
+	n := func(v int64) string { return strconv.FormatInt(v, 10) }
+	ms := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) + " ms" }
+	var notes []string
+	for _, p := range pkgs {
+		for _, r := range p.Routers {
+			inUse := yesNo(r.InUse)
+			if r.Shadowed != "" {
+				inUse = "no: " + x.cell(r.Shadowed)
+			}
+			rows = append(rows, []string{p.Package, r.Router, r.Kind, inUse, n(r.Calls), n(r.Decided), n(r.Fallbacks), n(r.Timeouts),
+				n(r.Overloads), n(r.Errors), n(r.Skipped), ms(r.P50MS), ms(r.P99MS), r.Breaker})
+			if r.LastError != "" {
+				notes = append(notes, fmt.Sprintf("%s/%s last failed: %s", p.Package, r.Router, x.cell(r.LastError)))
+			}
+		}
+	}
+	x.table(rows)
+	for _, line := range notes {
+		x.printf("%s\n", line)
+	}
+}
+
+func printRules(x *invocation, sets []rules.SetStatus) {
+	if len(sets) == 0 {
+		return
+	}
+	x.printf("\n")
+	rows := [][]string{{"PACKAGE", "RULE", "PHASE", "RUNS", "MATCHES", "REFUSED", "OVER BUDGET", "TIME", "PAUSED"}}
+	for _, set := range sets {
+		paused := "no"
+		if set.Breaker == rules.BreakerOpen {
+			paused = "yes"
+		}
+		for _, r := range set.Rules {
+			rows = append(rows, []string{set.Package, r.Rule, r.Phase, strconv.FormatInt(r.Runs, 10), strconv.FormatInt(r.Matches, 10),
+				strconv.FormatInt(r.Refused, 10), strconv.FormatInt(r.Overruns, 10), strconv.FormatFloat(r.TimeMS, 'f', 1, 64) + " ms", paused})
+		}
+	}
+	x.table(rows)
+}
+
+func printHooks(x *invocation, pkgs []hooks.PackageStatus) {
+	if len(pkgs) == 0 {
+		return
+	}
+	x.printf("\n")
+	rows := [][]string{{"PACKAGE", "HOOK", "PHASE", "MODE", "CALLS", "REFUSED", "TIMEOUTS", "OVERLOADS", "ERRORS", "DROPPED", "P50", "P99", "BREAKER"}}
+	n := func(v int64) string { return strconv.FormatInt(v, 10) }
+	ms := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) + " ms" }
+	for _, p := range pkgs {
+		for _, h := range p.Hooks {
+			rows = append(rows, []string{p.Package, h.Hook, h.Phase, h.Mode, n(h.Calls), n(h.Refused), n(h.Timeouts), n(h.Overloads),
+				n(h.Errors), n(h.Dropped), ms(h.P50MS), ms(h.P99MS), h.Breaker})
+		}
+	}
+	x.table(rows)
+}

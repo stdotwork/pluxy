@@ -136,16 +136,18 @@ func clientFor(r *http.Request) client {
 
 func ClientIP(r *http.Request) netip.Addr { return clientFor(r).addr }
 
+func (c client) thisMachine() bool { return c.addr.IsLoopback() || c.ownAddress }
+
 func FromThisMachine(r *http.Request) bool {
 	c := clientFor(r)
-	return (c.addr.IsLoopback() || c.ownAddress) && !c.forwarded
+	return c.thisMachine() && !c.forwarded
 }
 
 var socketOwner = connOwner
 
 func rootProxied(r *http.Request) (netip.Addr, bool) {
 	c := clientFor(r)
-	if !c.forwarded || !c.addr.IsLoopback() && !c.ownAddress {
+	if !c.forwarded || !c.thisMachine() {
 		return netip.Addr{}, false
 	}
 	vals := r.Header.Values("X-Forwarded-For")

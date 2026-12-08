@@ -65,6 +65,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `pages` | Serves extension pages on a separate origin |
 | `panel` | Embeds the built web panel (`next/internal/panel/dist`, built by `go generate ./internal/panel`) |
 | `home` | Finds pluxy's home folder |
+| `thismachine` | Whether a host is this computer: `IsLoopback` (`localhost`, a loopback IP, also bracketed or IPv4-mapped) and `Has` (that, or an IP address of one of this computer's network interfaces; names are not looked up). Every Go check uses it, and a lint flags hand-written ones |
 | `link` | A home and its devices ([link.md](link.md)): on a home, the devices file, link requests and each device's WebSocket, served under `/v0/link/` (`home.go`, `homehttp.go`); on a device, its link file and the connection to its home (`node.go`). Core makes both at start (`core/link.go`); a core that is neither answers 404 under `/v0/link/` and writes nothing |
 | `service` | Core as a systemd user service on Linux, behind `pluxy service install` and the other service commands (`next/cmd/pluxy/service.go`): writes and reads the unit `pluxy.service` (`unit.go`), and runs `systemctl --user`, `loginctl` lingering and `journalctl` for install, start, stop, restart, status and remove (`systemd.go`) |
 | `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
@@ -428,8 +429,9 @@ The management API ([management-api.md](management-api.md)) is the one control s
 registered in `next/internal/server/manage.go` (accounts and logins), `next/internal/manage` (core's
 state, packages, models, the event stream and extension commands) and `next/internal/core` (`management.go`, which builds
 the `manage` routes and calls the `manage*.go` files for the rest); types and the Go client are in
-`next/management`. The CLI ([cli.md](cli.md)) is in `next/cmd/pluxy` (`cli.go`,
-with how a command finds core in `target.go`); `TestEveryRouteHasACommand` fails when a route has no
+`next/management`. The CLI ([cli.md](cli.md)) is in `next/cmd/pluxy`: `cli.go` holds the command table and its flags,
+each command's code sits in the file of its area (such as `account.go`, `theme.go` or `usage.go`), and
+how a command finds core is in `target.go`; `TestEveryRouteHasACommand` fails when a route has no
 command. Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
 `writeEscapedText` (`TestForeignTextSitesTerminalEscaping`). `pluxy service install` runs core as a systemd
 user service through `next/internal/service`; the desktop app's "Keep pluxy running when the app is

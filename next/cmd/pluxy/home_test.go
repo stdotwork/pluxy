@@ -588,7 +588,18 @@ func TestKeyRotateWithoutAnAnswer(t *testing.T) {
 	}
 }
 
-func TestKeyRotateNotOnLoopback(t *testing.T) {
+func TestKeyRotateNotOnThisComputer(t *testing.T) {
+	h := newTestHome(t)
+	emptyFolder(t)
+	var out, errOut bytes.Buffer
+	code := runCLIWithInput([]string{"key", "rotate-management", "--yes", "--url", "http://192.0.2.1:9", "--key", "fake-other-management-key"}, strings.NewReader(""), &out, &errOut, h.getenv, false)
+	if code != exitUsage || out.String() != "" {
+		t.Errorf("%d %q %q, want exit %d", code, out.String(), errOut.String(), exitUsage)
+	}
+	mustContain(t, "rotate at 192.0.2.1", errOut.String(), "is not on this computer", "add --show-key")
+}
+
+func TestKeyRotateAtAnAddressOfThisComputer(t *testing.T) {
 	const oldKey = "fake-old-management-key"
 	var host string
 	addrs, _ := net.InterfaceAddrs()
@@ -611,13 +622,13 @@ func TestKeyRotateNotOnLoopback(t *testing.T) {
 	if err := os.WriteFile(cfg, []byte(fmt.Sprintf(`{"listen": %q, "client_keys": ["fake-other-client-key"], "management_key": %q}`, ln.Addr().String(), oldKey)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var calls atomic.Int32
+	var committed atomic.Int32
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/management-key/rotate/stage"):
 			json.NewEncoder(w).Encode(map[string]string{"value": "fake-staged-key", "config": cfg})
 		case strings.HasSuffix(r.URL.Path, "/management-key/rotate/commit"):
+			committed.Add(1)
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.Write([]byte(`{"version":"dev"}`))
@@ -627,13 +638,12 @@ func TestKeyRotateNotOnLoopback(t *testing.T) {
 	defer srv.Close()
 	var out, errOut bytes.Buffer
 	code := runCLIWithInput([]string{"key", "rotate-management", "--yes", "--config", cfg}, strings.NewReader(""), &out, &errOut, h.getenv, false)
-	if code != exitUsage || out.String() != "" {
-		t.Errorf("%d %q %q, want exit %d", code, out.String(), errOut.String(), exitUsage)
+	if code != 0 || committed.Load() != 1 {
+		t.Errorf("rotate at %s, an address of this computer: exit %d, %d commits, %q, want exit 0 and one commit", host, code, committed.Load(), errOut.String())
 	}
-	if n := calls.Load(); n != 0 {
-		t.Errorf("pluxy was called %d times, want none", n)
+	if strings.Contains(out.String()+errOut.String(), "fake-staged-key") {
+		t.Errorf("the new key was shown without --show-key: %q %q", out.String(), errOut.String())
 	}
-	mustContain(t, "rotate at "+host, errOut.String(), "not at a loopback address", "add --show-key")
 }
 
 type failingWriter struct{}
