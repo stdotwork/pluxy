@@ -1652,7 +1652,7 @@ Usage, in `finish.usage`; a field that is absent was not reported, which is diff
 | `status` | The upstream HTTP status, when there was one. |
 | `provider_code` | The upstream's own error code, when there was one. |
 | `retryable` | True only when the upstream certainly did not run the request (it was refused), so trying again, on this account later or on another account, is safe. For `login` and `refresh` calls, see [Errors in login and refresh calls](#errors-in-login-and-refresh-calls). |
-| `scope` | What the failure is about: `request` (this request alone: it is bad, or the upstream's reply to it failed, such as a 2xx stream that ended before the reply finished; nothing is held against the account, model or endpoint, except an `account_closed` error, below), `credential` (this account), `model` (this model on this account), `endpoint` (the upstream endpoint). A rate limit or quota is `model` unless the provider says it covers the whole account, such as a subscription's used-up usage window; core holds back only the model for a plain 429. When `scope` is absent, core takes `model` for `rate_limit`, `quota` and `not_found`, `credential` for `auth`, `permission` and `account_closed`, and `endpoint` for `upstream` and `unavailable`. |
+| `scope` | What the failure is about: `request` (this request alone: it is bad, or the upstream's reply to it failed, such as a 2xx stream that ended before the reply finished; nothing is held against the account, model or endpoint, except an `account_closed` error, below), `credential` (this account), `model` (this model on this account), `endpoint` (the upstream endpoint). A rate limit or quota is `model` unless the provider says it covers the whole account, such as a subscription's used-up usage window; core holds back only the model for a plain 429. When `scope` is absent, core takes `model` for `rate_limit`, `quota` and `not_found`, `credential` for `auth`, `permission` and `account_closed`, and `endpoint` for `upstream`, `unavailable` and `extension_timeout`. |
 | `retry_after_ms` | When the upstream said to try again, in milliseconds from now. In Go, `sdk.RetryAfter` turns a `Retry-After` header (seconds or an HTTP date) into this value. |
 | `raw` | The upstream's error body, as the extension got it. Core removes the account's secrets from it before passing it on, as from `message`. |
 | `usage` | Usage the upstream reported before the failure, in the same form as `finish.usage`; absent when it reported none. A reply that fails partway may still have cost tokens. |
@@ -1683,8 +1683,7 @@ Codes core produces itself: `extension_crashed` (the connection ended without a 
 not running), `extension_timeout` (since 0.23, the extension sent nothing at all for longer than
 [alive frames](#alive-frames) allow; for any extension, a `login`, `refresh`, `models`, `check` or
 `quota` call ran past core's limit for it, see [Timeouts](#timeouts)). The Go SDK also sends it
-with status `504` for an attempt its own [timeout](#timeouts) cut before any response byte, and
-core recognises a timeout only by this code, never by message text.
+with status `504` for an attempt its own [timeout](#timeouts) cut before any response byte.
 
 An error may come after other events, for example when the upstream stream breaks halfway. Core
 then reports it to the client in the client's stream format; it never retries once bytes have
