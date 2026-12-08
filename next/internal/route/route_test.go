@@ -254,9 +254,9 @@ func TestTimeoutRotatesOnce(t *testing.T) {
 		name string
 		e    llm.Error
 	}{
-		{"extension_timeout", llm.Error{Code: llm.CodeExtensionTimeout, Retryable: true, Scope: llm.ScopeEndpoint, Message: "the extension sent nothing for 6m0s"}},
-		{"upstream header timeout", llm.Error{Code: llm.CodeUnavailable, Retryable: true, Scope: llm.ScopeEndpoint, Message: `upstream unreachable: Post "https://u.example/v1": upstream response header timeout after 1m0s`}},
-		{"upstream request timeout", llm.Error{Code: llm.CodeUnavailable, Retryable: true, Scope: llm.ScopeEndpoint, Message: `upstream unreachable: Post "https://u.example/v1": upstream request timeout after 10m0s`}},
+		{"extension_timeout", llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Retryable: true, Scope: llm.ScopeEndpoint, Message: "the extension sent nothing for 6m0s"}},
+		{"upstream header timeout", llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Retryable: true, Scope: llm.ScopeEndpoint, Message: `upstream unreachable: Post "https://u.example/v1": upstream response header timeout after 1m0s`}},
+		{"upstream request timeout", llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Retryable: true, Scope: llm.ScopeEndpoint, Message: `upstream unreachable: Post "https://u.example/v1": upstream request timeout after 10m0s`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, Config{}, accts("a", "b", "c", "d")...)
@@ -272,6 +272,30 @@ func TestTimeoutRotatesOnce(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTimeoutRuleReadsCodeNotMessage(t *testing.T) {
+	t.Run("unavailable with timeout phrase tries the third account", func(t *testing.T) {
+		h := newHarness(t, Config{}, accts("a", "b", "c")...)
+		phrased := fail(llm.Error{Code: llm.CodeUnavailable, Retryable: true, Scope: llm.ScopeEndpoint,
+			Message: `upstream unreachable: Post "https://u.example/v1": upstream response header timeout after 1m0s`})
+		h.on("a", phrased)
+		h.on("b", phrased)
+		h.runOK("m")
+		h.wantAttempts("a", "b", "c")
+	})
+
+	t.Run("extension_timeout stops after the second account", func(t *testing.T) {
+		h := newHarness(t, Config{}, accts("a", "b", "c")...)
+		timedOut := fail(llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Retryable: true, Scope: llm.ScopeEndpoint, Message: "timed out"})
+		h.on("a", timedOut)
+		h.on("b", timedOut)
+		evs := h.run(h.req("m"))
+		if last := evs[len(evs)-1]; last.Error == nil || last.Error.Code != llm.CodeExtensionTimeout {
+			t.Errorf("got %+v, want extension_timeout", last)
+		}
+		h.wantAttempts("a", "b")
+	})
 }
 
 func TestExtensionTimeoutBlocksTheEndpoint(t *testing.T) {
