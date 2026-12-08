@@ -814,8 +814,8 @@ func TestManageSettings(t *testing.T) {
 				t.Errorf("token_count_estimate = %v after turning it on", got)
 			}
 
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"routing": {"strategy": "weighted-round-robin"}}`)
-			if got := c.settings(t).Routing.Strategy; got != "weighted-round-robin" {
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"routing": {"strategy": "weighted"}}`)
+			if got := c.settings(t).Routing.Strategy; got != "weighted" {
 				t.Errorf("strategy = %q", got)
 			}
 			wantInFile := `"strategy": "weighted"`

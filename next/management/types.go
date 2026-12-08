@@ -20,7 +20,7 @@ import (
 
 const Prefix = "/v0/management"
 
-const APIVersion = 1
+const APIVersion = 2
 
 type ErrorBody struct {
 	Error ErrorDetail `json:"error"`

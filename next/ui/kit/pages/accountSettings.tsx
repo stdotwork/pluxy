@@ -34,7 +34,7 @@ const t = strings("accountSettings", {
   priorityHint: "Integers only. Larger value means higher priority.",
   weight: "Scheduling weight (weight)",
   weightHint:
-    "Defaults to 1. Takes effect only with weighted round-robin; 0 or less excludes this credential.",
+    "Defaults to 1. Takes effect only with the Split by weight strategy (weighted); 0 or less excludes this credential.",
   disableCooling: "Disable exponential cooldown (disable_cooling)",
   disableCoolingHint:
     "Skip failure cooldown and exponential backoff only for this credential; other credentials are unaffected.",

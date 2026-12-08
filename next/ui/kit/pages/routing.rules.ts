@@ -171,7 +171,7 @@ export function withPackageStrategies(
 
 export const strategies = (): StrategyOption[] => [
   { value: "round-robin", label: t("roundRobin"), about: t("roundRobinAbout") },
-  { value: "weighted-round-robin", label: t("weighted"), about: t("weightedAbout") },
+  { value: "weighted", label: t("weighted"), about: t("weightedAbout") },
   { value: "fill-first", label: t("fillFirst"), about: t("fillFirstAbout") },
   { value: "least-active", label: t("leastActive"), about: t("leastActiveAbout") },
   { value: "soonest-reset", label: t("soonestReset"), about: t("soonestResetAbout") },

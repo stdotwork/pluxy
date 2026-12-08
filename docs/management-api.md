@@ -321,7 +321,7 @@ A placeholder is accepted only while the file still holds that secret and core h
 
 | Setting | JSON config key | Values |
 | --- | --- | --- |
-| `routing.strategy` | `routing.strategy` | `round-robin`, `fill-first`, `weighted-round-robin` (`weighted` in the JSON config), `least-active`, `soonest-reset`, or a [package's strategy](protocol.md#routing-strategies-and-virtual-models) as `<package>/<strategy>`, which a `PATCH` takes only while a package that is turned on offers it (`GET /routing/strategies` lists them) |
+| `routing.strategy` | `routing.strategy` | `round-robin`, `weighted`, `fill-first`, `least-active` or `soonest-reset` (a CLIProxyAPI `config.yaml` stores `weighted` as `weighted-round-robin`), or a [package's strategy](protocol.md#routing-strategies-and-virtual-models) as `<package>/<strategy>`, which a `PATCH` takes only while a package that is turned on offers it (`GET /routing/strategies` lists them) |
 | `routing.session-affinity` | `routing.session_affinity.enabled` | `true` or `false` |
 | `routing.session-affinity-ttl` | `routing.session_affinity.ttl_ms` | A duration above zero such as `1h` or `30m`. In a JSON config a `PATCH` of it is refused while session affinity is off |
 | `routing.force-model-prefix` | `routing.force_model_prefix` | `true`: an account with a `prefix` serves its models only under the prefix |
