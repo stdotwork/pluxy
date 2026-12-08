@@ -31,7 +31,8 @@ IP address of one of this computer's network interfaces, whether it comes from `
 or the config's `listen` (where `0.0.0.0` and `::` are dialled at `127.0.0.1`); other names are not
 looked up. It never goes through a proxy (`HTTP_PROXY`, `HTTPS_PROXY`). For any other address the
 command takes no key from the config, sends nothing, and exits 5 saying to give that core's key with
-`--key` or `PLUXY_MANAGEMENT_KEY`. The
+`--key` or `PLUXY_MANAGEMENT_KEY`, or, when the address is a name, to pass `--url` with the IP address
+of a core on this computer. The
 command reads the local key only from a regular file, not a symbolic link, at most 256 bytes, and
 outside Windows owned by you and readable and writable by you only; it refuses any other, names the
 file and why, and exits 5. When core refuses the local key, the command reads the file once more and

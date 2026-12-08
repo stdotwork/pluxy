@@ -309,6 +309,7 @@ func TestAClearConfigKeyGoesOnlyToACoreOnThisComputer(t *testing.T) {
 		{"listen, local", "", where{configFlag: clearConfig(t, "[2001:db8::1]:8317", key), getenv: noEnv, local: true}},
 		{"a name in listen", "this-computers-name", where{configFlag: clearConfig(t, "this-computers-name:8499", key), getenv: noEnv}},
 		{"a name in --url, local", "this-computers-name.lan", where{configFlag: local, urlFlag: "http://this-computers-name.lan:8499", getenv: noEnv, local: true}},
+		{"a name in --url with a password", "this-computers-name", where{configFlag: local, urlFlag: "http://someone:fake-url-password@this-computers-name:8499", getenv: noEnv}},
 	} {
 		got, err := findCore(c.w)
 		if err != nil || got.key != "" || got.keyFrom == fromConfig {
@@ -326,7 +327,7 @@ func TestAClearConfigKeyGoesOnlyToACoreOnThisComputer(t *testing.T) {
 		}
 		switch {
 		case c.named != "":
-			mustContain(t, c.name, miss.Error(), c.named+" is a name, which pluxy does not look up", "pass --url with its IP address, such as http://127.0.0.1:8499")
+			mustContain(t, c.name, miss.Error(), c.named+" is a name, which pluxy does not look up", "pass --url with its IP address, such as http://127.0.0.1:8499.")
 		case strings.Contains(miss.Error(), "is a name"):
 			t.Errorf("%s: an IP address is called a name: %q", c.name, miss)
 		}
