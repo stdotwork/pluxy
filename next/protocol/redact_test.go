@@ -3,7 +3,9 @@ package protocol
 import (
 	"bytes"
 	"encoding/json"
+	"math/rand/v2"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -365,10 +367,15 @@ func TestRedactorLongerSecretBeforeNumber(t *testing.T) {
 		&Credential{Kind: CredentialAPIKey, APIKey: "31415926"},
 		&Credential{Kind: CredentialAPIKey, APIKey: "31415926,1234"},
 	)
+	quoted := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: `1234,"xyzw"`},
+		&Credential{Kind: CredentialAPIKey, APIKey: "99999999"},
+	)
 	for _, c := range []struct {
 		r        *Redactor
 		in, want string
 	}{
+		{quoted, `data: {"a":1234,"xyzw":1}`, `data: {"a":[redacted]:1}`},
 		{comma, `{"a":31415926,xyzw}`, `{"a":0,[redacted]}`},
 		{comma, `{"a":31415926,"b":1}`, `{"a":0,"b":1}`},
 		{comma, `x {"a":31415926, "b":1`, `x {"a":0, "b":1`},
@@ -414,6 +421,55 @@ func TestRedactorShortSecretOnlyAsItself(t *testing.T) {
 			for j := i; j <= len(c.in); j++ {
 				if body := redactPieces(t, r, []string{c.in[:i], c.in[i:j], c.in[j:]}); body != got {
 					t.Errorf("key %q: %q cut at %d and %d: body %q, String %q", c.key, c.in, i, j, body, got)
+				}
+			}
+		}
+	}
+}
+
+func TestBodyRedactorShortSecretsNeverShowMoreThanString(t *testing.T) {
+	t.Parallel()
+	keys := []string{"k", "e", "kk", "Ab3", "test", "hunter2", "abc def", "7", "31415926,xyzw", "abcd1234efgh"}
+	toks := []string{"k", "a", "e", "x", "Ab3", "test", "1", "-", ":", ",", "[", "]", "{", "}", `"`, " ", "\n",
+		`\n`, `\t`, `\\`, `%6B`, `%0A`, `%20`, "é", "_", "data: "}
+	rng := rand.New(rand.NewPCG(3, 11))
+	shown := func(r *Redactor, s string) map[string]int {
+		n := map[string]int{}
+		layers := []string{s}
+		for _, kind := range []int{allEscapes, jsonEscapes, percentEscapes} {
+			if d, _, changed := unescapeLayer(s, nil, false, kind); changed {
+				layers = append(layers, d)
+			}
+		}
+		for _, d := range layers {
+			for _, f := range r.forms {
+				n[f] += strings.Count(d, f)
+			}
+		}
+		return n
+	}
+	for range 400 {
+		var ks []*Credential
+		for range 1 + rng.IntN(3) {
+			ks = append(ks, &Credential{Kind: CredentialAPIKey, APIKey: keys[rng.IntN(len(keys))]})
+		}
+		r := NewRedactor(ks...)
+		var b strings.Builder
+		for range 1 + rng.IntN(12) {
+			if rng.IntN(4) == 0 {
+				b.WriteString(ks[rng.IntN(len(ks))].APIKey)
+			} else {
+				b.WriteString(toks[rng.IntN(len(toks))])
+			}
+		}
+		whole := b.String()
+		want := shown(r, r.String(whole))
+		for i := 0; i <= len(whole); i++ {
+			j := i + rng.IntN(len(whole)-i+1)
+			got := redactPieces(t, r, []string{whole[:i], whole[i:j], whole[j:]})
+			for f, n := range shown(r, got) {
+				if n > want[f] {
+					t.Fatalf("%q cut at %d and %d shows %q %d times, String %d times: %q", whole, i, j, f, n, want[f], got)
 				}
 			}
 		}
