@@ -532,6 +532,8 @@ type RoutingSettings struct {
 	Cooldown             CooldownSettings   `json:"cooldown"`
 	Timeouts             *protocol.Timeouts `json:"timeouts,omitempty"`
 	NonstreamKeepaliveMS int64              `json:"nonstream_keepalive_ms"`
+	PauseProviderAfter   int                `json:"pause_provider_after"`
+	MaxProviderAttempts  int                `json:"max_provider_attempts"`
 }
 
 type RetrySettings struct {
