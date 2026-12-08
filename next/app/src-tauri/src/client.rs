@@ -34,6 +34,8 @@ pub struct Reply {
     pub error: Option<ApiError>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
 }
 
 impl Reply {
@@ -46,6 +48,7 @@ impl Reply {
                 message: message.into(),
             }),
             details: None,
+            etag: None,
         }
     }
 }
@@ -658,6 +661,7 @@ impl Client {
             body: None,
             error,
             details: None,
+            etag: None,
         })
     }
 
@@ -669,13 +673,41 @@ impl Client {
         payload: Payload,
         limit: Option<Duration>,
     ) -> Reply {
+        self.send_if(key, method, path, payload, limit, None)
+    }
+
+    pub fn call_if(
+        &self,
+        key: &str,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        if_match: Option<&str>,
+    ) -> Reply {
+        self.send_if(key, method, path, Payload::from(body), None, if_match)
+    }
+
+    pub fn send_if(
+        &self,
+        key: &str,
+        method: &str,
+        path: &str,
+        payload: Payload,
+        limit: Option<Duration>,
+        if_match: Option<&str>,
+    ) -> Reply {
         fn within<B>(
             r: ureq::RequestBuilder<B>,
             limit: Option<Duration>,
             key: &str,
+            if_match: Option<&str>,
         ) -> ureq::RequestBuilder<B> {
             let r = match limit {
                 Some(l) => r.config().timeout_global(Some(l)).build(),
+                None => r,
+            };
+            let r = match if_match {
+                Some(tag) => r.header("If-Match", tag),
                 None => r,
             };
             if key.is_empty() {
@@ -686,6 +718,9 @@ impl Client {
         }
         if let Some(p) = path_problem(path) {
             return Reply::failed(400, "invalid_request", p);
+        }
+        if if_match.is_some_and(|tag| !valid_if_match(tag)) {
+            return Reply::failed(400, "invalid_request", "bad If-Match value");
         }
         let url = format!("{}{MANAGEMENT}{path}", self.base);
         let before = self.tls_done.load(Ordering::SeqCst);
@@ -700,8 +735,8 @@ impl Client {
             Payload::Empty => None,
         };
         let result = match method {
-            "GET" => within(self.agent.get(&url), limit, key).call(),
-            "DELETE" => within(self.agent.delete(&url), limit, key).call(),
+            "GET" => within(self.agent.get(&url), limit, key, if_match).call(),
+            "DELETE" => within(self.agent.delete(&url), limit, key, if_match).call(),
             "POST" | "PATCH" | "PUT" => {
                 if method == "PUT" && !put_allowed(path) {
                     return Reply::failed(
@@ -720,6 +755,7 @@ impl Client {
                     },
                     limit,
                     key,
+                    if_match,
                 );
                 match encoded {
                     Some((b, content_type)) => {
@@ -735,6 +771,11 @@ impl Client {
             Err(e) => return Reply::failed(0, self.kind(&e, before), transport_message(&e)),
         };
         let status = resp.status().as_u16();
+        let etag = resp
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
         let bytes = match resp
             .body_mut()
             .with_config()
@@ -755,6 +796,7 @@ impl Client {
                 body: json,
                 error: None,
                 details: None,
+                etag,
             };
         }
         let error = json
@@ -766,8 +808,13 @@ impl Client {
             body: None,
             error,
             details: json,
+            etag,
         }
     }
+}
+
+fn valid_if_match(tag: &str) -> bool {
+    !tag.is_empty() && tag.len() <= 1024 && tag.bytes().all(|b| b == b' ' || b.is_ascii_graphic())
 }
 
 impl<'a> From<Option<&'a Value>> for Payload<'a> {
@@ -1159,5 +1206,88 @@ mod tests {
         assert_eq!(put.status, 200);
         server.join().unwrap();
         assert!(certificates(b"not a pem").is_err());
+    }
+
+    #[test]
+    fn a_call_sends_if_match_and_reads_the_etag_of_any_reply() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut heads = Vec::new();
+            for _ in 0..3 {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut head = Vec::new();
+                let mut byte = [0];
+                while !head.ends_with(b"\r\n\r\n") {
+                    stream.read_exact(&mut byte).unwrap();
+                    head.push(byte[0]);
+                }
+                let head = String::from_utf8(head).unwrap();
+                let stale =
+                    head.contains("if-match: \"old\"") || head.contains("If-Match: \"old\"");
+                heads.push(head);
+                let reply: &[u8] = if stale {
+                    b"HTTP/1.1 412 Precondition Failed\r\nETag: \"new\"\r\nContent-Type: application/json\r\nContent-Length: 52\r\nConnection: close\r\n\r\n{\"error\":{\"code\":\"conflict\",\"message\":\"it changed\"}}"
+                } else {
+                    b"HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+                };
+                stream.write_all(reply).unwrap();
+            }
+            heads
+        });
+        let c = Client::new(&format!("http://{addr}"), None);
+        let read = c.call_if("k", "GET", "/chains", None, None);
+        assert_eq!((read.status, read.etag.as_deref()), (200, Some("\"v1\"")));
+        let stale = c.call_if("k", "PUT", "/config", None, Some("\"old\""));
+        assert_eq!(stale.status, 412);
+        assert_eq!(stale.error.map(|e| e.code), Some("conflict".to_string()));
+        assert_eq!(stale.etag.as_deref(), Some("\"new\""));
+        let kept = c.call_if("k", "DELETE", "/client-keys/a", None, Some("\"v1\""));
+        assert_eq!(kept.status, 200);
+        let heads = server.join().unwrap();
+        let has = |head: &str| head.to_ascii_lowercase().contains("if-match:");
+        assert!(!has(&heads[0]), "{}", heads[0]);
+        assert!(
+            heads[1]
+                .to_ascii_lowercase()
+                .contains("if-match: \"old\"\r\n"),
+            "{}",
+            heads[1]
+        );
+        assert!(
+            heads[2]
+                .to_ascii_lowercase()
+                .contains("if-match: \"v1\"\r\n"),
+            "{}",
+            heads[2]
+        );
+    }
+
+    #[test]
+    fn an_if_match_that_is_not_a_header_value_is_refused_before_anything_is_sent() {
+        let c = Client::new("http://127.0.0.1:1", None);
+        for bad in ["", "a\r\nX: y", "\"é\""] {
+            let r = c.call_if("k", "DELETE", "/chains/a", None, Some(bad));
+            assert_eq!(
+                (r.status, r.error.map(|e| e.code)),
+                (400, Some("invalid_request".to_string())),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_reply_with_no_etag_serializes_without_one() {
+        let serialized = serde_json::to_value(Reply::failed(400, "x", "y")).unwrap();
+        assert!(serialized.get("etag").is_none());
+        let tagged = Reply {
+            etag: Some("\"v\"".into()),
+            ..Reply::failed(412, "x", "y")
+        };
+        assert_eq!(serde_json::to_value(tagged).unwrap()["etag"], "\"v\"");
     }
 }

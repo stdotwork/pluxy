@@ -13,6 +13,11 @@ export interface Reply<T> {
   body?: T;
   error?: ReplyError;
   details?: unknown;
+  etag?: string;
+}
+
+export interface CallOptions {
+  ifMatch?: string;
 }
 
 export interface StreamEnd {
@@ -28,7 +33,7 @@ export type Feature =
   | "followsCoreAddress";
 
 export interface Host {
-  call<T>(method: Method, path: string, body?: unknown): Promise<Reply<T>>;
+  call<T>(method: Method, path: string, body?: unknown, options?: CallOptions): Promise<Reply<T>>;
   signedIn(): boolean;
   managementRefusal?(): Promise<string | undefined>;
   signIn(key: string, remember: boolean): Promise<string | undefined>;
