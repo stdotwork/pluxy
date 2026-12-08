@@ -144,7 +144,9 @@ func (c *Core) checkUpdates(ctx context.Context) (updateCheck, management.Update
 			errs, failed[key] = append(errs, err.Error()), true
 			continue
 		}
-		c.applyRevocations(revocationSource(r), reads[i].ix)
+		if err := c.applyRevocations(revocationSource(r), reads[i].ix); err != nil {
+			errs = append(errs, err.Error())
+		}
 		indexes[key] = reads[i].ix
 	}
 	now := time.Now().UTC()
@@ -162,7 +164,9 @@ func (c *Core) checkUpdates(ctx context.Context) (updateCheck, management.Update
 				errs, failed[key] = append(errs, fmt.Sprintf("%s: %v", src.String(), err)), true
 				continue
 			}
-			c.applyRevocations(src, ix)
+			if err := c.applyRevocations(src, ix); err != nil {
+				errs = append(errs, err.Error())
+			}
 			indexes[key] = ix
 		}
 		if ix == nil {

@@ -261,8 +261,6 @@ func (e consentError) Error() string {
 		return fmt.Sprintf("%s was not %s", name, done)
 	case e.changed:
 		return fmt.Sprintf("%s is not the one agreed to: core shows it with the digest %s, and --sha256 gave %s. It may have changed since it was shown, or the digest given is another package's. Nothing was %s; if what is shown above is what you want, run again with --sha256 %s", name, e.gate.SHA256, strings.Join(e.given, ", "), done, e.gate.SHA256)
-	case e.gate.SHA256 == "":
-		return fmt.Sprintf("%s is unverified and was not %s: run again with --unverified to %s it anyway", name, done, verb)
 	case e.unverified:
 		return fmt.Sprintf("%s is unverified and was not %s: with no terminal --unverified does not agree to a package core shows a digest for; run again with --sha256 %s to %s it", name, done, e.gate.SHA256, verb)
 	}
@@ -309,6 +307,9 @@ func (x *invocation) showGate(g packages.Gate) {
 	if g.SHA256 != "" {
 		fmt.Fprintf(w, "  Digest: %s\n", x.errCell(g.SHA256))
 	}
+	if g.Source.Commit != "" {
+		fmt.Fprintf(w, "  Commit: %s\n", x.errCell(g.Source.Commit))
+	}
 	switch {
 	case g.SignedBy != "":
 		fmt.Fprintf(w, "  Its registry is signed by the key %s, which this core trusts, but the registry does not mark this package as verified.\n", x.errCell(g.SignedBy))
@@ -331,7 +332,7 @@ func (x *invocation) agree(g packages.Gate, trial bool) error {
 		return refuse
 	case given && !x.opts.unverified:
 		return refuse
-	case x.opts.unverified && (x.prompts() || g.SHA256 == ""):
+	case x.opts.unverified && x.prompts():
 		return nil
 	case x.opts.unverified || !x.prompts():
 		return refuse

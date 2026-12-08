@@ -387,6 +387,76 @@ func TestGitSourceDeadline(t *testing.T) {
 	nothingInstalled(t, root)
 }
 
+func TestGitGateCarriesDigestCommitAndFactsAndRefusesAChangedRepo(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git program")
+	}
+	work := askingFolder(t)
+	bare := filepath.Join(t.TempDir(), "ext.git")
+	runGitCmd := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGitCmd("-C", work, "init", "-q", "-b", "main")
+	runGitCmd("-C", work, "add", ".")
+	runGitCmd("-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "one")
+	firstCommit := runGitCmd("-C", work, "rev-parse", "HEAD")
+	runGitCmd("clone", "-q", "--bare", work, bare)
+
+	in, root := installer(t, "")
+	in.GitFile = true
+	src := Source{Kind: SourceGit, URL: "file://" + filepath.ToSlash(bare), Ref: "main"}
+
+	_, err := in.Fetch(context.Background(), Request{Source: src})
+	g := gateOf(t, err)
+	wantDigest := folderDigest(t, work)
+	if g.ID != "test/ext" || g.Version != "1.0.0" || g.Title != "Asking" || g.Summary != "Asks for a lot." ||
+		g.SHA256 != wantDigest || g.Source.Commit != firstCommit {
+		t.Fatalf("git gate = %+v, want ID test/ext, title Asking, digest %s, commit %s", g, wantDigest, firstCommit)
+	}
+	nothingInstalled(t, root)
+
+	s, err := in.Fetch(context.Background(), Request{Source: src, AllowUnverified: true, ExpectSHA256: g.SHA256})
+	if err != nil {
+		t.Fatalf("installing git with the gate's digest: %v", err)
+	}
+	if s.SHA256 != g.SHA256 || s.Source.Commit != firstCommit {
+		t.Errorf("staged = sha %q commit %q, want %q and %q", s.SHA256, s.Source.Commit, g.SHA256, firstCommit)
+	}
+	s.Discard()
+
+	if err := os.WriteFile(filepath.Join(work, "bin", "ext"), []byte("#!/bin/sh\necho changed\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGitCmd("-C", work, "add", ".")
+	runGitCmd("-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "two")
+	runGitCmd("-C", work, "push", "-q", bare, "main")
+
+	_, err = in.Fetch(context.Background(), Request{Source: src, AllowUnverified: true, ExpectSHA256: g.SHA256})
+	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("changed git repo with old digest: %v, want ErrConflict", err)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, src.String()) || !strings.Contains(msg, "Nothing was installed") ||
+		strings.Contains(msg, stagingDir) || strings.Contains(msg, g.SHA256) {
+		t.Errorf("conflict message = %q, want source %q, no staging path and no digest", msg, src.String())
+	}
+	nothingInstalled(t, root)
+
+	_, err = in.Fetch(context.Background(), Request{Source: Source{Kind: SourceGit, URL: src.URL, Ref: "no-such-ref"}})
+	var gate *UnverifiedError
+	if errors.As(err, &gate) || !errors.Is(err, ErrFetch) {
+		t.Errorf("bad ref without consent: %v, want ErrFetch and no gate", err)
+	}
+	nothingInstalled(t, root)
+}
+
 func TestGitHubAndURLSources(t *testing.T) {
 	arc := archive(t, good())
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

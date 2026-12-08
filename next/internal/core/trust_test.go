@@ -142,13 +142,14 @@ func themeEntry(archive []byte) map[string]any {
 }
 
 type trustIndex struct {
-	t       *testing.T
-	dir     string
-	path    string
-	keyID   string
-	secret  string
-	entry   map[string]any
-	revoked []map[string]any
+	t        *testing.T
+	dir      string
+	path     string
+	keyID    string
+	secret   string
+	signedAt time.Time
+	entry    map[string]any
+	revoked  []map[string]any
 }
 
 func newTrustIndex(t *testing.T, withTheme bool, kp *packages.KeyPair) *trustIndex {
@@ -185,7 +186,11 @@ func (ix *trustIndex) write() []byte {
 	}
 	writeTestFile(ix.t, ix.path, string(body))
 	if ix.secret != "" {
-		sig, err := packages.Sign([]byte(ix.secret), body, "index.json", testSignedAt)
+		at := ix.signedAt
+		if at.IsZero() {
+			at = testSignedAt
+		}
+		sig, err := packages.Sign([]byte(ix.secret), body, "index.json", at)
 		if err != nil {
 			ix.t.Fatal(err)
 		}
@@ -759,5 +764,171 @@ func TestRevocationsFromEveryIndexReadDuringAnInstallApply(t *testing.T) {
 				t.Errorf("after an install that read the signed index: enabled %v revoked %q, want disabled naming the reason and the registry signed", themes.Enabled, themes.Revoked)
 			}
 		})
+	}
+}
+
+func TestReplayedOlderSignedIndexIsRefusedAcrossCoreRestart(t *testing.T) {
+	kp := newKeyPair(t)
+	t1 := testSignedAt
+	t2 := testSignedAt.Add(time.Hour)
+	ix := newTrustIndex(t, true, &kp)
+	ix.entry["tier"] = "verified"
+	ix.signedAt = t2
+	ix.write()
+
+	h := startTrustCore(t, Options{}, trustRegistry{"signed", ix.path})
+	if rec := h.call(t, http.MethodPost, "/trusted-keys", map[string]string{"name": "acme", "key": kp.Public}); rec.Code != http.StatusOK {
+		t.Fatalf("POST /trusted-keys: %d %s", rec.Code, rec.Body)
+	}
+	if regs := h.registries(t); len(regs) != 1 || regs[0].Signer != "acme" {
+		t.Fatalf("initial registries: %+v", regs)
+	}
+	stateBytes, err := os.ReadFile(filepath.Join(StateDir(h.cfgPath), signedTimesFileName))
+	if err != nil {
+		t.Fatalf("reading state/%s: %v", signedTimesFileName, err)
+	}
+	if !strings.Contains(string(stateBytes), sha256Of([]byte(ix.path))) || strings.Contains(string(stateBytes), ix.path) {
+		t.Errorf("state/%s = %s, want hashed URL only", signedTimesFileName, stateBytes)
+	}
+
+	ix.signedAt = t1
+	ix.write()
+	rec := h.call(t, http.MethodPost, "/packages", map[string]any{"id": "acme/themes"})
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "before the copy core read earlier") {
+		t.Fatalf("install from replayed older index: %d %s, want 422 naming older index", rec.Code, rec.Body)
+	}
+	if got := h.packages(t); len(got) != 0 {
+		t.Fatalf("replayed index installed %+v", got)
+	}
+
+	h.c.Stop()
+	restarted, err := Start(Options{ConfigPath: h.cfgPath, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restarted.Stop)
+	h2 := trustHarness{c: restarted, h: restarted.Management(), cfgPath: h.cfgPath, pkgDir: h.pkgDir}
+
+	rec = h2.call(t, http.MethodPost, "/packages", map[string]any{"id": "acme/themes"})
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "before the copy core read earlier") {
+		t.Fatalf("install from replayed older index after restart: %d %s, want 422", rec.Code, rec.Body)
+	}
+
+	ix.signedAt = t2
+	ix.write()
+	if rec := h2.call(t, http.MethodPost, "/packages", map[string]any{"id": "acme/themes"}); rec.Code != http.StatusOK {
+		t.Fatalf("install from equal-time index after restart: %d %s, want 200", rec.Code, rec.Body)
+	}
+}
+
+func namedThemeArchive(t *testing.T, id string) []byte {
+	t.Helper()
+	m := `{"manifest_version": 2, "id": "` + id + `", "version": "1.0.0", "title": "` + id + `", "summary": "A theme.", "contributes": {"themes": ["themes/*.json"]}}`
+	return archiveOf(t, []struct {
+		name, body string
+		mode       int64
+	}{{"pluxy-extension.json", m, 0o644}, {"themes/dusk.json", `{"name": "Dusk"}`, 0o644}})
+}
+
+func TestFailedRevocationWriteReachesInstallRegistriesAndUpdates(t *testing.T) {
+	trusted := newKeyPair(t)
+	signed := newTrustIndex(t, true, &trusted)
+	home := newTrustIndex(t, true, nil)
+
+	thirdArc := namedThemeArchive(t, "acme/third")
+	writeTestFile(t, filepath.Join(home.dir, "third.tar.gz"), string(thirdArc))
+	thirdEntry := map[string]any{"title": "Third", "summary": "A theme.", "kinds": []string{"theme"},
+		"releases": []any{map[string]any{"version": "1.0.0", "artifacts": map[string]any{"any": map[string]any{
+			"url": "third.tar.gz", "sha256": sha256Of(thirdArc), "size": len(thirdArc)}}}}}
+	homeBody, err := json.Marshal(map[string]any{"registry_version": 1, "packages": map[string]any{"acme/themes": home.entry, "acme/third": thirdEntry}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, home.path, string(homeBody))
+
+	urlDir := t.TempDir()
+	secondArc := secondThemeArchive(t)
+	writeTestFile(t, filepath.Join(urlDir, "second.tar.gz"), string(secondArc))
+	secondEntry := map[string]any{"title": "Second themes", "summary": "One more theme.", "kinds": []string{"theme"},
+		"releases": []any{map[string]any{"version": "1.0.0", "artifacts": map[string]any{"any": map[string]any{
+			"url": "second.tar.gz", "sha256": sha256Of(secondArc), "size": len(secondArc)}}}}}
+	urlIndex := filepath.Join(urlDir, "index.json")
+	writeURLIndex := func(revoked []map[string]any) {
+		m := map[string]any{"registry_version": 1, "packages": map[string]any{"acme/second": secondEntry}}
+		if len(revoked) > 0 {
+			m["revoked"] = revoked
+		}
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, urlIndex, string(b))
+	}
+	writeURLIndex(nil)
+
+	h := startTrustCore(t, Options{}, trustRegistry{"signed", signed.path}, trustRegistry{"home", home.path})
+	if rec := h.call(t, http.MethodPost, "/trusted-keys", map[string]string{"name": "acme", "key": trusted.Public}); rec.Code != http.StatusOK {
+		t.Fatalf("POST /trusted-keys: %d %s", rec.Code, rec.Body)
+	}
+	if rec := h.call(t, http.MethodPost, "/packages", map[string]any{"id": "acme/themes", "registry": "home", "enable": true, "allow_unverified": true}); rec.Code != http.StatusOK {
+		t.Fatalf("install acme/themes: %d %s", rec.Code, rec.Body)
+	}
+	if rec := h.call(t, http.MethodPost, "/packages", map[string]any{"source": map[string]any{"kind": "url", "url": urlIndex, "id": "acme/second"}, "enable": true, "allow_unverified": true}); rec.Code != http.StatusOK {
+		t.Fatalf("install acme/second: %d %s", rec.Code, rec.Body)
+	}
+
+	signed.revoke("compromised")
+	writeURLIndex([]map[string]any{{"id": "acme/second", "versions": []string{"1.0.0"}, "reason": "pulled"}})
+
+	if err := os.MkdirAll(filepath.Join(h.pkgDir, ".staging"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(h.pkgDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(h.pkgDir, 0o755) })
+
+	rec := h.call(t, http.MethodPost, "/packages", map[string]any{"id": "acme/third", "allow_unverified": true})
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "disabling revoked packages (acme/themes) failed") {
+		t.Errorf("install while revocation write fails: %d %s, want 422 naming the revocation failure", rec.Code, rec.Body)
+	}
+	if left, err := os.ReadDir(filepath.Join(h.pkgDir, ".staging")); err == nil && len(left) != 0 {
+		t.Errorf("failed revocation left staged files: %v", left)
+	}
+	if _, err := os.Stat(filepath.Join(h.pkgDir, "acme", "third")); !os.IsNotExist(err) {
+		t.Errorf("acme/third was installed despite failed revocation write: %v", err)
+	}
+
+	regRec := h.call(t, http.MethodGet, "/registries", nil)
+	if regRec.Code != http.StatusOK {
+		t.Fatalf("GET /registries: %d %s", regRec.Code, regRec.Body)
+	}
+	var regReply management.RegistriesReply
+	decodeReply(t, regRec, &regReply)
+	if len(regReply.Registries) != 2 || !strings.Contains(regReply.Registries[0].Error, "disabling revoked packages (acme/themes) failed") || len(regReply.Registries[0].Packages) != 1 {
+		t.Errorf("GET /registries = %+v, want signed registry carrying revocation error and still listing its package", regReply.Registries)
+	}
+
+	upRec := h.call(t, http.MethodPost, "/packages/updates/check", nil)
+	if upRec.Code != http.StatusOK {
+		t.Fatalf("POST /packages/updates/check: %d %s", upRec.Code, upRec.Body)
+	}
+	var upReply management.UpdatesReply
+	decodeReply(t, upRec, &upReply)
+	joinedErrs := strings.Join(upReply.Errors, "\n")
+	if !strings.Contains(joinedErrs, "disabling revoked packages (acme/themes) failed") || !strings.Contains(joinedErrs, "disabling revoked packages (acme/second) failed") {
+		t.Errorf("updates check errors = %v, want both registry and source revocation failures", upReply.Errors)
+	}
+
+	if err := os.Chmod(h.pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if regs := h.registries(t); len(regs) != 2 || regs[0].Error != "" {
+		t.Errorf("after restoring write permission: %+v", regs)
+	}
+	for _, p := range h.packages(t) {
+		if p.ID == "acme/themes" && (p.Enabled || p.Revoked == "") {
+			t.Errorf("acme/themes after restoring write permission: %+v", p)
+		}
 	}
 }
