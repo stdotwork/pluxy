@@ -345,11 +345,10 @@ match.
   A request with none and no reply yet is not bound: the routing strategy places it, and it leaves
   a hint (one per opening, the latest wins, at most 10 000) where the chat's next request starts.
   A conversation with no binding of its own, or whose bound account cannot serve, tries in this
-  order the account of its parent session (Claude Code's `parent_session_id` after `/clear`, a Kilo Code subagent's parent), of
-  its opening's hint (derived keys only), and of the conversation whose earlier request ended with
-  two items it carries (a compacted chat that keeps its recent turns); the first that can serve
-  wins. The bound account is
-  used while it can serve; otherwise the conversation moves and is bound where it was served. Token
+  order the account of its parent session (Claude Code's `parent_session_id` after `/clear`, a
+  Kilo Code subagent's parent), of its opening's hint (derived keys only), and of the conversation
+  whose earlier request ended with two items it carries (a compacted chat that keeps its recent
+  turns); the first that can serve wins. The bound account is used while it can serve; otherwise the conversation moves and is bound where it was served. Token
   counts follow the bindings but never change them.
 - Blocks on an account or model with more than 30 seconds left, and bans, are saved in
   `state/routing.json` and read back at start; endpoint blocks are not saved. A ban is an account
