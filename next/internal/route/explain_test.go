@@ -357,6 +357,17 @@ func TestNotServedModelNamesTheAccountsThatLeaveItOut(t *testing.T) {
 		t.Errorf("with routing.explain off the 404 names accounts: %q", e.Message)
 	}
 
+	h = newHarness(t, Config{ForceModelPrefix: true},
+		Account{ID: "px", Prefix: "team", Models: []ModelEntry{{Name: "m"}}, ExcludedModels: []string{"m"}},
+		Account{ID: "pa", Prefix: "team", Models: []ModelEntry{{Name: "m"}}, ModelAlias: []ModelAlias{{Name: "m", Alias: "mm"}}},
+		Account{ID: "pu", Prefix: "team", ExcludedModels: []string{"m"}})
+	e = lastError(t, h.run(h.req("m")))
+	for id, why := range map[string]string{"px": `excluded_models has "m"`, "pa": `model_alias renames it to "mm"`, "pu": `excluded_models has "m"`} {
+		if !strings.Contains(e.Message, "account "+h.public(id)+": "+why) {
+			t.Errorf("a prefixed account whose own rule leaves the model out: %q, want %s for %s", e.Message, why, id)
+		}
+	}
+
 	h = newHarness(t, Config{}, Account{ID: "only", Models: []ModelEntry{{Name: "m"}}, ExcludedModels: []string{"m"}})
 	e = lastError(t, h.run(h.req("m")))
 	if want := fmt.Sprintf(`no account serves model "m" (account %s: excluded_models has "m").`, h.public("only")); e.Message != want {
