@@ -223,6 +223,9 @@ func TestRelayStreamFailures(t *testing.T) {
 		{"response.failed after the start", []string{responseCreated, failedResponse}, llm.CodeQuota, 429, false},
 		{"an error event after output", []string{responseCreated, responseText, quotaFailure}, llm.CodeQuota, 429, false},
 		{"no status in the error", []string{`{"type":"error","error":{"code":"overloaded","message":"busy"}}`}, llm.CodeUpstream, 502, false},
+		{"a Google error frame first", []string{`{"error":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED"}}`}, llm.CodeRateLimit, 429, true},
+		{"a Google error frame after output", []string{responseCreated, responseText, `{"error":{"code":429,"message":"Too many requests","status":"RESOURCE_EXHAUSTED"}}`}, llm.CodeRateLimit, 429, false},
+		{"a Google error frame without a code", []string{`{"error":{"message":"internal error"}}`}, llm.CodeUpstream, 502, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			err := RelayStream(context.Background(), strings.NewReader(sseBody(c.frames...)), &collector{}, openairesponses.NewStreamDecoder(), StreamFailures(StatusOptions{}))
@@ -250,6 +253,16 @@ func TestRelayStreamFailures(t *testing.T) {
 		var e *llm.Error
 		if !errors.As(err, &e) || e.Code != llm.CodeQuota {
 			t.Errorf("err = %+v, want Refine's code", err)
+		}
+	})
+	t.Run("frames that are not failures reach the decoder", func(t *testing.T) {
+		dec := &scriptedDecoder{}
+		frames := []string{`{"error":null}`, `{"error":"text"}`, `{"type":"response.output_text.delta","error":{"code":429}}`, `[DONE]`}
+		if err := RelayStream(context.Background(), strings.NewReader(sseBody(frames...)), &collector{}, dec, StreamFailures(StatusOptions{})); err != nil {
+			t.Fatalf("err = %v, want none", err)
+		}
+		if len(dec.decoded) != len(frames) {
+			t.Errorf("the decoder saw %q, want every frame", dec.decoded)
 		}
 	})
 	t.Run("without the option the decoder's error is returned", func(t *testing.T) {

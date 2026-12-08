@@ -1,6 +1,7 @@
 package sdk
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -47,8 +48,9 @@ func ReportLosses(bodyReaches bool) RelayOption {
 }
 
 // StreamFailures makes RelayStream end the stream with an error when a frame is an OpenAI
-// Responses "error" event or a "response.failed" event that carries an error, before the decoder
-// sees it. The error is StatusError's, built with opts from the failure's status (the error's
+// Responses "error" event, a "response.failed" event that carries an error, or a frame with no
+// "type" whose "error" is an object (the error frame of Gemini, Cloud Code and OpenAI Chat
+// Completions), before the decoder sees it. The error is StatusError's, built with opts from the failure's status (the error's
 // "code" when it is a number or a string of digits from 400 to 599, otherwise 502) and its body,
 // with the decoder's usage when the error has none. It is not retryable once any event was sent to
 // the client, because a retry on another account would repeat what the client already has.
@@ -147,6 +149,8 @@ func streamFailure(data []byte) (status int, body []byte) {
 		body = data
 	case head.Type == "response.failed" && len(head.Resp.Error) > 0 && string(head.Resp.Error) != "null":
 		body, _ = json.Marshal(map[string]json.RawMessage{"error": head.Resp.Error})
+	case head.Type == "" && bytes.HasPrefix(bytes.TrimSpace(head.Error), []byte("{")):
+		body = data
 	default:
 		return 0, nil
 	}
