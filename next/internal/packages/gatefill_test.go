@@ -65,7 +65,7 @@ func TestFolderGateSaysWhatTheManifestAsksFor(t *testing.T) {
 
 func folderDigest(t *testing.T, dir string) string {
 	t.Helper()
-	sum, err := copyPackage(dir, filepath.Join(t.TempDir(), "copy"))
+	sum, err := copyPackage(dir, dir, filepath.Join(t.TempDir(), "copy"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,11 +81,11 @@ func TestHashPackageGivesTheDigestOfCopyPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(t.TempDir(), "copy")
-	copied, err := copyPackage(dir, dst)
+	copied, err := copyPackage(dir, dir, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
-	hashed, err := hashPackage(dir)
+	hashed, err := hashPackage(dir, dir)
 	if err != nil || hashed != copied {
 		t.Fatalf("hashPackage = %q, %v; copyPackage = %q", hashed, err, copied)
 	}
@@ -95,7 +95,7 @@ func TestHashPackageGivesTheDigestOfCopyPackage(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "bin", "ext"), []byte("#!/bin/sh\necho changed\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := hashPackage(dir); err != nil || changed == hashed {
+	if changed, err := hashPackage(dir, dir); err != nil || changed == hashed {
 		t.Errorf("after changing a program: %q, %v, want another digest than %q", changed, err, hashed)
 	}
 }

@@ -437,6 +437,20 @@ is signed or unreadable: without the signature beside it, or with a signature by
 signature is by a key core trusts but does not match its bytes is refused, and so are its packages.
 An index signed by a key core does not trust reads as unsigned.
 
+Core also keeps each registry from going back in time. When it reads an index signed by a key it
+trusts, it reads the signing time from the `timestamp:` field of the signature's trusted comment
+(an index whose trusted signature has none is refused) and records the newest time and its key for
+the registry's configured URL (by the URL's SHA-256, in `state/signedtimes.json`). While that key is
+trusted, core refuses a copy of that registry's index signed earlier, and a copy that is unsigned or
+signed by another key, trusted or not, since any of these can hide releases revoked since. The
+signature does not name the registry, so a key that signs several indexes (a stable and a beta
+list, say) cannot stop one of them being served in place of the other when it is newer; give each
+registry its own key. A copy signed at
+the same time is read as before. Removing the key (`DELETE /trusted-keys/{name}`) forgets the times
+recorded under it, which is how a registry moves to another key. A time more than a day ahead of core's clock is not recorded, so one index
+signed on a machine whose clock is wrong cannot lock out the ones after it. The index this build of
+pluxy comes with is not checked: its trust is its digest.
+
 ### Trust tiers
 
 Core gives every package a tier when it reads its registry, and keeps it on the installed record:

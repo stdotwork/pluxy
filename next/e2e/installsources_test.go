@@ -143,8 +143,11 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 	}
 	for _, s := range sources {
 		r := runCLIIn(t, work, cliEnv, append([]string{"ext", "install"}, s.args...)...)
-		if r.code != 6 || !strings.Contains(r.stderr, "is unverified and was not installed: run again with --") {
+		if r.code != 6 || !strings.Contains(r.stderr, "is unverified and was not installed: run again with --sha256 ") {
 			t.Fatalf("ext install %v without consent, from a source no trusted key vouches for: %s", s.args, r)
+		}
+		if s.kind == "git" && !strings.Contains(r.stderr, "Commit: ") {
+			t.Fatalf("git gate lacks Commit: %s", r)
 		}
 		r = runCLIIn(t, work, cliEnv, withFlags(append([]string{"ext", "install"}, s.args...), agreeFlags(t, r))...)
 		if r.code != 0 || !strings.Contains(r.stdout, s.id+" ") || !strings.Contains(r.stdout, "installed from "+s.from+": "+s.state+", Unverified") {

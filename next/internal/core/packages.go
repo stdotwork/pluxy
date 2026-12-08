@@ -150,17 +150,21 @@ func (c *Core) packageView(id string) (PackageView, bool) {
 	return c.view(s, p), true
 }
 
-func (c *Core) revokeSeen(in *packages.Installer) (apply func()) {
+func (c *Core) revokeSeen(in *packages.Installer) (apply func() error) {
 	type read struct {
 		from packages.Source
 		ix   *packages.Index
 	}
 	var reads []read
 	in.Seen = func(from packages.Source, ix *packages.Index) { reads = append(reads, read{from, ix}) }
-	return func() {
+	return func() error {
+		var errs []error
 		for _, r := range reads {
-			c.revokeLocked(r.from, r.ix)
+			if err := c.revokeLocked(r.from, r.ix); err != nil {
+				errs = append(errs, err)
+			}
 		}
+		return errors.Join(errs...)
 	}
 }
 
@@ -168,7 +172,12 @@ func (c *Core) fetch(ctx context.Context, req packages.Request) (*packages.Stage
 	in := c.installer(c.Config())
 	revoke := c.revokeSeen(in)
 	staged, err := in.Fetch(ctx, req)
-	revoke()
+	if rerr := revoke(); rerr != nil {
+		if staged != nil {
+			staged.Discard()
+		}
+		return nil, fmt.Errorf("%w: %v", manage.ErrNotStarted, rerr)
+	}
 	return staged, err
 }
 
@@ -177,16 +186,36 @@ func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, er
 	if err != nil {
 		return PackageView{}, err
 	}
+	pr := packages.Request{Source: src, Version: req.Version, AllowUnverified: req.AllowUnverified, ExpectSHA256: req.ExpectSHA256, Trial: req.Trial}
+	if src.Kind == packages.SourceGit && !req.AllowUnverified {
+		return PackageView{}, c.gitGate(ctx, pr)
+	}
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
-	staged, err := c.fetch(ctx, packages.Request{Source: src, Version: req.Version, AllowUnverified: req.AllowUnverified, ExpectSHA256: req.ExpectSHA256, Trial: req.Trial})
+	staged, err := c.fetch(ctx, pr)
 	if err != nil {
 		return PackageView{}, err
 	}
 	return c.commit(staged, req)
 }
 
-const maxGateUploads = 2
+const (
+	maxGateUploads = 2
+	maxGateClones  = 2
+)
+
+func (c *Core) gitGate(ctx context.Context, req packages.Request) error {
+	if c.gateClones.Add(1) > maxGateClones {
+		c.gateClones.Add(-1)
+		return fmt.Errorf("%w: %d git repositories are already being cloned to show their consent; ask again when one of them is done", manage.ErrTooManyUploads, maxGateClones)
+	}
+	defer c.gateClones.Add(-1)
+	staged, err := c.installer(c.Config()).Fetch(ctx, req)
+	if staged != nil {
+		staged.Discard()
+	}
+	return err
+}
 
 func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallRequest) (PackageView, error) {
 	if req.Source != nil || req.Registry != "" || (req.ID != "" && !host.ValidID(req.ID)) {
@@ -494,7 +523,11 @@ func (c *Core) Registries(ctx context.Context) []RegistryView {
 			out = append(out, v)
 			continue
 		}
-		c.applyRevocations(revocationSource(r), ix)
+		if err := c.applyRevocations(revocationSource(r), ix); err != nil {
+			v.Error = fmt.Sprintf("registry %s: %v", r.Name, err)
+			out = append(out, v)
+			continue
+		}
 		t := ix.Trust()
 		v.Signer, v.Official, v.KeyID, v.Bundled = t.Signer, t.Official, t.KeyID, t.Bundled
 		for _, id := range slices.Sorted(maps.Keys(ix.Packages)) {
