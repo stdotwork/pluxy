@@ -72,7 +72,7 @@ func TestCountTokens(t *testing.T) {
 			t.Fatalf("%s: %d countTokens requests, want 1", model, len(reqs))
 		}
 		r := reqs[0]
-		if r.Header.Get("Authorization") != "Bearer "+call.Account.Credential.AccessToken || r.Header.Get("User-Agent") != userAgentFor(fallbackVersion) ||
+		if r.Header.Get("Authorization") != "Bearer "+call.Account.Credential.AccessToken || r.Header.Get("User-Agent") != clientUserAgent ||
 			r.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("%s: headers %v", model, r.Header)
 		}

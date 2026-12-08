@@ -43,9 +43,9 @@ var scopes = []string{
 	"https://www.googleapis.com/auth/cloud-platform",
 	"https://www.googleapis.com/auth/userinfo.email",
 	"https://www.googleapis.com/auth/userinfo.profile",
-	"https://www.googleapis.com/auth/aicode",
 	"https://www.googleapis.com/auth/cclog",
 	"https://www.googleapis.com/auth/experimentsandconfigs",
+	"https://www.googleapis.com/auth/aicode",
 }
 
 var defaultCallbackPort = 51121
@@ -74,7 +74,7 @@ var authClient = &http.Client{
 }
 
 func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*protocol.Grant, error) {
-	set, err := readSettings(ctx, call.Account.Settings)
+	set, err := readSettings(call.Account.Settings)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +146,7 @@ func finishLogin(ctx context.Context, set settings, tr *tokenResponse) (*protoco
 }
 
 func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, error) {
-	set, err := readSettings(ctx, call.Account.Settings)
+	set, err := readSettings(call.Account.Settings)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +283,7 @@ func findProject(ctx context.Context, set settings, token string) (string, error
 		"X-Goog-Api-Client": {"gl-node/22.21.1"},
 		"Accept":            {"*/*"},
 	}
-	onboard := map[string]any{"tier_id": tier, "metadata": map[string]any{"ide_type": "ANTIGRAVITY", "ide_version": set.AppVersion, "ide_name": "antigravity"}}
+	onboard := map[string]any{"tier_id": tier, "metadata": map[string]any{"ide_type": "ANTIGRAVITY", "ide_version": clientVersion, "ide_name": "antigravity"}}
 	for attempt := 1; ; attempt++ {
 		status, body, err := cloudCode(ctx, set.BaseURL+"/v1internal:onboardUser", token, h, onboard)
 		if err != nil {

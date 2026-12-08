@@ -18,7 +18,7 @@ func TestFindProjectOnboards(t *testing.T) {
 	srv := agtest.New(t)
 	srv.NoProject, srv.OnboardPolls = true, 1
 	access, _ := srv.Grant()
-	set, _ := readSettings(context.Background(), srv.Settings())
+	set, _ := readSettings(srv.Settings())
 	p, err := findProject(context.Background(), set, access)
 	if err != nil || p != agtest.Project {
 		t.Fatalf("project %q, err %v; want %q", p, err, agtest.Project)
@@ -493,7 +493,7 @@ func TestErrorsHideNewTokens(t *testing.T) {
 		srv := agtest.New(t)
 		srv.Answer = echo(path)
 		access, rt := srv.Grant()
-		set, _ := readSettings(context.Background(), srv.Settings())
+		set, _ := readSettings(srv.Settings())
 		_, err := finishLogin(context.Background(), set, &tokenResponse{AccessToken: access, RefreshToken: rt, ExpiresIn: 3600})
 		check("login "+path, err, access, rt, clientSecret)
 	}

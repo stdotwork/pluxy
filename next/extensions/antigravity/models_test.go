@@ -66,7 +66,7 @@ func TestListModels(t *testing.T) {
 	if len(reqs) != 1 || reqs[0].Path != modelsPath {
 		t.Fatalf("requests %+v, want one to %s", reqs, modelsPath)
 	}
-	if string(reqs[0].Body) != `{"project":"`+agtest.Project+`"}` || reqs[0].Header.Get("User-Agent") != userAgentFor(fallbackVersion) ||
+	if string(reqs[0].Body) != `{"project":"`+agtest.Project+`"}` || reqs[0].Header.Get("User-Agent") != clientUserAgent ||
 		reqs[0].Header.Get("Content-Type") != "application/json" || reqs[0].Header.Get("Authorization") == "" {
 		t.Errorf("request %s, headers %v", reqs[0].Body, reqs[0].Header)
 	}

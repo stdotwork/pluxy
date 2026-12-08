@@ -64,7 +64,7 @@ func listKey(accountID, project, baseURL string) string {
 
 func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {
 	list := &protocol.ModelList{OwnedBy: "antigravity"}
-	s, err := readSettings(ctx, call.Account.Settings)
+	s, err := readSettings(call.Account.Settings)
 	if err != nil {
 		return nil, err
 	}

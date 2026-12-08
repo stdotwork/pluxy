@@ -47,6 +47,12 @@
       "kind": "intended",
       "reason": "The new core passes the upstream's Retry-After on to a rate-limited client (RFC 9110 section 10.2.3); today's Gemini path sends none.",
       "want": "7"
+    },
+    {
+      "path": "upstream[*].headers.User-Agent",
+      "kind": "intended",
+      "reason": "The new core sends the current Antigravity client's User-Agent (2.38.0, changelist 1035709027, linux/amd64), as every real client does with its changelist; today's core sends 2.29.0's.",
+      "want": "antigravity/hub/2.38.0 (aidev_client; os_type=linux; arch=amd64; cl=1035709027)"
     }
   ],
   "recorded_old_core": {
