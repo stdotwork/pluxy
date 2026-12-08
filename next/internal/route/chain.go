@@ -248,9 +248,9 @@ func onePoolEach(targets []target) []target {
 
 func rotationKey(model string, chain bool, step int) string {
 	if !chain {
-		return model
+		return modelKey(model)
 	}
-	return model + "\x00" + strconv.Itoa(step)
+	return modelKey(model) + "\x00" + strconv.Itoa(step)
 }
 
 func (r *Router) CheckSteps(ctx context.Context, steps []Step) error {

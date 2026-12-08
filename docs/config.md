@@ -370,10 +370,13 @@ config: they are in the credential store. Account IDs are unique across the whol
 `pluxy account set` changes every key below except `id`, `credential` and `endpoint`. Code:
 `Account` in `next/internal/route/account.go`.
 
-Model names match in any letter case: a request for `GPT-5` takes an account that serves `gpt-5`,
-and the same goes for `models`, `model_alias`, `excluded_models`, `prefix`, fallback chains, and looking one model up
-(`GET /v1/models/{model}`, `GET /v1beta/models/{model}`). Upstream gets the name as the config or the provider's list
-writes it. Two fallback chains whose names differ only in case are refused.
+Model names match in any letter case: a request for `GPT-5` takes an account that serves `gpt-5`.
+The same goes for `models`, `model_alias`, `excluded_models`, `prefix`, fallback chains, virtual
+models, and looking one model up (`GET /v1/models/{model}`, `GET /v1beta/models/{model}`).
+Upstream gets the name as the account's `models` or the provider's list writes it; an account that
+serves any model gets the client's spelling. Model lists show such a name once, as the first
+account writes it. Session affinity and the turns of `round-robin` and model pools count the
+spellings as one name. Two fallback chains whose names differ only in case are refused.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
@@ -692,7 +695,8 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   load. A `payload` path outside the parts CLIProxyAPI's example config uses fails the load.
 - Fallback chains cannot be written in YAML. Editing chains through the management API on a YAML
   config answers 409. Chains are made at load only for model names that several providers serve,
-  at most 8 steps each.
+  at most 8 steps each; names that differ only in letter case are one name there, and the chain
+  takes the spelling read first.
 - `models` entries of an `openai-compatibility` group that share an `alias` are a
   [model pool](#model-pools) on each of the group's accounts, every entry kept with its `alias` and
   `force-mapping`; the load notes it, and the import's row for the group names each pool. There an

@@ -36,3 +36,20 @@ func TestSetAndRemoveChain(t *testing.T) {
 		t.Errorf("SetChain in a config.yaml: %v, want ErrInvalid", err)
 	}
 }
+
+func TestChainNamesMatchInAnyCase(t *testing.T) {
+	d, err := Parse([]byte("{\"routing\": {\"chains\": {\"Opus\": [{\"model\": \"opus\"}]}}}\n"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetChain("OPUS", []byte(`[{"model":"sol"}]`)); err != nil {
+		t.Fatal(err)
+	}
+	if d.Get("routing", "chains", "Opus") != nil || d.Get("routing", "chains", "OPUS") == nil {
+		b, _ := d.Bytes()
+		t.Errorf("SetChain of a name another chain has in another case kept both:\n%s", b)
+	}
+	if !d.RemoveChain("opus") || d.Get("routing", "chains", "OPUS") != nil {
+		t.Error("RemoveChain did not remove the chain named in another case")
+	}
+}

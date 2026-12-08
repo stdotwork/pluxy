@@ -76,7 +76,7 @@ func repeatsAccount(targets []target, i int) bool {
 }
 
 func poolKey(a *Account, rotation, model string) string {
-	return a.ID + "\x00" + rotation + "\x00" + model
+	return a.ID + "\x00" + rotation + "\x00" + modelKey(model)
 }
 
 func (s *State) poolTurn(key string, advance bool) uint64 {

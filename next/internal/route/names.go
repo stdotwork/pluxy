@@ -121,7 +121,7 @@ func (a *Account) baseNames(catalog []string) []Name {
 	var out []Name
 	origins := map[string]string{}
 	add := func(n Name, origin string) {
-		if o, ok := origins[modelKey(n.Public)]; ok && (o != origin || servesUnder(out, n)) {
+		if o, ok := origins[modelKey(n.Public)]; ok && (!SameModel(o, origin) || servesUnder(out, n)) {
 			return
 		}
 		origins[modelKey(n.Public)] = origin
@@ -316,8 +316,8 @@ func (a *Account) unprefixedName(model string, forcePrefix bool) (string, bool) 
 	if a.Prefix == "" {
 		return model, true
 	}
-	if p := a.Prefix + "/"; len(model) > len(p) && SameModel(model[:len(p)], p) {
-		return model[len(p):], true
+	if head, rest, ok := strings.Cut(model, "/"); ok && rest != "" && SameModel(head, a.Prefix) {
+		return rest, true
 	}
 	return model, !forcePrefix || SameModel(model, a.Prefix)
 }
