@@ -428,13 +428,11 @@ func TestUploadNeedsConsentAndShowsWhatItHolds(t *testing.T) {
 	}
 
 	rec = h.call(t, http.MethodPost, "/packages/upload", []byte("not a package file"))
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("an upload that is not a package, with no consent: %d %s, want the 409 gate", rec.Code, rec.Body)
+	if rec.Code != http.StatusUnprocessableEntity || errorCodeOf(t, rec) != "refused" || !strings.Contains(rec.Body.String(), "not gzip-compressed") {
+		t.Fatalf("an upload that is not a package, with no consent: %d %s, want the 422 refusal an install gives", rec.Code, rec.Body)
 	}
-	gate = management.GateReply{}
-	decodeReply(t, rec, &gate)
-	if gate.Gate.ID != "" || gate.Gate.Title != "" || gate.Gate.Permissions == nil || gate.Gate.SHA256 != sha256Of([]byte("not a package file")) {
-		t.Errorf("gate of an unreadable file = %+v, want only the file's digest", gate.Gate)
+	if left, err := os.ReadDir(filepath.Join(h.pkgDir, ".staging")); err == nil && len(left) != 0 {
+		t.Errorf("a refused upload staged %v", left)
 	}
 
 	rec = h.call(t, http.MethodPost, "/packages/upload?allow_unverified=true", archive)

@@ -101,11 +101,13 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 		switch {
 		case req.Upload != nil:
 			u.Gate.SHA256, u.Gate.Size = req.Upload.sha256, req.Upload.size
-			raw, err := readArchiveManifest(ctx, req.Upload.path)
-			if err != nil {
-				return nil, err
+			pkg := filepath.Join(req.Upload.dir, "pkg")
+			if err := unpackPackage(ctx, req.Upload.path, pkg); err != nil {
+				return nil, wrapErr(err)
 			}
-			u.Gate.describe(raw)
+			if raw := readFolderManifest(pkg); raw != nil {
+				u.Gate.describe(raw)
+			}
 		case src.Kind == SourceFolder:
 			if err := u.Gate.describeDir(src.Path, src.Path); err != nil {
 				return nil, wrapErr(err)
@@ -195,7 +197,7 @@ func (s *Staged) fetch(ctx context.Context, req Request) error {
 		if s.expect != "" && s.SHA256 != s.expect {
 			return &changedError{"the uploaded package file is not the one you were shown: it changed after that. Nothing was installed; look at it again before installing"}
 		}
-		return s.fromArchive(req.Upload.path, pkg, nil)
+		return s.fromArchive(ctx, req.Upload.path, pkg, nil)
 	case SourceFolder:
 		return s.fromFolder(s.Source.Path, pkg, s.expect)
 	case SourceGit:
@@ -260,7 +262,7 @@ func (s *Staged) fromIndex(ctx context.Context, version, pkg string) error {
 	if err := download(ctx, client, loc, art, archive); err != nil {
 		return err
 	}
-	return s.fromArchive(archive, pkg, &listing{protocols: rel.Protocol, platform: platform, permissions: entry.Permissions, kinds: entry.Kinds, versioned: ix.RegistryVersion >= IndexVersion})
+	return s.fromArchive(ctx, archive, pkg, &listing{protocols: rel.Protocol, platform: platform, permissions: entry.Permissions, kinds: entry.Kinds, versioned: ix.RegistryVersion >= IndexVersion})
 }
 
 func (in *Installer) index(ctx context.Context, client *http.Client, src Source) (Registry, *Index, error) {
@@ -334,11 +336,8 @@ func download(ctx context.Context, client *http.Client, loc string, art Artifact
 	return nil
 }
 
-func (s *Staged) fromArchive(archive, pkg string, l *listing) error {
-	if err := os.Mkdir(pkg, 0o755); err != nil {
-		return err
-	}
-	if err := unpack(archive, pkg); err != nil {
+func (s *Staged) fromArchive(ctx context.Context, archive, pkg string, l *listing) error {
+	if err := unpackPackage(ctx, archive, pkg); err != nil {
 		return err
 	}
 	if err := os.Remove(archive); err != nil {
@@ -417,7 +416,32 @@ func archiveEntryName(raw string) (name, local string) {
 	return name, filepath.FromSlash(name)
 }
 
-func unpack(path, dir string) error {
+func unpackPackage(ctx context.Context, archive, pkg string) error {
+	if err := os.Mkdir(pkg, 0o755); err != nil {
+		return err
+	}
+	if err := unpack(ctx, archive, pkg); err != nil {
+		return cmp.Or(ctx.Err(), err)
+	}
+	if fi, err := os.Lstat(filepath.Join(pkg, host.ManifestFile)); err != nil || !fi.Mode().IsRegular() {
+		return fmt.Errorf("%w: the package has no %s at its top", ErrRefused, host.ManifestFile)
+	}
+	return nil
+}
+
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}
+
+func unpack(ctx context.Context, path, dir string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -428,7 +452,7 @@ func unpack(path, dir string) error {
 		return err
 	}
 	defer root.Close()
-	gz, err := gzip.NewReader(f)
+	gz, err := gzip.NewReader(ctxReader{ctx, f})
 	if err != nil {
 		return fmt.Errorf("%w: the archive is not gzip-compressed: %v", ErrRefused, err)
 	}
