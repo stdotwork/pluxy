@@ -584,7 +584,8 @@ keeps the files as they were, to put them back.
   model of its Opus, Sonnet and Haiku; without it, the tool keeps the models it has, and a tool not yet
   pointed at pluxy gets Claude Code's own models, or the best match among the models core serves when
   core serves none of those. For Codex, `model` must be one core serves that Codex has a template for;
-  without it, the tool keeps its model when core serves it, else core picks the best match. Codex
+  without it, the tool keeps its model when its model catalog or the models core serves list it, else
+  core picks the best match. Codex
   also gets a model catalog file, `~/.codex/pluxy-model-catalog.json`, listing the models core serves
   that Codex has a template for; 422 `refused` when there is none ("add an account first").
 - Only `claude-code` (`~/.claude/settings.json`) and `codex` (`~/.codex/config.toml` and the catalog),
@@ -594,15 +595,23 @@ keeps the files as they were, to put them back.
   `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
   revoked, or when its files changed since it was installed.
 - 404 `not_found` for a tool core does not connect. 422 `refused` for a file the add-on refuses (a
-  link, a file that is not the tool's settings, a setting it does not recognise); then nothing is
-  written and no key made. 503 `unavailable` when the add-on cannot be run or stops without an answer.
+  link, a file that is not the tool's settings, a setting it does not recognise); then no file is
+  written, and a key made for the connect is removed again. 503 `unavailable` when the add-on cannot
+  be run, or stops or is cancelled without an answer: then whether it wrote is unknown, and the key
+  stays.
+- 409 `conflict` when an earlier pluxy connected the tool and kept the file as it was itself: this
+  pluxy cannot put that file back, so it stops counting the tool as connected and asks for the file
+  to be changed by hand; a connect after that works.
 - A connect again keeps the client key the last connect made, while core still holds it.
 
 `POST /setup/clients/{tool}/disconnect` runs the add-on to put back what `connect` changed: the file as
 it was before the first connect when nobody changed it since (`restored`), else each setting the
 connect changed, keeping the changes made since (`merged`); a file the connect made goes (`removed`).
 The client key the connect made goes too, unless another connected tool sends it or it is the last
-client key. 409 `conflict` when core did not connect the tool, so it keeps nothing to put back.
+client key. 409 `conflict` when core did not connect the tool, so it keeps nothing to put back, and
+when the add-on keeps no copy of the files as they were (it lost it, or an earlier pluxy connected
+the tool): core then stops counting the tool as connected and changes no file, and the client key
+stays until it is removed.
 
 The reply to connect and disconnect has:
 
@@ -612,7 +621,7 @@ The reply to connect and disconnect has:
 | `files` | Each file: `path` from the home folder, and `change`: `created`, `changed` or `unchanged` for a connect; `restored`, `merged`, `removed` or `unchanged` for a disconnect |
 | `key` | A connect's: the client key the tool sends, with `id`, `masked` and `label`, never its value |
 | `key_made`, `key_removed` | Whether the call made or removed a client key |
-| `model` | A connect's: the model written for the tool to start with; left out when core served no chat model and none was asked for, and on disconnect |
+| `model` | A connect's: the model the tool starts with (for Claude Code, the model of the role it starts with); left out on disconnect |
 
 Core keeps a record of each connect, with the key it made, in `state/tools/<id>.json`, readable by
 core's user alone; the add-on keeps the files as they were in `state/tool-data/<add-on ID>/`. Core logs

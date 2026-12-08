@@ -272,15 +272,24 @@ func fileError(err error) error {
 	}
 	var te *host.AppToolError
 	if errors.As(err, &te) {
-		switch te.Code {
-		case "invalid_request", "refused", "conflict", "not_found", "permission":
-			return &editError{http.StatusUnprocessableEntity, "refused", te.Message}
-		case "cancelled":
+		switch {
+		case te.Unknown:
+			return &editError{http.StatusServiceUnavailable, "unavailable", te.Message}
+		case te.Code == "cancelled":
 			return err
+		case te.Code == "incompatible":
+			return &editError{http.StatusConflict, "conflict", te.Message}
+		case slices.Contains([]string{"invalid_request", "refused", "conflict", "not_found", "permission"}, te.Code):
+			return &editError{http.StatusUnprocessableEntity, "refused", te.Message}
 		}
 		return &editError{http.StatusServiceUnavailable, "unavailable", te.Message}
 	}
 	return err
+}
+
+func knownRefusal(err error) bool {
+	var te *host.AppToolError
+	return errors.As(err, &te) && !te.Unknown
 }
 
 func (c *Core) clientNow(tool, home, coreURL string) management.SetupClient {
@@ -315,9 +324,6 @@ func (c *Core) clientTool(ctx context.Context, tool, name, home string) (*host.A
 		return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s is turned off: turn it on to connect %s (pluxy ext enable %s)", pkg, name, pkg)}
 	}
 	manifest := in.Manifest(c.pkgDir)
-	if fp, err := host.Fingerprint(manifest); err != nil || fp != in.Fingerprint {
-		return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s changed since it was installed: install it again", pkg)}
-	}
 	m, err := host.LoadManifest(manifest)
 	if err != nil {
 		return nil, err
@@ -335,6 +341,9 @@ func (c *Core) clientTool(ctx context.Context, tool, name, home string) (*host.A
 		return nil, err
 	}
 	sum := sha256.Sum256(b)
+	if fp, err := host.Fingerprint(manifest); err != nil || fp != in.Fingerprint {
+		return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s changed since it was installed: install it again", pkg)}
+	}
 	pub, pname, _ := strings.Cut(pkg, "/")
 	return &host.AppTool{
 		ID:            pkg,
@@ -350,6 +359,7 @@ func (c *Core) clientTool(ctx context.Context, tool, name, home string) (*host.A
 }
 
 type toolPreview struct {
+	Applied      bool            `json:"applied"`
 	Targets      []toolTarget    `json:"targets"`
 	Edited       []bool          `json:"edited"`
 	Settings     json.RawMessage `json:"settings"`
@@ -406,6 +416,9 @@ func callTool(ctx context.Context, tool *host.AppTool, op string, input map[stri
 }
 
 func homePath(home, p string) string {
+	if unc, ok := strings.CutPrefix(p, `\\?\UNC\`); ok {
+		p = `\\` + unc
+	}
 	p = strings.TrimPrefix(p, `\\?\`)
 	for _, h := range []string{home, evalOr(home)} {
 		if rel, err := filepath.Rel(h, p); err == nil && filepath.IsLocal(rel) {
@@ -494,6 +507,9 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
+	if rec != nil && rec.Format < toolRecordFormat && !p.Applied {
+		return management.ClientConnection{}, c.forgetConnect(id, client.Name, "an earlier pluxy connected it and kept the file as it was itself; this pluxy cannot put that file back")
+	}
 	input, model, err := c.connectInput(ctx, prog, id, model, p)
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
@@ -534,8 +550,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	input["base_url"] = baseURL
 	out, err := callTool(ctx, prog, "apply", input, map[string]string{"key": key})
 	if err != nil {
-		var te *host.AppToolError
-		if !errors.As(err, &te) || !te.Unknown {
+		if knownRefusal(err) {
 			undo()
 		}
 		return management.ClientConnection{}, fileError(err)
@@ -595,6 +610,13 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
+	if !p.Applied {
+		why := "its add-on keeps no copy of the files as they were (it lost it, or an earlier pluxy connected it)"
+		if rec.Format < toolRecordFormat {
+			why = "an earlier pluxy connected it and kept the file as it was itself; this pluxy cannot put that file back"
+		}
+		return management.ClientConnection{}, c.forgetConnect(id, client.Name, why)
+	}
 	out, err := callTool(ctx, prog, "clear", map[string]any{"targets": p.Targets}, nil)
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
@@ -626,6 +648,16 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 	c.setup.refreshClient(id, home, coreURL)
 	reply.Client = c.clientNow(id, home, coreURL)
 	return reply, nil
+}
+
+func (c *Core) forgetConnect(id, name, why string) error {
+	cfg, _ := ClientSnippetFor(id, "", "", "")
+	if err := c.setup.saveRecord(id, nil); err != nil {
+		return err
+	}
+	log.Printf("setup: %s is no longer counted as connected by pluxy: %s", name, why)
+	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
+		"pluxy cannot put %s back: %s. Change %s by hand; pluxy no longer counts it as connected, and its client key stays until you remove it (pluxy key list)", name, why, cfg.Files[0].Path)}
 }
 
 func (c *Core) keyInRecords(id string) bool {
