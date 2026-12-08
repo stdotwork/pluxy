@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 const ChatPath = "/exa.api_server_pb.ApiServerService/GetChatMessage"
@@ -48,7 +50,7 @@ type Server struct {
 func New(t testing.TB) *Server {
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
 	s := &Server{codes: map[string]string{}, tokens: map[string]bool{}}
-	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	s.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(s.serve)))
 	t.Cleanup(s.Close)
 	return s
 }
@@ -96,7 +98,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/auth/cli/token" && r.Method == http.MethodPost:
 		s.exchange(w, r)
 	case r.URL.Path == "/v3/self" && r.Method == http.MethodGet:
-		tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 		if !s.valid(tok) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"detail": "Invalid token"})
 			return
@@ -175,7 +177,7 @@ func (s *Server) valid(tok string) bool {
 }
 
 func (s *Server) basicOK(w http.ResponseWriter, r *http.Request) bool {
-	basic, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Basic ")
+	basic, _ := wirecase.Auth(r.Header.Get("Authorization"), "Basic")
 	half := len(basic) / 2
 	if len(basic)%2 != 1 || basic[half] != '-' || basic[:half] != basic[half+1:] || !s.valid(basic[:half]) {
 		w.Header().Set("Content-Type", "application/json")

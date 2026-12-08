@@ -53,7 +53,7 @@ func TestSpeech(t *testing.T) {
 				if res.err != nil {
 					t.Fatalf("error: %+v", res.err)
 				}
-				if res.contentType != xaitest.AudioContentTypes[tc.codec] {
+				if !strings.EqualFold(res.contentType, xaitest.AudioContentTypes[tc.codec]) {
 					t.Errorf("content type = %q, want %q", res.contentType, xaitest.AudioContentTypes[tc.codec])
 				}
 				if got := decodeAudio(t, res.body); got != xaitest.AudioBytes(tc.codec) {
@@ -96,7 +96,7 @@ func TestSpeechContentTypeDefaults(t *testing.T) {
 		_, _ = w.Write([]byte("x"))
 	}
 	res := r.call(protocol.CredentialAPIKey, llm.FormatOpenAIAudioSpeech, "grok-tts", false, `{"input":"hi"}`)
-	if res.contentType != "audio/x-wav; charset=binary" {
+	if !strings.EqualFold(res.contentType, "audio/x-wav; charset=binary") {
 		t.Errorf("content type = %q, want the upstream's", res.contentType)
 	}
 }

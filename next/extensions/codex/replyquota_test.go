@@ -17,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 const sameUsage = `{
@@ -186,7 +187,7 @@ func TestReplyHeadersReportTheQuotaOperationsLimits(t *testing.T) {
 
 func sseUpstream(t *testing.T, headers http.Header, status int, frames ...string) protocol.Account {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for k, v := range headers {
 			w.Header()[k] = v
 		}
@@ -202,7 +203,7 @@ func sseUpstream(t *testing.T, headers http.Header, status int, frames ...string
 				io.WriteString(w, f)
 			}
 		}
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	return protocol.Account{ID: "codex", Settings: []byte(`{"base_url":"` + srv.URL + `"}`), Credential: subscription("access", "")}
 }
@@ -266,13 +267,13 @@ func TestEndpointRepliesReportQuota(t *testing.T) {
 		http.StatusOK:              {`{"output":[]}`, llm.EventResponseStart},
 		http.StatusTooManyRequests: {`{"error":{"type":"usage_limit_reached"}}`, llm.EventError},
 	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			for k, v := range usageHeaders() {
 				w.Header()[k] = v
 			}
 			w.WriteHeader(status)
 			io.WriteString(w, c.body)
-		}))
+		})))
 		t.Cleanup(srv.Close)
 		account := protocol.Account{ID: "codex", Settings: []byte(`{"base_url":"` + srv.URL + `"}`), Credential: subscription("access", "")}
 		s := ext.Endpoint(context.Background(), account, req)

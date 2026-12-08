@@ -105,3 +105,19 @@ func TestManagementKeyTimeDoesNotShowKeyLength(t *testing.T) {
 		t.Errorf("a check took %v against a 1-byte key and %v against a 16 MiB key: the time shows the key's length", fastShort, fastLong)
 	}
 }
+
+func TestManagementTakesTheBearerSchemeInAnyCase(t *testing.T) {
+	m := pingManagement(&Config{ManagementKey: "right-key"})
+	for header, want := range map[string]int{
+		"bearer right-key":  http.StatusNoContent,
+		"BEARER right-key":  http.StatusNoContent,
+		"bEaReR\tright-key": http.StatusNoContent,
+		"Basic right-key":   http.StatusUnauthorized,
+	} {
+		r := managementRequest("127.0.0.1", "")
+		r.Header.Set("Authorization", header)
+		if got := serveManagement(m, r); got != want {
+			t.Errorf("Authorization %q answered %d, want %d", header, got, want)
+		}
+	}
+}

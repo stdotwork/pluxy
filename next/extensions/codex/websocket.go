@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -19,6 +18,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 // openAIBeta is the beta header the Responses WebSocket takes, as the Codex client sends it.
@@ -313,14 +313,15 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	if err := a.keyAt(u); err != nil {
 		return nil, err
 	}
-	switch {
-	case strings.HasPrefix(u, "https://"):
-		u = "wss://" + strings.TrimPrefix(u, "https://")
-	case strings.HasPrefix(u, "http://"):
-		u = "ws://" + strings.TrimPrefix(u, "http://")
-	default:
+	ws, rest, ok := "wss://", "", false
+	if rest, ok = wirecase.CutScheme(u, "https"); !ok {
+		ws = "ws://"
+		rest, ok = wirecase.CutScheme(u, "http")
+	}
+	if !ok {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeCredential, Message: "bad base_url: not an http or https URL"}
 	}
+	u = ws + rest
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+a.token)
 	h.Set("OpenAI-Beta", openAIBeta)

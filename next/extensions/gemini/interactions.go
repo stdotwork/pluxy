@@ -13,6 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const defaultAPIRevision = "2026-05-20"
@@ -91,7 +92,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 		return previousInteractionMiss(err, body, req.Model)
 	}
 	defer resp.Body.Close()
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayEvents(ctx, resp.Body, send, llm.FormatGeminiInteractions, true)
 	}
 	reply, err := io.ReadAll(io.LimitReader(resp.Body, maxInteractionsReply+1))

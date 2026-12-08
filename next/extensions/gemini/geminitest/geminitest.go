@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 type Request struct {
@@ -58,7 +60,7 @@ type Server struct {
 func New(t testing.TB) *Server {
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
 	s := &Server{keys: map[string]bool{}, tokens: map[string]bool{}, accounts: map[string]*rsa.PublicKey{}}
-	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	s.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(s.serve)))
 	t.Cleanup(s.Close)
 	return s
 }
@@ -254,7 +256,7 @@ func (s *Server) validKey(r *http.Request) bool {
 }
 
 func (s *Server) validToken(r *http.Request) bool {
-	t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	t, ok := wirecase.Bearer(r.Header.Get("Authorization"))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return ok && s.tokens[t]

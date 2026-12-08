@@ -16,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 func TestGeminiAudioSpeechPCMAndWAV(t *testing.T) {
@@ -24,7 +25,7 @@ func TestGeminiAudioSpeechPCMAndWAV(t *testing.T) {
 
 	var seenPaths []string
 	var seenBodies []map[string]any
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	up := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var body map[string]any
 		_ = json.Unmarshal(raw, &body)
@@ -53,7 +54,7 @@ func TestGeminiAudioSpeechPCMAndWAV(t *testing.T) {
 				"candidatesTokenCount": 12,
 			},
 		})
-	}))
+	})))
 	defer up.Close()
 
 	call := func(model, body string) (*recorder, error) {
@@ -241,7 +242,7 @@ func TestGeminiAudioTranscriptions(t *testing.T) {
 	audioB64 := base64.StdEncoding.EncodeToString(audioBytes)
 
 	var lastBody map[string]any
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	up := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &lastBody)
 		w.Header().Set("Content-Type", "application/json")
@@ -261,7 +262,7 @@ func TestGeminiAudioTranscriptions(t *testing.T) {
 				"candidatesTokenCount": 4,
 			},
 		})
-	}))
+	})))
 	defer up.Close()
 
 	call := func(body string) (*recorder, error) {
@@ -439,7 +440,7 @@ func TestGeminiAudioSpeechUpstreamWAVAndVertex(t *testing.T) {
 	wavB64 := base64.StdEncoding.EncodeToString(wav)
 
 	var seenPath string
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	up := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seenPath = r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -456,7 +457,7 @@ func TestGeminiAudioSpeechUpstreamWAVAndVertex(t *testing.T) {
 				"finishReason": "STOP",
 			}},
 		})
-	}))
+	})))
 	defer up.Close()
 
 	vertexAcct := protocol.Account{
@@ -561,7 +562,7 @@ func TestGeminiAudioCutoffFinishReasonFails(t *testing.T) {
 	audioB64 := base64.StdEncoding.EncodeToString([]byte("RIFF\x24\x00\x00\x00WAVEfmt "))
 
 	t.Run("speech partial audio with MAX_TOKENS", func(t *testing.T) {
-		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"candidates": []any{map[string]any{
@@ -577,7 +578,7 @@ func TestGeminiAudioCutoffFinishReasonFails(t *testing.T) {
 					"finishReason": "MAX_TOKENS",
 				}},
 			})
-		}))
+		})))
 		defer up.Close()
 
 		rec := &recorder{}
@@ -599,7 +600,7 @@ func TestGeminiAudioCutoffFinishReasonFails(t *testing.T) {
 	})
 
 	t.Run("transcription partial text with MAX_TOKENS", func(t *testing.T) {
-		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"candidates": []any{map[string]any{
@@ -610,7 +611,7 @@ func TestGeminiAudioCutoffFinishReasonFails(t *testing.T) {
 					"finishReason": "MAX_TOKENS",
 				}},
 			})
-		}))
+		})))
 		defer up.Close()
 
 		rec := &recorder{}
@@ -632,7 +633,7 @@ func TestGeminiAudioCutoffFinishReasonFails(t *testing.T) {
 	})
 
 	t.Run("empty finishReason stays accepted", func(t *testing.T) {
-		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"candidates": []any{map[string]any{
@@ -642,7 +643,7 @@ func TestGeminiAudioCutoffFinishReasonFails(t *testing.T) {
 					},
 				}},
 			})
-		}))
+		})))
 		defer up.Close()
 
 		rec := &recorder{}
@@ -664,10 +665,10 @@ func TestGeminiAudioCutoffFinishReasonFails(t *testing.T) {
 }
 
 func TestGeminiAudioBadUpstreamReplyIsScopeRequest(t *testing.T) {
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	up := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[]},"finishReason":"SAFETY"}]}`)
-	}))
+	})))
 	defer up.Close()
 
 	rec := &recorder{}

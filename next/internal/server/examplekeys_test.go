@@ -35,7 +35,7 @@ func TestExampleClientKeysRefuseEveryRequest(t *testing.T) {
 	}{
 		{"an example key", []string{"your-api-key-1"}, "your-api-key-1", http.StatusForbidden},
 		{"a real key beside an example one", []string{"sk-mine", "your-api-key-2"}, "sk-mine", http.StatusForbidden},
-		{"an example key with spaces around it", []string{" your-api-key-3 "}, " your-api-key-3 ", http.StatusForbidden},
+		{"an example key with spaces around it", []string{"sk-mine", " your-api-key-3 "}, "sk-mine", http.StatusForbidden},
 		{"a key that is not configured", []string{"your-api-key-1"}, "sk-other", http.StatusUnauthorized},
 		{"no key", []string{"your-api-key-1"}, "", http.StatusUnauthorized},
 		{"real keys only", []string{"sk-mine"}, "sk-mine", http.StatusOK},
