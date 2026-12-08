@@ -1,0 +1,164 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"slices"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+
+	"github.com/stdotwork/pluxy/next/internal/home"
+)
+
+func argsUsage(cmd *command) string {
+	out := ""
+	for i, a := range cmd.args {
+		if cmd.optional && i == len(cmd.args)-1 {
+			out += " [" + a + "]"
+			continue
+		}
+		out += " <" + a + ">"
+	}
+	if cmd.more {
+		out += "..."
+	}
+	return out
+}
+
+func groupPrefix(word string) string {
+	prefix := word + " "
+	if slices.ContainsFunc(commands, func(c command) bool { return strings.HasPrefix(c.words, prefix) }) {
+		return prefix
+	}
+	return ""
+}
+
+func groupHelp(w io.Writer, prefix string) {
+	fmt.Fprintf(w, "usage: pluxy %s<command> [flags]\n", prefix)
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for i := range commands {
+		c := &commands[i]
+		if !strings.HasPrefix(c.words+" ", prefix) {
+			continue
+		}
+		fmt.Fprintf(tw, "  %s\t%s\n", c.words+argsUsage(c), c.summary)
+	}
+	tw.Flush()
+}
+
+func groupExample(prefix string) string {
+	first := ""
+	for i := range commands {
+		c := &commands[i]
+		if !strings.HasPrefix(c.words+" ", prefix) {
+			continue
+		}
+		if c.words == prefix+"list" {
+			return c.words
+		}
+		if first == "" {
+			first = c.words
+		}
+	}
+	return first
+}
+
+func isHelpFlag(arg string) bool {
+	return slices.Contains([]string{"-h", "--h", "-help", "--help"}, arg)
+}
+
+func help(w io.Writer, prefix string) {
+	fmt.Fprintln(w, "usage: pluxy serve [-config file] [flags]          run core (pluxy with no subcommand does too)")
+	fmt.Fprintln(w, "       pluxy init [-config file] [-port n] [-json]  write a first config (pluxy serve does when there is none)")
+	fmt.Fprintln(w, "       pluxy <command> [--json] [--verbose] [--config file | --url address --key key]")
+	fmt.Fprintln(w, "       pluxy -version                              print the build's version, commit and build date")
+	if prefix == "" {
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, "start here:")
+		fmt.Fprintln(w, "  pluxy setup                         on a terminal: start pluxy, sign in and connect your coding tools, asking at each step")
+		fmt.Fprintln(w, "  pluxy setup --yes --json            for scripts and agents: the same with no questions; it lists what needs a person")
+		fmt.Fprintln(w, "  pluxy <command> -h                  a command's flags and examples")
+		fmt.Fprintln(w)
+		if dir, err := home.Dir(os.Getenv); err == nil {
+			fmt.Fprintf(w, "With no config file named, pluxy reads config.json in this folder when there is one, else in\npluxy's home, %s (%s names another).\n", dir, home.Env)
+		} else {
+			fmt.Fprintf(w, "With no config file named, pluxy reads config.json in this folder when there is one, else in\npluxy's home, which cannot be found: %v.\n", err)
+		}
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, "examples:")
+		fmt.Fprintln(w, "  pluxy status                        core's state and running extensions")
+		fmt.Fprintln(w, "  pluxy usage --since 24h --by model  request and token totals over the last 24 hours")
+		fmt.Fprintln(w, "  pluxy account set <id> priority=5   change an account's routing priority")
+	}
+	fmt.Fprintln(w)
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for i := range commands {
+		c := &commands[i]
+		if !strings.HasPrefix(c.words+" ", prefix) {
+			continue
+		}
+		line := c.words + argsUsage(c)
+		fmt.Fprintf(tw, "  %s\t%s\n", line, c.summary)
+	}
+	tw.Flush()
+}
+
+func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	args, asJSON := takeJSONFlag(args)
+	if asJSON {
+		prefix := strings.Join(args, " ")
+		if !slices.ContainsFunc(commands, func(c command) bool { return strings.HasPrefix(c.words+" ", prefix) }) {
+			printError(stderr, true, usageError{fmt.Sprintf("no command %q. See pluxy help --json", prefix)})
+			return exitUsage
+		}
+		helpJSON(stdout, prefix)
+		return exitOK
+	}
+	if len(args) == 0 {
+		help(stdout, "")
+		extensionHelp(ctx, stdout, getenv)
+		return exitOK
+	}
+	if len(args) == 1 && args[0] == "serve" {
+		fmt.Fprintln(stdout, "usage: pluxy serve [-config file] [flags]   run core (pluxy with no subcommand does too)")
+		fmt.Fprintln(stdout, "  run pluxy serve -h for flags")
+		return exitOK
+	}
+	if len(args) == 1 && args[0] == "init" {
+		fmt.Fprintln(stdout, "usage: pluxy init [-config file] [-port n] [-json]  write a first config (pluxy serve does when there is none)")
+		fmt.Fprintln(stdout, "  run pluxy init -h for flags")
+		return exitOK
+	}
+	prefix := strings.Join(args, " ")
+	matched := false
+	for i := range commands {
+		if strings.HasPrefix(commands[i].words+" ", prefix) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		var why string
+		if len(args) == 1 {
+			var found bool
+			if found, why = extensionCommandHelp(ctx, args[0], stdout, getenv); found {
+				return exitOK
+			}
+		}
+		if why != "" {
+			fmt.Fprintf(stderr, "pluxy: no command %q. See pluxy help. (Extension commands could not be listed: %s.)\n", prefix, stderrShows(stderr)(why))
+		} else {
+			fmt.Fprintf(stderr, "pluxy: no command %q. See pluxy help.\n", prefix)
+		}
+		return exitUsage
+	}
+	help(stdout, prefix)
+	printExamples(stdout, prefix)
+	return exitOK
+}

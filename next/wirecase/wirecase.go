@@ -4,7 +4,6 @@
 package wirecase
 
 import (
-	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -162,15 +161,4 @@ func SameOrigin(a, b *url.URL) bool {
 		return defaultPorts[strings.ToLower(u.Scheme)]
 	}
 	return port(a) == port(b)
-}
-
-// IsLoopbackHost reports whether host (a host, not host:port, possibly in brackets) is localhost
-// or a loopback address, including an IPv4 loopback address written as IPv6.
-func IsLoopbackHost(host string) bool {
-	h := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"), ".")
-	if strings.EqualFold(h, "localhost") {
-		return true
-	}
-	ip, err := netip.ParseAddr(h)
-	return err == nil && ip.Unmap().IsLoopback()
 }
