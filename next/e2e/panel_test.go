@@ -94,7 +94,7 @@ func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 	}
 
 	assets := regexp.MustCompile(`(?:src|href)="(/panel/[^"]+)"`).FindAllStringSubmatch(page, -1)
-	var js, css bool
+	var js, css, icon bool
 	for _, m := range assets {
 		resp, body := get(t, "GET", base+m[1])
 		if resp.StatusCode != http.StatusOK {
@@ -112,6 +112,8 @@ func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 			js = ct == "text/javascript; charset=utf-8"
 		case strings.HasSuffix(m[1], ".css"):
 			css = ct == "text/css; charset=utf-8"
+		case strings.HasSuffix(m[1], ".svg"):
+			icon = ct == "image/svg+xml" && strings.Contains(page, `<link rel="icon" href="`+m[1]+`"`)
 		}
 		if strings.Contains(body, managementKey) {
 			t.Errorf("GET %s: the asset holds the management key", m[1])
@@ -119,6 +121,9 @@ func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 	}
 	if !js || !css {
 		t.Errorf("the page loads no script (%v) or no stylesheet (%v) served with its type: %s", js, css, page)
+	}
+	if !icon {
+		t.Errorf("the page links no SVG icon served as image/svg+xml: %s", page)
 	}
 
 	if resp, _ := get(t, "POST", base+"/panel/"); resp.StatusCode != http.StatusMethodNotAllowed {
