@@ -8,6 +8,7 @@ import (
 
 type Previous struct {
 	Version     string    `json:"version"`
+	Folder      string    `json:"folder,omitempty"`
 	Source      Source    `json:"source,omitzero"`
 	Registry    string    `json:"registry,omitempty"`
 	URL         string    `json:"url,omitempty"`
@@ -26,15 +27,15 @@ type RolledBack struct {
 }
 
 func (p *Previous) valid(current string) bool {
-	return p == nil || (host.ValidVersion(p.Version) && p.Version != current)
+	return p == nil || (host.ValidVersion(p.Version) && validFolder(p.Version, p.Folder) && p.Version != current)
 }
 
 func (in Installed) AsPrevious() *Previous {
-	return &Previous{Version: in.Version, Source: in.From(), Registry: in.Registry, URL: in.URL, SHA256: in.SHA256,
+	return &Previous{Version: in.Version, Folder: in.Folder, Source: in.From(), Registry: in.Registry, URL: in.URL, SHA256: in.SHA256,
 		Fingerprint: in.Fingerprint, Tier: in.Tier, Signer: in.Signer, Revoked: in.Revoked, InstalledAt: in.InstalledAt}
 }
 
 func (p Previous) Restore(id string) Installed {
-	return Installed{ID: id, Version: p.Version, Source: p.Source, Registry: p.Registry, URL: p.URL, SHA256: p.SHA256,
+	return Installed{ID: id, Version: p.Version, Folder: p.Folder, Source: p.Source, Registry: p.Registry, URL: p.URL, SHA256: p.SHA256,
 		Fingerprint: p.Fingerprint, Tier: p.Tier, Signer: p.Signer, Revoked: p.Revoked, InstalledAt: p.InstalledAt}
 }

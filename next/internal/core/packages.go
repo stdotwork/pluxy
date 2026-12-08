@@ -83,9 +83,10 @@ func (c *Core) view(s *snapshot, p packages.Installed) PackageView {
 	v.Tier = p.Trust()
 	v.URL = packages.RedactURL(p.URL)
 	v.Source = p.From().Redacted()
+	v.Folder = ""
 	if p.Previous != nil {
 		prev := *p.Previous
-		prev.URL, prev.Source = packages.RedactURL(prev.URL), prev.Source.Redacted()
+		prev.URL, prev.Source, prev.Folder = packages.RedactURL(prev.URL), prev.Source.Redacted(), ""
 		v.Previous = &prev
 	}
 	v.Update = c.offered(p)
@@ -304,13 +305,8 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 	}
 	c.reloading.Unlock()
 	if !recorded {
-		putBack, uerr := staged.Undo()
-		if !putBack {
-			c.retire(p)
-		}
-		if uerr != nil {
-			return PackageView{}, fmt.Errorf("%w: %v; %v", manage.ErrNotStarted, err, uerr)
-		}
+		staged.Discard()
+		c.retire(p)
 		return PackageView{}, fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
 	}
 	staged.Keep()
@@ -321,7 +317,7 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 	if before != nil && before.Version != p.Version {
 		c.retire(before.Restore(id))
 	}
-	if had && (p.Trial || old.Trial) && old.Dir(c.pkgDir) != p.Dir(c.pkgDir) {
+	if had && old.Dir(c.pkgDir) != p.Dir(c.pkgDir) {
 		c.retire(old)
 	}
 	if p.Trial {
@@ -357,13 +353,8 @@ func (c *Core) Keep(id string) (PackageView, error) {
 	err = c.transact(true, "keeping "+id+" "+p.Version, func(st packages.State) { st[id] = p }, map[string]bool{id: p.Enabled}, nil)
 	c.reloading.Unlock()
 	if err != nil {
-		putBack, uerr := staged.Undo()
-		if !putBack {
-			c.retire(p)
-		}
-		if uerr != nil {
-			return PackageView{}, fmt.Errorf("%w: %v; %v", manage.ErrNotStarted, err, uerr)
-		}
+		staged.Discard()
+		c.retire(p)
 		return PackageView{}, fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
 	}
 	staged.Keep()

@@ -1,6 +1,7 @@
 package packages
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +23,7 @@ const StateFormat = 0
 type Installed struct {
 	ID          string    `json:"id"`
 	Version     string    `json:"version"`
+	Folder      string    `json:"folder,omitempty"`
 	Source      Source    `json:"source,omitzero"`
 	Registry    string    `json:"registry"`
 	URL         string    `json:"url"`
@@ -49,10 +52,27 @@ func (in Installed) Dir(root string) string { return filepath.Join(root, in.rel(
 
 func (in Installed) rel() string {
 	pub, name, _ := strings.Cut(in.ID, "/")
+	folder := cmp.Or(in.Folder, in.Version)
 	if in.Trial {
-		return filepath.Join(trialDir, pub, name, in.Version)
+		return filepath.Join(trialDir, pub, name, folder)
 	}
-	return filepath.Join(pub, name, in.Version)
+	return filepath.Join(pub, name, folder)
+}
+
+func folderName(version string, n int) string {
+	if n < 2 {
+		return ""
+	}
+	return version + "~" + strconv.Itoa(n)
+}
+
+func validFolder(version, folder string) bool {
+	if folder == "" {
+		return true
+	}
+	n, ok := strings.CutPrefix(folder, version+"~")
+	i, err := strconv.Atoi(n)
+	return ok && err == nil && folderName(version, i) == folder
 }
 
 func (in Installed) Manifest(root string) string {
@@ -91,7 +111,7 @@ func LoadState(dir string) (s State, ok bool, err error) {
 	}
 	s = State{}
 	for _, in := range f.Packages {
-		if !host.ValidID(in.ID) || !host.ValidVersion(in.Version) || s[in.ID].ID != "" || !in.Previous.valid(in.Version) {
+		if !host.ValidID(in.ID) || !host.ValidVersion(in.Version) || !validFolder(in.Version, in.Folder) || s[in.ID].ID != "" || !in.Previous.valid(in.Version) {
 			return nil, false, fmt.Errorf("%s: package %q %q is not valid or is listed twice", filepath.Join(dir, StateFile), in.ID, in.Version)
 		}
 		s[in.ID] = in
