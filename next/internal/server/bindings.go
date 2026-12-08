@@ -80,12 +80,9 @@ func (g *Generation) keepToGemini(rr *route.Request, uses string) {
 	rr.Extensions = func(extension string) bool {
 		return host.PayloadChannel(g.info(extension), extension) == geminiChannel
 	}
-	rr.Unserved = "no account that takes requests serves the Gemini API"
-	if model := rr.LLM.Model; model != "" {
-		rr.Unserved = fmt.Sprintf("no account that serves the Gemini API serves model %q", model)
-	}
+	rr.Only = "only an account that serves the Gemini API can serve it"
 	if uses != "" {
-		rr.Unserved += "; only such an account can use " + uses
+		rr.Only = "only an account that serves the Gemini API can use " + uses
 	}
 }
 

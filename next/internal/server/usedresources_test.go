@@ -247,7 +247,7 @@ func TestGeminiResourceStaysOnAccountsThatServeGemini(t *testing.T) {
 				h := newHandler(src, res.store, newOpenUploads())
 
 				w := googleRequest(h, http.MethodPost, use.path, use.body)
-				if c.held == "" && w.Code != http.StatusOK || c.held != "" && w.Code == http.StatusOK {
+				if c.held == "" && w.Code != http.StatusOK || c.held != "" && (w.Code == http.StatusOK || !strings.Contains(w.Body.String(), "; only an account that serves the Gemini API can use "+use.resource)) {
 					t.Errorf("%s naming %s with g1 held %q: status %d: %s", name, use.resource, c.held, w.Code, w.Body)
 				}
 				if len(other) != 0 {
@@ -292,26 +292,36 @@ func TestGeminiResourceWithNoAccountThatServesGemini(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Count: gen, Endpoint: gen}}, res.store, newOpenUploads())
-	for _, c := range []struct{ path, body, want string }{
-		{"/v1beta/models/m:generateContent", `{"cachedContent":"cachedContents/c1","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`,
-			`no account that serves the Gemini API serves model \"m\"; only such an account can use cachedContents/c1`},
-		{"/v1beta/models/m:countTokens", `{"contents":[{"parts":[{"fileData":{"fileUri":"https://generativelanguage.googleapis.com/v1beta/files/f1"}}]}]}`,
-			`no account that serves the Gemini API serves model \"m\"; only such an account can use files/f1`},
-		{"/v1beta/interactions", `{"model":"m","input":"and then?","previous_interaction_id":"i1"}`,
-			`no account that serves the Gemini API serves model \"m\"; only such an account can use interactions/i1`},
-		{"/v1beta/cachedContents", `{"model":"models/m"}`, `no account that serves the Gemini API serves model \"m\"`},
-		{"/v1beta/files/f1", "", `no account that takes requests serves the Gemini API`},
+	const only = `only an account that serves the Gemini API can `
+	for _, c := range []struct{ path, body, pin, want string }{
+		{"/v1beta/models/m:generateContent", `{"cachedContent":"cachedContents/c1","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, "",
+			`no account that can take this request serves model \"m\": ` + only + `use cachedContents/c1`},
+		{"/v1beta/models/m:generateContent", `{"cachedContent":"cachedContents/c1","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, "o1",
+			`account \"o1\" cannot take this request: ` + only + `use cachedContents/c1`},
+		{"/v1beta/models/m:countTokens", `{"contents":[{"parts":[{"fileData":{"fileUri":"https://generativelanguage.googleapis.com/v1beta/files/f1"}}]}]}`, "",
+			`no account that can take this request serves model \"m\": ` + only + `use files/f1`},
+		{"/v1beta/interactions", `{"model":"m","input":"and then?","previous_interaction_id":"i1"}`, "",
+			`no account that can take this request serves model \"m\": ` + only + `use interactions/i1`},
+		{"/v1beta/interactions", `{"model":"m","input":"hi"}`, "", `no account that can take this request serves model \"m\": ` + only + `serve it`},
+		{"/v1beta/cachedContents", `{"model":"models/m"}`, "", `no account that can take this request serves model \"m\": ` + only + `serve it`},
+		{"/v1beta/files/f1", "", "", `no account can take this request: ` + only + `serve it`},
 	} {
 		method := http.MethodPost
 		if c.body == "" {
 			method = http.MethodGet
 		}
-		w := googleRequest(h, method, c.path, c.body)
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(method, c.path, strings.NewReader(c.body))
+		r.Header.Set("X-Goog-Api-Key", "k")
+		if c.pin != "" {
+			r.Header.Set(PinHeader, c.pin)
+		}
+		h.ServeHTTP(w, r)
 		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"message":"`+c.want+`"`) {
-			t.Errorf("%s %s: status %d: %s; want 404 saying %s", method, c.path, w.Code, w.Body, c.want)
+			t.Errorf("%s %s (pinned %q): status %d: %s; want 404 saying %s", method, c.path, c.pin, w.Code, w.Body, c.want)
 		}
 	}
 	if len(tried) != 0 {
-		t.Errorf("requests on Gemini resources reached %v, an OpenAI-compatible account", tried)
+		t.Errorf("Gemini API calls reached %v, an OpenAI-compatible account", tried)
 	}
 }

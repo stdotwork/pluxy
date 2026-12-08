@@ -138,7 +138,7 @@ type Request struct {
 	Count         bool
 	AnyModel      bool
 	Extensions    func(extension string) bool
-	Unserved      string
+	Only          string
 	EveryKind     bool
 	ReadOnly      bool
 	Attempt       AttemptFunc
@@ -543,6 +543,9 @@ func (c *call) attempts() llm.Event {
 		switch {
 		case len(c.held) != 0:
 			msg = heldMessage(c.held, model, c.req.Pin)
+			if c.req.Only != "" {
+				msg += "; " + c.req.Only
+			}
 		case c.req.Pin != "" && slices.ContainsFunc(quotaOnly(accounts), c.pinned):
 			return errorEvent(&llm.Error{Code: llm.CodeNotFound, ProviderCode: "account_quota_only",
 				Message: fmt.Sprintf("account %q only shows its quota: pluxy sends it no requests", c.req.Pin)})
@@ -551,8 +554,13 @@ func (c *call) attempts() llm.Event {
 			if !slices.ContainsFunc(accounts, c.pinned) {
 				return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: ProviderAccountNotFound})
 			}
-		case c.req.Unserved != "":
-			msg = c.req.Unserved
+			if c.req.Only != "" && c.req.Extensions != nil && slices.ContainsFunc(accounts, func(a *Account) bool { return c.pinned(a) && !c.req.Extensions(a.Extension) }) {
+				msg = fmt.Sprintf("account %q cannot take this request: %s", c.req.Pin, c.req.Only)
+			}
+		case c.req.Only != "" && model != "":
+			msg = fmt.Sprintf("no account that can take this request serves model %q: %s", model, c.req.Only)
+		case c.req.Only != "":
+			msg = "no account can take this request: " + c.req.Only
 		default:
 			msg = r.notServed(c.ctx, model)
 		}
