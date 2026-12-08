@@ -176,6 +176,10 @@ func TestTLSFilesCheck(t *testing.T) {
 	if err := (TLSFiles{Enable: true, Cert: certPath, Key: otherKeyPath}).Check(); err == nil || !strings.Contains(err.Error(), certPath) || !strings.Contains(err.Error(), otherKeyPath) {
 		t.Errorf("mismatched pair: Check = %v", err)
 	}
+	written := TLSFiles{Enable: true, Cert: `certs\c.pem`, Key: `certs\k.pem`}
+	if err := written.Check(); err == nil || !strings.Contains(err.Error(), `"certs\c.pem"`) || !strings.Contains(err.Error(), `"certs\k.pem"`) {
+		t.Errorf("paths with backslashes: Check = %v, want them as written", err)
+	}
 	missingCert, missingKey := filepath.Join(dir, "missing.pem"), filepath.Join(dir, "missing.key")
 	if err := (TLSFiles{Enable: true, Cert: missingCert, Key: missingKey}).Check(); err == nil || !strings.Contains(err.Error(), missingCert) || !strings.Contains(err.Error(), missingKey) {
 		t.Errorf("missing files: Check = %v", err)

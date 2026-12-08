@@ -31,7 +31,7 @@ func AppCoreConfig(getenv func(string) string) (string, error) {
 func dir(goos string, getenv func(string) string) (string, error) {
 	if d := getenv(Env); d != "" {
 		if !filepath.IsAbs(d) {
-			return "", fmt.Errorf("%s=%q is not an absolute path", Env, d)
+			return "", fmt.Errorf("%s=\"%s\" is not an absolute path", Env, d)
 		}
 		return filepath.Clean(d), nil
 	}

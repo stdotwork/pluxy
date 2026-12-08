@@ -421,7 +421,7 @@ func CheckLocation(loc string) error {
 		return fmt.Errorf("registry %s://…: only https:// URLs and local paths are allowed", u.Scheme)
 	}
 	if !filepath.IsAbs(loc) {
-		return fmt.Errorf("registry path %q must be absolute", loc)
+		return fmt.Errorf("registry path \"%s\" must be absolute", loc)
 	}
 	return nil
 }

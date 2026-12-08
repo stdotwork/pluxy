@@ -551,7 +551,7 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 	if c.AuthDir != "" {
 		dir, err := ExpandHome(c.AuthDir)
 		if err != nil {
-			return nil, fmt.Errorf("config: oauth.auth-dir %q: %w", c.AuthDir, err)
+			return nil, fmt.Errorf("config: oauth.auth-dir \"%s\": %w", c.AuthDir, err)
 		}
 		c.AuthDir = rel(dir)
 	}

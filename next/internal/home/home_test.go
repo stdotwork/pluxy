@@ -29,6 +29,7 @@ func TestDir(t *testing.T) {
 		{name: "PLUXY_HOME", goos: "linux", env: map[string]string{"HOME": abs("/home/ann"), "PLUXY_HOME": abs("/srv/pluxy/")}, want: abs("/srv/pluxy")},
 		{name: "PLUXY_HOME on macOS", goos: "darwin", env: map[string]string{"PLUXY_HOME": abs("/srv/pluxy")}, want: abs("/srv/pluxy")},
 		{name: "relative PLUXY_HOME", goos: "linux", env: map[string]string{"HOME": abs("/home/ann"), "PLUXY_HOME": "pluxy"}, err: `PLUXY_HOME="pluxy" is not an absolute path`},
+		{name: "relative PLUXY_HOME with a backslash", goos: "windows", env: map[string]string{"LOCALAPPDATA": abs("/la"), "PLUXY_HOME": `pluxy\home`}, err: `PLUXY_HOME="pluxy\home" is not an absolute path`},
 		{name: "no HOME", goos: "linux", env: map[string]string{}, err: "$HOME is not set"},
 		{name: "relative HOME", goos: "darwin", env: map[string]string{"HOME": "ann"}, err: "$HOME is not set to an absolute path"},
 		{name: "no LOCALAPPDATA", goos: "windows", env: map[string]string{"HOME": abs("/home/ann")}, err: "LOCALAPPDATA"},

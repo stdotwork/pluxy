@@ -537,3 +537,14 @@ func TestSourceChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestFolderSourceNamesTheFolderAsWritten(t *testing.T) {
+	err := Source{Kind: SourceFolder, Path: `pkgs\demo`}.Check()
+	if err == nil || !strings.Contains(err.Error(), `"pkgs\demo"`) {
+		t.Errorf("Check = %v, want the folder named as written", err)
+	}
+	err = Source{Kind: SourceURL, ID: "a/b", URL: `registries\index.json`}.Check()
+	if err == nil || !strings.Contains(err.Error(), `"registries\index.json"`) {
+		t.Errorf("Check = %v, want the registry path named as written", err)
+	}
+}
