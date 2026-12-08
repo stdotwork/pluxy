@@ -18,6 +18,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 var hashInFile = regexp.MustCompile(`\$2a\$\d{2}\$[./A-Za-z0-9]{53}`)
@@ -224,9 +225,6 @@ func TestStartKeepsAKeyTooLongToHash(t *testing.T) {
 }
 
 func TestStartRunsOnAClearKeyItCannotWrite(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("root writes into a read-only folder")
-	}
 	logged := captureLog(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
@@ -239,10 +237,7 @@ func TestStartRunsOnAClearKeyItCannotWrite(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	unlock := testenv.LockFolder(t, dir)
 	c, err := Start(Options{ConfigPath: path, SafeMode: true})
 	if err != nil {
 		t.Fatal(err)
@@ -260,9 +255,7 @@ func TestStartRunsOnAClearKeyItCannotWrite(t *testing.T) {
 
 	sub := c.Events().Subscribe(nil, "")
 	defer sub.Close()
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	unlock()
 	if err := c.Reload("test"); err != nil {
 		t.Fatal(err)
 	}
