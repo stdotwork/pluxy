@@ -13,6 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/home"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/thismachine"
 )
 
 const DefaultPort = 8317
@@ -57,7 +58,7 @@ func WriteFirstConfigOn(path, host string, port int, pagesListen string) (FirstC
 		ManagementKey         string                       `json:"management_key"`
 		ManagementAllowRemote bool                         `json:"management_allow_remote,omitempty"`
 		ExtensionPages        *server.ExtensionPagesConfig `json:"extension_pages,omitempty"`
-	}{listen, []string{rand.Text()}, hash, !server.IsLoopbackHost(host), pages}, "", "  ")
+	}{listen, []string{rand.Text()}, hash, !thismachine.IsLoopback(host), pages}, "", "  ")
 	if err != nil {
 		return FirstConfig{}, err
 	}

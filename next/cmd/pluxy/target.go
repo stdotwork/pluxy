@@ -159,35 +159,9 @@ func findCore(w where) (target, error) {
 	return t, nil
 }
 
-func isThisComputer(rawURL string) bool {
-	if onThisMachine(rawURL) {
-		return true
-	}
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return false
-	}
-	ip, err := netip.ParseAddr(u.Hostname())
-	if err != nil {
-		return false
-	}
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return false
-	}
-	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok {
-			if own, ok := netip.AddrFromSlice(n.IP); ok && own.Unmap() == ip.Unmap() {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (t *target) useConfigKey(config, stored, dial string) {
 	hashed := server.IsKeyHash(stored)
-	if !isThisComputer(dial) {
+	if !onThisComputer(dial) {
 		which := "its management_key"
 		if hashed {
 			which = "core's local key beside it, as the config keeps only a hash of the key"

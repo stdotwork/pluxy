@@ -22,6 +22,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -794,14 +795,13 @@ func (c *Core) boundFor(addr string) string {
 func everyHost(h string) bool { return h == "" || h == "0.0.0.0" || h == "::" }
 
 func hostKey(h string) string {
-	h = strings.ToLower(h)
-	if h == "localhost" {
-		return "127.0.0.1"
-	}
 	if ip := net.ParseIP(h); ip != nil {
 		return ip.String()
 	}
-	return h
+	if thismachine.IsLoopback(h) {
+		return "127.0.0.1"
+	}
+	return strings.ToLower(h)
 }
 
 func displayAddress(a string) string {
@@ -926,7 +926,7 @@ func (c *Core) switchAdvice(s cpa.Setup, r *cpa.Runner, answers string) []string
 	case s.Autostart != "":
 		out = append(out, "The program that "+s.Autostart+" opens at login starts CLIProxyAPI. Turn off its start at login, or quit it, so it does not try to take "+displayAddress(s.Address)+" back.")
 	}
-	if host, _, err := net.SplitHostPort(answers); err == nil && answers == s.Address && !server.IsLoopbackHost(host) {
+	if host, _, err := net.SplitHostPort(answers); err == nil && answers == s.Address && !thismachine.IsLoopback(host) {
 		out = append(out, "pluxy answers on "+displayAddress(s.Address)+" as CLIProxyAPI did, so tools on other computers keep working with the client keys they used.")
 	}
 	if !c.runsAsService() {

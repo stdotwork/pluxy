@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/stdotwork/pluxy/next/internal/core"
-	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -79,8 +79,8 @@ func runKeyRotate(x *invocation) error {
 	switch {
 	case !x.opts.showKey && x.json:
 		return usageError{"--json prints the API's reply, which holds the new key: add --show-key"}
-	case !x.opts.showKey && !onThisMachine(t.url):
-		return usageError{fmt.Sprintf("pluxy at %s is not at a loopback address: without --show-key nobody would hold the new key, and only a person on that computer could make another; add --show-key to print the new key", t.url)}
+	case !x.opts.showKey && !onThisComputer(t.url):
+		return usageError{fmt.Sprintf("pluxy at %s is not on this computer: without --show-key nobody would hold the new key, and only a person on that computer could make another; add --show-key to print the new key", t.url)}
 	case !x.opts.yes && !x.prompts():
 		return usageError{"changing the management key stops every program that uses the old one: pass --yes, or run it on a terminal to be asked"}
 	}
@@ -189,9 +189,9 @@ func (x *invocation) giveNewKey() {
 		"and update PLUXY_MANAGEMENT_KEY or --key wherever scripts set them.\n")
 }
 
-func onThisMachine(rawURL string) bool {
+func onThisComputer(rawURL string) bool {
 	u, err := url.Parse(rawURL)
-	return err == nil && server.IsLoopbackHost(u.Hostname())
+	return err == nil && thismachine.Has(u.Hostname())
 }
 
 func absPath(path string) string {

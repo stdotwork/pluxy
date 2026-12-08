@@ -18,6 +18,8 @@ next/internal/server/authimport.go
 next/internal/server/fileimport.go
 next/internal/server/route.go
 next/internal/server/endpoint.go
+next/internal/thismachine/**
+next/cmd/pluxy/target.go
 next/internal/core/management.go
 next/internal/core/manageconfig.go
 next/internal/core/manageaccounts.go

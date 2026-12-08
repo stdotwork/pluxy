@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"slices"
@@ -17,7 +16,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -276,8 +274,7 @@ func init() {
 func isBuiltinWord(word string) bool { return builtinWords()[word] }
 
 func remoteNote(coreURL string) string {
-	u, err := url.Parse(coreURL)
-	if err != nil || server.IsLoopbackHost(u.Hostname()) {
+	if onThisComputer(coreURL) {
 		return ""
 	}
 	return "they run on the core at " + coreURL
