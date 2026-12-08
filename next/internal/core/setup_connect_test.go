@@ -579,3 +579,25 @@ func TestAnEarlierPluxysConnectIsNotConnectedOver(t *testing.T) {
 		t.Errorf("connect once the record is gone = %d %s", code, body)
 	}
 }
+
+func TestConnectCodexBeforeItsFirstRun(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startManagementCore(t, servingCore)
+	installClientTools(t, h)
+	code, reply, body := connectCall(t, h, "connect", "codex")
+	if code != http.StatusOK || len(reply.Files) != 2 ||
+		reply.Files[0] != (management.ClientConnectionFile{Path: "~/.codex/config.toml", Change: management.ClientFileCreated}) ||
+		reply.Files[1] != (management.ClientConnectionFile{Path: "~/.codex/pluxy-model-catalog.json", Change: management.ClientFileCreated}) {
+		t.Fatalf("connect with no ~/.codex = %d %s", code, body)
+	}
+	if _, state := inspectCodex(home, connectURL); state != stateConfigured {
+		t.Errorf("config after connect reads %q", state)
+	}
+	code, off, body := connectCall(t, h, "disconnect", "codex")
+	if code != http.StatusOK || off.Files[0].Change != management.ClientFileRemoved || off.Files[1].Change != management.ClientFileRemoved {
+		t.Errorf("disconnect = %d %s", code, body)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex", "config.toml")); !os.IsNotExist(err) {
+		t.Errorf("config.toml after disconnect: %v", err)
+	}
+}

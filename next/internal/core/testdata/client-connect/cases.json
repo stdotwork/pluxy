@@ -144,6 +144,151 @@
       }
     },
     {
+      "name": "Codex, before Codex's first run",
+      "tool": "codex",
+      "served": [
+        {
+          "id": "gpt-6.1-codex",
+          "upstream": "gpt-6.1-codex",
+          "display_name": "GPT-6.1 Codex",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "upstream": "",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "claude-opus-5-5",
+          "upstream": "claude-opus-5-5",
+          "display_name": "Claude Opus 5.5",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "provider": null,
+        "model": null,
+        "profile": null,
+        "catalog": null,
+        "remote_compaction": false,
+        "agents": {
+          "enabled": true,
+          "max_threads": null,
+          "model": "",
+          "effort": "",
+          "interrupt": true
+        },
+        "models": [],
+        "approval_model": ""
+      },
+      "create_folder": "/home/a/.codex",
+      "imported": [
+        {
+          "slug": "gpt-6.1-sol",
+          "display_name": "GPT-6.1-Sol",
+          "description": "Latest workhorse model for coding and everyday work.",
+          "context_window": 500000,
+          "max_context_window": 872000,
+          "effective_context_window_percent": null,
+          "auto_compact_token_limit": null,
+          "reasoning": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra"
+          ],
+          "default_reasoning": "low",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "visible": true,
+          "tool_search": true,
+          "system_prompt_chars": 21546,
+          "upstream": "gpt-6.1-sol",
+          "non_codex": false
+        }
+      ],
+      "model": "gpt-6.1-sol",
+      "import_input": {
+        "models": [
+          {
+            "slug": "gpt-6.1-codex",
+            "upstream": "gpt-6.1-codex",
+            "display_name": "GPT-6.1 Codex",
+            "non_codex": false
+          },
+          {
+            "slug": "gpt-6.1-sol",
+            "upstream": "gpt-6.1-sol",
+            "display_name": "",
+            "non_codex": false
+          },
+          {
+            "slug": "claude-opus-5-5",
+            "upstream": "claude-opus-5-5",
+            "display_name": "Claude Opus 5.5",
+            "non_codex": true
+          }
+        ]
+      },
+      "input": {
+        "create_folder": "/home/a/.codex",
+        "model": "gpt-6.1-sol",
+        "approval_model": "",
+        "remote_compaction": false,
+        "agents": {
+          "enabled": true,
+          "max_threads": null,
+          "model": "",
+          "effort": "",
+          "interrupt": true
+        },
+        "models": [
+          {
+            "slug": "gpt-6.1-sol",
+            "display_name": "GPT-6.1-Sol",
+            "description": "Latest workhorse model for coding and everyday work.",
+            "context_window": 500000,
+            "max_context_window": 872000,
+            "effective_context_window_percent": null,
+            "auto_compact_token_limit": null,
+            "reasoning": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ],
+            "default_reasoning": "low",
+            "input_modalities": [
+              "text",
+              "image"
+            ],
+            "visible": true,
+            "tool_search": true,
+            "upstream": "gpt-6.1-sol",
+            "non_codex": false
+          }
+        ]
+      }
+    },
+    {
       "name": "Codex, a file pluxy wrote with a model of the person's own",
       "tool": "codex",
       "served": [

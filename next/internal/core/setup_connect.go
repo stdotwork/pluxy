@@ -468,12 +468,9 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 			return nil, "", fmt.Errorf("%s gave models pluxy cannot read: %v", tool.ID, err)
 		}
 		suggest := func(slugs []string) string { return SuggestClientModel("codex", slugs) }
-		input, err := codexConnectInput(p.Settings, found.Models, model, suggest)
+		input, err := codexConnectInput(p.Settings, p.CreateFolder, found.Models, model, suggest)
 		if err != nil {
 			return nil, "", err
-		}
-		if p.CreateFolder != nil {
-			input["create_folder"] = p.CreateFolder
 		}
 		chosen, _ := input["model"].(string)
 		return input, chosen, nil
