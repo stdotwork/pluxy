@@ -1,6 +1,7 @@
 package route
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -221,6 +222,31 @@ func pool(targets []target, listed func(target) bool) (extension, kind string) {
 		}
 	}
 	return first.a.Extension, chosen.a.kind()
+}
+
+type Pool struct {
+	Extension string
+	Kind      string
+	Accounts  []string
+}
+
+func Pools(accounts []Account) []Pool {
+	byPriority := slices.Clone(accounts)
+	slices.SortStableFunc(byPriority, func(a, b Account) int { return b.Priority - a.Priority })
+	var pools []Pool
+	for i := range byPriority {
+		a := &byPriority[i]
+		j := slices.IndexFunc(pools, func(p Pool) bool { return p.Extension == a.Extension && p.Kind == a.kind() })
+		if j < 0 {
+			pools = append(pools, Pool{Extension: a.Extension, Kind: a.kind()})
+			j = len(pools) - 1
+		}
+		pools[j].Accounts = append(pools[j].Accounts, a.ID)
+	}
+	slices.SortFunc(pools, func(a, b Pool) int {
+		return cmp.Or(strings.Compare(a.Extension, b.Extension), strings.Compare(a.Kind, b.Kind))
+	})
+	return pools
 }
 
 func onePoolEach(targets []target) []target {
