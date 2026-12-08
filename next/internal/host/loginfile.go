@@ -20,6 +20,9 @@ func ReadsLoginFiles(info protocol.Info) bool {
 }
 
 func declared(info protocol.Info) protocol.Info {
+	if info.ProtocolMinor < protocol.CredentialShapeMinor {
+		info.Credential = nil
+	}
 	if info.ProtocolMinor >= protocol.DeclaresMinor {
 		return info
 	}
@@ -66,13 +69,13 @@ func (e *Extension) LoginFile(ctx context.Context, existing *protocol.Account, l
 	}
 	release := e.out.hold()
 	defer release(true)
-	fileSecrets := []*protocol.Credential{inputCredential(secrets), secretsCredential(found)}
+	fileSecrets := []*protocol.Credential{inputCredential(secrets), secretsCredential(found.secrets)}
 	for i, c := range fileSecrets {
 		e.held.add(fmt.Sprintf("%s login file %d", held.ID, i), c)
 	}
 	rev := e.held.pkgRev.Load()
 	redact := e.live(protocol.NewRedactor(append(append(fileSecrets, e.holdSettings(held)), e.held.packageSecrets()...)...), rev)
-	scrub := func(s string) string { return protocol.RemovePieces(redact.String(s), found...) }
+	scrub := func(s string) string { return found.remove(redact.String(s)) }
 	ctx, cancel := e.limited(ctx, protocol.OpLoginFile, held.ID)
 	defer cancel()
 	conn, lerr := e.dial(ctx)

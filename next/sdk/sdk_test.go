@@ -586,6 +586,7 @@ func TestDescribeReportsDeclarations(t *testing.T) {
 		PayloadChannel:  "chan",
 		ModelLists:      []string{"codex.models"},
 		KeepsLiteOutput: true,
+		Credential:      &protocol.CredentialShape{Public: []string{"base_url"}, KeyPrefixes: []string{"sk-x-"}},
 		LoginMethods:    []protocol.LoginMethod{{Method: "m", Kind: "key", File: &protocol.LoginFile{Import: "i", Input: "f"}}}}
 	socket, _, _ := startServe(t, ext)
 	conn := dial(t, socket)
@@ -602,5 +603,9 @@ func TestDescribeReportsDeclarations(t *testing.T) {
 		!slices.Equal(info.ModelLists, []string{"codex.models"}) || !info.KeepsLiteOutput ||
 		len(info.LoginMethods) != 1 || info.LoginMethods[0].File == nil || info.LoginMethods[0].File.Import != "i" {
 		t.Errorf("describe: %+v", info)
+	}
+	if info.ProtocolMinor < protocol.CredentialShapeMinor || info.Credential == nil ||
+		!slices.Equal(info.Credential.Public, []string{"base_url"}) || !slices.Equal(info.Credential.KeyPrefixes, []string{"sk-x-"}) {
+		t.Errorf("describe: minor %d, credential %+v", info.ProtocolMinor, info.Credential)
 	}
 }

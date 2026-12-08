@@ -49,6 +49,7 @@ func main() {
 		Check:        check,
 		Quota:        quota,
 		Catalogue:    &protocol.Catalogue{Providers: []string{"anthropic"}},
+		Credential:   &protocol.CredentialShape{Public: []string{"base_url"}, KeyPrefixes: []string{"sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-ant-"}},
 		Endpoint:     endpoint,
 	})
 	if err != nil {

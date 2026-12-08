@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.53
+# pluxy extension protocol, version 0.54
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -647,7 +647,8 @@ ID. Each field is optional, and core uses it only from an extension that reports
 "catalogue": {"providers": ["google"], "when": [{"setting": "vertex", "providers": ["google-vertex"]}]},
 "payload_channel": "gemini",
 "model_lists": ["codex.models"],
-"keeps_lite_output": true
+"keeps_lite_output": true,
+"credential": {"public": ["account_id", "base_url"], "key_prefixes": ["sk-proj-", "sk-"]}
 ```
 
 | Field | Meaning |
@@ -655,6 +656,7 @@ ID. Each field is optional, and core uses it only from an extension that reports
 | `catalogue` | Where core's model catalogue, a copy of [models.dev](https://models.dev/api.json), finds the context lengths, output limits and prices of the extension's models. `providers` are models.dev provider keys, searched in order. `when` replaces them for an account whose settings hold a member: the first entry whose `setting` is a top-level member of the account's settings, other than `null`, gives the `providers`. `any: true` says the accounts may serve any provider's models: core searches every provider its catalogue keeps, and prices none of them. Without `catalogue`, core finds nothing for the extension's models. The copy built into core holds the providers pluxy's own extensions name; when an installed extension names another key, core's next refresh of the catalogue (`models.catalogue_refresh`) keeps that key too, and core refreshes as soon as such a key appears rather than waiting for the saved copy to age. `any` searches only the providers pluxy's own extensions name. |
 | `payload_channel` | The name the `protocol` of a [payload rule](#payload-rules) matches the extension's calls by, such as `openai` for an OpenAI-compatible provider. Default: the part of the extension's ID after its last `/`. Core also sends `gemini.rest` and `gemini.interactions` calls, and Gemini requests that use a cache, file or interaction, only to accounts of extensions whose channel is `gemini` (see `gemini.rest` under [`endpoint`](#endpoint)). |
 | `model_lists` | The native formats of client model lists the extension writes, such as [`codex.models`](#codexmodels): core sends a client's request for one to the first account of an extension that lists its format. |
+| `credential` | Since 0.54, and only from an extension that reports `protocol_minor` 54 or more: what the provider declares about its credentials. `public` names top-level members of a credential's `data` whose values are not secret, such as an account ID, a project ID or a base URL; core and the Go SDK leave them in what a call sends back (see [Secrets](#secrets)). A value that is an absolute URL keeps its user name, password and secret parameter values secret. A name that is empty, longer than 64 bytes, or `api_key`, `access_token` or `refresh_token` declares nothing, and a credential's own fields stay secret whatever `public` names. `key_prefixes` are the public prefixes of the keys and tokens the provider's upstream issues, such as `sk-proj-`; core uses them only for the secrets of that extension's own accounts. A prefix that is empty, longer than 32 bytes, or holds a byte other than an ASCII letter, a digit, `-`, `_` or `.` declares nothing. Without `credential`, every value is secret and no key has a public prefix. Never name a member that holds a token, a key, a private key or a JWT. |
 | `keeps_lite_output` | A turn of a Responses-lite client (the request's `x-openai-internal-codex-responses-lite` header, or its `client_metadata` member `ws_request_header_x_openai_internal_codex_responses_lite`, is `true`) on a [Responses WebSocket](#openairesponses-sessions) that the extension serves gets the output of its final event as the extension sent it. Otherwise core fills an empty `output` of a lite turn's final event from the turn's finished items. |
 
 A [login method](#login-and-refresh) may also take a credential file (`file`), which core reads with
@@ -1092,7 +1094,7 @@ A credential has a `kind` and the fields that kind uses:
 | `access_token`, `refresh_token` | For `oauth`: the tokens. |
 | `expires_at` | When the access token stops working, in Unix seconds; absent when it does not expire or is not known. |
 | `refresh_at` | When core should renew the credential, in Unix seconds. Absent: 5 minutes before `expires_at`. A provider whose tokens are best renewed well ahead (days, for some) sets it. |
-| `data` | A JSON object of anything else the provider needs (an ID token, a service-account key, an account ID). Core stores it and passes it on without reading it. |
+| `data` | A JSON object of anything else the provider needs (an ID token, a service-account key, an account ID). Core stores it and passes it on without reading it. Every value in it is secret but those of the members the provider declares public (describe's [`credential`](#what-a-provider-declares)). |
 
 A call may carry a [lease](#lease) in place of the stored credential: an access token or key and
 the `data` calls need, with no refresh token. Make calls with it as with any other credential. Core
@@ -1100,7 +1102,9 @@ never sends a lease to `refresh`.
 
 ### Secrets
 
-Every string in a credential except `kind` counts as secret: core removes each of them, in their
+Every string in a credential except `kind` and the values of the `data` members the provider
+declares public (describe's [`credential`](#what-a-provider-declares), since 0.54) counts as
+secret: core removes each of them, in their
 JSON, URL and base64 forms and as quoted in core's own messages, from everything a call sends
 back. A string with whitespace before or after it is also removed without that whitespace, when what is
 left is 8 bytes or more. In events, it removes them from `message`, `provider_code`, `dropped`,
@@ -1246,21 +1250,26 @@ name when it has a password. Every other byte is in a piece:
   whole instead, so short parts never leave it unprotected; the words around its parts, such as
   its scheme, then count too. A credential's field or a login's input keeps parts of any length.
 
-A known vendor's public key prefix (`sk-proj-`, `sk-svcacct-`, `sk-admin-`, `sk-ant-api03-`,
-`sk-ant-admin01-`, `sk-ant-oat01-`, `sk-ant-ort01-`, `sk-ant-`, `sk-kimi-`, `sk-or-v1-`, `sk-`,
-`xai-` or `gsk_`, the longest that fits) gives no piece: a piece counts only when it holds a byte
-after the prefix, and only when 16 bytes or more of the secret follow the prefix, so a short
-secret keeps every piece. The rule still replaces any other word of the error that shares 4
+A public key prefix the provider declares (describe's `credential.key_prefixes`, such as
+`sk-proj-`; the longest one the secret starts with) gives no piece, for the secrets of that
+provider's own accounts: a piece counts only when it holds a byte after the prefix, and only when
+16 bytes or more of the secret follow the prefix, so a short secret keeps every piece. Without a
+declaration, every part of a secret gives pieces. The rule still replaces any other word of the error that shares 4
 characters with a secret, or 8 with a long token or a PEM private key's body, so
 core never applies it to a reply that succeeded.
 
-In Go, `protocol.RemovePieces(s, secrets...)` applies the rule. `protocol.AccountSecretsWith`
+In Go, `protocol.RemovePieces(s, secrets...)` applies the rule with no prefixes, and
+`(*protocol.CredentialShape).RemovePieces` with the prefixes a shape declares;
+`(*protocol.CredentialShape).WithoutPublic(c)` is the credential without its public `data` members,
+for `protocol.NewRedactor`. `protocol.AccountSecretsWith`
 returns an account's secrets with the settings secrets given, as core passes them;
 `protocol.AccountSecrets(account)` finds those in `settings` itself, by rules close to core's (a
 key named like a secret by `protocol.SecretName`, which also takes names core's rules do not,
 such as `monkey`), for an extension:
-`sdk.UpstreamText` applies the rule, then the rule above for what has the shape of a secret, as
-`sdk.LoginText` does for a login's text.
+`sdk.UpstreamText` applies the rule, with the prefixes of the served `sdk.Extension`'s
+`Credential`, then the rule above for what has the shape of a secret, as `sdk.LoginText` does for a
+login's text. `sdk.NewRedactor` is `protocol.NewRedactor` without the data members that
+`Credential` declares public.
 `protocol.SecretURLValues(u, secret)` is the one reading of a URL's secret parameters, which both
 sets of rules use.
 
@@ -2932,7 +2941,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.53. An extension reports the minor version it
+raise the minor version: this document is version 0.54. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -2996,4 +3005,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.51 | [Quota from replies](#quota-from-replies): `account_quota` and `account_quota_at` on `response.start`, `finish` and `error`; the [host call](#host-calls) `quota.history`, and `source` on a quota reading. |
 | 0.52 | [Leases](#lease): the `lease` operation and its `lease.done` frame. |
 | 0.53 | A model's `native` entry and a model list's `native_format` ([`models`](#models)). |
+| 0.54 | What a provider declares about its credentials: describe's `credential`, with the `data` members that are not secret and its upstream's public key prefixes ([What a provider declares](#what-a-provider-declares), [Secrets](#secrets)). |
 

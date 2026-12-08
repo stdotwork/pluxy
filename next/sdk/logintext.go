@@ -5,7 +5,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/scrub"
-	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 // MaxLoginText is how many characters of provider text a login error keeps; longer text is cut
@@ -27,7 +26,8 @@ const MaxUpstreamText = 1000
 // it as text or as the message of a JSON error, cleaned as LoginText cleans it and cut after
 // MaxUpstreamText characters. Those rules find secrets by their shape and their labels, so a
 // caller passes the secrets it knows, AccountSecrets of the call's account and any it holds
-// itself: every piece of one that protocol.RemovePieces finds is removed first.
+// itself: every piece of one that the RemovePieces of the served Extension's Credential finds is
+// removed first.
 func UpstreamText(s string, secrets ...string) string {
 	return boundText(s, MaxUpstreamText, secrets)
 }
@@ -47,7 +47,7 @@ func LoginCode(s string) string {
 }
 
 func boundText(s string, max int, secrets []string) string {
-	s = protocol.RemovePieces(s, secrets...)
+	s = credentialShape.Load().RemovePieces(s, secrets...)
 	s = scrub.Text(s)
 	s = strings.Map(func(r rune) rune {
 		if r < ' ' || r == 0x7f {
