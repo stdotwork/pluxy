@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -28,6 +29,8 @@ const (
 
 	geminiKindPrefix = "gemini."
 	kindGeminiFile   = geminiKindPrefix + "files"
+
+	geminiChannel = "gemini"
 )
 
 const (
@@ -65,6 +68,25 @@ func soleOwner(store *resources.Store, refs []binding) (resources.Owner, bool) {
 		}
 	}
 	return owner, found
+}
+
+func (g *Generation) keepToHolders(rr *route.Request, refs []binding) {
+	if i := slices.IndexFunc(refs, func(b binding) bool { return strings.HasPrefix(b.kind, geminiKindPrefix) }); i >= 0 {
+		g.keepToGemini(rr, refs[i].id)
+	}
+}
+
+func (g *Generation) keepToGemini(rr *route.Request, uses string) {
+	rr.Extensions = func(extension string) bool {
+		return host.PayloadChannel(g.info(extension), extension) == geminiChannel
+	}
+	rr.Unserved = "no account that takes requests serves the Gemini API"
+	if model := rr.LLM.Model; model != "" {
+		rr.Unserved = fmt.Sprintf("no account that serves the Gemini API serves model %q", model)
+	}
+	if uses != "" {
+		rr.Unserved += "; only such an account can use " + uses
+	}
 }
 
 func bindAll(store *resources.Store, refs []binding, owner resources.Owner) {

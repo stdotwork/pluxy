@@ -138,6 +138,7 @@ type Request struct {
 	Count         bool
 	AnyModel      bool
 	Extensions    func(extension string) bool
+	Unserved      string
 	EveryKind     bool
 	ReadOnly      bool
 	Attempt       AttemptFunc
@@ -550,6 +551,8 @@ func (c *call) attempts() llm.Event {
 			if !slices.ContainsFunc(accounts, c.pinned) {
 				return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: ProviderAccountNotFound})
 			}
+		case c.req.Unserved != "":
+			msg = c.req.Unserved
 		default:
 			msg = r.notServed(c.ctx, model)
 		}
