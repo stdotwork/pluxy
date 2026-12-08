@@ -551,8 +551,8 @@ func TestProgramlessReleaseRefusalSaysWhatThePackageIs(t *testing.T) {
 		want []string
 		not  []string
 	}{
-		"a coding-tool add-on with only any": {Package{Kinds: []string{KindClient}}, []string{"has no archive for " + Platform}, []string{"desktop app", "newer pluxy"}},
-		"a client mixed with data":           {Package{Kinds: []string{KindClient, KindTheme}}, []string{"mixes client with other kinds"}, []string{"desktop app", "newer pluxy"}},
+		"a coding-tool add-on with only any": {Package{Kinds: []string{KindClient}}, []string{"app-only package: install it in the desktop app", "has no archive for " + Platform}, []string{"newer pluxy"}},
+		"a client mixed with data":           {Package{Kinds: []string{KindClient, KindTheme}}, []string{"core installs a client package only when client is its only kind"}, []string{"desktop app", "newer pluxy"}},
 		"a kind core does not know":          {Package{Kinds: []string{KindClient, "widget", "gadget"}}, []string{"adds widget, gadget, which this version of pluxy does not know", "may need a newer pluxy"}, []string{"desktop app"}},
 		"a kind that needs a program":        {Package{Kinds: []string{KindProvider, KindTheme}}, []string{"adds provider, which needs a program"}, []string{"desktop app", "newer pluxy"}},
 		"no kinds listed":                    {Package{}, []string{"app-only package: install it in the desktop app"}, []string{"newer pluxy"}},

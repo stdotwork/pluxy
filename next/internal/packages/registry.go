@@ -322,7 +322,7 @@ func (p Package) noProgramRefusal(id, version string) string {
 	case len(programs) > 0:
 		return fmt.Sprintf("%s %s adds %s, which needs a program, but this release lists no protocol for one", id, version, strings.Join(programs, ", "))
 	case slices.Contains(kinds, KindClient):
-		return fmt.Sprintf("%s %s mixes %s with other kinds, which cannot be installed without a protocol", id, version, KindClient)
+		return fmt.Sprintf("%s %s adds %s with other kinds: core installs a %s package only when %s is its only kind", id, version, strings.Join(kinds, ", "), KindClient, KindClient)
 	}
 	return "app-only package: install it in the desktop app (release has no provider protocol)"
 }
@@ -341,10 +341,13 @@ func (ix *Index) whyNot(id string, p Package, r Release, protocols []int, platfo
 		return fmt.Sprintf("%s %s speaks protocol %v; this core speaks %v", id, r.Version, r.Protocol, protocols)
 	}
 	if p.clientOnly() {
-		if _, ok := r.Artifacts[platform]; !ok {
-			return fmt.Sprintf("%s %s has no archive for %s", id, r.Version, platform)
+		if _, ok := r.Artifacts[platform]; ok {
+			return ""
 		}
-		return ""
+		if _, ok := r.Artifacts[AnyPlatform]; ok {
+			return fmt.Sprintf(`app-only package: install it in the desktop app, in its "On this computer" add-ons (%s %s has no archive for %s, which core needs to run it)`, id, r.Version, platform)
+		}
+		return fmt.Sprintf("%s %s has no archive for %s", id, r.Version, platform)
 	}
 	if _, _, ok := artifactFor(r, platform); !ok {
 		return fmt.Sprintf("%s %s has no archive for %s", id, r.Version, platform)

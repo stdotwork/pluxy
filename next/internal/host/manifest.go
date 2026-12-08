@@ -195,7 +195,7 @@ func (m *Manifest) validate() error {
 		}
 		if len(m.Protocol) == 0 && len(m.Programs) == 0 {
 			if m.Kind == KindClient && app.Tier == "native" {
-				if m.UI != nil || m.Config != nil {
+				if m.UI != nil || m.Config != nil || app.UI != nil || app.Config != nil {
 					return errors.New("ui and config need a program: declare programs and protocol, or leave them out")
 				}
 				m.app = &app
