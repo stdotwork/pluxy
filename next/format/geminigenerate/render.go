@@ -75,37 +75,6 @@ func encodeUsage(u *llm.Usage) obj {
 	return m
 }
 
-func usageLosses(u *llm.Usage, upFormat string) []string {
-	if u == nil || upFormat == format || len(u.Raw) == 0 {
-		return nil
-	}
-	carried := map[string]bool{"cached_tokens": true, "reasoning_tokens": true}
-	var out []string
-	for k, v := range rawjson.Object(u.Raw) {
-		switch k {
-		case "prompt_tokens", "completion_tokens", "total_tokens", "input_tokens", "output_tokens",
-			"cache_read_input_tokens":
-			continue
-		case "prompt_tokens_details", "input_tokens_details", "completion_tokens_details", "output_tokens_details":
-			if d := rawjson.Object(v); d != nil {
-				for dk, dv := range d {
-					if carried[dk] || string(dv) == "0" || string(dv) == "null" {
-						continue
-					}
-					out = append(out, k+"."+dk)
-				}
-				continue
-			}
-		}
-		if string(v) == "0" || string(v) == "null" {
-			continue
-		}
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
-}
-
 type builder struct {
 	id, model        string
 	upFormat         string
@@ -162,12 +131,8 @@ func (b *builder) upstreamData(ev llm.Event) {
 		if json.Unmarshal(m["delta"], &t) == nil && t.Type == "signature_delta" {
 			b.lose("content.signature", "a thinking signature only a Messages upstream can check")
 		}
-		if json.Unmarshal(m["content_block"], &t) == nil {
-			switch t.Type {
-			case "", "text", "thinking", "tool_use":
-			default:
-				b.lose("content."+t.Type, "a Messages content block with no place in a GenerateContentResponse")
-			}
+		if typ := rawjson.MessagesBlockType(ev.Raw); typ != "" {
+			b.lose("content."+typ, "a Messages content block with no place in a GenerateContentResponse")
 		}
 	}
 }
@@ -186,8 +151,10 @@ func (b *builder) eventLosses(ev llm.Event) {
 		if b.sawNativeChoices && !b.sawCandidates {
 			b.lose("choices", "reply data in "+b.upFormat+" with no place in a GenerateContentResponse")
 		}
-		for _, k := range usageLosses(ev.Usage, b.upFormat) {
-			b.lose("usage."+k, "usage field with no place in usageMetadata")
+		if b.upFormat != format {
+			for _, k := range rawjson.UsageLosses(ev.Usage, b.upFormat, rawjson.UsageCacheWrite) {
+				b.lose("usage."+k, "usage field with no place in usageMetadata")
+			}
 		}
 	}
 	b.upstreamData(ev)
