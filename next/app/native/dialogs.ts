@@ -456,6 +456,7 @@ async function main(): Promise<number> {
       refused?: boolean;
       allowed?: unknown[];
       replaced?: unknown[];
+      ended?: string | null;
       stayed?: boolean;
       open?: boolean;
     };
@@ -487,9 +488,16 @@ async function main(): Promise<number> {
         t.allowed?.length === 0,
         `the app allowed the frame to ${t.url}: ${seen}`,
       );
-      const held = t.stayed === true && t.open === true;
+      const windows = platform === ERROR_PAGE_ON_WINDOWS.platform;
+      check(
+        `frame offsite ${t.url} ended`,
+        !windows || t.ended === "cancelled" || t.ended === "replaced",
+        `WebView2 did not end the frame's navigation to ${t.url}: ${seen}`,
+      );
+      const held = t.stayed === true && t.open === true && (!windows || t.ended === "cancelled");
       const errorPage =
-        platform === ERROR_PAGE_ON_WINDOWS.platform &&
+        windows &&
+        t.ended === "replaced" &&
         t.stopped !== null &&
         t.stayed === false &&
         t.open === false &&

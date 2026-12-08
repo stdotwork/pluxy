@@ -141,6 +141,22 @@ pub(super) fn enter(
     })
 }
 
+fn judged(
+    what: &str,
+    reply: &Value,
+    app: &AppHandle,
+    before: Option<&crate::conn::View>,
+) -> String {
+    let now = json!(app.state::<App>().conn.grab().view());
+    match before {
+        Some(before) => format!(
+            "{what}: the reply was {reply}; the connection was {}, now {now}",
+            json!(before)
+        ),
+        None => format!("{what}: the reply was {reply}; the connection is now {now}"),
+    }
+}
+
 pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     if app.state::<App>().conn.grab().mode() == Some(crate::conn::Mode::Managed) {
         return Ok(());
@@ -163,7 +179,9 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
             .as_str()
             .is_some_and(|e| e.contains("https"))
     {
-        return Err("invalid target did not return the specific validation reason".into());
+        return Err(format!(
+            "invalid target did not return the specific validation reason: {invalid}"
+        ));
     }
     if ui::shown(app, text::MANAGEMENT_TITLE) {
         return Err("invalid destination opened a secret dialog".into());
@@ -173,14 +191,24 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     let disk = std::fs::read(&settings).map_err(|_| "no settings")?;
     let bad = enter(app, main, wrong, true, false)?;
     if bad["status"] != "wrong_key" || app.state::<App>().conn.grab().view() != before {
-        return Err("bad key did not preserve the old connection".into());
+        return Err(judged(
+            "bad key did not preserve the old connection",
+            &bad,
+            app,
+            Some(&before),
+        ));
     }
     if std::fs::read(&settings).ok().as_ref() != Some(&disk) {
         return Err("bad key changed saved settings".into());
     }
     let cancelled = enter(app, main, key, true, true)?;
     if cancelled["status"] != "cancelled" || app.state::<App>().conn.grab().view() != before {
-        return Err("cancel changed the connection".into());
+        return Err(judged(
+            "cancel changed the connection",
+            &cancelled,
+            app,
+            Some(&before),
+        ));
     }
     if std::fs::read(&settings).ok().as_ref() != Some(&disk) {
         return Err("cancel changed saved settings".into());
@@ -201,7 +229,12 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     }
     let view = app.state::<App>().conn.grab().view();
     if good["status"] != "signed_in" || !view.signed_in || view.remembered {
-        return Err("session-only key was not accepted".into());
+        return Err(judged(
+            "session-only key was not accepted",
+            &good,
+            app,
+            None,
+        ));
     }
     if crate::conn::Settings::load(&settings)?.key.is_some() {
         return Err("session key was persisted".into());
@@ -209,7 +242,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     let good = enter(app, main, key, true, false)?;
     let view = app.state::<App>().conn.grab().view();
     if good["status"] != "signed_in" || !view.signed_in || !view.remembered {
-        return Err("kept key was not accepted".into());
+        return Err(judged("kept key was not accepted", &good, app, None));
     }
     if crate::conn::Settings::load(&settings)?.key.as_deref() != Some(key) {
         return Err("kept key was not saved".into());
@@ -273,7 +306,12 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     let before_button = app.state::<App>().conn.grab().view();
     let refused = button(app, main, wrong, false)?;
     if refused["status"] != "wrong_key" || app.state::<App>().conn.grab().view() != before_button {
-        return Err("Connection button accepted a bad key or changed the connection".into());
+        return Err(judged(
+            "Connection button accepted a bad key or changed the connection",
+            &refused,
+            app,
+            Some(&before_button),
+        ));
     }
     main.eval("window.__keySignedOut = false; window.__TAURI_INTERNALS__.invoke('sign_out').then(v => window.__keySignedOut = !v.signed_in)")
         .map_err(|_| "could not sign out before Connection button")?;
@@ -285,7 +323,12 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
         || accepted["connection"]["signed_in"] != true
         || !app.state::<App>().conn.grab().view().signed_in
     {
-        return Err("Connection button did not establish sign-in".into());
+        return Err(judged(
+            "Connection button did not establish sign-in",
+            &accepted,
+            app,
+            None,
+        ));
     }
 
     main.eval(
@@ -319,7 +362,12 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
     }
     let again = button(app, main, key, false)?;
     if again["status"] != "signed_in" || !app.state::<App>().conn.grab().view().signed_in {
-        return Err("native sign-in after window sign-out failed".into());
+        return Err(judged(
+            "native sign-in after window sign-out failed",
+            &again,
+            app,
+            None,
+        ));
     }
 
     clean_webview(main, &[key, wrong])?;

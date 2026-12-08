@@ -1538,21 +1538,23 @@ fn add_page(webview: &Webview, label: String, site: Binding, rect: Rect) -> Resu
             {
                 let app = _page.app_handle().clone();
                 let frame_label = label.clone();
-                let replaced_app = app.clone();
-                let replaced_label = label.clone();
+                let ended_app = app.clone();
+                let ended_label = label.clone();
                 page_frames::watch(
                     &_page,
                     move |u| page_navigation(&app, &frame_label, &frame_site, u, false),
-                    move |_status| {
-                        replaced_app
-                            .state::<App>()
-                            .pages
-                            .lock()
-                            .unwrap()
-                            .frame_replaced(&replaced_label);
-                        notify_page_closed(&replaced_app, &replaced_label);
+                    move |end| {
+                        if let page_frames::FrameEnd::Replaced(_) = end {
+                            ended_app
+                                .state::<App>()
+                                .pages
+                                .lock()
+                                .unwrap()
+                                .frame_replaced(&ended_label);
+                            notify_page_closed(&ended_app, &ended_label);
+                        }
                         #[cfg(feature = "native-test")]
-                        native_test::frame_replaced(&replaced_label, _status);
+                        native_test::frame_ended(&ended_label, end);
                     },
                 )?;
                 state.pages.lock().unwrap().watch_frames(&label);
