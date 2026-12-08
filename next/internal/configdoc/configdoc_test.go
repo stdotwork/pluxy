@@ -1466,3 +1466,10 @@ func TestApplySettingsTakesTheSecondsTheSettingsReplyShows(t *testing.T) {
 		})
 	}
 }
+
+func TestParseSkipsAByteOrderMark(t *testing.T) {
+	got := edited(t, "\xef\xbb\xbf"+`{"listen":"127.0.0.1:8400","client_keys":["fake-c"],"management_key":"fake-m"}`, false, func(d *Doc) error { return d.SetManagementKey("fake-n") })
+	if got != `{"listen":"127.0.0.1:8400","client_keys":["fake-c"],"management_key":"fake-n"}` {
+		t.Errorf("got %q", got)
+	}
+}
