@@ -16,6 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -557,5 +560,157 @@ func TestWithdrawingAfterApprovalUnlinksTheDevice(t *testing.T) {
 func TestCleaningDropsLineAndParagraphSeparators(t *testing.T) {
 	if got := cleanTo("a b c\u0085d\x1be", maxReason); got != "abcde" {
 		t.Fatalf("cleanTo kept %q", got)
+	}
+}
+
+func TestUnlinkWhileWaitingSaysItWasWithdrawn(t *testing.T) {
+	p := newPair(t)
+	for i := range 20 {
+		p.link(t)
+		r, err := p.node.Unlink(context.Background())
+		if err != nil || !r.HomeTold || r.State != management.LinkNone {
+			t.Fatalf("iteration %d: Unlink: %+v, %v", i, r, err)
+		}
+		p.node.wg.Wait()
+		if e := p.node.Status().Ended; e == nil || e.Why != management.EndedUnlinked {
+			t.Fatalf("iteration %d: after Unlink while waiting, ended is %+v, want %q", i, e, management.EndedUnlinked)
+		}
+	}
+}
+
+func TestACloseFromTheHomeKeepsTheDeviceLinked(t *testing.T) {
+	for _, code := range []websocket.StatusCode{websocket.StatusPolicyViolation, websocket.StatusNormalClosure} {
+		t.Run(code.String(), func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET "+WellKnown, func(w http.ResponseWriter, _ *http.Request) {
+				writeJSON(w, http.StatusOK, management.Descriptor{CoreID: homeID, Name: "server-x", Link: management.LinkClosed})
+			})
+			mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) {
+				ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+				if err != nil {
+					return
+				}
+				var m message
+				_ = wsjson.Read(r.Context(), ws, &m)
+				_ = ws.Close(code, "bye")
+			})
+			srv := httptest.NewServer(mux)
+			defer srv.Close()
+
+			path := filepath.Join(t.TempDir(), "home-link.json")
+			b, err := json.Marshal(homeLink{
+				HomeID:   homeID,
+				HomeName: "server-x",
+				Name:     "laptop",
+				Address:  srv.URL,
+				Token:    "pxd_testtoken",
+				CoreID:   nodeID,
+				Match:    "amber-otter-maple",
+				LinkedAt: second(time.Now()),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			n := NewNode(path, Self{CoreID: nodeID, Name: "laptop", Version: "1.0.1", OS: "darwin"})
+			defer n.Stop()
+			n.Start()
+
+			eventually(t, "the device tried to connect", func() bool {
+				s := n.Status()
+				return s.State != management.LinkLinked || (s.Connection == management.ConnectionOffline && s.LastError != "")
+			})
+			if s := n.Status(); s.State != management.LinkLinked {
+				t.Fatalf("after close %s, device state is %+v, want linked", code, s)
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Fatalf("home-link.json missing after close %s: %v", code, err)
+			}
+		})
+	}
+}
+
+func TestRemovingADeviceThatDoesNotReadReturnsAtOnce(t *testing.T) {
+	p := newPair(t)
+	if _, err := p.home.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	_, b := linkCall(t, http.MethodPost, p.srv.URL+requestsPath, "", askBody{CoreID: nodeID, Name: "silent"})
+	var r askReply
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.home.Approve(r.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, ab := linkCall(t, http.MethodGet, p.srv.URL+requestsPath+"/"+r.ID, r.Secret, nil)
+	var ans answer
+	if err := json.Unmarshal(ab, &ans); err != nil || ans.Token == "" {
+		t.Fatalf("fetching approval: %s", ab)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(p.srv.URL, "http")+connectPath, &websocket.DialOptions{
+		HTTPHeader:      http.Header{"Authorization": {"Bearer " + ans.Token}},
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+
+	if err := wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: nodeID, Name: "silent", Version: "1.0.1", OS: "linux"}); err != nil {
+		t.Fatal(err)
+	}
+	var hello message
+	if err := wsjson.Read(ctx, ws, &hello); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the silent device is online", func() bool {
+		l := list(t, p.home)
+		return len(l.Devices) == 1 && l.Devices[0].Online
+	})
+
+	start := time.Now()
+	if _, err := p.home.Remove(nodeID); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("Remove took %s with a device that does not read, want under 1s", took)
+	}
+}
+
+func TestABrokenHomeRefusesToApprove(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.json")
+	damaged := []byte("{not valid json")
+	if err := os.WriteFile(path, damaged, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHome(path, Self{CoreID: homeID, Name: "server-x", Version: "1.0.0", OS: "linux"})
+	defer h.Stop()
+
+	h.mu.Lock()
+	h.requests["req1"] = &request{
+		view: management.LinkRequest{
+			ID:        "req1",
+			CoreID:    nodeID,
+			Name:      "laptop",
+			Match:     "amber-otter-maple",
+			ExpiresAt: time.Now().Add(time.Minute),
+		},
+		answer: answer{State: answerPending},
+		done:   make(chan struct{}),
+	}
+	h.mu.Unlock()
+
+	if _, err := h.Approve("req1"); !errors.Is(err, ErrBroken) {
+		t.Fatalf("Approve on a broken home: %v, want ErrBroken", err)
+	}
+	if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, damaged) {
+		t.Fatalf("damaged devices file changed: %q, %v", b, err)
 	}
 }
