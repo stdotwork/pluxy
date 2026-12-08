@@ -11,6 +11,13 @@ const reqIDTokenLen = 8
 
 var placeholderToken = []byte("bm-req:" + strings.Repeat("0", reqIDTokenLen) + ";")
 
+func replySizeToken(replyBytes int) string {
+	if replyBytes <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" bm-size:%d;", replyBytes)
+}
+
 type RequestTemplate struct {
 	raw      []byte
 	idOffset int
@@ -54,7 +61,7 @@ func benchTools() []benchTool {
 	return tools
 }
 
-func BuildMessagesTemplate(model string, stream bool, targetKB int) (*RequestTemplate, error) {
+func BuildMessagesTemplate(model string, stream bool, targetKB, replyBytes int) (*RequestTemplate, error) {
 	tools := make([]map[string]any, 0, 20)
 	for _, tl := range benchTools() {
 		tools = append(tools, map[string]any{
@@ -88,7 +95,7 @@ func BuildMessagesTemplate(model string, stream bool, targetKB int) (*RequestTem
 		}
 		msgs = append(msgs, map[string]any{
 			"role":    "user",
-			"content": "Please provide the next delta response for request " + string(placeholderToken),
+			"content": "Please provide the next delta response for request " + string(placeholderToken) + replySizeToken(replyBytes),
 		})
 		doc := struct {
 			Model     string           `json:"model"`
@@ -135,7 +142,7 @@ func BuildMessagesTemplate(model string, stream bool, targetKB int) (*RequestTem
 	}, nil
 }
 
-func BuildChatTemplate(model string, stream bool, targetKB int) (*RequestTemplate, error) {
+func BuildChatTemplate(model string, stream bool, targetKB, replyBytes int) (*RequestTemplate, error) {
 	tools := make([]map[string]any, 0, 20)
 	for _, tl := range benchTools() {
 		tools = append(tools, map[string]any{
@@ -177,7 +184,7 @@ func BuildChatTemplate(model string, stream bool, targetKB int) (*RequestTemplat
 		}
 		msgs = append(msgs, map[string]any{
 			"role":    "user",
-			"content": "Please provide the next delta response for request " + string(placeholderToken),
+			"content": "Please provide the next delta response for request " + string(placeholderToken) + replySizeToken(replyBytes),
 		})
 		doc := struct {
 			Model         string           `json:"model"`

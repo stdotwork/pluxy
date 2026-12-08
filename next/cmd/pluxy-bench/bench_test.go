@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func TestPercentileAndSummarize(t *testing.T) {
@@ -499,5 +503,253 @@ func TestSampleFromSnapshotCountsExtensionProcesses(t *testing.T) {
 	}
 	if got.RSSMB <= 0 {
 		t.Errorf("sample RSS = %v, want > 0", got.RSSMB)
+	}
+}
+
+func TestExtractReplySize(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want int
+	}{
+		{"absent", `{"content":"bm-req:00000001;"}`, 0},
+		{"present", `{"content":"bm-req:00000001; bm-size:104857600;"}`, 104857600},
+		{"not a number", `bm-size:abc;`, 0},
+		{"unterminated", `bm-size:123`, 0},
+		{"zero", `bm-size:0;`, 0},
+		{"over the cap", `bm-size:2147483648;`, 0},
+	} {
+		if got := extractReplySize([]byte(tc.body)); got != tc.want {
+			t.Errorf("%s: extractReplySize = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestReplySizeTokenInTemplates(t *testing.T) {
+	for name, build := range map[string]func(string, bool, int, int) (*RequestTemplate, error){
+		"messages": BuildMessagesTemplate,
+		"chat":     BuildChatTemplate,
+	} {
+		sized, err := build("m", false, 2, 5000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := extractReplySize(sized.Materialize("0000000a")); got != 5000 {
+			t.Errorf("%s: sized request carries size %d, want 5000", name, got)
+		}
+		plain, err := build("m", false, 2, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(plain.raw, bmSizePrefix) {
+			t.Errorf("%s: a request without a reply size carries a bm-size token", name)
+		}
+		if got := extractReqID(sized.Materialize("0000000a")); got != "0000000a" {
+			t.Errorf("%s: request id = %q after the size token was added", name, got)
+		}
+	}
+}
+
+func TestMockSizedReplyIsExactAndFaithful(t *testing.T) {
+	mock, err := StartMock("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mock.Close()
+	const size = 300_000
+	for _, tc := range []struct {
+		path  string
+		build func(string, bool, int, int) (*RequestTemplate, error)
+	}{
+		{"/v1/messages", BuildMessagesTemplate},
+		{"/v1/chat/completions", BuildChatTemplate},
+	} {
+		tmpl, err := tc.build("m", false, 2, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reqID := nextReqID()
+		resp, err := http.Post(mock.RootURL()+tc.path, "application/json", bytes.NewReader(tmpl.Materialize(reqID)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !json.Valid(raw) {
+			t.Fatalf("%s: the reply is not valid JSON", tc.path)
+		}
+		text := extractNonStreamText(raw)
+		if len(text) != size {
+			t.Errorf("%s: reply text is %d bytes, want %d", tc.path, len(text), size)
+		}
+		markers := ScanMarkers([]byte(text))
+		if len(markers) != 1 || markers[0].ReqID != reqID || markers[0].Seq != 0 {
+			t.Errorf("%s: markers = %+v, want one for %s", tc.path, markers, reqID)
+		}
+		_, expected, ok := mock.TakeRecord(reqID)
+		if !ok || expected != text {
+			t.Errorf("%s: recorded expected text differs from the reply (recorded %v, %d bytes)", tc.path, ok, len(expected))
+		}
+	}
+}
+
+func TestReplyFillerIsCachedPerSize(t *testing.T) {
+	a, b := replyFiller(1000), replyFiller(1000)
+	if len(a) != 1000 || unsafe.StringData(a) != unsafe.StringData(b) {
+		t.Fatalf("filler of 1000 bytes not cached: len %d", len(a))
+	}
+	if strings.Contains(a, "bm:") || strings.ContainsAny(a, `"\\`) {
+		t.Fatal("filler would be read as a marker or needs JSON escaping")
+	}
+}
+
+func TestOptInScenariosAreNotDefault(t *testing.T) {
+	for _, s := range buildScenarios(false, 100, map[string]bool{}, 0, 0, 0, 0, 0) {
+		if isOptInScenario(s.Name) {
+			t.Errorf("%s is in the default list", s.Name)
+		}
+	}
+	for _, s := range buildScenarios(true, 100, map[string]bool{}, 0, 0, 0, 0, 0) {
+		if isOptInScenario(s.Name) {
+			t.Errorf("%s is in the check list", s.Name)
+		}
+	}
+	if _, err := filterScenarios(buildScenarios(false, 100, map[string]bool{}, 0, 0, 0, 0, 0), "first-burst"); err == nil {
+		t.Error("first-burst selectable without opt-in specs")
+	}
+	got := optInScenarios(7, 100)
+	byName := map[string]ScenarioSpec{}
+	for _, s := range got {
+		byName[s.Name] = s
+	}
+	if s := byName["large-reply"]; s.Stream || s.Translate || s.Concurrency != 1 || s.Requests != 1 || s.ReplyBytes != 7<<20 {
+		t.Errorf("large-reply = %+v", s)
+	}
+	if s := byName["large-reply-translate"]; s.Stream || !s.Translate || s.ReplyBytes != 7<<20 {
+		t.Errorf("large-reply-translate = %+v", s)
+	}
+	for name, start := range map[string]proxyStart{"first-burst": startFresh, "idle-burst": startAfterIdle} {
+		s := byName[name]
+		if !s.Stream || s.Concurrency != 80 || s.Requests != 80 || s.TTFT != 300*time.Millisecond || s.Chunks != 100 || s.Interval != 30*time.Millisecond || s.Start != start {
+			t.Errorf("%s = %+v", name, s)
+		}
+		if !s.reportsTTFTMax() {
+			t.Errorf("%s does not report the max TTFT", name)
+		}
+	}
+}
+
+func TestCheckBurstFlags(t *testing.T) {
+	ok := func(replyMB int, settle, idleWait time.Duration, url, cmd string, pid int) error {
+		return checkBurstFlags(replyMB, settle, idleWait, url, cmd, pid)
+	}
+	if err := ok(100, 2*time.Second, 8*time.Second, "", "", 0); err != nil {
+		t.Errorf("defaults: %v", err)
+	}
+	if err := ok(100, 2*time.Second, 8*time.Second, "http://127.0.0.1:1", "exec x", 0); err != nil {
+		t.Errorf("-proxy-cmd with -proxy-url: %v", err)
+	}
+	for name, err := range map[string]error{
+		"reply 0":          ok(0, 0, 8*time.Second, "", "", 0),
+		"reply too big":    ok(maxReplyMB+1, 0, 8*time.Second, "", "", 0),
+		"negative settle":  ok(1, -time.Second, 8*time.Second, "", "", 0),
+		"no idle wait":     ok(1, 0, 0, "", "", 0),
+		"cmd without url":  ok(1, 0, 8*time.Second, "", "exec x", 0),
+		"cmd with the pid": ok(1, 0, 8*time.Second, "http://127.0.0.1:1", "exec x", 7),
+	} {
+		if err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}
+
+func TestValidateOptInScenarios(t *testing.T) {
+	burst := optInScenarios(1, 100)
+	first, idle := burst[2], burst[3]
+	for _, tc := range []struct {
+		name      string
+		specs     []ScenarioSpec
+		set       map[string]bool
+		ownPluxy  bool
+		cmd, goos string
+		wantErr   bool
+	}{
+		{"first-burst on bench pluxy", []ScenarioSpec{first}, nil, true, "", "linux", false},
+		{"first-burst on an external proxy alone", []ScenarioSpec{first}, nil, false, "", "linux", true},
+		{"first-burst with -proxy-cmd", []ScenarioSpec{first}, nil, false, "exec x", "linux", false},
+		{"idle-burst on an external proxy", []ScenarioSpec{idle}, nil, false, "", "darwin", false},
+		{"idle-burst on bench pluxy off Linux", []ScenarioSpec{idle}, nil, true, "", "darwin", true},
+		{"-requests with a burst", []ScenarioSpec{first}, map[string]bool{"requests": true}, true, "", "linux", true},
+		{"-requests with a default scenario", []ScenarioSpec{{Name: "stream-pass"}}, map[string]bool{"requests": true}, true, "", "linux", false},
+	} {
+		err := validateOptInScenarios(tc.specs, tc.set, tc.ownPluxy, tc.cmd, tc.goos)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("%s: err = %v, want error %v", tc.name, err, tc.wantErr)
+		}
+	}
+}
+
+func TestCoreConfigIdleStop(t *testing.T) {
+	read := func(idleStopMS int64) map[string]any {
+		path := filepath.Join(t.TempDir(), "config.json")
+		if _, err := writeCoreConfigWithIdleStop(path, "manifest.json", "http://mock/v1", idleStopMS); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cfg struct {
+			Extension map[string]any `json:"extension"`
+		}
+		if err := json.Unmarshal(raw, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		return cfg.Extension
+	}
+	if got := read(4000)["idle_stop_ms"]; got != float64(4000) {
+		t.Errorf("idle_stop_ms = %v, want 4000", got)
+	}
+	if _, has := read(0)["idle_stop_ms"]; has {
+		t.Error("the default config sets idle_stop_ms")
+	}
+}
+
+func TestReplyPeakOfOwnProcess(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads /proc")
+	}
+	probe := startReplyPeak(os.Getpid())
+	got := probe.finish(1 << 20)
+	if len(got.Processes) != 1 || got.Processes[0].PID != os.Getpid() {
+		t.Fatalf("processes = %+v, want this process alone", got.Processes)
+	}
+	p := got.Processes[0]
+	if p.NotRead || p.PeakMiB <= 0 || p.PeakMiB < p.RSSMiB-1 {
+		t.Errorf("row = %+v, want a read peak not below the RSS", p)
+	}
+	if want := p.PeakMiB / 1; p.PeakPerReply < want-0.01 || p.PeakPerReply > want+0.01 {
+		t.Errorf("peak per reply = %v, want %v for a 1 MiB reply", p.PeakPerReply, want)
+	}
+}
+
+func TestRenderReplyPeaksSaysWhenPeakWasNotReset(t *testing.T) {
+	sc := ScenarioSummary{Name: "large-reply", ReplyBytes: 100 << 20, Runs: []RunPair{{RunIndex: 1, Proxy: SideRunResult{ReplyPeak: &ReplyPeak{
+		ReplyBytes: 100 << 20,
+		Processes: []ReplyPeakProcess{
+			{Name: "pluxy", PID: 10, PeakMiB: 250, RSSMiB: 120, PeakPerReply: 2.5, PeakNotReset: true},
+			{Name: "openai-compatible", PID: 11, PeakMiB: 90, RSSMiB: 40, PeakPerReply: 0.9, StartedDuringRequest: true},
+			{Name: "gone", PID: 12, NotRead: true},
+		},
+	}}}}}
+	var b strings.Builder
+	renderReplyPeaks(&b, sc)
+	for _, want := range []string{"100.0 MiB reply", "| 1 | pluxy | 10 | 250.0 | 2.50x | 120.0 |", "peak not reset", "started during the request", "not read"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("table lacks %q:\n%s", want, b.String())
+		}
 	}
 }

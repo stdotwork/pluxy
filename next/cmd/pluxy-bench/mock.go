@@ -214,6 +214,120 @@ func formatMarker(reqID string, seq int, sendNanos int64) string {
 	return b.String()
 }
 
+func messagesReply(reqID, text string) []byte {
+	resp := struct {
+		ID         string `json:"id"`
+		Type       string `json:"type"`
+		Role       string `json:"role"`
+		Model      string `json:"model"`
+		Content    []any  `json:"content"`
+		StopReason string `json:"stop_reason"`
+		Usage      any    `json:"usage"`
+	}{
+		ID:    "msg_bench_" + reqID,
+		Type:  "message",
+		Role:  "assistant",
+		Model: "bench-messages",
+		Content: []any{
+			map[string]string{"type": "text", "text": text},
+		},
+		StopReason: "end_turn",
+		Usage:      map[string]int{"input_tokens": 100, "output_tokens": 10},
+	}
+	out, _ := json.Marshal(resp)
+	return out
+}
+
+func chatReply(reqID, text string) []byte {
+	resp := struct {
+		ID      string `json:"id"`
+		Object  string `json:"object"`
+		Created int64  `json:"created"`
+		Model   string `json:"model"`
+		Choices []any  `json:"choices"`
+		Usage   any    `json:"usage"`
+	}{
+		ID:      "chatcmpl-bench-" + reqID,
+		Object:  "chat.completion",
+		Created: 1700000000,
+		Model:   "bench-chat",
+		Choices: []any{
+			map[string]any{
+				"index":         0,
+				"message":       map[string]string{"role": "assistant", "content": text},
+				"finish_reason": "stop",
+			},
+		},
+		Usage: map[string]int{"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110},
+	}
+	out, _ := json.Marshal(resp)
+	return out
+}
+
+var bmSizePrefix = []byte("bm-size:")
+
+const (
+	maxReplyBytes  = 1 << 30
+	replyTextSlot  = "@@reply-text@@"
+	replyPieceSize = 32 << 10
+)
+
+func extractReplySize(body []byte) int {
+	idx := bytes.Index(body, bmSizePrefix)
+	if idx < 0 {
+		return 0
+	}
+	rest := body[idx+len(bmSizePrefix):]
+	semi := bytes.IndexByte(rest, ';')
+	if semi <= 0 || semi > 12 {
+		return 0
+	}
+	n, err := strconv.Atoi(string(rest[:semi]))
+	if err != nil || n <= 0 || n > maxReplyBytes {
+		return 0
+	}
+	return n
+}
+
+var (
+	fillerMu    sync.Mutex
+	fillerCache = map[int]string{}
+)
+
+func replyFiller(n int) string {
+	fillerMu.Lock()
+	defer fillerMu.Unlock()
+	if s, ok := fillerCache[n]; ok {
+		return s
+	}
+	s := strings.Repeat(deltaFiller, n/len(deltaFiller)+1)[:n]
+	fillerCache[n] = s
+	return s
+}
+
+func (m *MockServer) writeSizedReply(w http.ResponseWriter, reqID string, size int, envelope func(reqID, text string) []byte) {
+	marker := formatMarker(reqID, 0, time.Now().UnixNano())
+	size = max(size, len(marker))
+	filler := replyFiller(size - len(marker))
+	m.setExpected(reqID, marker+filler)
+	head, tail, _ := bytes.Cut(envelope(reqID, replyTextSlot), []byte(replyTextSlot))
+	w.Header().Set("Content-Type", "application/json")
+	if _, err := w.Write(head); err != nil {
+		return
+	}
+	if _, err := io.WriteString(w, marker); err != nil {
+		return
+	}
+	for rest := filler; len(rest) > 0; {
+		n := min(replyPieceSize, len(rest))
+		if _, err := io.WriteString(w, rest[:n]); err != nil {
+			return
+		}
+		rest = rest[n:]
+	}
+	_, _ = w.Write(tail)
+}
+
 func (m *MockServer) handleMessages(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -233,31 +347,14 @@ func (m *MockServer) handleMessages(w http.ResponseWriter, r *http.Request) {
 		if !sleepDuration(r.Context(), t.Latency) {
 			return
 		}
+		if size := extractReplySize(body); size > 0 {
+			m.writeSizedReply(w, reqID, size, messagesReply)
+			return
+		}
 		text := formatMarker(reqID, 0, time.Now().UnixNano())
 		m.setExpected(reqID, text)
-
-		resp := struct {
-			ID         string `json:"id"`
-			Type       string `json:"type"`
-			Role       string `json:"role"`
-			Model      string `json:"model"`
-			Content    []any  `json:"content"`
-			StopReason string `json:"stop_reason"`
-			Usage      any    `json:"usage"`
-		}{
-			ID:    "msg_bench_" + reqID,
-			Type:  "message",
-			Role:  "assistant",
-			Model: "bench-messages",
-			Content: []any{
-				map[string]string{"type": "text", "text": text},
-			},
-			StopReason: "end_turn",
-			Usage:      map[string]int{"input_tokens": 100, "output_tokens": 10},
-		}
-		out, _ := json.Marshal(resp)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(out)
+		_, _ = w.Write(messagesReply(reqID, text))
 		return
 	}
 
@@ -314,33 +411,14 @@ func (m *MockServer) handleChat(w http.ResponseWriter, r *http.Request) {
 		if !sleepDuration(r.Context(), t.Latency) {
 			return
 		}
+		if size := extractReplySize(body); size > 0 {
+			m.writeSizedReply(w, reqID, size, chatReply)
+			return
+		}
 		text := formatMarker(reqID, 0, time.Now().UnixNano())
 		m.setExpected(reqID, text)
-
-		resp := struct {
-			ID      string `json:"id"`
-			Object  string `json:"object"`
-			Created int64  `json:"created"`
-			Model   string `json:"model"`
-			Choices []any  `json:"choices"`
-			Usage   any    `json:"usage"`
-		}{
-			ID:      "chatcmpl-bench-" + reqID,
-			Object:  "chat.completion",
-			Created: 1700000000,
-			Model:   "bench-chat",
-			Choices: []any{
-				map[string]any{
-					"index":         0,
-					"message":       map[string]string{"role": "assistant", "content": text},
-					"finish_reason": "stop",
-				},
-			},
-			Usage: map[string]int{"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110},
-		}
-		out, _ := json.Marshal(resp)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(out)
+		_, _ = w.Write(chatReply(reqID, text))
 		return
 	}
 
