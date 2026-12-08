@@ -333,8 +333,8 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `routing.cooldown.quota-response-mode` | `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
 | `routing.timeouts` | `routing.timeouts` | Default upstream timeouts of every account in milliseconds: `header_ms`, `idle_ms`, `total_ms`. `0` turns a limit off, a field left out stays, `null` removes them. A request that is not streamed has no `header_ms` limit unless one is set |
 | `routing.nonstream_keepalive_ms` | `routing.nonstream_keepalive_ms` | Milliseconds between the blank lines that keep a reply that is not streamed open; `0` turns them off, up to 30 days. `GET` shows the value in effect (default `15000`) |
-| `routing.pause_provider_after` | `routing.pause_provider_after` | Failures in a row of one provider's upstream after which pluxy pauses it, 0 to 1000; `0` never pauses. `GET` shows the value in effect (default `5`) |
-| `routing.max_provider_attempts` | `routing.max_provider_attempts` | Attempts one request makes in a round that fail at one provider's upstream, 0 to 1000; `0` is no limit. `GET` shows the value in effect (default `3`) |
+| `routing.pause_provider_after` | `routing.pause_provider_after` | Failures in a row of one provider's upstream after which pluxy pauses it, a whole number; `0` never pauses. `GET` shows the value in effect (default `5`) |
+| `routing.max_provider_attempts` | `routing.max_provider_attempts` | Attempts one request makes in a round that fail at one provider's upstream, a whole number; `0` is no limit. `GET` shows the value in effect (default `3`) |
 | `observability.logs.logging-to-file` | `logs.to_file` | `true` or `false` |
 | `observability.logs.logs-max-total-size-mb` | `logs.max_total_size_mb` | Megabytes the log files may take; 0 is no cap |
 | `observability.logs.request-log` | `logs.request_log` | `true` or `false` |

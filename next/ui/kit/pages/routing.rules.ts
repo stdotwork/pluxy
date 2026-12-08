@@ -38,16 +38,18 @@ const t = strings("routing.rules", {
     'When every account is out until a reset, tools such as Codex show the AI service\'s "limit reached" message with its reset time.',
   pauseAfter: "Pause an AI service after this many failures in a row",
   pauseAfterAbout:
-    "Counts failures on all of its accounts. pluxy then stops sending it requests for a minute, and tries one before the rest. 0 never pauses.",
+    "Counts failures in a row at one AI service, on every account that reaches it the same way. pluxy then stops sending it requests for a minute, longer if it keeps failing (up to 5 minutes), and lets one request through first. 0 never pauses.",
   providerAttempts: "Tries at one AI service per round",
   providerAttemptsAbout:
-    "Failures at one AI service before a request moves on to its fallback, or fails. 0: no limit.",
+    "Failures at one AI service (an overload, a timeout, no answer) before a request moves on to its fallback, or fails. An account's own refusal, such as a used-up limit, does not count. 0: no limit.",
   keepalive: "Keep a waiting answer open (seconds)",
   keepaliveAbout:
     "For a tool that does not stream, pluxy sends a blank line this often while the AI service works, so the tool does not give up. 0 sends nothing until the answer.",
   notNumber: "Enter a number.",
   notWhole: "Enter a whole number.",
   tooSmall: "Enter {min} or more.",
+  tooBig: "Enter {max} or less.",
+  tooFine: "Enter 0, or {least} or more.",
 });
 
 export type RuleKind = "strategy" | "switch" | "text" | "number";
@@ -57,6 +59,7 @@ export interface RuleDef {
   kind: RuleKind;
   file: Partial<Record<ConfigDocument["format"], string>>;
   min?: number;
+  max?: number;
   whole?: boolean;
   nullable?: boolean;
   jsonOnly?: boolean;
@@ -140,6 +143,7 @@ export const RULES: readonly RuleDef[] = [
     kind: "number",
     file: { json: "routing.nonstream_keepalive_ms" },
     min: 0,
+    max: 2_592_000,
     jsonOnly: true,
     perShown: 1000,
   },
@@ -251,7 +255,7 @@ export const fromShown = (shown: number | null, perShown = 1) =>
   shown === null ? null : Math.round(shown * perShown);
 
 export function parseNumber(
-  def: Pick<RuleDef, "min" | "whole" | "nullable">,
+  def: Pick<RuleDef, "min" | "max" | "whole" | "nullable" | "perShown">,
   text: string,
 ): { value: number | null } | { error: string } {
   const s = text.trim();
@@ -260,5 +264,8 @@ export function parseNumber(
   if (!Number.isFinite(n)) return { error: t("notNumber") };
   if (def.whole && !Number.isInteger(n)) return { error: t("notWhole") };
   if (def.min !== undefined && n < def.min) return { error: t("tooSmall", { min: def.min }) };
+  if (def.max !== undefined && n > def.max) return { error: t("tooBig", { max: def.max }) };
+  if (def.perShown && n > 0 && Math.round(n * def.perShown) < 1)
+    return { error: t("tooFine", { least: 1 / def.perShown }) };
   return { value: n };
 }

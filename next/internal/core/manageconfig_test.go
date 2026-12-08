@@ -496,7 +496,7 @@ func TestProviderPauseSettings(t *testing.T) {
 	if err := json.Unmarshal(file, &cfg); err != nil || cfg.Routing.PauseAfter() != 0 || cfg.Routing.ProviderAttempts() != 7 {
 		t.Errorf("file routing = %+v (%v), want pause_provider_after 0 and max_provider_attempts 7:\n%s", cfg.Routing, err, file)
 	}
-	for _, body := range []string{`{"routing":{"pause_provider_after":-1}}`, `{"routing":{"max_provider_attempts":1001}}`, `{"routing":{"max_provider_attempts":1.5}}`} {
+	for _, body := range []string{`{"routing":{"pause_provider_after":-1}}`, `{"routing":{"max_provider_attempts":1.5}}`} {
 		if rec := manageCall(t, h, http.MethodPatch, "/settings", body); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d %s, want 400", body, rec.Code, rec.Body)
 		}

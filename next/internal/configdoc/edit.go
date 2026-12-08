@@ -281,8 +281,6 @@ type Seconds float64
 
 const maxPatchSeconds = 30 * 24 * 60 * 60
 
-const maxProviderCount = 1000
-
 func (s Seconds) milliseconds(field string) (int64, error) {
 	ms := math.Round(float64(s) * 1000)
 	if ms/1000 != float64(s) {
@@ -775,8 +773,8 @@ func (d *Doc) applyRouting(r *RoutingPatch) error {
 		if d.YAML {
 			return fmt.Errorf("%w: routing.%s cannot be written to a config.yaml, which has no such key; edit the JSON config", ErrYAMLConflict, f.name)
 		}
-		if *f.n < 0 || *f.n > maxProviderCount {
-			return fmt.Errorf("%w: routing.%s must be between 0 and %d", ErrInvalid, f.name, maxProviderCount)
+		if *f.n < 0 {
+			return fmt.Errorf("%w: routing.%s must not be negative", ErrInvalid, f.name)
 		}
 		if err := d.Set(Int(*f.n), "routing", f.name); err != nil {
 			return err

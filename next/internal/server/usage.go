@@ -129,18 +129,11 @@ func (m *meter) fail(e *llm.Error, status int) {
 		status = m.sent
 	}
 	ev := m.event(status, route.ResultCode(e))
-	ev.Failed, ev.ErrorCode, ev.Tokens = true, failureCode(e), usage.TokensOf(e.Usage)
+	ev.Failed, ev.ErrorCode, ev.Tokens = true, route.UsageCode(e), usage.TokensOf(e.Usage)
 	if e.Routed != nil {
 		ev.LeftOut = leftOut(e.Routed.LeftOut)
 	}
 	m.record(ev)
-}
-
-func failureCode(e *llm.Error) string {
-	if e.ProviderCode == route.ProviderPaused {
-		return route.ProviderPaused
-	}
-	return e.Code
 }
 
 func (m *meter) record(e usage.Event) {
