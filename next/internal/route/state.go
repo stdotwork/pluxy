@@ -159,8 +159,11 @@ func (s *State) needed(st *scopeState, cutoff time.Time) bool {
 	if st.lastEnd().After(cutoff) {
 		return true
 	}
-	o := s.oldest()
-	return st.won != 0 && o != 0 && o < st.won
+	return st.guards(s.oldest())
+}
+
+func (st *scopeState) guards(running uint64) bool {
+	return st.won != 0 && running != 0 && running < st.won
 }
 
 type lastFailure struct {
@@ -223,7 +226,7 @@ func (s *State) evictable(now time.Time) scopeKey {
 }
 
 func (st *scopeState) cheap(now time.Time, running uint64) bool {
-	if st.won != 0 && running != 0 && running < st.won {
+	if st.guards(running) {
 		return false
 	}
 	for _, b := range st.blocks {
