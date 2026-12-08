@@ -125,15 +125,12 @@ var builtinStrategies = []management.Strategy{
 	{ID: route.StrategyRoundRobin, Title: "Take turns", Summary: "Each request goes to the next account in turn."},
 	{ID: route.StrategyFillFirst, Title: "Fill first", Summary: "Uses the first account until it runs out, then the next."},
 	{ID: route.StrategyLeastActive, Title: "Least busy", Summary: "Sends each request to the account serving the fewest requests now."},
-	{ID: "weighted-round-robin", Title: "Weighted turns", Summary: "Takes turns in proportion to each account's weight."},
+	{ID: route.StrategyWeighted, Title: "Weighted turns", Summary: "Takes turns in proportion to each account's weight."},
 }
 
 func settingsStrategy(name string) string {
-	switch name {
-	case "":
+	if name == "" {
 		return route.DefaultBuiltin()
-	case route.StrategyWeighted:
-		return "weighted-round-robin"
 	}
 	return name
 }

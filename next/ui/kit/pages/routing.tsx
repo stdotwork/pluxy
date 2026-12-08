@@ -201,7 +201,7 @@ export function RoutingPage() {
           error: staleReads[0]?.error,
         }
       : undefined;
-  const weighted = settings.data?.routing.strategy === "weighted-round-robin";
+  const weighted = settings.data?.routing.strategy === "weighted";
   return (
     <>
       <PageHead

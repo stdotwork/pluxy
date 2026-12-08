@@ -201,13 +201,6 @@ func (d *Doc) replaceString(n *yaml.Node, value string) ([]byte, bool) {
 	return d.replace(map[*yaml.Node]string{n: text})
 }
 
-var strategies = map[string]string{
-	"round-robin": "round-robin", "fill-first": "fill-first", "fillfirst": "fill-first", "ff": "fill-first",
-	"weighted-round-robin": "weighted-round-robin", "weightedroundrobin": "weighted-round-robin",
-	"wrr": "weighted-round-robin", "weighted": "weighted-round-robin", "least-active": "least-active",
-	"soonest-reset": "soonest-reset",
-}
-
 var ErrYAMLConflict = errors.New("unsupported in config.yaml")
 
 var extensionID = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
@@ -641,15 +634,12 @@ func (d *Doc) applyRouting(r *RoutingPatch) error {
 		return nil
 	}
 	if r.Strategy != nil {
-		s, ok := strategies[strings.ToLower(strings.TrimSpace(*r.Strategy))]
-		if name := strings.TrimSpace(*r.Strategy); !ok && route.ExtensionStrategy(name) {
-			s, ok = name, true
+		s := strings.TrimSpace(*r.Strategy)
+		if !slices.Contains(route.Strategies, s) && !route.ExtensionStrategy(s) {
+			return fmt.Errorf("%w: routing.strategy %q: use %s, or a package's strategy as <package>/<strategy> (pluxy strategy list shows them)", ErrInvalid, *r.Strategy, strings.Join(route.Strategies, ", "))
 		}
-		if !ok {
-			return fmt.Errorf("%w: routing.strategy %q: use round-robin, fill-first, weighted-round-robin, least-active, soonest-reset, or a package's strategy as <package>/<strategy> (pluxy strategy list shows them)", ErrInvalid, *r.Strategy)
-		}
-		if !d.YAML && s == "weighted-round-robin" {
-			s = "weighted"
+		if d.YAML && s == route.StrategyWeighted {
+			s = "weighted-round-robin"
 		}
 		if err := d.Set(String(s), "routing", "strategy"); err != nil {
 			return err
