@@ -357,7 +357,7 @@ func TestVideoCreateIsNotSentToASecondAccountAfterATimeout(t *testing.T) {
 				if account != "a" {
 					return nil
 				}
-				return &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: true, Message: "upstream unreachable: timed out"}
+				return &llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Scope: llm.ScopeEndpoint, Retryable: true, Message: "upstream response header timeout after 2s"}
 			}
 			src := &swapSource{}
 			first := videoAccount("a", protocol.CredentialAPIKey)
