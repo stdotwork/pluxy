@@ -1167,9 +1167,8 @@ provided: [redacted]`), when it looks like a key: a masked value, 8 or more digi
 or more characters mixing letters with digits or symbols, or 24 or more letters with no word break
 (brackets around the value aside, with a space, `-` or `_` counting as a word break). After `=` (but
 not after "provided"), any value of 8 or more characters goes. The value of a password or a secret,
-and of an `access_token`, `refresh_token`, `id_token`, `session_token`, `device_code`,
-`authorization_code` or `code_verifier`, always goes; a shorter value, or a plain word after `:` or
-"provided:", stays. A value, and each run
+and of a `device_code`, `authorization_code` or `code_verifier`, always goes; a shorter value, or a
+plain word after `:` or "provided:", stays. A value, and each run
 of text without whitespace, spelled with percent or `\u` escapes is judged with them decoded, up to
 three times; a run that holds a secret is replaced by its decoded and scrubbed form, or by
 `[redacted]` when that form is not valid UTF-8, holds a control character or still holds escapes, or

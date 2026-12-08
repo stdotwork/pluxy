@@ -16,7 +16,7 @@ func TestLoginText(t *testing.T) {
 		{"a long opaque string", "refresh Ab3Cd5Ef7Gh9Ij1Kl3Mn5Op7Qr9St1Uv2Wx4Yz6A failed", "refresh [redacted] failed"},
 		{"a bearer value", "Authorization: Bearer shortvalue", "Authorization: Bearer [redacted]"},
 		{"a named field", `invalid request: access_token=Ab3Cd5Ef7Gh9 and "client_secret": "s3cr3t"`, `invalid request: access_token=[redacted] and "client_secret": "[redacted]"`},
-		{"a short access token value", "invalid request: access_token=abc123", "invalid request: access_token=[redacted]"},
+		{"a short access token value stays", "invalid request: access_token=abc123", "invalid request: access_token=abc123"},
 		{"a device code", "device_code: 4f5g6h", "device_code: [redacted]"},
 		{"an authorization code", "bad authorization_code=abc123 given", "bad authorization_code=[redacted] given"},
 		{"a code verifier", `code_verifier":"short1"`, `code_verifier":"[redacted]"`},

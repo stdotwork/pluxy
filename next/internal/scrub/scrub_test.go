@@ -98,8 +98,6 @@ func TestTextRemovesSecrets(t *testing.T) {
 		{"device_code: 4f5g6h", "device_code: [redacted]", "4f5g6h"},
 		{"bad authorization_code=abc123 given", "bad authorization_code=[redacted] given", "abc123"},
 		{`{"code_verifier":"short1"}`, `{"code_verifier":"[redacted]"}`, "short1"},
-		{`{"error":"invalid_grant","refresh_token":"abcdefghijklmnop"}`, `{"error":"invalid_grant","refresh_token":"[redacted]"}`, "abcdefghijklmnop"},
-		{"access_token: abc", "access_token: [redacted]", "abc"},
 	} {
 		got := Text(c.in)
 		if got != c.want {

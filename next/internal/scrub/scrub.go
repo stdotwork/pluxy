@@ -33,7 +33,7 @@ var (
 		`("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\[[^\]\r\n]*\][^\s"',;)}&#]*|(?:(?:bearer|basic|token|apikey)\s+)?[^\s"',;)\]}=][^\s"',;)\]}]*)`)
 )
 
-var alwaysSecret = []string{"password", "passwd", "pwd", "secret", "authorization", "cookie", "access_token", "refresh_token", "id_token", "session_token", "device_code", "authorization_code", "code_verifier"}
+var alwaysSecret = []string{"password", "passwd", "pwd", "secret", "authorization", "cookie", "device_code", "authorization_code", "code_verifier"}
 
 const maxText = 64 << 10
 
