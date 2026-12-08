@@ -292,7 +292,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 `next/format/` has `ParseRequest`, `EncodeRequest`, `NewStreamDecoder`, `NewStreamWriter` and
 `NewAggregator`. A field one format cannot carry is reported as an `llm.Loss`, never dropped
 silently; `drop_policy` decides whether a loss refuses the request. URL schemes, data URLs and media
-types are matched case-insensitively through `next/format/internal/media/media.go`. When parser
+types are matched case-insensitively through `next/wirecase` and `next/format/internal/media/media.go`. When parser
 output changes for an existing body, raise `ParserVersion` in `next/format/format.go`
 (`TestParserVersion` fails until you do): an extension that parses the body itself declares the
 parser version it was built with, and core sends it the client's body only while the versions
@@ -541,7 +541,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
 | `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, a server that redirects to another origin, a login session run in the test's process, and free or held loopback ports |
-| `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends |
+| `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends; every provider fake above serves through it |
 | `next/sdk/testhost.go` | A host for running an extension in a test |
 | `next/internal/service/servicetest` | `systemctl --user`, `loginctl` and `journalctl` for the background service, with hooks on start and stop |
 | `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests |

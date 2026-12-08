@@ -111,3 +111,22 @@ func TestParseConfigPreparesClientKeys(t *testing.T) {
 		t.Errorf("%d key digests after loading two client keys, want 2", len(c.keyDigests))
 	}
 }
+
+func TestAuthorizedTakesTheBearerSchemeInAnyCase(t *testing.T) {
+	cfg := &Config{ClientKeys: []string{"client-a"}}
+	for header, want := range map[string]bool{
+		"Bearer client-a":   true,
+		"bearer client-a":   true,
+		"BEARER client-a":   true,
+		"bEaReR\tclient-a":  true,
+		"Bearer  client-a ": true,
+		"Bearerclient-a":    false,
+		"Basic client-a":    false,
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		r.Header.Set("Authorization", header)
+		if got := authorized(cfg, r, false); got != want {
+			t.Errorf("Authorization %q: authorized = %v, want %v", header, got, want)
+		}
+	}
+}

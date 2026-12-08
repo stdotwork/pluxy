@@ -13,7 +13,7 @@ The Go types of every request and reply, and a Go client, are in
 | | |
 | --- | --- |
 | Address | The `listen` address of the config (`server.host` and `server.port` in a `config.yaml`), with the path prefix `/v0/management`, for example `http://127.0.0.1:8317/v0/management/status`. With `tls.enable` on, use `https`. |
-| Key | `Authorization: Bearer <key>`, where the key is the management key, or core's local key in a call from this machine (see [Where the key is kept](#where-the-key-is-kept)). The config's `management_key` (`management.secret-key` in a `config.yaml`) holds only a bcrypt hash of the key, which is not the key to send. `pluxy init` on a terminal shows a new key once, and `pluxy key rotate-management --show-key` makes one and shows it once. |
+| Key | `Authorization: Bearer <key>` (the scheme in any letter case), where the key is the management key, or core's local key in a call from this machine (see [Where the key is kept](#where-the-key-is-kept)). The config's `management_key` (`management.secret-key` in a `config.yaml`) holds only a bcrypt hash of the key, which is not the key to send. `pluxy init` on a terminal shows a new key once, and `pluxy key rotate-management --show-key` makes one and shows it once. |
 | Other machines | A call from another machine is refused with 403 `remote_disabled` before its key is read, unless the config sets `management_allow_remote` to `true`. The check covers the management API only: the client API (which needs a client key) and the panel's page (`/panel/`) are served to other machines whatever this setting says. The panel's own calls to the management API are management calls, so the check applies to them. |
 
 ```bash

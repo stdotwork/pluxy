@@ -14,6 +14,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -355,7 +356,7 @@ func sameOptInt(a, b *int) bool {
 
 func readEmbeddingReply(ctx context.Context, resp *http.Response) ([]byte, error) {
 	defer resp.Body.Close()
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return nil, upstreamEmbeddingError("upstream streamed an embedding reply")
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxEmbeddingsReply+1))

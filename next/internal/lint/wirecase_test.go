@@ -19,7 +19,6 @@ func init() {
 		name:     "wirecase",
 		fix:      "media types, auth schemes and URL schemes are case-insensitive: use a function from next/wirecase",
 		exempt:   []string{"wirecase"},
-		allowed:  wirecaseAllowed,
 		minFiles: 300,
 		find:     rawWireComparisons,
 	})
@@ -68,37 +67,6 @@ func rawWireComparisons(f *source) []ast.Node {
 		return true
 	})
 	return out
-}
-
-var wirecaseAllowed = map[string]int{
-	"corpus/connect.go":                                 2,
-	"corpus/cores.go":                                   2,
-	"corpus/observe.go":                                 1,
-	"extensions/claude/main.go":                         1,
-	"extensions/codex/endpoint.go":                      2,
-	"extensions/codex/upstream.go":                      1,
-	"extensions/codex/websocket.go":                     4,
-	"extensions/gemini/audio.go":                        7,
-	"extensions/gemini/embeddings.go":                   1,
-	"extensions/gemini/gemini_embeddings.go":            1,
-	"extensions/gemini/images.go":                       1,
-	"extensions/gemini/interactions.go":                 1,
-	"extensions/gemini/main.go":                         1,
-	"extensions/kimi/main.go":                           1,
-	"extensions/meta/main.go":                           1,
-	"extensions/openai-compatible/gemini_embeddings.go": 1,
-	"extensions/openai-compatible/main.go":              1,
-	"extensions/xai/main.go":                            1,
-	"format/anthropicmessages/encode.go":                4,
-	"format/geminigenerate/encode.go":                   1,
-	"format/internal/audioinput/audioinput.go":          6,
-	"format/internal/media/media.go":                    3,
-	"format/internal/textdoc/textdoc.go":                1,
-	"internal/server/endpoint.go":                       3,
-	"internal/server/manage.go":                         1,
-	"internal/server/server.go":                         1,
-	"llm/media.go":                                      1,
-	"sdk/upstream.go":                                   1,
 }
 
 func TestWirecaseRuleFindsRawForms(t *testing.T) {

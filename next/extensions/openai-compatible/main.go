@@ -25,6 +25,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/sdk/limitkind"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -160,7 +161,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	defer resp.Body.Close()
 	send.headers = llm.ExtractRateLimitHeaders(wire.format, resp.Header)
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayStream(ctx, resp.Body, send, wire.format, call.Request.BodyReachesClient(wire.format, true))
 	}
 	raw, err := sdk.ReadReply(ctx, resp)

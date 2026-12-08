@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,11 +21,11 @@ import (
 func embedAttempt(t *testing.T, vertex bool, model, format, body string, handle func(w http.ResponseWriter, n int)) (*recorder, int, error) {
 	t.Helper()
 	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := int(calls.Add(1))
 		w.Header().Set("Content-Type", "application/json")
 		handle(w, n)
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	acct := geminiAPIKeyAccount(srv.URL)
 	if vertex {
@@ -177,7 +178,7 @@ func TestGeminiEmbedUsageNeedsEveryCall(t *testing.T) {
 func TestGeminiOpenAIEmbeddingsUsageNeedsEveryCall(t *testing.T) {
 	inputs, _ := json.Marshal(strings.Split(strings.Repeat("x,", 100)+"x", ","))
 	body := `{"model":"gemini-embedding-001","input":` + string(inputs) + `}`
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Requests []json.RawMessage `json:"requests"`
 		}
@@ -190,7 +191,7 @@ func TestGeminiOpenAIEmbeddingsUsageNeedsEveryCall(t *testing.T) {
 			return
 		}
 		io.WriteString(w, `{"embeddings":[`+embeddings+`]}`)
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	rec := &recorder{}
 	err := embeddingsTo(context.Background(), sdk.Call{Account: geminiAPIKeyAccount(srv.URL), Request: llm.Request{

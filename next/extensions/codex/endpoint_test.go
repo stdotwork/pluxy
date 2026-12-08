@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -34,7 +35,7 @@ type searchRequest struct {
 func newSearchUpstream(t *testing.T) *searchUpstream {
 	t.Helper()
 	u := &searchUpstream{status: http.StatusOK}
-	u.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	u.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &body)
@@ -49,7 +50,7 @@ func newSearchUpstream(t *testing.T) *searchUpstream {
 			return
 		}
 		io.WriteString(w, `{"error":{"message":"refused","type":"invalid_request_error"}}`)
-	}))
+	})))
 	t.Cleanup(u.Close)
 	return u
 }
@@ -99,7 +100,7 @@ func TestAlphaSearch(t *testing.T) {
 	finished := func(t *testing.T, evs []llm.Event) {
 		t.Helper()
 		if len(evs) != 3 || evs[0].Type != llm.EventResponseStart || evs[0].Response.Format != llm.FormatCodexAlphaSearch ||
-			string(evs[0].Response.Raw) != `{"content_type":"application/json; charset=utf-8"}` ||
+			!strings.EqualFold(string(evs[0].Response.Raw), `{"content_type":"application/json; charset=utf-8"}`) ||
 			evs[1].Type != llm.EventNative || string(evs[1].Raw) != `"{\"results\":[{\"title\":\"hit\"}]}"` || evs[2].Type != llm.EventFinish {
 			t.Fatalf("events = %+v", evs)
 		}
@@ -210,9 +211,9 @@ func TestAlphaSearchDefaultURL(t *testing.T) {
 }
 
 func TestImagesRefusals(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("the upstream got %s %s", r.Method, r.URL.Path)
-	}))
+	})))
 	defer srv.Close()
 	call := func(model string, settings map[string]any, cred *protocol.Credential) error {
 		settings["base_url"] = srv.URL

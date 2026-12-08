@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/stdotwork/pluxy/next/format/internal/media"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 func FromAnthropic(raw []byte) (text, title string, ok bool) {
@@ -20,7 +20,7 @@ func FromAnthropic(raw []byte) (text, title string, ok bool) {
 	if json.Unmarshal(raw, &b) != nil || b.Type != "document" || b.Source == nil || b.Source.Type != "text" {
 		return "", "", false
 	}
-	if media.Type(b.Source.MediaType) != "text/plain" {
+	if !wirecase.IsMediaType(b.Source.MediaType, "text/plain") {
 		return "", "", false
 	}
 	return b.Source.Data, b.Title, true

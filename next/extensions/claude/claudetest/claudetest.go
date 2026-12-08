@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 const ClientID = "claudetest-client"
@@ -76,7 +78,7 @@ type codeGrant struct{ challenge, redirect, state string }
 func New(t testing.TB) *Server {
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
 	s := &Server{codes: map[string]codeGrant{}, refresh: map[string]bool{}, access: map[string]bool{}, apiKeys: map[string]bool{}}
-	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	s.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(s.serve)))
 	t.Cleanup(s.Close)
 	return s
 }
@@ -274,7 +276,7 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, prefix string)
 	s.mu.Lock()
 	s.requests = append(s.requests, req)
 	ok := s.apiKeys[r.Header.Get("X-Api-Key")]
-	if bearer, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); found {
+	if bearer, found := wirecase.Bearer(r.Header.Get("Authorization")); found {
 		ok = s.access[bearer] && strings.Contains(r.Header.Get("Anthropic-Beta"), "oauth-2025-04-20")
 	}
 	s.mu.Unlock()
@@ -303,7 +305,7 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, prefix string)
 func (s *Server) account(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.oauth = append(s.oauth, Request{Prefix: r.URL.Path, Header: r.Header.Clone()})
-	bearer, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	bearer, found := wirecase.Bearer(r.Header.Get("Authorization"))
 	ok := found && s.access[bearer] && strings.Contains(r.Header.Get("Anthropic-Beta"), "oauth-2025-04-20")
 	usage, profile, status := s.Usage, s.Profile, s.ProfileStatus
 	s.mu.Unlock()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -87,7 +88,7 @@ type fakeWS struct {
 
 func newFakeWS(t *testing.T) *fakeWS {
 	f := &fakeWS{}
-	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/responses" {
 			http.NotFound(w, r)
 			return
@@ -113,7 +114,7 @@ func newFakeWS(t *testing.T) *fakeWS {
 				replies(c, msg)
 			}
 		}
-	}))
+	})))
 	t.Cleanup(f.Close)
 	return f
 }
@@ -527,4 +528,28 @@ func settingsOf(t *testing.T, acct protocol.Account) settings {
 		t.Fatal(err)
 	}
 	return s
+}
+
+func TestSocketDialTakesTheBaseURLSchemeInAnyCase(t *testing.T) {
+	f := newFakeWS(t)
+	cred := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"}
+	acct := protocol.Account{ID: "a", Settings: json.RawMessage(`{"websockets":true,"base_url":"HtTp://` + strings.TrimPrefix(f.URL, "http://") + `"}`), Credential: cred}
+	opened, err := openSession(context.Background(), sdk.SessionCall{Format: protocol.SessionOpenAIResponses, Account: acct})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := opened.(*wsSession)
+	t.Cleanup(s.Close)
+	a, err := accountOf(cred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
+	ur, err := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{}); err != nil {
+		t.Fatal(err)
+	}
 }

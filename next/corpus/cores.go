@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 type Core struct {
@@ -699,7 +701,10 @@ func startProcess(cmd *exec.Cmd, ready *regexp.Regexp, url string) (*Core, error
 }
 
 func waitListening(url string, exited <-chan struct{}) error {
-	host := strings.TrimPrefix(strings.TrimPrefix(url, "http://"), "https://")
+	host, ok := wirecase.CutScheme(url, "http")
+	if !ok {
+		host, _ = wirecase.CutScheme(url, "https")
+	}
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		select {

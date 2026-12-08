@@ -15,6 +15,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 func endpointHandler(t *testing.T, reply func(account string, req llm.Request) []llm.Event) (http.Handler, *[]string, *[]llm.Request) {
@@ -280,21 +281,23 @@ func TestEndpointErrorsRoute(t *testing.T) {
 }
 
 func TestEndpointStreamAndBreaches(t *testing.T) {
-	h, _, _ := endpointHandler(t, func(string, llm.Request) []llm.Event {
-		evs := bodyReply("text/event-stream", "data: 1\n\n")
-		evs[len(evs)-1] = llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Message: "broke"}}
-		return evs
-	})
-	w := postEndpoint(h, "/v1/responses/compact", `{"model":"m"}`, nil)
-	if w.Header().Get("Content-Type") != "text/event-stream" || !strings.HasPrefix(w.Body.String(), "data: 1\n\nevent: error\ndata: {") || !strings.Contains(w.Body.String(), "broke") {
-		t.Fatalf("got %v %q", w.Header(), w.Body)
+	for _, ct := range []string{"text/event-stream", wirecasetest.Mix("text/event-stream")} {
+		h, _, _ := endpointHandler(t, func(string, llm.Request) []llm.Event {
+			evs := bodyReply(ct, "data: 1\n\n")
+			evs[len(evs)-1] = llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Message: "broke"}}
+			return evs
+		})
+		w := postEndpoint(h, "/v1/responses/compact", `{"model":"m"}`, nil)
+		if w.Header().Get("Content-Type") != ct || w.Header().Get("Cache-Control") != "no-cache" || !strings.HasPrefix(w.Body.String(), "data: 1\n\nevent: error\ndata: {") || !strings.Contains(w.Body.String(), "broke") {
+			t.Fatalf("%s: got %v %q", ct, w.Header(), w.Body)
+		}
 	}
 
-	h, _, _ = endpointHandler(t, func(string, llm.Request) []llm.Event {
+	h, _, _ := endpointHandler(t, func(string, llm.Request) []llm.Event {
 		evs := bodyReply("application/json", `{"a":`)
 		return append(evs[:2], llm.Event{Type: llm.EventItemStart, Item: &llm.ItemStart{Kind: llm.ItemMessage}})
 	})
-	w = postEndpoint(h, "/v1/responses/compact", `{"model":"m"}`, nil)
+	w := postEndpoint(h, "/v1/responses/compact", `{"model":"m"}`, nil)
 	if w.Body.String() != `{"a":` {
 		t.Fatalf("got %q", w.Body)
 	}

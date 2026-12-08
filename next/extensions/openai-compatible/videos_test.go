@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 func runVideos(format, baseURL, wire, model, body string) (*compactRecorder, string, error) {
@@ -43,7 +44,7 @@ func TestVideosSendTheCallToItsURL(t *testing.T) {
 			if s.method != c.method || s.path != c.path || string(s.body) != c.sent || s.auth != "Bearer made-up-rest-key" || c.sent != "" && s.contentType != "application/json" {
 				t.Fatalf("%s %s: upstream got %s %s %q %q %q", wire, c.format, s.method, s.path, s.body, s.contentType, s.auth)
 			}
-			if rec.format != c.format || rec.contentType != "application/json" || rec.finish == nil || !strings.Contains(reply, `"polling_url":"https://host.example/api/v1/videos/job-1"`) {
+			if rec.format != c.format || !wirecase.IsMediaType(rec.contentType, "application/json") || rec.finish == nil || !strings.Contains(reply, `"polling_url":"https://host.example/api/v1/videos/job-1"`) {
 				t.Fatalf("%s %s: reply %q %q %s", wire, c.format, rec.format, rec.contentType, reply)
 			}
 		}

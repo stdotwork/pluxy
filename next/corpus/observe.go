@@ -8,10 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"sort"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const ClientKey = "corpus-client-key"
@@ -167,8 +168,7 @@ func observeReply(resp *http.Response) map[string]any {
 		"status":  resp.StatusCode,
 		"headers": headerMap(resp.Header),
 	}
-	mt, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if mt == "text/event-stream" {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		events, err := readSSE(resp.Body)
 		out["events"] = events
 		if err != nil {

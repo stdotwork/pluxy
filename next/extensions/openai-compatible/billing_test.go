@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -117,11 +118,11 @@ func TestBillingKeepsOtherBlocksUntouched(t *testing.T) {
 
 func TestCountTokensSendsBodyWithoutBillingLine(t *testing.T) {
 	var got string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		got = string(b)
 		http.NotFound(w, r)
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	call := sdk.Call{
 		Account: protocol.Account{ID: "o", Settings: json.RawMessage(`{"base_url":"` + srv.URL + `","wire_api":"messages"}`),
