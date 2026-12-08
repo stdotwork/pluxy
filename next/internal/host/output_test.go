@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -373,6 +374,21 @@ func (b *syncBuffer) waitFor(t *testing.T, lines ...string) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the log never got %q:\n%s", missing, out)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func (b *syncBuffer) waitForAny(t *testing.T, lines ...string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		out := b.String()
+		if slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(out, l) }) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the log never got any of %q:\n%s", lines, out)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
