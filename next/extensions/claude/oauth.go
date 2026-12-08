@@ -123,7 +123,7 @@ func apiKeyLoginAt(ctx context.Context, set settings, existing json.RawMessage, 
 	if address == "" {
 		grant, err := apiKeyLogin(ctx, set, key)
 		if err == nil && !isAnthropicBase(set.BaseURL) {
-			grant.Credential.Data, _ = json.Marshal(credentialData{BaseURL: set.BaseURL})
+			sdk.BindKeyAddress(grant.Credential, set.BaseURL)
 		}
 		return grant, err
 	}
@@ -142,7 +142,7 @@ func apiKeyLoginAt(ctx context.Context, set settings, existing json.RawMessage, 
 		return nil, err
 	}
 	grant.Settings, _ = json.Marshal(map[string]string{"base_url": base})
-	grant.Credential.Data, _ = json.Marshal(credentialData{BaseURL: base})
+	sdk.BindKeyAddress(grant.Credential, base)
 	return grant, nil
 }
 
@@ -353,5 +353,5 @@ func randomString(n int) string {
 }
 
 func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
-	return sdk.CallOnly(call.Account.Credential, nil)
+	return sdk.LeaseKey(call.Account.Credential)
 }

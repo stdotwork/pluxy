@@ -453,3 +453,33 @@ func TestSessionRelayFailedWithStatus(t *testing.T) {
 		t.Fatalf("relay: %+v; want the usage limit's quota error on the credential, retry after 60000 ms", err)
 	}
 }
+
+func TestSocketOfAGatewayKeyOpensAtTheGateway(t *testing.T) {
+	f := newFakeWS(t)
+	cred := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-gw"}
+	sdk.BindKeyAddress(cred, f.URL)
+	acct := protocol.Account{ID: "a", Settings: json.RawMessage(`{"websockets":true}`), Credential: cred}
+	opened, err := openSession(context.Background(), sdk.SessionCall{Format: protocol.SessionOpenAIResponses, Account: acct})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(opened.Close)
+	s := opened.(*wsSession)
+	_, a, err := accountFor(acct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
+	ur, err := buildRequest(req, acct.ID, s.set, a, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{}); err != nil {
+		t.Fatalf("a gateway key's socket: %v, want it opened at the gateway", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.headers) != 1 || f.headers[0].Get("Authorization") != "Bearer sk-gw" {
+		t.Errorf("the gateway saw %d handshakes, want 1 with the key", len(f.headers))
+	}
+}

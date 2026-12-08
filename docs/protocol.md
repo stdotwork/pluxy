@@ -1918,6 +1918,8 @@ Core refuses a `lease.done` whose lease has another kind, holds neither `api_key
 `access_token`, or holds a `refresh_token`, a `refresh_at` or the stored refresh token anywhere in
 it, as `extension_protocol`. In Go, `sdk.CallOnly` builds a lease from the stored credential and
 the `data` a type of the extension's own lists, and the SDK refuses a lease core would refuse.
+`sdk.LeaseKey` leases an API key with the address `sdk.BindKeyAddress` recorded on it, so a lease
+of a key checked at a gateway is sent only there too.
 
 ### Errors in login and refresh calls
 
