@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
 )
@@ -14,6 +15,10 @@ func TestMain(m *testing.M) {
 	ApplyProgramEnv()
 	if v := os.Getenv("TESTENV_PROGRAM_SAYS"); v != "" {
 		fmt.Print(v)
+		os.Exit(0)
+	}
+	if os.Getenv("TESTENV_PROGRAM_WAITS") != "" {
+		time.Sleep(time.Minute)
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -66,5 +71,31 @@ func TestPrivateFile(t *testing.T) {
 	}
 	if ok, err := PrivateFile(open); ok || err != nil {
 		t.Errorf("a file anyone may read: PrivateFile = %v, %v", ok, err)
+	}
+}
+
+func TestProcessExistsUntilKillProcess(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self)
+	cmd.Env = append(os.Environ(), "TESTENV_PROGRAM_WAITS=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	if !ProcessExists(pid) {
+		t.Errorf("ProcessExists(%d) = false for a running child", pid)
+	}
+	if err := KillProcess(pid); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	if ProcessExists(pid) {
+		t.Errorf("ProcessExists(%d) = true after the child was killed and waited for", pid)
+	}
+	if ProcessExists(0) {
+		t.Error("ProcessExists(0) = true")
 	}
 }
