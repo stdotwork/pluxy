@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -124,12 +125,15 @@ func runExtUpdate(x *invocation) error {
 		})
 		if err != nil {
 			failed = append(failed, err)
+			if !errors.As(err, new(consentError)) {
+				err = fmt.Errorf("%s %s: %w", u.ID, u.Version, err)
+			}
 			switch {
 			case len(todo) <= 1:
 			case x.json:
-				printError(x.stderr, true, fmt.Errorf("%s %s: %w", u.ID, u.Version, err))
+				printError(x.stderr, true, err)
 			default:
-				x.eprintf("%s %s: %s\n", x.errCell(u.ID), x.errCell(u.Version), x.errCell(err.Error()))
+				x.eprintf("%s\n", x.errCell(err.Error()))
 			}
 			continue
 		}
@@ -153,10 +157,21 @@ func runExtUpdate(x *invocation) error {
 	case len(failed) == 1 && len(todo) == 1:
 		return failed[0]
 	case len(failed) > 0:
-		return fmt.Errorf("%d of %d updates were not installed: %w", len(failed), len(todo), failed[len(failed)-1])
+		return updatesFailed{failed: len(failed), of: len(todo), last: failed[len(failed)-1]}
 	}
 	return nil
 }
+
+type updatesFailed struct {
+	failed, of int
+	last       error
+}
+
+func (e updatesFailed) Error() string {
+	return fmt.Sprintf("%d of %d updates were not installed", e.failed, e.of)
+}
+
+func (e updatesFailed) Unwrap() error { return e.last }
 
 func runExtPin(x *invocation) error {
 	x.client = withInstallTimeout(x.client)

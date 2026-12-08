@@ -219,19 +219,17 @@ func uploadOf(t *testing.T, in *Installer, arc []byte) *Upload {
 
 func TestUploadGateReadsOnlyTheTopLevelManifest(t *testing.T) {
 	other := manifest("test/nested", "9.9.9", "bin/ext")
-	second := manifest("test/second", "2.0.0", "bin/ext")
 	arc := archive(t, []entry{
 		{name: "bin/ext", body: strings.Repeat("x", 1<<16)},
 		{name: "nested/pluxy-extension.json", body: other},
 		{name: "./pluxy-extension.json", body: askingManifest()},
-		{name: "pluxy-extension.json", body: second},
 	})
 	in, root := installer(t, "")
 	up := uploadOf(t, in, arc)
 	_, err := in.Fetch(context.Background(), Request{Upload: up})
 	g := gateOf(t, err)
 	if g.ID != "test/ext" || g.Title != "Asking" || !slices.Equal(g.Permissions, []string{"config.read", "config.write", "notify", "usage.read"}) {
-		t.Errorf("gate = %+v, want the first top-level manifest", g)
+		t.Errorf("gate = %+v, want the top-level manifest", g)
 	}
 	if g.SHA256 != digest(arc) || g.Size != int64(len(arc)) || g.Source.Kind != SourceFile {
 		t.Errorf("gate = %+v, want the file's digest %s and size %d", g, digest(arc), len(arc))
@@ -272,8 +270,9 @@ func TestGateAndUnpackerNameArchiveEntriesTheSameWay(t *testing.T) {
 		arc := archive(t, append([]entry{{name: alias, body: askingManifest()}}, rest...))
 		in, root := installer(t, "")
 		_, err := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc)})
-		if g := gateOf(t, err); g.ID != "" || g.Title != "" || len(g.Permissions) != 0 {
-			t.Errorf("%q: gate = %+v, want no facts from an entry that leaves the folder", alias, g)
+		var gate *UnverifiedError
+		if errors.As(err, &gate) || !errors.Is(err, ErrRefused) {
+			t.Errorf("%q: gate: %v, want the refusal and no gate", alias, err)
 		}
 		_, err = in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc), AllowUnverified: true})
 		if !errors.Is(err, ErrRefused) {
@@ -288,8 +287,9 @@ func TestAManifestSpelledInOtherLettersIsRefused(t *testing.T) {
 		arc := archive(t, []entry{{name: alias, body: askingManifest()}, {name: "bin/ext", body: "#!/bin/sh\n"}})
 		in, root := installer(t, "")
 		_, err := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc)})
-		if g := gateOf(t, err); g.ID != "" || len(g.Permissions) != 0 {
-			t.Errorf("%q: gate = %+v, want no facts", alias, g)
+		var gate *UnverifiedError
+		if errors.As(err, &gate) || !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "only in case") {
+			t.Errorf("%q: gate: %v, want it refused for the case alias, with no gate", alias, err)
 		}
 		s, err := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc), AllowUnverified: true})
 		if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "only in case") {
@@ -353,12 +353,8 @@ func TestContextReaderStopsReadingOnceTheContextEnds(t *testing.T) {
 func TestUploadGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {
 	huge := `{"manifest_version": 0, "id": "test/ext", "version": "1.0.0", "protocol": [0]}` + strings.Repeat(" ", maxGateManifest)
 	cases := map[string][]byte{
-		"not an archive":     []byte("plain text"),
-		"no manifest":        archive(t, []entry{{name: "bin/ext", body: "x"}}),
-		"only a nested":      archive(t, []entry{{name: "nested/pluxy-extension.json", body: manifest("test/ext", "1.0.0", "bin/ext")}}),
-		"manifest is a link": archive(t, []entry{{name: "pluxy-extension.json", typ: tar.TypeSymlink, link: "bin/ext"}}),
-		"not JSON":           archive(t, []entry{{name: "pluxy-extension.json", body: "{nope"}}),
-		"over 1 MiB":         archive(t, []entry{{name: "pluxy-extension.json", body: huge}}),
+		"not JSON":   archive(t, []entry{{name: "pluxy-extension.json", body: "{nope"}}),
+		"over 1 MiB": archive(t, []entry{{name: "pluxy-extension.json", body: huge}}),
 	}
 	for name, arc := range cases {
 		in, root := installer(t, "")
@@ -366,6 +362,40 @@ func TestUploadGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {
 		g := gateOf(t, err)
 		if g.ID != "" || g.Title != "" || len(g.Kinds) != 0 || g.Permissions == nil || len(g.Permissions) != 0 || g.SHA256 != digest(arc) || g.Size != int64(len(arc)) {
 			t.Errorf("%s: gate = %+v, want only the file's digest and size", name, g)
+		}
+		nothingInstalled(t, root)
+		stagingIsEmpty(t, root)
+	}
+}
+
+func TestUploadGateRefusesAPackageFileInstallRefuses(t *testing.T) {
+	asking := askingManifest()
+	cases := map[string][]byte{
+		"not an archive":         []byte("plain text"),
+		"no manifest":            archive(t, []entry{{name: "bin/ext", body: "x"}}),
+		"only a nested manifest": archive(t, []entry{{name: "nested/pluxy-extension.json", body: manifest("test/ext", "1.0.0", "bin/ext")}}),
+		"manifest is a link":     archive(t, []entry{{name: "pluxy-extension.json", typ: tar.TypeSymlink, link: "bin/ext"}}),
+		"two manifests":          archive(t, []entry{{name: "./pluxy-extension.json", body: asking}, {name: "pluxy-extension.json", body: asking}}),
+		"an entry that leaves":   archive(t, []entry{{name: "pluxy-extension.json", body: asking}, {name: "../escape", body: "x"}}),
+		"a link after the manifest": archive(t, []entry{
+			{name: "pluxy-extension.json", body: asking}, {name: "bin/ext", typ: tar.TypeSymlink, link: "/bin/sh"},
+		}),
+	}
+	for name, arc := range cases {
+		in, root := installer(t, "")
+		up := uploadOf(t, in, arc)
+		_, gateErr := in.Fetch(context.Background(), Request{Upload: up})
+		var gate *UnverifiedError
+		if errors.As(gateErr, &gate) || !errors.Is(gateErr, ErrRefused) {
+			t.Errorf("%s: gate: %v, want the refusal and no gate", name, gateErr)
+			continue
+		}
+		if _, err := os.Stat(up.dir); !os.IsNotExist(err) {
+			t.Errorf("%s: the upload was kept: %v", name, err)
+		}
+		_, installErr := in.Fetch(context.Background(), Request{Upload: uploadOf(t, in, arc), AllowUnverified: true})
+		if installErr == nil || installErr.Error() != gateErr.Error() {
+			t.Errorf("%s: gate refused with %q, install with %v; want the same refusal", name, gateErr, installErr)
 		}
 		nothingInstalled(t, root)
 		stagingIsEmpty(t, root)
