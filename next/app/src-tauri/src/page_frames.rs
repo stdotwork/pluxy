@@ -21,10 +21,17 @@ use webview2_com::{
 };
 use windows::core::{w, Interface, HSTRING, PWSTR};
 
+#[derive(Clone, Copy, Debug)]
+pub enum FrameEnd {
+    Loaded,
+    Cancelled,
+    Replaced(#[cfg_attr(not(feature = "native-test"), allow(dead_code))] i32),
+}
+
 pub fn watch(
     webview: &Webview,
     allow: impl Fn(&Url) -> bool + Send + 'static,
-    replaced: impl Fn(i32) + Send + 'static,
+    ended: impl Fn(FrameEnd) + Send + 'static,
 ) -> Result<(), String> {
     let (tx, rx) = mpsc::channel();
     webview
@@ -87,11 +94,14 @@ pub fn watch(
                         let succeeded = args.IsSuccess(&mut success).is_ok() && success.as_bool();
                         let mut status = Default::default();
                         let read = args.WebErrorStatus(&mut status).is_ok();
-                        if !succeeded
-                            && !(read && status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)
+                        ended(if succeeded {
+                            FrameEnd::Loaded
+                        } else if read && status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
                         {
-                            replaced(status.0);
-                        }
+                            FrameEnd::Cancelled
+                        } else {
+                            FrameEnd::Replaced(status.0)
+                        });
                         Ok(())
                     })),
                     &mut token,

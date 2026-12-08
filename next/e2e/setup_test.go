@@ -122,7 +122,12 @@ func TestSetupScanKeepApplyDone(t *testing.T) {
 	if err := os.MkdirAll(cpaDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for name, content := range map[string]string{"config.yaml": "port: 8317\n", "a.json": "{}", "b.json": "{}"} {
+	for name, content := range map[string]string{
+		"config.yaml": "port: 8317\n",
+		"a.json":      `{"type": "claude", "email": "a@example.com", "access_token": "fake-access-a", "refresh_token": "fake-refresh-a"}`,
+		"b.json":      `{"type": "codex", "email": "b@example.com", "access_token": "fake-access-b", "refresh_token": "fake-refresh-b"}`,
+		"c.json":      "{}",
+	} {
 		if err := os.WriteFile(filepath.Join(cpaDir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}

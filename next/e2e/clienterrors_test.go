@@ -183,16 +183,25 @@ func TestClientErrorsOfRemovedAndDisabledDoNotNameTheAccount(t *testing.T) {
 			srv.AccessTTL = expiring
 			base := startLeakCore(t, srv)
 			deviceLogin(t, base, srv, loginLabelID)
-			time.Sleep(1200 * time.Millisecond)
-
 			release := srv.BlockRefresh()
 			defer release()
-			done := make(chan leakReply, 1)
-			go func() { done <- leakChat(t, base) }()
+			if code := manage(t, base, "POST", "/models/refresh", nil, nil); code != http.StatusOK {
+				t.Fatalf("reading the model lists: status %d", code)
+			}
 			select {
 			case <-srv.RefreshStarted():
 			case <-time.After(10 * time.Second):
-				t.Fatal("no refresh reached the provider")
+				t.Fatal("reading the model lists started no renewal of the short-lived token")
+			}
+			time.Sleep(1200 * time.Millisecond)
+
+			done := make(chan leakReply, 1)
+			go func() { done <- leakChat(t, base) }()
+			time.Sleep(500 * time.Millisecond)
+			select {
+			case r := <-done:
+				t.Fatalf("the request ended before the renewal it should wait for: status %d, message %q", r.status, r.message)
+			default:
 			}
 			c.act(t, base)
 			release()

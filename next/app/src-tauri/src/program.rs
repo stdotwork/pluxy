@@ -1050,7 +1050,7 @@ impl Host {
                 if context.turn_bounded && waiting.elapsed() >= self.0.limits.startup {
                     turn.1 -= 1;
                     return Err(fail(
-                        "unavailable",
+                        "busy",
                         format!(
                             "{id} stayed busy with another call for {} s",
                             self.0.limits.startup.as_secs()

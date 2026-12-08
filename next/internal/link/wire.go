@@ -1,11 +1,17 @@
 package link
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
+	"sync"
 	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 )
 
 const (
@@ -22,6 +28,7 @@ const (
 	longPoll      = 25 * time.Second
 	pollAtLeast   = time.Second
 	helloWithin   = 10 * time.Second
+	sendWithin    = 10 * time.Second
 	maxPending    = 16
 	maxPendingPer = 4
 	maxName       = 64
@@ -51,6 +58,66 @@ type message struct {
 	Version string `json:"version,omitempty"`
 	OS      string `json:"os,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+}
+
+type peer struct {
+	ws      *websocket.Conn
+	writeMu sync.Mutex
+}
+
+func (p *peer) send(ctx context.Context, m any) error {
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, sendWithin)
+	defer cancel()
+	return wsjson.Write(ctx, p.ws, m)
+}
+
+type handler func(ctx context.Context, body json.RawMessage) error
+
+type handlers map[string]handler
+
+func on[T any](f func(context.Context, T) error) handler {
+	return func(ctx context.Context, body json.RawMessage) error {
+		var m T
+		if err := json.Unmarshal(body, &m); err != nil {
+			return err
+		}
+		return f(ctx, m)
+	}
+}
+
+type frame struct {
+	message
+	raw json.RawMessage
+}
+
+func (f *frame) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, &f.message); err != nil {
+		return err
+	}
+	f.raw = append(f.raw[:0], b...)
+	return nil
+}
+
+func (p *peer) serve(ctx context.Context, hs handlers, heard func()) error {
+	for {
+		rctx, cancel := context.WithTimeout(ctx, downAfter)
+		var f frame
+		err := wsjson.Read(rctx, p.ws, &f)
+		cancel()
+		if err != nil {
+			return err
+		}
+		if heard != nil {
+			heard()
+		}
+		if h := hs[f.Type]; h != nil {
+			if err := h(ctx, f.raw); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 type askBody struct {

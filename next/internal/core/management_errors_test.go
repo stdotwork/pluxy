@@ -266,13 +266,23 @@ func calledName(fun ast.Expr) string {
 	return ""
 }
 
+func isErrorBody(lit *ast.CompositeLit) bool {
+	sel, ok := lit.Type.(*ast.SelectorExpr)
+	return ok && sel.Sel.Name == "ErrorBody"
+}
+
 func errorValue(lit *ast.CompositeLit) (ast.Expr, bool) {
+	structBody := isErrorBody(lit)
 	for _, e := range lit.Elts {
 		kv, ok := e.(*ast.KeyValueExpr)
 		if !ok {
 			continue
 		}
-		if k, ok := kv.Key.(*ast.BasicLit); !ok || k.Value != `"error"` {
+		if structBody {
+			if k, ok := kv.Key.(*ast.Ident); !ok || k.Name != "Error" {
+				continue
+			}
+		} else if k, ok := kv.Key.(*ast.BasicLit); !ok || k.Value != `"error"` {
 			continue
 		}
 		inner, ok := kv.Value.(*ast.CompositeLit)
@@ -284,7 +294,11 @@ func errorValue(lit *ast.CompositeLit) (ast.Expr, bool) {
 			if !ok {
 				continue
 			}
-			if k2, ok := kv2.Key.(*ast.BasicLit); ok && k2.Value == `"code"` {
+			if structBody {
+				if k2, ok := kv2.Key.(*ast.Ident); ok && k2.Name == "Code" {
+					return kv2.Value, true
+				}
+			} else if k2, ok := kv2.Key.(*ast.BasicLit); ok && k2.Value == `"code"` {
 				return kv2.Value, true
 			}
 		}

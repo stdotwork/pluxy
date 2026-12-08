@@ -332,12 +332,19 @@ func TestTimeoutWebSocketUpgradePreservesRWC(t *testing.T) {
 	}
 }
 
-func TestTimeoutMessagesCarryThePhrase(t *testing.T) {
+func TestTimeoutKindsMarkedAsExtensionTimeout(t *testing.T) {
 	for _, kind := range []string{timeoutHeader, timeoutIdle, timeoutTotal} {
-		err := fmt.Errorf("upstream unreachable: %w", &timeoutError{kind: kind, limit: time.Minute})
-		e := &llm.Error{Code: llm.CodeUnavailable, Message: err.Error()}
-		if !e.IsTimeout() {
-			t.Errorf("%s: %q is not recognised as a timeout", kind, e.Message)
+		ctx := callCtx("acct-"+kind, true, nil)
+		te := &timeoutError{kind: kind, limit: time.Minute, retryable: true}
+		timeoutRecordFrom(ctx).note(ctx, te)
+		err := fmt.Errorf("upstream unreachable: %w", te)
+		in := llm.Error{Code: llm.CodeUnavailable, Message: err.Error(), Scope: llm.ScopeEndpoint, Retryable: Retryable(err)}
+		got := (&Stream{}).retrySafeTimeout(ctx, &in)
+		if got.Code != llm.CodeExtensionTimeout || got.Status != http.StatusGatewayTimeout || got.Scope != llm.ScopeEndpoint || !got.Retryable || !got.IsTimeout() {
+			t.Errorf("%s: got %+v, want retryable 504 extension_timeout on endpoint", kind, got)
+		}
+		if in.Code != llm.CodeUnavailable || in.Status != 0 {
+			t.Errorf("%s: retrySafeTimeout changed the error it was given: %+v", kind, in)
 		}
 	}
 }
@@ -419,9 +426,12 @@ func TestIdleTimeoutIsRetryableOnlyBeforeTheFirstByte(t *testing.T) {
 				t.Errorf("Retryable(%v) = %t, want %t", err, !tc.retryable, tc.retryable)
 			}
 			e := &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error()}
-			got := (&Stream{}).retrySafeTimeout(ctx, e).Retryable
-			if got != tc.retryable {
-				t.Errorf("a failure after the cut attempt is retryable = %t, want %t", got, tc.retryable)
+			got := (&Stream{}).retrySafeTimeout(ctx, e)
+			if got.Retryable != tc.retryable || got.IsTimeout() != tc.retryable {
+				t.Errorf("a failure after the cut attempt: retryable %t, IsTimeout %t, want %t", got.Retryable, got.IsTimeout(), tc.retryable)
+			}
+			if tc.retryable && (got.Code != llm.CodeExtensionTimeout || got.Status != http.StatusGatewayTimeout) {
+				t.Errorf("cut attempt = %+v, want 504 extension_timeout", got)
 			}
 		})
 	}
@@ -439,29 +449,41 @@ func TestRetrySafeAfterTheCallsOwnTimerCutTheAttempt(t *testing.T) {
 	unwritten, _ := TrackSendContext(callCtx("acct-unwritten", true, nil))
 	timeoutRecordFrom(unwritten).note(unwritten, &timeoutError{kind: timeoutHeader, limit: time.Second, retryable: true})
 	for _, tc := range []struct {
-		name   string
-		ctx    context.Context
-		stream *Stream
-		err    *llm.Error
-		want   bool
+		name          string
+		ctx           context.Context
+		stream        *Stream
+		err           *llm.Error
+		wantRetryable bool
+		wantTimeout   bool
 	}{
-		{"the handler wraps the timeout in its own words", cut, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "the model stopped answering"}, true},
-		{"the handler returns a different failure", cut, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream stream broke: unexpected EOF"}, true},
-		{"an event went out already", cut, &Stream{began: true}, &llm.Error{Code: llm.CodeUpstream, Message: "stream broke"}, false},
-		{"the timeout fired after a byte", notRetryable, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "stream broke"}, false},
-		{"no timer fired", untouched, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: unexpected EOF"}, false},
-		{"a tracked request that may have been written", written, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable"}, false},
-		{"a tracked request that was not written", unwritten, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable"}, true},
+		{"the handler wraps the timeout in its own words", cut, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "the model stopped answering"}, true, true},
+		{"the handler returns a different failure", cut, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream stream broke: unexpected EOF"}, true, true},
+		{"the call was cancelled after the cut", cut, &Stream{}, &llm.Error{Code: llm.CodeCancelled, Message: "context canceled"}, false, false},
+		{"the handler kept the upstream's code", cut, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, ProviderCode: "overloaded", Message: "upstream unreachable"}, true, true},
+		{"the handler already marks the error retryable", cut, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: upstream response header timeout after 1m0s", Scope: llm.ScopeEndpoint, Retryable: true}, true, true},
+		{"an event went out already", cut, &Stream{began: true}, &llm.Error{Code: llm.CodeUpstream, Message: "stream broke"}, false, false},
+		{"the timeout fired after a byte", notRetryable, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "stream broke"}, false, false},
+		{"no timer fired", untouched, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: unexpected EOF"}, false, false},
+		{"a retryable error with no timer cut", untouched, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: dial tcp: connection refused", Scope: llm.ScopeEndpoint, Retryable: true}, true, false},
+		{"a tracked request that may have been written", written, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable"}, false, false},
+		{"a tracked request that was not written", unwritten, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable"}, true, true},
 	} {
 		in := *tc.err
 		got := tc.stream.retrySafeTimeout(tc.ctx, &in)
-		if got.Retryable != tc.want {
-			t.Errorf("%s: retryable = %t, want %t", tc.name, got.Retryable, tc.want)
+		if got.Retryable != tc.wantRetryable {
+			t.Errorf("%s: retryable = %t, want %t", tc.name, got.Retryable, tc.wantRetryable)
 		}
-		if got.IsTimeout() != tc.want {
-			t.Errorf("%s: IsTimeout = %t, want %t (route's two-timeouts rule reads it)", tc.name, got.IsTimeout(), tc.want)
+		if got.IsTimeout() != tc.wantTimeout {
+			t.Errorf("%s: IsTimeout = %t, want %t (route's two-timeouts rule reads it)", tc.name, got.IsTimeout(), tc.wantTimeout)
 		}
-		if in.Retryable {
+		if tc.wantTimeout {
+			if got.Code != llm.CodeExtensionTimeout || got.Status != http.StatusGatewayTimeout || got.Scope != llm.ScopeEndpoint || got.ProviderCode != "" {
+				t.Errorf("%s: got %+v, want 504 extension_timeout on endpoint", tc.name, got)
+			}
+		} else if got.Code != tc.err.Code || got.Status != tc.err.Status {
+			t.Errorf("%s: got %+v, want code %q status %d unchanged", tc.name, got, tc.err.Code, tc.err.Status)
+		}
+		if in.Code != tc.err.Code || in.Status != tc.err.Status || in.Scope != tc.err.Scope || in.Retryable != tc.err.Retryable {
 			t.Errorf("%s: retrySafeTimeout changed the error it was given", tc.name)
 		}
 	}
@@ -499,13 +521,141 @@ func TestRetrySafeAfterEveryTimerCut(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected a timeout")
 			}
-			reworded := &llm.Error{Code: llm.CodeUnavailable, Message: "the provider is not answering"}
-			got := (&Stream{}).retrySafeTimeout(ctx, reworded)
-			if got.Retryable != tc.want || got.IsTimeout() != tc.want {
-				t.Errorf("a handler that rewords the %s: retryable %t, IsTimeout %t, want both %t", tc.name, got.Retryable, got.IsTimeout(), tc.want)
+			for _, candidate := range []*llm.Error{
+				{Code: llm.CodeUnavailable, Message: "the provider is not answering"},
+				{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: Retryable(err)},
+			} {
+				got := (&Stream{}).retrySafeTimeout(ctx, candidate)
+				if got.Retryable != tc.want || got.IsTimeout() != tc.want {
+					t.Errorf("a handler after %s (%q): retryable %t, IsTimeout %t, want both %t", tc.name, candidate.Message, got.Retryable, got.IsTimeout(), tc.want)
+				}
+				if tc.want && (got.Code != llm.CodeExtensionTimeout || got.Status != http.StatusGatewayTimeout) {
+					t.Errorf("a handler after %s (%q): got %+v, want 504 extension_timeout", tc.name, candidate.Message, got)
+				}
 			}
 		})
 	}
+}
+
+func TestSessionTimeoutMarking(t *testing.T) {
+	release := make(chan struct{})
+	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer silent.Close()
+	defer close(release)
+
+	c := &http.Client{Transport: Upstream(&http.Transport{})}
+	callSilent := func(ctx context.Context) error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, silent.URL, nil)
+		if err != nil {
+			return err
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			return &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: Retryable(err)}
+		}
+		resp.Body.Close()
+		return nil
+	}
+
+	t.Run("openSession timeout", func(t *testing.T) {
+		ext := Extension{ID: "test/sdk", Version: "0.0.0",
+			Session: func(ctx context.Context, _ SessionCall) (Session, error) {
+				return nil, callSilent(ctx)
+			}}
+		socket, _, _ := startServe(t, ext)
+		conn := dial(t, socket)
+		defer conn.Close()
+		if err := protocol.WriteFrame(conn, protocol.Call{
+			Type:    protocol.TypeCall,
+			ID:      "s-open",
+			Op:      protocol.OpSession,
+			Account: &protocol.Account{ID: "a", Timeouts: &protocol.Timeouts{HeaderMS: msPtr(60)}},
+			Session: &protocol.SessionInfo{Format: protocol.SessionOpenAIResponses},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var reply protocol.Reply
+		if err := protocol.ReadFrame(conn, &reply); err != nil {
+			t.Fatal(err)
+		}
+		if reply.Type != llm.EventError || reply.Error == nil {
+			t.Fatalf("openSession reply = %+v, want error", reply)
+		}
+		e := reply.Error
+		if e.Code != llm.CodeExtensionTimeout || e.Status != http.StatusGatewayTimeout || e.Scope != llm.ScopeEndpoint || !e.Retryable {
+			t.Errorf("openSession error = %+v, want retryable 504 extension_timeout on endpoint", e)
+		}
+	})
+
+	t.Run("session turn timeouts", func(t *testing.T) {
+		ext := Extension{ID: "test/sdk", Version: "0.0.0",
+			Session: func(context.Context, SessionCall) (Session, error) {
+				return testSession{turn: func(ctx context.Context, call Call, out *Stream) error {
+					switch call.Request.Model {
+					case "cut":
+						return callSilent(ctx)
+					case "after-start":
+						if err := out.Start(llm.ResponseInfo{ID: "r"}); err != nil {
+							return err
+						}
+						return callSilent(ctx)
+					default:
+						return &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: dial tcp: connection refused", Scope: llm.ScopeEndpoint, Retryable: true}
+					}
+				}}, nil
+			}}
+		socket, _, _ := startServe(t, ext)
+		conn := dial(t, socket)
+		defer conn.Close()
+		acct := &protocol.Account{ID: "a", Timeouts: &protocol.Timeouts{HeaderMS: msPtr(60)}}
+		if err := protocol.WriteFrame(conn, protocol.Call{
+			Type:    protocol.TypeCall,
+			ID:      "s-turn",
+			Op:      protocol.OpSession,
+			Account: acct,
+			Session: &protocol.SessionInfo{Format: protocol.SessionOpenAIResponses},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var ready protocol.Reply
+		if err := protocol.ReadFrame(conn, &ready); err != nil || ready.Type != protocol.TypeSessionReady {
+			t.Fatalf("session ready = %+v, %v", ready, err)
+		}
+
+		runTurn := func(model string) *llm.Error {
+			if err := protocol.WriteFrame(conn, protocol.Call{
+				Type:    protocol.TypeSessionTurn,
+				Account: acct,
+				Request: &llm.Request{Model: model, Stream: true},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for {
+				var reply protocol.Reply
+				if err := protocol.ReadFrame(conn, &reply); err != nil {
+					t.Fatal(err)
+				}
+				if reply.Event.Terminal() {
+					return reply.Error
+				}
+			}
+		}
+
+		if e := runTurn("cut"); e == nil || e.Code != llm.CodeExtensionTimeout || e.Status != http.StatusGatewayTimeout || e.Scope != llm.ScopeEndpoint || !e.Retryable {
+			t.Errorf("cut turn error = %+v, want retryable 504 extension_timeout on endpoint", e)
+		}
+		if e := runTurn("no-cut"); e == nil || e.Code != llm.CodeUnavailable || e.Status != 0 || !e.Retryable {
+			t.Errorf("turn after cut with no timeout = %+v, want unchanged retryable unavailable", e)
+		}
+		if e := runTurn("after-start"); e == nil || e.Code != llm.CodeUnavailable || e.Status != 0 {
+			t.Errorf("turn cut after response.start = %+v, want unchanged unavailable", e)
+		}
+	})
 }
 
 func TestANewRequestSupersedesAnEarlierCut(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -129,5 +130,76 @@ func waitLoginEnd(t *testing.T, creds *cred.Manager, id string) {
 		if time.Now().After(deadline) {
 			t.Fatalf("login %s did not end", id)
 		}
+	}
+}
+
+func TestLoginRunningReturnsCodeAndLoginID(t *testing.T) {
+	store, err := cred.Open(cred.FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(cred.Record{ID: "had", Extension: "test/sign-in", State: cred.StateActive,
+		Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "fake-access"}}); err != nil {
+		t.Fatal(err)
+	}
+	creds := cred.NewManager(store, signInProvider{}, cred.Options{})
+	t.Cleanup(creds.Close)
+	cfg := &Config{ManagementKey: testHash(t, "fake-right-key")}
+	m := NewManagement(func() *Config { return cfg }, creds, nil)
+
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, ManagementPrefix+path, strings.NewReader(body))
+		r.RemoteAddr = "127.0.0.1:1234"
+		r.Header.Set("Authorization", "Bearer fake-right-key")
+		w := httptest.NewRecorder()
+		m.ServeHTTP(w, r)
+		return w
+	}
+	start := func(path, body string) string {
+		t.Helper()
+		w := send(http.MethodPost, path, body)
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("POST %s: %d %s", path, w.Code, w.Body)
+		}
+		var reply management.LoginReply
+		if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
+			t.Fatalf("decode login reply: %v", err)
+		}
+		return reply.Login.ID
+	}
+
+	firstNew := start("/accounts", `{"id":"new-1","method":"browser"}`)
+	dupNew := send(http.MethodPost, "/accounts", `{"id":"new-1","method":"browser"}`)
+	var errBody management.ErrorBody
+	if err := json.Unmarshal(dupNew.Body.Bytes(), &errBody); err != nil {
+		t.Fatalf("decode error reply: %v", err)
+	}
+	if dupNew.Code != http.StatusConflict || errBody.Error.Code != "login_running" || errBody.Error.Login != firstNew {
+		t.Fatalf("duplicate POST /accounts = %d %+v, want 409 login_running with login %q", dupNew.Code, errBody.Error, firstNew)
+	}
+
+	firstAgain := start("/accounts/had/login", `{"method":"browser"}`)
+	dupAgain := send(http.MethodPost, "/accounts/had/login", `{"method":"browser"}`)
+	errBody = management.ErrorBody{}
+	if err := json.Unmarshal(dupAgain.Body.Bytes(), &errBody); err != nil {
+		t.Fatalf("decode error reply: %v", err)
+	}
+	if dupAgain.Code != http.StatusConflict || errBody.Error.Code != "login_running" || errBody.Error.Login != firstAgain {
+		t.Fatalf("duplicate POST /accounts/had/login = %d %+v, want 409 login_running with login %q", dupAgain.Code, errBody.Error, firstAgain)
+	}
+}
+
+func TestWriteFileLoginFailureKeepsDifferentAccountAsBadRequest(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeFileLoginFailure(w, cred.LoginView{
+		State: cred.LoginFailed,
+		Error: &llm.Error{Code: cred.CodeDifferentAccount, Message: "the login signed in to a different account"},
+	}, &protocol.FileAccount{})
+	var errBody management.ErrorBody
+	if err := json.Unmarshal(w.Body.Bytes(), &errBody); err != nil {
+		t.Fatalf("decode error reply: %v", err)
+	}
+	if w.Code != http.StatusBadRequest || errBody.Error.Code != "invalid_request" {
+		t.Fatalf("writeFileLoginFailure = %d %+v, want 400 invalid_request", w.Code, errBody.Error)
 	}
 }

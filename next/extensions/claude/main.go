@@ -545,6 +545,9 @@ func buildBodyFor(req llm.Request, s settings, opts anthropicmessages.EncodeOpti
 	if body, schemas, err = fitTranslated(body, req.Model); err != nil {
 		return nil, nil, err
 	}
+	if body, err = askInterleavedThinking(body); err != nil {
+		return nil, nil, err
+	}
 	for _, l := range slices.Concat(more, summary, fitted, dropped, schemas) {
 		losses = llm.AddLoss(losses, l)
 	}

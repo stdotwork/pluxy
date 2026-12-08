@@ -786,7 +786,7 @@ fn run_job(
             })
             .map(|_| ())
             .map_err(|mut e| {
-                if e.message.contains("stayed busy") {
+                if e.code == "busy" {
                     e.message.push_str(
                         ": a consumer must answer the call that started a job before its deliveries can arrive, and never wait for its own job inside a call",
                     );

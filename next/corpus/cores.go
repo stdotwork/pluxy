@@ -217,6 +217,7 @@ var Providers = map[string]Provider{
 			}
 			return "claude", accounts
 		},
+		Aside: anthropicListUnreadable,
 	},
 	"claude-oauth": {
 		CatalogModels: true,
@@ -240,6 +241,7 @@ var Providers = map[string]Provider{
 			}
 			return "claude", accounts
 		},
+		Aside: anthropicListUnreadable,
 	},
 	"gemini": {
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
@@ -794,3 +796,11 @@ func corpusServiceAccountEmail(i int) string {
 }
 
 const corpusKimiDeviceID = "corpus-device-0001"
+
+func anthropicListUnreadable(r *http.Request) (Reply, bool) {
+	if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
+		return Reply{}, false
+	}
+	return Reply{Status: http.StatusServiceUnavailable, Headers: map[string]string{"Content-Type": "application/json"},
+		Body: json.RawMessage(`{"type":"error","error":{"type":"api_error","message":"corpus: the model list is not recorded"}}`)}, true
+}

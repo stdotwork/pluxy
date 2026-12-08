@@ -66,7 +66,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `panel` | Embeds the built web panel (`next/internal/panel/dist`, built by `go generate ./internal/panel`) |
 | `home` | Finds pluxy's home folder |
 | `thismachine` | Whether a host is this computer: `IsLoopback` (`localhost`, a loopback IP, also bracketed or IPv4-mapped) and `Has` (that, or an IP address of one of this computer's network interfaces; names are not looked up). Every Go check uses it, and a lint flags hand-written ones |
-| `link` | A home and its devices ([link.md](link.md)): on a home, the devices file, link requests and each device's WebSocket, served under `/v0/link/` (`home.go`, `homehttp.go`); on a device, its link file and the connection to its home (`node.go`). Core makes both at start (`core/link.go`); a core that is neither answers 404 under `/v0/link/` and writes nothing |
+| `link` | A home and its devices ([link.md](link.md)): on a home, the devices file, link requests and each device's WebSocket, served under `/v0/link/` (`home.go`, `homehttp.go`); on a device, its link file and the connection to its home (`node.go`). Both sides read the connection's messages through one loop that hands each type to its handler (`wire.go`), and keep their files through `store.go`. Core makes both at start (`core/link.go`); a core that is neither answers 404 under `/v0/link/` and writes nothing |
 | `service` | Core as a systemd user service on Linux, behind `pluxy service install` and the other service commands (`next/cmd/pluxy/service.go`): writes and reads the unit `pluxy.service` (`unit.go`), and runs `systemctl --user`, `loginctl` lingering and `journalctl` for install, start, stop, restart, status and remove (`systemd.go`) |
 | `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
 | `secretshapes` | The table of secret shapes both redactors are tested against |
@@ -85,7 +85,8 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    `next/format/<format>/request.go`.
    Gemini clients are served under both `/v1beta` and `/v1`; a model and its method are split at
    the last colon, a stream asked for without `alt=sse` is one JSON array as Google sends it, and
-   `models.go` answers a Google client's model list in Google's shape, a page at a time.
+   `models.go` answers a Google client's model list in Google's shape, a page at a time, and an
+   Anthropic client's in Anthropic's (see the Claude notes below).
    `geminirest.go` serves Gemini's account-bound resources (cached contents, files, batches,
    Interactions by id, operations) as `gemini.rest` endpoint calls, and remembers the account that
    holds each in the store `bindings.go` keeps (below), so later calls on it are pinned there, as
@@ -159,8 +160,10 @@ starts no provider and hashes no program: it runs a provider on the first call t
 hashes its files again only when one of those changed. A first-use start that finds changed files
 or another `describe` is refused until the config changes and core checks the package again. Background work never starts a stopped provider: account
 checks keep their results in `state/checks.json` and run again only for a new or changed account,
-model lists are kept in `state/models.json` and refreshed while their provider runs (a request for
-a model no list names reads the due lists of stopped providers once first), and quota
+model lists are kept in `state/models.json` and refreshed while their provider runs (a request
+routes by the lists core has; only when no account it can use serves its model, or its chain's
+first step, does it wait for the first reads under way, and when no account serves the model at
+all it also reads the due lists of stopped providers once), and quota
 readings are taken while it runs; a block on an account is checked while its provider runs or a
 request met the block within the last check interval. The kinds that must answer at once (hooks, listeners, routing strategies and virtual models) start
 with core. Routing strategies and virtual models answer route calls on the same hook connections as
@@ -259,6 +262,16 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   translated request that sets no output limit gets the pulled `max_tokens` as its default, then
   the built-in list's (`next/extensions/claude/models.json`). The pulled limits are held in memory:
   after the extension restarts, the built-in list applies until core asks for the list again.
+  Each pulled model also carries Anthropic's own entry (the protocol's `native`), from which core
+  answers an Anthropic client's `GET /v1/models` (`next/internal/server/models.go`): Anthropic's
+  `capabilities`, `lifecycle`, `deprecated_at`, `retires_at` and `line` as listed, except `batch`,
+  which is unsupported since core serves no Message Batches API. Every Claude list (the built-in one
+  too) is marked `native_format`, since Claude requests pass through untranslated and only Anthropic
+  can say which thinking types a model takes: a Claude model without Anthropic's entry gets
+  `capabilities: null`; models that pluxy translates get capabilities built from the protocol's, with
+  what it cannot say marked unsupported, once their account's list has been read (`null` before). That
+  list is newest first and pages with `limit` (default 20, at most 1000), `after_id` and
+  `before_id`, and filters by `lifecycle` (default active and deprecated).
 - The Codex client catalog (`next/extensions/codex/client_models.json`) is refreshed by hand from
   `codex_client_models.json` in the router-for-me/models repository; `TestClientModelTemplates`
   counts its templates, and the desktop app's Codex setup tool embeds the same file
@@ -306,8 +319,10 @@ match.
   memory; the name keeps its thinking suffix only when a name the request matched is written with
   it, `routedName`, and session affinity keys on the same name); a request placed by affinity walks on from its bound member. After a retry-safe failure the attempt loop tries the same account's next free member
   before choosing again (`call.stay`); a block on the whole account leaves no member free, so the
-  request moves to other accounts. An upstream error on a member, which is not retry-safe, blocks
-  that member alone and moves only to the account's next free member (`call.poolOnly`). `Plan` lists the members as lines of their own.
+  request moves to other accounts. An endpoint-scoped upstream error on a member, which is not retry-safe, blocks
+  that member alone and moves only to the account's next free member (`call.poolOnly`); a
+  request-scoped one (such as a 2xx stream that ended before the reply finished) blocks nothing and
+  ends the request. `Plan` lists the members as lines of their own.
 - A `quota_only` account (and every account of a quota reader, a provider package whose program
   reads quota and does not generate) is never a candidate: `Router.routed` and `inService` in
   `next/internal/route/route.go` leave it out of every pick, chain step, strategy, model list and
@@ -323,18 +338,19 @@ match.
   headers `X-Claude-Code-Session-Id`, `Session-Id`, `Session_id`, `X-Session-Id`,
   `X-Session-Affinity`, then the body's `prompt_cache_key`, the `session_id` inside Claude Code's
   `metadata.user_id`, `session_id`, `sessionId`, `conversation` and `conversation_id` (`sessionKey`
-  in `next/internal/server/route.go`). A request with none that carries a reply gets a key derived
+  in `next/internal/server/route.go`); its parent is the header `X-Parent-Session-Id`, else Claude
+  Code's `parent_session_id`. A request with none that carries a reply gets a key derived
   from the start of its system prompt, its messages up to the first reply, and that reply
   (`next/internal/route/conversation.go`), so requests that open with the same examples share one.
   A request with none and no reply yet is not bound: the routing strategy places it, and it leaves
   a hint (one per opening, the latest wins, at most 10 000) where the chat's next request starts.
   A conversation with no binding of its own, or whose bound account cannot serve, tries in this
-  order the account of its parent session (Claude Code's `parent_session_id` after `/clear`), of
-  its opening's hint (derived keys only), and of the conversation whose earlier request ended with
-  two items it carries (a compacted chat that keeps its recent turns); the first that can serve
-  wins. The bound account is
-  used while it can serve; otherwise the conversation moves and is bound where it was served. Token
-  counts follow the bindings but never change them.
+  order the account of its parent session (Claude Code's `parent_session_id` after `/clear`, a
+  Kilo Code subagent's parent), of its opening's hint (derived keys only), and of the conversation
+  whose earlier request ended with two items it carries (a compacted chat that keeps its recent
+  turns); the first that can serve wins. The bound account is used while it can serve; otherwise
+  the conversation moves and is bound where it was served. Token counts follow the bindings but
+  never change them.
 - Blocks on an account or model with more than 30 seconds left, and bans, are saved in
   `state/routing.json` and read back at start; endpoint blocks are not saved. A ban is an account
   routing took out after three refusals in a row (`next/internal/route/takeout.go`), with its class

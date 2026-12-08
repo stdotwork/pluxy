@@ -11,6 +11,12 @@
   "volatile": ["client.body.data[*].created_at"],
   "exceptions": [
     {
+      "path": "client.body.data[*].capabilities",
+      "kind": "intended",
+      "want": null,
+      "reason": "Anthropic's Models API gives each model a capabilities object, or null when none is known; today's core leaves it out. The new core relays Anthropic's own when the model's list came from Anthropic, builds one from what it knows of the model otherwise, and gives null for a model it knows nothing about, as these config-named models are."
+    },
+    {
       "path": "client.body.data[*].owned_by",
       "kind": "intended",
       "reason": "Model lists name the extension, not the account: an account ID can be an email address or a label, while the extension ID is who provides the model and already appears as the provider on replies.",

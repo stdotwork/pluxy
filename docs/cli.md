@@ -750,9 +750,9 @@ it.
 A package no key core trusts vouches for is unverified: everything from a git repository, a folder or
 a package file, and from a registry whose index is not signed by a trusted key. Before installing
 one, `pluxy` first asks core to install it with no consent. Core answers with what the package is
-(its ID, version, what it adds and asks for, and its `sha256` digest, which a package from a git
-repository does not have), and `pluxy` shows that and what an unverified program can do, then asks `Install it? [y/N]`.
-It then installs exactly what was shown: if the folder, the file or the registry's release changed
+(its ID, version, what it adds and asks for, its `sha256` digest, and its commit for a git
+repository), and `pluxy` shows that and what an unverified program can do, then asks `Install it? [y/N]`.
+It then installs exactly what was shown: if the folder, the git repository, the file or the registry's release changed
 in between, core refuses and exits 6. How the consent is given:
 
 - On a terminal, `y` at the question agrees, and so does `--unverified` (the facts are shown, and
@@ -762,8 +762,7 @@ in between, core refuses and exits 6. How the consent is given:
   package may have changed since it was shown or the digest given is another package's, installs
   nothing and exits 6. When the digest matches, the facts are not shown again.
 - With no terminal, or with `--json`, `pluxy` never asks. With none of those flags it shows the
-  facts and exits 6. `--unverified` alone is enough there only for a package core shows no digest for
-  (one from a git repository); for any other it exits 6 and says to run again with
+  facts and exits 6. `--unverified` alone is not enough there: it exits 6 and says to run again with
   `--sha256 <digest>`.
 
 With `--json`, `pluxy` prints nothing but the result; a refusal is the error on standard error,
@@ -782,13 +781,12 @@ agrees to an unverified package in two runs, the second naming what the first sh
 2. Read the facts, and if the package is what you meant to install, run the same command again with
    the digest: `pluxy ext install --sha256 <digest> ./my-package`.
 
-The install is bound to that digest. If the folder, the package file or the registry's release changed
+The install is bound to that digest. If the folder, the git repository, the package file or the registry's release changed
 after the first run, core now shows another digest: `pluxy` says so, installs nothing and exits 6,
 and running it again with the new digest installs what core shows now. `pluxy ext try`,
 `pluxy ext update`, `pluxy ext pin` and `pluxy setup apply` take `--sha256` the same way (give it more
-than once to agree to several packages). `--unverified` agrees without a digest only on a terminal, or
-for a package core shows no digest for (one from a git repository); with no terminal it exits 6 and names the
-`--sha256` to use.
+than once to agree to several packages). `--unverified` agrees without a digest only on a terminal;
+with no terminal it exits 6 and names the `--sha256` to use.
 
 ### `pluxy ext try <source> [id]`
 

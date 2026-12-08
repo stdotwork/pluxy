@@ -229,6 +229,7 @@ func (c *Core) accountModels(ctx context.Context, s *snapshot, id string) (manag
 		if names == nil {
 			names = []string{}
 		}
+		m.Native = nil
 		out = append(out, AccountModel{Model: m, Names: names, Excluded: len(names) == 0})
 	}
 	return management.AccountModelsReply{Models: out, From: from}, nil

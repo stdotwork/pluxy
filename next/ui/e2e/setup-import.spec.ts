@@ -106,7 +106,7 @@ test("a found CLIProxyAPI setup is previewed, copied, and the kind its accounts 
   await signIn(page, core);
   await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
   await expect(screen(page, "found")).toContainText("CLIProxyAPI");
-  await expect(screen(page, "found")).toContainText("3 accounts, not running");
+  await expect(screen(page, "found")).toContainText("2 accounts, not running");
 
   await openRail(page, "install");
   const claude = page.locator('[data-part="setup-pick"][data-pick="pluxy/claude"]');
@@ -114,7 +114,7 @@ test("a found CLIProxyAPI setup is previewed, copied, and the kind its accounts 
   await openRail(page, "switch");
   const step = switchStep(page);
   await expect(step).toHaveAttribute("data-state", "offer");
-  await expect(step).toContainText("with 3 signed-in accounts. It is not running right now.");
+  await expect(step).toContainText("with 2 accounts. It is not running right now.");
   await expect(step.getByRole("radio")).toHaveCount(2);
   await expect(step.getByRole("radio", { checked: true })).toHaveCount(0);
 

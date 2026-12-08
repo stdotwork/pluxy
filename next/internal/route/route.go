@@ -220,6 +220,7 @@ type Router struct {
 	routers   *Routers
 	orders    orders
 	running   func(extension string) bool
+	same      func(old, cur *Account) bool
 
 	now           func() time.Time
 	sleep         func(ctx context.Context, d time.Duration) error
@@ -301,6 +302,7 @@ func (r *Router) SetAccounts(accounts []Account, same func(old, cur *Account) bo
 	r.state.restart(changed, fresh, kept)
 	r.accounts, r.known = list, known
 	r.picker.setOrder(list)
+	r.same = same
 	r.lists.retain(known, changed, same == nil)
 	for _, a := range old {
 		if !slices.ContainsFunc(list, func(b *Account) bool { return b.ID == a.ID }) {
@@ -542,10 +544,15 @@ func (c *call) attempts() llm.Event {
 		}
 		c.capable, c.held = split(c.capable)
 	} else {
-		served := r.served(c.ctx, eligible, creds, r.catalogFunc())
+		served := r.servedNow(eligible, creds, r.catalogFunc())
 		thinking := c.req.LLM.Options.ThinkingSuffix
 		var spelled bool
 		c.steps, c.chain, spelled = r.stepsFor(model, thinking)
+		if first, _ := split(r.stepTargets(c.steps[0], 0, eligible, served)); len(first) == 0 && unread(served) {
+			if served = r.servedAfter(c.ctx, useView, eligible, creds, r.catalogFunc()); c.ctx.Err() != nil {
+				return errorEvent(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
+			}
+		}
 		if !c.chain {
 			if vm := c.virtualModel(model, eligible, served); vm != nil {
 				steps, e := c.virtualSteps(vm, eligible, served)
@@ -556,8 +563,10 @@ func (c *call) attempts() llm.Event {
 			}
 		}
 		c.capable, c.held = split(r.targets(c.steps, eligible, served))
-		if len(c.capable) == 0 && len(c.held) == 0 && r.refreshStopped(c.ctx, eligible, creds, r.catalogFunc()) {
-			served = r.served(c.ctx, eligible, creds, r.catalogFunc())
+		if len(c.capable) == 0 && len(c.held) == 0 {
+			if served = r.servedAfter(c.ctx, useWake, eligible, creds, r.catalogFunc()); c.ctx.Err() != nil {
+				return errorEvent(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
+			}
 			c.capable, c.held = split(r.targets(c.steps, eligible, served))
 		}
 		c.name = routedName(model, thinking, spelled || anySpelled(c.capable, c.held))
@@ -1202,7 +1211,7 @@ const maxServedNamed = 8
 func (r *Router) notServed(ctx context.Context, model string) string {
 	msg := fmt.Sprintf("no account serves model %q", model)
 	var names []string
-	for _, m := range r.ServedModels(ctx) {
+	for _, m := range r.servedModels(ctx, useNoWait) {
 		names = append(names, m.ID)
 	}
 	if len(names) == 0 {

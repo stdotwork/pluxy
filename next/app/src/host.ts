@@ -72,14 +72,21 @@ export async function reply<T>(cmd: string, args?: Record<string, unknown>): Pro
   }
 }
 
+let signingOut: Promise<unknown> = Promise.resolve();
+const afterSignOut = <T>(cmd: string, args: Record<string, unknown>) => {
+  const send = () => invoke<T>(cmd, args);
+  return signingOut.then(send, send);
+};
+
 export const connectionGet = () => invoke<Connection>("connection_get");
-export const connectionSet = (change: ConnectionChange) => invoke<Connection>("connection_set", { change });
+export const connectionSet = (change: ConnectionChange) =>
+  afterSignOut<Connection>("connection_set", { change });
 export interface KeyEntryResult {
   status: "signed_in" | "wrong_key" | "cancelled" | "error";
   connection: Connection;
 }
 export const keyEntry = (change?: ConnectionChange) =>
-  invoke<KeyEntryResult>("key_entry", { change: change ?? null });
+  afterSignOut<KeyEntryResult>("key_entry", { change: change ?? null });
 export const certificateChoose = () => invoke<string | null>("certificate_choose");
 export const canChooseFiles = () =>
   typeof navigator !== "undefined" &&
@@ -170,6 +177,11 @@ function write(name: string, value: string | null) {
   } catch {}
 }
 
+function withLogin<T>(reply: Reply<T>): Reply<T> {
+  const login = (reply.details as { error?: { login?: unknown } } | undefined)?.error?.login;
+  return reply.error && typeof login === "string" ? { ...reply, error: { ...reply.error, login } } : reply;
+}
+
 export function appHost(
   conn: Connection,
   changed: (c: Connection) => void,
@@ -197,7 +209,7 @@ export function appHost(
           connectionGet().then(refreshed, () => {});
           return reply;
         }
-        return await invoke<Reply<T>>("core_call", { method, path, body: body ?? null });
+        return withLogin(await invoke<Reply<T>>("core_call", { method, path, body: body ?? null }));
       } catch (e) {
         return { status: 0, error: { code: "unavailable", message: String(e) } };
       }
@@ -221,7 +233,7 @@ export function appHost(
     signOut() {
       signed = false;
       flushSync(() => changed({ ...conn, signed_in: false }));
-      invoke<Connection>("sign_out").then(changed, (e) =>
+      signingOut = invoke<Connection>("sign_out").then(changed, (e) =>
         changed({ ...conn, signed_in: false, error: `signing out: ${e}` }),
       );
     },

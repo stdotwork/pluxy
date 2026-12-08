@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -473,6 +475,7 @@ func httpsRedirectsOnly(req *http.Request, via []*http.Request) error {
 type Verifier struct {
 	Keys          []PublicKey
 	BundledDigest string
+	Times         *SignedTimes
 }
 
 type Trust struct {
@@ -533,7 +536,7 @@ func ReadIndex(ctx context.Context, client *http.Client, r Registry, v Verifier)
 	}
 	ix.trust = Trust{Digest: got.sha256, Bundled: r.Bundled && v.BundledDigest != "" && got.sha256 == v.BundledDigest}
 	ix.base = cmp.Or(got.url, r.URL)
-	if err := ix.checkSignature(ctx, client, v, buf.Bytes()); err != nil {
+	if err := ix.checkSignature(ctx, client, r, v, buf.Bytes()); err != nil {
 		return nil, fmt.Errorf("registry %s: %w", r.Name, err)
 	}
 	return &ix, nil
@@ -541,9 +544,18 @@ func ReadIndex(ctx context.Context, client *http.Client, r Registry, v Verifier)
 
 func (ix *Index) Base() string { return ix.base }
 
-func (ix *Index) checkSignature(ctx context.Context, client *http.Client, v Verifier, body []byte) error {
+func signedTimeKey(loc string) string {
+	sum := sha256.Sum256([]byte(loc))
+	return hex.EncodeToString(sum[:])
+}
+
+func (ix *Index) checkSignature(ctx context.Context, client *http.Client, r Registry, v Verifier, body []byte) error {
+	times := v.Times
+	if ix.trust.Bundled {
+		times = nil
+	}
 	if ix.KeyID == "" {
-		return nil
+		return ix.notSignedAsBefore(times, r, v)
 	}
 	loc, err := signatureLocation(ix.base)
 	if err != nil {
@@ -567,11 +579,33 @@ func (ix *Index) checkSignature(ctx context.Context, client *http.Client, v Veri
 	ix.trust.KeyID = sig.keyID()
 	i := slices.IndexFunc(v.Keys, func(k PublicKey) bool { return k.id == sig.id })
 	if i < 0 {
-		return nil
+		return ix.notSignedAsBefore(times, r, v)
 	}
 	if err := sig.verify(v.Keys[i], body); err != nil {
 		return fmt.Errorf("%w: %w: it was changed after the key %s (%s) signed it, or the signature is damaged", ErrRefused, err, v.Keys[i].Name, sig.keyID())
 	}
+	if times != nil {
+		signedAt, ok := sig.timestamp()
+		if !ok {
+			return fmt.Errorf("%w: the signature has no signing time in its trusted comment", ErrRefused)
+		}
+		if err := times.check(signedTimeKey(r.URL), SignedAt{Time: signedAt, KeyID: sig.keyID()}, v.Keys); err != nil {
+			return err
+		}
+	}
 	ix.trust.Signer, ix.trust.Official = v.Keys[i].Name, v.Keys[i].Official
 	return nil
+}
+
+func (ix *Index) notSignedAsBefore(times *SignedTimes, r Registry, v Verifier) error {
+	if times == nil {
+		return nil
+	}
+	last, by, ok := times.pinned(signedTimeKey(r.URL), v.Keys)
+	if !ok {
+		return nil
+	}
+	return fmt.Errorf("%w: core read this registry's index signed by the key %s (%s) at %s, and this copy is not signed by a key core trusts; "+
+		"such a copy can hide packages revoked since, so core refuses it. If the registry stopped signing on purpose, remove the key (pluxy ext keys remove %s)",
+		ErrRefused, by.Name, by.ID(), formatUnix(last.Time), by.Name)
 }

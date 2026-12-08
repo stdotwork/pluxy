@@ -1764,7 +1764,9 @@ fn a_call_with_a_bounded_turn_gives_up_waiting_for_a_busy_package() {
         )
         .unwrap_err();
     assert!(
-        e.message.contains("busy") && started.elapsed() < Duration::from_millis(4200),
+        e.code == "busy"
+            && e.message.contains("busy")
+            && started.elapsed() < Duration::from_millis(4200),
         "{e} after {:?}",
         started.elapsed()
     );

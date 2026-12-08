@@ -261,6 +261,9 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint}
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented {
+		return &protocol.ModelList{Models: []protocol.Model{}}, nil
+	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, upstreamError(resp, "")
 	}
@@ -295,8 +298,13 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		seen[m.ID] = true
 		models = append(models, m)
 	}
+	anthropic := wire.format == llm.FormatAnthropicMessages
 	for _, raw := range payload.Data {
-		add(decodeListedModel(raw).protocolModel())
+		m := decodeListedModel(raw).protocolModel()
+		if native := (protocol.NativeModel{Format: protocol.NativeModelsAnthropic, Entry: raw}); anthropic && native.Valid() {
+			m.Native = &native
+		}
+		add(m)
 	}
 	for _, item := range payload.Models {
 		if len(item.SupportedGenerationMethods) > 0 && !slices.ContainsFunc(item.SupportedGenerationMethods, generationMethod) {
@@ -318,7 +326,11 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		}
 		add(m)
 	}
-	return &protocol.ModelList{Models: models}, nil
+	list := &protocol.ModelList{Models: models}
+	if anthropic {
+		list.NativeFormat = protocol.NativeModelsAnthropic
+	}
+	return list, nil
 }
 
 func generationMethod(method string) bool {

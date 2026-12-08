@@ -44,3 +44,29 @@ func TestResourceExhaustedSplitsQuotaFromRateLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestUnfinishedStreamIsRequestScoped(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		frames []string
+	}{
+		{"no frames", nil},
+		{"after delta", []string{
+			`{"candidates":[{"content":{"parts":[{"text":"hi"}]},"index":0}]}`,
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := NewStreamDecoder()
+			for _, f := range tc.frames {
+				if _, err := d.Decode([]byte(f)); err != nil {
+					t.Fatalf("Decode(%s): %v", f, err)
+				}
+			}
+			_, err := d.Close()
+			var e *llm.Error
+			if !errors.As(err, &e) || e.Code != llm.CodeUpstream || e.Scope != llm.ScopeRequest || e.Retryable {
+				t.Fatalf("Close() = %+v, want %s on %q, not retryable", e, llm.CodeUpstream, llm.ScopeRequest)
+			}
+		})
+	}
+}
