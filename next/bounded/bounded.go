@@ -36,7 +36,7 @@ func ReadAllSized(r io.Reader, size, limit int64) ([]byte, error) {
 	lr := io.LimitReader(r, min(limit, math.MaxInt64-1)+1)
 	var b []byte
 	var err error
-	if size >= 0 && size <= limit {
+	if size >= 0 && size <= limit && size < math.MaxInt64 {
 		b, err = readInto(make([]byte, 0, min(size+1, sizedStart)), size+1, lr)
 	} else {
 		b, err = io.ReadAll(lr)

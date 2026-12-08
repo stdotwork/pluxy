@@ -72,6 +72,7 @@ func TestReadAllSizedReadsWhatTheReaderHolds(t *testing.T) {
 		{"abcde", 5, 4, "abcd", true},
 		{"abcde", 3, 4, "abcd", true},
 		{"abcde", 4, 4, "abcd", true},
+		{"abc", math.MaxInt64, math.MaxInt64, "abc", false},
 	} {
 		got, err := ReadAllSized(iotest.OneByteReader(strings.NewReader(c.body)), c.size, c.limit)
 		if string(got) != c.want || errors.Is(err, ErrTooLarge) != c.over || !c.over && err != nil {
