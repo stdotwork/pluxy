@@ -883,6 +883,8 @@ func TestFailedRevocationWriteReachesInstallRegistriesAndUpdates(t *testing.T) {
 	}
 
 	signed.revoke("compromised")
+	secondEntry["releases"] = append([]any{map[string]any{"version": "1.1.0", "artifacts": map[string]any{"any": map[string]any{
+		"url": "second.tar.gz", "sha256": sha256Of(secondArc), "size": len(secondArc)}}}}, secondEntry["releases"].([]any)...)
 	writeURLIndex([]map[string]any{{"id": "acme/second", "versions": []string{"1.0.0"}, "reason": "pulled"}})
 
 	if err := os.MkdirAll(filepath.Join(h.pkgDir, ".staging"), 0o755); err != nil {
@@ -923,6 +925,9 @@ func TestFailedRevocationWriteReachesInstallRegistriesAndUpdates(t *testing.T) {
 	joinedErrs := strings.Join(upReply.Errors, "\n")
 	if !strings.Contains(joinedErrs, "disabling revoked packages (acme/themes) failed") || !strings.Contains(joinedErrs, "disabling revoked packages (acme/second) failed") {
 		t.Errorf("updates check errors = %v, want both registry and source revocation failures", upReply.Errors)
+	}
+	if len(upReply.Updates) != 0 {
+		t.Errorf("updates check offered %+v from an index whose revocations could not be recorded", upReply.Updates)
 	}
 
 	if err := os.Chmod(h.pkgDir, 0o755); err != nil {

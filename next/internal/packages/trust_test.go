@@ -952,6 +952,10 @@ func TestReplayedOlderSignedIndexIsRefused(t *testing.T) {
 	if saves != 3 || saved[signedTimeKey(path)] != (SignedAt{Time: t3.Unix(), KeyID: untrusted.ID}) {
 		t.Errorf("a read verified by another trusted key records it: saves=%d saved=%v", saves, saved)
 	}
+	writeSignedIndexAt(t, dir, tieredIndex(t, kp.ID), &kp, t3.Add(time.Hour))
+	if _, err := readLocal(path, Verifier{Keys: []PublicKey{pub, untrustedPub}, Times: times}, false); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "signed by another key") {
+		t.Errorf("a newer copy signed by another trusted key than the one recorded: %v, want ErrRefused", err)
+	}
 	times.Forget(untrusted.ID)
 	if _, ok := saved[signedTimeKey(path)]; saves != 4 || ok {
 		t.Errorf("Forget left the time recorded under the key: saves=%d saved=%v", saves, saved)
@@ -984,6 +988,16 @@ func TestReplayedOlderSignedIndexIsRefused(t *testing.T) {
 	if saves != 0 {
 		t.Errorf("bundled index recorded a time: saves=%d, want 0", saves)
 	}
+	unstamped := Verifier{Keys: []PublicKey{pub}, BundledDigest: digest([]byte("another build")), Times: times}
+	writeSignedIndexAt(t, bundledDir, tieredIndex(t, kp.ID), &kp, t3)
+	if _, err := readLocal(bundledPath, unstamped, true); err != nil {
+		t.Fatalf("bundled registry whose index is not the build's, at t3: %v", err)
+	}
+	writeSignedIndexAt(t, bundledDir, tieredIndex(t, kp.ID), &kp, t1)
+	if _, err := readLocal(bundledPath, unstamped, true); !errors.Is(err, ErrRefused) {
+		t.Errorf("an older copy in the bundled registry that is not the build's index: %v, want ErrRefused", err)
+	}
+	saves = 0
 
 	for name, comment := range map[string]string{
 		"no timestamp":  "file:index.json",
