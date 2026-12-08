@@ -487,37 +487,35 @@ type around struct {
 }
 
 type spelling struct {
-	r      *Redactor
-	s      string
-	cuts   []span
-	widest int
-	found  bool
+	r     *Redactor
+	s     string
+	cuts  []span
+	found bool
 }
 
 func (p *spelling) holds(i int) bool {
 	if !p.found {
-		p.cuts, _ = p.r.escapeCuts(p.s, true)
-		slices.SortFunc(p.cuts, func(a, b span) int { return cmp.Compare(a.start, b.start) })
-		for _, sp := range p.cuts {
-			p.widest = max(p.widest, sp.hi()-sp.lo())
+		cuts, _ := p.r.escapeCuts(p.s, true)
+		slices.SortFunc(cuts, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+		for _, sp := range cuts {
+			if n := len(p.cuts); n > 0 && sp.start <= p.cuts[n-1].end {
+				p.cuts[n-1].end = max(p.cuts[n-1].end, sp.end)
+			} else {
+				p.cuts = append(p.cuts, sp)
+			}
 		}
 		p.found = true
 	}
 	k, _ := slices.BinarySearchFunc(p.cuts, i+1, func(sp span, t int) int { return cmp.Compare(sp.lo(), t) })
-	for k--; k >= 0 && p.cuts[k].lo() >= i-p.widest; k-- {
-		if i < p.cuts[k].hi() {
-			return true
-		}
-	}
-	return false
+	return k > 0 && i < p.cuts[k-1].hi()
 }
 
 func (r *Redactor) inWord(s string, start, end int, c around) bool {
 	if !r.words || c.pieces || end-start >= minFragment {
 		return false
 	}
-	before := start > 0 && letter(s[start]) && c.word(s, start-1, -1) && !r.covered(s, start-1, c)
-	return before || end < len(s) && letter(s[end-1]) && c.word(s, end, 1) && !r.covered(s, end, c)
+	before := start > 0 && letter(s[start]) && c.plain(s, start) && c.word(s, start-1, -1) && !r.covered(s, start-1, c)
+	return before || end < len(s) && letter(s[end-1]) && c.plain(s, end-1) && c.word(s, end, 1) && !r.covered(s, end, c)
 }
 
 func (c around) word(s string, i, step int) bool {
@@ -533,7 +531,7 @@ func (c around) word(s string, i, step int) bool {
 		return true
 	}
 	if step < 0 {
-		return !escapeEnd(s[max(0, i-5) : i+1])
+		return !escapeEnd(s[max(0, i-5):i+1]) && (c.decoded(i) || s[i] != '\\' && s[i] != '%')
 	}
 	return s[i] != '\\' && s[i] != '%'
 }
