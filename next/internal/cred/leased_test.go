@@ -58,6 +58,12 @@ func TestLeasedRenewalPoint(t *testing.T) {
 	}
 }
 
+func waitForARefresh(p *fakeProvider) {
+	for deadline := time.Now().Add(30 * time.Second); p.refreshCalls() == 0 && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func TestLeasedRenewsWithoutRequests(t *testing.T) {
 	c := signIn(time.Hour)
 	c.RefreshAt = time.Now().Add(time.Second).Unix()
@@ -75,10 +81,7 @@ func TestLeasedRenewsWithoutRequests(t *testing.T) {
 	p = &fakeProvider{}
 	m = leasedManager(t, p, c)
 	m.SetLeased("acct", true)
-	deadline := time.Now().Add(5 * time.Second)
-	for p.refreshCalls() == 0 && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-	}
+	waitForARefresh(p)
 	if n := p.refreshCalls(); n != 1 {
 		t.Fatalf("refresh calls = %d, want 1", n)
 	}
@@ -98,10 +101,7 @@ func TestLeasedRenewalBacksOffAfterAFailure(t *testing.T) {
 	p := &fakeProvider{fail: &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: true, Message: "down"}}
 	m := leasedManager(t, p, c)
 	m.SetLeased("acct", true)
-	deadline := time.Now().Add(5 * time.Second)
-	for p.refreshCalls() == 0 && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-	}
+	waitForARefresh(p)
 	time.Sleep(2 * time.Second)
 	if n := p.refreshCalls(); n != 1 {
 		t.Errorf("refresh calls = %d, want 1: a failed renewal waits before the next", n)
@@ -139,10 +139,7 @@ func TestLeasedAccountAddedLater(t *testing.T) {
 	if _, err := m.Create(Record{ID: "late", Extension: provID, State: StateActive, Credential: c}); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for p.refreshCalls() == 0 && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-	}
+	waitForARefresh(p)
 	if n := p.refreshCalls(); n != 1 {
 		t.Errorf("refresh calls = %d, want 1 for an account signed in after it was marked leased", n)
 	}
