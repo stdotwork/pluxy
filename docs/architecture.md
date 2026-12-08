@@ -90,10 +90,10 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    holds each in the store `bindings.go` keeps (below), so later calls on it are pinned there, as
    are generate, count and Interactions requests whose `cachedContent`, `fileData.fileUri` or
    `previous_interaction_id` names one. These calls and requests go only to accounts of extensions
-   whose payload channel is `gemini`: another extension's account never sends the name upstream, so
-   its reply says nothing about who holds the resource. On `/v1`, the paths both Gemini and OpenAI have
-   (`/v1/files`, `/v1/batches` and their ids) go to `gemini.rest` for a Google client and to
-   `openai.rest` for any other. `geminirest.go` also serves Google's file uploads, multipart and
+   whose payload channel is `gemini`: another extension's account cannot be relied on to use the
+   name, so its reply says nothing about who holds the resource. On `/v1`, the paths both Gemini
+   and OpenAI have (`/v1/files`, `/v1/batches` and their ids) go to `gemini.rest` for a Google
+   client and to `openai.rest` for any other. `geminirest.go` also serves Google's file uploads, multipart and
    resumable: core answers a resumable start with an upload URL of its own and sends each chunk to
    the account and Google URL that the URL's id stands for, which `geminiuploads.go` keeps apart
    from the store.

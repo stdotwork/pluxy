@@ -52,12 +52,13 @@ type endpoint struct {
 	errorBody func(e *llm.Error) (int, []byte)
 	// estimate builds the endpoint's reply when no account can serve it. It is called with the
 	// client's body after every capable account has answered unsupported.
-	estimate  func(body []byte) ([]byte, *llm.Error)
-	tidy      func(body []byte) []byte
-	lookup    string
-	continues bool
-	binds     func(reply []byte) []binding
-	bindings  *resources.Store
+	estimate   func(body []byte) ([]byte, *llm.Error)
+	tidy       func(body []byte) []byte
+	lookup     string
+	continues  bool
+	binds      func(reply []byte) []binding
+	bindings   *resources.Store
+	geminiOnly bool
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -132,8 +133,8 @@ var inputTokensEndpoint = endpoint{
 }
 
 // interactionsEndpoint is Gemini's Interactions API. A request names a model or an agent (a
-// Google-run agent, which has no model); one with an agent goes to any account, and only a native
-// Interactions account serves it. The checks and their messages are today's core's
+// Google-run agent, which has no model); one with an agent goes to any Gemini API account, and
+// only a native Interactions account serves it. The checks and their messages are today's core's
 // (core/sdk/api/handlers/gemini/interactions_handlers.go), and so is the models/ prefix it
 // removes from the model. Whether the reply streams is the extension's to say.
 var interactionsEndpoint = endpoint{
@@ -145,6 +146,7 @@ var interactionsEndpoint = endpoint{
 	googleKeys:    true,
 	errorBody:     interactionsError,
 	binds:         madeInteraction,
+	geminiOnly:    true,
 	check: func(body map[string]json.RawMessage, _ bool) *llm.Error {
 		bad := func(msg string) *llm.Error {
 			return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: msg}
@@ -332,6 +334,9 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		return
 	}
 	rr := routeRequest(r, req, c.body)
+	if ep.geminiOnly {
+		g.keepToGemini(&rr, "")
+	}
 	g.keepToHolders(&rr, owners)
 	if boundPin {
 		rr.Pin = bound.Account
