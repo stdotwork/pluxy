@@ -173,7 +173,7 @@ func TestStreamStartIsHeldUntilContent(t *testing.T) {
 
 func TestBrokenStreamBeforeContentIsNotRetryable(t *testing.T) {
 	out, err := sseRelay(createdFrame, inProgressFrame)
-	assertRefusal(t, err, refusal{code: llm.CodeUpstream})
+	assertRefusal(t, err, refusal{code: llm.CodeUpstream, scope: llm.ScopeRequest})
 	assertSentStart(t, out)
 }
 

@@ -7,6 +7,15 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 )
 
+func Unfinished(usage *llm.Usage) *llm.Error {
+	return &llm.Error{
+		Code:    llm.CodeUpstream,
+		Scope:   llm.ScopeRequest,
+		Message: "upstream stream ended before the reply finished",
+		Usage:   usage,
+	}
+}
+
 func Classify(e *llm.Error, typ, code string) {
 	for _, name := range []string{code, typ} {
 		if c, scope, ok := byName(strings.ToLower(strings.TrimSpace(name))); ok {
