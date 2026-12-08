@@ -127,14 +127,10 @@ func (s *State) Load(saved []SavedBlock, now time.Time, known func(id string) bo
 		}
 		st := s.scopes[k]
 		if st == nil {
-			if k.kind == scopeModel && s.models >= maxModelKeys {
+			if k.kind == scopeModel && s.modelsFull() {
 				continue
 			}
-			st = &scopeState{}
-			s.scopes[k] = st
-			if k.kind == scopeModel {
-				s.models++
-			}
+			st = s.newScope(k, now)
 		}
 		b := &st.blocks[kindIndex(kind)]
 		until, source, why := sb.Until, sb.Source, ""

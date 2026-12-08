@@ -41,7 +41,7 @@ func newRotation() *rotation {
 	return &rotation{last: map[string]string{}, current: map[string]map[string]int64{}, used: map[string]time.Time{}}
 }
 
-func newPicker(strategy string, accounts []*Account, mem *rotation, gen uint64) (*picker, error) {
+func builtinStrategy(strategy string) (string, error) {
 	if ExtensionStrategy(strategy) {
 		strategy = ""
 	}
@@ -49,7 +49,15 @@ func newPicker(strategy string, accounts []*Account, mem *rotation, gen uint64) 
 		strategy = DefaultStrategy
 	}
 	if !slices.Contains(Strategies, strategy) {
-		return nil, fmt.Errorf("unknown routing strategy %q (want one of %v, or <package>/<strategy> for a package's)", strategy, Strategies)
+		return "", fmt.Errorf("unknown routing strategy %q (want one of %v, or <package>/<strategy> for a package's)", strategy, Strategies)
+	}
+	return strategy, nil
+}
+
+func newPicker(strategy string, accounts []*Account, mem *rotation, gen uint64) (*picker, error) {
+	strategy, err := builtinStrategy(strategy)
+	if err != nil {
+		return nil, err
 	}
 	if mem == nil {
 		mem = newRotation()
@@ -62,8 +70,7 @@ func newPicker(strategy string, accounts []*Account, mem *rotation, gen uint64) 
 }
 
 func DefaultBuiltin() string {
-	p, _ := newPicker("", nil, nil, 0)
-	return p.strategy
+	return DefaultStrategy
 }
 
 func (p *picker) setOrder(accounts []*Account) {
