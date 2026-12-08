@@ -804,7 +804,7 @@ Since 0.5. Core asks what an account's plan allows and how much of it is used, f
 API's quota view (`GET /v0/management/accounts/{id}/quota`). Core sends it only to an extension that
 reports `protocol_minor` 5 or more and lists `quota` in `operations`, and only when someone asks, to
 check an account that routing keeps out after a refusal (at most once every 15 minutes for each
-such account), or when `soonest-reset` needs a reading: none yet, one older than
+such account), or when its reading is due under any routing strategy: none yet, one older than
 `routing.quota_refresh_ms`, or one a window of which has reset since. Replies that carry
 [quota](#quota-from-replies) keep the reading of an account that serves fresh, so core reads such an
 account only when a window resets and now and then for what replies do not show, such as the plan.

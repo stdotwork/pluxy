@@ -224,7 +224,7 @@ addresses: see [Where a call comes from](management-api.md#where-a-call-comes-fr
 | `explain` | bool | `true` | `false` leaves the `X-Pluxy-*` headers and the `pluxy` member of errors out of replies. The trace ID header stays. |
 | `timeouts` | object | `{"header_ms": 60000, "idle_ms": 300000, "total_ms": 600000}` | Upstream timeouts of every account: time to response headers, longest gap between body bytes, total time. `0` turns a limit off; a field left out keeps its default. With a limit off, core still ends a call on which the extension has sent nothing for the longest of the limits it waits on, an off limit counting as one hour, plus a minute ([alive frames](protocol.md#alive-frames)). Each is 0 to 30 days. An account's own `timeouts` win per field. A request that is not streamed has no `header_ms` limit unless you set one, because the upstream sends its headers only after the whole answer (it keeps `total_ms`). A limit that fires before the first reply byte (no headers, or no body byte for `idle_ms`) moves the request to another account; after the first byte it ends the reply with an error. |
 | `chains` | object | none | Fallback chains by requested model name: a list of 1 to 8 steps `{"model": "...", "provider": "pluxy/claude", "accounts": ["id"]}`; `provider` and `accounts` are optional. A step names a model, never another chain, and no two steps are equal. A step without `accounts` uses one provider's accounts of one kind, as a request without a chain does (below); name accounts in a step to use the other kind. |
-| `quota_refresh_ms` | whole number | `1800000` | How old an account's usage reading may get before `soonest-reset` reads it from the provider while its provider runs. Replies keep the reading of an account that serves fresh, so such an account is read only when a window it showed has reset, and at least every 12 times this interval for what replies do not show (such as the plan). `0`: no readings. 0 to 30 days. |
+| `quota_refresh_ms` | whole number | `1800000` | How old an account's usage reading may get before core reads it from the provider while its provider runs, for each account that takes requests and under every strategy, so `soonest-reset`, quota views and packages see current windows. Replies keep the reading of an account that serves fresh, so such an account is read only when a window it showed has reset, and at least every 12 times this interval for what replies do not show (such as the plan). `0`: no readings. 0 to 30 days. |
 | `ignition` | object | none | Moved out of core: starting usage windows early is now part of the package Keep the prompt cache warm. Core reads this key only to move it into that package's settings, as below. |
 
 `soonest-reset`, the default, sends a request to the account whose usage window resets soonest, so
@@ -237,7 +237,7 @@ equal accounts take turns, so a pool of API keys behaves as under `round-robin`.
 no strategy uses `soonest-reset`; name `round-robin` to take turns instead. Session affinity still
 keeps a conversation on its account.
 
-Any usage reading of an account (the one `soonest-reset` takes, the check of a block, one the
+Any usage reading of an account (the one core takes every `quota_refresh_ms`, the check of a block, one the
 panel or `pluxy account quota` asks for, or one a reply showed) ends a quota block that began before
 the reading (for a reply, before its provider read the upstream's headers) when the windows that
 apply to it have room, and moves the block's end to the window's reset when one is used up. A

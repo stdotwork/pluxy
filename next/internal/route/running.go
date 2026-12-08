@@ -1,6 +1,7 @@
 package route
 
 import (
+	"context"
 	"time"
 )
 
@@ -96,4 +97,41 @@ func (s *State) forgetWanted(now time.Time) {
 			delete(s.wanted, id)
 		}
 	}
+}
+
+func (r *Router) Refresh(ctx context.Context) {
+	every := r.cfg.QuotaRefresh()
+	if every <= 0 {
+		return
+	}
+	accounts, _ := r.snapshot()
+	r.mu.RLock()
+	rd := r.readings
+	r.mu.RUnlock()
+	if rd == nil {
+		return
+	}
+	s := r.state
+	routes := map[string]bool{}
+	for _, a := range accounts {
+		routes[a.ID] = true
+		if s.IsBanned(a.ID) || ctx.Err() != nil || !r.runs(a) || !s.readDue(a.ID, r.now(), every) {
+			continue
+		}
+		asked := r.now()
+		q, e := rd.Reading(ctx, *a)
+		s.noteReading(a.ID, q, e, asked, r.now())
+	}
+	s.mu.Lock()
+	for id := range s.readings {
+		if !routes[id] {
+			s.distrust(id)
+		}
+	}
+	for id := range s.read {
+		if !routes[id] {
+			delete(s.read, id)
+		}
+	}
+	s.mu.Unlock()
 }
