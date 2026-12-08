@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -397,6 +398,62 @@ func TestEmptyFirstReadIsKeptWithoutRetry(t *testing.T) {
 	}
 	if got := modelIDs(&protocol.ModelList{Models: h.r.Models(context.Background())}); !slices.Equal(got, []string{"m1"}) {
 		t.Fatalf("models after refresh = %v, want [m1]", got)
+	}
+}
+
+func TestMergeModelKeepsTheNativeEntry(t *testing.T) {
+	native := func(id string) *protocol.NativeModel {
+		return &protocol.NativeModel{Format: protocol.NativeModelsAnthropic, Entry: json.RawMessage(`{"id":"` + id + `"}`)}
+	}
+	acct := &protocol.Model{ID: "claude-x", Native: native("from-account")}
+	ext := &protocol.Model{ID: "claude-x", Native: native("from-extension")}
+	cat := &protocol.Model{ID: "claude-x", ContextLength: 200000}
+	if m, _, _ := MergeModel(acct, cat, ext); m.Native != acct.Native {
+		t.Errorf("account, catalogue and extension: native %+v, want the account list's", m.Native)
+	}
+	if m, _, _ := MergeModel(nil, cat, ext); m.Native != ext.Native {
+		t.Errorf("catalogue and extension: native %+v, want the extension list's", m.Native)
+	}
+	if m, _, _ := MergeModel(nil, cat, nil); m.Native != nil {
+		t.Errorf("catalogue only: native %+v, want none", m.Native)
+	}
+}
+
+func TestConfigNamedModelKeepsTheListedNativeEntry(t *testing.T) {
+	native := &protocol.NativeModel{Format: protocol.NativeModelsAnthropic, Entry: json.RawMessage(`{"id":"claude-up","line":"opus"}`)}
+	h := newHarness(t, Config{}, Account{ID: "named", Extension: "pluxy/claude",
+		Models: []ModelEntry{{Name: "claude-up", Alias: "claude-pub"}, {Name: "claude-unlisted"}}})
+	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		return &protocol.ModelList{From: protocol.ModelListFromAccount, NativeFormat: protocol.NativeModelsAnthropic,
+			Models: []protocol.Model{{ID: "claude-up", Native: native}, {ID: "claude-other"}}}, nil
+	})
+	got := map[string]*protocol.NativeModel{}
+	for _, m := range h.r.ServedModels(context.Background()) {
+		got[m.ID] = m.Native
+		if m.NativeFormat != protocol.NativeModelsAnthropic {
+			t.Errorf("%s: native format %q, want the list's %q", m.ID, m.NativeFormat, protocol.NativeModelsAnthropic)
+		}
+	}
+	if len(got) != 2 || got["claude-pub"] != native || got["claude-unlisted"] != nil {
+		t.Errorf("served native entries = %v, want the listed entry under the alias and none for a model the list lacks", got)
+	}
+}
+
+func TestServedModelSaysWhenItsListWasNotRead(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "down", Extension: "pluxy/openai-compatible", Models: []ModelEntry{{Name: "m-down"}}},
+		Account{ID: "up", Extension: "pluxy/openai-compatible", Models: []ModelEntry{{Name: "m-up"}}})
+	h.r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		if a.ID == "down" {
+			return nil, &llm.Error{Code: llm.CodeUpstream, Message: "down"}
+		}
+		return &protocol.ModelList{}, nil
+	})
+	got := map[string]bool{}
+	for _, m := range h.r.ServedModels(context.Background()) {
+		got[m.ID] = m.ListUnread
+	}
+	if want := map[string]bool{"m-down": true, "m-up": false}; !maps.Equal(got, want) {
+		t.Errorf("list unread = %v, want %v", got, want)
 	}
 }
 

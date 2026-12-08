@@ -49,12 +49,18 @@ func (e *Extension) Models(ctx context.Context, account protocol.Account) (*prot
 		if e.info.ProtocolMinor >= 18 {
 			list.From = redact.String(r.Models.From)
 		}
+		if e.info.ProtocolMinor >= protocol.NativeModelsMinor && r.Models.NativeFormat == protocol.NativeModelsAnthropic {
+			list.NativeFormat = r.Models.NativeFormat
+		}
 		for _, m := range r.Models.Models {
 			if m.ID == "" {
 				return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s listed a model without an id", e.manifest.ID)}
 			}
 			if e.info.ProtocolMinor < CapabilitiesMinor {
 				m.Capabilities = nil
+			}
+			if e.info.ProtocolMinor < protocol.NativeModelsMinor || !m.Native.Valid() {
+				m.Native = nil
 			}
 			list.Models = append(list.Models, redactModel(redact, m))
 		}
@@ -81,6 +87,9 @@ func redactModel(r *liveRedactor, m protocol.Model) protocol.Model {
 			c.ReasoningLevels[i] = r.String(c.ReasoningLevels[i])
 		}
 		m.Capabilities = &c
+	}
+	if m.Native != nil {
+		m.Native = &protocol.NativeModel{Format: m.Native.Format, Entry: r.Raw(m.Native.Entry)}
 	}
 	return m
 }

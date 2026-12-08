@@ -156,6 +156,11 @@ func fakeExtension(mode string) {
 		modelsFrom(18)
 		return
 	}
+	if n, ok := strings.CutPrefix(mode, "models-native-"); ok {
+		minor, _ := strconv.Atoi(n)
+		modelsFrom(minor)
+		return
+	}
 	if mode == "account-closed-19" {
 		accountClosedExtension(19)
 		return
@@ -880,7 +885,14 @@ func modelsFrom(minor int) {
 						Operations: []string{protocol.OpGenerate, protocol.OpModels}}})
 			case protocol.OpModels:
 				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeModelsResult},
-					Models: &protocol.ModelList{OwnedBy: "test", From: protocol.ModelListFromAccount, Models: []protocol.Model{{ID: "m1"}}}})
+					Models: &protocol.ModelList{OwnedBy: "test", From: protocol.ModelListFromAccount, NativeFormat: protocol.NativeModelsAnthropic, Models: []protocol.Model{
+						{ID: "m1", Native: &protocol.NativeModel{Format: protocol.NativeModelsAnthropic,
+							Entry: json.RawMessage(`{"id":"m1","line":"opus","note":"Bearer ` + call.Account.Credential.APIKey + `"}`)}},
+						{ID: "m2", Native: &protocol.NativeModel{Format: protocol.NativeModelsAnthropic, Entry: json.RawMessage(`["m2"]`)}},
+						{ID: "m3", Native: &protocol.NativeModel{Format: "openai.models", Entry: json.RawMessage(`{"id":"m3"}`)}},
+						{ID: "m4", Native: &protocol.NativeModel{Format: protocol.NativeModelsAnthropic,
+							Entry: json.RawMessage(`{"id":"m4","pad":"` + strings.Repeat("x", protocol.MaxNativeModel) + `"}`)}},
+					}}})
 			}
 		}()
 	}
@@ -898,13 +910,53 @@ func TestModelsFromMinorVersionGating(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		list, le := ext.Models(context.Background(), protocol.Account{ID: "a"})
+		list, le := ext.Models(context.Background(), protocol.Account{ID: "a", Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-ant-fake"}})
 		ext.Stop()
 		if le != nil {
 			t.Fatalf("%s: %v", tc.mode, le)
 		}
 		if list.From != tc.want {
 			t.Errorf("%s: From = %q, want %q", tc.mode, list.From, tc.want)
+		}
+	}
+}
+
+func TestModelsNativeEntries(t *testing.T) {
+	const key = "sk-ant-api03-native-entry-key-0123456789abcdef"
+	for _, minor := range []int{protocol.NativeModelsMinor - 1, protocol.NativeModelsMinor} {
+		ext, err := Start(filepath.Join(fakePackage(t, fmt.Sprintf("models-native-%d", minor)), ManifestFile), Options{Log: io.Discard})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, le := ext.Models(context.Background(), protocol.Account{ID: "a", Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}})
+		ext.Stop()
+		if le != nil {
+			t.Fatalf("minor %d: %v", minor, le)
+		}
+		kept := map[string]string{}
+		for _, m := range list.Models {
+			if m.Native != nil {
+				kept[m.ID] = string(m.Native.Entry)
+			}
+		}
+		want := ""
+		if minor >= protocol.NativeModelsMinor {
+			want = protocol.NativeModelsAnthropic
+		}
+		if list.NativeFormat != want {
+			t.Errorf("minor %d: native_format %q, want %q", minor, list.NativeFormat, want)
+		}
+		if minor < protocol.NativeModelsMinor {
+			if len(kept) != 0 {
+				t.Errorf("minor %d: kept native entries %v, want none", minor, kept)
+			}
+			continue
+		}
+		if len(kept) != 1 || !strings.Contains(kept["m1"], `"line":"opus"`) {
+			t.Errorf("minor %d: kept %v, want only m1's entry (an object in a known format, within the size limit)", minor, kept)
+		}
+		if strings.Contains(kept["m1"], key) {
+			t.Errorf("minor %d: m1's entry still holds the account's key: %s", minor, kept["m1"])
 		}
 	}
 }

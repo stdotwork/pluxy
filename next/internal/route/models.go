@@ -474,6 +474,8 @@ type ServedModel struct {
 	Extension       string   `json:"extension"`
 	Accounts        []string `json:"accounts"`
 	Virtual         bool     `json:"virtual,omitempty"`
+	NativeFormat    string   `json:"-"`
+	ListUnread      bool     `json:"-"`
 }
 
 func (r *Router) ServedModels(ctx context.Context) []ServedModel {
@@ -574,6 +576,9 @@ func MergeModel(acct, cat, ext *protocol.Model) (m protocol.Model, maxOutputToke
 		if len(m.OutputModalities) == 0 && len(src.OutputModalities) > 0 {
 			m.OutputModalities = slices.Clone(src.OutputModalities)
 		}
+		if m.Native == nil {
+			m.Native = src.Native
+		}
 	}
 
 	type source struct {
@@ -660,17 +665,26 @@ func (r *Router) servedEntry(name string, steps []Step, targets []target, accoun
 		}
 		found = true
 		e.Model, e.MaxOutputTokens, e.From = r.listedModel(catalogue, t.a, l.names[i][j], l.lists[i], name)
-		e.Upstream, e.Extension = t.model, t.a.Extension
+		e.Upstream, e.Extension, e.NativeFormat = t.model, t.a.Extension, nativeFormat(l.lists[i])
+		e.ListUnread = l.lists[i] == nil
 	}
 	if !found && chain && len(targets) > 0 {
 		t := targets[0]
 		i := slices.Index(accounts, t.a)
 		n := Name{Public: steps[t.step].Model, Upstream: t.upstream, Base: t.model}
 		e.Model, e.MaxOutputTokens, e.From = r.listedModel(catalogue, t.a, n, l.lists[i], name)
-		e.Upstream, e.Extension = t.model, t.a.Extension
+		e.Upstream, e.Extension, e.NativeFormat = t.model, t.a.Extension, nativeFormat(l.lists[i])
+		e.ListUnread = l.lists[i] == nil
 		found = true
 	}
 	return e, found
+}
+
+func nativeFormat(list *protocol.ModelList) string {
+	if list == nil {
+		return ""
+	}
+	return list.NativeFormat
 }
 
 func (r *Router) listedModel(catalogue CatalogueFunc, a *Account, n Name, list *protocol.ModelList, name string) (protocol.Model, int, string) {
@@ -694,6 +708,11 @@ func (r *Router) listedModel(catalogue CatalogueFunc, a *Account, n Name, list *
 	m, maxOut, from := MergeModel(acct, cat, ext)
 	if len(a.Models) > 0 {
 		m.DisplayName, m.Created = n.listedDisplayName(), r.created.Unix()
+		if list != nil {
+			if i := slices.IndexFunc(list.Models, func(x protocol.Model) bool { return x.ID == upstream }); i >= 0 {
+				m.Native = list.Models[i].Native
+			}
+		}
 	} else if m.Name != "" {
 		m.Name = renameResource(m.Name, upstream, name)
 	}
