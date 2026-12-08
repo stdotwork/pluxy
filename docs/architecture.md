@@ -224,9 +224,10 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   extension's own screen or classifier returns, and is retryable only when the probe was never
   sent.
 - `sdk.BindKeyAddress` records on an API key the address its sign-in checked it against, when that
-  is not the provider's own; `sdk.KeyAddress` reads it back and `sdk.UnderAddress` says whether a
-  URL is under it. The Claude and Codex extensions send such a key only under that address, whatever
-  the account's settings later say, and refuse the call when its `base_url` names another.
+  is not the provider's own, and `sdk.BoundKey` reads it back. `sdk.KeyAt` refuses a URL outside it,
+  and `sdk.WithKeyAddress` with `sdk.KeyRedirect` keeps redirects inside it. The Claude and Codex
+  extensions send such a key only under that address, whatever the account's settings later say,
+  and refuse the call when its `base_url` names another.
 - `sdk.PollDevice` runs the polling half of a device-code login: it polls again after a 429, a 5xx
   or `authorization_pending`, slows on `slow_down`, ends on a terminal OAuth error such as
   `invalid_grant` whatever the status, on any other error reply, or when the code's lifetime is

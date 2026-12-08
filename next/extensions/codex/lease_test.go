@@ -179,7 +179,7 @@ func TestLeaseOfAGatewayKeyGoesOnlyToTheGateway(t *testing.T) {
 	stored := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-gw"}
 	sdk.BindKeyAddress(stored, "http://gateway.test/v1")
 	got := leaseOf(t, stored)
-	s, a, err := accountFor(protocol.Account{Settings: json.RawMessage(`{"base_url":null}`), Credential: got})
+	_, s, a, err := accountFor(context.Background(), protocol.Account{Settings: json.RawMessage(`{"base_url":null}`), Credential: got})
 	if err != nil {
 		t.Fatal(err)
 	}

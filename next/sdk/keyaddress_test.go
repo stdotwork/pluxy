@@ -1,7 +1,9 @@
 package sdk
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"testing"
 
@@ -141,5 +143,30 @@ func TestLeaseKeyKeepsTheKeysAddress(t *testing.T) {
 
 	if lease, err := LeaseKey(&protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-x", Data: json.RawMessage(`{"base_url":"ftp://x"}`)}); err == nil {
 		t.Errorf("lease of a key with an unreadable address: %+v, want an error", lease)
+	}
+}
+
+func TestKeyAtAndKeyRedirect(t *testing.T) {
+	under, _ := url.Parse("https://gw.example/v1/responses")
+	other, _ := url.Parse("https://gw.example/v2/responses")
+	if err := KeyAt(under, "https://gw.example/v1"); err != nil {
+		t.Errorf("KeyAt under the address: %v", err)
+	}
+	if err := KeyAt(other, "https://gw.example/v1"); err == nil {
+		t.Error("KeyAt outside the address: nil, want an error")
+	}
+	if err := KeyAt(other, ""); err != nil {
+		t.Errorf("KeyAt for an unbound key: %v", err)
+	}
+	ctx := WithKeyAddress(context.Background(), "https://gw.example/v1")
+	for u, want := range map[*url.URL]bool{under: true, other: false} {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), nil)
+		if got := KeyRedirect(req); got != want {
+			t.Errorf("KeyRedirect(%s) = %v, want %v", u, got, want)
+		}
+	}
+	req, _ := http.NewRequest(http.MethodPost, other.String(), nil)
+	if !KeyRedirect(req) {
+		t.Error("KeyRedirect without a key address: false, want true")
 	}
 }

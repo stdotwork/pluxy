@@ -42,7 +42,7 @@ func openSession(ctx context.Context, call sdk.SessionCall) (sdk.Session, error)
 	if call.Format != protocol.SessionOpenAIResponses {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeRequest, Message: "the Codex extension holds only openai.responses sessions"}
 	}
-	s, _, err := accountFor(call.Account)
+	_, s, _, err := accountFor(ctx, call.Account)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +125,7 @@ func (s *wsSession) drop(c *wsConn) {
 }
 
 func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	_, a, err := accountFor(call.Account)
+	ctx, _, a, err := accountFor(ctx, call.Account)
 	if err != nil {
 		return err
 	}
@@ -311,6 +311,9 @@ func frameHeaders(data []byte) http.Header {
 
 func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamRequest, a account, out *sdk.Stream) (*wsConn, error) {
 	u := baseURL(s.set, a) + "/responses"
+	if err := a.keyAt(u); err != nil {
+		return nil, err
+	}
 	switch {
 	case strings.HasPrefix(u, "https://"):
 		u = "wss://" + strings.TrimPrefix(u, "https://")

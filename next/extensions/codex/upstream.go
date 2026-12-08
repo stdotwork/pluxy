@@ -64,7 +64,7 @@ var client = &http.Client{
 	Transport: sdk.Upstream(upstreamTransport()),
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		first := via[0].URL
-		if req.URL.Scheme != first.Scheme || req.URL.Host != first.Host {
+		if req.URL.Scheme != first.Scheme || req.URL.Host != first.Host || !sdk.KeyRedirect(req) {
 			return http.ErrUseLastResponse
 		}
 		if len(via) >= 10 {
@@ -75,7 +75,7 @@ var client = &http.Client{
 }
 
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	s, a, err := accountFor(call.Account)
+	ctx, s, a, err := accountFor(ctx, call.Account)
 	if err != nil {
 		return err
 	}

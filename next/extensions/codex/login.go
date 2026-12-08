@@ -161,7 +161,7 @@ func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*p
 	}
 	defer resp.Body.Close()
 	accept := func() (*protocol.Grant, error) {
-		if base != strings.TrimRight(defaultAPIBaseURL, "/") {
+		if chosen {
 			sdk.BindKeyAddress(grant.Credential, base)
 		}
 		return grant, nil

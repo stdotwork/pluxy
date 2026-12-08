@@ -126,7 +126,7 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 	if req.URL.Scheme != first.Scheme || req.URL.Host != first.Host {
 		return http.ErrUseLastResponse
 	}
-	if bound, ok := req.Context().Value(boundBaseKey{}).(string); ok && !sdk.UnderAddress(req.URL, bound) {
+	if !sdk.KeyRedirect(req) {
 		return http.ErrUseLastResponse
 	}
 	if len(via) >= 10 {
@@ -135,23 +135,15 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-type boundBaseKey struct{}
-
 func authorize(req *http.Request, cred *protocol.Credential) (*http.Request, error) {
-	bound, ok := sdk.KeyAddress(cred)
-	if !ok {
-		return req, &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
-			Message: "this account's key carries an address pluxy cannot read, so pluxy does not send it; sign in again"}
+	bound, err := sdk.BoundKey(cred)
+	if err != nil {
+		return req, err
 	}
-	if bound != "" {
-		if !sdk.UnderAddress(req.URL, bound) {
-			return req, &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
-				Message: "this account's key was added for another address than its base_url (" + req.URL.Scheme + "://" + req.URL.Host +
-					"), so pluxy does not send it there; set base_url to the address given with the key, remove base_url, or sign in again"}
-		}
-		req = req.WithContext(context.WithValue(req.Context(), boundBaseKey{}, bound))
+	if err := sdk.KeyAt(req.URL, bound); err != nil {
+		return req, err
 	}
-	return req, setAuth(req.Header, cred)
+	return req.WithContext(sdk.WithKeyAddress(req.Context(), bound)), setAuth(req.Header, cred)
 }
 
 func accountSettings(account protocol.Account) (settings, error) {

@@ -180,3 +180,23 @@ func TestBoundAPIKeyGoesOnlyToItsAddress(t *testing.T) {
 		t.Errorf("gateway paths = %v, want 1 login + 2 generates + 2 model lists", gatewayPaths)
 	}
 }
+
+func TestABoundKeyFollowsNoRedirectOutOfItsPath(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	gateway, _ := fakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.URL.Path+" "+r.Header.Get("Authorization"))
+		mu.Unlock()
+		http.Redirect(w, r, "/tenant-b/v1/responses", http.StatusTemporaryRedirect)
+	})
+	cred := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-tenant-a"}
+	sdk.BindKeyAddress(cred, gateway.URL+"/tenant-a/v1")
+	acct := protocol.Account{ID: "gw", Credential: cred}
+	_ = generate(context.Background(), sdk.Call{Account: acct, Request: responsesReq("gpt-test", `{"model":"gpt-test","input":"hi"}`, nil)}, nil)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 1 || !strings.HasPrefix(seen[0], "/tenant-a/v1/responses ") {
+		t.Errorf("the gateway saw %q, want only /tenant-a/v1/responses", seen)
+	}
+}

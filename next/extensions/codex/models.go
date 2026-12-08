@@ -50,7 +50,7 @@ var planModels = func() map[string][]protocol.Model {
 
 func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {
 	builtin := builtinModels(call.Account.Credential)
-	s, a, err := accountFor(call.Account)
+	ctx, s, a, err := accountFor(ctx, call.Account)
 	if err != nil {
 		var e *llm.Error
 		if errors.As(err, &e) && e.Code == llm.CodeInvalidRequest {

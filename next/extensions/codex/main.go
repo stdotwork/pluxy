@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -94,6 +95,7 @@ func readSettings(raw json.RawMessage) (settings, error) {
 			return s, &llm.Error{Code: llm.CodeInvalidRequest, Message: "account settings are not valid: " + err.Error(), Scope: llm.ScopeCredential}
 		}
 	}
+	s.BaseURL = strings.TrimSpace(s.BaseURL)
 	if strings.ContainsFunc(s.SIWCIdentifier, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return s, &llm.Error{Code: llm.CodeInvalidRequest, Message: "account settings are not valid: signin_with_chatgpt_identifier holds a control character", Scope: llm.ScopeCredential}
 	}
@@ -170,35 +172,33 @@ func accountOf(c *protocol.Credential) (account, error) {
 	return account{}, &llm.Error{Code: llm.CodeAuth, Message: "the account has no API key or access token; sign in again", Scope: llm.ScopeCredential}
 }
 
-func accountFor(acct protocol.Account) (settings, account, error) {
+func accountFor(ctx context.Context, acct protocol.Account) (context.Context, settings, account, error) {
 	s, err := readSettings(acct.Settings)
 	if err != nil {
-		return s, account{}, err
+		return ctx, s, account{}, err
 	}
 	a, err := accountOf(acct.Credential)
 	if err != nil {
-		return s, a, err
+		return ctx, s, a, err
 	}
-	if a.keyAddress, err = keyAddress(s, acct.Credential); err != nil {
-		return s, account{}, err
-	}
-	return s, a, nil
-}
-
-func keyAddress(s settings, cred *protocol.Credential) (string, error) {
-	if cred == nil || cred.Kind != protocol.CredentialAPIKey {
-		return "", nil
-	}
-	bound, ok := sdk.KeyAddress(cred)
-	if !ok {
-		return "", &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
-			Message: "this account's key carries an address pluxy cannot read, so pluxy does not send it; sign in again"}
-	}
-	if base := strings.TrimSpace(s.BaseURL); bound != "" && base != "" {
-		if u, err := url.Parse(base); err != nil || !sdk.UnderAddress(u, bound) {
-			return "", &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
-				Message: "this account's key was added for another address than the account's base_url, so pluxy does not send it there; set base_url to the address given with the key, remove base_url, or sign in again"}
+	if acct.Credential.Kind == protocol.CredentialAPIKey {
+		if a.keyAddress, err = sdk.BoundKey(acct.Credential); err != nil {
+			return ctx, s, account{}, err
 		}
 	}
-	return bound, nil
+	if err := a.keyAt(baseURL(s, a)); err != nil {
+		return ctx, s, account{}, err
+	}
+	return sdk.WithKeyAddress(ctx, a.keyAddress), s, a, nil
+}
+
+func (a account) keyAt(base string) error {
+	if a.keyAddress == "" {
+		return nil
+	}
+	u, err := url.Parse(base)
+	if err != nil {
+		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
+	}
+	return sdk.KeyAt(u, a.keyAddress)
 }

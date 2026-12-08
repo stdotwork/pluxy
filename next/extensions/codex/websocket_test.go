@@ -465,7 +465,7 @@ func TestSocketOfAGatewayKeyOpensAtTheGateway(t *testing.T) {
 	}
 	t.Cleanup(opened.Close)
 	s := opened.(*wsSession)
-	_, a, err := accountFor(acct)
+	_, _, a, err := accountFor(context.Background(), acct)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,5 +481,31 @@ func TestSocketOfAGatewayKeyOpensAtTheGateway(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.headers) != 1 || f.headers[0].Get("Authorization") != "Bearer sk-gw" {
 		t.Errorf("the gateway saw %d handshakes, want 1 with the key", len(f.headers))
+	}
+}
+
+func TestSocketTurnWithANewGatewayKeyDoesNotDialTheOldAddress(t *testing.T) {
+	old, gateway := newFakeWS(t), newFakeWS(t)
+	oldKey := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-old"}
+	sdk.BindKeyAddress(oldKey, old.URL)
+	opened, err := openSession(context.Background(), sdk.SessionCall{Format: protocol.SessionOpenAIResponses,
+		Account: protocol.Account{ID: "a", Settings: json.RawMessage(`{"websockets":true,"base_url":"` + old.URL + `"}`), Credential: oldKey}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(opened.Close)
+	newKey := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-new"}
+	sdk.BindKeyAddress(newKey, gateway.URL)
+	turn := protocol.Account{ID: "a", Settings: json.RawMessage(`{"websockets":true,"base_url":"` + gateway.URL + `"}`), Credential: newKey}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err = opened.Turn(ctx, sdk.Call{Account: turn, Request: wsRequest(t, `{"model":"gpt-test","input":[]}`)}, &sdk.Stream{})
+	old.mu.Lock()
+	if len(old.headers) != 0 {
+		t.Errorf("the session's old address got %d handshakes with %q, want none", len(old.headers), old.headers[0].Get("Authorization"))
+	}
+	old.mu.Unlock()
+	if e := asLLMError(t, err); e.Code != llm.CodeAuth {
+		t.Errorf("a turn with a key bound to another address than the session's: %+v, want code auth", e)
 	}
 }
