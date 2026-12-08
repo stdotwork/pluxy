@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { api, type ClientKey, type Setup, type SetupClient } from "../kit/api";
-import type { Feature, Host, Method, Reply } from "../kit/host";
+import type { CallOptions, Feature, Host, Method, Reply } from "../kit/host";
 import { Steps, type ToolsOptions, ToolsPage, useMadeKeys } from "../kit/pages/tools";
 import { toolKeyName } from "../kit/pages/tools.helpers";
 import { type Kit, KitContext } from "../kit/ui";
@@ -44,6 +44,7 @@ interface Call {
   method: Method;
   path: string;
   body?: unknown;
+  ifMatch?: string;
 }
 
 function world(
@@ -59,11 +60,18 @@ function world(
     used?: Record<string, number>;
     scanned?: boolean;
     models?: string[];
+    versioned?: boolean;
   } = {},
 ) {
   const calls: Call[] = [];
   const keys: ClientKey[] = init.keys ?? [{ id: "key-a", masked: "sk-***48" }];
   let made = 0;
+  let version = 1;
+  const etag = () => `"k${version}"`;
+  const stale = (call: Call): Reply<unknown> | undefined =>
+    init.versioned && call.ifMatch !== etag()
+      ? { status: 412, error: { code: "precondition_failed", message: "the keys changed" }, etag: etag() }
+      : undefined;
   const setup = (scanning: boolean): Setup => ({
     first_run: false,
     scanning,
@@ -119,7 +127,13 @@ function world(
         body: { accounts: Array.from({ length: init.accounts ?? 1 }, (_, i) => ({ id: `acc-${i}` })) },
       };
     }
-    if (method === "GET" && path === "/client-keys") return { status: 200, body: { keys: [...keys] } };
+    if (method === "GET" && path === "/client-keys") {
+      return {
+        status: 200,
+        body: { keys: keys.map((k) => ({ ...k })) },
+        ...(init.versioned && { etag: etag() }),
+      };
+    }
     if (method === "GET" && path.startsWith("/usage")) {
       return {
         status: 200,
@@ -143,25 +157,27 @@ function world(
       return { status: 200, body: { key, value: `sk-shown-${key.id}` } };
     }
     if (method === "PATCH" && path.startsWith("/client-keys/")) {
-      const refused = init.rename?.(call);
+      const refused = init.rename?.(call) ?? stale(call);
       if (refused) return refused;
       const key = keys.find((k) => k.id === path.split("/")[2]);
       if (key) key.label = (call.body as { label: string | null }).label ?? undefined;
+      version++;
       return { status: 200, body: key };
     }
     if (method === "DELETE" && path.startsWith("/client-keys/")) {
-      const refused = init.remove?.(call);
+      const refused = init.remove?.(call) ?? stale(call);
       if (refused) return refused;
       const at = keys.findIndex((k) => k.id === path.split("/")[2]);
       if (at >= 0) keys.splice(at, 1);
+      version++;
       return { status: 204 };
     }
     return { status: 404, error: { code: "not_found", message: "no such call" } };
   };
   const prefs: [string, string | null][] = [];
   const host: Host = {
-    call: async <T,>(method: Method, path: string, body?: unknown) =>
-      answer({ method, path, body }) as Reply<T>,
+    call: async <T,>(method: Method, path: string, body?: unknown, options?: CallOptions) =>
+      answer({ method, path, body, ifMatch: options?.ifMatch }) as Reply<T>,
     signedIn: () => true,
     signIn: async () => undefined,
     signOut: () => {},
@@ -183,7 +199,11 @@ function world(
     unmounts.push(m.unmount);
     return m;
   };
-  return { calls, keys, prefs, host, signedOut, mount };
+  const otherWriter = (change: (list: ClientKey[]) => void) => {
+    change(keys);
+    version++;
+  };
+  return { calls, keys, prefs, host, signedOut, mount, otherWriter };
 }
 
 const attribute = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
@@ -1021,6 +1041,99 @@ test("a pluxy that cannot rename (405) loses Rename on every key and says so onc
   }
   expect(m.text().split("This pluxy cannot rename keys.")).toHaveLength(2);
   expect(all(m.root, "form")).toHaveLength(0);
+});
+
+const patches = (calls: Call[]) => calls.filter((c) => c.method === "PATCH");
+const deletes = (calls: Call[]) => calls.filter((c) => c.method === "DELETE");
+const KEYS: ClientKey[] = [
+  { id: "k1", masked: "sk-***11", label: "Script" },
+  { id: "k2", masked: "sk-***22" },
+];
+const renameFirst = async (m: { root: FakeNode }, name: string, beforeSave?: () => void) => {
+  const first = keyRows(m.root)[0] as FakeNode;
+  await openKeyMenu(first);
+  await press(buttonIn(first, "Rename"));
+  await type(all(first, "input")[0] as FakeNode, name);
+  beforeSave?.();
+  await submit(all(first, "form")[0] as FakeNode);
+};
+const deleteFirst = async (m: { root: FakeNode }, beforeConfirm?: () => void) => {
+  const first = keyRows(m.root)[0] as FakeNode;
+  await openKeyMenu(first);
+  await press(buttonIn(first, "Delete"));
+  beforeConfirm?.();
+  await press(buttonIn(first, "Yes, delete"));
+};
+
+test("Rename and Delete send the version of the key list they were shown", async () => {
+  const w = world({ versioned: true, keys: KEYS.map((k) => ({ ...k })) });
+  const m = await w.mount(<ToolsPage />);
+  await renameFirst(m, "Nightly job");
+  expect(patches(w.calls)).toEqual([
+    { method: "PATCH", path: "/client-keys/k1", body: { label: "Nightly job" }, ifMatch: '"k1"' },
+  ]);
+  await deleteFirst(m);
+  expect(deletes(w.calls)).toEqual([
+    { method: "DELETE", path: "/client-keys/k1", body: undefined, ifMatch: '"k2"' },
+  ]);
+  expect(keyRows(m.root)).toHaveLength(1);
+});
+
+test("a rename refused as stale, where the key's name changed, sends nothing more, says so, and shows the list as it is", async () => {
+  const w = world({ versioned: true, keys: KEYS.map((k) => ({ ...k })) });
+  const m = await w.mount(<ToolsPage />);
+  await renameFirst(m, "Nightly job", () =>
+    w.otherWriter((list) => {
+      (list[0] as ClientKey).label = "Their name";
+    }),
+  );
+  expect(patches(w.calls).map((c) => c.ifMatch)).toEqual(['"k1"']);
+  expect(w.keys[0]?.label).toBe("Their name");
+  const first = keyRows(m.root)[0] as FakeNode;
+  expect(first.textContent).toContain("This key was changed somewhere else since the list was read");
+  expect(first.textContent).toContain("Their name");
+});
+
+test("a rename refused as stale, where the key is unchanged, is sent again on the newer version", async () => {
+  const w = world({ versioned: true, keys: KEYS.map((k) => ({ ...k })) });
+  const m = await w.mount(<ToolsPage />);
+  await renameFirst(m, "Nightly job", () =>
+    w.otherWriter((list) => {
+      list.push({ id: "k3", masked: "sk-***33" });
+    }),
+  );
+  expect(patches(w.calls).map((c) => c.ifMatch)).toEqual(['"k1"', '"k2"']);
+  expect(w.keys[0]?.label).toBe("Nightly job");
+  expect(keyRows(m.root)[0]?.textContent).toContain("Nightly job");
+  expect(m.text()).not.toContain("changed somewhere else");
+});
+
+test("a delete refused as stale, where the key's name changed, sends nothing more, says so, and shows the list as it is", async () => {
+  const w = world({ versioned: true, keys: KEYS.map((k) => ({ ...k })) });
+  const m = await w.mount(<ToolsPage />);
+  await deleteFirst(m, () =>
+    w.otherWriter((list) => {
+      (list[0] as ClientKey).label = "Their name";
+    }),
+  );
+  expect(deletes(w.calls).map((c) => c.ifMatch)).toEqual(['"k1"']);
+  expect(w.keys.map((k) => k.id)).toEqual(["k1", "k2"]);
+  const first = keyRows(m.root)[0] as FakeNode;
+  expect(first.textContent).toContain("This key was changed somewhere else since the list was read");
+  expect(first.textContent).toContain("Their name");
+});
+
+test("a delete refused as stale, where the key is unchanged, is sent again on the newer version", async () => {
+  const w = world({ versioned: true, keys: KEYS.map((k) => ({ ...k })) });
+  const m = await w.mount(<ToolsPage />);
+  await deleteFirst(m, () =>
+    w.otherWriter((list) => {
+      list.push({ id: "k3", masked: "sk-***33" });
+    }),
+  );
+  expect(deletes(w.calls).map((c) => c.ifMatch)).toEqual(['"k1"', '"k2"']);
+  expect(w.keys.map((k) => k.id)).toEqual(["k2", "k3"]);
+  expect(m.text()).not.toContain("changed somewhere else");
 });
 
 test("with no keys it says any program can use pluxy, and offers New key", async () => {
