@@ -1096,10 +1096,8 @@ with an escape (`\u0041`), a word that follows an escape (`%2Afoo`) or runs into
 (`foo\n`, `foo%`), and a letter that is part of another of these forms, also where that form is
 spelled with escapes, do not count as such letters. In a JSON string, an escape for a character
 other than a letter, `\` or `%` (such as `\"`, `\n`, `\t` or `\u002D`) ends a word as the character
-itself does. A form shorter than 8 bytes, or one that is part of a longer form, that lies inside a
-longer one spelled with escapes is removed with it; where another form or a number that overlaps
-that longer one is removed, each is judged on its own instead. A body that reaches core in pieces
-(an endpoint's reply, a command's output) is the exception: there such a form is removed wherever it
+itself does. A body that reaches core in pieces (an endpoint's reply, a command's output) is the
+exception: there such a form is removed wherever it
 appears, as core cannot always see both sides of it at once. In text that is not JSON on its own, a
 JSON number that holds a secret becomes `0`, so the JSON in it stays valid. Where a longer secret
 starts in that number and goes on past its end, the rest of it after the character that ends the
