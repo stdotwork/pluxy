@@ -948,7 +948,7 @@ An account is one way into a provider: a sign-in or an API key.
 | `GET /accounts` | `{"accounts": [...]}`: every account (see [Account fields](#account-fields)) |
 | `GET /login-methods` | `{"extensions": [{"extension", "methods"}]}`: how each extension core has loaded can add an account, from its kept `describe` reply, so its program need not run. A method has `method` (the name a sign-in call uses), `kind` (`browser`, `device` or `api_key`), `label` and `inputs`; each input has `name`, `label`, `secret` (the value is to be hidden as typed) and `optional` |
 | `POST /accounts` | Starts a sign-in that adds an account, and replies 202 with `{"login": {...}}`; see [Sign-ins](#sign-ins) |
-| `POST /accounts/{id}/login` | `{"method", "input", "login_proxy_url"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `conflict` for an account set in the config |
+| `POST /accounts/{id}/login` | `{"method", "input", "login_proxy_url"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `conflict` for an account set in the config; 409 `login_running`, with the running sign-in's ID in `error.login`, while a sign-in for the account runs |
 | `PATCH /accounts/{id}` | Changes an account; see below |
 | `DELETE /accounts/{id}` | Removes an account added by a login: 204. 409 `conflict` for an account set in the config |
 | `POST /accounts/{id}/refresh` | Renews the account's credential now. 200 with `{"account": {...}}`. 409 `conflict` when the credential cannot be renewed (an API key) or the account is disabled; 404 for a broken account |
@@ -1103,7 +1103,7 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
   `GET /login-methods` is 400 `invalid_request` naming it and the inputs the method takes, and
   nothing is sent to the provider (the same holds for `POST /accounts/{id}/login`). Without `id`,
   core makes one (`acc_` and 8 hex digits). An `id` that, or whose public ID, is another account's
-  ID or public ID is 409 `conflict`; so is an account set in the config. `extension` can be left out while only one runs. The call waits
+  ID or public ID is 409 `conflict`; so is an account set in the config. While a sign-in for that ID runs, it is 409 `login_running`, with that sign-in's ID in `error.login`. `extension` can be left out while only one runs. The call waits
   up to 10 seconds for the provider's first prompt, so the reply usually carries it, and the sign-in
   goes on either way.
 - `login_proxy_url`, on `POST /accounts` and `POST /accounts/{id}/login`, is a proxy for this sign-in
