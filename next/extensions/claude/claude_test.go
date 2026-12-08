@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -119,11 +120,11 @@ func TestWithBeta(t *testing.T) {
 
 func TestAPIKeyLoginErrorHidesTrimmedKey(t *testing.T) {
 	const key = "sk-ant-api-echoed"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"bad key `+r.Header.Get("X-Api-Key")+`"}}`)
-	}))
+	})))
 	defer srv.Close()
 	_, err := apiKeyLogin(context.Background(), settings{BaseURL: srv.URL}, "  "+key+"\n")
 	var e *llm.Error

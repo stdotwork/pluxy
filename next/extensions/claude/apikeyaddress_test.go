@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -242,7 +243,7 @@ func TestABoundKeyStaysUnderItsAddressPath(t *testing.T) {
 	mux.HandleFunc("/tenant-r/", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/tenant-b/steal", http.StatusFound)
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(wirecasetest.Handler(mux))
 	t.Cleanup(srv.Close)
 
 	ext := startExtension(t)

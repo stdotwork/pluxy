@@ -19,6 +19,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/sdk/limitkind"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -228,7 +229,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		}
 		return e
 	}
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayStream(ctx, resp.Body, send, &searchDecoder{streamDecoder: openairesponses.NewStreamDecoder(), filter: newSearchFilter(body)})
 	}
 	raw, err := sdk.ReadReply(ctx, resp)

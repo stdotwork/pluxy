@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -317,10 +318,10 @@ func refusedCall(t *testing.T, call sdk.Call) *llm.Error {
 
 func TestEndpointRefusals(t *testing.T) {
 	var hits atomic.Int32
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		http.NotFound(w, r)
-	}))
+	})))
 	defer ts.Close()
 	const body = `{"model":"gemini-x","input":"hi"}`
 	off := `{"base_url":"` + ts.URL + `"}`

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -30,7 +31,7 @@ type userAgentUpstream struct {
 func newUserAgentUpstream(t *testing.T) *userAgentUpstream {
 	t.Helper()
 	u := &userAgentUpstream{seen: map[string]string{}}
-	u.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	u.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
 		u.mu.Lock()
 		u.seen[r.URL.Path] = r.Header.Get("User-Agent")
@@ -46,7 +47,7 @@ func newUserAgentUpstream(t *testing.T) *userAgentUpstream {
 		default:
 			io.WriteString(w, `{"id":"c","object":"chat.completion","model":"gpt-test","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}`)
 		}
-	}))
+	})))
 	t.Cleanup(u.Close)
 	return u
 }

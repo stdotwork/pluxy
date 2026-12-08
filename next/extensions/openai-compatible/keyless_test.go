@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +19,7 @@ import (
 
 func refusesKeyHeaders(t *testing.T, status int, seen *atomic.Int32) *httptest.Server {
 	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen.Add(1)
 		for _, h := range []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key"} {
 			if _, ok := r.Header[h]; ok {
@@ -31,7 +32,7 @@ func refusesKeyHeaders(t *testing.T, status int, seen *atomic.Int32) *httptest.S
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"data":[{"id":"llama3"}]}`))
-	}))
+	})))
 }
 
 func keylessAccount(baseURL, wire string) protocol.Account {
@@ -72,11 +73,11 @@ func TestAPIKeyLoginWithoutKeyRefused(t *testing.T) {
 }
 
 func TestAPIKeyLoginWithoutKeyCloudflareChallengeIsNotAMissingKey(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cf-Mitigated", "challenge")
 		w.WriteHeader(http.StatusForbidden)
 		io.WriteString(w, "<html></html>")
-	}))
+	})))
 	defer srv.Close()
 	_, err := login(context.Background(), apiKeyCall(srv.URL, ""), nil)
 	var e *llm.Error

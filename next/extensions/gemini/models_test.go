@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -154,7 +155,7 @@ func TestListModelsVertexImagenLeftOut(t *testing.T) {
 
 func TestListModelsFromUpstreamPagination(t *testing.T) {
 	var pageCalls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/v1beta/models" {
 			http.NotFound(w, r)
 			return
@@ -209,7 +210,7 @@ func TestListModelsFromUpstreamPagination(t *testing.T) {
 		default:
 			t.Errorf("unexpected extra page request %d", pageCalls.Load())
 		}
-	}))
+	})))
 	defer srv.Close()
 
 	settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
@@ -322,13 +323,13 @@ func TestListModelsVertexFallbackOnFailure(t *testing.T) {
 		"malformed_json":  `{"publisherModels":[`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if reply == "" {
 					w.WriteHeader(http.StatusForbidden)
 					return
 				}
 				io.WriteString(w, reply)
-			}))
+			})))
 			defer srv.Close()
 			settings, _ := json.Marshal(map[string]any{"base_url": srv.URL, "vertex": map[string]any{"location": "global"}})
 			list, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{ID: "vtx-" + name, Settings: settings,
@@ -403,7 +404,7 @@ func TestListModelsGeminiFallbackOnFailure(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(tc.handler)
+			srv := httptest.NewServer(wirecasetest.Handler(tc.handler))
 			defer srv.Close()
 
 			settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})

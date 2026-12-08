@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 type Request struct {
@@ -50,7 +52,7 @@ type code struct {
 func New(t testing.TB) *Server {
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
 	s := &Server{codes: map[string]*code{}, access: map[string]bool{}, refresh: map[string]bool{}}
-	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	s.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(s.serve)))
 	t.Cleanup(s.Close)
 	return s
 }
@@ -116,7 +118,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/oauth/token" && r.Method == http.MethodPost:
 		s.token(w, r)
 	case r.URL.Path == "/coding/v1/models" && r.Method == http.MethodGet:
-		tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 		s.mu.Lock()
 		ok := s.access[tok]
 		s.mu.Unlock()
@@ -128,7 +130,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case (r.URL.Path == "/coding/v1/usages" || r.URL.Path == "/coding/v1/me") && r.Method == http.MethodGet:
 		s.account(w, r)
 	case strings.HasPrefix(r.URL.Path, "/coding/v1/") && r.Method == http.MethodPost:
-		tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 		s.mu.Lock()
 		ok := s.access[tok]
 		s.mu.Unlock()
@@ -160,7 +162,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) account(w http.ResponseWriter, r *http.Request) {
-	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 	s.mu.Lock()
 	ok := s.access[tok]
 	if ok {

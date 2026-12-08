@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -19,6 +18,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk/payload"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 // Upstream wraps an extension's upstream transport. Without a proxy it delegates to base,
@@ -198,8 +198,7 @@ func jsonBody(h http.Header) bool {
 	if e := strings.TrimSpace(h.Get("Content-Encoding")); e != "" && !strings.EqualFold(e, "identity") {
 		return false
 	}
-	t, _, err := mime.ParseMediaType(h.Get("Content-Type"))
-	return err == nil && (t == "application/json" || strings.HasSuffix(t, "+json"))
+	return wirecase.IsJSON(h.Get("Content-Type"))
 }
 
 type payloadRootKey struct{}

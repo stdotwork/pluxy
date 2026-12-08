@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"math"
 	"net/http"
@@ -271,11 +272,11 @@ func TestRefusalRaw(t *testing.T) {
 		{"other JSON", `{"error":{"message":"bad token ` + tok[:20] + `"}}`, `{"error":{"message":"bad token [redacted]"}}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = io.Copy(io.Discard, r.Body)
 				w.WriteHeader(http.StatusInternalServerError)
 				_, _ = io.WriteString(w, tc.body)
-			}))
+			})))
 			defer srv.Close()
 			settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
 			err := chat(context.Background(), sdk.Call{Account: protocol.Account{Settings: settings, Credential: tokenCredential(tok)},

@@ -18,6 +18,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const maxAudioReply = 64 << 20
@@ -359,7 +360,7 @@ func postAudioGenerateContent(ctx context.Context, t target, model string, body 
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return nil, upstreamAudioError("Gemini streamed a " + kind + " reply")
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAudioReply+1))
@@ -507,16 +508,15 @@ func extractSpeechAudio(reply *geminiAudioReply, wantFormat string) ([]byte, str
 			if part.InlineData == nil || part.InlineData.Data == "" {
 				continue
 			}
-			mt, params, err := mime.ParseMediaType(part.InlineData.MIMEType)
+			_, params, err := mime.ParseMediaType(part.InlineData.MIMEType)
 			if err != nil {
 				return nil, "", upstreamAudioError("Gemini returned an audio part with an invalid mimeType")
 			}
-			mt = strings.ToLower(mt)
 			decoded, err := base64.StdEncoding.DecodeString(part.InlineData.Data)
 			if err != nil {
 				return nil, "", upstreamAudioError("Gemini returned invalid base64 audio data")
 			}
-			switch mt {
+			switch wirecase.MediaType(part.InlineData.MIMEType) {
 			case "audio/l16", "audio/pcm":
 				if foundKind == "wav" {
 					return nil, "", upstreamAudioError("Gemini mixed WAV and PCM audio parts in one reply")
@@ -743,14 +743,8 @@ func readTranscriptionRequest(r llm.Request) (transcriptionRequest, error) {
 }
 
 func resolveGeminiAudioMIME(kind, contentType, filename string) (string, error) {
-	mt := ""
-	if strings.TrimSpace(contentType) != "" {
-		parsed, _, err := mime.ParseMediaType(contentType)
-		if err == nil {
-			mt = strings.ToLower(strings.TrimSpace(parsed))
-		}
-	}
-	if mt == "" || mt == "application/octet-stream" {
+	mt := wirecase.MediaType(contentType)
+	if mt == "" || wirecase.IsMediaType(mt, "application/octet-stream") {
 		ext := strings.ToLower(filepath.Ext(strings.TrimSpace(filename)))
 		if inferred, ok := audioExtToMIME[ext]; ok {
 			return inferred, nil

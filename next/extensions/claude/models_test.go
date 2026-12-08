@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -107,7 +108,7 @@ func TestListModelsMetadata(t *testing.T) {
 func TestListModelsFromUpstreamPagination(t *testing.T) {
 	var pageCalls atomic.Int32
 	var seenQueries []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
 			http.NotFound(w, r)
 			return
@@ -158,7 +159,7 @@ func TestListModelsFromUpstreamPagination(t *testing.T) {
 		default:
 			t.Errorf("unexpected extra page request %d", pageCalls.Load())
 		}
-	}))
+	})))
 	defer srv.Close()
 
 	settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
@@ -223,7 +224,7 @@ func TestListModelsOAuthAndSetupToken(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if got := r.Header.Get("Authorization"); got != "Bearer "+tc.token {
 					t.Errorf("Authorization = %q, want Bearer %s", got, tc.token)
 				}
@@ -240,7 +241,7 @@ func TestListModelsOAuthAndSetupToken(t *testing.T) {
 				}
 				w.Header().Set("Content-Type", "application/json")
 				io.WriteString(w, `{"data":[{"type":"model","id":"claude-live-oauth","display_name":"Live OAuth","max_input_tokens":200000,"max_tokens":16384}],"has_more":false}`)
-			}))
+			})))
 			defer srv.Close()
 
 			settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
@@ -322,7 +323,7 @@ func TestListModelsFallbackOnFailure(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(tc.handler)
+			srv := httptest.NewServer(wirecasetest.Handler(tc.handler))
 			defer srv.Close()
 
 			routeAnthropicTo(t, srv.URL)
@@ -390,10 +391,10 @@ func TestListModelsGatewayWithoutAList(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			buf := captureModelLog(t)
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(c.status)
 				io.WriteString(w, c.body)
-			}))
+			})))
 			defer srv.Close()
 			settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
 			list, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{

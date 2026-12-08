@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -152,11 +153,11 @@ func TestQuotaUpstreamFailures(t *testing.T) {
 		{"server error", 500, llm.CodeUpstream, llm.ScopeEndpoint, false, 0},
 		{"endpoint missing", 404, llm.CodeNotFound, llm.ScopeEndpoint, false, 0},
 	} {
-		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ts := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Retry-After", "20")
 			w.WriteHeader(c.status)
 			_, _ = w.Write([]byte(`{"type":"error","error":{"type":"api_error","message":"no"}}`))
-		}))
+		})))
 		settings, _ := json.Marshal(map[string]string{"base_url": ts.URL})
 		_, e := readQuota(t, protocol.Account{ID: "claude", Settings: settings, Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "tok"}})
 		ts.Close()

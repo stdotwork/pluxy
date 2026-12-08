@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -23,7 +24,7 @@ func TestListModels(t *testing.T) {
 		status        = http.StatusOK
 		body          = `{"object":"list","data":[{"id":"gpt-a","created":10,"owned_by":"org"},{"id":""},{"id":"gpt-a","owned_by":"dup"},{"id":"gpt-b","display_name":"GPT B"}]}`
 	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" || r.Method != http.MethodGet {
 			http.NotFound(w, r)
 			return
@@ -34,7 +35,7 @@ func TestListModels(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		io.WriteString(w, body)
-	}))
+	})))
 	defer srv.Close()
 
 	callFor := func(wire string) sdk.ModelsCall {
@@ -178,11 +179,11 @@ func TestListModelsGatewayStatus(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(tc.status)
 				io.WriteString(w, tc.body)
-			}))
+			})))
 			defer srv.Close()
 
 			settings, _ := json.Marshal(map[string]string{"base_url": srv.URL + "/v1", "wire_api": "chat"})

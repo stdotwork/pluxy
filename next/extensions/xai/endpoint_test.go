@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -26,7 +27,7 @@ func TestCompactEndpoint(t *testing.T) {
 	for _, kind := range []string{protocol.CredentialAPIKey, protocol.CredentialOAuth} {
 		t.Run(kind, func(t *testing.T) {
 			const reply = `{"object":"response.compaction","output":[{"type":"compaction","encrypted_content":"opaque"}],"usage":{"input_tokens":20,"output_tokens":3}}`
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/v1/responses/compact" || r.Method != "POST" {
 					t.Errorf("target = %s %s", r.Method, r.URL.Path)
 				}
@@ -43,7 +44,7 @@ func TestCompactEndpoint(t *testing.T) {
 				sameJSON(t, "upstream compaction request", b, `{"model":"grok-4.6","input":[{"role":"user","content":"hi"}],"previous_response_id":"resp_previous"}`)
 				w.Header().Set("Content-Type", "application/json")
 				io.WriteString(w, reply)
-			}))
+			})))
 			defer srv.Close()
 			settings, _ := json.Marshal(map[string]string{"base_url": srv.URL + "/v1"})
 			cred := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "local-fixture"}
@@ -108,7 +109,7 @@ func TestCompactErrors(t *testing.T) {
 		{"bad JSON", 200, `not JSON`, llm.CodeUpstream, llm.ScopeEndpoint, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status); io.WriteString(w, tc.reply) }))
+			srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status); io.WriteString(w, tc.reply) })))
 			defer srv.Close()
 			set, _ := json.Marshal(map[string]string{"base_url": srv.URL})
 			err := endpoint(t.Context(), sdk.Call{Account: protocol.Account{Settings: set, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "local-fixture"}}, Request: llm.Request{Model: "grok-4.6", Native: &llm.Native{Format: llm.FormatOpenAIResponsesCompact, Body: json.RawMessage(`{"model":"grok-4.6","input":[]}`)}}}, nil)

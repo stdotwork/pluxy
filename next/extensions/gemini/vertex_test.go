@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -266,7 +267,7 @@ func TestTokenFetchErrors(t *testing.T) {
 		}, llm.CodeAuth, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ts := httptest.NewServer(tc.handler)
+			ts := httptest.NewServer(wirecasetest.Handler(tc.handler))
 			defer ts.Close()
 			_, _, err := fetchToken(context.Background(), serviceAccountAt(t, ts.URL+"/token"))
 			var e *llm.Error

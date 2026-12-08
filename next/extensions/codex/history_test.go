@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -270,7 +271,7 @@ type reasoningUpstream struct {
 func newReasoningUpstream(t *testing.T, refusals int, refusal string) *reasoningUpstream {
 	t.Helper()
 	u := &reasoningUpstream{}
-	u.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	u.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var b map[string]any
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &b)
@@ -291,7 +292,7 @@ func newReasoningUpstream(t *testing.T, refusals int, refusal string) *reasoning
 		io.WriteString(w, "data: "+`{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":"OK"}`+"\n\n")
 		io.WriteString(w, "data: "+`{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"OK"}]}}`+"\n\n")
 		io.WriteString(w, "data: "+`{"type":"response.completed","response":`+resp+"}\n\n")
-	}))
+	})))
 	t.Cleanup(u.Close)
 	return u
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -33,7 +34,7 @@ func newReasoningUpstream(t *testing.T) *reasoningUpstream {
 		t.Fatal(err)
 	}
 	u := &reasoningUpstream{blob: base64.RawStdEncoding.EncodeToString(b)}
-	u.Server = httptest.NewServer(http.HandlerFunc(u.serve))
+	u.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(u.serve)))
 	t.Cleanup(u.Close)
 	return u
 }

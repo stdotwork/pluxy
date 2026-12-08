@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -86,7 +87,7 @@ func newCompactUpstream(t *testing.T, handler func(w http.ResponseWriter, r *htt
 	t.Helper()
 	var mu sync.Mutex
 	var reqs []seenUpstreamRequest
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		mu.Lock()
 		reqs = append(reqs, seenUpstreamRequest{
@@ -97,7 +98,7 @@ func newCompactUpstream(t *testing.T, handler func(w http.ResponseWriter, r *htt
 		})
 		mu.Unlock()
 		handler(w, r, body)
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	return srv, func() []seenUpstreamRequest {
 		mu.Lock()

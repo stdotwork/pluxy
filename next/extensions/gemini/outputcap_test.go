@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -109,7 +110,7 @@ func TestCompactionOutputTokensCapped(t *testing.T) {
 
 func TestOutputLimitComesFromThePulledList(t *testing.T) {
 	var sent []byte
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet {
 			io.WriteString(w, `{"models":[{"name":"models/gemini-2.5-pro","outputTokenLimit":2048},{"name":"models/gemini-new","outputTokenLimit":4096}]}`)
@@ -117,7 +118,7 @@ func TestOutputLimitComesFromThePulledList(t *testing.T) {
 		}
 		sent, _ = io.ReadAll(r.Body)
 		geminitest.JSONText(w, "ok")
-	}))
+	})))
 	defer srv.Close()
 	settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
 	account := protocol.Account{ID: "cap-pulled", Settings: settings, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k"}}

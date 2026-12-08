@@ -6,11 +6,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 const Email = "user@example.com"
@@ -57,7 +58,7 @@ type code struct {
 func New(t testing.TB) *Server {
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
 	s := &Server{codes: map[string]*code{}, dca: map[string]bool{}, keys: map[string]bool{}}
-	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	s.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(s.serve)))
 	t.Cleanup(s.Close)
 	return s
 }
@@ -139,7 +140,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
 		}
-		tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if !s.dca[tok] {
@@ -159,7 +160,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"api_key": key, "base_url": s.URL + "/v1", "user_email": Email, "user_full_name": "Test User",
 			"subs_tier_name": "Muse Code", "is_subs_active": true, "subs_usage": KeyUsage})
 	case r.URL.Path == "/v1/responses" && r.Method == http.MethodPost:
-		tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 		s.mu.Lock()
 		ok := s.keys[tok]
 		s.mu.Unlock()

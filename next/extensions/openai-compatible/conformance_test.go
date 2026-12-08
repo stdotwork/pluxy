@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -59,7 +60,7 @@ type scenarioUpstream struct {
 
 func newScenarioUpstream(t *testing.T) *scenarioUpstream {
 	u := &scenarioUpstream{cancelled: map[conformance.Scenario]chan struct{}{}}
-	u.Server = httptest.NewServer(http.HandlerFunc(u.serve))
+	u.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(u.serve)))
 	t.Cleanup(u.Close)
 	return u
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -198,11 +199,11 @@ func TestQuotaErrorTextBody(t *testing.T) {
 		{"cut text", cut, "Devin answered 500 Internal Server Error", secret[:read-6]},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = io.Copy(io.Discard, r.Body)
 				w.WriteHeader(http.StatusInternalServerError)
 				_, _ = io.WriteString(w, tc.body)
-			}))
+			})))
 			defer srv.Close()
 			settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
 			_, err := readQuota(protocol.Account{ID: "devin", Settings: settings, Credential: tokenCredential(secret)})
