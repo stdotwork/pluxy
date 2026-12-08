@@ -230,7 +230,7 @@ func (a *attachment) write() {
 		for f, ok := a.next(); ok; f, ok = a.next() {
 			limit := cmp.Or(a.ext.opts.controlLimit, defaultControlLimit)
 			_ = a.conn.SetWriteDeadline(time.Now().Add(limit))
-			if err := protocol.WriteFrame(a.conn, f); err != nil {
+			if err := protocol.WriteFrame(piecewise{a.conn}, f); err != nil {
 				var ne net.Error
 				if errors.As(err, &ne) && ne.Timeout() {
 					a.broken(fmt.Sprintf("did not take a %s frame on its attach connection within %s", f.Type, limit))
@@ -241,6 +241,25 @@ func (a *attachment) write() {
 			}
 		}
 	}
+}
+
+// Winsock completes a send of any size while the socket is within its SO_SNDBUF quota, so a
+// program that stops reading holds up only a later write:
+// https://learn.microsoft.com/en-us/previous-versions/troubleshoot/windows/win32/data-segment-tcp-winsock
+const writePiece = 64 << 10
+
+type piecewise struct{ w io.Writer }
+
+func (p piecewise) Write(b []byte) (int, error) {
+	n := 0
+	for len(b) > 0 {
+		k, err := p.w.Write(b[:min(len(b), writePiece)])
+		n, b = n+k, b[k:]
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
 }
 
 func (a *attachment) read() {
