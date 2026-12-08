@@ -73,8 +73,10 @@ a terminal, and otherwise names `pluxy key rotate-management --show-key`, which 
 shows it once; `pluxy serve`, whose output goes to logs, never shows it. The `pluxy` commands on this
 computer need no key while core runs: they use core's local key.
 
-The port is 8317, or a free port when 8317 is taken; `-port 0` always picks a free port, and
-`PLUXY_INIT_PORT` sets the port of the file `pluxy serve`, `pluxy setup` and `pluxy service install` write (`PLUXY_INIT_LISTEN` its address and
+The port is 8317, or a free port when 8317 is taken; `-port 0` always picks a free port. A free port
+is one from 20000 to 32767 outside the range the system gives outgoing connections, so no connection
+on this computer holds it when core starts again later; only when none there is free is it any free
+port. `PLUXY_INIT_PORT` sets the port of the file `pluxy serve`, `pluxy setup` and `pluxy service install` write (`PLUXY_INIT_LISTEN` its address and
 port, `PLUXY_INIT_PAGES_LISTEN` the address and port of its extension pages). A first config is never YAML.
 A `.yaml` or `.yml` path is refused.
 
