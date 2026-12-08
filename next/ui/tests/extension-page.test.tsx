@@ -321,6 +321,22 @@ test("Turn on needs no undo, and nothing else is sent", async () => {
   expect(stateOf(m.root)).toBe("On");
 });
 
+test("Turn on shows the notice core gives, such as another extension adding the same model", async () => {
+  const notice =
+    "pluxy/codex adds the model auto, which acme/router also adds: requests for auto go to acme/router.";
+  const w = world({
+    hash: "#/extensions/pluxy/codex",
+    fail: (c) =>
+      c.path.endsWith("/enable")
+        ? { status: 200, body: { package: { id: "pluxy/codex" }, notice } }
+        : undefined,
+  });
+  const m = await w.mount(<ExtensionPage />);
+  await press(buttonNamed(m.root, "Turn on"));
+  expect(w.toasts.list).toHaveLength(1);
+  expect(w.toasts.list[0]).toMatchObject({ kind: "note", tone: "warn", title: notice });
+});
+
 test("a refused Turn off shows its reason, and can be pressed again", async () => {
   let refuse = true;
   const w = world({

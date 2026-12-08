@@ -527,3 +527,42 @@ func TestRoutersSlowStrategyFallsBackToTheBuiltInOne(t *testing.T) {
 		t.Errorf("after the program answers in time: %+v", s)
 	}
 }
+
+func TestInstallingAVirtualModelAnotherPackageAddsSaysWhoGetsIt(t *testing.T) {
+	r := startRouterRig(t, nil, autoAccounts()...)
+	r.install("example-auto", autoPackage)
+
+	twin := filepath.Join(t.TempDir(), "twin")
+	if err := os.CopyFS(twin, os.DirFS(filepath.Join(binDir, "example-auto"))); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(twin, "pluxy-extension.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest["id"] = "acme/auto"
+	raw, _ = json.Marshal(manifest)
+	if err := os.WriteFile(filepath.Join(twin, "pluxy-extension.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	env := append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, r.env...)
+	res := runCLIInAgreeing(t, binDir, env, "ext", "install", twin)
+	want := "acme/auto adds the model auto, which " + autoPackage + " also adds: requests for auto go to acme/auto."
+	if res.code != 0 || !strings.Contains(res.stderr, want) {
+		t.Fatalf("installing a second package that adds auto: %s\nwant stderr to say %q", res, want)
+	}
+	res = runCLIIn(t, binDir, env, "ext", "disable", autoPackage)
+	if res.code != 0 || strings.Contains(res.stderr, "adds the model") {
+		t.Errorf("disabling %s: %s, want no notice", autoPackage, res)
+	}
+	res = runCLIIn(t, binDir, env, "ext", "enable", autoPackage)
+	want = autoPackage + " adds the model auto, which acme/auto also adds: requests for auto go to acme/auto."
+	if res.code != 0 || !strings.Contains(res.stderr, want) {
+		t.Errorf("enabling %s again: %s\nwant stderr to say %q", autoPackage, res, want)
+	}
+}

@@ -124,13 +124,14 @@ type Phase<P> =
   | { kind: "failed"; message: string };
 
 export function useInstaller<P = Package>(done: (p: P, mode: Mode) => void) {
-  const { unauthorized, extensionsChanged } = useKit();
+  const { unauthorized, extensionsChanged, toasts } = useKit();
   const [phase, setPhase] = useState<Phase<P>>({ kind: "idle" });
   const finish = (r: Installed<P>, attempt: Attempt<P>, asked?: Gate) => {
     if (r.kind === "done") {
       setPhase({ kind: "idle" });
       extensionsChanged();
       done(r.package, attempt.mode);
+      if (r.notice) toasts?.show({ kind: "note", tone: "warn", title: r.notice });
       return;
     }
     if (r.kind === "gate") {
