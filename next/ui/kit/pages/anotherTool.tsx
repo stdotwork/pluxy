@@ -27,6 +27,9 @@ const t = strings("anotherTool", {
   existingKey: "Or use a key you have",
   showInExamples: "Show it in the examples",
   revealFailed: "Could not read the key. {reason}",
+  keysFailed: "Could not read your keys. {reason}",
+  modelsFailed: "Could not read the models pluxy serves, so the example has no model name. {reason}",
+  tryAgain: "Try again",
   examplesHeading: "Examples",
   examplesLabel: "Examples",
   geminiCli: "Gemini CLI",
@@ -146,7 +149,7 @@ export function AnotherToolPage() {
 
   const served = firstModelId(models.data?.models);
   const model = served ?? MODEL_PLACEHOLDER;
-  const noModels = !served && models.phase !== "loading";
+  const noModels = !served && models.phase === "ready";
 
   const copyKey = activeKey ?? KEY_PLACEHOLDER;
   const shownKey = activeKey ? (p.on ? p.id(activeKey) : activeKey) : KEY_PLACEHOLDER;
@@ -276,6 +279,12 @@ export function AnotherToolPage() {
           </div>
         )}
         {revealError && <Notice tone="danger">{revealError}</Notice>}
+        {keys.phase === "failed" && (
+          <Notice tone="danger">
+            {t("keysFailed", { reason: p.text(keys.error) })}{" "}
+            <Button onClick={keys.reload}>{t("tryAgain")}</Button>
+          </Notice>
+        )}
       </section>
 
       <section class="another-tool-section card" aria-labelledby={`${id}-examples`}>
@@ -305,6 +314,12 @@ export function AnotherToolPage() {
           </pre>
         </div>
         {note && <p class="muted">{note}</p>}
+        {example === "curl" && models.phase === "failed" && !models.data && (
+          <Notice tone="danger">
+            {t("modelsFailed", { reason: p.text(models.error) })}{" "}
+            <Button onClick={models.reload}>{t("tryAgain")}</Button>
+          </Notice>
+        )}
       </section>
 
       <p class="another-tool-back muted">

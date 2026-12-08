@@ -892,6 +892,7 @@ async fn core_call(
     method: String,
     path: String,
     body: Option<Value>,
+    core: Option<String>,
 ) -> Result<client::Reply, String> {
     trusted(&webview)?;
     #[cfg(feature = "native-test")]
@@ -905,7 +906,10 @@ async fn core_call(
             "the management key is rotated only by the app itself: use Replace key in Settings › Keys & access",
         ));
     }
-    let caller = state.conn.grab().caller();
+    let caller = match state.conn.grab().caller().for_core(core.as_deref()) {
+        Ok(caller) => caller,
+        Err(refused) => return Ok(refused),
+    };
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         caller.call_or_retry(&method, &path, body.as_ref(), || {
@@ -942,8 +946,16 @@ async fn core_upload(
             "the management key is rotated only by the app itself: use Replace key in Settings › Keys & access",
         ));
     }
+    let core = request
+        .headers()
+        .get("x-pluxy-core")
+        .map(|v| v.to_str().map_err(|_| "the core's address is not text"))
+        .transpose()?;
     let data = data.clone();
-    let caller = state.conn.grab().caller();
+    let caller = match state.conn.grab().caller().for_core(core) {
+        Ok(caller) => caller,
+        Err(refused) => return Ok(refused),
+    };
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         caller.upload_or_retry(&path, &data, || app.state::<App>().conn.grab().caller())
