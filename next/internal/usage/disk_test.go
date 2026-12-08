@@ -821,12 +821,16 @@ func TestSeqSurvivesPrunedDayFiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer s.Close()
 		s.Add(Event{Timestamp: c.now(), Model: "before"})
 		s.Add(Event{Timestamp: c.now(), Model: "before"})
 		s.flushWriter()
 
 		c.add(72 * time.Hour)
-		s.prune()
+		pruneInWriter(s)
+		if _, err := os.Stat(filepath.Join(dir, "2026-11-19"+daySuffix)); !os.IsNotExist(err) {
+			t.Fatalf("the run's day file is still there after retention: %v", err)
+		}
 
 		s2, err := openStore(Options{Dir: dir, KeepDays: intPtr(1)}, c.now, nil)
 		if err != nil {
@@ -837,6 +841,14 @@ func TestSeqSurvivesPrunedDayFiles(t *testing.T) {
 			t.Fatalf("first seq after the last day file was pruned = %d, want 3", seq)
 		}
 	})
+}
+
+func pruneInWriter(s *Store) {
+	s.pruneCh <- struct{}{}
+	for len(s.pruneCh) > 0 {
+		runtime.Gosched()
+	}
+	s.flushWriter()
 }
 
 func TestLateClosedDayEventRebuildsAStaleSummary(t *testing.T) {
