@@ -13,6 +13,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/rules"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -114,20 +115,11 @@ func startEchoCore(t *testing.T, tweak func(doc map[string]any)) *rulesCore {
 
 func startEchoCoreAfter(t *testing.T, tweak func(doc map[string]any), beforeStart func(configPath string)) *rulesCore {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake extension is this test binary behind a symlink")
-	}
 	dir := t.TempDir()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(self, filepath.Join(dir, "ext")); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext")
 	m, _ := json.Marshal(map[string]any{
 		"manifest_version": 0, "id": echoFakeID, "version": "0.0.0", "protocol": []int{protocol.Version},
-		"programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"},
+		"programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: program},
 	})
 	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), m, 0o644); err != nil {
 		t.Fatal(err)
