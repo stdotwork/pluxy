@@ -37,9 +37,9 @@ func TestRetiredModelNamesItsReplacement(t *testing.T) {
 		var c collect
 		err := generateTo(context.Background(), sdk.Call{Account: account, Request: req}, &c)
 		var e *llm.Error
-		if !errors.As(err, &e) || e.Code != llm.CodeNotFound || e.Status != http.StatusNotFound || e.Scope != llm.ScopeModel || !e.Retryable ||
+		if !errors.As(err, &e) || e.Code != llm.CodeUnsupported || e.Status != http.StatusNotFound || e.Scope != llm.ScopeCredential || !e.Retryable ||
 			!strings.Contains(e.Message, `"gemini-3.8-flash-high"`) {
-			t.Errorf("%s: err %+v, want a retryable 404 on the model naming gemini-3.8-flash-high", model, err)
+			t.Errorf("%s: err %+v, want a retryable 404 that cools nothing, naming gemini-3.8-flash-high", model, err)
 		}
 		if len(c.events) != 0 {
 			t.Errorf("%s: sent %d events", model, len(c.events))
@@ -157,8 +157,8 @@ func TestNoticesAreErrors(t *testing.T) {
 		name, text, code, scope string
 		status                  int
 	}{
-		{"retired model", retired, llm.CodeNotFound, llm.ScopeModel, http.StatusNotFound},
-		{"retired model, no version hint", "Claude Sonnet 4.6 is no longer available. Please switch to Claude Sonnet 5.5.", llm.CodeNotFound, llm.ScopeModel, http.StatusNotFound},
+		{"retired model", retired, llm.CodeUnsupported, llm.ScopeCredential, http.StatusNotFound},
+		{"retired model, no version hint", "Claude Sonnet 4.6 is no longer available. Please switch to Claude Sonnet 5.5.", llm.CodeUnsupported, llm.ScopeCredential, http.StatusNotFound},
 		{"restricted account", restricted, llm.CodeAccountClosed, llm.ScopeCredential, http.StatusForbidden},
 	} {
 		for _, via := range []string{"stream", "unary"} {
