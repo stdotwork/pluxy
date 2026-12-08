@@ -50,12 +50,15 @@ type modelMeta struct {
 	MinThinkingBudget int
 	WebSearch         bool
 	Image             bool
+	Retired           bool
+	ReplacedBy        string
 }
 
 type keptList struct {
-	models []protocol.Model
-	meta   map[string]modelMeta
-	used   time.Time
+	models  []protocol.Model
+	meta    map[string]modelMeta
+	retired map[string]string
+	used    time.Time
 }
 
 func listKey(accountID, project, baseURL string) string {
@@ -126,6 +129,9 @@ func metaFor(accountID, project, baseURL, model string) modelMeta {
 	found := false
 	if kept != nil {
 		m, found = kept.meta[id]
+		if by, retired := kept.retired[id]; retired {
+			m, found = modelMeta{Retired: true, ReplacedBy: by}, true
+		}
 	}
 	lastMu.Unlock()
 	if found {
@@ -204,19 +210,30 @@ func fetchModels(ctx context.Context, s settings, token, project string) *keptLi
 		known[m.ID] = m
 	}
 	webSearch, image := idSet(reply.WebSearch), idSet(reply.ImageGeneration)
-	deprecated := map[string]bool{}
-	for k := range reply.Deprecated {
-		deprecated[modelID(k)] = true
+	retired := map[string]string{}
+	for k, raw := range reply.Deprecated {
+		var to struct {
+			NewModelID string `json:"newModelId"`
+		}
+		_ = json.Unmarshal(raw, &to)
+		switch id, by := modelID(k), modelID(to.NewModelID); {
+		case by == id:
+		case len(by) > maxModelIDLen:
+			retired[id] = ""
+		default:
+			retired[id] = by
+		}
 	}
 	keys := make([]string, 0, len(reply.Models))
 	for k := range reply.Models {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	kept := &keptList{models: []protocol.Model{}, meta: map[string]modelMeta{}}
+	kept := &keptList{models: []protocol.Model{}, meta: map[string]modelMeta{}, retired: retired}
 	for _, k := range keys {
 		id := modelID(k)
-		if _, seen := kept.meta[id]; id == "" || len(id) > maxModelIDLen || seen || deprecated[id] {
+		_, seen := kept.meta[id]
+		if _, gone := retired[id]; id == "" || len(id) > maxModelIDLen || seen || gone {
 			continue
 		}
 		var l listedModel

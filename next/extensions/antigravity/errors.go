@@ -1,16 +1,21 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 func asLLMError(err error) *llm.Error {
@@ -84,6 +89,9 @@ func statusOptions(model string) sdk.StatusOptions {
 		Refine: func(e *llm.Error, body sdk.StatusBody) {
 			var parsed googleError
 			_ = json.Unmarshal(body.Raw, &parsed)
+			if accountBlocked(e, &parsed) {
+				return
+			}
 			switch e.Code {
 			case llm.CodeNotFound:
 				e.Retryable = model != ""
@@ -103,6 +111,88 @@ func statusOptions(model string) sdk.StatusOptions {
 			}
 		},
 	}
+}
+
+var (
+	overloadPause    = 250 * time.Millisecond
+	maxOverloadPause = 5 * time.Second
+)
+
+func retryOnSameAccount(err error) (time.Duration, bool) {
+	e := asLLMError(err)
+	if e == nil || e.Code != llm.CodeUnavailable || e.Status != http.StatusServiceUnavailable {
+		return 0, false
+	}
+	wait := overloadPause
+	if e.RetryAfterMS > 0 {
+		wait = time.Duration(e.RetryAfterMS) * time.Millisecond
+	}
+	return wait, wait <= maxOverloadPause
+}
+
+func retiredModel(model, replacement string) *llm.Error {
+	msg := fmt.Sprintf("Antigravity retired model %q", model)
+	if replacement != "" {
+		msg += fmt.Sprintf("; use %q instead", replacement)
+	}
+	return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusNotFound, Scope: llm.ScopeCredential, Retryable: true, Message: msg}
+}
+
+var termsReasons = []string{"TOS_VIOLATION", "TOS_VIOLATION_CONTACT_SUPPORT", "WORKSPACE_TOS_VIOLATION_CONTACT_SUPPORT"}
+
+func accountBlocked(e *llm.Error, g *googleError) bool {
+	for _, d := range g.Error.Details {
+		switch {
+		case slices.Contains(termsReasons, d.Reason):
+			e.Code, e.Scope, e.Retryable = llm.CodeAccountClosed, llm.ScopeCredential, true
+			e.Message = withLink(e.Message, "appeal", d.Metadata["appeal_url"])
+		case d.Reason == "VALIDATION_REQUIRED":
+			e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
+			e.Message = verifyMessage(cmp.Or(d.Metadata["validation_error_message"], e.Message), d.Metadata)
+		default:
+			continue
+		}
+		e.ProviderCode = d.Reason
+		return true
+	}
+	return false
+}
+
+const verifyHint = "open Antigravity signed in to this account to verify it"
+
+func verifyMessage(text string, meta map[string]string) string {
+	text = strings.TrimSpace(text)
+	if u, err := url.Parse(meta["validation_url"]); err == nil && u.RawQuery == "" && u.Fragment == "" {
+		if m := withLink(text, "verify", meta["validation_url"]); m != text {
+			return m
+		}
+	}
+	if m := withLink(text, "learn more", meta["validation_learn_more_url"]); m != text {
+		return m
+	}
+	return text + " (" + verifyHint + ")"
+}
+
+const (
+	maxReasonWithLink = 250
+	minReasonText     = 40
+)
+
+func withLink(text, label, link string) string {
+	text = strings.TrimSpace(text)
+	link = strings.TrimSpace(link)
+	if u, err := url.Parse(link); err != nil || u.Host == "" || !wirecase.HasScheme(link, "https") || strings.ContainsAny(link, " \t\r\n") {
+		return text
+	}
+	tail := " (" + label + ": " + link + ")"
+	room := maxReasonWithLink - len([]rune(tail))
+	if room < minReasonText {
+		return text
+	}
+	if len([]rune(text)) > room {
+		text = string([]rune(text)[:room-3]) + "..."
+	}
+	return text + tail
 }
 
 func quotaUsedUp(g *googleError, raw []byte, waitMS int64) bool {

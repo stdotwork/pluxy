@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -128,26 +129,47 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		return err
 	}
 	meta := metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model)
+	if meta.Retired {
+		return retiredModel(call.Request.Model, meta.ReplacedBy)
+	}
 	built, err := buildBody(call.Request, meta)
 	if err != nil {
 		return err
 	}
 	scope := signatureScope{caller: call.Request.Caller, account: call.Account.ID, model: call.Request.Model, conversation: openingHash(built.inner["contents"])}
 	replayed := replaySignatures(built.inner, scope)
-	resp, err := sendGenerate(ctx, call, s, c, data, built)
-	if refusedSignature(asLLMError(err)) && len(replayed) > 0 {
-		signatures.drop(replayed)
-		if built, err = buildBody(call.Request, meta); err != nil {
+	tracked := &sentTracker{out: out}
+	for attempt := 0; ; attempt++ {
+		var resp *http.Response
+		resp, err = sendGenerate(ctx, call, s, c, data, built)
+		if refusedSignature(asLLMError(err)) && len(replayed) > 0 {
+			signatures.drop(replayed)
+			replayed = nil
+			if built, err = buildBody(call.Request, meta); err != nil {
+				return err
+			}
+			resp, err = sendGenerate(ctx, call, s, c, data, built)
+		}
+		if err == nil {
+			err = relayReply(ctx, resp, built, &signatureRecorder{out: tracked, scope: scope})
+		}
+		wait, again := retryOnSameAccount(err)
+		if attempt > 0 || tracked.sent || !again {
 			return err
 		}
-		resp, err = sendGenerate(ctx, call, s, c, data, built)
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
-	if err != nil {
-		return err
-	}
+}
+
+func relayReply(ctx context.Context, resp *http.Response, built builtBody, out interface{ Send(llm.Event) error }) error {
 	defer resp.Body.Close()
-	recorded := &signatureRecorder{out: out, scope: scope}
-	var send interface{ Send(llm.Event) error } = &reporting{out: recorded, tr: built.tr}
+	var send interface{ Send(llm.Event) error } = &reporting{out: out, tr: built.tr}
 	if built.webSearch {
 		send = newGroundingLinkRewriter(ctx, send)
 	}
@@ -158,7 +180,11 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 	if err != nil {
 		return err
 	}
-	events, err := geminigenerate.DecodeResponse(built.added.strip(unwrap(raw)))
+	reply := built.added.strip(unwrap(raw))
+	if e := noticeError(reply); e != nil {
+		return e
+	}
+	events, err := geminigenerate.DecodeResponse(reply)
 	if err != nil {
 		return err
 	}
@@ -168,6 +194,16 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		}
 	}
 	return nil
+}
+
+type sentTracker struct {
+	out  interface{ Send(llm.Event) error }
+	sent bool
+}
+
+func (t *sentTracker) Send(ev llm.Event) error {
+	t.sent = true
+	return t.out.Send(ev)
 }
 
 func sendGenerate(ctx context.Context, call sdk.Call, s settings, c *protocol.Credential, data credentialData, built builtBody) (*http.Response, error) {
