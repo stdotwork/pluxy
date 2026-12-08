@@ -922,3 +922,17 @@ func TestTheHomeSaysWhetherAnyDeviceIsLinked(t *testing.T) {
 		t.Errorf("linked: %v, want %v (none at first, approved, still linked after a restart, removed)", seen, want)
 	}
 }
+
+func TestAHomeWhoseDevicesFileCannotBeReadStillSharesItsSignIns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.json")
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHome(path, Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
+	t.Cleanup(h.Stop)
+	var linked bool
+	h.OnLinkedChange(func(l bool) { linked = l })
+	if !linked {
+		t.Error("a home that cannot read its devices file says no device is linked, so the sign-ins its devices hold would lapse")
+	}
+}

@@ -77,12 +77,14 @@ management API refuses it.
 
 ## Sign-ins kept fresh
 
-A pluxy renews a sign-in only when a request needs it, unless it is a home. While at least one
-device is linked, the home renews in the background every sign-in it can lend a device (one whose
-extension has the `lease` operation, [protocol.md](protocol.md#lease)): at the credential's
-`refresh_at`, and at the latest 15 minutes before it expires (half way through a shorter-lived
-token, counted from when the home got it), with no request needed. The log says
-`renewing the sign-in it shares with devices in the background`. Removing the last device stops it.
+A pluxy renews a sign-in when something uses it (a request, an account check, a quota reading), not
+by the clock, unless it is a home with a device. While at least one device is linked (or its devices
+file cannot be read, so its devices may still be linked), the home renews in the background every
+sign-in it can lend a device (one whose extension has the `lease` operation,
+[protocol.md](protocol.md#lease)): at the credential's `refresh_at`, and at the latest 15 minutes
+before it expires (half way through a shorter-lived token, counted from when the home got it), with
+no request needed. The log says `renewing the sign-in it shares with devices in the background`.
+Removing the last device stops it.
 
 ## The connection
 

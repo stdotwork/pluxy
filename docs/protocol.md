@@ -794,7 +794,7 @@ account works, or an `error` event as for `generate` when it does not.
 
 Make at most one call upstream, and only one that costs the account nothing: its model list, or
 the provider's own call that tells whether a token is valid. Never generate, and do not renew the
-credential: core renews it before the account's next request. A refused credential is an `auth`
+credential: core renews it when it is due. A refused credential is an `auth`
 error, an upstream that cannot be reached `unavailable`, an upstream failure `upstream`. When the
 account cannot be checked without a generation (the upstream has no such call), reply with code
 `unsupported`: core shows the account as not checked, not as failing.
@@ -1906,7 +1906,8 @@ person asking for a renewal renews at once. The note is kept on disk with the cr
 restart keeps to it; when it cannot be saved, core keeps it in memory, sends the refresh, and saves
 the note as it saves a renewed credential.
 
-Core renews a credential at its `refresh_at` (on the first request after it), before
+Core renews a credential at its `refresh_at` (on the first request after it; a home renews the
+sign-ins it can lend with no request, [link.md](link.md#sign-ins-kept-fresh)), before
 first use when it is an `oauth` credential with no `access_token` (core does not send one on a
 request while the extension can renew it; a renewal that returns one counts as giving a credential
 already due), and when the upstream refuses it with an `auth` error (once per request). After a
