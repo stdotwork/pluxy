@@ -45,7 +45,7 @@ func redactPieces(t *testing.T, r *Redactor, pieces []string) string {
 				limit = b.escapeHold() + 1 + more
 			}
 			if len(b.held) >= limit {
-				if _, over := r.decodings(r.replaceForms(body.String(), 0, 0), false, func(string, []span) bool { return false }); over {
+				if _, over := r.decodings(r.replaceForms(body.String(), "", 0), false, func(string, []span) bool { return false }); over {
 					limit = b.escapeHold() + 1 + more
 				}
 			}
@@ -637,7 +637,7 @@ func TestBodyRedactorEscapedMatchesStringAtEveryCut(t *testing.T) {
 			}
 		}
 		whole := b.String()
-		_, over := r.decodings(r.replaceForms(whole, 0, 0), false, func(string, []span) bool { return false })
+		_, over := r.decodings(r.replaceForms(whole, "", 0), false, func(string, []span) bool { return false })
 		if over {
 			safe++
 		} else {
@@ -664,7 +664,7 @@ func TestBodyRedactorEscapedMatchesStringAtEveryCut(t *testing.T) {
 					at += len(p)
 					o, ok := overAt[at]
 					if !ok {
-						_, o = r.decodings(r.replaceForms(whole[:at], 0, 0), false, func(string, []span) bool { return false })
+						_, o = r.decodings(r.replaceForms(whole[:at], "", 0), false, func(string, []span) bool { return false })
 						overAt[at] = o
 					}
 					if o {
@@ -831,7 +831,7 @@ const bs = "\x5c"
 func TestBodyRedactorCollapseAfterSentKeepsRest(t *testing.T) {
 	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "my-api-keys"}, &Credential{Kind: CredentialAPIKey, APIKey: "sx-other-secret"})
 	whole := "err 73my-api-key" + bs + "u005c%750073x-other-secret!" + strings.Repeat(bs, 9) + "73%25%2573"
-	if _, over := r.decodings(r.replaceForms(whole[16:], 0, 0), false, func(string, []span) bool { return false }); !over {
+	if _, over := r.decodings(r.replaceForms(whole[16:], "", 0), false, func(string, []span) bool { return false }); !over {
 		t.Fatalf("the text after the first secret does not have more decodings than String tries")
 	}
 	pieces := []string{whole[:29], whole[29:]}

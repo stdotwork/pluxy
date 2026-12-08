@@ -402,6 +402,8 @@ func TestRedactorShortSecretOnlyAsItself(t *testing.T) {
 		{"hunter2", "proxy said hunter2s", "proxy said [redacted]s"},
 		{"Ab3", `{"m":"bad key Ab3"}`, `{"m":"bad key [redacted]"}`},
 		{"k", `brkke and k`, `brkke and [redacted]`},
+		{"hunter", `{"m":"pass:\nhunter"} hunters`, `{"m":"pass:\n[redacted]"} hunters`},
+		{"hunter", `pass %2Ahunter, \thunter, \u0041hunter, ahunter`, `pass %2A[redacted], \t[redacted], \u0041[redacted], ahunter`},
 	} {
 		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: c.key})
 		got := r.String(c.in)

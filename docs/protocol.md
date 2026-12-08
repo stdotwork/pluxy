@@ -1090,8 +1090,9 @@ and `scope`, the response's `format`, the finish's `reason` and an opaque's `for
 core defines is passed on as it is, and any other value that holds the credential is replaced
 whole with `[redacted]`. Keep values that are not secret, especially short ones, out of the
 credential. A form shorter than 8 bytes is removed only where it stands as itself: not where it
-starts with a letter that follows another letter, or ends with a letter that another letter
-follows, so a one-letter key leaves `broke` as written. A secret that is a whole JSON number in text
+starts with a letter that follows another letter (not the last letter of an escape such as `\n`,
+`%2A` or `\u0041`), or ends with a letter that another letter follows, so a one-letter key leaves
+`broke` as written. A secret that is a whole JSON number in text
 becomes `0`, so the JSON stays valid; where a longer secret starts in that number and goes on past
 its end, the rest of it after the character that ends the number (and any spaces) is replaced too,
 by `0` when it is all of the next number, unless it holds JSON punctuation (`"{}[]:,`).
