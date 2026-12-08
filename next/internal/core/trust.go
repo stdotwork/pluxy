@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
+	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/manage"
@@ -15,8 +18,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const signedTimesFileName = "signedtimes.json"
+
+func newSignedTimes(stateDir string) *packages.SignedTimes {
+	file := &stateFile{path: filepath.Join(stateDir, signedTimesFileName), version: 1, what: "registry signing times"}
+	var loaded map[string]packages.SignedAt
+	file.load(&loaded)
+	return packages.NewSignedTimes(loaded, func(seen map[string]packages.SignedAt) { file.save(seen) })
+}
+
 func (c *Core) verifier(cfg *server.Config) packages.Verifier {
-	v := packages.Verifier{BundledDigest: c.opts.BundledDigest}
+	v := packages.Verifier{BundledDigest: c.opts.BundledDigest, Times: c.signedTimes}
 	if cfg != nil {
 		keys, err := cfg.Packages.Keys()
 		if err != nil {
@@ -125,6 +137,7 @@ func (c *Core) handleTrust(m *server.Management) {
 			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no trusted key named %q", name))
 			return
 		}
+		removed := slices.DeleteFunc(c.trustedKeys(), func(k management.TrustedKey) bool { return k.Name != name || k.Official })
 		if err := c.writeConfigFor(r, "management API: trusted key "+name+" removed", c.edit(func(d *configdoc.Doc) error {
 			keys, err := trustedKeysIn(d)
 			if err != nil {
@@ -134,6 +147,9 @@ func (c *Core) handleTrust(m *server.Management) {
 		})); err != nil {
 			c.writeChangeError(w, err)
 			return
+		}
+		for _, k := range removed {
+			c.signedTimes.Forget(k.KeyID)
 		}
 		log.Printf("trusted key %s removed", name)
 		w.WriteHeader(http.StatusNoContent)
@@ -232,5 +248,15 @@ func (c *Core) revokeLocked(from packages.Source, ix *packages.Index) error {
 		}
 		log.Printf("%s; it is disabled", why)
 	}
-	return err
+	if err != nil {
+		ids := map[string]bool{}
+		for id := range revoked {
+			ids[id] = true
+		}
+		for id := range previous {
+			ids[id] = true
+		}
+		return fmt.Errorf("disabling revoked packages (%s) failed: %w", strings.Join(slices.Sorted(maps.Keys(ids)), ", "), err)
+	}
+	return nil
 }
