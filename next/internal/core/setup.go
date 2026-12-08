@@ -535,27 +535,11 @@ func (c *Core) recordDeclinedPicks(ctx context.Context, requested []string) {
 }
 
 func setupPools(accounts []route.Account) []management.SetupPool {
-	slices.SortStableFunc(accounts, func(a, b route.Account) int { return b.Priority - a.Priority })
-	var pools []management.SetupPool
-	for _, a := range accounts {
-		kind := a.Kind
-		if kind == "" && a.Credential != nil {
-			kind = a.Credential.Kind
-		}
-		i := slices.IndexFunc(pools, func(p management.SetupPool) bool { return p.Provider == a.Extension && p.Kind == kind })
-		if i < 0 {
-			pools = append(pools, management.SetupPool{Provider: a.Extension, Kind: kind, Accounts: []string{}})
-			i = len(pools) - 1
-		}
-		pools[i].Accounts = append(pools[i].Accounts, a.ID)
+	out := []management.SetupPool{}
+	for _, p := range route.AccountPools(accounts) {
+		out = append(out, management.SetupPool{Provider: p.Extension, Kind: p.Kind, Accounts: p.Accounts})
 	}
-	slices.SortFunc(pools, func(a, b management.SetupPool) int {
-		return cmp.Or(strings.Compare(a.Provider, b.Provider), strings.Compare(a.Kind, b.Kind))
-	})
-	if pools == nil {
-		return []management.SetupPool{}
-	}
-	return pools
+	return out
 }
 
 func (c *Core) DoneSetup() (management.SetupDoneReply, error) {
