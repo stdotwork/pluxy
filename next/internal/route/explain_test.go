@@ -339,6 +339,12 @@ func TestNotServedModelNamesTheAccountsThatLeaveItOut(t *testing.T) {
 		t.Errorf("code %q, provider code %q", e.Code, e.ProviderCode)
 	}
 
+	h = newHarness(t, Config{ForceModelPrefix: true}, excluding, Account{ID: "elsewhere", Prefix: "team", Models: []ModelEntry{{Name: "other"}}})
+	e = lastError(t, h.run(h.req("claude-opus-5-5")))
+	if strings.Contains(e.Message, h.public("elsewhere")) || !strings.Contains(e.Message, h.public("ex")) {
+		t.Errorf("an account with a prefix that does not offer the model is named: %q", e.Message)
+	}
+
 	h = newHarness(t, Config{}, Account{ID: "only", Models: []ModelEntry{{Name: "m"}}, ExcludedModels: []string{"m"}})
 	e = lastError(t, h.run(h.req("m")))
 	if want := fmt.Sprintf(`no account serves model "m" (account %s: excluded_models has "m").`, h.public("only")); e.Message != want {
