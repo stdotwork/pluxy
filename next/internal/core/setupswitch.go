@@ -978,5 +978,5 @@ func (c *Core) runsAsService() bool {
 	}
 	a, errA := filepath.Abs(u.Config)
 	b, errB := filepath.Abs(c.opts.ConfigPath)
-	return errA == nil && errB == nil && a == b
+	return errA == nil && errB == nil && service.SameConfig(a, b)
 }
