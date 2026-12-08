@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -486,6 +487,10 @@ func TestSocketOfAGatewayKeyOpensAtTheGateway(t *testing.T) {
 
 func TestSocketTurnWithANewGatewayKeyDialsTheNewAddress(t *testing.T) {
 	old, gateway := newFakeWS(t), newFakeWS(t)
+	gateway.replies = func(c *websocket.Conn, _ []byte) {
+		_ = c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.failed","status":429,"response":{"id":"r","status":"failed","output":[],`+
+			`"error":{"type":"usage_limit_reached","code":"usage_limit_reached","message":"served by the new gateway","resets_in_seconds":60}}}`))
+	}
 	oldKey := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-old"}
 	sdk.BindKeyAddress(oldKey, old.URL)
 	opened, err := openSession(context.Background(), sdk.SessionCall{Format: protocol.SessionOpenAIResponses,
@@ -497,9 +502,12 @@ func TestSocketTurnWithANewGatewayKeyDialsTheNewAddress(t *testing.T) {
 	newKey := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-new"}
 	sdk.BindKeyAddress(newKey, gateway.URL)
 	turn := protocol.Account{ID: "a", Settings: json.RawMessage(`{"websockets":true,"base_url":"` + gateway.URL + `"}`), Credential: newKey}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = opened.Turn(ctx, sdk.Call{Account: turn, Request: wsRequest(t, `{"model":"gpt-test","input":[]}`)}, &sdk.Stream{})
+	err = opened.Turn(ctx, sdk.Call{Account: turn, Request: wsRequest(t, `{"model":"gpt-test","input":[]}`)}, &sdk.Stream{})
+	if e := asLLMError(t, err); e.Code != llm.CodeQuota || !strings.Contains(e.Message, "served by the new gateway") {
+		t.Errorf("a turn after a sign-in at a new gateway ended %+v, want the new gateway's answer", e)
+	}
 	old.mu.Lock()
 	if len(old.headers) != 0 {
 		t.Errorf("the session's old address got %d handshakes with %q, want none", len(old.headers), old.headers[0].Get("Authorization"))
