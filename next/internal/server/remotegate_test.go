@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestManagementRemoteGate(t *testing.T) {
@@ -177,23 +178,25 @@ func TestManagementGateOwnAddressOverTheNetwork(t *testing.T) {
 				tr.TLSClientConfig.ServerName = "example.com"
 			}
 			if source.IsValid() {
-				tr.DialContext = (&net.Dialer{LocalAddr: &net.TCPAddr{IP: source.AsSlice()}}).DialContext
+				tr.DialContext = (&net.Dialer{LocalAddr: &net.TCPAddr{IP: source.AsSlice()}, Timeout: 5 * time.Second}).DialContext
 			}
 			return &http.Client{Transport: tr}
 		}
-		get := func(client *http.Client) *http.Response {
-			t.Helper()
+		call := func(client *http.Client) (*http.Response, error) {
 			req, _ := http.NewRequest(http.MethodGet, srv.URL+ManagementPrefix+"/ping", nil)
 			req.Header.Set("Authorization", "Bearer right-key")
 			resp, err := client.Do(req)
 			if err != nil {
-				t.Fatal(err)
+				return nil, err
 			}
 			resp.Body.Close()
 			client.CloseIdleConnections()
-			return resp
+			return resp, nil
 		}
-		resp := get(from(netip.Addr{}))
+		resp, err := call(from(netip.Addr{}))
+		if err != nil {
+			t.Fatal(err)
+		}
 		if resp.StatusCode != http.StatusNoContent {
 			t.Errorf("TLS %v: a call at %s from this machine (source %v) answered %d, want 204", tlsOn, ln.Addr(), peer.Load(), resp.StatusCode)
 		}
@@ -202,7 +205,11 @@ func TestManagementGateOwnAddressOverTheNetwork(t *testing.T) {
 		}
 		tried := false
 		for _, other := range addrs[1:] {
-			resp := get(from(other))
+			resp, err := call(from(other))
+			if err != nil {
+				t.Logf("TLS %v: a call from %s does not reach %s (%v); not used", tlsOn, other, ln.Addr(), err)
+				continue
+			}
 			if got, _ := peer.Load().(netip.Addr); got != other {
 				t.Logf("TLS %v: a call from %s arrived from %s (rewritten on this machine); not used", tlsOn, other, got)
 				continue
