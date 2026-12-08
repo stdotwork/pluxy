@@ -11,6 +11,7 @@ import type {
 } from "../api/pieces";
 import { resetText } from "../base";
 import { strings } from "../strings";
+import { formatTime } from "../time";
 
 const t = strings("extensions.pieces", {
   from: "From {name}",
@@ -231,7 +232,7 @@ const CHART_W = 320;
 const CHART_H = 96;
 
 function dayText(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  return formatTime(seconds * 1000, "date");
 }
 
 const MAX_COLUMNS = 14;
@@ -239,9 +240,7 @@ const WEEKDAY_COLUMNS = 7;
 
 function columnDay(seconds: number, count: number): string {
   const at = new Date(seconds * 1000);
-  return count <= WEEKDAY_COLUMNS
-    ? at.toLocaleDateString(undefined, { weekday: "short" })
-    : at.toLocaleDateString(undefined, { day: "numeric" });
+  return formatTime(at, count <= WEEKDAY_COLUMNS ? "weekday" : "dayOfMonth");
 }
 
 function ChartKeys(props: { series: ChartData["series"] }) {

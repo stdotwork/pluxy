@@ -13,7 +13,7 @@ import {
   quotaOnlyWord,
 } from "../parts";
 import { strings } from "../strings";
-import { shortDuration } from "../time";
+import { daysFrom, formatTime, shortDuration } from "../time";
 import { type Access, type Comeback, comebacks, type Member, type Pool, type Provider } from "./home.helpers";
 
 const t = strings("home.quota", {
@@ -406,14 +406,10 @@ function ByAccount(props: { providers: Provider[]; now: number; requests: Readon
 const AGENDA_SHOWN = 8;
 
 function dayHeading(at: number, now: number): string {
-  const day = (ms: number) => {
-    const d = new Date(ms);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  };
-  const gap = Math.round((day(at) - day(now)) / 86_400_000);
+  const gap = daysFrom(at, now);
   if (gap <= 0) return t("today");
   if (gap === 1) return t("tomorrow");
-  return new Date(at).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
+  return formatTime(at, "longDay");
 }
 
 function namesOf(names: string[]): string {
@@ -425,7 +421,7 @@ function namesOf(names: string[]): string {
 
 function AgendaRow(props: { item: Comeback; now: number }) {
   const { item, now } = props;
-  const time = new Date(item.at).toLocaleTimeString(undefined, { timeStyle: "short" });
+  const time = formatTime(item.at, "clock");
   return (
     <li class="hq-agenda-row" data-what={item.what}>
       <time class="hq-agenda-time num" dateTime={new Date(item.at).toISOString()}>

@@ -1,8 +1,7 @@
 import type { QuotaLimit } from "../api/quota";
-import { clockText } from "../base/when";
-import { clock, leftPercent, resetPassed, resetsIn, windowName } from "../parts/account";
+import { leftPercent, resetPassed, resetsIn, windowName } from "../parts/account";
 import { strings } from "../strings";
-import { shortDuration } from "../time";
+import { clockText, daysFrom, shortDuration } from "../time";
 
 const t = strings("account.helpers", {
   resetsAt: "Resets {when} · in {duration}",
@@ -14,26 +13,10 @@ const t = strings("account.helpers", {
   balanceTitle: "Credit balance",
 });
 
-const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 const MIN_PACE_ELAPSED_MS = 5 * MINUTE_MS;
 const MIN_PACE_FRACTION = 0.02;
 const SHORT_WINDOW_PACE_FRACTION = 0.1;
-
-const startOfDay = (ms: number) => {
-  const d = new Date(ms);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-};
-
-const shortWeekday = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "short" });
-const shortMonth = (d: Date) => d.toLocaleDateString("en-GB", { month: "short" });
-
-export function absoluteWhen(at: Date, now = Date.now()): string {
-  const days = Math.round((startOfDay(at.getTime()) - startOfDay(now)) / DAY_MS);
-  const time = clock(at);
-  if (days < 7) return `${shortWeekday(at)} ${time}`;
-  return `${at.getDate()} ${shortMonth(at)} ${time}`;
-}
 
 export interface ResetInfo {
   text: string;
@@ -83,8 +66,8 @@ export function paceOf(l: QuotaLimit, now = Date.now()): PaceInfo | undefined {
     const beforeResetMs = remainingMs - timeToEmptyMs;
     if (beforeResetMs >= MINUTE_MS) {
       const runsOutAt = new Date(now + timeToEmptyMs);
-      const sameDay = startOfDay(runsOutAt.getTime()) === startOfDay(now);
-      const when = sameDay ? clock(runsOutAt) : absoluteWhen(runsOutAt, now);
+      const sameDay = daysFrom(runsOutAt, now) === 0;
+      const when = clockText(runsOutAt, now);
       const before = shortDuration(beforeResetMs / 1000);
       return {
         evenLeft,

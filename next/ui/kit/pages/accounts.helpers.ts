@@ -2,13 +2,13 @@ import type { Account, Chain, Package } from "../api";
 import type { PoolMember } from "../base/meter";
 import { poolMaths } from "../base/pool";
 import type { PlanLook } from "../base/tiers";
-import { clockText } from "../base/when";
 import { accountName, providerName } from "../parts/account";
 import type { LineWindow, WindowsState } from "../parts/accountLine";
 import type { Windows } from "../parts/hooks";
 import { isQuotaOnly } from "../parts/quotaOnly";
 import { type AccountStatus, accountStatus, type StatusGroup } from "../parts/status";
 import { strings } from "../strings";
+import { clockText } from "../time";
 import { type Access, providersOf } from "./home.helpers";
 import { groupTiers, servingKind } from "./routing.helpers";
 
