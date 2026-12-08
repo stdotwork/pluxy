@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 func folderHeaderWithBody(name string, size int64) []byte {
@@ -70,7 +72,7 @@ func TestUnpackRefusesAFolderEntryThatCarriesABody(t *testing.T) {
 	}
 }
 
-func TestSameVersionCommitSetsTheOldCopyAside(t *testing.T) {
+func TestSameVersionCommitLeavesTheInstalledCopyInPlace(t *testing.T) {
 	in, root := installer(t, "")
 	folder := goodFolder(t)
 	fetch := func() *Staged {
@@ -81,6 +83,14 @@ func TestSameVersionCommitSetsTheOldCopyAside(t *testing.T) {
 		}
 		return s
 	}
+	read := func(path string) string {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
 	first := fetch()
 	p, err := first.Commit()
 	if err != nil {
@@ -88,47 +98,69 @@ func TestSameVersionCommitSetsTheOldCopyAside(t *testing.T) {
 	}
 	first.Keep()
 	program := filepath.Join(p.Dir(root), "bin", "ext")
-	write := func(body string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(folder, "bin", "ext"), []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	running, err := os.Open(program)
+	if err != nil {
+		t.Fatal(err)
 	}
-	read := func() string {
-		t.Helper()
-		b, err := os.ReadFile(program)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
+	defer running.Close()
 
-	write("#!/bin/sh\necho two\n")
+	const two = "#!/bin/sh\necho two\n"
+	if err := os.WriteFile(filepath.Join(folder, "bin", "ext"), []byte(two), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	second := fetch()
-	if _, err := second.Commit(); err != nil {
-		t.Fatal(err)
+	q, err := second.Commit()
+	if err != nil {
+		t.Fatalf("Commit of the same version while a file of the installed copy is open: %v", err)
 	}
-	if got := read(); got != "#!/bin/sh\necho two\n" {
-		t.Errorf("after Commit the program is %q, want the new one", got)
+	second.Keep()
+	if q.Dir(root) == p.Dir(root) {
+		t.Fatalf("the new copy went into the installed copy's folder %s", p.Dir(root))
 	}
-	if putBack, err := second.Undo(); err != nil || !putBack {
-		t.Errorf("Undo = %v, %v; want the copy put back", putBack, err)
+	if got := read(program); got != "#!/bin/sh\n" {
+		t.Errorf("after Commit the installed copy's program is %q, want it untouched", got)
 	}
-	if got := read(); got != "#!/bin/sh\n" {
-		t.Errorf("after Undo the program is %q, want the copy installed before", got)
+	if got := read(filepath.Join(q.Dir(root), "bin", "ext")); got != two {
+		t.Errorf("the new copy's program is %q, want the new one", got)
 	}
 	nothingInstalledBesides(t, root)
 
-	write("#!/bin/sh\necho three\n")
-	third := fetch()
-	if _, err := third.Commit(); err != nil {
+	if err := SaveState(root, State{q.ID: q}); err != nil {
 		t.Fatal(err)
 	}
-	third.Keep()
-	if got := read(); got != "#!/bin/sh\necho three\n" {
-		t.Errorf("after Keep the program is %q, want the new one", got)
+	st, _, err := LoadState(root)
+	if err != nil || st[q.ID].Dir(root) != q.Dir(root) {
+		t.Fatalf("read back, the record names %s (%v), want %s", st[q.ID].Dir(root), err, q.Dir(root))
 	}
-	nothingInstalledBesides(t, root)
+	running.Close()
+	if err := Remove(root, p); err != nil {
+		t.Fatal(err)
+	}
+	third := fetch()
+	if third.Dir(root) != p.Dir(root) {
+		t.Errorf("with the version's own folder free again, the next copy goes to %s, want %s", third.Dir(root), p.Dir(root))
+	}
+	third.Discard()
+}
+
+func TestLoadStateRefusesAFolderThatIsNotTheVersions(t *testing.T) {
+	for _, folder := range []string{"2.0.0~2", "1.0.0~1", "1.0.0~02", "1.0.0~x", "1.0.0", "../1.0.0~2", "1.0.0~2/.."} {
+		root := t.TempDir()
+		b := `{"format": 0, "packages": [{"id": "test/ext", "version": "1.0.0", "folder": "` + folder + `"}]}`
+		if err := os.WriteFile(filepath.Join(root, StateFile), []byte(b), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := LoadState(root); err == nil {
+			t.Errorf("LoadState with folder %q: no error", folder)
+		}
+		b = `{"format": 0, "packages": [{"id": "test/ext", "version": "2.0.0", "previous": {"version": "1.0.0", "folder": "` + folder + `"}}]}`
+		if err := os.WriteFile(filepath.Join(root, StateFile), []byte(b), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := LoadState(root); err == nil {
+			t.Errorf("LoadState with a previous version's folder %q: no error", folder)
+		}
+	}
 }
 
 func nothingInstalledBesides(t *testing.T, root string) {
@@ -248,54 +280,6 @@ func TestRefsMayHoldAnAtSign(t *testing.T) {
 	}
 }
 
-func TestUndoThatCannotPutTheOldCopyBackKeepsIt(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("folder permissions do not stop a rename on Windows")
-	}
-	in, root := installer(t, "")
-	folder := goodFolder(t)
-	fetch := func() *Staged {
-		t.Helper()
-		s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceFolder, Path: folder}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
-	}
-	first := fetch()
-	p, err := first.Commit()
-	if err != nil {
-		t.Fatal(err)
-	}
-	first.Keep()
-	if err := os.WriteFile(filepath.Join(folder, "bin", "ext"), []byte("#!/bin/sh\necho two\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	second := fetch()
-	if _, err := second.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	parent := filepath.Dir(p.Dir(root))
-	if err := os.Chmod(parent, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(parent, 0o755) })
-	putBack, err := second.Undo()
-	if err == nil || !putBack {
-		t.Fatalf("Undo with the package's folder read-only = %v, %v; want an error", putBack, err)
-	}
-	kept, _ := filepath.Glob(filepath.Join(root, stagingDir, "*", "replaced", "bin", "ext"))
-	if len(kept) != 1 {
-		t.Fatalf("after a failed Undo the copy installed before is gone from staging: %v", kept)
-	}
-	if b, _ := os.ReadFile(kept[0]); string(b) != "#!/bin/sh\n" {
-		t.Errorf("the kept copy's program is %q, want the one installed before", b)
-	}
-	if b, _ := os.ReadFile(filepath.Join(p.Dir(root), "bin", "ext")); string(b) != "#!/bin/sh\necho two\n" {
-		t.Errorf("the installed program is %q, want the new one left in place", b)
-	}
-}
-
 func TestCloneCapCountsLinksAndFolders(t *testing.T) {
 	dir := t.TempDir()
 	for i := range 100 {
@@ -360,5 +344,66 @@ func TestGitErrorRedactsAShortQueryNextToAUserName(t *testing.T) {
 		if strings.Contains(err.Error(), "abc") || strings.Contains(err.Error(), "def") {
 			t.Errorf("the git error for %s holds the URL's query: %v", loc, err)
 		}
+	}
+}
+
+func TestClearUnrecordedRemovesOnlyCopiesNoRecordNames(t *testing.T) {
+	root := t.TempDir()
+	st := State{"test/ext": {ID: "test/ext", Version: "1.0.0", Folder: "1.0.0~2", Previous: &Previous{Version: "0.9.0"}}}
+	folders := []string{
+		"test/ext/1.0.0~2", "test/ext/0.9.0", "test/ext/1.0.0", "test/ext/1.0.0~3", "test/ext/notes",
+		"test/ext/.hidden", "test/ext/x~y", "test/ext/1.0.0~1", "test/ext/1.0.0~2~3", "other/pkg/1.0.0", ".staging/install-1", ".trial/test/ext/1.0.0",
+	}
+	for _, f := range folders {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(f), "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "test", "ext", "1.1.0"), []byte("a file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := ClearUnrecorded(root, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := []string{"test/ext/1.0.0", "test/ext/1.0.0~3", "test/ext/notes"}
+	var want []string
+	for _, f := range gone {
+		want = append(want, filepath.Join(root, filepath.FromSlash(f)))
+	}
+	slices.Sort(removed)
+	if !slices.Equal(removed, want) {
+		t.Errorf("removed %v, want %v", removed, want)
+	}
+	for _, f := range append(folders, "test/ext/1.1.0") {
+		_, err := os.Lstat(filepath.Join(root, filepath.FromSlash(f)))
+		if slices.Contains(gone, f) != errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: Lstat = %v, want it removed: %v", f, err, slices.Contains(gone, f))
+		}
+	}
+	if removed, err := ClearUnrecorded(filepath.Join(root, "missing"), st); err != nil || len(removed) != 0 {
+		t.Errorf("in a packages folder that does not exist: %v %v", removed, err)
+	}
+}
+
+func TestClearUnrecordedLeavesALinkAndWhatItPointsTo(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "keep"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "test", "ext", "1.0.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "test", "ext", "2.0.0")
+	testenv.Symlink(t, outside, link)
+	removed, err := ClearUnrecorded(root, State{"test/ext": {ID: "test/ext", Version: "1.0.0"}})
+	if err != nil || len(removed) != 0 {
+		t.Errorf("ClearUnrecorded = %v, %v; want nothing removed", removed, err)
+	}
+	if _, err := os.Lstat(link); err != nil {
+		t.Errorf("the link is gone: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "keep")); err != nil {
+		t.Errorf("the file the link points to is gone: %v", err)
 	}
 }

@@ -24,6 +24,10 @@ func serveSettingsFake() {
 	fmt.Fprintf(os.Stderr, "%s started\n", os.Getenv(protocol.EnvExtensionID))
 	err := sdk.Serve(sdk.Extension{ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0",
 		Generate: func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+			if call.Request.Model == holdModel {
+				<-ctx.Done()
+				return ctx.Err()
+			}
 			if _, err := os.Stat("crash-on-call"); err == nil {
 				os.Exit(3)
 			}
