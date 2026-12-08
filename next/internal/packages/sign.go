@@ -263,6 +263,10 @@ func (st *SignedTimes) check(loc string, signed SignedAt, keys []PublicKey) erro
 		return fmt.Errorf("%w: the index was signed at %s, before the copy core read earlier (signed at %s); an older copy can hide packages revoked since, so core refuses it. "+
 			"If the registry really went back to an older index, remove the key %s and add it again (pluxy ext keys remove %s), which forgets the times core read under it",
 			ErrRefused, formatUnix(signed.Time), formatUnix(last.Time), by.Name, by.Name)
+	case pinned && signed.KeyID != last.KeyID:
+		return fmt.Errorf("%w: core read this registry's index signed by the key %s (%s), and this copy is signed by another key (%s); a copy signed by another key can hide packages revoked since, so core refuses it. "+
+			"If the registry moved to another key, remove the key %s (pluxy ext keys remove %s)",
+			ErrRefused, by.Name, by.ID(), signed.KeyID, by.Name, by.Name)
 	case pinned && signed == last, signed.Time > time.Now().Add(maxSignedAhead).Unix():
 		return nil
 	}
