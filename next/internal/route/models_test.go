@@ -631,3 +631,129 @@ func TestMergeModelAlignsGeminiLimitsWithTheMergedLimits(t *testing.T) {
 			got.ContextLength, got.MaxCompletionTokens, got.InputTokenLimit, got.OutputTokenLimit, maxOut)
 	}
 }
+
+func hangingCatalog(t *testing.T, hang func(id string) bool) (CatalogFunc, *atomic.Int32) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var reads atomic.Int32
+	return func(ctx context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		reads.Add(1)
+		if hang(a.ID) {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			case <-time.After(20 * time.Second):
+			}
+			return nil, &llm.Error{Code: llm.CodeCancelled, Message: "cancelled"}
+		}
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "m"}}}, nil
+	}, &reads
+}
+
+func runWithin(t *testing.T, h *harness, req Request, limit time.Duration) []llm.Event {
+	t.Helper()
+	done := make(chan []llm.Event, 1)
+	go func() { done <- h.run(req) }()
+	select {
+	case evs := <-done:
+		return evs
+	case <-time.After(limit):
+		t.Fatalf("the request for %q was not answered within %s", req.LLM.Model, limit)
+		return nil
+	}
+}
+
+func TestAHangingModelListReadDoesNotHoldARequest(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "a"}, Account{ID: "b"})
+	var hang atomic.Bool
+	catalog, _ := hangingCatalog(t, func(id string) bool { return id == "b" || hang.Load() })
+	h.r.UseCatalog(catalog)
+	if got := modelIDs(h.r.AccountList(context.Background(), "a")); !slices.Equal(got, []string{"m"}) {
+		t.Fatalf("a's first list = %v, want [m]", got)
+	}
+	hang.Store(true)
+	h.now = h.now.Add(catalogRefresh + catalogRefreshJitter)
+
+	evs := runWithin(t, h, h.req("m"), time.Second)
+	if last := evs[len(evs)-1]; last.Type != llm.EventFinish {
+		t.Fatalf("request failed: %+v", last.Error)
+	}
+	h.wantAttempts("a")
+	h.r.lists.mu.Lock()
+	refreshing, firstRead := h.r.lists.entries["a"].reading != nil, h.r.lists.entries["b"].firstRead() != nil
+	h.r.lists.mu.Unlock()
+	if !refreshing || !firstRead {
+		t.Errorf("a refreshing %v, b's first read under way %v; want both reads still running behind the request", refreshing, firstRead)
+	}
+}
+
+func TestAnAccountWithNoListYetServesNoOtherName(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "gateway", Extension: "pluxy/claude"},
+		Account{ID: "own", Extension: "pluxy/claude", Models: []ModelEntry{{Name: "real"}}})
+	release := make(chan *llm.Error)
+	h.r.UseCatalog(func(ctx context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		if e := <-release; e != nil {
+			return nil, e
+		}
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "gw-model"}}}, nil
+	})
+
+	runWithin(t, h, h.req("real"), time.Second)
+	h.wantAttempts("own")
+
+	h.attempts = nil
+	done := make(chan []llm.Event, 1)
+	go func() { done <- h.run(h.req("made-up")) }()
+	select {
+	case evs := <-done:
+		t.Fatalf("made-up answered before the gateway's list was read: %+v", evs[len(evs)-1])
+	case <-time.After(100 * time.Millisecond):
+	}
+	release <- nil
+	evs := <-done
+	if e := evs[len(evs)-1].Error; e == nil || e.Code != llm.CodeNotFound || len(h.attempts) != 0 {
+		t.Fatalf("made-up: last event %+v, attempts %v; want not_found and no attempt", evs[len(evs)-1], h.attempts)
+	}
+	runWithin(t, h, h.req("gw-model"), time.Second)
+	h.wantAttempts("gateway")
+}
+
+func TestAFailedFirstReadLeavesTheAccountServingAnyName(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "gateway"})
+	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "HTTP 401"}
+	})
+	runWithin(t, h, h.req("any-name"), time.Second)
+	h.wantAttempts("gateway")
+}
+
+func TestRefreshDueRetriesAFailedFirstRead(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "a"})
+	var fail atomic.Bool
+	fail.Store(true)
+	var reads atomic.Int32
+	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		reads.Add(1)
+		if fail.Load() {
+			return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "down"}
+		}
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "m"}}}, nil
+	})
+	h.r.RefreshDue(context.Background())
+	if l := h.r.AccountList(context.Background(), "a"); l != nil || reads.Load() != 1 {
+		t.Fatalf("after a failed first read: list %+v, %d reads; want none and 1", l, reads.Load())
+	}
+	fail.Store(false)
+	h.r.RefreshDue(context.Background())
+	if n := reads.Load(); n != 1 {
+		t.Fatalf("%d reads before the retry is due, want 1", n)
+	}
+	h.now = h.now.Add(catalogRetry)
+	h.r.RefreshDue(context.Background())
+	if n := reads.Load(); n != 2 {
+		t.Fatalf("%d reads after RefreshDue with the retry due, want 2", n)
+	}
+	if got := modelIDs(h.r.AccountList(context.Background(), "a")); !slices.Equal(got, []string{"m"}) || reads.Load() != 2 {
+		t.Errorf("after the retry: list %v, %d reads; want [m] and 2", got, reads.Load())
+	}
+}
