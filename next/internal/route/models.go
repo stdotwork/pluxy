@@ -697,6 +697,11 @@ func (r *Router) listedModel(catalogue CatalogueFunc, a *Account, n Name, list *
 	m, maxOut, from := MergeModel(acct, cat, ext)
 	if len(a.Models) > 0 {
 		m.DisplayName, m.Created = n.listedDisplayName(), r.created.Unix()
+		if list != nil {
+			if i := slices.IndexFunc(list.Models, func(x protocol.Model) bool { return x.ID == upstream }); i >= 0 {
+				m.Native = list.Models[i].Native
+			}
+		}
 	} else if m.Name != "" {
 		m.Name = renameResource(m.Name, upstream, name)
 	}

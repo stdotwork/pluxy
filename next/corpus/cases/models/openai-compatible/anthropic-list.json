@@ -1,5 +1,5 @@
 {
-  "description": "An Anthropic client (anthropic-version) gets Anthropic's model list, with created_at and the default limits. Today's core sorts it by display name (a config model's alias, else its name); the new core puts the newest first, then sorts by name, which here gives the same order.",
+  "description": "An Anthropic client (anthropic-version) gets Anthropic's model list, with created_at and the default limits. Today's core sorts it by display name (a config model's alias, else its name); the new core puts the newest first, then sorts by id, which here gives the same order.",
   "source": [
     "core/internal/api/server_routes.go isAnthropicModelsRequest",
     "core/internal/client/claude/models/models.go BuildResponse"

@@ -379,6 +379,9 @@ func TestClaudeAccountLiveModelList(t *testing.T) {
 	if strings.Contains(string(raw), `"native"`) {
 		t.Errorf("the management API shows the native entry: %s", raw)
 	}
+	if code, served := management(t, http.MethodGet, base, "/v0/management/models"); code != http.StatusOK || strings.Contains(string(served), `"native"`) {
+		t.Errorf("GET /v0/management/models: %d %s, want no native entry", code, served)
+	}
 
 	req, _ := http.NewRequest(http.MethodGet, base+"/v1/models?limit=1", nil)
 	req.Header.Set("X-Api-Key", clientKey)

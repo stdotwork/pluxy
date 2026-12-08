@@ -95,6 +95,29 @@ func TestPulledModelListThroughExtension(t *testing.T) {
 	}
 }
 
+func TestBuiltinModelsSayNothingInAnthropicsName(t *testing.T) {
+	list, err := builtinModels()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Models) == 0 {
+		t.Fatal("the built-in list is empty")
+	}
+	for _, m := range list.Models {
+		var entry map[string]json.RawMessage
+		if !m.Native.Valid() || json.Unmarshal(m.Native.Entry, &entry) != nil {
+			t.Fatalf("%s: native entry %+v, want an Anthropic entry", m.ID, m.Native)
+		}
+		if string(entry["id"]) != `"`+m.ID+`"` || string(entry["capabilities"]) != "null" {
+			t.Errorf("%s: entry %s, want its id and capabilities null", m.ID, m.Native.Entry)
+		}
+		deprecated := m.Capabilities != nil && m.Capabilities.DeprecatedAt > 0
+		if _, has := entry["deprecated_at"]; has != deprecated {
+			t.Errorf("%s: entry %s, deprecated in the built-in list: %v", m.ID, m.Native.Entry, deprecated)
+		}
+	}
+}
+
 func TestUnknownOutputLimitRereadsTheAccountsList(t *testing.T) {
 	srv := claudetest.New(t)
 	srv.ModelList = pulledList
