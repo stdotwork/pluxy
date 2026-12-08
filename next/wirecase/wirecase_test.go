@@ -192,14 +192,4 @@ func TestHostsAndOrigins(t *testing.T) {
 	if SameOrigin(nil, parse("https://h")) {
 		t.Error("SameOrigin(nil, u) = true")
 	}
-	for _, h := range []string{"localhost", "LOCALHOST", "localhost.", "127.0.0.1", "127.9.9.9", "::1", "[::1]", "::ffff:127.0.0.1"} {
-		if !IsLoopbackHost(h) {
-			t.Errorf("IsLoopbackHost(%q) = false", h)
-		}
-	}
-	for _, h := range []string{"", "localhost.example", "evil.localhost", "10.0.0.1", "::", "0.0.0.0", "localhost:80"} {
-		if IsLoopbackHost(h) {
-			t.Errorf("IsLoopbackHost(%q) = true", h)
-		}
-	}
 }

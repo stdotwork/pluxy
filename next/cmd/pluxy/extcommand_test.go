@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -605,6 +606,9 @@ func TestRemoteNote(t *testing.T) {
 			t.Errorf("%s: %q, want %q", raw, got, want)
 		}
 	}
+	if own := anAddressOfThisComputer(t); remoteNote("http://"+net.JoinHostPort(own, "8317")) != "" {
+		t.Errorf("a core at %s, an address of this computer, is named as another computer's", own)
+	}
 }
 
 func TestHelpNamesACoreThatIsNotOnThisComputer(t *testing.T) {
@@ -741,4 +745,16 @@ func TestArgumentsThatAreNotUTF8AreRefusedBeforeCoreIsCalled(t *testing.T) {
 	if code != exitUsage || runs != 0 || !strings.Contains(errOut, "argument 2 of count is not valid UTF-8") {
 		t.Fatalf("exit %d, %d runs sent, stderr %q", code, runs, errOut)
 	}
+}
+
+func anAddressOfThisComputer(t *testing.T) string {
+	t.Helper()
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && !n.IP.IsLinkLocalUnicast() {
+			return n.IP.String()
+		}
+	}
+	t.Skip("this computer has no address but loopback and link-local ones")
+	return ""
 }

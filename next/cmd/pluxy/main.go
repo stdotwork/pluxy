@@ -29,6 +29,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/pages"
 	"github.com/stdotwork/pluxy/next/internal/panel"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/thismachine"
 )
 
 func main() {
@@ -283,7 +284,7 @@ func otherComputerLine(listen string, allowRemote bool, file string, secure bool
 	address := fmt.Sprintf("%s://<this computer's address>:%s%s", scheme, port, panel.Prefix)
 	ip := net.ParseIP(host)
 	switch {
-	case server.IsLoopbackHost(host):
+	case thismachine.IsLoopback(host):
 		return fmt.Sprintf(`that address works only on this computer. To open the panel from another computer, set "listen" to "0.0.0.0:%s" and "management_allow_remote" to true in %s (Config in the panel sets both), restart pluxy, then open %s there`, port, quoteArg(file), address)
 	case allowRemote:
 		if host == "" || ip != nil && ip.IsUnspecified() {

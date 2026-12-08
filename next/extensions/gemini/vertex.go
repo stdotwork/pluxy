@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -149,7 +150,7 @@ func readServiceAccount(raw json.RawMessage) (*serviceAccount, error) {
 		if sdk.TestLoginHost(sa.TokenURI) == "" {
 			return nil, bad("has a token_uri that is not Google's token endpoint (" + defaultTokenURI + ")")
 		}
-		if u, err := url.Parse(sa.TokenURI); err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && loopback(u.Hostname()))) {
+		if u, err := url.Parse(sa.TokenURI); err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && thismachine.IsLoopback(u.Hostname()))) {
 			return nil, bad("has a token_uri that is not an https URL (plain http only to this machine)")
 		}
 	}
@@ -342,14 +343,6 @@ func signAssertion(sa *serviceAccount, now time.Time) (string, error) {
 }
 
 var errNoServiceAccount = errors.New("no service account key given")
-
-func loopback(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
 
 type leaseData struct {
 	ProjectID   string `json:"project_id,omitempty"`
