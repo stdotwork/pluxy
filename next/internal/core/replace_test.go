@@ -172,3 +172,66 @@ func TestInstallingThePreviousVersionAgainLeavesOnlyTheRecordedFolders(t *testin
 	}
 	waitGone(t, filepath.Join(pkgDir, "acme"))
 }
+
+func TestStartRemovesCopiesNoInstallRecordNames(t *testing.T) {
+	for _, leftover := range []struct {
+		name  string
+		leave func(t *testing.T, pkgDir, src string)
+	}{
+		{"a new copy whose install did not finish", func(t *testing.T, pkgDir, src string) {
+			in := &packages.Installer{Dir: pkgDir, Protocols: []int{protocol.Version}}
+			s, err := in.Fetch(context.Background(), packages.Request{Source: packages.Source{Kind: packages.SourceFolder, Path: src}, AllowUnverified: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			s.Keep()
+		}},
+		{"an old copy whose program still ran when core stopped", func(t *testing.T, pkgDir, src string) {
+			st, _, err := packages.LoadState(pkgDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := st["acme/themes"]
+			old := p
+			old.Folder = ""
+			if old.Dir(pkgDir) == p.Dir(pkgDir) {
+				t.Fatalf("the replaced copy is in the version's own folder %s", p.Dir(pkgDir))
+			}
+			if err := os.CopyFS(old.Dir(pkgDir), os.DirFS(p.Dir(pkgDir))); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(leftover.name, func(t *testing.T) {
+			dir := t.TempDir()
+			pkgDir := filepath.Join(dir, "packages")
+			c := trialCore(t, dir)
+			src := themeFolder(t)
+			install(t, c, src, false)
+			if err := os.WriteFile(filepath.Join(src, "themes", "dawn.json"), []byte(`{"name": "Dawn"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if leftover.name != "a new copy whose install did not finish" {
+				install(t, c, src, true)
+			}
+			c.Stop()
+			leftover.leave(t, pkgDir, src)
+			if got := copyFolders(t, pkgDir, "acme/themes"); len(got) != 2 {
+				t.Fatalf("before the start acme/themes has the folders %v, want the recorded copy and one left over", got)
+			}
+			before := recordedFolders(t, pkgDir, "acme/themes")
+
+			c = trialCore(t, dir)
+			wantOnlyRecordedFolders(t, pkgDir, "acme/themes", 1)
+			if got := recordedFolders(t, pkgDir, "acme/themes"); !slices.Equal(got, before) {
+				t.Errorf("after the start the record names %v, want %v as before", got, before)
+			}
+			if ps := c.Packages(); len(ps) != 1 || ps[0].Error != "" || ps[0].State != "active" {
+				t.Errorf("after the start: %+v, want acme/themes active", ps)
+			}
+		})
+	}
+}
