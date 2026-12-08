@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 type listedAccount struct {
@@ -29,7 +31,7 @@ type listedAccount struct {
 
 func TestPanelcoreDemo(t *testing.T) {
 	t.Parallel()
-	bin := filepath.Join(t.TempDir(), "panelcore")
+	bin := filepath.Join(t.TempDir(), testenv.Exe("panelcore"))
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", bin, "./panelcore")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build ./panelcore: %v\n%s", err, out)
@@ -61,7 +63,8 @@ func TestPanelcoreDemo(t *testing.T) {
 
 		cmd = exec.CommandContext(ctx, bin, "-demo", "-listen", listen)
 		cmd.Env = append(os.Environ(), testHomeEnv(home)...)
-		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+		testenv.Interruptible(cmd)
+		cmd.Cancel = func() error { return testenv.Interrupt(cmd.Process) }
 		cmd.WaitDelay = 15 * time.Second
 		if stdin, err = cmd.StdinPipe(); err != nil {
 			t.Fatal(err)

@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 const buildInfoVar = "github.com/stdotwork/pluxy/next/internal/buildinfo."
@@ -24,7 +25,7 @@ func TestBuildInfoFromLinker(t *testing.T) {
 		commit  = "0123456789abcdef0123456789abcdef01234567"
 		built   = "2026-11-10T08:00:00Z"
 	)
-	bin := filepath.Join(t.TempDir(), "pluxy")
+	bin := filepath.Join(t.TempDir(), testenv.Exe("pluxy"))
 	ldflags := "-X " + buildInfoVar + "Version=" + version +
 		" -X " + buildInfoVar + "Commit=" + commit +
 		" -X " + buildInfoVar + "Date=" + built
@@ -76,7 +77,8 @@ func startSafeCore(t *testing.T, bin string) (string, []string) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, "-config", path, "-safe-mode", "-watch-interval", "0")
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	testenv.Interruptible(cmd)
+	cmd.Cancel = func() error { return testenv.Interrupt(cmd.Process) }
 	cmd.WaitDelay = 10 * time.Second
 	stderr, err := cmd.StderrPipe()
 	if err != nil {

@@ -22,6 +22,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 var (
@@ -37,7 +39,7 @@ func geminiExtension(t *testing.T) string {
 		if geminiErr = os.MkdirAll(dir, 0o755); geminiErr != nil {
 			return
 		}
-		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, "gemini"), "../extensions/gemini")
+		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, testenv.Exe("gemini")), "../extensions/gemini")
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 		if geminiErr = cmd.Run(); geminiErr != nil {
 			return

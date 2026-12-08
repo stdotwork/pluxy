@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -211,7 +212,11 @@ func TestVerifyCodexUpstreamConnectionFailureThroughProxy(t *testing.T) {
 		base := startCodexErrorCore(t, "http://"+addr)
 		r := postCodexCLI(t, base)
 		checkCodexErrorReply(t, "connection refused", r, http.StatusServiceUnavailable)
-		if !strings.Contains(string(r.body), "connection refused") {
+		refused := "connection refused"
+		if runtime.GOOS == "windows" {
+			refused = "actively refused it"
+		}
+		if !strings.Contains(string(r.body), refused) {
 			t.Errorf("the error does not say the upstream could not be reached: %s", r.body)
 		}
 	})
