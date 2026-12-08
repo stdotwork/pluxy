@@ -72,14 +72,21 @@ export async function reply<T>(cmd: string, args?: Record<string, unknown>): Pro
   }
 }
 
+let signingOut: Promise<unknown> = Promise.resolve();
+const afterSignOut = <T>(cmd: string, args: Record<string, unknown>) => {
+  const send = () => invoke<T>(cmd, args);
+  return signingOut.then(send, send);
+};
+
 export const connectionGet = () => invoke<Connection>("connection_get");
-export const connectionSet = (change: ConnectionChange) => invoke<Connection>("connection_set", { change });
+export const connectionSet = (change: ConnectionChange) =>
+  afterSignOut<Connection>("connection_set", { change });
 export interface KeyEntryResult {
   status: "signed_in" | "wrong_key" | "cancelled" | "error";
   connection: Connection;
 }
 export const keyEntry = (change?: ConnectionChange) =>
-  invoke<KeyEntryResult>("key_entry", { change: change ?? null });
+  afterSignOut<KeyEntryResult>("key_entry", { change: change ?? null });
 export const certificateChoose = () => invoke<string | null>("certificate_choose");
 export const canChooseFiles = () =>
   typeof navigator !== "undefined" &&
@@ -221,7 +228,7 @@ export function appHost(
     signOut() {
       signed = false;
       flushSync(() => changed({ ...conn, signed_in: false }));
-      invoke<Connection>("sign_out").then(changed, (e) =>
+      signingOut = invoke<Connection>("sign_out").then(changed, (e) =>
         changed({ ...conn, signed_in: false, error: `signing out: ${e}` }),
       );
     },
