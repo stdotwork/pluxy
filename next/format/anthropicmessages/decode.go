@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -814,6 +815,23 @@ func eventJSON(fields map[string]any) json.RawMessage {
 	return b
 }
 
+func wholeBlockDelta(index int, typ, key string, quoted json.RawMessage, text string) json.RawMessage {
+	quoted = jsonscan.Trim(quoted)
+	if !jsonscan.IsString(quoted) || !utf8.Valid(quoted) {
+		return eventJSON(map[string]any{"type": "content_block_delta", "index": index, "delta": map[string]string{"type": typ, key: text}})
+	}
+	b := make([]byte, 0, len(quoted)+len(key)+len(typ)+64)
+	b = append(b, `{"delta":{"`...)
+	b = append(b, key...)
+	b = append(b, `":`...)
+	b = append(b, quoted...)
+	b = append(b, `,"type":"`...)
+	b = append(b, typ...)
+	b = append(b, `"},"index":`...)
+	b = strconv.AppendInt(b, int64(index), 10)
+	return append(b, `,"type":"content_block_delta"}`...)
+}
+
 func DecodeResponse(body []byte) ([]llm.Event, error) {
 	events, _, err := DecodeResponseLosses(body)
 	return events, err
@@ -822,7 +840,7 @@ func DecodeResponse(body []byte) ([]llm.Event, error) {
 func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 	var m message
 	top := rawjson.Object(body)
-	if err := json.Unmarshal(body, &m); err != nil || top == nil {
+	if err := rawjson.Unmarshal(body, &m); err != nil || top == nil {
 		return nil, nil, malformed("upstream sent a malformed response", body)
 	}
 	if m.Type == "error" {
@@ -858,7 +876,7 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 	for i, raw := range m.Content {
 		b := rawjson.Object(raw)
 		var cb contentBlock
-		if b == nil || json.Unmarshal(raw, &cb) != nil {
+		if b == nil || rawjson.Unmarshal(raw, &cb) != nil {
 			return nil, nil, malformed("upstream sent a malformed response", body)
 		}
 		if cb.Type == "web_search_tool_result" {
@@ -910,11 +928,11 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 		case llm.ItemMessage:
 			startBlock["text"] = json.RawMessage(`""`)
 			deltaType, delta = llm.EventTextDelta, cb.Text
-			deltaRaw = eventJSON(map[string]any{"type": "content_block_delta", "index": i, "delta": map[string]string{"type": "text_delta", "text": cb.Text}})
+			deltaRaw = wholeBlockDelta(i, "text_delta", "text", b["text"], cb.Text)
 		case llm.ItemReasoning:
 			startBlock["thinking"], startBlock["signature"] = json.RawMessage(`""`), json.RawMessage(`""`)
 			deltaType, delta = llm.EventReasoningDelta, cb.Think
-			deltaRaw = eventJSON(map[string]any{"type": "content_block_delta", "index": i, "delta": map[string]string{"type": "thinking_delta", "thinking": cb.Think}})
+			deltaRaw = wholeBlockDelta(i, "thinking_delta", "thinking", b["thinking"], cb.Think)
 		case llm.ItemToolCall:
 			start.CallID, start.Name = cb.ID, cb.Name
 			args, err := compactJSON(cb.Input)
@@ -960,7 +978,7 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 	if codeLost || len(codeCalls) > 0 {
 		codeExecs.LeaveOut()
 	}
-	fin := llm.Event{Type: llm.EventFinish, Finish: &f, Usage: decodeUsage(m.Usage), Sources: sources, SearchQueries: queries.All(), CodeExecutions: codeExecs.List(), Raw: append(json.RawMessage(nil), body...)}
+	fin := llm.Event{Type: llm.EventFinish, Finish: &f, Usage: decodeUsage(m.Usage), Sources: sources, SearchQueries: queries.All(), CodeExecutions: codeExecs.List(), Raw: body}
 	var losses []llm.Loss
 	if l, cut := protocol.FitFinish(&fin); cut {
 		losses = llm.AddLoss(losses, l)
