@@ -61,7 +61,7 @@ func TestGeminiV1Routes(t *testing.T) {
 }
 
 func TestGeminiV1Interactions(t *testing.T) {
-	h, _, seen := endpointHandler(t, func(_ string, req llm.Request) []llm.Event {
+	h, _, seen := endpointHandlerOver(t, []route.Account{{ID: "a", Extension: "pluxy/gemini"}}, func(_ string, req llm.Request) []llm.Event {
 		raw, _ := json.Marshal(llm.EndpointReply{ContentType: "application/json"})
 		piece, _ := json.Marshal(`{"id":"int-1"}`)
 		return []llm.Event{
