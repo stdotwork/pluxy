@@ -455,7 +455,7 @@ func (c *Core) inUseLocked(dir string) bool {
 		}
 	}
 	for _, g := range gens {
-		if g.State() != host.StateStopped && filepath.Dir(g.Path()) == dir {
+		if !g.Exited() && filepath.Dir(g.Path()) == dir {
 			return true
 		}
 	}
