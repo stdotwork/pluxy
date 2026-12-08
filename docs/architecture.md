@@ -266,9 +266,9 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   too) is marked `native_format`, since Claude requests pass through untranslated and only Anthropic
   can say which thinking types a model takes: a Claude model without Anthropic's entry gets
   `capabilities: null`; models that pluxy translates get capabilities built from the protocol's, with
-  what it cannot say marked unsupported. That list is
-  newest first and pages with `limit` (default 20, at most 1000), `after_id` and `before_id`, and
-  filters by `lifecycle` (default active and deprecated).
+  what it cannot say marked unsupported, once their account's list has been read (`null` before). That
+  list is newest first and pages with `limit` (default 20, at most 1000), `after_id` and
+  `before_id`, and filters by `lifecycle` (default active and deprecated).
 - The Codex client catalog (`next/extensions/codex/client_models.json`) is refreshed by hand from
   `codex_client_models.json` in the router-for-me/models repository; `TestClientModelTemplates`
   counts its templates, and the desktop app's Codex setup tool embeds the same file
