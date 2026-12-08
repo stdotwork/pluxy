@@ -568,15 +568,15 @@ func (r *Router) servedModels(ctx context.Context, use listUse) []ServedModel {
 			continue
 		}
 		for _, n := range l.names[i] {
-			if !seen[n.Public] {
-				seen[n.Public] = true
+			if !seen[modelKey(n.Public)] {
+				seen[modelKey(n.Public)] = true
 				order = append(order, n.Public)
 			}
 		}
 	}
 	out := []ServedModel{}
 	for _, name := range order {
-		if _, ok := r.cfg.Chains[name]; ok {
+		if _, ok := findChain(r.cfg.Chains, name); ok {
 			continue
 		}
 		steps := []Step{{Model: name}}
@@ -721,7 +721,7 @@ func (r *Router) servedEntry(name string, steps []Step, targets []target, accoun
 			continue
 		}
 		i := slices.Index(accounts, t.a)
-		j := slices.IndexFunc(l.names[i], func(n Name) bool { return n.Public == steps[t.step].Model && n.Upstream == t.upstream })
+		j := slices.IndexFunc(l.names[i], func(n Name) bool { return SameModel(n.Public, steps[t.step].Model) && n.Upstream == t.upstream })
 		if j < 0 {
 			continue
 		}
@@ -807,22 +807,23 @@ func (r *Router) ModelNames(ctx context.Context, extension string) []Name {
 			if n.DisplayName == "" && len(a.Models) > 0 {
 				n.DisplayName = n.listedDisplayName()
 			}
-			if _, ok := names[n.Public]; !ok {
-				names[n.Public] = n
-				order = append(order, n.Public)
+			if _, ok := names[modelKey(n.Public)]; !ok {
+				names[modelKey(n.Public)] = n
+				order = append(order, modelKey(n.Public))
 			}
 		}
 	}
 	var out []Name
-	for _, name := range order {
-		if _, chain := r.cfg.Chains[name]; chain {
+	for _, key := range order {
+		name := names[key].Public
+		if _, chain := findChain(r.cfg.Chains, name); chain {
 			continue
 		}
 		serving := r.stepTargets(Step{Model: name}, 0, accounts, served)
 		if len(serving) == 0 || serving[0].a.Extension != extension {
 			continue
 		}
-		out = append(out, names[name])
+		out = append(out, names[key])
 	}
 	if len(r.cfg.Chains) > 0 {
 		for _, name := range slices.Sorted(maps.Keys(r.cfg.Chains)) {
@@ -835,7 +836,7 @@ func (r *Router) ModelNames(ctx context.Context, extension string) []Name {
 			}
 			t := serving[i]
 			n := Name{Upstream: t.upstream, Base: t.model}
-			if base, ok := names[steps[t.step].Model]; ok && base.Upstream == t.upstream {
+			if base, ok := names[modelKey(steps[t.step].Model)]; ok && base.Upstream == t.upstream {
 				n = base
 			}
 			n.Public, n.OtherExtension = name, other
@@ -866,7 +867,7 @@ func renameResource(name, old, cur string) string {
 	switch {
 	case old == cur:
 		return name
-	case strings.EqualFold(name, old):
+	case SameModel(name, old):
 		return cur
 	case strings.HasSuffix(name, "/"+old):
 		return strings.TrimSuffix(name, old) + cur

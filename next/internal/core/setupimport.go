@@ -391,7 +391,7 @@ func (c *Core) mergeImport(d *configdoc.Doc, p *importPlan) error {
 				var chains map[string]json.RawMessage
 				_ = json.Unmarshal(b, &chains)
 				for _, name := range slices.Sorted(maps.Keys(chains)) {
-					if d.Get("routing", "chains", name) != nil {
+					if d.ChainNamed(name) != "" {
 						p.chainsKept = append(p.chainsKept, name)
 						continue
 					}

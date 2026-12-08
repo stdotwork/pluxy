@@ -35,6 +35,7 @@ func (c *Core) handleChains(m *server.Management) {
 		if chains == nil {
 			chains = map[string][]route.Step{}
 		}
+		maps.DeleteFunc(chains, func(k string, _ []route.Step) bool { return route.SameModel(k, name) })
 		chains[name] = req.Steps
 		for i, st := range req.Steps {
 			if st.Provider != "" && !host.ValidID(st.Provider) {
