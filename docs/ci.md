@@ -7,13 +7,13 @@ workflow file says exactly which jobs run and what each checks.
 
 | Workflow | Runs on | What it does |
 | --- | --- | --- |
-| `ci.yml` | Every PR and every merge-queue group | Works out which folders the change touches (for a PR, the diff against its base; for a group, what it adds to the group ahead of it, or to `main` for the first group), runs the workflows below whose paths it touches as reusable workflows (`comment-check.yml` for every change that is not docs-only), or only `docs-check.yml` when every changed file is docs (see "Docs-only changes"), and runs `gate`, the one required check, which passes only when every chosen workflow passed. A change to `ci.yml` runs them all. Editing a PR's title or body, or adding or removing a label other than `full-ci`, starts a light run that skips them (see "PR body and review checks"). |
-| `next-ci.yml` | Through `ci.yml` touching `next/`, `README.md`, `AGENTS.md`, `docs/*.md` or `docs/design/*.md` (the docs `TestDocs` reads), unless the change is docs-only; pushes to `main` touching `next/` other than the `README.md` files there that `TestDocs` reads, or the workflow | UI type check, lint and unit tests; panel build; `gofmt -l .`, `go build ./...`, `go vet ./...`, `staticcheck` and `govulncheck` (pinned, run with `go run`; govulncheck only warns), the source lints in `next/internal/lint` (`make lint`), `go test -race ./...`; the panel's browser test in Chromium and the extension pages test in Chromium, Firefox and WebKit. A separate `bench` job runs `go run ./cmd/pluxy-bench -check`, which fails when pluxy's added latency or memory passes the budgets in `next/cmd/pluxy-bench/budget.go`, or when a core restarted with every provider installed runs any of them before a request. On Windows, without a C compiler: the panel build with no `sh` on `PATH`, `go build ./...`, `go vet ./...`, the extension host's tests (`internal/host`), and the Windows tests of the packages that set file access lists (`internal/cred`, `internal/private`, `internal/core`, `internal/extconfig`, `internal/logfile`, `internal/server`, `internal/usage`, `internal/configdoc`, `internal/home`). |
-| `next-app.yml` | Through `ci.yml` touching `next/` or the workflow, unless the change is docs-only; pushes to `main` touching the same, other than the `README.md` files in `next/` that `TestDocs` reads | The desktop app: type check, lint, unit tests and build; `cargo fmt --check`, `cargo clippy`, `cargo test --locked`; format, clippy and tests of `next/app-tools`. The native test on Xvfb: `native-build` builds once, shard jobs (`next/app/native/shards.ts`) run their sessions on it and upload each session's last screenshot. The `app` job passes only when the others did. |
-| `next-app-platforms.yml` | Through `ci.yml` when what it builds changes; daily on `main` (03:17 UTC); `workflow_dispatch` | The desktop app on `windows-latest`, and on `macos-latest` only while macOS CI is on (see "macOS CI"): the Rust crate's clippy and tests, and the native test sessions that run there. |
-| `next-app-tools-platforms.yml` | Through `ci.yml` touching `next/app-tools/` or the app files its real-WSL tests run; daily on `main` (03:47 UTC); `workflow_dispatch` | The app tools on `windows-latest`, and on `macos-latest` only while macOS CI is on (clippy and tests), and the `WSL 2` and `WSL 1` jobs on GitHub-hosted `windows-latest`. |
+| `ci.yml` | Every PR and every merge-queue group | Works out which folders the change touches (for a PR, the diff against its base; for a group, what it adds to the group ahead of it, or to `main` for the first group), runs the workflows below whose paths it touches as reusable workflows (`comment-check.yml` for every change that is not docs-only), or only `docs-check.yml` when every changed file is docs (see "Docs-only changes"), and runs `gate`, the one required check, which passes only when every chosen workflow passed. A change to `ci.yml` runs them all. A pull request without the `full-ci` label leaves the heavy jobs to the merge queue (see "The `full-ci` label"). Editing a PR's title or body, or adding or removing a label other than `full-ci`, starts a light run that skips them (see "PR body and review checks"). |
+| `next-ci.yml` | Through `ci.yml` touching `next/`, `README.md`, `AGENTS.md`, `docs/*.md` or `docs/design/*.md` (the docs `TestDocs` reads), unless the change is docs-only; daily on `main` (02:17 UTC); pushes to `main` changing `next/go.mod`, `next/go.sum` or the workflow (see "Pushes to `main`"); `workflow_dispatch` | UI type check, lint and unit tests; panel build; `gofmt -l .`, `go build ./...`, `go vet ./...`, `staticcheck` and `govulncheck` (pinned, run with `go run`; govulncheck only warns), the source lints in `next/internal/lint` (`make lint`), `go test -race ./...`; the panel's browser test in Chromium and the extension pages test in Chromium, Firefox and WebKit. A separate `bench` job runs `go run ./cmd/pluxy-bench -check`, which fails when pluxy's added latency or memory passes the budgets in `next/cmd/pluxy-bench/budget.go`, or when a core restarted with every provider installed runs any of them before a request. On Windows, without a C compiler: the panel build with no `sh` on `PATH`, `go build ./...`, `go vet ./...`, the extension host's tests (`internal/host`), and the Windows tests of the packages that set file access lists (`internal/cred`, `internal/private`, `internal/core`, `internal/extconfig`, `internal/logfile`, `internal/server`, `internal/usage`, `internal/configdoc`, `internal/home`). A pull request without `full-ci` runs `make test-quick` (`go test -short` without `-race`, leaving out `e2e`, `corpus` and `conformance`) instead of `go test -race ./...`, and skips the browser tests, `bench` and the Windows job. |
+| `next-app.yml` | Through `ci.yml` touching `next/` or the workflow, unless the change is docs-only; daily on `main` (02:47 UTC); pushes to `main` changing a file its caches are keyed on (`next/go.mod`, `next/go.sum`, the app's and the app tools' `Cargo.toml` and `Cargo.lock` files, `next/app/native/appimage.ts`, `next/app/package.ts`), the workflow or `.github/actions/apt-install`; `workflow_dispatch` | The desktop app: type check, lint, unit tests and build; `cargo fmt --check`, `cargo clippy`, `cargo test --locked`; format, clippy and tests of `next/app-tools`. The native test on Xvfb: `native-build` builds once, shard jobs (`next/app/native/shards.ts`) run their sessions on it and upload each session's last screenshot. The `app` job passes only when the others did. A pull request without `full-ci` skips `native-build` and the shards. |
+| `next-app-platforms.yml` | Through `ci.yml` when what it builds changes (a pull request only with `full-ci`); daily on `main` (03:17 UTC); `workflow_dispatch` | The desktop app on `windows-latest`, and on `macos-latest` only while macOS CI is on (see "macOS CI"): the Rust crate's clippy and tests, and the native test sessions that run there. |
+| `next-app-tools-platforms.yml` | Through `ci.yml` touching `next/app-tools/` or the app files its real-WSL tests run (a pull request only with `full-ci`); daily on `main` (03:47 UTC); `workflow_dispatch` | The app tools on `windows-latest`, and on `macos-latest` only while macOS CI is on (clippy and tests), and the `WSL 2` and `WSL 1` jobs on GitHub-hosted `windows-latest`. |
 | `next-release.yml` | `next-v*` tags; PRs touching `next/Dockerfile`, `next/.dockerignore`, `next/compose.example.yaml`, `next/cmd/pluxy-pack/` or the workflow | PRs: builds the container image (amd64, and arm64 without running it), starts it, polls `/healthz`, checks the panel and the bundled packages, the version an image built without build arguments reports, and that a first start on an empty `/config` serves extension pages on the published port 8401, and packs every extension. Tags: also uploads the archives and `registry.json` to the GitHub release and pushes the image to `ghcr.io`. Not run through `ci.yml`. |
-| `next-app-tools-pack.yml` | Through `ci.yml` touching the app tools' manifests or workspace, `next/cmd/pluxy-pack/` or the workflow; `next-v*` tags | Builds the app tools on each platform's runner (macOS only while macOS CI is on, and then packed for the darwin platforms too) and packs them with `pluxy-pack -app-tools`, keeping them as workflow artifacts and publishing nothing. |
+| `next-app-tools-pack.yml` | Through `ci.yml` touching the app tools' manifests or workspace, `next/cmd/pluxy-pack/` or the workflow (a pull request only with `full-ci`); `next-v*` tags | Builds the app tools on each platform's runner (macOS only while macOS CI is on, and then packed for the darwin platforms too) and packs them with `pluxy-pack -app-tools`, keeping them as workflow artifacts and publishing nothing. |
 | `comment-check.yml` | Every PR and every merge-queue group (through `ci.yml`), except a docs-only change, whose Markdown files it does not read | Runs `make comment-check` (`go run ./cmd/pluxy-commentcheck`) in `next/` on the files the change adds or edits, in Go, Rust, TypeScript and JavaScript, CSS, shell and `.github/` workflow YAML, and fails when a comment on a line the change adds or edits is not one `AGENTS.md` allows: a licence header, a line a tool reads (`//go:build`, `//go:embed`, a shebang, `// prettier-ignore`), a version comment after a SHA-pinned `uses:` line (`# v4.4.0`, which Dependabot and `zizmor` read), a lint suppression (`//nolint`, `//lint:ignore`, `biome-ignore`, `eslint-disable`, `@ts-expect-error`, `shellcheck disable=`), a comment with a link (`http://` or `https://`) to the issue, RFC or vendor doc behind it, or a doc comment on a public item (a Go exported identifier outside `internal/`, tests and `package main`; a Rust `pub` item; a TypeScript `/** */` above an `export`). Comments already in a file are never checked, and files that declare themselves generated are skipped. The check prints each file and line with the rule; run it before pushing with `make comment-check` in `next/` (`BASE=origin/main`; it includes uncommitted and untracked files). `next/cmd/pluxy-commentcheck/rules.go` lists every allowed form |
 | `docs-check.yml` | Through `ci.yml` when every changed file is docs, and when `ci.yml` or `docs-check.yml` changes | `go test -v` of `TestDocs` (`next/cmd/pluxy/docs_test.go`: every `pluxy` command, flag, `PLUXY_` variable, relative link, repository path and quick-start command the docs name exists) and of `TestManagementErrorTable` (`next/internal/core`: the error table in `docs/management-api.md` matches the codes core answers), the only tests that read the docs; it fails when either test did not run, so a rename cannot make it pass empty |
 | `pr-checks.yml` | Every PR (through `ci.yml`); a merge-queue group skips it | Runs the unit tests of the scripts in `.github/scripts`, then the PR body check and the review check described in "PR body and review checks" |
@@ -45,14 +45,25 @@ group ahead of it passed.
 
 ## Pushes to `main`
 
-`next-ci.yml` and `next-app.yml` also run on pushes to `main` touching their paths. A push that
-touches only docs starts neither: its merge-queue group already ran the docs check on the same
-content. Only a pull request's run is cancelled by a newer push to the same branch, as `ci.yml`'s
-is; a push run to `main` finishes, because a cancelled run skips its post steps, which are what save
-the caches (`setup-go`, `setup-bun`, `Swatinem/rust-cache` with `save-if` on `main`, the apt cache).
-Caches saved on `main` are the ones pull requests and merge-queue groups restore. A push run repeats
-what the merge queue's group already proved on the same content, so it is there for those caches and
-to show a failure on `main` itself; nothing else reads it (no badge, no `workflow_run`).
+The merge queue pushes to `main` exactly the commit its group tested, so a run on every push would
+test the same content a second time. `next-ci.yml` and `next-app.yml` run on `main` for two other
+reasons only:
+
+- The caches. Pull requests and merge-queue groups restore only caches saved on `main` (a cache saved
+  on their own ref serves only that ref): `setup-go`'s, keyed on `next/go.mod`; `Swatinem/rust-cache`'s
+  with `save-if` on `main`, keyed on the Rust toolchain and the `Cargo.toml` and `Cargo.lock` files;
+  the pinned downloads of the native test, keyed on `next/app/native/appimage.ts` and
+  `next/app/package.ts`; and the apt cache. So each runs on a push to `main` that changes a file its
+  caches are keyed on, or its own workflow file; a key that did not change saves nothing new.
+- A daily run on `main` (02:17 and 02:47 UTC), which refreshes the apt cache (its key follows the
+  Ubuntu archive, not a file here) and shows a failure on `main` itself, such as a test that
+  depends on the date or on something outside the repository.
+
+Only a pull request's run is cancelled by a newer push to the same branch; a run on `main` finishes,
+because a cancelled run skips its post steps, which are what save the caches. Nothing else reads
+these runs (no badge, no `workflow_run`). `next-app-platforms.yml` and
+`next-app-tools-platforms.yml` run on `main` once a day only, at 03:17 and 03:47 UTC.
+`next-release.yml` and `next-app-tools-pack.yml` run on `next-v*` tags, which publish.
 
 ## Local checks
 
@@ -62,7 +73,8 @@ commands: `go build`, `go vet`, `gofmt -l`, `staticcheck` (its version is `STATI
 `go test` of `next/internal/lint`, whose rules flag hand-written forms that have a shared helper, each
 with an allowlist of today's sites that may only shrink), the UI kit's type check, Biome
 and unit tests, the desktop app's bun side without its build, `cargo fmt --check` for the app
-and the app tools, and the comment check (`make comment-check`, against `origin/main`). It leaves out what is heavy: the whole `-race` suite (`make test`), clippy and
+and the app tools, and the comment check (`make comment-check`, against `origin/main`). `make test-quick` runs the Go
+tests a pull request's CI runs. `make check` leaves out what is heavy: the whole `-race` suite (`make test`), clippy and
 the Rust tests (`make tools`, `make app-rust`), the native test, and the browser tests
 (`make ui-browser`), which run on CI and the devbox.
 
@@ -72,8 +84,13 @@ that did not run.
 
 ## The `full-ci` label
 
-The heavy jobs are `next-app.yml`'s Linux native build and shards, and all of
-`next-app-platforms.yml`.
+The heavy jobs are `next-ci.yml`'s `go test -race ./...` (with `e2e`, `corpus` and `conformance`),
+browser tests, `bench` and Windows job; `next-app.yml`'s Linux native build and shards; and all of
+`next-app-platforms.yml`, `next-app-tools-platforms.yml` and `next-app-tools-pack.yml`. A pull
+request's run without them is the build, vet, `gofmt`, staticcheck, the source lints, govulncheck,
+`make test-quick`, the UI kit's and the app's type check, lint and unit tests, the app's Rust
+checks (`next-app.yml`'s `checks` job), the comment check, the workflow lint, the docs check and the
+PR checks.
 
 - A pull request's run leaves them out unless the pull request has the `full-ci` label.
 - A merge-queue group always runs them.
@@ -136,4 +153,8 @@ Rules that hold whatever the variables say:
 - Jobs on runners a variable names restore caches but do not save them. Namespace runners report
   themselves self-hosted, so their Rust builds in `next-app.yml` start cold.
 - Every job that installs Ubuntu packages does so through `.github/actions/apt-install`, which
-  caches them and tries other mirrors when the runner's own fail.
+  caches them and tries other mirrors when the runner's own fail. apt checks each cached or
+  downloaded package against the signed package index it just fetched, so neither the cache nor a
+  fallback mirror is trusted with what is installed. Only jobs given `save: 'true'` save the cache,
+  and only from pushes, scheduled runs and manual runs; they run on GitHub's runners (the native
+  shards), so the scheduled run on `main` saves it.

@@ -12,19 +12,22 @@ on:
         type: boolean
         default: false
   workflow_dispatch:
+  schedule:
+    - cron: '47 2 * * *'
   push:
     branches:
       - main
     paths:
-      - 'next/**'
-      - '!next/README.md'
-      - '!next/management/README.md'
-      - '!next/ui/README.md'
-      - '!next/app/README.md'
-      - '!next/protocol/README.md'
-      - '!next/corpus/README.md'
-      - '!next/app-tools/README.md'
+      - 'next/go.mod'
+      - 'next/go.sum'
+      - 'next/app/src-tauri/Cargo.toml'
+      - 'next/app/src-tauri/Cargo.lock'
+      - 'next/app-tools/Cargo.lock'
+      - 'next/app-tools/**/Cargo.toml'
+      - 'next/app/native/appimage.ts'
+      - 'next/app/package.ts'
       - '.github/workflows/next-app.yml'
+      - '.github/actions/apt-install/**'
 
 concurrency:
   # A literal name: called from ci.yml, github.workflow is the caller's name, the same for every
@@ -274,9 +277,6 @@ jobs:
       # service owns org.kde.StatusNotifierWatcher. squashfs-tools builds the smoke AppImage.
       # xdotool sends real input through the X server (XTEST), for native dialog checks.
       # ImageMagick's import takes the screenshots each session keeps (native/shots.ts).
-      #
-      # The packages come from a cache, which this job saves from pushes to main and manual runs
-      # (.github/actions/apt-install says how, and what happens when a mirror fails).
       - name: Install WebKitGTK, the tray library, Xvfb, D-Bus, the portals, a tray watcher, squashfs-tools, xdotool and ImageMagick
         uses: ./.github/actions/apt-install
         with:
