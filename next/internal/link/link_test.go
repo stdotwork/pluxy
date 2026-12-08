@@ -880,3 +880,27 @@ func TestALinkedDeviceShowsNoEndedFromBefore(t *testing.T) {
 		t.Fatalf("a linked device restarted with a stale link-ended.json says %+v, ended %+v", s, s.Ended)
 	}
 }
+
+func TestALongAnswerFromAHomeIsCutBeforeItIsKept(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+WellKnown, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, management.Descriptor{CoreID: homeID, Name: "server-x", Link: management.LinkOpen})
+	})
+	mux.HandleFunc("POST "+requestsPath, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusAccepted, askReply{ID: "req1", Secret: "secret1", Match: "amber-otter-maple", ExpiresAt: time.Now().Add(time.Minute)})
+	})
+	mux.HandleFunc("GET "+requestsPath+"/req1", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, answer{State: strings.Repeat("x", 4000)})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	n := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "laptop"})
+	defer n.Stop()
+	if _, err := n.Link(context.Background(), srv.URL, ""); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the attempt fails", func() bool { e := n.Status().Ended; return e != nil && e.Why == management.EndedFailed })
+	if m := n.Status().Ended.Message; len([]rune(m)) > maxReason {
+		t.Fatalf("the device keeps a message of %d characters, want at most %d", len([]rune(m)), maxReason)
+	}
+}
