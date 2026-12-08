@@ -87,26 +87,33 @@ func on[T any](f func(context.Context, T) error) handler {
 	}
 }
 
+type frame struct {
+	message
+	raw json.RawMessage
+}
+
+func (f *frame) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, &f.message); err != nil {
+		return err
+	}
+	f.raw = append(f.raw[:0], b...)
+	return nil
+}
+
 func (p *peer) serve(ctx context.Context, hs handlers, heard func()) error {
 	for {
 		rctx, cancel := context.WithTimeout(ctx, downAfter)
-		var body json.RawMessage
-		err := wsjson.Read(rctx, p.ws, &body)
+		var f frame
+		err := wsjson.Read(rctx, p.ws, &f)
 		cancel()
 		if err != nil {
-			return err
-		}
-		var head struct {
-			Type string `json:"type"`
-		}
-		if err := json.Unmarshal(body, &head); err != nil {
 			return err
 		}
 		if heard != nil {
 			heard()
 		}
-		if h := hs[head.Type]; h != nil {
-			if err := h(ctx, body); err != nil {
+		if h := hs[f.Type]; h != nil {
+			if err := h(ctx, f.raw); err != nil {
 				return err
 			}
 		}
