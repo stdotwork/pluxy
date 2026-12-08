@@ -105,7 +105,7 @@ func (n *Node) loadEnded() *management.LinkEnded {
 		err = errors.New("it names no known reason or time")
 	}
 	if err != nil {
-		log.Printf("error: link: %s cannot be read, so pluxy link status does not say why the last link ended: %v", n.ends.path, err)
+		log.Printf("error: link: %s cannot be used, so pluxy link status does not say why the last link ended: %v", n.ends.path, err)
 		return nil
 	}
 	if !found {
@@ -375,6 +375,9 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 }
 
 func (n *Node) setEnded(e *management.LinkEnded) {
+	if e != nil {
+		e.Message = cleanTo(e.Message, maxReason)
+	}
 	n.ended = e
 	var err error
 	if e == nil {
