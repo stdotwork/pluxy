@@ -25,6 +25,7 @@ type geminiRESTUpstream struct {
 	calls   []llm.Request
 	made    int
 	pad     int
+	timeout string
 }
 
 func googleNotFound(status int) *llm.Error {
@@ -49,6 +50,9 @@ func (u *geminiRESTUpstream) reply(account string, req llm.Request) []llm.Event 
 	defer u.mu.Unlock()
 	u.tried = append(u.tried, account)
 	u.calls = append(u.calls, req)
+	if account == u.timeout {
+		return []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Scope: llm.ScopeEndpoint, Retryable: true, Message: "timed out"}}}
+	}
 	if req.Native.Format == llm.FormatGeminiInteractions {
 		u.made++
 		id := fmt.Sprintf("i%d", u.made)
@@ -239,6 +243,26 @@ func TestGeminiRESTFindsAndRemembersTheAccount(t *testing.T) {
 	googleRequest(h, http.MethodGet, "/v1beta/"+made.Name, "")
 	if tried := up.takeTried(); !slices.Equal(tried, []string{holder}) {
 		t.Errorf("GET of the new cache tried %v, want %s alone", tried, holder)
+	}
+}
+
+func TestGeminiRESTCreateIsNotSentToASecondAccountAfterATimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, path, body string
+		wantTried                []string
+		wantOK                   bool
+	}{
+		{"create", http.MethodPost, "/v1beta/cachedContents", `{"model":"models/m1","contents":[]}`, []string{"g1"}, false},
+		{"retrieve", http.MethodGet, "/v1beta/files/f1", "", []string{"g1", "g2"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, up, _ := restHandler(t, map[string]string{"files/f1": "g2"})
+			up.timeout = "g1"
+			w := googleRequest(h, tc.method, tc.path, tc.body)
+			if tried := up.takeTried(); !slices.Equal(tried, tc.wantTried) || (w.Code == http.StatusOK) != tc.wantOK {
+				t.Fatalf("%d %s after %v, want ok=%v after %v", w.Code, w.Body, tried, tc.wantOK, tc.wantTried)
+			}
+		})
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -345,5 +346,27 @@ func TestVideoPollSearchGoesPastAnAccountThatFailed(t *testing.T) {
 	w := getVideo(NewHandler(src, nil), "job-1", nil)
 	if tried, _ := u.take(); w.Code != http.StatusBadRequest || len(tried) != 1 {
 		t.Fatalf("a request-scoped failure: got %d %s after %v, want 400 from the first account only", w.Code, w.Body, tried)
+	}
+}
+
+func TestVideoCreateIsNotSentToASecondAccountAfterATimeout(t *testing.T) {
+	for _, path := range []string{"/v1/videos/generations", "/v1/videos/edits", "/v1/videos/extensions"} {
+		t.Run(path, func(t *testing.T) {
+			u := newVideoUpstream(map[string]string{"a": "team-a", "b": "team-b"})
+			u.create = func(account string) *llm.Error {
+				if account != "a" {
+					return nil
+				}
+				return &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: true, Message: "upstream unreachable: timed out"}
+			}
+			src := &swapSource{}
+			first := videoAccount("a", protocol.CredentialAPIKey)
+			first.Priority = 10
+			src.g.Store(videoGeneration(t, u, nil, first, videoAccount("b", protocol.CredentialAPIKey)))
+			w := postEndpoint(NewHandler(src, nil), path, `{"prompt":"a cat","video":{"url":"https://example.com/v.mp4"}}`, nil)
+			if tried, _ := u.take(); w.Code == http.StatusOK || !slices.Equal(tried, []string{"a"}) {
+				t.Fatalf("got %d %s after %v, want an error after a alone", w.Code, w.Body, tried)
+			}
+		})
 	}
 }

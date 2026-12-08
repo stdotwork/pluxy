@@ -432,7 +432,9 @@ match.
   the expiry the upstream gave, and the least recently used of the 10,000 kept goes first. Core
   keeps the store in `state/bindings.json` (`next/internal/core/bindings.go`), saved within 2
   seconds after a binding is added, moves or goes, and at a stop, so a call after a restart goes to
-  the right account first.
+  the right account first. A call that makes a resource sets `route.Request.Once`: routing then
+  sends it to no other account, and not again, after an error that does not show the upstream left
+  it undone.
   Core binds OpenAI's files, uploads, batches, stored responses and videos
   (`next/internal/server/openairest.go`, the `openai.rest` endpoint) and the video jobs of the
   `xai.videos.*` endpoints (`next/internal/server/videos.go`), in one store with the machinery in
