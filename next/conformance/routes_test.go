@@ -16,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/routers"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
@@ -89,17 +90,10 @@ func serveFakeRoutes() {
 
 func fakeRoutesManifest(t *testing.T, flaw string) string {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	script := fmt.Sprintf("#!/bin/sh\nexport PLUXY_CONFORMANCE_TEST_MODE=routes PLUXY_CONFORMANCE_ROUTE_FLAW=%q\nexec %q\n", flaw, self)
-	if err := os.WriteFile(filepath.Join(dir, "ext.sh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE=routes", "PLUXY_CONFORMANCE_ROUTE_FLAW="+flaw)
 	manifest := fmt.Sprintf(`{"manifest_version":2,"id":"test/routes","version":"0.1.0","title":"Fake routers","summary":"Routers for the conformance kit's tests.",
-		"protocol":[0],"programs":{%q:"ext.sh"},"contributes":{"routing":%s}}`, runtime.GOOS+"/"+runtime.GOARCH, fakeRouting)
+		"protocol":[0],"programs":{%q:%q},"contributes":{"routing":%s}}`, runtime.GOOS+"/"+runtime.GOARCH, program, fakeRouting)
 	mpath := filepath.Join(dir, host.ManifestFile)
 	if err := os.WriteFile(mpath, []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
