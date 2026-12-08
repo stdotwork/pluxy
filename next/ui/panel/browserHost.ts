@@ -1,5 +1,5 @@
 import { type CoreEvent, isCoreEvent } from "../kit/events";
-import type { Feature, Host, Method, Reply, ReplyError, StreamEnd } from "../kit/host";
+import type { CallOptions, Feature, Host, Method, Reply, ReplyError, StreamEnd } from "../kit/host";
 import { ndjsonParser } from "./ndjson";
 import { sseParser } from "./sse";
 
@@ -109,6 +109,7 @@ export function browserHost(options?: {
     path: string,
     body: unknown,
     withKey: string | undefined,
+    ifMatch?: string,
   ): Promise<Reply<T>> {
     if (badPath(path)) {
       return { status: 400, error: { code: "invalid_request", message: `bad management path ${path}` } };
@@ -116,6 +117,7 @@ export function browserHost(options?: {
     const headers: Record<string, string> =
       withKey === undefined ? {} : { Authorization: `Bearer ${withKey}` };
     const raw = body instanceof Blob;
+    if (ifMatch !== undefined) headers["If-Match"] = ifMatch;
     if (raw) headers["Content-Type"] = "application/gzip";
     else if (body !== undefined) headers["Content-Type"] = "application/json";
     let resp: Response;
@@ -147,9 +149,11 @@ export function browserHost(options?: {
       json = undefined;
     }
     const err = (json as { error?: ReplyError } | undefined)?.error;
+    const etag = resp.headers.get("ETag");
+    const tag = etag === null ? {} : { etag };
     return resp.ok
-      ? { status: resp.status, body: json as T }
-      : { status: resp.status, error: err, ...(json === undefined ? {} : { details: json }) };
+      ? { status: resp.status, body: json as T, ...tag }
+      : { status: resp.status, error: err, ...(json === undefined ? {} : { details: json }), ...tag };
   }
 
   function keyOtherThan(rejected: string | null, signal: AbortSignal): Promise<boolean> {
@@ -254,18 +258,19 @@ export function browserHost(options?: {
     body: unknown,
     usedKey: string,
     others: Iterable<Promise<unknown>>,
+    ifMatch?: string,
   ): Promise<Reply<T>> {
-    let reply = await send<T>(method, path, body, usedKey);
+    let reply = await send<T>(method, path, body, usedKey, ifMatch);
     if (reply.status === 401 && key === usedKey) await rotationsSettled(others);
     if (reply.status === 401 && key && key !== usedKey) {
       usedKey = key;
-      reply = await send<T>(method, path, body, usedKey);
+      reply = await send<T>(method, path, body, usedKey, ifMatch);
     }
     if (reply.status === 401) {
       const own = await restore(usedKey);
       if (own) {
         usedKey = own;
-        reply = await send<T>(method, path, body, usedKey);
+        reply = await send<T>(method, path, body, usedKey, ifMatch);
       }
     }
     if (reply.status === 401) rejectedKey = usedKey;
@@ -396,9 +401,11 @@ export function browserHost(options?: {
       follow(types, on, ended, control.signal);
       return () => control.abort();
     },
-    async call<T>(method: Method, path: string, body?: unknown) {
+    async call<T>(method: Method, path: string, body?: unknown, callOptions?: CallOptions) {
       if (!key) return { status: 401, error: { code: "unauthorized", message: "not signed in" } };
-      if (method !== "POST" || path !== ROTATE) return call<T>(method, path, body, key, rotations);
+      if (method !== "POST" || path !== ROTATE) {
+        return call<T>(method, path, body, key, rotations, callOptions?.ifMatch);
+      }
       const rotation = rotate<T>(key);
       rotations.add(rotation);
       try {

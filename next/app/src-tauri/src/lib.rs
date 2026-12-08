@@ -1170,6 +1170,7 @@ async fn core_call(
     path: String,
     body: Option<Value>,
     core: Option<String>,
+    if_match: Option<String>,
 ) -> Result<client::Reply, String> {
     trusted(&webview)?;
     #[cfg(feature = "native-test")]
@@ -1189,7 +1190,7 @@ async fn core_call(
     };
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        caller.call_or_retry(&method, &path, body.as_ref(), || {
+        caller.call_if_or_retry(&method, &path, body.as_ref(), if_match.as_deref(), || {
             app.state::<App>().conn.grab().caller()
         })
     })
@@ -1361,6 +1362,7 @@ fn rotate(app: &AppHandle) -> client::Reply {
                 body: None,
                 error: None,
                 details: None,
+                etag: None,
             }
         }
         Err(e) => return client::Reply::failed(409, "not_confirmed", e),
@@ -1391,6 +1393,7 @@ fn rotate(app: &AppHandle) -> client::Reply {
                 body: Some(body),
                 error,
                 details: None,
+                etag: None,
             }
         }
     }
