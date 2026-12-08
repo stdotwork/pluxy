@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -35,10 +36,7 @@ func buildCommandPackages() error {
 		{"example-count", "count", "../examples/count"},
 		{"testcommand", "testcommand", "./testcommand"},
 	} {
-		program := p.program
-		if runtime.GOOS == "windows" {
-			program += ".exe"
-		}
+		program := testenv.Exe(p.program)
 		out := filepath.Join(binDir, p.dir)
 		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(out, program), p.src)
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
@@ -53,14 +51,14 @@ func buildCommandPackages() error {
 	if err := os.MkdirAll(two, 0o755); err != nil {
 		return err
 	}
-	program, err := os.ReadFile(filepath.Join(binDir, "example-count", "count"))
+	program, err := os.ReadFile(filepath.Join(binDir, "example-count", testenv.Exe("count")))
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(two, "count"), program, 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(two, testenv.Exe("count")), program, 0o755); err != nil {
 		return err
 	}
-	return writeProgramManifest("../examples/count", two, "count", map[string]any{"id": countTwoPackage})
+	return writeProgramManifest("../examples/count", two, testenv.Exe("count"), map[string]any{"id": countTwoPackage})
 }
 
 func writeProgramManifest(src, out, program string, set map[string]any) error {
@@ -455,7 +453,7 @@ func TestACommandOfAPackageThatCannotStartIsRefusedWith503(t *testing.T) {
 	r.waitState(countPackage, "idle")
 	var program string
 	_ = filepath.WalkDir(filepath.Join(r.dir, "packages"), func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && d.Name() == "count" {
+		if err == nil && !d.IsDir() && d.Name() == testenv.Exe("count") {
 			program = p
 		}
 		return nil

@@ -5,10 +5,13 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 func TestStopRightAfterListening(t *testing.T) {
@@ -20,6 +23,7 @@ func TestStopRightAfterListening(t *testing.T) {
 			"management_key": managementKeyHash,
 		})
 		cmd := exec.Command(filepath.Join(binDir, "pluxy"), "-config", path, "-watch-interval", "0")
+		testenv.Interruptible(cmd)
 		stderr, err := cmd.StderrPipe()
 		if err != nil {
 			t.Fatal(err)
@@ -35,7 +39,9 @@ func TestStopRightAfterListening(t *testing.T) {
 				break
 			}
 		}
-		if said {
+		if said && runtime.GOOS == "windows" {
+			_ = testenv.Interrupt(cmd.Process)
+		} else if said {
 			_ = cmd.Process.Signal(syscall.SIGTERM)
 		} else {
 			_ = cmd.Process.Kill()

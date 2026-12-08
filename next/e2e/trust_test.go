@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -212,7 +213,7 @@ func TestSignedRegistryShowsVerifiedAndRevokesAnInstalledPackage(t *testing.T) {
 
 func buildPluxyWithBundledDigest(t *testing.T, digest string) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "pluxy")
+	bin := filepath.Join(t.TempDir(), testenv.Exe("pluxy"))
 	cmd := exec.Command("go", "build", "-buildvcs=false", "-trimpath",
 		"-ldflags", "-X github.com/stdotwork/pluxy/next/internal/buildinfo.BundledIndex="+digest,
 		"-o", bin, "./cmd/pluxy")

@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 const cpaClientKeyE2E = "sk-cpa-test-1"
@@ -112,7 +114,7 @@ func TestSwitchFromCPAAndBack(t *testing.T) {
 	}
 	cpaDir := filepath.Join(home, "cliproxyapi")
 	cpaConfig := filepath.Join(cpaDir, "config.yaml")
-	cpaExe := filepath.Join(cpaDir, "cli-proxy-api")
+	cpaExe := filepath.Join(cpaDir, testenv.Exe("cli-proxy-api"))
 	cpaPort := freePort(t)
 	cpaAddr := "127.0.0.1:" + strconv.Itoa(cpaPort)
 	if err := os.MkdirAll(filepath.Join(home, ".cli-proxy-api"), 0o700); err != nil {
@@ -126,7 +128,7 @@ func TestSwitchFromCPAAndBack(t *testing.T) {
 	if err := os.WriteFile(cpaConfig, []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	program, err := os.ReadFile(filepath.Join(binDir, "cli-proxy-api"))
+	program, err := os.ReadFile(filepath.Join(binDir, testenv.Exe("cli-proxy-api")))
 	if err != nil {
 		t.Fatal(err)
 	}
