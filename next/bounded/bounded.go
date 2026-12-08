@@ -28,16 +28,16 @@ func (e *TooLargeError) Is(target error) bool { return target == ErrTooLarge }
 func ReadAll(r io.Reader, limit int64) ([]byte, error) { return ReadAllSized(r, -1, limit) }
 
 // ReadAllSized is ReadAll for a reader that says how many bytes it holds, such as an HTTP body
-// with a Content-Length: when size is from 0 to limit, it reads into one buffer of that size
-// instead of growing one as it reads. A negative size is unknown. A reader that holds a
-// different number of bytes than it said is read as ReadAll reads it.
+// with a Content-Length: when size is from 0 to limit, its buffer grows straight to that size
+// once the first MiB has been read, instead of step by step. A negative size is unknown. A
+// reader that holds a different number of bytes than it said is read as ReadAll reads it.
 func ReadAllSized(r io.Reader, size, limit int64) ([]byte, error) {
 	limit = max(limit, 0)
 	lr := io.LimitReader(r, min(limit, math.MaxInt64-1)+1)
 	var b []byte
 	var err error
 	if size >= 0 && size <= limit {
-		b, err = readInto(make([]byte, 0, size+1), lr)
+		b, err = readInto(make([]byte, 0, min(size+1, sizedStart)), size+1, lr)
 	} else {
 		b, err = io.ReadAll(lr)
 	}
@@ -47,7 +47,9 @@ func ReadAllSized(r io.Reader, size, limit int64) ([]byte, error) {
 	return b, err
 }
 
-func readInto(b []byte, r io.Reader) ([]byte, error) {
+const sizedStart = 1 << 20
+
+func readInto(b []byte, want int64, r io.Reader) ([]byte, error) {
 	for {
 		n, err := r.Read(b[len(b):cap(b)])
 		b = b[:len(b)+n]
@@ -57,7 +59,9 @@ func readInto(b []byte, r io.Reader) ([]byte, error) {
 			}
 			return b, err
 		}
-		if len(b) == cap(b) {
+		if len(b) == cap(b) && int64(cap(b)) < want {
+			b = append(make([]byte, 0, want), b...)
+		} else if len(b) == cap(b) {
 			b = append(b, 0)[:len(b)]
 		}
 	}

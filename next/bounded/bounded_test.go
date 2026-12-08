@@ -90,3 +90,13 @@ func TestReadAllSizedKeepsNoSpareRoomForABodyOfItsSize(t *testing.T) {
 		t.Errorf("the body of %d bytes came back in a buffer of %d", len(got), cap(got))
 	}
 }
+
+func TestReadAllSizedDoesNotTakeTheSizeOnTrustBeforeTheBytesCome(t *testing.T) {
+	got, err := ReadAllSized(strings.NewReader("short"), 100<<20, 128<<20)
+	if err != nil || string(got) != "short" {
+		t.Fatalf("ReadAllSized = %q, %v", got, err)
+	}
+	if cap(got) > 1<<20 {
+		t.Errorf("a reader that said 100 MiB and held 5 bytes got a buffer of %d bytes", cap(got))
+	}
+}
