@@ -1,4 +1,4 @@
-import type { Host } from "../host";
+import { type Host, withEtag } from "../host";
 import { one } from "./path";
 
 export interface ChainStep {
@@ -13,7 +13,9 @@ export interface Chain {
 }
 
 export const chainsApi = (host: Host) => ({
-  chains: () => host.call<{ chains: Chain[] }>("GET", "/chains"),
-  saveChain: (name: string, steps: ChainStep[]) => host.call<Chain>("PUT", `/chains/${one(name)}`, { steps }),
-  deleteChain: (name: string) => host.call<void>("DELETE", `/chains/${one(name)}`),
+  chains: () => withEtag(host.call<{ chains: Chain[] }>("GET", "/chains")),
+  saveChain: (name: string, steps: ChainStep[], ifMatch?: string) =>
+    host.call<Chain>("PUT", `/chains/${one(name)}`, { steps }, { ifMatch }),
+  deleteChain: (name: string, ifMatch?: string) =>
+    host.call<void>("DELETE", `/chains/${one(name)}`, undefined, { ifMatch }),
 });
