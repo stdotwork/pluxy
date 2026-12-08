@@ -62,6 +62,21 @@ test("a rotation the native side refused before starting comes back with its own
   Reflect.deleteProperty(globalThis, "window");
 });
 
+test("a refusal keeps the running sign-in's ID that core sent beside its code", async () => {
+  const host = appHost(connection({ mode: "local", target: "http://127.0.0.1:8400" }), () => {});
+  const error = { code: "login_running", message: 'a login for account "a" is already running (login-3)' };
+  nativeAnswers(async () => ({ status: 409, error, details: { error: { ...error, login: "login-3" } } }));
+  const reply = await host.call("POST", "/accounts/a/login", { method: "browser" });
+  expect(reply.error).toEqual({ ...error, login: "login-3" });
+  nativeAnswers(async () => ({
+    status: 409,
+    error: { code: "conflict", message: "x" },
+    details: { error: { code: "conflict", message: "x" } },
+  }));
+  expect((await host.call("POST", "/accounts", {})).error).toEqual({ code: "conflict", message: "x" });
+  Reflect.deleteProperty(globalThis, "window");
+});
+
 function streamWorld(open: () => Promise<unknown> = async () => 7) {
   const callbacks = new Map<number, (m: unknown) => void>();
   const calls: { cmd: string; args?: Record<string, unknown> }[] = [];
