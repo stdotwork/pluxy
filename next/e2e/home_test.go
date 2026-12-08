@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -20,8 +21,12 @@ func newPluxyHome(t *testing.T) pluxyHome {
 	t.Helper()
 	root := t.TempDir()
 	data := filepath.Join(root, "data")
+	env := []string{"HOME=" + root, "XDG_DATA_HOME=" + data, "PLUXY_INIT_PORT=0", "PATH=" + os.Getenv("PATH")}
+	if runtime.GOOS == "windows" {
+		env = append(env, "LOCALAPPDATA="+data)
+	}
 	return pluxyHome{
-		env:     []string{"HOME=" + root, "XDG_DATA_HOME=" + data, "PLUXY_INIT_PORT=0", "PATH=" + os.Getenv("PATH")},
+		env:     env,
 		homeCfg: filepath.Join(data, "pluxy", "config.json"),
 		appCfg:  filepath.Join(data, "dev.pluxy.desktop", "core", "config.json"),
 	}

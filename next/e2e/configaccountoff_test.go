@@ -72,7 +72,7 @@ func TestConfigAccountTurnedOffStaysOffAfterRestart(t *testing.T) {
 	stop()
 
 	file := filepath.Join(dir, "state", "turned-off.json")
-	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(file); err != nil || !ownerOnly(t, file) {
 		t.Fatalf("%s: %v %v, want a file with mode 0600", file, fi, err)
 	}
 	if b, _ := os.ReadFile(file); !strings.Contains(string(b), `"a"`) || strings.Contains(string(b), `"b"`) {

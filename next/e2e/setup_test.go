@@ -53,7 +53,7 @@ func writeFakeTool(t *testing.T, dir, name, script string) {
 }
 
 func isolatedSetupEnv(home, fakeBin string) []string {
-	return append(testHomeEnv(home), "PATH="+fakeBin+string(os.PathListSeparator)+"/usr/bin:/bin")
+	return append(testHomeEnv(home), "PATH="+fakeBin+string(os.PathListSeparator)+"/usr/bin:/bin", "TMP="+os.TempDir(), "TEMP="+os.TempDir())
 }
 
 func startSetupCore(t *testing.T, env []string, cfgPath, bundledIndex string) (string, *mgmt.Client, func()) {
@@ -177,7 +177,7 @@ func TestSetupScanKeepApplyDone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("state/setup.json: %v", err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if !ownerOnly(t, filepath.Join(cfgDir, "state", "setup.json")) {
 		t.Errorf("state/setup.json mode = %v, want 0600", info.Mode().Perm())
 	}
 }
