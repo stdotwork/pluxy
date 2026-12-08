@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 var zone = time.FixedZone("UTC+11", 11*60*60)
@@ -103,12 +105,8 @@ func TestCountsSurviveARestart(t *testing.T) {
 	s.Add("acme/guard", "rule_matches", 3)
 	s.Add("acme/hooks", "hook_timeouts", 1)
 	s.Close()
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("the file has mode %v, want 0600", info.Mode().Perm())
+	if private, err := testenv.PrivateFile(path); err != nil || !private {
+		t.Errorf("the file is private: %v, %v", private, err)
 	}
 	s = open(t, path, clk)
 	if got := s.Today("acme/guard", "rule_matches"); got != 3 {

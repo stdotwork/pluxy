@@ -7,11 +7,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 func keygenAt(t *testing.T, base string) (id, line string) {
@@ -78,18 +80,14 @@ func TestKeygenWritesAKeyPairAndRefusesToOverwrite(t *testing.T) {
 	if k.ID() != id || packages.FormatPublicKey(k) != line {
 		t.Errorf("public key %s / %s; keygen printed %s / %s", k.ID(), packages.FormatPublicKey(k), id, line)
 	}
-	secretInfo, err := os.Stat(base + ".key")
-	if err != nil {
-		t.Fatal(err)
+	if private, err := testenv.PrivateFile(base + ".key"); err != nil || !private {
+		t.Errorf(".key is private: %v, %v", private, err)
 	}
 	publicInfo, err := os.Stat(base + ".pub")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if secretInfo.Mode().Perm() != 0o600 {
-		t.Errorf(".key mode %v, want 0600", secretInfo.Mode().Perm())
-	}
-	if perm := publicInfo.Mode().Perm(); perm&0o200 == 0 || perm&0o133 != 0 {
+	if perm := publicInfo.Mode().Perm(); runtime.GOOS != "windows" && (perm&0o200 == 0 || perm&0o133 != 0) {
 		t.Errorf(".pub mode %v, want 0644 less the umask", perm)
 	}
 

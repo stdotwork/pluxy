@@ -18,6 +18,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 var hashInFile = regexp.MustCompile(`\$2a\$\d{2}\$[./A-Za-z0-9]{53}`)
@@ -315,8 +316,8 @@ func TestLocalManagementKey(t *testing.T) {
 	if len(key) < 20 {
 		t.Fatalf("local key %q", key)
 	}
-	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
-		t.Errorf("local key file mode: %v %v", fi.Mode(), err)
+	if private, err := testenv.PrivateFile(file); err != nil || !private {
+		t.Errorf("local key file private: %v, %v", private, err)
 	}
 	if code := localKeyCall(c, key, "127.0.0.1", false); code != http.StatusOK {
 		t.Errorf("the local key from this machine: %d", code)

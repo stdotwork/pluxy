@@ -20,6 +20,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 type testHome struct {
@@ -32,8 +33,12 @@ func newTestHome(t *testing.T) *testHome {
 	t.Helper()
 	root := t.TempDir()
 	data := filepath.Join(root, "data")
+	env := map[string]string{"HOME": root, "XDG_DATA_HOME": data}
+	if runtime.GOOS == "windows" {
+		env["LOCALAPPDATA"] = data
+	}
 	return &testHome{
-		env:     map[string]string{"HOME": root, "XDG_DATA_HOME": data},
+		env:     env,
 		homeCfg: filepath.Join(data, "pluxy", "config.json"),
 		appCfg:  filepath.Join(data, "dev.pluxy.desktop", "core", "config.json"),
 	}
@@ -211,9 +216,8 @@ func TestInitWritesPluxysHome(t *testing.T) {
 	}
 	mustContain(t, "init", out.String(), "wrote "+h.homeCfg)
 	mustContain(t, "init's note", errOut.String(), "pluxy's home", "from any folder")
-	st, err := os.Stat(h.homeCfg)
-	if err != nil || st.Mode().Perm() != 0o600 {
-		t.Fatalf("home config: %v %v", st, err)
+	if private, err := testenv.PrivateFile(h.homeCfg); err != nil || !private {
+		t.Fatalf("home config: private %v, %v", private, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "config.json")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("init wrote config.json in the current folder too: %v", err)

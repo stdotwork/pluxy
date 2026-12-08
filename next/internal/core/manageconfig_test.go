@@ -18,13 +18,16 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -46,11 +49,17 @@ func TestWriteFileAtomicKeepsPermissions(t *testing.T) {
 		t.Run(mode.String(), func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "config.json")
-			if err := os.WriteFile(path, []byte("old"), mode); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chmod(path, mode); err != nil {
-				t.Fatal(err)
+			if runtime.GOOS == "windows" && mode == 0o600 {
+				if err := private.WritePath(path, []byte("old"), private.WriteOptions{Mode: mode}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := os.WriteFile(path, []byte("old"), mode); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(path, mode); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := writeFileAtomic(path, []byte("new contents")); err != nil {
 				t.Fatal(err)
@@ -59,11 +68,13 @@ func TestWriteFileAtomicKeepsPermissions(t *testing.T) {
 			if err != nil || string(b) != "new contents" {
 				t.Fatalf("contents = %q, %v", b, err)
 			}
-			fi, err := os.Stat(path)
-			if err != nil {
+			if runtime.GOOS == "windows" {
+				if got, err := testenv.PrivateFile(path); err != nil || got != (mode == 0o600) {
+					t.Errorf("private = %v, %v; the file was private before: %v", got, err, mode == 0o600)
+				}
+			} else if fi, err := os.Stat(path); err != nil {
 				t.Fatal(err)
-			}
-			if fi.Mode().Perm() != mode {
+			} else if fi.Mode().Perm() != mode {
 				t.Errorf("mode = %v, want %v", fi.Mode().Perm(), mode)
 			}
 			if names := dirNames(t, dir); len(names) != 1 || names[0] != "config.json" {
