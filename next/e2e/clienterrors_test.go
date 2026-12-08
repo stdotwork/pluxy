@@ -180,23 +180,29 @@ func TestClientErrorsOfRemovedAndDisabledDoNotNameTheAccount(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			srv := oauthtest.New(t)
-			srv.AccessTTL = expiring
+			srv.AccessTTL = func(n int) time.Duration {
+				if n == 1 {
+					return 2 * time.Second
+				}
+				return time.Hour
+			}
 			base := startLeakCore(t, srv)
 			deviceLogin(t, base, srv, loginLabelID)
+			release := srv.BlockRefresh()
+			defer release()
 			if code := manage(t, base, "POST", "/models/refresh", nil, nil); code != http.StatusOK {
 				t.Fatalf("reading the model lists: status %d", code)
 			}
-			time.Sleep(1200 * time.Millisecond)
-
-			release := srv.BlockRefresh()
-			defer release()
-			done := make(chan leakReply, 1)
-			go func() { done <- leakChat(t, base) }()
 			select {
 			case <-srv.RefreshStarted():
 			case <-time.After(10 * time.Second):
-				t.Fatal("no refresh reached the provider")
+				t.Fatal("reading the model lists with a sign-in about to expire started no renewal")
 			}
+			time.Sleep(2200 * time.Millisecond)
+
+			done := make(chan leakReply, 1)
+			go func() { done <- leakChat(t, base) }()
+			waitUntil(t, "the request's first account reaching the provider", 10*time.Second, func() bool { return len(srv.ChatTokens()) > 0 })
 			c.act(t, base)
 			release()
 			r := <-done
