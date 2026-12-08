@@ -22,7 +22,11 @@ func (f jsonFile[T]) load() (T, bool, error) {
 	if err == nil {
 		err = json.Unmarshal(b, &v)
 	}
-	return v, err == nil, err
+	if err != nil {
+		var zero T
+		return zero, false, err
+	}
+	return v, true, nil
 }
 
 func (f jsonFile[T]) save(v T) error {
