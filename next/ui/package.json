@@ -7,7 +7,7 @@
     "build": "bun build.ts",
     "check": "tsc --noEmit",
     "lint": "biome check --error-on-warnings .",
-    "test": "bun test tests",
+    "test": "bun test --isolate tests",
     "test:browser": "bun run build && playwright test",
     "verify": "bun run check && bun run lint && bun run test && bun run build"
   },
