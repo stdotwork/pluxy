@@ -557,7 +557,7 @@ func (m *Management) reauth(w http.ResponseWriter, r *http.Request) {
 
 func (m *Management) startLogin(w http.ResponseWriter, r *http.Request, req cred.LoginRequest) {
 	if _, ok := m.configured(req.Account.ID); ok {
-		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config", req.Account.ID))
+		respond.Error(w, http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config", req.Account.ID))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -608,7 +608,7 @@ func (m *Management) cancel(w http.ResponseWriter, r *http.Request) {
 
 func (m *Management) stored(w http.ResponseWriter, id string) bool {
 	if _, ok := m.configured(id); ok {
-		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config; change it there", id))
+		respond.Error(w, http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config; change it there", id))
 		return false
 	}
 	return true
@@ -851,7 +851,7 @@ func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id stri
 
 func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) (route.Account, bool) {
 	if why := m.configFileOnly(); why != "" {
-		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config; %s", id, why))
+		respond.Error(w, http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config; %s", id, why))
 		return a, false
 	}
 	if _, sent := req["label"]; sent {
@@ -1002,6 +1002,8 @@ func writeCredError(w http.ResponseWriter, err error) {
 		respond.Error(w, http.StatusBadGateway, le.Code, le.Message)
 	case errors.Is(err, cred.ErrNotFound):
 		respond.Error(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, cred.ErrInConfig):
+		respond.Error(w, http.StatusConflict, "in_config", err.Error())
 	case errors.Is(err, cred.ErrExists), errors.Is(err, cred.ErrConflict), errors.Is(err, cred.ErrStale):
 		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, cred.ErrInvalid):
