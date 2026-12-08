@@ -315,3 +315,36 @@ func TestFrameReaderUsesReplyDecoder(t *testing.T) {
 		t.Fatalf("a reply frame took %v allocations to read, want at most 6 and fewer than encoding/json's %v", got, slow)
 	}
 }
+
+func TestFrameReaderKeepsItsBufferForARunOfBigFrames(t *testing.T) {
+	big := func(n int) Reply {
+		return Reply{Event: llm.Event{Type: llm.EventTextDelta, Delta: strings.Repeat("b", n)}}
+	}
+	var stream bytes.Buffer
+	for _, v := range []Reply{big(1 << 20), big(1<<20 + 10), big(1<<20 + 20), big(1<<20 + 5), {Event: llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{}}}} {
+		if err := WriteFrame(&stream, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fr := NewFrameReader(bytes.NewReader(stream.Bytes()))
+	var bufs []*byte
+	for i := range 4 {
+		var r Reply
+		if err := fr.Read(&r); err != nil || len(r.Delta) < 1<<20 {
+			t.Fatalf("big frame %d: %d bytes, %v", i, len(r.Delta), err)
+		}
+		if len(fr.buf) <= frameBufSize {
+			t.Fatalf("after big frame %d the reader holds %d bytes: it let go of the buffer the next big frame needs", i, len(fr.buf))
+		}
+		bufs = append(bufs, &fr.buf[0])
+	}
+	if bufs[1] != bufs[2] || bufs[2] != bufs[3] {
+		t.Error("the reader made a new buffer for big frames that fit the one it had")
+	}
+	if err := fr.Read(new(Reply)); err != nil {
+		t.Fatal(err)
+	}
+	if len(fr.buf) > frameBufSize {
+		t.Errorf("after the small frame that emptied it the reader holds %d bytes, want at most %d", len(fr.buf), frameBufSize)
+	}
+}
