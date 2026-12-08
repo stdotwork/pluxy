@@ -68,7 +68,8 @@ are separate: each can change without the others.
 
 App contributions use manifest version 1 (the desktop app checks them, in `next/app/src-tauri/src`);
 it changes no provider operation or frame. Core installs coding-tool add-ons (`"kind": "client"`
-with a native `app` section, programs and operations, and no `protocol` or top-level `programs`),
+with a native `app` section, programs and operations, and no `protocol`, `programs`, `ui` or `config`,
+at the top or in `app`),
 verifies their platform archive and app program, and does not start them as extension programs.
 Core refuses every other app-only package, and uses only the provider part of a mixed package.
 

@@ -77,6 +77,7 @@ type listing struct {
 	permissions []string
 	kinds       []string
 	readsPrompt bool
+	client      bool
 	versioned   bool
 }
 
@@ -277,7 +278,7 @@ func (s *Staged) fromIndex(ctx context.Context, version, pkg string) error {
 	if err := download(ctx, client, loc, art, archive); err != nil {
 		return err
 	}
-	return s.fromArchive(ctx, archive, pkg, &listing{protocols: rel.Protocol, platform: platform, permissions: entry.Permissions, kinds: entry.Kinds, readsPrompt: ix.ReadsPrompt(entry), versioned: ix.RegistryVersion >= IndexVersion})
+	return s.fromArchive(ctx, archive, pkg, &listing{protocols: rel.Protocol, platform: platform, permissions: entry.Permissions, kinds: entry.Kinds, readsPrompt: ix.ReadsPrompt(entry), client: entry.clientOnly(), versioned: ix.RegistryVersion >= IndexVersion})
 }
 
 func (in *Installer) index(ctx context.Context, client *http.Client, src Source) (Registry, *Index, error) {
@@ -593,6 +594,9 @@ func (s *Staged) check(dir string, l *listing) error {
 	} else if _, ok := m.AppTool(); ok {
 		if l != nil && l.platform == AnyPlatform {
 			return fmt.Errorf("%w: %s %s holds a program, but the registry lists it under the platform %s, which is only for packages with no program", ErrRefused, m.ID, m.Version, AnyPlatform)
+		}
+		if l != nil && !l.client {
+			return fmt.Errorf("%w: %s %s is a coding-tool add-on, but its registry entry does not say its kind is %s alone", ErrRefused, m.ID, m.Version, KindClient)
 		}
 		prog, err := m.AppProgram()
 		if err != nil {

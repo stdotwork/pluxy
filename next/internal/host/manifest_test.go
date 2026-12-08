@@ -295,6 +295,8 @@ func TestManifestStillRefusesNonClientAppOnlyPackages(t *testing.T) {
 	platform := runtime.GOOS + "/" + runtime.GOARCH
 	webApp := map[string]any{"version": 0, "tier": "web", "host_versions": []int{0}}
 	nativeApp := nativeAppSection(map[string]string{platform: "bin/tool"})
+	withAppUI := nativeAppSection(map[string]string{platform: "bin/tool"})
+	withAppUI["ui"] = pagesUI(nil)
 	for name, tc := range map[string]struct {
 		body map[string]any
 		want string
@@ -317,6 +319,10 @@ func TestManifestStillRefusesNonClientAppOnlyPackages(t *testing.T) {
 		},
 		"client with top-level ui": {
 			map[string]any{"manifest_version": 1, "id": "pluxy/c", "version": "0.1.0", "kind": KindClient, "app": nativeApp, "ui": pagesUI(nil)},
+			"ui and config need a program",
+		},
+		"client with ui in its app section": {
+			map[string]any{"manifest_version": 1, "id": "pluxy/c", "version": "0.1.0", "kind": KindClient, "app": withAppUI},
 			"ui and config need a program",
 		},
 	} {

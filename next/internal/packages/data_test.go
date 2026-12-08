@@ -251,6 +251,12 @@ func TestFetchRefusesClientPackageProblems(t *testing.T) {
 				Artifacts: map[string]Artifact{AnyPlatform: {URL: "ext.tar.gz", SHA256: digest(validArc), Size: int64(len(validArc))}}}}},
 			"has no archive for " + Platform,
 		},
+		"client listed as a theme for this platform": {
+			validArc,
+			Package{Kinds: []string{KindTheme}, Releases: []Release{{Version: "1.0.0",
+				Artifacts: map[string]Artifact{Platform: {URL: "ext.tar.gz", SHA256: digest(validArc), Size: int64(len(validArc))}}}}},
+			"is a coding-tool add-on, but its registry entry does not say its kind is client alone",
+		},
 		"client disguised under any theme": {
 			validArc,
 			Package{Kinds: []string{KindTheme}, Releases: []Release{{Version: "1.0.0",
