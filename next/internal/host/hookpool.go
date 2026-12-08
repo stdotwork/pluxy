@@ -7,6 +7,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/hooks"
@@ -31,6 +32,22 @@ func ServesRoutes(info protocol.Info) bool {
 
 type hookConn struct {
 	conn net.Conn
+}
+
+func (c *hookConn) quiet() bool {
+	sc, ok := c.conn.(syscall.Conn)
+	if !ok {
+		return true
+	}
+	rc, err := sc.SyscallConn()
+	if err != nil {
+		return false
+	}
+	quiet := false
+	if err := rc.Control(func(fd uintptr) { quiet = socketQuiet(fd) }); err != nil {
+		return false
+	}
+	return quiet
 }
 
 type unsent struct{ err error }
@@ -94,7 +111,7 @@ func (p *hookPool) get(ctx context.Context, wait time.Duration) (*hookConn, *hoo
 		c := p.idle[n-1]
 		p.idle = p.idle[:n-1]
 		p.mu.Unlock()
-		return c, nil
+		return p.reuse(c, wait)
 	}
 	if p.open < HookConnections {
 		p.open++
@@ -139,11 +156,19 @@ func (p *hookPool) get(ctx context.Context, wait time.Duration) (*hookConn, *hoo
 
 func (p *hookPool) take(g grant, wait time.Duration) (*hookConn, *hooks.Error) {
 	if g.c != nil {
-		return g.c, nil
+		return p.reuse(g.c, wait)
 	}
 	if !g.dial {
 		return nil, hooks.Errorf(hooks.Failed, "the program stopped")
 	}
+	return p.dialFor(time.Now().Add(wait))
+}
+
+func (p *hookPool) reuse(c *hookConn, wait time.Duration) (*hookConn, *hooks.Error) {
+	if c.quiet() {
+		return c, nil
+	}
+	c.conn.Close()
 	return p.dialFor(time.Now().Add(wait))
 }
 
