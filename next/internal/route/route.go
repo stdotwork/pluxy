@@ -569,7 +569,7 @@ func (c *call) attempts() llm.Event {
 			}
 			c.capable, c.held = split(r.targets(c.steps, eligible, served))
 		}
-		c.name = routedName(model, thinking, spelled || anySpelled(c.capable, c.held))
+		c.name = modelKey(routedName(model, thinking, spelled || anySpelled(c.capable, c.held)))
 		c.quotaOnly = r.quotaOnlyTargets(c.steps, quotaOnly(accounts), nil, true)
 	}
 	capable := c.capable

@@ -432,10 +432,19 @@ func TestModelNamesMatchInAnyCase(t *testing.T) {
 		t.Error("SameModel matched names that differ in more than case")
 	}
 
-	pooled := Account{ID: "p", Models: []ModelEntry{{Name: "up-1", Alias: "Pro"}, {Name: "up-2", Alias: "pro"}}}
+	pooled := Account{ID: "p", Extension: claudeExt, Models: []ModelEntry{{Name: "up-1", Alias: "Pro"}, {Name: "up-2", Alias: "pro"}}}
 	if !pooled.hasPool() {
 		t.Error("entries whose aliases differ only in case are not one pool")
 	}
+	if got := pooled.members("PRO", "", false); len(got) != 2 {
+		t.Errorf("members of PRO = %+v, want up-1 and up-2", got)
+	}
+	ph := newHarness(t, Config{}, pooled)
+	m := ph.members()
+	for _, name := range []string{"pro", "PRO", "Pro"} {
+		m.ask(ph.req(name))
+	}
+	m.want("p/up-1", "p/up-2", "p/up-1")
 
 	if err := ValidateChains(map[string][]Step{"opus": {{Model: "opus"}}, "OPUS": {{Model: "sol"}}}); err == nil {
 		t.Error("two chains whose names differ only in case were accepted")
@@ -450,6 +459,20 @@ func TestModelNamesMatchInAnyCase(t *testing.T) {
 	}
 	if a := h.served("Sol", ""); a.Account != "x1" || a.Model != "sol" {
 		t.Errorf("Sol served by %+v, want x1 with upstream sol", a)
+	}
+
+	rr := newHarness(t, Config{Strategy: StrategyRoundRobin}, Account{ID: "a", Models: []ModelEntry{{Name: "gpt-5"}}}, Account{ID: "b", Models: []ModelEntry{{Name: "gpt-5"}}})
+	for _, name := range []string{"gpt-5", "GPT-5", "gpt-5", "GPT-5"} {
+		rr.runOK(name)
+	}
+	rr.wantAttempts("a", "b", "a", "b")
+
+	named := newHarness(t, Config{Chains: map[string][]Step{"big": {{Model: "Opus-X"}}}},
+		Account{ID: "c", Extension: claudeExt, Models: []ModelEntry{{Name: "Opus-X", DisplayName: "Opus X"}}})
+	for _, n := range named.r.ModelNames(context.Background(), claudeExt) {
+		if n.Public == "big" && n.DisplayName != "Opus X" {
+			t.Errorf("chain big's display name = %q, want its step's Opus X", n.DisplayName)
+		}
 	}
 
 	h = newChainHarness(t, Config{},
