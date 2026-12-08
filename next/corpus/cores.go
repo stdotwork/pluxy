@@ -40,6 +40,7 @@ type Provider struct {
 	Aside          func(r *http.Request) (Reply, bool)
 	Proto          *ProtoSchema
 	TestLoginHosts bool
+	PlatformAt     []string
 }
 
 var Providers = map[string]Provider{
@@ -153,6 +154,7 @@ var Providers = map[string]Provider{
 	},
 	"codex-siwc": {
 		CatalogModels: true,
+		PlatformAt:    []string{"upstream[*].headers.User-Agent"},
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
 			for i, k := range keys {
@@ -353,6 +355,7 @@ var Providers = map[string]Provider{
 	},
 	"kimi": {
 		CatalogModels: true,
+		PlatformAt:    []string{"upstream[*].headers.X-Msh-Device-Model"},
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
 			for i, k := range keys {
@@ -431,6 +434,7 @@ var Providers = map[string]Provider{
 	},
 	"devin": {
 		CatalogModels: true,
+		PlatformAt:    []string{"upstream[*].body.1.5"},
 		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
 			var accounts []any
 			for i, k := range keys {
