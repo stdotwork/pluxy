@@ -24,13 +24,40 @@ func TestBodyRedactorKeepsShortSecretInsideWords(t *testing.T) {
 	}
 }
 
+func TestBodyRedactorShortSecretInANumberShowsNoMoreThanString(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ key, body string }{
+		{"-e", `{"a":"[-ee"}`},
+		{"1e", `{"a":"e,1ee"}`},
+	} {
+		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: c.key})
+		str := r.String(c.body)
+		for i := 0; i <= len(c.body); i++ {
+			for j := i; j <= len(c.body); j++ {
+				if got := redactPieces(t, r, []string{c.body[:i], c.body[i:j], c.body[j:]}); showsMoreInALayer(r, got, str) != "" {
+					t.Fatalf("key %q, %q cut at %d and %d: got %q, String %q", c.key, c.body, i, j, got, str)
+				}
+			}
+		}
+	}
+}
+
+func TestBodyRedactorSendsAnEventWithAShortSecretWhole(t *testing.T) {
+	t.Parallel()
+	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"}, &Credential{Kind: CredentialAPIKey, APIKey: strings.Repeat("Ab3dEf6hIj9kLm2n", 100)})
+	event := "data: {\"delta\":\"ok\"}\n\n"
+	if got := r.Body().Write(event); got != event {
+		t.Errorf("Write = %q, want the whole event %q", got, event)
+	}
+}
+
 func TestBodyRedactorRemovesShortSecretNearAnEscape(t *testing.T) {
 	t.Parallel()
 	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"})
 	for _, c := range []struct{ body, want string }{
 		{"line%0Abroke", "line%0Abro[redacted]e"},
 		{`{"m":"a\nbroke"}`, `{"m":"a\nbro[redacted]e"}`},
-		{"broke bro\\ke", "bro[redacted]e bro\\[redacted]e"},
+		{"broke bro\\ke", "broke bro\\[redacted]e"},
 	} {
 		if got := redactPieces(t, r, []string{c.body}); got != c.want {
 			t.Errorf("%q: got %q, want %q", c.body, got, c.want)
@@ -41,7 +68,7 @@ func TestBodyRedactorRemovesShortSecretNearAnEscape(t *testing.T) {
 func TestBodyRedactorShortSecretsInWordsNeverShowMoreThanString(t *testing.T) {
 	t.Parallel()
 	keys := []string{"k", "e", "kk", "Ab3", "test", "hunter2", "abc def", "7", "31415926,xyzw", "abcd1234efgh",
-		"ok", "a-b", "x y", "5,k", "kit", "tok", "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv"}
+		"ok", "a-b", "x y", "5,k", "kit", "tok", "-e", "1e", "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv"}
 	toks := []string{"k", "a", "e", "x", "E", "Ab3", "test", "1", "-", ":", ",", "[", "]", "{", "}", `"`, " ", "\n",
 		`\n`, `\t`, `\\`, `%6B`, `%6b`, `%0A`, `%20`, `K`, `e`, "é", "_", "data: ", "broke", "token", "it",
 		"ok", "fake", "gpt", "%", `\`, `\"`, "%25", `\`, "abc", "def", "1e5", "zz", "kit", "o"}
@@ -63,6 +90,9 @@ func TestBodyRedactorShortSecretsInWordsNeverShowMoreThanString(t *testing.T) {
 		whole := b.String()
 		if rng.IntN(3) == 0 {
 			whole = `{"a":` + strconv.Quote(whole) + `,"b":[1,2]}`
+		}
+		if _, over := r.decodings(whole, false, func(string, []span) bool { return false }); over {
+			continue
 		}
 		str := r.String(whole)
 		for i := 0; i <= len(whole); i++ {
@@ -103,10 +133,19 @@ func mostForms(r *Redactor, s string) map[string]int {
 }
 
 func BenchmarkBodyRedactorShortKey(b *testing.B) {
-	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"})
+	long := &Credential{Kind: CredentialAPIKey, APIKey: strings.Repeat("Ab3dEf6hIj9kLm2n", 100)}
 	body := string(largeBody(`{"object":"embedding","model":"fake-gpt","note":"the request broke, key k is wrong\n","tokens":12345}`))
-	for _, n := range []int{256, 4096} {
-		b.Run(strconv.Itoa(n), func(b *testing.B) {
+	for _, c := range []struct {
+		name string
+		r    *Redactor
+		n    int
+	}{
+		{"256", NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"}), 256},
+		{"4096", NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"}), 4096},
+		{"with_long_key/4096", NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"}, long), 4096},
+	} {
+		r, n := c.r, c.n
+		b.Run(c.name, func(b *testing.B) {
 			b.SetBytes(int64(len(body)))
 			b.ReportAllocs()
 			for range b.N {

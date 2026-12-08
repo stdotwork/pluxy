@@ -1402,27 +1402,33 @@ func (b *BodyRedactor) at(s string) (int, bool) {
 
 func (b *BodyRedactor) inWord(i, j int) bool {
 	reach := b.wordReach()
-	lo, hi := i-reach, j+reach
-	end := hi >= len(b.buf) && b.final
-	if hi > len(b.buf) {
+	hi, end := min(j+reach, len(b.buf)), false
+	if p := b.nothingSpells(b.buf, j, hi); p >= 0 {
+		hi = p + 1
+	} else if j+reach > len(b.buf) {
 		if !b.final {
 			return false
 		}
-		hi = len(b.buf)
+		end = true
 	}
-	var w string
-	switch {
-	case lo >= 0:
-		w = b.buf[lo:hi]
-	case -lo <= len(b.seen):
-		w = b.seen[len(b.seen)+lo:] + b.buf[:hi]
-	case b.fromStart:
-		lo = -len(b.seen)
-		w = b.seen + b.buf[:hi]
-	default:
-		return false
+	lo, first := i-reach, -len(b.seen)
+	for p := i - 1; p >= max(lo, first); p-- {
+		if c := b.byteAt(p); !letter(c) && !b.spells(c) {
+			lo = max(lo, p-wordMargin)
+			break
+		}
 	}
-	start := b.fromStart && lo == -len(b.seen)
+	if lo < first {
+		if !b.fromStart {
+			return false
+		}
+		lo = first
+	}
+	w := b.buf[max(lo, 0):hi]
+	if lo < 0 {
+		w = b.seen[len(b.seen)+lo:] + w
+	}
+	start := b.fromStart && lo == first
 	if strings.ContainsAny(w, `\%`) {
 		return false
 	}
@@ -1433,10 +1439,26 @@ func (b *BodyRedactor) inWord(i, j int) bool {
 	for m < len(w) && letter(w[m]) {
 		m++
 	}
-	if k < wordMargin && !start || m == len(w) && !end || strings.Trim(w[k:m], "eE") == "" || b.r.crowded(w, k, m, i-lo, j-lo) {
+	if k < wordMargin && !start || m == len(w) && !end || strings.Trim(w[k:m], numberChars) == "" || b.r.crowded(w, k, m, i-lo, j-lo) {
 		return false
 	}
 	return b.r.inWord(w, i-lo, j-lo, around{})
+}
+
+func (b *BodyRedactor) byteAt(p int) byte {
+	if p >= 0 {
+		return b.buf[p]
+	}
+	return b.seen[len(b.seen)+p]
+}
+
+func (b *BodyRedactor) nothingSpells(s string, from, to int) int {
+	for p := from; p < to; p++ {
+		if !letter(s[p]) && !b.spells(s[p]) {
+			return p
+		}
+	}
+	return -1
 }
 
 func (r *Redactor) crowded(w string, k, m, i, j int) bool {
@@ -1904,7 +1926,7 @@ func (b *BodyRedactor) parse(s string, sent int, final bool) (skip, cut int) {
 					return skip, i
 				}
 			} else if strings.HasPrefix(rest, f) {
-				if !final && i >= sent && b.undecided(f, len(rest)) {
+				if !final && i >= sent && b.undecided(f, rest) {
 					return skip, i
 				}
 				n = len(f)
@@ -1919,9 +1941,9 @@ func (b *BodyRedactor) parse(s string, sent int, final bool) (skip, cut int) {
 	return skip, len(s)
 }
 
-func (b *BodyRedactor) undecided(form string, rest int) bool {
+func (b *BodyRedactor) undecided(form, rest string) bool {
 	return b.r.words && !b.r.fffd && len(form) < minFragment && (letter(form[0]) || letter(form[len(form)-1])) &&
-		len(form)+b.wordReach() > rest
+		len(form)+b.wordReach() > len(rest) && b.nothingSpells(rest, len(form), len(rest)) < 0
 }
 
 func (b *BodyRedactor) numberStart(s string, cut int) int {
