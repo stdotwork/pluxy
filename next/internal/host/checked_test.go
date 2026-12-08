@@ -1,5 +1,3 @@
-//go:build unix
-
 package host
 
 import (
@@ -7,11 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -38,8 +36,6 @@ func readyFake(t *testing.T, manifest string, known *Checked) *Managed {
 	return g
 }
 
-func alive(pid int) bool { return pid > 0 && syscall.Kill(pid, 0) == nil }
-
 func TestReadyRunsNothingUntilTheFirstCall(t *testing.T) {
 	manifest, known := checkedFake(t)
 	g := readyFake(t, manifest, known)
@@ -53,7 +49,7 @@ func TestReadyRunsNothingUntilTheFirstCall(t *testing.T) {
 	if ev := generateOnce(g); ev.Type == llm.EventError {
 		t.Fatalf("the first call failed: %s", ev.Error.Message)
 	}
-	if s := g.Status(); s.State != StateActive || !alive(s.PID) {
+	if s := g.Status(); s.State != StateActive || !testenv.ProcessExists(s.PID) {
 		t.Fatalf("after the first call = %+v; want the program running", s)
 	}
 }
@@ -113,14 +109,14 @@ func TestReadyRefusesARecordThatDoesNotMatch(t *testing.T) {
 func TestParkStopsTheProgramStartedForTheCheck(t *testing.T) {
 	g, _ := prepareFake(t, "serve", 0)
 	pid := g.Status().PID
-	if !alive(pid) {
+	if !testenv.ProcessExists(pid) {
 		t.Fatalf("the check's program (pid %d) is not running", pid)
 	}
 	g.Park()
 	if s := g.Status(); s.State != StateIdle || s.PID != 0 {
 		t.Fatalf("after Park = %+v; want idle with no program", s)
 	}
-	for deadline := time.Now().Add(5 * time.Second); alive(pid); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); testenv.ProcessExists(pid); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the check's program (pid %d) still runs after Park", pid)
 		}
