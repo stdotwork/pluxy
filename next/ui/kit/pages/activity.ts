@@ -263,6 +263,7 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
     return story;
   }
   story.note = notes.join(", ") || undefined;
+  const paused = e.error_code === "provider_paused";
   if (tried.length === 1) {
     const only = tried[0];
     if (only) {
@@ -270,7 +271,7 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
     }
   } else if (tried.length > 1) {
     lines.push(t("failedEvery"));
-  } else if (e.error_code === "provider_paused") {
+  } else if (paused) {
     say(t("paused"));
   } else if (e.left_out && e.left_out.length > 0) {
     say(t("noAccount"));
@@ -282,6 +283,7 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
   } else {
     say(t("couldNotSend", { word: failureWord(e) }));
   }
+  if (paused && tried.length > 0) say(t("paused"));
   story.leftOut = (e.left_out ?? []).map((l) => ({ account: name(l.account), text: leftOutText(l, now) }));
   const last = tried[tried.length - 1];
   story.next = last ? { kind: "account", account: last.account } : { kind: "log" };
