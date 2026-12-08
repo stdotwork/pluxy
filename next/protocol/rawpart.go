@@ -26,7 +26,8 @@ var ErrRawTooLarge = fmt.Errorf("protocol: raw.part events join to more than %d 
 // when the call or turn has RawParts.
 type RawJoin struct {
 	Allowed bool
-	buf     []byte
+	parts   []string
+	size    int
 	waiting bool
 }
 
@@ -39,19 +40,23 @@ func (j *RawJoin) Take(ev *llm.Event) (part bool, err error) {
 		if !j.Allowed {
 			return true, errors.New("a raw.part event on a call without raw_parts")
 		}
-		if len(j.buf)+len(ev.Delta) > llm.MaxNonStreamedReplyBytes {
-			j.buf = nil
+		if j.size+len(ev.Delta) > llm.MaxNonStreamedReplyBytes {
+			j.parts, j.size = nil, 0
 			return true, ErrRawTooLarge
 		}
-		j.buf = append(j.buf, ev.Delta...)
+		j.parts = append(j.parts, ev.Delta)
+		j.size += len(ev.Delta)
 		j.waiting = true
 		return true, nil
 	}
 	if !j.waiting {
 		return false, nil
 	}
-	raw := j.buf
-	j.buf, j.waiting = nil, false
+	raw := make(json.RawMessage, 0, j.size)
+	for _, p := range j.parts {
+		raw = append(raw, p...)
+	}
+	j.parts, j.size, j.waiting = nil, 0, false
 	if len(ev.Raw) > 0 {
 		return false, fmt.Errorf("a %q event with a raw of its own after raw.part events", ev.Type)
 	}

@@ -214,7 +214,7 @@ func relayReply(ctx context.Context, resp *http.Response, send sender, mayRetry 
 		}
 		return false, err
 	}
-	raw, err := sdk.ReadReply(ctx, resp.Body)
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return false, err
 	}

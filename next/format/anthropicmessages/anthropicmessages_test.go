@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
@@ -2095,4 +2096,86 @@ func TestStreamWriterSkipsEventsForItemsThatNeverStarted(t *testing.T) {
 	if strings.Contains(out.String(), "stray") {
 		t.Errorf("stream carries the stray delta:\n%s", out.String())
 	}
+}
+
+func TestNonStreamedTextDeltaKeepsTheUpstreamsString(t *testing.T) {
+	quoted := `"a<b & \"c\"\né🙂 \/"`
+	body := `{"id":"msg_1","type":"message","role":"assistant","model":"up","content":[{"type":"text","text":` + quoted + `},{"type":"thinking","thinking":` + quoted + `,"signature":"s"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}`
+	events, err := DecodeResponse([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want string
+	_ = json.Unmarshal([]byte(quoted), &want)
+	deltas := 0
+	for _, ev := range events {
+		if ev.Type != llm.EventTextDelta && ev.Type != llm.EventReasoningDelta {
+			continue
+		}
+		deltas++
+		key := map[string]string{llm.EventTextDelta: "text", llm.EventReasoningDelta: "thinking"}[ev.Type]
+		if ev.Delta != want || !strings.Contains(string(ev.Raw), `"`+key+`":`+quoted+`,`) {
+			t.Errorf("%s: delta %q, raw %s; want the text %q and the upstream's own string in the raw", ev.Type, ev.Delta, ev.Raw, want)
+		}
+	}
+	if deltas != 2 {
+		t.Fatalf("%d deltas, want 2", deltas)
+	}
+	lines := writeAll(t, events)
+	var acc accumulator
+	for _, l := range lines {
+		_, data, _ := strings.Cut(l, " ")
+		acc.add(json.RawMessage(data))
+	}
+	got, err := acc.result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameJSON(t, "message put back together", got, body)
+}
+
+func TestNonStreamedTextDeltaWithACaseVariantTwinKey(t *testing.T) {
+	body := []byte(`{"id":"msg_1","type":"message","role":"assistant","model":"up","content":[{"type":"text","text":"first","Text":"second"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)
+	events, err := DecodeResponse(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range events {
+		if ev.Type != llm.EventTextDelta {
+			continue
+		}
+		var raw struct {
+			Delta struct {
+				Text string `json:"text"`
+			} `json:"delta"`
+		}
+		if json.Unmarshal(ev.Raw, &raw) != nil || raw.Delta.Text != ev.Delta {
+			t.Errorf("delta %q, raw %s; want the raw to carry the delta", ev.Delta, ev.Raw)
+		}
+		return
+	}
+	t.Fatal("no text delta")
+}
+
+func TestNonStreamedTextDeltaWithInvalidUTF8(t *testing.T) {
+	body := []byte(`{"id":"msg_1","type":"message","role":"assistant","model":"up","content":[{"type":"text","text":"a` + "\xff" + `b"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)
+	events, err := DecodeResponse(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range events {
+		if ev.Type != llm.EventTextDelta {
+			continue
+		}
+		var raw struct {
+			Delta struct {
+				Text string `json:"text"`
+			} `json:"delta"`
+		}
+		if !utf8.Valid(ev.Raw) || json.Unmarshal(ev.Raw, &raw) != nil || raw.Delta.Text != ev.Delta || ev.Delta != "a�b" {
+			t.Errorf("delta %q, raw %q; want valid UTF-8 JSON carrying the delta", ev.Delta, ev.Raw)
+		}
+		return
+	}
+	t.Fatal("no text delta")
 }

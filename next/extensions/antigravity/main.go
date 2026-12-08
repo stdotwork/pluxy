@@ -154,7 +154,7 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return sdk.RelayStream(ctx, resp.Body, send, newStreamDecoder(built.added), sdk.StreamFailures(statusOptions("")))
 	}
-	raw, err := sdk.ReadReply(ctx, resp.Body)
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return err
 	}
