@@ -223,7 +223,7 @@ func TestOversizedLocalKeyIsRefused(t *testing.T) {
 	mustContain(t, "an oversized local key", got.missingKey().Error(), core.LocalKeyPath(path), "larger than 256 bytes", "--key")
 }
 
-func TestTheLocalKeyNeverGoesThroughAProxy(t *testing.T) {
+func TestAConfigKeyNeverGoesThroughAProxy(t *testing.T) {
 	var atCore, atProxy atomic.Int32
 	coreSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atCore.Add(1)
@@ -239,26 +239,50 @@ func TestTheLocalKeyNeverGoesThroughAProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := hashedConfig(t, strings.TrimPrefix(coreSrv.URL, "http://"), "fake-management-key")
-	writeLocalKey(t, path, "fake-local-key")
-	tgt := target{http: &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}}
-	tgt.useLocalKey(path)
-	if tgt.keyFrom != fromLocal {
-		t.Fatalf("the local key was not taken: %+v", tgt)
+	listen := strings.TrimPrefix(coreSrv.URL, "http://")
+	hashed := hashedConfig(t, listen, "fake-management-key")
+	writeLocalKey(t, hashed, "fake-local-key")
+	for name, c := range map[string]struct{ config, stored, from string }{
+		"core's local key":     {hashed, readStoredKey(t, hashed), fromLocal},
+		"a key still in clear": {clearConfig(t, listen, "fake-clear-management-key"), "fake-clear-management-key", fromConfig},
+	} {
+		atCore.Store(0)
+		atProxy.Store(0)
+		tgt := target{http: &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}}
+		tgt.useConfigKey(c.config, c.stored, coreSrv.URL)
+		if tgt.keyFrom != c.from {
+			t.Errorf("%s was not taken: %+v", name, tgt)
+			continue
+		}
+		req, err := http.NewRequest(http.MethodGet, coreSrv.URL+"/v0/management/status", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+tgt.key)
+		resp, err := tgt.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if atProxy.Load() != 0 || atCore.Load() != 1 {
+			t.Errorf("the request with %s reached the proxy %d times and core %d times, want 0 and 1", name, atProxy.Load(), atCore.Load())
+		}
 	}
-	req, err := http.NewRequest(http.MethodGet, coreSrv.URL+"/v0/management/status", nil)
+}
+
+func readStoredKey(t *testing.T, config string) string {
+	t.Helper()
+	b, err := os.ReadFile(config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+tgt.key)
-	resp, err := tgt.http.Do(req)
-	if err != nil {
+	var cfg struct {
+		Key string `json:"management_key"`
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
-	if atProxy.Load() != 0 || atCore.Load() != 1 {
-		t.Errorf("the request with the local key reached the proxy %d times and core %d times, want 0 and 1", atProxy.Load(), atCore.Load())
-	}
+	return cfg.Key
 }
 
 func clearConfig(t *testing.T, listen, key string) string {
@@ -313,15 +337,4 @@ func TestAClearConfigKeyGoesOnlyToACoreOnThisComputer(t *testing.T) {
 		t.Errorf("status --url to another computer: %d %q %q", code, out.String(), errOut.String())
 	}
 	mustContain(t, "status --url to another computer", errOut.String(), remote, "--key", "pluxy key rotate-management --show-key")
-}
-
-func TestAClearConfigKeyNeverGoesThroughAProxy(t *testing.T) {
-	got, err := findCore(where{configFlag: clearConfig(t, "127.0.0.1:8499", "fake-clear-management-key"), getenv: noEnv})
-	if err != nil || got.keyFrom != fromConfig {
-		t.Fatalf("%+v %v", got, err)
-	}
-	tr, ok := got.http.Transport.(*http.Transport)
-	if !ok || tr.Proxy != nil {
-		t.Errorf("the config's key may go through a proxy: transport %T", got.http.Transport)
-	}
 }
