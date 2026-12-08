@@ -55,7 +55,9 @@ type processTree struct {
 	job syscall.Handle
 }
 
-func (t *processTree) prepare(*exec.Cmd) {}
+func (t *processTree) prepare(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
+}
 
 func (t *processTree) attach(cmd *exec.Cmd) error {
 	r, _, err := procCreateJobObjectW.Call(0, 0)
