@@ -20,8 +20,9 @@ import (
 )
 
 const (
-	devicesFile  = "devices.json"
-	homeLinkFile = "home-link.json"
+	devicesFile   = "devices.json"
+	homeLinkFile  = "home-link.json"
+	linkEndedFile = "link-ended.json"
 )
 
 func coreIDFrom(publicKey []byte) string {
@@ -39,7 +40,7 @@ func (c *Core) startLink() {
 	self := link.Self{CoreID: c.coreID, Name: name, Version: version, OS: runtime.GOOS}
 	dir := StateDir(c.opts.ConfigPath)
 	c.home = link.NewHome(filepath.Join(dir, devicesFile), self)
-	c.node = link.NewNode(filepath.Join(dir, homeLinkFile), self)
+	c.node = link.NewNode(filepath.Join(dir, homeLinkFile), filepath.Join(dir, linkEndedFile), self)
 	c.home.SetIsNode(c.node.Busy)
 	c.node.SetIsHome(c.home.LinkBlocker)
 	c.node.Start()

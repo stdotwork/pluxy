@@ -93,7 +93,7 @@ type LinkHome struct {
 	Version string `json:"version,omitempty"`
 }
 
-// LinkEnded is the last link, or attempt to link, that ended since core started.
+// LinkEnded is the last link, or attempt to link, that ended; it is kept across restarts until a home accepts a new link request.
 type LinkEnded struct {
 	Why     string    `json:"why"`
 	At      time.Time `json:"at"`
