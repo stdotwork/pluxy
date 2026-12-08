@@ -1,0 +1,186 @@
+//go:build windows
+
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type fakeScheduler struct {
+	t        *testing.T
+	task     *Task
+	mu       sync.Mutex
+	calls    []string
+	running  []chan error
+	cancels  []context.CancelFunc
+	failNext string
+}
+
+func newFakeScheduler(t *testing.T) *fakeScheduler {
+	f := &fakeScheduler{t: t}
+	f.task = &Task{Run: f.run, Name: "pluxy-S-1-5-21-test", SID: "S-1-5-21-test", TasksDir: t.TempDir(), Conhost: os.Args[0]}
+	t.Cleanup(func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, c := range f.cancels {
+			c()
+		}
+		for _, r := range f.running {
+			<-r
+		}
+	})
+	return f
+}
+
+func (f *fakeScheduler) run(_ context.Context, name string, args ...string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, strings.Join(args[:1], " "))
+	if name != "schtasks.exe" || len(args) < 3 || args[1] != "/TN" || args[2] != f.task.Name {
+		return nil, fmt.Errorf("unexpected %s %v", name, args)
+	}
+	if f.failNext == args[0] {
+		f.failNext = ""
+		return nil, errors.New("schtasks.exe: ERROR: Access is denied.")
+	}
+	stored := filepath.Join(f.task.TasksDir, f.task.Name)
+	switch args[0] {
+	case "/Create":
+		data, err := os.ReadFile(args[4])
+		if err != nil {
+			return nil, err
+		}
+		return nil, os.WriteFile(stored, data, 0o600)
+	case "/Delete":
+		return nil, os.Remove(stored)
+	case "/Run":
+		data, err := os.ReadFile(stored)
+		if err != nil {
+			return nil, err
+		}
+		info, err := ParseTask(data)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		sup := Supervisor{Program: info.Unit.Program, Config: info.Unit.Config, RestartWait: 50 * time.Millisecond, StopWait: 10 * time.Second}
+		go func() { done <- sup.Run(ctx) }()
+		f.running, f.cancels = append(f.running, done), append(f.cancels, cancel)
+		return nil, nil
+	}
+	return nil, fmt.Errorf("unexpected schtasks %v", args)
+}
+
+func (f *fakeScheduler) callCount(verb string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if c == verb {
+			n++
+		}
+	}
+	return n
+}
+
+func waitState(t *testing.T, task *Task, what string, ok func(State) bool) State {
+	t.Helper()
+	var st State
+	waitFor(t, what, func() bool {
+		s, err := task.State(context.Background())
+		st = s
+		return err == nil && ok(s)
+	})
+	return st
+}
+
+func TestTaskInstallStatusStopRemove(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(fakeCoreEnv, dir)
+	f := newFakeScheduler(t)
+	task, ctx := f.task, context.Background()
+	want := Unit{Program: os.Args[0], Config: filepath.Join(dir, "config.json")}
+
+	if st, err := task.State(ctx); err != nil || st.Loaded() {
+		t.Fatalf("before install: %+v, %v", st, err)
+	}
+	res, err := task.Install(ctx, want)
+	if err != nil || !res.Written || !res.Started || res.StartsAtBoot {
+		t.Fatalf("install: %+v, %v", res, err)
+	}
+	st := waitState(t, task, "core running after its first exit", func(s State) bool { return s.Running() && s.PID != 0 && s.Restarts == 1 })
+	if st.Enabled != "enabled" || st.Sub != "running" || st.Since.IsZero() {
+		t.Errorf("state %+v", st)
+	}
+	if u, found, err := task.ReadUnit(); err != nil || !found || u.Program != want.Program || u.Config != want.Config {
+		t.Errorf("ReadUnit: %+v %v %v", u, found, err)
+	}
+
+	res, err = task.Install(ctx, want)
+	if err != nil || res.Written || res.Started || res.Restarted {
+		t.Errorf("a second install of the same task: %+v, %v", res, err)
+	}
+	var other *OtherConfigError
+	if _, err := task.Install(ctx, Unit{Program: want.Program, Config: filepath.Join(dir, "other", "config.json")}); !errors.As(err, &other) || other.Config != want.Config {
+		t.Errorf("install for another config: %v", err)
+	}
+
+	if err := task.Control(ctx, "restart"); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, task, "core running after restart", func(s State) bool { return s.Running() && s.PID != 0 && s.PID != st.PID })
+
+	if err := task.Control(ctx, "stop"); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := task.State(ctx); err != nil || st.Running() || !st.Loaded() {
+		t.Errorf("after stop: %+v, %v", st, err)
+	}
+	if err := task.Control(ctx, "start"); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, task, "core running after start", func(s State) bool { return s.Running() && s.PID != 0 })
+
+	removed, err := task.Remove(ctx, want.Config)
+	if err != nil || !removed.Found || removed.Unit.Config != want.Config {
+		t.Fatalf("remove: %+v, %v", removed, err)
+	}
+	if st, err := task.State(ctx); err != nil || st.Loaded() || st.Running() {
+		t.Errorf("after remove: %+v, %v", st, err)
+	}
+	if _, err := os.Stat(filepath.Join(task.TasksDir, task.Name)); !os.IsNotExist(err) {
+		t.Errorf("the task is still there: %v", err)
+	}
+	if n := f.callCount("/Delete"); n != 1 {
+		t.Errorf("schtasks /Delete ran %d times", n)
+	}
+	if err := task.Control(ctx, "start"); !errors.Is(err, ErrNotInstalled) {
+		t.Errorf("start after remove: %v", err)
+	}
+	if removed, err := task.Remove(ctx, ""); err != nil || removed.Found {
+		t.Errorf("a second remove: %+v, %v", removed, err)
+	}
+}
+
+func TestTaskInstallSaysWhatSchedulerRefused(t *testing.T) {
+	dir := t.TempDir()
+	f := newFakeScheduler(t)
+	f.failNext = "/Create"
+	_, err := f.task.Install(context.Background(), Unit{Program: os.Args[0], Config: filepath.Join(dir, "config.json")})
+	if err == nil || !strings.Contains(err.Error(), "Access is denied") {
+		t.Fatalf("install: %v", err)
+	}
+	if slices.Contains(f.calls, "/Run") {
+		t.Errorf("ran a task that was not registered: %v", f.calls)
+	}
+}
