@@ -55,7 +55,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 }
 
 func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	s, a, err := accountFor(call.Account)
+	ctx, s, a, err := accountFor(ctx, call.Account)
 	if err != nil {
 		return err
 	}
@@ -146,7 +146,7 @@ func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 }
 
 func inputTokens(ctx context.Context, call sdk.Call, out inputTokensBody) error {
-	s, a, err := accountFor(call.Account)
+	ctx, s, a, err := accountFor(ctx, call.Account)
 	if err != nil {
 		return err
 	}
@@ -217,7 +217,7 @@ func endpointStatusError(resp *http.Response, model string, modelLevelCooling bo
 }
 
 func alphaSearch(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	s, a, err := accountFor(call.Account)
+	ctx, s, a, err := accountFor(ctx, call.Account)
 	if err != nil {
 		return err
 	}
@@ -225,7 +225,7 @@ func alphaSearch(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
 			Message: "this API key does not serve Alpha Search (the account's alpha_search setting is off)"}
 	}
-	if !a.subscription && strings.TrimSpace(s.BaseURL) == "" && a.keyAddress == "" {
+	if !a.subscription && s.BaseURL == "" && a.keyAddress == "" {
 		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
 			Message: "this API key does not serve Alpha Search (the account has no base_url)"}
 	}
@@ -362,7 +362,7 @@ func imageModel(name string) string {
 }
 
 func images(ctx context.Context, call sdk.Call, out *sdk.Stream, path string) error {
-	s, a, err := accountFor(call.Account)
+	ctx, s, a, err := accountFor(ctx, call.Account)
 	if err != nil {
 		return err
 	}

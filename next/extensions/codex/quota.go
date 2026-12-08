@@ -25,7 +25,7 @@ const (
 )
 
 func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
-	s, a, err := accountFor(call.Account)
+	ctx, s, a, err := accountFor(ctx, call.Account)
 	if err != nil {
 		return nil, err
 	}
