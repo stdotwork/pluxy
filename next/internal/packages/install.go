@@ -78,6 +78,7 @@ type listing struct {
 	platform    string
 	permissions []string
 	kinds       []string
+	readsPrompt bool
 	versioned   bool
 }
 
@@ -251,6 +252,7 @@ func (s *Staged) fromIndex(ctx context.Context, version, pkg string) error {
 		if entry.Permissions != nil {
 			u.Gate.Permissions = slices.Clone(entry.Permissions)
 		}
+		u.Gate.ReadsPrompt = ix.ReadsPrompt(entry)
 		return u
 	}
 	loc, err := resolve(ix.Base(), art.URL)
@@ -262,7 +264,7 @@ func (s *Staged) fromIndex(ctx context.Context, version, pkg string) error {
 	if err := download(ctx, client, loc, art, archive); err != nil {
 		return err
 	}
-	return s.fromArchive(ctx, archive, pkg, &listing{protocols: rel.Protocol, platform: platform, permissions: entry.Permissions, kinds: entry.Kinds, versioned: ix.RegistryVersion >= IndexVersion})
+	return s.fromArchive(ctx, archive, pkg, &listing{protocols: rel.Protocol, platform: platform, permissions: entry.Permissions, kinds: entry.Kinds, readsPrompt: ix.ReadsPrompt(entry), versioned: ix.RegistryVersion >= IndexVersion})
 }
 
 func (in *Installer) index(ctx context.Context, client *http.Client, src Source) (Registry, *Index, error) {
@@ -583,6 +585,9 @@ func (s *Staged) check(dir string, l *listing) error {
 		if got := m.Kinds(); len(l.kinds) > 0 && !sameWords(got, l.kinds) {
 			return fmt.Errorf("%w: %s %s adds %v, but its registry entry says %v", ErrRefused, m.ID, m.Version, got, l.kinds)
 		}
+	}
+	if l != nil && m.ReadsPrompt() && !l.readsPrompt {
+		return fmt.Errorf("%w: %s %s reads the text of your requests, which its registry entry does not say", ErrRefused, m.ID, m.Version)
 	}
 	if s.Fingerprint, err = host.Fingerprint(mpath); err != nil {
 		return fmt.Errorf("%w: %v", ErrRefused, err)

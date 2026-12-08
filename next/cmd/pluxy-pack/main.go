@@ -301,6 +301,7 @@ type extension struct {
 	themes     []string
 
 	permissions []string
+	readsPrompt bool
 	needsCore   string
 	pieceSlots  []string
 }
@@ -372,6 +373,7 @@ func readExtensions(dir string, standalone bool) ([]extension, error) {
 			}
 			ext.kinds = hm.Kinds()
 			ext.permissions = slices.Concat(hm.Permissions, hm.UIPermissions())
+			ext.readsPrompt = hm.ReadsPrompt()
 			ext.needsCore = hm.Requirements().Core
 			ext.pieceSlots = pieceSlots(hm.Contributions().Pieces)
 		}
@@ -649,7 +651,7 @@ func (e extension) registryPackage(release registryRelease, signed bool) registr
 		}
 	}
 	return registryPackage{Title: e.manifest.Title, Summary: e.manifest.Summary, Kind: e.kinds[0], Kinds: slices.Clone(e.kinds), Tier: e.registryTier(signed),
-		Suggest: e.suggest(), Slots: slices.Clone(e.pieceSlots), Permissions: permissions, Releases: []registryRelease{release}}
+		Suggest: e.suggest(), Slots: slices.Clone(e.pieceSlots), Permissions: permissions, ReadsPrompt: e.readsPrompt, Releases: []registryRelease{release}}
 }
 
 func checkDescription(title, summary string) error {
@@ -679,6 +681,7 @@ type registryPackage struct {
 	Suggest     []string          `json:"suggest,omitempty"`
 	Slots       []string          `json:"slots,omitempty"`
 	Permissions []string          `json:"permissions"`
+	ReadsPrompt bool              `json:"reads_prompt,omitempty"`
 	Releases    []registryRelease `json:"releases"`
 }
 

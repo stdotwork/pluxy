@@ -63,6 +63,43 @@ func TestFolderGateSaysWhatTheManifestAsksFor(t *testing.T) {
 	nothingInstalled(t, root)
 }
 
+func virtualModelManifest(needs ...string) string {
+	model := map[string]any{"id": "auto", "title": "Auto", "summary": "Picks."}
+	if len(needs) > 0 {
+		model["needs"] = needs
+	}
+	b, _ := json.Marshal(map[string]any{
+		"manifest_version": 2, "id": "test/ext", "version": "1.0.0", "title": "Router", "summary": "Routes requests.",
+		"protocol": []int{0}, "programs": map[string]string{Platform: "bin/ext"},
+		"contributes": map[string]any{"routing": map[string]any{"models": []any{model}}},
+	})
+	return string(b)
+}
+
+func TestFolderGateSaysWhetherAModelReadsPrompts(t *testing.T) {
+	for name, c := range map[string]struct {
+		needs []string
+		want  bool
+	}{
+		"with needs prompt":    {[]string{"prompt"}, true},
+		"without needs prompt": {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFolder(t, map[string]string{
+				"pluxy-extension.json": virtualModelManifest(c.needs...),
+				"bin/ext":              "#!/bin/sh\n",
+			})
+			in, root := installer(t, "")
+			_, err := in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}})
+			g := gateOf(t, err)
+			if g.ReadsPrompt != c.want {
+				t.Errorf("gate ReadsPrompt = %v, want %v", g.ReadsPrompt, c.want)
+			}
+			nothingInstalled(t, root)
+		})
+	}
+}
+
 func folderDigest(t *testing.T, dir string) string {
 	t.Helper()
 	sum, err := copyPackage(dir, dir, filepath.Join(t.TempDir(), "copy"))

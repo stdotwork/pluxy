@@ -184,6 +184,7 @@ type RegistryPackage struct {
 	Suggest     []string          `json:"suggest"`
 	Slots       []string          `json:"slots"`
 	Permissions []string          `json:"permissions"`
+	ReadsPrompt bool              `json:"reads_prompt,omitempty"`
 	Categories  []string          `json:"categories"`
 	Releases    []RegistryRelease `json:"releases"`
 }

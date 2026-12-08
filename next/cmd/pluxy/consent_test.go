@@ -172,6 +172,26 @@ func TestFolderInstallWithNoFlagAndNoTerminalShowsTheFactsAndInstallsNothing(t *
 	}
 }
 
+func TestGateOutputSaysWhenAPackageReadsPrompts(t *testing.T) {
+	const line = "Reads: the text of your requests (a virtual model is sent each request's last message)"
+	for name, reads := range map[string]bool{"reads prompts": true, "does not read prompts": false} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			g := unverifiedGate("acme/router", "1.0.0", shownDigest, packages.Source{Kind: packages.SourceFolder, Path: dir})
+			g.ReadsPrompt = reads
+			f := &consentCore{gates: map[string]packages.Gate{"install": g}}
+			srv := f.serve(t)
+			_, errOut, code := runConsentCLI(srv, "", false, "ext", "install", dir)
+			if code != exitChange {
+				t.Fatalf("code = %d, err = %q", code, errOut)
+			}
+			if got := strings.Contains(errOut, line); got != reads {
+				t.Errorf("stderr contains %q = %v, want %v:\n%s", line, got, reads, errOut)
+			}
+		})
+	}
+}
+
 func TestFolderInstallWithTheDigestCoreShowedRetriesBoundToIt(t *testing.T) {
 	f, srv, dir := folderCore(t)
 	out, errOut, code := runConsentCLI(srv, "", false, "ext", "install", "--sha256", otherDigest, "--sha256", shownDigest, dir)
