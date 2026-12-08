@@ -134,6 +134,7 @@ func runCase(t *testing.T, c *Case, global *Global) Result {
 		}
 	}
 	label(newObs)
+	AsRecordedPlatform(newObs, Providers[c.Provider].PlatformAt)
 	Mask(newObs, volatile)
 	SortAt(newObs, c.Unordered)
 	if dir := os.Getenv("PLUXY_CORPUS_DUMP_NEW"); dir != "" {
