@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"syscall"
@@ -22,7 +21,6 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/stdotwork/pluxy/next/bounded"
-	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
@@ -61,7 +59,7 @@ type attempt struct {
 }
 
 type Node struct {
-	path   string
+	file   jsonFile[homeLink]
 	self   Self
 	now    func() time.Time
 	isHome func() error
@@ -82,14 +80,10 @@ type Node struct {
 
 func NewNode(path string, self Self) *Node {
 	ctx, stop := context.WithCancel(context.Background())
-	n := &Node{path: path, self: self, now: time.Now, ctx: ctx, stop: stop}
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
+	n := &Node{file: jsonFile[homeLink]{path: path}, self: self, now: time.Now, ctx: ctx, stop: stop}
+	l, found, err := n.file.load()
+	if err == nil && !found {
 		return n
-	}
-	var l homeLink
-	if err == nil {
-		err = json.Unmarshal(b, &l)
 	}
 	if err == nil && (l.Token == "" || l.Address == "" || l.HomeID == "") {
 		err = errors.New("it names no home, address or token")
@@ -285,7 +279,7 @@ func (n *Node) approved(a *attempt, ans answer) {
 		return
 	}
 	n.attempt = nil
-	if err := n.save(l); err != nil {
+	if err := n.file.save(*l); err != nil {
 		home := a.home
 		n.ended = &management.LinkEnded{Why: management.EndedFailed, At: second(n.now()), Home: &home, Message: err.Error()}
 		log.Printf("error: %v", err)
@@ -342,8 +336,8 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 	if n.link != l {
 		return nil
 	}
-	if err := os.Remove(n.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("link: removing %s: %w", n.path, err)
+	if err := n.file.remove(); err != nil {
+		return err
 	}
 	if n.cancelConn != nil {
 		n.cancelConn()
@@ -353,17 +347,6 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
 	n.ended = &management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg}
 	log.Printf("link: unlinked from %s: %s", l.HomeName, msg)
-	return nil
-}
-
-func (n *Node) save(l *homeLink) error {
-	b, err := json.MarshalIndent(l, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := private.WritePath(n.path, append(b, '\n'), private.WriteOptions{}); err != nil {
-		return fmt.Errorf("link: saving %s: %w", n.path, err)
-	}
 	return nil
 }
 
@@ -461,6 +444,7 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	n.mu.Unlock()
 	n.setConnection(l, management.ConnectionOnline, "")
 	log.Printf("link: connected to %s (%s)", l.HomeName, l.Address)
+	p := &peer{ws: ws}
 	sctx, scancel := context.WithCancel(ctx)
 	defer scancel()
 	go func() {
@@ -471,28 +455,26 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 			case <-sctx.Done():
 				return
 			case <-t.C:
-				wctx, wcancel := context.WithTimeout(sctx, 10*time.Second)
-				err := wsjson.Write(wctx, ws, message{Type: msgPing})
-				wcancel()
-				if err != nil {
+				if err := p.send(sctx, message{Type: msgPing}); err != nil {
 					scancel()
 					return
 				}
 			}
 		}
 	}()
-	for {
-		rctx, rcancel := context.WithTimeout(sctx, downAfter)
-		var m message
-		err := wsjson.Read(rctx, ws, &m)
-		rcancel()
-		if err != nil {
-			return true, homeUnreachable(err)
-		}
-		if m.Type == msgUnlinked {
-			_ = ws.Close(websocket.StatusNormalClosure, "")
-			return true, &goneError{why: cmpOr(clean(m.Reason), EndedByHome)}
-		}
+	err = p.serve(sctx, n.fromHome(p), nil)
+	if gone := (*goneError)(nil); errors.As(err, &gone) {
+		return true, err
+	}
+	return true, homeUnreachable(err)
+}
+
+func (n *Node) fromHome(p *peer) handlers {
+	return handlers{
+		msgUnlinked: on(func(_ context.Context, m message) error {
+			_ = p.ws.Close(websocket.StatusNormalClosure, "")
+			return &goneError{why: cmpOr(clean(m.Reason), EndedByHome)}
+		}),
 	}
 }
 
