@@ -77,6 +77,40 @@ func virtualModels(pkgs []packageRouters) map[string]*routers.Router {
 	return out
 }
 
+func (c *Core) ModelClash(id string) string {
+	s := c.cur.Load()
+	if s == nil {
+		return ""
+	}
+	return modelClash(id, s.routers)
+}
+
+func modelClash(id string, pkgs []packageRouters) string {
+	i := slices.IndexFunc(pkgs, func(p packageRouters) bool { return p.pkg.ID == id })
+	if i < 0 {
+		return ""
+	}
+	winners := virtualModels(pkgs)
+	var out []string
+	for _, m := range pkgs[i].pkg.Models() {
+		var others []string
+		for _, p := range pkgs {
+			if p.pkg.ID != id && slices.ContainsFunc(p.pkg.Models(), func(o *routers.Router) bool { return o.ID() == m.ID() }) {
+				others = append(others, p.pkg.ID)
+			}
+		}
+		verb := "adds"
+		switch {
+		case len(others) == 0:
+			continue
+		case len(others) > 1:
+			verb = "add"
+		}
+		out = append(out, fmt.Sprintf("%s adds the model %s, which %s also %s: requests for %s go to %s.", id, m.ID(), strings.Join(others, " and "), verb, m.ID(), winners[m.ID()].Package()))
+	}
+	return strings.Join(out, " ")
+}
+
 func routerSet(strategy string, pkgs []packageRouters) *route.Routers {
 	if len(pkgs) == 0 {
 		return nil

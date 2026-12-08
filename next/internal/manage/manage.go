@@ -23,6 +23,7 @@ type Core interface {
 	Install(ctx context.Context, req management.InstallRequest) (management.Package, error)
 	InstallUpload(ctx context.Context, body io.Reader, req management.InstallRequest) (management.Package, error)
 	SetEnabled(id string, enabled bool) (management.Package, error)
+	ModelClash(id string) string
 	Keep(id string) (management.Package, error)
 	RemovePackage(id string, onlyTrial bool) error
 	ServedModels(ctx context.Context) []route.ServedModel
@@ -66,7 +67,7 @@ func Register(m *server.Management, c Core) {
 			return
 		}
 		v, err := c.Install(r.Context(), req)
-		WritePackage(w, v, err)
+		WriteInstalled(w, v, err, c.ModelClash)
 	})
 	m.Handle("POST /packages/upload", func(w http.ResponseWriter, r *http.Request) {
 		req, err := uploadRequest(r.URL.Query())
@@ -83,12 +84,12 @@ func Register(m *server.Management, c Core) {
 			WriteError(w, http.StatusRequestEntityTooLarge, "invalid_request", err.Error())
 			return
 		}
-		WritePackage(w, v, err)
+		WriteInstalled(w, v, err, c.ModelClash)
 	})
 	for verb, enabled := range map[string]bool{"enable": true, "disable": false} {
 		m.Handle("POST /packages/{publisher}/{name}/"+verb, func(w http.ResponseWriter, r *http.Request) {
 			v, err := c.SetEnabled(PackageID(r), enabled)
-			WritePackage(w, v, err)
+			WriteInstalled(w, v, err, c.ModelClash)
 		})
 	}
 	m.Handle("POST /packages/{publisher}/{name}/keep", func(w http.ResponseWriter, r *http.Request) {
