@@ -242,7 +242,7 @@ func TestTheLocalKeyNeverGoesThroughAProxy(t *testing.T) {
 	path := hashedConfig(t, strings.TrimPrefix(coreSrv.URL, "http://"), "fake-management-key")
 	writeLocalKey(t, path, "fake-local-key")
 	tgt := target{http: &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}}
-	tgt.useLocalKey(path, coreSrv.URL)
+	tgt.useLocalKey(path)
 	if tgt.keyFrom != fromLocal {
 		t.Fatalf("the local key was not taken: %+v", tgt)
 	}
@@ -258,5 +258,70 @@ func TestTheLocalKeyNeverGoesThroughAProxy(t *testing.T) {
 	resp.Body.Close()
 	if atProxy.Load() != 0 || atCore.Load() != 1 {
 		t.Errorf("the request with the local key reached the proxy %d times and core %d times, want 0 and 1", atProxy.Load(), atCore.Load())
+	}
+}
+
+func clearConfig(t *testing.T, listen, key string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := fmt.Sprintf(`{"listen": %q, "client_keys": ["fake-client-key-1"], "management_key": %q}`, listen, key)
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestAClearConfigKeyGoesOnlyToACoreOnThisComputer(t *testing.T) {
+	const key = "fake-clear-management-key"
+	local := clearConfig(t, "127.0.0.1:8499", key)
+	remote := "http://198.51.100.1:8317"
+	for name, w := range map[string]where{
+		"--url":         {configFlag: local, urlFlag: remote, getenv: noEnv},
+		"PLUXY_URL":     {configFlag: local, getenv: func(k string) string { return map[string]string{"PLUXY_URL": remote}[k] }},
+		"listen":        {configFlag: clearConfig(t, "198.51.100.1:8317", key), getenv: noEnv},
+		"listen, local": {configFlag: clearConfig(t, "attacker.example:8317", key), getenv: noEnv, local: true},
+	} {
+		got, err := findCore(w)
+		if err != nil || got.key != "" || got.keyFrom == fromConfig {
+			t.Errorf("%s: the config's key was taken for a core on another computer: %+v %v", name, got, err)
+			continue
+		}
+		miss := got.missingKey()
+		if miss == nil {
+			t.Errorf("%s: no key and nothing said", name)
+			continue
+		}
+		mustContain(t, name, miss.Error(), "only to a core on this computer", "--key", "PLUXY_MANAGEMENT_KEY", "pluxy key rotate-management --show-key")
+		if strings.Contains(miss.Error(), key) {
+			t.Errorf("%s: the message holds the key: %q", name, miss)
+		}
+	}
+	for name, w := range map[string]where{
+		"no --url":               {configFlag: local, getenv: noEnv},
+		"--url on this computer": {configFlag: local, urlFlag: "http://localhost:8499", getenv: noEnv},
+	} {
+		if got, err := findCore(w); err != nil || got.key != key || got.keyFrom != fromConfig {
+			t.Errorf("%s: %+v %v, want the config's key", name, got, err)
+		}
+	}
+	if got, err := findCore(where{configFlag: local, urlFlag: remote, keyFlag: "fake-given", getenv: noEnv}); err != nil || got.key != "fake-given" {
+		t.Errorf("--url to another computer with --key: %+v %v", got, err)
+	}
+
+	var out, errOut bytes.Buffer
+	if code := runCLI([]string{"status", "--config", local, "--url", remote}, &out, &errOut, noEnv); code != exitNotFound || out.Len() != 0 || strings.Contains(errOut.String(), key) {
+		t.Errorf("status --url to another computer: %d %q %q", code, out.String(), errOut.String())
+	}
+	mustContain(t, "status --url to another computer", errOut.String(), remote, "--key", "pluxy key rotate-management --show-key")
+}
+
+func TestAClearConfigKeyNeverGoesThroughAProxy(t *testing.T) {
+	got, err := findCore(where{configFlag: clearConfig(t, "127.0.0.1:8499", "fake-clear-management-key"), getenv: noEnv})
+	if err != nil || got.keyFrom != fromConfig {
+		t.Fatalf("%+v %v", got, err)
+	}
+	tr, ok := got.http.Transport.(*http.Transport)
+	if !ok || tr.Proxy != nil {
+		t.Errorf("the config's key may go through a proxy: transport %T", got.http.Transport)
 	}
 }

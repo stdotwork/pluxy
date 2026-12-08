@@ -30,7 +30,6 @@ type target struct {
 	config           string
 	configFrom       configSource
 	shadowed         string
-	hashed           bool
 	noKey            string
 	notStarted       bool
 }
@@ -114,15 +113,6 @@ func findCore(w where) (target, error) {
 		}
 		return t, core.ScrubConfigError(path, err)
 	}
-	localKey := false
-	switch {
-	case t.key != "":
-	case !server.IsKeyHash(cfg.ManagementKey):
-		t.key, t.keyFrom = cfg.ManagementKey, fromConfig
-	default:
-		t.hashed = true
-		localKey = true
-	}
 	if needURL {
 		_, port, err := net.SplitHostPort(cfg.Listen)
 		if err != nil {
@@ -136,12 +126,12 @@ func findCore(w where) (target, error) {
 		}
 		t.urlFrom = fromConfig
 	}
-	if localKey {
+	if t.key == "" {
 		dial := t.url
 		if dial == "" {
 			dial, _ = server.LocalURL(cfg.Listen, cfg.TLS.Enable)
 		}
-		t.useLocalKey(path, dial)
+		t.useConfigKey(path, cfg.ManagementKey, dial)
 	}
 	if !needURL {
 		return t, nil
@@ -195,13 +185,27 @@ func isThisComputer(rawURL string) bool {
 	return false
 }
 
-func (t *target) useLocalKey(config, dial string) {
+func (t *target) useConfigKey(config, stored, dial string) {
+	hashed := server.IsKeyHash(stored)
 	if !isThisComputer(dial) {
-		t.noKey = fmt.Sprintf("no management key for the core at %s: the config %s keeps only a hash of the key, and pluxy sends core's local key only to a core on this computer, "+
-			"at a loopback address, localhost or an IP address of this computer. Give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
-			cmp.Or(dial, "the address its listen names"), absPath(config))
+		kept := "its management_key"
+		if hashed {
+			kept = "core's local key, as the config keeps only a hash of the key"
+		}
+		t.noKey = fmt.Sprintf("no management key for the core at %s: pluxy sends the key of the config %s (%s) only to a core on this computer, "+
+			"at a loopback address, localhost or an IP address of this computer. Give that core's key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
+			cmp.Or(dial, "the address its listen names"), absPath(config), kept)
 		return
 	}
+	if hashed {
+		t.useLocalKey(config)
+		return
+	}
+	t.key, t.keyFrom = stored, fromConfig
+	t.http.Transport = withoutProxy(t.http.Transport)
+}
+
+func (t *target) useLocalKey(config string) {
 	path := core.LocalKeyPath(config)
 	key, err := readLocalKey(path)
 	var refused refusedKeyFile
