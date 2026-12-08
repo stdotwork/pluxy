@@ -240,7 +240,8 @@ func (p *newPackage) useSDK(sdk string) error {
 		return err
 	}
 	b, err := os.ReadFile(filepath.Join(abs, "go.mod"))
-	if err != nil || !bytes.HasPrefix(bytes.TrimSpace(b), []byte("module "+sdkModule+"\n")) {
+	first, _, _ := bytes.Cut(bytes.TrimSpace(b), []byte("\n"))
+	if err != nil || string(bytes.TrimSpace(first)) != "module "+sdkModule {
 		return usageError{fmt.Sprintf("--sdk %s is not pluxy's next folder: it has no go.mod for %s", sdk, sdkModule)}
 	}
 	p.SDKVersion = "v0.0.0-00010101000000-000000000000"
