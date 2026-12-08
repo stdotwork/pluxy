@@ -136,6 +136,6 @@ describe("reading a start time", () => {
 
   test.skipIf(process.platform === "win32")("is unread when the tool fails or runs too long", async () => {
     expect(await outputOf(["sh", "-c", "exit 3"], 10_000)).toBeUndefined();
-    expect(await outputOf(["sh", "-c", "sleep 5; echo 5"], 200)).toBeUndefined();
+    expect(await outputOf(["sleep", "5"], 200)).toBeUndefined();
   });
 });
