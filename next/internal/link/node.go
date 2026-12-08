@@ -60,6 +60,7 @@ type attempt struct {
 
 type Node struct {
 	file   jsonFile[homeLink]
+	ends   jsonFile[management.LinkEnded]
 	self   Self
 	now    func() time.Time
 	isHome func() error
@@ -78,9 +79,14 @@ type Node struct {
 	cancelConn context.CancelFunc
 }
 
-func NewNode(path string, self Self) *Node {
+func NewNode(path, endedPath string, self Self) *Node {
 	ctx, stop := context.WithCancel(context.Background())
-	n := &Node{file: jsonFile[homeLink]{path: path}, self: self, now: time.Now, ctx: ctx, stop: stop}
+	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath}, self: self, now: time.Now, ctx: ctx, stop: stop}
+	if e, found, err := n.ends.load(); err != nil {
+		log.Printf("error: link: %s cannot be read, so pluxy link status does not say why the last link ended: %v", endedPath, err)
+	} else if found {
+		n.ended = &e
+	}
 	l, found, err := n.file.load()
 	if err == nil && !found {
 		return n
@@ -195,7 +201,7 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 	n.mu.Lock()
 	a.home = management.LinkHome{CoreID: d.CoreID, Name: d.Name, Address: addr, Version: d.Version}
 	a.id, a.secret, a.match, a.expires, a.cancel = r.ID, r.Secret, r.Match, r.ExpiresAt, cancel
-	n.ended = nil
+	n.setEnded(nil)
 	n.mu.Unlock()
 	log.Printf("link: asked %s (%s) to link; match: %s", d.Name, addr, r.Match)
 	n.wg.Add(1)
@@ -262,7 +268,7 @@ func (n *Node) endAttempt(a *attempt, why, msg string) {
 	}
 	n.attempt = nil
 	home := a.home
-	n.ended = &management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg}
+	n.setEnded(&management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg})
 	log.Printf("link: linking to %s ended: %s", home.Name, msg)
 }
 
@@ -281,7 +287,7 @@ func (n *Node) approved(a *attempt, ans answer) {
 	n.attempt = nil
 	if err := n.file.save(*l); err != nil {
 		home := a.home
-		n.ended = &management.LinkEnded{Why: management.EndedFailed, At: second(n.now()), Home: &home, Message: err.Error()}
+		n.setEnded(&management.LinkEnded{Why: management.EndedFailed, At: second(n.now()), Home: &home, Message: err.Error()})
 		log.Printf("error: %v", err)
 		return
 	}
@@ -305,8 +311,8 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 		}
 		n.attempt = nil
 		home := a.home
-		n.ended = &management.LinkEnded{Why: management.EndedUnlinked, At: second(n.now()), Home: &home,
-			Message: "the link request was withdrawn here"}
+		n.setEnded(&management.LinkEnded{Why: management.EndedUnlinked, At: second(n.now()), Home: &home,
+			Message: "the link request was withdrawn here"})
 		n.mu.Unlock()
 		a.cancel()
 		path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id)
@@ -345,9 +351,22 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 	}
 	n.link, n.connection, n.lastErr, n.homeVer = nil, "", "", ""
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
-	n.ended = &management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg}
+	n.setEnded(&management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg})
 	log.Printf("link: unlinked from %s: %s", l.HomeName, msg)
 	return nil
+}
+
+func (n *Node) setEnded(e *management.LinkEnded) {
+	n.ended = e
+	var err error
+	if e == nil {
+		err = n.ends.remove()
+	} else {
+		err = n.ends.save(*e)
+	}
+	if err != nil {
+		log.Printf("error: %v", err)
+	}
 }
 
 func (n *Node) connect() {

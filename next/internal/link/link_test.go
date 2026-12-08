@@ -52,11 +52,15 @@ func newPair(t *testing.T) *pair {
 }
 
 func (p *pair) newNode(t *testing.T) *Node {
-	n := NewNode(filepath.Join(p.nodeDir, "home-link.json"), Self{CoreID: nodeID, Name: "laptop", Version: "1.0.1", OS: "darwin"})
+	n := newNodeIn(p.nodeDir, Self{CoreID: nodeID, Name: "laptop", Version: "1.0.1", OS: "darwin"})
 	n.SetIsHome(func() error { return nil })
 	n.Start()
 	t.Cleanup(n.Stop)
 	return n
+}
+
+func newNodeIn(dir string, self Self) *Node {
+	return NewNode(filepath.Join(dir, "home-link.json"), filepath.Join(dir, "link-ended.json"), self)
 }
 
 func list(t *testing.T, h *Home) management.DevicesReply {
@@ -273,7 +277,7 @@ func TestRequestsNeedLinkingOpen(t *testing.T) {
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	p.home.Close()
-	n2 := NewNode(filepath.Join(t.TempDir(), "home-link.json"), Self{CoreID: "33333333333333333333333333333333", Name: "other"})
+	n2 := newNodeIn(t.TempDir(), Self{CoreID: "33333333333333333333333333333333", Name: "other"})
 	t.Cleanup(n2.Stop)
 	_, err := n2.Link(context.Background(), p.srv.URL, "")
 	var he *HomeError
@@ -441,7 +445,7 @@ func TestARequestFromALinkedCoreIDSaysWhatItReplaces(t *testing.T) {
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	p.node.Stop()
-	n2 := NewNode(filepath.Join(t.TempDir(), "home-link.json"), Self{CoreID: nodeID, Name: "impostor"})
+	n2 := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "impostor"})
 	t.Cleanup(n2.Stop)
 	if _, err := p.home.Open(0); err != nil {
 		t.Fatal(err)
@@ -471,7 +475,7 @@ func TestAHostileHomeCannotRushOrSpoofTheDevice(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	n := NewNode(filepath.Join(t.TempDir(), "home-link.json"), Self{CoreID: nodeID, Name: "laptop"})
+	n := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "laptop"})
 	defer n.Stop()
 	s, err := n.Link(context.Background(), srv.URL, "")
 	if err != nil {
@@ -485,7 +489,7 @@ func TestAHostileHomeCannotRushOrSpoofTheDevice(t *testing.T) {
 		t.Errorf("a home answering pending at once was asked %d times in 2s", g)
 	}
 	match = "\x1b[2J-otter-maple"
-	n2 := NewNode(filepath.Join(t.TempDir(), "home-link.json"), Self{CoreID: "33333333333333333333333333333333", Name: "b"})
+	n2 := newNodeIn(t.TempDir(), Self{CoreID: "33333333333333333333333333333333", Name: "b"})
 	defer n2.Stop()
 	if _, err := n2.Link(context.Background(), srv.URL, ""); err == nil {
 		t.Error("the device took a match phrase that is not three known words")
@@ -506,7 +510,7 @@ func TestAHomesErrorTextIsCleanedAndItsCoreIDChecked(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	n := NewNode(filepath.Join(t.TempDir(), "home-link.json"), Self{CoreID: nodeID, Name: "laptop"})
+	n := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "laptop"})
 	defer n.Stop()
 	if _, err := n.Link(context.Background(), srv.URL, ""); err != nil {
 		t.Fatal(err)
@@ -517,7 +521,7 @@ func TestAHomesErrorTextIsCleanedAndItsCoreIDChecked(t *testing.T) {
 		t.Errorf("the home's error text reached the device as %q", e.Message)
 	}
 	coreID = "not-a-core-id\x1b"
-	n2 := NewNode(filepath.Join(t.TempDir(), "home-link.json"), Self{CoreID: "33333333333333333333333333333333", Name: "b"})
+	n2 := newNodeIn(t.TempDir(), Self{CoreID: "33333333333333333333333333333333", Name: "b"})
 	defer n2.Stop()
 	if _, err := n2.Link(context.Background(), srv.URL, ""); err == nil {
 		t.Error("the device took a descriptor whose core id is not 32 hex digits")
@@ -615,7 +619,7 @@ func TestACloseFromTheHomeKeepsTheDeviceLinked(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			n := NewNode(path, Self{CoreID: nodeID, Name: "laptop", Version: "1.0.1", OS: "darwin"})
+			n := NewNode(path, filepath.Join(filepath.Dir(path), "link-ended.json"), Self{CoreID: nodeID, Name: "laptop", Version: "1.0.1", OS: "darwin"})
 			defer n.Stop()
 			n.Start()
 
@@ -800,12 +804,39 @@ func TestADeviceDropsAMessageOfTheWrongShapeAndStaysLinked(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "home-link.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	n := NewNode(filepath.Join(dir, "home-link.json"), Self{CoreID: nodeID, Name: "laptop"})
+	n := newNodeIn(dir, Self{CoreID: nodeID, Name: "laptop"})
 	defer n.Stop()
 	n.Start()
 	want := "failed to unmarshal JSON: json: cannot unmarshal number into Go struct field message.reason of type string"
 	eventually(t, "the device drops the connection", func() bool { return strings.HasSuffix(n.Status().LastError, want) })
 	if s := n.Status(); s.State != management.LinkLinked {
 		t.Fatalf("a message of the wrong shape unlinked the device: %+v", s)
+	}
+}
+
+func TestWhyTheLinkEndedSurvivesARestart(t *testing.T) {
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	if _, err := p.home.Remove(nodeID); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the device knows it was unlinked by its home", func() bool {
+		e := p.node.Status().Ended
+		return e != nil && e.Why == management.EndedUnlinkedByHome
+	})
+	before := p.node.Status().Ended
+	p.node.Stop()
+	p.node = p.newNode(t)
+	s := p.node.Status()
+	if s.State != management.LinkNone || s.Ended == nil || *s.Ended.Home != *before.Home || s.Ended.Why != before.Why ||
+		s.Ended.Message != before.Message || !s.Ended.At.Equal(before.At) {
+		t.Fatalf("after a restart the device says %+v, ended %+v; want %+v", s, s.Ended, before)
+	}
+	p.link(t)
+	if e := p.node.Status().Ended; e != nil {
+		t.Errorf("a new link request still shows the last one's end: %+v", e)
+	}
+	if _, err := os.Stat(filepath.Join(p.nodeDir, "link-ended.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("link-ended.json stays once a new link request starts: %v", err)
 	}
 }
