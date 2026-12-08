@@ -320,7 +320,13 @@ func TestClaudeAccountLiveModelList(t *testing.T) {
 					"display_name": "Claude E2E Live 1",
 					"created_at": "2026-11-01T00:00:00Z",
 					"max_input_tokens": 400000,
-					"max_tokens": 32000
+					"max_tokens": 32000,
+					"lifecycle": "deprecated",
+					"deprecated_at": "2026-11-20T00:00:00Z",
+					"retires_at": "2027-05-01T00:00:00Z",
+					"line": "opus",
+					"capabilities": {"batch": {"supported": true}, "citations": {"supported": true},
+						"thinking": {"supported": true, "types": {"between_tools": {"supported": true}}}}
 				}
 			],
 			"has_more": false
@@ -369,6 +375,52 @@ func TestClaudeAccountLiveModelList(t *testing.T) {
 	}
 	if listed := listModels(t, base); !slices.Equal(listed, []string{"claude-e2e-live-1"}) {
 		t.Errorf("/v1/models = %v, want [claude-e2e-live-1]", listed)
+	}
+	if strings.Contains(string(raw), `"native"`) {
+		t.Errorf("the management API shows the native entry: %s", raw)
+	}
+	if code, served := management(t, http.MethodGet, base, "/v0/management/models"); code != http.StatusOK || strings.Contains(string(served), `"native"`) {
+		t.Errorf("GET /v0/management/models: %d %s, want no native entry", code, served)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, base+"/v1/models?limit=1", nil)
+	req.Header.Set("X-Api-Key", clientKey)
+	req.Header.Set("Anthropic-Version", "2023-06-01")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	var page struct {
+		Data []struct {
+			ID           string          `json:"id"`
+			Lifecycle    string          `json:"lifecycle"`
+			DeprecatedAt string          `json:"deprecated_at"`
+			RetiresAt    string          `json:"retires_at"`
+			Line         string          `json:"line"`
+			MaxTokens    int             `json:"max_tokens"`
+			Capabilities json.RawMessage `json:"capabilities"`
+		} `json:"data"`
+		HasMore bool `json:"has_more"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &page) != nil || len(page.Data) != 1 {
+		t.Fatalf("Anthropic GET /v1/models: %d %s", resp.StatusCode, body)
+	}
+	m := page.Data[0]
+	if m.ID != "claude-e2e-live-1" || m.Lifecycle != "deprecated" || m.DeprecatedAt != "2026-11-20T00:00:00Z" ||
+		m.RetiresAt != "2027-05-01T00:00:00Z" || m.Line != "opus" || m.MaxTokens != 32000 || page.HasMore {
+		t.Errorf("Anthropic GET /v1/models = %s, want Anthropic's entry for the model", body)
+	}
+	var caps map[string]any
+	if err := json.Unmarshal(m.Capabilities, &caps); err != nil {
+		t.Fatalf("capabilities %s: %v", m.Capabilities, err)
+	}
+	if b, _ := json.Marshal(caps["batch"]); string(b) != `{"supported":false}` {
+		t.Errorf("batch = %s, want unsupported (core serves no Message Batches API)", b)
+	}
+	if b, _ := json.Marshal(caps["thinking"]); string(b) != `{"supported":true,"types":{"between_tools":{"supported":true}}}` {
+		t.Errorf("thinking = %s, want the upstream's", b)
 	}
 }
 

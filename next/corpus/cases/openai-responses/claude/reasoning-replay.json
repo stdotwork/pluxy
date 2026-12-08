@@ -130,6 +130,12 @@
       "absent": true
     },
     {
+      "path": "upstream[0].headers.Anthropic-Beta",
+      "kind": "intended",
+      "reason": "The new core asks for interleaved thinking on a translated request with manual thinking and tools, which Anthropic's extended thinking docs require the interleaved-thinking-2025-05-14 beta for on claude-sonnet-4-5, so Claude can think between tool calls as a native Claude client's request does; today's core sends no beta here.",
+      "want": "interleaved-thinking-2025-05-14"
+    },
+    {
       "path": "upstream[0].headers.Authorization",
       "kind": "intended",
       "reason": "The Claude extension sends an API key in x-api-key, as Anthropic's API defines it; today's core sends it as a bearer token whenever the base URL is not api.anthropic.com (it uses x-api-key only there).",

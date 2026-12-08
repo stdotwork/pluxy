@@ -215,17 +215,32 @@ func TestUnverifiedFlagAloneNeedsATerminalWhereCoreShowsADigest(t *testing.T) {
 	}
 }
 
-func TestUnverifiedFlagAloneGoesOnWhereCoreShowsNoDigest(t *testing.T) {
-	f := &consentCore{gates: map[string]packages.Gate{"install": unverifiedGate("acme/themes", "", "", packages.Source{Kind: packages.SourceGit, URL: "https://example.com/themes.git"})}}
+func TestGitInstallConsentShowsCommitAndNeedsDigestWithoutATerminal(t *testing.T) {
+	const commit = "0123456789abcdef0123456789abcdef01234567"
+	f := &consentCore{gates: map[string]packages.Gate{"install": unverifiedGate("acme/themes", "1.4.0", shownDigest,
+		packages.Source{Kind: packages.SourceGit, URL: "https://example.com/themes.git", Commit: commit})}}
 	srv := f.serve(t)
 	_, errOut, code := runConsentCLI(srv, "", false, "ext", "install", "git+https://example.com/themes.git")
-	if code != exitChange || len(f.installs) != 1 || !strings.Contains(errOut, "run again with --unverified") {
+	if code != exitChange || len(f.installs) != 1 || !strings.Contains(errOut, "Digest: "+shownDigest) ||
+		!strings.Contains(errOut, "Commit: "+commit) || !strings.Contains(errOut, "run again with --sha256 "+shownDigest) {
 		t.Fatalf("git source with no flag: code %d requests %+v err %q", code, f.installs, errOut)
 	}
 	f.installs = nil
-	out, errOut, code := runConsentCLI(srv, "", false, "ext", "install", "--unverified", "git+https://example.com/themes.git")
-	if code != 0 || len(f.installs) != 2 || f.installs[0].AllowUnverified || !f.installs[1].AllowUnverified || f.installs[1].ExpectSHA256 != "" {
-		t.Errorf("git source with --unverified: code %d requests %+v out %q err %q", code, f.installs, out, errOut)
+	_, errOut, code = runConsentCLI(srv, "", false, "ext", "install", "--unverified", "git+https://example.com/themes.git")
+	if code != exitChange || len(f.installs) != 1 || !strings.Contains(errOut, "--sha256 "+shownDigest) {
+		t.Errorf("git source with --unverified and no terminal: code %d requests %+v err %q", code, f.installs, errOut)
+	}
+	f.installs = nil
+	out, errOut, code := runConsentCLI(srv, "", false, "ext", "install", "--sha256", shownDigest, "git+https://example.com/themes.git")
+	if code != 0 || len(f.installs) != 2 || f.installs[0].AllowUnverified || !f.installs[1].AllowUnverified || f.installs[1].ExpectSHA256 != shownDigest {
+		t.Errorf("git source with --sha256: code %d requests %+v out %q err %q", code, f.installs, out, errOut)
+	}
+
+	empty := &consentCore{gates: map[string]packages.Gate{"install": unverifiedGate("acme/themes", "", "", packages.Source{Kind: packages.SourceGit, URL: "https://example.com/themes.git"})}}
+	emptySrv := empty.serve(t)
+	_, _, code = runConsentCLI(emptySrv, "", false, "ext", "install", "--unverified", "git+https://example.com/themes.git")
+	if code != exitChange || len(empty.installs) != 1 {
+		t.Errorf("--unverified without a terminal when gate has no digest: code %d requests %+v, want refused", code, empty.installs)
 	}
 }
 

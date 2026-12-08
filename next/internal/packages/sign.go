@@ -8,10 +8,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -192,5 +194,89 @@ func (s signature) verify(k PublicKey, index []byte) error {
 	}
 	return nil
 }
+
+func (s signature) timestamp() (int64, bool) {
+	for field := range strings.SplitSeq(s.trusted, "\t") {
+		if raw, ok := strings.CutPrefix(field, "timestamp:"); ok {
+			t, err := strconv.ParseInt(raw, 10, 64)
+			return t, err == nil
+		}
+	}
+	return 0, false
+}
+
+const maxSignedAhead = 24 * time.Hour
+
+type SignedAt struct {
+	Time  int64  `json:"signed_at"`
+	KeyID string `json:"key_id"`
+}
+
+type SignedTimes struct {
+	mu   sync.Mutex
+	seen map[string]SignedAt
+	save func(map[string]SignedAt)
+}
+
+func NewSignedTimes(loaded map[string]SignedAt, save func(map[string]SignedAt)) *SignedTimes {
+	seen := maps.Clone(loaded)
+	if seen == nil {
+		seen = map[string]SignedAt{}
+	}
+	return &SignedTimes{seen: seen, save: save}
+}
+
+func (st *SignedTimes) pinned(loc string, keys []PublicKey) (SignedAt, PublicKey, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.pinnedLocked(loc, keys)
+}
+
+func (st *SignedTimes) pinnedLocked(loc string, keys []PublicKey) (SignedAt, PublicKey, bool) {
+	last, ok := st.seen[loc]
+	if !ok {
+		return SignedAt{}, PublicKey{}, false
+	}
+	i := slices.IndexFunc(keys, func(k PublicKey) bool { return k.ID() == last.KeyID })
+	if i < 0 {
+		return SignedAt{}, PublicKey{}, false
+	}
+	return last, keys[i], true
+}
+
+func (st *SignedTimes) Forget(keyID string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	n := len(st.seen)
+	maps.DeleteFunc(st.seen, func(_ string, s SignedAt) bool { return s.KeyID == keyID })
+	if len(st.seen) != n && st.save != nil {
+		st.save(maps.Clone(st.seen))
+	}
+}
+
+func (st *SignedTimes) check(loc string, signed SignedAt, keys []PublicKey) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	last, by, pinned := st.pinnedLocked(loc, keys)
+	switch {
+	case pinned && signed.Time < last.Time:
+		return fmt.Errorf("%w: the index was signed at %s, before the copy core read earlier (signed at %s); an older copy can hide packages revoked since, so core refuses it. "+
+			"If the registry really went back to an older index, remove the key %s and add it again (pluxy ext keys remove %s), which forgets the times core read under it",
+			ErrRefused, formatUnix(signed.Time), formatUnix(last.Time), by.Name, by.Name)
+	case pinned && signed.KeyID != last.KeyID:
+		return fmt.Errorf("%w: core read this registry's index signed by the key %s (%s), and this copy is signed by another key (%s); a copy signed by another key can hide packages revoked since, so core refuses it. "+
+			"If the registry moved to another key, remove the key %s (pluxy ext keys remove %s)",
+			ErrRefused, by.Name, by.ID(), signed.KeyID, by.Name, by.Name)
+	case pinned && signed == last, signed.Time > time.Now().Add(maxSignedAhead).Unix():
+		return nil
+	}
+	st.seen[loc] = signed
+	if st.save != nil {
+		st.save(maps.Clone(st.seen))
+	}
+	return nil
+}
+
+func formatUnix(t int64) string { return time.Unix(t, 0).UTC().Format(time.RFC3339) }
 
 func FormatPublicKey(k PublicKey) string { return encodeKey(k.id, k.key) }

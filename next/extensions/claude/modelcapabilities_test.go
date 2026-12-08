@@ -52,6 +52,22 @@ func TestPulledModelListThroughExtension(t *testing.T) {
 		w, _ := json.Marshal(want)
 		t.Errorf("capabilities = %s\nwant %s", g, w)
 	}
+	if list.NativeFormat != protocol.NativeModelsAnthropic {
+		t.Errorf("native_format = %q, want %q", list.NativeFormat, protocol.NativeModelsAnthropic)
+	}
+	for _, m := range list.Models {
+		if m.Native == nil || m.Native.Format != protocol.NativeModelsAnthropic || !m.Native.Valid() {
+			t.Errorf("%s: native entry %+v, want Anthropic's own entry", m.ID, m.Native)
+			continue
+		}
+		var entry map[string]any
+		if err := json.Unmarshal(m.Native.Entry, &entry); err != nil || entry["id"] != m.ID {
+			t.Errorf("%s: native entry %s is not the model's own", m.ID, m.Native.Entry)
+		}
+		if m.ID == "claude-opus-4-6" && (entry["retires_at"] != "2027-04-01T00:00:00Z" || entry["lifecycle"] != "deprecated") {
+			t.Errorf("%s: native entry %s lost the lifecycle", m.ID, m.Native.Entry)
+		}
+	}
 
 	for _, c := range []struct {
 		name    string
@@ -78,6 +94,21 @@ func TestPulledModelListThroughExtension(t *testing.T) {
 		}
 		if sent.MaxTokens != c.want {
 			t.Errorf("%s: max_tokens = %d, want %d", c.name, sent.MaxTokens, c.want)
+		}
+	}
+}
+
+func TestBuiltinModelsSayNothingInAnthropicsName(t *testing.T) {
+	list, err := builtinModels()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Models) == 0 || list.NativeFormat != protocol.NativeModelsAnthropic {
+		t.Fatalf("built-in list: %d models, native_format %q; want models marked as Anthropic's", len(list.Models), list.NativeFormat)
+	}
+	for _, m := range list.Models {
+		if m.Native != nil {
+			t.Errorf("%s: native entry %s, want none: only Anthropic's list has its entries", m.ID, m.Native.Entry)
 		}
 	}
 }

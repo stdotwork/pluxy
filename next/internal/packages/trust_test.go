@@ -3,6 +3,7 @@ package packages
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -43,6 +44,11 @@ func decodeMap(t *testing.T, s string) map[string]any {
 
 func writeSignedIndex(t *testing.T, dir string, m map[string]any, kp *KeyPair) (path string, body []byte) {
 	t.Helper()
+	return writeSignedIndexAt(t, dir, m, kp, signedAt)
+}
+
+func writeSignedIndexAt(t *testing.T, dir string, m map[string]any, kp *KeyPair, at time.Time) (path string, body []byte) {
+	t.Helper()
 	body, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +58,7 @@ func writeSignedIndex(t *testing.T, dir string, m map[string]any, kp *KeyPair) (
 		t.Fatal(err)
 	}
 	if kp != nil {
-		sig, err := Sign([]byte(kp.Secret), body, "index.json", signedAt)
+		sig, err := Sign([]byte(kp.Secret), body, "index.json", at)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -856,5 +862,207 @@ func TestGateSaysWhoSignedTheRegistryAndWhetherCoreTrustsThem(t *testing.T) {
 			t.Errorf("%s: error text = %q, want it to say %q and not %q", c.name, err, c.wantText, c.notText)
 		}
 		nothingInstalled(t, r.root)
+	}
+}
+
+func signWithComment(t *testing.T, secret, index []byte, trusted string) []byte {
+	t.Helper()
+	s, err := parseSecretKey(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := ed25519.Sign(s.priv, index)
+	global := ed25519.Sign(s.priv, slices.Concat(sig, []byte(trusted)))
+	return []byte(sigComment + "\n" + encodeKey(s.id, sig) + "\n" + trustedPrefix + trusted + "\n" + base64.StdEncoding.EncodeToString(global) + "\n")
+}
+
+func TestReplayedOlderSignedIndexIsRefused(t *testing.T) {
+	kp, pub := newKey(t, "acme")
+	untrusted, untrustedPub := newKey(t, "stranger")
+	t1 := signedAt
+	t2 := signedAt.Add(time.Hour)
+	t3 := signedAt.Add(2 * time.Hour)
+
+	var saves int
+	var saved map[string]SignedAt
+	times := NewSignedTimes(nil, func(m map[string]SignedAt) {
+		saves++
+		saved = m
+	})
+	v := Verifier{Keys: []PublicKey{pub}, Times: times}
+
+	dir := t.TempDir()
+	path, _ := writeSignedIndexAt(t, dir, tieredIndex(t, kp.ID), &kp, t2)
+	if _, err := readLocal(path, v, false); err != nil {
+		t.Fatalf("first read at t2: %v", err)
+	}
+	if saves != 1 || saved[signedTimeKey(path)] != (SignedAt{Time: t2.Unix(), KeyID: kp.ID}) {
+		t.Fatalf("after t2: saves=%d saved=%v, want 1 save with key %s=%d", saves, saved, signedTimeKey(path), t2.Unix())
+	}
+
+	if _, err := readLocal(path, v, false); err != nil {
+		t.Fatalf("equal timestamp read: %v", err)
+	}
+	if saves != 1 {
+		t.Errorf("equal timestamp triggered save: saves=%d, want 1", saves)
+	}
+
+	writeSignedIndexAt(t, dir, tieredIndex(t, kp.ID), &kp, t1)
+	_, err := readLocal(path, v, false)
+	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), t1.UTC().Format(time.RFC3339)) || !strings.Contains(err.Error(), t2.UTC().Format(time.RFC3339)) {
+		t.Fatalf("older signed index: %v, want ErrRefused naming %s and %s", err, t1.UTC().Format(time.RFC3339), t2.UTC().Format(time.RFC3339))
+	}
+	if saves != 1 {
+		t.Errorf("refused older index triggered save: saves=%d", saves)
+	}
+
+	writeSignedIndexAt(t, dir, tieredIndex(t, kp.ID), &kp, t3)
+	if _, err := readLocal(path, v, false); err != nil {
+		t.Fatalf("newer index at t3: %v", err)
+	}
+	if saves != 2 || saved[signedTimeKey(path)].Time != t3.Unix() {
+		t.Errorf("after t3: saves=%d saved=%v, want 2 saves with %d", saves, saved, t3.Unix())
+	}
+
+	untrustedDir := t.TempDir()
+	untrustedPath, _ := writeSignedIndexAt(t, untrustedDir, tieredIndex(t, untrusted.ID), &untrusted, t1)
+	if _, err := readLocal(untrustedPath, v, false); err != nil {
+		t.Fatalf("untrusted-key index: %v", err)
+	}
+	unsignedDir := t.TempDir()
+	unsignedPath, _ := writeSignedIndexAt(t, unsignedDir, tieredIndex(t, ""), nil, t1)
+	if _, err := readLocal(unsignedPath, v, false); err != nil {
+		t.Fatalf("unsigned index: %v", err)
+	}
+	if saves != 2 {
+		t.Errorf("untrusted or unsigned index recorded a time: saves=%d, want 2", saves)
+	}
+
+	writeSignedIndexAt(t, dir, tieredIndex(t, ""), nil, t3)
+	if _, err := readLocal(path, v, false); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "not signed by a key core trusts") {
+		t.Errorf("unsigned copy of a registry read signed before: %v, want ErrRefused", err)
+	}
+	writeSignedIndexAt(t, dir, tieredIndex(t, untrusted.ID), &untrusted, t3)
+	if _, err := readLocal(path, v, false); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "not signed by a key core trusts") {
+		t.Errorf("copy signed by an untrusted key of a registry read signed before: %v, want ErrRefused", err)
+	}
+	if ix, err := readLocal(path, Verifier{Keys: []PublicKey{untrustedPub}, Times: times}, false); err != nil || !ix.Verified() {
+		t.Errorf("once its key is no longer trusted, the time recorded under it binds nothing: %v", err)
+	}
+	if saves != 3 || saved[signedTimeKey(path)] != (SignedAt{Time: t3.Unix(), KeyID: untrusted.ID}) {
+		t.Errorf("a read verified by another trusted key records it: saves=%d saved=%v", saves, saved)
+	}
+	writeSignedIndexAt(t, dir, tieredIndex(t, kp.ID), &kp, t3.Add(time.Hour))
+	if _, err := readLocal(path, Verifier{Keys: []PublicKey{pub, untrustedPub}, Times: times}, false); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "signed by another key") {
+		t.Errorf("a newer copy signed by another trusted key than the one recorded: %v, want ErrRefused", err)
+	}
+	times.Forget(untrusted.ID)
+	if _, ok := saved[signedTimeKey(path)]; saves != 4 || ok {
+		t.Errorf("Forget left the time recorded under the key: saves=%d saved=%v", saves, saved)
+	}
+	writeSignedIndexAt(t, dir, tieredIndex(t, kp.ID), &kp, t1)
+	if _, err := readLocal(path, v, false); err != nil {
+		t.Errorf("after Forget, an older index reads: %v", err)
+	}
+	ahead := time.Now().Add(48 * time.Hour)
+	writeSignedIndexAt(t, dir, tieredIndex(t, kp.ID), &kp, ahead)
+	if _, err := readLocal(path, v, false); err != nil {
+		t.Fatalf("index signed ahead of core's clock: %v", err)
+	}
+	writeSignedIndexAt(t, dir, tieredIndex(t, kp.ID), &kp, t2)
+	if _, err := readLocal(path, v, false); err != nil {
+		t.Errorf("a time more than a day ahead of core's clock was recorded and refused the next index: %v", err)
+	}
+	saves = 0
+
+	bundledDir := t.TempDir()
+	bundledPath, bundledBody := writeSignedIndexAt(t, bundledDir, tieredIndex(t, kp.ID), &kp, t3)
+	bv := Verifier{Keys: []PublicKey{pub}, BundledDigest: digest(bundledBody), Times: times}
+	if _, err := readLocal(bundledPath, bv, true); err != nil {
+		t.Fatalf("bundled index at t3: %v", err)
+	}
+	writeSignedIndexAt(t, bundledDir, tieredIndex(t, kp.ID), &kp, t1)
+	if _, err := readLocal(bundledPath, bv, true); err != nil {
+		t.Fatalf("older bundled index: %v", err)
+	}
+	if saves != 0 {
+		t.Errorf("bundled index recorded a time: saves=%d, want 0", saves)
+	}
+	unstamped := Verifier{Keys: []PublicKey{pub}, BundledDigest: digest([]byte("another build")), Times: times}
+	writeSignedIndexAt(t, bundledDir, tieredIndex(t, kp.ID), &kp, t3)
+	if _, err := readLocal(bundledPath, unstamped, true); err != nil {
+		t.Fatalf("bundled registry whose index is not the build's, at t3: %v", err)
+	}
+	writeSignedIndexAt(t, bundledDir, tieredIndex(t, kp.ID), &kp, t1)
+	if _, err := readLocal(bundledPath, unstamped, true); !errors.Is(err, ErrRefused) {
+		t.Errorf("an older copy in the bundled registry that is not the build's index: %v, want ErrRefused", err)
+	}
+	saves = 0
+
+	for name, comment := range map[string]string{
+		"no timestamp":  "file:index.json",
+		"bad timestamp": "timestamp:soon\tfile:index.json",
+	} {
+		badDir := t.TempDir()
+		badPath, badBody := writeSignedIndexAt(t, badDir, tieredIndex(t, kp.ID), nil, t3)
+		if err := os.WriteFile(badPath+SignatureSuffix, signWithComment(t, []byte(kp.Secret), badBody, comment), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readLocal(badPath, v, false); !errors.Is(err, ErrRefused) {
+			t.Errorf("%s: %v, want ErrRefused", name, err)
+		}
+	}
+
+	body, err := json.Marshal(tieredIndex(t, kp.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sigT2, err := Sign([]byte(kp.Secret), body, "index.json", t2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sigT1, err := Sign([]byte(kp.Secret), body, "index.json", t1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var targetMu sync.Mutex
+	target := "/v2/index.json"
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/entry/index.json":
+			targetMu.Lock()
+			dst := target
+			targetMu.Unlock()
+			http.Redirect(w, r, dst, http.StatusFound)
+		case "/v2/index.json", "/v1/index.json":
+			_, _ = w.Write(body)
+		case "/v2/index.json.sig":
+			_, _ = w.Write(sigT2)
+		case "/v1/index.json.sig":
+			_, _ = w.Write(sigT1)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	configuredURL := srv.URL + "/entry/index.json?token=secret-value"
+	reg := Registry{Name: "redirected", URL: configuredURL}
+	if _, err := ReadIndex(context.Background(), srv.Client(), reg, v); err != nil {
+		t.Fatalf("redirected index at t2: %v", err)
+	}
+	for k := range saved {
+		if strings.Contains(k, "secret-value") || strings.Contains(k, "https://") {
+			t.Errorf("recorded key leaked URL: %q", k)
+		}
+	}
+	if saved[signedTimeKey(configuredURL)].Time != t2.Unix() {
+		t.Errorf("redirected index not keyed by configured URL: %v", saved)
+	}
+	targetMu.Lock()
+	target = "/v1/index.json"
+	targetMu.Unlock()
+	if _, err := ReadIndex(context.Background(), srv.Client(), reg, v); !errors.Is(err, ErrRefused) {
+		t.Errorf("replayed older index via another redirect target: %v, want ErrRefused", err)
 	}
 }

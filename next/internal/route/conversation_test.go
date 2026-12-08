@@ -845,3 +845,62 @@ func BenchmarkPairs(b *testing.B) {
 		_ = pairs(c, maxContinuationPairs)
 	}
 }
+
+func TestUnusableOwnBindingFallsThroughToParent(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b", "c")...)
+	var whys []string
+	run := func(req Request) {
+		req.Attempting = func(at Attempt) { whys = append(whys, at.Why) }
+		h.run(req)
+	}
+	run(Request{LLM: llm.Request{Model: "m"}, Tenant: "t", Session: "s1"})
+	run(Request{LLM: llm.Request{Model: "m"}, Tenant: "t", Session: "s2"})
+
+	h.on("b", rateLimited(time.Hour))
+	pinB := h.req("m")
+	pinB.Pin = "b"
+	run(pinB)
+
+	run(Request{LLM: llm.Request{Model: "m"}, Tenant: "t", Session: "s2", Parent: func() string { return "s1" }})
+	h.wantAttempts("a", "b", "b", "a")
+	if whys[3] != WhySession {
+		t.Errorf("session whose own account is out did not take its parent's: whys = %v", whys)
+	}
+}
+
+func TestEvictedBindingDoesNotShadowLiveTail(t *testing.T) {
+	defer func(b int) { maxBindings = b }(maxBindings)
+	maxBindings = 2
+
+	f := newAffinity()
+	a, b := &Account{ID: "a"}, &Account{ID: "b"}
+	t0 := time.Unix(1_700_000_000, 0)
+	ttl := time.Minute
+	key := func(s string) affinityKey { return affinityKey{tenant: "t", model: "m", session: s} }
+
+	f.bind(key("old"), a, "m", 1, 10, true, t0, ttl)
+	f.bind(key("live"), b, "m", 1, 20, true, t0.Add(time.Second), ttl)
+	f.bind(key("new"), b, "m", 1, 0, false, t0.Add(2*time.Second), ttl)
+	if _, ok := f.bindings[key("old")]; ok {
+		t.Fatal("oldest binding was not evicted when full")
+	}
+
+	sess, ok := f.continued("t", "m", 1, []uint64{10, 20}, t0.Add(3*time.Second))
+	if !ok || sess != "live" {
+		t.Errorf("continued = %q, %v; want the live session behind the evicted one's tail", sess, ok)
+	}
+}
+
+func TestContinuedDeletesExpiredTails(t *testing.T) {
+	f := newAffinity()
+	a := &Account{ID: "a"}
+	t0 := time.Unix(1_700_000_000, 0)
+	f.bind(affinityKey{tenant: "t", model: "m", session: "s"}, a, "m", 1, 10, true, t0, time.Minute)
+
+	if _, ok := f.continued("t", "m", 1, []uint64{10}, t0.Add(2*time.Minute)); ok {
+		t.Error("expired tail matched")
+	}
+	if len(f.tails) != 0 {
+		t.Errorf("expired tail kept after continued read it: %d tails", len(f.tails))
+	}
+}

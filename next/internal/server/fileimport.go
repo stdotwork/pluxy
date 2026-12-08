@@ -175,7 +175,7 @@ func writeFileLoginFailure(w http.ResponseWriter, l cred.LoginView, fa *protocol
 		writeManagementError(w, http.StatusBadRequest, fa.AuthCode, strings.ReplaceAll(fa.AuthCode, "_", " ")+": "+e.Message)
 	case e.Code == llm.CodeAuth:
 		writeManagementError(w, http.StatusBadRequest, llm.CodeAuth, e.Message)
-	case e.Code == llm.CodeInvalidRequest:
+	case e.Code == llm.CodeInvalidRequest, e.Code == cred.CodeDifferentAccount:
 		writeManagementError(w, http.StatusBadRequest, "invalid_request", e.Message)
 	case e.Code == llm.CodeInternal:
 		writeManagementError(w, http.StatusInternalServerError, "internal", e.Message)

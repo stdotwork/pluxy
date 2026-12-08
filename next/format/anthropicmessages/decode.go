@@ -790,7 +790,7 @@ func (d *StreamDecoder) Close() ([]llm.Event, error) {
 		return nil, nil
 	}
 	d.done = true
-	return nil, d.withUsage(&llm.Error{Code: llm.CodeUpstream, Message: "upstream stream ended before the reply finished"})
+	return nil, streamerror.Unfinished(d.Usage())
 }
 
 func (d *StreamDecoder) Usage() *llm.Usage { return decodeUsage(d.usage) }

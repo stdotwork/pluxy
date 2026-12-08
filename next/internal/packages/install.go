@@ -95,6 +95,9 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 	if !src.FromIndex() && !req.AllowUnverified {
 		defer req.Upload.Discard()
 		u := unverified(src, src.ID, req.Version)
+		wrapErr := func(err error) error {
+			return fmt.Errorf("%s: %w", (&Staged{Installed: Installed{ID: src.ID, Version: req.Version, Source: src}}).what(), err)
+		}
 		switch {
 		case req.Upload != nil:
 			u.Gate.SHA256, u.Gate.Size = req.Upload.sha256, req.Upload.size
@@ -104,14 +107,24 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 			}
 			u.Gate.describe(raw)
 		case src.Kind == SourceFolder:
-			sum, err := hashPackage(src.Path)
+			if err := u.Gate.describeDir(src.Path, src.Path); err != nil {
+				return nil, wrapErr(err)
+			}
+		case src.Kind == SourceGit:
+			dir, err := in.stage()
 			if err != nil {
-				return nil, fmt.Errorf("%s: %w", (&Staged{Installed: Installed{ID: src.ID, Version: req.Version, Source: src}}).what(), err)
+				return nil, wrapErr(err)
 			}
-			u.Gate.SHA256 = sum
-			if raw := readFolderManifest(src.Path); raw != nil {
-				u.Gate.describe(raw)
+			defer os.RemoveAll(dir)
+			clone := filepath.Join(dir, "clone")
+			commit, err := in.clone(ctx, src, clone)
+			if err != nil {
+				return nil, wrapErr(err)
 			}
+			if err := u.Gate.describeDir(clone, src.String()); err != nil {
+				return nil, wrapErr(err)
+			}
+			u.Gate.Source.Commit = commit
 		}
 		return nil, u
 	}
@@ -192,7 +205,7 @@ func (s *Staged) fetch(ctx context.Context, req Request) error {
 			return err
 		}
 		s.Source.Commit = commit
-		return s.fromFolder(clone, pkg, "")
+		return s.fromFolder(clone, pkg, s.expect)
 	}
 	return fmt.Errorf("%w: source kind %q", ErrRefused, s.Source.Kind)
 }
@@ -335,12 +348,16 @@ func (s *Staged) fromArchive(archive, pkg string, l *listing) error {
 }
 
 func (s *Staged) fromFolder(src, pkg, expect string) error {
-	sum, err := copyPackage(src, pkg)
+	shown := src
+	if s.Source.Kind == SourceGit {
+		shown = s.Source.String()
+	}
+	sum, err := copyPackage(src, shown, pkg)
 	if err != nil {
 		return err
 	}
 	if expect != "" && sum != expect {
-		return &changedError{fmt.Sprintf("the files in folder %s are not the ones you were shown: they changed after that. Nothing was installed; look at it again before installing", src)}
+		return &changedError{fmt.Sprintf("the files in %s are not the ones you were shown: they changed after that. Nothing was installed; look at it again before installing", s.Source.String())}
 	}
 	s.SHA256 = sum
 	return s.check(pkg, nil)
@@ -674,7 +691,7 @@ func (in *Installer) Keep(p Installed) (*Staged, error) {
 	s := &Staged{in: in, dir: dir, Installed: p}
 	s.Trial = false
 	pkg := filepath.Join(dir, "pkg")
-	if _, err := copyPackage(p.Dir(in.Dir), pkg); err != nil {
+	if _, err := copyPackage(p.Dir(in.Dir), p.Dir(in.Dir), pkg); err != nil {
 		s.Discard()
 		return nil, fmt.Errorf("copying the trial of %s %s: %w", p.ID, p.Version, err)
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/searchquery"
+	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 )
@@ -939,7 +940,7 @@ func (d *StreamDecoder) Close() ([]llm.Event, error) {
 		return nil, d.withUsage(malformedCall(d.malformedText))
 	}
 	if d.finish == nil {
-		return nil, d.withUsage(&llm.Error{Code: llm.CodeUpstream, Message: "upstream stream ended before the reply finished"})
+		return nil, streamerror.Unfinished(d.usage)
 	}
 	var out []llm.Event
 	out = d.closeItem(&d.think, out)

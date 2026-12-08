@@ -17,5 +17,6 @@ func models(_ context.Context, _ sdk.ModelsCall) (*protocol.ModelList, error) {
 	if err := json.Unmarshal(modelsJSON, &list); err != nil {
 		return nil, err
 	}
+	list.NativeFormat = protocol.NativeModelsAnthropic
 	return &list, nil
 }

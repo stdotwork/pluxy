@@ -27,7 +27,10 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 52
+const Minor = 53
+
+// NativeModelsMinor is the minor version that adds a listed model's Native entry.
+const NativeModelsMinor = 53
 
 // LeaseMinor is the minor version that adds the lease operation: a credential that makes calls
 // on an account and cannot renew or re-create its sign-in.
@@ -456,6 +459,11 @@ type ModelList struct {
 	// From says where the list came from (minor version 18): "account" (read from the provider
 	// using the account's credential), "extension" (the extension's built-in list), or omitted.
 	From string `json:"from,omitempty"`
+	// NativeFormat names the model list format of the upstream that a client's requests in that
+	// API reach untranslated (minor version 53): NativeModelsAnthropic when Anthropic Messages
+	// requests pass through. Core then answers such a client's model list only from each model's
+	// Native entry, building nothing of that format from the other fields.
+	NativeFormat string `json:"native_format,omitempty"`
 }
 
 // Only ID is required; every other field is shown where a client's model list has a place for it.
@@ -486,6 +494,32 @@ type Model struct {
 	OutputModalities  []string `json:"output_modalities,omitempty"`
 	// Capabilities is what the model supports and when it was deprecated (minor version 24).
 	Capabilities *ModelCapabilities `json:"capabilities,omitempty"`
+	// Native is the model's entry as the upstream's own model list gives it (minor version 53).
+	// Core answers a client that asks for a model list in Native.Format from it.
+	Native *NativeModel `json:"native,omitempty"`
+}
+
+// NativeModelsAnthropic is the format of an entry of Anthropic's model list (GET /v1/models).
+const NativeModelsAnthropic = "anthropic.models"
+
+// MaxNativeModel is the size of the largest NativeModel entry core keeps, in bytes.
+const MaxNativeModel = 16 << 10
+
+// NativeModel is one entry of an upstream's model list in that list's own format; Entry is a JSON
+// object.
+type NativeModel struct {
+	Format string          `json:"format"`
+	Entry  json.RawMessage `json:"entry"`
+}
+
+// Valid reports whether core keeps the entry: its format is NativeModelsAnthropic and Entry is a
+// JSON object of at most MaxNativeModel bytes.
+func (n *NativeModel) Valid() bool {
+	if n == nil || n.Format != NativeModelsAnthropic || len(n.Entry) > MaxNativeModel {
+		return false
+	}
+	var entry map[string]json.RawMessage
+	return json.Unmarshal(n.Entry, &entry) == nil && entry != nil
 }
 
 type ModelCapabilities struct {

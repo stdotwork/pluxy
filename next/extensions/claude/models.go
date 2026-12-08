@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,15 +32,27 @@ const (
 var modelsJSON []byte
 
 func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {
-	if models, ok := fetchModels(ctx, call); ok {
+	switch models, read := fetchModels(ctx, call); read {
+	case listRead:
 		return &protocol.ModelList{
-			OwnedBy: "anthropic",
-			From:    protocol.ModelListFromAccount,
-			Models:  models,
+			OwnedBy:      "anthropic",
+			From:         protocol.ModelListFromAccount,
+			NativeFormat: protocol.NativeModelsAnthropic,
+			Models:       models,
 		}, nil
+	case listAbsent:
+		return &protocol.ModelList{}, nil
 	}
 	return builtinModels()
 }
+
+type listResult int
+
+const (
+	listFailed listResult = iota
+	listRead
+	listAbsent
+)
 
 func builtinModels() (*protocol.ModelList, error) {
 	var list protocol.ModelList
@@ -46,6 +60,7 @@ func builtinModels() (*protocol.ModelList, error) {
 		return nil, err
 	}
 	list.From = protocol.ModelListFromExtension
+	list.NativeFormat = protocol.NativeModelsAnthropic
 	return &list, nil
 }
 
@@ -101,18 +116,26 @@ func unixSeconds(rfc3339 string) int64 {
 	return t.Unix()
 }
 
-func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bool) {
-	fail := func(reason string) ([]protocol.Model, bool) {
+func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, listResult) {
+	s, err := accountSettings(call.Account)
+	gateway := err == nil && !isAnthropicBase(s.BaseURL)
+	fail := func(reason string) ([]protocol.Model, listResult) {
 		if errors.Is(ctx.Err(), context.Canceled) {
-			return nil, false
+			return nil, listFailed
 		}
-		modelReadFailed(call.Account.ID, call.Account.Credential, reason)
-		return nil, false
+		modelReadFailed(call.Account.ID, call.Account.Credential, reason, "serving the built-in list")
+		return nil, listFailed
+	}
+	absent := func(reason string) ([]protocol.Model, listResult) {
+		if !gateway {
+			return fail(reason)
+		}
+		modelReadFailed(call.Account.ID, call.Account.Credential, reason, "the gateway has no model list, so the account takes any model name")
+		return nil, listAbsent
 	}
 	if setAuth(make(http.Header), call.Account.Credential) != nil {
 		return fail("the account has no usable credential")
 	}
-	s, err := accountSettings(call.Account)
 	if err != nil {
 		return fail("the account's settings are invalid")
 	}
@@ -154,7 +177,10 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 		}
 		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, modelsMaxBody))
 		resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		switch {
+		case len(models) == 0 && slices.Contains([]int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented}, resp.StatusCode):
+			return absent(fmt.Sprintf("HTTP %d", resp.StatusCode))
+		case resp.StatusCode < 200 || resp.StatusCode > 299:
 			return fail(fmt.Sprintf("HTTP %d", resp.StatusCode))
 		}
 		if readErr != nil {
@@ -162,7 +188,16 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 		}
 
 		var page struct {
-			Data []struct {
+			Data    []json.RawMessage `json:"data"`
+			HasMore bool              `json:"has_more"`
+			LastID  string            `json:"last_id"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return fail("the reply was not valid JSON")
+		}
+		var lastID string
+		for _, entry := range page.Data {
+			var item struct {
 				ID             string              `json:"id"`
 				DisplayName    string              `json:"display_name"`
 				CreatedAt      string              `json:"created_at"`
@@ -170,20 +205,17 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 				MaxInputTokens int                 `json:"max_input_tokens"`
 				MaxTokens      int                 `json:"max_tokens"`
 				Capabilities   *listedCapabilities `json:"capabilities"`
-			} `json:"data"`
-			HasMore bool   `json:"has_more"`
-			LastID  string `json:"last_id"`
-		}
-		if err := json.Unmarshal(raw, &page); err != nil {
-			return fail("the reply was not valid JSON")
-		}
-		for _, item := range page.Data {
+			}
+			if err := json.Unmarshal(entry, &item); err != nil {
+				return fail("the reply was not valid JSON")
+			}
 			id := strings.TrimSpace(item.ID)
+			lastID = id
 			if id == "" || seen[id] {
 				continue
 			}
 			seen[id] = true
-			models = append(models, protocol.Model{
+			m := protocol.Model{
 				ID:                  id,
 				DisplayName:         strings.TrimSpace(item.DisplayName),
 				Created:             unixSeconds(item.CreatedAt),
@@ -191,26 +223,27 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 				ContextLength:       max(item.MaxInputTokens, 0),
 				MaxCompletionTokens: max(item.MaxTokens, 0),
 				Capabilities:        item.Capabilities.model(max(unixSeconds(item.DeprecatedAt), 0)),
-			})
+			}
+			if len(entry) <= protocol.MaxNativeModel {
+				m.Native = &protocol.NativeModel{Format: protocol.NativeModelsAnthropic, Entry: entry}
+			}
+			models = append(models, m)
 		}
 		if !page.HasMore {
 			break
 		}
-		next := strings.TrimSpace(page.LastID)
-		if next == "" && len(page.Data) > 0 {
-			next = strings.TrimSpace(page.Data[len(page.Data)-1].ID)
-		}
+		next := cmp.Or(strings.TrimSpace(page.LastID), lastID)
 		if next == "" || next == afterID {
 			break
 		}
 		afterID = next
 	}
 	if len(models) == 0 {
-		return fail("the list holds no models")
+		return absent("the list holds no models")
 	}
 	modelReadOK(call.Account.ID)
 	pulledOutputLimits.Store(call.Account.ID, outputLimits(models))
-	return models, true
+	return models, listRead
 }
 
 var pulledOutputLimits sync.Map

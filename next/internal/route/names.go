@@ -240,7 +240,7 @@ func (a *Account) lookup(model, thinking string, forcePrefix bool, catalog []str
 	if name != model {
 		via.Prefix = a.Prefix
 	}
-	if len(a.Models) > 0 || len(catalog) > 0 {
+	if len(a.Models) > 0 || catalog != nil {
 		if found := named(a.baseNames(catalog), name, thinking); len(found) > 0 {
 			if n := found[0]; n.Base != n.Public {
 				via.Alias = n.Base

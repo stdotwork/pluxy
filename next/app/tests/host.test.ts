@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import {
   appHost,
   type Connection,
+  connectionSet,
   coreAction,
   coreRestart,
   coreStart,
+  keyEntry,
   refreshKind,
   sameCore,
 } from "../src/host";
@@ -39,6 +41,28 @@ function nativeAnswers(answer: (cmd: string) => Promise<unknown>) {
   };
 }
 
+test("key entry and a connection change wait for the window's sign-out to be answered, so the app gets them in order", async () => {
+  const sent: string[] = [];
+  let answerSignOut = () => {};
+  nativeAnswers((cmd) => {
+    sent.push(cmd);
+    if (cmd === "sign_out")
+      return new Promise((resolve) => {
+        answerSignOut = () => resolve(connection({ mode: "local", signed_in: false }));
+      });
+    return Promise.resolve({ status: "signed_in", connection: connection({ mode: "local" }) });
+  });
+  const host = appHost(connection({ mode: "local", target: "http://127.0.0.1:8400" }), () => {});
+  host.signOut();
+  const entered = keyEntry();
+  const switched = connectionSet({ mode: "managed" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(sent).toEqual(["sign_out"]);
+  answerSignOut();
+  await Promise.all([entered, switched]);
+  expect(sent).toEqual(["sign_out", "key_entry", "connection_set"]);
+});
+
 test("the app asks before replacing the management key itself, so the page does not ask too", () => {
   const host = appHost(connection({ mode: "local", target: "http://127.0.0.1:8400" }), () => {});
   expect(host.features.has("rotateManagementKey")).toBe(true);
@@ -59,6 +83,21 @@ test("a rotation the native side refused before starting comes back with its own
     cmd === "management_key_rotate" ? Promise.reject("native rotation failed") : Promise.resolve(null),
   );
   expect((await host.call("POST", "/management-key/rotate")).status).toBe(0);
+  Reflect.deleteProperty(globalThis, "window");
+});
+
+test("a refusal keeps the running sign-in's ID that core sent beside its code", async () => {
+  const host = appHost(connection({ mode: "local", target: "http://127.0.0.1:8400" }), () => {});
+  const error = { code: "login_running", message: 'a login for account "a" is already running (login-3)' };
+  nativeAnswers(async () => ({ status: 409, error, details: { error: { ...error, login: "login-3" } } }));
+  const reply = await host.call("POST", "/accounts/a/login", { method: "browser" });
+  expect(reply.error).toEqual({ ...error, login: "login-3" });
+  nativeAnswers(async () => ({
+    status: 409,
+    error: { code: "conflict", message: "x" },
+    details: { error: { code: "conflict", message: "x" } },
+  }));
+  expect((await host.call("POST", "/accounts", {})).error).toEqual({ code: "conflict", message: "x" });
   Reflect.deleteProperty(globalThis, "window");
 });
 

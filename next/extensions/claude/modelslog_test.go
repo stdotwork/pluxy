@@ -86,7 +86,7 @@ func TestFailedModelReadIsLogged(t *testing.T) {
 
 func TestModelReadLogRedactsCredential(t *testing.T) {
 	buf := captureModelLog(t)
-	modelReadFailed("acct", &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: logTestSecret}, "request failed: bad "+logTestSecret)
+	modelReadFailed("acct", &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: logTestSecret}, "request failed: bad "+logTestSecret, "serving the built-in list")
 	if got := buf.String(); got == "" || strings.Contains(got, logTestSecret) {
 		t.Errorf("log = %q, want one line without the credential", got)
 	}

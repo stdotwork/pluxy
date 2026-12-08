@@ -462,7 +462,7 @@ func accountsPart(n int) string {
 	if n == 0 {
 		return ""
 	}
-	return " with " + countOf(n, "signed-in account", "signed-in accounts")
+	return " with " + countOf(n, "account", "accounts")
 }
 
 func clientNames(cs []management.SetupClient) []string {

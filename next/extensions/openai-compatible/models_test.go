@@ -66,8 +66,17 @@ func TestListModels(t *testing.T) {
 		t.Errorf("models = %+v, want %+v", list.Models, want)
 	}
 
-	if _, err := listModels(context.Background(), callFor("messages")); err != nil || gotAPIKey != "sk-test" {
+	if list.NativeFormat != "" || slices.ContainsFunc(list.Models, func(m protocol.Model) bool { return m.Native != nil }) {
+		t.Errorf("chat wire: native_format %q or native entries, want none", list.NativeFormat)
+	}
+
+	messages, err := listModels(context.Background(), callFor("messages"))
+	if err != nil || gotAPIKey != "sk-test" {
 		t.Errorf("messages wire: err=%v x-api-key=%q", err, gotAPIKey)
+	}
+	if messages.NativeFormat != protocol.NativeModelsAnthropic || len(messages.Models) != 2 ||
+		messages.Models[0].Native == nil || string(messages.Models[0].Native.Entry) != `{"id":"gpt-a","created":10,"owned_by":"org"}` {
+		t.Errorf("messages wire: %+v, want the list marked as Anthropic's and each entry as listed", messages)
 	}
 	if _, err := listModels(context.Background(), callFor("gemini")); err != nil || gotGoogAPIKey != "sk-test" {
 		t.Errorf("gemini wire: err=%v x-goog-api-key=%q", err, gotGoogAPIKey)
@@ -124,5 +133,83 @@ func TestListModels(t *testing.T) {
 		t.Error("expected error on 500")
 	} else if le, ok := err.(*llm.Error); !ok || le.Code != llm.CodeUpstream {
 		t.Errorf("500 err = %+v, want CodeUpstream", err)
+	}
+}
+
+func TestListModelsGatewayStatus(t *testing.T) {
+	cases := []struct {
+		name      string
+		status    int
+		body      string
+		wantEmpty bool
+		wantCode  string
+	}{
+		{
+			name:      "http_404",
+			status:    http.StatusNotFound,
+			body:      `{"error":{"message":"not found"}}`,
+			wantEmpty: true,
+		},
+		{
+			name:      "http_405",
+			status:    http.StatusMethodNotAllowed,
+			body:      `{"error":{"message":"method not allowed"}}`,
+			wantEmpty: true,
+		},
+		{
+			name:      "http_501",
+			status:    http.StatusNotImplemented,
+			body:      `{"error":{"message":"not implemented"}}`,
+			wantEmpty: true,
+		},
+		{
+			name:     "http_500",
+			status:   http.StatusInternalServerError,
+			body:     `{"error":{"message":"server down"}}`,
+			wantCode: llm.CodeUpstream,
+		},
+		{
+			name:     "http_401",
+			status:   http.StatusUnauthorized,
+			body:     `{"error":{"message":"bad key"}}`,
+			wantCode: llm.CodeAuth,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				io.WriteString(w, tc.body)
+			}))
+			defer srv.Close()
+
+			settings, _ := json.Marshal(map[string]string{"base_url": srv.URL + "/v1", "wire_api": "chat"})
+			list, err := listModels(context.Background(), sdk.ModelsCall{
+				ID: "1",
+				Account: protocol.Account{
+					ID:         "acct",
+					Settings:   settings,
+					Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"},
+				},
+			})
+			if tc.wantEmpty {
+				if err != nil {
+					t.Fatalf("listModels returned error %v, want empty list", err)
+				}
+				if list == nil || len(list.Models) != 0 {
+					t.Errorf("list = %+v, want empty list", list)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("listModels returned %+v, want error %q", list, tc.wantCode)
+			}
+			le, ok := err.(*llm.Error)
+			if !ok || le.Code != tc.wantCode {
+				t.Errorf("err = %+v, want *llm.Error with code %q", err, tc.wantCode)
+			}
+		})
 	}
 }

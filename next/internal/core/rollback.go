@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -23,6 +24,9 @@ func (c *Core) Rollback(ctx context.Context, id string) (v PackageView, notice s
 		src := prev.Source.Latest()
 		src.ID = id
 		if err := c.readRevocations(ctx, src); err != nil {
+			if errors.Is(err, manage.ErrNotStarted) {
+				return PackageView{}, "", err
+			}
 			notice = fmt.Sprintf("the index of %s could not be read, so the rollback went ahead on the revocations core already knew of: %v", src.String(), err)
 		}
 		cur = c.cur.Load().pkgs[id]
@@ -40,7 +44,9 @@ func (c *Core) readRevocations(ctx context.Context, src packages.Source) error {
 	in := c.installer(c.Config())
 	revoke := c.revokeSeen(in)
 	_, _, err := in.ReadSource(ctx, src)
-	revoke()
+	if rerr := revoke(); rerr != nil {
+		return fmt.Errorf("%w: %v", manage.ErrNotStarted, rerr)
+	}
 	return err
 }
 

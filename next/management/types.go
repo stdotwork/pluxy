@@ -29,6 +29,7 @@ type ErrorBody struct {
 type ErrorDetail struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	Login   string `json:"login,omitempty"`
 }
 
 type Revision struct {

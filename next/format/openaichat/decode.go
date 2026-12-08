@@ -805,7 +805,7 @@ func (d *StreamDecoder) finished() bool {
 
 func (d *StreamDecoder) unfinished() *llm.Error {
 	d.done = true
-	return d.withUsage(&llm.Error{Code: llm.CodeUpstream, Message: "upstream stream ended before the reply finished"})
+	return streamerror.Unfinished(d.usage)
 }
 
 func (d *StreamDecoder) otherCand(idx int) *otherCand {

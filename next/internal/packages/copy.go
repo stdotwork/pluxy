@@ -14,13 +14,13 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 )
 
-func hashPackage(src string) (string, error) {
-	return copyPackage(src, "")
+func hashPackage(src, shown string) (string, error) {
+	return copyPackage(src, shown, "")
 }
 
-func copyPackage(src, dst string) (string, error) {
+func copyPackage(src, shown, dst string) (string, error) {
 	if fi, err := os.Stat(src); err != nil || !fi.IsDir() {
-		return "", fmt.Errorf("%w: %s is not a folder", ErrRefused, src)
+		return "", fmt.Errorf("%w: %s is not a folder", ErrRefused, shown)
 	}
 	from, err := os.OpenRoot(src)
 	if err != nil {
@@ -28,7 +28,7 @@ func copyPackage(src, dst string) (string, error) {
 	}
 	defer from.Close()
 	if fi, err := from.Lstat(host.ManifestFile); err != nil || !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("%w: %s is not a package: it has no %s at its top", ErrRefused, src, host.ManifestFile)
+		return "", fmt.Errorf("%w: %s is not a package: it has no %s at its top", ErrRefused, shown, host.ManifestFile)
 	}
 	var to *os.Root
 	if dst != "" {
