@@ -256,7 +256,7 @@ test("the provider pause, tries per AI service and waiting-answer rules show cor
   await enter(pause, "0");
   await enter(tries, "1.5");
   expect(page.text()).toContain("Enter a whole number.");
-  await enter(keepalive, "0.0004");
+  await enter(keepalive, "0.0005");
   expect(page.text()).toContain("Enter 0, or 0.001 or more.");
   await enter(keepalive, "3000000");
   expect(page.text()).toContain("Enter 2592000 or less.");

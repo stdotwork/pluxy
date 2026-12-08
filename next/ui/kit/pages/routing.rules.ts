@@ -265,7 +265,7 @@ export function parseNumber(
   if (def.whole && !Number.isInteger(n)) return { error: t("notWhole") };
   if (def.min !== undefined && n < def.min) return { error: t("tooSmall", { min: def.min }) };
   if (def.max !== undefined && n > def.max) return { error: t("tooBig", { max: def.max }) };
-  if (def.perShown && n > 0 && Math.round(n * def.perShown) < 1)
+  if (def.perShown && n > 0 && n * def.perShown < 1)
     return { error: t("tooFine", { least: 1 / def.perShown }) };
   return { value: n };
 }
