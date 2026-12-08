@@ -9,7 +9,8 @@
     "linux/amd64": "weekly-pacing",
     "linux/arm64": "weekly-pacing",
     "darwin/amd64": "weekly-pacing",
-    "darwin/arm64": "weekly-pacing"
+    "darwin/arm64": "weekly-pacing",
+    "windows/amd64": "weekly-pacing.exe"
   },
   "contributes": {
     "routing": {
