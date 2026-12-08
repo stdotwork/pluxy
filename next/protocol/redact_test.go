@@ -411,43 +411,69 @@ func TestRedactorShortSecretOnlyAsItself(t *testing.T) {
 		{"k", `brkke and k`, `brkke and [redacted]`},
 		{"hunter", `{"m":"pass:\nhunter"} hunters`, `{"m":"pass:\n[redacted]"} hunters`},
 		{"hunter", `pass %2Ahunter, \thunter, \u0041hunter, ahunter`, `pass %2A[redacted], \t[redacted], \u0041[redacted], ahunter`},
+		{"hunter2", `{"error":"\u0041hunter2 is wrong"}`, `{"error":"\u0041[redacted] is wrong"}`},
+		{"k", `{"a":"\u004Bk is bad","b":"broke"}`, `{"a":"\u004B[redacted] is bad","b":"broke"}`},
 	} {
 		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: c.key})
 		got := r.String(c.in)
 		if got != c.want {
 			t.Errorf("key %q: String(%q) = %q, want %q", c.key, c.in, got, c.want)
 		}
+		whole := redactPieces(t, r, []string{c.in})
 		for i := 0; i <= len(c.in); i++ {
 			for j := i; j <= len(c.in); j++ {
-				if body := redactPieces(t, r, []string{c.in[:i], c.in[i:j], c.in[j:]}); body != got {
-					t.Errorf("key %q: %q cut at %d and %d: body %q, String %q", c.key, c.in, i, j, body, got)
+				body := redactPieces(t, r, []string{c.in[:i], c.in[i:j], c.in[j:]})
+				if body != whole {
+					t.Errorf("key %q: %q cut at %d and %d: body %q, unsplit %q", c.key, c.in, i, j, body, whole)
+				}
+				if f := showsMore(r, body, got); f != "" {
+					t.Errorf("key %q: %q cut at %d and %d: body %q shows %q more often than String %q", c.key, c.in, i, j, body, f, got)
 				}
 			}
 		}
 	}
 }
 
+func TestRedactorShortSecretAfterAnEscapedSecret(t *testing.T) {
+	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "e"}, &Credential{Kind: CredentialAPIKey, APIKey: "kk"})
+	if got, want := r.String(`y %6Bke and broke`), `y [redacted][redacted] and broke`; got != want {
+		t.Errorf("String = %q, want %q", got, want)
+	}
+}
+
+func showsMore(r *Redactor, body, str string) string {
+	b, s := shownForms(r, body), shownForms(r, str)
+	for f, n := range b {
+		if n > s[f] {
+			return f
+		}
+	}
+	return ""
+}
+
+func shownForms(r *Redactor, s string) map[string]int {
+	s = strings.ReplaceAll(s, Redacted, "\x00")
+	n := map[string]int{}
+	layers := []string{s}
+	for _, kind := range []int{allEscapes, jsonEscapes, percentEscapes} {
+		if d, _, changed := unescapeLayer(s, nil, false, kind); changed {
+			layers = append(layers, d)
+		}
+	}
+	for _, d := range layers {
+		for _, f := range r.forms {
+			n[f] += strings.Count(d, f)
+		}
+	}
+	return n
+}
+
 func TestBodyRedactorShortSecretsNeverShowMoreThanString(t *testing.T) {
 	t.Parallel()
-	keys := []string{"k", "e", "kk", "Ab3", "test", "hunter2", "abc def", "7", "31415926,xyzw", "abcd1234efgh"}
-	toks := []string{"k", "a", "e", "x", "Ab3", "test", "1", "-", ":", ",", "[", "]", "{", "}", `"`, " ", "\n",
-		`\n`, `\t`, `\\`, `%6B`, `%0A`, `%20`, "é", "_", "data: "}
+	keys := []string{"k", "e", "kk", "Ab3", "test", "hunter2", "abc def", "7", "31415926,xyzw", "abcd1234efgh", "zzzzzzzz"}
+	toks := []string{"k", "a", "e", "x", "E", "Ab3", "test", "1", "-", ":", ",", "[", "]", "{", "}", `"`, " ", "\n",
+		`\n`, `\t`, `\\`, `%6B`, `%6b`, `%0A`, `%20`, `\u004B`, `\u0065`, "é", "\xff", "_", "data: "}
 	rng := rand.New(rand.NewPCG(3, 11))
-	shown := func(r *Redactor, s string) map[string]int {
-		n := map[string]int{}
-		layers := []string{s}
-		for _, kind := range []int{allEscapes, jsonEscapes, percentEscapes} {
-			if d, _, changed := unescapeLayer(s, nil, false, kind); changed {
-				layers = append(layers, d)
-			}
-		}
-		for _, d := range layers {
-			for _, f := range r.forms {
-				n[f] += strings.Count(d, f)
-			}
-		}
-		return n
-	}
 	for range 400 {
 		var ks []*Credential
 		for range 1 + rng.IntN(3) {
@@ -463,14 +489,12 @@ func TestBodyRedactorShortSecretsNeverShowMoreThanString(t *testing.T) {
 			}
 		}
 		whole := b.String()
-		want := shown(r, r.String(whole))
+		str := r.String(whole)
 		for i := 0; i <= len(whole); i++ {
 			j := i + rng.IntN(len(whole)-i+1)
 			got := redactPieces(t, r, []string{whole[:i], whole[i:j], whole[j:]})
-			for f, n := range shown(r, got) {
-				if n > want[f] {
-					t.Fatalf("%q cut at %d and %d shows %q %d times, String %d times: %q", whole, i, j, f, n, want[f], got)
-				}
+			if f := showsMore(r, got, str); f != "" {
+				t.Fatalf("%q cut at %d and %d shows %q more often than String: %q, String %q", whole, i, j, f, got, str)
 			}
 		}
 	}
