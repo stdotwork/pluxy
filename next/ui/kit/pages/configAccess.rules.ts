@@ -1,3 +1,5 @@
+import { isLoopbackHost } from "../loopback";
+
 export interface Listen {
   host: string;
   port: number;
@@ -9,11 +11,6 @@ export function parseListen(text: string): Listen | undefined {
   const port = Number(m[3]);
   if (port > 65535) return undefined;
   return { host: (m[1] ?? m[2] ?? "").trim(), port };
-}
-
-export function isLoopback(host: string): boolean {
-  const h = host.toLowerCase();
-  return h === "localhost" || h === "::1" || /^127(\.\d{1,3}){3}$/.test(h);
 }
 
 function isEverything(host: string): boolean {
@@ -99,7 +96,7 @@ export function listenWarning(listen: string, reach: Reach): Warning | undefined
   if (!next) return undefined;
   const body: string[] = [];
   const now = reached(reach.reachedAt);
-  if (!reach.fromThisComputer && isLoopback(next.host)) {
+  if (!reach.fromThisComputer && isLoopbackHost(next.host)) {
     body.push(text.onlyHere);
   } else if (
     !reach.fromThisComputer &&
