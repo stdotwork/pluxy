@@ -1,4 +1,4 @@
-import { afterEach, expect, jest, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
@@ -10,7 +10,41 @@ import { clockText } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
+const place = { hash: "#/accounts", replaced: [] as string[] };
+const hadLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+const hadHistory = Object.getOwnPropertyDescriptor(globalThis, "history");
+
+beforeEach(() => {
+  place.hash = "#/accounts";
+  place.replaced.length = 0;
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    value: {
+      get hash() {
+        return place.hash;
+      },
+    },
+  });
+  Object.defineProperty(globalThis, "history", {
+    configurable: true,
+    value: {
+      state: null,
+      replaceState(_state: unknown, _title: string, url: string) {
+        place.hash = url;
+        place.replaced.push(url);
+      },
+    },
+  });
+});
+
 afterEach(() => {
+  for (const [name, had] of [
+    ["location", hadLocation],
+    ["history", hadHistory],
+  ] as const) {
+    if (had) Object.defineProperty(globalThis, name, had);
+    else Reflect.deleteProperty(globalThis, name);
+  }
   restoreDom();
   forgetWindows();
   if (jest.isFakeTimers()) {
@@ -269,7 +303,7 @@ test("accounts of one AI service sit in a group per way they are paid: pooled, k
   expect(groupTitles(page.root)).toEqual(["Subscriptions · pooled", "API key · kept aside", "Quota only"]);
   expect(page.text()).toContain("pluxy shares Claude requests between them and moves on when one runs out.");
   expect(page.text()).toContain(
-    "Claude requests use your subscriptions. It takes requests only through a fallback you build.",
+    "Claude requests use your subscriptions. It is used only if you add it to a fallback in Routing: a list of what to try once your subscriptions are out.",
   );
   expect(page.text()).toContain("pluxy shows its quota and sends it no requests.");
   expect(factsText(page.root)).toBe(
@@ -415,10 +449,10 @@ test("selected accounts the search hides are counted in the bar and the question
   if (!find) throw new Error("no Find an account");
   await type(find, "alpha");
   expect(rowNames(page.root)).toEqual(["alpha"]);
-  expect(page.text()).toContain("2 selected, 1 hidden by the search");
+  expect(page.text()).toContain("2 selected, 1 not shown");
   await click(button(page.root, "Remove…"));
   expect(page.text()).toContain("Remove 2 accounts?");
-  expect(page.text()).toContain("The search hides 1 of them.");
+  expect(page.text()).toContain("1 of them is not shown.");
   await click(button(page.root, "Remove"));
   expect(page.changes().sort()).toEqual(["DELETE /accounts/alpha", "DELETE /accounts/beta"]);
 });
@@ -584,19 +618,99 @@ test("Check now on an account out of quota reads its quota again and says it che
   expect(page.text()).toContain("Checked just now");
 });
 
-test("switching to Cards ends Select, so no batch action reaches accounts whose boxes are not shown", async () => {
-  const page = await mount([reply(account("a"), account("b"))]);
+test("Select works in Cards: each card has its box, and the choice survives switching between List and Cards", async () => {
+  const page = await mount([reply(account("a"), account("b"), account("c"))], { listLayout: "cards" });
+  expect(all(page.root, "li").filter((n) => attr(n, "data-part") === "account-card")).toHaveLength(3);
   await click(button(page.root, "Select"));
   await act(async () => {
-    const b = box(page.root, "a");
-    b.checked = true;
-    b.dispatchEvent(new Event("change"));
+    for (const name of ["a", "c"]) {
+      const b = box(page.root, name);
+      b.checked = true;
+      b.dispatchEvent(new Event("change"));
+    }
   });
   await settle();
-  expect(page.text()).toContain("1 selected");
-  await choose(page.root, "Cards");
-  expect(page.text()).not.toContain("1 selected");
-  expect(all(page.root, "div").some((n) => attr(n, "data-part") === "batch")).toBe(false);
+  expect(page.text()).toContain("2 selected");
+  const picked = all(page.root, "li").filter((n) => attr(n, "data-selected") !== undefined);
+  expect(picked.map((n) => attr(n, "data-part"))).toEqual(["account-card", "account-card"]);
+  await click(button(page.root, "Turn off"));
+  expect(page.changes()).toEqual(["PATCH /accounts/a", "PATCH /accounts/c"]);
   await choose(page.root, "List");
-  expect(all(page.root, "div").some((n) => attr(n, "data-part") === "batch")).toBe(false);
+  expect(page.text()).toContain("2 selected");
+  expect(box(page.root, "a").checked).toBe(true);
+  expect(box(page.root, "b").checked).toBe(false);
+});
+
+const fact = (root: FakeNode, text: string) => {
+  const found = all(root, "button").find((n) => attr(n, "data-part") === "account-fact" && shown(n) === text);
+  if (!found) throw new Error(`no fact button ${text}`);
+  return found;
+};
+
+test("a count in the facts line shows only those accounts, keeps it in the address, and a second click shows all", async () => {
+  const page = await mount([
+    reply(
+      account("fine"),
+      account("signed-out", { state: "reauth_required" }),
+      account("gem", { extension: "pluxy/gemini" }),
+      account("gem-closed", { extension: "pluxy/gemini", health: { state: "banned" } }),
+    ),
+  ]);
+  expect(rowNames(page.root)).toHaveLength(4);
+  const needs = fact(page.root, "2 need you");
+  expect(attr(needs, "aria-pressed")).toBe("false");
+  await click(needs);
+  expect(rowNames(page.root)).toEqual(["signed-out", "gem-closed"]);
+  expect(headings(page.root)).toEqual(["Claude", "Gemini"]);
+  expect(attr(fact(page.root, "2 need you"), "aria-pressed")).toBe("true");
+  expect(place.replaced.at(-1)).toBe("#/accounts?show=needs");
+  await click(fact(page.root, "2 serving"));
+  expect(rowNames(page.root)).toEqual(["fine", "gem"]);
+  await click(fact(page.root, "2 serving"));
+  expect(rowNames(page.root)).toHaveLength(4);
+  expect(place.replaced.at(-1)).toBe("#/accounts");
+});
+
+test("opened from Home's needs list, the page shows those that need you, and says so when none is left", async () => {
+  place.hash = "#/accounts?show=needs";
+  jest.useFakeTimers();
+  const page = await mount([
+    reply(account("fine"), account("signed-out", { state: "reauth_required" })),
+    reply(account("fine"), account("signed-out")),
+  ]);
+  expect(rowNames(page.root)).toEqual(["signed-out"]);
+  await advance(10_000);
+  expect(rowNames(page.root)).toEqual([]);
+  expect(factsText(page.root)).toBe("2 accounts across 1 AI service · 0 need you · 2 serving");
+  expect(page.text()).toContain("No account is in this list now.");
+  await click(button(page.root, "Show all accounts"));
+  expect(rowNames(page.root)).toEqual(["fine", "signed-out"]);
+});
+
+test("Sort orders each group by name or puts what needs you first, and the address keeps the choice", async () => {
+  const page = await mount([
+    reply(
+      account("b-first", { priority: 9 }),
+      account("a-off", { disabled: true, priority: 5 }),
+      account("c-out", { state: "reauth_required" }),
+    ),
+  ]);
+  const sort = all(page.root, "select")[0];
+  if (!sort) throw new Error("no Sort");
+  const pick = async (value: string) => {
+    sort.value = value;
+    await act(async () => {
+      sort.dispatchEvent(new Event("change"));
+    });
+    await settle();
+  };
+  expect(rowNames(page.root)).toEqual(["b-first", "a-off", "c-out"]);
+  await pick("name");
+  expect(rowNames(page.root)).toEqual(["a-off", "b-first", "c-out"]);
+  expect(place.replaced.at(-1)).toBe("#/accounts?sort=name");
+  await pick("needs");
+  expect(rowNames(page.root)).toEqual(["c-out", "b-first", "a-off"]);
+  await pick("order");
+  expect(rowNames(page.root)).toEqual(["b-first", "a-off", "c-out"]);
+  expect(place.replaced.at(-1)).toBe("#/accounts");
 });

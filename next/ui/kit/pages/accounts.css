@@ -35,8 +35,51 @@
     white-space: nowrap;
   }
 
+  button.accounts-fact {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    margin: 0;
+    padding: 0 calc(var(--b-s) * 1);
+    vertical-align: middle;
+    border: 0;
+    border-radius: var(--r-chip);
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    transition:
+      background var(--t),
+      color var(--t);
+  }
+
+  button.accounts-fact:hover {
+    background: var(--px-color-surface-raised);
+    color: var(--px-color-text);
+  }
+
+  button.accounts-fact[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--px-color-message-action) 14%, transparent);
+    color: var(--px-color-text);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  button.accounts-fact[data-show="needs"] {
+    color: color-mix(in srgb, var(--px-tone-bad) 75%, var(--px-color-text));
+  }
+
+  .accounts-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--b-s) * 2);
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    white-space: nowrap;
+  }
+
   .accounts-tools {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: calc(var(--b-s) * 2);
     margin-inline-start: auto;
@@ -508,6 +551,21 @@
 
   .ac-card[data-group="needs"] {
     background: color-mix(in srgb, var(--px-tone-bad) 5%, transparent);
+  }
+
+  .ac-card[data-selected] {
+    background: color-mix(in srgb, var(--px-color-message-action) 7%, transparent);
+  }
+
+  .ac-card-top {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--b-s) * 2);
+    min-width: 0;
+  }
+
+  .ac-card-top .ac-card-head {
+    flex: 1;
   }
 
   .ac-card-head {
