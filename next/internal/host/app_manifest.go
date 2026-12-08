@@ -27,10 +27,12 @@ type AppResource struct {
 }
 
 type AppOperation struct {
-	ID           string          `json:"id"`
-	Description  string          `json:"description"`
-	InputSchema  json.RawMessage `json:"input_schema"`
-	OutputSchema json.RawMessage `json:"output_schema"`
+	ID           string            `json:"id"`
+	Description  string            `json:"description"`
+	Effect       string            `json:"effect,omitempty"`
+	Secrets      map[string]string `json:"secrets,omitempty"`
+	InputSchema  json.RawMessage   `json:"input_schema"`
+	OutputSchema json.RawMessage   `json:"output_schema"`
 }
 
 type AppState struct {
@@ -105,6 +107,11 @@ func (a *AppContribution) validate() error {
 			var obj map[string]json.RawMessage
 			if err := json.Unmarshal(schema, &obj); err != nil || obj == nil {
 				return errors.New("app.operations schemas must be JSON objects")
+			}
+		}
+		for field, kind := range op.Secrets {
+			if field == "" || (kind != "value" && kind != "reference") {
+				return fmt.Errorf("app.operations %s: secret field %q must be value or reference", op.ID, field)
 			}
 		}
 	}
