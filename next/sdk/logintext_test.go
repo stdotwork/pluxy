@@ -13,9 +13,10 @@ func TestLoginText(t *testing.T) {
 		{"plain text stays", "The code has expired.", "The code has expired."},
 		{"newlines and tabs become spaces", "line one\r\n\tline two\x00", "line one line two"},
 		{"a JWT", "bad token " + jwt + " given", "bad token [redacted] given"},
-		{"a long opaque string", "refresh abcdefghijklmnopqrstuvwxyz0123456789 failed", "refresh [redacted] failed"},
+		{"a long opaque string", "refresh Ab3Cd5Ef7Gh9Ij1Kl3Mn5Op7Qr9St1Uv2Wx4Yz6A failed", "refresh [redacted] failed"},
 		{"a bearer value", "Authorization: Bearer shortvalue", "Authorization: Bearer [redacted]"},
-		{"a named field", `invalid request: access_token=abc123 and "client_secret": "s3cr3t"`, `invalid request: access_token=[redacted] and "client_secret": "[redacted]"`},
+		{"a named field", `invalid request: access_token=Ab3Cd5Ef7Gh9 and "client_secret": "s3cr3t"`, `invalid request: access_token=[redacted] and "client_secret": "[redacted]"`},
+		{"a short access token value stays", "invalid request: access_token=abc123", "invalid request: access_token=abc123"},
 		{"a device code", "device_code: 4f5g6h", "device_code: [redacted]"},
 		{"an authorization code", "bad authorization_code=abc123 given", "bad authorization_code=[redacted] given"},
 		{"a code verifier", `code_verifier":"short1"`, `code_verifier":"[redacted]"`},
@@ -35,10 +36,10 @@ func TestLoginText(t *testing.T) {
 
 func TestUpstreamText(t *testing.T) {
 	for in, want := range map[string]string{
-		"service overloaded, try again later":                   "service overloaded, try again later",
-		"bad token\nabcdefghijklmnopqrstuvwxyz0123456789 given": "bad token [redacted] given",
-		"Authorization: Basic short-start":                      "Authorization: Basic [redacted]",
-		"invalid session token abcdefghijklmnopqrstuv... (cut)": "invalid session token [redacted] (cut)",
+		"service overloaded, try again later":                       "service overloaded, try again later",
+		"bad token\nAb3Cd5Ef7Gh9Ij1Kl3Mn5Op7Qr9St1Uv2Wx4Yz6A given": "bad token [redacted] given",
+		"Authorization: Basic short-start":                          "Authorization: Basic [redacted]",
+		"invalid session token Ab3Cd5Ef7Gh9Ij1Kl3Mn5Op7... (cut)":   "invalid session token [redacted]... (cut)",
 	} {
 		if got := UpstreamText(in); got != want {
 			t.Errorf("UpstreamText(%q) = %q, want %q", in, got, want)
@@ -96,13 +97,13 @@ func TestLoginCode(t *testing.T) {
 func TestUpstreamTextEscapedPieces(t *testing.T) {
 	const secret = "tok/ab/cd/ef/0123456789"
 	for in, want := range map[string]string{
-		`bad key tok\/ab\/cd\/ef given`:             "bad key [redacted] given",
-		"bad key tok%2Fab%2Fcd%2Fef given":          "bad key [redacted] given",
-		"bad key tok%252Fab%252Fcd given":           "bad key [redacted] given",
-		`bad key \u0074\u006f\u006b\u002f given`:    "bad key [redacted] given",
-		`bad key 0\\\/12\\\/3 given`:                `bad key 0\\\/12\\\/3 given`,
-		"path%20with%20spaces and a \\/ slash":      "path%20with%20spaces and a \\/ slash",
-		"refused abcdefgh%2Fijklmnop%2Fqrstuvwx%2F": "refused [redacted]",
+		`bad key tok\/ab\/cd\/ef given`:            "bad key [redacted] given",
+		"bad key tok%2Fab%2Fcd%2Fef given":         "bad key [redacted] given",
+		"bad key tok%252Fab%252Fcd given":          "bad key [redacted] given",
+		`bad key \u0074\u006f\u006b\u002f given`:   "bad key [redacted] given",
+		`bad key 0\\\/12\\\/3 given`:               `bad key 0\\\/12\\\/3 given`,
+		"path%20with%20spaces and a \\/ slash":     "path%20with%20spaces and a \\/ slash",
+		"refused sk%2Dproj%2DAb3dEf6hIj9kLm2nOp5q": "refused [redacted]",
 	} {
 		if got := UpstreamText(in, secret); got != want {
 			t.Errorf("UpstreamText(%q) = %q, want %q", in, got, want)
@@ -116,12 +117,30 @@ func TestUpstreamTextEscapedPieces(t *testing.T) {
 func TestUpstreamTextTokenFields(t *testing.T) {
 	for in, want := range map[string]string{
 		"bad session_token=zzz-short-1 given": "bad session_token=[redacted] given",
-		`{"token": "abc123"} refused`:         `{"token": "[redacted]"} refused`,
+		`{"token": "Ab3Cd5Ef7Gh9"} refused`:   `{"token": "[redacted]"} refused`,
 		"max_token=5 and tokens: 5 left":      "max_token=5 and tokens: 5 left",
 		"invalid token, try again":            "invalid token, try again",
 	} {
 		if got := UpstreamText(in); got != want {
 			t.Errorf("UpstreamText(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestUpstreamTextKeepsURLs(t *testing.T) {
+	const key = "Ab3Cd5Ef7Gh9Ij1Kl3Mn5Op7Qr9St1Uv2Wx4Yz6A"
+	const url = "https://platform.openai.com/account/api-keys"
+	got := UpstreamText("Incorrect API key provided: " + key + ". You can find your API key at " + url + ".")
+	if !strings.Contains(got, url) {
+		t.Errorf("UpstreamText dropped URL: %q", got)
+	}
+	if strings.Contains(got, key) {
+		t.Errorf("UpstreamText kept key: %q", got)
+	}
+	for i := 0; i+8 <= len(key); i++ {
+		if piece := key[i : i+8]; strings.Contains(got, piece) {
+			t.Errorf("UpstreamText kept key piece %q in %q", piece, got)
+			break
 		}
 	}
 }

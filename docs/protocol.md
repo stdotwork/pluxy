@@ -969,7 +969,8 @@ those forms that one piece ends partway through and the next goes on with is rem
 core holds back the end of a piece until the next piece shows what it is:
 
 - The end of a piece that could be the start of one of those forms: fewer bytes than the longest
-  of those forms.
+  of those forms. A form under 8 bytes that ends a piece with a letter is held too, until the next
+  piece shows whether a letter follows it.
 - When a secret could be part of a JSON number: a colon, bracket or comma at the end of a piece,
   with any spaces after it and the number that follows, if any (a run of digits, `-`, `+`, `.`,
   `e` and `E` that starts with a digit or `-`), when they take 64 bytes or fewer, so that a
@@ -1088,7 +1089,12 @@ item's `call_id` and the finish's `raw_reason`, before passing them on. In the e
 and `scope`, the response's `format`, the finish's `reason` and an opaque's `format`, a value
 core defines is passed on as it is, and any other value that holds the credential is replaced
 whole with `[redacted]`. Keep values that are not secret, especially short ones, out of the
-credential.
+credential. A form shorter than 8 bytes is removed only where it stands as itself: not where it
+starts with a letter that follows another letter, or ends with a letter that another letter
+follows, so a one-letter key leaves `broke` as written. A secret that is a whole JSON number in text
+becomes `0`, so the JSON stays valid; where a longer secret starts in that number and goes on past
+its end, the rest of it after the character that ends the number (and any spaces) is replaced too,
+by `0` when it is all of the next number, unless it holds JSON punctuation (`"{}[]:,`).
 
 Core removes the secrets in the account's `settings` the same way: every value below a key named
 like a secret (such as `api_key`, `password`, `*_token`, `accessToken` or `aws_secret_access_key`:
@@ -1166,8 +1172,8 @@ look like a key); and the value after a name such as `api_key`, `access_token`, 
 provided: [redacted]`), when it looks like a key: a masked value, 8 or more digits and no letters, 8
 or more characters mixing letters with digits or symbols, or 24 or more letters with no word break
 (brackets around the value aside, with a space, `-` or `_` counting as a word break). After `=` (but
-not after "provided"), any value of 8 or more characters goes, and a password's or secret's value
-always goes; a shorter value, or a plain word after `:` or "provided:", stays. A value, and each run
+not after "provided"), any value of 8 or more characters goes, and the value of a password, a secret,
+a `device_code`, an `authorization_code` or a `code_verifier` always goes; a shorter value, or a plain word after `:` or "provided:", stays. A value, and each run
 of text without whitespace, spelled with percent or `\u` escapes is judged with them decoded, up to
 three times; a run that holds a secret is replaced by its decoded and scrubbed form, or by
 `[redacted]` when that form is not valid UTF-8, holds a control character or still holds escapes, or
@@ -1222,7 +1228,8 @@ returns an account's secrets with the settings secrets given, as core passes the
 `protocol.AccountSecrets(account)` finds those in `settings` itself, by rules close to core's (a
 key named like a secret by `protocol.SecretName`, which also takes names core's rules do not,
 such as `monkey`), for an extension:
-`sdk.UpstreamText` applies the rule with the other cleaning an extension's error text needs.
+`sdk.UpstreamText` applies the rule, then the rule above for what has the shape of a secret, as
+`sdk.LoginText` does for a login's text.
 `protocol.SecretURLValues(u, secret)` is the one reading of a URL's secret parameters, which both
 sets of rules use.
 

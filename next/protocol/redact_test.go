@@ -355,3 +355,65 @@ func TestRedactorReplyIdentifiers(t *testing.T) {
 		t.Errorf("delta = %q, want generated text left alone", delta.Delta)
 	}
 }
+
+func TestRedactorLongerSecretBeforeNumber(t *testing.T) {
+	comma := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926"},
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926,xyzw"},
+	)
+	numbers := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926"},
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926,1234"},
+	)
+	for _, c := range []struct {
+		r        *Redactor
+		in, want string
+	}{
+		{comma, `{"a":31415926,xyzw}`, `{"a":0,[redacted]}`},
+		{comma, `{"a":31415926,"b":1}`, `{"a":0,"b":1}`},
+		{comma, `x {"a":31415926, "b":1`, `x {"a":0, "b":1`},
+		{comma, `[131415926,xyzw]`, `[0,[redacted]]`},
+		{comma, `[1,31415926,1]`, `[1,0,1]`},
+	} {
+		r := c.r
+		got := r.String(c.in)
+		if got != c.want {
+			t.Errorf("String(%q) = %q, want %q", c.in, got, c.want)
+		}
+		for i := 0; i <= len(c.in); i++ {
+			if body := redactPieces(t, r, []string{c.in[:i], c.in[i:]}); body != got {
+				t.Errorf("%q cut at %d: body %q, String %q", c.in, i, body, got)
+			}
+		}
+	}
+	for in, want := range map[string]string{`x [31415926,1234,5]`: `x [0,0,5]`, `x [31415926,12345]`: `x [0,0]`} {
+		if got := numbers.String(in); got != want {
+			t.Errorf("String(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRedactorShortSecretOnlyAsItself(t *testing.T) {
+	for _, c := range []struct{ key, in, want string }{
+		{"k", "the request broke, key k is wrong", "the request broke, key [redacted] is wrong"},
+		{"o", "o: broken pipe, do not retry", "[redacted]: broken pipe, do not retry"},
+		{"test", "testing failed for job xaitest-video-5 with test", "testing failed for job xaitest-video-5 with [redacted]"},
+		{"hunter2", "proxy said hunter2.", "proxy said [redacted]."},
+		{"hunter2", "proxy said hunter2s", "proxy said [redacted]s"},
+		{"Ab3", `{"m":"bad key Ab3"}`, `{"m":"bad key [redacted]"}`},
+		{"k", `brkke and k`, `brkke and [redacted]`},
+	} {
+		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: c.key})
+		got := r.String(c.in)
+		if got != c.want {
+			t.Errorf("key %q: String(%q) = %q, want %q", c.key, c.in, got, c.want)
+		}
+		for i := 0; i <= len(c.in); i++ {
+			for j := i; j <= len(c.in); j++ {
+				if body := redactPieces(t, r, []string{c.in[:i], c.in[i:j], c.in[j:]}); body != got {
+					t.Errorf("key %q: %q cut at %d and %d: body %q, String %q", c.key, c.in, i, j, body, got)
+				}
+			}
+		}
+	}
+}

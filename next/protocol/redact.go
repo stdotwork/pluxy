@@ -23,9 +23,9 @@ const Redacted = "[redacted]"
 // Redactor removes one call's credential from what the call sends back. A nil Redactor changes
 // nothing.
 type Redactor struct {
-	r       *strings.Replacer
 	find    *strings.Replacer
 	forms   []string
+	byFirst [256][]string
 	min     int
 	chars   [256]bool
 	numeric bool
@@ -71,10 +71,9 @@ func NewRedactor(cs ...*Credential) *Redactor {
 	slices.SortFunc(variants, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 	variants = slices.Compact(variants)
 	red := &Redactor{forms: variants, min: len(variants[len(variants)-1])}
-	pairs := make([]string, 0, 2*len(variants))
 	gone := make([]string, 0, 2*len(variants))
 	for _, v := range variants {
-		pairs = append(pairs, v, Redacted)
+		red.byFirst[v[0]] = append(red.byFirst[v[0]], v)
 		gone = append(gone, v, "")
 		numeric := true
 		for i := range len(v) {
@@ -84,7 +83,7 @@ func NewRedactor(cs ...*Credential) *Redactor {
 		red.numeric = red.numeric || numeric
 		red.fffd = red.fffd || strings.ContainsRune(v, utf8.RuneError)
 	}
-	red.r, red.find = strings.NewReplacer(pairs...), strings.NewReplacer(gone...)
+	red.find = strings.NewReplacer(gone...)
 	return red
 }
 
@@ -284,7 +283,7 @@ const minCutFragment = 4
 // head that is the start of a form of the credential, and a run at the start of tail that is the
 // end of one, each of at least 4 bytes.
 func (r *Redactor) TrimCut(head, tail string) (string, string) {
-	if r == nil || r.r == nil {
+	if r == nil || len(r.forms) == 0 {
 		return head, tail
 	}
 	h, t := 0, 0
@@ -351,15 +350,15 @@ func encodings(s string) []string {
 // String returns s with the credential removed, also where s holds it only once its escapes are
 // decoded.
 func (r *Redactor) String(s string) string {
-	if r == nil || r.r == nil {
+	if r == nil || len(r.forms) == 0 {
 		return s
 	}
-	return r.text(s, 0)
+	return r.text(s, 0, 0, 0)
 }
 
 const maxDepth = 8
 
-func (r *Redactor) text(s string, depth int) string {
+func (r *Redactor) text(s string, depth int, before, after byte) string {
 	if len(s) < r.min || !r.mayHold(s) {
 		return s
 	}
@@ -368,35 +367,44 @@ func (r *Redactor) text(s string, depth int) string {
 			return string(r.redactJSON([]byte(s), depth+1))
 		}
 	}
-	if r.numeric {
-		s = r.jsonNumbers(s)
-	}
-	out := r.r.Replace(s)
+	out := r.replaceForms(s, before, after)
 	if r.liveEscape(out) {
 		out = r.escaped(out)
 	}
 	return out
 }
 
-func (r *Redactor) jsonNumbers(s string) string {
+func (r *Redactor) replaceForms(s string, before, after byte) string {
+	if !r.holds(s) {
+		return s
+	}
 	var b strings.Builder
 	last := 0
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; c != '-' && (c < '0' || c > '9') {
-			continue
-		}
-		end := i
-		for end < len(s) && strings.IndexByte(numberChars, s[end]) >= 0 {
-			end++
-		}
-		before := strings.TrimRight(s[:i], " \t\r\n")
-		if before != "" && strings.IndexByte(":[,", before[len(before)-1]) >= 0 &&
-			(end == len(s) || strings.IndexByte(",]} \t\r\n", s[end]) >= 0) && r.holds(s[i:end]) {
+	for i := 0; i < len(s); {
+		if end, cross, ok := r.secretNumber(s, i, before, after); ok {
 			b.WriteString(s[last:i])
 			b.WriteByte('0')
-			last = end
+			i, last = end, end
+			if from, to, zero := crossedTail(s, end, cross); to > from {
+				b.WriteString(s[end:from])
+				if zero {
+					b.WriteByte('0')
+				} else {
+					b.WriteString(Redacted)
+				}
+				i, last = to, to
+			}
+			continue
 		}
-		i = end - 1
+		n := r.formAt(s, i, before, after)
+		if n == 0 {
+			i++
+			continue
+		}
+		b.WriteString(s[last:i])
+		b.WriteString(Redacted)
+		i += n
+		last = i
 	}
 	if last == 0 {
 		return s
@@ -404,6 +412,76 @@ func (r *Redactor) jsonNumbers(s string) string {
 	b.WriteString(s[last:])
 	return b.String()
 }
+
+func (r *Redactor) secretNumber(s string, i int, before, after byte) (end, cross int, ok bool) {
+	if c := s[i]; !r.numeric || c != '-' && (c < '0' || c > '9') || i > 0 && strings.IndexByte(numberChars, s[i-1]) >= 0 {
+		return 0, 0, false
+	}
+	lead := strings.TrimRight(s[:i], " \t\r\n")
+	if lead == "" || strings.IndexByte(":[,", lead[len(lead)-1]) < 0 {
+		return 0, 0, false
+	}
+	end = i
+	for end < len(s) && strings.IndexByte(numberChars, s[end]) >= 0 {
+		end++
+	}
+	if end < len(s) && strings.IndexByte(",]} \t\r\n", s[end]) < 0 {
+		return 0, 0, false
+	}
+	for j := i; j < end; {
+		n := r.formAt(s, j, before, after)
+		if j+n > end {
+			return end, j + n, true
+		}
+		ok = ok || n > 0
+		j += max(n, 1)
+	}
+	return end, end, ok
+}
+
+func crossedTail(s string, end, cross int) (from, to int, zero bool) {
+	from = end + 1
+	for from < cross && strings.IndexByte(" \t\r\n", s[from]) >= 0 {
+		from++
+	}
+	if from >= cross || strings.ContainsAny(s[from:cross], `"{}[]:,`) {
+		return 0, 0, false
+	}
+	if c := s[from]; s[end] == ',' && (c == '-' || c >= '0' && c <= '9') {
+		to = from
+		for to < len(s) && strings.IndexByte(numberChars, s[to]) >= 0 {
+			to++
+		}
+		if to >= cross && (to == len(s) || strings.IndexByte(",]} \t\r\n", s[to]) >= 0) {
+			return from, to, true
+		}
+	}
+	return from, cross, false
+}
+
+func (r *Redactor) formAt(s string, i int, before, after byte) int {
+	for _, f := range r.byFirst[s[i]] {
+		if strings.HasPrefix(s[i:], f) && !inWord(s, i, i+len(f), before, after) {
+			return len(f)
+		}
+	}
+	return 0
+}
+
+func inWord(s string, start, end int, before, after byte) bool {
+	if end-start >= minFragment {
+		return false
+	}
+	if start > 0 {
+		before = s[start-1]
+	}
+	if end < len(s) {
+		after = s[end]
+	}
+	return letter(s[start]) && letter(before) || letter(s[end-1]) && letter(after)
+}
+
+func letter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 
 func (r *Redactor) mayHold(s string) bool {
 	return r.holds(s) || r.liveEscape(s) || r.fffd && !utf8.ValidString(s)
@@ -589,7 +667,9 @@ func (r *Redactor) escaped(s string) string {
 					break
 				}
 				k += off
-				cuts = append(cuts, span{spans[k].start, spans[k+len(f)-1].end})
+				if !inWord(d, k, k+len(f), 0, 0) {
+					cuts = append(cuts, span{spans[k].start, spans[k+len(f)-1].end})
+				}
 				off = k + 1
 			}
 		}
@@ -649,14 +729,14 @@ func (r *Redactor) decodings(s string, track bool, visit func(string, []span) bo
 }
 
 func (r *Redactor) raw(b json.RawMessage) json.RawMessage {
-	if r == nil || r.r == nil || len(b) < r.min && !r.fffd || !r.mayHold(view(b)) {
+	if r == nil || len(r.forms) == 0 || len(b) < r.min && !r.fffd || !r.mayHold(view(b)) {
 		return b
 	}
 	var out []byte
 	if json.Valid(b) {
 		out = r.redactJSON(b, 0)
 	} else {
-		out = []byte(r.text(string(b), 0))
+		out = []byte(r.text(string(b), 0, 0, 0))
 	}
 	if bytes.Equal(out, b) {
 		return b
@@ -700,7 +780,7 @@ func (r *Redactor) redactJSON(b []byte, depth int) []byte {
 			if bytes.IndexByte(content, '\\') >= 0 || r.fffd && !utf8.Valid(content) {
 				s, spans, _ = unescapeLayer(view(content), nil, true, jsonEscapes|fixUTF8)
 			}
-			if red := r.text(s, depth); red != s {
+			if red := r.text(s, depth, 0, 0); red != s {
 				out = append(append(out, b[last:i]...), keepBytes(content, s, spans, red)...)
 				last = end + 1
 			}
@@ -791,7 +871,7 @@ func (r *Redactor) field(s string, known map[string]bool) string {
 // names the reply with (its id and model, tool call IDs, the raw finish reason).
 // Generated content (deltas, tool names) is the reply itself and is left alone.
 func (r *Redactor) Event(ev llm.Event) llm.Event {
-	if r == nil || r.r == nil {
+	if r == nil || len(r.forms) == 0 {
 		return ev
 	}
 	ev.Raw = r.raw(ev.Raw)
@@ -937,9 +1017,6 @@ func (r *Redactor) Event(ev llm.Event) llm.Event {
 func (r *Redactor) Body() *BodyRedactor {
 	b := &BodyRedactor{r: r}
 	if r != nil {
-		for _, f := range r.forms {
-			b.byFirst[f[0]] = append(b.byFirst[f[0]], f)
-		}
 		for c := range 256 {
 			b.spelled[c] = r.chars[c] || strings.IndexByte(escapeSyntax, byte(c)) >= 0 || !utf8.RuneStart(byte(c))
 		}
@@ -961,8 +1038,8 @@ const (
 // on now; Flush returns the rest once the body ends (a body that breaks off can drop it instead).
 type BodyRedactor struct {
 	r       *Redactor
-	byFirst [256][]string
 	spelled [256]bool
+	before  byte
 	held    string
 	sent    int
 	partial string
@@ -994,7 +1071,7 @@ const maxChunk = 16 << 10
 
 // Write returns the redacted text of the body so far that more text cannot change.
 func (b *BodyRedactor) Write(piece string) string {
-	if b.r == nil || b.r.r == nil {
+	if b.r == nil || len(b.r.forms) == 0 {
 		return piece
 	}
 	if b.r.fffd {
@@ -1020,6 +1097,9 @@ func (b *BodyRedactor) Write(piece string) string {
 }
 
 func (b *BodyRedactor) write(piece string) string {
+	if b.drop || b.cont || b.num != numNone {
+		b.before = 0
+	}
 	if b.drop {
 		return b.dropping(b.held+piece, len(b.held), false)
 	}
@@ -1035,12 +1115,15 @@ func (b *BodyRedactor) write(piece string) string {
 // Flush returns the redacted text the BodyRedactor still holds, for the end of the body. It holds
 // nothing after.
 func (b *BodyRedactor) Flush() string {
-	if b == nil || b.r == nil || b.r.r == nil {
+	if b == nil || b.r == nil || len(b.r.forms) == 0 {
 		return ""
 	}
 	rest := ""
 	if b.r.fffd {
 		rest = b.fixUTF8("", true)
+	}
+	if b.drop || b.cont || b.num != numNone {
+		b.before = 0
 	}
 	if b.drop {
 		return b.dropping(b.held+rest, len(b.held), true)
@@ -1099,7 +1182,9 @@ func (b *BodyRedactor) dropRun(t string) int {
 }
 
 func (b *BodyRedactor) emit(s string, final bool) string {
-	skip, cut := b.parse(s, b.sent, final)
+	before := b.before
+	b.before = 0
+	skip, cut := b.parse(s, b.sent, final, before)
 	delim, longNum := 0, false
 	if !final {
 		if delim, longNum = b.longNumberDelim(s, skip, cut); !longNum {
@@ -1118,7 +1203,7 @@ func (b *BodyRedactor) emit(s string, final bool) string {
 		lead = Redacted
 	}
 	if longNum && delim >= skip && hold > delim && inside > delim && !b.crossesEscape(s, skip, delim) {
-		prefix := b.r.String(s[skip : delim+1])
+		prefix := b.str(s, skip, delim+1, before)
 		b.held, b.sent, b.numTail = "", 0, false
 		if strings.HasSuffix(prefix, s[delim:delim+1]) {
 			b.num = numReady
@@ -1129,13 +1214,14 @@ func (b *BodyRedactor) emit(s string, final bool) string {
 	if hold < cut {
 		if len(s)-hold > b.escapeHold() {
 			b.numTail = false
-			return b.replaceSpelling(s, skip, hold, lead)
+			return b.replaceSpelling(s, skip, hold, lead, before)
 		}
 		if cut = b.numberStart(s, hold); cut > b.sent {
 			cut = max(cut, skip)
 		}
 	}
 	if cut <= b.sent {
+		b.before = held(s, cut, before)
 		b.held, b.sent = strings.Clone(s[cut:]), b.sent-cut
 		if b.sent == 0 {
 			b.numTail = false
@@ -1144,18 +1230,20 @@ func (b *BodyRedactor) emit(s string, final bool) string {
 	}
 	b.numTail = false
 	if cut < skip {
+		b.before = held(s, b.sent, before)
 		b.held, b.sent = strings.Clone(s[b.sent:]), skip-b.sent
 		return lead
 	}
-	out := b.r.String(s[skip:cut])
+	out := b.str(s, skip, cut, before)
+	b.before = held(s, cut, before)
 	b.held, b.sent = strings.Clone(s[cut:]), 0
 	if cut < len(s) {
-		if whole := b.r.String(s[skip:]); whole != out+b.r.String(s[cut:]) {
+		if whole := b.str(s, skip, len(s), before); whole != out+b.str(s, cut, len(s), before) {
 			j := 0
 			for j < len(b.held) && !(utf8.RuneStart(b.held[j]) && strings.HasSuffix(whole, b.held[j:])) {
 				j++
 			}
-			if j < len(b.held) && whole[:len(whole)-(len(b.held)-j)] != b.r.String(s[skip:cut+j]) {
+			if j < len(b.held) && whole[:len(whole)-(len(b.held)-j)] != b.str(s, skip, cut+j, before) {
 				j = len(b.held)
 			}
 			b.sent = j
@@ -1165,10 +1253,28 @@ func (b *BodyRedactor) emit(s string, final bool) string {
 	return lead + out
 }
 
-func (b *BodyRedactor) replaceSpelling(s string, skip, at int, lead string) string {
+func (b *BodyRedactor) str(s string, lo, hi int, before byte) string {
+	var after byte
+	if lo > 0 {
+		before = s[lo-1]
+	}
+	if hi < len(s) {
+		after = s[hi]
+	}
+	return b.r.text(s[lo:hi], 0, before, after)
+}
+
+func held(s string, from int, before byte) byte {
+	if from > 0 {
+		return s[from-1]
+	}
+	return before
+}
+
+func (b *BodyRedactor) replaceSpelling(s string, skip, at int, lead string, before byte) string {
 	out := lead
 	if at > skip {
-		out += b.r.String(s[skip:at])
+		out += b.str(s, skip, at, before)
 	}
 	b.cont, b.next, b.sent = true, nil, len(s)-at
 	return out + Redacted + b.follow(s[at:], false)
@@ -1248,7 +1354,7 @@ func (b *BodyRedactor) follow(s string, final bool) string {
 			}
 		}
 		for k := max(0, m-len(b.r.forms[0])+1); k < m; k++ {
-			for _, f := range b.byFirst[l.d[k]] {
+			for _, f := range b.r.byFirst[l.d[k]] {
 				if len(f) > m-k && strings.HasPrefix(f, l.d[k:m]) {
 					next[f[m-k:]] = true
 				}
@@ -1516,7 +1622,7 @@ func (b *BodyRedactor) spellsFrom(s string, sent int) int {
 
 func (b *BodyRedactor) startsForm(d string) int {
 	for k := max(0, len(d)-len(b.r.forms[0])+1); k < len(d); k++ {
-		for _, f := range b.byFirst[d[k]] {
+		for _, f := range b.r.byFirst[d[k]] {
 			if len(f) > len(d)-k && strings.HasPrefix(f, d[k:]) {
 				return k
 			}
@@ -1530,7 +1636,7 @@ func (b *BodyRedactor) replaced(t string) (string, []span) {
 	spans := make([]span, 0, len(t))
 	for i := 0; i < len(t); {
 		n := 0
-		for _, f := range b.byFirst[t[i]] {
+		for _, f := range b.r.byFirst[t[i]] {
 			if strings.HasPrefix(t[i:], f) {
 				n = len(f)
 				break
@@ -1609,16 +1715,19 @@ func allHex(s string) bool {
 	return true
 }
 
-func (b *BodyRedactor) parse(s string, sent int, final bool) (skip, cut int) {
+func (b *BodyRedactor) parse(s string, sent int, final bool, before byte) (skip, cut int) {
 	skip = sent
 	for i := 0; i < len(s); {
 		rest, n := s[i:], 0
-		for _, f := range b.byFirst[s[i]] {
+		for _, f := range b.r.byFirst[s[i]] {
 			if len(f) > len(rest) {
 				if !final && strings.HasPrefix(f, rest) {
 					return skip, i
 				}
-			} else if strings.HasPrefix(rest, f) {
+			} else if strings.HasPrefix(rest, f) && !inWord(s, i, i+len(f), before, 0) {
+				if !final && len(f) == len(rest) && len(f) < minFragment && letter(f[len(f)-1]) {
+					return skip, i
+				}
 				n = len(f)
 				break
 			}
@@ -1651,7 +1760,7 @@ func (b *BodyRedactor) numberStart(s string, cut int) int {
 	for i := 0; i <= c && i < len(s); {
 		last = i
 		n := 0
-		for _, f := range b.byFirst[s[i]] {
+		for _, f := range b.r.byFirst[s[i]] {
 			if len(f) <= len(s)-i && strings.HasPrefix(s[i:], f) {
 				n = len(f)
 				break
@@ -1697,7 +1806,7 @@ func (b *BodyRedactor) longNumberDelim(s string, skip, cut int) (int, bool) {
 	}
 	for i := 0; i <= delim; {
 		n := 0
-		for _, f := range b.byFirst[s[i]] {
+		for _, f := range b.r.byFirst[s[i]] {
 			if len(f) <= len(s)-i && strings.HasPrefix(s[i:], f) {
 				n = len(f)
 				break
@@ -1749,7 +1858,7 @@ func (b *BodyRedactor) writeNum(s string, from int, final bool) string {
 				b.held, b.sent = strings.Clone(s), 0
 				return ""
 			}
-			_, cut := b.parse(s, 0, false)
+			_, cut := b.parse(s, 0, false, 0)
 			if b.r.holds(s[:cut]) {
 				b.num, b.held, b.sent = numNone, "", 0
 				return b.emit(s, false)
@@ -1791,7 +1900,7 @@ func (b *BodyRedactor) writeNum(s string, from int, final bool) string {
 			b.held, b.sent = strings.Clone(num[max(0, len(num)-keep):]), 0
 			return lead + "0"
 		}
-		_, cut := b.parse(num, 0, false)
+		_, cut := b.parse(num, 0, false, 0)
 		cut, ok := numberCut(num, cut, true)
 		if !ok {
 			b.num, b.held, b.sent = numNone, "", 0
@@ -1827,7 +1936,7 @@ func (b *BodyRedactor) writeNum(s string, from int, final bool) string {
 			b.held, b.sent = strings.Clone(s[max(0, len(s)-keep):]), 0
 			return ""
 		}
-		_, cut := b.parse(s, 0, false)
+		_, cut := b.parse(s, 0, false, 0)
 		cut, ok := numberCut(s, cut, false)
 		if !ok {
 			b.num, b.held, b.sent = numNone, "", 0
@@ -1853,7 +1962,7 @@ func (b *BodyRedactor) emitAfterNum(s string, end int, numTail, final bool) stri
 
 func (b *BodyRedactor) cleanPrefix(s string, pos int) bool {
 	for i := range pos {
-		for _, f := range b.byFirst[s[i]] {
+		for _, f := range b.r.byFirst[s[i]] {
 			if len(f) <= len(s)-i && strings.HasPrefix(s[i:], f) || len(f) > len(s)-i && strings.HasPrefix(f, s[i:]) {
 				return false
 			}
