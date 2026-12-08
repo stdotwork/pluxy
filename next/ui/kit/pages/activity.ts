@@ -20,6 +20,8 @@ const t = strings("activity", {
   failedOne: "{account} failed: {word}.",
   failedEvery: "Every account pluxy tried failed.",
   noAccount: "No account could take it.",
+  paused:
+    "pluxy paused this AI service after it kept failing, so it sent the request to none of its accounts.",
   noServe: "No account serves {model}.",
   keyRefused: "pluxy did not accept the key this request came with.",
   couldNotSend: "pluxy could not send it to any account: {word}.",
@@ -268,6 +270,8 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
     }
   } else if (tried.length > 1) {
     lines.push(t("failedEvery"));
+  } else if (e.error_code === "provider_paused") {
+    say(t("paused"));
   } else if (e.left_out && e.left_out.length > 0) {
     say(t("noAccount"));
   } else if (e.error_code === "not_found") {
