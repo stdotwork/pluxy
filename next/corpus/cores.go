@@ -539,7 +539,7 @@ func BuildNewCore(moduleRoot, dir string) error {
 		builds[name] = pkg
 	}
 	for out, pkg := range builds {
-		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, out), pkg)
+		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, exe(out)), pkg)
 		cmd.Dir = moduleRoot
 		if b, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("building %s: %v\n%s", pkg, err, b)
@@ -552,7 +552,7 @@ func BuildNewCore(moduleRoot, dir string) error {
 			"id":               "pluxy/" + out,
 			"version":          "0.0.0-corpus",
 			"protocol":         []int{0},
-			"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: out},
+			"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: exe(out)},
 		}
 		b, _ := json.Marshal(manifest)
 		if err := os.WriteFile(filepath.Join(dir, out+".pluxy-extension.json"), b, 0o644); err != nil {
@@ -560,6 +560,13 @@ func BuildNewCore(moduleRoot, dir string) error {
 		}
 	}
 	return nil
+}
+
+func exe(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
 }
 
 func StartNewCore(binDir, workDir, provider, upstreamURL string, models, keys []string, extra map[string]json.RawMessage, over *CoreOverride, managementKey string) (*Core, error) {
@@ -598,7 +605,7 @@ func StartNewCore(binDir, workDir, provider, upstreamURL string, models, keys []
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(filepath.Join(binDir, "pluxy"), "-config", path)
+	cmd := exec.Command(filepath.Join(binDir, exe("pluxy")), "-config", path)
 	cmd.Dir = workDir
 	cmd.Env = isolatedEnv(workDir)
 	if managementKey != "" || p.TestLoginHosts {
@@ -620,7 +627,7 @@ func roundTrip(m map[string]any) map[string]any {
 func isolatedEnv(dir string) []string {
 	home := filepath.Join(dir, "home")
 	_ = os.MkdirAll(home, 0o700)
-	return []string{
+	env := []string{
 		"PATH=" + os.Getenv("PATH"),
 		"TZ=UTC",
 		"HOME=" + home,
@@ -632,6 +639,17 @@ func isolatedEnv(dir string) []string {
 		"HTTPS_PROXY=http://127.0.0.1:9",
 		"NO_PROXY=127.0.0.1,localhost",
 	}
+	if runtime.GOOS == "windows" {
+		env = append(env,
+			"SystemRoot="+os.Getenv("SystemRoot"),
+			"USERPROFILE="+home,
+			"APPDATA="+filepath.Join(home, "AppData", "Roaming"),
+			"LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"),
+			"TEMP="+dir,
+			"TMP="+dir,
+		)
+	}
+	return env
 }
 
 func startProcess(cmd *exec.Cmd, ready *regexp.Regexp, url string) (*Core, error) {
