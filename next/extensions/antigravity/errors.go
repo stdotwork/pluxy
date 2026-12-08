@@ -148,11 +148,7 @@ func accountBlocked(e *llm.Error, g *googleError) bool {
 			e.Message = withLink(e.Message, "appeal", d.Metadata["appeal_url"])
 		case d.Reason == "VALIDATION_REQUIRED":
 			e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
-			label, link := "verify", d.Metadata["validation_url"]
-			if u, err := url.Parse(link); err != nil || u.RawQuery != "" || u.Fragment != "" {
-				label, link = "learn more", d.Metadata["validation_learn_more_url"]
-			}
-			e.Message = withLink(cmp.Or(d.Metadata["validation_error_message"], e.Message), label, link)
+			e.Message = verifyMessage(cmp.Or(d.Metadata["validation_error_message"], e.Message), d.Metadata)
 		default:
 			continue
 		}
@@ -160,6 +156,21 @@ func accountBlocked(e *llm.Error, g *googleError) bool {
 		return true
 	}
 	return false
+}
+
+const verifyHint = "open Antigravity signed in to this account to verify it"
+
+func verifyMessage(text string, meta map[string]string) string {
+	text = strings.TrimSpace(text)
+	if u, err := url.Parse(meta["validation_url"]); err == nil && u.RawQuery == "" && u.Fragment == "" {
+		if m := withLink(text, "verify", meta["validation_url"]); m != text {
+			return m
+		}
+	}
+	if m := withLink(text, "learn more", meta["validation_learn_more_url"]); m != text {
+		return m
+	}
+	return text + " (" + verifyHint + ")"
 }
 
 const (
