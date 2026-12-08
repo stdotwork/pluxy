@@ -93,8 +93,8 @@ func (c *Core) view(s *snapshot, p packages.Installed) PackageView {
 		v.Title, v.Summary, v.Kinds, v.Contributions = d.Title, d.Summary, d.Kinds, d.Contributions
 		v.Permissions, v.Settings, v.ReadsPrompt = d.Permissions, d.Settings, d.ReadsPrompt
 	}
-	if c.quotaReader(s, p.ID) {
-		v.Kinds = host.AsQuotaReader(v.Kinds)
+	if info := c.programInfo(s, p.ID); info != nil && len(v.Kinds) > 0 {
+		v.Kinds = host.KindsServed(v.Kinds, *info)
 	}
 	switch g := s.exts[p.ID]; {
 	case !p.Enabled:

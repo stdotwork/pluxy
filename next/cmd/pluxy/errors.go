@@ -172,6 +172,12 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 	}
 	var ae *management.APIError
 	var ce consentError
+	var uf updatesFailed
+	if errors.As(err, &uf) {
+		b, _ := json.Marshal(map[string]any{"error": map[string]string{"code": "failed", "message": uf.Error()}})
+		fmt.Fprintf(stderr, "%s\n", b)
+		return
+	}
 	if errors.As(err, &ce) {
 		b, _ := json.Marshal(map[string]any{"error": map[string]string{"code": ce.code(), "message": err.Error()}, "gate": ce.gate})
 		fmt.Fprintf(stderr, "%s\n", b)

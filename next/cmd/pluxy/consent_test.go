@@ -379,7 +379,7 @@ func TestUpdateAndPinTakeTheDigestCoreShowed(t *testing.T) {
 	if y := f.updates["acme/y"]; len(y) != 1 || y[0].AllowUnverified {
 		t.Errorf("acme/y updates %+v, want only the request that got the gate", y)
 	}
-	if !strings.Contains(errOut, "acme/y 1.1.0: acme/y 1.1.0 from registry home is not the one agreed to: core shows it with the digest "+otherDigest) || !strings.Contains(errOut, "--sha256 "+otherDigest) {
+	if !strings.Contains(errOut, "\nacme/y 1.1.0 from registry home is not the one agreed to: core shows it with the digest "+otherDigest) || !strings.Contains(errOut, "--sha256 "+otherDigest) {
 		t.Errorf("stderr does not report acme/y as refused with its digest: %q", errOut)
 	}
 

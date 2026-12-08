@@ -154,3 +154,32 @@ func lineContaining(out, needle string) string {
 	}
 	return ""
 }
+
+func TestExtUpdateSaysEachRefusedUpdateOnce(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, management.Prefix)
+		switch {
+		case path == "/packages/updates/check":
+			w.Write([]byte(`{"checked_at":"2026-12-01T08:00:00Z","updates":[{"id":"acme/x","installed":"1.0.0","version":"1.1.0","tier":"unverified"},{"id":"acme/y","installed":"1.0.0","version":"1.1.0","tier":"unverified"}],"errors":[]}`))
+		case strings.HasSuffix(path, "/update"):
+			id := strings.TrimSuffix(strings.TrimPrefix(path, "/packages/"), "/update")
+			w.WriteHeader(http.StatusConflict)
+			w.Write([]byte(`{"error":{"code":"unverified","message":"` + id + ` 1.1.0 is unverified"},"gate":{"id":"` + id + `","version":"1.1.0","source":{"kind":"registry","registry":"home"},"sha256":"sha-of-` + id + `","tier":"unverified","notice":"It runs as you."}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, errOut, code := runUpdatesCLI(srv, "", false, "ext", "update")
+	if code != exitChange || strings.Count(errOut, "--sha256 sha-of-acme/y") != 1 || strings.Count(errOut, "--sha256 sha-of-acme/x") != 1 ||
+		!strings.Contains(errOut, "pluxy: 2 of 2 updates were not installed\n") || strings.Contains(errOut, "acme/x 1.1.0: acme/x") {
+		t.Errorf("ext update with two refused updates: code %d, stderr:\n%s\nwant each refusal once and a summary line", code, errOut)
+	}
+
+	_, errOut, code = runUpdatesCLI(srv, "", false, "ext", "update", "--json")
+	if code != exitChange || strings.Count(errOut, `"sha256":"sha-of-acme/y"`) != 1 || strings.Count(errOut, `"sha256":"sha-of-acme/x"`) != 1 ||
+		!strings.Contains(errOut, `{"error":{"code":"failed","message":"2 of 2 updates were not installed"}}`) {
+		t.Errorf("ext update --json with two refused updates: code %d, stderr:\n%s\nwant each gate once and a summary line", code, errOut)
+	}
+}

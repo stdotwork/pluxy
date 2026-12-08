@@ -522,6 +522,7 @@ describe("words for kinds, places and sources", () => {
   test("a source is told in words", () => {
     expect(sourceText(undefined)).toBe("");
     expect(sourceText({ kind: "registry", registry: "official" })).toBe("the official list");
+    expect(sourceText({ kind: "registry", registry: "bundled" })).toBe("the list that comes with pluxy");
     expect(sourceText({ kind: "url", url: "https://example.invalid/x.zip" })).toBe(
       "the list at https://example.invalid/x.zip",
     );

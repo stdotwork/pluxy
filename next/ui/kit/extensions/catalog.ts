@@ -74,6 +74,7 @@ const t = strings("extensions.catalog", {
   "can.unknown":
     "pluxy can't see what it adds until it is downloaded. Treat it like any program you download.",
   "source.registry": "the {name} list",
+  "source.bundled": "the list that comes with pluxy",
   "source.url": "the list at {url}",
   "source.github": "GitHub {repo}",
   "source.git": "{url}",
@@ -406,11 +407,15 @@ export function gateCan(g: Gate): string[] {
   return canDo({ kinds, permissions: g.permissions ?? [], trust: gateTrust(g), known: kinds.length > 0 });
 }
 
+const BUNDLED_REGISTRY = "bundled";
+
 export function sourceText(s: Source | undefined): string {
   if (!s) return "";
   switch (s.kind) {
     case "registry":
-      return t("source.registry", { name: s.registry ?? "" });
+      return s.registry === BUNDLED_REGISTRY
+        ? t("source.bundled")
+        : t("source.registry", { name: s.registry ?? "" });
     case "url":
       return t("source.url", { url: s.url ?? "" });
     case "github":
