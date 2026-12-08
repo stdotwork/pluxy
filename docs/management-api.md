@@ -333,6 +333,8 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `routing.cooldown.quota-response-mode` | `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
 | `routing.timeouts` | `routing.timeouts` | Default upstream timeouts of every account in milliseconds: `header_ms`, `idle_ms`, `total_ms`. `0` turns a limit off, a field left out stays, `null` removes them. A request that is not streamed has no `header_ms` limit unless one is set |
 | `routing.nonstream_keepalive_ms` | `routing.nonstream_keepalive_ms` | Milliseconds between the blank lines that keep a reply that is not streamed open; `0` turns them off, up to 30 days. `GET` shows the value in effect (default `15000`) |
+| `routing.pause_provider_after` | `routing.pause_provider_after` | Failures in a row of one provider's upstream after which pluxy pauses it, a whole number; `0` never pauses. `GET` shows the value in effect (default `5`) |
+| `routing.max_provider_attempts` | `routing.max_provider_attempts` | Attempts one request makes in a round that fail at one provider's upstream, a whole number; `0` is no limit. `GET` shows the value in effect (default `3`) |
 | `observability.logs.logging-to-file` | `logs.to_file` | `true` or `false` |
 | `observability.logs.logs-max-total-size-mb` | `logs.max_total_size_mb` | Megabytes the log files may take; 0 is no cap |
 | `observability.logs.request-log` | `logs.request_log` | `true` or `false` |
@@ -361,7 +363,7 @@ In a `config.yaml`, `payload` is at `requests.payload` (or at `payload` when the
 `packages.auto_update` under `packages`.
 `routing.timeouts` has no name in a `config.yaml`: a `PATCH` that sets it there is refused with 400
 `invalid_request`, and `null` changes nothing there. `routing.nonstream_keepalive_ms`,
-`models.catalogue_refresh`, `observability.usage.keep_days` and `model_names` cannot be written to a
+`routing.pause_provider_after`, `routing.max_provider_attempts`, `models.catalogue_refresh`, `observability.usage.keep_days` and `model_names` cannot be written to a
 `config.yaml` (`model_names` uses CLIProxyAPI's own key names there): a `PATCH` that sets any of them on a `config.yaml` is
 refused with 409 `conflict`.
 
@@ -1209,7 +1211,9 @@ in whole UTC hours, so a `since` or `until` inside an hour on a closed day count
 An event holds `seq`, the trace `id`, `timestamp`, `endpoint`, `stream`, the requested `model`, the
 account's `upstream_model` when it differs, the `served_model` the upstream reply names, `provider`,
 `account` and `account_name` (the account's `name` when the request ran; an older record without it gets the account's `name` now, when the account still exists), `account_kind` (the account's credential `kind`: `oauth` for a sign-in, `api_key`, ...), `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms`, `ttft_ms` and
-`tokens`.
+`tokens`. `error_code` is the failure's error code (`rate_limit`, `unavailable`, ...), or
+`provider_paused` when the request failed because pluxy had paused its provider (see
+[`routing.pause_provider_after`](config.md#routing)).
 
 `ttft_ms`, the time to first token, runs from when core received the request to when the first part
 of the model's output (text, reasoning, tool call input or generated media) reached core, retries

@@ -59,6 +59,9 @@ export interface CoreSettings {
       "transient-error-cooldown-seconds": number;
       "quota-response-mode": "retryable" | "usage-limit";
     };
+    nonstream_keepalive_ms: number;
+    pause_provider_after: number;
+    max_provider_attempts: number;
   };
   observability: {
     logs: {
