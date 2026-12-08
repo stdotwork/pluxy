@@ -45,10 +45,10 @@ type extBlock struct {
 }
 
 func (c *Core) ImportCPA(req management.SetupImportRequest) (management.ImportReport, error) {
-	return c.importCPA(req, "")
+	return c.importCPA(req, "", nil)
 }
 
-func (c *Core) importCPA(req management.SetupImportRequest, taking string) (management.ImportReport, error) {
+func (c *Core) importCPA(req management.SetupImportRequest, taking string, turnedOff []switchAccount) (management.ImportReport, error) {
 	path, err := importPath(req.Config, "config")
 	if err != nil {
 		return management.ImportReport{}, err
@@ -176,8 +176,10 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string) (mana
 			}
 			store = &dryStore{have: c.creds.Records()}
 		}
-		var taken []legacy.Skipped
-		imported, taken, err = legacy.Import(store, p.folder.Files, func(id string) bool { return reserved[strings.ToLower(id)] })
+		files, taken := c.withoutTurnedOff(p.folder.Files, turnedOff)
+		var more []legacy.Skipped
+		imported, more, err = legacy.Import(store, c.creds.Records(), files, func(id string) bool { return reserved[strings.ToLower(id)] })
+		taken = append(taken, more...)
 		if err != nil {
 			done := map[string]bool{}
 			for _, f := range imported {
@@ -523,6 +525,27 @@ func addMissing(d *configdoc.Doc, v any, path ...string) error {
 		}
 	}
 	return nil
+}
+
+func (c *Core) withoutTurnedOff(files []legacy.AuthFile, turnedOff []switchAccount) ([]legacy.AuthFile, []legacy.Skipped) {
+	var keep []legacy.AuthFile
+	var skipped []legacy.Skipped
+	for _, f := range files {
+		part := ""
+		if isSIWC(f.Record.Credential) {
+			part = siwcPart
+		}
+		if _, held := c.signInHolder(f.Record); held {
+			keep = append(keep, f)
+			continue
+		}
+		if r, ok := c.turnedOffFor(f, part, turnedOff); ok && !strings.EqualFold(r.ID, f.Record.ID) {
+			skipped = append(skipped, legacy.Skipped{File: f.File, Reason: fmt.Sprintf("its sign-in belongs to the account %q, which pluxy turned off when it switched back", r.ID)})
+			continue
+		}
+		keep = append(keep, f)
+	}
+	return keep, skipped
 }
 
 type dryStore struct{ have []cred.Record }

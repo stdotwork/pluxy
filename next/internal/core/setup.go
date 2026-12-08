@@ -1194,15 +1194,11 @@ func scanImports(home string) []management.SetupImport {
 		return out
 	}
 	for _, f := range cpa.Find(cpa.Env{Home: home, Proc: scanProcRoot, UID: os.Getuid()}) {
-		accounts := 0
-		if files, err := legacy.AuthFiles(f.AuthDir); err == nil {
-			accounts = len(files)
-		}
 		im := management.SetupImport{
 			Kind:     "cliproxyapi",
 			Config:   shortenHome(f.Config, home),
 			AuthDir:  shortenHome(f.AuthDir, home),
-			Accounts: accounts,
+			Accounts: cpaAccounts(f.Config, f.AuthDir),
 			Address:  f.Address,
 		}
 		if r := f.Runner; r != nil {
@@ -1211,6 +1207,19 @@ func scanImports(home string) []management.SetupImport {
 		out = append(out, im)
 	}
 	return out
+}
+
+func cpaAccounts(config, authDir string) int {
+	n, opts := 0, legacy.DefaultImportOptions
+	if b, err := readImportConfig(config); err == nil {
+		if res, err := legacy.ImportConfig(b, filepath.Dir(config)); err == nil {
+			n, opts = len(res.Accounts), res.Import
+		}
+	}
+	if files, _, err := legacy.ReadAuthDir(authDir, opts, time.Now()); err == nil {
+		n += len(files)
+	}
+	return n
 }
 
 func shortenHome(path, home string) string {

@@ -452,7 +452,7 @@ func TestSetupImportLamplighterIgnition(t *testing.T) {
 	}
 }
 
-func TestSetupImportDryRunOneAccountID(t *testing.T) {
+func TestSetupImportGivesFilesWithTheSameIDTheirOwn(t *testing.T) {
 	setTestHome(t)
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
@@ -480,11 +480,16 @@ func TestSetupImportDryRunOneAccountID(t *testing.T) {
 	if !reflect.DeepEqual(dry.Brought, real.Brought) || !reflect.DeepEqual(dry.Changed, real.Changed) || !reflect.DeepEqual(dry.NotBrought, real.NotBrought) {
 		t.Errorf("the dry run's lists differ from the import's:\ndry  %+v\nreal %+v", dry, real)
 	}
-	if len(real.NotBrought) != 1 || real.NotBrought[0].Name != "a-b.json" || !strings.Contains(real.NotBrought[0].Why, "already has an account") {
+	if len(real.NotBrought) != 0 {
 		t.Errorf("not brought %+v", real.NotBrought)
 	}
-	if n := len(c.creds.Records()); n != 1 {
-		t.Errorf("%d accounts in the store, want 1", n)
+	var ids []string
+	for _, r := range c.creds.Records() {
+		ids = append(ids, r.ID)
+	}
+	slices.Sort(ids)
+	if want := []string{"a-b", "a-b-8d7854"}; !slices.Equal(ids, want) {
+		t.Errorf("accounts %v, want %v", ids, want)
 	}
 }
 

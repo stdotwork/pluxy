@@ -162,7 +162,7 @@ test("the offer explains what CLIProxyAPI is, says whether it runs, and has two 
   const text = step(m.root).textContent;
   expect(text).toContain("Switch from CLIProxyAPI?");
   expect(text).toContain(
-    "CLIProxyAPI is another program that does the same job as pluxy. It is set up on this computer, with 3 signed-in accounts. It is running now, at 127.0.0.1:8317.",
+    "CLIProxyAPI is another program that does the same job as pluxy. It is set up on this computer, with 3 accounts. It is running now, at 127.0.0.1:8317.",
   );
   expect(card(m.root, "switch").textContent).toContain("Switch to pluxy");
   expect(card(m.root, "switch").textContent).toContain("Usual choice");
@@ -182,7 +182,7 @@ test("a stopped setup, one on every address, one an app runs and a remote core a
   const cases: [SetupImport, string, string, boolean?][] = [
     [
       { ...IMPORT, address: ":8317" },
-      "with 3 signed-in accounts. It is not running right now.",
+      "with 3 accounts. It is not running right now.",
       "answers at port 8317 on every network address, where CLIProxyAPI did",
     ],
     [
@@ -190,7 +190,7 @@ test("a stopped setup, one on every address, one an app runs and a remote core a
       "EasyCLIProxyAPI is running it now, at 127.0.0.1:8317.",
       "stops CLIProxyAPI",
     ],
-    [{ ...CPA, accounts: 1 }, "with 1 signed-in account. It is running now", "stops CLIProxyAPI"],
+    [{ ...CPA, accounts: 1 }, "with 1 account. It is running now", "stops CLIProxyAPI"],
   ];
   for (const [found, lead, explain] of cases) {
     const { m } = await mountAt(found, () => undefined);
@@ -202,9 +202,7 @@ test("a stopped setup, one on every address, one an app runs and a remote core a
   const w = switching(CPA, () => undefined, { address: "http://192.168.1.4:8317" });
   const m = await w.mount(<SetupPage />);
   await openSwitch(m.root);
-  expect(step(m.root).textContent).toContain(
-    "It is set up on the computer pluxy runs on, with 3 signed-in accounts.",
-  );
+  expect(step(m.root).textContent).toContain("It is set up on the computer pluxy runs on, with 3 accounts.");
   expect(step(m.root).textContent).not.toContain("on this computer");
 });
 

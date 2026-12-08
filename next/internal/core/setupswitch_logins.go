@@ -69,22 +69,17 @@ func (c *Core) credRecord(id string) (cred.Record, bool) {
 }
 
 func (c *Core) linkLogins(dir string, known []switchAccount) ([]linkedLogin, []string, error) {
-	root, err := os.OpenRoot(dir)
+	names, err := legacy.AuthFiles(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, nil
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	defer root.Close()
-	names, err := legacy.AuthFiles(dir)
-	if err != nil {
-		return nil, nil, err
-	}
 	raw := map[string]map[string]any{}
 	data := map[string][]byte{}
 	for _, name := range names {
-		m, b, _, err := readAuthJSON(root, name)
+		m, b, err := readAuthJSON(dir, name)
 		if err != nil {
 			continue
 		}
@@ -105,13 +100,21 @@ func (c *Core) linkLogins(dir string, known []switchAccount) ([]linkedLogin, []s
 	var out []linkedLogin
 	var notes []string
 	for _, f := range files {
-		r, ok := c.credRecord(f.Record.ID)
-		if !ok || r.Credential.Kind != protocol.CredentialOAuth {
-			continue
-		}
 		part := ""
 		if isSIWC(f.Record.Credential) {
 			part = siwcPart
+		}
+		r, ok := c.credRecord(f.Record.ID)
+		ok = ok && sameProvider(r, f.Record)
+		if !ok || !sameLogin(r.Credential, f.Record.Credential) {
+			if h, held := c.signInHolder(f.Record); held {
+				r, ok = h, true
+			} else if k, off := c.turnedOffFor(f, part, known); off {
+				r, ok = k, true
+			}
+		}
+		if !ok {
+			continue
 		}
 		access, refresh := fileLogin(raw[f.File], part)
 		a := switchAccount{File: f.File, ID: r.ID, Part: part, Seen: fingerprint(access, refresh)}
@@ -123,6 +126,28 @@ func (c *Core) linkLogins(dir string, known []switchAccount) ([]linkedLogin, []s
 		out = append(out, linkedLogin{switchAccount: a, known: wasOurs, file: f.Record.Credential})
 	}
 	return out, notes, nil
+}
+
+func sameProvider(r, file cred.Record) bool {
+	return r.Extension == file.Extension && r.Credential.Kind == protocol.CredentialOAuth
+}
+
+func (c *Core) signInHolder(file cred.Record) (cred.Record, bool) {
+	for _, r := range c.creds.Records() {
+		if sameProvider(r, file) && sameLogin(r.Credential, file.Credential) {
+			return r, true
+		}
+	}
+	return cred.Record{}, false
+}
+
+func (c *Core) turnedOffFor(f legacy.AuthFile, part string, known []switchAccount) (cred.Record, bool) {
+	i := slices.IndexFunc(known, func(k switchAccount) bool { return k.File == f.File && k.Part == part })
+	if i < 0 {
+		return cred.Record{}, false
+	}
+	r, ok := c.credRecord(known[i].ID)
+	return r, ok && sameProvider(r, f.Record)
 }
 
 func sameLogin(a, b protocol.Credential) bool {
@@ -310,20 +335,9 @@ func (c *Core) planHandBack(rec *switchRecord) (handBackPlan, error) {
 		return nil, nil
 	}
 	plan := make(handBackPlan, len(rec.Accounts))
-	root, err := os.OpenRoot(rec.AuthDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		for i, a := range rec.Accounts {
-			plan[i] = handBackItem{switchAccount: a, changed: true}
-		}
-		return plan, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
 	for i, a := range rec.Accounts {
 		item := handBackItem{switchAccount: a}
-		m, _, _, err := readAuthJSON(root, a.File)
+		m, _, err := readAuthJSON(rec.AuthDir, a.File)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			item.changed = true
@@ -342,14 +356,6 @@ func (c *Core) planHandBack(rec *switchRecord) (handBackPlan, error) {
 }
 
 func (c *Core) handLoginsBack(rec *switchRecord, plan handBackPlan) (int, error) {
-	root, err := os.OpenRoot(rec.AuthDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	defer root.Close()
 	backup := filepath.Join(StateDir(c.opts.ConfigPath), switchBackupDir)
 	saved, written := map[string]bool{}, map[string]bool{}
 	for _, item := range plan {
@@ -361,33 +367,50 @@ func (c *Core) handLoginsBack(rec *switchRecord, plan handBackPlan) (int, error)
 			continue
 		}
 		path := filepath.Join(rec.AuthDir, item.File)
-		m, b, info, err := readAuthJSON(root, item.File)
+		f, err := openAuthFile(rec.AuthDir, item.File)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return len(written), fmt.Errorf("%s: %w", path, err)
 		}
+		m, b, info, err := f.read()
+		if err != nil {
+			f.Close()
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return len(written), fmt.Errorf("%s: %w", path, err)
+		}
 		access, refresh := fileLogin(m, item.Part)
 		if fingerprint(access, refresh) != item.Seen || access == cur.Credential.AccessToken && refresh == cur.Credential.RefreshToken {
+			f.Close()
 			continue
 		}
-		if !saved[item.File] {
-			if err := os.MkdirAll(backup, 0o700); err != nil {
-				return len(written), err
+		err = func() error {
+			defer f.Close()
+			if !saved[item.File] {
+				saveAs := filepath.Join(backup, item.File)
+				if err := os.MkdirAll(filepath.Dir(saveAs), 0o700); err != nil {
+					return err
+				}
+				if err := private.WritePath(saveAs, b, private.WriteOptions{Mode: 0o600}); err != nil {
+					return err
+				}
+				saved[item.File] = true
 			}
-			if err := private.WritePath(filepath.Join(backup, item.File), b, private.WriteOptions{Mode: 0o600}); err != nil {
-				return len(written), err
+			setLogin(m, item.Part, cur.Credential)
+			next, err := json.MarshalIndent(m, "", "  ")
+			if err != nil {
+				return err
 			}
-			saved[item.File] = true
-		}
-		setLogin(m, item.Part, cur.Credential)
-		next, err := json.MarshalIndent(m, "", "  ")
+			if err := f.write(append(next, '\n'), info.Mode().Perm()); err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+			return nil
+		}()
 		if err != nil {
 			return len(written), err
-		}
-		if err := private.Write(root, rec.AuthDir, "."+item.File+".", item.File, append(next, '\n'), private.WriteOptions{Mode: info.Mode().Perm()}); err != nil {
-			return len(written), fmt.Errorf("%s: %w", path, err)
 		}
 		written[item.File] = true
 		for i := range rec.Accounts {
@@ -399,18 +422,75 @@ func (c *Core) handLoginsBack(rec *switchRecord, plan handBackPlan) (int, error)
 	return len(written), nil
 }
 
-func readAuthJSON(root *os.Root, name string) (map[string]any, []byte, fs.FileInfo, error) {
-	if name != filepath.Base(name) || !filepath.IsLocal(name) || !strings.HasSuffix(strings.ToLower(name), ".json") {
-		return nil, nil, nil, fmt.Errorf("%q is not an auth file name", name)
+type authFile struct {
+	root   *os.Root
+	folder string
+	name   string
+	linked bool
+}
+
+func openAuthFile(dir, name string) (*authFile, error) {
+	if !filepath.IsLocal(name) || !strings.HasSuffix(strings.ToLower(name), ".json") {
+		return nil, fmt.Errorf("%q is not an auth file name", name)
 	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	sub := filepath.Dir(name)
+	if sub != "." {
+		top := root
+		root, err = top.OpenRoot(sub)
+		top.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &authFile{root: root, folder: filepath.Join(dir, sub), name: filepath.Base(name)}, nil
+}
+
+func (a *authFile) Close() error { return a.root.Close() }
+
+func (a *authFile) write(data []byte, mode fs.FileMode) error {
+	if a.linked {
+		mode = private.FileMode
+	}
+	return private.Write(a.root, a.folder, "."+a.name+".", a.name, data, private.WriteOptions{Mode: mode})
+}
+
+func readAuthJSON(dir, name string) (map[string]any, []byte, error) {
+	f, err := openAuthFile(dir, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	m, b, _, err := f.read()
+	return m, b, err
+}
+
+func (a *authFile) read() (map[string]any, []byte, fs.FileInfo, error) {
+	root, name := a.root, a.name
 	before, err := root.Lstat(name)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if !before.Mode().IsRegular() {
+	var f *os.File
+	want := before
+	switch {
+	case before.Mode().IsRegular():
+		f, err = root.Open(name)
+	case before.Mode()&fs.ModeSymlink != 0:
+		a.linked = true
+		if want, err = os.Stat(filepath.Join(a.folder, name)); err != nil {
+			return nil, nil, nil, err
+		}
+		if !want.Mode().IsRegular() {
+			return nil, nil, nil, fmt.Errorf("%s is not a plain file", name)
+		}
+		f, err = os.Open(filepath.Join(a.folder, name))
+	default:
 		return nil, nil, nil, fmt.Errorf("%s is not a plain file", name)
 	}
-	f, err := root.Open(name)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -419,7 +499,7 @@ func readAuthJSON(root *os.Root, name string) (map[string]any, []byte, fs.FileIn
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if !os.SameFile(before, after) {
+	if !os.SameFile(want, after) {
 		return nil, nil, nil, fmt.Errorf("%s changed while pluxy read it", name)
 	}
 	b, err := bounded.ReadAll(f, legacy.MaxAuthFile)
@@ -435,7 +515,7 @@ func readAuthJSON(root *os.Root, name string) (map[string]any, []byte, fs.FileIn
 	if m == nil {
 		return nil, nil, nil, fmt.Errorf("%s is not a JSON object", name)
 	}
-	return m, b, before, nil
+	return m, b, after, nil
 }
 
 func loginSection(m map[string]any, part string) map[string]any {

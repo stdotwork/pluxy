@@ -40,14 +40,14 @@ import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 const t = strings("setupSwitch", {
   title: "Switch from CLIProxyAPI?",
   leadHere: {
-    one: "CLIProxyAPI is another program that does the same job as pluxy. It is set up on this computer, with {count} signed-in account.",
+    one: "CLIProxyAPI is another program that does the same job as pluxy. It is set up on this computer, with {count} account.",
     other:
-      "CLIProxyAPI is another program that does the same job as pluxy. It is set up on this computer, with {count} signed-in accounts.",
+      "CLIProxyAPI is another program that does the same job as pluxy. It is set up on this computer, with {count} accounts.",
   },
   leadThere: {
-    one: "CLIProxyAPI is another program that does the same job as pluxy. It is set up on the computer pluxy runs on, with {count} signed-in account.",
+    one: "CLIProxyAPI is another program that does the same job as pluxy. It is set up on the computer pluxy runs on, with {count} account.",
     other:
-      "CLIProxyAPI is another program that does the same job as pluxy. It is set up on the computer pluxy runs on, with {count} signed-in accounts.",
+      "CLIProxyAPI is another program that does the same job as pluxy. It is set up on the computer pluxy runs on, with {count} accounts.",
   },
   running: "It is running now, at {address}.",
   runningApp: "{app} is running it now, at {address}.",
