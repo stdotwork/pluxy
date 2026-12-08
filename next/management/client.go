@@ -15,8 +15,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
-
-	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 var maxReply int64 = 64 << 20
@@ -56,11 +54,32 @@ var defaultHTTP = &http.Client{Timeout: 2 * time.Minute}
 
 const defaultStreamIdle = 2 * time.Minute
 
-func (c *Client) Call(ctx context.Context, method, path string, query url.Values, in, out any) ([]byte, error) {
+func (c *Client) httpClient() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return defaultHTTP
+}
+
+func (c *Client) newRequest(ctx context.Context, method, path string, query url.Values, contentType string, body io.Reader) (*http.Request, error) {
 	u := strings.TrimSuffix(c.URL, "/") + Prefix + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil && contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if c.Key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Key)
+	}
+	return req, nil
+}
+
+func (c *Client) Call(ctx context.Context, method, path string, query url.Values, in, out any) ([]byte, error) {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -69,21 +88,15 @@ func (c *Client) Call(ctx context.Context, method, path string, query url.Values
 		}
 		body = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	return c.callRaw(ctx, method, path, query, "application/json", body, out)
+}
+
+func (c *Client) callRaw(ctx context.Context, method, path string, query url.Values, contentType string, body io.Reader, out any) ([]byte, error) {
+	req, err := c.newRequest(ctx, method, path, query, contentType, body)
 	if err != nil {
 		return nil, err
 	}
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if c.Key != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Key)
-	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = defaultHTTP
-	}
-	resp, err := hc.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -194,10 +207,6 @@ func (c *Client) open(ctx context.Context, method, path string, query url.Values
 }
 
 func (c *Client) openWith(ctx context.Context, method, path string, query url.Values, in any) (*http.Response, func(), error) {
-	u := strings.TrimSuffix(c.URL, "/") + Prefix + path
-	if len(query) > 0 {
-		u += "?" + query.Encode()
-	}
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -206,24 +215,15 @@ func (c *Client) openWith(ctx context.Context, method, path string, query url.Va
 		}
 		body = bytes.NewReader(b)
 	}
-	hc := defaultHTTP
-	if c.HTTP != nil {
-		hc = c.HTTP
-	}
+	hc := c.httpClient()
 	wait := hc.Timeout
 	whole := *hc
 	whole.Timeout = 0
 	reqCtx, cancel := context.WithCancel(ctx)
-	req, err := http.NewRequestWithContext(reqCtx, method, u, body)
+	req, err := c.newRequest(reqCtx, method, path, query, "application/json", body)
 	if err != nil {
 		cancel()
 		return nil, nil, err
-	}
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if c.Key != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Key)
 	}
 	var timer *time.Timer
 	if wait > 0 {
@@ -284,25 +284,7 @@ func (c *Client) ClientKeys(ctx context.Context) ([]ClientKey, error) {
 	return v.Keys, err
 }
 
-func (c *Client) Requests(ctx context.Context) ([]RunningRequest, error) {
-	var v RequestsReply
-	err := c.get(ctx, "/requests", nil, &v)
-	return v.Requests, err
-}
-
-func (c *Client) Notifications(ctx context.Context) ([]Notification, error) {
-	var v NotificationsReply
-	err := c.get(ctx, "/notifications", nil, &v)
-	return v.Notifications, err
-}
-
 func RequestCancelPath(trace string) string { return "/requests/" + url.PathEscape(trace) + "/cancel" }
-
-func (c *Client) CancelRequest(ctx context.Context, trace string) (RunningRequest, error) {
-	var v RequestReply
-	_, err := c.Call(ctx, http.MethodPost, RequestCancelPath(trace), nil, nil, &v)
-	return v.Request, err
-}
 
 type MultipartBody struct {
 	bytes       []byte
@@ -339,12 +321,6 @@ func (c *Client) Setup(ctx context.Context) (Setup, error) {
 func (c *Client) SetupScan(ctx context.Context) (Setup, error) {
 	var v Setup
 	_, err := c.Call(ctx, http.MethodPost, "/setup/scan", nil, nil, &v)
-	return v, err
-}
-
-func (c *Client) SetupApply(ctx context.Context, picks []string) (SetupApplyReply, error) {
-	var v SetupApplyReply
-	_, err := c.Call(ctx, http.MethodPost, "/setup/apply", nil, SetupApplyRequest{Picks: picks}, &v)
 	return v, err
 }
 
@@ -423,86 +399,7 @@ func readerOf(raw []byte) io.Reader {
 	return bytes.NewReader(raw)
 }
 
-func (c *Client) callRaw(ctx context.Context, method, path string, query url.Values, contentType string, body io.Reader, out any) ([]byte, error) {
-	u := strings.TrimSuffix(c.URL, "/") + Prefix + path
-	if len(query) > 0 {
-		u += "?" + query.Encode()
-	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
-	if err != nil {
-		return nil, err
-	}
-	if body != nil && contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	if c.Key != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Key)
-	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = defaultHTTP
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, &UnreachableError{URL: c.URL, Err: err}
-	}
-	defer resp.Body.Close()
-	b, err := c.readReply(resp.Body, method, path)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		e := &APIError{Status: resp.StatusCode, Body: b}
-		var eb ErrorBody
-		if json.Unmarshal(b, &eb) == nil && eb.Error.Code != "" {
-			e.Code, e.Message = eb.Error.Code, eb.Error.Message
-		} else {
-			e.Message = fmt.Sprintf("core answered %s", resp.Status)
-		}
-		return b, e
-	}
-	if out != nil && len(b) > 0 {
-		if err := json.Unmarshal(b, out); err != nil {
-			return b, fmt.Errorf("reading the reply of %s %s: %w", method, path, err)
-		}
-	}
-	return b, nil
-}
-
-func pieceQuery(params protocol.PieceParams) url.Values {
-	q := url.Values{}
-	if params.Account != "" {
-		q.Set("account", params.Account)
-	}
-	if params.Request != "" {
-		q.Set("request", params.Request)
-	}
-	return q
-}
-
-// Pieces reads the pieces of a slot and what to suggest installing there. pkg, when set, keeps
-// to one package.
-func (c *Client) Pieces(ctx context.Context, slot, pkg string, params protocol.PieceParams) (PiecesReply, error) {
-	q := pieceQuery(params)
-	q.Set("slot", slot)
-	if pkg != "" {
-		q.Set("package", pkg)
-	}
-	var v PiecesReply
-	err := c.get(ctx, "/pieces", q, &v)
-	return v, err
-}
-
 func PiecePath(pkg, piece string) string {
 	publisher, name, _ := strings.Cut(pkg, "/")
 	return "/extensions/" + url.PathEscape(publisher) + "/" + url.PathEscape(name) + "/pieces/" + url.PathEscape(piece)
-}
-
-func (c *Client) Piece(ctx context.Context, pkg, piece string, params protocol.PieceParams) (Piece, error) {
-	var v Piece
-	err := c.get(ctx, PiecePath(pkg, piece), pieceQuery(params), &v)
-	return v, err
 }
