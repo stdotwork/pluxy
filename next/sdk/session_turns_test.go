@@ -108,6 +108,11 @@ func (*countingSession) Close() {}
 func openTestSession(t *testing.T, socket string) (net.Conn, protocol.Account) {
 	t.Helper()
 	conn := dial(t, socket)
+	return conn, openSessionOn(t, conn)
+}
+
+func openSessionOn(t *testing.T, conn net.Conn) protocol.Account {
+	t.Helper()
 	a := protocol.Account{ID: "a"}
 	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "s", Op: protocol.OpSession, Account: &a,
 		Session: &protocol.SessionInfo{Format: protocol.SessionOpenAIResponses}}); err != nil {
@@ -117,7 +122,7 @@ func openTestSession(t *testing.T, socket string) (net.Conn, protocol.Account) {
 	if err := protocol.ReadFrame(conn, &r); err != nil || r.Type != protocol.TypeSessionReady {
 		t.Fatalf("session reply %+v, %v; want session.ready", r, err)
 	}
-	return conn, a
+	return a
 }
 
 func readTurn(t *testing.T, conn net.Conn) []protocol.Reply {
