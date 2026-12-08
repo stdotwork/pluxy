@@ -1110,3 +1110,31 @@ claude-api-key:
 		t.Errorf("the kept chain is not reported: %s", body)
 	}
 }
+
+func TestSetupImportDryRunRefusesANameTheConfigHolds(t *testing.T) {
+	setTestHome(t)
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	writeTestFile(t, cfgPath, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"fake-mgmt-key",
+		"extensions":{"pluxy/claude":{"accounts":[{"id":"core-a","credential":{"kind":"api_key","api_key":"fake-0"}}]}}}`)
+	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Stop()
+	cpa := t.TempDir()
+	for _, name := range []string{"CORE-A", c.state.PublicID("core-a"), c.state.PublicID("claude-api-key-1")} {
+		writeTestFile(t, filepath.Join(cpa, "auths", name+".json"), `{"type": "claude", "access_token": "fake-`+name+`"}`)
+	}
+	cpaCfg := filepath.Join(cpa, "config.yaml")
+	writeTestFile(t, cpaCfg, "auth-dir: auths\nclaude-api-key:\n  - {api-key: fake-cpa-claude-key}\n")
+	for _, dry := range []bool{true, false} {
+		code, rep, body := importCall(t, c, "fake-mgmt-key", management.SetupImportRequest{Config: cpaCfg, DryRun: dry})
+		if code != http.StatusOK {
+			t.Fatalf("import (dry run %v): %d %s", dry, code, body)
+		}
+		if i := slices.IndexFunc(rep.Brought, func(r management.ImportRow) bool { return r.What == "auth file" }); i >= 0 {
+			t.Errorf("import (dry run %v) brings %s, whose name an account in the config holds: %s", dry, rep.Brought[i].Name, body)
+		}
+	}
+}

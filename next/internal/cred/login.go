@@ -403,6 +403,8 @@ func (m *Manager) publicIDOf(id string) string {
 	return m.publicID(id)
 }
 
+func (m *Manager) ConfigTaken(id string) bool { return m.configTaken(id) }
+
 func (m *Manager) configTaken(id string) bool {
 	return m.taken != nil && (m.taken(id) || m.taken(m.publicIDOf(id)))
 }
