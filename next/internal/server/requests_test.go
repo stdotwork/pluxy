@@ -622,6 +622,21 @@ func TestRequestsListOrderAndUnknownTrace(t *testing.T) {
 	c.waitEmpty(t)
 }
 
+func TestRequestsStartedInOneClockTickListInArrivalOrder(t *testing.T) {
+	q := NewRequests()
+	tick := time.Now()
+	for _, id := range []string{"20260101000000-ffff", "20260101000000-0000", "20260101000000-8888"} {
+		q.add(&running{id: id, start: tick, model: id, cancel: func() {}})
+	}
+	var ids []string
+	for _, r := range q.List() {
+		ids = append(ids, r.ID)
+	}
+	if want := []string{"20260101000000-ffff", "20260101000000-0000", "20260101000000-8888"}; !slices.Equal(ids, want) {
+		t.Errorf("listed %v, want the order they arrived in, %v", ids, want)
+	}
+}
+
 func TestRequestsConcurrentStartEndCancel(t *testing.T) {
 	c := newRequestsCore(t)
 	h := c.holding(replyStart, replyEnd)
@@ -740,7 +755,7 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 	}
 	for i := range reflect.TypeFor[running]().NumField() {
 		switch f := reflect.TypeFor[running]().Field(i); f.Type.Kind() {
-		case reflect.String, reflect.Bool, reflect.Int:
+		case reflect.String, reflect.Bool, reflect.Int, reflect.Uint64:
 		default:
 			switch f.Name {
 			case "start", "client", "cancel", "stopped", "mu":
