@@ -98,7 +98,7 @@ func noticeError(reply []byte) *llm.Error {
 	case strings.Contains(text, retiredNotice):
 		return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusNotFound, Scope: llm.ScopeCredential, Retryable: true, Message: sdk.UpstreamText(text)}
 	case strings.HasPrefix(text, restrictedNotice):
-		return &llm.Error{Code: llm.CodeAccountClosed, Status: http.StatusForbidden, Scope: llm.ScopeCredential, Retryable: true, Message: sdk.UpstreamText(text)}
+		return &llm.Error{Code: llm.CodePermission, Status: http.StatusForbidden, Scope: llm.ScopeModel, Retryable: true, Message: sdk.UpstreamText(text)}
 	}
 	return nil
 }
