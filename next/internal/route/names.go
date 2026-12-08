@@ -238,6 +238,11 @@ const (
 func (a *Account) lookup(model, thinking string, forcePrefix bool, catalog []string, explain bool) (Name, Via, Miss) {
 	name, ok := a.unprefixedName(model, forcePrefix)
 	if !ok {
+		if explain {
+			if _, _, miss := a.lookup(a.Prefix+"/"+model, thinking, forcePrefix, catalog, false); miss.Reason != "" {
+				return Name{}, Via{}, Miss{Reason: MissNotOffered}
+			}
+		}
 		return Name{}, Via{}, Miss{Reason: MissPrefix, Rule: a.Prefix}
 	}
 	var via Via
