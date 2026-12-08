@@ -456,3 +456,10 @@ func TestSourceChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestFolderSourceNamesTheFolderAsWritten(t *testing.T) {
+	err := Source{Kind: SourceFolder, Path: `pkgs\demo`}.Check()
+	if err == nil || !strings.Contains(err.Error(), `"pkgs\demo"`) {
+		t.Errorf("Check = %v, want the folder named as written", err)
+	}
+}

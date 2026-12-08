@@ -92,7 +92,7 @@ func (s Source) Check() error {
 		}
 	case SourceFolder:
 		if !filepath.IsAbs(s.Path) {
-			return fmt.Errorf("folder %q must be an absolute path on core's machine", s.Path)
+			return fmt.Errorf("folder \"%s\" must be an absolute path on core's machine", s.Path)
 		}
 	}
 	return nil
