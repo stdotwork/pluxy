@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
-	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const journalFile = "journal.json"
@@ -18,44 +17,6 @@ type journal struct {
 	ID      string `json:"id"`
 	Version string `json:"version"`
 	Aside   string `json:"aside"`
-}
-
-func writeJournal(root *os.Root, folder string, j journal) error {
-	b, err := json.Marshal(j)
-	if err != nil {
-		return err
-	}
-	f, err := root.OpenFile(filepath.Join(folder, journalFile), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return syncFolders(root, folder, stagingDir)
-}
-
-func syncFolders(root *os.Root, folders ...string) error {
-	for _, folder := range folders {
-		sub, err := root.OpenRoot(folder)
-		if err != nil {
-			return err
-		}
-		err = private.SyncDir(sub)
-		sub.Close()
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func ReplayStaging(dir string, st State) (repairs, kept []string, err error) {
@@ -119,27 +80,26 @@ func asideJournal(dir, aside string, st State) (journal, bool) {
 	if !ok {
 		return journal{}, false
 	}
-	if fp, err := host.Fingerprint(filepath.Join(dir, aside, host.ManifestFile)); err != nil || fp != want {
+	if fp, err := host.Fingerprint(filepath.Join(dir, aside, host.ManifestFile)); err != nil || fp != want.Fingerprint {
 		return journal{}, false
 	}
-	final := Installed{ID: m.ID, Version: m.Version}.rel()
-	if fp, err := host.Fingerprint(filepath.Join(dir, final, host.ManifestFile)); err == nil && fp == want {
+	if fp, err := host.Fingerprint(want.Manifest(dir)); err == nil && fp == want.Fingerprint {
 		return journal{}, false
 	}
 	return journal{ID: m.ID, Version: m.Version, Aside: aside}, true
 }
 
-func recorded(st State, id, version string) (string, bool) {
+func recorded(st State, id, version string) (Installed, bool) {
 	p, ok := st[id]
 	switch {
 	case !ok:
-		return "", false
+		return Installed{}, false
 	case p.Version == version:
-		return p.Fingerprint, true
+		return p, true
 	case p.Previous != nil && p.Previous.Version == version:
-		return p.Previous.Fingerprint, true
+		return p.Previous.Restore(id), true
 	}
-	return "", false
+	return Installed{}, false
 }
 
 func replay(root *os.Root, dir, folder string, j journal, st State) (string, error) {
@@ -150,13 +110,13 @@ func replay(root *os.Root, dir, folder string, j journal, st State) (string, err
 	if _, err := root.Lstat(j.Aside); err != nil {
 		return "", nil
 	}
-	final := Installed{ID: j.ID, Version: j.Version}.rel()
+	final := want.rel()
 	asideFP, _ := host.Fingerprint(filepath.Join(dir, j.Aside, host.ManifestFile))
 	_, statErr := root.Lstat(final)
 	present := statErr == nil
 	if present {
 		fp, err := host.Fingerprint(filepath.Join(dir, final, host.ManifestFile))
-		if (err == nil && fp == want) || asideFP != want {
+		if (err == nil && fp == want.Fingerprint) || asideFP != want.Fingerprint {
 			return "", nil
 		}
 		failed, err := unusedName(root, filepath.Join(folder, "failed"))

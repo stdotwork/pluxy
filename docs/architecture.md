@@ -50,7 +50,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `commands` | Packages' commands: their manifest entries and limits ([protocol.md](protocol.md#commands)). A run is `Managed.Command` in `host/command.go` (a stream of events from the program, scrubbed of held secrets); core resolves the package and caps a package at 8 runs (`core/commands.go`), and `manage/commands.go` streams it to the client |
 | `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`); also runs desktop-app tool programs for core (`apptool.go`, `apptool_vault.go`) |
 | `cred` | Credential store and single-flight token renewal (`store.go`, `manager.go`, `login.go`) |
-| `packages` | Registries, package install and the install record, with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install that did not finish (`journal.go`) |
+| `packages` | Registries, package install and the install record, with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install an older core did not finish (`journal.go`) |
 | `usage` | Usage events in memory and daily files on disk |
 | `logfile` | `main.log` rotation and the logs folder size cap |
 | `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |
@@ -143,7 +143,7 @@ from the signature, the keys it trusts and the bundled registry's digest stamped
 unverified package only when the request says a person agreed, and disables installed packages an
 index revokes ([protocol.md](protocol.md#trust-tiers)). A new release must start and answer
 its handshake before core switches to it; the old one finishes its requests, and its files stay as the package's previous version.
-Core keeps one previous version per package. `pluxy ext rollback` and a rollback after a quarantine within 10 minutes of an install switch back to it through the same steps as an install (`next/internal/core/rollback.go`); a revocation is recorded on it (`next/internal/core/trust.go`). `state/updates.json` holds the last update check (`next/internal/core/updates.go`). Before an install sets the installed copy aside, it writes a journal beside it, and core's start reads the journals to put a copy back that an install left aside (`next/internal/packages/journal.go`).
+Core keeps one previous version per package. `pluxy ext rollback` and a rollback after a quarantine within 10 minutes of an install switch back to it through the same steps as an install (`next/internal/core/rollback.go`); a revocation is recorded on it (`next/internal/core/trust.go`). `state/updates.json` holds the last update check (`next/internal/core/updates.go`). An install never moves an installed copy: a copy of the same version goes in a folder of its own, named in the install record, and core removes the old folder once its program has exited. Core's start reads the journals older cores wrote beside a copy they set aside, and puts back a copy such an install left aside (`next/internal/packages/journal.go`).
 A package can also be installed as a trial (`next/internal/core/trial.go`): its files go under the
 packages folder's `.trial`, its record lives only in memory and is never written to
 `packages.json`, and core deletes `.trial` when it stops and when it starts. Keeping a trial copies
