@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/cpa"
+	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const (
@@ -1331,25 +1333,230 @@ func TestSwitchBackRefusesABadRecordBeforeMoving(t *testing.T) {
 		check(t, e, outside, secret)
 	})
 
-	t.Run("a file that is a symlink", func(t *testing.T) {
-		e := newSwitchEnv(t, "")
-		e.switchWith(4242)
-		outside := filepath.Join(e.home, "outside.json")
-		secret := string(e.readAuth("claude-a.json"))
-		writeTestFile(t, outside, secret)
-		e.renewLogin("claude-a", "fake-access-pluxy", "fake-refresh-pluxy", time.Now().Add(time.Hour).Unix())
-		link := filepath.Join(e.authDir, "claude-a.json")
-		if err := os.Remove(link); err != nil {
-			t.Fatal(err)
+}
+
+func TestSwitchAgainKeepsAccountIDsWhenAnAuthFileIsAdded(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	e.mustSwitchBack()
+	writeTestFile(t, filepath.Join(e.authDir, "claude", "a.json"), claudeAuthFile("fake-access-new-file", "fake-refresh-new-file"))
+	e.switchWith(4243)
+	var linked []string
+	for _, a := range e.record().Accounts {
+		linked = append(linked, a.File+":"+a.ID)
+	}
+	slices.Sort(linked)
+	if len(linked) != 3 || linked[0] != "claude-a.json:claude-a" || linked[1] != "claude-b.json:claude-b" || !strings.HasPrefix(linked[2], filepath.Join("claude", "a.json")+":claude-a-") {
+		t.Errorf("linked %v", linked)
+	}
+	holders := map[string]int{}
+	for _, r := range e.c.creds.Records() {
+		holders[r.Credential.RefreshToken]++
+	}
+	for token, n := range holders {
+		if n > 1 {
+			t.Errorf("%d accounts hold the refresh token %s", n, token)
 		}
-		if err := os.Symlink(outside, link); err != nil {
-			t.Fatal(err)
+	}
+	if len(holders) != 3 {
+		t.Errorf("accounts %v, want claude-a, claude-b and the new file's", holders)
+	}
+}
+
+func TestSwitchTurnsOffTheAccountThatHoldsAnAuthFilesSignIn(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	var a map[string]any
+	if err := json.Unmarshal(e.readAuth("claude-a.json"), &a); err != nil {
+		t.Fatal(err)
+	}
+	addMine(t, e, "pluxy/claude", a["access_token"].(string), a["refresh_token"].(string))
+	rep := e.switchWith(4242)
+	if rep.Import == nil || !slices.ContainsFunc(rep.Import.NotBrought, func(r management.ImportRow) bool {
+		return r.Name == "claude-a.json" && strings.Contains(r.Why, `already in pluxy as the account "mine"`)
+	}) {
+		t.Fatalf("import %+v", rep.Import)
+	}
+	if !slices.ContainsFunc(e.record().Accounts, func(a switchAccount) bool { return a.File == "claude-a.json" && a.ID == "mine" }) {
+		t.Errorf("claude-a.json is not linked to mine: %+v", e.record().Accounts)
+	}
+	e.mustSwitchBack()
+	if !accountByID(t, e, "mine") {
+		t.Errorf("mine is still on after switching back, so pluxy and CLIProxyAPI would both renew its sign-in")
+	}
+}
+
+func TestSwitchAgainAdoptsCLIProxyAPIsRenewalIntoTheAccountThatHeldTheSignIn(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	var a map[string]any
+	if err := json.Unmarshal(e.readAuth("claude-a.json"), &a); err != nil {
+		t.Fatal(err)
+	}
+	addMine(t, e, "pluxy/claude", a["access_token"].(string), a["refresh_token"].(string))
+	e.switchWith(4242)
+	e.mustSwitchBack()
+	writeTestFile(t, filepath.Join(e.authDir, "claude-a.json"), claudeAuthFile("fake-access-cpa-new", "fake-refresh-cpa-new"))
+
+	rep := e.switchWith(4343)
+	if accountByID(t, e, "mine") {
+		t.Errorf("mine is still off")
+	}
+	if access, refresh := e.login("mine"); access != "fake-access-cpa-new" || refresh != "fake-refresh-cpa-new" {
+		t.Errorf("mine holds %s %s, want what CLIProxyAPI renewed", access, refresh)
+	}
+	for _, r := range e.c.creds.Records() {
+		if r.ID != "mine" && r.Credential.RefreshToken == "fake-refresh-cpa-new" {
+			t.Errorf("the renewed sign-in was imported again as %s", r.ID)
 		}
-		check(t, e, outside, secret)
-		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
-			t.Errorf("the symlink was replaced: %v", err)
+	}
+	if rep.Import == nil || !slices.ContainsFunc(rep.Import.NotBrought, func(r management.ImportRow) bool {
+		return r.Name == "claude-a.json" && strings.Contains(r.Why, `belongs to the account "mine"`)
+	}) {
+		t.Errorf("import %+v", rep.Import)
+	}
+	if len(rep.Advice) > 0 && strings.Contains(strings.Join(rep.Advice, " "), "stays off") {
+		t.Errorf("advice %v", rep.Advice)
+	}
+}
+
+func addMine(t *testing.T, e *switchEnv, extension, access, refresh string) {
+	t.Helper()
+	if _, err := e.c.creds.Create(cred.Record{ID: "mine", Extension: extension, State: cred.StateActive,
+		Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: access, RefreshToken: refresh}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSwitchBackTurnsOffTheAccountAPlainImportBroughtAfterARenewal(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	addMine(t, e, "pluxy/claude", switchLoginOld+"-a", "fake-refresh-old-a")
+	e.switchWith(4242)
+	e.mustSwitchBack()
+	writeTestFile(t, filepath.Join(e.authDir, "claude-a.json"), claudeAuthFile("fake-access-cpa-new", "fake-refresh-cpa-new"))
+	if _, err := e.c.ImportCPA(management.SetupImportRequest{Config: e.cpaConfig}); err != nil {
+		t.Fatal(err)
+	}
+	rep := e.switchWith(4343)
+	if rep.Import == nil || slices.ContainsFunc(rep.Import.NotBrought, func(r management.ImportRow) bool { return strings.Contains(r.Why, `"mine"`) }) {
+		t.Errorf("import %+v, want claude-a.json's row to name claude-a, which holds its sign-in", rep.Import)
+	}
+	e.mustSwitchBack()
+	if !accountByID(t, e, "claude-a") {
+		t.Errorf("claude-a, which holds CLIProxyAPI's renewed sign-in, is still on after switching back")
+	}
+}
+
+func TestSwitchLeavesATurnedOffNameNowUsedByAnotherProviderAlone(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	addMine(t, e, "pluxy/claude", switchLoginOld+"-a", "fake-refresh-old-a")
+	e.switchWith(4242)
+	e.mustSwitchBack()
+	if err := e.c.creds.Remove("mine"); err != nil {
+		t.Fatal(err)
+	}
+	addMine(t, e, "pluxy/codex", "fake-codex-access", "fake-codex-refresh")
+	e.switchWith(4343)
+	if slices.ContainsFunc(e.record().Accounts, func(a switchAccount) bool { return a.ID == "mine" }) {
+		t.Fatalf("a Claude auth file is linked to the Codex account mine: %+v", e.record().Accounts)
+	}
+	original := string(e.readAuth("claude-a.json"))
+	e.renewLogin("mine", "fake-codex-access-2", "fake-codex-refresh-2", time.Now().Add(time.Hour).Unix())
+	e.mustSwitchBack()
+	if got := string(e.readAuth("claude-a.json")); got != original {
+		t.Errorf("claude-a.json changed: %s", got)
+	}
+}
+
+func TestSwitchBackRefusesASubfolderThatBecameALinkOutOfTheFolder(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	nested := claudeAuthFile("fake-access-nested", "fake-refresh-nested")
+	writeTestFile(t, filepath.Join(e.authDir, "team", "claude-c.json"), nested)
+	e.switchWith(4242)
+	e.renewLogin("team-claude-c", "fake-access-pluxy", "fake-refresh-pluxy", time.Now().Add(time.Hour).Unix())
+	outside := filepath.Join(e.home, "elsewhere")
+	writeTestFile(t, filepath.Join(outside, "claude-c.json"), nested)
+	if err := os.RemoveAll(filepath.Join(e.authDir, "team")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(e.authDir, "team")); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, body := e.switchBack(false)
+	if code != http.StatusOK || rep.Done {
+		t.Fatalf("switch back: %d %s", code, body)
+	}
+	if s := stepOf(rep, "hand the sign-ins back to CLIProxyAPI"); s == nil || s.Status != management.SwitchStepFailed {
+		t.Errorf("steps %v", stepStatuses(rep))
+	}
+	if got, _ := os.ReadFile(filepath.Join(outside, "claude-c.json")); string(got) != nested {
+		t.Errorf("the file outside the auth folder changed: %s", got)
+	}
+}
+
+func TestSwitchBackLeavesALinkToAnotherSignInAlone(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	e.switchWith(4242)
+	e.renewLogin("claude-a", "fake-access-pluxy", "fake-refresh-pluxy", time.Now().Add(time.Hour).Unix())
+	outside := filepath.Join(e.home, "outside.json")
+	other := claudeAuthFile("fake-access-outside", "fake-refresh-outside")
+	writeTestFile(t, outside, other)
+	link := filepath.Join(e.authDir, "claude-a.json")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	rep := e.mustSwitchBack()
+	if s := stepOf(rep, "hand the sign-ins back to CLIProxyAPI"); s == nil || !strings.Contains(s.Detail, "changed since the switch") {
+		t.Errorf("step %+v", s)
+	}
+	if got, _ := os.ReadFile(outside); string(got) != other {
+		t.Errorf("the file outside the auth folder changed: %s", got)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the symlink was replaced: %v", err)
+	}
+}
+
+func TestSwitchBringsAndHandsBackLinkedAndNestedAuthFiles(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	synced := filepath.Join(e.home, "synced", "claude-linked")
+	writeTestFile(t, synced, claudeAuthFile("fake-access-linked", "fake-refresh-linked"))
+	if err := os.Chmod(synced, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(synced, filepath.Join(e.authDir, "claude-linked.json")); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(e.authDir, "team", "claude-c.json")
+	writeTestFile(t, nested, claudeAuthFile("fake-access-nested", "fake-refresh-nested"))
+
+	e.switchWith(4242)
+	if got := e.record().Accounts; len(got) != 4 {
+		t.Fatalf("linked accounts %+v, want claude-a, claude-b, claude-linked and team-claude-c", got)
+	}
+	expires := time.Now().Add(72 * time.Hour).Unix()
+	e.renewLogin("claude-linked", "fake-access-linked-new", "fake-refresh-linked-new", expires)
+	e.renewLogin("team-claude-c", "fake-access-nested-new", "fake-refresh-nested-new", expires)
+
+	rep := e.mustSwitchBack()
+	if s := stepOf(rep, "hand the sign-ins back to CLIProxyAPI"); s == nil || !strings.Contains(s.Detail, "2 of 4 auth files") {
+		t.Errorf("step %+v", s)
+	}
+	link := filepath.Join(e.authDir, "claude-linked.json")
+	for path, want := range map[string]string{link: "fake-refresh-linked-new", nested: "fake-refresh-nested-new", synced: "fake-refresh-linked"} {
+		b, err := os.ReadFile(path)
+		var m map[string]any
+		if err != nil || json.Unmarshal(b, &m) != nil || m["refresh_token"] != want {
+			t.Errorf("%s: %s (%v), want the refresh token %s", path, b, err, want)
 		}
-	})
+	}
+	if info, err := os.Lstat(link); err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		t.Errorf("the link was not replaced by a private plain file, as CLIProxyAPI does when it renews a sign-in: %v %v", info.Mode(), err)
+	}
+	if _, err := os.Stat(filepath.Join(e.stateFile(switchBackupDir), "team", "claude-c.json")); err != nil {
+		t.Errorf("no backup of the nested file: %v", err)
+	}
 }
 
 func TestSwitchAgainAdoptsTheSignInCLIProxyAPIRenewed(t *testing.T) {

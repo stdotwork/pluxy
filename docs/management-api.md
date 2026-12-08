@@ -462,7 +462,9 @@ both are left out when false.
 uses (its `-config`, or `config.yaml` in its working folder), those a user service in
 `~/.config/systemd/user` starts, EasyCLIProxyAPI's folder named by its start-at-login entry, and
 `~/cliproxyapi`, `~/CLIProxyAPI` and `~/.cli-proxy-api`. Only a config inside the user's home folder
-counts. `address` is where that setup answers by its config (`:8317` is every network address).
+counts. `accounts` is how many accounts an import would bring: one for each API key of the config's
+provider sections and one for each sign-in in the auth folder (a Codex file that also holds a
+ChatGPT sign-in has two). `address` is where that setup answers by its config (`:8317` is every network address).
 `running` is there while a CLIProxyAPI program runs that setup, read again at each `GET /setup`:
 its `pid`, the systemd `unit` it runs in (`system` when that is a system service) or the desktop
 `app` that started it. `switched` is there while pluxy has taken that setup's place (`POST
@@ -678,6 +680,13 @@ CLIProxyAPI setup on core's machine and replies with the import report below.
 
 Every key of the config and every file of the auth folder is in exactly one of `brought`, `changed`
 and `not_brought`; an import whose report could not account for an item fails instead of dropping it.
+As CLIProxyAPI does when it starts, core reads the `.json` files in the auth folder's subfolders too
+(named by their path, such as `team/work.json`) and follows a file that is a symbolic link, but not a
+link to a folder. An auth file becomes an account named after the file. Files at the top of the
+folder are named first, so a file in a subfolder never changes the name of a file at the top; when
+another file already has a file's name, its account's name ends in a few characters made from the
+file's path. A file whose sign-in core already holds in another account is not brought, nor is one
+whose account a switch back turned off under another name.
 A key is named by its path in the file (`server.port`); a list is one key; a provider section's entry
 is one key (`api-keys.codex[0]`) whose row names the accounts it became. Every `not_brought` row says
 why. `needs` lists the provider packages the imported accounts need that core has not installed; core
@@ -705,9 +714,10 @@ must be inside the home folder of the user core runs as. In order, core:
 6. turns on again the accounts a switch back turned off, each first taking the sign-in from its auth
    file when CLIProxyAPI renewed it in the meantime.
 
-An account shares a sign-in with CLIProxyAPI when it has the ID the import gives an auth file
-(Claude, Codex, xAI, Antigravity and Kimi logins, and a Codex file's sign-in with ChatGPT part) and
-the same tokens, or when a switch back turned it off. An account with the same ID but another
+An account shares a sign-in with CLIProxyAPI when it holds the same tokens as an auth file (Claude,
+Codex, xAI, Antigravity and Kimi logins, and a Codex file's sign-in with ChatGPT part), whether it has
+the ID the import gives that file or another one of the same provider, or when a switch back turned
+it off. An account with the same ID but another
 sign-in is left alone, and `advice` says so; so is an account a switch back turned off whose auth
 file no longer holds its sign-in.
 
@@ -747,7 +757,9 @@ address again (or on a free port of the same host when that one is taken) and st
 CLIProxyAPI's; turns off its accounts that share a sign-in with CLIProxyAPI, so the two never renew
 the same sign-in, and waits for renewals under way; writes the sign-ins it renewed since the switch
 into CLIProxyAPI's auth files, keeping each file's other fields and a copy of the old file in
-`state/cpa-switch-backup/`, and leaves alone a file whose sign-in changed since the switch; and
+`state/cpa-switch-backup/`, and leaves alone a file whose sign-in changed since the switch (an auth
+file that is a symbolic link becomes a plain file, as when CLIProxyAPI renews a sign-in, and the file
+it pointed to stays as it was); and
 starts CLIProxyAPI the way it ran and waits up to 15 seconds for it to answer and stay up. A user
 service is started through systemd; a program, EasyCLIProxyAPI's core included, is started again
 with the environment it had (with this session's `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`;
@@ -956,7 +968,7 @@ An account is one way into a provider: a sign-in or an API key.
 | `GET /accounts/{id}/quota` | The account's plan and usage windows as its provider reports them: `{"fetched_at", "quota"}`. `quota` has `plan`, `plan_tier` (where the plan sits on a fixed ladder: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `20`, `10`, `3` or `free`; absent when the provider does not say; a Claude subscription has `20` for Pro, `100` for Max 5x, `200` for Max 20x or `free`, and none for Team or Enterprise), `plan_ends_at` (Unix seconds), `limits` and `raw` (the provider's own replies, for what `limits` has no place for). Each limit has `id` and `label`, and of these what the provider gives: `used_percent`, `used`, `limit`, `remaining`, `unit`, `unlimited`, `resets_at` (Unix seconds), `window_seconds`, `models` (when the limit covers only some of the account's models) and `feature` (true for a limit on one feature of the plan, which core never holds the account or a model on). 422 `unsupported` for an account with no plan or balance to read (such as an API key of a provider that has plans, or an upstream with no quota endpoint) or whose extension reads no quota; 502, with the provider's code, when the provider refuses |
 | `GET /accounts/{id}/quota/history` | The readings core kept of the account, oldest first: `{"account", "readings": [{"fetched_at", "source", "quota"}, ...]}`, each as `GET /accounts/{id}/quota` gives it but without `raw` (see [Quota readings](#quota-readings)). Takes `since` (an RFC 3339 time, or a duration back from now such as `24h` or `7d`) and `until` (an RFC 3339 time), as the usage calls do; at most the newest 5000. Reads nothing from providers. 400 `invalid_request` for a bad `since` or `until`, 404 for an unknown account |
 | `GET /accounts/{id}/models` | `{"models": [...], "from"}`: the models the account serves, each with `names` (what clients ask for it by after the account's exclusions, aliases and prefix) and `excluded`. `from` is `account` (read from the provider), `extension` (the extension's built-in list), or left out when the config lists them |
-| `POST /accounts/import` | Adds the accounts of one CLIProxyAPI credential file: `{"name": "<file>.json", "content": "<its text>"}`. Core reads no file of its own machine for it. `name` is a `.json` file name with no folder, and gives the account its ID. Replies `{"imported": [{"id", "extension", "ignored"}], "skipped": [...]}`: `ignored` lists the file's settings core does not support yet and the alias entries left out because an earlier one has the same alias, and `skipped` says why another account of the file was not added (a Codex file can hold two). 400 when nothing could be added: a `name` that is not a `.json` file name, a file that is not a JSON object, of a type the import does not take, with no token, or with routing fields the router refuses. 409 when every account was one core already has: the store or the config has the ID, a running sign-in will take it (letter case aside), or the ID or its public ID is another account's. 413 for a file over 1 MiB. Neither the reply nor core's log holds anything of the file but the account IDs, the extension, the names of the settings it ignored, and the alias and model names of the alias entries left out; never a token |
+| `POST /accounts/import` | Adds the accounts of one CLIProxyAPI credential file: `{"name": "<file>.json", "content": "<its text>"}`. Core reads no file of its own machine for it. `name` is a `.json` file name with no folder, and gives the account its ID. Replies `{"imported": [{"id", "extension", "ignored"}], "skipped": [...]}`: `ignored` lists the file's settings core does not support yet and the alias entries left out because an earlier one has the same alias, and `skipped` says why another account of the file was not added (a Codex file can hold two). 400 when nothing could be added: a `name` that is not a `.json` file name, a file that is not a JSON object, of a type the import does not take, with no token, or with routing fields the router refuses. 409 when every account was one core already has: the store or the config has the ID, a running sign-in will take it (letter case aside), the ID or its public ID is another account's, or another account already holds its sign-in. 413 for a file over 1 MiB. Neither the reply nor core's log holds anything of the file but the account IDs, the extension, the names of the settings it ignored, and the alias and model names of the alias entries left out; never a token |
 | `POST /vertex/import` | Adds a Google service account key as a Vertex account, through the login method of an installed provider that takes such a file (the Gemini provider's `service_account`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the key in the field `file` and an optional `location` (a form field or a query parameter; a new account gets `us-central1` without one). Importing a key whose account `vertex-<project>` exists keeps that account's location, and a different `location` is 409 `conflict`, as is an ID that a config account, another provider's account or a non-Vertex account holds, and a key that more than one installed provider's login method takes. Replies `{"status": "ok", "account", "project_id", "email", "location"}` |
 
 Calls that name an account by `{id}` take its ID. An account set in the config is signed in to and

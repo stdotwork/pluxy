@@ -430,14 +430,34 @@ func TestScanSignInsAndImports(t *testing.T) {
 	customAuth := filepath.Join(home, "custom-cpa-auth")
 	os.MkdirAll(cpaDir, 0o700)
 	os.MkdirAll(customAuth, 0o700)
-	os.WriteFile(filepath.Join(cpaDir, "config.yaml"), []byte("auth-dir: ~/custom-cpa-auth\n"), 0o600)
-	os.WriteFile(filepath.Join(customAuth, "acc1.json"), []byte("{}"), 0o600)
-	os.WriteFile(filepath.Join(customAuth, "acc2.json"), []byte("{}"), 0o600)
+	os.WriteFile(filepath.Join(cpaDir, "config.yaml"), []byte(`config-version: 8
+access:
+  api-keys: [fake-cpa-client-key]
+oauth:
+  auth-dir: "~/custom-cpa-auth"
+api-keys:
+  openai-compatibility:
+    - name: "openrouter"
+      base-url: "https://openrouter.example.com/api/v1"
+      keys:
+        - api-key: "fake-or-key-1"
+        - api-key: "fake-or-key-2"
+      models:
+        - name: "moonshotai/kimi-k2"
+          alias: "kimi-k2"
+`), 0o600)
+	writeTestFile(t, filepath.Join(customAuth, "claude-user@example.com.json"), claudeAuthFile("fake-access-a", "fake-refresh-a"))
+	writeTestFile(t, filepath.Join(customAuth, "team", "claude-team@example.com.json"), claudeAuthFile("fake-access-b", "fake-refresh-b"))
+	writeTestFile(t, filepath.Join(home, "synced", "claude-linked"), claudeAuthFile("fake-access-c", "fake-refresh-c"))
+	if err := os.Symlink(filepath.Join(home, "synced", "claude-linked"), filepath.Join(customAuth, "claude-linked.json")); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(customAuth, "notype.json"), []byte("{}"), 0o600)
 	os.WriteFile(filepath.Join(customAuth, "ignore.txt"), []byte("x"), 0o600)
 
 	imports := scanImports(home)
-	if len(imports) != 1 || imports[0].AuthDir != "~/custom-cpa-auth" || imports[0].Accounts != 2 {
-		t.Errorf("imports = %+v", imports)
+	if len(imports) != 1 || imports[0].AuthDir != "~/custom-cpa-auth" || imports[0].Accounts != 5 {
+		t.Errorf("imports = %+v, want 5 accounts: 2 openai-compatibility keys and 3 auth files", imports)
 	}
 }
 

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/cred"
 )
 
 func example(t *testing.T, withKeys bool) []byte {
@@ -532,6 +534,49 @@ api-keys:
 	}
 	if want := []string{"my-key-1", "my-key-1-2", "account"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("IDs = %v, want %v", got, want)
+	}
+}
+
+func TestLongDuplicateAccountIDsFitTheStore(t *testing.T) {
+	name := strings.Repeat("n", 140)
+	r := translate(t, "api-keys:\n  openai-compatibility:\n"+
+		"    - {name: "+name+", base-url: \"https://a.example.com/v1\", keys: [{api-key: a}]}\n"+
+		"    - {name: "+name+", base-url: \"https://b.example.com/v1\", keys: [{api-key: b}]}\n"+
+		"    - {name: "+name+", base-url: \"https://c.example.com/v1\", keys: [{api-key: c}]}\n")
+	var got []string
+	for _, a := range asJSON(t, r.Config["extensions"]).(map[string]any)[OpenAICompatible].(map[string]any)["accounts"].([]any) {
+		got = append(got, a.(map[string]any)["id"].(string))
+	}
+	want := []string{strings.Repeat("n", 128), strings.Repeat("n", 126) + "-2", strings.Repeat("n", 126) + "-3"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("IDs = %v, want %v", got, want)
+	}
+	for _, id := range got {
+		if !cred.ValidID(id) {
+			t.Errorf("%q is not an ID the credential store takes", id)
+		}
+	}
+}
+
+func TestSecondsBecomeMilliseconds(t *testing.T) {
+	r := translate(t, "routing: {retry: {max-retry-interval: 7.9}, cooldown: {transient-error-cooldown-seconds: \"30\"}}\nrequests: {nonstream-keepalive-interval: 9223372036854775}\n")
+	routing := asJSON(t, r.Config["routing"]).(map[string]any)
+	for k, want := range map[string]float64{"max_wait_ms": 7000, "transient_error_cooldown_ms": 30000, "nonstream_keepalive_ms": 9223372036854775000} {
+		if routing[k] != want {
+			t.Errorf("%s = %v, want %v", k, routing[k], want)
+		}
+	}
+	for _, y := range []string{
+		"routing: {retry: {max-retry-interval: 9223372036854776}}",
+		"routing: {cooldown: {transient-error-cooldown-seconds: 9223372036854775807}}",
+		"requests: {nonstream-keepalive-interval: 1e300}",
+		"routing: {retry: {max-retry-interval: 18446744073709551615}}",
+	} {
+		if _, err := Translate([]byte(y)); err == nil {
+			t.Errorf("%s: no error", y)
+		} else if !strings.Contains(err.Error(), "too large") && !strings.Contains(err.Error(), "whole number") {
+			t.Errorf("%s: %v", y, err)
+		}
 	}
 }
 
