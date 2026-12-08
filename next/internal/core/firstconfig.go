@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	mrand "math/rand/v2"
 	"net"
+	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/home"
@@ -99,7 +102,43 @@ func portFree(port int) bool {
 	return true
 }
 
+const (
+	pickFrom  = 20000
+	pickTo    = 32768
+	pickTries = 64
+)
+
 func freePort() (int, error) {
+	lo, hi := ephemeralPorts()
+	return freePortOutside(lo, hi)
+}
+
+func freePortOutside(lo, hi int) (int, error) {
+	for range pickTries {
+		p := pickFrom + mrand.IntN(pickTo-pickFrom)
+		if p >= lo && p <= hi {
+			continue
+		}
+		if portFree(p) {
+			return p, nil
+		}
+	}
+	return anyFreePort()
+}
+
+func ephemeralPorts() (lo, hi int) {
+	b, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
+	if f := strings.Fields(string(b)); err == nil && len(f) == 2 {
+		l, errL := strconv.Atoi(f[0])
+		h, errH := strconv.Atoi(f[1])
+		if errL == nil && errH == nil {
+			return l, h
+		}
+	}
+	return 49152, 65535
+}
+
+func anyFreePort() (int, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return 0, err
