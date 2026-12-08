@@ -1,6 +1,7 @@
 package rawjson
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 
@@ -99,9 +100,24 @@ func Losses(o *llm.Origin, to string) []llm.Loss {
 	slices.Sort(keys)
 	out := make([]llm.Loss, 0, len(keys))
 	for _, k := range keys {
+		if replyMetadata(o.Format, k, m[k]) {
+			out = append(out, llm.Loss{Kind: llm.LossApproximated, Path: Join(o.Path, k), Detail: "a past reply's " + k + " have no place in " + to + "; its text is sent without them"})
+			continue
+		}
 		out = append(out, llm.Loss{Kind: llm.LossDropped, Path: Join(o.Path, k), Detail: "no place for it in " + to})
 	}
 	return out
+}
+
+var replyMetadataKeys = map[string][]string{
+	llm.FormatOpenAIResponses:   {"annotations", "logprobs"},
+	llm.FormatOpenAIChat:        {"annotations"},
+	llm.FormatAnthropicMessages: {"citations"},
+}
+
+func replyMetadata(format, key string, v json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(v)
+	return slices.Contains(replyMetadataKeys[format], key) && len(trimmed) > 0 && trimmed[0] == '['
 }
 
 func Text(raw json.RawMessage) (string, bool) {
