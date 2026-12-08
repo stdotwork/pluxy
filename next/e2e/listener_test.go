@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -18,11 +19,11 @@ import (
 func listenerProvider(t *testing.T) map[string]any {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.Symlink(filepath.Join(binDir, "testext"), filepath.Join(dir, "testext")); err != nil {
+	if err := os.Link(filepath.Join(binDir, testenv.Exe("testext")), filepath.Join(dir, testenv.Exe("testext"))); err != nil {
 		t.Fatal(err)
 	}
 	m, _ := json.Marshal(map[string]any{"manifest_version": 0, "id": "test/local", "version": "0.1.0", "protocol": []int{0},
-		"programs": map[string]string{platform: "testext"}})
+		"programs": map[string]string{platform: testenv.Exe("testext")}})
 	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), m, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +37,7 @@ func mutedListener(t *testing.T) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	prog, err := os.ReadFile(filepath.Join(binDir, "testlistener", "testlistener"))
+	prog, err := os.ReadFile(filepath.Join(binDir, "testlistener", testenv.Exe("testlistener")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +51,7 @@ func mutedListener(t *testing.T) string {
 	for name, f := range map[string]struct {
 		body []byte
 		mode os.FileMode
-	}{"pluxy-extension.json": {b, 0o644}, "testlistener": {prog, 0o755}} {
+	}{"pluxy-extension.json": {b, 0o644}, testenv.Exe("testlistener"): {prog, 0o755}} {
 		if err := os.WriteFile(filepath.Join(dir, name), f.body, f.mode); err != nil {
 			t.Fatal(err)
 		}

@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 var (
@@ -32,7 +34,7 @@ func pprofBinary(t *testing.T) string {
 			pprofErr = err
 			return
 		}
-		pprofPath = filepath.Join(dir, "pluxy")
+		pprofPath = filepath.Join(dir, testenv.Exe("pluxy"))
 		out, err := exec.Command("go", "build", "-buildvcs=false", "-tags", "pprof", "-o", pprofPath, "../cmd/pluxy").CombinedOutput()
 		if err != nil {
 			pprofErr = fmt.Errorf("building ../cmd/pluxy with -tags pprof: %w\n%s", err, out)

@@ -24,6 +24,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/extensions/kimi/kimitest"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 func installBundled(t *testing.T, base string, ids ...string) {
@@ -40,13 +41,13 @@ func bundledRegistry(t *testing.T, programs map[string]string) string {
 	dir := t.TempDir()
 	pkgs := map[string]any{}
 	for id, prog := range programs {
-		body, err := os.ReadFile(filepath.Join(binDir, prog))
+		body, err := os.ReadFile(filepath.Join(binDir, testenv.Exe(prog)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		m, _ := json.Marshal(map[string]any{
 			"manifest_version": 0, "id": id, "version": "0.1.0", "protocol": []int{0},
-			"programs": map[string]string{platform: "bin/program"},
+			"programs": map[string]string{platform: "bin/" + testenv.Exe("program")},
 		})
 		var buf bytes.Buffer
 		gz, _ := gzip.NewWriterLevel(&buf, gzip.NoCompression)
@@ -56,7 +57,7 @@ func bundledRegistry(t *testing.T, programs map[string]string) string {
 			mode int64
 			body []byte
 			typ  byte
-		}{{"pluxy-extension.json", 0o644, m, tar.TypeReg}, {"bin/", 0o755, nil, tar.TypeDir}, {"bin/program", 0o755, body, tar.TypeReg}} {
+		}{{"pluxy-extension.json", 0o644, m, tar.TypeReg}, {"bin/", 0o755, nil, tar.TypeDir}, {"bin/" + testenv.Exe("program"), 0o755, body, tar.TypeReg}} {
 			if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: f.mode, Size: int64(len(f.body)), Typeflag: f.typ}); err != nil {
 				t.Fatal(err)
 			}
@@ -244,7 +245,7 @@ func TestImportCPA(t *testing.T) {
 	}
 	cfg := string(example)
 	cfg = replaceOnce(t, cfg, "\n  secret-key: \"\"\n", "\n  secret-key: \""+managementKey+"\"\n")
-	cfg = replaceOnce(t, cfg, "\n  auth-dir: \"~/.cli-proxy-api\"\n", "\n  auth-dir: \""+authDir+"\"\n")
+	cfg = replaceOnce(t, cfg, "\n  auth-dir: \"~/.cli-proxy-api\"\n", "\n  auth-dir: "+strconv.Quote(authDir)+"\n")
 	cfg += `
 openai-compatibility:
   - name: "local"

@@ -512,7 +512,7 @@ func TestManageConfigPutRefusedDocument(t *testing.T) {
 			manifest := filepath.Join(binDir, "pluxy-extension.json")
 
 			bad := map[string]string{
-				"a manifest that does not exist": replaceOnce(t, r.Content, manifest, filepath.Join(binDir, "no-such-extension.json")),
+				"a manifest that does not exist": replaceOnce(t, r.Content, strconv.Quote(manifest), strconv.Quote(filepath.Join(binDir, "no-such-extension.json"))),
 				"a document that does not parse": "{ not json",
 			}
 			if f.yaml {

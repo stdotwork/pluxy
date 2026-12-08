@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/hooks"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -455,7 +458,11 @@ func TestHookHealthyGateServesEightyConcurrentStreams(t *testing.T) {
 			results <- result{status, body, err}
 		}()
 	}
-	r.wait("all 80 streams to pass the gates and reach the upstream", func() bool { return u.count() == streams })
+	r.wait("all 80 streams to pass the gates and reach the upstream", func() bool { return u.count() == streams || len(results) > 0 })
+	if len(results) > 0 {
+		res := <-results
+		t.Fatalf("a stream ended before the upstream answered: status %d err %v body %.300s", res.status, res.err, res.body)
+	}
 	close(u.hold)
 	for range streams {
 		res := <-results
@@ -619,6 +626,12 @@ func TestHookPackageWhoseProgramCannotStartRefusesRequests(t *testing.T) {
 			}
 		}},
 		{"program not executable", func(t *testing.T, program string) {
+			if runtime.GOOS == "windows" {
+				if out, err := exec.Command("icacls", program, "/deny", "*S-1-1-0:(X)").CombinedOutput(); err != nil {
+					t.Fatalf("icacls: %v: %s", err, out)
+				}
+				return
+			}
 			if err := os.Chmod(program, 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -646,7 +659,7 @@ func TestHookPackageWhoseProgramCannotStartRefusesRequests(t *testing.T) {
 			}
 			stop()
 
-			program := filepath.Join(dir, "packages", "pluxy-test", "hooks", "0.1.0", "testhook")
+			program := filepath.Join(dir, "packages", "pluxy-test", "hooks", "0.1.0", testenv.Exe("testhook"))
 			if _, err := os.Stat(program); err != nil {
 				t.Fatalf("the installed program is not where the test expects it: %v", err)
 			}

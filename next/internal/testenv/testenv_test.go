@@ -2,10 +2,13 @@ package testenv
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
 )
@@ -15,6 +18,17 @@ func TestMain(m *testing.M) {
 	if v := os.Getenv("TESTENV_PROGRAM_SAYS"); v != "" {
 		fmt.Print(v)
 		os.Exit(0)
+	}
+	if os.Getenv("TESTENV_WAIT_FOR_INTERRUPT") != "" {
+		interrupted := make(chan os.Signal, 1)
+		signal.Notify(interrupted, os.Interrupt)
+		fmt.Println("waiting")
+		select {
+		case <-interrupted:
+			os.Exit(0)
+		case <-time.After(30 * time.Second):
+			os.Exit(3)
+		}
 	}
 	os.Exit(m.Run())
 }
@@ -66,5 +80,28 @@ func TestPrivateFile(t *testing.T) {
 	}
 	if ok, err := PrivateFile(open); ok || err != nil {
 		t.Errorf("a file anyone may read: PrivateFile = %v, %v", ok, err)
+	}
+}
+
+func TestInterruptReachesTheProgramAsCtrlC(t *testing.T) {
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), "TESTENV_WAIT_FOR_INTERRUPT=1")
+	Interruptible(cmd)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ready := make([]byte, len("waiting"))
+	if _, err := io.ReadFull(out, ready); err != nil {
+		t.Fatal(err)
+	}
+	if err := Interrupt(cmd.Process); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Errorf("the program after Interrupt: %v, want it to see os.Interrupt and exit 0", err)
 	}
 }

@@ -26,6 +26,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 const (
@@ -534,9 +536,9 @@ func coreEnv(dir string, firstRun bool) ([]string, error) {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
 		k = strings.ToUpper(k) // Windows names are not case-sensitive
-		return k == "HOME" || k == "USERPROFILE" || strings.HasPrefix(k, "XDG_") || ((firstRun || standIns != nil) && k == "PATH")
+		return k == "HOME" || k == "USERPROFILE" || k == "APPDATA" || k == "LOCALAPPDATA" || strings.HasPrefix(k, "XDG_") || ((firstRun || standIns != nil) && k == "PATH")
 	})
-	env = append(env, "HOME="+home, "USERPROFILE="+home)
+	env = append(env, "HOME="+home, "USERPROFILE="+home, "APPDATA="+filepath.Join(home, "AppData", "Roaming"), "LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"))
 	tools := standIns
 	if tools == nil && firstRun {
 		tools = []string{"claude"}
@@ -906,6 +908,7 @@ type core struct {
 func startCore(bin, cfgPath, index string, env []string) (*core, error) {
 	cmd := exec.Command(bin, "-config", cfgPath, "-bundled", index, "-watch-interval", "0")
 	cmd.Env = env
+	testenv.Interruptible(cmd)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return nil, err
@@ -950,7 +953,7 @@ func (c *core) waitListening(ctx context.Context) (string, error) {
 }
 
 func (c *core) stop() {
-	_ = c.cmd.Process.Signal(os.Interrupt)
+	_ = testenv.Interrupt(c.cmd.Process)
 	timer := time.NewTimer(stopTimeout)
 	defer timer.Stop()
 	select {

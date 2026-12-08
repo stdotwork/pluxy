@@ -9,11 +9,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -24,10 +24,7 @@ var readerBuild struct {
 }
 
 func buildReaderPackage() error {
-	program := "testreader"
-	if runtime.GOOS == "windows" {
-		program += ".exe"
-	}
+	program := testenv.Exe("testreader")
 	out := filepath.Join(binDir, "testreader")
 	cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(out, program), "./testreader")
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr

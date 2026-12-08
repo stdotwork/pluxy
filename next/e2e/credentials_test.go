@@ -162,7 +162,7 @@ func TestLoginAndConcurrentRefresh(t *testing.T) {
 		t.Fatalf("accounts = %+v", list.Accounts)
 	}
 	st, err := os.Stat(filepath.Join(credDir, "work.json"))
-	if err != nil || st.Mode().Perm() != 0o600 {
+	if err != nil || !ownerOnly(t, filepath.Join(credDir, "work.json")) {
 		t.Fatalf("credential file: %v, mode %v; want 0600", err, st.Mode().Perm())
 	}
 
