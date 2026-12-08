@@ -840,3 +840,43 @@ func TestWhyTheLinkEndedSurvivesARestart(t *testing.T) {
 		t.Errorf("link-ended.json stays once a new link request starts: %v", err)
 	}
 }
+
+func TestALinkEndedFileIsCheckedAndCleanedWhenRead(t *testing.T) {
+	for _, tc := range []struct {
+		name, file string
+		want       *management.LinkEnded
+	}{
+		{"damaged", "{not json", nil},
+		{"empty object", "{}", nil},
+		{"null", "null", nil},
+		{"unknown reason", `{"why":"bored","at":"2026-12-08T06:00:00Z"}`, nil},
+		{"no time", `{"why":"declined"}`, nil},
+		{"control characters", `{"why":"failed","at":"2026-12-08T06:00:00Z","home":{"name":"a\u001b[2Jb"},"message":"x\u001b]0;pwned\u0007y"}`,
+			&management.LinkEnded{Why: management.EndedFailed, At: time.Date(2026, 12, 8, 6, 0, 0, 0, time.UTC), Home: &management.LinkHome{Name: "a[2Jb"}, Message: "x]0;pwnedy"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "link-ended.json"), []byte(tc.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got := newNodeIn(dir, Self{CoreID: nodeID, Name: "laptop"}).Status().Ended
+			if (got == nil) != (tc.want == nil) || got != nil && (got.Why != tc.want.Why || !got.At.Equal(tc.want.At) || *got.Home != *tc.want.Home || got.Message != tc.want.Message) {
+				t.Fatalf("ended %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestALinkedDeviceShowsNoEndedFromBefore(t *testing.T) {
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	p.node.Stop()
+	ended := `{"why":"declined","at":"2026-12-08T06:00:00Z","message":"old"}`
+	if err := os.WriteFile(filepath.Join(p.nodeDir, "link-ended.json"), []byte(ended), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.node = p.newNode(t)
+	if s := p.node.Status(); s.State != management.LinkLinked || s.Ended != nil {
+		t.Fatalf("a linked device restarted with a stale link-ended.json says %+v, ended %+v", s, s.Ended)
+	}
+}

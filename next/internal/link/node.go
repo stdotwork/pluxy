@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -82,11 +83,7 @@ type Node struct {
 func NewNode(path, endedPath string, self Self) *Node {
 	ctx, stop := context.WithCancel(context.Background())
 	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath}, self: self, now: time.Now, ctx: ctx, stop: stop}
-	if e, found, err := n.ends.load(); err != nil {
-		log.Printf("error: link: %s cannot be read, so pluxy link status does not say why the last link ended: %v", endedPath, err)
-	} else if found {
-		n.ended = &e
-	}
+	n.ended = n.loadEnded()
 	l, found, err := n.file.load()
 	if err == nil && !found {
 		return n
@@ -98,9 +95,30 @@ func NewNode(path, endedPath string, self Self) *Node {
 		log.Printf("error: link: %s cannot be read, so this pluxy does not connect to its home until it is fixed or removed: %v", path, err)
 		return n
 	}
-	n.link = &l
+	n.link, n.ended = &l, nil
 	return n
 }
+
+func (n *Node) loadEnded() *management.LinkEnded {
+	e, found, err := n.ends.load()
+	if err == nil && found && (!slices.Contains(endings, e.Why) || e.At.IsZero()) {
+		err = errors.New("it names no known reason or time")
+	}
+	if err != nil {
+		log.Printf("error: link: %s cannot be read, so pluxy link status does not say why the last link ended: %v", n.ends.path, err)
+		return nil
+	}
+	if !found {
+		return nil
+	}
+	e.Message = cleanTo(e.Message, maxReason)
+	if e.Home != nil {
+		e.Home.CoreID, e.Home.Name, e.Home.Address, e.Home.Version = clean(e.Home.CoreID), clean(e.Home.Name), cleanTo(e.Home.Address, maxReason), clean(e.Home.Version)
+	}
+	return &e
+}
+
+var endings = []string{management.EndedUnlinkedByHome, management.EndedUnlinked, management.EndedDeclined, management.EndedExpired, management.EndedFailed}
 
 func (n *Node) SetIsHome(f func() error) { n.isHome = f }
 

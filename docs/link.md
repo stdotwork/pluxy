@@ -11,10 +11,10 @@ builds on.
 | | Standalone | Home | Device |
 | --- | --- | --- | --- |
 | Becomes one by | nothing: every pluxy starts this way | `pluxy devices add` (it takes link requests for a while), then approving one | `pluxy link <home>`, once the home approves it |
-| Files it adds | none | `state/devices.json` | `state/home-link.json`, and `state/link-ended.json` once a link or link request has ended |
+| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json` | `state/home-link.json` |
 | Runs | nothing for linking | one WebSocket per device online | one WebSocket to its home |
 
-A standalone pluxy runs no link code, writes no link file and answers 404 to everything under
+A standalone pluxy runs no link code, writes no link file (beyond `state/link-ended.json`, which says why its last link or link request ended) and answers 404 to everything under
 `/v0/link/`. A pluxy is at most one of home or device: a device cannot take link requests
 (`pluxy devices add` and `pluxy devices approve` are refused with 409 `conflict` until
 `pluxy unlink`), and a home with devices, with link requests open or with requests still waiting
