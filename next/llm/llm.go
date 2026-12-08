@@ -10,7 +10,6 @@ package llm
 import (
 	"bytes"
 	"encoding/json"
-	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/wirecase"
@@ -774,24 +773,9 @@ func RawJSON(b []byte) json.RawMessage {
 	return s
 }
 
-// UpstreamTimeoutPhrase is in the message of a failure that an SDK upstream timeout caused
-// ("upstream response header timeout after 1m0s"). The protocol carries such a failure as an
-// ordinary unavailable error, so core finds it by this phrase.
-const UpstreamTimeoutPhrase = " timeout after "
-
-// IsTimeout reports whether e is a timeout: core's extension_timeout, or an upstream failure
-// whose message names an SDK upstream timeout.
+// IsTimeout reports whether e is a timeout, identified by its extension_timeout code.
 func (e *Error) IsTimeout() bool {
-	if e == nil {
-		return false
-	}
-	switch e.Code {
-	case CodeExtensionTimeout:
-		return true
-	case CodeUnavailable, CodeUpstream:
-		return strings.Contains(e.Message, UpstreamTimeoutPhrase)
-	}
-	return false
+	return e != nil && e.Code == CodeExtensionTimeout
 }
 
 func (e *Error) Error() string {

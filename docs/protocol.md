@@ -1319,17 +1319,17 @@ only to extensions whose `protocol_minor` is 22 or more. For a request that is n
 seconds would end a slow but healthy request.
 
 A timeout that fires before any upstream response byte arrives (no response headers, or, for
-`idle_ms`, no body byte) is retry-safe so core can move the request to another account, once (a
-second timeout ends the request, as with `extension_timeout` below). In Go, `sdk.Retryable` reports
-it. The SDK also records when the timer of any of the three limits cut a call's attempt that way
-(`total_ms` only before the response headers): whatever error the handler then returns is sent as
-code `extension_timeout`, scope `endpoint` and retryable, unless the handler has sent an event or
-has made a later upstream request, so the timeout stays a timeout for core's one-retry rule
-whatever the handler's message says. A request the handler sends through `sdk.TrackSend` is the
-exception once any of it may have been written: the handler's own error stands, so a request the
-upstream may have run (such as an xAI video create) is not moved to another account. Once a response byte has arrived, a timeout ends the stream or
-request with an error instead; a `total_ms` that fires after the response headers is not retry-safe
-either.
+`idle_ms`, no body byte) is retry-safe so core can move the request to another account, once: core
+recognises a timeout only by the code `extension_timeout`, never by message text, and a second
+timeout ends the request. In Go, `sdk.Retryable` reports it. The SDK also records when the timer of
+any of the three limits cut a call's or session's attempt that way (`total_ms` only before the
+response headers): whatever error the handler then returns (whether or not it is already retryable)
+is sent as code `extension_timeout`, status `504`, scope `endpoint` and retryable, unless the
+handler has sent an event or has made a later upstream request. A request the handler sends through
+`sdk.TrackSend` is the exception once any of it may have been written: the handler's own error
+stands, so a request the upstream may have run (such as an xAI video create) is not moved to
+another account. Once a response byte has arrived, a timeout ends the stream or request with an
+error instead; a `total_ms` that fires after the response headers is not retry-safe either.
 
 Core also bounds the calls that are not streamed itself, for every extension and whatever the
 account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `lease`, `models`, `check` or
@@ -1681,8 +1681,9 @@ Codes core produces itself: `extension_crashed` (the connection ended without a 
 `extension_protocol` (the extension broke a rule above), `extension_unavailable` (the extension is
 not running), `extension_timeout` (since 0.23, the extension sent nothing at all for longer than
 [alive frames](#alive-frames) allow; for any extension, a `login`, `refresh`, `models`, `check` or
-`quota` call ran past core's limit for it, see [Timeouts](#timeouts)). The Go SDK also sends it for
-an attempt its own [timeout](#timeouts) cut before any response byte.
+`quota` call ran past core's limit for it, see [Timeouts](#timeouts)). The Go SDK also sends it
+with status `504` for an attempt its own [timeout](#timeouts) cut before any response byte, and
+core recognises a timeout only by this code, never by message text.
 
 An error may come after other events, for example when the upstream stream breaks halfway. Core
 then reports it to the client in the client's stream format; it never retries once bytes have

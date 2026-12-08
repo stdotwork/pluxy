@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"slices"
 	"sync"
@@ -543,7 +544,7 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 	sessionRed := newRedaction(accountCredential(call.Account))
 	ctx = withRedaction(ctx, sessionRed)
 	refuse := func(err error) {
-		_ = protocol.WriteFrame(conn, protocol.Reply{Event: errorEvent(ctx, err)})
+		_ = protocol.WriteFrame(conn, protocol.Reply{Event: errorEvent(ctx, retrySafeTimeout(ctx, asError(ctx, err)))})
 	}
 	if s.ext.Session == nil {
 		refuse(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeRequest, Message: "this extension holds no sessions"})
@@ -641,7 +642,7 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 			if err == nil {
 				err = &llm.Error{Code: llm.CodeInternal, Message: "the extension returned without finishing the turn"}
 			}
-			if out.send(llm.Event{Type: llm.EventError, Error: asError(ctx, err)}) != nil {
+			if out.send(llm.Event{Type: llm.EventError, Error: out.retrySafeTimeout(turnCtx, asError(turnCtx, err))}) != nil {
 				return
 			}
 		}
@@ -1350,16 +1351,23 @@ func (s *Stream) ended() bool {
 	return s.broken || s.seq.Done()
 }
 
+func retrySafeTimeout(ctx context.Context, e *llm.Error) *llm.Error {
+	if e == nil || !timeoutRecordFrom(ctx).wasCut() {
+		return e
+	}
+	marked := *e
+	marked.Code, marked.Status, marked.Scope, marked.Retryable = llm.CodeExtensionTimeout, http.StatusGatewayTimeout, llm.ScopeEndpoint, true
+	return &marked
+}
+
 func (s *Stream) retrySafeTimeout(ctx context.Context, e *llm.Error) *llm.Error {
 	s.mu.Lock()
 	began := s.began
 	s.mu.Unlock()
-	if e.Retryable || began || !timeoutRecordFrom(ctx).wasCut() {
+	if began {
 		return e
 	}
-	marked := *e
-	marked.Code, marked.Scope, marked.Retryable = llm.CodeExtensionTimeout, llm.ScopeEndpoint, true
-	return &marked
+	return retrySafeTimeout(ctx, e)
 }
 
 func (s *Stream) isBroken() bool {
