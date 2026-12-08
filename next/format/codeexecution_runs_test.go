@@ -90,7 +90,7 @@ func TestCodeRunsArePlacedAlikeStreamedAndNot(t *testing.T) {
 			if tc.call {
 				body = head + `,{"type":"tool_use","id":"toolu_1","name":"fn","input":{}}` + tail
 			}
-			evs, err := anthropicmessages.DecodeResponse([]byte(body))
+			evs, err := anthropicmessages.DecodeResponse([]byte(body), true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -180,7 +180,7 @@ func TestRunsWithNoUsableResultAreReportedLost(t *testing.T) {
 			return decodeResponsesStream(t, respStream(outputsNull))
 		}},
 		{"messages call without result", func(t *testing.T) []llm.Event {
-			evs, err := anthropicmessages.DecodeResponse([]byte(msgDone(`{"type":"server_tool_use","id":"srvtoolu_1","name":"bash_code_execution","input":{"command":"ls"}}`)))
+			evs, err := anthropicmessages.DecodeResponse([]byte(msgDone(`{"type":"server_tool_use","id":"srvtoolu_1","name":"bash_code_execution","input":{"command":"ls"}}`)), true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -191,8 +191,8 @@ func TestRunsWithNoUsableResultAreReportedLost(t *testing.T) {
 		}},
 		{"messages unreadable result", func(t *testing.T) []llm.Event {
 			evs, err := anthropicmessages.DecodeResponse([]byte(msgDone(
-				`{"type":"server_tool_use","id":"srvtoolu_1","name":"bash_code_execution","input":{"command":"ls"}},` +
-					`{"type":"bash_code_execution_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"future_result"}}`)))
+				`{"type":"server_tool_use","id":"srvtoolu_1","name":"bash_code_execution","input":{"command":"ls"}},`+
+					`{"type":"bash_code_execution_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"future_result"}}`)), true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -302,7 +302,7 @@ func TestMessagesCodeLimitIsTheSameStreamedAndNot(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			whole, chunks := call(tc.code)
-			evs, err := anthropicmessages.DecodeResponse([]byte(whole))
+			evs, err := anthropicmessages.DecodeResponse([]byte(whole), true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -388,7 +388,7 @@ func TestResponsesCallWithNumericIDIsReportedLost(t *testing.T) {
 func TestMessagesRepeatedResultLosesNothing(t *testing.T) {
 	call := `{"type":"server_tool_use","id":"srvtoolu_1","name":"bash_code_execution","input":{"command":"ls"}}`
 	res := `{"type":"bash_code_execution_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"bash_code_execution_result","stdout":"a","stderr":"","return_code":0,"content":[]}}`
-	evs, err := anthropicmessages.DecodeResponse([]byte(`{"id":"m","type":"message","role":"assistant","model":"claude-opus-4-5","content":[` + call + `,` + res + `,` + res + `],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+	evs, err := anthropicmessages.DecodeResponse([]byte(`{"id":"m","type":"message","role":"assistant","model":"claude-opus-4-5","content":[`+call+`,`+res+`,`+res+`],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`), true)
 	if err != nil {
 		t.Fatal(err)
 	}

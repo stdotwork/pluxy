@@ -461,6 +461,45 @@ func TestStreamWriterSerialisesParallelBlocks(t *testing.T) {
 	}
 }
 
+func TestNonStreamedMessageForAClientThatDoesNotStreamCarriesItsTextOnce(t *testing.T) {
+	body := `{"id":"msg_1","type":"message","role":"assistant","model":"up","x_vendor":1,"content":[
+	 {"type":"thinking","thinking":"Hmm.","signature":"sig-1"},
+	 {"type":"text","text":"Hi \u00e9 \"there\"","citations":[{"type":"char_location","cited_text":"x"}]},
+	 {"type":"tool_use","id":"toolu_1","name":"f","input":{"a":1}}],
+	 "stop_reason":"tool_use","stop_sequence":null,
+	 "usage":{"input_tokens":3,"cache_read_input_tokens":10,"output_tokens":7,"service_tier":"standard"}}`
+	events, _, err := DecodeResponseLosses([]byte(body), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agg := NewAggregator()
+	deltas := 0
+	for _, ev := range events {
+		switch ev.Type {
+		case llm.EventTextDelta, llm.EventReasoningDelta, llm.EventToolInputDelta:
+			deltas++
+			if len(ev.Raw) > 0 {
+				t.Errorf("%s carries raw %s; want none, the finish carries the Message", ev.Type, ev.Raw)
+			}
+		case llm.EventFinish:
+			if string(ev.Raw) != body {
+				t.Errorf("finish raw:\n got %s\nwant the upstream's body", ev.Raw)
+			}
+		}
+		agg.Add(ev)
+	}
+	if deltas != 3 {
+		t.Fatalf("%d deltas, want 3", deltas)
+	}
+	got, err := agg.Response()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != body {
+		t.Errorf("reply:\n got %s\nwant the upstream's body unchanged", got)
+	}
+}
+
 func TestNonStreamedMessageAsStream(t *testing.T) {
 	body := `{"id":"msg_1","type":"message","role":"assistant","model":"up","x_vendor":1,"content":[
 	 {"type":"thinking","thinking":"Hmm.","signature":"sig-1"},
@@ -469,7 +508,7 @@ func TestNonStreamedMessageAsStream(t *testing.T) {
 	 {"type":"tool_use","id":"toolu_1","name":"f","input":{"a":1}}],
 	 "stop_reason":"stop_sequence","stop_sequence":"END",
 	 "usage":{"input_tokens":3,"cache_read_input_tokens":10,"output_tokens":7,"service_tier":"standard"}}`
-	events, err := DecodeResponse([]byte(body))
+	events, err := DecodeResponse([]byte(body), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -781,7 +820,7 @@ func TestAggregatorTakesEventsWithLeadingSpace(t *testing.T) {
 
 func TestNonStreamedStopFieldsInMessageDelta(t *testing.T) {
 	events, err := DecodeResponse([]byte(`{"id":"msg_1","type":"message","role":"assistant","model":"up","content":[],
-	 "stop_reason":"refusal","stop_sequence":null,"stop_details":{"type":"refusal","category":"cyber"},"usage":{"input_tokens":1,"output_tokens":0}}`))
+	 "stop_reason":"refusal","stop_sequence":null,"stop_details":{"type":"refusal","category":"cyber"},"usage":{"input_tokens":1,"output_tokens":0}}`), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -966,7 +1005,7 @@ func TestThinkingSignatureRoundTripsThroughResponses(t *testing.T) {
 
 	body := `{"type":"message","id":"msg_1","role":"assistant","model":"m","stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":5},` +
 		`"content":[{"type":"thinking","thinking":"Look it up.","signature":"` + sig + `"}]}`
-	events, err = DecodeResponse([]byte(body))
+	events, err = DecodeResponse([]byte(body), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1781,7 +1820,7 @@ func TestRefusalStopReasonBothWays(t *testing.T) {
 	t.Run("messages refusal to chat and responses", func(t *testing.T) {
 		const msgBody = `{"id":"msg_ref","type":"message","role":"assistant","model":"claude-sonnet-4-6",` +
 			`"content":[{"type":"text","text":"I cannot help with that."}],"stop_reason":"refusal","stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":6}}`
-		events, err := DecodeResponse([]byte(msgBody))
+		events, err := DecodeResponse([]byte(msgBody), true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1971,7 +2010,7 @@ func TestDecodeThinkingTokens(t *testing.T) {
 	t.Run("non-streamed", func(t *testing.T) {
 		body := `{"id":"msg_1","type":"message","role":"assistant","model":"up","content":[{"type":"text","text":"Hi"}],
 			"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":40,"output_tokens_details":{"thinking_tokens":25}}}`
-		evs, err := DecodeResponse([]byte(body))
+		evs, err := DecodeResponse([]byte(body), true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2018,7 +2057,7 @@ func TestDecodeThinkingTokens(t *testing.T) {
 	t.Run("more thinking than output is capped", func(t *testing.T) {
 		body := `{"id":"msg_1","type":"message","role":"assistant","model":"up","content":[{"type":"text","text":"Hi"}],
 			"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":40,"output_tokens_details":{"thinking_tokens":60}}}`
-		evs, err := DecodeResponse([]byte(body))
+		evs, err := DecodeResponse([]byte(body), true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2101,7 +2140,7 @@ func TestStreamWriterSkipsEventsForItemsThatNeverStarted(t *testing.T) {
 func TestNonStreamedTextDeltaKeepsTheUpstreamsString(t *testing.T) {
 	quoted := `"a<b & \"c\"\né🙂 \/"`
 	body := `{"id":"msg_1","type":"message","role":"assistant","model":"up","content":[{"type":"text","text":` + quoted + `},{"type":"thinking","thinking":` + quoted + `,"signature":"s"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}`
-	events, err := DecodeResponse([]byte(body))
+	events, err := DecodeResponse([]byte(body), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2136,7 +2175,7 @@ func TestNonStreamedTextDeltaKeepsTheUpstreamsString(t *testing.T) {
 
 func TestNonStreamedTextDeltaWithACaseVariantTwinKey(t *testing.T) {
 	body := []byte(`{"id":"msg_1","type":"message","role":"assistant","model":"up","content":[{"type":"text","text":"first","Text":"second"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)
-	events, err := DecodeResponse(body)
+	events, err := DecodeResponse(body, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2159,7 +2198,7 @@ func TestNonStreamedTextDeltaWithACaseVariantTwinKey(t *testing.T) {
 
 func TestNonStreamedTextDeltaWithInvalidUTF8(t *testing.T) {
 	body := []byte(`{"id":"msg_1","type":"message","role":"assistant","model":"up","content":[{"type":"text","text":"a` + "\xff" + `b"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)
-	events, err := DecodeResponse(body)
+	events, err := DecodeResponse(body, true)
 	if err != nil {
 		t.Fatal(err)
 	}
