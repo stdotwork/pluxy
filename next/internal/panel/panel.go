@@ -12,7 +12,8 @@ import (
 	"time"
 )
 
-//go:generate sh -c "cd ../../ui && bun install --frozen-lockfile && bun run build"
+//go:generate bun install --cwd ../../ui --frozen-lockfile
+//go:generate bun run --cwd ../../ui build
 
 //go:embed all:dist
 var dist embed.FS
