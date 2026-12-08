@@ -1,8 +1,6 @@
 name: Next CI
 
 on:
-  # Pull requests and merge-queue groups run this through ci.yml, which runs it only when
-  # its paths below are touched.
   workflow_call:
     inputs:
       skip-heavy:
@@ -16,7 +14,6 @@ on:
       - main
     paths:
       - 'next/go.mod'
-      - 'next/go.sum'
       - '.github/workflows/next-ci.yml'
 
 concurrency:

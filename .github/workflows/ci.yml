@@ -23,8 +23,6 @@ jobs:
   # passed too. That holds only while the ruleset's merge queue requires all groups to pass
   # (grouping strategy ALLGREEN, "Only merge non-failing pull requests"); with HEADGREEN a PR
   # ahead could merge on this group's run, which skipped what that PR changed.
-  # Each output says whether a workflow's paths were touched, using the paths that workflow's
-  # own pull_request trigger had. A change to this file runs them all.
   # next-app-platforms (the Windows and macOS jobs) is the exception: it runs only for a change to
   # what those jobs build or read. That is next/app, next/ui (the kit the window is built from),
   # the protocol's app-manifest cases the app's Rust tests read, go.mod and go.sum, and the Go
@@ -235,7 +233,7 @@ jobs:
     if: needs.changes.outputs.next-ci == 'true'
     uses: ./.github/workflows/next-ci.yml
     with:
-      skip-heavy: ${{ needs.changes.outputs.full != 'true' }}
+      skip-heavy: ${{ needs.changes.outputs.full == 'false' }}
 
   next-app:
     name: Next app
@@ -243,7 +241,7 @@ jobs:
     if: needs.changes.outputs.next-app == 'true'
     uses: ./.github/workflows/next-app.yml
     with:
-      skip-native: ${{ needs.changes.outputs.full != 'true' }}
+      skip-native: ${{ needs.changes.outputs.full == 'false' }}
 
   next-app-platforms:
     name: Next app platforms

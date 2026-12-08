@@ -8,8 +8,8 @@ workflow file says exactly which jobs run and what each checks.
 | Workflow | Runs on | What it does |
 | --- | --- | --- |
 | `ci.yml` | Every PR and every merge-queue group | Works out which folders the change touches (for a PR, the diff against its base; for a group, what it adds to the group ahead of it, or to `main` for the first group), runs the workflows below whose paths it touches as reusable workflows (`comment-check.yml` for every change that is not docs-only), or only `docs-check.yml` when every changed file is docs (see "Docs-only changes"), and runs `gate`, the one required check, which passes only when every chosen workflow passed. A change to `ci.yml` runs them all. A pull request without the `full-ci` label leaves the heavy jobs to the merge queue (see "The `full-ci` label"). Editing a PR's title or body, or adding or removing a label other than `full-ci`, starts a light run that skips them (see "PR body and review checks"). |
-| `next-ci.yml` | Through `ci.yml` touching `next/`, `README.md`, `AGENTS.md`, `docs/*.md` or `docs/design/*.md` (the docs `TestDocs` reads), unless the change is docs-only; daily on `main` (02:17 UTC); pushes to `main` changing `next/go.mod`, `next/go.sum` or the workflow (see "Pushes to `main`"); `workflow_dispatch` | UI type check, lint and unit tests; panel build; `gofmt -l .`, `go build ./...`, `go vet ./...`, `staticcheck` and `govulncheck` (pinned, run with `go run`; govulncheck only warns), the source lints in `next/internal/lint` (`make lint`), `go test -race ./...`; the panel's browser test in Chromium and the extension pages test in Chromium, Firefox and WebKit. A separate `bench` job runs `go run ./cmd/pluxy-bench -check`, which fails when pluxy's added latency or memory passes the budgets in `next/cmd/pluxy-bench/budget.go`, or when a core restarted with every provider installed runs any of them before a request. On Windows, without a C compiler: the panel build with no `sh` on `PATH`, `go build ./...`, `go vet ./...`, the extension host's tests (`internal/host`), and the Windows tests of the packages that set file access lists (`internal/cred`, `internal/private`, `internal/core`, `internal/extconfig`, `internal/logfile`, `internal/server`, `internal/usage`, `internal/configdoc`, `internal/home`). A pull request without `full-ci` runs `make test-quick` (`go test -short` without `-race`, leaving out `e2e`, `corpus` and `conformance`) instead of `go test -race ./...`, and skips the browser tests, `bench` and the Windows job. |
-| `next-app.yml` | Through `ci.yml` touching `next/` or the workflow, unless the change is docs-only; daily on `main` (02:47 UTC); pushes to `main` changing a file its caches are keyed on (`next/go.mod`, `next/go.sum`, the app's and the app tools' `Cargo.toml` and `Cargo.lock` files, `next/app/native/appimage.ts`, `next/app/package.ts`), the workflow or `.github/actions/apt-install`; `workflow_dispatch` | The desktop app: type check, lint, unit tests and build; `cargo fmt --check`, `cargo clippy`, `cargo test --locked`; format, clippy and tests of `next/app-tools`. The native test on Xvfb: `native-build` builds once, shard jobs (`next/app/native/shards.ts`) run their sessions on it and upload each session's last screenshot. The `app` job passes only when the others did. A pull request without `full-ci` skips `native-build` and the shards. |
+| `next-ci.yml` | Through `ci.yml` touching `next/`, `README.md`, `AGENTS.md`, `docs/*.md` or `docs/design/*.md` (the docs `TestDocs` reads), unless the change is docs-only; daily on `main` (02:17 UTC); pushes to `main` changing `next/go.mod` or the workflow (see "Pushes to `main`"); `workflow_dispatch` | UI type check, lint and unit tests; panel build; `gofmt -l .`, `go build ./...`, `go vet ./...`, `staticcheck` and `govulncheck` (pinned, run with `go run`; govulncheck only warns), the source lints in `next/internal/lint` (`make lint`), `go test -race ./...`; the panel's browser test in Chromium and the extension pages test in Chromium, Firefox and WebKit. A separate `bench` job runs `go run ./cmd/pluxy-bench -check`, which fails when pluxy's added latency or memory passes the budgets in `next/cmd/pluxy-bench/budget.go`, or when a core restarted with every provider installed runs any of them before a request. On Windows, without a C compiler: the panel build with no `sh` on `PATH`, `go build ./...`, `go vet ./...`, the extension host's tests (`internal/host`), and the Windows tests of the packages that set file access lists (`internal/cred`, `internal/private`, `internal/core`, `internal/extconfig`, `internal/logfile`, `internal/server`, `internal/usage`, `internal/configdoc`, `internal/home`). A pull request without `full-ci` runs `make test-quick` (`go test -short` without `-race`, leaving out `e2e`, `corpus` and `conformance`) instead of `go test -race ./...`, and skips the browser tests, `bench` and the Windows job. |
+| `next-app.yml` | Through `ci.yml` touching `next/` or the workflow, unless the change is docs-only; daily on `main` (02:47 UTC); pushes to `main` changing a file its caches are keyed on (`next/go.mod`, `next/app/src-tauri/Cargo.toml` and `Cargo.lock`, `next/app/native/appimage.ts`, `next/app/package.ts`), the workflow or `.github/actions/apt-install`; `workflow_dispatch` | The desktop app: type check, lint, unit tests and build; `cargo fmt --check`, `cargo clippy`, `cargo test --locked`; format, clippy and tests of `next/app-tools`. The native test on Xvfb: `native-build` builds once, shard jobs (`next/app/native/shards.ts`) run their sessions on it and upload each session's last screenshot. The `app` job passes only when the others did. A pull request without `full-ci` skips `native-build` and the shards. |
 | `next-app-platforms.yml` | Through `ci.yml` when what it builds changes (a pull request only with `full-ci`); daily on `main` (03:17 UTC); `workflow_dispatch` | The desktop app on `windows-latest`, and on `macos-latest` only while macOS CI is on (see "macOS CI"): the Rust crate's clippy and tests, and the native test sessions that run there. |
 | `next-app-tools-platforms.yml` | Through `ci.yml` touching `next/app-tools/` or the app files its real-WSL tests run (a pull request only with `full-ci`); daily on `main` (03:47 UTC); `workflow_dispatch` | The app tools on `windows-latest`, and on `macos-latest` only while macOS CI is on (clippy and tests), and the `WSL 2` and `WSL 1` jobs on GitHub-hosted `windows-latest`. |
 | `next-release.yml` | `next-v*` tags; PRs touching `next/Dockerfile`, `next/.dockerignore`, `next/compose.example.yaml`, `next/cmd/pluxy-pack/` or the workflow | PRs: builds the container image (amd64, and arm64 without running it), starts it, polls `/healthz`, checks the panel and the bundled packages, the version an image built without build arguments reports, and that a first start on an empty `/config` serves extension pages on the published port 8401, and packs every extension. Tags: also uploads the archives and `registry.json` to the GitHub release and pushes the image to `ghcr.io`. Not run through `ci.yml`. |
@@ -50,20 +50,26 @@ test the same content a second time. `next-ci.yml` and `next-app.yml` run on `ma
 reasons only:
 
 - The caches. Pull requests and merge-queue groups restore only caches saved on `main` (a cache saved
-  on their own ref serves only that ref): `setup-go`'s, keyed on `next/go.mod`; `Swatinem/rust-cache`'s
-  with `save-if` on `main`, keyed on the Rust toolchain and the `Cargo.toml` and `Cargo.lock` files;
-  the pinned downloads of the native test, keyed on `next/app/native/appimage.ts` and
-  `next/app/package.ts`; and the apt cache. So each runs on a push to `main` that changes a file its
-  caches are keyed on, or its own workflow file; a key that did not change saves nothing new.
+  on their own ref serves only that ref). The jobs on GitHub's runners save them: `setup-go`'s, keyed
+  on `next/go.mod`; the native release shard's `Swatinem/rust-cache`, keyed on the Rust toolchain and
+  `next/app/src-tauri`'s `Cargo.toml` and `Cargo.lock`; the pinned downloads of the native test, keyed
+  on `next/app/native/appimage.ts` and `next/app/package.ts`; and the apt cache. So each runs on a
+  push to `main` that changes one of those files, or its own workflow file; a key that did not
+  change saves nothing new.
 - A daily run on `main` (02:17 and 02:47 UTC), which refreshes the apt cache (its key follows the
   Ubuntu archive, not a file here) and shows a failure on `main` itself, such as a test that
   depends on the date or on something outside the repository.
 
-Only a pull request's run is cancelled by a newer push to the same branch; a run on `main` finishes,
-because a cancelled run skips its post steps, which are what save the caches. Nothing else reads
+Only a pull request's run is cancelled by a newer push to the same branch; a run on `main` that has
+started finishes, because a cancelled run skips its post steps, which are what save the caches (one
+still waiting for a runner is replaced by a newer run of the same workflow on `main`). Nothing else reads
 these runs (no badge, no `workflow_run`). `next-app-platforms.yml` and
 `next-app-tools-platforms.yml` run on `main` once a day only, at 03:17 and 03:47 UTC.
 `next-release.yml` and `next-app-tools-pack.yml` run on `next-v*` tags, which publish.
+
+A commit that reaches `main` without the merge queue (a repository admin can bypass the ruleset)
+gets no heavy run until the next daily run, unless it changes one of the files above: its pull
+request ran only the fast checks unless it had `full-ci`. Merge through the queue.
 
 ## Local checks
 
@@ -136,7 +142,7 @@ holds a `runs-on` value; when it is unset, the job runs on the GitHub runner it 
 
 Rules that hold whatever the variables say:
 
-- Only pushes, manual runs, merge-queue groups and pull requests from branches of this repository
+- Only pushes, scheduled runs, manual runs, merge-queue groups and pull requests from branches of this repository
   (except Dependabot's) can use a runner a variable names. Pull requests from forks run on GitHub's
   runners. The check is in the workflow files, which a fork can edit, so a fork's run also needs a
   maintainer's approval; check whether it changes `.github/workflows/` before approving.

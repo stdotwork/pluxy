@@ -142,10 +142,10 @@ file their caches are keyed on (`docs/ci.md`, "Pushes to `main`").
 A pull request's run is the fast checks only: build, vet, `gofmt`, staticcheck, the lints, the
 comment and docs checks, the UI's and the app's type check, lint and unit tests, the app's Rust
 checks, and the Go tests without `-race`, e2e, corpus and conformance (`make test-quick`). The heavy
-jobs (the `-race` suite, browser tests, bench, the Linux native shards, the Windows and macOS
-workflows and the app tools pack) run in every merge-queue group. Label a PR `full-ci` to run them on
-the PR too; adding the label reruns its checks. A manual run of a workflow on the branch also
-works. Label a PR whose change is mainly native or platform code, so failures show before it is
+jobs (the `-race` suite, browser tests, bench, the Windows core job, the Linux native shards, the
+Windows and macOS workflows and the app tools pack) run in every merge-queue group whose change
+reaches them. Label a PR `full-ci` to run them on the PR too; adding the label reruns its checks.
+A manual run on the branch of a workflow that has `workflow_dispatch` also works. Label a PR whose change is mainly native or platform code, so failures show before it is
 queued; docs, core-only and CI PRs go without it.
 
 A pull request or merge-queue group whose files are all docs (Markdown files in `docs/` and at
