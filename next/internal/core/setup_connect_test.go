@@ -594,10 +594,15 @@ func TestConnectCodexBeforeItsFirstRun(t *testing.T) {
 		t.Errorf("config after connect reads %q", state)
 	}
 	code, off, body := connectCall(t, h, "disconnect", "codex")
-	if code != http.StatusOK || off.Files[0].Change != management.ClientFileRemoved || off.Files[1].Change != management.ClientFileRemoved {
-		t.Errorf("disconnect = %d %s", code, body)
+	if code != http.StatusOK || len(off.Files) != 2 || off.Files[0].Change != management.ClientFileRemoved || off.Files[1].Change != management.ClientFileRemoved {
+		t.Fatalf("disconnect = %d %s", code, body)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".codex", "config.toml")); !os.IsNotExist(err) {
-		t.Errorf("config.toml after disconnect: %v", err)
+	for _, name := range []string{"config.toml", "pluxy-model-catalog.json"} {
+		if _, err := os.Stat(filepath.Join(home, ".codex", name)); !os.IsNotExist(err) {
+			t.Errorf("%s after disconnect: %v", name, err)
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(home, ".codex")); err != nil || !fi.IsDir() {
+		t.Errorf("~/.codex after disconnect: %v, want the folder kept", err)
 	}
 }

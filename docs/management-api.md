@@ -587,10 +587,10 @@ keeps the files as they were, to put them back.
   without it, the tool keeps its model when its model catalog or the models core serves list it, else
   core picks the best match. Codex
   also gets a model catalog file, `~/.codex/pluxy-model-catalog.json`, listing the models core serves
-  that Codex has a template for; 422 `refused` when there is none ("add an account first"). When
-  `~/.codex` does not exist yet (Codex has not run on the machine), the add-on makes it.
+  that Codex has a template for; 422 `refused` when there is none ("add an account first").
 - Only `claude-code` (`~/.claude/settings.json`) and `codex` (`~/.codex/config.toml` and the catalog),
-  in the home folder of the user core runs as. Every other setting in the file stays as written;
+  in the home folder of the user core runs as. When the tool's folder (`~/.claude`, `~/.codex`) does
+  not exist yet (the tool has not run on the machine), its add-on makes it. Every other setting in the file stays as written;
   settings that would send another credential are taken out.
 - When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
   `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
