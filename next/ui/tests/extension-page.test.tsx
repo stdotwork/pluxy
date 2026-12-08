@@ -481,6 +481,24 @@ test("Go back switches to the previous version, and the page then offers to go f
   expect(hasButton(m.root, "Go back to 1.1.0")).toBe(true);
 });
 
+test("Go back shows core's notice when it could not read the earlier version's index", async () => {
+  const notice =
+    "The index of acme/sunset-themes 1.0.0 could not be read, so it was rolled back on the revocations core already knew of.";
+  const w = world({
+    hash: "#/extensions/acme/sunset-themes",
+    packages: [sunset({ version: "1.1.0", previous: { version: "1.0.0" } })],
+    registries: [],
+    fail: (c) =>
+      c.path.endsWith("/rollback")
+        ? { status: 200, body: { package: sunset({ version: "1.0.0" }), notice } }
+        : undefined,
+  });
+  const m = await w.mount(<ExtensionPage />);
+  await press(buttonNamed(m.root, "Go back to 1.0.0"));
+  expect(w.toasts.list).toHaveLength(1);
+  expect(w.toasts.list[0]).toMatchObject({ kind: "note", tone: "warn", title: notice });
+});
+
 test("an extension with no earlier version offers no Go back, and one that went back says from what and why", async () => {
   const none = world({ hash: CLAUDE, packages: [claude()], registries: [] });
   const n = await none.mount(<ExtensionPage />);
