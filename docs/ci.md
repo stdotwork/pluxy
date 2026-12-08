@@ -55,7 +55,9 @@ reasons only:
   `next/app/src-tauri`'s `Cargo.toml` and `Cargo.lock`; the pinned downloads of the native test, keyed
   on `next/app/native/appimage.ts` and `next/app/package.ts`; and the apt cache. So each runs on a
   push to `main` that changes one of those files, or its own workflow file; a key that did not
-  change saves nothing new.
+  change saves nothing new. While `PLUXY_LINUX_CLOUD_RUNNER` is unset, `native-build` runs on
+  GitHub's runners and also saves the `app` Rust cache, which is keyed on the app tools' Cargo files
+  too; a change to those alone is saved by the next daily run.
 - A daily run on `main` (02:17 and 02:47 UTC), which refreshes the apt cache (its key follows the
   Ubuntu archive, not a file here) and shows a failure on `main` itself, such as a test that
   depends on the date or on something outside the repository.
@@ -142,8 +144,8 @@ holds a `runs-on` value; when it is unset, the job runs on the GitHub runner it 
 
 Rules that hold whatever the variables say:
 
-- Only pushes, scheduled runs, manual runs, merge-queue groups and pull requests from branches of this repository
-  (except Dependabot's) can use a runner a variable names. Pull requests from forks run on GitHub's
+- Only pushes, scheduled runs, manual runs, merge-queue groups and pull requests from branches of
+  this repository (except Dependabot's) can use a runner a variable names. Pull requests from forks run on GitHub's
   runners. The check is in the workflow files, which a fork can edit, so a fork's run also needs a
   maintainer's approval; check whether it changes `.github/workflows/` before approving.
 - The native test shards and `next-app.yml`'s `app` job always run on GitHub's runners.
