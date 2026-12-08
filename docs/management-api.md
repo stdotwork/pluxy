@@ -213,15 +213,19 @@ overwriting each other's change without seeing it. `GET /config`, `GET /settings
 `GET /chains` and `GET /trusted-keys` send an `ETag` header: the version of the config file they show,
 `"sha256:<hex>"` (`GET /config`'s is the file on disk; the others' the file as core last loaded it).
 `PUT /config`, `PATCH /settings`, `POST`, `PATCH` and `DELETE` on `/client-keys`,
-`POST /management-key/rotate` and `POST /management-key/rotate/commit`, `PUT` and `DELETE` on `/chains/{name}`, and `POST`
-and `DELETE` on `/trusted-keys` take an `If-Match` header with one or more of those values,
+`POST /management-key/rotate` and `POST /management-key/rotate/commit`, `PUT` and `DELETE` on `/chains/{name}`, `POST`
+and `DELETE` on `/trusted-keys`, `POST /setup/apply`, `POST /setup/import` and `POST /setup/switch`
+take an `If-Match` header with one or more of those values,
 and the replies of `PUT /config` and `PATCH /settings` send the new file's `ETag`. When the file on
 disk is no longer a version `If-Match` names (another writer or a hand edit changed it, or it holds a
 change core has not loaded yet), the call is 412 `conflict`, says which, and writes nothing; read
 again and make the change on what is there now. An empty `If-Match` names no version, so it is 412
-too. `If-Match: *` and a call without `If-Match` write whatever the file holds. The setup, import,
-switch and connect calls take no `If-Match`: each changes only what it names, in the file as it is
-when it writes. `base_hash` in the bodies of `PUT /config` and `PATCH /settings` does the same
+too. `If-Match: *` and a call without `If-Match` write whatever the file holds. A dry run of
+`POST /setup/import` or `POST /setup/switch` writes nothing and does not check it. `POST /setup/apply`
+and `POST /setup/switch` check `If-Match` before they start, since installing a pick or a switch's
+own steps change the file. `POST /setup/switch/back` and the connect calls take no `If-Match`: each
+changes only what it names (the address it put back, its own client key), in the file as it is when
+it writes. `base_hash` in the bodies of `PUT /config` and `PATCH /settings` does the same
 with 409 `conflict`. The panel and the app send `base_hash` with each setting changed on their
 settings and routing pages: when only other settings changed since they read, they send the change
 again on the new version, and when the same setting changed, they show its new value and say the
