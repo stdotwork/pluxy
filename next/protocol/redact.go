@@ -531,7 +531,7 @@ func (c around) word(s string, i, step int) bool {
 		return true
 	}
 	if step < 0 {
-		return !escapeEnd(s[max(0, i-5):i+1]) && (c.decoded(i) || s[i] != '\\' && s[i] != '%')
+		return !escapeEnd(s[max(0, i-5):i+1]) && (c.decoded(i) || s[i] != '%')
 	}
 	return s[i] != '\\' && s[i] != '%'
 }
