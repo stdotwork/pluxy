@@ -255,8 +255,9 @@ hold `url`, `endpoint` or `host`, and `location` or `region`). When the minute i
 request is let through alone, and the accounts stay cooling until it ends: if the upstream answers,
 the pause ends; if it fails, the pause starts again for twice as long, up to 5 minutes. Any answer
 from the upstream that is not such a failure (a reply, a 400, a 401, a 429) resets the count, so an
-error the request caused never pauses a provider. Clearing an account's cooldown (`pluxy account
-clear`) ends its provider's pause.
+error the request caused never pauses a provider. An upstream that pluxy has not heard from for an
+hour starts counting again from nothing, and a pause that ended over an hour ago no longer doubles.
+Clearing an account's cooldown (`pluxy account clear`) ends its provider's pause.
 
 One refusal of an account's sign-in or key (a 401), or of the account itself (a 402 or 403, or the
 provider saying it closed or suspended the account), leaves the account serving: the request moves

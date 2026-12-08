@@ -60,6 +60,9 @@ func (c *Config) MaxWait() time.Duration {
 }
 
 func (c *Config) TransientErrorCooldown() time.Duration {
+	if c.TransientErrorCooldownMS < 0 {
+		return -1
+	}
 	return time.Duration(c.TransientErrorCooldownMS) * time.Millisecond
 }
 
