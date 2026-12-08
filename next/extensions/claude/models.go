@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -162,7 +163,16 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 		}
 
 		var page struct {
-			Data []struct {
+			Data    []json.RawMessage `json:"data"`
+			HasMore bool              `json:"has_more"`
+			LastID  string            `json:"last_id"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return fail("the reply was not valid JSON")
+		}
+		var lastID string
+		for _, entry := range page.Data {
+			var item struct {
 				ID             string              `json:"id"`
 				DisplayName    string              `json:"display_name"`
 				CreatedAt      string              `json:"created_at"`
@@ -170,20 +180,17 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 				MaxInputTokens int                 `json:"max_input_tokens"`
 				MaxTokens      int                 `json:"max_tokens"`
 				Capabilities   *listedCapabilities `json:"capabilities"`
-			} `json:"data"`
-			HasMore bool   `json:"has_more"`
-			LastID  string `json:"last_id"`
-		}
-		if err := json.Unmarshal(raw, &page); err != nil {
-			return fail("the reply was not valid JSON")
-		}
-		for _, item := range page.Data {
+			}
+			if err := json.Unmarshal(entry, &item); err != nil {
+				return fail("the reply was not valid JSON")
+			}
 			id := strings.TrimSpace(item.ID)
+			lastID = id
 			if id == "" || seen[id] {
 				continue
 			}
 			seen[id] = true
-			models = append(models, protocol.Model{
+			m := protocol.Model{
 				ID:                  id,
 				DisplayName:         strings.TrimSpace(item.DisplayName),
 				Created:             unixSeconds(item.CreatedAt),
@@ -191,15 +198,16 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 				ContextLength:       max(item.MaxInputTokens, 0),
 				MaxCompletionTokens: max(item.MaxTokens, 0),
 				Capabilities:        item.Capabilities.model(max(unixSeconds(item.DeprecatedAt), 0)),
-			})
+			}
+			if len(entry) <= protocol.MaxNativeModel {
+				m.Native = &protocol.NativeModel{Format: protocol.NativeModelsAnthropic, Entry: entry}
+			}
+			models = append(models, m)
 		}
 		if !page.HasMore {
 			break
 		}
-		next := strings.TrimSpace(page.LastID)
-		if next == "" && len(page.Data) > 0 {
-			next = strings.TrimSpace(page.Data[len(page.Data)-1].ID)
-		}
+		next := cmp.Or(strings.TrimSpace(page.LastID), lastID)
 		if next == "" || next == afterID {
 			break
 		}

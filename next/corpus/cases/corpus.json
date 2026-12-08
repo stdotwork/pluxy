@@ -131,6 +131,30 @@
       "kind": "intended",
       "want": "no-store",
       "reason": "Different management API by design: the new management API marks every reply Cache-Control: no-store; today's core's management replies carry no Cache-Control."
+    },
+    {
+      "path": "client.body.data[*].lifecycle",
+      "kind": "intended",
+      "want": "active",
+      "reason": "Anthropic's Models API gives each model its lifecycle stage (active, deprecated or retired), when it was deprecated and is due to retire, and its model line; today's core leaves them out. The new core lists them, from Anthropic's own entry when the model's list came from Anthropic, otherwise active with no dates and no line (null, as the API allows)."
+    },
+    {
+      "path": "client.body.data[*].deprecated_at",
+      "kind": "intended",
+      "want": null,
+      "reason": "Anthropic's Models API gives each model its lifecycle stage (active, deprecated or retired), when it was deprecated and is due to retire, and its model line; today's core leaves them out. The new core lists them, from Anthropic's own entry when the model's list came from Anthropic, otherwise active with no dates and no line (null, as the API allows)."
+    },
+    {
+      "path": "client.body.data[*].retires_at",
+      "kind": "intended",
+      "want": null,
+      "reason": "Anthropic's Models API gives each model its lifecycle stage (active, deprecated or retired), when it was deprecated and is due to retire, and its model line; today's core leaves them out. The new core lists them, from Anthropic's own entry when the model's list came from Anthropic, otherwise active with no dates and no line (null, as the API allows)."
+    },
+    {
+      "path": "client.body.data[*].line",
+      "kind": "intended",
+      "want": null,
+      "reason": "Anthropic's Models API gives each model its lifecycle stage (active, deprecated or retired), when it was deprecated and is due to retire, and its model line; today's core leaves them out. The new core lists them, from Anthropic's own entry when the model's list came from Anthropic, otherwise active with no dates and no line (null, as the API allows)."
     }
   ]
 }

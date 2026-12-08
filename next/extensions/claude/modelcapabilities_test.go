@@ -52,6 +52,19 @@ func TestPulledModelListThroughExtension(t *testing.T) {
 		w, _ := json.Marshal(want)
 		t.Errorf("capabilities = %s\nwant %s", g, w)
 	}
+	for _, m := range list.Models {
+		if m.Native == nil || m.Native.Format != protocol.NativeModelsAnthropic || !m.Native.Valid() {
+			t.Errorf("%s: native entry %+v, want Anthropic's own entry", m.ID, m.Native)
+			continue
+		}
+		var entry map[string]any
+		if err := json.Unmarshal(m.Native.Entry, &entry); err != nil || entry["id"] != m.ID {
+			t.Errorf("%s: native entry %s is not the model's own", m.ID, m.Native.Entry)
+		}
+		if m.ID == "claude-opus-4-6" && (entry["retires_at"] != "2027-04-01T00:00:00Z" || entry["lifecycle"] != "deprecated") {
+			t.Errorf("%s: native entry %s lost the lifecycle", m.ID, m.Native.Entry)
+		}
+	}
 
 	for _, c := range []struct {
 		name    string

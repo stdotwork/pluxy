@@ -8,11 +8,34 @@
   "old_core": {"account":{"models":null}},
   "new_core": {"account":{"models":null}},
   "unordered": ["client.body.data"],
+  "volatile": ["client.body.data[*].capabilities", "client.body.data[*].description"],
   "exceptions": [
+    {
+      "path": "client.body.data[*].description",
+      "kind": "intended",
+      "reason": "The new core lists a model's description where it has one, here the built-in Claude list's; Anthropic's Models API has no such field, and Claude Code reads it from a gateway's list for its model picker. Volatile here, since it would reorder this unordered list; the built-in list holds the text."
+    },
+    {
+      "path": "client.body.first_id",
+      "kind": "intended",
+      "want": "claude-fable-5-2",
+      "reason": "Anthropic's Models API lists the most recently released models first; today's core sorts by display name. The new core puts the newest first (by created_at), so the page starts with the newest built-in model and ends with the one the built-in list dates earliest."
+    },
+    {
+      "path": "client.body.last_id",
+      "kind": "intended",
+      "want": "claude-3-7-sonnet-20250219",
+      "reason": "Anthropic's Models API lists the most recently released models first; today's core sorts by display name. The new core puts the newest first (by created_at), so the page starts with the newest built-in model and ends with the one the built-in list dates earliest."
+    },
+    {
+      "path": "client.body.data[*].capabilities",
+      "kind": "intended",
+      "reason": "Anthropic's Models API gives each model a capabilities object; today's core leaves it out. The new core builds one for each built-in Claude model from what its catalogue and the extension's list say (null for the oldest models, of which they say nothing). The values are volatile here, since they would reorder this unordered list; the Go tests in internal/server pin how they are built."
+    },
     {
       "path": "client.body.data[19]",
       "kind": "intended",
-      "want": {"created_at":"2026-11-09T00:00:00Z","display_name":"Claude Fable 5.2","id":"claude-fable-5-2","max_input_tokens":1000000,"max_tokens":128000,"object":"model","owned_by":"anthropic","type":"model"},
+      "want": {"created_at":"2026-11-09T00:00:00Z","display_name":"Claude Fable 5.2","id":"claude-fable-5-2","max_input_tokens":1000000,"max_tokens":128000,"object":"model","owned_by":"anthropic","type":"model","description":"(volatile)","capabilities":"(volatile)","lifecycle":"active","deprecated_at":null,"retires_at":null,"line":null},
       "reason": "Anthropic released Claude Fable 5.2 after the recording was made; the new core's built-in Claude list has it."
     }
   ],
