@@ -332,6 +332,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		return
 	}
 	rr := routeRequest(r, req, c.body)
+	g.keepToHolders(&rr, owners)
 	if boundPin {
 		rr.Pin = bound.Account
 	}
