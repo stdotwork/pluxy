@@ -42,6 +42,7 @@ func TestManagementRemoteGate(t *testing.T) {
 		{"Forwarded from a local proxy core does not trust", "127.0.0.1:1", map[string]string{"Forwarded": "for=198.51.100.1"}, http.StatusForbidden},
 		{"a remote client claiming to be local", "192.0.2.10:1", map[string]string{"X-Forwarded-For": "127.0.0.1"}, http.StatusForbidden},
 		{"an empty forwarding header names no one", "127.0.0.1:1", map[string]string{"X-Forwarded-For": " "}, http.StatusNoContent},
+		{"a header that names no proxy", "127.0.0.1:1", map[string]string{"X-Request-Id": "abc", "User-Agent": "curl/8"}, http.StatusNoContent},
 	} {
 		if w := call(c.peer, c.headers); w.Code != c.want {
 			t.Errorf("%s: answered %d %s, want %d", c.name, w.Code, w.Body, c.want)
@@ -50,8 +51,21 @@ func TestManagementRemoteGate(t *testing.T) {
 		}
 	}
 
+	for _, h := range []string{"Cf-Connecting-Ip", "cf-connecting-ipv6", "True-Client-Ip", "Fastly-Client-Ip", "X-Client-Ip", "X-Cluster-Client-Ip",
+		"X-Azure-ClientIP", "X-Azure-SocketIP", "X-Envoy-External-Address", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-Port",
+		"X-Forwarded-Server", "X-Original-Forwarded-For", "Via", "Cdn-Loop", "Tailscale-Funnel-Request"} {
+		for _, peer := range []string{"127.0.0.1:1", "[::1]:1"} {
+			if w := call(peer, map[string]string{h: "203.0.113.9"}); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "remote_disabled") {
+				t.Errorf("a call from %s carrying %s: answered %d %s, want 403 remote_disabled", peer, h, w.Code, w.Body)
+			}
+		}
+	}
+
 	trusted, _ := parseTrustedProxies([]string{"127.0.0.1"})
 	cfg = &Config{ManagementKey: "right-key", trusted: trusted}
+	if w := call("127.0.0.1:1", map[string]string{"X-Forwarded-For": "::1", "Via": "1.1 proxy", "X-Forwarded-Proto": "https"}); w.Code != http.StatusNoContent {
+		t.Errorf("a local client named by a trusted proxy that also sends Via and X-Forwarded-Proto: %d", w.Code)
+	}
 	if w := call("127.0.0.1:1", map[string]string{"X-Forwarded-For": "198.51.100.1"}); w.Code != http.StatusForbidden {
 		t.Errorf("remote client behind a trusted proxy: %d", w.Code)
 	}
