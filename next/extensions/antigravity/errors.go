@@ -135,7 +135,7 @@ func retiredModel(model, replacement string) *llm.Error {
 	if replacement != "" {
 		msg += fmt.Sprintf("; use %q instead", replacement)
 	}
-	return &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Scope: llm.ScopeModel, Retryable: true, Message: msg}
+	return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusNotFound, Scope: llm.ScopeCredential, Retryable: true, Message: msg}
 }
 
 var termsReasons = []string{"TOS_VIOLATION", "TOS_VIOLATION_CONTACT_SUPPORT", "WORKSPACE_TOS_VIOLATION_CONTACT_SUPPORT"}
