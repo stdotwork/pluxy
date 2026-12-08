@@ -183,6 +183,7 @@ export function FieldRule(props: RuleProps) {
             <input
               type="number"
               min={def.min}
+              max={def.max}
               step={def.whole ? undefined : "any"}
               data-slot="input"
               aria-label={words.name}
