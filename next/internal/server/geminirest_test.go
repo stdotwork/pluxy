@@ -254,6 +254,8 @@ func TestGeminiRESTCreateIsNotSentToASecondAccountAfterATimeout(t *testing.T) {
 	}{
 		{"create", http.MethodPost, "/v1beta/cachedContents", `{"model":"models/m1","contents":[]}`, []string{"g1"}, false},
 		{"retrieve", http.MethodGet, "/v1beta/files/f1", "", []string{"g1", "g2"}, true},
+		{"background interaction", http.MethodPost, "/v1beta/interactions", `{"model":"m1","input":"hi","background":true}`, []string{"g1"}, false},
+		{"interaction in the foreground", http.MethodPost, "/v1beta/interactions", `{"model":"m1","input":"hi"}`, []string{"g1", "g2"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, up, _ := restHandler(t, map[string]string{"files/f1": "g2"})

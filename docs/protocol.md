@@ -1404,10 +1404,12 @@ extension marks: an `openai.rest` or `gemini.rest` call whose client method is `
 `xai.videos.generations`, `xai.videos.edits` or `xai.videos.extensions` call, and a
 `gemini.interactions` request with `"background": true` go to another account, or to the same one
 again, only after an error that shows the upstream did not run them: an upstream status from 400 to
-499, or code `invalid_request`, `auth`, `permission`, `account_closed`, `not_found`, `rate_limit`,
-`quota`, `unsupported` or `extension_unavailable`. Any other error, a timeout or `unavailable`
-included, reaches the client, since none of these providers takes an idempotency key on such a call
-and a second attempt could make the file, batch or job twice. Once a response byte has arrived, a timeout ends the stream or request with an
+499; code `invalid_request`, `auth`, `permission`, `account_closed`, `not_found`, `rate_limit`,
+`quota`, `unsupported` or `extension_unavailable`; or an error the extension marks retryable (such
+as a refused connection), as it may only when the upstream certainly did not run the call, unless
+its code is `extension_timeout`, `extension_crashed`, `extension_protocol` or `internal`. Any other
+error, a timeout included, reaches the client, since none of these providers takes an idempotency
+key on such a call and a second attempt could make the file, batch or job twice. Once a response byte has arrived, a timeout ends the stream or request with an
 error instead; a `total_ms` that fires after the response headers is not retry-safe either.
 
 Core also bounds the calls that are not streamed itself, for every extension and whatever the

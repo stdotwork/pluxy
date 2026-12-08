@@ -1058,6 +1058,7 @@ func (c *call) affinityTarget(cands []target, now time.Time) (target, bool) {
 
 func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
+	c.sent = false
 	if c.req.Attempting != nil {
 		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why})
 	}
@@ -1076,7 +1077,6 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 			return errorEvent(e), false
 		}
 	}
-	c.sent = false
 	attempt := r.attempt
 	if c.req.Attempt != nil {
 		attempt = c.req.Attempt
@@ -1188,8 +1188,10 @@ func mayHaveRun(e *llm.Error) bool {
 	case llm.CodeInvalidRequest, llm.CodeAuth, llm.CodePermission, llm.CodeAccountClosed, llm.CodeNotFound,
 		llm.CodeRateLimit, llm.CodeQuota, llm.CodeUnsupported, llm.CodeExtensionUnavailable:
 		return false
+	case llm.CodeExtensionTimeout, llm.CodeExtensionCrashed, llm.CodeExtensionProtocol, llm.CodeInternal:
+		return true
 	}
-	return true
+	return !e.Retryable
 }
 
 func retrySafe(e *llm.Error) bool {
