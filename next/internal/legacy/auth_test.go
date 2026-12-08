@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -293,11 +294,11 @@ func TestImportSkipsKnownAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	reserved := func(id string) bool { return id == "claude-c" }
-	imported, skipped, err := Import(store, files, reserved)
+	imported, skipped, err := Import(store, store.List(), files, reserved)
 	if err != nil || len(imported) != 2 || len(skipped) != 1 || !strings.Contains(skipped[0].Reason, "config already has") {
 		t.Fatalf("first import: %v %v %v", imported, skipped, err)
 	}
-	imported, skipped, err = Import(store, files, reserved)
+	imported, skipped, err = Import(store, store.List(), files, reserved)
 	if err != nil || len(imported) != 0 || len(skipped) != 3 {
 		t.Fatalf("second import: %v %v %v", imported, skipped, err)
 	}
@@ -341,7 +342,7 @@ func TestImportSkipsConflictingAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	imported, skipped, err := Import(conflictCreator{store, "claude-a"}, files, func(string) bool { return false })
+	imported, skipped, err := Import(conflictCreator{store, "claude-a"}, store.List(), files, func(string) bool { return false })
 	if err != nil || len(imported) != 1 || imported[0].Record.ID != "claude-b" ||
 		len(skipped) != 1 || !strings.Contains(skipped[0].Reason, "login") {
 		t.Fatalf("import: imported %v, skipped %v, err %v", imported, skipped, err)
@@ -435,6 +436,34 @@ func TestAuthFileRequestRetry(t *testing.T) {
 	want := map[string]any{"codex-a": 3, "codex-b": 0, "codex-c": nil, "codex-d": 2, "codex-e": nil}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("request_retry by file = %v, want %v", got, want)
+	}
+}
+
+func TestAuthFileNumbers(t *testing.T) {
+	file := func(extra map[string]any) map[string]any {
+		m := map[string]any{"type": "codex", "access_token": "fake"}
+		maps.Copy(m, extra)
+		return m
+	}
+	dir := writeFiles(t, map[string]any{
+		"codex-a.json": file(map[string]any{"priority": 2.9, "weight": "3", "request_retry": 1.5}),
+		"codex-b.json": []byte(`{"type": "codex", "access_token": "fake", "priority": 1e300, "weight": -1e300, "request_retry": 1e300}`),
+	})
+	files, _, err := ReadAuthDir(dir, DefaultImportOptions, time.Now())
+	if err != nil || len(files) != 2 {
+		t.Fatalf("%v %v", files, err)
+	}
+	got := map[string]string{}
+	for _, f := range files {
+		a := f.Record.Account
+		got[f.File] = fmt.Sprintf("priority %d weight %d retry %v", a.Priority, *a.Weight, a.RequestRetry != nil)
+		if a.RequestRetry != nil {
+			got[f.File] += fmt.Sprint(" ", *a.RequestRetry)
+		}
+	}
+	want := map[string]string{"codex-a.json": "priority 2 weight 3 retry true 1", "codex-b.json": "priority 0 weight 0 retry false"}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
@@ -692,6 +721,90 @@ func TestSIWCAccountIDCollision(t *testing.T) {
 	}
 }
 
+func TestAuthFilesWithTheSameAccountIDAllImport(t *testing.T) {
+	long := strings.Repeat("c", 130)
+	idsOf := func(t *testing.T, names ...string) map[string]string {
+		t.Helper()
+		dir := t.TempDir()
+		for _, name := range names {
+			b, _ := json.Marshal(map[string]any{"type": "claude", "access_token": "fake-" + name})
+			if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		files, skipped, err := ReadAuthDir(dir, DefaultImportOptions, time.Now())
+		if err != nil || len(skipped) != 0 || len(files) != len(names) {
+			t.Fatalf("read %d of %d, skipped %v, %v", len(files), len(names), skipped, err)
+		}
+		store, err := cred.Open(cred.FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer store.Close()
+		if imported, taken, err := Import(store, store.List(), files, func(string) bool { return false }); err != nil || len(imported) != len(files) || len(taken) != 0 {
+			t.Fatalf("imported %d of %d, taken %v, %v", len(imported), len(files), taken, err)
+		}
+		ids := map[string]string{}
+		for _, f := range files {
+			ids[filepath.ToSlash(f.File)] = f.Record.ID
+		}
+		return ids
+	}
+
+	ids := idsOf(t, "a b.json", "a-b.json", long+"1.json", long+"2.json")
+	if ids["a-b.json"] != "a-b" || ids["a b.json"] == "a-b" || ids[long+"1.json"] != strings.Repeat("c", 128) {
+		t.Errorf("IDs %v", ids)
+	}
+	for _, id := range ids {
+		if !cred.ValidID(id) {
+			t.Errorf("%q is not an ID the credential store takes", id)
+		}
+	}
+	if again := idsOf(t, "a-b.json", long+"2.json"); again["a-b.json"] != "a-b" {
+		t.Errorf("a-b.json moved to %q when a b.json went", again["a-b.json"])
+	}
+	for _, top := range []string{"claude-a.json", "claude-user@x.com.json"} {
+		nested := "claude/" + strings.TrimPrefix(top, "claude-")
+		before := idsOf(t, top)
+		after := idsOf(t, top, nested, "claude-b.json")
+		if after[top] != before[top] || after[nested] == before[top] {
+			t.Errorf("IDs before %v, after %v", before, after)
+		}
+	}
+}
+
+func TestImportSkipsASignInPluxyHoldsUnderAnotherID(t *testing.T) {
+	file := map[string]any{"type": "claude", "access_token": "fake-access", "refresh_token": "fake-refresh"}
+	store, err := cred.Open(cred.FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	first, _, err := ReadAuthDir(writeFiles(t, map[string]any{"claude-a.json": file}), DefaultImportOptions, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imported, _, err := Import(store, store.List(), first, func(string) bool { return false }); err != nil || len(imported) != 1 {
+		t.Fatalf("first import: %v %v", imported, err)
+	}
+	again, _, err := ReadAuthDir(writeFiles(t, map[string]any{"claude-b.json": file, "claude-c.json": file}), DefaultImportOptions, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported, skipped, err := Import(store, store.List(), again, func(string) bool { return false })
+	if err != nil || len(imported) != 0 || len(skipped) != 2 {
+		t.Fatalf("imported %v, skipped %v, %v", imported, skipped, err)
+	}
+	for _, s := range skipped {
+		if !strings.Contains(s.Reason, `already in pluxy as the account "claude-a"`) {
+			t.Errorf("%s: %s", s.File, s.Reason)
+		}
+	}
+}
+
 func TestReadAuthFile(t *testing.T) {
 	b, _ := json.Marshal(siwcFile(nil))
 	files, skipped := ReadAuthFile("foo.json", b, DefaultImportOptions, time.Now())
@@ -837,7 +950,7 @@ func TestImportedFileLabelIsANameAndEmailTheProviders(t *testing.T) {
 	p := &signInProvider{}
 	m := cred.NewManager(store, p, cred.Options{})
 	t.Cleanup(m.Close)
-	if imported, skipped, err := Import(m, files, func(string) bool { return false }); err != nil || len(imported) != 5 {
+	if imported, skipped, err := Import(m, m.Records(), files, func(string) bool { return false }); err != nil || len(imported) != 5 {
 		t.Fatalf("import: imported %v, skipped %v, %v", imported, skipped, err)
 	}
 	signIn := func(id, email string) cred.LoginView {

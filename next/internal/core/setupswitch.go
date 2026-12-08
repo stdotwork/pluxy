@@ -296,7 +296,7 @@ func importCounts(imp management.ImportReport) string {
 
 func (c *Core) planSwitch(ctx context.Context, run *switchRun, st *switchState) (*switchPlan, error) {
 	importReq := management.SetupImportRequest{Config: st.setup.Config, AuthDir: st.authDir, DryRun: true}
-	imp, err := c.importCPA(importReq, st.answers)
+	imp, err := c.importCPA(importReq, st.answers, st.known)
 	if err != nil {
 		return nil, err
 	}
@@ -327,7 +327,7 @@ func (c *Core) planSwitch(ctx context.Context, run *switchRun, st *switchState) 
 
 	p.steps = append(p.steps, &switchStep{what: "import", detail: importCounts(imp), act: func(ctx context.Context, s *switchStep) error {
 		importReq.DryRun = false
-		got, err := c.importCPA(importReq, st.answers)
+		got, err := c.importCPA(importReq, st.answers, st.known)
 		if err != nil {
 			return err
 		}
