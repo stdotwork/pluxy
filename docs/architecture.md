@@ -475,7 +475,9 @@ subscription per window (`next/ui/kit/events.ts`), so pages reload when core rep
 instead of polling: the panel reads the stream with `fetch` (`next/ui/panel/sse.ts`), the app through
 `core_events_open` (`next/app/src-tauri/src/core_events.rs`), which adds the key as `core_call` does.
 A new Tauri command goes in `command_names.rs`, `generate_handler!` in `lib.rs` and
-`capabilities/main.json`; unit tests check the three agree.
+`capabilities/main.json`; unit tests check the three agree. The app's tray icon, its menu and the
+status line it shows are in `next/app/src-tauri/src/tray.rs`; the menu's remembered launches come
+from `launcher.rs`.
 
 Extension pages run in a sandboxed frame on a separate origin (`next/internal/pages`) and talk to
 the UI through the page channel in `next/ui/kit/extensions/channel.ts`; they never receive the
