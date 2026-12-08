@@ -26,7 +26,7 @@ const t = strings("setupAccounts", {
   apiKey: "API key, paid per use",
   subscription: "Subscription",
   keptAside:
-    "Kept aside: {provider} requests use your {serving}. A fallback you build in Routing can use it.",
+    "Kept aside: {provider} requests use your {serving}. It is used only if you add it to a fallback in Routing: a list of what to try once your {serving} are out.",
   subscriptionsWord: "subscriptions",
   keysWord: "API keys",
   othersWord: "other accounts",

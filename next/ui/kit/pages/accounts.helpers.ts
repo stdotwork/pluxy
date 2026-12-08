@@ -6,7 +6,7 @@ import { accountName, providerName } from "../parts/account";
 import type { LineWindow, WindowsState } from "../parts/accountLine";
 import type { Windows } from "../parts/hooks";
 import { isQuotaOnly } from "../parts/quotaOnly";
-import { type AccountStatus, accountStatus, type StatusGroup } from "../parts/status";
+import { type AccountStatus, accountStatus } from "../parts/status";
 import { strings } from "../strings";
 import { clockText } from "../time";
 import { type Access, providersOf } from "./home.helpers";
@@ -37,9 +37,10 @@ const t = strings("accounts.words", {
   keptAside: "{kind} · kept aside",
   quotaGroup: "Quota only",
   sharesWork: "pluxy shares {provider} requests between them and moves on when one runs out.",
-  asideHint: "{provider} requests use your {serving}. These take requests only through a fallback you build.",
+  asideHint:
+    "{provider} requests use your {serving}. These are used only if you add them to a fallback in Routing: a list of what to try once your {serving} are out.",
   asideHintOne:
-    "{provider} requests use your {serving}. It takes requests only through a fallback you build.",
+    "{provider} requests use your {serving}. It is used only if you add it to a fallback in Routing: a list of what to try once your {serving} are out.",
   subscriptionsWord: "subscriptions",
   keysWord: "API keys",
   othersWord: "other accounts",
@@ -249,42 +250,129 @@ function summaryOf(main: PoolGroup | undefined, now: number): string {
   return t("servingOf", { serving, total: main.lines.length });
 }
 
-export type GroupCounts = Record<StatusGroup, number>;
+export const SHOWS = ["needs", "serving", "waiting", "unchecked", "aside", "quota", "off"] as const;
 
-export function statusCounts(lines: readonly Line[]): GroupCounts {
-  const n: GroupCounts = { needs: 0, waiting: 0, serving: 0, aside: 0, off: 0, unchecked: 0 };
-  for (const l of lines) n[l.status.group]++;
-  return n;
+export type Show = (typeof SHOWS)[number];
+
+export const isShow = (value: unknown): value is Show => (SHOWS as readonly unknown[]).includes(value);
+
+export function showOf(line: Line): Show {
+  const { group, kind } = line.status;
+  if (group !== "aside") return group;
+  return kind === "quota_only" ? "quota" : "aside";
 }
 
-export function factsLine(lines: readonly Line[], services: number, now: number): string[] {
-  const n = statusCounts(lines);
-  const aside = lines.filter((l) => l.status.kind === "kept_aside").length;
-  const quota = n.aside - aside;
+export interface Fact {
+  text: string;
+  show?: Show;
+}
+
+export function factsLine(input: {
+  lines: readonly Line[];
+  services: number;
+  now: number;
+  showing?: Show;
+}): Fact[] {
+  const { lines, services, now, showing } = input;
+  const n: Record<Show, number> = {
+    needs: 0,
+    serving: 0,
+    waiting: 0,
+    unchecked: 0,
+    aside: 0,
+    quota: 0,
+    off: 0,
+  };
+  for (const l of lines) n[showOf(l)]++;
   const backs = lines
     .filter((l) => l.status.group === "waiting" && l.status.until !== undefined && l.status.until > now)
     .map((l) => l.status.until as number);
   const first = backs.length > 0 ? Math.min(...backs) : undefined;
-  const waiting =
-    n.waiting === 0
-      ? ""
-      : first === undefined
+  const words: Record<Show, string> = {
+    needs: t("needYou", { count: n.needs }),
+    serving: t("serving", { count: n.serving }),
+    waiting:
+      first === undefined || n.waiting === 0
         ? t("waiting", { count: n.waiting })
         : t(n.waiting === 1 ? "waitingUntil" : "waitingFirst", {
             count: n.waiting,
             clock: clockText(first, now),
-          });
+          }),
+    unchecked: t("notChecked", { count: n.unchecked }),
+    aside: t("aside", { count: n.aside }),
+    quota: t("quotaOnly", { count: n.quota }),
+    off: t("turnedOff", { count: n.off }),
+  };
   const total = t("accounts", { count: lines.length });
   return [
-    services > 0 ? `${total} ${t("services", { count: services })}` : total,
-    n.needs ? t("needYou", { count: n.needs }) : "",
-    n.serving ? t("serving", { count: n.serving }) : "",
-    waiting,
-    n.unchecked ? t("notChecked", { count: n.unchecked }) : "",
-    aside ? t("aside", { count: aside }) : "",
-    quota ? t("quotaOnly", { count: quota }) : "",
-    n.off ? t("turnedOff", { count: n.off }) : "",
-  ].filter(Boolean);
+    { text: services > 0 ? `${total} ${t("services", { count: services })}` : total },
+    ...SHOWS.filter((show) => n[show] > 0 || show === showing).map((show) => ({ text: words[show], show })),
+  ];
+}
+
+export const SORTS = ["order", "name", "needs"] as const;
+
+export type Sort = (typeof SORTS)[number];
+
+export const isSort = (value: unknown): value is Sort => (SORTS as readonly unknown[]).includes(value);
+
+const NEED_RANK: Record<Show, number> = {
+  needs: 0,
+  waiting: 1,
+  unchecked: 2,
+  serving: 3,
+  aside: 4,
+  quota: 5,
+  off: 6,
+};
+
+const byName = (x: Line, y: Line) => x.name.localeCompare(y.name) || x.account.id.localeCompare(y.account.id);
+
+const byNeed = (x: Line, y: Line) => NEED_RANK[showOf(x)] - NEED_RANK[showOf(y)];
+
+const sectionNeed = (s: Section) =>
+  Math.min(...s.groups.flatMap((g) => g.lines.map((l) => NEED_RANK[showOf(l)])));
+
+export function arrange(
+  sections: readonly Section[],
+  pick: { query: string; show?: Show; sort: Sort },
+): Section[] {
+  const kept = (l: Line) =>
+    matchesSearch(l, pick.query) && (pick.show === undefined || showOf(l) === pick.show);
+  const order = pick.sort === "name" ? byName : pick.sort === "needs" ? byNeed : undefined;
+  const shown = sections
+    .map((s) => ({
+      ...s,
+      groups: s.groups
+        .map((g) => {
+          const lines = g.lines.filter(kept);
+          return { ...g, lines: order ? lines.sort(order) : lines };
+        })
+        .filter((g) => g.lines.length > 0),
+    }))
+    .filter((s) => s.groups.length > 0);
+  return pick.sort === "needs" ? shown.sort((x, y) => sectionNeed(x) - sectionNeed(y)) : shown;
+}
+
+export interface Address {
+  show?: Show;
+  sort: Sort;
+}
+
+export function accountsAddress(hash: string): Address {
+  const at = hash.indexOf("?");
+  const q = new URLSearchParams(at < 0 ? "" : hash.slice(at + 1));
+  const show = q.get("show");
+  const sort = q.get("sort");
+  return { show: isShow(show) ? show : undefined, sort: isSort(sort) ? sort : "order" };
+}
+
+export function accountsHash(a: Address): string {
+  const q = new URLSearchParams();
+  if (a.show) q.set("show", a.show);
+  if (a.sort !== "order") q.set("sort", a.sort);
+  const s = q.toString();
+  return s ? `#/accounts?${s}` : "#/accounts";
 }
 
 export function matchesSearch(line: Line, query: string): boolean {

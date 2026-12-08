@@ -313,7 +313,7 @@ function NeedsYou(props: {
         })}
       </ul>
       {more > 0 && (
-        <a class="home-more" href="#/accounts">
+        <a class="home-more" href="#/accounts?show=needs">
           {t("needsMore", { count: more })}
         </a>
       )}
