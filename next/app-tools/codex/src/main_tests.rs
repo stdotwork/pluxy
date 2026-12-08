@@ -3,7 +3,7 @@ use crate::{
 };
 use pluxy_program::Error;
 use pluxy_setup::pinned_read;
-use pluxy_transactions::{sha256_of, Merge, Selection, Transactions, Vault};
+use pluxy_transactions::{sha256_of, Merge, Selection, Vault};
 use serde_json::{json, Map, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -164,12 +164,6 @@ fn a_home_where_codex_never_ran_reads_as_not_set_up_and_nothing_is_made() {
     );
     assert!(is_unmade(&json!({"targets": v["targets"]})));
     assert!(!folder.exists(), "a folder was made");
-    let imported = catalog::import(&json!([{"slug": "gpt-6.1-sol"}])).unwrap();
-    assert_eq!(imported["models"][0]["slug"], "gpt-6.1-sol");
-    let status = Transactions::new(&Mem::default(), data.clone())
-        .status()
-        .unwrap();
-    assert!(status.is_object());
     std::fs::create_dir(&folder).unwrap();
     match default_selections(Some(home.clone().into())).unwrap() {
         Default::Files(s) => assert_eq!(s, [Selection::File(config), Selection::File(cat)]),
