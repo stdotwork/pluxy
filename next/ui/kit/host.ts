@@ -50,6 +50,22 @@ export interface Host {
   ): () => void;
 }
 
+export function answerWithin<T>(reply: Promise<Reply<T>>, ms: number, late: string): Promise<Reply<T>> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve({ status: 0, error: { code: "timeout", message: late } }), ms);
+    reply.then(
+      (r) => {
+        clearTimeout(timer);
+        resolve(r);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
 let currentHost: Host | undefined;
 
 export function markCurrentHost(host: Host): () => void {
