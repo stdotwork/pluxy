@@ -30,7 +30,6 @@ type target struct {
 	config           string
 	configFrom       configSource
 	shadowed         string
-	hashed           bool
 	noKey            string
 	notStarted       bool
 }
@@ -114,15 +113,6 @@ func findCore(w where) (target, error) {
 		}
 		return t, core.ScrubConfigError(path, err)
 	}
-	localKey := false
-	switch {
-	case t.key != "":
-	case !server.IsKeyHash(cfg.ManagementKey):
-		t.key, t.keyFrom = cfg.ManagementKey, fromConfig
-	default:
-		t.hashed = true
-		localKey = true
-	}
 	if needURL {
 		_, port, err := net.SplitHostPort(cfg.Listen)
 		if err != nil {
@@ -136,12 +126,12 @@ func findCore(w where) (target, error) {
 		}
 		t.urlFrom = fromConfig
 	}
-	if localKey {
+	if t.key == "" {
 		dial := t.url
 		if dial == "" {
 			dial, _ = server.LocalURL(cfg.Listen, cfg.TLS.Enable)
 		}
-		t.useLocalKey(path, dial)
+		t.useConfigKey(path, cfg.ManagementKey, dial)
 	}
 	if !needURL {
 		return t, nil
@@ -195,13 +185,50 @@ func isThisComputer(rawURL string) bool {
 	return false
 }
 
-func (t *target) useLocalKey(config, dial string) {
+func (t *target) useConfigKey(config, stored, dial string) {
+	hashed := server.IsKeyHash(stored)
 	if !isThisComputer(dial) {
-		t.noKey = fmt.Sprintf("no management key for the core at %s: the config %s keeps only a hash of the key, and pluxy sends core's local key only to a core on this computer, "+
-			"at a loopback address, localhost or an IP address of this computer. Give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
-			cmp.Or(dial, "the address its listen names"), absPath(config))
+		which := "its management_key"
+		if hashed {
+			which = "core's local key beside it, as the config keeps only a hash of the key"
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "no management key for the core at %s: pluxy sends a key from the config %s (here %s) only to a core on this computer, "+
+			"at a loopback address, localhost or an IP address of this computer",
+			cmp.Or(dial, "the address its listen names"), absPath(config), which)
+		if name, byIP := hostName(dial); name != "" {
+			fmt.Fprintf(&b, "; %s is a name, which pluxy does not look up. For a core on this computer, pass --url with its IP address, such as %s", name, byIP)
+		}
+		b.WriteString(". For a core on another computer, give its key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)")
+		t.noKey = b.String()
 		return
 	}
+	if hashed {
+		t.useLocalKey(config)
+		return
+	}
+	t.key, t.keyFrom = stored, fromConfig
+	t.http.Transport = withoutProxy(t.http.Transport)
+}
+
+func hostName(rawURL string) (name, byIP string) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Hostname() == "" {
+		return "", ""
+	}
+	if _, err := netip.ParseAddr(u.Hostname()); err == nil {
+		return "", ""
+	}
+	name, port := u.Hostname(), u.Port()
+	u.User = nil
+	u.Host = "127.0.0.1"
+	if port != "" {
+		u.Host = net.JoinHostPort("127.0.0.1", port)
+	}
+	return name, u.String()
+}
+
+func (t *target) useLocalKey(config string) {
 	path := core.LocalKeyPath(config)
 	key, err := readLocalKey(path)
 	var refused refusedKeyFile
