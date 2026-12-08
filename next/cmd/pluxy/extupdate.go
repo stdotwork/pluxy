@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -124,7 +125,7 @@ func runExtUpdate(x *invocation) error {
 		})
 		if err != nil {
 			failed = append(failed, err)
-			if !strings.HasPrefix(err.Error(), u.ID+" ") {
+			if !errors.As(err, new(consentError)) {
 				err = fmt.Errorf("%s %s: %w", u.ID, u.Version, err)
 			}
 			switch {
