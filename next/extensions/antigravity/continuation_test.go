@@ -251,3 +251,48 @@ func TestContinuationTokenNotAtTheEndIsNotFollowed(t *testing.T) {
 		t.Errorf("reply %q (error %v)", text, err)
 	}
 }
+
+func TestContinuationFrameFollowedByMoreEndsAsBefore(t *testing.T) {
+	trailing := legFrame("Hello", "", agtest.Usage) +
+		endFrame(`,"finishReason": "CONTINUATION","continuationToken": "tok-1"`, agtest.Usage) +
+		`data: {"response": {"candidates": [{"content": {"role": "model","parts": [{"text": ""}]}}],"usageMetadata": ` + agtest.Usage + `}}` + "\n\n"
+	sent, got, err := runLegs(t, sse(trailing), sse(secondLeg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 1 {
+		t.Errorf("%d upstream calls, want 1", len(sent))
+	}
+	if fin := finishOfReply(t, got.events); fin.Finish.Reason != llm.FinishLength || fin.Finish.RawReason != "CONTINUATION" {
+		t.Errorf("finish %+v, want length (CONTINUATION)", fin.Finish)
+	}
+}
+
+func TestLegBrokenAfterItsLastFrameReportsItsUsage(t *testing.T) {
+	broken := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, firstLeg)
+		w.(http.Flusher).Flush()
+		hangUp(w)
+	}
+	_, got, err := runLegs(t, broken, sse(secondLeg))
+	e := asLLMError(err)
+	if e == nil || e.Usage == nil || *e.Usage.OutputTokens != 52 {
+		t.Fatalf("got %v with usage %+v, want an error with the whole leg's usage (output 52)", err, e)
+	}
+	if _, signatures := replyText(got.events); signatures != 1 {
+		t.Errorf("%d signatures passed on, want the leg's one", signatures)
+	}
+}
+
+func TestQuotaErrorOnALaterLegIsNotABudgetStop(t *testing.T) {
+	quota := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		io.WriteString(w, `{"error":{"code":429,"message":"Your quota has already been exhausted.","status":"RESOURCE_EXHAUSTED"}}`)
+	}
+	_, _, err := runLegs(t, sse(firstLeg), quota)
+	if e := asLLMError(err); e == nil || (e.Code != llm.CodeRateLimit && e.Code != llm.CodeQuota) {
+		t.Fatalf("got %v, want the quota error", err)
+	}
+}

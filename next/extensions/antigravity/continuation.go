@@ -25,11 +25,12 @@ var budgetSpentTexts = []string{
 }
 
 type legs struct {
-	base    map[string]int64
-	next    map[string]int64
-	token   string
-	paused  []byte
-	stopped []byte
+	base     map[string]int64
+	next     map[string]int64
+	token    string
+	paused   []byte
+	stopped  []byte
+	unpaused []byte
 }
 
 func (l *legs) take(frame []byte, earlier *llm.Usage) ([]byte, bool) {
@@ -62,7 +63,7 @@ func (l *legs) take(frame []byte, earlier *llm.Usage) ([]byte, bool) {
 	if token == "" {
 		return out, false
 	}
-	l.token = token
+	l.token, l.unpaused = token, out
 	l.next = tokenCounts(obj["usageMetadata"])
 	if l.next == nil && earlier != nil {
 		l.next = tokenCounts(earlier.Raw)
@@ -77,7 +78,7 @@ func (l *legs) take(frame []byte, earlier *llm.Usage) ([]byte, bool) {
 }
 
 func (l *legs) clear() {
-	l.next, l.token, l.paused, l.stopped = nil, "", nil, nil
+	l.next, l.token, l.paused, l.stopped, l.unpaused = nil, "", nil, nil, nil
 }
 
 func tokenCounts(raw json.RawMessage) map[string]int64 {
@@ -126,7 +127,7 @@ func (d *streamDecoder) nextLeg() ([]llm.Event, error) {
 }
 
 func (d *streamDecoder) dropContinuation() ([]llm.Event, error) {
-	frame := d.legs.paused
+	frame := d.legs.unpaused
 	if frame == nil {
 		return nil, nil
 	}
@@ -149,7 +150,7 @@ func relayLegs(ctx context.Context, resp *http.Response, send sdk.EventSender, d
 	for leg := 1; ; leg++ {
 		err := relayLeg(ctx, resp, send, dec)
 		if err != nil {
-			return laterLeg(err, leg, dec.Usage())
+			return brokenLeg(err, leg, send, dec)
 		}
 		token := dec.pending()
 		if token == "" {
@@ -168,10 +169,7 @@ func relayLegs(ctx context.Context, resp *http.Response, send sdk.EventSender, d
 		case budgetSpent(err):
 			return emit(send, dec.stop)
 		default:
-			if sendErr := emit(send, dec.dropContinuation); sendErr != nil {
-				return sendErr
-			}
-			return laterLeg(err, leg+1, dec.Usage())
+			return brokenLeg(err, leg+1, send, dec)
 		}
 	}
 }
@@ -205,7 +203,7 @@ func legRetry(err error) (time.Duration, bool) {
 
 func budgetSpent(err error) bool {
 	e := asLLMError(err)
-	if e == nil {
+	if e == nil || e.Code == llm.CodeQuota || e.Code == llm.CodeRateLimit {
 		return false
 	}
 	msg := strings.ToLower(e.Message)
@@ -217,14 +215,20 @@ func budgetSpent(err error) bool {
 	return false
 }
 
-func laterLeg(err error, leg int, usage *llm.Usage) error {
+func brokenLeg(err error, leg int, send sdk.EventSender, dec *streamDecoder) error {
+	held := dec.pending() != ""
+	if sendErr := emit(send, dec.dropContinuation); sendErr != nil {
+		return sendErr
+	}
 	e := asLLMError(err)
-	if leg == 1 || e == nil {
+	if e == nil {
 		return err
 	}
-	e.Retryable = false
-	if e.Usage == nil {
-		e.Usage = usage
+	if held || (leg > 1 && e.Usage == nil) {
+		e.Usage = dec.Usage()
+	}
+	if leg > 1 {
+		e.Retryable = false
 	}
 	return e
 }
