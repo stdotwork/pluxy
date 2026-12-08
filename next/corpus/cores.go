@@ -682,8 +682,8 @@ func startProcess(cmd *exec.Cmd, ready *regexp.Regexp, url string) (*Core, error
 	var once sync.Once
 	stop := func() {
 		once.Do(func() {
-			if cmd.Process != nil {
-				_ = cmd.Process.Signal(os.Interrupt)
+			if cmd.Process != nil && cmd.Process.Signal(os.Interrupt) != nil {
+				_ = cmd.Process.Kill()
 			}
 			select {
 			case <-exited:
