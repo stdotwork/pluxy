@@ -196,6 +196,27 @@ func TestManagementLockoutSparesThisMachine(t *testing.T) {
 	}
 }
 
+func TestManagementLockoutCountsALoopbackCallAProxyForwarded(t *testing.T) {
+	m := lockoutManagement()
+	call := func(key string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, ManagementPrefix+"/ping", nil)
+		r.RemoteAddr = "127.0.0.1:1234"
+		r.Header.Set("Cf-Connecting-Ip", "203.0.113.9")
+		r.Header.Set("Authorization", "Bearer "+key)
+		w := httptest.NewRecorder()
+		m.ServeHTTP(w, r)
+		return w
+	}
+	for i := range lockoutFailures {
+		if w := call("wrong"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("failure %d answered %d", i+1, w.Code)
+		}
+	}
+	if w := call("right-key"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"blocked"`) {
+		t.Errorf("a forwarded loopback call after %d wrong keys, with the right key: %d %s, want 403 blocked", lockoutFailures, w.Code, w.Body)
+	}
+}
+
 func fakeSocketOwner(t *testing.T, uid uint32, known bool) *[]netip.AddrPort {
 	var asked []netip.AddrPort
 	prev := socketOwner
