@@ -1,4 +1,4 @@
-import type { Host } from "../host";
+import { type Host, withEtag } from "../host";
 import { one } from "./path";
 
 export interface ClientKey {
@@ -22,12 +22,13 @@ export const configApi = (host: Host) => ({
   validateConfig: (content: string) => host.call<ConfigValidation>("POST", "/config/validate", { content }),
   saveConfig: (content: string, base_hash: string) =>
     host.call<ConfigDocument>("PUT", "/config", { content, base_hash }),
-  clientKeys: () => host.call<{ keys: ClientKey[] }>("GET", "/client-keys"),
+  clientKeys: () => withEtag(host.call<{ keys: ClientKey[] }>("GET", "/client-keys")),
   addClientKey: (label?: string) =>
     host.call<{ key: ClientKey; value: string }>("POST", "/client-keys", label ? { label } : undefined),
-  renameClientKey: (id: string, label: string) =>
-    host.call<ClientKey>("PATCH", `/client-keys/${one(id)}`, { label: label.trim() || null }),
-  deleteClientKey: (id: string) => host.call<void>("DELETE", `/client-keys/${one(id)}`),
+  renameClientKey: (id: string, label: string, ifMatch?: string) =>
+    host.call<ClientKey>("PATCH", `/client-keys/${one(id)}`, { label: label.trim() || null }, { ifMatch }),
+  deleteClientKey: (id: string, ifMatch?: string) =>
+    host.call<void>("DELETE", `/client-keys/${one(id)}`, undefined, { ifMatch }),
   revealClientKey: (id: string) =>
     host.call<{ key: ClientKey; value: string }>("POST", `/client-keys/${one(id)}/reveal`),
   rotateManagementKey: () => host.call<{ value?: string }>("POST", "/management-key/rotate"),

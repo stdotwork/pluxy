@@ -10,7 +10,7 @@ export interface GuardedChange {
   fresh?: CoreSettings;
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function withSetting(settings: CoreSettings, key: string, value: unknown): CoreSettings {
   const [first, ...rest] = key.split(".");
@@ -54,5 +54,23 @@ export async function changeSettingGuarded(
     }
     if (fresh.hash === base) return { reply, fresh };
     base = fresh.hash;
+  }
+}
+
+export type VersionedSend<R> = { kind: "sent"; reply: Reply<R> } | { kind: "changed" };
+
+export async function sendOnVersion<R>(o: {
+  etag: string | undefined;
+  send: (ifMatch: string | undefined) => Promise<Reply<R>>;
+  reread: () => Promise<{ etag?: string; unchanged: boolean } | undefined>;
+}): Promise<VersionedSend<R>> {
+  let etag = o.etag;
+  for (let sends = 1; ; sends++) {
+    const reply = await o.send(etag);
+    if (reply.status !== 412 || sends === MAX_SENDS) return { kind: "sent", reply };
+    const now = await o.reread();
+    if (!now || now.etag === undefined || now.etag === etag) return { kind: "sent", reply };
+    if (!now.unchanged) return { kind: "changed" };
+    etag = now.etag;
   }
 }

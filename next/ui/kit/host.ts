@@ -71,6 +71,13 @@ export function answerWithin<T>(reply: Promise<Reply<T>>, ms: number, late: stri
   });
 }
 
+export type Tagged<T> = T & { etag?: string };
+
+export async function withEtag<T extends object>(reply: Promise<Reply<T>>): Promise<Reply<Tagged<T>>> {
+  const r = await reply;
+  return r.body && r.etag !== undefined ? { ...r, body: { ...r.body, etag: r.etag } } : r;
+}
+
 let currentHost: Host | undefined;
 
 export function markCurrentHost(host: Host): () => void {
