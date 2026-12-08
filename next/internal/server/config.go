@@ -413,6 +413,7 @@ func labelIsManagementKey(stored, label string) bool {
 }
 
 func ParseConfig(b []byte, path string) (*Config, error) {
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
 	c := Config{Import: legacy.DefaultImportOptions}
 	if IsYAML(path) {
 		res, err := legacy.Translate(b)
