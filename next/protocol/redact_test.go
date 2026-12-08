@@ -413,6 +413,9 @@ func TestRedactorShortSecretOnlyAsItself(t *testing.T) {
 		{"hunter", `pass %2Ahunter, \thunter, \u0041hunter, ahunter`, `pass %2A[redacted], \t[redacted], \u0041[redacted], ahunter`},
 		{"hunter2", `{"error":"\u0041hunter2 is wrong"}`, `{"error":"\u0041[redacted] is wrong"}`},
 		{"k", `{"a":"\u004Bk is bad","b":"broke"}`, `{"a":"\u004B[redacted] is bad","b":"broke"}`},
+		{"k", `{"m":"\u0041%6B is bad"}`, `{"m":"\u0041[redacted] is bad"}`},
+		{"test", `t%65sttest is bad, testing`, `[redacted][redacted] is bad, testing`},
+		{"hunter2", `%41foohunter2 and %4Bfoohunter2`, `%41foo[redacted] and %4Bfoo[redacted]`},
 	} {
 		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: c.key})
 		got := r.String(c.in)
@@ -434,10 +437,22 @@ func TestRedactorShortSecretOnlyAsItself(t *testing.T) {
 	}
 }
 
-func TestRedactorShortSecretAfterAnEscapedSecret(t *testing.T) {
-	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "e"}, &Credential{Kind: CredentialAPIKey, APIKey: "kk"})
-	if got, want := r.String(`y %6Bke and broke`), `y [redacted][redacted] and broke`; got != want {
-		t.Errorf("String = %q, want %q", got, want)
+func TestRedactorShortSecretNextToASpelledSecret(t *testing.T) {
+	for _, c := range []struct {
+		keys     []string
+		in, want string
+	}{
+		{[]string{"e", "kk"}, `y %6Bke and broke`, `y [redacted][redacted] and broke`},
+		{[]string{"Xy3", "31415926,xyzw"}, `314%315926,xyzwXy3 and xXy3`, `[redacted][redacted] and xXy3`},
+		{[]string{"test", "a-b"}, `%61-btest`, `[redacted][redacted]`},
+	} {
+		var cs []*Credential
+		for _, k := range c.keys {
+			cs = append(cs, &Credential{Kind: CredentialAPIKey, APIKey: k})
+		}
+		if got := NewRedactor(cs...).String(c.in); got != c.want {
+			t.Errorf("keys %q: String(%q) = %q, want %q", c.keys, c.in, got, c.want)
+		}
 	}
 }
 

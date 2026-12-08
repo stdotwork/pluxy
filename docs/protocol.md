@@ -1092,7 +1092,7 @@ whole with `[redacted]`. Keep values that are not secret, especially short ones,
 credential. A form shorter than 8 bytes is removed only where it stands as itself: not where it
 starts with a letter (`A` to `Z` or `a` to `z`) that follows a word of other letters, or ends with a
 letter that another letter follows, so a one-letter key leaves `broke` as written. A letter spelled
-with an escape (`\u0041`), a word that ends in one (`%2A`, `\n`) and a letter that is part of
+with an escape (`\u0041`), a word that runs into one (`%2Afoo`, `foo\n`) and a letter that is part of
 another of these forms do not count as such letters. A body that reaches core in pieces (an
 endpoint's reply, a command's output) is the exception: there such a form is removed wherever it
 appears, as core cannot always see both sides of it at once. In text that is not JSON on its own, a
