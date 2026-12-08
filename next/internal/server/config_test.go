@@ -550,3 +550,11 @@ func TestLocalURL(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigWithAByteOrderMarkLoads(t *testing.T) {
+	cfg := "\xef\xbb\xbf" + `{"listen":"127.0.0.1:8400","client_keys":["fake-c"],"management_key":"fake-m"}`
+	c, err := ParseConfig([]byte(cfg), "config.json")
+	if err != nil || c.Listen != "127.0.0.1:8400" {
+		t.Errorf("a config.json that starts with a UTF-8 byte order mark: %v", err)
+	}
+}
