@@ -50,9 +50,10 @@ func TestSessionTurnStaysOpenWhileItsTerminalFrameIsWritten(t *testing.T) {
 	ext := Extension{ID: "test/sdk", Version: "0.0.0",
 		Generate: func(context.Context, Call, *Stream) error { return nil },
 		Session:  func(context.Context, SessionCall) (Session, error) { return sess, nil }}
-	socket, _, _ := startServe(t, ext)
-	conn, a := openTestSession(t, socket)
+	conn, side := net.Pipe()
+	go (&server{ext: ext, conns: map[net.Conn]*callState{}}).handle(side)
 	defer conn.Close()
+	a := openSessionOn(t, conn)
 	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeSessionTurn, Account: &a, Request: &llm.Request{Model: "big"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +68,7 @@ func TestSessionTurnStaysOpenWhileItsTerminalFrameIsWritten(t *testing.T) {
 	}
 	size := binary.BigEndian.Uint32(head[:])
 	if size < 4<<20 {
-		t.Fatalf("the finish frame is %d bytes, want it big enough to block its write", size)
+		t.Fatalf("the frame after response.start is %d bytes, want the big finish frame", size)
 	}
 	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeSessionInterrupt, Raw: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)

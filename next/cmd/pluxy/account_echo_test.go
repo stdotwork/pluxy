@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -119,7 +120,11 @@ func TestCLIAccountAddSaysWhenEchoWasNotRestored(t *testing.T) {
 	if n := strings.Count(errOut, "echo may still be off"); n != 1 {
 		t.Errorf("stderr %q says echo may still be off %d times, want once", errOut, n)
 	}
-	if !strings.Contains(errOut, "stty echo") {
-		t.Errorf("stderr %q does not say how to get echo back", errOut)
+	howBack := "stty echo"
+	if runtime.GOOS == "windows" {
+		howBack = "close this console window"
+	}
+	if !strings.Contains(errOut, howBack) {
+		t.Errorf("stderr %q does not say how to get echo back (%s)", errOut, howBack)
 	}
 }

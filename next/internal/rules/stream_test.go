@@ -514,7 +514,7 @@ func TestBudgetOfAReplyIsTheTimeInRulesAcrossTheWholeReply(t *testing.T) {
 	}
 }
 
-func spent(s *Set) { s.budget = 0 }
+func spent(s *Set) { s.budget = -time.Nanosecond }
 
 func TestAFlushOverBudgetWithPassStillDeliversTheHeldTextAndTheEvent(t *testing.T) {
 	s := replySet(t, reply("keys", keyPattern, "[x]"))
