@@ -31,7 +31,7 @@ func chatReplies(t *testing.T, events []llm.Event) (stream, whole string) {
 func TestMessagesStopReasonsReachChatAsChatValues(t *testing.T) {
 	for raw, want := range map[string]string{"pause_turn": "stop", "sensitive": "content_filter"} {
 		t.Run(raw, func(t *testing.T) {
-			whole, err := anthropicmessages.DecodeResponse([]byte(`{"id":"m","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"hi"}],"stop_reason":"` + raw + `","usage":{"input_tokens":1,"output_tokens":1}}`))
+			whole, err := anthropicmessages.DecodeResponse([]byte(`{"id":"m","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"hi"}],"stop_reason":"`+raw+`","usage":{"input_tokens":1,"output_tokens":1}}`), true)
 			if err != nil {
 				t.Fatal(err)
 			}

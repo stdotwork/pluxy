@@ -1619,11 +1619,16 @@ JSON; upstream bytes that are not JSON go in as a JSON string. Core writes upstr
 only to a client that speaks the reply's `format`: the `response.start` fields, `native` events
 and the usage `raw` (so fields such as a vendor cost survive); other clients do not get it.
 
-For `openai.responses` and `anthropic.messages`, every event carries the upstream stream event it
-came from in `raw` (an `error` carries it in `error.raw`), and the `finish` of a non-streamed reply
-carries the whole Response or Message object. A client in that format gets those upstream events
-and that object unchanged; events an extension adds itself (such as closing an item the upstream
-left open) carry no `raw` and are not written to it.
+For `openai.responses` and `anthropic.messages`, every event of a streamed reply carries the
+upstream stream event it came from in `raw` (an `error` carries it in `error.raw`), and the `finish`
+of a non-streamed reply carries the whole Response or Message object. A client in that format gets
+those upstream events and that object unchanged; events an extension adds itself (such as closing an
+item the upstream left open) carry no `raw` and are not written to it. When an `anthropic.messages`
+upstream sends its reply whole, on a call the client streams (`request.stream`) each event before
+`finish` carries in `raw` the stream event it stands for, so a Messages client gets the stream of
+that Message; on a call the client does not stream, the `text.delta`, `reasoning.delta` and
+`tool_input.delta` events carry no `raw`, so the reply's text crosses once beside the Message on
+`finish`.
 
 For `openai.chat`, a `tool_call`'s `item.start` carries the call's `extra_content` in `raw`, as
 `{"extra_content": ...}`, when the upstream sent one with the call's first delta (its `item.end`
