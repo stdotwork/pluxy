@@ -181,6 +181,38 @@ func toolChangeBeta(m map[string]json.RawMessage) string {
 	return ""
 }
 
+// https://platform.claude.com/docs/en/build-with-claude/extended-thinking (interleaved thinking):
+// manual thinking interleaves with tool calls only with this beta, which Anthropic ignores on
+// models where it does nothing.
+const interleavedThinkingBeta = "interleaved-thinking-2025-05-14"
+
+func askInterleavedThinking(body []byte) ([]byte, error) {
+	if !bytes.Contains(body, []byte(`"enabled"`)) || !bytes.Contains(body, []byte(`"tools"`)) {
+		return body, nil
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(body, &m); err != nil || m == nil {
+		return body, err
+	}
+	var thinking struct {
+		Type string `json:"type"`
+	}
+	var tools []json.RawMessage
+	if json.Unmarshal(m["thinking"], &thinking) != nil || thinking.Type != "enabled" ||
+		json.Unmarshal(m["tools"], &tools) != nil || len(tools) == 0 {
+		return body, nil
+	}
+	withBodyBeta(m, interleavedThinkingBeta)
+	return json.Marshal(m)
+}
+
+func withBodyBeta(m map[string]json.RawMessage, beta string) {
+	var betas []json.RawMessage
+	_ = json.Unmarshal(m["betas"], &betas)
+	b, _ := json.Marshal(beta)
+	m["betas"], _ = json.Marshal(append(betas, b))
+}
+
 func addBetas(list string, betas []string) string {
 	for _, b := range betas {
 		if b = strings.TrimSpace(b); b != "" {

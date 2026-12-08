@@ -148,6 +148,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		e.lose(llm.LossDropped, "reasoning_effort", "Messages takes a thinking budget, which depends on the model")
 	}
 	e.serviceTier(req, opts, out)
+	origin := e.endUser(req.Origin, out)
 	if o.Verbosity != "" {
 		e.lose(llm.LossDropped, llm.VerbosityPath(req), "Messages has no verbosity setting")
 	}
@@ -506,7 +507,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	if err != nil {
 		return nil, nil, err
 	}
-	return rawjson.Merge(b, e.kept(req.Origin)), e.losses, nil
+	return rawjson.Merge(b, e.kept(origin)), e.losses, nil
 }
 
 func countCacheBreakpoints(origin *llm.Origin, tools, system []json.RawMessage, msgs []*outMessage) int {

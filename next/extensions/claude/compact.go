@@ -131,10 +131,7 @@ func compactionBody(body []byte) ([]byte, error) {
 		}
 	}
 	m["compaction"] = json.RawMessage(`{"type":"summarize"}`)
-	var betas []json.RawMessage
-	_ = json.Unmarshal(m["betas"], &betas)
-	beta, _ := json.Marshal(compactBeta)
-	m["betas"], _ = json.Marshal(append(betas, beta))
+	withBodyBeta(m, compactBeta)
 	return json.Marshal(m)
 }
 
