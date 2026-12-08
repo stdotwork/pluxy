@@ -4,17 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"net/http"
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
 // ReadReply reads the whole body of an upstream's reply to a model call, up to
-// llm.MaxNonStreamedReplyBytes. A larger body is an *llm.Error scoped to the request; a read that
-// fails after ctx ended returns ctx's error, and any other failure an endpoint-scoped *llm.Error.
-func ReadReply(ctx context.Context, body io.Reader) ([]byte, error) {
-	raw, err := bounded.ReadAll(body, llm.MaxNonStreamedReplyBytes)
+// llm.MaxNonStreamedReplyBytes, into one buffer of the reply's Content-Length when it has one. A
+// larger body is an *llm.Error scoped to the request; a read that fails after ctx ended returns
+// ctx's error, and any other failure an endpoint-scoped *llm.Error.
+func ReadReply(ctx context.Context, resp *http.Response) ([]byte, error) {
+	raw, err := bounded.ReadAllSized(resp.Body, resp.ContentLength, llm.MaxNonStreamedReplyBytes)
 	switch {
 	case err == nil:
 		return raw, nil

@@ -1,6 +1,26 @@
 package tokenest
 
-import "testing"
+import (
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestEstimateDoesNotCopyTheInput(t *testing.T) {
+	const size = 8 << 20
+	sample := "The quick brown fox's getWeatherForCity(1234567) 今天天气很好，Привет, как дела?\n\t  done.\n"
+	text := strings.Repeat(sample, size/len(sample)+1)[:size]
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got := Estimate(text)
+	runtime.ReadMemStats(&after)
+	if got <= 0 {
+		t.Fatalf("Estimate of %d bytes = %d, want a positive count", len(text), got)
+	}
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > size/16 {
+		t.Errorf("Estimate of %d bytes allocated %d bytes, want under %d", len(text), allocated, size/16)
+	}
+}
 
 func TestEstimate(t *testing.T) {
 	for _, c := range []struct {

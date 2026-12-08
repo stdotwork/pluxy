@@ -15,6 +15,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/replysize"
+	"github.com/stdotwork/pluxy/next/format/internal/textjoin"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/internal/jsonscan"
@@ -962,7 +963,7 @@ type accumulator struct {
 
 type accBlock struct {
 	fields    map[string]json.RawMessage
-	texts     map[string]*strings.Builder
+	texts     map[string]*textjoin.Builder
 	partial   strings.Builder
 	citations []json.RawMessage
 	inputs    bool
@@ -989,7 +990,7 @@ func (a *accumulator) add(raw json.RawMessage) {
 		Delta        json.RawMessage `json:"delta"`
 		Usage        json.RawMessage `json:"usage"`
 	}
-	if json.Unmarshal(raw, &ev) != nil {
+	if rawjson.Unmarshal(raw, &ev) != nil {
 		return
 	}
 	switch ev.Type {
@@ -1008,11 +1009,11 @@ func (a *accumulator) add(raw json.RawMessage) {
 		if f == nil {
 			return
 		}
-		blk := &accBlock{fields: f, texts: map[string]*strings.Builder{}}
+		blk := &accBlock{fields: f, texts: map[string]*textjoin.Builder{}}
 		for _, k := range []string{"text", "thinking"} {
 			var s string
 			if json.Unmarshal(f[k], &s) == nil {
-				blk.texts[k] = &strings.Builder{}
+				blk.texts[k] = &textjoin.Builder{}
 				blk.texts[k].WriteString(s)
 			}
 		}
@@ -1029,11 +1030,11 @@ func (a *accumulator) add(raw json.RawMessage) {
 		var typ, s string
 		_ = json.Unmarshal(d["type"], &typ)
 		appendText := func(key, from string) {
-			if json.Unmarshal(d[from], &s) != nil {
+			if rawjson.Unmarshal(d[from], &s) != nil {
 				return
 			}
 			if blk.texts[key] == nil {
-				blk.texts[key] = &strings.Builder{}
+				blk.texts[key] = &textjoin.Builder{}
 			}
 			blk.texts[key].WriteString(s)
 		}
