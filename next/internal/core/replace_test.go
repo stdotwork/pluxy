@@ -3,8 +3,10 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
@@ -76,4 +78,97 @@ func TestReplacingARunningPackageAtTheSameVersionKeepsTheOldFolderUntilItsProgra
 	if g := c.cur.Load().exts[id]; g == nil || g.Path() != cur.Path() {
 		t.Fatalf("after a restart core runs %v, want the program from %s", g, cur.Path())
 	}
+}
+
+func copyFolders(t *testing.T, pkgDir, id string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(pkgDir, filepath.FromSlash(id)))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	names := []string{}
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	slices.Sort(names)
+	return names
+}
+
+func recordedFolders(t *testing.T, pkgDir, id string) []string {
+	t.Helper()
+	st, _, err := packages.LoadState(pkgDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := st[id]
+	if !ok {
+		return []string{}
+	}
+	names := []string{filepath.Base(p.Dir(pkgDir))}
+	if p.Previous != nil {
+		names = append(names, filepath.Base(p.Previous.Restore(id).Dir(pkgDir)))
+	}
+	slices.Sort(names)
+	return names
+}
+
+func wantOnlyRecordedFolders(t *testing.T, pkgDir, id string, n int) {
+	t.Helper()
+	got, want := copyFolders(t, pkgDir, id), recordedFolders(t, pkgDir, id)
+	if !slices.Equal(got, want) || len(want) != n {
+		t.Fatalf("%s has the folders %v; its install record names %v, want %d", id, got, want, n)
+	}
+}
+
+func setManifestVersion(t *testing.T, folder, version string) {
+	t.Helper()
+	path := filepath.Join(folder, "pluxy-extension.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["version"] = version
+	if b, err = json.Marshal(m); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func install(t *testing.T, c *Core, folder string, replace bool) PackageView {
+	t.Helper()
+	req := folderRequest(folder, false)
+	req.Replace = replace
+	p, err := c.Install(context.Background(), req)
+	if err != nil {
+		t.Fatalf("installing from %s: %v", folder, err)
+	}
+	return p
+}
+
+func TestInstallingThePreviousVersionAgainLeavesOnlyTheRecordedFolders(t *testing.T) {
+	dir := t.TempDir()
+	pkgDir := filepath.Join(dir, "packages")
+	c := trialCore(t, dir)
+	src := themeFolder(t)
+	install(t, c, src, false)
+	setManifestVersion(t, src, "2.0.0")
+	install(t, c, src, false)
+	wantOnlyRecordedFolders(t, pkgDir, "acme/themes", 2)
+
+	setManifestVersion(t, src, "1.0.0")
+	if p := install(t, c, src, false); p.Version != "1.0.0" || p.Previous == nil || p.Previous.Version != "2.0.0" {
+		t.Fatalf("installing 1.0.0 again: %+v, want 1.0.0 with 2.0.0 as previous", p)
+	}
+	wantOnlyRecordedFolders(t, pkgDir, "acme/themes", 2)
+
+	if err := c.RemovePackage("acme/themes", false); err != nil {
+		t.Fatal(err)
+	}
+	waitGone(t, filepath.Join(pkgDir, "acme"))
 }

@@ -314,7 +314,7 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 		v, _ := c.packageView(id)
 		return v, fmt.Errorf("%w: %s %s is installed but did not start, so it stays disabled: %v", manage.ErrNotStarted, id, p.Version, err)
 	}
-	if before != nil && before.Version != p.Version {
+	if before != nil {
 		c.retire(before.Restore(id))
 	}
 	if had && old.Dir(c.pkgDir) != p.Dir(c.pkgDir) {
