@@ -36,6 +36,15 @@ const t = strings("routing.rules", {
   limitResets: "Show tools when a limit resets",
   limitResetsAbout:
     'When every account is out until a reset, tools such as Codex show the AI service\'s "limit reached" message with its reset time.',
+  pauseAfter: "Pause an AI service after this many failures in a row",
+  pauseAfterAbout:
+    "Counts failures on all of its accounts. pluxy then stops sending it requests for a minute, and tries one before the rest. 0 never pauses.",
+  providerAttempts: "Tries at one AI service per round",
+  providerAttemptsAbout:
+    "Failures at one AI service before a request moves on to its fallback, or fails. 0: no limit.",
+  keepalive: "Keep a waiting answer open (seconds)",
+  keepaliveAbout:
+    "For a tool that does not stream, pluxy sends a blank line this often while the AI service works, so the tool does not give up. 0 sends nothing until the answer.",
   notNumber: "Enter a number.",
   notWhole: "Enter a whole number.",
   tooSmall: "Enter {min} or more.",
@@ -50,6 +59,8 @@ export interface RuleDef {
   min?: number;
   whole?: boolean;
   nullable?: boolean;
+  jsonOnly?: boolean;
+  perShown?: number;
 }
 
 export const RULES: readonly RuleDef[] = [
@@ -108,6 +119,30 @@ export const RULES: readonly RuleDef[] = [
     kind: "switch",
     file: { json: "routing.quota_response_mode", yaml: "routing.cooldown.quota-response-mode" },
   },
+  {
+    key: "routing.pause_provider_after",
+    kind: "number",
+    file: { json: "routing.pause_provider_after" },
+    min: 0,
+    whole: true,
+    jsonOnly: true,
+  },
+  {
+    key: "routing.max_provider_attempts",
+    kind: "number",
+    file: { json: "routing.max_provider_attempts" },
+    min: 0,
+    whole: true,
+    jsonOnly: true,
+  },
+  {
+    key: "routing.nonstream_keepalive_ms",
+    kind: "number",
+    file: { json: "routing.nonstream_keepalive_ms" },
+    min: 0,
+    jsonOnly: true,
+    perShown: 1000,
+  },
 ];
 
 export interface RuleWords {
@@ -133,6 +168,9 @@ const WORDS: Record<string, () => RuleWords> = {
     about: t("providerErrorAbout"),
   }),
   "routing.cooldown.quota-response-mode": () => ({ name: t("limitResets"), about: t("limitResetsAbout") }),
+  "routing.pause_provider_after": () => ({ name: t("pauseAfter"), about: t("pauseAfterAbout") }),
+  "routing.max_provider_attempts": () => ({ name: t("providerAttempts"), about: t("providerAttemptsAbout") }),
+  "routing.nonstream_keepalive_ms": () => ({ name: t("keepalive"), about: t("keepaliveAbout") }),
 };
 
 export const ruleWords = (key: string): RuleWords => (WORDS[key] ?? (() => ({ name: key, about: "" })))();
@@ -206,7 +244,11 @@ export function switchValue(key: string, on: boolean): boolean | string {
   return on;
 }
 
-export const numberText = (value: unknown) => (typeof value === "number" ? String(value) : "");
+export const numberText = (value: unknown, perShown = 1) =>
+  typeof value === "number" ? String(value / perShown) : "";
+
+export const fromShown = (shown: number | null, perShown = 1) =>
+  shown === null ? null : Math.round(shown * perShown);
 
 export function parseNumber(
   def: Pick<RuleDef, "min" | "whole" | "nullable">,

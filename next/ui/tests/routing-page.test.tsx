@@ -35,6 +35,9 @@ const settings = (over: Partial<CoreSettings["routing"]> = {}): CoreSettings => 
       "transient-error-cooldown-seconds": 0,
       "quota-response-mode": "retryable",
     },
+    nonstream_keepalive_ms: 15000,
+    pause_provider_after: 5,
+    max_provider_attempts: 3,
     ...over,
   },
   observability: {
@@ -194,17 +197,23 @@ test("providers with one account are named in one line under the order of the ot
   expect(page.text()).toContain("Priority 0");
 });
 
-test("Rules groups the rules in three sections, keeps More closed, and links Subscriptions and API keys to Order & fallbacks", async () => {
+test("Rules groups the rules in four sections, keeps More closed, and links Subscriptions and API keys to Order & fallbacks", async () => {
   const page = await mountRules();
   expect(text(page.root, "h2")).toEqual([
     "Choosing an account",
     "When an account fails",
     "When every account is out",
+    "While an answer is on its way",
   ]);
   const more = all(page.root, "details").find((d) => text(d, "summary")[0] === "More");
   expect(more).toBeDefined();
   expect(more && attr(more, "open")).toBeUndefined();
-  for (const name of ["Accounts to try per round", "Rest after an AI service error (seconds)"])
+  for (const name of [
+    "Accounts to try per round",
+    "Rest after an AI service error (seconds)",
+    "Pause an AI service after this many failures in a row",
+    "Tries at one AI service per round",
+  ])
     expect(more?.textContent).toContain(name);
   expect(more?.textContent).not.toContain("Prefixed accounts answer only prefixed names");
   expect(page.text()).toContain("How a group shares requests");
@@ -229,6 +238,50 @@ test("Rules rows show JSON or YAML config keys matching the file format", async 
   expect(yaml.text()).toContain("routing.session-affinity");
   expect(yaml.text()).toContain("routing.cooldown.disable-cooling");
   expect(yaml.text()).toContain("routing.retry.request-retry");
+});
+
+test("the provider pause, tries per AI service and waiting-answer rules show core's values and send theirs", async () => {
+  const page = await mountRules();
+  const pause = byLabel(page.root, "input", "Pause an AI service after this many failures in a row");
+  const tries = byLabel(page.root, "input", "Tries at one AI service per round");
+  const keepalive = byLabel(page.root, "input", "Keep a waiting answer open (seconds)");
+  expect([pause.value, tries.value, keepalive.value]).toEqual(["5", "3", "15"]);
+  for (const key of [
+    "routing.pause_provider_after",
+    "routing.max_provider_attempts",
+    "routing.nonstream_keepalive_ms",
+  ])
+    expect(page.text()).toContain(key);
+
+  await enter(pause, "0");
+  await enter(tries, "1.5");
+  expect(page.text()).toContain("Enter a whole number.");
+  await enter(keepalive, "2.5");
+  expect(page.changes().map((c) => c.body)).toEqual([
+    { routing: { pause_provider_after: 0 } },
+    { routing: { nonstream_keepalive_ms: 2500 } },
+  ]);
+});
+
+test("with a config.yaml the rules a config.yaml cannot hold are shown turned off, saying why", async () => {
+  const page = await mountRules({ "GET /config": ok({ format: "yaml", hash: "x", content: "" }) });
+  for (const label of [
+    "Pause an AI service after this many failures in a row",
+    "Tries at one AI service per round",
+    "Keep a waiting answer open (seconds)",
+  ]) {
+    const row = all(page.root, "div").find(
+      (d) =>
+        attr(d, "data-part") === "setting-row" &&
+        all(d, "input").some((i) => attr(i, "aria-label") === label),
+    );
+    expect(row && attr(row, "data-disabled")).toBe("");
+    expect(row?.textContent).toContain("Your settings file is a CLIProxyAPI config.yaml");
+  }
+  const strategyRow = all(page.root, "div").find(
+    (d) => attr(d, "data-part") === "setting-row" && d.textContent.includes("How a group shares requests"),
+  );
+  expect(strategyRow && attr(strategyRow, "data-disabled")).toBeUndefined();
 });
 
 test("a core on Soonest reset first shows that choice and its sentence", async () => {
