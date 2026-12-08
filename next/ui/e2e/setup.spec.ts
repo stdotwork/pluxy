@@ -117,10 +117,11 @@ test("a first run opens Setup, and its steps lead from Found to Home", async ({ 
   const written = JSON.parse(
     readFileSync(join(dirname(core.config), "home", ".claude", "settings.json"), "utf8"),
   ) as { model?: string; env?: Record<string, string> };
-  expect(served.body.models.map((m) => m.id)).toContain(written.model);
-  expect(written.env?.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe(written.model);
-  expect(written.env?.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe(written.model);
-  expect(written.env?.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe(written.model);
+  expect(written.model).toBe("opus");
+  const opus = written.env?.ANTHROPIC_DEFAULT_OPUS_MODEL;
+  expect(served.body.models.map((m) => m.id)).toContain(opus);
+  expect(written.env?.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe(opus);
+  expect(written.env?.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe(opus);
   await expect(primary).toHaveText("Continue");
   await primary.click();
 
