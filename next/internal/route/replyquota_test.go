@@ -207,3 +207,19 @@ func TestARestoredBlockIsCheckedAtStartThoughTheRestoredReadingIsFresh(t *testin
 		t.Fatalf("a after the provider showed room = %+v, want ok", got)
 	}
 }
+
+func TestARefreshLeavesAReadingNewerThanItsAsk(t *testing.T) {
+	s, now := NewState(), time.Unix(1_800_000_000, 0)
+	check := &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", UsedPercent: pct(10), ResetsAt: now.Add(time.Hour).Unix()}}}
+	asked := now
+	s.NoteQuota("a", check, asked, now.Add(time.Second))
+	reply := now.Add(2 * time.Second)
+	s.NoteReplyQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", UsedPercent: pct(90), ResetsAt: now.Add(time.Hour).Unix()}}}, reply, reply)
+	s.noteReading("a", check, nil, asked, now.Add(3*time.Second))
+	s.mu.Lock()
+	r, routable := s.routable("a")
+	s.mu.Unlock()
+	if !routable || !r.At.Equal(reply) || *r.Quota.Limits[0].UsedPercent != 90 {
+		t.Errorf("reading after the refresh = %+v (routable %v), want the reply's from %v", r, routable, reply)
+	}
+}
