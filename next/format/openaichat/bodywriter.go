@@ -7,6 +7,12 @@ import (
 
 const hexDigits = "0123456789abcdef"
 
+// encoding/json writes an invalid UTF-8 byte as \ufffd before Go 1.27 and as a raw U+FFFD from Go 1.27 (https://go.dev/doc/go1.27#jsonv2).
+var invalidByte = func() []byte {
+	b, _ := json.Marshal("\xff")
+	return b[1 : len(b)-1]
+}()
+
 var escapeClass = func() (t [256]uint8) {
 	for b := range t {
 		switch {
@@ -52,7 +58,7 @@ func appendString(dst []byte, s string) []byte {
 			switch {
 			case c == utf8.RuneError && size == 1:
 				dst = append(dst, s[start:i]...)
-				dst = append(dst, `\ufffd`...)
+				dst = append(dst, invalidByte...)
 			case c == '\u2028' || c == '\u2029':
 				dst = append(dst, s[start:i]...)
 				dst = append(dst, '\\', 'u', '2', '0', '2', hexDigits[c&0xF])

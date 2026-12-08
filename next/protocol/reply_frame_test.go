@@ -300,19 +300,22 @@ func TestFrameReaderUsesReplyDecoder(t *testing.T) {
 	data := headed(body)
 	src := bytes.NewReader(data)
 	fr := NewFrameReader(src)
-	got := testing.AllocsPerRun(100, func() {
+	r := new(Reply)
+	read := testing.AllocsPerRun(100, func() {
 		src.Reset(data)
-		var r Reply
-		if err := fr.Read(&r); err != nil {
+		*r = Reply{}
+		if err := fr.Read(r); err != nil {
 			t.Fatal(err)
 		}
 	})
-	slow := testing.AllocsPerRun(100, func() {
-		var r Reply
-		_ = json.Unmarshal(body, &r)
+	decode := testing.AllocsPerRun(100, func() {
+		*r = Reply{}
+		if !decodeReply(body, r) {
+			t.Fatal("decodeReply refused the reply")
+		}
 	})
-	if got > 6 || got >= slow {
-		t.Fatalf("a reply frame took %v allocations to read, want at most 6 and fewer than encoding/json's %v", got, slow)
+	if read != decode || read > 6 {
+		t.Fatalf("a reply frame took %v allocations to read, want the reply decoder's %v and at most 6", read, decode)
 	}
 }
 
