@@ -74,7 +74,7 @@ func (t TLSFiles) Check() error {
 		return errors.New("tls.enable needs tls.cert and tls.key")
 	}
 	if _, err := tls.LoadX509KeyPair(cert, key); err != nil {
-		return fmt.Errorf("tls: cannot load certificate %q and key %q: %w", cert, key, err)
+		return fmt.Errorf("tls: cannot load certificate \"%s\" and key \"%s\": %w", cert, key, err)
 	}
 	return nil
 }
