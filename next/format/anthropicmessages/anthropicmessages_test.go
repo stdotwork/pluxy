@@ -2134,6 +2134,29 @@ func TestNonStreamedTextDeltaKeepsTheUpstreamsString(t *testing.T) {
 	sameJSON(t, "message put back together", got, body)
 }
 
+func TestNonStreamedTextDeltaWithACaseVariantTwinKey(t *testing.T) {
+	body := []byte(`{"id":"msg_1","type":"message","role":"assistant","model":"up","content":[{"type":"text","text":"first","Text":"second"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)
+	events, err := DecodeResponse(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range events {
+		if ev.Type != llm.EventTextDelta {
+			continue
+		}
+		var raw struct {
+			Delta struct {
+				Text string `json:"text"`
+			} `json:"delta"`
+		}
+		if json.Unmarshal(ev.Raw, &raw) != nil || raw.Delta.Text != ev.Delta {
+			t.Errorf("delta %q, raw %s; want the raw to carry the delta", ev.Delta, ev.Raw)
+		}
+		return
+	}
+	t.Fatal("no text delta")
+}
+
 func TestNonStreamedTextDeltaWithInvalidUTF8(t *testing.T) {
 	body := []byte(`{"id":"msg_1","type":"message","role":"assistant","model":"up","content":[{"type":"text","text":"a` + "\xff" + `b"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)
 	events, err := DecodeResponse(body)
