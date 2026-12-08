@@ -328,13 +328,17 @@ func TestModelListsAreKept(t *testing.T) {
 	}
 	h.now = h.now.Add(catalogRetry)
 	h.runOK("other")
-	h.r.lists.mu.Lock()
-	retry := h.r.lists.entries["a"].reading
-	h.r.lists.mu.Unlock()
-	if retry == nil {
-		t.Fatal("no read again once the retry was due")
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		h.r.lists.mu.Lock()
+		listed := h.r.lists.entries["a"].list != nil
+		h.r.lists.mu.Unlock()
+		if listed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no list read once the retry was due")
+		}
 	}
-	<-retry
 	if evs := h.run(h.req("other")); evs[0].Error == nil || calls != 2 {
 		t.Fatalf("after the retry: %d reads, first event %+v; want the new list to refuse the model", calls, evs[0])
 	}

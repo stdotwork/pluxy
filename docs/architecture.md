@@ -160,9 +160,9 @@ hashes its files again only when one of those changed. A first-use start that fi
 or another `describe` is refused until the config changes and core checks the package again. Background work never starts a stopped provider: account
 checks keep their results in `state/checks.json` and run again only for a new or changed account,
 model lists are kept in `state/models.json` and refreshed while their provider runs (a request
-routes by the lists core has and never waits for a read, unless no account serves its model, or
-its chain's first step: then it waits once for the reads under way and the due lists of stopped
-providers), and quota
+routes by the lists core has; only when no account it can use serves its model, or its chain's
+first step, does it wait for the first reads under way, and when no account serves the model at
+all it also reads the due lists of stopped providers once), and quota
 readings are taken while it runs; a block on an account is checked while its provider runs or a
 request met the block within the last check interval. The kinds that must answer at once (hooks, listeners, routing strategies and virtual models) start
 with core. Routing strategies and virtual models answer route calls on the same hook connections as

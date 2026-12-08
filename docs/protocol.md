@@ -748,7 +748,7 @@ list for the account, leaves the account serving any model, so reply with an emp
 upstream has no model list for the account (a gateway whose list endpoint answers 404, for
 example). An `error` reply after a good list keeps that list. Core reads a failed list again a
 minute later, and until an account's first read ends the account serves no model by guess. A
-request never waits for a read while another account serves its model.
+request never waits for a read while an account it can use serves its model.
 
 ### `check`
 

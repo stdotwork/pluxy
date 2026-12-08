@@ -857,3 +857,59 @@ func TestAChainWaitsForAnUnreadFirstStep(t *testing.T) {
 	<-done
 	h.wantAttempts("b")
 }
+
+func TestAVirtualModelDoesNotWaitForARoutineRefresh(t *testing.T) {
+	for _, running := range []bool{true, false} {
+		h := newHarness(t, Config{}, Account{ID: "a"})
+		var reads atomic.Int32
+		release := make(chan struct{})
+		h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+			if reads.Add(1) > 1 {
+				<-release
+			}
+			return &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil
+		})
+		h.r.UseRunning(func(string) bool { return running })
+		h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": &fakeVirtual{answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+			return []string{"y"}, nil, nil
+		}}}})
+		h.r.AccountList(context.Background(), "a")
+		h.now = h.now.Add(catalogRefresh + catalogRefreshJitter)
+		runWithin(t, h, h.req("auto"), time.Second)
+		h.wantAttempts("a")
+		want := map[bool]int32{true: 2, false: 1}[running]
+		for deadline := time.Now().Add(200 * time.Millisecond); reads.Load() < want && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		}
+		time.Sleep(20 * time.Millisecond)
+		if n := reads.Load(); n != want {
+			t.Errorf("provider running %v: %d list reads, want %d: a refresh behind the request only while the provider runs", running, n, want)
+		}
+		close(release)
+	}
+}
+
+func TestARequestWaitingForAListOutlivesAnAccountsReload(t *testing.T) {
+	accounts := []Account{{ID: "a"}, {ID: "b"}}
+	h := newHarness(t, Config{}, accounts...)
+	release := make(chan struct{})
+	h.r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		if a.ID == "a" {
+			return &protocol.ModelList{Models: []protocol.Model{{ID: "x"}}}, nil
+		}
+		<-release
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil
+	})
+	h.r.AccountList(context.Background(), "a")
+	done := make(chan []llm.Event, 1)
+	go func() { done <- h.run(h.req("y")) }()
+	time.Sleep(20 * time.Millisecond)
+	if err := h.r.SetAccounts(accounts, func(old, cur *Account) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	evs := <-done
+	if last := evs[len(evs)-1]; last.Type != llm.EventFinish {
+		t.Fatalf("y: %+v, want it sent to b once b's list named y", last.Error)
+	}
+	h.wantAttempts("b")
+}
