@@ -942,3 +942,48 @@ func TestARequestWaitingForAListOutlivesAnAccountsReload(t *testing.T) {
 		})
 	}
 }
+
+func TestAnOutdatedCopyOfAnAccountKeepsOnlyItsOwnVersionsList(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		same   bool
+		unread bool
+		ids    []string
+	}{
+		{"unchanged", true, false, []string{"y"}},
+		{"changed", false, true, []string{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, Config{}, Account{ID: "a"}, Account{ID: "b"})
+			started, release := make(chan struct{}, 1), make(chan struct{})
+			h.r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+				if a.ID == "b" {
+					started <- struct{}{}
+					<-release
+				}
+				return &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil
+			})
+			read := make(chan struct{})
+			go func() {
+				h.r.AccountList(context.Background(), "b")
+				close(read)
+			}()
+			<-started
+			accounts := []Account{{ID: "a"}, {ID: "b"}}
+			if err := h.r.SetAccounts(accounts, func(old, cur *Account) bool { return true }); err != nil {
+				t.Fatal(err)
+			}
+			known, creds := h.r.knownSnapshot()
+			b := known[slices.IndexFunc(known, func(a *Account) bool { return a.ID == "b" })]
+			if err := h.r.SetAccounts(accounts, func(old, cur *Account) bool { return c.same }); err != nil {
+				t.Fatal(err)
+			}
+			close(release)
+			<-read
+			got := h.r.peekLists([]*Account{b}, creds, h.r.catalogFunc(), useView)[0]
+			if got.unread != c.unread || !slices.Equal(got.ids(), c.ids) {
+				t.Errorf("outdated b: unread %v, ids %v; want unread %v, ids %v", got.unread, got.ids(), c.unread, c.ids)
+			}
+		})
+	}
+}
