@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -63,12 +62,11 @@ type Request struct {
 
 type Staged struct {
 	Installed
-	in       *Installer
-	dir      string
-	replaced string
-	allow    bool
-	expect   string
-	index    *Index
+	in     *Installer
+	dir    string
+	allow  bool
+	expect string
+	index  *Index
 }
 
 func (s *Staged) Index() *Index { return s.index }
@@ -149,7 +147,22 @@ func (in *Installer) Fetch(ctx context.Context, req Request) (*Staged, error) {
 		return nil, fmt.Errorf("%s: %w", s.what(), err)
 	}
 	s.Source.ID = s.ID
+	if err := s.place(); err != nil {
+		s.Discard()
+		return nil, fmt.Errorf("%s: %w", s.what(), err)
+	}
 	return s, nil
+}
+
+func (s *Staged) place() error {
+	for n := 1; ; n++ {
+		s.Folder = folderName(s.Version, n)
+		if _, err := os.Lstat(s.Dir(s.in.Dir)); errors.Is(err, fs.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
 }
 
 type changedError struct{ msg string }
@@ -603,29 +616,12 @@ func (s *Staged) Commit() (Installed, error) {
 		return Installed{}, err
 	}
 	final := s.Installed.rel()
-	if _, err := root.Lstat(final); err == nil {
-		aside := filepath.Join(filepath.Dir(staged), "replaced")
-		if err := writeJournal(root, filepath.Dir(staged), journal{ID: s.ID, Version: s.Version, Aside: aside}); err != nil {
-			s.Discard()
-			return Installed{}, fmt.Errorf("recording the install of %s %s before setting aside the installed copy: %w", s.ID, s.Version, err)
-		}
-		if err := root.Rename(final, aside); err != nil {
-			s.Discard()
-			return Installed{}, fmt.Errorf("setting aside the installed copy of %s %s: %w", s.ID, s.Version, err)
-		}
-		s.replaced = aside
-	}
 	err = root.MkdirAll(filepath.Dir(final), 0o755)
 	if err == nil {
 		err = root.Rename(staged, final)
 	}
-	if err == nil && s.replaced != "" {
-		err = syncFolders(root, filepath.Dir(final), filepath.Dir(staged))
-	}
 	if err != nil {
-		if _, uerr := s.Undo(); uerr != nil {
-			err = fmt.Errorf("%w; %v", err, uerr)
-		}
+		s.Discard()
 		return Installed{}, err
 	}
 	s.InstalledAt = time.Now().UTC()
@@ -633,47 +629,6 @@ func (s *Staged) Commit() (Installed, error) {
 }
 
 func (s *Staged) Keep() { s.Discard() }
-
-func (s *Staged) Undo() (putBack bool, err error) {
-	if s.replaced == "" {
-		s.Discard()
-		return false, nil
-	}
-	if err := s.putBack(); err != nil {
-		kept := filepath.Join(s.in.Dir, s.replaced)
-		log.Printf("putting back package %s %s: %v; the copy installed before is in %s", s.ID, s.Version, err, kept)
-		return true, fmt.Errorf("putting back the copy of %s %s installed before failed (it is in %s): %w", s.ID, s.Version, kept, err)
-	}
-	s.Discard()
-	return true, nil
-}
-
-func (s *Staged) putBack() error {
-	root, err := os.OpenRoot(s.in.Dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	final := s.Installed.rel()
-	failed := filepath.Join(filepath.Dir(s.replaced), "failed")
-	_, statErr := root.Lstat(final)
-	moved := statErr == nil
-	if moved {
-		if err := root.Rename(final, failed); err != nil {
-			return err
-		}
-	}
-	if err := root.MkdirAll(filepath.Dir(final), 0o755); err != nil {
-		return err
-	}
-	if err := root.Rename(s.replaced, final); err != nil {
-		if moved {
-			_ = root.Rename(failed, final)
-		}
-		return err
-	}
-	return nil
-}
 
 func (s *Staged) Discard() {
 	if s.dir != "" {
@@ -723,6 +678,10 @@ func (in *Installer) Keep(p Installed) (*Staged, error) {
 	if err != nil || fp != p.Fingerprint {
 		s.Discard()
 		return nil, fmt.Errorf("%w: the files of the trial of %s %s changed since it was installed; install it again", ErrRefused, p.ID, p.Version)
+	}
+	if err := s.place(); err != nil {
+		s.Discard()
+		return nil, err
 	}
 	return s, nil
 }
