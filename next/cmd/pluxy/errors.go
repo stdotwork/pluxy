@@ -174,7 +174,8 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 	var ce consentError
 	var uf updatesFailed
 	if errors.As(err, &uf) {
-		b, _ := json.Marshal(map[string]any{"error": map[string]string{"code": "failed", "message": uf.Error()}})
+		code, _ := errorCode(uf.last)
+		b, _ := json.Marshal(map[string]any{"error": map[string]string{"code": code, "message": uf.Error()}})
 		fmt.Fprintf(stderr, "%s\n", b)
 		return
 	}
@@ -190,13 +191,23 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 		}
 		return
 	}
-	code, msg := "failed", err.Error()
+	code, msg := errorCode(err)
+	b, _ := json.Marshal(map[string]any{"error": map[string]string{"code": code, "message": msg}})
+	fmt.Fprintf(stderr, "%s\n", b)
+}
+
+func errorCode(err error) (code, msg string) {
+	code, msg = "failed", err.Error()
+	var ae *management.APIError
+	var ce consentError
 	var ue usageError
 	var nfe notFoundError
 	var we waitingError
 	var cf commandFailed
 	var refused extensionRefusal
 	switch {
+	case errors.As(err, &ce):
+		code = ce.code()
 	case errors.As(err, &cf):
 		code, msg = cf.detail.Code, cf.detail.Message
 	case errors.As(err, &refused):
@@ -212,8 +223,7 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 	case management.IsUnreachable(err):
 		code = "unreachable"
 	}
-	b, _ := json.Marshal(map[string]any{"error": map[string]string{"code": code, "message": msg}})
-	fmt.Fprintf(stderr, "%s\n", b)
+	return code, msg
 }
 
 func (c command) changesNothing() bool {

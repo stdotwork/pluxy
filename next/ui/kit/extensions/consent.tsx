@@ -137,11 +137,14 @@ export function useInstaller<P = Package>(done: (p: P, mode: Mode) => void) {
   const finish = async (r: Installed<P>, attempt: Attempt<P>, asked?: Gate) => {
     if (asked && r.kind === "failed" && r.reply.status === 409 && r.reply.error?.code === "conflict") {
       const again = await attempt.run();
-      if (again.kind === "gate") {
+      if (
+        again.kind === "gate" &&
+        (again.gate.sha256 !== asked.sha256 || again.gate.version !== asked.version)
+      ) {
         setPhase({ kind: "asking", attempt, gate: again.gate, busy: false, notice: t("changed") });
         return;
       }
-      r = again;
+      if (again.kind !== "gate") r = again;
     }
     if (r.kind === "done") {
       setPhase({ kind: "idle" });

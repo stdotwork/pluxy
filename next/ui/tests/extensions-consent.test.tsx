@@ -201,6 +201,24 @@ test("a package that changed after the question asks again with what it is now, 
   expect(done).toHaveLength(1);
 });
 
+test("a conflict that is not a change keeps the question with core's reason, and says nothing changed", async () => {
+  const shown = { ...gate("jo/low-quota-ping"), sha256: "same" };
+  const conflict: Installed = {
+    kind: "failed",
+    reply: {
+      status: 409,
+      error: { code: "conflict", message: "jo/low-quota-ping is installed from folder /a. Remove it first" },
+    },
+  };
+  const { m, consents } = await start([gateReply(shown), conflict, gateReply(shown)]);
+  await press(buttonNamed(m.root, "Install anyway"));
+  expect(consents).toHaveLength(3);
+  expect(dialogText(m.root)).toContain(
+    "Could not finish: jo/low-quota-ping is installed from folder /a. Remove it first",
+  );
+  expect(dialogText(m.root)).not.toContain("It changed after you were shown it");
+});
+
 test("a refusal with no question is the installer's error, with no dialog", async () => {
   const { m, done } = await start([failed(500, "disk gone")]);
   expect(read(m.root, "problem")).toBe("disk gone");
