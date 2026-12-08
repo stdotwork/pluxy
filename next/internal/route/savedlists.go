@@ -19,7 +19,7 @@ func (r *Router) SavedLists(key func(*Account) string) map[string]SavedList {
 	defer r.lists.mu.Unlock()
 	for _, a := range accounts {
 		e := r.lists.entries[a.ID]
-		if e == nil || !isClosed(e.done) || e.list == nil || e.readAt.IsZero() {
+		if e == nil || e.list == nil || e.readAt.IsZero() {
 			continue
 		}
 		out[a.ID] = SavedList{Key: key(a), At: e.readAt, List: e.list}
@@ -42,8 +42,6 @@ func (r *Router) SeedLists(saved map[string]SavedList, key func(*Account) string
 		if r.lists.entries == nil {
 			r.lists.entries = map[string]*catalogEntry{}
 		}
-		done := make(chan struct{})
-		close(done)
-		r.lists.entries[a.ID] = &catalogEntry{done: done, list: s.List, readAt: s.At, refreshAt: r.nextRefresh(s.At)}
+		r.lists.entries[a.ID] = &catalogEntry{list: s.List, read: true, readAt: s.At, refreshAt: r.nextRefresh(s.At)}
 	}
 }

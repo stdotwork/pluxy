@@ -19,15 +19,15 @@ var (
 	modelLogLast = map[string]string{}
 )
 
-func modelReadFailed(accountID string, cred *protocol.Credential, reason string) {
-	reason = protocol.NewRedactor(cred).String(reason)
+func modelReadFailed(accountID string, cred *protocol.Credential, reason, outcome string) {
+	line := fmt.Sprintf("claude: reading the model list failed (%s); %s\n", protocol.NewRedactor(cred).String(reason), outcome)
 	modelLogMu.Lock()
 	defer modelLogMu.Unlock()
-	if modelLogLast[accountID] == reason {
+	if modelLogLast[accountID] == line {
 		return
 	}
-	modelLogLast[accountID] = reason
-	fmt.Fprintf(modelLogOut, "claude: reading the model list failed (%s); serving the built-in list\n", reason)
+	modelLogLast[accountID] = line
+	fmt.Fprint(modelLogOut, line)
 }
 
 func modelReadOK(accountID string) {
