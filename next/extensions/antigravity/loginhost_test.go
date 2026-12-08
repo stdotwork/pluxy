@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -10,7 +9,7 @@ import (
 func TestSettingsMoveLoginHostOnlyUnderTest(t *testing.T) {
 	const raw = `{"auth_base_url":"http://127.0.0.1:9"}`
 	t.Setenv(protocol.EnvTestLoginHosts, "")
-	set, err := readSettings(context.Background(), []byte(raw))
+	set, err := readSettings([]byte(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +17,7 @@ func TestSettingsMoveLoginHostOnlyUnderTest(t *testing.T) {
 		t.Errorf("outside a test, the endpoints are %+v, want Google's", got)
 	}
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
-	set, err = readSettings(context.Background(), []byte(raw))
+	set, err = readSettings([]byte(raw))
 	if err != nil {
 		t.Fatal(err)
 	}

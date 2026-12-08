@@ -30,7 +30,7 @@ func startBrowserLogin(t *testing.T, srv *agtest.Server, input map[string]string
 	b, _ := json.Marshal(raw)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
-	set, err := readSettings(ctx, b)
+	set, err := readSettings(b)
 	if err != nil {
 		t.Fatal(err)
 	}

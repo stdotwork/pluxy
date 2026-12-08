@@ -34,7 +34,7 @@ func probeSettings(t *testing.T, p sdktest.RedirectProbe) settings {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := readSettings(context.Background(), raw)
+	s, err := readSettings(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
