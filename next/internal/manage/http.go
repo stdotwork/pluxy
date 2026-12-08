@@ -21,6 +21,14 @@ var (
 
 func PackageID(r *http.Request) string { return r.PathValue("publisher") + "/" + r.PathValue("name") }
 
+func WriteInstalled(w http.ResponseWriter, v management.Package, err error, notice func(id string) string) {
+	if err == nil {
+		WriteJSON(w, http.StatusOK, management.PackageReply{Package: v, Notice: notice(v.ID)})
+		return
+	}
+	WritePackage(w, v, err)
+}
+
 func WritePackage(w http.ResponseWriter, v management.Package, err error) {
 	if err == nil {
 		WriteJSON(w, http.StatusOK, management.PackageReply{Package: v})

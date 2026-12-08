@@ -329,7 +329,7 @@ func (c *Core) handleUpdates(m *server.Management) {
 			return
 		}
 		v, err := c.InstallUpdate(r.Context(), manage.PackageID(r), req)
-		manage.WritePackage(w, v, err)
+		manage.WriteInstalled(w, v, err, c.ModelClash)
 	})
 	m.Handle("POST /packages/{publisher}/{name}/rollback", func(w http.ResponseWriter, r *http.Request) {
 		v, notice, err := c.Rollback(r.Context(), manage.PackageID(r))
