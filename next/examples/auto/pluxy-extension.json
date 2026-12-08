@@ -9,7 +9,8 @@
     "linux/amd64": "auto",
     "linux/arm64": "auto",
     "darwin/amd64": "auto",
-    "darwin/arm64": "auto"
+    "darwin/arm64": "auto",
+    "windows/amd64": "auto.exe"
   },
   "config": {
     "version": 0,
