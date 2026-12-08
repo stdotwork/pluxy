@@ -369,9 +369,12 @@ func (r *Redactor) text(s string, depth int, c around) string {
 			return string(r.redactJSON([]byte(s), depth+1, c.pieces))
 		}
 	}
+	if r.words && !c.pieces && r.liveEscape(s) {
+		c.spelled, _ = r.escapeCuts(s, true)
+	}
 	out := r.replaceForms(s, c)
 	if r.liveEscape(out) {
-		out = r.escaped(out, c.pieces)
+		out = r.escaped(out)
 	}
 	return out
 }
@@ -478,35 +481,51 @@ func (r *Redactor) formAt(s string, i int, c around) int {
 }
 
 type around struct {
-	spans  []span
-	pieces bool
+	spans   []span
+	spelled []span
+	pieces  bool
 }
 
 func (r *Redactor) inWord(s string, start, end int, c around) bool {
 	if !r.words || c.pieces || end-start >= minFragment {
 		return false
 	}
-	before := start > 0 && letter(s[start]) && c.word(s, start-1) && !r.covered(s, start-1)
-	return before || end < len(s) && letter(s[end-1]) && c.plain(s, end) && !r.covered(s, end)
+	before := start > 0 && letter(s[start]) && c.word(s, start-1, -1) && !r.covered(s, start-1, c)
+	return before || end < len(s) && letter(s[end-1]) && c.word(s, end, 1) && !r.covered(s, end, c)
 }
 
-func (c around) plain(s string, i int) bool {
-	return letter(s[i]) && (c.spans == nil || c.spans[i].hi()-c.spans[i].lo() == 1) && !escapeEnd(s[max(0, i-5):i+1])
-}
-
-func (c around) word(s string, i int) bool {
+func (c around) word(s string, i, step int) bool {
 	if !letter(s[i]) {
 		return false
 	}
-	for ; i >= 0 && letter(s[i]); i-- {
+	for ; i >= 0 && i < len(s) && letter(s[i]); i += step {
 		if !c.plain(s, i) {
 			return false
 		}
 	}
-	return true
+	if i < 0 || i >= len(s) {
+		return true
+	}
+	if step < 0 {
+		return c.plain(s, i)
+	}
+	return c.decoded(i) && s[i] != '\\' && s[i] != '%'
 }
 
-func (r *Redactor) covered(s string, p int) bool {
+func (c around) plain(s string, i int) bool {
+	return c.decoded(i) && !escapeEnd(s[max(0, i-5):i+1])
+}
+
+func (c around) decoded(i int) bool {
+	return c.spans == nil || c.spans[i].hi()-c.spans[i].lo() == 1
+}
+
+func (r *Redactor) covered(s string, p int, c around) bool {
+	for _, sp := range c.spelled {
+		if sp.lo() <= p && p < sp.hi() {
+			return true
+		}
+	}
 	for _, f := range r.forms {
 		if strings.Contains(s[max(0, p-len(f)+1):min(len(s), p+len(f))], f) {
 			return true
@@ -694,29 +713,12 @@ func unescapeLayer(s string, from []span, track bool, kinds int) (string, []span
 	return string(out), spans, changed
 }
 
-func (r *Redactor) escaped(s string, pieces bool) string {
+func (r *Redactor) escaped(s string) string {
 	hit, over := r.decodings(s, false, func(d string, _ []span) bool { return r.holds(d) })
 	if !hit && !over {
 		return s
 	}
-	var cuts []span
-	_, over2 := r.decodings(s, true, func(d string, spans []span) bool {
-		for _, f := range r.forms {
-			for off := 0; ; {
-				k := strings.Index(d[off:], f)
-				if k < 0 {
-					break
-				}
-				k += off
-				c := span{spans[k].start, spans[k+len(f)-1].end}
-				if c.hi()-c.lo() > len(f) && !r.inWord(d, k, k+len(f), around{spans: spans, pieces: pieces}) || len(f) >= minFragment {
-					cuts = append(cuts, c)
-				}
-				off = k + 1
-			}
-		}
-		return false
-	})
+	cuts, over2 := r.escapeCuts(s, false)
 	if over || over2 {
 		return Redacted
 	}
@@ -734,6 +736,28 @@ func (r *Redactor) escaped(s string, pieces bool) string {
 	}
 	b.WriteString(s[last:])
 	return b.String()
+}
+
+func (r *Redactor) escapeCuts(s string, spelledOnly bool) ([]span, bool) {
+	var cuts []span
+	_, over := r.decodings(s, true, func(d string, spans []span) bool {
+		for _, f := range r.forms {
+			for off := 0; ; {
+				k := strings.Index(d[off:], f)
+				if k < 0 {
+					break
+				}
+				k += off
+				c := span{spans[k].start, spans[k+len(f)-1].end}
+				if c.hi()-c.lo() > len(f) || !spelledOnly && len(f) >= minFragment {
+					cuts = append(cuts, c)
+				}
+				off = k + 1
+			}
+		}
+		return false
+	})
+	return cuts, over
 }
 
 const maxDecodings = 16
