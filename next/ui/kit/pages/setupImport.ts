@@ -1,4 +1,5 @@
 import type { ImportReport, ImportRow, SetupImport } from "../api";
+import { isLoopbackHost } from "../loopback";
 import { providerName } from "../parts";
 import { strings } from "../strings";
 
@@ -75,8 +76,6 @@ export function addressWords(address: string): string {
   return parts && EVERY_HOST.has(parts.host) ? t("everyAddress", { port: parts.port }) : address;
 }
 
-const isLoopback = (host: string) => host === "localhost" || host === "::1" || /^127\./.test(host);
-
 function pageUrl(origin: string | undefined): URL | undefined {
   if (!origin) return undefined;
   try {
@@ -94,7 +93,7 @@ export function servesPage(origin: string | undefined, address: string): boolean
   if (port !== parts.port) return false;
   const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
   const want = parts.host.toLowerCase();
-  return EVERY_HOST.has(want) || host === want || (isLoopback(host) && isLoopback(want));
+  return EVERY_HOST.has(want) || host === want || (isLoopbackHost(host) && isLoopbackHost(want));
 }
 
 export function panelAt(origin: string | undefined, address: string): string | undefined {

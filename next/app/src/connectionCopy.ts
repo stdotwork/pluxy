@@ -1,3 +1,4 @@
+import { isLoopbackHost } from "../../ui/kit/loopback";
 import type { Connection, Mode } from "./host";
 
 export const FIRST = {
@@ -49,8 +50,6 @@ export interface AddressKind {
   hint: string;
 }
 
-const LOOPBACK = /^(localhost\.*|127(\.\d{1,3}){3}|\[::1\])$/;
-
 export function addressKind(text: string, certificateFile?: string): AddressKind {
   const value = text.trim();
   if (!value) return { ok: false, hint: HINT.empty };
@@ -61,7 +60,7 @@ export function addressKind(text: string, certificateFile?: string): AddressKind
     return { ok: false, hint: HINT.notAnAddress };
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return { ok: false, hint: HINT.notAnAddress };
-  const onThisComputer = LOOPBACK.test(url.hostname);
+  const onThisComputer = isLoopbackHost(url.hostname);
   if (url.protocol === "https:" && certificateFile?.trim())
     return { ok: true, mode: "remote", hint: HINT.remoteWithCertificate };
   if (onThisComputer) return { ok: true, mode: "local", hint: HINT.local };

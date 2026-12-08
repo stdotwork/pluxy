@@ -1,10 +1,11 @@
 import { useState } from "preact/hooks";
 import type { CoreSettings } from "../api/settings";
+import { isLoopbackHost } from "../loopback";
 import { SettingRow, useSetting } from "../parts";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { List, Notice, PageHead, Switch, useKit } from "../ui";
-import { accessWarning, isLoopback, parseListen, type Reach, type Warning } from "./configAccess.rules";
+import { accessWarning, parseListen, type Reach, type Warning } from "./configAccess.rules";
 import { CopyButton } from "./copyButton";
 import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { SettingGroup } from "./settingGroup";
@@ -149,7 +150,7 @@ function OpenToOtherComputersRow(props: {
 }) {
   const saved = props.settings.listen_after_restart ?? props.settings.listen ?? "";
   const parsed = parseListen(saved);
-  const open = parsed ? !isLoopback(parsed.host) : false;
+  const open = parsed ? !isLoopbackHost(parsed.host) : false;
   const port = parsed?.port ?? 8317;
   const s = useSetting(open, (on: boolean) =>
     props.change("listen", `${on ? "0.0.0.0" : "127.0.0.1"}:${port}`),
