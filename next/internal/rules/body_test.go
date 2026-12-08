@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -561,11 +562,14 @@ func TestStatusListsEachRuleWithItsCounters(t *testing.T) {
 	if other.Rule != "other" || other.Runs != 3 || other.Matches != 1 {
 		t.Fatalf("other = %+v", other)
 	}
-	if keys.TimeMS <= 0 {
-		t.Errorf("keys time = %v ms, want some", keys.TimeMS)
-	}
 	if st.Rules[2].Rule != "reply" || st.Rules[2].Phase != PhaseReply {
 		t.Fatalf("reply rule = %+v", st.Rules[2])
+	}
+	for until := time.Now().Add(time.Second); s.Status().Rules[0].TimeMS <= 0 && time.Now().Before(until); {
+		mustApply(t, s, `{"a":"sk-abcdef sk-ghijkl"}`)
+	}
+	if ms := s.Status().Rules[0].TimeMS; ms <= 0 {
+		t.Errorf("keys time = %v ms after a second of its work, want some", ms)
 	}
 }
 
