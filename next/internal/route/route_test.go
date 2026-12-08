@@ -14,6 +14,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/span"
 )
 
 type script []llm.Event
@@ -1192,22 +1193,41 @@ func TestTransientErrorCooldown(t *testing.T) {
 	}
 }
 
-func TestDroppedBlockSetsNoLastError(t *testing.T) {
+func TestAFullModelTableKeepsANewFailure(t *testing.T) {
 	defer func(n int) { maxModelKeys = n }(maxModelKeys)
-	maxModelKeys = 1
+	maxModelKeys = 3
 	st := NewState()
 	a := &Account{ID: "a"}
 	now := time.Unix(1_800_000_000, 0)
-	modelLimit := func(msg string) *llm.Error {
+	limited := func(msg string) *llm.Error {
 		return &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeModel, RetryAfterMS: time.Hour.Milliseconds(), Message: msg}
 	}
-	st.failure(a, "m1", 0, modelLimit("m1 limited"), now, 0)
-	st.failure(a, "m2", 0, modelLimit("m2 limited"), now, 0)
-	if until, _, _ := st.availability(a, "m2", now); !until.IsZero() {
-		t.Fatalf("m2 blocked until %v with the table full", until)
+	missing := &llm.Error{Code: llm.CodeNotFound, Scope: llm.ScopeModel, Message: "no such model"}
+	st.failure(a, "real-1", 0, limited("real-1 limited"), now, 0)
+	st.failure(a, "made-up-1", 0, missing, now, 0)
+	st.failure(a, "made-up-2", 0, missing, now, 0)
+	st.failure(a, "real-2", 0, limited("real-2 limited"), now, 0)
+	for model, held := range map[string]bool{"real-1": true, "made-up-1": false, "made-up-2": true, "real-2": true} {
+		if until, _, _ := st.availability(a, model, now); until.IsZero() == held {
+			t.Errorf("%s held back = %v, want %v", model, !until.IsZero(), held)
+		}
 	}
-	if rt := st.Runtime(*a, now); rt.LastError == nil || rt.LastError.Message != "m1 limited" {
-		t.Errorf("last error = %+v, want m1's: m2's failure set no block", rt.LastError)
+	if rt := st.Runtime(*a, now); rt.LastError == nil || rt.LastError.Message != "real-2 limited" {
+		t.Errorf("last error = %+v, want real-2's", rt.LastError)
+	}
+
+	st.failure(a, "real-3", 0, limited("real-3 limited"), now, 0)
+	st.failure(a, "real-4", 0, limited("real-4 limited"), now, 0)
+	for model, held := range map[string]bool{"real-1": false, "made-up-2": false, "real-2": true, "real-3": true, "real-4": true} {
+		if until, _, _ := st.availability(a, model, now); until.IsZero() == held {
+			t.Errorf("after two more: %s held back = %v, want %v", model, !until.IsZero(), held)
+		}
+	}
+	st.mu.Lock()
+	n := len(st.scopes)
+	st.mu.Unlock()
+	if n != maxModelKeys {
+		t.Errorf("%d scopes, want %d", n, maxModelKeys)
 	}
 }
 
@@ -1753,9 +1773,9 @@ func TestNonstreamKeepalive(t *testing.T) {
 		{set: nil, want: 15 * time.Second},
 		{set: ms(0), want: 0},
 		{set: ms(250), want: 250 * time.Millisecond},
-		{set: ms(maxTimeoutMS), want: 30 * 24 * time.Hour},
+		{set: ms(span.Max.Milliseconds()), want: span.Max},
 		{set: ms(-1), bad: true},
-		{set: ms(maxTimeoutMS + 1), bad: true},
+		{set: ms(span.Max.Milliseconds() + 1), bad: true},
 	} {
 		c := Config{NonstreamKeepaliveMS: tc.set}
 		err := c.Validate()
@@ -1767,6 +1787,40 @@ func TestNonstreamKeepalive(t *testing.T) {
 		}
 		if err != nil || c.NonstreamKeepalive() != tc.want {
 			t.Errorf("%v: interval %v, %v, want %v", tc.set, c.NonstreamKeepalive(), err, tc.want)
+		}
+	}
+}
+
+func TestValidateDurationSettings(t *testing.T) {
+	ms := func(v int64) *int64 { return &v }
+	maxMS := span.Max.Milliseconds()
+
+	settings := []struct {
+		name string
+		cfg  func(int64) *Config
+	}{
+		{"routing.max_wait_ms", func(v int64) *Config { return &Config{MaxWaitMS: v} }},
+		{"routing.transient_error_cooldown_ms", func(v int64) *Config { return &Config{TransientErrorCooldownMS: v} }},
+		{"routing.nonstream_keepalive_ms", func(v int64) *Config { return &Config{NonstreamKeepaliveMS: ms(v)} }},
+		{"routing.quota_refresh_ms", func(v int64) *Config { return &Config{QuotaRefreshMS: ms(v)} }},
+		{"routing.session_affinity.ttl_ms", func(v int64) *Config { return &Config{SessionAffinity: &AffinityConfig{TTLMS: v}} }},
+	}
+
+	for _, s := range settings {
+		if err := s.cfg(maxMS).Validate(); err != nil {
+			t.Errorf("%s at 30 days (%d): Validate() = %v, want nil", s.name, maxMS, err)
+		}
+		for _, bad := range []int64{maxMS + 1, 10000000000000} {
+			err := s.cfg(bad).Validate()
+			if err == nil || !strings.Contains(err.Error(), s.name) {
+				t.Errorf("%s at %d: Validate() = %v, want refusal naming %s", s.name, bad, err, s.name)
+			}
+		}
+	}
+
+	for _, off := range []int64{-1, -5000, -10000000000000, 0} {
+		if err := (&Config{TransientErrorCooldownMS: off}).Validate(); err != nil {
+			t.Errorf("routing.transient_error_cooldown_ms at %d: Validate() = %v, want nil (below 0 turns the block off)", off, err)
 		}
 	}
 }

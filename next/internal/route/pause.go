@@ -37,6 +37,7 @@ type pause struct {
 	level    int
 	probe    uint64
 	reason   *llm.Error
+	seen     time.Time
 }
 
 func (c *Config) PauseAfter() int {
@@ -141,10 +142,13 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.pauses[key]
+	if p != nil {
+		p.seen = now
+	}
 	if !failed {
 		if p == nil {
 			if after > 0 {
-				s.pauses[key] = &pause{provider: a.Extension, answered: seq}
+				s.pauses[key] = &pause{provider: a.Extension, answered: seq, seen: now}
 			}
 			return
 		}
@@ -155,14 +159,14 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 			log.Printf("routing: %s is answering again: pluxy no longer holds back its accounts", p.provider)
 			s.notify()
 		}
-		*p = pause{provider: p.provider, answered: max(p.answered, seq)}
+		*p = pause{provider: p.provider, answered: max(p.answered, seq), seen: now}
 		return
 	}
 	if p == nil {
 		if after <= 0 {
 			return
 		}
-		p = &pause{provider: a.Extension}
+		p = &pause{provider: a.Extension, seen: now}
 		s.pauses[key] = p
 	}
 	if seq < p.answered {
@@ -225,9 +229,18 @@ func (s *State) clearPause(a *Account) bool {
 	if p == nil || p.until.IsZero() {
 		return false
 	}
-	*p = pause{provider: p.provider, answered: s.seq}
+	*p = pause{provider: p.provider, answered: s.seq, seen: p.seen}
 	s.notify()
 	return true
+}
+
+func (s *State) prunePauses(cutoff time.Time) {
+	o := s.oldest()
+	for key, p := range s.pauses {
+		if p.probe == 0 && p.seen.Before(cutoff) && p.until.Before(cutoff) && (o == 0 || o > max(p.last, p.answered)) {
+			delete(s.pauses, key)
+		}
+	}
 }
 
 func (p *pause) error(now time.Time) *llm.Error {
