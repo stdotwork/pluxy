@@ -55,7 +55,6 @@ import {
 const t = strings("tools", {
   fromExtensions: "From extensions",
   title: "Tools",
-  tip: "Connect coding tools and manage their keys",
   codingTools: "Coding tools",
   otherTools: "Not found ({count})",
   looking: "Looking for coding tools…",
@@ -1559,8 +1558,6 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
 
 export const toolsPage = (options?: ToolsOptions): PageDef => ({
   id: "tools",
-  dest: "tools",
   title: t("title"),
-  tip: t("tip"),
   render: () => <ToolsPage options={options} />,
 });

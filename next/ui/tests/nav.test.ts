@@ -7,7 +7,6 @@ import {
   goStep,
   type KeyPress,
   type Route,
-  redirectOf,
   routeOf,
   routePage,
   SETTINGS_GROUPS,
@@ -18,7 +17,6 @@ import { findSettings } from "../kit/settingsModal";
 const page = (id: string, more: Partial<PageDef> = {}): PageDef => ({
   id,
   title: id,
-  dest: "settings",
   render: () => null as never,
   ...more,
 });
@@ -31,7 +29,7 @@ const appPages = [
   page("versions", { title: "Updates" }),
   page("device", { title: "Add-ons" }),
   page("launcher", { title: "Launcher" }),
-  page("claude-code", { title: "Claude Code", dest: "tools", under: "tools" }),
+  page("claude-code", { title: "Claude Code", under: "tools" }),
   page("device/pluxy/notes/notes", { title: "Notes", group: "pluxy/notes" }),
 ];
 const app = buildNav(appPages);
@@ -59,10 +57,10 @@ const where = (route: Route | undefined): string => {
 describe("the places", () => {
   test("six places, in the order a person meets them, each on today's page for it", () => {
     expect(panel.places.map((p) => [p.label, p.address, p.page.id])).toEqual([
-      ["Home", "home", "status"],
+      ["Home", "home", "home"],
       ["Accounts", "accounts", "accounts"],
-      ["Usage", "usage", "activity/usage"],
-      ["Requests", "requests", "usage"],
+      ["Usage", "usage", "usage"],
+      ["Requests", "requests", "requests"],
       ["Tools", "tools", "tools"],
       ["Extensions", "extensions", "extensions"],
     ]);
@@ -83,7 +81,7 @@ describe("the places", () => {
   });
 
   test("a place with no page is left out, and Setup is a flow outside them", () => {
-    const nav = buildNav([page("status", { dest: "home" }), page("setup")]);
+    const nav = buildNav([page("home"), page("setup")]);
     expect(nav.places.map((p) => p.place)).toEqual(["home"]);
     expect(nav.setup?.id).toBe("setup");
     expect(where(routeOf(nav, "#/setup"))).toBe("flow setup");
@@ -178,48 +176,34 @@ describe("Settings", () => {
       ["app", "Versions"],
     ]);
   });
-
-  test("a page meant for Settings that no section names gets a section of its own at the bottom", () => {
-    const nav = buildNav([...corePages(), page("labs", { title: "Labs" })]);
-    expect(nav.sections.at(-1)).toMatchObject({ id: "labs", group: "bottom", label: "Labs" });
-  });
 });
 
 describe("a page under a place", () => {
-  test("opens under the place it names, whatever its destination says", () => {
+  test("opens under the place it names", () => {
     const nav = buildNav([
       ...corePages(),
-      page("probe", { dest: "settings", under: "tools" }),
-      page("clock", { dest: "home", under: "extensions" }),
+      page("probe", { under: "tools" }),
+      page("clock", { under: "extensions" }),
     ]);
     expect(where(routeOf(nav, "#/probe"))).toBe("under tools: probe");
     expect(where(routeOf(nav, "#/clock"))).toBe("under extensions: clock");
   });
 
-  test("falls back to the place its destination names when what it names is not a place", () => {
-    const nav = buildNav([
-      ...corePages(),
-      page("probe", { dest: "tools", under: "nowhere" }),
-      page("stray", { dest: "activity", under: "settings" }),
-    ]);
-    expect(where(routeOf(nav, "#/probe"))).toBe("under tools: probe");
-    expect(where(routeOf(nav, "#/stray"))).toBe("under requests: stray");
+  test("a page in no place opens under Home", () => {
+    const nav = buildNav([...corePages(), page("stray")]);
+    expect(where(routeOf(nav, "#/stray"))).toBe("under home: stray");
   });
 
-  test("the extension's own page is under Extensions, and the panel's address for it is not redirected", () => {
+  test("the extension's own page is under Extensions", () => {
     const route = routeOf(panel, "#/extensions/acme/sunset-themes");
     expect(route?.kind === "under" && [route.place.place, route.page.id]).toEqual([
       "extensions",
       "extension",
     ]);
-    expect(redirectOf("#/extensions/acme/sunset-themes")).toBeUndefined();
   });
 
   test("is kept out of the Settings sections, and out of the group of extension pages", () => {
-    const nav = buildNav([
-      ...corePages(),
-      page("probe", { title: "Probe", dest: "settings", under: "tools" }),
-    ]);
+    const nav = buildNav([...corePages(), page("probe", { title: "Probe", under: "tools" })]);
     expect(nav.sections.map((s) => s.id)).not.toContain("probe");
     expect(nav.sections.map((s) => s.id)).not.toContain("extension");
     expect(nav.sections.map((s) => s.id)).toEqual(panel.sections.map((s) => s.id));
@@ -252,7 +236,6 @@ describe("addresses", () => {
     expect(at("#/settings/updates")).toBe("settings updates");
     expect(at("#/settings/updates/app")).toBe("settings updates/app");
     expect(at("#/settings/nowhere")).toBe("settings general");
-    expect(at("#/logs/trace-1")).toBe("settings logging/log");
     expect(at("#/device/pluxy/notes/notes")).toBe("extension device/pluxy/notes/notes");
     expect(at("#/nowhere")).toBe("place home");
   });
@@ -261,62 +244,6 @@ describe("addresses", () => {
     const route = routeOf(panel, "#/settings/config-file?account=acc_1");
     expect(route?.kind === "settings" && route.query).toBe("?account=acc_1");
     expect(route && routePage(route).id).toBe("config");
-  });
-
-  test("the old addresses move to the new places and keep their query", () => {
-    expect(redirectOf("#/status")).toBe("#/home");
-    expect(redirectOf("#/quota")).toBe("#/accounts");
-    expect(redirectOf("#/activity")).toBe("#/requests");
-    expect(redirectOf("#/activity?trace=t1")).toBe("#/requests?trace=t1");
-    expect(redirectOf("#/activity/usage?account=a")).toBe("#/usage?account=a");
-    expect(redirectOf("#/settings")).toBe("#/settings/general");
-    expect(redirectOf("#/settings/client-keys")).toBe("#/settings/access");
-    expect(redirectOf("#/settings/client-keys/extra?account=a")).toBe("#/settings/access?account=a");
-    expect(redirectOf("#/settings/remote-access")).toBe("#/settings/network");
-    expect(redirectOf("#/settings/remote-access?account=a")).toBe("#/settings/network?account=a");
-    expect(redirectOf("#/settings/diagnostics/log")).toBe("#/settings/logging/log");
-    expect(redirectOf("#/settings/diagnostics")).toBe("#/settings/about");
-    expect(redirectOf("#/settings/diagnostics/extra")).toBe("#/settings/about");
-    expect(redirectOf("#/themes")).toBe("#/settings/themes");
-    expect(redirectOf("#/routing")).toBe("#/settings/routing");
-    expect(redirectOf("#/config")).toBe("#/settings/network");
-    expect(redirectOf("#/config/network")).toBe("#/settings/network");
-    expect(redirectOf("#/config/logging")).toBe("#/settings/logging");
-    expect(redirectOf("#/config/advanced")).toBe("#/settings/access");
-    expect(redirectOf("#/config/keys")).toBe("#/settings/access");
-    expect(redirectOf("#/config/connectivity")).toBe("#/settings/access");
-    expect(redirectOf("#/config/source?account=acc_1")).toBe("#/settings/config-file?account=acc_1");
-    expect(redirectOf("#/logs")).toBe("#/settings/logging/log");
-    expect(redirectOf("#/system")).toBe("#/settings/about");
-    expect(redirectOf("#/connection")).toBe("#/settings/connection");
-    expect(redirectOf("#/versions")).toBe("#/settings/updates/app");
-  });
-
-  test("an address that already names a new place, a page under one, or a trace in the log is left as it is", () => {
-    for (const hash of [
-      "",
-      "#/",
-      "#/home",
-      "#/usage",
-      "#/requests",
-      "#/extensions",
-      "#/accounts/acc_1",
-      "#/add-account",
-      "#/setup",
-      "#/settings/general",
-      "#/logs/trace-1",
-      "#/ext/test/probe/probe",
-    ])
-      expect(redirectOf(hash)).toBeUndefined();
-  });
-
-  test("every old address lands on a route of the panel", () => {
-    for (const old of ["#/quota", "#/activity", "#/themes", "#/routing", "#/config/source", "#/system"]) {
-      const moved = redirectOf(old);
-      expect(moved).toBeDefined();
-      expect(where(routeOf(panel, moved ?? ""))).not.toBe("place home");
-    }
-    expect(where(routeOf(panel, redirectOf("#/status") ?? ""))).toBe("place home");
   });
 });
 

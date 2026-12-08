@@ -72,7 +72,7 @@ test("a table wider than its pane fades out on the side with more columns", asyn
   await failed.arrayBuffer();
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/logs`);
+  await page.goto(`${core.base}/panel/#/settings/logging/log`);
   await page.getByRole("tab", { name: "Failed requests", exact: true }).click();
   const frame = page.locator('[data-part="list-frame"]').first();
   const cue = (side: "::before" | "::after") =>

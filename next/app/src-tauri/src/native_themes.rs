@@ -105,7 +105,7 @@ fn painted(c: &mut Checks, app: &AppHandle, when: &str) {
 }
 
 fn themes_page(c: &mut Checks, app: &AppHandle) -> bool {
-    let _ = main_eval(app, "(location.hash = '#/themes', true)");
+    let _ = main_eval(app, "(location.hash = '#/settings/themes', true)");
     c.check(
         until(
             app,

@@ -131,7 +131,7 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
           kind="empty"
           title={t("offTitle")}
           primary={{ label: t("turnOn"), onClick: turnOn }}
-          secondary={{ label: t("settings"), href: "#/config/logging" }}
+          secondary={{ label: t("settings"), href: "#/settings/logging" }}
         >
           {t("offText")}
         </StatePane>
@@ -237,8 +237,10 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   );
 }
 
+const TRACE_ADDRESS = "#/settings/logging/log/";
+
 function traceInAddress(): string | undefined {
-  const raw = location.hash.startsWith("#/logs/") ? location.hash.slice("#/logs/".length) : "";
+  const raw = location.hash.startsWith(TRACE_ADDRESS) ? location.hash.slice(TRACE_ADDRESS.length) : "";
   if (!raw) return undefined;
   try {
     return decodeURIComponent(raw);
@@ -288,9 +290,6 @@ export function LogsPage() {
 
 export const logsPage = (): PageDef => ({
   id: "logs",
-  dest: "settings",
-  kind: "topic",
   title: t("title"),
-  tip: t("tip"),
   render: () => <LogsPage />,
 });

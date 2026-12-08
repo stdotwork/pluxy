@@ -632,9 +632,9 @@ const event = (fields: Partial<UsageEvent> = {}): UsageEvent => ({
   ...fields,
 });
 
-test("the compact request row links to the request on Activity", () => {
+test("the compact request row links to the request on Requests", () => {
   const html = renderToString(<RequestRow event={event()} compact />);
-  expect(attr(html, "href")).toBe("#/activity?trace=trace-abc");
+  expect(attr(html, "href")).toBe("#/requests?trace=trace-abc");
   expect(html).toContain('aria-label="Succeeded"');
   expect(html).not.toContain("<button");
   const failed = renderToString(
@@ -785,14 +785,14 @@ test("a pane button can wait: disabled, with its label saying what it waits for"
       kind="empty"
       title="No pluxy is installed"
       primary={{ label: "Answer the confirmation window…", onClick: noop, disabled: true }}
-      secondary={{ label: "Change where pluxy runs", href: "#/connection" }}
+      secondary={{ label: "Change where pluxy runs", href: "#/settings/connection" }}
     />,
   );
   const wait = all(m.root, "button")[0] as FakeNode;
   expect(wait.textContent).toBe("Answer the confirmation window…");
   expect(wait.disabled).toBe(true);
   const link = all(m.root, "a")[0] as FakeNode;
-  expect(link.attributes.find((a) => a.name === "href")?.value).toBe("#/connection");
+  expect(link.attributes.find((a) => a.name === "href")?.value).toBe("#/settings/connection");
   await m.unmount();
 });
 
@@ -1115,9 +1115,9 @@ test("an opened request lists each attempt's account, provider, model and result
 
 test("a request's trace is a link to its log, or copyable text only when the page says so", () => {
   const linked = renderToString(<RequestRow event={event()} open />);
-  expect(linked).toContain('href="#/logs/trace-abc"');
+  expect(linked).toContain('href="#/settings/logging/log/trace-abc"');
   const text = renderToString(<RequestRow event={event()} open trace="text" />);
-  expect(text).not.toContain('href="#/logs/');
+  expect(text).not.toContain('href="#/settings/logging/log/');
   expect(plain(text)).toContain("trace-abc");
   expect(text).toContain('data-part="trace-id"');
 });

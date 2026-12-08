@@ -23,7 +23,6 @@ import {
   isTyping,
   type Nav,
   type Route,
-  redirectOf,
   routeKey,
   routeOf,
   routePage,
@@ -42,7 +41,7 @@ import { rich, strings } from "./strings";
 import type { ThemeState } from "./theme/state";
 import { type Kit, KitContext, Notice, Button as OldButton } from "./ui";
 
-export type { Destination, PageDef, TopicSection } from "./destinations";
+export type { PageDef } from "./destinations";
 export { SETUP_PAGE } from "./nav";
 export type { CoreStatus } from "./sidebar";
 
@@ -98,7 +97,7 @@ export function setupGate(
 }
 
 export function currentId(pages: PageDef[], hash = location.hash): string {
-  const route = routeOf(buildNav(pages), redirectOf(hash) ?? hash);
+  const route = routeOf(buildNav(pages), hash);
   return route ? routePage(route).id : "";
 }
 
@@ -122,7 +121,6 @@ function useExtensionPages(on: boolean, kit: Kit, version: number, View: Extensi
           ext.pages.map((page) => ({
             id: `ext/${ext.id}/${page.id}`,
             title: page.title,
-            dest: "settings" as const,
             group: ext.id,
             render: () => (
               <View ext={ext} page={page} pagesOrigin={ui.pages_origin} pagesError={ui.pages_error} />
@@ -524,10 +522,8 @@ export function Shell(props: {
   const settled = useRef(location.href);
   useEffect(() => {
     const onHash = (e?: HashChangeEvent) => {
-      const moved = redirectOf(location.hash);
       if (e) {
-        const target = moved === undefined ? e.newURL : new URL(moved, location.href).href;
-        const go = () => location.assign(target);
+        const go = () => location.assign(e.newURL);
         for (const guard of leaveGuards) {
           if (guard(go)) {
             history.replaceState(null, "", settled.current);
@@ -535,7 +531,6 @@ export function Shell(props: {
           }
         }
       }
-      if (moved !== undefined) history.replaceState(null, "", moved);
       settled.current = location.href;
       setHash(location.hash);
     };

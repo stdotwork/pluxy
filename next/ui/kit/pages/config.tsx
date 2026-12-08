@@ -203,9 +203,6 @@ export function ConfigPage() {
 
 export const configPage = (): PageDef => ({
   id: "config",
-  dest: "settings",
-  kind: "topic",
   title: t("title"),
-  tip: t("tip"),
   render: () => <ConfigPage />,
 });

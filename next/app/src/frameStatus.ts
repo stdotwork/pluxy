@@ -7,7 +7,7 @@ export type SwitcherItem =
   | { kind: "action"; label: string; run(): Promise<void> }
   | { kind: "link"; label: string; href: string };
 
-const OPEN = "#/connection";
+const OPEN = "#/settings/connection";
 
 function addressOf(c: Connection): URL | undefined {
   const address = c.target ?? c.url;

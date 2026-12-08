@@ -184,7 +184,7 @@ pub(crate) fn run(
         .join("release.json");
     let mut evidence = json!({});
 
-    main.eval("location.hash = '#/versions'")
+    main.eval("location.hash = '#/settings/updates/app'")
         .map_err(|e| e.to_string())?;
     wait_for("the Updates page", || {
         eval(
@@ -572,7 +572,7 @@ pub(crate) fn run(
         "area_before": area_before, "area_after": area_after, "webview": under_notice,
     });
 
-    main.eval("location.hash = '#/status'")
+    main.eval("location.hash = '#/home'")
         .map_err(|e| e.to_string())?;
     wait_for("the notes webviews to close", || {
         app.webviews()

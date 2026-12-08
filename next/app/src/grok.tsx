@@ -37,7 +37,6 @@ import { plainReply, useShown } from "./toolWords";
 
 const t = strings("grok", {
   title: "Grok Build",
-  tip: "Connect Grok Build to pluxy and start it",
   fileOne: "A file",
   fileRoot: "In a folder",
   filePath: "File",
@@ -283,9 +282,7 @@ export function GrokPage() {
 export const grokPage = (): AgentPage => ({
   id: "grok-build",
   package: PACKAGE,
-  dest: "tools",
   under: "tools",
   title: t("title"),
-  tip: t("tip"),
   render: () => <GrokPage />,
 });

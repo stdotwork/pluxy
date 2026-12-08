@@ -699,11 +699,11 @@ test("settings-file note collapses to one header link when every account in a pr
 
   const claudeLinks = all(claude, "a").filter((a) => a.textContent === "In the settings file");
   expect(claudeLinks).toHaveLength(1);
-  expect(attr(claudeLinks[0] as FakeNode, "href")).toBe("#/config/source");
+  expect(attr(claudeLinks[0] as FakeNode, "href")).toBe("#/settings/config-file");
 
   const geminiLinks = all(gemini, "a").filter((a) => a.textContent === "In the settings file");
   expect(geminiLinks).toHaveLength(1);
-  expect(attr(geminiLinks[0] as FakeNode, "href")).toBe("#/config/source?account=g1");
+  expect(attr(geminiLinks[0] as FakeNode, "href")).toBe("#/settings/config-file?account=g1");
 });
 
 test("saving a rule shows a Saved tick beside it", async () => {

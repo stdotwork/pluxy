@@ -118,7 +118,7 @@ test("the unsaved-changes question stays on while a save runs, and a failed save
   await form.getByLabel("Priority (priority)").fill("7");
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await page.evaluate(() => {
-    location.hash = "#/status";
+    location.hash = "#/home";
   });
   await expect(form.getByText("Discard unsaved changes?")).toBeVisible();
   await expect(page).toHaveURL(/#\/accounts\/settings-slow$/);

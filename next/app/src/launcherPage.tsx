@@ -24,7 +24,6 @@ import { nativeReply } from "./toolWords";
 
 const t = strings("launcher", {
   title: "Launcher",
-  tip: "Start coding tools in one click",
   reading: "Reading launches…",
   readFailed: "Could not read the launcher",
   intro: "Start a coding tool in a terminal with one click, from here or from the tray.",
@@ -381,10 +380,6 @@ export function LauncherPage() {
 
 export const launcherPage = (): PageDef => ({
   id: "launcher",
-  dest: "settings",
-  kind: "topic",
-  section: "device",
   title: t("title"),
-  tip: t("tip"),
   render: () => <LauncherPage />,
 });

@@ -365,34 +365,25 @@ test("a failure reason in the address asks core for every error code of that rea
   );
 });
 
-const page = (id: string, dest: PageDef["dest"]): PageDef => ({
+const page = (id: string): PageDef => ({
   id,
-  dest,
   title: id,
   render: () => null as never,
 });
-const pages = [
-  page("status", "home"),
-  page("usage", "activity"),
-  page("activity/usage", "activity"),
-  page("config", "settings"),
-];
+const pages = [page("home"), page("requests"), page("usage"), page("config")];
 const at = (hash: string) => {
   (globalThis as { location?: unknown }).location = { hash };
   return currentId(pages);
 };
 
-test("Requests and Usage are two places, and the old Activity addresses open them", () => {
+test("Requests and Usage are two places", () => {
   const had = (globalThis as { location?: unknown }).location;
   try {
-    expect(at("#/requests")).toBe("usage");
-    expect(at("#/requests?failed=1")).toBe("usage");
-    expect(at("#/activity")).toBe("usage");
-    expect(at("#/activity?trace=abc")).toBe("usage");
-    expect(at("#/usage")).toBe("activity/usage");
-    expect(at("#/activity/usage")).toBe("activity/usage");
-    expect(at("#/activity/usage?account=acc_1")).toBe("activity/usage");
-    expect(at("#/nowhere")).toBe("status");
+    expect(at("#/requests")).toBe("requests");
+    expect(at("#/requests?failed=1")).toBe("requests");
+    expect(at("#/usage")).toBe("usage");
+    expect(at("#/usage?account=acc_1")).toBe("usage");
+    expect(at("#/nowhere")).toBe("home");
   } finally {
     (globalThis as { location?: unknown }).location = had;
   }

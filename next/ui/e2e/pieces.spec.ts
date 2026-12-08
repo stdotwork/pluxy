@@ -20,7 +20,7 @@ interface Installed {
 }
 
 async function openHome(page: Page) {
-  await openPanel(page, core, "/panel/#/status");
+  await openPanel(page, core, "/panel/#/home");
   await signIn(page, core);
   await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
 }

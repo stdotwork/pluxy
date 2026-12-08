@@ -33,7 +33,6 @@ import { type ToolsOptions, useToolsState } from "./tools";
 const t = strings("setup", {
   title: "Set up pluxy",
   titleLater: "Setup",
-  tip: "The guided setup",
   loading: "Checking what pluxy already has…",
   failed: "Could not read setup.",
   steps: "Setup steps",
@@ -362,9 +361,6 @@ export function SetupPage(props: { options?: SetupOptions }) {
 
 export const setupPage = (options?: SetupOptions): PageDef => ({
   id: "setup",
-  dest: "settings",
-  kind: "topic",
   title: t("titleLater"),
-  tip: t("tip"),
   render: () => <SetupPage options={options} />,
 });

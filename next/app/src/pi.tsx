@@ -23,7 +23,6 @@ import { CLIENT, PACKAGE, pluginNewer, selectionFor, validModel, type Where } fr
 
 const t = strings("pi", {
   title: "Pi",
-  tip: "Connect Pi to pluxy and start it",
   fileRoot: "In a folder",
   fileLinks: "Linked files",
   root: "Folder",
@@ -249,9 +248,7 @@ export function PiPage() {
 export const piPage = (): AgentPage => ({
   id: "pi",
   package: PACKAGE,
-  dest: "tools",
   under: "tools",
   title: t("title"),
-  tip: t("tip"),
   render: () => <PiPage />,
 });

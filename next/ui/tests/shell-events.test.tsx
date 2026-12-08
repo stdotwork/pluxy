@@ -58,7 +58,7 @@ test("the shell reads the extensions' pages and the themes again when a package 
     },
   } as unknown as ThemeState;
   const privacy = { on: false, set: () => {}, subscribe: () => () => {} } as unknown as PrivacyState;
-  const pages: PageDef[] = [{ id: "status", dest: "home", title: "Home", render: () => <p>Home body</p> }];
+  const pages: PageDef[] = [{ id: "home", title: "Home", render: () => <p>Home body</p> }];
 
   await mountIn(<Shell host={host} themes={themes} privacy={privacy} pages={pages} extensionPages={true} />);
   await settle();
@@ -113,7 +113,7 @@ test("a notification from core shows as a toast naming its package, and a malfor
     refresh: async () => {},
   } as unknown as ThemeState;
   const privacy = { on: false, set: () => {}, subscribe: () => () => {} } as unknown as PrivacyState;
-  const pages: PageDef[] = [{ id: "status", dest: "home", title: "Home", render: () => <p>Home body</p> }];
+  const pages: PageDef[] = [{ id: "home", title: "Home", render: () => <p>Home body</p> }];
 
   const { root } = await mountIn(<Shell host={host} themes={themes} privacy={privacy} pages={pages} />);
   await settle();
@@ -186,7 +186,7 @@ test("the shell shows the notifications it missed while its stream resynced, and
     refresh: async () => {},
   } as unknown as ThemeState;
   const privacy = { on: false, set: () => {}, subscribe: () => () => {} } as unknown as PrivacyState;
-  const pages: PageDef[] = [{ id: "status", dest: "home", title: "Home", render: () => <p>Home body</p> }];
+  const pages: PageDef[] = [{ id: "home", title: "Home", render: () => <p>Home body</p> }];
 
   const { root } = await mountIn(<Shell host={host} themes={themes} privacy={privacy} pages={pages} />);
   await settle();

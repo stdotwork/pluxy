@@ -30,7 +30,6 @@ import { PaletteDots, ThemePreview } from "./themePreview";
 
 const t = strings("themes", {
   title: "Appearance",
-  tip: "Light or dark, theme, plan badges, layout and custom CSS",
   lightDark: "Light and dark",
   appearance: "Appearance",
   appearanceAbout: "Light, dark, or whatever your system uses.",
@@ -815,10 +814,6 @@ export function ThemesPage() {
 
 export const themesPage = (): PageDef => ({
   id: "themes",
-  dest: "settings",
-  kind: "topic",
-  section: "device",
   title: t("title"),
-  tip: t("tip"),
   render: () => <ThemesPage />,
 });

@@ -212,13 +212,13 @@ export async function goTo(page: Page, name: string) {
 }
 
 const TITLES: Record<string, string> = {
-  status: "Home",
+  home: "Home",
   accounts: "Accounts",
   "add-account": "Add an account",
   routing: "Routing",
   "routing-rules": "Rules",
-  usage: "Requests",
-  "activity/usage": "Usage",
+  requests: "Requests",
+  usage: "Usage",
   settings: "General",
   setup: "Setup",
   network: "Network",
@@ -226,8 +226,6 @@ const TITLES: Record<string, string> = {
   logging: "Logs & history",
   models: "Models",
   about: "About",
-  config: "Network",
-  system: "About",
   extensions: "Extensions",
   themes: "Appearance",
   logs: "Logs",
