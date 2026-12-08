@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/stdotwork/pluxy/next/internal/manage"
 	"io/fs"
 	"log"
 	"maps"
@@ -27,9 +26,11 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cpa"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -800,7 +801,7 @@ func isReachableFromNetwork(listen string) bool {
 	if err != nil {
 		host = listen
 	}
-	return !server.IsLoopbackHost(strings.TrimSpace(host))
+	return !thismachine.IsLoopback(strings.TrimSpace(host))
 }
 
 func coreAddress(listen string, tlsEnable bool) string {

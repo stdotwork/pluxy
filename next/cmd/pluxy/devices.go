@@ -6,10 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -148,7 +150,7 @@ func homeAddressHint(core string) string {
 		return "<this computer's address>"
 	}
 	host := u.Hostname()
-	if h := strings.ToLower(host); h == "localhost" || strings.HasPrefix(h, "127.") || h == "::1" || h == "0.0.0.0" || h == "::" {
+	if ip, err := netip.ParseAddr(host); thismachine.IsLoopback(host) || err == nil && ip.IsUnspecified() {
 		host = "<this computer's address>"
 	}
 	port := u.Port()

@@ -175,7 +175,7 @@ usage, then its summary and the title of its package. The block comes from core:
 it finds as any command with no flags does, waits at most 3 seconds, and never prompts. When core
 cannot be asked (no config, nothing listening, a wrong key, no answer in time) the block is one line
 that says extension commands could not be listed and why, and the exit code is still 0. When core's
-address is not on this computer (not `localhost`, `127.0.0.0/8` or `::1`) the heading adds `(they run on the core at <address>)`. An
+address is not on this computer (not `localhost`, a loopback IP or an IP address of one of this computer's network interfaces) the heading adds `(they run on the core at <address>)`. An
 extension command that has the name of one of pluxy's own is marked `(hidden by pluxy's own; run: pluxy ext run <package> <name>)`.
 
 `pluxy help <name>` lists the commands whose names start with that text, then the examples of the command
