@@ -3,7 +3,9 @@ package protocol
 import (
 	"bytes"
 	"encoding/json"
+	"math/rand/v2"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -353,5 +355,166 @@ func TestRedactorReplyIdentifiers(t *testing.T) {
 	delta := r.Event(llm.Event{Type: llm.EventTextDelta, Delta: "sk-secret-123"})
 	if delta.Delta != "sk-secret-123" {
 		t.Errorf("delta = %q, want generated text left alone", delta.Delta)
+	}
+}
+
+func TestRedactorLongerSecretBeforeNumber(t *testing.T) {
+	comma := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926"},
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926,xyzw"},
+	)
+	numbers := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926"},
+		&Credential{Kind: CredentialAPIKey, APIKey: "31415926,1234"},
+	)
+	quoted := NewRedactor(
+		&Credential{Kind: CredentialAPIKey, APIKey: `1234,"xyzw"`},
+		&Credential{Kind: CredentialAPIKey, APIKey: "99999999"},
+	)
+	for _, c := range []struct {
+		r        *Redactor
+		in, want string
+	}{
+		{quoted, `data: {"a":1234,"xyzw":1}`, `data: {"a":[redacted]:1}`},
+		{comma, `{"a":31415926,xyzw}`, `{"a":0,[redacted]}`},
+		{comma, `{"a":31415926,"b":1}`, `{"a":0,"b":1}`},
+		{comma, `x {"a":31415926, "b":1`, `x {"a":0, "b":1`},
+		{comma, `[131415926,xyzw]`, `[0,[redacted]]`},
+		{comma, `[1,31415926,1]`, `[1,0,1]`},
+	} {
+		r := c.r
+		got := r.String(c.in)
+		if got != c.want {
+			t.Errorf("String(%q) = %q, want %q", c.in, got, c.want)
+		}
+		for i := 0; i <= len(c.in); i++ {
+			if body := redactPieces(t, r, []string{c.in[:i], c.in[i:]}); body != got {
+				t.Errorf("%q cut at %d: body %q, String %q", c.in, i, body, got)
+			}
+		}
+	}
+	for in, want := range map[string]string{`x [31415926,1234,5]`: `x [0,0,5]`, `x [31415926,12345]`: `x [0,0]`} {
+		if got := numbers.String(in); got != want {
+			t.Errorf("String(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRedactorShortSecretOnlyAsItself(t *testing.T) {
+	for _, c := range []struct{ key, in, want string }{
+		{"k", "the request broke, key k is wrong", "the request broke, key [redacted] is wrong"},
+		{"o", "o: broken pipe, do not retry", "[redacted]: broken pipe, do not retry"},
+		{"test", "testing failed for job xaitest-video-5 with test", "testing failed for job xaitest-video-5 with [redacted]"},
+		{"hunter2", "proxy said hunter2.", "proxy said [redacted]."},
+		{"hunter2", "proxy said hunter2s", "proxy said [redacted]s"},
+		{"Ab3", `{"m":"bad key Ab3"}`, `{"m":"bad key [redacted]"}`},
+		{"k", `brkke and k`, `brkke and [redacted]`},
+		{"hunter", `{"m":"pass:\nhunter"} hunters`, `{"m":"pass:\n[redacted]"} hunters`},
+		{"hunter", `pass %2Ahunter, \thunter, \u0041hunter, ahunter`, `pass %2A[redacted], \t[redacted], \u0041[redacted], ahunter`},
+		{"hunter2", `{"error":"\u0041hunter2 is wrong"}`, `{"error":"\u0041[redacted] is wrong"}`},
+		{"k", `{"a":"\u004Bk is bad","b":"broke"}`, `{"a":"\u004B[redacted] is bad","b":"broke"}`},
+		{"k", `{"m":"\u0041%6B is bad"}`, `{"m":"\u0041[redacted] is bad"}`},
+		{"test", `t%65sttest is bad, testing`, `[redacted][redacted] is bad, testing`},
+		{"k", `{"error":"model \"kimi\" not found, no file named \"book\""}`, `{"error":"model \"kimi\" not found, no file named \"book\""}`},
+		{"k", `{"m":"use the kit\nthen stop"}`, `{"m":"use the kit\nthen stop"}`},
+		{"k", `{"m":"\u006Bit\nis bad"}`, `{"m":"[redacted]it\nis bad"}`},
+		{"hunter2", `%41foohunter2 and %4Bfoohunter2`, `%41foo[redacted] and %4Bfoo[redacted]`},
+	} {
+		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: c.key})
+		got := r.String(c.in)
+		if got != c.want {
+			t.Errorf("key %q: String(%q) = %q, want %q", c.key, c.in, got, c.want)
+		}
+		whole := redactPieces(t, r, []string{c.in})
+		for i := 0; i <= len(c.in); i++ {
+			for j := i; j <= len(c.in); j++ {
+				body := redactPieces(t, r, []string{c.in[:i], c.in[i:j], c.in[j:]})
+				if body != whole {
+					t.Errorf("key %q: %q cut at %d and %d: body %q, unsplit %q", c.key, c.in, i, j, body, whole)
+				}
+				if f := showsMore(r, body, got); f != "" {
+					t.Errorf("key %q: %q cut at %d and %d: body %q shows %q more often than String %q", c.key, c.in, i, j, body, f, got)
+				}
+			}
+		}
+	}
+}
+
+func TestRedactorShortSecretNextToASpelledSecret(t *testing.T) {
+	for _, c := range []struct {
+		keys     []string
+		in, want string
+	}{
+		{[]string{"e", "kk"}, `y %6Bke and broke`, `y [redacted][redacted] and broke`},
+		{[]string{"Xy3", "31415926,xyzw"}, `314%315926,xyzwXy3 and xXy3`, `[redacted][redacted] and xXy3`},
+		{[]string{"test", "a-b"}, `%61-btest`, `[redacted][redacted]`},
+		{[]string{"k"}, `{"m":"\u0025fook"}`, `{"m":"\u0025foo[redacted]"}`},
+	} {
+		var cs []*Credential
+		for _, k := range c.keys {
+			cs = append(cs, &Credential{Kind: CredentialAPIKey, APIKey: k})
+		}
+		if got := NewRedactor(cs...).String(c.in); got != c.want {
+			t.Errorf("keys %q: String(%q) = %q, want %q", c.keys, c.in, got, c.want)
+		}
+	}
+}
+
+func showsMore(r *Redactor, body, str string) string {
+	b, s := shownForms(r, body), shownForms(r, str)
+	for f, n := range b {
+		if n > s[f] {
+			return f
+		}
+	}
+	return ""
+}
+
+func shownForms(r *Redactor, s string) map[string]int {
+	s = strings.ReplaceAll(s, Redacted, "\x00")
+	n := map[string]int{}
+	layers := []string{s}
+	for _, kind := range []int{allEscapes, jsonEscapes, percentEscapes} {
+		if d, _, changed := unescapeLayer(s, nil, false, kind); changed {
+			layers = append(layers, d)
+		}
+	}
+	for _, d := range layers {
+		for _, f := range r.forms {
+			n[f] += strings.Count(d, f)
+		}
+	}
+	return n
+}
+
+func TestBodyRedactorShortSecretsNeverShowMoreThanString(t *testing.T) {
+	t.Parallel()
+	keys := []string{"k", "e", "kk", "Ab3", "test", "hunter2", "abc def", "7", "31415926,xyzw", "abcd1234efgh", "zzzzzzzz"}
+	toks := []string{"k", "a", "e", "x", "E", "Ab3", "test", "1", "-", ":", ",", "[", "]", "{", "}", `"`, " ", "\n",
+		`\n`, `\t`, `\\`, `%6B`, `%6b`, `%0A`, `%20`, `\u004B`, `\u0065`, "é", "\xff", "_", "data: "}
+	rng := rand.New(rand.NewPCG(3, 11))
+	for range 400 {
+		var ks []*Credential
+		for range 1 + rng.IntN(3) {
+			ks = append(ks, &Credential{Kind: CredentialAPIKey, APIKey: keys[rng.IntN(len(keys))]})
+		}
+		r := NewRedactor(ks...)
+		var b strings.Builder
+		for range 1 + rng.IntN(12) {
+			if rng.IntN(4) == 0 {
+				b.WriteString(ks[rng.IntN(len(ks))].APIKey)
+			} else {
+				b.WriteString(toks[rng.IntN(len(toks))])
+			}
+		}
+		whole := b.String()
+		str := r.String(whole)
+		for i := 0; i <= len(whole); i++ {
+			j := i + rng.IntN(len(whole)-i+1)
+			got := redactPieces(t, r, []string{whole[:i], whole[i:j], whole[j:]})
+			if f := showsMore(r, got, str); f != "" {
+				t.Fatalf("%q cut at %d and %d shows %q more often than String: %q, String %q", whole, i, j, f, got, str)
+			}
+		}
 	}
 }
