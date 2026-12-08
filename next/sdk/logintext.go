@@ -1,10 +1,10 @@
 package sdk
 
 import (
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -12,9 +12,16 @@ import (
 // there and ends in an ellipsis.
 const MaxLoginText = 200
 
-// LoginText returns provider text for a login error: one line without control characters, with
-// secrets removed by the rules core applies to provider error text, cut after MaxLoginText
-// characters with an ellipsis.
+var (
+	opaqueRun   = regexp.MustCompile(`[A-Za-z0-9_\-.+/=~]{24,}`)
+	bearerValue = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[^\s"',;]+`)
+	secretPair  = regexp.MustCompile(`(?i)\b(access_token|refresh_token|id_token|session_token|token|device_code|authorization_code|user_code|code_verifier|client_secret|api[_-]?key|password|secret)\b(["']?\s*[:=]\s*["']?)[^\s"',;&]+`)
+)
+
+// LoginText returns provider text for a login error: one line without control characters, cut
+// after MaxLoginText characters with an ellipsis, with long token-like strings (also where JSON or
+// percent escapes spell them) and the values of fields named like access_token, token,
+// device_code, client_secret or password replaced.
 func LoginText(s string) string {
 	return boundText(s, MaxLoginText, nil)
 }
@@ -24,12 +31,26 @@ func LoginText(s string) string {
 const MaxUpstreamText = 1000
 
 // UpstreamText returns an upstream's error text for an error message, whether the upstream sent
-// it as text or as the message of a JSON error, cleaned as LoginText cleans it and cut after
-// MaxUpstreamText characters. Those rules find secrets by their shape and their labels, so a
-// caller passes the secrets it knows, AccountSecrets of the call's account and any it holds
-// itself: every piece of one that protocol.RemovePieces finds is removed first.
+// it as text or as the message of a JSON error: one line, cut after MaxUpstreamText characters
+// with an ellipsis. The text is cleaned as LoginText cleans it: Bearer and Basic values, the
+// values of fields named like a secret, and runs of 24 or more token characters are replaced. That
+// misses a shorter piece of a token anywhere else, so a caller passes the secrets it knows,
+// AccountSecrets of the call's account and any it holds itself: first, every run of token
+// characters that holds 4 or more consecutive characters of one, not all of them in its public
+// vendor prefix such as "sk-proj-" (protocol.RemovePieces), is replaced, and 8 or more of a long
+// token or of a PEM private key's body.
 func UpstreamText(s string, secrets ...string) string {
 	return boundText(s, MaxUpstreamText, secrets)
+}
+
+func cleanRuns(s string, secrets []string) string {
+	s = protocol.RemovePieces(s, secrets...)
+	if !strings.ContainsAny(s, `\%`) {
+		return s
+	}
+	return protocol.ReplaceRuns(s, func(run, decoded string) bool {
+		return decoded != run && opaqueRun.MatchString(decoded)
+	})
 }
 
 // LoginCode returns a provider's OAuth error code, kept only if it looks like one: at most 64
@@ -47,8 +68,7 @@ func LoginCode(s string) string {
 }
 
 func boundText(s string, max int, secrets []string) string {
-	s = protocol.RemovePieces(s, secrets...)
-	s = scrub.Text(s)
+	s = cleanRuns(s, secrets)
 	s = strings.Map(func(r rune) rune {
 		if r < ' ' || r == 0x7f {
 			return ' '
@@ -56,6 +76,9 @@ func boundText(s string, max int, secrets []string) string {
 		return r
 	}, s)
 	s = strings.Join(strings.Fields(s), " ")
+	s = bearerValue.ReplaceAllString(s, "$1 [redacted]")
+	s = secretPair.ReplaceAllString(s, "$1$2[redacted]")
+	s = opaqueRun.ReplaceAllString(s, "[redacted]")
 	if utf8.RuneCountInString(s) > max {
 		r := []rune(s)
 		s = strings.TrimSpace(string(r[:max])) + "…"

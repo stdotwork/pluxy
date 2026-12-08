@@ -164,7 +164,7 @@ func TestStatusError(t *testing.T) {
 			name: "404 names the model", status: 404,
 			body: `{"type":"error","error":{"type":"not_found_error","message":"model: claude-3-5-sonnet-20241022"}}`,
 			opts: StatusOptions{Model: "claude-3-5-sonnet-20241022"},
-			want: want{code: llm.CodeNotFound, scope: llm.ScopeModel, provider: "not_found_error", message: "model: claude-3-5-sonnet-20241022", status: 404, retryable: true, raw: true},
+			want: want{code: llm.CodeNotFound, scope: llm.ScopeModel, provider: "not_found_error", message: "model: [redacted]", status: 404, retryable: true, raw: true},
 		},
 		{
 			name: "404 model_not_found code", status: 404,
