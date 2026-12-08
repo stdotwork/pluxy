@@ -1121,15 +1121,18 @@ that form is spelled with escapes, do not count as such letters. In a string of 
 an escape for a character other than a letter, `\` or `%` (such as `\"`, `\n`, `\t` or `\u002D`)
 ends a word as the character itself does. A body that reaches core in pieces (an endpoint's reply, a
 command's output) is judged byte by byte as written, as core cannot always see the whole of it at
-once. There such a form stays inside a word only when, within as many bytes as the longest form core
-removes, plus 6, on either side of it (on each side only up to the first byte, other than a letter,
-that no form and no escape can hold, and 6 bytes past it on the left), no `\` or `%` lies, the word
-(its letters on both sides of the form) ends, and the word holds no other form, also not one that
-overlaps it, and is not made only of the characters of a JSON number (digits, `-`, `+`, `.`, `e`
-and `E`). Elsewhere in such a body, and in every body when a secret holds U+FFFD, the form is
-removed wherever it appears. Where core gives up on a whole text because its escapes nest too
-deeply and replaces all of it with `[redacted]`, a body in pieces can still keep such a form inside a
-word far from those escapes.
+once. When the call's secrets have such a form, none holds U+FFFD and no form core removes is longer
+than 256 bytes, core reads a part of such a body as JSON only when that part is the whole body, and
+such a form stays inside a word only when no `\` or `%` lies
+within as many bytes as the longest form core removes, plus 6, on either side of it, nor within 52
+bytes before the word (on each side only up to the first byte, other than a letter, that no form
+and no escape can hold, and 6 bytes past it on the left), the word (its letters on both sides of the
+form) ends within those bytes and has at most 32 letters before the form, the word holds no other
+form, also not one that overlaps it, and it is not made only of the characters of a JSON number
+(digits, `-`, `+`, `.`, `e` and `E`). Otherwise the form is removed wherever it appears.
+Where core gives up on a text (in JSON, on a string) because its escapes nest too deeply and
+replaces all of it with `[redacted]`, a body in pieces can still keep such a form inside a word far
+from those escapes.
 In text that is not JSON on its own, a JSON number that holds a secret becomes `0`, so the JSON in
 it stays valid. Where a longer secret starts in that number and goes on past its end, the rest of it after the character that ends the number (and any spaces) is
 replaced too, together with the rest of the next number by `0` when it starts that number. Where

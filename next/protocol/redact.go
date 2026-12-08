@@ -364,7 +364,7 @@ func (r *Redactor) text(s string, depth int, c around) string {
 	if len(s) < r.min || !r.mayHold(s) {
 		return s
 	}
-	if depth < maxDepth {
+	if depth < maxDepth && !c.flat {
 		if t := strings.TrimSpace(s); t != "" && strings.IndexByte(`{["`, t[0]) >= 0 && json.Valid([]byte(t)) {
 			return string(r.redactJSON([]byte(s), depth+1, c.outer()))
 		}
@@ -484,6 +484,7 @@ type around struct {
 	spans   []span
 	spelled *spelling
 	pieces  bool
+	flat    bool
 	body    *BodyRedactor
 	at      int
 }
@@ -1129,6 +1130,7 @@ func (r *Redactor) Event(ev llm.Event) llm.Event {
 func (r *Redactor) Body() *BodyRedactor {
 	b := &BodyRedactor{r: r, fromStart: true}
 	if r != nil {
+		b.words = r.words && !r.fffd && len(r.forms[0]) <= maxWordForm
 		for c := range 256 {
 			b.spelled[c] = r.chars[c] || strings.IndexByte(escapeSyntax, byte(c)) >= 0 || !utf8.RuneStart(byte(c))
 		}
@@ -1161,6 +1163,7 @@ type BodyRedactor struct {
 	num     numState
 	numTail bool
 
+	words     bool
 	buf       string
 	seen      string
 	fromStart bool
@@ -1235,14 +1238,14 @@ func (b *BodyRedactor) run(s string, from int, final bool) string {
 
 func (b *BodyRedactor) remember(s string) {
 	b.buf = ""
-	if !b.r.words {
+	if !b.words {
 		return
 	}
 	if !strings.HasSuffix(s, b.held) {
 		b.seen, b.fromStart = "", false
 		return
 	}
-	reach := b.wordReach()
+	reach := b.seenReach()
 	gone := s[:len(s)-len(b.held)]
 	if len(gone) >= reach {
 		b.seen, b.fromStart = strings.Clone(gone[len(gone)-reach:]), b.fromStart && len(b.seen)+len(gone) <= reach
@@ -1378,19 +1381,28 @@ func (b *BodyRedactor) emit(s string, final bool) string {
 }
 
 func (b *BodyRedactor) str(s string, lo, hi int) string {
-	c := around{pieces: true}
+	c := around{pieces: true, flat: b.words}
 	if at, ok := b.at(s); ok {
 		c.body, c.at = b, at+lo
+		c.flat = c.flat && !(b.final && b.fromStart && len(b.seen) == 0 && at+lo == 0 && hi == len(s))
 	}
 	return b.r.text(s[lo:hi], 0, c)
 }
 
 const wordMargin = 6
 
+const maxWordForm = 256
+
+const escapeMargin = 12 + 5*maxDepth
+
 func (b *BodyRedactor) wordReach() int { return len(b.r.forms[0]) + wordMargin }
 
+const maxWordRun = 32
+
+func (b *BodyRedactor) seenReach() int { return len(b.r.forms[0]) + maxWordRun + escapeMargin }
+
 func (b *BodyRedactor) at(s string) (int, bool) {
-	if !b.r.words || b.r.fffd {
+	if !b.words {
 		return 0, false
 	}
 	off := len(b.buf) - len(s)
@@ -1411,7 +1423,15 @@ func (b *BodyRedactor) inWord(i, j int) bool {
 		}
 		end = true
 	}
-	lo, first := i-reach, -len(b.seen)
+	first := -len(b.seen)
+	k := i
+	for k > max(first, i-maxWordRun) && letter(b.byteAt(k-1)) {
+		k--
+	}
+	if k > first && letter(b.byteAt(k-1)) {
+		return false
+	}
+	lo := min(i-reach, k-escapeMargin)
 	for p := i - 1; p >= max(lo, first); p-- {
 		if c := b.byteAt(p); !letter(c) && !b.spells(c) {
 			lo = max(lo, p-wordMargin)
@@ -1432,17 +1452,14 @@ func (b *BodyRedactor) inWord(i, j int) bool {
 	if strings.ContainsAny(w, `\%`) {
 		return false
 	}
-	k, m := i-lo, j-lo
-	for k > 0 && letter(w[k-1]) {
-		k--
-	}
+	k, m := k-lo, j-lo
 	for m < len(w) && letter(w[m]) {
 		m++
 	}
-	if k < wordMargin && !start || m == len(w) && !end || strings.Trim(w[k:m], numberChars) == "" || b.r.crowded(w, k, m, i-lo, j-lo) {
+	if k < wordMargin && !start || m == len(w) && !end || strings.Trim(w[k:m], numberChars) == "" {
 		return false
 	}
-	return b.r.inWord(w, i-lo, j-lo, around{})
+	return b.r.inWord(w, i-lo, j-lo, around{}) && !b.r.crowded(w, k, m, i-lo, j-lo)
 }
 
 func (b *BodyRedactor) byteAt(p int) byte {
@@ -1463,8 +1480,13 @@ func (b *BodyRedactor) nothingSpells(s string, from, to int) int {
 
 func (r *Redactor) crowded(w string, k, m, i, j int) bool {
 	for _, f := range r.forms {
-		for p := max(0, k-len(f)+1); p < m && p+len(f) <= len(w); p++ {
-			if (p != i || p+len(f) != j) && w[p:p+len(f)] == f {
+		from := max(0, k-len(f)+1)
+		for p := from; p < m; p++ {
+			n := strings.Index(w[p:min(len(w), m+len(f)-1)], f)
+			if n < 0 {
+				break
+			}
+			if p += n; p != i || p+len(f) != j {
 				return true
 			}
 		}
@@ -1942,7 +1964,7 @@ func (b *BodyRedactor) parse(s string, sent int, final bool) (skip, cut int) {
 }
 
 func (b *BodyRedactor) undecided(form, rest string) bool {
-	return b.r.words && !b.r.fffd && len(form) < minFragment && (letter(form[0]) || letter(form[len(form)-1])) &&
+	return b.words && len(form) < minFragment && (letter(form[0]) || letter(form[len(form)-1])) &&
 		len(form)+b.wordReach() > len(rest) && b.nothingSpells(rest, len(form), len(rest)) < 0
 }
 

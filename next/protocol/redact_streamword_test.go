@@ -24,11 +24,15 @@ func TestBodyRedactorKeepsShortSecretInsideWords(t *testing.T) {
 	}
 }
 
-func TestBodyRedactorShortSecretInANumberShowsNoMoreThanString(t *testing.T) {
+func TestBodyRedactorShortSecretNearNumbersEscapesAndQuotesShowsNoMoreThanString(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ key, body string }{
 		{"-e", `{"a":"[-ee"}`},
 		{"1e", `{"a":"e,1ee"}`},
+		{"k", `{"a":"\u00256Bxxxk yy"}`},
+		{"k", `{"a":"\u005Cu005Cu006Bxxxk yy"}`},
+		{`k"`, `"k"  k"bk"`},
+		{"ab", `{"a":"n1," abtaéab\u00ab k"}`},
 	} {
 		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: c.key})
 		str := r.String(c.body)
@@ -44,10 +48,18 @@ func TestBodyRedactorShortSecretInANumberShowsNoMoreThanString(t *testing.T) {
 
 func TestBodyRedactorSendsAnEventWithAShortSecretWhole(t *testing.T) {
 	t.Parallel()
-	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"}, &Credential{Kind: CredentialAPIKey, APIKey: strings.Repeat("Ab3dEf6hIj9kLm2n", 100)})
+	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"}, &Credential{Kind: CredentialAPIKey, APIKey: strings.Repeat("Ab3dEf6hIj9kLm2n", 10)})
 	event := "data: {\"delta\":\"ok\"}\n\n"
 	if got := r.Body().Write(event); got != event {
 		t.Errorf("Write = %q, want the whole event %q", got, event)
+	}
+}
+
+func TestBodyRedactorBesideALongSecretRemovesShortSecretsEverywhere(t *testing.T) {
+	t.Parallel()
+	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"}, &Credential{Kind: CredentialAPIKey, APIKey: strings.Repeat("Ab3dEf6hIj9kLm2n", 13)})
+	if got, want := redactPieces(t, r, []string{"the request broke"}), "the request bro[redacted]e"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
@@ -68,7 +80,7 @@ func TestBodyRedactorRemovesShortSecretNearAnEscape(t *testing.T) {
 func TestBodyRedactorShortSecretsInWordsNeverShowMoreThanString(t *testing.T) {
 	t.Parallel()
 	keys := []string{"k", "e", "kk", "Ab3", "test", "hunter2", "abc def", "7", "31415926,xyzw", "abcd1234efgh",
-		"ok", "a-b", "x y", "5,k", "kit", "tok", "-e", "1e", "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv"}
+		"ok", "a-b", "x y", "5,k", "kit", "tok", "-e", "1e", `k"`, "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv"}
 	toks := []string{"k", "a", "e", "x", "E", "Ab3", "test", "1", "-", ":", ",", "[", "]", "{", "}", `"`, " ", "\n",
 		`\n`, `\t`, `\\`, `%6B`, `%6b`, `%0A`, `%20`, `K`, `e`, "é", "_", "data: ", "broke", "token", "it",
 		"ok", "fake", "gpt", "%", `\`, `\"`, "%25", `\`, "abc", "def", "1e5", "zz", "kit", "o"}
@@ -133,7 +145,7 @@ func mostForms(r *Redactor, s string) map[string]int {
 }
 
 func BenchmarkBodyRedactorShortKey(b *testing.B) {
-	long := &Credential{Kind: CredentialAPIKey, APIKey: strings.Repeat("Ab3dEf6hIj9kLm2n", 100)}
+	long := &Credential{Kind: CredentialAPIKey, APIKey: strings.Repeat("Ab3dEf6hIj9kLm2n", 10)}
 	body := string(largeBody(`{"object":"embedding","model":"fake-gpt","note":"the request broke, key k is wrong\n","tokens":12345}`))
 	for _, c := range []struct {
 		name string
