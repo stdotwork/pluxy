@@ -92,7 +92,7 @@ func (h *Home) OnLinkedChange(f func(linked bool)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.onLinked = f
-	f(len(h.devices.list) > 0)
+	f(len(h.devices.list) > 0 || h.devices.broken != nil)
 }
 
 func (h *Home) putDevices(list []storedDevice) error {

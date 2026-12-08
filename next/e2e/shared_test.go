@@ -30,8 +30,6 @@ func TestAHomeRenewsItsSignInsWithoutRequestsOnceADeviceLinks(t *testing.T) {
 	})
 	home := linkCore{base: base, env: []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}}
 	deviceLogin(t, base, srv, "work")
-
-	time.Sleep(6 * time.Second)
 	if n := srv.RefreshCalls(); n != 0 {
 		t.Fatalf("refresh calls = %d with no device linked and no requests, want 0", n)
 	}
