@@ -57,7 +57,6 @@ const t = strings("extension", {
   adds: "What it adds",
   can: "What it can see and do",
   settings: "Settings",
-  cards: "Its cards",
   onHome: "On Home",
   onUsage: "On Usage",
   onPage: "On this page",

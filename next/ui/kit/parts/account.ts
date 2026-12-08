@@ -59,12 +59,6 @@ const t = strings("parts.account", {
 
 export type Group = "needs" | "waiting" | "serving" | "off";
 
-export const GROUPS: readonly Group[] = ["needs", "waiting", "serving", "off"];
-
-export function groupWord(group: Group): string {
-  return t(group === "needs" ? "needsYou" : group === "off" ? "turnedOff" : group);
-}
-
 export type ConditionKind =
   | "serving"
   | "cooling"

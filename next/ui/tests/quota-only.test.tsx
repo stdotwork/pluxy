@@ -5,7 +5,7 @@ import type { QuotaLimit } from "../kit/api/quota";
 import { factsLine, linesOf, sectionsOf } from "../kit/pages/accounts.helpers";
 import { comebacks, countsLine, groupAccounts, providersOf, verdictOf } from "../kit/pages/home.helpers";
 import { defaultTestAccount } from "../kit/pages/setup.helpers";
-import { AccountRow, poolOf } from "../kit/parts";
+import { AccountRow } from "../kit/parts";
 import type { Windows } from "../kit/parts/hooks";
 
 const NOW = Date.parse("2026-12-01T03:00:00Z");
@@ -42,22 +42,6 @@ test("an account row shows the Quota only chip for a quota-only account alone", 
   expect(watched).toContain("Not used for requests");
   expect(watched).not.toContain(">Serving<");
   expect(plain).not.toContain("Quota only");
-});
-
-test("the pool card leaves quota-only accounts out of its total and of the share left", () => {
-  const list = [account("a"), account("w", { quota_only: true }), account("b")];
-  const windows = new Map([
-    ["a", read(fiveHour(20))],
-    ["w", read(fiveHour(100))],
-    ["b", read(fiveHour(60))],
-  ]);
-  const pool = poolOf("pluxy/claude", list, windows, undefined, NOW);
-  expect(pool.total).toBe(2);
-  expect(pool.serving).toBe(2);
-  expect(pool.left).toBe(60);
-  expect(pool.segments.map((s) => s.id)).toEqual(["a", "b"]);
-  const watchedOnly = poolOf("pluxy/claude", [account("w", { quota_only: true })], windows, undefined, NOW);
-  expect(watchedOnly.total).toBe(0);
 });
 
 test("Home keeps quota-only accounts in a pool of their own, out of the serving pool, its pooled meter and the provider's state", () => {

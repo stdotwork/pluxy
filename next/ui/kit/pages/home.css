@@ -17,7 +17,6 @@
     container-type: inline-size;
   }
 
-  .home-card,
   .home-needs-list,
   .hq-provider,
   .hq-card,
@@ -45,7 +44,6 @@
 
   .home-section-link,
   .ha-link,
-  .home-hide,
   .home-more {
     display: inline-flex;
     align-items: center;
@@ -61,7 +59,7 @@
     cursor: pointer;
   }
 
-  :is(.home-section-link, .ha-link, .home-hide, .home-more):hover {
+  :is(.home-section-link, .ha-link, .home-more):hover {
     color: var(--px-color-text);
   }
 
@@ -716,44 +714,6 @@
   .home-slot .home-section-title {
     color: var(--px-color-text-muted);
     font-weight: var(--px-font-weight-medium);
-  }
-
-  .home-suggests {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-    gap: calc(var(--b-s) * 2);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .home-suggest {
-    display: grid;
-    align-content: start;
-    justify-items: start;
-    gap: var(--b-s);
-    padding: calc(var(--b-s) * 3);
-    border: var(--px-shape-border) dashed var(--px-color-border);
-    border-radius: var(--px-shape-radius-card);
-    color: var(--px-color-text-muted);
-  }
-
-  .home-suggest-kind {
-    font-size: var(--px-font-size-label);
-    font-weight: var(--px-font-weight-medium);
-  }
-
-  .home-suggest-title {
-    font-weight: var(--px-font-weight-medium);
-  }
-
-  .home-suggest-line {
-    margin-bottom: calc(var(--b-s) * 1.5);
-    font-size: var(--px-font-size-small);
-  }
-
-  .home-suggest .b-button {
-    margin-inline-start: calc(var(--b-s) * -2);
   }
 
   .home[data-stale] :is(.b-pool, .b-bar, .hq-mini-track, .provider-mark) {

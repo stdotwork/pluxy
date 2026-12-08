@@ -97,12 +97,6 @@ export function standing(a: Account, running?: ReadonlySet<string>): Standing {
   return "active";
 }
 
-export function countAccounts(list: Account[], running?: ReadonlySet<string>): Record<Standing, number> {
-  const n: Record<Standing, number> = { active: 0, unavailable: 0, disabled: 0 };
-  for (const a of list) n[standing(a, running)]++;
-  return n;
-}
-
 export interface AccountModelEntry {
   name: string;
   alias?: string;

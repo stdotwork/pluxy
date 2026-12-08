@@ -268,11 +268,6 @@ export function stepParts(
   return detail ? { model: step.model, detail } : { model: step.model };
 }
 
-export function stepWords(step: ChainStep, accountNames: (id: string) => string): string {
-  const { model, detail } = stepParts(step, accountNames);
-  return detail ? `${model} (${detail})` : model;
-}
-
 export const accountsOf = (accounts: Account[], extension: string, chosen: readonly string[] = []) =>
   accounts
     .filter((a) => a.extension === extension && (!isQuotaOnly(a) || chosen.includes(a.id)))

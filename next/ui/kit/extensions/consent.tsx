@@ -23,7 +23,6 @@ const t = strings("extensions.consent", {
   close: "Close",
   cannotBind:
     "pluxy has no checksum for this package, so it cannot install exactly what you were shown from here. Install it from the Extensions page.",
-  working: "Working…",
   failed: "Could not finish: {reason}",
 });
 

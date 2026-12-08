@@ -36,7 +36,7 @@ export function findSettings(query: string, commands: Command[]): Command[] {
     .map((x) => x.c);
 }
 
-const TARGETS = ".setting-name, .b-setting-title, h2, h3, summary, legend";
+const TARGETS = ".setting-name, h2, h3, summary, legend";
 
 function findTarget(root: HTMLElement, title: string): HTMLElement | undefined {
   const want = title.trim().toLowerCase();

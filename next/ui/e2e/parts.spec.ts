@@ -94,7 +94,7 @@ for (const theme of THEMES) {
           const main = document.querySelector('[data-part="main"]');
           if (main && over(main)) out.push("the pane");
           for (const el of document.querySelectorAll(
-            '#specimen [data-part="account-row"], #specimen [data-part="request-row"], #specimen [data-part="setting-row"], #specimen [data-part="tool-row"], #specimen [data-part="state-pane"], #specimen [data-part="pool-card"], #specimen [data-part="connection-card"]',
+            '#specimen [data-part="account-row"], #specimen [data-part="request-row"], #specimen [data-part="setting-row"], #specimen [data-part="state-pane"], #specimen [data-part="connection-card"]',
           )) {
             if (over(el)) out.push(`${el.getAttribute("data-part")}: ${(el.textContent ?? "").slice(0, 40)}`);
           }
@@ -113,7 +113,7 @@ for (const theme of THEMES) {
         const squeezed = await page.evaluate(() =>
           [
             ...document.querySelectorAll(
-              "#specimen .account-name, #specimen .setting-about, #specimen .request-model, #specimen .tool-name",
+              "#specimen .account-name, #specimen .setting-about, #specimen .request-model",
             ),
           ]
             .filter((el) => {
@@ -182,9 +182,6 @@ for (const theme of THEMES) {
             ".request-tokens",
             ".request-taken",
             ".request-result > span",
-            ".tool-name",
-            ".tool-version",
-            ".tool-path",
             '[data-part="badge"]',
             ".setting-name",
             ".setting-description",
@@ -192,12 +189,6 @@ for (const theme of THEMES) {
             ".setting-saving",
             ".setting-why",
             ".confirm-question",
-            ".pool-name",
-            ".pool-window",
-            ".pool-number",
-            ".pool-unit",
-            ".pool-sentence",
-            ".pool-foot span",
             ".connection-label",
             ".connection-note",
             ".connection-value code",
