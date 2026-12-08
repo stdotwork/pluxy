@@ -193,13 +193,16 @@ fn navigations_of(label: &str, from: usize) -> Vec<Value> {
         .collect()
 }
 
-/// Records that WebView2 replaced page label's frame document with its error page.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub fn frame_replaced(label: &str, status: i32) {
-    NAVIGATIONS
-        .lock()
-        .unwrap()
-        .push(json!({"label": label, "replaced": status}));
+#[cfg(windows)]
+pub fn frame_ended(label: &str, end: crate::page_frames::FrameEnd) {
+    use crate::page_frames::FrameEnd;
+    NAVIGATIONS.lock().unwrap().push(match end {
+        FrameEnd::Loaded => json!({"label": label, "ended": "loaded"}),
+        FrameEnd::Cancelled => json!({"label": label, "ended": "cancelled"}),
+        FrameEnd::Replaced(status) => {
+            json!({"label": label, "ended": "replaced", "replaced": status})
+        }
+    });
 }
 
 fn frame_here(wv: &Webview, secs: u64) -> Option<Value> {
@@ -271,6 +274,14 @@ fn frame_offsite(app: &AppHandle, main: &Webview, page: &str) -> Result<Value, S
             );
             (csp == Some(json!(true))).then_some("frame-src")
         });
+        #[cfg(windows)]
+        let ended = within(10, || {
+            navigations_of(&label, from)
+                .into_iter()
+                .find_map(|d| d.get("ended").cloned())
+        });
+        #[cfg(not(windows))]
+        let ended: Option<Value> = None;
         let after = frame_here(&wv, 10);
         let decided = navigations_of(&label, from);
         tries.push(json!({
@@ -280,6 +291,7 @@ fn frame_offsite(app: &AppHandle, main: &Webview, page: &str) -> Result<Value, S
             "refused": decided.iter().any(|d| d["url"] == url.as_str() && d["allowed"] == false),
             "allowed": decided.iter().filter(|d| d["allowed"] == true).cloned().collect::<Vec<_>>(),
             "replaced": decided.iter().filter_map(|d| d.get("replaced").cloned()).collect::<Vec<_>>(),
+            "ended": ended,
             "stayed": after.as_ref() == Some(&before),
             "open": !app.state::<App>().pages.lock().unwrap().document_closed(&label),
             "csp": eval(&wv, "window.__cspBlocked"),
