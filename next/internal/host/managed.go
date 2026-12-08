@@ -880,9 +880,20 @@ func (g *Managed) Stop() {
 	for _, e := range exts {
 		e.Stop()
 	}
+	g.mu.Lock()
+	for _, e := range exts {
+		delete(g.stopping, e)
+	}
+	g.mu.Unlock()
 	if starting != nil {
 		<-starting
 	}
+}
+
+func (g *Managed) Exited() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.state == StateStopped && g.starting == nil && len(g.stopping) == 0
 }
 
 type Status struct {
