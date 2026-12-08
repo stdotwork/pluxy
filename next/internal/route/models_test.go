@@ -889,27 +889,40 @@ func TestAVirtualModelDoesNotWaitForARoutineRefresh(t *testing.T) {
 }
 
 func TestARequestWaitingForAListOutlivesAnAccountsReload(t *testing.T) {
-	accounts := []Account{{ID: "a"}, {ID: "b"}}
-	h := newHarness(t, Config{}, accounts...)
-	release := make(chan struct{})
-	h.r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
-		if a.ID == "a" {
-			return &protocol.ModelList{Models: []protocol.Model{{ID: "x"}}}, nil
-		}
-		<-release
-		return &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil
-	})
-	h.r.AccountList(context.Background(), "a")
-	done := make(chan []llm.Event, 1)
-	go func() { done <- h.run(h.req("y")) }()
-	time.Sleep(20 * time.Millisecond)
-	if err := h.r.SetAccounts(accounts, func(old, cur *Account) bool { return true }); err != nil {
-		t.Fatal(err)
+	for _, c := range []struct {
+		name     string
+		after    []Account
+		same     bool
+		attempts []string
+	}{
+		{"unchanged", []Account{{ID: "a"}, {ID: "b"}}, true, []string{"b"}},
+		{"changed", []Account{{ID: "a"}, {ID: "b"}}, false, nil},
+		{"removed", []Account{{ID: "a"}}, true, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, Config{}, Account{ID: "a"}, Account{ID: "b"})
+			started, release := make(chan struct{}, 4), make(chan struct{})
+			h.r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+				if a.ID == "a" {
+					return &protocol.ModelList{Models: []protocol.Model{{ID: "x"}}}, nil
+				}
+				started <- struct{}{}
+				<-release
+				return &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil
+			})
+			h.r.AccountList(context.Background(), "a")
+			done := make(chan []llm.Event, 1)
+			go func() { done <- h.run(h.req("y")) }()
+			<-started
+			if err := h.r.SetAccounts(c.after, func(old, cur *Account) bool { return c.same }); err != nil {
+				t.Fatal(err)
+			}
+			close(release)
+			evs := <-done
+			h.wantAttempts(c.attempts...)
+			if finished := evs[len(evs)-1].Type == llm.EventFinish; finished != (c.attempts != nil) {
+				t.Errorf("last event %+v, want finished %v", evs[len(evs)-1], c.attempts != nil)
+			}
+		})
 	}
-	close(release)
-	evs := <-done
-	if last := evs[len(evs)-1]; last.Type != llm.EventFinish {
-		t.Fatalf("y: %+v, want it sent to b once b's list named y", last.Error)
-	}
-	h.wantAttempts("b")
 }

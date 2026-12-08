@@ -153,7 +153,6 @@ var (
 	useView   = listUse{waitFirst: true}
 	useModels = listUse{configured: true, waitFirst: true}
 	useNoWait = listUse{configured: true}
-	useFirst  = listUse{waitFirst: true}
 	useWake   = listUse{waitFirst: true, wake: true}
 )
 
@@ -232,6 +231,7 @@ func (r *Router) peekLists(accounts []*Account, creds Credentials, catalog Catal
 			}
 		}
 		if e == nil {
+			out[i].unread = a.Held == ""
 			continue
 		}
 		out[i].list, out[i].unread = e.list, !e.read
