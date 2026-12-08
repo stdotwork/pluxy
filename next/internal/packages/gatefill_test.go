@@ -551,10 +551,11 @@ func TestProgramlessReleaseRefusalSaysWhatThePackageIs(t *testing.T) {
 		want []string
 		not  []string
 	}{
-		"a coding-tool add-on":        {Package{Kinds: []string{KindClient}}, []string{"install it in the desktop app", `"On this computer"`, "add-on"}, []string{"newer pluxy"}},
-		"a kind core does not know":   {Package{Kinds: []string{KindClient, "widget", "gadget"}}, []string{"adds widget, gadget, which this version of pluxy does not know", "may need a newer pluxy"}, []string{"desktop app"}},
-		"a kind that needs a program": {Package{Kinds: []string{KindProvider, KindTheme}}, []string{"adds provider, which needs a program"}, []string{"desktop app", "newer pluxy"}},
-		"no kinds listed":             {Package{}, []string{"app-only package: install it in the desktop app"}, []string{"newer pluxy"}},
+		"a coding-tool add-on with only any": {Package{Kinds: []string{KindClient}}, []string{"has no archive for " + Platform}, []string{"desktop app", "newer pluxy"}},
+		"a client mixed with data":           {Package{Kinds: []string{KindClient, KindTheme}}, []string{"mixes client with other kinds"}, []string{"desktop app", "newer pluxy"}},
+		"a kind core does not know":          {Package{Kinds: []string{KindClient, "widget", "gadget"}}, []string{"adds widget, gadget, which this version of pluxy does not know", "may need a newer pluxy"}, []string{"desktop app"}},
+		"a kind that needs a program":        {Package{Kinds: []string{KindProvider, KindTheme}}, []string{"adds provider, which needs a program"}, []string{"desktop app", "newer pluxy"}},
+		"no kinds listed":                    {Package{}, []string{"app-only package: install it in the desktop app"}, []string{"newer pluxy"}},
 	} {
 		c.pkg.Releases = []Release{{Version: "1.0.0", Artifacts: art}}
 		ix := &Index{Packages: map[string]Package{"test/ext": c.pkg}}
@@ -572,6 +573,17 @@ func TestProgramlessReleaseRefusalSaysWhatThePackageIs(t *testing.T) {
 			if strings.Contains(err.Error(), w) {
 				t.Errorf("%s: %q says %q", name, err, w)
 			}
+		}
+	}
+
+	platArt := map[string]Artifact{Platform: {URL: "a.tar.gz", SHA256: digest([]byte("a")), Size: 1}}
+	for name, pkg := range map[string]Package{
+		"kinds client": {Kinds: []string{KindClient}, Releases: []Release{{Version: "1.0.0", Artifacts: platArt}}},
+		"kind client":  {Kind: KindClient, Releases: []Release{{Version: "1.0.0", Artifacts: platArt}}},
+	} {
+		ix := &Index{Packages: map[string]Package{"test/ext": pkg}}
+		if _, _, plat, err := ix.pick("test/ext", "1.0.0", in.Protocols, Platform, in.CoreVersion); err != nil || plat != Platform {
+			t.Errorf("%s: pick = %q, %v; want %q, nil", name, plat, err, Platform)
 		}
 	}
 }

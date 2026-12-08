@@ -1,13 +1,18 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/packages"
 )
 
 func appToolJSON(t *testing.T, platform, program, uiDir string) []byte {
@@ -115,5 +120,125 @@ func TestPackAppToolsRefusesALinkedProgramAndNamesAppTools(t *testing.T) {
 	err = packAppTools(root, t.TempDir(), programs, []string{"linux/amd64"}, "nosuch", io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "-extensions: no app tool is named nosuch; the app tools are: a (pluxy/a)") {
 		t.Fatalf("-extensions nosuch: %v", err)
+	}
+}
+
+func writeClientTool(t *testing.T, root, programs, folder, id, title, summary, kind, program string) {
+	t.Helper()
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	if runtime.GOOS == "windows" && !strings.HasSuffix(program, ".exe") {
+		program += ".exe"
+	}
+	m := map[string]any{
+		"manifest_version": 1, "id": id, "version": "0.1.0",
+		"title": title, "summary": summary,
+		"app": map[string]any{
+			"version": 0, "tier": "native", "host_versions": []int{0},
+			"programs": map[string]string{platform: program},
+			"operations": []any{map[string]any{
+				"id": "apply", "description": "Apply settings",
+				"input_schema": map[string]any{"type": "object"}, "output_schema": map[string]any{"type": "object"},
+			}},
+			"state": map[string]any{"version": 0, "readable_versions": []int{0}},
+		},
+	}
+	if kind != "" {
+		m["kind"] = kind
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "app-tools", folder)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, manifestFile), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	goos, goarch, _ := strings.Cut(platform, "/")
+	builtDir := filepath.Join(programs, goos+"-"+goarch)
+	if err := os.MkdirAll(builtDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(builtDir, path.Base(program)), []byte("fake-"+folder), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPackClientsIncludesOnlyClientAddOnsInBundledIndex(t *testing.T) {
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	root := fakeModule(t)
+	programs := t.TempDir()
+	writeClientTool(t, root, programs, "codex", "pluxy/codex-setup", "Codex CLI", "Points Codex CLI at pluxy.", kindClient, "bin/codex-setup")
+	writeClientTool(t, root, programs, "grok-setup", "pluxy/grok-setup", "Grok Build", "Points Grok at pluxy.", kindClient, "bin/grok-setup")
+	writeClientTool(t, root, programs, "agent-usage", "pluxy/agent-usage", "", "", "", "bin/agent-usage")
+
+	ix, out, err := packed(t, root, "-clients", programs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ix.RegistryVersion != packages.IndexVersion {
+		t.Fatalf("registry_version = %d, want %d", ix.RegistryVersion, packages.IndexVersion)
+	}
+	if _, ok := ix.Packages["fake/current"]; !ok {
+		t.Fatalf("missing provider fake/current in %v", ix.Packages)
+	}
+	if _, ok := ix.Packages["pluxy/agent-usage"]; ok {
+		t.Fatal("non-client app tool pluxy/agent-usage was packed into bundled index")
+	}
+	codex, ok := ix.Packages["pluxy/codex-setup"]
+	if !ok {
+		t.Fatal("missing pluxy/codex-setup")
+	}
+	if codex.Kind != kindClient || !slices.Equal(codex.Kinds, []string{kindClient}) || codex.Title != "Codex CLI" || codex.Summary != "Points Codex CLI at pluxy." || codex.Tier != packages.TierVerified || !slices.Equal(codex.Suggest, []string{packages.SuggestSetup}) {
+		t.Fatalf("pluxy/codex-setup entry = %+v", codex)
+	}
+	if len(codex.Releases) != 1 || len(codex.Releases[0].Protocol) != 0 {
+		t.Fatalf("pluxy/codex-setup releases = %+v", codex.Releases)
+	}
+	if _, ok := codex.Releases[0].Artifacts[platform]; !ok || len(codex.Releases[0].Artifacts) != 1 {
+		t.Fatalf("pluxy/codex-setup artifacts = %+v, want only %s", codex.Releases[0].Artifacts, platform)
+	}
+	grok, ok := ix.Packages["pluxy/grok-setup"]
+	if !ok || len(grok.Suggest) != 0 {
+		t.Fatalf("pluxy/grok-setup = %+v, want present with no suggest", grok)
+	}
+
+	indexPath := filepath.Join(out, "bundled", "index.json")
+	in := &packages.Installer{
+		Dir:        filepath.Join(t.TempDir(), "packages"),
+		Registries: []packages.Registry{{Name: "bundled", URL: indexPath, Bundled: true}},
+		Protocols:  []int{0},
+	}
+	staged, err := in.Fetch(context.Background(), packages.Request{
+		Source:          packages.Source{Kind: packages.SourceRegistry, ID: "pluxy/codex-setup"},
+		AllowUnverified: true,
+	})
+	if err != nil {
+		t.Fatalf("installer Fetch of packed client: %v", err)
+	}
+	p, err := staged.Commit()
+	if err != nil {
+		t.Fatalf("installer Commit of packed client: %v", err)
+	}
+	if p.ID != "pluxy/codex-setup" || p.Fingerprint == "" {
+		t.Fatalf("installed record = %+v", p)
+	}
+}
+
+func TestPackClientsFlagConflictsAndMissingProgram(t *testing.T) {
+	root := fakeModule(t)
+	programs := t.TempDir()
+	writeClientTool(t, root, programs, "codex", "pluxy/codex-setup", "Codex CLI", "Points Codex CLI at pluxy.", kindClient, "bin/codex-setup")
+
+	if _, _, err := packed(t, root, "-dir", t.TempDir(), "-clients", programs); err == nil || !strings.Contains(err.Error(), "-clients cannot be used with -dir") {
+		t.Errorf("-clients with -dir: %v", err)
+	}
+	if _, _, err := packed(t, root, "-app-tools", programs, "-clients", programs); err == nil || !strings.Contains(err.Error(), "-clients cannot be used with -app-tools") {
+		t.Errorf("-clients with -app-tools: %v", err)
+	}
+	if _, _, err := packed(t, root, "-clients", t.TempDir()); err == nil || !strings.Contains(err.Error(), "pluxy/codex-setup: its program for ") {
+		t.Errorf("-clients with empty programs dir: %v", err)
 	}
 }

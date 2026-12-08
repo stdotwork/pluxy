@@ -10,7 +10,7 @@ folder is named.
 | Folder | What it holds |
 | --- | --- |
 | `next/cmd/pluxy` | The `pluxy` program: `serve` runs core, every other command calls the management API |
-| `next/cmd/pluxy-pack` | Packs extensions into release archives and a registry index (`-out <dir>` writes `<dir>/bundled/index.json`) |
+| `next/cmd/pluxy-pack` | Packs extensions into release archives and a registry index (`-out <dir>` writes `<dir>/bundled/index.json`; `-clients <programs>` also packs the `client` coding-tool add-ons from `next/app-tools` into `<dir>/bundled/`, and `-app-tools <programs>` packs `next/app-tools` into `<dir>/app-tools/index.json`) |
 | `next/cmd/pluxy-bench` | The latency and memory benchmark; `-check` is the CI budget check |
 | `next/cmd/pluxy-commentcheck` | The CI check that fails a change adding a comment `AGENTS.md` does not allow (`make comment-check`) |
 | `next/internal/` | Core's packages (below) |
@@ -50,7 +50,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `commands` | Packages' commands: their manifest entries and limits ([protocol.md](protocol.md#commands)). A run is `Managed.Command` in `host/command.go` (a stream of events from the program, scrubbed of held secrets); core resolves the package and caps a package at 8 runs (`core/commands.go`), and `manage/commands.go` streams it to the client |
 | `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`); also runs desktop-app tool programs for core (`apptool.go`, `apptool_vault.go`) |
 | `cred` | Credential store and single-flight token renewal (`store.go`, `manager.go`, `login.go`) |
-| `packages` | Registries, package install and the install record, with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install an older core did not finish (`journal.go`) |
+| `packages` | Registries, package install and the install record (including `client` coding-tool add-ons, whose platform archive and app program are verified at install without starting them), with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install an older core did not finish (`journal.go`) |
 | `usage` | Usage events in memory and daily files on disk |
 | `logfile` | `main.log` rotation and the logs folder size cap |
 | `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |

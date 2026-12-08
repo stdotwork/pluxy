@@ -399,11 +399,11 @@ describe("swapIn", () => {
 });
 
 describe("the command", () => {
-  function standIns(go: string): string {
+  function standIns(cargo: string): string {
     const bin = join(tempDir(), "bin");
     mkdirSync(bin);
-    writeFileSync(join(bin, "go"), `#!/bin/sh\n${go}\n`);
-    chmodSync(join(bin, "go"), 0o755);
+    writeFileSync(join(bin, "cargo"), `#!/bin/sh\n${cargo}\n`);
+    chmodSync(join(bin, "cargo"), 0o755);
     return bin;
   }
 
@@ -414,11 +414,11 @@ describe("the command", () => {
     const before = tree(outDir);
     const r = spawnSync(process.execPath, ["package.ts", "local", outDir], {
       cwd: app,
-      env: { ...process.env, PATH: standIns("echo go is broken here >&2; exit 3") },
+      env: { ...process.env, PATH: standIns("echo cargo is broken here >&2; exit 3") },
       encoding: "utf8",
     });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("package local: go run ./cmd/pluxy-pack");
+    expect(r.stderr).toContain("package local: cargo build --release --locked");
     expect(r.stderr).toContain(`package local: the build failed; ${outDir} is as it was`);
     expect(tree(outDir)).toEqual(before);
     expect(readdirSync(root)).toEqual(["out"]);
@@ -433,7 +433,7 @@ describe("the command", () => {
     const before = tree(outDir);
     const r = spawnSync(process.execPath, ["package.ts", "local", outDir], {
       cwd: app,
-      env: { ...process.env, PATH: standIns(`: > ${join(root, "go-ran")}`) },
+      env: { ...process.env, PATH: standIns(`: > ${join(root, "cargo-ran")}`) },
       encoding: "utf8",
     });
     expect(r.status).toBe(1);
@@ -449,7 +449,7 @@ describe("the command", () => {
     const outDir = join(root, "out");
     localBuildAt(outDir);
     const before = tree(outDir);
-    const started = join(root, "go-started");
+    const started = join(root, "cargo-started");
     const child = spawn(process.execPath, ["package.ts", "local", outDir], {
       cwd: app,
       env: { ...process.env, PATH: standIns(`: > ${started}; exec /bin/sleep 30`) },
@@ -468,7 +468,7 @@ describe("the command", () => {
     expect(await ended).toBe(130);
     expect(Date.now() - t0).toBeLessThan(10_000);
     expect(stderr).toContain(`package local: the build failed; ${outDir} is as it was`);
-    expect(readdirSync(root).sort()).toEqual(["go-started", "out"]);
+    expect(readdirSync(root).sort()).toEqual(["cargo-started", "out"]);
     expect(tree(outDir)).toEqual(before);
   }, 30_000);
 });
@@ -604,6 +604,10 @@ describe("buildStage", () => {
         }
         writeFileSync(join(dest, "index.json"), JSON.stringify({ registry_version: 0, packages }));
       } else if (cmd === "go" && args[0] === "run") {
+        const clients = args.includes("-clients") ? join(after(args, "-clients"), "linux-amd64") : "";
+        if (!clients || !existsSync(clients) || readdirSync(clients).length === 0) {
+          throw new Error(`core pluxy-pack ran without built client programs: ${args.join(" ")}`);
+        }
         mkdirSync(join(after(args, "-out"), "bundled"), { recursive: true });
         writeFileSync(join(after(args, "-out"), "bundled", "index.json"), '{"packages":{"pluxy/openai":{}}}');
       } else if (cmd === "go" && args[0] === "build") {
@@ -649,6 +653,19 @@ describe("buildStage", () => {
     expect(programs.length).toBeGreaterThan(0);
     const cargo = calls.find((c) => c.cmd === "cargo" && c.args.includes("--release"));
     expect(cargo?.args.filter((_, i, a) => a[i - 1] === "--bin").sort()).toEqual(programs);
+    const appPackIndex = calls.findIndex(
+      (c) => c.cmd === "go" && c.args[0] === "run" && c.args.includes("-app-tools"),
+    );
+    const corePackIndex = calls.findIndex(
+      (c) => c.cmd === "go" && c.args[0] === "run" && !c.args.includes("-app-tools"),
+    );
+    expect(appPackIndex).toBeGreaterThan(-1);
+    expect(corePackIndex).toBeGreaterThan(appPackIndex);
+    const appPackArgs = calls[appPackIndex]?.args ?? [];
+    const corePackArgs = calls[corePackIndex]?.args ?? [];
+    expect(corePackArgs[corePackArgs.indexOf("-clients") + 1]).toBe(
+      appPackArgs[appPackArgs.indexOf("-app-tools") + 1],
+    );
     const tools = join(stage, "lib", "pluxy Local", "app-tools");
     expect(existsSync(join(tools, "publisher.json"))).toBe(false);
     const index = JSON.parse(readFileSync(join(tools, "index.json"), "utf8"));

@@ -67,8 +67,10 @@ The package version, manifest version, protocol version and the versions of `ui`
 are separate: each can change without the others.
 
 App contributions use manifest version 1 (the desktop app checks them, in `next/app/src-tauri/src`);
-it changes no provider operation or frame. Core
-refuses app-only packages, and uses only the provider part of a mixed package.
+it changes no provider operation or frame. Core installs coding-tool add-ons (`"kind": "client"`
+with a native `app` section, programs and operations, and no `protocol` or top-level `programs`),
+verifies their platform archive and app program, and does not start them as extension programs.
+Core refuses every other app-only package, and uses only the provider part of a mixed package.
 
 ### Manifest version 2
 
@@ -314,9 +316,9 @@ that names them: `GET /packages` lists them for each package
 | `virtual_model` | `contributes.routing.models` (version 2, since 0.43) | The same |
 | `piece` | `contributes.pieces` (version 2, since 0.44) | For a [piece](#ui-pieces) whose data core gives, nothing; for one whose data the program gives, the package's program, which core starts on the first [`ui.data`](#uidata) call and stops when it has had no call for a while; such a package is not a `provider` |
 | `command` | `contributes.commands` (version 2, since 0.45) | The package's program, which core starts when a [command](#commands) runs and stops when it has been idle; such a package is not a `provider` |
+| `client` | `"kind": "client"` with a native `app` section (version 1) | Core installs the package and verifies its app program for this platform, and does not start it as an extension program |
 
-The desktop app's tools (`"kind": "client"`, manifest version 1) are the app's, not core's: core
-refuses app-only packages. Two parts of a manifest belong to a package rather than to one kind: `config`, its settings, which
+Core refuses every other app-only package (such as `web` tier or a native tool without `"kind": "client"`). Two parts of a manifest belong to a package rather than to one kind: `config`, its settings, which
 core stores and sends over the [attach connection](#the-attach-connection), and `ui`, its pages.
 
 When a program runs: core starts it once when a package is installed, upgraded, turned on or its
@@ -388,7 +390,7 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
 | `revoked` | Version 1, optional: releases nobody should run, each `{"id", "versions", "reason"}`; `versions` lists versions or `"*"` for all of them, and `reason` is one line of at most 300 characters. Core never installs a revoked release, and disables an installed copy of one the next time it reads the index, with the reason ([Revocation](#revocation)). |
 | `packages` | Packages by ID (the manifest's `id`). |
 | `title`, `summary`, `kind` | Since 0.21, optional: what the package is, as its manifest says ([Package manifest](#package-manifest)). Core shows them in management's `GET /registries`. A title or summary that is not one line within its length, or a kind that is not a lower-case identifier (see `kinds`), makes the index invalid. A kind core does not know is shown as it is. |
-| `kinds` | Since 0.37, optional: every kind the package adds, such as `["provider", "theme"]`; `kind` is then the first of them, for readers that know only `kind`. Each must be a lower-case identifier: 1 to 32 characters from `a-z`, `0-9`, `-` and `_`, starting with a letter (as `virtual_model` and `quota_reader` are). A package whose kinds are all data kinds (today `theme`) may list releases with no `protocol`. |
+| `kinds` | Since 0.37, optional: every kind the package adds, such as `["provider", "theme"]`; `kind` is then the first of them, for readers that know only `kind`. Each must be a lower-case identifier: 1 to 32 characters from `a-z`, `0-9`, `-` and `_`, starting with a letter (as `virtual_model` and `quota_reader` are). A package whose kinds are all data kinds (`theme`, `rules`, `piece`), or exactly `client`, may list releases with no `protocol`. |
 | `tier` | Since 0.21, optional: how far the registry vouches for the package. `verified`: reviewed by the registry's maintainers; `unverified` or absent: listed only. Core counts `verified` only in an index signed by a key it trusts ([Trust tiers](#trust-tiers)). The old value `pick` reads as `verified` plus `suggest: ["setup"]`. |
 | `suggest` | Version 1, optional: where the package is offered unasked, as lower-case words; `setup` offers it when a new install is set up. Slots go in `slots`, never here: cores before 0.44 refuse an index whose `suggest` holds anything but lower-case words. |
 | `slots` | Since 0.44, optional: the [slots](#slots) whose pages suggest the package while it is not installed, usually those its pieces go in, such as `home.card`; each is a lower-case word, or two joined by a dot. Core skips a slot it does not know. Cores before 0.43 ignore the field. |
@@ -407,10 +409,11 @@ Core installs a release only when its archive has exactly `size` bytes and the d
 and when the manifest inside has the release's ID and version, a manifest version core reads, and,
 for a package with a program, a protocol version core speaks and a program for core's platform.
 A release with no `protocol` installs only when the package's `kinds` are all data kinds and the
-manifest inside runs no program (it has neither `protocol` nor `programs`); any other is refused,
-with a reason that names its kinds: a `client` package is one the desktop app installs, and a kind core
-does not know may need a newer core. A manifest that runs a program never
-installs from an `any` archive. Core reads at most 8 MiB of an
+manifest inside runs no program (it has neither `protocol` nor `programs`), or when its `kinds` are
+exactly `client` with a platform archive holding the app program for core's platform; any other is
+refused, with a reason that names its kinds: a non-client app-only package is one the desktop app
+installs, and a kind core does not know may need a newer core. Neither a manifest that runs a
+program nor a `client` package installs from an `any` archive. Core reads at most 8 MiB of an
 index. Unknown fields are ignored, so later versions of the format can add optional ones.
 
 ### Signed indexes

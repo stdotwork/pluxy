@@ -119,7 +119,7 @@ func (p Package) claimsVerified() bool {
 
 const (
 	KindProvider = host.KindProvider
-	KindClient   = "client"
+	KindClient   = host.KindClient
 	KindTheme    = host.KindTheme
 	KindRules    = host.KindRules
 )
@@ -140,6 +140,11 @@ func (p Package) kinds() []string {
 
 func (p Package) dataOnly() bool {
 	return len(p.Kinds) > 0 && !slices.ContainsFunc(p.Kinds, func(k string) bool { return !slices.Contains(dataKinds, k) })
+}
+
+func (p Package) clientOnly() bool {
+	kinds := p.kinds()
+	return len(kinds) == 1 && kinds[0] == KindClient
 }
 
 const (
@@ -317,7 +322,7 @@ func (p Package) noProgramRefusal(id, version string) string {
 	case len(programs) > 0:
 		return fmt.Sprintf("%s %s adds %s, which needs a program, but this release lists no protocol for one", id, version, strings.Join(programs, ", "))
 	case slices.Contains(kinds, KindClient):
-		return fmt.Sprintf(`app-only package: install it in the desktop app, in its "On this computer" add-ons (%s %s is a coding-tool add-on, not an extension core runs)`, id, version)
+		return fmt.Sprintf("%s %s mixes %s with other kinds, which cannot be installed without a protocol", id, version, KindClient)
 	}
 	return "app-only package: install it in the desktop app (release has no provider protocol)"
 }
@@ -330,10 +335,16 @@ func (ix *Index) whyNot(id string, p Package, r Release, protocols []int, platfo
 		return fmt.Sprintf("%s %s needs core %s or later; this core is %s", id, r.Version, need, core)
 	}
 	switch {
-	case len(r.Protocol) == 0 && !p.dataOnly():
+	case len(r.Protocol) == 0 && !p.dataOnly() && !p.clientOnly():
 		return p.noProgramRefusal(id, r.Version)
 	case len(r.Protocol) > 0 && !slices.ContainsFunc(r.Protocol, func(v int) bool { return slices.Contains(protocols, v) }):
 		return fmt.Sprintf("%s %s speaks protocol %v; this core speaks %v", id, r.Version, r.Protocol, protocols)
+	}
+	if p.clientOnly() {
+		if _, ok := r.Artifacts[platform]; !ok {
+			return fmt.Sprintf("%s %s has no archive for %s", id, r.Version, platform)
+		}
+		return ""
 	}
 	if _, _, ok := artifactFor(r, platform); !ok {
 		return fmt.Sprintf("%s %s has no archive for %s", id, r.Version, platform)
