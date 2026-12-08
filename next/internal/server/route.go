@@ -24,6 +24,8 @@ var sessionHeaders = []string{
 	"X-Session-Affinity",
 }
 
+const parentSessionHeader = "X-Parent-Session-Id"
+
 const maxSessionKeyBytes = 256
 
 func routeRequest(r *http.Request, req llm.Request, body []byte) route.Request {
@@ -52,6 +54,17 @@ func tenant(r *http.Request) string {
 var scanBodySession = bodySession
 
 func sessionKey(r *http.Request, body []byte) (session string, parent func() string) {
+	session, parent = sentSession(r, body)
+	if session == "" {
+		return "", nil
+	}
+	if p := normalizeSessionID(r.Header.Get(parentSessionHeader)); p != "" && p != session {
+		return session, func() string { return p }
+	}
+	return session, parent
+}
+
+func sentSession(r *http.Request, body []byte) (session string, parent func() string) {
 	from := ""
 	for _, h := range sessionHeaders {
 		if k := normalizeSessionID(r.Header.Get(h)); k != "" {
