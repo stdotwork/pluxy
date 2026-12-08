@@ -75,7 +75,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 			Message:   fmt.Sprintf("the Antigravity extension does not serve %q", format),
 		}
 	}
-	s, c, data, err := signedInAccount(ctx, call)
+	s, c, data, err := signedInAccount(call)
 	if err != nil {
 		return err
 	}

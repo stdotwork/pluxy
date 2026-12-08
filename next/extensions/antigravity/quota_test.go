@@ -55,7 +55,7 @@ func TestQuotaReadsSummaryAndPlan(t *testing.T) {
 		t.Fatalf("requests = %+v, want retrieveUserQuotaSummary and loadCodeAssist", reqs)
 	}
 	for _, r := range reqs {
-		if r.Header.Get("Authorization") != "Bearer "+access || r.Header.Get("User-Agent") != userAgentFor(fallbackVersion) || r.Header.Get("Content-Type") != "application/json" {
+		if r.Header.Get("Authorization") != "Bearer "+access || r.Header.Get("User-Agent") != clientUserAgent || r.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("%s headers = %v, want the bearer token, the Antigravity User-Agent and JSON", r.Path, r.Header)
 		}
 	}
@@ -229,7 +229,7 @@ func TestQuotaSummaryLimits(t *testing.T) {
 func TestLoginGrantCarriesIdentity(t *testing.T) {
 	srv := agtest.New(t)
 	access, rt := srv.Grant()
-	set, _ := readSettings(context.Background(), srv.Settings())
+	set, _ := readSettings(srv.Settings())
 	g, err := finishLogin(context.Background(), set, &tokenResponse{AccessToken: access, RefreshToken: rt, ExpiresIn: 3600})
 	if err != nil {
 		t.Fatal(err)

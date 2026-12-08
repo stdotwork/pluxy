@@ -54,15 +54,13 @@ type settings struct {
 	BaseURL        string   `json:"base_url"`
 	UserAgent      string   `json:"user_agent"`
 	AuthBaseURL    string   `json:"auth_base_url"`
-	UpdaterURL     string   `json:"updater_url"`
 	CallbackListen *bool    `json:"callback_listen"`
 	QuotaBaseURLs  []string `json:"quota_base_urls"`
 
-	BaseURLSet bool   `json:"-"`
-	AppVersion string `json:"-"`
+	BaseURLSet bool `json:"-"`
 }
 
-func readSettings(ctx context.Context, raw json.RawMessage) (settings, error) {
+func readSettings(raw json.RawMessage) (settings, error) {
 	var s settings
 	if len(raw) > 0 && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &s); err != nil {
@@ -86,10 +84,8 @@ func readSettings(ctx context.Context, raw json.RawMessage) (settings, error) {
 		s.QuotaBaseURLs = hosts
 	}
 	s.AuthBaseURL = strings.TrimRight(sdk.TestLoginHost(s.AuthBaseURL), "/")
-	s.UpdaterURL = strings.TrimSpace(sdk.TestLoginHost(s.UpdaterURL))
-	s.AppVersion = appVersion(ctx, s.BaseURL, s.UpdaterURL)
 	if s.UserAgent == "" {
-		s.UserAgent = userAgentFor(s.AppVersion)
+		s.UserAgent = clientUserAgent
 	}
 	return s, nil
 }
@@ -135,8 +131,8 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	return generateTo(ctx, call, out)
 }
 
-func signedInAccount(ctx context.Context, call sdk.Call) (settings, *protocol.Credential, credentialData, error) {
-	s, err := readSettings(ctx, call.Account.Settings)
+func signedInAccount(call sdk.Call) (settings, *protocol.Credential, credentialData, error) {
+	s, err := readSettings(call.Account.Settings)
 	if err != nil {
 		return s, nil, credentialData{}, err
 	}
@@ -152,7 +148,7 @@ func signedInAccount(ctx context.Context, call sdk.Call) (settings, *protocol.Cr
 }
 
 func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Event) error }) error {
-	s, c, data, err := signedInAccount(ctx, call)
+	s, c, data, err := signedInAccount(call)
 	if err != nil {
 		return err
 	}
