@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 const schemaText = `{
@@ -152,14 +152,10 @@ func TestStoreSavesPrivatelyAndRefusesWithoutSaving(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := filepath.Join(dir, "config", "pub", "ext.json")
-	info, err := os.Stat(p)
-	if err != nil {
-		t.Fatal(err)
+	if private, err := testenv.PrivateFile(p); err != nil || !private {
+		t.Fatalf("settings file private: %v, %v", private, err)
 	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("settings file mode %v", info.Mode().Perm())
-	}
-	_, err = st.Change("pub/ext", s, values(t, `{"interval": 99}`))
+	_, err := st.Change("pub/ext", s, values(t, `{"interval": 99}`))
 	var invalid *Invalid
 	if !errors.As(err, &invalid) {
 		t.Fatalf("refused change: %v", err)
