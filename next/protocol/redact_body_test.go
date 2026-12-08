@@ -41,6 +41,9 @@ func redactPieces(t *testing.T, r *Redactor, pieces []string) string {
 			if r.numeric {
 				limit, more = 2*longest+maxNumberHold, longest+maxNumberHold
 			}
+			if r.words {
+				limit, more = limit+longest+wordMargin, more+longest+wordMargin
+			}
 			if len(b.held) >= limit && strings.ContainsAny(b.held, `\%`) {
 				limit = b.escapeHold() + 1 + more
 			}

@@ -989,8 +989,9 @@ those forms that one piece ends partway through and the next goes on with is rem
 core holds back the end of a piece until the next piece shows what it is:
 
 - The end of a piece that could be the start of one of those forms: fewer bytes than the longest
-  of those forms. In a body read this way, a form under 8 bytes is removed wherever it appears,
-  also inside a word (below).
+  of those forms.
+- After a form under 8 bytes that starts or ends with a letter: as many bytes as the longest of
+  those forms, plus 6, so that core can tell whether the form stands inside a word (below).
 - When a secret could be part of a JSON number: a colon, bracket or comma at the end of a piece,
   with any spaces after it and the number that follows, if any (a run of digits, `-`, `+`, `.`,
   `e` and `E` that starts with a digit or `-`), when they take 64 bytes or fewer, so that a
@@ -1117,10 +1118,13 @@ into a `\` or `%` (`foo\n`, `foo%`), and a letter that is part of another of the
 that form is spelled with escapes, do not count as such letters. In a string of a text that is JSON,
 an escape for a character other than a letter, `\` or `%` (such as `\"`, `\n`, `\t` or `\u002D`)
 ends a word as the character itself does. A body that reaches core in pieces (an endpoint's reply, a
-command's output) is the exception: there such a form is removed wherever it appears, as core cannot
-always see both sides of it at once. In text that is not JSON on its own, a JSON number that holds a
-secret becomes `0`, so the JSON in it stays valid. Where a longer secret starts in that number and
-goes on past its end, the rest of it after the character that ends the number (and any spaces) is
+command's output) is judged byte by byte as written, as core cannot always see the whole of it at
+once: such a form stays inside a word there only when no `\` or `%` lies within as many bytes as the
+longest form core removes, plus 6, on either side of it, the word (its letters on both sides of the
+form) ends within those bytes and holds no other form, also not one that overlaps it, and the word
+is not made only of `e` and `E`. Elsewhere in such a body the form is removed wherever it appears.
+In text that is not JSON on its own, a JSON number that holds a secret becomes `0`, so the JSON in
+it stays valid. Where a longer secret starts in that number and goes on past its end, the rest of it after the character that ends the number (and any spaces) is
 replaced too, together with the rest of the next number by `0` when it starts that number. Where
 that rest holds JSON punctuation (`"{}[]:,`), only the number becomes `0` when a secret lies wholly
 inside it, and otherwise the whole secret is replaced with `[redacted]`. In JSON, each number is
