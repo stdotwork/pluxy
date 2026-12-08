@@ -370,6 +370,11 @@ config: they are in the credential store. Account IDs are unique across the whol
 `pluxy account set` changes every key below except `id`, `credential` and `endpoint`. Code:
 `Account` in `next/internal/route/account.go`.
 
+Model names match in any letter case: a request for `GPT-5` takes an account that serves `gpt-5`,
+and the same goes for `models`, `model_alias`, `excluded_models`, `prefix`, fallback chains, and looking one model up
+(`GET /v1/models/{model}`, `GET /v1beta/models/{model}`). Upstream gets the name as the config or the provider's list
+writes it. Two fallback chains whose names differ only in case are refused.
+
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `id` | string | required | The account's name in the config, in `pluxy` commands and in logs. |
@@ -443,7 +448,7 @@ name and hands it to the extension as the thinking setting. Names in the config 
   the `name` of a `models` entry without one) may end in a suffix:
   `{"name": "gemini-2.5-pro", "alias": "pro(high)"}`. A request for `pro(high)` takes that entry
   before a `pro` entry, with and without the account's `prefix`; a request for `pro` or `pro(low)`
-  does not take it. The part before the suffix matches as written, the suffix in any case. The
+  does not take it. The name and its suffix match in any letter case. The
   client's suffix still sets the thinking. Model lists show the alias as written. A fallback chain
   named with a suffix is chosen the same way. Session affinity, the turns of a
   [model pool](#model-pools) and `round-robin` count `pro(high)` as a name of its own then; a

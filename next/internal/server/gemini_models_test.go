@@ -78,6 +78,11 @@ func TestGeminiModelListPages(t *testing.T) {
 
 func TestGeminiUnknownModelIsGooglesError(t *testing.T) {
 	h := modelsHandler(t, "gemini-x")
+	for _, path := range []string{"/v1beta/models/Gemini-X", "/v1/models/GEMINI-x"} {
+		if w := do(h, http.MethodGet, path, "", map[string]string{"X-Goog-Api-Key": "k"}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"models/gemini-x"`) {
+			t.Errorf("%s: status %d: %s; want gemini-x", path, w.Code, w.Body)
+		}
+	}
 	for _, path := range []string{"/v1beta/models/nope", "/v1beta/models/models/nope", "/v1/models/nope"} {
 		w := do(h, http.MethodGet, path, "", map[string]string{"X-Goog-Api-Key": "k"})
 		var reply struct {

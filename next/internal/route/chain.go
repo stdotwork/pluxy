@@ -60,7 +60,7 @@ func ValidateChain(name string, steps []Step, chains map[string][]Step) error {
 		if strings.TrimSpace(s.Model) == "" {
 			return fmt.Errorf("routing.chains.%s: step %d names no model", name, i+1)
 		}
-		if _, ok := chains[s.Model]; ok && s.Model != name {
+		if _, ok := findChain(chains, s.Model); ok && !SameModel(s.Model, name) {
 			return fmt.Errorf("routing.chains.%s: step %d names the chain %q; a step names a model, never another chain", name, i+1, s.Model)
 		}
 		if slices.Contains(s.Accounts, "") {
@@ -74,16 +74,15 @@ func ValidateChain(name string, steps []Step, chains map[string][]Step) error {
 }
 
 func sameStep(a, b Step) bool {
-	return a.Model == b.Model && a.Provider == b.Provider && slices.Equal(slices.Sorted(slices.Values(a.Accounts)), slices.Sorted(slices.Values(b.Accounts)))
+	return SameModel(a.Model, b.Model) && a.Provider == b.Provider && slices.Equal(slices.Sorted(slices.Values(a.Accounts)), slices.Sorted(slices.Values(b.Accounts)))
 }
 
 func ValidateChains(chains map[string][]Step) error {
-	names := make([]string, 0, len(chains))
-	for n := range chains {
-		names = append(names, n)
-	}
-	slices.Sort(names)
-	for _, n := range names {
+	sorted := slices.Sorted(maps.Keys(chains))
+	for i, n := range sorted {
+		if j := slices.IndexFunc(sorted[:i], func(o string) bool { return SameModel(o, n) }); j >= 0 {
+			return fmt.Errorf("routing.chains: %q and %q are one name: model names are compared without regard to case", sorted[j], n)
+		}
 		if err := ValidateChain(n, chains[n], chains); err != nil {
 			return err
 		}
@@ -122,10 +121,22 @@ func (r *Router) stepsFor(model, thinking string) (steps []Step, chain, spelled 
 			}
 		}
 	}
-	if steps, ok := r.cfg.Chains[model]; ok {
+	if steps, ok := findChain(r.cfg.Chains, model); ok {
 		return steps, true, false
 	}
 	return []Step{{Model: model, thinking: thinking}}, false, false
+}
+
+func findChain(chains map[string][]Step, model string) ([]Step, bool) {
+	if steps, ok := chains[model]; ok {
+		return steps, true
+	}
+	for name, steps := range chains {
+		if SameModel(name, model) {
+			return steps, true
+		}
+	}
+	return nil, false
 }
 
 func anySpelled(targets ...[]target) bool {

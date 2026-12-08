@@ -121,10 +121,10 @@ func (a *Account) baseNames(catalog []string) []Name {
 	var out []Name
 	origins := map[string]string{}
 	add := func(n Name, origin string) {
-		if o, ok := origins[n.Public]; ok && (o != origin || servesUnder(out, n)) {
+		if o, ok := origins[modelKey(n.Public)]; ok && (o != origin || servesUnder(out, n)) {
 			return
 		}
-		origins[n.Public] = origin
+		origins[modelKey(n.Public)] = origin
 		out = append(out, n)
 	}
 	for _, n := range base {
@@ -152,7 +152,7 @@ func (a *Account) prefixed(names []Name, forcePrefix bool) []Name {
 	}
 	var out []Name
 	for _, n := range names {
-		if !forcePrefix || n.Public == a.Prefix {
+		if !forcePrefix || SameModel(n.Public, a.Prefix) {
 			out = append(out, n)
 		}
 		p := n
@@ -169,12 +169,16 @@ func spellings(thinking string) []string {
 	return []string{thinking, ""}
 }
 
+func SameModel(a, b string) bool { return modelKey(a) == modelKey(b) }
+
+func modelKey(name string) string { return strings.ToLower(name) }
+
 func nameIs(configured, model, thinking string) bool {
 	if thinking == "" {
-		return configured == model
+		return SameModel(configured, model)
 	}
 	base, suffix := llm.SplitThinkingSuffix(configured)
-	return suffix == thinking && base == model
+	return SameModel(suffix, thinking) && SameModel(base, model)
 }
 
 func named(names []Name, model, thinking string) []Name {
@@ -284,7 +288,7 @@ func (a *Account) listedMiss(name string, catalog []string) Miss {
 	}
 	for _, n := range base {
 		switch {
-		case n.Public == name:
+		case SameModel(n.Public, name):
 			if p := a.excludedBy(n.Public); p != "" {
 				return Miss{Reason: MissExcluded, Rule: p}
 			}
@@ -293,11 +297,11 @@ func (a *Account) listedMiss(name string, catalog []string) Miss {
 					return Miss{Reason: MissAlias, Rule: r.Alias}
 				}
 			}
-		case n.Upstream == name:
+		case SameModel(n.Upstream, name):
 			return Miss{Reason: MissAlias, Rule: n.Public}
 		}
 		for _, r := range a.aliasesOf(n.Public) {
-			if r.Alias != name {
+			if !SameModel(r.Alias, name) {
 				continue
 			}
 			if p := a.excludedBy(n.Public); p != "" {
@@ -312,16 +316,16 @@ func (a *Account) unprefixedName(model string, forcePrefix bool) (string, bool) 
 	if a.Prefix == "" {
 		return model, true
 	}
-	if rest, ok := strings.CutPrefix(model, a.Prefix+"/"); ok && rest != "" {
-		return rest, true
+	if p := a.Prefix + "/"; len(model) > len(p) && SameModel(model[:len(p)], p) {
+		return model[len(p):], true
 	}
-	return model, !forcePrefix || model == a.Prefix
+	return model, !forcePrefix || SameModel(model, a.Prefix)
 }
 
 func (a *Account) aliasesOf(name string) []ModelAlias {
 	var out []ModelAlias
 	for _, r := range a.ModelAlias {
-		if strings.EqualFold(r.Name, name) && !strings.EqualFold(r.Alias, name) {
+		if SameModel(r.Name, name) && !SameModel(r.Alias, name) {
 			out = append(out, r)
 		}
 	}
@@ -331,7 +335,7 @@ func (a *Account) aliasesOf(name string) []ModelAlias {
 func (a *Account) aliasNamed(name, thinking string) (ModelAlias, bool) {
 	for _, suffix := range spellings(thinking) {
 		for _, r := range a.ModelAlias {
-			if nameIs(r.Alias, name, suffix) && !strings.EqualFold(r.Name, r.Alias) {
+			if nameIs(r.Alias, name, suffix) && !SameModel(r.Name, r.Alias) {
 				return r, true
 			}
 		}
@@ -342,9 +346,9 @@ func (a *Account) aliasNamed(name, thinking string) (ModelAlias, bool) {
 func (a *Account) excluded(name string) bool { return a.excludedBy(name) != "" }
 
 func (a *Account) excludedBy(name string) string {
-	name = strings.ToLower(name)
+	name = modelKey(name)
 	for _, p := range a.ExcludedModels {
-		if matchPattern(strings.ToLower(strings.TrimSpace(p)), name) {
+		if matchPattern(modelKey(strings.TrimSpace(p)), name) {
 			return p
 		}
 	}
