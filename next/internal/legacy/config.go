@@ -2183,8 +2183,17 @@ func (x *translator) chains() error {
 			items[name] = append(items[name], item)
 		}
 	}
+	var spellings []string
+	spelled := func(n string) string {
+		if i := slices.IndexFunc(spellings, func(s string) bool { return route.SameModel(s, n) }); i >= 0 {
+			return spellings[i]
+		}
+		spellings = append(spellings, n)
+		return n
+	}
 	for _, s := range x.served {
 		for _, n := range s.names {
+			n = spelled(n)
 			if !slices.Contains(exts[n], s.ext) {
 				exts[n] = append(exts[n], s.ext)
 			}
@@ -2192,6 +2201,7 @@ func (x *translator) chains() error {
 	}
 	for _, s := range x.served {
 		for _, n := range s.names {
+			n = spelled(n)
 			if len(exts[n]) < 2 {
 				continue
 			}

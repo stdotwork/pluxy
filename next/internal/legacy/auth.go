@@ -480,11 +480,11 @@ func authAliases(m map[string]any) (out []route.ModelAlias, repeated []string) {
 		for _, e := range list {
 			o, _ := e.(map[string]any)
 			name, alias := strings.TrimSpace(text(o, "name")), strings.TrimSpace(text(o, "alias"))
-			if name == "" || alias == "" || strings.EqualFold(name, alias) {
+			if name == "" || alias == "" || route.SameModel(name, alias) {
 				continue
 			}
-			if i := slices.IndexFunc(out, func(r route.ModelAlias) bool { return strings.EqualFold(r.Alias, alias) }); i >= 0 {
-				if kept := out[i].Name; !strings.EqualFold(kept, name) {
+			if i := slices.IndexFunc(out, func(r route.ModelAlias) bool { return route.SameModel(r.Alias, alias) }); i >= 0 {
+				if kept := out[i].Name; !route.SameModel(kept, name) {
 					repeated = append(repeated, fmt.Sprintf("%s: %q under the alias %q (CLIProxyAPI keeps the first entry for an alias, %q)", k, name, alias, kept))
 				}
 				continue

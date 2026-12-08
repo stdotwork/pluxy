@@ -1062,3 +1062,51 @@ func TestSetupStateWithoutImportedLoads(t *testing.T) {
 		t.Errorf("imports = %+v", f.Imports)
 	}
 }
+
+func TestSetupImportKeepsAChainNamedInAnotherCase(t *testing.T) {
+	setTestHome(t)
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	writeTestFile(t, cfgPath, `{
+		"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-mgmt-key",
+		"routing": {"chains": {"Claude-Sonnet-4": [{"model": "kept-step"}]}}}`)
+	cpa := t.TempDir()
+	writeTestFile(t, filepath.Join(cpa, "config.yaml"), `openai-compatibility:
+  - name: compat
+    base-url: https://compat.example.com/v1
+    api-key-entries: [{api-key: fake-1}]
+    models: [{name: claude-sonnet-4}]
+claude-api-key:
+  - api-key: fake-2
+    models: [{name: claude-sonnet-4}]
+`)
+	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Stop()
+	code, rep, body := importCall(t, c, "fake-mgmt-key", management.SetupImportRequest{Config: filepath.Join(cpa, "config.yaml")})
+	if code != http.StatusOK {
+		t.Fatalf("import: %d %s", code, body)
+	}
+	b, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Routing struct {
+			Chains map[string][]struct {
+				Model string `json:"model"`
+			} `json:"chains"`
+		} `json:"routing"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if steps := got.Routing.Chains["Claude-Sonnet-4"]; len(got.Routing.Chains) != 1 || len(steps) != 1 || steps[0].Model != "kept-step" {
+		t.Errorf("the import replaced core's chain named in another case: %s", b)
+	}
+	if !slices.ContainsFunc(rep.NotBrought, func(r management.ImportRow) bool { return r.What == "routing.chains.claude-sonnet-4" }) {
+		t.Errorf("the kept chain is not reported: %s", body)
+	}
+}

@@ -60,10 +60,24 @@ func (r *Router) strategy() Strategy {
 }
 
 func (r *Router) virtual(model string) VirtualModel {
-	if x := r.routerSet(); x != nil {
-		return x.Models[model]
+	x := r.routerSet()
+	if x == nil {
+		return nil
+	}
+	if vm, ok := x.Models[model]; ok {
+		return vm
+	}
+	for name, vm := range x.Models {
+		if SameModel(name, model) {
+			return vm
+		}
 	}
 	return nil
+}
+
+func (r *Router) isChain(model string) bool {
+	_, ok := findChain(r.cfg.Chains, model)
+	return ok
 }
 
 const maxOrders = 1024
@@ -282,7 +296,7 @@ func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[str
 			switch {
 			case why != "":
 			case slices.Contains(kept, t):
-			case r.cfg.Chains[t] != nil:
+			case r.isChain(t):
 				why = fmt.Sprintf("it named %q, which is a fallback chain, not a model", t)
 			case r.virtual(t) != nil:
 				why = fmt.Sprintf("it named %q, which is a virtual model; a virtual model routes only to real models", t)
@@ -409,7 +423,7 @@ func (r *Router) virtualServed(accounts []*Account, served map[string][]string) 
 	}
 	var out []ServedModel
 	for _, name := range slices.Sorted(maps.Keys(x.Models)) {
-		if r.cfg.Chains[name] != nil || len(r.targets([]Step{{Model: name}}, accounts, served)) > 0 {
+		if r.isChain(name) || len(r.targets([]Step{{Model: name}}, accounts, served)) > 0 {
 			continue
 		}
 		vm := x.Models[name]

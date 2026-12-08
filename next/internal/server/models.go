@@ -73,7 +73,7 @@ func serveModels(mux *http.ServeMux, src Source) {
 	geminiGet := func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
 		name := r.PathValue("model")
 		for _, m := range models {
-			if n := cmp.Or(m.Name, m.ID); n == name || n == "models/"+name {
+			if n := cmp.Or(m.Name, m.ID); route.SameModel(n, name) || route.SameModel(n, "models/"+name) {
 				writeList(w, http.StatusOK, geminiModel(m.Model, false))
 				return
 			}
@@ -100,7 +100,7 @@ func serveModels(mux *http.ServeMux, src Source) {
 	mux.HandleFunc("GET /v1/models/{model...}", accessLog(byClient(func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
 		id := r.PathValue("model")
 		if anthropicClient(r) {
-			if i := slices.IndexFunc(models, func(m route.ServedModel) bool { return m.ID == id }); i >= 0 {
+			if i := slices.IndexFunc(models, func(m route.ServedModel) bool { return route.SameModel(m.ID, id) }); i >= 0 {
 				writeList(w, http.StatusOK, anthropicEntry(models[i]))
 				return
 			}
@@ -109,7 +109,7 @@ func serveModels(mux *http.ServeMux, src Source) {
 			return
 		}
 		for _, m := range models {
-			if m.ID == id {
+			if route.SameModel(m.ID, id) {
 				writeList(w, http.StatusOK, openAIModel(m))
 				return
 			}

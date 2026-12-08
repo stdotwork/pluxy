@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/stdotwork/pluxy/next/internal/route"
 )
 
 func (d *Doc) SetChain(name string, steps json.RawMessage) error {
@@ -15,11 +17,28 @@ func (d *Doc) SetChain(name string, steps json.RawMessage) error {
 	if err := yaml.Unmarshal(steps, &n); err != nil || n.Kind != yaml.DocumentNode || len(n.Content) != 1 || n.Content[0].Kind != yaml.SequenceNode {
 		return fmt.Errorf("%w: routing.chains.%s: the steps must be a list", ErrInvalid, name)
 	}
+	if old := d.ChainNamed(name); old != "" && old != name {
+		d.Delete("routing", "chains", old)
+	}
 	return d.Set(n.Content[0], "routing", "chains", name)
 }
 
+func (d *Doc) ChainNamed(name string) string {
+	c := d.Get("routing", "chains")
+	if c == nil || c.Kind != yaml.MappingNode {
+		return ""
+	}
+	for i := 0; i+1 < len(c.Content); i += 2 {
+		if k := c.Content[i].Value; route.SameModel(k, name) {
+			return k
+		}
+	}
+	return ""
+}
+
 func (d *Doc) RemoveChain(name string) bool {
-	if d.Get("routing", "chains", name) == nil {
+	name = d.ChainNamed(name)
+	if name == "" {
 		return false
 	}
 	d.Delete("routing", "chains", name)

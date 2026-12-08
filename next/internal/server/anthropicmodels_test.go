@@ -256,6 +256,10 @@ func TestAnthropicModelRetrieve(t *testing.T) {
 	if _, ok := m["created"]; ok {
 		t.Errorf("the Anthropic entry carries internal fields: %s", w.Body)
 	}
+	w = do(h, http.MethodGet, "/v1/models/Claude-OLD", "", anthropicHeaders)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"claude-old"`) {
+		t.Errorf("the name in another case: status %d: %s; want claude-old", w.Code, w.Body)
+	}
 	w = do(h, http.MethodGet, "/v1/models/nobody", "", anthropicHeaders)
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"type":"error"`) || !strings.Contains(w.Body.String(), `"not_found_error"`) {
 		t.Errorf("an unknown model: status %d: %s; want an Anthropic not_found_error", w.Code, w.Body)
