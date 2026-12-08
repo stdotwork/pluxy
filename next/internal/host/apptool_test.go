@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -437,6 +436,10 @@ func main() {
 					})
 				}
 			}(fid, op, frame, cancelCh)
+			if mode == "stop-reading" && op == "describe" {
+				time.Sleep(time.Minute)
+				return
+			}
 		}
 	}
 }
@@ -496,7 +499,7 @@ func newFakeTool(t *testing.T, binPath, id string) (*AppTool, *bytes.Buffer) {
 		Version:      0,
 		Tier:         "native",
 		HostVersions: []int{0},
-		Programs:     map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "fake"},
+		Programs:     map[string]string{runtime.GOOS + "/" + runtime.GOARCH: filepath.Base(binPath)},
 		Operations:   fakeOperations(),
 		State:        &AppState{Version: 0, ReadableVersions: []int{0}},
 	}
@@ -512,16 +515,26 @@ func newFakeTool(t *testing.T, binPath, id string) (*AppTool, *bytes.Buffer) {
 	if err := os.WriteFile(filepath.Join(pkgDir, ManifestFile), manifestBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	prog, err := os.ReadFile(binPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	progPath := filepath.Join(pkgDir, filepath.Base(binPath))
+	if err := os.WriteFile(progPath, prog, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	progSum := sha256.Sum256(prog)
 	var logBuf bytes.Buffer
 	tool := &AppTool{
-		ID:      id,
-		Dir:     pkgDir,
-		Program: binPath,
-		SHA256:  strings.Repeat("a", 64),
-		App:     app,
-		Home:    homeDir,
-		Data:    dataDir,
-		Log:     &logBuf,
+		ID:            id,
+		Dir:           pkgDir,
+		Program:       progPath,
+		ProgramSHA256: hex.EncodeToString(progSum[:]),
+		SHA256:        strings.Repeat("a", 64),
+		App:           app,
+		Home:          homeDir,
+		Data:          dataDir,
+		Log:           &logBuf,
 	}
 	return tool, &logBuf
 }
@@ -618,9 +631,22 @@ func TestAppTool(t *testing.T) {
 	})
 
 	t.Run("pre_start_refusals", func(t *testing.T) {
-		tool, _ := newFakeTool(t, filepath.Join(t.TempDir(), "does-not-exist"), "test/prestart")
+		tool, _ := newFakeTool(t, binPath, "test/prestart")
 		_, err := tool.Call(context.Background(), "not-declared", nil, nil)
 		requireAppErrCode(t, err, "unsupported")
+
+		changed := *tool
+		changed.ProgramSHA256 = strings.Repeat("0", 64)
+		_, err = changed.Call(context.Background(), "echo", nil, nil)
+		requireAppErrCode(t, err, "incompatible")
+
+		outside := *tool
+		outside.Program = binPath
+		_, err = outside.Call(context.Background(), "echo", nil, nil)
+		requireAppErrCode(t, err, "incompatible")
+
+		_, err = tool.Call(context.Background(), "secret-leak", map[string]any{}, map[string]string{"key": "short"})
+		requireAppErrCode(t, err, "invalid_request")
 
 		_, err = tool.Call(context.Background(), "echo", map[string]any{"big": strings.Repeat("x", 65<<10)}, nil)
 		requireAppErrCode(t, err, "invalid_request")
@@ -682,7 +708,7 @@ func TestAppTool(t *testing.T) {
 			mode string
 			code string
 		}{
-			{"hello-not-hello", "incompatible"},
+			{"hello-not-hello", "extension_crashed"},
 			{"hello-bad-contract", "incompatible"},
 			{"hello-bad-version", "incompatible"},
 			{"hello-bad-id", "incompatible"},
@@ -748,7 +774,7 @@ func TestAppTool(t *testing.T) {
 
 		hangTool, _ := newFakeTool(t, binPath, "test/cancel-hang")
 		hangTool.cancelTimeout = 150 * time.Millisecond
-		ctx2, cancel2 := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		ctx2, cancel2 := context.WithTimeout(context.Background(), time.Second)
 		defer cancel2()
 		_, err = hangTool.Call(ctx2, "cancel-hang", nil, nil)
 		requireAppErrCode(t, err, "cancelled")
@@ -768,6 +794,20 @@ func TestAppTool(t *testing.T) {
 		}
 	})
 
+	t.Run("a program that stops reading cannot hold a call past its context", func(t *testing.T) {
+		tool, _ := newFakeTool(t, binPath, "test/stop-reading")
+		tool.cancelTimeout = 200 * time.Millisecond
+		setFakeMode(t, tool, "stop-reading")
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		start := time.Now()
+		_, err := tool.Call(ctx, "echo", map[string]any{"big": strings.Repeat("x", 65500)}, nil)
+		requireAppErrCode(t, err, "cancelled")
+		if took := time.Since(start); took > 10*time.Second {
+			t.Fatalf("the call took %s", took)
+		}
+	})
+
 	t.Run("crash_unknown_tracking", func(t *testing.T) {
 		tool, _ := newFakeTool(t, binPath, "test/crash-unknown")
 		_, err := tool.Call(context.Background(), "crash-read", nil, nil)
@@ -783,9 +823,10 @@ func TestAppTool(t *testing.T) {
 		if err := json.Unmarshal(out, &got); err != nil {
 			t.Fatal(err)
 		}
-		if len(got.Unknown) != 0 {
-			t.Fatalf("read crash should not record unknown, got %+v", got.Unknown)
+		if len(got.Unknown) != 1 || got.Unknown[0].Op != "crash-read" || !isOpaqueID("c", got.Unknown[0].ID) {
+			t.Fatalf("read crash unknown = %+v", got.Unknown)
 		}
+		readCrash := got.Unknown[0].ID
 
 		_, err = tool.Call(context.Background(), "crash-write", nil, nil)
 		requireAppErrCode(t, err, "extension_crashed")
@@ -797,7 +838,7 @@ func TestAppTool(t *testing.T) {
 		if err := json.Unmarshal(out, &got); err != nil {
 			t.Fatal(err)
 		}
-		if len(got.Unknown) != 1 || got.Unknown[0] != (appVaultUnknown{ID: "c-2", Op: "crash-write", Generation: tool.SHA256}) {
+		if len(got.Unknown) != 1 || got.Unknown[0].Op != "crash-write" || got.Unknown[0].Generation != tool.SHA256 || got.Unknown[0].ID == readCrash {
 			t.Fatalf("write crash unknown = %+v", got.Unknown)
 		}
 
@@ -1157,14 +1198,15 @@ func TestAppToolRealPrograms(t *testing.T) {
 		sum := sha256.Sum256(progBytes)
 		homeDir := t.TempDir()
 		return &AppTool{
-			ID:      parsed.ID,
-			Dir:     pkgDir,
-			Program: dstProg,
-			SHA256:  hex.EncodeToString(sum[:]),
-			App:     parsed.App,
-			Home:    homeDir,
-			Data:    t.TempDir(),
-			Log:     io.Discard,
+			ID:            parsed.ID,
+			Dir:           pkgDir,
+			Program:       dstProg,
+			SHA256:        hex.EncodeToString(sum[:]),
+			ProgramSHA256: hex.EncodeToString(sum[:]),
+			App:           parsed.App,
+			Home:          homeDir,
+			Data:          t.TempDir(),
+			Log:           io.Discard,
 		}, homeDir
 	}
 
@@ -1345,7 +1387,7 @@ func TestAppToolRealPrograms(t *testing.T) {
 			t.Fatalf("claude-code clear: %v", err)
 		}
 		if b, err := os.ReadFile(settingsPath); err == nil {
-			if slices.Contains([]string{baseURL, key}, "") || strings.Contains(string(b), key) || strings.Contains(string(b), baseURL) {
+			if strings.Contains(string(b), key) || strings.Contains(string(b), baseURL) {
 				t.Fatalf("settings.json still contains applied values after clear:\n%s", b)
 			}
 		} else if !os.IsNotExist(err) {

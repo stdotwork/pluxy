@@ -632,9 +632,12 @@ func decodeJSONObject(raw json.RawMessage) (map[string]any, json.RawMessage, boo
 	if err := dec.Decode(&obj); err != nil || obj == nil {
 		return nil, nil, false
 	}
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, trimmed); err != nil {
+	if dec.More() {
 		return nil, nil, false
 	}
-	return obj, json.RawMessage(compact.Bytes()), true
+	compact, err := marshalFrameJSON(obj)
+	if err != nil {
+		return nil, nil, false
+	}
+	return obj, json.RawMessage(compact), true
 }
