@@ -177,6 +177,11 @@ function write(name: string, value: string | null) {
   } catch {}
 }
 
+function withLogin<T>(reply: Reply<T>): Reply<T> {
+  const login = (reply.details as { error?: { login?: unknown } } | undefined)?.error?.login;
+  return reply.error && typeof login === "string" ? { ...reply, error: { ...reply.error, login } } : reply;
+}
+
 export function appHost(
   conn: Connection,
   changed: (c: Connection) => void,
@@ -204,7 +209,7 @@ export function appHost(
           connectionGet().then(refreshed, () => {});
           return reply;
         }
-        return await invoke<Reply<T>>("core_call", { method, path, body: body ?? null });
+        return withLogin(await invoke<Reply<T>>("core_call", { method, path, body: body ?? null }));
       } catch (e) {
         return { status: 0, error: { code: "unavailable", message: String(e) } };
       }

@@ -1013,8 +1013,11 @@ func writeManagementError(w http.ResponseWriter, status int, code, msg string) {
 }
 
 func writeCredError(w http.ResponseWriter, err error) {
+	var running *cred.LoginRunningError
 	var le *llm.Error
 	switch {
+	case errors.As(err, &running):
+		writeJSON(w, http.StatusConflict, management.ErrorBody{Error: management.ErrorDetail{Code: "login_running", Message: err.Error(), Login: running.Login}})
 	case errors.As(err, &le):
 		writeManagementError(w, http.StatusBadGateway, le.Code, le.Message)
 	case errors.Is(err, cred.ErrNotFound):

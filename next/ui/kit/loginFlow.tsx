@@ -1,6 +1,6 @@
 import type { TargetedInputEvent } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { type Login, type LoginInput, type LoginMethod, problem } from "./api";
+import { type Login, type LoginError, type LoginInput, type LoginMethod, problem } from "./api";
 import type { Reply } from "./host";
 import { providerName } from "./parts";
 import { usePrivacy } from "./privacy";
@@ -200,15 +200,15 @@ export function optionalInput(field: LoginInput, kept: string[]): boolean {
 }
 
 export function signInRunning(r: Reply<unknown>): boolean {
-  return r.status === 409 && r.error?.code === "conflict" && /already running/.test(r.error.message);
+  return r.status === 409 && r.error?.code === "login_running";
 }
 
 export function runningLogin(r: Reply<unknown>): string | undefined {
-  return signInRunning(r) ? /already running \(([^()\s]+)\)/.exec(r.error?.message ?? "")?.[1] : undefined;
+  return signInRunning(r) ? r.error?.login || undefined : undefined;
 }
 
-export function differentAccount(message?: string): boolean {
-  return /signed in to a different account/.test(message ?? "");
+export function differentAccount(error?: LoginError): boolean {
+  return error?.code === "different_account";
 }
 
 export type BrowserView = "remote" | "finishes-itself" | "paste";
@@ -504,7 +504,7 @@ export function LoginFlow(props: LoginFlowProps) {
     pollStopped?.reason ??
     startError ??
     (login?.state === "cancelled" ? t("wasCancelled") : login?.error?.message);
-  const other = ended && !!props.existingAccountId && differentAccount(login?.error?.message);
+  const other = ended && !!props.existingAccountId && differentAccount(login?.error);
   const focusState = [
     starting,
     login?.state,

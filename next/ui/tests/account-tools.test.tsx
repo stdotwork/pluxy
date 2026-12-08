@@ -213,7 +213,7 @@ test("with privacy on, a sign-in again that signed in to another account hides t
                   extension: "pluxy/claude",
                   method: "browser",
                   state: "failed",
-                  error: { code: "invalid_request", message: core },
+                  error: { code: "different_account", message: core },
                 },
               },
             }
@@ -893,7 +893,11 @@ test("signing in again can be started over through a proxy, waiting out the sign
       if (c.method === "POST" && c.path === "/accounts/acc-1/login" && ++asked === 2)
         return {
           status: 409,
-          error: { code: "conflict", message: 'a login for account "acc-1" is already running (login-1)' },
+          error: {
+            code: "login_running",
+            message: 'a login for account "acc-1" is already running (login-1)',
+            login: "login-1",
+          },
         };
       return pendingSignIn(c);
     },
@@ -933,7 +937,11 @@ function signInHeldByAnOldOne(refusedCancels: number) {
       if (running)
         return {
           status: 409,
-          error: { code: "conflict", message: 'a login for account "acc-1" is already running (login-1)' },
+          error: {
+            code: "login_running",
+            message: 'a login for account "acc-1" is already running (login-1)',
+            login: "login-1",
+          },
         };
       running = true;
       return pendingSignIn(c);
@@ -990,7 +998,11 @@ test("a sign-in another client starts after a restart through a proxy is not can
   let posts = 0;
   const held = (id: string) => ({
     status: 409,
-    error: { code: "conflict", message: `a login for account "acc-1" is already running (${id})` },
+    error: {
+      code: "login_running",
+      message: `a login for account "acc-1" is already running (${id})`,
+      login: id,
+    },
   });
   const page = await open(account({ state: "reauth_required" }), "#/accounts/acc-1/sign-in", {
     reply: (c) => {

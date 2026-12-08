@@ -26,7 +26,22 @@ const (
 	LoginDone      = "done"
 	LoginFailed    = "failed"
 	LoginCancelled = "cancelled"
+
+	CodeDifferentAccount = "different_account"
 )
+
+type LoginRunningError struct {
+	Account string
+	Login   string
+}
+
+func (e *LoginRunningError) Error() string {
+	return fmt.Sprintf("%s: a login for account %q is already running (%s)", ErrConflict, e.Account, e.Login)
+}
+
+func (e *LoginRunningError) Is(target error) bool {
+	return target == ErrConflict
+}
 
 type LoginRequest struct {
 	Account       route.Account
@@ -130,7 +145,7 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 	for _, o := range m.logins {
 		if o.account == id && o.state == LoginPending {
 			m.mu.Unlock()
-			return LoginView{}, fmt.Errorf("%w: a login for account %q is already running (%s)", ErrConflict, id, o.id)
+			return LoginView{}, &LoginRunningError{Account: id, Login: o.id}
 		}
 	}
 	rec, exists := m.store.Get(id)
@@ -224,8 +239,10 @@ func (m *Manager) runLogin(l *login) {
 			m.mu.Lock()
 			if err != nil {
 				l.state, l.err = LoginFailed, &llm.Error{Code: llm.CodeInternal, Message: err.Error()}
-				if errors.Is(err, ErrExists) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrStale) || errors.Is(err, ErrIdentity) ||
-					errors.Is(err, ErrConflict) {
+				switch {
+				case errors.Is(err, ErrIdentity):
+					l.err.Code = CodeDifferentAccount
+				case errors.Is(err, ErrExists), errors.Is(err, ErrNotFound), errors.Is(err, ErrStale), errors.Is(err, ErrConflict):
 					l.err.Code = llm.CodeInvalidRequest
 				}
 			} else {
