@@ -666,7 +666,7 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 	if kind == "" {
 		return
 	}
-	if e.Code == llm.CodeUpstream || e.Code == llm.CodeUnavailable {
+	if e.Code == llm.CodeUpstream || e.Code == llm.CodeUnavailable || e.Code == llm.CodeExtensionTimeout {
 		switch {
 		case transient < 0:
 			return

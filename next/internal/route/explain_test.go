@@ -230,7 +230,7 @@ func TestPlanFollowsTheRouter(t *testing.T) {
 }
 
 func TestResultCode(t *testing.T) {
-	for code, want := range map[string]string{llm.CodeQuota: "quota", llm.CodeAuth: "auth", "made-up": "error", "": "error"} {
+	for code, want := range map[string]string{llm.CodeQuota: "quota", llm.CodeAuth: "auth", llm.CodeExtensionTimeout: "extension_timeout", "made-up": "error", "": "error"} {
 		if got := ResultCode(&llm.Error{Code: code}); got != want {
 			t.Errorf("ResultCode(%q) = %q, want %q", code, got, want)
 		}
