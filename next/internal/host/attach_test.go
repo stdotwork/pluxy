@@ -3,6 +3,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -266,8 +267,9 @@ func waitLines(t *testing.T, path string, n int) []string {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		b, _ := os.ReadFile(path)
-		lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
-		if len(b) > 0 && len(lines) >= n {
+		whole := wholeLines(b)
+		lines := strings.Split(whole, "\n")
+		if whole != "" && len(lines) >= n {
 			return lines
 		}
 		if time.Now().After(deadline) {
@@ -275,6 +277,10 @@ func waitLines(t *testing.T, path string, n int) []string {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+func wholeLines(b []byte) string {
+	return strings.TrimRight(string(b[:bytes.LastIndexByte(b, '\n')+1]), "\n")
 }
 
 func settingsOf(lines []string) []string {
