@@ -42,6 +42,6 @@ func (r *Router) SeedLists(saved map[string]SavedList, key func(*Account) string
 		if r.lists.entries == nil {
 			r.lists.entries = map[string]*catalogEntry{}
 		}
-		r.lists.entries[a.ID] = &catalogEntry{list: s.List, read: true, readAt: s.At, refreshAt: r.nextRefresh(s.At)}
+		r.lists.entries[a.ID] = &catalogEntry{account: a, list: s.List, read: true, readAt: s.At, refreshAt: r.nextRefresh(s.At)}
 	}
 }

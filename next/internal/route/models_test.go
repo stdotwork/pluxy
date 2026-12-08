@@ -889,22 +889,32 @@ func TestAVirtualModelDoesNotWaitForARoutineRefresh(t *testing.T) {
 }
 
 func TestARequestWaitingForAListOutlivesAnAccountsReload(t *testing.T) {
+	failed := &llm.Error{Code: llm.CodeUpstream, Message: "boom"}
 	for _, c := range []struct {
 		name     string
 		after    []Account
 		same     bool
+		reread   bool
+		next     *protocol.ModelList
+		err      *llm.Error
 		attempts []string
 	}{
-		{"unchanged", []Account{{ID: "a"}, {ID: "b"}}, true, []string{"b"}},
-		{"changed", []Account{{ID: "a"}, {ID: "b"}}, false, nil},
-		{"removed", []Account{{ID: "a"}}, true, nil},
+		{"unchanged", []Account{{ID: "a"}, {ID: "b"}}, true, false, nil, nil, []string{"b"}},
+		{"changed", []Account{{ID: "a"}, {ID: "b"}}, false, false, nil, nil, nil},
+		{"removed", []Account{{ID: "a"}}, true, false, nil, nil, nil},
+		{"changed and read again", []Account{{ID: "a"}, {ID: "b"}}, false, true, &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil, nil},
+		{"changed and read again with a failure", []Account{{ID: "a"}, {ID: "b"}}, false, true, nil, failed, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newHarness(t, Config{}, Account{ID: "a"}, Account{ID: "b"})
 			started, release := make(chan struct{}, 4), make(chan struct{})
+			var reads atomic.Int32
 			h.r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
 				if a.ID == "a" {
 					return &protocol.ModelList{Models: []protocol.Model{{ID: "x"}}}, nil
+				}
+				if reads.Add(1) > 1 {
+					return c.next, c.err
 				}
 				started <- struct{}{}
 				<-release
@@ -916,6 +926,12 @@ func TestARequestWaitingForAListOutlivesAnAccountsReload(t *testing.T) {
 			<-started
 			if err := h.r.SetAccounts(c.after, func(old, cur *Account) bool { return c.same }); err != nil {
 				t.Fatal(err)
+			}
+			if c.reread {
+				h.r.AccountList(context.Background(), "b")
+				if got := reads.Load(); got != 2 {
+					t.Fatalf("the list of b was read %d times, want 2", got)
+				}
 			}
 			close(release)
 			evs := <-done

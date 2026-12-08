@@ -220,6 +220,7 @@ type Router struct {
 	routers   *Routers
 	orders    orders
 	running   func(extension string) bool
+	same      func(old, cur *Account) bool
 
 	now           func() time.Time
 	sleep         func(ctx context.Context, d time.Duration) error
@@ -301,6 +302,7 @@ func (r *Router) SetAccounts(accounts []Account, same func(old, cur *Account) bo
 	r.state.restart(changed, fresh, kept)
 	r.accounts, r.known = list, known
 	r.picker.setOrder(list)
+	r.same = same
 	r.lists.retain(known, changed, same == nil)
 	for _, a := range old {
 		if !slices.ContainsFunc(list, func(b *Account) bool { return b.ID == a.ID }) {
