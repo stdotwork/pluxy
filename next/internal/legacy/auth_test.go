@@ -20,6 +20,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -383,27 +384,33 @@ func TestCheckImportFolders(t *testing.T) {
 	if err := os.Mkdir(auth, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(root, "link")
-	if err := os.Symlink(auth, link); err != nil {
-		t.Fatal(err)
+	check := func(t *testing.T, cases map[string]bool) {
+		t.Helper()
+		for credDir, ok := range cases {
+			err := CheckImportFolders(auth, credDir)
+			if (err == nil) != ok {
+				t.Errorf("CheckImportFolders(auths, %s) = %v", credDir, err)
+			}
+			if !ok && err != nil && !strings.Contains(err.Error(), "is CLIProxyAPI's auth folder or inside it") {
+				t.Errorf("CheckImportFolders(auths, %s) = %q, want CLIProxyAPI auth folder message", credDir, err)
+			}
+		}
 	}
-	for credDir, ok := range map[string]bool{
+	check(t, map[string]bool{
 		auth:                                   false,
 		auth + "/":                             false,
 		filepath.Join(auth, "credentials"):     false,
-		link:                                   false,
-		filepath.Join(link, "new", "deeper"):   false,
 		filepath.Join(root, "credentials"):     true,
 		filepath.Join(root, "auths-elsewhere"): true,
-	} {
-		err := CheckImportFolders(auth, credDir)
-		if (err == nil) != ok {
-			t.Errorf("CheckImportFolders(auths, %s) = %v", credDir, err)
-		}
-		if !ok && err != nil && !strings.Contains(err.Error(), "is CLIProxyAPI's auth folder or inside it") {
-			t.Errorf("CheckImportFolders(auths, %s) = %q, want CLIProxyAPI auth folder message", credDir, err)
-		}
-	}
+	})
+	t.Run("symlink", func(t *testing.T) {
+		link := filepath.Join(root, "link")
+		testenv.Symlink(t, auth, link)
+		check(t, map[string]bool{
+			link:                                 false,
+			filepath.Join(link, "new", "deeper"): false,
+		})
+	})
 }
 
 func TestAuthFileRequestRetry(t *testing.T) {

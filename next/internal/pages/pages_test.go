@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 const fp = "0123456789abcdef"
@@ -93,14 +95,11 @@ func TestServesNothingElse(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(dir, "link.html")); err != nil {
-		t.Fatal(err)
-	}
 	h := handler(dir)
 	for _, path := range []string{
 		"/", "/pub/ext/" + fp, "/pub/ext/" + fp + "/", "/pub/ext/ffffffffffffffff/index.html", "/pub/other/" + fp + "/index.html",
 		"/pub/ext/" + fp + "/notes.exe", "/pub/ext/" + fp + "/../outside.html", "/pub/ext/" + fp + "/js/../../outside.html",
-		"/pub/ext/" + fp + "/link.html", "/pub/ext/" + fp + "/js", "/pub/ext/" + fp + "/missing.html",
+		"/pub/ext/" + fp + "/js", "/pub/ext/" + fp + "/missing.html",
 	} {
 		if w := get(h, http.MethodGet, path); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d %q", path, w.Code, w.Body.String())
@@ -116,6 +115,12 @@ func TestServesNothingElse(t *testing.T) {
 	if w.Code != http.StatusNotFound || w.Header().Get("Content-Security-Policy") != errorCSP {
 		t.Errorf("a Host that would change the policy: %d %q", w.Code, w.Header().Get("Content-Security-Policy"))
 	}
+	t.Run("symlink", func(t *testing.T) {
+		testenv.Symlink(t, outside, filepath.Join(dir, "link.html"))
+		if w := get(h, http.MethodGet, "/pub/ext/"+fp+"/link.html"); w.Code != http.StatusNotFound {
+			t.Errorf("link.html: %d %q", w.Code, w.Body.String())
+		}
+	})
 }
 
 func TestOriginIsAnotherSite(t *testing.T) {

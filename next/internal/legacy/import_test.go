@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 var sample = map[string]any{
@@ -527,9 +528,7 @@ func TestAuthFolderRows(t *testing.T) {
 		"folder.json":        elsewhere,
 		"gone.json":          filepath.Join(elsewhere, "gone"),
 	} {
-		if err := os.Symlink(to, filepath.Join(dir, link)); err != nil {
-			t.Fatal(err)
-		}
+		testenv.Symlink(t, to, filepath.Join(dir, link))
 	}
 	a, err := ReadAuthFolder(dir, DefaultImportOptions, time.Now())
 	if err != nil {
