@@ -451,6 +451,11 @@ func TestRedactorShortSecretNextToASpelledSecret(t *testing.T) {
 		{[]string{"hunter2", "e"}, `x hu%6Eter2 y`, `x [redacted] y`},
 		{[]string{"abc def", "e"}, `x %61b%63%20de%66 y`, `x [redacted] y`},
 		{[]string{"k", "xs", "sk-k1AAAAAAAA"}, `xsk%2Dk1AAAAAAAA`, `[redacted][redacted]%2D[redacted]1AAAAAAAA`},
+		{[]string{"Q7m2+Zx9", "9-eu"}, `GET /v1?key=Q7m2%2BZx9-eu failed`, `GET /v1?key=[redacted]-eu failed`},
+		{[]string{"Q7m2+Zx9", "9-eu"}, `{"error":"bad key Q7m2%2BZx9-eu"}`, `{"error":"bad key [redacted]-eu"}`},
+		{[]string{"sk-q9w8e7r6", "9w8", "7r6-z"}, `x sk%2Dq9w8e7r6-z y`, `x sk%2Dq[redacted]e[redacted] y`},
+		{[]string{"31415926,1234", "42"}, `{"m":"31415926%2C12342926"}`, `{"m":"[redacted]2926"}`},
+		{[]string{"31415926,1234", "42"}, `x: 3%31415926,12342`, `x: 3%[redacted]2`},
 	} {
 		var cs []*Credential
 		for _, k := range c.keys {

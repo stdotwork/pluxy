@@ -383,14 +383,26 @@ func (r *Redactor) replaceForms(s string, c around) string {
 	if !r.holds(s) {
 		return s
 	}
+	for {
+		out, starts := r.replaceOnce(s, c)
+		if !c.spelled.cutInside(starts) {
+			return out
+		}
+	}
+}
+
+func (r *Redactor) replaceOnce(s string, c around) (string, []int) {
 	var b strings.Builder
+	var starts []int
 	last := 0
 	for i := 0; i < len(s); {
+		c.whole = last
 		if end, cross, inside := r.secretNumber(s, i, c); inside || cross > end {
 			from, to, zero := crossedTail(s, end, cross)
 			if inside || to > from {
 				b.WriteString(s[last:i])
 				b.WriteByte('0')
+				starts = append(starts, i)
 				i, last = end, end
 				if to > from {
 					b.WriteString(s[end:from])
@@ -399,12 +411,12 @@ func (r *Redactor) replaceForms(s string, c around) string {
 					} else {
 						b.WriteString(Redacted)
 					}
+					starts = append(starts, from)
 					i, last = to, to
 				}
 				continue
 			}
 		}
-		c.whole = last
 		n := r.formAt(s, i, c)
 		if n == 0 {
 			i++
@@ -412,14 +424,15 @@ func (r *Redactor) replaceForms(s string, c around) string {
 		}
 		b.WriteString(s[last:i])
 		b.WriteString(Redacted)
+		starts = append(starts, i)
 		i += n
 		last = i
 	}
 	if last == 0 {
-		return s
+		return s, nil
 	}
 	b.WriteString(s[last:])
-	return b.String()
+	return b.String(), starts
 }
 
 func (r *Redactor) secretNumber(s string, i int, c around) (end, cross int, inside bool) {
@@ -474,7 +487,7 @@ func crossedTail(s string, end, cross int) (from, to int, zero bool) {
 
 func (r *Redactor) formAt(s string, i int, c around) int {
 	for _, f := range r.byFirst[s[i]] {
-		if strings.HasPrefix(s[i:], f) && !c.insideSpelled(i, i+len(f)) && !r.inWord(s, i, i+len(f), c) {
+		if strings.HasPrefix(s[i:], f) && !(len(f) < minFragment && c.insideSpelled(i, i+len(f))) && !r.inWord(s, i, i+len(f), c) {
 			return len(f)
 		}
 	}
@@ -489,10 +502,11 @@ type around struct {
 }
 
 type spelling struct {
-	r     *Redactor
-	s     string
-	cuts  []span
-	found bool
+	r      *Redactor
+	s      string
+	cuts   []span
+	broken []bool
+	found  bool
 }
 
 func (p *spelling) spans() []span {
@@ -501,14 +515,30 @@ func (p *spelling) spans() []span {
 	}
 	if !p.found {
 		p.cuts, _ = p.r.escapeCuts(p.s, true)
+		p.broken = make([]bool, len(p.cuts))
 		p.found = true
 	}
 	return p.cuts
 }
 
+func (p *spelling) cutInside(starts []int) bool {
+	if p == nil || !p.found {
+		return false
+	}
+	more := false
+	for k, sp := range p.cuts {
+		for _, i := range starts {
+			if !p.broken[k] && sp.lo() < i && i < sp.hi() {
+				p.broken[k], more = true, true
+			}
+		}
+	}
+	return more
+}
+
 func (c around) insideSpelled(start, end int) bool {
-	for _, sp := range c.spelled.spans() {
-		if c.whole <= sp.lo() && sp.lo() <= start && end <= sp.hi() {
+	for k, sp := range c.spelled.spans() {
+		if !c.spelled.broken[k] && c.whole <= sp.lo() && sp.lo() <= start && end <= sp.hi() {
 			return true
 		}
 	}
