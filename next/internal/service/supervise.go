@@ -55,10 +55,8 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		return err
 	}
 	defer f.Close()
-	if ok, err := private.TryLock(f); err != nil {
+	if err := lockRunState(f); err != nil {
 		return err
-	} else if !ok {
-		return ErrAlreadyRunning
 	}
 	stopReq, release, err := stopRequests(os.Getpid())
 	if err != nil {
@@ -101,6 +99,22 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		case <-stopReq:
 			return nil
 		}
+	}
+}
+
+func lockRunState(f *os.File) error {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		ok, err := private.TryLock(f)
+		switch {
+		case err != nil:
+			return err
+		case ok:
+			return nil
+		case time.Now().After(deadline):
+			return ErrAlreadyRunning
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

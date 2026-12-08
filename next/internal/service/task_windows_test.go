@@ -59,7 +59,12 @@ func (f *fakeScheduler) run(_ context.Context, name string, args ...string) ([]b
 		if err != nil {
 			return nil, err
 		}
-		return nil, os.WriteFile(stored, data, 0o600)
+		text, err := decodeTaskText(data)
+		if err != nil {
+			return nil, err
+		}
+		settings, rest, _ := strings.Cut(text, "<Settings>")
+		return nil, os.WriteFile(stored, utf16File(settings+"<Settings>"+strings.Replace(rest, "<Enabled>true</Enabled>", "", 1)), 0o600)
 	case "/Delete":
 		return nil, os.Remove(stored)
 	case "/Run":
@@ -130,6 +135,16 @@ func TestTaskInstallStatusStopRemove(t *testing.T) {
 	if err != nil || res.Written || res.Started || res.Restarted {
 		t.Errorf("a second install of the same task: %+v, %v", res, err)
 	}
+	if err := task.Control(ctx, "start"); err != nil || f.callCount("/Run") != 1 {
+		t.Errorf("start while running: %v, schtasks /Run ran %d times", err, f.callCount("/Run"))
+	}
+	if res, err := task.Install(ctx, Unit{Program: strings.ToUpper(want.Program), Config: strings.ToUpper(want.Config)}); err != nil || res.Written || res.Started || res.Restarted {
+		t.Errorf("an install naming the same files in other letter case: %+v, %v", res, err)
+	}
+	if res, err = task.Install(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	st = waitState(t, task, "core running after install", func(s State) bool { return s.Running() && s.PID != 0 })
 	var other *OtherConfigError
 	if _, err := task.Install(ctx, Unit{Program: want.Program, Config: filepath.Join(dir, "other", "config.json")}); !errors.As(err, &other) || other.Config != want.Config {
 		t.Errorf("install for another config: %v", err)
@@ -182,5 +197,19 @@ func TestTaskInstallSaysWhatSchedulerRefused(t *testing.T) {
 	}
 	if slices.Contains(f.calls, "/Run") {
 		t.Errorf("ran a task that was not registered: %v", f.calls)
+	}
+}
+
+var procGetOEMCP = kernel32.NewProc("GetOEMCP")
+
+func TestFromOEM(t *testing.T) {
+	cp, _, _ := procGetOEMCP.Call()
+	in, want := []byte(`C:\Users\Zo`), `C:\Users\Zo`
+	if cp == 437 || cp == 850 {
+		in, want = append(in, 0x89), want+"ë"
+	}
+	got, err := fromOEM(in)
+	if err != nil || string(got) != want {
+		t.Errorf("fromOEM in code page %d = %q, %v; want %q", cp, got, err, want)
 	}
 }

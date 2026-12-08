@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"runtime"
+	"strings"
 )
 
 type Manager interface {
@@ -26,3 +28,10 @@ var ErrUnsupported = errors.New("pluxy's background service runs on Linux with s
 func New(getenv func(string) string) (Manager, error) { return newManager(getenv) }
 
 func LogsDir(config string) string { return filepath.Join(filepath.Dir(config), "logs") }
+
+func SameConfig(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}

@@ -55,7 +55,7 @@ type taskSettings struct {
 	StopOnIdleEnd              bool   `xml:"IdleSettings>StopOnIdleEnd"`
 	RestartOnIdle              bool   `xml:"IdleSettings>RestartOnIdle"`
 	AllowStartOnDemand         bool   `xml:"AllowStartOnDemand"`
-	Enabled                    bool   `xml:"Enabled"`
+	Enabled                    *bool  `xml:"Enabled"`
 	Hidden                     bool   `xml:"Hidden"`
 	RunOnlyIfIdle              bool   `xml:"RunOnlyIfIdle"`
 	WakeToRun                  bool   `xml:"WakeToRun"`
@@ -114,7 +114,7 @@ func RenderTask(u Unit, sid string) ([]byte, error) {
 			MultipleInstancesPolicy: "Parallel",
 			AllowHardTerminate:      true,
 			AllowStartOnDemand:      true,
-			Enabled:                 true,
+			Enabled:                 new(true),
 			ExecutionTimeLimit:      "PT0S",
 			Priority:                5,
 		},
@@ -165,7 +165,8 @@ func ParseTask(data []byte) (TaskInfo, error) {
 	if !ok {
 		return TaskInfo{}, errNotOurTask
 	}
-	return TaskInfo{Unit: Unit{Program: program, Config: config}, Enabled: t.Settings.Enabled}, nil
+	enabled := t.Settings.Enabled == nil || *t.Settings.Enabled
+	return TaskInfo{Unit: Unit{Program: program, Config: config}, Enabled: enabled}, nil
 }
 
 func splitTaskArguments(args string) (program, config string, ok bool) {

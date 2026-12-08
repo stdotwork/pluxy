@@ -11,7 +11,10 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"time"
+	"unicode/utf16"
+	"unsafe"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
 )
@@ -75,6 +78,9 @@ func (t *Task) read() (TaskInfo, bool, error) {
 	}
 	if errors.Is(err, fs.ErrPermission) {
 		data, err = t.schtasks(context.Background(), "/Query", "/TN", t.Name, "/XML")
+		if err == nil {
+			data, err = fromOEM(data)
+		}
 	}
 	if err != nil {
 		return TaskInfo{}, false, fmt.Errorf("reading pluxy's sign-in task: %w", err)
@@ -127,11 +133,11 @@ func (t *Task) Install(ctx context.Context, want Unit) (Installed, error) {
 	if err != nil {
 		return Installed{}, err
 	}
-	if found && have.Unit.Config != want.Config {
+	if found && !SameConfig(have.Unit.Config, want.Config) {
 		return Installed{}, &OtherConfigError{Config: have.Unit.Config}
 	}
 	res := Installed{Unit: want}
-	if !found || have.Unit.Program != want.Program || have.Unit.Config != want.Config || !have.Enabled {
+	if !found || !strings.EqualFold(have.Unit.Program, want.Program) || !SameConfig(have.Unit.Config, want.Config) || !have.Enabled {
 		if err := t.register(ctx, want); err != nil {
 			return res, err
 		}
@@ -215,7 +221,7 @@ func (t *Task) Remove(ctx context.Context, config string) (Removed, error) {
 	if err != nil {
 		return Removed{}, err
 	}
-	if found && config != "" && have.Unit.Config != config {
+	if found && config != "" && !SameConfig(have.Unit.Config, config) {
 		return Removed{}, &OtherConfigError{Config: have.Unit.Config}
 	}
 	res := Removed{Unit: have.Unit, Found: found}
@@ -247,6 +253,10 @@ func (t *Task) Control(ctx context.Context, verb string) error {
 		if err := t.stop(ctx, u); err != nil {
 			return err
 		}
+	default:
+		if _, running, err := ReadRunState(LogsDir(u.Config)); err != nil || running {
+			return err
+		}
 	}
 	_, err = t.schtasks(ctx, "/Run", "/TN", t.Name)
 	return err
@@ -258,4 +268,24 @@ func (t *Task) Journal(_ context.Context, lines int) string {
 		return ""
 	}
 	return LastLines(t.Logs(u.Config), lines)
+}
+
+const cpOEM = 1
+
+var procMultiByteToWideChar = kernel32.NewProc("MultiByteToWideChar")
+
+func fromOEM(b []byte) ([]byte, error) {
+	if len(b) == 0 {
+		return b, nil
+	}
+	n, _, err := procMultiByteToWideChar.Call(cpOEM, 0, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), 0, 0)
+	if n == 0 {
+		return nil, fmt.Errorf("MultiByteToWideChar: %w", err)
+	}
+	wide := make([]uint16, n)
+	n, _, err = procMultiByteToWideChar.Call(cpOEM, 0, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(unsafe.Pointer(&wide[0])), n)
+	if n == 0 {
+		return nil, fmt.Errorf("MultiByteToWideChar: %w", err)
+	}
+	return []byte(string(utf16.Decode(wide[:n]))), nil
 }
