@@ -20,6 +20,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -449,16 +450,20 @@ api-keys:
 	writeTestFile(t, filepath.Join(customAuth, "claude-user@example.com.json"), claudeAuthFile("fake-access-a", "fake-refresh-a"))
 	writeTestFile(t, filepath.Join(customAuth, "team", "claude-team@example.com.json"), claudeAuthFile("fake-access-b", "fake-refresh-b"))
 	writeTestFile(t, filepath.Join(home, "synced", "claude-linked"), claudeAuthFile("fake-access-c", "fake-refresh-c"))
-	if err := os.Symlink(filepath.Join(home, "synced", "claude-linked"), filepath.Join(customAuth, "claude-linked.json")); err != nil {
-		t.Fatal(err)
-	}
 	os.WriteFile(filepath.Join(customAuth, "notype.json"), []byte("{}"), 0o600)
 	os.WriteFile(filepath.Join(customAuth, "ignore.txt"), []byte("x"), 0o600)
 
 	imports := scanImports(home)
-	if len(imports) != 1 || imports[0].AuthDir != "~/custom-cpa-auth" || imports[0].Accounts != 5 {
-		t.Errorf("imports = %+v, want 5 accounts: 2 openai-compatibility keys and 3 auth files", imports)
+	if len(imports) != 1 || imports[0].AuthDir != "~/custom-cpa-auth" || imports[0].Accounts != 4 {
+		t.Errorf("imports = %+v, want 4 accounts: 2 openai-compatibility keys and 2 auth files", imports)
 	}
+	t.Run("symlink", func(t *testing.T) {
+		testenv.Symlink(t, filepath.Join(home, "synced", "claude-linked"), filepath.Join(customAuth, "claude-linked.json"))
+		imports := scanImports(home)
+		if len(imports) != 1 || imports[0].AuthDir != "~/custom-cpa-auth" || imports[0].Accounts != 5 {
+			t.Errorf("imports = %+v, want 5 accounts: 2 openai-compatibility keys and 3 auth files", imports)
+		}
+	})
 }
 
 func TestSetupSuggestionAndSignInWordsSayComputer(t *testing.T) {
