@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -360,10 +361,7 @@ func TestABuildWhoseRevocationCouldNotBeRecordedIsFollowedAgainAtTheNextStart(t 
 			if err := os.RemoveAll(filepath.Join(cores.pkgDir, ".staging")); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Chmod(cores.pkgDir, 0o555); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { os.Chmod(cores.pkgDir, 0o755) })
+			unlock := testenv.LockFolder(t, cores.pkgDir)
 			logged := captureCoreLog(t)
 			cores.start(build.digest)
 			waitUntil(t, "core to say the revocation could not be recorded", func() bool {
@@ -375,9 +373,7 @@ func TestABuildWhoseRevocationCouldNotBeRecordedIsFollowedAgainAtTheNextStart(t 
 				t.Errorf("state/%s records %q though the build's revocation was not recorded", bundledFileName, got)
 			}
 
-			if err := os.Chmod(cores.pkgDir, 0o755); err != nil {
-				t.Fatal(err)
-			}
+			unlock()
 			h = cores.start(build.digest)
 			cores.waitFollowed(build.digest)
 			if p := h.themes(t); !tc.recorded(p) {
