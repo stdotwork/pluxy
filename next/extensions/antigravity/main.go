@@ -4,19 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
-	"time"
 
-	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
-	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -102,26 +95,8 @@ func readData(c *protocol.Credential) credentialData {
 	return d
 }
 
-var client = &http.Client{
-	Transport: sdk.Upstream(&http.Transport{
-		DialContext:         (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		TLSHandshakeTimeout: 30 * time.Second,
-		ForceAttemptHTTP2:   true,
-		MaxIdleConns:        100,
-		IdleConnTimeout:     90 * time.Second,
-	}),
-	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if !wirecase.SameOrigin(req.URL, via[0].URL) {
-			return http.ErrUseLastResponse
-		}
-		if len(via) >= 10 {
-			return errors.New("stopped after 10 redirects")
-		}
-		return nil
-	},
-}
+var client = sdk.NewClient()
 
-// streamOnly reports whether Cloud Code answers model only on its stream method.
 func streamOnly(model string) bool {
 	m := strings.ToLower(model)
 	return strings.Contains(m, "claude") || strings.Contains(m, "gemini-3-pro") || strings.Contains(m, "gemini-3.1-flash-image")
@@ -177,7 +152,7 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		send = newGroundingLinkRewriter(ctx, send)
 	}
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
-		return relayStream(ctx, resp.Body, send, built.added)
+		return sdk.RelayStream(ctx, resp.Body, send, newStreamDecoder(built.added), sdk.StreamFailures(statusOptions("")))
 	}
 	raw, err := sdk.ReadReply(ctx, resp.Body)
 	if err != nil {
@@ -191,14 +166,6 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		if err := send.Send(ev); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-func asLLMError(err error) *llm.Error {
-	var e *llm.Error
-	if errors.As(err, &e) {
-		return e
 	}
 	return nil
 }
@@ -234,16 +201,6 @@ func sendGenerate(ctx context.Context, call sdk.Call, s settings, c *protocol.Cr
 	return resp, nil
 }
 
-func unwrap(raw []byte) []byte {
-	var env struct {
-		Response json.RawMessage `json:"response"`
-	}
-	if json.Unmarshal(raw, &env) == nil && len(env.Response) > 0 && env.Response[0] == '{' {
-		return env.Response
-	}
-	return raw
-}
-
 type reporting struct {
 	out interface{ Send(llm.Event) error }
 	tr  *llm.Translation
@@ -256,165 +213,4 @@ func (r *reporting) Send(ev llm.Event) error {
 		ev.Response = &info
 	}
 	return r.out.Send(ev)
-}
-
-func relayStream(ctx context.Context, body io.Reader, out interface{ Send(llm.Event) error }, added placeholders) error {
-	r := sse.NewReader(body)
-	dec := geminigenerate.NewStreamDecoder()
-	sent := false
-	for {
-		e, err := r.Next()
-		eof := err == io.EOF
-		var events []llm.Event
-		switch {
-		case eof:
-			events, err = dec.Close()
-			if err != nil {
-				return err
-			}
-		case err != nil:
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint, Usage: dec.Usage()}
-		case strings.TrimSpace(e.Data) == "[DONE]":
-			continue
-		default:
-			if ge := streamError([]byte(e.Data)); ge != nil {
-				ge.Usage = dec.Usage()
-				ge.Retryable = ge.Retryable && !sent
-				return ge
-			}
-			events, err = dec.Decode(added.strip(unwrap([]byte(e.Data))))
-			if err != nil {
-				return err
-			}
-		}
-		for _, ev := range events {
-			if err := out.Send(ev); err != nil {
-				return err
-			}
-			sent = true
-			if ev.Terminal() {
-				return nil
-			}
-		}
-		if eof {
-			return nil
-		}
-	}
-}
-
-func streamError(data []byte) *llm.Error {
-	var g googleError
-	if json.Unmarshal(data, &g) != nil || g.Error.Message == "" && g.Error.Code == 0 {
-		return nil
-	}
-	status := g.Error.Code
-	if status < 400 || status > 599 {
-		status = http.StatusBadGateway
-	}
-	e := classify(status, &g, data, "", nil)
-	return e
-}
-
-type googleError struct {
-	Error struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-		Status  string `json:"status"`
-		Details []struct {
-			Type       string            `json:"@type"`
-			Reason     string            `json:"reason"`
-			RetryDelay string            `json:"retryDelay"`
-			Metadata   map[string]string `json:"metadata"`
-		} `json:"details"`
-	} `json:"error"`
-}
-
-func (g *googleError) reason() string {
-	for _, d := range g.Error.Details {
-		if d.Reason != "" {
-			return d.Reason
-		}
-	}
-	return ""
-}
-
-var afterSeconds = regexp.MustCompile(`after\s+((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s))`)
-
-func (g *googleError) retryDelay() int64 {
-	return min(g.parsedDelay(), sdk.MaxRetryAfter.Milliseconds())
-}
-
-func (g *googleError) parsedDelay() int64 {
-	for _, d := range g.Error.Details {
-		if dur, err := time.ParseDuration(d.RetryDelay); d.RetryDelay != "" && err == nil && dur > 0 {
-			return dur.Milliseconds()
-		}
-	}
-	for _, d := range g.Error.Details {
-		if v := d.Metadata["quotaResetDelay"]; v != "" {
-			if dur, err := time.ParseDuration(v); err == nil && dur > 0 {
-				return dur.Milliseconds()
-			}
-		}
-	}
-	if m := afterSeconds.FindStringSubmatch(strings.ToLower(g.Error.Message)); m != nil {
-		if dur, err := time.ParseDuration(m[1]); err == nil && dur > 0 {
-			return dur.Milliseconds()
-		}
-	}
-	return 0
-}
-
-const longWait = 5 * time.Minute
-
-func upstreamError(resp *http.Response, model string) *llm.Error {
-	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
-	var parsed googleError
-	_ = json.Unmarshal(raw, &parsed)
-	return classify(resp.StatusCode, &parsed, raw, model, resp.Header)
-}
-
-func classify(status int, parsed *googleError, raw []byte, model string, h http.Header) *llm.Error {
-	if h == nil {
-		h = http.Header{}
-	}
-	return sdk.StatusError(status, h, raw, sdk.StatusOptions{Model: model, Refine: func(e *llm.Error, _ sdk.StatusBody) {
-		switch e.Code {
-		case llm.CodeNotFound:
-			e.Retryable = model != ""
-		case llm.CodeRateLimit, llm.CodeQuota:
-			textQuota := e.Code == llm.CodeQuota && parsed.reason() == ""
-			e.Code = llm.CodeRateLimit
-			// Cloud Code limits each model on its own; a used-up credit balance is the account's.
-			e.Scope = llm.ScopeModel
-			if parsed.reason() == "INSUFFICIENT_G1_CREDITS_BALANCE" {
-				e.Scope = llm.ScopeCredential
-			}
-			if e.RetryAfterMS == 0 {
-				e.RetryAfterMS = parsed.retryDelay()
-			}
-			if textQuota || quotaUsedUp(parsed, raw, e.RetryAfterMS) {
-				e.Code = llm.CodeQuota
-			}
-		}
-	}})
-}
-
-func quotaUsedUp(g *googleError, raw []byte, waitMS int64) bool {
-	if !strings.EqualFold(g.Error.Status, "RESOURCE_EXHAUSTED") {
-		return false
-	}
-	switch g.reason() {
-	case "QUOTA_EXHAUSTED", "INSUFFICIENT_G1_CREDITS_BALANCE":
-		return true
-	case "RATE_LIMIT_EXCEEDED":
-		return waitMS >= longWait.Milliseconds()
-	case "":
-		low := strings.ToLower(string(raw))
-		return strings.Contains(low, "quota_exhausted") || strings.Contains(low, "quota exhausted")
-	}
-	return false
 }

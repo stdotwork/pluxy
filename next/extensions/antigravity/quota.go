@@ -104,9 +104,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 }
 
 func quotaFailure(status int, body []byte) *llm.Error {
-	var g googleError
-	_ = json.Unmarshal(body, &g)
-	e := classify(status, &g, body, "", nil)
+	e := sdk.StatusError(status, http.Header{}, body, statusOptions(""))
 	switch {
 	case e.Code == llm.CodeNotFound:
 		e.Code, e.Scope = llm.CodeUpstream, llm.ScopeEndpoint
