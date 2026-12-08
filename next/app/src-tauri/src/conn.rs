@@ -342,9 +342,14 @@ fn origin_of(u: &Url) -> String {
 
 pub fn is_loopback(u: &Url) -> bool {
     match u.host() {
-        Some(Host::Ipv4(ip)) => IpAddr::V4(ip).is_loopback(),
-        Some(Host::Ipv6(ip)) => IpAddr::V6(ip).is_loopback(),
-        Some(Host::Domain(d)) => d.trim_end_matches('.').eq_ignore_ascii_case("localhost"),
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => {
+            ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+        Some(Host::Domain(d)) => d
+            .strip_suffix('.')
+            .unwrap_or(d)
+            .eq_ignore_ascii_case("localhost"),
         None => false,
     }
 }
@@ -4937,6 +4942,30 @@ mod tests {
     }
 
     #[test]
+    fn is_loopback_answers_the_shared_table() {
+        #[derive(Deserialize)]
+        struct Hosts {
+            loopback: Vec<String>,
+            other: Vec<String>,
+        }
+        let hosts: Hosts = serde_json::from_str(include_str!(
+            "../../../internal/thismachine/testdata/hosts.json"
+        ))
+        .unwrap();
+        assert!(!hosts.loopback.is_empty() && !hosts.other.is_empty());
+        for h in hosts.loopback {
+            let u = Url::parse(&format!("http://{h}:8317/"))
+                .unwrap_or_else(|e| panic!("failed to parse loopback host {h:?}: {e}"));
+            assert!(is_loopback(&u), "is_loopback({h:?}) = false");
+        }
+        for h in hosts.other {
+            let u = Url::parse(&format!("http://{h}:8317/"))
+                .unwrap_or_else(|e| panic!("failed to parse other host {h:?}: {e}"));
+            assert!(!is_loopback(&u), "is_loopback({h:?}) = true");
+        }
+    }
+
+    #[test]
     fn startup_core_off_keeps_saved_managed_mode_without_starting_a_program() {
         let dir =
             std::env::temp_dir().join(format!("pluxy-startup-{}", crate::managed::random_key()));
@@ -5075,7 +5104,6 @@ mod tests {
             "http://127.0.0.1:8317",
             "http://localhost:8317",
             "http://localhost.:8317",
-            "http://LOCALHOST..:8317",
             "http://[::1]:8317",
         ] {
             assert!(remote_origin(here).unwrap_err().contains("https"), "{here}");
@@ -5087,6 +5115,7 @@ mod tests {
             "http://100.101.102.103:8317",
             "http://home-server.tail1234.ts.net:8317",
             "http://localhost.example:8317",
+            "http://LOCALHOST..:8317",
         ] {
             assert!(remote_origin(elsewhere).is_ok(), "{elsewhere}");
             assert!(local_origin(elsewhere).is_err(), "{elsewhere}");

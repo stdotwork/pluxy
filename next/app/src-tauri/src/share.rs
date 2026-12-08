@@ -1,5 +1,5 @@
 use crate::client::Client;
-use crate::conn::{Caller, Mode, View as Connection};
+use crate::conn::{is_loopback, Caller, Mode, View as Connection};
 use crate::owned::Leader;
 use crate::tailscale::{
     self, first_line, serve_address, Cli, Here, Next, Problem, Proc, State, Status,
@@ -115,12 +115,13 @@ pub fn serve_target(origin: &str) -> Option<String> {
     let host = match u.host()? {
         Host::Ipv4(ip) if ip.is_unspecified() => "127.0.0.1".to_string(),
         Host::Ipv6(ip) if ip.is_unspecified() => "[::1]".to_string(),
-        Host::Ipv4(ip) if ip.is_loopback() => ip.to_string(),
-        Host::Ipv6(ip) if ip.is_loopback() => format!("[{ip}]"),
-        Host::Domain(d) if d.trim_end_matches('.').eq_ignore_ascii_case("localhost") => {
-            "localhost".to_string()
-        }
-        _ => return None,
+        _ if !is_loopback(&u) => return None,
+        Host::Ipv4(ip) => ip.to_string(),
+        Host::Ipv6(ip) => match ip.to_ipv4_mapped() {
+            Some(v4) => v4.to_string(),
+            None => format!("[{ip}]"),
+        },
+        Host::Domain(_) => "localhost".to_string(),
     };
     Some(format!("http://{host}:{port}"))
 }
