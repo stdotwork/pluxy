@@ -43,6 +43,7 @@ func TestTextKeepsWords(t *testing.T) {
 		"token: expired",
 		"Incorrect API key provided: password",
 		"100% of 1000000 tokens used; 50%off",
+		"error_code: invalid_grant",
 	} {
 		if got := Text(s); got != s {
 			t.Errorf("Text(%q) = %q, want it unchanged", s, got)
@@ -94,6 +95,11 @@ func TestTextRemovesSecrets(t *testing.T) {
 		{"password = correct horse battery staple", "password = [redacted]", "horse"},
 		{`oops: password="abc\"SUPERSECRET"`, `oops: password="[redacted]"`, "SUPERSECRET"},
 		{`{"error":"bad","client_secret":"Zx9-short"}`, `{"error":"bad","client_secret":"[redacted]"}`, "Zx9"},
+		{"device_code: 4f5g6h", "device_code: [redacted]", "4f5g6h"},
+		{"bad authorization_code=abc123 given", "bad authorization_code=[redacted] given", "abc123"},
+		{`{"code_verifier":"short1"}`, `{"code_verifier":"[redacted]"}`, "short1"},
+		{`{"error":"invalid_grant","refresh_token":"abcdefghijklmnop"}`, `{"error":"invalid_grant","refresh_token":"[redacted]"}`, "abcdefghijklmnop"},
+		{"access_token: abc", "access_token: [redacted]", "abc"},
 	} {
 		got := Text(c.in)
 		if got != c.want {
