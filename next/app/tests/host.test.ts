@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import {
   appHost,
   type Connection,
+  connectionSet,
   coreAction,
   coreRestart,
   coreStart,
+  keyEntry,
   refreshKind,
   sameCore,
 } from "../src/host";
@@ -38,6 +40,28 @@ function nativeAnswers(answer: (cmd: string) => Promise<unknown>) {
     __TAURI_INTERNALS__: { invoke: (cmd: string) => answer(cmd), transformCallback: () => 1 },
   };
 }
+
+test("key entry and a connection change wait for the window's sign-out to be answered, so the app gets them in order", async () => {
+  const sent: string[] = [];
+  let answerSignOut = () => {};
+  nativeAnswers((cmd) => {
+    sent.push(cmd);
+    if (cmd === "sign_out")
+      return new Promise((resolve) => {
+        answerSignOut = () => resolve(connection({ mode: "local", signed_in: false }));
+      });
+    return Promise.resolve({ status: "signed_in", connection: connection({ mode: "local" }) });
+  });
+  const host = appHost(connection({ mode: "local", target: "http://127.0.0.1:8400" }), () => {});
+  host.signOut();
+  const entered = keyEntry();
+  const switched = connectionSet({ mode: "managed" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(sent).toEqual(["sign_out"]);
+  answerSignOut();
+  await Promise.all([entered, switched]);
+  expect(sent).toEqual(["sign_out", "key_entry", "connection_set"]);
+});
 
 test("the app asks before replacing the management key itself, so the page does not ask too", () => {
   const host = appHost(connection({ mode: "local", target: "http://127.0.0.1:8400" }), () => {});
