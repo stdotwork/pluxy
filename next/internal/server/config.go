@@ -26,6 +26,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -179,7 +180,7 @@ func (p *PprofConfig) prepare() error {
 	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 		return fmt.Errorf("config: pprof.addr %q: the port must be a number from 0 to 65535", p.Addr)
 	}
-	if !IsLoopbackHost(host) {
+	if !thismachine.IsLoopback(host) {
 		return fmt.Errorf("config: pprof.addr %q must be a loopback address (127.0.0.0/8, ::1 or localhost): the profiling pages show the program's memory and goroutines, so they are served on this machine only", p.Addr)
 	}
 	return nil
@@ -595,14 +596,6 @@ func ExpandHome(path string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, rest), nil
-}
-
-func IsLoopbackHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip, err := netip.ParseAddr(host)
-	return err == nil && ip.IsLoopback()
 }
 
 // Go's dual-stack tcp listener accepts IPv4 loopback even when the OS reports [::].

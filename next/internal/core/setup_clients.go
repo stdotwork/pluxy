@@ -19,6 +19,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -150,18 +151,14 @@ func atCore(address, coreURL string) bool {
 		return false
 	}
 	both := wildcardDualStack()
-	if strings.EqualFold(host, "localhost") {
-		return both
-	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
+		return both && thismachine.IsLoopback(host)
+	}
+	if ip.Unmap().Is4() != listener.Is4() && !both {
 		return false
 	}
-	ip = ip.Unmap()
-	if ip.Is4() != listener.Is4() && !both {
-		return false
-	}
-	return ip.IsLoopback() || machineHasAddr(ip)
+	return thismachine.Has(host)
 }
 
 func atCoreV1(address, coreURL string) bool {
@@ -182,21 +179,6 @@ var wildcardDualStack = sync.OnceValue(func() bool {
 	a, ok := ln.Addr().(*net.TCPAddr)
 	return ok && a.IP.To4() == nil
 })
-
-var machineHasAddr = func(ip netip.Addr) bool {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return false
-	}
-	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok {
-			if own, ok := netip.AddrFromSlice(n.IP); ok && own.Unmap() == ip {
-				return true
-			}
-		}
-	}
-	return false
-}
 
 func codexBaseURL(address string) string {
 	a := strings.TrimRight(address, "/")
