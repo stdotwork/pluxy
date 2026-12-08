@@ -411,8 +411,9 @@ export function savePayloadRule(
     else lists[next.kind][editing.index] = next.rule;
   } else {
     if (editing) lists[editing.kind].splice(editing.index, 1);
-    if (next.kind === "filter") lists.filter.push(next.rule);
-    else lists[next.kind].push(next.rule);
+    if (next.kind === "filter") {
+      if (!lists.filter.some((rule) => sameJson(rule, next.rule))) lists.filter.push(next.rule);
+    } else if (!lists[next.kind].some((rule) => sameJson(rule, next.rule))) lists[next.kind].push(next.rule);
   }
   return cleanPayload(lists);
 }
