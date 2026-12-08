@@ -420,6 +420,7 @@ func (r *Router) Generate(ctx context.Context, req Request) Stream {
 
 type call struct {
 	r          *Router
+	leftOut    []PlanLeftOut
 	ctx        context.Context
 	req        Request
 	conv       conversation
@@ -569,6 +570,9 @@ func (c *call) attempts() llm.Event {
 			}
 			c.capable, c.held = split(r.targets(c.steps, eligible, served))
 		}
+		if len(c.capable) == 0 && len(c.held) == 0 {
+			c.leftOut = r.namedOut(c.steps, eligible, served)
+		}
 		c.name = modelKey(routedName(model, thinking, spelled || anySpelled(c.capable, c.held)))
 		c.quotaOnly = r.quotaOnlyTargets(c.steps, quotaOnly(accounts), nil, true)
 	}
@@ -597,7 +601,7 @@ func (c *call) attempts() llm.Event {
 		case c.req.Only != "":
 			msg = "no account can take this request: " + c.req.Only
 		default:
-			msg = r.notServed(c.ctx, model)
+			msg = r.notServed(c.ctx, model, c.leftOut)
 		}
 		return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: "model_not_found"})
 	}
@@ -1206,15 +1210,41 @@ func coolingError(model string, wait time.Duration, reason *llm.Error) *llm.Erro
 	return e
 }
 
-const maxServedNamed = 8
+const (
+	maxServedNamed  = 8
+	maxLeftOutNamed = 3
+)
 
-func (r *Router) notServed(ctx context.Context, model string) string {
+func (r *Router) namedOut(steps []Step, accounts []*Account, served map[string][]string) []PlanLeftOut {
+	var drops []dropped
+	r.targetsWhy(steps, accounts, served, func(d dropped) {
+		if d.Reason == MissExcluded || d.Reason == MissAlias || d.Reason == MissPrefix {
+			drops = append(drops, d)
+		}
+	})
+	return r.droppedLeftOut(drops, nil, func(target) int { return 0 })
+}
+
+func (r *Router) notServed(ctx context.Context, model string, leftOut []PlanLeftOut) string {
 	msg := fmt.Sprintf("no account serves model %q", model)
+	if len(leftOut) > 0 {
+		var why []string
+		for _, l := range leftOut[:min(len(leftOut), maxLeftOutNamed)] {
+			why = append(why, fmt.Sprintf("account %s: %s", l.Account, l.Why))
+		}
+		if more := len(leftOut) - maxLeftOutNamed; more > 0 {
+			why = append(why, fmt.Sprintf("%d more (pluxy route %q shows them)", more, model))
+		}
+		msg += " (" + strings.Join(why, "; ") + ")"
+	}
 	var names []string
 	for _, m := range r.servedModels(ctx, useNoWait) {
 		names = append(names, m.ID)
 	}
-	if len(names) == 0 {
+	switch {
+	case len(names) == 0 && len(leftOut) > 0:
+		return msg + "."
+	case len(names) == 0:
 		return msg + ". pluxy serves no models yet: add an account first."
 	}
 	more := ""
