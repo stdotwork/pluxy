@@ -29,6 +29,7 @@ type Doc struct {
 type span struct{ start, end int }
 
 func Parse(b []byte, isYAML bool) (*Doc, error) {
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
 	d := &Doc{YAML: isYAML, src: b}
 	if len(bytes.TrimSpace(b)) == 0 {
 		return nil, fmt.Errorf("%w: the config file is empty", ErrInvalid)
