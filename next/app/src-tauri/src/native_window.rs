@@ -549,9 +549,7 @@ fn first(c: &mut Checks, app: &AppHandle) {
         "the remembered Keep in the tray does not ask",
     );
     c.check(
-        app.state::<App>()
-            .has_tray
-            .load(std::sync::atomic::Ordering::SeqCst),
+        app.state::<App>().tray.built(),
         "the app is still in the tray",
     );
     no_web_processes(c, "the remembered Keep in the tray");
