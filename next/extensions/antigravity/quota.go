@@ -33,7 +33,7 @@ func (s settings) quotaHosts() []string {
 }
 
 func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
-	s, err := readSettings(ctx, call.Account.Settings)
+	s, err := readSettings(call.Account.Settings)
 	if err != nil {
 		return nil, err
 	}

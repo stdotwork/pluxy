@@ -22,7 +22,7 @@ func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 }
 
 func countTokensTo(ctx context.Context, call sdk.Call, out countSink) error {
-	s, c, data, err := signedInAccount(ctx, call)
+	s, c, data, err := signedInAccount(call)
 	if err != nil {
 		return err
 	}
