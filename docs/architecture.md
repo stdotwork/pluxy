@@ -559,5 +559,5 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends; every provider fake above serves through it |
 | `next/sdk/testhost.go` | A host for running an extension in a test |
 | `next/internal/service/servicetest` | `systemctl --user`, `loginctl` and `journalctl` for the background service, with hooks on start and stop |
-| `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests |
+| `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests. Its bundled packages carry the coding-tool add-ons, built with cargo, or packed from the programs in the folder `PLUXY_CLIENT_PROGRAMS` names (as `<goos>-<goarch>/<program>`) |
 | `next/e2e/testext` | An extension with no upstream that reports its version and PID and has gated and silent streams |
