@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +20,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/sdk/sdktest"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 func inputOf(t *testing.T, m map[string]json.RawMessage) []map[string]any {
