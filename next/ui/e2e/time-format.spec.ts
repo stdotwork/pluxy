@@ -92,6 +92,24 @@ for (const l of locales) {
       await expect(page.locator(".activity-end")).toContainText(l.end);
     });
 
+    test(`an account's latest requests fit the ${l.locale} clock on one line`, async ({ page }) => {
+      await page.clock.install({ time: new Date(NOW) });
+      await page.route("**/v0/management/usage/events?*", (route) =>
+        route.fulfill({ json: { events: [event], next: 1, more: false, lost: false } }),
+      );
+      await openPanel(page, core);
+      await signIn(page, core);
+      await page.goto(`${core.base}/panel/#/accounts/clock-account`);
+      const time = page.locator('.account-requests [data-part="request-row"] time');
+      await expect(time).toHaveText(l.request);
+      const lines = await time.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+      });
+      expect(lines).toBe(1);
+    });
+
     test(`the Usage chart names its hours in the ${l.locale} clock`, async ({ page }) => {
       await openPanel(page, core);
       await signIn(page, core);

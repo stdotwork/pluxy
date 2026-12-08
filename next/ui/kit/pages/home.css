@@ -495,7 +495,7 @@
 
   .hq-agenda-row {
     display: grid;
-    grid-template-columns: 4.5em auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(4.5em, max-content) auto minmax(0, 1fr) auto;
     align-items: center;
     gap: calc(var(--b-s) * 3);
     min-height: var(--px-size-row-two-line, 36px);
