@@ -68,9 +68,16 @@ func userSID(t testing.TB) string {
 	return sid
 }
 
+var icaclsPath = func() string {
+	if path, err := exec.LookPath("icacls"); err == nil {
+		return path
+	}
+	return filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
+}()
+
 func icacls(t testing.TB, args ...string) {
 	t.Helper()
-	if out, err := exec.Command("icacls", args...).CombinedOutput(); err != nil {
+	if out, err := exec.Command(icaclsPath, args...).CombinedOutput(); err != nil {
 		t.Fatalf("icacls %v: %v: %s", args, err, out)
 	}
 }
