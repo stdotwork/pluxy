@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import type { Account } from "../kit/api";
-import { clockText } from "../kit/base/when";
 import {
   batchTargets,
   factsLine,
@@ -14,6 +13,7 @@ import {
   statusCounts,
 } from "../kit/pages/accounts.helpers";
 import { accountCondition } from "../kit/parts";
+import { clockText } from "../kit/time";
 
 const NOW = Date.parse("2026-11-27T12:00:00Z");
 const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();

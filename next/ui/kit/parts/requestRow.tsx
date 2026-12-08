@@ -7,6 +7,7 @@ import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
+import { formatTime, fullTime, parseTime } from "../time";
 import { Facts, TraceId } from "../ui";
 import { accountHref, providerName, requestSource } from "./account";
 import { ProviderMark } from "./providerMark";
@@ -51,14 +52,6 @@ export function timeTaken(ms: number): string {
   return t("minutes", { minutes: Math.floor(ms / 60_000), seconds: Math.round((ms % 60_000) / 1000) });
 }
 
-const hhmm = (time: string, seconds: boolean) =>
-  new Date(time).toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: seconds ? "2-digit" : undefined,
-    hourCycle: "h23",
-  });
-
 export function RequestResult(props: { event: UsageEvent }) {
   if (!props.event.failed) {
     return (
@@ -96,8 +89,8 @@ export function RequestRow(props: {
   const name = props.name ?? ((id: string, stored?: string) => p.id(stored?.trim() || id));
   const account = e.account ? name(e.account, e.account_name) : undefined;
   const model = p.text(e.model);
-  const when = new Date(e.timestamp);
-  const full = Number.isNaN(when.getTime()) ? e.timestamp : when.toLocaleString();
+  const when = parseTime(e.timestamp);
+  const full = when ? fullTime(when) : e.timestamp;
   if (props.compact) {
     const tries = e.tried?.length ?? 0;
     return (
@@ -109,7 +102,7 @@ export function RequestRow(props: {
         href={requestHref(e.id)}
       >
         <time class="request-time" dateTime={e.timestamp} title={full}>
-          {hhmm(e.timestamp, false)}
+          {when ? formatTime(when, "clock") : e.timestamp}
         </time>
         <span class="request-model" title={model}>
           <ProviderMark extension={e.provider} size="small" />
@@ -151,7 +144,7 @@ export function RequestRow(props: {
     >
       <button type="button" class="request-line" aria-expanded={open} onClick={toggle}>
         <time class="request-time" dateTime={e.timestamp} title={full}>
-          {hhmm(e.timestamp, true)}
+          {when ? formatTime(when, "clockSeconds") : e.timestamp}
         </time>
         <span class="request-model" title={model}>
           {model}

@@ -2,9 +2,8 @@ import type { Account } from "../api/accounts";
 import type { Chain } from "../api/chains";
 import type { Package } from "../api/packages";
 import type { QuotaLimit } from "../api/quota";
-import { clockText } from "../base/when";
 import { strings } from "../strings";
-import { shortDuration } from "../time";
+import { clockText, shortDuration } from "../time";
 import {
   accountCondition,
   accountHref,

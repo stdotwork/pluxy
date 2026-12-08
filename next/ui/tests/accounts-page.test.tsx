@@ -1,12 +1,12 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api } from "../kit/api";
-import { clockText } from "../kit/base/when";
 import type { Host, Method, Reply } from "../kit/host";
 import { ACCOUNTS_VIEW_KEY, AccountsPage } from "../kit/pages/accounts";
 import { AuthImport } from "../kit/pages/authImport";
 import { forgetWindows } from "../kit/parts";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
+import { clockText } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 

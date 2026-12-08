@@ -350,7 +350,7 @@ test.describe("a core with accounts and requests", () => {
     await signIn(page, core);
     await expect(
       page.getByText(
-        /^pluxy refused the last change to its settings: unknown key log-level\. The settings from \d\d:\d\d still serve\./,
+        /^pluxy refused the last change to its settings: unknown key log-level\. The settings from \d{1,2}:\d\d(?:\s?[AP]M)? still serve\./,
       ),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Open the settings file", exact: true })).toHaveAttribute(
