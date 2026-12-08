@@ -228,7 +228,7 @@ type eventSender interface{ Send(llm.Event) error }
 func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repairs) error {
 	rep.limit = activeLimit(resp.Header)
 	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		raw, err := sdk.ReadReply(ctx, resp.Body)
+		raw, err := sdk.ReadReply(ctx, resp)
 		if err != nil {
 			return err
 		}
