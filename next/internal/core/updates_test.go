@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -595,6 +596,10 @@ func TestAutoUpdateRunsAfterTheDailyCheckOnlyWhenOn(t *testing.T) {
 
 	reg.key = &other
 	reg.publish("1.2.0", "1.1.0", "1.0.0")
+	waitUntil(t, "the daily check to refuse the registry signed by another key while acme is trusted", func() bool {
+		return slices.ContainsFunc(h.lastCheck(t).Errors, func(e string) bool { return strings.Contains(e, "signed by another key") })
+	})
+	h.expect(t, http.MethodDelete, "/trusted-keys/acme", nil, http.StatusNoContent)
 	waitUntil(t, "the daily check to offer 1.2.0 by other", func() bool {
 		u := h.lastCheck(t).Updates
 		return len(u) == 1 && u[0].Version == "1.2.0" && u[0].Signer == "other"
