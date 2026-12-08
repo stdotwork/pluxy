@@ -668,6 +668,8 @@ func encodeFrame(buf *bytes.Buffer, v any) ([]byte, error) {
 
 const spliceMin = 4 << 10
 
+const objectsAroundNativeBody = 3
+
 const maxPooled = 4 << 20
 
 var spliceMark = []byte(`"` + rand.Text() + `"`)
@@ -710,7 +712,7 @@ func writeSplicedCall(w io.Writer, c *Call) (done bool, err error) {
 	out.Grow(4 + len(frame) + len(body))
 	b := append(out.AvailableBuffer(), 0, 0, 0, 0)
 	b = append(b, frame[:at]...)
-	b, ok := jsonscan.AppendCompact(b, body)
+	b, ok := jsonscan.AppendCompact(b, body, objectsAroundNativeBody)
 	if !ok {
 		return false, nil
 	}

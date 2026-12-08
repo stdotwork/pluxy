@@ -13,9 +13,11 @@ import (
 
 const maxDepth = 10000 // as encoding/json allows
 
-func Valid(data []byte) bool {
+func Valid(data []byte) bool { return validWithin(data, 0) }
+
+func validWithin(data []byte, enclosing int) bool {
 	i := skipSpace(data, 0)
-	end := valueEnd(data, i, 1)
+	end := valueEnd(data, i, enclosing+1)
 	return end >= 0 && skipSpace(data, end) == len(data)
 }
 
@@ -202,8 +204,8 @@ func skipString(data []byte, i int) int {
 	return len(data)
 }
 
-func AppendCompact(dst, src []byte) ([]byte, bool) {
-	if !Valid(src) {
+func AppendCompact(dst, src []byte, enclosing int) ([]byte, bool) {
+	if !validWithin(src, enclosing) {
 		return dst, false
 	}
 	start := 0
