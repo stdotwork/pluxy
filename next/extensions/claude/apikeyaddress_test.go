@@ -106,7 +106,7 @@ func TestAPIKeyLoginKeepsTheAccountsAddress(t *testing.T) {
 	if g.Settings != nil || srv.ModelRequests() != 1 {
 		t.Errorf("without an address: settings %s, %d checks at the account's base_url; want none and 1", g.Settings, srv.ModelRequests())
 	}
-	if got, _ := boundBase(g.Credential); got != srv.URL {
+	if got, _ := sdk.KeyAddress(g.Credential); got != srv.URL {
 		t.Errorf("a key checked at the account's base_url is bound to %q, want %q, so a later change of base_url does not send it elsewhere", got, srv.URL)
 	}
 	if _, err := addKey(srv.Settings(""), key, srv.URL+"/v1"); err != nil {
@@ -154,7 +154,7 @@ func TestAGatewayKeyGoesOnlyToItsAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := boundBase(g.Credential); got != srv.URL {
+	if got, _ := sdk.KeyAddress(g.Credential); got != srv.URL {
 		t.Fatalf("the key is bound to %q, want the address it was checked against, %q", got, srv.URL)
 	}
 	send := func(cred *protocol.Credential, url string) (http.Header, error) {
@@ -248,9 +248,9 @@ func TestABoundKeyStaysUnderItsAddressPath(t *testing.T) {
 	ext := startExtension(t)
 	send := func(bound, baseURL string) llm.Event {
 		settings, _ := json.Marshal(map[string]string{"base_url": baseURL})
-		data, _ := json.Marshal(credentialData{BaseURL: srv.URL + bound})
-		account := protocol.Account{ID: "gateway", Settings: settings,
-			Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "gateway-key", Data: data}}
+		cred := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "gateway-key"}
+		sdk.BindKeyAddress(cred, srv.URL+bound)
+		account := protocol.Account{ID: "gateway", Settings: settings, Credential: cred}
 		evs := events(t, ext.Generate(context.Background(), account, chatRequest("claude-sonnet-4-6", chatText(llm.RoleUser, "Hi", 0))))
 		return evs[len(evs)-1]
 	}

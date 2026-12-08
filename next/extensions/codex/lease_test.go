@@ -174,3 +174,16 @@ func TestSIWCLeaseGeneratesWithoutRefreshing(t *testing.T) {
 		t.Errorf("the auth server saw %d refreshes and %d SIWC calls, want none", srv.RefreshCalls(), len(srv.SIWCCalls()))
 	}
 }
+
+func TestLeaseOfAGatewayKeyGoesOnlyToTheGateway(t *testing.T) {
+	stored := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-gw"}
+	sdk.BindKeyAddress(stored, "http://gateway.test/v1")
+	got := leaseOf(t, stored)
+	s, a, err := accountFor(protocol.Account{Settings: json.RawMessage(`{"base_url":null}`), Credential: got})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := baseURL(s, a); u != "http://gateway.test/v1" {
+		t.Errorf("a lease of a gateway key is sent to %s, want http://gateway.test/v1", u)
+	}
+}

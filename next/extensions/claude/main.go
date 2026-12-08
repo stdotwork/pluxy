@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -127,7 +126,7 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 	if req.URL.Scheme != first.Scheme || req.URL.Host != first.Host {
 		return http.ErrUseLastResponse
 	}
-	if bound, ok := req.Context().Value(boundBaseKey{}).(string); ok && !underBase(req.URL, bound) {
+	if bound, ok := req.Context().Value(boundBaseKey{}).(string); ok && !sdk.UnderAddress(req.URL, bound) {
 		return http.ErrUseLastResponse
 	}
 	if len(via) >= 10 {
@@ -139,13 +138,13 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 type boundBaseKey struct{}
 
 func authorize(req *http.Request, cred *protocol.Credential) (*http.Request, error) {
-	bound, ok := boundBase(cred)
+	bound, ok := sdk.KeyAddress(cred)
 	if !ok {
 		return req, &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
 			Message: "this account's key carries an address pluxy cannot read, so pluxy does not send it; sign in again"}
 	}
 	if bound != "" {
-		if !underBase(req.URL, bound) {
+		if !sdk.UnderAddress(req.URL, bound) {
 			return req, &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
 				Message: "this account's key was added for another address than its base_url (" + req.URL.Scheme + "://" + req.URL.Host +
 					"), so pluxy does not send it there; set base_url to the address given with the key, remove base_url, or sign in again"}
@@ -153,30 +152,6 @@ func authorize(req *http.Request, cred *protocol.Credential) (*http.Request, err
 		req = req.WithContext(context.WithValue(req.Context(), boundBaseKey{}, bound))
 	}
 	return req, setAuth(req.Header, cred)
-}
-
-func underBase(u *url.URL, base string) bool {
-	b, err := url.Parse(base)
-	if err != nil || u.User != nil || strings.Contains(u.Path, `\`) ||
-		!strings.EqualFold(u.Scheme, b.Scheme) || !strings.EqualFold(u.Hostname(), b.Hostname()) || portOf(u) != portOf(b) {
-		return false
-	}
-	p, root := path.Clean("/"+u.Path), strings.TrimSuffix(path.Clean("/"+b.Path), "/")
-	return p == root || strings.HasPrefix(p, root+"/")
-}
-
-func portOf(u *url.URL) string {
-	if p := u.Port(); p != "" {
-		return p
-	}
-	if strings.EqualFold(u.Scheme, "http") {
-		return "80"
-	}
-	return "443"
-}
-
-type credentialData struct {
-	BaseURL string `json:"base_url,omitempty"`
 }
 
 func accountSettings(account protocol.Account) (settings, error) {
@@ -188,28 +163,10 @@ func accountSettings(account protocol.Account) (settings, error) {
 		BaseURL string `json:"base_url"`
 	}
 	_ = json.Unmarshal(account.Settings, &own)
-	if bound, ok := boundBase(account.Credential); ok && bound != "" && strings.TrimSpace(own.BaseURL) == "" {
+	if bound, ok := sdk.KeyAddress(account.Credential); ok && bound != "" && strings.TrimSpace(own.BaseURL) == "" {
 		s.BaseURL = bound
 	}
 	return s, nil
-}
-
-func boundBase(cred *protocol.Credential) (string, bool) {
-	if cred == nil || len(cred.Data) == 0 || string(cred.Data) == "null" {
-		return "", true
-	}
-	var d credentialData
-	if json.Unmarshal(cred.Data, &d) != nil {
-		return "", false
-	}
-	if d.BaseURL == "" {
-		return "", true
-	}
-	u, err := url.Parse(d.BaseURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
-		return "", false
-	}
-	return d.BaseURL, true
 }
 
 func setAuth(h http.Header, cred *protocol.Credential) error {

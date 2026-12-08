@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path"
 	"regexp"
@@ -109,6 +110,7 @@ func readSettings(raw json.RawMessage) (settings, error) {
 
 type account struct {
 	token        string
+	keyAddress   string
 	subscription bool
 	accountID    string
 	planType     string
@@ -166,4 +168,37 @@ func accountOf(c *protocol.Credential) (account, error) {
 		}
 	}
 	return account{}, &llm.Error{Code: llm.CodeAuth, Message: "the account has no API key or access token; sign in again", Scope: llm.ScopeCredential}
+}
+
+func accountFor(acct protocol.Account) (settings, account, error) {
+	s, err := readSettings(acct.Settings)
+	if err != nil {
+		return s, account{}, err
+	}
+	a, err := accountOf(acct.Credential)
+	if err != nil {
+		return s, a, err
+	}
+	if a.keyAddress, err = keyAddress(s, acct.Credential); err != nil {
+		return s, account{}, err
+	}
+	return s, a, nil
+}
+
+func keyAddress(s settings, cred *protocol.Credential) (string, error) {
+	if cred == nil || cred.Kind != protocol.CredentialAPIKey {
+		return "", nil
+	}
+	bound, ok := sdk.KeyAddress(cred)
+	if !ok {
+		return "", &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
+			Message: "this account's key carries an address pluxy cannot read, so pluxy does not send it; sign in again"}
+	}
+	if base := strings.TrimSpace(s.BaseURL); bound != "" && base != "" {
+		if u, err := url.Parse(base); err != nil || !sdk.UnderAddress(u, bound) {
+			return "", &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential,
+				Message: "this account's key was added for another address than the account's base_url, so pluxy does not send it there; set base_url to the address given with the key, remove base_url, or sign in again"}
+		}
+	}
+	return bound, nil
 }

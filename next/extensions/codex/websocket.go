@@ -42,15 +42,12 @@ func openSession(ctx context.Context, call sdk.SessionCall) (sdk.Session, error)
 	if call.Format != protocol.SessionOpenAIResponses {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeRequest, Message: "the Codex extension holds only openai.responses sessions"}
 	}
-	s, err := readSettings(call.Account.Settings)
+	s, _, err := accountFor(call.Account)
 	if err != nil {
 		return nil, err
 	}
 	if s.Websockets == nil || !*s.Websockets {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Message: "the account's upstream WebSocket is off (settings.websockets)"}
-	}
-	if _, err := accountOf(call.Account.Credential); err != nil {
-		return nil, err
 	}
 	sctx, cancel := context.WithCancel(context.Background())
 	return &wsSession{set: s, ctx: sctx, cancel: cancel}, nil
@@ -128,7 +125,7 @@ func (s *wsSession) drop(c *wsConn) {
 }
 
 func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	a, err := accountOf(call.Account.Credential)
+	_, a, err := accountFor(call.Account)
 	if err != nil {
 		return err
 	}
@@ -313,14 +310,7 @@ func frameHeaders(data []byte) http.Header {
 }
 
 func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamRequest, a account, out *sdk.Stream) (*wsConn, error) {
-	base := s.set.BaseURL
-	if base == "" {
-		base = defaultAPIBaseURL
-		if a.subscription {
-			base = defaultSubscriptionBaseURL
-		}
-	}
-	u := strings.TrimRight(base, "/") + "/responses"
+	u := baseURL(s.set, a) + "/responses"
 	switch {
 	case strings.HasPrefix(u, "https://"):
 		u = "wss://" + strings.TrimPrefix(u, "https://")

@@ -17,7 +17,7 @@ type leaseData struct {
 func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
 	c := call.Account.Credential
 	if c == nil || c.Kind != protocol.CredentialOAuth {
-		return sdk.CallOnly(c, nil)
+		return sdk.LeaseKey(c)
 	}
 	var d credentialData
 	if len(c.Data) > 0 {

@@ -75,11 +75,7 @@ var client = &http.Client{
 }
 
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	s, err := readSettings(call.Account.Settings)
-	if err != nil {
-		return err
-	}
-	a, err := accountOf(call.Account.Credential)
+	s, a, err := accountFor(call.Account)
 	if err != nil {
 		return err
 	}
