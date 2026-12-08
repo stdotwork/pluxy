@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -27,8 +28,11 @@ func serveModels(mux *http.ServeMux, src Source) {
 			defer release()
 			if e := refused(g.Config, r, google); e != nil {
 				f := chatFormat
-				if google {
+				switch {
+				case google:
 					f = geminiFormat
+				case anthropicClient(r):
+					f = messagesFormat
 				}
 				f.writeError(w, e)
 				return
@@ -49,13 +53,6 @@ func serveModels(mux *http.ServeMux, src Source) {
 			}
 			others(w, r)
 		}
-	}
-	toModels := func(served []route.ServedModel) []protocol.Model {
-		out := make([]protocol.Model, len(served))
-		for i, m := range served {
-			out[i] = m.Model
-		}
-		return out
 	}
 	geminiList := func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
 		start, end, e := geminiPage(r.URL.Query(), len(models))
@@ -86,7 +83,12 @@ func serveModels(mux *http.ServeMux, src Source) {
 	}
 	mux.HandleFunc("GET /v1/models", accessLog(byClient(func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
 		if anthropicClient(r) {
-			writeList(w, http.StatusOK, anthropicList(toModels(models)))
+			reply, e := anthropicList(r.URL.Query(), anthropicModels(models))
+			if e != nil {
+				messagesFormat.writeError(w, e)
+				return
+			}
+			writeList(w, http.StatusOK, reply)
 			return
 		}
 		data := make([]map[string]any, len(models))
@@ -97,17 +99,18 @@ func serveModels(mux *http.ServeMux, src Source) {
 	}, geminiList)))
 	mux.HandleFunc("GET /v1/models/{model...}", accessLog(byClient(func(w http.ResponseWriter, r *http.Request, models []route.ServedModel) {
 		id := r.PathValue("model")
-		var items []map[string]any
 		if anthropicClient(r) {
-			items = anthropicList(toModels(models))["data"].([]map[string]any)
-		} else {
-			for _, m := range models {
-				items = append(items, openAIModel(m))
+			if i := slices.IndexFunc(models, func(m route.ServedModel) bool { return m.ID == id }); i >= 0 {
+				writeList(w, http.StatusOK, anthropicEntry(models[i]))
+				return
 			}
+			messagesFormat.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Scope: llm.ScopeRequest,
+				Message: "model: " + id})
+			return
 		}
-		for _, m := range items {
-			if m["id"] == id {
-				writeList(w, http.StatusOK, m)
+		for _, m := range models {
+			if m.ID == id {
+				writeList(w, http.StatusOK, openAIModel(m))
 				return
 			}
 		}
@@ -223,26 +226,200 @@ func openAIModel(m route.ServedModel) map[string]any {
 	return out
 }
 
-func anthropicList(models []protocol.Model) map[string]any {
-	data := make([]map[string]any, 0, len(models))
+type anthropicModel struct {
+	Type           string          `json:"type"`
+	ID             string          `json:"id"`
+	DisplayName    string          `json:"display_name"`
+	Description    string          `json:"description,omitempty"`
+	CreatedAt      string          `json:"created_at"`
+	Lifecycle      string          `json:"lifecycle"`
+	DeprecatedAt   *string         `json:"deprecated_at"`
+	RetiresAt      *string         `json:"retires_at"`
+	Line           *string         `json:"line"`
+	MaxInputTokens int             `json:"max_input_tokens"`
+	MaxTokens      int             `json:"max_tokens"`
+	Capabilities   json.RawMessage `json:"capabilities"`
+	Object         string          `json:"object"`
+	OwnedBy        string          `json:"owned_by"`
+	created        time.Time
+}
+
+const (
+	anthropicDefaultLimit = 20
+	anthropicMaxLimit     = 1000
+)
+
+var anthropicLifecycles = []string{"active", "deprecated", "retired"}
+
+func anthropicModels(models []route.ServedModel) []anthropicModel {
+	out := make([]anthropicModel, 0, len(models))
 	for _, m := range models {
-		item := map[string]any{"id": m.ID, "object": "model", "owned_by": m.OwnedBy, "type": "model",
-			"display_name":     cmp.Or(m.DisplayName, m.ID),
-			"max_input_tokens": cmp.Or(m.ContextLength, defaultMaxInputTokens),
-			"max_tokens":       cmp.Or(m.MaxCompletionTokens, defaultMaxOutputTokens)}
-		if m.Created > 0 {
-			item["created_at"] = time.Unix(m.Created, 0).UTC().Format(time.RFC3339)
-		}
-		data = append(data, item)
+		out = append(out, anthropicEntry(m))
 	}
-	slices.SortStableFunc(data, func(a, b map[string]any) int {
-		return cmp.Or(strings.Compare(a["display_name"].(string), b["display_name"].(string)), strings.Compare(a["id"].(string), b["id"].(string)))
+	slices.SortStableFunc(out, func(a, b anthropicModel) int {
+		return cmp.Or(b.created.Compare(a.created), strings.Compare(a.ID, b.ID))
 	})
-	first, last := "", ""
-	if len(data) > 0 {
-		first, last = data[0]["id"].(string), data[len(data)-1]["id"].(string)
+	return out
+}
+
+func anthropicEntry(m route.ServedModel) anthropicModel {
+	var native struct {
+		CreatedAt    string          `json:"created_at"`
+		Lifecycle    string          `json:"lifecycle"`
+		DeprecatedAt string          `json:"deprecated_at"`
+		RetiresAt    string          `json:"retires_at"`
+		Line         *string         `json:"line"`
+		Capabilities json.RawMessage `json:"capabilities"`
 	}
-	return map[string]any{"data": data, "has_more": false, "first_id": first, "last_id": last}
+	entry := m.Native != nil && m.Native.Format == protocol.NativeModelsAnthropic && json.Unmarshal(m.Native.Entry, &native) == nil
+	listed := entry || m.NativeFormat == protocol.NativeModelsAnthropic
+	out := anthropicModel{Type: "model", ID: m.ID, DisplayName: cmp.Or(m.DisplayName, m.ID), Description: m.Description,
+		Object: "model", OwnedBy: m.OwnedBy, Line: native.Line,
+		MaxInputTokens: cmp.Or(m.ContextLength, defaultMaxInputTokens),
+		MaxTokens:      cmp.Or(m.MaxCompletionTokens, defaultMaxOutputTokens)}
+	out.created = time.Unix(m.Created, 0).UTC()
+	var deprecated time.Time
+	if listed {
+		if t, ok := rfc3339(native.CreatedAt); ok {
+			out.created = t
+		}
+		deprecated, _ = rfc3339(native.DeprecatedAt)
+	} else if m.Capabilities != nil && m.Capabilities.DeprecatedAt > 0 {
+		deprecated = time.Unix(m.Capabilities.DeprecatedAt, 0).UTC()
+	}
+	out.CreatedAt = out.created.Format(time.RFC3339)
+	if !deprecated.IsZero() {
+		out.DeprecatedAt = new(deprecated.Format(time.RFC3339))
+	}
+	if t, ok := rfc3339(native.RetiresAt); ok {
+		out.RetiresAt = new(t.Format(time.RFC3339))
+	}
+	out.Lifecycle = native.Lifecycle
+	if !slices.Contains(anthropicLifecycles, out.Lifecycle) {
+		out.Lifecycle = "active"
+		if out.DeprecatedAt != nil {
+			out.Lifecycle = "deprecated"
+		}
+	}
+	switch {
+	case listed:
+		out.Capabilities = relayedCapabilities(native.Capabilities)
+	case m.ListUnread:
+		out.Capabilities = json.RawMessage("null")
+	default:
+		out.Capabilities = anthropicCapabilities(m.Capabilities)
+	}
+	return out
+}
+
+func rfc3339(s string) (time.Time, bool) {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	return t.UTC(), err == nil
+}
+
+var noSupport = json.RawMessage(`{"supported":false}`)
+
+func relayedCapabilities(listed json.RawMessage) json.RawMessage {
+	var c map[string]json.RawMessage
+	if json.Unmarshal(listed, &c) != nil || c == nil {
+		return json.RawMessage("null")
+	}
+	c["batch"] = noSupport
+	b, _ := json.Marshal(c)
+	return b
+}
+
+func anthropicCapabilities(c *protocol.ModelCapabilities) json.RawMessage {
+	if c == nil {
+		return json.RawMessage("null")
+	}
+	support := func(b bool) map[string]bool { return map[string]bool{"supported": b} }
+	effort := map[string]any{"supported": false}
+	for _, level := range []string{"low", "medium", "high", "xhigh", "max"} {
+		has := c.Reasoning && slices.Contains(c.ReasoningLevels, level)
+		effort[level] = support(has)
+		effort["supported"] = effort["supported"].(bool) || has
+	}
+	b, _ := json.Marshal(map[string]any{
+		"batch":              noSupport,
+		"citations":          noSupport,
+		"code_execution":     noSupport,
+		"context_management": map[string]any{"supported": false, "clear_thinking_20251015": noSupport, "clear_tool_uses_20250919": noSupport, "compact_20260112": noSupport},
+		"effort":             effort,
+		"image_input":        support(c.Vision),
+		"pdf_input":          support(c.PDF),
+		"server_tools":       map[string]any{"supported": false, "code_execution": noSupport, "web_search": noSupport},
+		"structured_outputs": support(c.StructuredOutput),
+		"thinking": map[string]any{"supported": c.Reasoning, "types": map[string]any{
+			"adaptive": support(c.Reasoning), "between_tools": noSupport, "disabled": support(true), "enabled": support(c.Reasoning)}},
+	})
+	return b
+}
+
+func anthropicList(q url.Values, models []anthropicModel) (map[string]any, *llm.Error) {
+	invalid := func(msg string) *llm.Error {
+		return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: msg}
+	}
+	limit := anthropicDefaultLimit
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > anthropicMaxLimit {
+			return nil, invalid(fmt.Sprintf("limit: must be a whole number from 1 to %d", anthropicMaxLimit))
+		}
+		limit = n
+	}
+	var stages []string
+	for _, v := range append(q["lifecycle"], q["lifecycle[]"]...) {
+		for s := range strings.SplitSeq(v, ",") {
+			if !slices.Contains(anthropicLifecycles, s) {
+				return nil, invalid(fmt.Sprintf("lifecycle: %q is not one of active, deprecated, retired", s))
+			}
+			stages = append(stages, s)
+		}
+	}
+	if len(stages) > len(anthropicLifecycles) {
+		return nil, invalid("lifecycle: at most 3 values")
+	}
+	if len(stages) == 0 {
+		stages = anthropicLifecycles[:2]
+	}
+	models = slices.DeleteFunc(slices.Clone(models), func(m anthropicModel) bool { return !slices.Contains(stages, m.Lifecycle) })
+
+	after, before := q.Get("after_id"), q.Get("before_id")
+	if after != "" && before != "" {
+		return nil, invalid("after_id and before_id cannot both be given")
+	}
+	cursor := func(name, id string) (int, *llm.Error) {
+		i := slices.IndexFunc(models, func(m anthropicModel) bool { return m.ID == id })
+		if i < 0 {
+			return 0, invalid(fmt.Sprintf("%s: no model %q in the list", name, id))
+		}
+		return i, nil
+	}
+	start, end := 0, min(limit, len(models))
+	more := end < len(models)
+	switch {
+	case after != "":
+		i, e := cursor("after_id", after)
+		if e != nil {
+			return nil, e
+		}
+		start, end = i+1, min(i+1+limit, len(models))
+		more = end < len(models)
+	case before != "":
+		i, e := cursor("before_id", before)
+		if e != nil {
+			return nil, e
+		}
+		start, end = max(i-limit, 0), i
+		more = start > 0
+	}
+	page := models[start:end]
+	reply := map[string]any{"data": page, "has_more": more, "first_id": nil, "last_id": nil}
+	if len(page) > 0 {
+		reply["first_id"], reply["last_id"] = page[0].ID, page[len(page)-1].ID
+	}
+	return reply, nil
 }
 
 func geminiModel(m protocol.Model, inList bool) map[string]any {

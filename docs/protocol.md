@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.52
+# pluxy extension protocol, version 0.53
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -738,6 +738,7 @@ event as for `generate`.
 | `models` | The models the account serves, by the names its upstream knows them by. Empty when the extension has no list for the account. At most 10000. |
 | `owned_by` | Who provides the account's models, shown as `owned_by` for models without one of their own, and for the models the account's config names. Default: the extension's ID (never the account's: an account ID can be an email address or a label). |
 | `from` | Optional, since 0.18: where the list came from — `"account"` (read from the provider using the account's credential) or `"extension"` (the extension's built-in catalog). Omitted when unknown or reported by an older extension. |
+| `native_format` | Optional, since 0.53: `"anthropic.models"` when Anthropic Messages requests reach the account's upstream untranslated (the Claude extension, an OpenAI-compatible account whose `wire_api` is `messages`, Kimi). Core then builds nothing in Anthropic's shape for these models: it answers an Anthropic client's model list from each model's `native` entry, and gives a model without one `capabilities: null` and no `deprecated_at`, `retires_at` or `line`, since only the upstream knows which features (thinking types, server tools) each model takes. Core drops any other value, and the field from an extension below 0.53. |
 | model `id` | The model's name upstream, as requests name it. Required, unique in the list; core keeps the first of any repeats. |
 | model `name` | Its resource name in Gemini's list, such as `models/gemini-2.5-pro`. Default `id`. |
 | model `display_name`, `description`, `version` | For people. |
@@ -747,6 +748,7 @@ event as for `generate`.
 | model `input_token_limit`, `output_token_limit` | Gemini's names for the same limits, where the provider gives them apart. Default: the two above. |
 | model `generation_methods`, `input_modalities`, `output_modalities` | Gemini's `supportedGenerationMethods`, `supportedInputModalities` and `supportedOutputModalities`. |
 | model `capabilities` | Optional, since 0.24: what the model supports and when it was deprecated — `tools`, `structured_output`, `vision`, `pdf`, `reasoning` (booleans), `reasoning_levels` (optional list from `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` when `reasoning` is true), and `deprecated_at` (optional Unix seconds). For an extension below 0.24, core ignores `capabilities` and fills them from its catalog only. |
+| model `native` | Optional, since 0.53: the model's entry as the upstream's own list gives it, `{"format": "anthropic.models", "entry": {...}}`, where `entry` is one item of the `data` of Anthropic's `GET /v1/models`, as it came. Core answers an Anthropic client's model list with the entry's `capabilities` (marking `batch` unsupported, since core serves no Message Batches API; `null` when the entry has none), `created_at`, `lifecycle`, `deprecated_at`, `retires_at` and `line`, and takes the other fields from the model as above. A model with neither an entry nor a list `native_format`, from an account whose list core has read, gets capabilities core builds from its `capabilities` above, with what they cannot say marked unsupported, or `null` without them; while core has no list for the account, it cannot tell whether the model's requests are translated, and answers `null`. An account whose config names its models gets the entries of the models its list also has. `anthropic.models` is the only format. Core drops an entry in another format, one that is not a JSON object, one over 16 KiB, and every entry from an extension below 0.53. |
 
 Every field but `id` is optional and shown only where a client's list has a place for it. Core
 renames, leaves out and prefixes the listed models by the account's naming rules (its `models`,
@@ -2263,7 +2265,7 @@ for its calls' results until core has started.
 | `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `public_id`, `label`, `provider`, `fetched_at`, `source` (0.51: `check` when core read it from the provider, `reply` when a reply showed it) and `quota` as in [`quota`](#quota); core reads nothing new for the call |
 | `quota.refresh` | `quota.read` | `account` | Since 0.46. One reading, read from the account's provider for the call, with the fields of a reading of `quota.get` |
 | `quota.history` | `quota.read` | `account`; `since` and `until` (optional, Unix seconds) | Since 0.51. `readings`: the readings core kept of the account, oldest first, with the fields of a reading of `quota.get`, as `GET /accounts/{id}/quota/history` gives them |
-| `accounts.models` | `accounts.read` | `account` | Since 0.46. `models`: the account's models as `GET /accounts/{id}/models` lists them, each with the provider's fields of a [model](#models) (`id` and those the provider gives), `names` (the names core serves it under) and `excluded` (true when the account's settings leave it out), and never a credential |
+| `accounts.models` | `accounts.read` | `account` | Since 0.46. `models`: the account's models as `GET /accounts/{id}/models` lists them, each with the provider's fields of a [model](#models) (`id` and those the provider gives, except `native`), `names` (the names core serves it under) and `excluded` (true when the account's settings leave it out), and never a credential |
 | `usage.query` | `usage.read` | `since`, `until` (RFC 3339 times), `model`, `provider`, `account`, `key_id`, `failed`, `after` and `limit` (up to 1000, 100 when left out or 0), each optional | `events` (usage records, as `request.finished` carries them but without `account_name`, which can be an e-mail address), `next` and `more`, as `GET /usage/events` pages them |
 | `notify` | `notify` | `title` (one line, 1 to 120 characters), `body` (up to 1000 characters), `tone` (`info`, `good`, `warn` or `bad`; `info` when left out), `account` (optional, the account it is about) | `id` |
 | `generate` | `generate` | `request`, a [request](#the-request) in core's model, or since 0.46 one with only a native body (below); `account` (optional) to send it to that account only (an account that only shows its quota fails with code `not_found`) | `account`, `provider` and `model` that served it, `text` (the reply's text), `finish` (its finish reason) and `usage` |
@@ -2909,7 +2911,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.52. An extension reports the minor version it
+raise the minor version: this document is version 0.53. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -2972,4 +2974,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.50 | The Codex usage-limit headers in `response.start`'s and `error`'s `headers` on an `openai.responses` reply (`x-codex-` window, credit and reached-type headers; [Events](#events)). |
 | 0.51 | [Quota from replies](#quota-from-replies): `account_quota` and `account_quota_at` on `response.start`, `finish` and `error`; the [host call](#host-calls) `quota.history`, and `source` on a quota reading. |
 | 0.52 | [Leases](#lease): the `lease` operation and its `lease.done` frame. |
+| 0.53 | A model's `native` entry and a model list's `native_format` ([`models`](#models)). |
 

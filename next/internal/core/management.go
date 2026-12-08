@@ -54,7 +54,14 @@ func (c *Core) Management() *server.Management {
 func (c *Core) ServedModels(ctx context.Context) []route.ServedModel {
 	s, release := c.acquire()
 	defer release()
-	return s.Router.ServedModels(ctx)
+	return withoutNative(s.Router.ServedModels(ctx))
+}
+
+func withoutNative(models []route.ServedModel) []route.ServedModel {
+	for i := range models {
+		models[i].Native = nil
+	}
+	return models
 }
 
 func (c *Core) RefreshModels(ctx context.Context, account string) (management.RefreshModelsReply, bool) {
@@ -72,7 +79,7 @@ func (c *Core) RefreshModels(ctx context.Context, account string) (management.Re
 	if accounts == nil {
 		accounts = []management.RefreshAccountResult{}
 	}
-	return management.RefreshModelsReply{Models: s.Router.ServedModels(ctx), Accounts: accounts}, true
+	return management.RefreshModelsReply{Models: withoutNative(s.Router.ServedModels(ctx)), Accounts: accounts}, true
 }
 
 type accountRedactor struct{ *configdoc.Redactor }
