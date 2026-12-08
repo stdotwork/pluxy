@@ -407,7 +407,7 @@ function chainCore(start: Record<string, Steps>) {
   const write = (call: Call, change: () => Reply<unknown>): Reply<unknown> => {
     if (call.ifMatch !== etag()) return stale();
     const done = change();
-    version++;
+    if (done.status < 300) version++;
     return { ...done, etag: etag() };
   };
   const answersFor = (name: string): Answers => ({
@@ -420,6 +420,8 @@ function chainCore(start: Record<string, Steps>) {
       }),
     [`DELETE /chains/${name}`]: (call) =>
       write(call, () => {
+        if (!(name in chains))
+          return { status: 404, error: { code: "not_found", message: "no such fallback" } };
         chains = Object.fromEntries(Object.entries(chains).filter(([key]) => key !== name));
         return { status: 204 };
       }),
@@ -430,6 +432,10 @@ function chainCore(start: Record<string, Steps>) {
     has: (name: string) => name in chains,
     elsewhere(change: Record<string, Steps>) {
       chains = { ...chains, ...change };
+      version++;
+    },
+    removedElsewhere(name: string) {
+      chains = Object.fromEntries(Object.entries(chains).filter(([key]) => key !== name));
       version++;
     },
   };
@@ -556,6 +562,65 @@ test("a remove refused as stale, where this fallback changed, sends nothing more
   expect(core.has("m")).toBe(true);
   expect(page.text()).toContain("This fallback was changed somewhere else since the list was read");
   expect(all(page.root, "span").some((n) => n.textContent === "theirs")).toBe(true);
+});
+
+test("a remove refused as stale, where this fallback was already removed elsewhere, is sent again, ends on its 404 without a notice, and the list reloads", async () => {
+  const core = chainCore({ m: MINE, other: [{ model: "o" }] });
+  const page = await mount(core.answersFor("m"));
+  const reads = () => page.calls.filter((c) => c.method === "GET" && c.path === "/chains").length;
+  const readsBefore = reads();
+  core.removedElsewhere("m");
+  await removeFallback(page, "m");
+  expect(deletesOf(page, "m").map((c) => c.ifMatch)).toEqual(['"v1"', '"v2"']);
+  expect(page.text()).not.toContain("changed somewhere else");
+  expect(page.text()).not.toContain("could not remove");
+  expect(reads()).toBeGreaterThan(readsBefore + 1);
+  expect(all(page.root, "div").filter((n) => attr(n, "data-part") === "fallback")).toHaveLength(1);
+});
+
+test("a new fallback whose name was created elsewhere says so, becomes an edit of that fallback, and a second Save goes on the newer version", async () => {
+  const core = chainCore({ m: MINE });
+  const page = await mount(core.answersFor("n"));
+  await act(async () => {
+    button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
+  });
+  const [name] = all(editors(page.root)[0] as FakeNode, "input");
+  if (!name) throw new Error("no editor");
+  name.value = "n";
+  await act(async () => {
+    name.dispatchEvent(new Event("input"));
+  });
+  const step2 = byLabel(page.root, "input", "Model, step 2");
+  step2.value = "other";
+  await act(async () => {
+    step2.dispatchEvent(new Event("input"));
+  });
+  core.elsewhere({ n: [{ model: "n" }, { model: "theirs" }] });
+  await saveEditor(page);
+  expect(putsTo(page, "n").map((c) => c.ifMatch)).toEqual(['"v1"']);
+  expect(page.text()).toContain("This fallback was changed somewhere else since you opened it");
+  expect(editors(page.root)).toHaveLength(1);
+  await saveEditor(page);
+  expect(putsTo(page, "n").map((c) => c.ifMatch)).toEqual(['"v1"', '"v2"']);
+  expect(putsTo(page, "n")[1]?.body).toEqual({ steps: [{ model: "n" }, { model: "other" }] });
+  expect(page.text()).not.toContain("There is already a fallback");
+  expect(editors(page.root)).toHaveLength(0);
+});
+
+test("a save refused as stale, where the list still has the same version, shows core's message from the refusal and sends once", async () => {
+  const page = await mount({
+    "GET /chains": () => ({ status: 200, body: { chains: [{ name: "m", steps: MINE }] }, etag: '"v1"' }),
+    "PUT /chains/m": () => ({
+      status: 412,
+      error: { code: "precondition_failed", message: "a change is waiting to be loaded" },
+      etag: '"v2"',
+    }),
+  });
+  await openEditor(page);
+  await saveEditor(page);
+  expect(putsTo(page, "m").map((c) => c.ifMatch)).toEqual(['"v1"']);
+  expect(page.text()).toContain("pluxy could not save this fallback: a change is waiting to be loaded");
+  expect(editors(page.root)).toHaveLength(1);
 });
 
 test("account rows use the shared AccountRow with live limits, plan pill and at most one filled fix", async () => {

@@ -168,6 +168,9 @@ function world(
       const refused = init.remove?.(call) ?? stale(call);
       if (refused) return refused;
       const at = keys.findIndex((k) => k.id === path.split("/")[2]);
+      if (at < 0 && init.versioned) {
+        return { status: 404, error: { code: "not_found", message: "no client key has this ID" } };
+      }
       if (at >= 0) keys.splice(at, 1);
       version++;
       return { status: 204 };
@@ -1134,6 +1137,20 @@ test("a delete refused as stale, where the key is unchanged, is sent again on th
   expect(deletes(w.calls).map((c) => c.ifMatch)).toEqual(['"k1"', '"k2"']);
   expect(w.keys.map((k) => k.id)).toEqual(["k2", "k3"]);
   expect(m.text()).not.toContain("changed somewhere else");
+});
+
+test("a delete refused as stale, where the key was already deleted elsewhere, is sent again, ends on its 404 without a notice, and the list reloads", async () => {
+  const w = world({ versioned: true, keys: KEYS.map((k) => ({ ...k })) });
+  const m = await w.mount(<ToolsPage />);
+  const reads = () => w.calls.filter((c) => c.method === "GET" && c.path === "/client-keys").length;
+  const readsBefore = reads();
+  await deleteFirst(m, () => w.otherWriter((list) => void list.splice(0, 1)));
+  expect(deletes(w.calls).map((c) => c.ifMatch)).toEqual(['"k1"', '"k2"']);
+  expect(m.text()).not.toContain("changed somewhere else");
+  expect(m.text()).not.toContain("Could not delete");
+  expect(reads()).toBeGreaterThan(readsBefore + 1);
+  expect(keyRows(m.root)).toHaveLength(1);
+  expect(w.keys.map((k) => k.id)).toEqual(["k2"]);
 });
 
 test("with no keys it says any program can use pluxy, and offers New key", async () => {

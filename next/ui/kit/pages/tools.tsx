@@ -1135,7 +1135,7 @@ function KeyRow(props: {
     }
   }, [renaming, confirming]);
 
-  const guarded = <R,>(send: (ifMatch: string | undefined) => Promise<Reply<R>>) =>
+  const guarded = <R,>(send: (ifMatch: string | undefined) => Promise<Reply<R>>, goneIsFine = false) =>
     sendOnVersion({
       etag: props.etag,
       send,
@@ -1143,7 +1143,8 @@ function KeyRow(props: {
         const r = await api.clientKeys();
         if (!r.body) return undefined;
         const now = r.body.keys.find((k) => k.id === key.id);
-        return { etag: r.body.etag, unchanged: now !== undefined && (now.label ?? "") === (key.label ?? "") };
+        const unchanged = now === undefined ? goneIsFine : (now.label ?? "") === (key.label ?? "");
+        return { etag: r.body.etag, unchanged };
       },
     });
 
@@ -1186,7 +1187,7 @@ function KeyRow(props: {
     setDeleteError(undefined);
     setLastKey(false);
     setDeleting(true);
-    const sent = await guarded((ifMatch) => api.deleteClientKey(key.id, ifMatch));
+    const sent = await guarded((ifMatch) => api.deleteClientKey(key.id, ifMatch), true);
     setDeleting(false);
     if (sent.kind === "changed") {
       returnFocus.current = true;
