@@ -32,6 +32,9 @@ const SETTINGS: CoreSettings = {
       "transient-error-cooldown-seconds": 0,
       "quota-response-mode": "retryable",
     },
+    nonstream_keepalive_ms: 15000,
+    pause_provider_after: 5,
+    max_provider_attempts: 3,
   },
   observability: {
     logs: {

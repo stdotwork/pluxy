@@ -98,6 +98,7 @@ const f = strings("failures", {
   upstream: "Provider error",
   overloaded: "Overloaded",
   unavailable: "Provider unavailable",
+  paused: "Provider paused",
   extension_timeout: "Timed out",
   cancelled: "Cancelled",
   invalid_request: "Request refused",
@@ -118,6 +119,7 @@ export type FailureGroup =
   | "account_closed"
   | "upstream"
   | "unavailable"
+  | "paused"
   | "extension_timeout"
   | "cancelled"
   | "invalid_request"
@@ -134,6 +136,7 @@ const FAILURES: Readonly<Record<string, FailureGroup>> = {
   account_closed: "account_closed",
   upstream: "upstream",
   unavailable: "unavailable",
+  provider_paused: "paused",
   extension_timeout: "extension_timeout",
   cancelled: "cancelled",
   invalid_request: "invalid_request",

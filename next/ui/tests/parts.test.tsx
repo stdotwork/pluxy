@@ -564,6 +564,7 @@ test("failureWord names every code core sends, from a code alone and from a requ
     account_closed: "Account closed",
     upstream: "Provider error",
     unavailable: "Provider unavailable",
+    provider_paused: "Provider paused",
     extension_timeout: "Timed out",
     cancelled: "Cancelled",
     invalid_request: "Request refused",

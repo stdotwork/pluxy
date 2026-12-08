@@ -261,6 +261,8 @@ type RoutingPatch struct {
 	Cooldown             *CooldownPatch  `json:"cooldown"`
 	Timeouts             json.RawMessage `json:"timeouts"`
 	NonstreamKeepaliveMS *int64          `json:"nonstream_keepalive_ms"`
+	PauseProviderAfter   *int64          `json:"pause_provider_after"`
+	MaxProviderAttempts  *int64          `json:"max_provider_attempts"`
 }
 
 type CooldownPatch struct {
@@ -758,6 +760,23 @@ func (d *Doc) applyRouting(r *RoutingPatch) error {
 			return fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
 		if err := d.Set(Int(*n), "routing", "nonstream_keepalive_ms"); err != nil {
+			return err
+		}
+	}
+	for _, f := range []struct {
+		name string
+		n    *int64
+	}{{"pause_provider_after", r.PauseProviderAfter}, {"max_provider_attempts", r.MaxProviderAttempts}} {
+		if f.n == nil {
+			continue
+		}
+		if d.YAML {
+			return fmt.Errorf("%w: routing.%s cannot be written to a config.yaml, which has no such key; edit the JSON config", ErrYAMLConflict, f.name)
+		}
+		if *f.n < 0 {
+			return fmt.Errorf("%w: routing.%s must not be negative", ErrInvalid, f.name)
+		}
+		if err := d.Set(Int(*f.n), "routing", f.name); err != nil {
 			return err
 		}
 	}

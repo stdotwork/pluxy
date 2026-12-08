@@ -244,6 +244,36 @@ test("a request that failed after trying some accounts also lists those it left 
   expect(s.leftOut).toEqual([{ account: "borealis", text: "busy with other requests" }]);
 });
 
+test("a request refused while its AI service was paused says so, and still lists the accounts held back", () => {
+  const s = story(
+    event({
+      failed: true,
+      status: 503,
+      error_code: "provider_paused",
+      left_out: [{ account: "a", state: "cooling" }],
+    }),
+  );
+  expect(s.lines).toEqual([
+    "pluxy paused this AI service after it kept failing, so it sent the request to none of its accounts.",
+  ]);
+  expect(s.leftOut).toEqual([{ account: "aurora", text: "cooling down" }]);
+});
+
+test("a request whose failure paused its AI service says so after the account it tried", () => {
+  const s = story(
+    event({
+      failed: true,
+      status: 503,
+      error_code: "provider_paused",
+      tried: [{ account: "a", provider: "pluxy/claude", result: "extension_timeout" }],
+    }),
+  );
+  expect(s.lines).toEqual([
+    "aurora failed: Timed out.",
+    "pluxy paused this AI service after it kept failing, so it sent the request to none of its accounts.",
+  ]);
+});
+
 test("a request no account could take lists each account left out, and why", () => {
   const soon = new Date(Date.parse("2026-01-01T12:00:00Z") + 3_600_000).toISOString();
   const s = story(

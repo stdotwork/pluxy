@@ -769,7 +769,7 @@ func (g *generation) record(start time.Time, out protocol.Generated, e *llm.Erro
 		rec.ServedModel = ""
 	}
 	if e != nil {
-		rec.Failed, rec.ErrorCode, rec.Status, rec.Tokens = true, e.Code, e.Status, usage.TokensOf(e.Usage)
+		rec.Failed, rec.ErrorCode, rec.Status, rec.Tokens = true, route.UsageCode(e), e.Status, usage.TokensOf(e.Usage)
 		return rec
 	}
 	rec.Status, rec.Tokens = 200, usage.TokensOf(out.Usage)

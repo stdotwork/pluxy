@@ -26,6 +26,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/private"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/management"
@@ -476,6 +477,32 @@ func TestNonstreamKeepaliveSetting(t *testing.T) {
 	}
 }
 
+func TestProviderPauseSettings(t *testing.T) {
+	h, path := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+	if r := getSettings(t, h).Routing; r.PauseProviderAfter != 5 || r.MaxProviderAttempts != 3 {
+		t.Errorf("defaults: pause_provider_after %d, max_provider_attempts %d, want 5 and 3", r.PauseProviderAfter, r.MaxProviderAttempts)
+	}
+	rec := manageCall(t, h, http.MethodPatch, "/settings", `{"routing":{"pause_provider_after":0,"max_provider_attempts":7}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH = %d %s", rec.Code, rec.Body)
+	}
+	if r := getSettings(t, h).Routing; r.PauseProviderAfter != 0 || r.MaxProviderAttempts != 7 {
+		t.Errorf("after PATCH: pause_provider_after %d, max_provider_attempts %d, want 0 and 7", r.PauseProviderAfter, r.MaxProviderAttempts)
+	}
+	file, _ := os.ReadFile(path)
+	var cfg struct {
+		Routing route.Config `json:"routing"`
+	}
+	if err := json.Unmarshal(file, &cfg); err != nil || cfg.Routing.PauseAfter() != 0 || cfg.Routing.ProviderAttempts() != 7 {
+		t.Errorf("file routing = %+v (%v), want pause_provider_after 0 and max_provider_attempts 7:\n%s", cfg.Routing, err, file)
+	}
+	for _, body := range []string{`{"routing":{"pause_provider_after":-1}}`, `{"routing":{"max_provider_attempts":1.5}}`} {
+		if rec := manageCall(t, h, http.MethodPatch, "/settings", body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s = %d %s, want 400", body, rec.Code, rec.Body)
+		}
+	}
+}
+
 func TestManageSettingsExtendedJSONAndYAML(t *testing.T) {
 	getSettings := func(t *testing.T, h http.Handler) management.Settings {
 		t.Helper()
@@ -571,6 +598,8 @@ func TestManageSettingsExtendedJSONAndYAML(t *testing.T) {
 			"models.catalogue_refresh":      `{"models": {"catalogue_refresh": false}}`,
 			"observability.usage.keep_days": `{"observability": {"usage": {"keep_days": 30}}}`,
 			"model_names":                   `{"model_names": {"pluxy/claude": {"excluded_models": ["a"]}}}`,
+			"routing.pause_provider_after":  `{"routing": {"pause_provider_after": 2}}`,
+			"routing.max_provider_attempts": `{"routing": {"max_provider_attempts": 2}}`,
 		} {
 			rec := manageCall(t, h, http.MethodPatch, "/settings", body)
 			if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
