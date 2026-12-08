@@ -74,6 +74,7 @@ async function stage(name: string) {
 
 await stage("first");
 await stage("second");
+await stage("consent");
 
 console.log(`setup: suite ${failed === 0 ? "passed" : "FAILED"} (${failed} failed)`);
 process.exit(failed === 0 ? 0 : 1);

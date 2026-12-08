@@ -1,6 +1,7 @@
 use super::{eval, log};
 use crate::MAIN;
 use serde_json::{json, Value};
+use std::path::Path;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
@@ -495,11 +496,213 @@ fn second(c: &mut Checks, app: &AppHandle) {
     shot("finished-dark");
 }
 
+const FOLDER_ID: &str = "local/paper";
+const ASKED: &str = "Install Paper?";
+const SHOWN: &str = "A plain off-white theme for reading.";
+const NOW: &str = "A warmer paper, changed after it was shown.";
+const CHANGED: &str = "It changed after you were shown it, so nothing was installed. This is what it is now: look at it again before you go ahead.";
+const ADD_DIALOG: &str =
+    "document.querySelector('dialog[open] [data-part=ext-add]')?.closest('dialog')";
+const CONSENT: &str =
+    "document.querySelector('dialog[open] [data-part=consent]')?.closest('dialog')";
+
+fn write_paper(dir: &Path, summary: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir.join("themes"))?;
+    let manifest = json!({
+        "manifest_version": 2,
+        "id": FOLDER_ID,
+        "version": "1.0.0",
+        "title": "Paper",
+        "summary": summary,
+        "contributes": { "themes": ["themes/*.json"] },
+    });
+    let theme = json!({
+        "theme_version": 0,
+        "id": FOLDER_ID,
+        "name": "Paper",
+        "appearance": "light",
+        "tokens": { "color.bg": "#f7f3ea", "color.surface": "#fffdf7", "color.text": "#2b2a26", "color.accent": "#8a5a2b" },
+    });
+    std::fs::write(dir.join("pluxy-extension.json"), manifest.to_string())?;
+    std::fs::write(dir.join("themes").join("paper.json"), theme.to_string())
+}
+
+fn press_in(app: &AppHandle, dialog: &str, label: &str) -> bool {
+    until(
+        app,
+        10,
+        &format!(
+            "(() => {{ const d = {dialog}; const b = d && [...d.querySelectorAll('button')].find((b) => b.textContent.trim() === {label}); if (!b || b.disabled) return false; b.click(); return true; }})()",
+            label = json!(label),
+        ),
+    )
+}
+
+fn asking(summary: &str, notice: Option<&str>) -> String {
+    let notice = match notice {
+        Some(text) => format!(
+            "[...c.querySelectorAll('[role=alert]')].some((e) => e.textContent === {})",
+            json!(text)
+        ),
+        None => "c.querySelector('[role=alert]') === null".to_string(),
+    };
+    format!(
+        "(() => {{ const d = {CONSENT}; const c = d?.querySelector('[data-part=consent]'); if (!c) return false; return document.getElementById(d.getAttribute('aria-labelledby'))?.textContent === {asked} && c.textContent.includes({summary}) && {notice} && [...d.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Install anyway' && !b.disabled); }})()",
+        asked = json!(ASKED),
+        summary = json!(summary),
+    )
+}
+
+fn shown_now(app: &AppHandle) -> Value {
+    main_eval(
+        app,
+        &format!("(() => {{ const d = {CONSENT}; return d ? d.textContent : [...document.querySelectorAll('[role=alert]')].map((e) => e.textContent).join(' | '); }})()"),
+    )
+    .unwrap_or(Value::Null)
+}
+
+fn listed(app: &AppHandle) -> (Value, Option<Value>) {
+    let r = core(app, "GET", "/packages");
+    let found = r["body"]["packages"]
+        .as_array()
+        .and_then(|p| p.iter().find(|p| p["id"] == FOLDER_ID).cloned());
+    (r, found)
+}
+
+fn consent(c: &mut Checks, app: &AppHandle) {
+    if !shell(c, app) {
+        return;
+    }
+    let folder = std::env::temp_dir().join("consent-paper");
+    let path = folder.to_string_lossy().into_owned();
+    if !c.check(
+        write_paper(&folder, SHOWN).is_ok(),
+        format!("the package folder {path} is written"),
+    ) {
+        return;
+    }
+    let _ = main_eval(app, "(location.hash = '#/extensions', true)");
+    if !c.check(
+        until(
+            app,
+            30,
+            "(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Add from a link, folder or file'); if (!b || b.disabled) return false; b.click(); return true; })()",
+        ),
+        format!("Extensions has \"Add from a link, folder or file\", pressed ({})", page(app)),
+    ) {
+        return;
+    }
+    let folder_tab = until(
+        app,
+        10,
+        &format!("(() => {{ const d = {ADD_DIALOG}; const r = d && [...d.querySelectorAll('[data-part=segment]')].find((s) => s.textContent.trim() === 'Folder')?.querySelector('input[type=radio]'); if (!r) return false; if (!r.checked) r.click(); return r.checked; }})()"),
+    );
+    let typed = folder_tab
+        && until(
+            app,
+            10,
+            &format!(
+                "(() => {{ const d = {ADD_DIALOG}; const l = d && [...d.querySelectorAll('label')].find((l) => l.textContent.trim() === 'Folder path'); const box = l && document.getElementById(l.htmlFor); if (!box) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, {path}); box.dispatchEvent(new Event('input', {{ bubbles: true }})); return box.value === {path}; }})()",
+                path = json!(path),
+            ),
+        );
+    if !c.check(
+        typed && press_in(app, ADD_DIALOG, "Install"),
+        format!("the add dialog takes the folder {path} under Folder, and Install is pressed"),
+    ) {
+        return;
+    }
+    let asked = until(app, 30, &asking(SHOWN, None));
+    c.check(
+        asked,
+        format!(
+            "an unverified folder opens the consent dialog \"{ASKED}\" with Install anyway, and its summary ({})",
+            shown_now(app)
+        ),
+    );
+    let (r, found) = listed(app);
+    c.check(
+        r["status"] == 200 && found.is_none(),
+        format!(
+            "GET /packages through the app's host does not list {FOLDER_ID} while it asks ({r})"
+        ),
+    );
+    if !asked {
+        return;
+    }
+
+    if !c.check(
+        write_paper(&folder, NOW).is_ok(),
+        format!("the package's summary in {path} is changed"),
+    ) || !c.check(
+        press_in(app, CONSENT, "Install anyway"),
+        "\"Install anyway\" is pressed after the package changed",
+    ) {
+        return;
+    }
+    let again = until(app, 30, &asking(NOW, Some(CHANGED)));
+    c.check(
+        again,
+        format!(
+            "the dialog stays, says it changed and nothing was installed, and shows the summary it has now ({})",
+            shown_now(app)
+        ),
+    );
+    c.check(
+        main_eval(
+            app,
+            &format!(
+                "{CONSENT}?.textContent.includes({}) === false",
+                json!(SHOWN)
+            ),
+        ) == Some(json!(true)),
+        "the dialog no longer shows the summary it had when first asked",
+    );
+    let (r, found) = listed(app);
+    c.check(
+        r["status"] == 200 && found.is_none(),
+        format!("GET /packages through the app's host still does not list {FOLDER_ID} ({r})"),
+    );
+    if !again {
+        return;
+    }
+    shot("consent-changed");
+
+    if !c.check(
+        press_in(app, CONSENT, "Install anyway"),
+        "\"Install anyway\" is pressed again",
+    ) {
+        return;
+    }
+    let entry = format!("#/extensions/{FOLDER_ID}");
+    c.check(
+        until(
+            app,
+            30,
+            &format!("location.hash === {} && !({CONSENT})", json!(entry)),
+        ),
+        format!(
+            "the second Install anyway closes the dialog and opens {entry} ({}; {})",
+            page(app),
+            shown_now(app)
+        ),
+    );
+    let (r, found) = listed(app);
+    c.check(
+        r["status"] == 200
+            && found
+                .as_ref()
+                .is_some_and(|p| p["summary"] == NOW && p["tier"] == "unverified"),
+        format!("GET /packages through the app's host lists {FOLDER_ID}, unverified, as it is now ({r})"),
+    );
+}
+
 pub fn run(app: &AppHandle, stage: &str) -> Result<(), String> {
     let mut c = Checks::default();
     match stage {
         "first" => first(&mut c, app),
         "second" => second(&mut c, app),
+        "consent" => consent(&mut c, app),
         _ => return Err(format!("no setup stage {stage}")),
     }
     log("setup_report", json!({"stage": stage, "failed": c.failed}));
