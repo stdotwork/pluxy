@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -174,12 +175,12 @@ func TestManageThemesAPI(t *testing.T) {
 		if err := os.MkdirAll(pubDir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(outside, filepath.Join(pubDir, "sym.json")); err != nil {
-			t.Fatal(err)
-		}
-		if code, _ := mcall(t, base, managementKey, http.MethodGet, "/themes/t3/sym", nil); code != http.StatusNotFound {
-			t.Fatalf("GET symlink theme = %d, want 404", code)
-		}
+		t.Run("a theme that is a symbolic link is not served", func(t *testing.T) {
+			testenv.Symlink(t, outside, filepath.Join(pubDir, "sym.json"))
+			if code, _ := mcall(t, base, managementKey, http.MethodGet, "/themes/t3/sym", nil); code != http.StatusNotFound {
+				t.Fatalf("GET symlink theme = %d, want 404", code)
+			}
+		})
 
 		for i := range 64 {
 			id := fmt.Sprintf("/themes/t3/cap-%02d", i)

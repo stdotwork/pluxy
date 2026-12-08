@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/routers"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -38,10 +39,7 @@ func buildRouterPackages() error {
 		{"example-weekly-pacing", "weekly-pacing", "../examples/weekly-pacing"},
 		{"testrouter", "testrouter", "./testrouter"},
 	} {
-		program := p.program
-		if runtime.GOOS == "windows" {
-			program += ".exe"
-		}
+		program := testenv.Exe(p.program)
 		out := filepath.Join(binDir, p.dir)
 		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(out, program), p.src)
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
@@ -388,7 +386,7 @@ func TestRoutersVirtualModelFailsWhenItsProgramIsNotRunning(t *testing.T) {
 	r.mustAsk("auto", "hello")
 	r.stop()
 
-	program := filepath.Join(filepath.Dir(r.cfgPath), "packages", "pluxy", "example-auto", "0.1.0", "auto")
+	program := filepath.Join(filepath.Dir(r.cfgPath), "packages", "pluxy", "example-auto", "0.1.0", testenv.Exe("auto"))
 	if err := os.Remove(program); err != nil {
 		t.Fatalf("the installed program is not where the test expects it: %v", err)
 	}

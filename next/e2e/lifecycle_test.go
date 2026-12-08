@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 func testPackage(t *testing.T, version string) string {
@@ -27,11 +29,11 @@ func testPackage(t *testing.T, version string) string {
 func testPackageID(t *testing.T, id, version string) string {
 	t.Helper()
 	dir := t.TempDir()
-	prog, err := os.ReadFile(filepath.Join(binDir, "testext"))
+	prog, err := os.ReadFile(filepath.Join(binDir, testenv.Exe("testext")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "testext"), prog, 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, testenv.Exe("testext")), prog, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	m, _ := json.Marshal(map[string]any{
@@ -39,7 +41,7 @@ func testPackageID(t *testing.T, id, version string) string {
 		"id":               id,
 		"version":          version,
 		"protocol":         []int{0},
-		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "testext"},
+		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: testenv.Exe("testext")},
 	})
 	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), m, 0o644); err != nil {
 		t.Fatal(err)

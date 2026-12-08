@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -87,7 +86,7 @@ func TestFirstStartWritesConfigAndInstallsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+	if !ownerOnly(t, path) {
 		t.Errorf("config mode %v, want 0600", info.Mode().Perm())
 	}
 	b, err := os.ReadFile(path)
@@ -191,7 +190,7 @@ func TestInitWritesFirstConfigOnce(t *testing.T) {
 	if strings.Contains(string(out), "shown once") || strings.Contains(string(first), ":8317\"") {
 		t.Errorf("init printed the key to a pipe, or listens on 8317: %s", out)
 	}
-	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+	if info, _ := os.Stat(path); !ownerOnly(t, path) {
 		t.Errorf("config mode %v, want 0600", info.Mode().Perm())
 	}
 	out, err = exec.Command(bin, "init", "-config", path, "-port", "0").CombinedOutput()
