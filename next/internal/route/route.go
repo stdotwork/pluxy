@@ -570,7 +570,7 @@ func (c *call) attempts() llm.Event {
 			}
 			c.capable, c.held = split(r.targets(c.steps, eligible, served))
 		}
-		if len(c.capable) == 0 && len(c.held) == 0 {
+		if len(c.capable) == 0 && len(c.held) == 0 && r.cfg.ExplainOn() {
 			c.leftOut = r.namedOut(c.steps, eligible, served)
 		}
 		c.name = modelKey(routedName(model, thinking, spelled || anySpelled(c.capable, c.held)))
@@ -1217,11 +1217,20 @@ const (
 
 func (r *Router) namedOut(steps []Step, accounts []*Account, served map[string][]string) []PlanLeftOut {
 	var drops []dropped
+	type inStep struct {
+		account *Account
+		step    int
+	}
+	outside := map[inStep]bool{}
 	r.targetsWhy(steps, accounts, served, func(d dropped) {
-		if d.Reason == MissExcluded || d.Reason == MissAlias || d.Reason == MissPrefix {
+		switch d.Reason {
+		case DropNotInStep:
+			outside[inStep{d.a, d.step}] = true
+		case MissExcluded, MissAlias, MissPrefix:
 			drops = append(drops, d)
 		}
 	})
+	drops = slices.DeleteFunc(drops, func(d dropped) bool { return outside[inStep{d.a, d.step}] })
 	return r.droppedLeftOut(drops, nil, func(target) int { return 0 })
 }
 

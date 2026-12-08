@@ -345,6 +345,18 @@ func TestNotServedModelNamesTheAccountsThatLeaveItOut(t *testing.T) {
 		t.Errorf("an account with a prefix that does not offer the model is named: %q", e.Message)
 	}
 
+	chain := map[string][]Step{"big": {{Model: "opus", Provider: claudeExt}}}
+	h = newHarness(t, Config{Chains: chain}, Account{ID: "cx", Extension: codexExt, Models: []ModelEntry{{Name: "opus"}}, ExcludedModels: []string{"opus"}})
+	if e = lastError(t, h.run(h.req("big"))); strings.Contains(e.Message, h.public("cx")) {
+		t.Errorf("an account outside the chain's step is named: %q", e.Message)
+	}
+
+	off := false
+	h = newHarness(t, Config{Explain: &off}, excluding)
+	if e = lastError(t, h.run(h.req("claude-opus-5-5"))); strings.Contains(e.Message, "acc_") {
+		t.Errorf("with routing.explain off the 404 names accounts: %q", e.Message)
+	}
+
 	h = newHarness(t, Config{}, Account{ID: "only", Models: []ModelEntry{{Name: "m"}}, ExcludedModels: []string{"m"}})
 	e = lastError(t, h.run(h.req("m")))
 	if want := fmt.Sprintf(`no account serves model "m" (account %s: excluded_models has "m").`, h.public("only")); e.Message != want {
