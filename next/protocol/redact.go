@@ -24,7 +24,6 @@ const Redacted = "[redacted]"
 // nothing.
 type Redactor struct {
 	words   bool
-	inner   map[string]bool
 	find    *strings.Replacer
 	forms   []string
 	byFirst [256][]string
@@ -87,16 +86,6 @@ func NewRedactor(cs ...*Credential) *Redactor {
 		red.words = red.words || len(v) < minFragment && (letter(v[0]) || letter(v[len(v)-1]))
 	}
 	red.find = strings.NewReplacer(gone...)
-	for _, v := range variants {
-		for _, w := range variants {
-			if len(v) >= minFragment && len(w) > len(v) && strings.Contains(w, v) {
-				if red.inner == nil {
-					red.inner = map[string]bool{}
-				}
-				red.inner[v] = true
-			}
-		}
-	}
 	return red
 }
 
@@ -380,7 +369,7 @@ func (r *Redactor) text(s string, depth int, c around) string {
 			return string(r.redactJSON([]byte(s), depth+1, c.pieces))
 		}
 	}
-	if !c.pieces && r.liveEscape(s) {
+	if r.words && !c.pieces && r.liveEscape(s) {
 		c.spelled = &spelling{r: r, s: s}
 	}
 	out := r.replaceForms(s, c)
@@ -394,26 +383,14 @@ func (r *Redactor) replaceForms(s string, c around) string {
 	if !r.holds(s) {
 		return s
 	}
-	for {
-		out, starts := r.replaceOnce(s, c)
-		if !c.spelled.again(starts) {
-			return out
-		}
-	}
-}
-
-func (r *Redactor) replaceOnce(s string, c around) (string, []int) {
 	var b strings.Builder
-	var starts []int
 	last := 0
 	for i := 0; i < len(s); {
-		c.whole = last
 		if end, cross, inside := r.secretNumber(s, i, c); inside || cross > end {
 			from, to, zero := crossedTail(s, end, cross)
 			if inside || to > from {
 				b.WriteString(s[last:i])
 				b.WriteByte('0')
-				starts = append(starts, i)
 				i, last = end, end
 				if to > from {
 					b.WriteString(s[end:from])
@@ -422,7 +399,6 @@ func (r *Redactor) replaceOnce(s string, c around) (string, []int) {
 					} else {
 						b.WriteString(Redacted)
 					}
-					starts = append(starts, from)
 					i, last = to, to
 				}
 				continue
@@ -435,15 +411,14 @@ func (r *Redactor) replaceOnce(s string, c around) (string, []int) {
 		}
 		b.WriteString(s[last:i])
 		b.WriteString(Redacted)
-		starts = append(starts, i)
 		i += n
 		last = i
 	}
 	if last == 0 {
-		return s, nil
+		return s
 	}
 	b.WriteString(s[last:])
-	return b.String(), starts
+	return b.String()
 }
 
 func (r *Redactor) secretNumber(s string, i int, c around) (end, cross int, inside bool) {
@@ -498,7 +473,7 @@ func crossedTail(s string, end, cross int) (from, to int, zero bool) {
 
 func (r *Redactor) formAt(s string, i int, c around) int {
 	for _, f := range r.byFirst[s[i]] {
-		if strings.HasPrefix(s[i:], f) && !((len(f) < minFragment || r.inner[f]) && c.insideSpelled(i, i+len(f))) && !r.inWord(s, i, i+len(f), c) {
+		if strings.HasPrefix(s[i:], f) && !r.inWord(s, i, i+len(f), c) {
 			return len(f)
 		}
 	}
@@ -508,7 +483,6 @@ func (r *Redactor) formAt(s string, i int, c around) int {
 type around struct {
 	spans   []span
 	spelled *spelling
-	whole   int
 	pieces  bool
 }
 
@@ -517,70 +491,25 @@ type spelling struct {
 	s      string
 	cuts   []span
 	widest int
-	broken []bool
 	found  bool
-	passes int
-	off    bool
 }
 
-func (p *spelling) spans() []span {
-	if p == nil {
-		return nil
-	}
+func (p *spelling) holds(i int) bool {
 	if !p.found {
 		p.cuts, _ = p.r.escapeCuts(p.s, true)
 		slices.SortFunc(p.cuts, func(a, b span) int { return cmp.Compare(a.start, b.start) })
 		for _, sp := range p.cuts {
 			p.widest = max(p.widest, sp.hi()-sp.lo())
 		}
-		p.broken = make([]bool, len(p.cuts))
 		p.found = true
 	}
-	return p.cuts
-}
-
-func (p *spelling) holding(lo, hi int, match func(k int) bool) bool {
-	cuts := p.spans()
-	if len(cuts) == 0 {
-		return false
-	}
-	k, _ := slices.BinarySearchFunc(cuts, lo+1, func(sp span, t int) int { return cmp.Compare(sp.lo(), t) })
-	for k--; k >= 0 && cuts[k].lo() >= lo-p.widest; k-- {
-		if hi <= cuts[k].hi() && match(k) {
+	k, _ := slices.BinarySearchFunc(p.cuts, i+1, func(sp span, t int) int { return cmp.Compare(sp.lo(), t) })
+	for k--; k >= 0 && p.cuts[k].lo() >= i-p.widest; k-- {
+		if i < p.cuts[k].hi() {
 			return true
 		}
 	}
 	return false
-}
-
-func (p *spelling) again(starts []int) bool {
-	if p == nil || p.off || !p.cutInside(starts) {
-		return false
-	}
-	p.passes++
-	p.off = p.passes > 1
-	return true
-}
-
-func (p *spelling) cutInside(starts []int) bool {
-	if !p.found {
-		return false
-	}
-	more := false
-	for _, i := range starts {
-		p.holding(i, i+1, func(k int) bool {
-			if !p.broken[k] && p.cuts[k].lo() < i {
-				p.broken[k], more = true, true
-			}
-			return false
-		})
-	}
-	return more
-}
-
-func (c around) insideSpelled(start, end int) bool {
-	p := c.spelled
-	return p != nil && !p.off && p.holding(start, end, func(k int) bool { return !p.broken[k] && c.whole <= p.cuts[k].lo() })
 }
 
 func (r *Redactor) inWord(s string, start, end int, c around) bool {
@@ -618,7 +547,7 @@ func (c around) decoded(i int) bool {
 }
 
 func (r *Redactor) covered(s string, p int, c around) bool {
-	if c.spelled != nil && c.spelled.holding(p, p+1, func(int) bool { return true }) {
+	if c.spelled != nil && c.spelled.holds(p) {
 		return true
 	}
 	for _, f := range r.forms {
