@@ -6,7 +6,7 @@ import type { UsageEvent } from "../api/usageEvents";
 import { packageName } from "../nav";
 import { stateText } from "../states";
 import { strings } from "../strings";
-import { shortDuration } from "../time";
+import { clockText, daysFrom, formatTime, shortDuration } from "../time";
 
 const t = strings("parts.account", {
   needsYou: "Needs you",
@@ -40,9 +40,6 @@ const t = strings("parts.account", {
   unchecked: "Not checked",
   uncheckedWhy: "pluxy could not check whether {provider} is running.",
   at: "at {time}",
-  tomorrowAt: "tomorrow at {time}",
-  dayAt: "{day} at {time}",
-  dateAt: "on {date} at {time}",
   fiveHours: "5h",
   day: "day",
   week: "wk",
@@ -152,23 +149,8 @@ export const uncheckedReason = (a: Account) => t("uncheckedWhy", { provider: pro
 export const conditionTall = (c: Condition) =>
   c.group === "needs" || c.group === "waiting" || (c.kind === "serving" && c.resting.length > 0);
 
-export function clock(time: number | Date): string {
-  return new Date(time).toLocaleTimeString(undefined, { timeStyle: "short" });
-}
-
-const startOfDay = (time: number) => {
-  const d = new Date(time);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-};
-
 export function backWhen(time: number, now = Date.now()): string {
-  const days = Math.round((startOfDay(time) - startOfDay(now)) / 86_400_000);
-  const at = clock(time);
-  if (days <= 0) return t("at", { time: at });
-  if (days === 1) return t("tomorrowAt", { time: at });
-  const d = new Date(time);
-  if (days < 7) return t("dayAt", { day: d.toLocaleDateString(undefined, { weekday: "long" }), time: at });
-  return t("dateAt", { date: d.toLocaleDateString(undefined, { day: "numeric", month: "long" }), time: at });
+  return daysFrom(time, now) <= 0 ? t("at", { time: formatTime(time, "clock") }) : clockText(time, now);
 }
 
 const PROVIDERS: Record<string, string> = {

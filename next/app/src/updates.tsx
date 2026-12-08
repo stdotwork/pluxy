@@ -2,9 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Reply } from "../../ui/kit/host";
-import { clock, Phases, SettingRow } from "../../ui/kit/parts";
+import { Phases, SettingRow } from "../../ui/kit/parts";
 import type { PageDef } from "../../ui/kit/shell";
 import { rich, strings } from "../../ui/kit/strings";
+import { formatTime } from "../../ui/kit/time";
 import { Badge, Button, Choices, Notice, PageHead, useLoad, useThemeState, when } from "../../ui/kit/ui";
 import { Section } from "./clientPage";
 import { type Connection, reply } from "./host";
@@ -614,7 +615,9 @@ export function UpdatesPage(props: { connection: Connection }) {
                 <div data-part="release-problem" data-offline={String(v.problem.offline)}>
                   {v.problem.offline ? (
                     <Notice tone="warn">
-                      {v.checked_at ? t("offlineAt", { time: clock(v.checked_at * 1000) }) : t("offline")}
+                      {v.checked_at
+                        ? t("offlineAt", { time: formatTime(v.checked_at * 1000, "clock") })
+                        : t("offline")}
                     </Notice>
                   ) : (
                     <Notice tone="danger">

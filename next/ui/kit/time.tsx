@@ -7,6 +7,8 @@ const t = strings("time", {
   minutesAgo: "{count}m ago",
   hoursAgo: "{count}h ago",
   yesterday: "yesterday {time}",
+  tomorrow: "tomorrow {time}",
+  weekdayClock: "{day} {time}",
   in: "in {duration}",
   seconds: "{count}s",
   minutes: "{count}m",
@@ -26,8 +28,32 @@ export function parseTime(value?: string | number): Date | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
+const CLOCK = { hour: "numeric", minute: "numeric" } as const;
+const SECONDS = { ...CLOCK, second: "numeric" } as const;
+
+const STYLES = {
+  clock: CLOCK,
+  clockSeconds: SECONDS,
+  weekday: { weekday: "short" },
+  dayOfMonth: { day: "numeric" },
+  date: { day: "numeric", month: "short" },
+  dateYear: { day: "numeric", month: "short", year: "numeric" },
+  day: { weekday: "short", day: "numeric", month: "short" },
+  longDay: { weekday: "long", day: "numeric", month: "long" },
+  moment: { day: "numeric", month: "short", ...SECONDS },
+  momentYear: { day: "numeric", month: "short", year: "numeric", ...SECONDS },
+  full: { year: "numeric", month: "numeric", day: "numeric", ...SECONDS },
+} as const satisfies Record<string, Intl.DateTimeFormatOptions>;
+
+export type TimeStyle = keyof typeof STYLES;
+
+export function formatTime(at: Date | number, style: TimeStyle, locale?: string): string {
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat(locale, STYLES[style]).format(d);
+}
+
 export function fullTime(d: Date, locale?: string): string {
-  return d.toLocaleString(locale);
+  return formatTime(d, "full", locale);
 }
 
 export function shortDuration(seconds: number): string {
@@ -48,47 +74,48 @@ export const LONGEST_COUNTDOWN_DAYS = 99;
 
 const HOURS_AGO_INTO_YESTERDAY = 6;
 
-const startOfDay = (ms: number, daysBack = 0) => {
+const startOfDay = (ms: number) => {
   const d = new Date(ms);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - daysBack).getTime();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 
-const clock = (d: Date, locale?: string) =>
-  d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+export const daysFrom = (at: Date | number, now: number) =>
+  Math.round((startOfDay(new Date(at).getTime()) - startOfDay(now)) / (DAY * 1000));
 
-function shortDate(d: Date, now: number, locale?: string): string {
-  const year = d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric";
-  return d.toLocaleDateString(locale, { month: "short", day: "numeric", year });
+const sameYear = (at: Date | number, now: number) =>
+  new Date(at).getFullYear() === new Date(now).getFullYear();
+
+export const dateText = (at: Date | number, now: number, locale?: string) =>
+  formatTime(at, sameYear(at, now) ? "date" : "dateYear", locale);
+
+export function clockText(at: Date | number, now: number, locale?: string): string {
+  const days = daysFrom(at, now);
+  const time = formatTime(at, "clock", locale);
+  if (days === 0) return time;
+  if (days === -1) return t("yesterday", { time });
+  if (days === 1) return t("tomorrow", { time });
+  if (Math.abs(days) < 7) return t("weekdayClock", { day: formatTime(at, "weekday", locale), time });
+  return dateText(at, now, locale);
 }
 
 export function relativeTime(d: Date, now: number, locale?: string): string {
   const ago = (now - d.getTime()) / 1000;
   if (ago <= -1) {
     return -ago > LONGEST_COUNTDOWN_DAYS * DAY
-      ? shortDate(d, now, locale)
+      ? dateText(d, now, locale)
       : t("in", { duration: shortDuration(-ago) });
   }
   if (ago < MINUTE) return t("justNow");
   if (ago < HOUR) return t("minutesAgo", { count: Math.floor(ago / MINUTE) });
-  if (d.getTime() >= startOfDay(now) || ago < HOURS_AGO_INTO_YESTERDAY * HOUR) {
+  const days = daysFrom(d, now);
+  if (days === 0 || ago < HOURS_AGO_INTO_YESTERDAY * HOUR)
     return t("hoursAgo", { count: Math.floor(ago / HOUR) });
-  }
-  if (d.getTime() >= startOfDay(now, 1)) return t("yesterday", { time: clock(d, locale) });
-  return shortDate(d, now, locale);
+  return days === -1 ? clockText(d, now, locale) : dateText(d, now, locale);
 }
 
 export function compactTime(d: Date, now: number, locale?: string): string {
-  if (d.getTime() >= startOfDay(now) && d.getTime() < startOfDay(now, -1))
-    return d.toLocaleTimeString(locale);
-  const year = d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric";
-  return d.toLocaleString(locale, {
-    month: "short",
-    day: "numeric",
-    year,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+  if (daysFrom(d, now) === 0) return formatTime(d, "clockSeconds", locale);
+  return formatTime(d, sameYear(d, now) ? "moment" : "momentYear", locale);
 }
 
 const machineTime = (value: string | number, d: Date) =>

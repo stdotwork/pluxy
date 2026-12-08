@@ -25,7 +25,7 @@ import { expireWindows } from "../parts/hooks";
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { relativeTime } from "../time";
+import { formatTime, fullTime, relativeTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, usePoll } from "../ui";
 import {
   countsLine,
@@ -199,7 +199,7 @@ function Freshness(props: { at?: number }) {
   const now = useNow();
   if (props.at === undefined) return null;
   return (
-    <span class="home-fresh" title={new Date(props.at).toLocaleString()}>
+    <span class="home-fresh" title={fullTime(new Date(props.at))}>
       {t("updated", { when: relativeTime(new Date(props.at), Math.max(now, props.at)) })}
     </span>
   );
@@ -503,11 +503,7 @@ export function HomePage() {
             <Notice tone="warn">
               {t("refused", {
                 error: p.text(refusedConfig.error, ids) ?? t("noReason"),
-                time: new Date(config.active.at).toLocaleTimeString(undefined, {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  hourCycle: "h23",
-                }),
+                time: formatTime(new Date(config.active.at), "clock"),
               })}{" "}
               <a href="#/settings/config-file">{t("openConfig")}</a>
             </Notice>

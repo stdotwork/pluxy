@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { money } from "../parts/cost";
 import { strings } from "../strings";
+import { formatTime } from "../time";
 import { Button, TableFrame } from "../ui";
 import { type Bar, shortCount, succeededPercent } from "./activity";
 
@@ -47,13 +48,10 @@ const TOP = 14;
 const BOTTOM = 22;
 const GAP = 2;
 
-const dayName = (d: Date) =>
-  d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
-const clock = (d: Date) =>
-  d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-
 export const barName = (bar: Bar, unit: "hour" | "day") =>
-  unit === "hour" ? `${dayName(bar.start)}, ${clock(bar.start)}` : dayName(bar.start);
+  unit === "hour"
+    ? `${formatTime(bar.start, "day")}, ${formatTime(bar.start, "clock")}`
+    : formatTime(bar.start, "day");
 
 export const barFigures = (bar: Bar, unit: "hour" | "day", metric: Metric = "requests", noPrice = false) => {
   const day = barName(bar, unit);
@@ -75,12 +73,10 @@ export const barFigures = (bar: Bar, unit: "hour" | "day", metric: Metric = "req
 
 export function barLabel(bar: Bar, index: number, count: number, unit: "hour" | "day"): string | undefined {
   const fromEnd = count - 1 - index;
-  if (unit === "hour") return bar.start.getHours() % 6 === 0 ? clock(bar.start) : undefined;
+  if (unit === "hour") return bar.start.getHours() % 6 === 0 ? formatTime(bar.start, "clock") : undefined;
   if (fromEnd === 0) return t("today");
-  if (count <= 7) return bar.start.toLocaleDateString(undefined, { weekday: "short" });
-  return fromEnd % 7 === 0
-    ? bar.start.toLocaleDateString(undefined, { day: "numeric", month: "short" })
-    : undefined;
+  if (count <= 7) return formatTime(bar.start, "weekday");
+  return fromEnd % 7 === 0 ? formatTime(bar.start, "date") : undefined;
 }
 
 const LABEL_CHAR_W = 7;
