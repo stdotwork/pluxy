@@ -338,13 +338,14 @@ match.
   headers `X-Claude-Code-Session-Id`, `Session-Id`, `Session_id`, `X-Session-Id`,
   `X-Session-Affinity`, then the body's `prompt_cache_key`, the `session_id` inside Claude Code's
   `metadata.user_id`, `session_id`, `sessionId`, `conversation` and `conversation_id` (`sessionKey`
-  in `next/internal/server/route.go`). A request with none that carries a reply gets a key derived
+  in `next/internal/server/route.go`); its parent is the header `X-Parent-Session-Id`, else Claude
+  Code's `parent_session_id`. A request with none that carries a reply gets a key derived
   from the start of its system prompt, its messages up to the first reply, and that reply
   (`next/internal/route/conversation.go`), so requests that open with the same examples share one.
   A request with none and no reply yet is not bound: the routing strategy places it, and it leaves
   a hint (one per opening, the latest wins, at most 10 000) where the chat's next request starts.
   A conversation with no binding of its own, or whose bound account cannot serve, tries in this
-  order the account of its parent session (Claude Code's `parent_session_id` after `/clear`), of
+  order the account of its parent session (Claude Code's `parent_session_id` after `/clear`, a Kilo Code subagent's parent), of
   its opening's hint (derived keys only), and of the conversation whose earlier request ended with
   two items it carries (a compacted chat that keeps its recent turns); the first that can serve
   wins. The bound account is
