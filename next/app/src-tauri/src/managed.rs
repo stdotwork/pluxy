@@ -1644,6 +1644,10 @@ mod tests {
             let err = owns_listener(&core, &base).unwrap_err();
             assert!(err.contains("not listening"), "{err}");
             drop(other);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while owns_listener(&core, &base).is_err() && Instant::now() < deadline {
+                std::thread::yield_now();
+            }
             owns_listener(&core, &base).unwrap();
         }
         #[cfg(target_os = "macos")]
