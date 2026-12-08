@@ -317,7 +317,7 @@ func installService(x *invocation, sd service.Manager) (serviceStatus, service.I
 	if err != nil {
 		return serviceStatus{}, service.Installed{}, err
 	}
-	if found && have.Config != path {
+	if found && !service.SameConfig(have.Config, path) {
 		return serviceStatus{}, service.Installed{}, &service.OtherConfigError{Config: have.Config}
 	}
 	if err := fixedPortConfig(x, path, src); err != nil {

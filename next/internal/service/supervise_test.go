@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const fakeCoreEnv = "SERVICE_TEST_FAKE_CORE"
@@ -175,4 +177,39 @@ func TestOutputLogKeepsItsTailWhenTooBig(t *testing.T) {
 	if len(got) > keptOutput+100 || !strings.HasPrefix(string(got), line) || !strings.HasSuffix(string(got), "2026-12-08 09:30:00 pluxy service: last\n") {
 		t.Errorf("after the cap: %d bytes, starting %q, ending %q", len(got), got[:20], got[len(got)-40:])
 	}
+}
+
+func TestSupervisorWaitsOutAStatusReadHoldingTheLock(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(fakeCoreEnv, dir)
+	config := filepath.Join(dir, "config.json")
+	if err := os.MkdirAll(LogsDir(config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.OpenFile(filepath.Join(LogsDir(config), RunStateFile), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := private.TryLock(reader); err != nil || !ok {
+		t.Fatalf("locking as a status read does: %v %v", ok, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- (&Supervisor{Program: os.Args[0], Config: config, RestartWait: 50 * time.Millisecond}).Run(ctx)
+	}()
+	time.Sleep(200 * time.Millisecond)
+	reader.Close()
+	waitFor(t, "the supervisor running", func() bool {
+		select {
+		case err := <-done:
+			t.Fatalf("the supervisor gave up: %v", err)
+		default:
+		}
+		_, running, err := ReadRunState(LogsDir(config))
+		return err == nil && running
+	})
+	cancel()
+	<-done
 }

@@ -52,12 +52,8 @@ func utf16File(text string) []byte {
 }
 
 func TestParseTaskAsTaskSchedulerStoresIt(t *testing.T) {
-	for _, enabled := range []bool{true, false} {
-		word := "false"
-		if enabled {
-			word = "true"
-		}
-		info, err := ParseTask(utf16File(strings.Replace(storedTask, "ENABLED", word, 1)))
+	for setting, enabled := range map[string]bool{"": true, "<Enabled>true</Enabled>": true, "<Enabled>false</Enabled>": false} {
+		info, err := ParseTask(utf16File(strings.Replace(storedTask, "<Enabled>ENABLED</Enabled>", setting, 1)))
 		if err != nil {
 			t.Fatal(err)
 		}
