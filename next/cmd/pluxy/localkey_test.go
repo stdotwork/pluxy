@@ -299,25 +299,36 @@ func TestAClearConfigKeyGoesOnlyToACoreOnThisComputer(t *testing.T) {
 	const key = "fake-clear-management-key"
 	local := clearConfig(t, "127.0.0.1:8499", key)
 	remote := "http://198.51.100.1:8317"
-	for name, w := range map[string]where{
-		"--url":         {configFlag: local, urlFlag: remote, getenv: noEnv},
-		"PLUXY_URL":     {configFlag: local, getenv: func(k string) string { return map[string]string{"PLUXY_URL": remote}[k] }},
-		"listen":        {configFlag: clearConfig(t, "198.51.100.1:8317", key), getenv: noEnv},
-		"listen, local": {configFlag: clearConfig(t, "attacker.example:8317", key), getenv: noEnv, local: true},
+	for _, c := range []struct {
+		name, named string
+		w           where
+	}{
+		{"--url", "", where{configFlag: local, urlFlag: remote, getenv: noEnv}},
+		{"PLUXY_URL", "", where{configFlag: local, getenv: func(k string) string { return map[string]string{"PLUXY_URL": remote}[k] }}},
+		{"listen", "", where{configFlag: clearConfig(t, "198.51.100.1:8317", key), getenv: noEnv}},
+		{"listen, local", "", where{configFlag: clearConfig(t, "[2001:db8::1]:8317", key), getenv: noEnv, local: true}},
+		{"a name in listen", "this-computers-name", where{configFlag: clearConfig(t, "this-computers-name:8499", key), getenv: noEnv}},
+		{"a name in --url, local", "this-computers-name.lan", where{configFlag: local, urlFlag: "http://this-computers-name.lan:8499", getenv: noEnv, local: true}},
 	} {
-		got, err := findCore(w)
+		got, err := findCore(c.w)
 		if err != nil || got.key != "" || got.keyFrom == fromConfig {
-			t.Errorf("%s: the config's key was taken for a core on another computer: %+v %v", name, got, err)
+			t.Errorf("%s: the config's key was taken for a core pluxy cannot tell is on this computer: %+v %v", c.name, got, err)
 			continue
 		}
 		miss := got.missingKey()
 		if miss == nil {
-			t.Errorf("%s: no key and nothing said", name)
+			t.Errorf("%s: no key and nothing said", c.name)
 			continue
 		}
-		mustContain(t, name, miss.Error(), "only to a core on this computer", "--key", "PLUXY_MANAGEMENT_KEY", "pluxy key rotate-management --show-key")
+		mustContain(t, c.name, miss.Error(), "only to a core on this computer", "--key", "PLUXY_MANAGEMENT_KEY", "pluxy key rotate-management --show-key")
 		if strings.Contains(miss.Error(), key) {
-			t.Errorf("%s: the message holds the key: %q", name, miss)
+			t.Errorf("%s: the message holds the key: %q", c.name, miss)
+		}
+		switch {
+		case c.named != "":
+			mustContain(t, c.name, miss.Error(), c.named+" is a name, which pluxy does not look up", "pass --url with its IP address, such as http://127.0.0.1:8499")
+		case strings.Contains(miss.Error(), "is a name"):
+			t.Errorf("%s: an IP address is called a name: %q", c.name, miss)
 		}
 	}
 	for name, w := range map[string]where{

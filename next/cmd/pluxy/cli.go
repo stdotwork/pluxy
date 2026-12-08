@@ -1760,10 +1760,10 @@ func flagSetFor(cmd *command, o *opts) (fs *flag.FlagSet, jsonOut, verbose *bool
 		verbose, addr, key = new(bool), new(string), new(string)
 	default:
 		jsonOut = fs.Bool("json", false, "print the API's reply body unchanged on standard output; errors go to standard error as {\"error\":{\"code\",\"message\"}}")
-		configPath = fs.String("config", "", "the config file to read core's address from, and the management key: the config's while it is in clear, else core's local key beside it (default: config.json in this folder, else in pluxy's home)")
+		configPath = fs.String("config", "", "the config file to read core's address from, and the management key for a core on this computer: the config's while it is in clear, else core's local key beside it (default: config.json in this folder, else in pluxy's home)")
 		verbose = fs.Bool("verbose", false, "say on standard error which core is called and where its address and key came from")
 		addr = fs.String("url", "", "core's address, such as http://127.0.0.1:8317 (default: $PLUXY_URL, else from the config)")
-		key = fs.String("key", "", "the management key (default: $PLUXY_MANAGEMENT_KEY, else the config's while it is in clear, else core's local key on this computer)")
+		key = fs.String("key", "", "the management key (default: $PLUXY_MANAGEMENT_KEY, else, for a core on this computer, the config's while it is in clear, else core's local key)")
 	}
 	if cmd.flags != nil {
 		cmd.flags(fs, o)
