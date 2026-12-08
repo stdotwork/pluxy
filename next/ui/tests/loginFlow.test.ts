@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browserView, optionalInput, signInRunning } from "../kit/loginFlow";
+import { browserView, differentAccount, optionalInput, runningLogin, signInRunning } from "../kit/loginFlow";
 
 test("a sign-in again may leave a stored input empty, a new account may not", () => {
   const baseURL = { name: "base_url", label: "Base URL" };
@@ -22,12 +22,35 @@ test("a browser prompt is pasted from another computer, finishes by itself when 
   expect(browserView({ fromThisComputer: false, inputs: [] })).toBe("paste");
 });
 
-test("only a conflict about a running sign-in is told as one", () => {
+test("only a login_running conflict is told as a running sign-in, and its id comes from error.login", () => {
   const conflict = (message: string) => ({ status: 409, error: { code: "conflict", message } });
+  const running = { status: 409, error: { code: "login_running", message: "other words", login: "login-3" } };
+  expect(signInRunning(running)).toBe(true);
+  expect(runningLogin(running)).toBe("login-3");
+  expect(signInRunning({ status: 409, error: { code: "login_running", message: "busy" } })).toBe(true);
+  expect(
+    runningLogin({ status: 409, error: { code: "login_running", message: "already running (login-3)" } }),
+  ).toBeUndefined();
   expect(signInRunning(conflict('conflict: a login for account "a" is already running (login-3)'))).toBe(
-    true,
+    false,
   );
+  expect(
+    runningLogin(conflict('conflict: a login for account "a" is already running (login-3)')),
+  ).toBeUndefined();
   expect(signInRunning(conflict('account "a" belongs to extension x'))).toBe(false);
-  expect(signInRunning({ status: 502, error: { code: "conflict", message: "already running" } })).toBe(false);
+  expect(
+    signInRunning({
+      status: 502,
+      error: { code: "login_running", message: "already running", login: "login-3" },
+    }),
+  ).toBe(false);
   expect(signInRunning({ status: 201 })).toBe(false);
+});
+
+test("differentAccount reads the error code, not its message", () => {
+  expect(differentAccount({ code: "different_account", message: "other words" })).toBe(true);
+  expect(
+    differentAccount({ code: "invalid_request", message: "the login signed in to a different account" }),
+  ).toBe(false);
+  expect(differentAccount(undefined)).toBe(false);
 });
