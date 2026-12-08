@@ -547,7 +547,7 @@ func (c *call) attempts() llm.Event {
 		var spelled bool
 		c.steps, c.chain, spelled = r.stepsFor(model, thinking)
 		if first, _ := split(r.stepTargets(c.steps[0], 0, eligible, served)); len(first) == 0 && unread(served) {
-			if served = r.servedAfter(c.ctx, useFirst, eligible, creds, r.catalogFunc()); c.ctx.Err() != nil {
+			if served = r.servedAfter(c.ctx, useView, eligible, creds, r.catalogFunc()); c.ctx.Err() != nil {
 				return errorEvent(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
 			}
 		}
