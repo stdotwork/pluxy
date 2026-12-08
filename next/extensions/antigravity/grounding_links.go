@@ -157,25 +157,26 @@ func (r *groundingLinkRewriter) httpClient() *http.Client {
 }
 
 func groundingLinkClient(proxy string, timeout time.Duration) (*http.Client, error) {
-	t := &http.Transport{
-		DialContext:            (&net.Dialer{Timeout: timeout}).DialContext,
-		TLSHandshakeTimeout:    timeout,
-		DisableKeepAlives:      true,
-		MaxResponseHeaderBytes: maxGroundingRedirectHeaders,
-	}
+	var proxyFunc func(*http.Request) (*url.URL, error)
 	if proxy != "" {
 		u, err := protocol.ParseProxyURL(proxy)
 		if err != nil {
 			return nil, err
 		}
-		t.Proxy = http.ProxyURL(u)
+		proxyFunc = http.ProxyURL(u)
 	}
-	return &http.Client{
-		Transport: sdk.Upstream(t),
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}, nil
+	return sdk.NewClient(
+		sdk.NoRedirects(),
+		sdk.TuneTransport(func(t *http.Transport) {
+			t.DialContext = (&net.Dialer{Timeout: timeout}).DialContext
+			t.TLSHandshakeTimeout = timeout
+			t.DisableKeepAlives = true
+			t.MaxResponseHeaderBytes = maxGroundingRedirectHeaders
+			if proxyFunc != nil {
+				t.Proxy = proxyFunc
+			}
+		}),
+	), nil
 }
 
 func isGroundingRedirectURL(raw string) bool {
