@@ -128,6 +128,8 @@ func runExtUpdate(x *invocation) error {
 			case len(todo) <= 1:
 			case x.json:
 				printError(x.stderr, true, fmt.Errorf("%s %s: %w", u.ID, u.Version, err))
+			case strings.HasPrefix(err.Error(), u.ID+" "):
+				x.eprintf("%s\n", x.errCell(err.Error()))
 			default:
 				x.eprintf("%s %s: %s\n", x.errCell(u.ID), x.errCell(u.Version), x.errCell(err.Error()))
 			}
@@ -153,10 +155,21 @@ func runExtUpdate(x *invocation) error {
 	case len(failed) == 1 && len(todo) == 1:
 		return failed[0]
 	case len(failed) > 0:
-		return fmt.Errorf("%d of %d updates were not installed: %w", len(failed), len(todo), failed[len(failed)-1])
+		return updatesFailed{failed: len(failed), of: len(todo), last: failed[len(failed)-1]}
 	}
 	return nil
 }
+
+type updatesFailed struct {
+	failed, of int
+	last       error
+}
+
+func (e updatesFailed) Error() string {
+	return fmt.Sprintf("%d of %d updates were not installed", e.failed, e.of)
+}
+
+func (e updatesFailed) Unwrap() error { return e.last }
 
 func runExtPin(x *invocation) error {
 	x.client = withInstallTimeout(x.client)

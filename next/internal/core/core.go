@@ -1088,15 +1088,24 @@ func (c *Core) routed(s *snapshot) []route.Account {
 }
 
 func (c *Core) quotaReader(s *snapshot, extension string) bool {
+	info := c.programInfo(s, extension)
+	return info != nil && host.ReadsOnlyQuota(*info)
+}
+
+func (c *Core) programInfo(s *snapshot, extension string) *protocol.Info {
 	if g := s.exts[extension]; g != nil {
-		return host.ReadsOnlyQuota(g.Info())
+		info := g.Info()
+		return &info
 	}
 	p, ok := s.pkgs[extension]
 	if !ok {
-		return false
+		return nil
 	}
 	k := c.checked.get(p.Manifest(c.pkgDir))
-	return k != nil && k.Info != nil && k.Fingerprint == p.Fingerprint && host.ReadsOnlyQuota(*k.Info)
+	if k == nil || k.Info == nil || k.Fingerprint != p.Fingerprint {
+		return nil
+	}
+	return k.Info
 }
 
 func (c *Core) readsOnlyQuota(extension string) bool {
