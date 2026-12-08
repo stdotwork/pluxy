@@ -110,14 +110,15 @@ claude-api-key:
     base-url: http://127.0.0.1:1
     priority: 1
 `
-	c, err := ParseConfig([]byte(cfg), "/srv/pluxy/config.yaml")
+	dir := filepath.Join(t.TempDir(), "pluxy")
+	c, err := ParseConfig([]byte(cfg), filepath.Join(dir, "config.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.Listen != "127.0.0.1:9100" || len(c.ClientKeys) != 1 || c.ClientKeys[0] != "client-a" {
 		t.Errorf("listen %q, client keys %v", c.Listen, c.ClientKeys)
 	}
-	if c.AuthDir != filepath.Join(home, "old-auths") || c.CredentialsDir != "/srv/pluxy/credentials" {
+	if c.AuthDir != filepath.Join(home, "old-auths") || c.CredentialsDir != filepath.Join(dir, "credentials") {
 		t.Errorf("auth dir %q, credentials dir %q", c.AuthDir, c.CredentialsDir)
 	}
 	a := c.Extensions["pluxy/claude"].Accounts
@@ -128,11 +129,11 @@ claude-api-key:
 		t.Errorf("routing %+v, want today's defaults: request_retry 0, max_wait_ms 0", r)
 	}
 
-	c, err = ParseConfig([]byte("auth-dir: auths\napi-keys: [k]\nremote-management: {secret-key: m}\n"), "/srv/pluxy/config.yml")
+	c, err = ParseConfig([]byte("auth-dir: auths\napi-keys: [k]\nremote-management: {secret-key: m}\n"), filepath.Join(dir, "config.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.AuthDir != "/srv/pluxy/auths" {
+	if c.AuthDir != filepath.Join(dir, "auths") {
 		t.Errorf("auth dir %q", c.AuthDir)
 	}
 	if _, err := ParseConfig([]byte("auth-dir: auths\napi-keys: [k]\n"), "/srv/pluxy/config.yaml"); err == nil || !strings.Contains(err.Error(), "remote-management: {secret-key:") {

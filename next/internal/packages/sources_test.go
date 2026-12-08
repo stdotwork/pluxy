@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -211,7 +212,7 @@ func TestFolderSource(t *testing.T) {
 	if p.ID != "test/ext" || p.Version != "1.0.0" || p.Source != (Source{Kind: SourceFolder, Path: dir, ID: "test/ext"}) || len(p.SHA256) != 64 || p.Fingerprint == "" {
 		t.Errorf("record = %+v", p)
 	}
-	if fi, err := os.Stat(filepath.Join(root, "test", "ext", "1.0.0", "bin", "ext")); err != nil || fi.Mode().Perm()&0o100 == 0 {
+	if fi, err := os.Stat(filepath.Join(root, "test", "ext", "1.0.0", "bin", "ext")); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 == 0) {
 		t.Errorf("program copied: %v %v", fi, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "test", "ext", "1.0.0", ".git")); !os.IsNotExist(err) {
@@ -427,6 +428,8 @@ func TestGitHubAndURLSources(t *testing.T) {
 }
 
 func TestSourceChecks(t *testing.T) {
+	registryFile := filepath.Join(t.TempDir(), "index.json")
+	folder := filepath.Join(t.TempDir(), "x")
 	for _, c := range []struct {
 		src   Source
 		ok    bool
@@ -435,15 +438,15 @@ func TestSourceChecks(t *testing.T) {
 		{Source{Kind: SourceRegistry, ID: "a/b"}, true, false},
 		{Source{Kind: SourceRegistry}, false, false},
 		{Source{Kind: SourceURL, ID: "a/b", URL: "https://example.com/index.json"}, true, false},
-		{Source{Kind: SourceURL, ID: "a/b", URL: "/srv/index.json"}, true, true},
+		{Source{Kind: SourceURL, ID: "a/b", URL: registryFile}, true, true},
 		{Source{Kind: SourceURL, ID: "a/b", URL: "http://example.com/index.json"}, false, true},
 		{Source{Kind: SourceGitHub, Repo: "acme/x", Tag: "v1.2.3"}, true, false},
 		{Source{Kind: SourceGitHub, Repo: "acme/../x"}, false, false},
 		{Source{Kind: SourceGitHub, Repo: "acme/x", Tag: "-x"}, false, false},
 		{Source{Kind: SourceGit, URL: "https://example.com/x.git", Ref: "main"}, true, true},
 		{Source{Kind: SourceGit, URL: "https://example.com/x.git", Ref: "--upload-pack=x"}, false, true},
-		{Source{Kind: SourceFolder, Path: "/srv/x"}, true, true},
-		{Source{Kind: SourceFolder, Path: "/srv/x", URL: "https://example.com"}, false, true},
+		{Source{Kind: SourceFolder, Path: folder}, true, true},
+		{Source{Kind: SourceFolder, Path: folder, URL: "https://example.com"}, false, true},
 		{Source{Kind: SourceFile}, false, false},
 		{Source{Kind: "ftp"}, false, false},
 		{Source{Kind: SourceRegistry, ID: "a/b", Commit: "abc"}, false, false},
