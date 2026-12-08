@@ -322,11 +322,8 @@ func settings(cfg *server.Config) settingsView {
 		Cooldown: cooldownView{DisableCooling: r.DisableCooling, TransientErrorCooldownSeconds: transientCooldownSeconds(r.TransientErrorCooldownMS),
 			QuotaResponseMode: cmp.Or(r.QuotaResponseMode, route.QuotaUsageLimit)},
 		Timeouts: r.Timeouts, NonstreamKeepaliveMS: r.NonstreamKeepalive().Milliseconds()}
-	switch r.Strategy {
-	case "":
+	if r.Strategy == "" {
 		v.Strategy = route.DefaultStrategy
-	case route.StrategyWeighted:
-		v.Strategy = "weighted-round-robin"
 	}
 	v.SessionAffinity = r.AffinityOn()
 	v.SessionAffinityTTL = shortDuration(r.AffinityTTL())

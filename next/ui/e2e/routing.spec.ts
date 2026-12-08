@@ -107,7 +107,7 @@ test("an account moves up a group and back, keeps keyboard focus, and its priori
 test("an account set in the settings file has no handle, arrows or weight, and links to its entry", async ({
   page,
 }) => {
-  await core.mgmt("PATCH", "/settings", { routing: { strategy: "weighted-round-robin" } });
+  await core.mgmt("PATCH", "/settings", { routing: { strategy: "weighted" } });
   await open(page);
   const file = row(page, "alpha-1");
   await expect(file).toBeVisible();
@@ -140,8 +140,8 @@ test("weight shows only under Split by weight, saves on Enter once, and Escape c
   await settingsModal(page).getByRole("tab", { name: "Rules", exact: true }).click();
   await page
     .getByRole("combobox", { name: "How a group shares requests", exact: true })
-    .selectOption("weighted-round-robin");
-  await expect.poll(async () => (await settings()).routing.strategy).toBe("weighted-round-robin");
+    .selectOption("weighted");
+  await expect.poll(async () => (await settings()).routing.strategy).toBe("weighted");
   await settingsModal(page).getByRole("tab", { name: "Order & fallbacks", exact: true }).click();
   await expect(weightButton(page, "route-edit")).toHaveText("Weight 1");
   const patches: string[] = [];
@@ -180,7 +180,7 @@ test("weight shows only under Split by weight, saves on Enter once, and Escape c
 test("keyboard focus stays on the same account's button after a move, and the weight field takes typing at once", async ({
   page,
 }) => {
-  await core.mgmt("PATCH", "/settings", { routing: { strategy: "weighted-round-robin" } });
+  await core.mgmt("PATCH", "/settings", { routing: { strategy: "weighted" } });
   await open(page);
   const down = arrow(page, "route-focus", "down");
   await down.focus();
@@ -597,7 +597,7 @@ for (const size of [
     page,
   }) => {
     await page.setViewportSize(size);
-    await core.mgmt("PATCH", "/settings", { routing: { strategy: "weighted-round-robin" } });
+    await core.mgmt("PATCH", "/settings", { routing: { strategy: "weighted" } });
     await open(page);
     await page.getByRole("button", { name: "+ Add a fallback", exact: true }).click();
     await page.getByRole("button", { name: "+ Add a step", exact: true }).click();
