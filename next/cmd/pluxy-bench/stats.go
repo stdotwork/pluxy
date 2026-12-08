@@ -65,3 +65,7 @@ func FormatSummary(m MetricSummary, decimals int) string {
 	format := fmt.Sprintf("%%.%df (%%.%df..%%.%df)", decimals, decimals, decimals)
 	return fmt.Sprintf(format, m.Median, m.Min, m.Max)
 }
+
+func summaryPtr(m MetricSummary) *MetricSummary {
+	return &m
+}

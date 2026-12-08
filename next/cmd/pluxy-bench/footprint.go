@@ -243,12 +243,16 @@ func readProcName(pid int) string {
 }
 
 func readProcRSSKB(pid int) (int64, bool) {
+	return readProcStatusKB(pid, "VmRSS:")
+}
+
+func readProcStatusKB(pid int, field string) (int64, bool) {
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
 	if err != nil {
 		return 0, false
 	}
 	for _, line := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(line, "VmRSS:") {
+		if strings.HasPrefix(line, field) {
 			fields := strings.Fields(line)
 			if len(fields) >= 2 {
 				kb, err := strconv.ParseInt(fields[1], 10, 64)

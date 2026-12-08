@@ -203,6 +203,20 @@ type ScenarioSpec struct {
 	Interval    time.Duration
 	Latency     time.Duration
 	Packages    []string
+	ReplyBytes  int
+	Start       proxyStart
+}
+
+type proxyStart int
+
+const (
+	startShared proxyStart = iota
+	startFresh
+	startAfterIdle
+)
+
+func (s ScenarioSpec) reportsTTFTMax() bool {
+	return s.Stream && s.Start != startShared
 }
 
 type SideRunResult struct {
@@ -210,6 +224,7 @@ type SideRunResult struct {
 	ReqPathP99MS    float64 `json:"req_path_p99_ms"`
 	TTFTP50MS       float64 `json:"ttft_p50_ms,omitempty"`
 	TTFTP99MS       float64 `json:"ttft_p99_ms,omitempty"`
+	TTFTMaxMS       float64 `json:"ttft_max_ms,omitempty"`
 	ChunkSamples    int     `json:"chunk_samples,omitempty"`
 	ChunkDelayP50MS float64 `json:"chunk_delay_p50_ms,omitempty"`
 	ChunkDelayP99MS float64 `json:"chunk_delay_p99_ms,omitempty"`
@@ -223,6 +238,7 @@ type SideRunResult struct {
 	ElapsedS        float64 `json:"elapsed_s"`
 
 	Footprint *SideFootprint `json:"footprint,omitempty"`
+	ReplyPeak *ReplyPeak     `json:"reply_peak,omitempty"`
 }
 
 type reqSample struct {
@@ -266,9 +282,9 @@ func RunSide(
 	var tmpl *RequestTemplate
 	var err error
 	if useChat {
-		tmpl, err = BuildChatTemplate(model, spec.Stream, spec.BodyKB)
+		tmpl, err = BuildChatTemplate(model, spec.Stream, spec.BodyKB, spec.ReplyBytes)
 	} else {
-		tmpl, err = BuildMessagesTemplate(model, spec.Stream, spec.BodyKB)
+		tmpl, err = BuildMessagesTemplate(model, spec.Stream, spec.BodyKB, spec.ReplyBytes)
 	}
 	if err != nil {
 		return SideRunResult{}, err
@@ -476,6 +492,9 @@ func RunSide(
 	if spec.Stream {
 		res.TTFTP50MS = Percentile(ttfts, 0.50)
 		res.TTFTP99MS = Percentile(ttfts, 0.99)
+		if spec.reportsTTFTMax() {
+			res.TTFTMaxMS = Percentile(ttfts, 1)
+		}
 		res.ChunkSamples = len(chunkDelays)
 		res.ChunkDelayP50MS = Percentile(chunkDelays, 0.50)
 		res.ChunkDelayP99MS = Percentile(chunkDelays, 0.99)
