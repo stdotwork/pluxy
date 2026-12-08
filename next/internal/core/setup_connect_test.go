@@ -487,3 +487,78 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 		t.Errorf("connect with listen 0.0.0.0 wrote:\n%s", b)
 	}
 }
+
+func TestDisconnectKeepsAnEditMadeSinceTheConnect(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startManagementCore(t, servingCore)
+	installClientTools(t, h)
+	settings := filepath.Join(home, ".claude", "settings.json")
+	writeTestFile(t, settings, "{\n  \"theme\": \"dark\"\n}\n")
+	if code, _, body := connectCall(t, h, "connect", "claude-code"); code != http.StatusOK {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	b, _ := os.ReadFile(settings)
+	writeTestFile(t, settings, strings.Replace(string(b), `"theme": "dark"`, `"theme": "light"`, 1))
+	code, off, body := connectCall(t, h, "disconnect", "claude-code")
+	if code != http.StatusOK || off.Files[0].Change != management.ClientFileMerged {
+		t.Fatalf("disconnect after an edit = %d %s, want merged", code, body)
+	}
+	if b, _ := os.ReadFile(settings); !strings.Contains(string(b), `"theme": "light"`) || strings.Contains(string(b), "ANTHROPIC_AUTH_TOKEN") {
+		t.Errorf("settings after disconnect:\n%s", b)
+	}
+}
+
+func TestDisconnectWithNothingToPutBack(t *testing.T) {
+	home := connectHome(t)
+	h, cfgPath := startManagementCore(t, servingCore)
+	installClientTools(t, h)
+	settings := filepath.Join(home, ".claude", "settings.json")
+	writeTestFile(t, settings, "{}\n")
+	if code, _, body := connectCall(t, h, "connect", "claude-code"); code != http.StatusOK {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	if err := os.RemoveAll(filepath.Join(filepath.Dir(cfgPath), "state", "tool-data")); err != nil {
+		t.Fatal(err)
+	}
+	connected, _ := os.ReadFile(settings)
+	code, _, body := connectCall(t, h, "disconnect", "claude-code")
+	if code != http.StatusConflict || !strings.Contains(body, "Change ~/.claude/settings.json by hand") {
+		t.Fatalf("disconnect with the add-on's copy lost = %d %s, want 409 saying what to change", code, body)
+	}
+	if b, _ := os.ReadFile(settings); string(b) != string(connected) {
+		t.Errorf("a disconnect with nothing to put back changed the file:\n%s", b)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(cfgPath), "state", "tools", "claude-code.json")); !os.IsNotExist(err) {
+		t.Errorf("the record is still there: %v", err)
+	}
+	if keys := clientKeys(t, h); len(keys) != 2 {
+		t.Errorf("client keys = %+v, want the key the file still sends kept", keys)
+	}
+	if code, _, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusConflict || !strings.Contains(body, "did not connect") {
+		t.Errorf("disconnect again = %d %s", code, body)
+	}
+}
+
+func TestAnEarlierPluxysConnectIsNotConnectedOver(t *testing.T) {
+	home := connectHome(t)
+	h, cfgPath := startManagementCore(t, servingCore)
+	installClientTools(t, h)
+	settings := filepath.Join(home, ".claude", "settings.json")
+	written := "{\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:8317\"\n  }\n}\n"
+	writeTestFile(t, settings, written)
+	record := filepath.Join(filepath.Dir(cfgPath), "state", "tools", "claude-code.json")
+	writeTestFile(t, record, `{"format":0,"tool":"claude-code","at":"2026-12-01T00:00:00Z","files":[{"path":"~/.claude/settings.json","existed":true,"original":"e30K","applied":"e30K"}]}`)
+	code, _, body := connectCall(t, h, "connect", "claude-code")
+	if code != http.StatusConflict || !strings.Contains(body, "an earlier pluxy connected it") {
+		t.Fatalf("connect over an earlier pluxy's record = %d %s, want 409", code, body)
+	}
+	if b, _ := os.ReadFile(settings); string(b) != written {
+		t.Errorf("the file changed:\n%s", b)
+	}
+	if keys := clientKeys(t, h); len(keys) != 1 {
+		t.Errorf("client keys = %+v, want none made", keys)
+	}
+	if code, _, body := connectCall(t, h, "connect", "claude-code"); code != http.StatusOK {
+		t.Errorf("connect once the record is gone = %d %s", code, body)
+	}
+}

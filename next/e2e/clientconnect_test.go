@@ -258,6 +258,22 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 	if !strings.Contains(string(tb), `model = "gpt-6.1-sol"`) || !strings.Contains(string(tb), "base_url = \""+base+"/v1\"") {
 		t.Errorf("codex config after --model gpt-6.1-sol:\n%s", tb)
 	}
+	var codexKey string
+	for _, line := range strings.Split(string(tb), "\n") {
+		if v, ok := strings.CutPrefix(line, "experimental_bearer_token = "); ok {
+			codexKey = strings.Trim(v, `"`)
+		}
+	}
+	if codexKey == "" || strings.Contains(r.stdout+r.stderr, codexKey) {
+		t.Errorf("Codex's key is missing from its config, or the CLI printed it: %s", r)
+	}
+	req, _ := http.NewRequest(http.MethodGet, base+"/v1/models", nil)
+	req.Header.Set("Authorization", "Bearer "+codexKey)
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusOK {
+		t.Errorf("core answers the key written for Codex with %v %v", resp, err)
+	} else {
+		resp.Body.Close()
+	}
 	r = runCLI(t, cliEnv, "client", "disconnect", "codex")
 	if r.code != 0 || !strings.Contains(r.stdout, "~/.codex/pluxy-model-catalog.json: removed\n") || !strings.Contains(r.stdout, "The client key pluxy made for it is removed.") {
 		t.Errorf("pluxy client disconnect codex: %s", r)
