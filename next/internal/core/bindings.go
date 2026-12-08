@@ -2,12 +2,15 @@ package core
 
 import (
 	"path/filepath"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
 const bindingsFile = "bindings.json"
+
+const bindingsSaveDelay = 2 * time.Second
 
 type bindings struct {
 	store *resources.Store

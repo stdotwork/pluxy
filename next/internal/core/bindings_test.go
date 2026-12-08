@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,5 +40,22 @@ func TestResourceBindingsSurviveARestart(t *testing.T) {
 	saved := c.Bindings().Saved()
 	if len(saved) != 1 || !saved[0].Expires.Equal(expires) {
 		t.Errorf("after a restart the store holds %+v, want file-abc expiring at %v", saved, expires)
+	}
+}
+
+func TestResourceBindingsAreSavedWhileCoreRuns(t *testing.T) {
+	r := startEchoCore(t, nil)
+	file := filepath.Join(StateDir(r.core.opts.ConfigPath), bindingsFile)
+	r.core.Bindings().Bind("batch", "batch-running", resources.Owner{Account: "acc_0123abcd"})
+	deadline := time.Now().Add(4 * bindingsSaveDelay)
+	for {
+		b, _ := os.ReadFile(file)
+		if strings.Contains(string(b), `"batch-running"`) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s holds %q %v after binding, want batch-running saved without a stop", file, b, 4*bindingsSaveDelay)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
