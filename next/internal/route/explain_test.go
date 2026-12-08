@@ -338,6 +338,9 @@ func TestNotServedModelNamesTheAccountsThatLeaveItOut(t *testing.T) {
 	if e.Code != llm.CodeNotFound || e.ProviderCode != "model_not_found" {
 		t.Errorf("code %q, provider code %q", e.Code, e.ProviderCode)
 	}
+	if e = lastError(t, h.run(h.req("Claude-Opus-5-5"))); !strings.Contains(e.Message, "account "+h.public("ex")+`: excluded_models has "claude-opus-*"`) {
+		t.Errorf("the name in another case: message = %q, want the excluding account named", e.Message)
+	}
 
 	h = newHarness(t, Config{ForceModelPrefix: true}, excluding, Account{ID: "elsewhere", Prefix: "team", Models: []ModelEntry{{Name: "other"}}})
 	e = lastError(t, h.run(h.req("claude-opus-5-5")))
