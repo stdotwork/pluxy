@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -435,6 +436,24 @@ func TestConfigNamedModelKeepsTheListedNativeEntry(t *testing.T) {
 	}
 	if len(got) != 2 || got["claude-pub"] != native || got["claude-unlisted"] != nil {
 		t.Errorf("served native entries = %v, want the listed entry under the alias and none for a model the list lacks", got)
+	}
+}
+
+func TestServedModelSaysWhenItsListWasNotRead(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "down", Extension: "pluxy/openai-compatible", Models: []ModelEntry{{Name: "m-down"}}},
+		Account{ID: "up", Extension: "pluxy/openai-compatible", Models: []ModelEntry{{Name: "m-up"}}})
+	h.r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		if a.ID == "down" {
+			return nil, &llm.Error{Code: llm.CodeUpstream, Message: "down"}
+		}
+		return &protocol.ModelList{}, nil
+	})
+	got := map[string]bool{}
+	for _, m := range h.r.ServedModels(context.Background()) {
+		got[m.ID] = m.ListUnread
+	}
+	if want := map[string]bool{"m-down": true, "m-up": false}; !maps.Equal(got, want) {
+		t.Errorf("list unread = %v, want %v", got, want)
 	}
 }
 

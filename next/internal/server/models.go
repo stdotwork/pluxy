@@ -301,9 +301,12 @@ func anthropicEntry(m route.ServedModel) anthropicModel {
 			out.Lifecycle = "deprecated"
 		}
 	}
-	if listed {
+	switch {
+	case listed:
 		out.Capabilities = relayedCapabilities(native.Capabilities)
-	} else {
+	case m.ListUnread:
+		out.Capabilities = json.RawMessage("null")
+	default:
 		out.Capabilities = anthropicCapabilities(m.Capabilities)
 	}
 	return out

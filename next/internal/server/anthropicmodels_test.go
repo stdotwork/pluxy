@@ -279,3 +279,37 @@ func TestAnthropicModelListBuildsNothingForPassThroughModels(t *testing.T) {
 	}
 	sameJSON(t, "claude-listed capabilities", p.Data[0]["capabilities"], `{"batch":{"supported":false},"image_input":{"supported":true}}`)
 }
+
+func TestAnthropicModelListBuildsNothingWithoutAReadList(t *testing.T) {
+	gen := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
+		t.Error("a model list reached an account")
+		return &events{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeInternal}}}}
+	}
+	accounts := []route.Account{
+		{ID: "gateway", Extension: "pluxy/openai-compatible", Models: []route.ModelEntry{{Name: "claude-opus-5-5"}}},
+		{ID: "read", Extension: "pluxy/openai-compatible", Models: []route.ModelEntry{{Name: "gpt-x"}}},
+	}
+	router, err := route.New(route.Config{}, accounts, gen, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router.UseCatalog(func(_ context.Context, a route.Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		if a.ID == "gateway" {
+			return nil, &llm.Error{Code: llm.CodeUpstream, Message: "the gateway has no model list"}
+		}
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "gpt-x"}}}, nil
+	})
+	router.UseCatalogue(func(_ string, _ json.RawMessage, id string) (protocol.Model, bool) {
+		return protocol.Model{ID: id, Capabilities: &protocol.ModelCapabilities{Vision: true, Reasoning: true, ReasoningLevels: []string{"high"}}}, true
+	})
+	h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen}})
+	p := getAnthropicPage(t, h, "")
+	caps := map[string]json.RawMessage{}
+	for i, id := range p.ids() {
+		caps[id] = p.Data[i]["capabilities"]
+	}
+	sameJSON(t, "claude-opus-5-5 capabilities (its account's list was not read)", caps["claude-opus-5-5"], `null`)
+	if string(caps["gpt-x"]) == "null" || len(caps["gpt-x"]) == 0 {
+		t.Errorf("gpt-x capabilities = %s, want them built: its account's list was read and is not Anthropic's", caps["gpt-x"])
+	}
+}
