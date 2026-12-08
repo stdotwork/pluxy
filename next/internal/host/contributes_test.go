@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 func themePackage(t *testing.T, edit func(m map[string]any), files map[string]string) string {
@@ -312,9 +314,7 @@ func TestThemeLinkIsRefused(t *testing.T) {
 	if err := os.WriteFile(outside, []byte(`{"secret": 1}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(filepath.Dir(path), "themes", "b.json")); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Symlink(t, outside, filepath.Join(filepath.Dir(path), "themes", "b.json"))
 	if _, err := ReadContents(path); err == nil || !strings.Contains(err.Error(), "not a regular file") {
 		t.Fatalf("a linked theme file: %v", err)
 	}

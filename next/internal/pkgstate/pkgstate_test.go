@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -184,9 +185,7 @@ func TestNoCallFollowsASymlinkOutOfAPackagesFolder(t *testing.T) {
 		filepath.Join(dir, "far"):       outside,
 	}
 	for link, target := range links {
-		if err := os.Symlink(target, link); err != nil {
-			t.Fatal(err)
-		}
+		testenv.Symlink(t, target, link)
 	}
 	s = New(dir, nil)
 	for _, p := range []string{"acme/a", "evil/x", "far/name"} {
@@ -296,9 +295,7 @@ func TestNothingFollowsTheStateFolderItselfBeingASymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(base, ".state")
-	if err := os.Symlink(outside, dir); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Symlink(t, outside, dir)
 	s := New(dir, nil)
 	if err := s.Put("acme/a", "k", json.RawMessage(`true`)); err == nil {
 		t.Error("a put went through a symlinked state folder")

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -85,36 +86,34 @@ func TestThemeStoreLimitsAndSymlinks(t *testing.T) {
 		}
 	}
 
-	secret := filepath.Join(t.TempDir(), "secret.json")
-	if err := os.WriteFile(secret, []byte(`{"name":"Leaked"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(secret, filepath.Join(dir, "t3", "link.json")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.get("t3", "link"); !errors.Is(err, errNotRegular) {
-		t.Errorf("get symlink err = %v, want errNotRegular", err)
-	}
-	outsidePub := filepath.Join(t.TempDir(), "outside")
-	if err := os.MkdirAll(outsidePub, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(outsidePub, "escape.json"), []byte(`{"name":"Escape"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outsidePub, filepath.Join(dir, "evil")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.get("evil", "escape"); !errors.Is(err, errNotRegular) {
-		t.Errorf("get symlinked publisher err = %v, want errNotRegular", err)
-	}
-	reply, err = st.list()
-	if err != nil {
-		t.Fatalf("list with symlinks: %v", err)
-	}
-	if len(reply.Themes) != 1 || reply.Themes[0].ID != "t3/blue" {
-		t.Fatalf("list with symlinks = %+v, want only t3/blue", reply.Themes)
-	}
+	t.Run("symlinks", func(t *testing.T) {
+		secret := filepath.Join(t.TempDir(), "secret.json")
+		if err := os.WriteFile(secret, []byte(`{"name":"Leaked"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		testenv.Symlink(t, secret, filepath.Join(dir, "t3", "link.json"))
+		if _, err := st.get("t3", "link"); !errors.Is(err, errNotRegular) {
+			t.Errorf("get symlink err = %v, want errNotRegular", err)
+		}
+		outsidePub := filepath.Join(t.TempDir(), "outside")
+		if err := os.MkdirAll(outsidePub, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(outsidePub, "escape.json"), []byte(`{"name":"Escape"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		testenv.Symlink(t, outsidePub, filepath.Join(dir, "evil"))
+		if _, err := st.get("evil", "escape"); !errors.Is(err, errNotRegular) {
+			t.Errorf("get symlinked publisher err = %v, want errNotRegular", err)
+		}
+		reply, err := st.list()
+		if err != nil {
+			t.Fatalf("list with symlinks: %v", err)
+		}
+		if len(reply.Themes) != 1 || reply.Themes[0].ID != "t3/blue" {
+			t.Fatalf("list with symlinks = %+v, want only t3/blue", reply.Themes)
+		}
+	})
 
 	if err := st.setCurrent("t3/blue"); err != nil {
 		t.Fatal(err)
@@ -434,17 +433,11 @@ func TestThemeSelectionRules(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(themesDir, "junk", "not-json.json"), []byte("not a theme"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	outside := filepath.Join(t.TempDir(), "outside.json")
-	if err := os.WriteFile(outside, []byte(`{"name":"Outside"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(themesDir, "junk", "link.json")); err != nil {
-		t.Fatal(err)
-	}
 	if r := do(http.MethodPut, "/theme", `{"id":"t3/stored"}`); r.Code != http.StatusOK {
 		t.Fatalf("PUT /theme t3/stored = %d", r.Code)
 	}
-	for _, id := range []string{"nope/nothing", "junk/not-json", "junk/link", "t3/absent"} {
+	checkRefused := func(t *testing.T, id string) {
+		t.Helper()
 		r := do(http.MethodPut, "/theme", `{"id":"`+id+`"}`)
 		code, message := themeError(t, r)
 		if r.Code != http.StatusNotFound || code != "not_found" {
@@ -459,6 +452,17 @@ func TestThemeSelectionRules(t *testing.T) {
 			t.Errorf("current after refusing %s = %q, want it unchanged", id, got)
 		}
 	}
+	for _, id := range []string{"nope/nothing", "junk/not-json", "t3/absent"} {
+		checkRefused(t, id)
+	}
+	t.Run("symlink", func(t *testing.T) {
+		outside := filepath.Join(t.TempDir(), "outside.json")
+		if err := os.WriteFile(outside, []byte(`{"name":"Outside"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		testenv.Symlink(t, outside, filepath.Join(themesDir, "junk", "link.json"))
+		checkRefused(t, "junk/link")
+	})
 
 	if r := do(http.MethodPut, "/theme", `{"id":""}`); r.Code != http.StatusOK {
 		t.Errorf("PUT /theme clear = %d", r.Code)

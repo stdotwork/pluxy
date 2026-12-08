@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 func setFor[T any](t *testing.T, p *T, v T) {
@@ -255,9 +257,7 @@ func TestFolderSourceRefusals(t *testing.T) {
 		}},
 		{"link out of the package", "leaves the package folder", func(t *testing.T) Source {
 			dir := goodFolder(t)
-			if err := os.Symlink(outside, filepath.Join(dir, "leak")); err != nil {
-				t.Fatal(err)
-			}
+			testenv.Symlink(t, outside, filepath.Join(dir, "leak"))
 			return Source{Kind: SourceFolder, Path: dir}
 		}},
 		{"other id", "not the test/other", func(t *testing.T) Source {
@@ -283,9 +283,7 @@ func TestFolderSourceRefusals(t *testing.T) {
 func TestFolderSourceFollowsLinksInsideThePackage(t *testing.T) {
 	in, root := installer(t, "")
 	dir := goodFolder(t)
-	if err := os.Symlink(filepath.Join("bin", "ext"), filepath.Join(dir, "alias")); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Symlink(t, filepath.Join("bin", "ext"), filepath.Join(dir, "alias"))
 	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceFolder, Path: dir}})
 	if err != nil {
 		t.Fatal(err)
