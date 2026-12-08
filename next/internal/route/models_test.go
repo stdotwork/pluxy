@@ -418,6 +418,22 @@ func TestMergeModelKeepsTheNativeEntry(t *testing.T) {
 	}
 }
 
+func TestConfigNamedModelKeepsTheListedNativeEntry(t *testing.T) {
+	native := &protocol.NativeModel{Format: protocol.NativeModelsAnthropic, Entry: json.RawMessage(`{"id":"claude-up","line":"opus"}`)}
+	h := newHarness(t, Config{}, Account{ID: "named", Extension: "pluxy/claude",
+		Models: []ModelEntry{{Name: "claude-up", Alias: "claude-pub"}, {Name: "claude-unlisted"}}})
+	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		return &protocol.ModelList{From: protocol.ModelListFromAccount, Models: []protocol.Model{{ID: "claude-up", Native: native}, {ID: "claude-other"}}}, nil
+	})
+	got := map[string]*protocol.NativeModel{}
+	for _, m := range h.r.ServedModels(context.Background()) {
+		got[m.ID] = m.Native
+	}
+	if len(got) != 2 || got["claude-pub"] != native || got["claude-unlisted"] != nil {
+		t.Errorf("served native entries = %v, want the listed entry under the alias and none for a model the list lacks", got)
+	}
+}
+
 func TestMergeModelLimitsAndCapabilities(t *testing.T) {
 	catModels := map[string]protocol.Model{
 		"gpt-5.6-luna": {

@@ -8,7 +8,7 @@
   "old_core": {"account":{"models":null}},
   "new_core": {"account":{"models":null}},
   "unordered": ["client.body.data"],
-  "volatile": ["client.body.data[*].capabilities", "client.body.data[*].description"],
+  "volatile": ["client.body.data[*].description"],
   "exceptions": [
     {
       "path": "client.body.data[*].description",
@@ -19,23 +19,24 @@
       "path": "client.body.first_id",
       "kind": "intended",
       "want": "claude-fable-5-2",
-      "reason": "Anthropic's Models API lists the most recently released models first; today's core sorts by display name. The new core puts the newest first (by created_at), so the page starts with the newest built-in model and ends with the one the built-in list dates earliest."
+      "reason": "Anthropic's Models API lists the most recently released models first; today's core sorts by display name. The new core puts the newest first (by created_at), so the page starts with the newest built-in model and ends with the one the built-in list dates earliest. The built-in list holds 20 models, the default page size: with more, this first page would end sooner and say has_more."
     },
     {
       "path": "client.body.last_id",
       "kind": "intended",
       "want": "claude-3-7-sonnet-20250219",
-      "reason": "Anthropic's Models API lists the most recently released models first; today's core sorts by display name. The new core puts the newest first (by created_at), so the page starts with the newest built-in model and ends with the one the built-in list dates earliest."
+      "reason": "Anthropic's Models API lists the most recently released models first; today's core sorts by display name. The new core puts the newest first (by created_at), so the page starts with the newest built-in model and ends with the one the built-in list dates earliest. The built-in list holds 20 models, the default page size: with more, this first page would end sooner and say has_more."
     },
     {
       "path": "client.body.data[*].capabilities",
       "kind": "intended",
-      "reason": "Anthropic's Models API gives each model a capabilities object; today's core leaves it out. The new core builds one for each built-in Claude model from what its catalogue and the extension's list say (null for the oldest models, of which they say nothing). The values are volatile here, since they would reorder this unordered list; the Go tests in internal/server pin how they are built."
+      "want": null,
+      "reason": "Anthropic's Models API gives each model a capabilities object, or null; today's core leaves it out. The built-in Claude list holds no Anthropic entry, and Claude requests pass through untranslated, so only Anthropic could say which features (thinking types, server tools) each model takes: the new core answers null."
     },
     {
       "path": "client.body.data[19]",
       "kind": "intended",
-      "want": {"created_at":"2026-11-09T00:00:00Z","display_name":"Claude Fable 5.2","id":"claude-fable-5-2","max_input_tokens":1000000,"max_tokens":128000,"object":"model","owned_by":"anthropic","type":"model","description":"(volatile)","capabilities":"(volatile)","lifecycle":"active","deprecated_at":null,"retires_at":null,"line":null},
+      "want": {"created_at":"2026-11-09T00:00:00Z","display_name":"Claude Fable 5.2","id":"claude-fable-5-2","max_input_tokens":1000000,"max_tokens":128000,"object":"model","owned_by":"anthropic","type":"model","description":"(volatile)","capabilities":null,"lifecycle":"active","deprecated_at":null,"retires_at":null,"line":null},
       "reason": "Anthropic released Claude Fable 5.2 after the recording was made; the new core's built-in Claude list has it."
     }
   ],

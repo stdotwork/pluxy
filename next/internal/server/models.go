@@ -277,17 +277,16 @@ func anthropicEntry(m protocol.Model) anthropicModel {
 		MaxInputTokens: cmp.Or(m.ContextLength, defaultMaxInputTokens),
 		MaxTokens:      cmp.Or(m.MaxCompletionTokens, defaultMaxOutputTokens)}
 	out.created = time.Unix(m.Created, 0).UTC()
-	if t, ok := rfc3339(native.CreatedAt); ok && m.Created == 0 {
-		out.created = t
-	}
-	out.CreatedAt = out.created.Format(time.RFC3339)
 	var deprecated time.Time
-	if m.Capabilities != nil && m.Capabilities.DeprecatedAt > 0 {
+	if listed {
+		if t, ok := rfc3339(native.CreatedAt); ok {
+			out.created = t
+		}
+		deprecated, _ = rfc3339(native.DeprecatedAt)
+	} else if m.Capabilities != nil && m.Capabilities.DeprecatedAt > 0 {
 		deprecated = time.Unix(m.Capabilities.DeprecatedAt, 0).UTC()
 	}
-	if t, ok := rfc3339(native.DeprecatedAt); ok {
-		deprecated = t
-	}
+	out.CreatedAt = out.created.Format(time.RFC3339)
 	if !deprecated.IsZero() {
 		out.DeprecatedAt = new(deprecated.Format(time.RFC3339))
 	}
