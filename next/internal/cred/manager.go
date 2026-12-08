@@ -821,7 +821,7 @@ func (m *Manager) Create(r Record) (Record, error) {
 	for _, l := range m.logins {
 		if l.state == LoginPending && strings.EqualFold(l.account, r.ID) {
 			m.mu.Unlock()
-			return Record{}, fmt.Errorf("%w: a login for account %q is running (%s)", ErrConflict, l.account, l.id)
+			return Record{}, &LoginRunningError{Account: l.account, Login: l.id}
 		}
 	}
 	dup := slices.ContainsFunc(m.store.List(), func(s Record) bool { return strings.EqualFold(s.ID, r.ID) })
