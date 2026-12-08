@@ -429,8 +429,9 @@ The management API ([management-api.md](management-api.md)) is the one control s
 registered in `next/internal/server/manage.go` (accounts and logins), `next/internal/manage` (core's
 state, packages, models, the event stream and extension commands) and `next/internal/core` (`management.go`, which builds
 the `manage` routes and calls the `manage*.go` files for the rest); types and the Go client are in
-`next/management`. The CLI ([cli.md](cli.md)) is in `next/cmd/pluxy` (`cli.go`,
-with how a command finds core in `target.go`); `TestEveryRouteHasACommand` fails when a route has no
+`next/management`. The CLI ([cli.md](cli.md)) is in `next/cmd/pluxy`: `cli.go` holds the command table and its flags,
+each command's code sits in the file of its area (such as `account.go`, `theme.go` or `usage.go`), and
+how a command finds core is in `target.go`; `TestEveryRouteHasACommand` fails when a route has no
 command. Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
 `writeEscapedText` (`TestForeignTextSitesTerminalEscaping`). `pluxy service install` runs core as a systemd
 user service through `next/internal/service`; the desktop app's "Keep pluxy running when the app is

@@ -359,3 +359,223 @@ func TestCallReplyCutOffAfterTheStatusIsNotUnreachable(t *testing.T) {
 		})
 	}
 }
+
+func TestCallRawErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case Prefix + "/structured":
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"code":"bad_request","message":"missing field"}}`))
+		case Prefix + "/plain":
+			w.WriteHeader(http.StatusBadGateway)
+			w.Write([]byte("upstream failed"))
+		case Prefix + "/empty-code":
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte(`{"error":{"code":"","message":"ignored"}}`))
+		case Prefix + "/bad-json":
+			w.Write([]byte("{not json"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{URL: srv.URL}
+	ctx := context.Background()
+
+	t.Run("structured error", func(t *testing.T) {
+		b, err := c.callRaw(ctx, http.MethodPost, "/structured", nil, "application/json", strings.NewReader(`{}`), nil)
+		var ae *APIError
+		if !errors.As(err, &ae) {
+			t.Fatalf("got %T (%v); want *APIError", err, err)
+		}
+		if ae.Status != http.StatusBadRequest || ae.Code != "bad_request" || ae.Message != "missing field" {
+			t.Errorf("APIError = %+v; want 400 bad_request / missing field", ae)
+		}
+		if ae.Error() != "missing field (bad_request)" {
+			t.Errorf("Error() = %q; want %q", ae.Error(), "missing field (bad_request)")
+		}
+		if string(b) != `{"error":{"code":"bad_request","message":"missing field"}}` || !bytes.Equal(ae.Body, b) {
+			t.Errorf("Body = %q (returned %q); want exact reply", ae.Body, b)
+		}
+	})
+
+	t.Run("plain error", func(t *testing.T) {
+		b, err := c.callRaw(ctx, http.MethodPost, "/plain", nil, "application/json", strings.NewReader(`{}`), nil)
+		var ae *APIError
+		if !errors.As(err, &ae) {
+			t.Fatalf("got %T (%v); want *APIError", err, err)
+		}
+		if ae.Status != http.StatusBadGateway || ae.Code != "" || ae.Message != "core answered 502 Bad Gateway" {
+			t.Errorf("APIError = %+v; want 502 with status fallback", ae)
+		}
+		if ae.Error() != "core answered 502 Bad Gateway" {
+			t.Errorf("Error() = %q; want %q", ae.Error(), "core answered 502 Bad Gateway")
+		}
+		if string(b) != "upstream failed" || !bytes.Equal(ae.Body, b) {
+			t.Errorf("Body = %q (returned %q); want exact reply", ae.Body, b)
+		}
+	})
+
+	t.Run("empty code falls back to status", func(t *testing.T) {
+		b, err := c.callRaw(ctx, http.MethodPost, "/empty-code", nil, "application/json", strings.NewReader(`{}`), nil)
+		var ae *APIError
+		if !errors.As(err, &ae) {
+			t.Fatalf("got %T (%v); want *APIError", err, err)
+		}
+		if ae.Status != http.StatusInternalServerError || ae.Code != "" || ae.Message != "core answered 500 Internal Server Error" {
+			t.Errorf("APIError = %+v; want 500 with status fallback", ae)
+		}
+		if !bytes.Equal(ae.Body, b) {
+			t.Errorf("Body = %q; want %q", ae.Body, b)
+		}
+	})
+
+	t.Run("invalid json reply", func(t *testing.T) {
+		var st Status
+		b, err := c.callRaw(ctx, http.MethodPost, "/bad-json", nil, "application/json", strings.NewReader(`{}`), &st)
+		if err == nil || !strings.HasPrefix(err.Error(), "reading the reply of POST /bad-json: ") {
+			t.Errorf("err = %v; want decode error for POST /bad-json", err)
+		}
+		if string(b) != "{not json" {
+			t.Errorf("body = %q; want raw reply", b)
+		}
+	})
+
+	t.Run("unreachable", func(t *testing.T) {
+		_, err := (&Client{URL: "http://127.0.0.1:1"}).callRaw(ctx, http.MethodPost, "/x", nil, "application/json", strings.NewReader(`{}`), nil)
+		if !IsUnreachable(err) {
+			t.Errorf("got %v; want unreachable error", err)
+		}
+	})
+
+	t.Run("canceled context", func(t *testing.T) {
+		cctx, cancel := context.WithCancel(ctx)
+		cancel()
+		_, err := c.callRaw(cctx, http.MethodPost, "/structured", nil, "application/json", strings.NewReader(`{}`), nil)
+		if !errors.Is(err, context.Canceled) || IsUnreachable(err) {
+			t.Errorf("got %v; want context.Canceled (not unreachable)", err)
+		}
+	})
+}
+
+func TestCallRawHeadersAndContentType(t *testing.T) {
+	var gotCT, gotAuth, gotQuery string
+	var gotBody []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotCT = r.Header.Get("Content-Type")
+		gotAuth = r.Header.Get("Authorization")
+		gotQuery = r.URL.RawQuery
+		gotBody, _ = io.ReadAll(r.Body)
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	c := &Client{URL: srv.URL + "/", Key: "secret"}
+	ctx := context.Background()
+
+	form, err := NewMultipartBody("file", "a.json", []byte(`{"k":1}`), map[string]string{"name": "n"})
+	if err != nil {
+		t.Fatalf("NewMultipartBody: %v", err)
+	}
+
+	cases := []struct {
+		name   string
+		run    func() error
+		wantCT string
+		wantQ  string
+		body   string
+	}{
+		{
+			name: "Call with body",
+			run: func() error {
+				_, err := c.Call(ctx, http.MethodPost, "/t", url.Values{"a": {"1"}}, map[string]int{"x": 2}, nil)
+				return err
+			},
+			wantCT: "application/json",
+			wantQ:  "a=1",
+			body:   `{"x":2}`,
+		},
+		{
+			name: "Call without body",
+			run: func() error {
+				_, err := c.Call(ctx, http.MethodGet, "/t", nil, nil, nil)
+				return err
+			},
+			wantCT: "",
+		},
+		{
+			name: "CallBytes with body",
+			run: func() error {
+				_, err := c.CallBytes(ctx, http.MethodPut, "/t", url.Values{"b": {"2"}}, []byte(`{"ok":true}`), nil)
+				return err
+			},
+			wantCT: "application/json",
+			wantQ:  "b=2",
+			body:   `{"ok":true}`,
+		},
+		{
+			name: "CallBytes with nil body",
+			run: func() error {
+				_, err := c.CallBytes(ctx, http.MethodPut, "/t", nil, nil, nil)
+				return err
+			},
+			wantCT: "",
+		},
+		{
+			name: "CallForm",
+			run: func() error {
+				_, err := c.CallForm(ctx, http.MethodPost, "/t", nil, form, nil)
+				return err
+			},
+			wantCT: form.contentType,
+			body:   string(form.bytes),
+		},
+		{
+			name: "callRaw custom content type",
+			run: func() error {
+				_, err := c.callRaw(ctx, http.MethodPost, "/t", nil, "text/plain", strings.NewReader("hello"), nil)
+				return err
+			},
+			wantCT: "text/plain",
+			body:   "hello",
+		},
+		{
+			name: "callRaw empty content type",
+			run: func() error {
+				_, err := c.callRaw(ctx, http.MethodPost, "/t", nil, "", strings.NewReader("hello"), nil)
+				return err
+			},
+			wantCT: "",
+			body:   "hello",
+		},
+		{
+			name: "callRaw nil body with content type",
+			run: func() error {
+				_, err := c.callRaw(ctx, http.MethodPost, "/t", nil, "text/plain", nil, nil)
+				return err
+			},
+			wantCT: "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotCT, gotAuth, gotQuery, gotBody = "", "", "", nil
+			if err := tc.run(); err != nil {
+				t.Fatalf("call failed: %v", err)
+			}
+			if gotCT != tc.wantCT {
+				t.Errorf("Content-Type = %q; want %q", gotCT, tc.wantCT)
+			}
+			if gotAuth != "Bearer secret" {
+				t.Errorf("Authorization = %q; want %q", gotAuth, "Bearer secret")
+			}
+			if gotQuery != tc.wantQ {
+				t.Errorf("RawQuery = %q; want %q", gotQuery, tc.wantQ)
+			}
+			if string(gotBody) != tc.body {
+				t.Errorf("Body = %q; want %q", gotBody, tc.body)
+			}
+		})
+	}
+}
