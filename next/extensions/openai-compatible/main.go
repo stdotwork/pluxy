@@ -261,6 +261,9 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint}
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented {
+		return &protocol.ModelList{Models: []protocol.Model{}}, nil
+	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, upstreamError(resp, "")
 	}

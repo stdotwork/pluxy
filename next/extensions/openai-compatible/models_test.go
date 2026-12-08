@@ -135,3 +135,81 @@ func TestListModels(t *testing.T) {
 		t.Errorf("500 err = %+v, want CodeUpstream", err)
 	}
 }
+
+func TestListModelsGatewayStatus(t *testing.T) {
+	cases := []struct {
+		name      string
+		status    int
+		body      string
+		wantEmpty bool
+		wantCode  string
+	}{
+		{
+			name:      "http_404",
+			status:    http.StatusNotFound,
+			body:      `{"error":{"message":"not found"}}`,
+			wantEmpty: true,
+		},
+		{
+			name:      "http_405",
+			status:    http.StatusMethodNotAllowed,
+			body:      `{"error":{"message":"method not allowed"}}`,
+			wantEmpty: true,
+		},
+		{
+			name:      "http_501",
+			status:    http.StatusNotImplemented,
+			body:      `{"error":{"message":"not implemented"}}`,
+			wantEmpty: true,
+		},
+		{
+			name:     "http_500",
+			status:   http.StatusInternalServerError,
+			body:     `{"error":{"message":"server down"}}`,
+			wantCode: llm.CodeUpstream,
+		},
+		{
+			name:     "http_401",
+			status:   http.StatusUnauthorized,
+			body:     `{"error":{"message":"bad key"}}`,
+			wantCode: llm.CodeAuth,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				io.WriteString(w, tc.body)
+			}))
+			defer srv.Close()
+
+			settings, _ := json.Marshal(map[string]string{"base_url": srv.URL + "/v1", "wire_api": "chat"})
+			list, err := listModels(context.Background(), sdk.ModelsCall{
+				ID: "1",
+				Account: protocol.Account{
+					ID:         "acct",
+					Settings:   settings,
+					Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"},
+				},
+			})
+			if tc.wantEmpty {
+				if err != nil {
+					t.Fatalf("listModels returned error %v, want empty list", err)
+				}
+				if list == nil || len(list.Models) != 0 {
+					t.Errorf("list = %+v, want empty list", list)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("listModels returned %+v, want error %q", list, tc.wantCode)
+			}
+			le, ok := err.(*llm.Error)
+			if !ok || le.Code != tc.wantCode {
+				t.Errorf("err = %+v, want *llm.Error with code %q", err, tc.wantCode)
+			}
+		})
+	}
+}

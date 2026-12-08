@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,16 +32,27 @@ const (
 var modelsJSON []byte
 
 func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {
-	if models, ok := fetchModels(ctx, call); ok {
+	switch models, read := fetchModels(ctx, call); read {
+	case listRead:
 		return &protocol.ModelList{
 			OwnedBy:      "anthropic",
 			From:         protocol.ModelListFromAccount,
 			NativeFormat: protocol.NativeModelsAnthropic,
 			Models:       models,
 		}, nil
+	case listAbsent:
+		return &protocol.ModelList{}, nil
 	}
 	return builtinModels()
 }
+
+type listResult int
+
+const (
+	listFailed listResult = iota
+	listRead
+	listAbsent
+)
 
 func builtinModels() (*protocol.ModelList, error) {
 	var list protocol.ModelList
@@ -104,18 +116,26 @@ func unixSeconds(rfc3339 string) int64 {
 	return t.Unix()
 }
 
-func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bool) {
-	fail := func(reason string) ([]protocol.Model, bool) {
+func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, listResult) {
+	s, err := accountSettings(call.Account)
+	gateway := err == nil && !isAnthropicBase(s.BaseURL)
+	fail := func(reason string) ([]protocol.Model, listResult) {
 		if errors.Is(ctx.Err(), context.Canceled) {
-			return nil, false
+			return nil, listFailed
 		}
-		modelReadFailed(call.Account.ID, call.Account.Credential, reason)
-		return nil, false
+		modelReadFailed(call.Account.ID, call.Account.Credential, reason, "serving the built-in list")
+		return nil, listFailed
+	}
+	absent := func(reason string) ([]protocol.Model, listResult) {
+		if !gateway {
+			return fail(reason)
+		}
+		modelReadFailed(call.Account.ID, call.Account.Credential, reason, "the gateway has no model list, so the account takes any model name")
+		return nil, listAbsent
 	}
 	if setAuth(make(http.Header), call.Account.Credential) != nil {
 		return fail("the account has no usable credential")
 	}
-	s, err := accountSettings(call.Account)
 	if err != nil {
 		return fail("the account's settings are invalid")
 	}
@@ -157,7 +177,10 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 		}
 		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, modelsMaxBody))
 		resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		switch {
+		case len(models) == 0 && slices.Contains([]int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented}, resp.StatusCode):
+			return absent(fmt.Sprintf("HTTP %d", resp.StatusCode))
+		case resp.StatusCode < 200 || resp.StatusCode > 299:
 			return fail(fmt.Sprintf("HTTP %d", resp.StatusCode))
 		}
 		if readErr != nil {
@@ -216,11 +239,11 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, bo
 		afterID = next
 	}
 	if len(models) == 0 {
-		return fail("the list holds no models")
+		return absent("the list holds no models")
 	}
 	modelReadOK(call.Account.ID)
 	pulledOutputLimits.Store(call.Account.ID, outputLimits(models))
-	return models, true
+	return models, listRead
 }
 
 var pulledOutputLimits sync.Map

@@ -31,14 +31,30 @@ type catalogs struct {
 }
 
 type catalogEntry struct {
-	done       chan struct{}
-	list       *protocol.ModelList
-	at         time.Time
-	readAt     time.Time
-	refreshAt  time.Time
-	refreshing chan struct{}
-	lastKept   bool
-	lastError  string
+	account   *Account
+	list      *protocol.ModelList
+	read      bool
+	failedAt  time.Time
+	readAt    time.Time
+	refreshAt time.Time
+	reading   chan struct{}
+	lastKept  bool
+	lastError string
+}
+
+func (e *catalogEntry) firstRead() chan struct{} {
+	if e.read {
+		return nil
+	}
+	return e.reading
+}
+
+func (e *catalogEntry) retryDue(now time.Time, after time.Duration) bool {
+	return e.read && e.list == nil && e.reading == nil && now.Sub(e.failedAt) >= after
+}
+
+func (e *catalogEntry) refreshDue(now time.Time) bool {
+	return e.list != nil && e.reading == nil && !now.Before(e.refreshAt)
 }
 
 type RefreshResult struct {
@@ -101,7 +117,7 @@ func (r *Router) CarryLists(prev *Router, same func(old, cur *Account) bool) {
 			continue
 		}
 		pe := prev.lists.entries[a.ID]
-		if pe == nil || !isClosed(pe.done) || pe.list == nil {
+		if pe == nil || pe.list == nil {
 			continue
 		}
 		if r.lists.entries == nil {
@@ -110,11 +126,10 @@ func (r *Router) CarryLists(prev *Router, same func(old, cur *Account) bool) {
 		if _, exists := r.lists.entries[a.ID]; exists {
 			continue
 		}
-		done := make(chan struct{})
-		close(done)
 		r.lists.entries[a.ID] = &catalogEntry{
-			done:      done,
+			account:   a,
 			list:      pe.list,
+			read:      true,
 			readAt:    pe.readAt,
 			refreshAt: pe.refreshAt,
 		}
@@ -129,97 +144,132 @@ func (r *Router) nextRefresh(now time.Time) time.Time {
 	return now.Add(catalogRefresh + j)
 }
 
-func (r *Router) listOf(ctx context.Context, a *Account, creds Credentials, catalog CatalogFunc, now time.Time) *protocol.ModelList {
-	if catalog == nil {
+type listUse struct {
+	configured bool
+	waitFirst  bool
+	wake       bool
+}
+
+var (
+	useRoute  = listUse{}
+	useView   = listUse{waitFirst: true}
+	useModels = listUse{configured: true, waitFirst: true}
+	useNoWait = listUse{configured: true}
+	useWake   = listUse{waitFirst: true, wake: true}
+)
+
+type listRead struct {
+	list    *protocol.ModelList
+	unread  bool
+	reading chan struct{}
+}
+
+func (l listRead) ids() []string {
+	switch {
+	case l.unread:
+		return []string{}
+	case l.list == nil || len(l.list.Models) == 0:
 		return nil
 	}
+	return modelIDs(l.list)
+}
+
+func (r *Router) accountLists(ctx context.Context, accounts []*Account, creds Credentials, catalog CatalogFunc, use listUse) []listRead {
+	out := r.peekLists(accounts, creds, catalog, use)
+	if !awaitReads(ctx, out) {
+		return out
+	}
+	return r.peekLists(accounts, creds, catalog, use)
+}
+
+func awaitReads(ctx context.Context, lists []listRead) bool {
+	waited := false
+	for _, l := range lists {
+		if l.reading == nil {
+			continue
+		}
+		waited = true
+		select {
+		case <-l.reading:
+		case <-ctx.Done():
+			return true
+		}
+	}
+	return waited
+}
+
+func (r *Router) peekLists(accounts []*Account, creds Credentials, catalog CatalogFunc, use listUse) []listRead {
+	out := make([]listRead, len(accounts))
+	if catalog == nil {
+		return out
+	}
+	now := r.now()
 	c := &r.lists
 	r.mu.RLock()
-	current := slices.Contains(r.known, a)
+	defer r.mu.RUnlock()
 	c.mu.Lock()
-	if a.Held != "" {
-		var e *catalogEntry
-		if current {
-			e = c.entries[a.ID]
+	defer c.mu.Unlock()
+	for i, a := range accounts {
+		if len(a.Models) > 0 && !use.configured {
+			continue
 		}
-		c.mu.Unlock()
-		r.mu.RUnlock()
-		if e == nil {
-			return nil
-		}
-		select {
-		case <-e.done:
-			c.mu.Lock()
-			list := e.list
-			c.mu.Unlock()
-			return list
-		case <-ctx.Done():
-			return nil
-		}
-	}
-	var e *catalogEntry
-	if current {
-		e = c.entries[a.ID]
-		if e != nil && isClosed(e.done) && e.list == nil && now.Sub(e.at) >= catalogRetry {
+		e := c.entries[a.ID]
+		current := slices.Contains(r.known, a)
+		if !current && e != nil && e.account != a && (r.same == nil || !r.same(e.account, a)) {
 			e = nil
 		}
-	}
-	if e == nil {
-		e = &catalogEntry{done: make(chan struct{})}
-		if current {
-			if c.entries == nil {
-				c.entries = map[string]*catalogEntry{}
+		var woke chan struct{}
+		if a.Held == "" && current {
+			if e == nil {
+				e = &catalogEntry{account: a}
+				if c.entries == nil {
+					c.entries = map[string]*catalogEntry{}
+				}
+				c.entries[a.ID] = e
 			}
-			c.entries[a.ID] = e
+			stopped := r.running != nil && !r.running(a.Extension)
+			switch {
+			case e.reading != nil:
+			case !e.read || e.retryDue(now, catalogRetry) || e.refreshDue(now) && !stopped:
+				r.startReadLocked(e, *a, creds, catalog)
+			case e.refreshDue(now) && use.wake:
+				woke = r.startReadLocked(e, *a, creds, catalog)
+			}
 		}
-		r.startFirstReadLocked(context.WithoutCancel(ctx), e, *a, creds, catalog)
-	} else if isClosed(e.done) && e.list != nil && !now.Before(e.refreshAt) && e.refreshing == nil && (r.running == nil || r.running(a.Extension)) {
-		r.startRefreshLocked(e, *a, creds, catalog)
+		if e == nil {
+			out[i].unread = a.Held == ""
+			continue
+		}
+		out[i].list, out[i].unread = e.list, !e.read
+		switch {
+		case use.waitFirst && e.firstRead() != nil:
+			out[i].reading = e.reading
+		case woke != nil:
+			out[i].reading = woke
+		}
 	}
-	c.mu.Unlock()
-	r.mu.RUnlock()
-	select {
-	case <-e.done:
-		c.mu.Lock()
-		list := e.list
-		c.mu.Unlock()
-		return list
-	case <-ctx.Done():
-		return nil
-	}
+	return out
 }
 
-func (r *Router) startFirstReadLocked(ctx context.Context, e *catalogEntry, acct Account, creds Credentials, catalog CatalogFunc) {
-	go func() {
-		rctx, cancel := context.WithTimeout(ctx, catalogTimeout)
-		defer cancel()
-		list, errMsg := r.readList(rctx, &acct, creds, catalog)
-		doneAt := r.now()
-		r.lists.mu.Lock()
-		r.applyReadLocked(e, list, errMsg, doneAt, false)
-		close(e.done)
-		r.lists.mu.Unlock()
-	}()
-}
-
-func (r *Router) startRefreshLocked(e *catalogEntry, acct Account, creds Credentials, catalog CatalogFunc) chan struct{} {
+func (r *Router) startReadLocked(e *catalogEntry, acct Account, creds Credentials, catalog CatalogFunc) chan struct{} {
 	ch := make(chan struct{})
-	e.refreshing = ch
+	e.reading = ch
+	timeout := catalogTimeout
 	go func() {
-		rctx, cancel := context.WithTimeout(context.Background(), catalogTimeout)
+		rctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		list, errMsg := r.readList(rctx, &acct, creds, catalog)
 		doneAt := r.now()
 		r.lists.mu.Lock()
-		r.applyReadLocked(e, list, errMsg, doneAt, true)
-		e.refreshing = nil
+		r.applyReadLocked(e, list, errMsg, doneAt)
+		e.read, e.reading = true, nil
 		close(ch)
 		r.lists.mu.Unlock()
 	}()
 	return ch
 }
 
-func (r *Router) applyReadLocked(e *catalogEntry, list *protocol.ModelList, errMsg string, doneAt time.Time, refresh bool) {
+func (r *Router) applyReadLocked(e *catalogEntry, list *protocol.ModelList, errMsg string, doneAt time.Time) {
 	if e.list == nil {
 		if list != nil {
 			e.list, e.readAt = list, doneAt
@@ -227,7 +277,7 @@ func (r *Router) applyReadLocked(e *catalogEntry, list *protocol.ModelList, errM
 			e.lastError = ""
 			r.state.notify()
 		} else {
-			e.at = doneAt
+			e.failedAt = doneAt
 			e.lastError = errMsg
 		}
 		e.lastKept = false
@@ -235,7 +285,7 @@ func (r *Router) applyReadLocked(e *catalogEntry, list *protocol.ModelList, errM
 	}
 	fellBack := e.list.From == protocol.ModelListFromAccount && list != nil &&
 		list.From != protocol.ModelListFromAccount && len(list.Models) > 0
-	if refresh && list != nil && len(list.Models) > 0 && !fellBack {
+	if list != nil && !fellBack && (len(list.Models) > 0 || e.list.From == protocol.ModelListFromExtension) {
 		e.list, e.readAt = list, doneAt
 		r.state.notify()
 		e.refreshAt = r.nextRefresh(doneAt)
@@ -297,25 +347,35 @@ func (r *Router) RefreshDue(ctx context.Context) {
 	}
 	c := &r.lists
 	c.mu.Lock()
-	var due []*Account
+	var reading []chan struct{}
 	for _, a := range r.accounts {
+		if r.running != nil && !r.running(a.Extension) {
+			continue
+		}
 		e := c.entries[a.ID]
-		if e != nil && isClosed(e.done) && e.list != nil && !now.Before(e.refreshAt) && (r.running == nil || r.running(a.Extension)) {
-			due = append(due, a)
+		if e == nil && len(a.Models) > 0 {
+			continue
+		}
+		if e == nil {
+			e = &catalogEntry{account: a}
+			if c.entries == nil {
+				c.entries = map[string]*catalogEntry{}
+			}
+			c.entries[a.ID] = e
+		}
+		if e.reading == nil && (!e.read || e.retryDue(now, catalogRefresh) || e.refreshDue(now)) {
+			reading = append(reading, r.startReadLocked(e, *a, creds, catalog))
 		}
 	}
 	c.mu.Unlock()
 	r.mu.RUnlock()
-	if len(due) == 0 {
-		return
+	for _, ch := range reading {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return
+		}
 	}
-	var wg sync.WaitGroup
-	for _, a := range due {
-		wg.Go(func() {
-			_ = r.refreshOne(ctx, a, creds, catalog)
-		})
-	}
-	wg.Wait()
 }
 
 func (r *Router) refreshOne(ctx context.Context, a *Account, creds Credentials, catalog CatalogFunc) RefreshResult {
@@ -323,27 +383,22 @@ func (r *Router) refreshOne(ctx context.Context, a *Account, creds Credentials, 
 	r.mu.RLock()
 	current := slices.Contains(r.known, a)
 	c.mu.Lock()
-	e := c.entries[a.ID]
-	var waitCh chan struct{}
-	switch {
-	case !current:
+	if !current {
 		c.mu.Unlock()
 		r.mu.RUnlock()
 		return RefreshResult{Account: a.ID}
-	case e == nil:
-		e = &catalogEntry{done: make(chan struct{})}
+	}
+	e := c.entries[a.ID]
+	if e == nil {
+		e = &catalogEntry{account: a}
 		if c.entries == nil {
 			c.entries = map[string]*catalogEntry{}
 		}
 		c.entries[a.ID] = e
-		waitCh = e.done
-		r.startFirstReadLocked(context.Background(), e, *a, creds, catalog)
-	case !isClosed(e.done):
-		waitCh = e.done
-	case e.refreshing != nil:
-		waitCh = e.refreshing
-	default:
-		waitCh = r.startRefreshLocked(e, *a, creds, catalog)
+	}
+	waitCh := e.reading
+	if waitCh == nil {
+		waitCh = r.startReadLocked(e, *a, creds, catalog)
 	}
 	c.mu.Unlock()
 	r.mu.RUnlock()
@@ -385,16 +440,7 @@ func (r *Router) AccountList(ctx context.Context, accountID string) *protocol.Mo
 	if acct == nil || catalog == nil {
 		return nil
 	}
-	return r.listOf(ctx, acct, creds, catalog, r.now())
-}
-
-func isClosed(ch chan struct{}) bool {
-	select {
-	case <-ch:
-		return true
-	default:
-		return false
-	}
+	return r.accountLists(ctx, []*Account{acct}, creds, catalog, useModels)[0].list
 }
 
 func (r *Router) readList(ctx context.Context, a *Account, creds Credentials, catalog CatalogFunc) (*protocol.ModelList, string) {
@@ -427,19 +473,40 @@ func (r *Router) served(ctx context.Context, accounts []*Account, creds Credenti
 	if catalog == nil {
 		return nil
 	}
-	lists := make([]*protocol.ModelList, len(accounts))
-	var wg sync.WaitGroup
-	now := r.now()
-	for i, a := range accounts {
-		if len(a.Models) == 0 {
-			wg.Go(func() { lists[i] = r.listOf(ctx, a, creds, catalog, now) })
+	return servedBy(accounts, r.accountLists(ctx, accounts, creds, catalog, useView))
+}
+
+func (r *Router) servedNow(accounts []*Account, creds Credentials, catalog CatalogFunc) map[string][]string {
+	if catalog == nil {
+		return nil
+	}
+	return servedBy(accounts, r.peekLists(accounts, creds, catalog, useRoute))
+}
+
+func (r *Router) servedAfter(ctx context.Context, use listUse, accounts []*Account, creds Credentials, catalog CatalogFunc) map[string][]string {
+	if catalog == nil {
+		return nil
+	}
+	return servedBy(accounts, r.accountLists(ctx, accounts, creds, catalog, use))
+}
+
+func unread(served map[string][]string) bool {
+	for _, ids := range served {
+		if ids != nil && len(ids) == 0 {
+			return true
 		}
 	}
-	wg.Wait()
+	return false
+}
+
+func servedBy(accounts []*Account, lists []listRead) map[string][]string {
 	out := map[string][]string{}
-	for i, l := range lists {
-		if l != nil && len(l.Models) > 0 {
-			out[accounts[i].ID] = modelIDs(l)
+	for i, a := range accounts {
+		if len(a.Models) > 0 {
+			continue
+		}
+		if ids := lists[i].ids(); ids != nil {
+			out[a.ID] = ids
 		}
 	}
 	return out
@@ -479,29 +546,24 @@ type ServedModel struct {
 }
 
 func (r *Router) ServedModels(ctx context.Context) []ServedModel {
+	return r.servedModels(ctx, useModels)
+}
+
+func (r *Router) servedModels(ctx context.Context, use listUse) []ServedModel {
 	accounts, creds := r.knownSnapshot()
 	accounts = r.routed(accounts)
 	catalog := r.catalogFunc()
 	catalogue := r.catalogueFunc()
-	now := r.now()
-	lists := make([]*protocol.ModelList, len(accounts))
-	var wg sync.WaitGroup
-	for i, a := range accounts {
-		wg.Go(func() { lists[i] = r.listOf(ctx, a, creds, catalog, now) })
+	read := r.accountLists(ctx, accounts, creds, catalog, use)
+	l := modelLists{lists: make([]*protocol.ModelList, len(accounts)), names: make([][]Name, len(accounts))}
+	if catalog != nil {
+		l.served = servedBy(accounts, read)
 	}
-	wg.Wait()
-	l := modelLists{lists: lists, names: make([][]Name, len(accounts)), served: map[string][]string{}}
 	var order []string
 	seen := map[string]bool{}
 	for i, a := range accounts {
-		var ids []string
-		if lists[i] != nil {
-			ids = modelIDs(lists[i])
-		}
-		if len(a.Models) == 0 && len(ids) > 0 {
-			l.served[a.ID] = ids
-		}
-		l.names[i] = a.names(ids, r.cfg.ForceModelPrefix)
+		l.lists[i] = read[i].list
+		l.names[i] = a.names(l.served[a.ID], r.cfg.ForceModelPrefix)
 		if a.Held != "" {
 			continue
 		}
@@ -734,22 +796,14 @@ func (r *Router) ModelNames(ctx context.Context, extension string) []Name {
 	accounts, creds := r.knownSnapshot()
 	accounts = r.routed(accounts)
 	creds = storedCredentials{creds}
-	catalog := r.catalogFunc()
-	served := r.served(ctx, accounts, creds, catalog)
+	served := r.served(ctx, accounts, creds, r.catalogFunc())
 	names := map[string]Name{}
 	var order []string
-	now := r.now()
 	for _, a := range accounts {
 		if a.Extension != extension {
 			continue
 		}
-		var ids []string
-		if len(a.Models) == 0 {
-			if list := r.listOf(ctx, a, creds, catalog, now); list != nil {
-				ids = modelIDs(list)
-			}
-		}
-		for _, n := range a.names(ids, r.cfg.ForceModelPrefix) {
+		for _, n := range a.names(served[a.ID], r.cfg.ForceModelPrefix) {
 			if n.DisplayName == "" && len(a.Models) > 0 {
 				n.DisplayName = n.listedDisplayName()
 			}

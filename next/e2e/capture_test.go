@@ -166,6 +166,9 @@ func TestUpstreamCapture(t *testing.T) {
 	os.WriteFile(cfgPath, b, 0o600)
 	base, _ := runCoreFile(t, cfgPath, noWatch...)
 	c := &mcore{base: base, path: cfgPath}
+	if code, b := mcall(t, base, managementKey, http.MethodPost, "/models/refresh", nil); code != http.StatusOK {
+		t.Fatalf("reading the model lists: %d %s", code, b)
+	}
 	secrets := []string{captureKeyA, captureKeyB, gatewayKey, proxyPassword, proxyUser + ":" + proxyPassword, clientKey, managementKey}
 	send := func(pin, body string) (int, string, string) {
 		t.Helper()
