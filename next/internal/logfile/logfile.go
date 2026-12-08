@@ -404,7 +404,7 @@ func (l *Files) Clear() (int, error) {
 		mainFailed = true
 	}
 	if l.f != nil {
-		if err := l.f.Truncate(0); err != nil {
+		if err := l.emptyMain(); err != nil {
 			mainFailed = true
 		} else {
 			l.size = 0
@@ -421,4 +421,31 @@ func (l *Files) Clear() (int, error) {
 		return removed, errors.New(strings.Join(parts, "; "))
 	}
 	return removed, nil
+}
+
+// A Windows handle opened for appending lacks the access SetEndOfFile needs:
+// https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-setendoffile
+func (l *Files) emptyMain() error {
+	root, err := private.Dir{Path: l.dir}.OpenRoot(false)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	w, err := root.OpenFile(Main, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer w.Close()
+	open, err := l.f.Stat()
+	if err != nil {
+		return err
+	}
+	st, err := w.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(open, st) {
+		return fmt.Errorf("%s changed while it was open", filepath.Join(l.dir, Main))
+	}
+	return w.Truncate(0)
 }
