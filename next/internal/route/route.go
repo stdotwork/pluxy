@@ -16,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/span"
 )
 
 type Config struct {
@@ -54,6 +55,14 @@ const defaultAffinityTTL = time.Hour
 
 const defaultNonstreamKeepalive = 15 * time.Second
 
+func (c *Config) MaxWait() time.Duration {
+	return time.Duration(c.MaxWaitMS) * time.Millisecond
+}
+
+func (c *Config) TransientErrorCooldown() time.Duration {
+	return time.Duration(c.TransientErrorCooldownMS) * time.Millisecond
+}
+
 func (c *Config) NonstreamKeepalive() time.Duration {
 	if c.NonstreamKeepaliveMS == nil {
 		return defaultNonstreamKeepalive
@@ -73,21 +82,35 @@ func (c *Config) AffinityTTL() time.Duration {
 }
 
 func (c *Config) Validate() error {
-	if _, err := newPicker(c.Strategy, nil, nil, 0); err != nil {
+	if _, err := builtinStrategy(c.Strategy); err != nil {
 		return err
 	}
-	if c.MaxAttempts < 0 || c.MaxAccounts < 0 || c.MaxWaitMS < 0 || c.RequestRetry != nil && *c.RequestRetry < 0 ||
+	if c.MaxAttempts < 0 || c.MaxAccounts < 0 || c.RequestRetry != nil && *c.RequestRetry < 0 ||
 		c.PauseProviderAfter != nil && *c.PauseProviderAfter < 0 || c.MaxProviderAttempts != nil && *c.MaxProviderAttempts < 0 {
 		return fmt.Errorf("routing limits must not be negative")
 	}
-	if v := c.NonstreamKeepaliveMS; v != nil && (*v < 0 || *v > maxTimeoutMS) {
-		return fmt.Errorf("routing.nonstream_keepalive_ms must be between 0 and %d ms (30 days)", maxTimeoutMS)
+	if _, err := span.FromMillis(c.MaxWaitMS); err != nil {
+		return fmt.Errorf("routing.max_wait_ms: %w", err)
 	}
-	if c.QuotaRefreshMS != nil && *c.QuotaRefreshMS < 0 {
-		return fmt.Errorf("routing.quota_refresh_ms must not be negative")
+	if c.TransientErrorCooldownMS >= 0 {
+		if _, err := span.FromMillis(c.TransientErrorCooldownMS); err != nil {
+			return fmt.Errorf("routing.transient_error_cooldown_ms: %w", err)
+		}
 	}
-	if c.SessionAffinity != nil && c.SessionAffinity.TTLMS < 0 {
-		return fmt.Errorf("routing.session_affinity.ttl_ms must not be negative")
+	if c.NonstreamKeepaliveMS != nil {
+		if _, err := span.FromMillis(*c.NonstreamKeepaliveMS); err != nil {
+			return fmt.Errorf("routing.nonstream_keepalive_ms: %w", err)
+		}
+	}
+	if c.QuotaRefreshMS != nil {
+		if _, err := span.FromMillis(*c.QuotaRefreshMS); err != nil {
+			return fmt.Errorf("routing.quota_refresh_ms: %w", err)
+		}
+	}
+	if c.SessionAffinity != nil {
+		if _, err := span.FromMillis(c.SessionAffinity.TTLMS); err != nil {
+			return fmt.Errorf("routing.session_affinity.ttl_ms: %w", err)
+		}
 	}
 	switch c.QuotaResponseMode {
 	case "", QuotaRetryable, QuotaUsageLimit:
@@ -99,8 +122,6 @@ func (c *Config) Validate() error {
 	}
 	return ValidateChains(c.Chains)
 }
-
-const maxTimeoutMS = 30 * 24 * 60 * 60 * 1000
 
 func ValidateTimeouts(prefix string, t *protocol.Timeouts) error {
 	if t == nil {
@@ -114,8 +135,10 @@ func ValidateTimeouts(prefix string, t *protocol.Timeouts) error {
 		{"idle_ms", t.IdleMS},
 		{"total_ms", t.TotalMS},
 	} {
-		if f.v != nil && (*f.v < 0 || *f.v > maxTimeoutMS) {
-			return fmt.Errorf("%s.%s must be between 0 and %d ms (30 days)", prefix, f.name, maxTimeoutMS)
+		if f.v != nil {
+			if _, err := span.FromMillis(*f.v); err != nil {
+				return fmt.Errorf("%s.%s: %w", prefix, f.name, err)
+			}
 		}
 	}
 	return nil
@@ -572,7 +595,7 @@ func (c *call) attempts() llm.Event {
 	}
 	limited := map[string]time.Time{}
 	perProvider, providerCap := map[string]int{}, r.cfg.ProviderAttempts()
-	budget := time.Duration(r.cfg.MaxWaitMS) * time.Millisecond
+	budget := r.cfg.MaxWait()
 	var last *llm.Error
 	for {
 		now := r.now()
@@ -721,7 +744,7 @@ func (c *call) attempts() llm.Event {
 				return errorEvent(coolingError(model, wait, nextReason))
 			}
 			wait = max(nextRound.Sub(now), 0)
-			budget = time.Duration(r.cfg.MaxWaitMS) * time.Millisecond
+			budget = r.cfg.MaxWait()
 		} else if wait <= 0 && last != nil {
 			return c.noAccountEvent(last)
 		}
@@ -1114,7 +1137,7 @@ func (r *Router) failure(a *Account, model string, seq uint64, e *llm.Error) {
 	if (e == nil || e.Code != llm.CodeAccountClosed) && !r.cooling(a) {
 		return
 	}
-	r.state.failure(a, model, seq, e, r.now(), time.Duration(r.cfg.TransientErrorCooldownMS)*time.Millisecond)
+	r.state.failure(a, model, seq, e, r.now(), r.cfg.TransientErrorCooldown())
 }
 
 func (c *call) searchGoesOn(e *llm.Error) bool {

@@ -164,15 +164,8 @@ func (c *call) strategyPick(s Strategy, key string, step int, best []*Account, n
 func (s *State) reading(id string) (QuotaReading, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	q, ok := s.quotas[id]
-	if u, has := s.usage[id]; has && (!ok || u.at.After(q.At)) {
-		kept := protocol.Quota{Limits: u.limits}
-		if ok {
-			kept.Plan, kept.PlanTier = q.Quota.Plan, q.Quota.PlanTier
-		}
-		return QuotaReading{At: u.at, Quota: &kept}, true
-	}
-	return q, ok
+	r, ok := s.readings[id]
+	return r.QuotaReading, ok
 }
 
 const (

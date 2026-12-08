@@ -60,7 +60,7 @@ var (
 	}}
 )
 
-type span struct{ start, end int }
+type byteRange struct{ start, end int }
 
 func setModel(body json.RawMessage, paths *modelPaths, model string) (json.RawMessage, bool) {
 	spans, ok := modelSpans(nil, body, 0, paths)
@@ -80,7 +80,7 @@ func setModel(body json.RawMessage, paths *modelPaths, model string) (json.RawMe
 	return append(out, body[at:]...), true
 }
 
-func modelSpans(spans []span, object []byte, offset int, paths *modelPaths) ([]span, bool) {
+func modelSpans(spans []byteRange, object []byte, offset int, paths *modelPaths) ([]byteRange, bool) {
 	dec := json.NewDecoder(bytes.NewReader(object))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
 		return spans, false
@@ -105,7 +105,7 @@ func modelSpans(spans []span, object []byte, offset int, paths *modelPaths) ([]s
 			return spans, false
 		}
 		if nested == nil {
-			spans = append(spans, span{offset + start, offset + end})
+			spans = append(spans, byteRange{offset + start, offset + end})
 			continue
 		}
 		var ok bool

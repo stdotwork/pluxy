@@ -2,6 +2,7 @@ package route
 
 import (
 	"container/heap"
+	"container/list"
 	"log"
 	"math/rand/v2"
 	"strings"
@@ -62,6 +63,7 @@ func (b *block) live(now time.Time) bool { return b.until.After(now) && !b.pass 
 type scopeState struct {
 	blocks [numBlockKinds]block
 	won    uint64
+	born   *list.Element
 }
 
 var (
@@ -86,7 +88,7 @@ type State struct {
 	mu           sync.Mutex
 	seq          uint64
 	scopes       map[scopeKey]*scopeState
-	models       int
+	modelOrder   *list.List
 	active       map[string]int
 	affinity     *affinity
 	rotation     *rotation
@@ -105,10 +107,9 @@ type State struct {
 	changes      chan struct{}
 	observer     atomic.Pointer[func()]
 	wakes        chan struct{}
-	usage        map[string]usageReading
+	readings     map[string]accountReading
 	read         map[string]time.Time
 	wanted       map[string]time.Time
-	quotas       map[string]QuotaReading
 	vmSessions   *sessions
 	streaks      map[string]*streak
 	takeOutAfter int
@@ -187,9 +188,47 @@ func (s *State) drop(k scopeKey) {
 		s.notify()
 	}
 	delete(s.scopes, k)
-	if k.kind == scopeModel {
-		s.models--
+	if st.born != nil {
+		s.modelOrder.Remove(st.born)
 	}
+}
+
+func (s *State) newScope(k scopeKey, now time.Time) *scopeState {
+	st := &scopeState{}
+	if k.kind == scopeModel {
+		for s.modelOrder.Len() > 0 && s.modelOrder.Len() >= maxModelKeys {
+			s.drop(s.evictable(now))
+		}
+		st.born = s.modelOrder.PushBack(k)
+	}
+	s.scopes[k] = st
+	return st
+}
+
+func (s *State) modelsFull() bool { return s.modelOrder.Len() >= maxModelKeys }
+
+func (s *State) evictable(now time.Time) scopeKey {
+	oldest := s.modelOrder.Front()
+	e := oldest
+	for range evictSample {
+		if e == nil {
+			break
+		}
+		if k := e.Value.(scopeKey); s.scopes[k].cheap(now) {
+			return k
+		}
+		e = e.Next()
+	}
+	return oldest.Value.(scopeKey)
+}
+
+func (st *scopeState) cheap(now time.Time) bool {
+	for _, b := range st.blocks {
+		if b.live(now) && (b.reason == nil || b.reason.Code != llm.CodeNotFound) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *State) sweep(cutoff time.Time) {
@@ -206,6 +245,7 @@ func (s *State) maybeSweep(now time.Time) {
 	}
 	s.lastSweep = now
 	s.sweep(now.Add(-stateIdle))
+	s.prunePauses(now.Add(-stateIdle))
 }
 
 func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) {
@@ -255,10 +295,10 @@ func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) 
 }
 
 func NewState() *State {
-	return &State{scopes: map[scopeKey]*scopeState{}, active: map[string]int{}, affinity: newAffinity(), rotation: newRotation(),
+	return &State{scopes: map[scopeKey]*scopeState{}, modelOrder: list.New(), active: map[string]int{}, affinity: newAffinity(), rotation: newRotation(),
 		since: map[scopeKey]uint64{}, revs: map[string]uint64{}, last: map[string]lastFailure{}, running: map[uint64]struct{}{}, rand: rand.Float64,
-		bans: map[string]banState{}, banLevels: map[string]banLevel{}, unbannedSeq: map[string]uint64{}, usage: map[string]usageReading{},
-		quotas: map[string]QuotaReading{}, streaks: map[string]*streak{}, pauses: map[string]*pause{}, upstreams: map[string]string{}, turns: map[string]uint64{}, takeOutAfter: defaultTakeOutAfter, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}
+		bans: map[string]banState{}, banLevels: map[string]banLevel{}, unbannedSeq: map[string]uint64{}, readings: map[string]accountReading{},
+		streaks: map[string]*streak{}, pauses: map[string]*pause{}, upstreams: map[string]string{}, turns: map[string]uint64{}, takeOutAfter: defaultTakeOutAfter, checkEvery: defaultCheckEvery, changes: make(chan struct{}, 1), wakes: make(chan struct{}, 1), pubKey: NewPublicKey()}
 }
 
 func (s *State) RetainBans(known func(id string) bool) {
@@ -398,9 +438,9 @@ func (s *State) Retain(prevRouter, nextRouter *Router, same func(old, cur *Accou
 			delete(s.last, id)
 		}
 	}
-	for id := range s.usage {
+	for id := range s.readings {
 		if !kept[id] {
-			delete(s.usage, id)
+			s.distrust(id)
 		}
 	}
 	for id := range s.streaks {
@@ -460,7 +500,7 @@ func (s *State) restart(old, fresh []*Account, kept map[string]bool) {
 	}
 	for id := range revs {
 		delete(s.last, id)
-		delete(s.usage, id)
+		s.distrust(id)
 		delete(s.read, id)
 		delete(s.streaks, id)
 	}
@@ -498,7 +538,7 @@ func (s *State) forget(id string) {
 		}
 	}
 	delete(s.last, id)
-	delete(s.usage, id)
+	s.distrust(id)
 	delete(s.read, id)
 	delete(s.streaks, id)
 	delete(s.upstreams, id)
@@ -616,7 +656,7 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		s.accountFailure(a, class, seq, e, now)
 		return
 	}
-	kind, scope, fixed, base, max := classify(e)
+	kind, scope, fixed, base, ceiling := classify(e)
 	if kind == "" {
 		return
 	}
@@ -665,17 +705,7 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 	s.maybeSweep(now)
 	st = s.scopes[key]
 	if st == nil {
-		if key.kind == scopeModel && s.models >= maxModelKeys {
-			s.sweep(now)
-			if s.models >= maxModelKeys {
-				return
-			}
-		}
-		st = &scopeState{}
-		s.scopes[key] = st
-		if key.kind == scopeModel {
-			s.models++
-		}
+		st = s.newScope(key, now)
 	}
 	saved := key.kind != scopeEndpoint
 	if cred := s.scopes[scopeKey{kind: scopeCredential, id: a.ID}]; cred == nil || cred.won <= seq {
@@ -704,8 +734,8 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 			step--
 		}
 		d := base << step
-		if d <= 0 || d >= max {
-			d = max
+		if d <= 0 || d >= ceiling {
+			d = ceiling
 			b.level = step
 		} else {
 			b.level = step + 1
@@ -779,17 +809,10 @@ func (s *State) success(a *Account, model string, seq uint64, now time.Time) {
 		}
 		st := s.scopes[k]
 		if st == nil {
-			if !older {
+			if !older || k.kind == scopeModel && s.modelsFull() {
 				continue
 			}
-			if k.kind == scopeModel && s.models >= maxModelKeys {
-				continue
-			}
-			st = &scopeState{}
-			s.scopes[k] = st
-			if k.kind == scopeModel {
-				s.models++
-			}
+			st = s.newScope(k, now)
 		}
 		empty := true
 		for i := range st.blocks {
@@ -813,16 +836,16 @@ func (s *State) success(a *Account, model string, seq uint64, now time.Time) {
 	}
 }
 
-func classify(e *llm.Error) (kind, scope string, fixed, base, max time.Duration) {
+func classify(e *llm.Error) (kind, scope string, fixed, base, ceiling time.Duration) {
 	scope = e.Scope
 	switch e.Code {
 	case llm.CodeRateLimit:
-		kind, base, max = blockRateLimit, limitBackoffBase, limitBackoffMax
+		kind, base, ceiling = blockRateLimit, limitBackoffBase, limitBackoffMax
 		if scope == "" {
 			scope = scopeModel
 		}
 	case llm.CodeQuota:
-		kind, base, max = blockQuota, limitBackoffBase, limitBackoffMax
+		kind, base, ceiling = blockQuota, limitBackoffBase, limitBackoffMax
 		if scope == "" {
 			scope = scopeModel
 		}
@@ -837,7 +860,7 @@ func classify(e *llm.Error) (kind, scope string, fixed, base, max time.Duration)
 			scope = scopeModel
 		}
 	case llm.CodeUpstream, llm.CodeUnavailable, llm.CodeExtensionTimeout:
-		kind, base, max = blockCooldown, failureBackoffBase, failureBackoffMax
+		kind, base, ceiling = blockCooldown, failureBackoffBase, failureBackoffMax
 		if scope == "" {
 			scope = scopeEndpoint
 		}
@@ -847,5 +870,5 @@ func classify(e *llm.Error) (kind, scope string, fixed, base, max time.Duration)
 	if scope == llm.ScopeRequest {
 		return "", "", 0, 0, 0
 	}
-	return kind, scope, fixed, base, max
+	return kind, scope, fixed, base, ceiling
 }

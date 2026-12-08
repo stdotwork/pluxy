@@ -53,32 +53,34 @@ var (
 
 const evictSample = 64
 
-func evictOne[K comparable, V any](m map[K]V, expired func(V) bool, onDelete func(K, V)) {
-	var firstK K
-	var firstV V
-	haveFirst := false
+func evictOne[K comparable, V any](m map[K]V, now time.Time, expires func(V) time.Time, onDelete func(K, V)) {
+	var victimK K
+	var victimV V
+	var victimExp time.Time
+	haveVictim := false
 	seen := 0
 	for k, v := range m {
-		if !haveFirst {
-			firstK, firstV, haveFirst = k, v, true
-		}
-		if expired(v) {
+		exp := expires(v)
+		if !exp.After(now) {
 			if onDelete != nil {
 				onDelete(k, v)
 			}
 			delete(m, k)
 			return
 		}
+		if !haveVictim || exp.Before(victimExp) {
+			victimK, victimV, victimExp, haveVictim = k, v, exp, true
+		}
 		seen++
 		if seen >= evictSample {
 			break
 		}
 	}
-	if haveFirst {
+	if haveVictim {
 		if onDelete != nil {
-			onDelete(firstK, firstV)
+			onDelete(victimK, victimV)
 		}
-		delete(m, firstK)
+		delete(m, victimK)
 	}
 }
 
@@ -124,7 +126,7 @@ func (f *affinity) bind(k affinityKey, a *Account, model string, sys, tail uint6
 	}
 	prev, hadPrev := f.bindings[k]
 	if !hadPrev && len(f.bindings) >= maxBindings {
-		evictOne(f.bindings, func(b binding) bool { return !b.expires.After(now) }, func(key affinityKey, b binding) {
+		evictOne(f.bindings, now, func(b binding) time.Time { return b.expires }, func(key affinityKey, b binding) {
 			f.dropTail(key.session, b)
 		})
 	}
@@ -152,7 +154,7 @@ func (f *affinity) bind(k affinityKey, a *Account, model string, sys, tail uint6
 			return
 		}
 	} else if !ok && len(f.tails) >= maxBindings {
-		evictOne(f.tails, func(e tailEntry) bool { return !e.expires.After(now) }, nil)
+		evictOne(f.tails, now, func(e tailEntry) time.Time { return e.expires }, nil)
 	}
 	f.tails[b.tail] = tailEntry{session: k.session, expires: exp}
 }
@@ -185,7 +187,7 @@ func (f *affinity) recordOpening(k openingKey, a *Account, model string, now tim
 		return
 	}
 	if _, ok := f.openings[k]; !ok && len(f.openings) >= maxOpenings {
-		evictOne(f.openings, func(e openingEntry) bool { return !e.expires.After(now) }, nil)
+		evictOne(f.openings, now, func(e openingEntry) time.Time { return e.expires }, nil)
 	}
 	f.openings[k] = openingEntry{account: a.ID, model: model, expires: now.Add(ttl)}
 }
