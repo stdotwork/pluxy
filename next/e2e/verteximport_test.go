@@ -523,8 +523,8 @@ func TestVertexImportConfigAccountIsRefused(t *testing.T) {
 	k := newImportKey(t, "import@cfg.iam.gserviceaccount.example")
 	tok.accept(k)
 	code, body := importKeyFile(t, base, "/vertex/import", k.json("cfg", tok.URL+"/token"))
-	if c, msg := errorOf(t, body); code != http.StatusConflict || c != "conflict" || !strings.Contains(msg, "vertex-cfg") {
-		t.Fatalf("import = %d %s %q, want 409 conflict naming the account", code, c, msg)
+	if c, msg := errorOf(t, body); code != http.StatusConflict || c != "in_config" || !strings.Contains(msg, "vertex-cfg") {
+		t.Fatalf("import = %d %s %q, want 409 in_config naming the account", code, c, msg)
 	}
 	if n := len(tok.sent()); n != 0 {
 		t.Fatalf("the token endpoint got %d assertions, want none", n)
