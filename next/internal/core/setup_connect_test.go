@@ -288,7 +288,7 @@ func TestConnectWithoutItsAddOn(t *testing.T) {
 	}
 }
 
-func TestConnectRefusesLinks(t *testing.T) {
+func TestConnectWritesWhereALinkPoints(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("making links needs a privilege on Windows")
 	}
@@ -299,21 +299,35 @@ func TestConnectRefusesLinks(t *testing.T) {
 	if err := os.WriteFile(elsewhere, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(home, ".claude"), 0o700); err != nil {
+	link := filepath.Join(home, ".claude", "settings.json")
+	if err := os.Mkdir(filepath.Dir(link), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(elsewhere, filepath.Join(home, ".claude", "settings.json")); err != nil {
+	if err := os.Symlink(elsewhere, link); err != nil {
 		t.Fatal(err)
 	}
-	rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/connect", "")
-	if rec.Code == http.StatusOK {
-		t.Errorf("connect through a link = %d %s, want a refusal", rec.Code, rec.Body)
+	target, err := filepath.EvalSymlinks(elsewhere)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, conn, body := connectCall(t, h, "connect", "claude-code")
+	if code != http.StatusOK || len(conn.Files) != 1 || conn.Files[0].Path != filepath.ToSlash(target) || conn.Files[0].Change != "changed" {
+		t.Fatalf("connect through a link = %d %s, want the file it points to changed", code, body)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the link after connect: %v, %v; want it kept", fi, err)
+	}
+	if b, _ := os.ReadFile(elsewhere); claudeToken(b) == "" {
+		t.Errorf("the file the link points to has no key after connect:\n%s", b)
+	}
+	if code, _, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusOK {
+		t.Fatalf("disconnect = %d %s", code, body)
 	}
 	if b, _ := os.ReadFile(elsewhere); string(b) != "{}\n" {
-		t.Errorf("the link's target changed: %q", b)
+		t.Errorf("the file the link points to after disconnect = %q, want it as it was", b)
 	}
-	if keys := clientKeys(t, h); len(keys) != 1 {
-		t.Errorf("client keys after a refused connect = %+v, want the one there was", keys)
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link after disconnect: %v, %v; want it kept", fi, err)
 	}
 }
 
