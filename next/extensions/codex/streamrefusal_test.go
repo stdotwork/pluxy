@@ -78,11 +78,11 @@ func sessionRelay(t *testing.T, frames ...string) (*collected, error) {
 	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
 	a, _ := accountOf(acct.Credential)
 	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, err := buildRequest(req, acct.ID, s.set, a, true)
+	ur, err := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{})
+	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -153,11 +153,11 @@ func TestSubscriptionSocketHandshake(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := wsRequest(t, `{"model":"gpt-test","prompt_cache_key":"cache-1","input":[]}`)
-	ur, err := buildRequest(req, acct.ID, s.set, a, true)
+	ur, err := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{}); err != nil {
+	if _, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{}); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
@@ -196,11 +196,11 @@ func TestSocketHandshakeCarriesSubAgentAndExclusionHeaders(t *testing.T) {
 			}
 			req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
 			req.Native.Headers = subAgentHeaders()
-			ur, err := buildRequest(req, acct.ID, s.set, a, true)
+			ur, err := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{}); err != nil {
+			if _, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{}); err != nil {
 				t.Fatal(err)
 			}
 			f.mu.Lock()
@@ -244,11 +244,11 @@ func TestSilentUpstreamIsLost(t *testing.T) {
 	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
 	a, _ := accountOf(acct.Credential)
 	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, err := buildRequest(req, acct.ID, s.set, a, true)
+	ur, err := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{})
+	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,8 +280,8 @@ func TestRelayEvents(t *testing.T) {
 	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
 	a, _ := accountOf(acct.Credential)
 	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, _ := buildRequest(req, acct.ID, s.set, a, true)
-	c, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{})
+	ur, _ := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
+	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,8 +316,8 @@ func TestSessionRelayEmptyIncomplete(t *testing.T) {
 	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
 	a, _ := accountOf(acct.Credential)
 	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, _ := buildRequest(req, acct.ID, s.set, a, true)
-	c, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{})
+	ur, _ := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
+	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,8 +401,8 @@ func TestSessionRelayFailedFirstMessage(t *testing.T) {
 	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
 	a, _ := accountOf(acct.Credential)
 	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, _ := buildRequest(req, acct.ID, s.set, a, true)
-	c, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{})
+	ur, _ := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
+	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,8 +434,8 @@ func TestSessionRelayFailedWithStatus(t *testing.T) {
 	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
 	a, _ := accountOf(acct.Credential)
 	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, _ := buildRequest(req, acct.ID, s.set, a, true)
-	c, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{})
+	ur, _ := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
+	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,11 +470,11 @@ func TestSocketOfAGatewayKeyOpensAtTheGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
-	ur, err := buildRequest(req, acct.ID, s.set, a, true)
+	ur, err := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{}); err != nil {
+	if _, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{}); err != nil {
 		t.Fatalf("a gateway key's socket: %v, want it opened at the gateway", err)
 	}
 	f.mu.Lock()
@@ -484,7 +484,7 @@ func TestSocketOfAGatewayKeyOpensAtTheGateway(t *testing.T) {
 	}
 }
 
-func TestSocketTurnWithANewGatewayKeyDoesNotDialTheOldAddress(t *testing.T) {
+func TestSocketTurnWithANewGatewayKeyDialsTheNewAddress(t *testing.T) {
 	old, gateway := newFakeWS(t), newFakeWS(t)
 	oldKey := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-old"}
 	sdk.BindKeyAddress(oldKey, old.URL)
@@ -497,15 +497,26 @@ func TestSocketTurnWithANewGatewayKeyDoesNotDialTheOldAddress(t *testing.T) {
 	newKey := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-new"}
 	sdk.BindKeyAddress(newKey, gateway.URL)
 	turn := protocol.Account{ID: "a", Settings: json.RawMessage(`{"websockets":true,"base_url":"` + gateway.URL + `"}`), Credential: newKey}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	err = opened.Turn(ctx, sdk.Call{Account: turn, Request: wsRequest(t, `{"model":"gpt-test","input":[]}`)}, &sdk.Stream{})
+	_ = opened.Turn(ctx, sdk.Call{Account: turn, Request: wsRequest(t, `{"model":"gpt-test","input":[]}`)}, &sdk.Stream{})
 	old.mu.Lock()
 	if len(old.headers) != 0 {
 		t.Errorf("the session's old address got %d handshakes with %q, want none", len(old.headers), old.headers[0].Get("Authorization"))
 	}
 	old.mu.Unlock()
-	if e := asLLMError(t, err); e.Code != llm.CodeAuth {
-		t.Errorf("a turn with a key bound to another address than the session's: %+v, want code auth", e)
+	gateway.mu.Lock()
+	defer gateway.mu.Unlock()
+	if len(gateway.headers) != 1 || gateway.headers[0].Get("Authorization") != "Bearer sk-new" {
+		t.Errorf("the new gateway got %d handshakes, want 1 with the new key", len(gateway.headers))
 	}
+}
+
+func settingsOf(t *testing.T, acct protocol.Account) settings {
+	t.Helper()
+	s, err := readSettings(acct.Settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
