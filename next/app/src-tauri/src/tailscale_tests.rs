@@ -459,7 +459,6 @@ fn the_probe_reads_both_answers_a_core_gives_without_a_key() {
         error: Some(crate::client::ApiError {
             code: code.into(),
             message: message.into(),
-            login: None,
         }),
         details: None,
     };
