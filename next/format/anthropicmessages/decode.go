@@ -815,9 +815,9 @@ func eventJSON(fields map[string]any) json.RawMessage {
 	return b
 }
 
-func wholeBlockDelta(index int, typ, key string, quoted json.RawMessage, text string) json.RawMessage {
-	quoted = jsonscan.Trim(quoted)
-	if !jsonscan.IsString(quoted) || !utf8.Valid(quoted) {
+func wholeBlockDelta(index int, typ, key string, block map[string]json.RawMessage, text string) json.RawMessage {
+	quoted := jsonscan.Trim(block[key])
+	if !jsonscan.IsString(quoted) || !utf8.Valid(quoted) || hasFoldedTwin(block, key) {
 		return eventJSON(map[string]any{"type": "content_block_delta", "index": index, "delta": map[string]string{"type": typ, key: text}})
 	}
 	b := make([]byte, 0, len(quoted)+len(key)+len(typ)+64)
@@ -830,6 +830,15 @@ func wholeBlockDelta(index int, typ, key string, quoted json.RawMessage, text st
 	b = append(b, `"},"index":`...)
 	b = strconv.AppendInt(b, int64(index), 10)
 	return append(b, `,"type":"content_block_delta"}`...)
+}
+
+func hasFoldedTwin(block map[string]json.RawMessage, key string) bool {
+	for k := range block {
+		if k != key && strings.EqualFold(k, key) {
+			return true
+		}
+	}
+	return false
 }
 
 func DecodeResponse(body []byte) ([]llm.Event, error) {
@@ -928,11 +937,11 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 		case llm.ItemMessage:
 			startBlock["text"] = json.RawMessage(`""`)
 			deltaType, delta = llm.EventTextDelta, cb.Text
-			deltaRaw = wholeBlockDelta(i, "text_delta", "text", b["text"], cb.Text)
+			deltaRaw = wholeBlockDelta(i, "text_delta", "text", b, cb.Text)
 		case llm.ItemReasoning:
 			startBlock["thinking"], startBlock["signature"] = json.RawMessage(`""`), json.RawMessage(`""`)
 			deltaType, delta = llm.EventReasoningDelta, cb.Think
-			deltaRaw = wholeBlockDelta(i, "thinking_delta", "thinking", b["thinking"], cb.Think)
+			deltaRaw = wholeBlockDelta(i, "thinking_delta", "thinking", b, cb.Think)
 		case llm.ItemToolCall:
 			start.CallID, start.Name = cb.ID, cb.Name
 			args, err := compactJSON(cb.Input)
