@@ -207,9 +207,18 @@ type Source interface {
 }
 
 // NewHandler returns core's client API handler. Each request takes the current generation from
-// src when it starts and keeps it until it ends.
-func NewHandler(src Source) http.Handler {
-	return newHandler(src, resources.New(resources.DefaultMax, resourceLifetimes), newOpenUploads())
+// src when it starts and keeps it until it ends. bindings holds the account of each resource an
+// upstream keeps (NewBindings); nil starts an empty one this handler alone uses.
+func NewHandler(src Source, bindings *resources.Store) http.Handler {
+	if bindings == nil {
+		bindings = NewBindings()
+	}
+	return newHandler(src, bindings, newOpenUploads())
+}
+
+// NewBindings returns an empty store for NewHandler, with each resource kind's lifetime.
+func NewBindings() *resources.Store {
+	return resources.New(resources.DefaultMax, resourceLifetimes)
 }
 
 func newHandler(src Source, bindings *resources.Store, uploads *openUploads) http.Handler {

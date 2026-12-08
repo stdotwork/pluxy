@@ -152,3 +152,88 @@ func TestConcurrentUse(t *testing.T) {
 		t.Errorf("Len = %d, over the limit of 64", s.Len())
 	}
 }
+
+func TestSavedBindingsRestoreInOrder(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	s := storeAt(3, map[string]time.Duration{"upload": time.Hour}, &now)
+	s.Bind("file", "f1", Owner{Account: "a"})
+	s.Bind("batch", "b1", Owner{Account: "b", Model: "m"})
+	s.Bind("upload", "u1", Owner{Account: "a"})
+	s.Lookup("file", "f1")
+	saved := s.Saved()
+	if len(saved) != 3 || saved[0].ID != "f1" || saved[1].ID != "u1" || saved[2] != (Saved{Kind: "batch", ID: "b1", Account: "b", Model: "m"}) {
+		t.Fatalf("Saved = %+v, want f1, u1, b1, the most recently used first", saved)
+	}
+	if !saved[1].Expires.Equal(now.Add(time.Hour)) {
+		t.Errorf("saved upload expires %v, want %v", saved[1].Expires, now.Add(time.Hour))
+	}
+
+	later := now.Add(2 * time.Hour)
+	r := storeAt(2, nil, &later)
+	r.Restore(append(saved, Saved{Kind: "file", ID: "f2", Account: "c"}))
+	if o, ok := r.Lookup("file", "f1"); !ok || o.Account != "a" {
+		t.Errorf("restored f1 = %+v %v, want account a", o, ok)
+	}
+	if o, ok := r.Lookup("batch", "b1"); !ok || o != (Owner{Account: "b", Model: "m"}) {
+		t.Errorf("restored b1 = %+v %v, want account b with model m", o, ok)
+	}
+	if _, ok := r.Lookup("upload", "u1"); ok {
+		t.Error("an upload that expired while core was stopped was restored")
+	}
+	if _, ok := r.Lookup("file", "f2"); ok || r.Len() != 2 {
+		t.Errorf("Len = %d, f2 restored %v: want the store's limit of 2 kept", r.Len(), ok)
+	}
+}
+
+func TestRestoreSkipsBadAndHeldBindings(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	s := storeAt(0, nil, &now)
+	s.Bind("file", "held", Owner{Account: "new"})
+	s.Restore([]Saved{
+		{Kind: "file", ID: "held", Account: "old"},
+		{Kind: "", ID: "x", Account: "a"},
+		{Kind: "file", ID: "", Account: "a"},
+		{Kind: "file", ID: "y", Account: ""},
+		{Kind: "file", ID: strings.Repeat("z", MaxIDBytes+1), Account: "a"},
+		{Kind: "file", ID: "gone", Account: "a", Expires: now},
+		{Kind: "file", ID: "ok", Account: "a", Expires: now.Add(time.Second)},
+	})
+	if o, _ := s.Lookup("file", "held"); o.Account != "new" {
+		t.Errorf("held = %+v, want the binding made since start kept", o)
+	}
+	if s.Len() != 2 {
+		t.Errorf("Len = %d, want 2: held and ok", s.Len())
+	}
+}
+
+func TestChangesSignalAddsMovesAndRemovals(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	s := storeAt(1, nil, &now)
+	signalled := func() bool {
+		select {
+		case <-s.Changes():
+			return true
+		default:
+			return false
+		}
+	}
+	steps := []struct {
+		name string
+		do   func()
+		want bool
+	}{
+		{"add", func() { s.Bind("file", "f", Owner{Account: "a"}) }, true},
+		{"bind again to the same owner", func() { s.Bind("file", "f", Owner{Account: "a"}) }, false},
+		{"look up", func() { s.Lookup("file", "f") }, false},
+		{"move to another owner", func() { s.Bind("file", "f", Owner{Account: "b"}) }, true},
+		{"evict by adding past the limit", func() { s.Bind("file", "g", Owner{Account: "a"}) }, true},
+		{"forget", func() { s.Forget("file", "g") }, true},
+		{"forget what is not held", func() { s.Forget("file", "g") }, false},
+	}
+	for _, step := range steps {
+		step.do()
+		if got := signalled(); got != step.want {
+			t.Errorf("%s: signalled %v, want %v", step.name, got, step.want)
+		}
+	}
+}

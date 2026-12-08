@@ -429,7 +429,9 @@ match.
 - Resources an upstream keeps for an account (files, caches, batches, background jobs):
   `next/internal/resources` remembers which account (and model) holds each one, by a kind and id
   the caller names, so later calls on it go to that account. A binding lasts its kind's lifetime or
-  the expiry the upstream gave, and the least recently used of the 10,000 kept goes first.
+  the expiry the upstream gave, and the least recently used of the 10,000 kept goes first. Core
+  keeps the store in `state/bindings.json` (`next/internal/core/bindings.go`), saved whenever a
+  binding is added, moves or goes, so a call after a restart goes to the right account first.
   Core binds OpenAI's files, uploads, batches, stored responses and videos
   (`next/internal/server/openairest.go`, the `openai.rest` endpoint) and the video jobs of the
   `xai.videos.*` endpoints (`next/internal/server/videos.go`), in one store with the machinery in
