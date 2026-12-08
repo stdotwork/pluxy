@@ -332,8 +332,11 @@ type Info struct {
 // CredentialShape is what a provider declares about its credentials (minor version 54).
 type CredentialShape struct {
 	// Public names top-level members of a credential's data whose values are not secret, such as
-	// an account ID or a base URL. A name that is empty, longer than MaxIdentityKey bytes, or
-	// api_key, access_token or refresh_token declares nothing.
+	// an account ID or a base URL. Only a string, number, boolean or null value becomes public; an
+	// object or array stays secret, and so does a value whose name is secret (SecretName) unless it
+	// is an absolute URL. A public absolute URL keeps its user name, password and secret query or
+	// fragment values of 8 bytes or more secret. A name that is empty, longer than MaxIdentityKey
+	// bytes, or api_key, access_token or refresh_token declares nothing.
 	Public []string `json:"public,omitempty"`
 	// KeyPrefixes are the public prefixes of the keys and tokens the provider's upstream issues,
 	// such as "sk-proj-": a piece of a secret counts only when it holds a byte after the longest
