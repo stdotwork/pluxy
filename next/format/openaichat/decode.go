@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/format/internal/media"
+	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -185,10 +186,7 @@ func malformed(msg string, data []byte) *llm.Error {
 }
 
 func replyFields(data []byte) json.RawMessage {
-	var m map[string]json.RawMessage
-	if json.Unmarshal(data, &m) != nil {
-		return nil
-	}
+	m := rawjson.Object(data)
 	for _, k := range modelledFields {
 		delete(m, k)
 	}
@@ -1226,7 +1224,7 @@ func DecodeResponse(body []byte) ([]llm.Event, error) {
 
 func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 	var c completion
-	if err := json.Unmarshal(body, &c); err != nil {
+	if err := rawjson.Unmarshal(body, &c); err != nil {
 		return nil, nil, malformed("upstream sent a malformed response", body)
 	}
 	if hasError(c.Error) {
