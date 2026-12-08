@@ -9,8 +9,35 @@ import (
 	"strings"
 )
 
-// RFC 7239's Forwarded, which core does not read.
-var anyForwardHeaders = []string{"X-Forwarded-For", "X-Real-IP", "Forwarded"}
+var forwardingHeaders = map[string]bool{
+	"Forwarded":                true,
+	"Via":                      true,
+	"Cdn-Loop":                 true,
+	"X-Real-Ip":                true,
+	"X-Client-Ip":              true,
+	"X-Cluster-Client-Ip":      true,
+	"True-Client-Ip":           true,
+	"Cf-Connecting-Ip":         true,
+	"Cf-Connecting-Ipv6":       true,
+	"Fastly-Client-Ip":         true,
+	"X-Azure-Clientip":         true,
+	"X-Azure-Socketip":         true,
+	"X-Envoy-External-Address": true,
+	"Tailscale-Funnel-Request": true,
+}
+
+func isForwardingHeader(name string) bool {
+	return forwardingHeaders[name] || strings.HasPrefix(name, "X-Forwarded-") || strings.HasPrefix(name, "X-Original-")
+}
+
+func carriesForwarding(h http.Header) bool {
+	for name, vals := range h {
+		if isForwardingHeader(http.CanonicalHeaderKey(name)) && strings.TrimSpace(strings.Join(vals, "")) != "" {
+			return true
+		}
+	}
+	return false
+}
 
 func parseTrustedProxies(list []string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
@@ -119,11 +146,7 @@ func clientOf(trusted []netip.Prefix, r *http.Request) client {
 	if local := localAddr(r); c.addr.IsValid() && local == c.addr {
 		c.ownAddress = true
 	}
-	for _, h := range anyForwardHeaders {
-		if strings.TrimSpace(strings.Join(r.Header.Values(h), "")) != "" {
-			c.forwarded = true
-		}
-	}
+	c.forwarded = carriesForwarding(r.Header)
 	return c
 }
 

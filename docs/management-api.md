@@ -34,15 +34,23 @@ A call counts as from this machine when both hold:
   program on this machine calling core at a network address core listens on; a source that this
   machine's own network translation rewrites to that address, such as a Docker bridge on the host,
   counts too).
-- It carries none of the headers `X-Forwarded-For`, `X-Real-IP` and `Forwarded`, unless core took the
-  client from one of them.
+- It carries no header that a proxy adds when it passes a call on, unless core took the client from
+  one of them. Those are `Forwarded`, `Via`, `CDN-Loop`, every header whose name starts with
+  `X-Forwarded-` or `X-Original-`, and the client address headers `X-Real-IP`, `X-Client-IP`,
+  `X-Cluster-Client-IP`, `True-Client-IP`, `CF-Connecting-IP`, `CF-Connecting-IPv6`,
+  `Fastly-Client-IP`, `X-Azure-ClientIP`, `X-Azure-SocketIP`, `X-Envoy-External-Address` and
+  `Tailscale-Funnel-Request`, in any letter case. A header with an empty value does not count.
 
 The client address is the connection's. When the connection is from a proxy listed in
 `trusted_proxies`, it is the client that proxy names in `X-Forwarded-For` or `X-Real-IP`, and that
 client counts as this machine only when it is a loopback address. A call with any of those headers,
-where core did not take the client from that header (core never reads `Forwarded`), does not count as
-from this machine, whatever address the header names. So a proxy on this machine that forwards calls
-from elsewhere does not open the API to them.
+where core did not take the client from that header, does not count as from this machine, whatever
+the header says. So a proxy on this machine that forwards calls from elsewhere does not open the API
+to them, as long as it adds one of those headers. Apache, Caddy, Traefik, ngrok, Tailscale Serve and
+Cloudflare do by default; nginx, HAProxy and a raw TCP forward (such as `tailscale serve --tcp` or
+`--tls-terminated-tcp`, or an SSH tunnel) add none, and every call they pass on counts as from this
+machine. Have such a proxy send `X-Forwarded-For` (in nginx,
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
 
 A proxy on this machine that runs as root, as Tailscale Serve and Funnel do (tailscaled runs as root
 on Linux), gets one more trust without `trusted_proxies`, on Linux only: core finds who opened the
@@ -65,9 +73,10 @@ is counted on its own, not by its /64, since each device of a tailnet has one th
 
 Behind a root proxy on this machine (above), each client is counted on its own, and all of them
 together are counted too: 50 wrong keys in a row through that proxy, from any mix of clients, block
-every call through it for 30 minutes, and a right key from any of them clears that count. That
-holds a proxy that passes on what callers send (a raw TCP forward, such as `tailscale serve --tcp`)
-to 50 tries, since there each caller can name its own address.
+every call through it for 30 minutes, and a right key from any of them clears that count. Through a
+raw TCP forward run as root, such as `tailscale serve --tcp`, what a caller sends arrives as it sent
+it: a caller that sends `X-Forwarded-For` names its own address and is held to those 50 tries, and a
+caller that sends no forwarding header counts as from this machine (above).
 
 ### Where the key is kept
 
