@@ -895,7 +895,8 @@ pluxy ext install ./acme-themes-1.0.0.tar.gz                    # a package file
 - **A git repository** is cloned with the `git` program on core's machine (`--depth 1`, with no hooks,
   no prompts, and none of the machine's own git settings, such as credential helpers or filters),
   from an `https://` URL only, at the branch or tag after `#`, and the clone's top folder is
-  installed as a folder. A clone larger than 1 GiB on disk is stopped. Without `git`, the install is refused with a message that says
+  installed as a folder. Before you agree to install it, core clones it once to show what it is, its
+  digest and its commit, and the install then takes only a clone with that digest. A clone larger than 1 GiB on disk is stopped. Without `git`, the install is refused with a message that says
   so.
 - **A folder** is copied into core's packages folder, so later edits to it change nothing until
   you install it again. Its `.git` folder is left out. A link that leaves the folder is refused.
@@ -921,7 +922,11 @@ own key and trust it with `pluxy ext keys add` to have your packages show as ver
 
 A registry can revoke a release by listing it under `revoked` in its index and signing it again
 (`pluxy-pack -sign <index.json> -sign-key <key>`). Core disables an installed copy of a revoked
-release the next time it reads that index, and `pluxy ext list` says why.
+release the next time it reads that index, and `pluxy ext list` says why. Once core has read an
+index signed by a key it trusts, it refuses an older signed copy of that registry's index (one whose
+signature carries an earlier time), so a stale copy served in its place cannot hide a revocation;
+the time it last saw for each registry is kept in `state/signedtimes.json`. When core cannot record a
+revocation it read, the install, update check or registry listing that read it reports the error.
 
 A package installed from one source stays tied to it: installing the same ID from another source is
 refused until you remove the package or add `--replace`. Installing the same version again with

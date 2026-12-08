@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -473,6 +475,7 @@ func httpsRedirectsOnly(req *http.Request, via []*http.Request) error {
 type Verifier struct {
 	Keys          []PublicKey
 	BundledDigest string
+	Times         *SignedTimes
 }
 
 type Trust struct {
@@ -533,7 +536,7 @@ func ReadIndex(ctx context.Context, client *http.Client, r Registry, v Verifier)
 	}
 	ix.trust = Trust{Digest: got.sha256, Bundled: r.Bundled && v.BundledDigest != "" && got.sha256 == v.BundledDigest}
 	ix.base = cmp.Or(got.url, r.URL)
-	if err := ix.checkSignature(ctx, client, v, buf.Bytes()); err != nil {
+	if err := ix.checkSignature(ctx, client, r, v, buf.Bytes()); err != nil {
 		return nil, fmt.Errorf("registry %s: %w", r.Name, err)
 	}
 	return &ix, nil
@@ -541,7 +544,12 @@ func ReadIndex(ctx context.Context, client *http.Client, r Registry, v Verifier)
 
 func (ix *Index) Base() string { return ix.base }
 
-func (ix *Index) checkSignature(ctx context.Context, client *http.Client, v Verifier, body []byte) error {
+func signedTimeKey(loc string) string {
+	sum := sha256.Sum256([]byte(loc))
+	return hex.EncodeToString(sum[:])
+}
+
+func (ix *Index) checkSignature(ctx context.Context, client *http.Client, r Registry, v Verifier, body []byte) error {
 	if ix.KeyID == "" {
 		return nil
 	}
@@ -571,6 +579,15 @@ func (ix *Index) checkSignature(ctx context.Context, client *http.Client, v Veri
 	}
 	if err := sig.verify(v.Keys[i], body); err != nil {
 		return fmt.Errorf("%w: %w: it was changed after the key %s (%s) signed it, or the signature is damaged", ErrRefused, err, v.Keys[i].Name, sig.keyID())
+	}
+	if v.Times != nil && !r.Bundled {
+		signedAt, ok := sig.timestamp()
+		if !ok {
+			return fmt.Errorf("%w: the signature has no signing time in its trusted comment", ErrRefused)
+		}
+		if err := v.Times.check(signedTimeKey(r.URL), signedAt); err != nil {
+			return err
+		}
 	}
 	ix.trust.Signer, ix.trust.Official = v.Keys[i].Name, v.Keys[i].Official
 	return nil

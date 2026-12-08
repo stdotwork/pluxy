@@ -435,7 +435,11 @@ An index without `key_id` is unsigned, and core does not look for a signature. O
 is signed or unreadable: without the signature beside it, or with a signature by another key than
 `key_id`, the registry cannot be read. An index whose
 signature is by a key core trusts but does not match its bytes is refused, and so are its packages.
-An index signed by a key core does not trust reads as unsigned.
+For every registry except the bundled one, core also reads the `timestamp:` field from the verified
+trusted comment, records the newest signing time seen for each registry URL (by SHA-256 of the
+configured URL, in `state/signedtimes.json`), and refuses a signed index whose signing time is
+missing or older than the newest copy core already read, so an older copy cannot hide revocations
+added since. An index signed by a key core does not trust reads as unsigned.
 
 ### Trust tiers
 

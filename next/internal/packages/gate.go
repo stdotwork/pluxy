@@ -94,6 +94,18 @@ func (g *Gate) describe(manifest []byte) {
 	g.Permissions = append([]string{}, m.AllPermissions()...)
 }
 
+func (g *Gate) describeDir(dir string) error {
+	sum, err := hashPackage(dir)
+	if err != nil {
+		return err
+	}
+	g.SHA256 = sum
+	if raw := readFolderManifest(dir); raw != nil {
+		g.describe(raw)
+	}
+	return nil
+}
+
 func readFolderManifest(dir string) []byte {
 	root, err := os.OpenRoot(dir)
 	if err != nil {

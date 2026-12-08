@@ -166,8 +166,9 @@ type Core struct {
 	retired    []packages.Installed
 	installing map[string]bool
 
-	described sync.Map
-	upkeep    *upkeep
+	described   sync.Map
+	upkeep      *upkeep
+	signedTimes *packages.SignedTimes
 
 	events       *events.Bus
 	calls        *hostCalls
@@ -257,6 +258,7 @@ func Start(opts Options) (*Core, error) {
 	c.off = newTurnedOff(StateDir(opts.ConfigPath))
 	c.lists = newListsFile(StateDir(opts.ConfigPath))
 	c.upkeep = newUpkeep(StateDir(opts.ConfigPath))
+	c.signedTimes = newSignedTimes(StateDir(opts.ConfigPath))
 	c.pkgDir = cfg.Packages.Dir
 	c.settings = extconfig.NewStore(filepath.Join(c.pkgDir, ".settings"))
 	c.calls = newHostCalls(c)

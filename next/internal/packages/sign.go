@@ -8,10 +8,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -189,6 +191,49 @@ func (s signature) keyID() string { return keyID(s.id) }
 func (s signature) verify(k PublicKey, index []byte) error {
 	if s.id != k.id || !ed25519.Verify(k.key, index, s.sig) || !ed25519.Verify(k.key, slices.Concat(s.sig, []byte(s.trusted)), s.global) {
 		return ErrBadSignature
+	}
+	return nil
+}
+
+func (s signature) timestamp() (int64, bool) {
+	for field := range strings.SplitSeq(s.trusted, "\t") {
+		if raw, ok := strings.CutPrefix(field, "timestamp:"); ok {
+			t, err := strconv.ParseInt(raw, 10, 64)
+			return t, err == nil
+		}
+	}
+	return 0, false
+}
+
+type SignedTimes struct {
+	mu    sync.Mutex
+	times map[string]int64
+	save  func(map[string]int64)
+}
+
+func NewSignedTimes(loaded map[string]int64, save func(map[string]int64)) *SignedTimes {
+	times := maps.Clone(loaded)
+	if times == nil {
+		times = map[string]int64{}
+	}
+	return &SignedTimes{times: times, save: save}
+}
+
+func (st *SignedTimes) check(key string, signedAt int64) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if prev, ok := st.times[key]; ok {
+		if signedAt < prev {
+			return fmt.Errorf("%w: the index was signed at %s, before the copy core read earlier (signed at %s); an older copy can hide packages revoked since, so core refuses it",
+				ErrRefused, time.Unix(signedAt, 0).UTC().Format(time.RFC3339), time.Unix(prev, 0).UTC().Format(time.RFC3339))
+		}
+		if signedAt == prev {
+			return nil
+		}
+	}
+	st.times[key] = signedAt
+	if st.save != nil {
+		st.save(maps.Clone(st.times))
 	}
 	return nil
 }

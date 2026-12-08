@@ -150,17 +150,21 @@ func (c *Core) packageView(id string) (PackageView, bool) {
 	return c.view(s, p), true
 }
 
-func (c *Core) revokeSeen(in *packages.Installer) (apply func()) {
+func (c *Core) revokeSeen(in *packages.Installer) (apply func() error) {
 	type read struct {
 		from packages.Source
 		ix   *packages.Index
 	}
 	var reads []read
 	in.Seen = func(from packages.Source, ix *packages.Index) { reads = append(reads, read{from, ix}) }
-	return func() {
+	return func() error {
+		var errs []error
 		for _, r := range reads {
-			c.revokeLocked(r.from, r.ix)
+			if err := c.revokeLocked(r.from, r.ix); err != nil {
+				errs = append(errs, err)
+			}
 		}
+		return errors.Join(errs...)
 	}
 }
 
@@ -168,7 +172,12 @@ func (c *Core) fetch(ctx context.Context, req packages.Request) (*packages.Stage
 	in := c.installer(c.Config())
 	revoke := c.revokeSeen(in)
 	staged, err := in.Fetch(ctx, req)
-	revoke()
+	if rerr := revoke(); rerr != nil {
+		if staged != nil {
+			staged.Discard()
+		}
+		return nil, fmt.Errorf("%w: %v", manage.ErrNotStarted, rerr)
+	}
 	return staged, err
 }
 
@@ -494,7 +503,9 @@ func (c *Core) Registries(ctx context.Context) []RegistryView {
 			out = append(out, v)
 			continue
 		}
-		c.applyRevocations(revocationSource(r), ix)
+		if err := c.applyRevocations(revocationSource(r), ix); err != nil {
+			v.Error = err.Error()
+		}
 		t := ix.Trust()
 		v.Signer, v.Official, v.KeyID, v.Bundled = t.Signer, t.Official, t.KeyID, t.Bundled
 		for _, id := range slices.Sorted(maps.Keys(ix.Packages)) {
