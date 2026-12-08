@@ -1021,7 +1021,7 @@ longer holds the account; and with 422 `refused` when the edited file would not 
 | `id` | The account's ID |
 | `name` | What to call the account for people, always set: its `label`; else, for an account added by a login, the e-mail address its provider gave (the identity's `email`, or another identity field ending in `email`), else `API key …` and an API key's last 4 characters (keys of 20 characters or more); else its `id`. An account set in the config is named by its `id` |
 | `public_id` | The short stable ID client replies name the account by, never an email address or a label: `acc_` and 8 hex digits, a keyed digest of the ID. An ID of that shape is its own `public_id`. The key is made at the first start and kept in `state/account-key` beside the config. `X-Pluxy-Account`, the header a request pins an account by, takes either ID |
-| `source` | `config` for an account set in the config, `login` for one added by a login |
+| `source` | `config` for an account set in the config, `login` for one added by a login, `home` for one your home lends this device |
 | `edit_in_file` | For an account set in the config whose fields `PATCH` cannot write, why: core runs on a CLIProxyAPI `config.yaml`, so they change only in that file. Absent otherwise |
 | `extension`, `kind`, `state`, `label` | The provider's extension, the credential's kind (such as `api_key` or `oauth`), `state` of its credential (`active`, or `reauth_required` when the provider refused the grant itself, so only a new sign-in brings the account back), and its label |
 | `disabled`, `reason` | Whether a person turned it off (an account set in the config too: see `PATCH /accounts/{id}`); why it needs a new sign-in |

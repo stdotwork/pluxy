@@ -78,6 +78,7 @@ type Node struct {
 	homeVer    string
 	ended      *management.LinkEnded
 	cancelConn context.CancelFunc
+	onUnlinked func()
 }
 
 func NewNode(path, endedPath string, self Self) *Node {
@@ -121,6 +122,21 @@ func (n *Node) loadEnded() *management.LinkEnded {
 var endings = []string{management.EndedUnlinkedByHome, management.EndedUnlinked, management.EndedDeclined, management.EndedExpired, management.EndedFailed}
 
 func (n *Node) SetIsHome(f func() error) { n.isHome = f }
+
+func (n *Node) OnUnlinked(f func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onUnlinked = f
+}
+
+func (n *Node) HomeID() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.link == nil {
+		return ""
+	}
+	return n.link.HomeID
+}
 
 func (n *Node) Start() {
 	n.mu.Lock()
@@ -356,11 +372,12 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 
 func (n *Node) drop(l *homeLink, why, msg string) error {
 	n.mu.Lock()
-	defer n.mu.Unlock()
 	if n.link != l {
+		n.mu.Unlock()
 		return nil
 	}
 	if err := n.file.remove(); err != nil {
+		n.mu.Unlock()
 		return err
 	}
 	if n.cancelConn != nil {
@@ -370,7 +387,12 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 	n.link, n.connection, n.lastErr, n.homeVer = nil, "", "", ""
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
 	n.setEnded(&management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg})
+	onUnlinked := n.onUnlinked
 	log.Printf("link: unlinked from %s: %s", l.HomeName, msg)
+	n.mu.Unlock()
+	if onUnlinked != nil {
+		onUnlinked()
+	}
 	return nil
 }
 
