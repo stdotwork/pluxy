@@ -13,7 +13,7 @@ prints the command's usage, one to three examples, each with what it does, and i
 | --- | --- |
 | `--url <address>` | Core's address, such as `http://127.0.0.1:8317`. It must start with `http://` or `https://`, or the command exits 2. |
 | `--key <key>` | The management key. |
-| `--config <file>` | The config file to read core's address from, and the management key: the config's while it is in clear, else core's local key beside it. |
+| `--config <file>` | The config file to read core's address from, and the management key for a core on this computer: the config's while it is in clear, else core's local key beside it. |
 | `--json` | Print the API's reply body unchanged on standard output (`{}` for an empty reply). Errors go to standard error as the API's error object, `{"error": {"code": "...", "message": "..."}}`; see [the error codes](#error-codes). |
 | `--verbose` | Say on standard error which core is called and where its address and key came from. |
 
@@ -25,12 +25,14 @@ current folder, else `config.json` in pluxy's home; see [config.md](config.md)).
 its `listen` address and the management key: its `management_key` while that is still in clear, and
 otherwise core's local key, which core writes at each start to `state/local-management-key` beside
 the config and takes only from this computer
-([management-api.md](management-api.md#where-the-key-is-kept)). The local key is sent only to a core
-on this computer: an address that is a loopback IP, `localhost` or an IP address of one of this
-computer's network interfaces, whether it comes from `--url`, `PLUXY_URL` or the config's `listen`
-(where `0.0.0.0` and `::` are dialled at `127.0.0.1`); other names are not looked up. The local key
-never goes through a proxy (`HTTP_PROXY`, `HTTPS_PROXY`). For any other address the command does not
-read the local key, and exits 5 saying to give a key with `--key` or `PLUXY_MANAGEMENT_KEY`. The
+([management-api.md](management-api.md#where-the-key-is-kept)). A key from the config, in clear or
+local, is sent only to a core on this computer: an address that is a loopback IP, `localhost` or an
+IP address of one of this computer's network interfaces, whether it comes from `--url`, `PLUXY_URL`
+or the config's `listen` (where `0.0.0.0` and `::` are dialled at `127.0.0.1`); other names are not
+looked up. It never goes through a proxy (`HTTP_PROXY`, `HTTPS_PROXY`). For any other address the
+command takes no key from the config, sends nothing, and exits 5 saying to give that core's key with
+`--key` or `PLUXY_MANAGEMENT_KEY`, or, when the address is a name, to pass `--url` with the IP address
+of a core on this computer. The
 command reads the local key only from a regular file, not a symbolic link, at most 256 bytes, and
 outside Windows owned by you and readable and writable by you only; it refuses any other, names the
 file and why, and exits 5. When core refuses the local key, the command reads the file once more and
@@ -82,7 +84,7 @@ so a stray file in a folder cannot steer the key to another machine.
 | 2 | The command line or the request is invalid (unknown command or flag, missing argument, malformed `--url`, a file argument that does not exist, a 400 from core), or the key was not sent to a folder's address. |
 | 3 | No core answered at the address. |
 | 4 | Refused: no key, a wrong key, a call from another machine, or a lockout (401 or 403). |
-| 5 | Not found: a 404 (an ID, name or package core does not have; a client tool it does not know), `route` for a model no account serves, or a command with no key to send: no config file to read, or a config that holds only a hash of the key and no local key beside it that the command may use. |
+| 5 | Not found: a 404 (an ID, name or package core does not have; a client tool it does not know), `route` for a model no account serves, or a command with no key to send: no config file to read, a config whose key the command does not send to that address (not on this computer), or a config that holds only a hash of the key and no local key beside it that the command may use. |
 | 6 | Core refused a change (409 or 422) from a command that changes something (a command that only reads exits 1 for the same refusal), or `pluxy` did not install an unverified package because it was not agreed to (no consent flag and no terminal, a question answered no, or a `--sha256` that is not the digest core shows now). Nothing was changed. |
 | 7 | Waiting for a person: a sign-in needs a browser or a code and `--no-wait` was given. |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended an extension command, with no message. |

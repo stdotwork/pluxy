@@ -223,7 +223,7 @@ func TestOversizedLocalKeyIsRefused(t *testing.T) {
 	mustContain(t, "an oversized local key", got.missingKey().Error(), core.LocalKeyPath(path), "larger than 256 bytes", "--key")
 }
 
-func TestTheLocalKeyNeverGoesThroughAProxy(t *testing.T) {
+func TestAConfigKeyNeverGoesThroughAProxy(t *testing.T) {
 	var atCore, atProxy atomic.Int32
 	coreSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atCore.Add(1)
@@ -239,24 +239,114 @@ func TestTheLocalKeyNeverGoesThroughAProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := hashedConfig(t, strings.TrimPrefix(coreSrv.URL, "http://"), "fake-management-key")
-	writeLocalKey(t, path, "fake-local-key")
-	tgt := target{http: &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}}
-	tgt.useLocalKey(path, coreSrv.URL)
-	if tgt.keyFrom != fromLocal {
-		t.Fatalf("the local key was not taken: %+v", tgt)
+	listen := strings.TrimPrefix(coreSrv.URL, "http://")
+	hashed := hashedConfig(t, listen, "fake-management-key")
+	writeLocalKey(t, hashed, "fake-local-key")
+	for name, c := range map[string]struct{ config, stored, from string }{
+		"core's local key":     {hashed, readStoredKey(t, hashed), fromLocal},
+		"a key still in clear": {clearConfig(t, listen, "fake-clear-management-key"), "fake-clear-management-key", fromConfig},
+	} {
+		atCore.Store(0)
+		atProxy.Store(0)
+		tgt := target{http: &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}}
+		tgt.useConfigKey(c.config, c.stored, coreSrv.URL)
+		if tgt.keyFrom != c.from {
+			t.Errorf("%s was not taken: %+v", name, tgt)
+			continue
+		}
+		req, err := http.NewRequest(http.MethodGet, coreSrv.URL+"/v0/management/status", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+tgt.key)
+		resp, err := tgt.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if atProxy.Load() != 0 || atCore.Load() != 1 {
+			t.Errorf("the request with %s reached the proxy %d times and core %d times, want 0 and 1", name, atProxy.Load(), atCore.Load())
+		}
 	}
-	req, err := http.NewRequest(http.MethodGet, coreSrv.URL+"/v0/management/status", nil)
+}
+
+func readStoredKey(t *testing.T, config string) string {
+	t.Helper()
+	b, err := os.ReadFile(config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+tgt.key)
-	resp, err := tgt.http.Do(req)
-	if err != nil {
+	var cfg struct {
+		Key string `json:"management_key"`
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
-	if atProxy.Load() != 0 || atCore.Load() != 1 {
-		t.Errorf("the request with the local key reached the proxy %d times and core %d times, want 0 and 1", atProxy.Load(), atCore.Load())
+	return cfg.Key
+}
+
+func clearConfig(t *testing.T, listen, key string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := fmt.Sprintf(`{"listen": %q, "client_keys": ["fake-client-key-1"], "management_key": %q}`, listen, key)
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	return path
+}
+
+func TestAClearConfigKeyGoesOnlyToACoreOnThisComputer(t *testing.T) {
+	const key = "fake-clear-management-key"
+	local := clearConfig(t, "127.0.0.1:8499", key)
+	remote := "http://198.51.100.1:8317"
+	for _, c := range []struct {
+		name, named string
+		w           where
+	}{
+		{"--url", "", where{configFlag: local, urlFlag: remote, getenv: noEnv}},
+		{"PLUXY_URL", "", where{configFlag: local, getenv: func(k string) string { return map[string]string{"PLUXY_URL": remote}[k] }}},
+		{"listen", "", where{configFlag: clearConfig(t, "198.51.100.1:8317", key), getenv: noEnv}},
+		{"listen, local", "", where{configFlag: clearConfig(t, "[2001:db8::1]:8317", key), getenv: noEnv, local: true}},
+		{"a name in listen", "this-computers-name", where{configFlag: clearConfig(t, "this-computers-name:8499", key), getenv: noEnv}},
+		{"a name in --url, local", "this-computers-name.lan", where{configFlag: local, urlFlag: "http://this-computers-name.lan:8499", getenv: noEnv, local: true}},
+		{"a name in --url with a password", "this-computers-name", where{configFlag: local, urlFlag: "http://someone:fake-url-password@this-computers-name:8499", getenv: noEnv}},
+	} {
+		got, err := findCore(c.w)
+		if err != nil || got.key != "" || got.keyFrom == fromConfig {
+			t.Errorf("%s: the config's key was taken for a core pluxy cannot tell is on this computer: %+v %v", c.name, got, err)
+			continue
+		}
+		miss := got.missingKey()
+		if miss == nil {
+			t.Errorf("%s: no key and nothing said", c.name)
+			continue
+		}
+		mustContain(t, c.name, miss.Error(), "only to a core on this computer", "--key", "PLUXY_MANAGEMENT_KEY", "pluxy key rotate-management --show-key")
+		if strings.Contains(miss.Error(), key) {
+			t.Errorf("%s: the message holds the key: %q", c.name, miss)
+		}
+		switch {
+		case c.named != "":
+			mustContain(t, c.name, miss.Error(), c.named+" is a name, which pluxy does not look up", "pass --url with its IP address, such as http://127.0.0.1:8499.")
+		case strings.Contains(miss.Error(), "is a name"):
+			t.Errorf("%s: an IP address is called a name: %q", c.name, miss)
+		}
+	}
+	for name, w := range map[string]where{
+		"no --url":               {configFlag: local, getenv: noEnv},
+		"--url on this computer": {configFlag: local, urlFlag: "http://localhost:8499", getenv: noEnv},
+	} {
+		if got, err := findCore(w); err != nil || got.key != key || got.keyFrom != fromConfig {
+			t.Errorf("%s: %+v %v, want the config's key", name, got, err)
+		}
+	}
+	if got, err := findCore(where{configFlag: local, urlFlag: remote, keyFlag: "fake-given", getenv: noEnv}); err != nil || got.key != "fake-given" {
+		t.Errorf("--url to another computer with --key: %+v %v", got, err)
+	}
+
+	var out, errOut bytes.Buffer
+	if code := runCLI([]string{"status", "--config", local, "--url", remote}, &out, &errOut, noEnv); code != exitNotFound || out.Len() != 0 || strings.Contains(errOut.String(), key) {
+		t.Errorf("status --url to another computer: %d %q %q", code, out.String(), errOut.String())
+	}
+	mustContain(t, "status --url to another computer", errOut.String(), remote, "--key", "pluxy key rotate-management --show-key")
 }
