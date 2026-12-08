@@ -220,6 +220,8 @@ jobs:
         run: go vet ./...
       - name: Test the extension host
         run: go test -count=1 ./internal/host/
+      - name: Test the log files
+        run: go test -count=1 ./internal/logfile/
       # -v lists each test, so the log shows the Windows access-list tests ran.
       - name: Test
         run: go test -count=1 -v ./internal/cred/
