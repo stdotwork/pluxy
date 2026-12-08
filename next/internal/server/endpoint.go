@@ -132,11 +132,6 @@ var inputTokensEndpoint = endpoint{
 	},
 }
 
-// interactionsEndpoint is Gemini's Interactions API. A request names a model or an agent (a
-// Google-run agent, which has no model); one with an agent goes to any Gemini API account, and
-// only a native Interactions account serves it. The checks and their messages are today's core's
-// (core/sdk/api/handlers/gemini/interactions_handlers.go), and so is the models/ prefix it
-// removes from the model. Whether the reply streams is the extension's to say.
 var interactionsEndpoint = endpoint{
 	format:        llm.FormatGeminiInteractions,
 	headers:       []string{"api-revision"},
