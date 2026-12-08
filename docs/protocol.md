@@ -759,8 +759,12 @@ reach through this extension.
 
 Core also routes by the list: an account whose config names no `models` gets only requests for
 the models its list names (after its naming rules), and a request for any other model is
-refused without a `generate` call. An empty list, or an `error` reply, leaves the account
-serving any model, so reply with an empty list when the account's models are not known.
+refused without a `generate` call. An empty list, or an `error` reply when core has no earlier
+list for the account, leaves the account serving any model, so reply with an empty list when the
+upstream has no model list for the account (a gateway whose list endpoint answers 404, for
+example). An `error` reply after a good list keeps that list. Core reads a failed list again a
+minute later, and until an account's first read ends the account serves no model by guess. A
+request never waits for a read while an account it can use serves its model.
 
 ### `check`
 

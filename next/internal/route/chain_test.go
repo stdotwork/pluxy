@@ -484,6 +484,7 @@ func TestHeldAccountKeepsTheModelListReadInService(t *testing.T) {
 		}
 		return &protocol.ModelList{Models: []protocol.Model{{ID: "other"}}}, nil
 	})
+	h.r.AccountList(context.Background(), "p1")
 	h.runOK("m")
 	h.wantAttempts("p1")
 	if reads != 1 {
@@ -505,7 +506,7 @@ func TestHeldAccountKeepsTheModelListReadInService(t *testing.T) {
 	if held == nil {
 		t.Fatal("p1 is not among the known accounts")
 	}
-	list := h.r.listOf(context.Background(), held, creds, h.r.catalogFunc(), h.now)
+	list := h.r.accountLists(context.Background(), []*Account{held}, creds, h.r.catalogFunc(), useView)[0].list
 	if list == nil || !slices.Equal(modelIDs(list), []string{"m"}) {
 		t.Errorf("held account's list = %+v, want the [m] read in service", list)
 	}

@@ -183,6 +183,9 @@ func TestClientErrorsOfRemovedAndDisabledDoNotNameTheAccount(t *testing.T) {
 			srv.AccessTTL = expiring
 			base := startLeakCore(t, srv)
 			deviceLogin(t, base, srv, loginLabelID)
+			if code := manage(t, base, "POST", "/models/refresh", nil, nil); code != http.StatusOK {
+				t.Fatalf("reading the model lists: status %d", code)
+			}
 			time.Sleep(1200 * time.Millisecond)
 
 			release := srv.BlockRefresh()

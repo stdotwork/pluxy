@@ -327,8 +327,20 @@ func TestModelListsAreKept(t *testing.T) {
 		t.Fatalf("%d reads within a minute of a failed one, want 1", calls)
 	}
 	h.now = h.now.Add(catalogRetry)
+	h.runOK("other")
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		h.r.lists.mu.Lock()
+		listed := h.r.lists.entries["a"].list != nil
+		h.r.lists.mu.Unlock()
+		if listed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no list read once the retry was due")
+		}
+	}
 	if evs := h.run(h.req("other")); evs[0].Error == nil || calls != 2 {
-		t.Fatalf("after the wait: %d reads, first event %+v; want a new read that refuses the model", calls, evs[0])
+		t.Fatalf("after the retry: %d reads, first event %+v; want the new list to refuse the model", calls, evs[0])
 	}
 	h.runOK("m")
 	h.r.Models(context.Background())
@@ -374,8 +386,8 @@ func TestOldAccountsLeaveNoModelList(t *testing.T) {
 	if err := h.r.SetAccounts([]Account{{ID: "a", Settings: json.RawMessage(`{"v":2}`)}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if l := h.r.listOf(context.Background(), accounts[0], creds, h.r.catalogFunc(), h.now); l == nil || l.Models[0].ID != "m1" {
-		t.Fatalf("old account's list = %+v, want m1", l)
+	if l := h.r.accountLists(context.Background(), accounts[:1], creds, h.r.catalogFunc(), useView)[0].list; l != nil {
+		t.Fatalf("old account's list = %+v, want none: its list went with it", l)
 	}
 	h.runOK("m2")
 	h.r.lists.mu.Lock()

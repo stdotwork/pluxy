@@ -236,12 +236,14 @@ func caseModels(c *Case) []string {
 
 func withAccountCheck(aside func(*http.Request) (Reply, bool)) func(*http.Request) (Reply, bool) {
 	return func(r *http.Request) (Reply, bool) {
+		if aside != nil {
+			if rep, ok := aside(r); ok {
+				return rep, true
+			}
+		}
 		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {
 			return Reply{Status: http.StatusNotFound, Headers: map[string]string{"Content-Type": "application/json"},
 				Body: json.RawMessage(`{"error":{"message":"not found"}}`)}, true
-		}
-		if aside != nil {
-			return aside(r)
 		}
 		return Reply{}, false
 	}

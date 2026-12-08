@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -282,6 +283,12 @@ func TestListModelsFallbackOnFailure(t *testing.T) {
 			},
 		},
 		{
+			name: "http_404",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				http.NotFound(w, r)
+			},
+		},
+		{
 			name: "http_500",
 			handler: func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusInternalServerError)
@@ -318,7 +325,7 @@ func TestListModelsFallbackOnFailure(t *testing.T) {
 			srv := httptest.NewServer(tc.handler)
 			defer srv.Close()
 
-			settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
+			routeAnthropicTo(t, srv.URL)
 			ctx := context.Background()
 			if tc.timeout > 0 {
 				var cancel context.CancelFunc
@@ -328,7 +335,6 @@ func TestListModelsFallbackOnFailure(t *testing.T) {
 			list, err := listModels(ctx, sdk.ModelsCall{
 				Account: protocol.Account{
 					ID:         "fail",
-					Settings:   settings,
 					Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-ant-api-test"},
 				},
 			})
@@ -345,6 +351,66 @@ func TestListModelsFallbackOnFailure(t *testing.T) {
 			slices.Sort(ids)
 			if !slices.Equal(ids, claudeModelIDs) {
 				t.Errorf("models = %v, want %v", ids, claudeModelIDs)
+			}
+		})
+	}
+}
+
+func routeAnthropicTo(t *testing.T, target string) {
+	t.Helper()
+	u, err := url.Parse(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := client.Transport
+	client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if !isAnthropicBase(r.URL.Scheme + "://" + r.URL.Host) {
+			return base.RoundTrip(r)
+		}
+		clone := r.Clone(r.Context())
+		clone.URL.Scheme, clone.URL.Host, clone.Host = u.Scheme, u.Host, u.Host
+		return base.RoundTrip(clone)
+	})
+	t.Cleanup(func() { client.Transport = base })
+}
+
+func TestListModelsGatewayWithoutAList(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		status  int
+		body    string
+		builtin bool
+	}{
+		{"http_404", http.StatusNotFound, `{"error":{"message":"no route"}}`, false},
+		{"http_405", http.StatusMethodNotAllowed, "", false},
+		{"http_501", http.StatusNotImplemented, "", false},
+		{"empty_list", http.StatusOK, `{"data":[],"has_more":false}`, false},
+		{"http_500", http.StatusInternalServerError, "", true},
+		{"http_401", http.StatusUnauthorized, `{"error":{"type":"authentication_error"}}`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			buf := captureModelLog(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(c.status)
+				io.WriteString(w, c.body)
+			}))
+			defer srv.Close()
+			settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
+			list, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{
+				ID: "gateway-" + c.name, Settings: settings,
+				Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-gw-test"},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := list.From == protocol.ModelListFromExtension && len(list.Models) == len(claudeModelIDs); got != c.builtin {
+				t.Errorf("list from %q with %d models; built-in list %v, want %v", list.From, len(list.Models), got, c.builtin)
+			}
+			if !c.builtin && len(list.Models) != 0 {
+				t.Errorf("models = %d, want an empty list: the gateway has none", len(list.Models))
+			}
+			if mentions := strings.Contains(buf.String(), "built-in list"); mentions != c.builtin {
+				t.Errorf("log %q, mentions the built-in list %v, want %v", buf.String(), mentions, c.builtin)
 			}
 		})
 	}

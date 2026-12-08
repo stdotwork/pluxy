@@ -57,7 +57,7 @@ func (h *harness) refreshing(id string) bool {
 	h.r.lists.mu.Lock()
 	defer h.r.lists.mu.Unlock()
 	e := h.r.lists.entries[id]
-	return e != nil && e.refreshing != nil
+	return e != nil && e.reading != nil
 }
 
 func TestRefreshDueSkipsAccountsWhoseProviderIsNotRunning(t *testing.T) {
@@ -131,7 +131,7 @@ func TestListOfKeepsADueListWhileItsProviderIsNotRunning(t *testing.T) {
 	}
 	close(cat.release)
 	h.r.lists.mu.Lock()
-	ch := h.r.lists.entries["a"].refreshing
+	ch := h.r.lists.entries["a"].reading
 	h.r.lists.mu.Unlock()
 	if ch != nil {
 		<-ch

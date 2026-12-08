@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -686,5 +687,360 @@ func TestMergeModelAlignsGeminiLimitsWithTheMergedLimits(t *testing.T) {
 		got.InputTokenLimit != 500000 || got.OutputTokenLimit != 32768 || maxOut != 32768 {
 		t.Errorf("merged limits = ctx=%d, out=%d, input=%d, output=%d, max_output_tokens=%d; want all context/input 500000 and all output/max 32768",
 			got.ContextLength, got.MaxCompletionTokens, got.InputTokenLimit, got.OutputTokenLimit, maxOut)
+	}
+}
+
+func hangingCatalog(t *testing.T, hang func(id string) bool) (CatalogFunc, *atomic.Int32) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var reads atomic.Int32
+	return func(ctx context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		reads.Add(1)
+		if hang(a.ID) {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			case <-time.After(20 * time.Second):
+			}
+			return nil, &llm.Error{Code: llm.CodeCancelled, Message: "cancelled"}
+		}
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "m"}}}, nil
+	}, &reads
+}
+
+func runWithin(t *testing.T, h *harness, req Request, limit time.Duration) []llm.Event {
+	t.Helper()
+	done := make(chan []llm.Event, 1)
+	go func() { done <- h.run(req) }()
+	select {
+	case evs := <-done:
+		return evs
+	case <-time.After(limit):
+		t.Fatalf("the request for %q was not answered within %s", req.LLM.Model, limit)
+		return nil
+	}
+}
+
+func TestAHangingModelListReadDoesNotHoldARequest(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "a"}, Account{ID: "b"})
+	var hang atomic.Bool
+	catalog, _ := hangingCatalog(t, func(id string) bool { return id == "b" || hang.Load() })
+	h.r.UseCatalog(catalog)
+	if got := modelIDs(h.r.AccountList(context.Background(), "a")); !slices.Equal(got, []string{"m"}) {
+		t.Fatalf("a's first list = %v, want [m]", got)
+	}
+	hang.Store(true)
+	h.now = h.now.Add(catalogRefresh + catalogRefreshJitter)
+
+	evs := runWithin(t, h, h.req("m"), time.Second)
+	if last := evs[len(evs)-1]; last.Type != llm.EventFinish {
+		t.Fatalf("request failed: %+v", last.Error)
+	}
+	h.wantAttempts("a")
+	h.r.lists.mu.Lock()
+	refreshing, firstRead := h.r.lists.entries["a"].reading != nil, h.r.lists.entries["b"].firstRead() != nil
+	h.r.lists.mu.Unlock()
+	if !refreshing || !firstRead {
+		t.Errorf("a refreshing %v, b's first read under way %v; want both reads still running behind the request", refreshing, firstRead)
+	}
+}
+
+func TestAnAccountWithNoListYetServesNoOtherName(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "gateway", Extension: "pluxy/claude"},
+		Account{ID: "own", Extension: "pluxy/claude", Models: []ModelEntry{{Name: "real"}}})
+	release := make(chan *llm.Error)
+	h.r.UseCatalog(func(ctx context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		if e := <-release; e != nil {
+			return nil, e
+		}
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "gw-model"}}}, nil
+	})
+
+	runWithin(t, h, h.req("real"), time.Second)
+	h.wantAttempts("own")
+
+	h.attempts = nil
+	done := make(chan []llm.Event, 1)
+	go func() { done <- h.run(h.req("made-up")) }()
+	select {
+	case evs := <-done:
+		t.Fatalf("made-up answered before the gateway's list was read: %+v", evs[len(evs)-1])
+	case <-time.After(100 * time.Millisecond):
+	}
+	release <- nil
+	evs := <-done
+	if e := evs[len(evs)-1].Error; e == nil || e.Code != llm.CodeNotFound || len(h.attempts) != 0 {
+		t.Fatalf("made-up: last event %+v, attempts %v; want not_found and no attempt", evs[len(evs)-1], h.attempts)
+	}
+	runWithin(t, h, h.req("gw-model"), time.Second)
+	h.wantAttempts("gateway")
+}
+
+func TestAFailedFirstReadLeavesTheAccountServingAnyName(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "gateway"})
+	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "HTTP 401"}
+	})
+	runWithin(t, h, h.req("any-name"), time.Second)
+	h.wantAttempts("gateway")
+}
+
+func TestRefreshDueRetriesAFailedFirstRead(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "a"})
+	var fail atomic.Bool
+	fail.Store(true)
+	var reads atomic.Int32
+	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		reads.Add(1)
+		if fail.Load() {
+			return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "down"}
+		}
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "m"}}}, nil
+	})
+	h.r.RefreshDue(context.Background())
+	if l := h.r.AccountList(context.Background(), "a"); l != nil || reads.Load() != 1 {
+		t.Fatalf("after a failed first read: list %+v, %d reads; want none and 1", l, reads.Load())
+	}
+	fail.Store(false)
+	h.r.RefreshDue(context.Background())
+	if n := reads.Load(); n != 1 {
+		t.Fatalf("%d reads before the retry is due, want 1", n)
+	}
+	h.now = h.now.Add(catalogRetry)
+	h.r.RefreshDue(context.Background())
+	if n := reads.Load(); n != 1 {
+		t.Fatalf("%d reads after RefreshDue a minute after the failure, want 1: background retries wait for the refresh time", n)
+	}
+	h.now = h.now.Add(catalogRefresh)
+	h.r.RefreshDue(context.Background())
+	if n := reads.Load(); n != 2 {
+		t.Fatalf("%d reads after RefreshDue with the retry due, want 2", n)
+	}
+	if got := modelIDs(h.r.AccountList(context.Background(), "a")); !slices.Equal(got, []string{"m"}) || reads.Load() != 2 {
+		t.Errorf("after the retry: list %v, %d reads; want [m] and 2", got, reads.Load())
+	}
+}
+
+func TestAnEmptyReadReplacesAKeptBuiltInList(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "gateway"})
+	var empty atomic.Bool
+	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		if empty.Load() {
+			return &protocol.ModelList{}, nil
+		}
+		return &protocol.ModelList{From: protocol.ModelListFromExtension, Models: []protocol.Model{{ID: "claude-x"}}}, nil
+	})
+	if got := modelIDs(h.r.AccountList(context.Background(), "gateway")); !slices.Equal(got, []string{"claude-x"}) {
+		t.Fatalf("first list = %v, want the built-in [claude-x]", got)
+	}
+	empty.Store(true)
+	if res := h.r.RefreshModels(context.Background(), "gateway"); len(res) != 1 || res[0].Kept || res[0].Models != 0 {
+		t.Fatalf("refresh = %+v, want the empty list taken in place of the built-in one", res)
+	}
+	runWithin(t, h, h.req("gw-only"), time.Second)
+	h.wantAttempts("gateway")
+}
+
+func TestVirtualModelWaitsForAnUnreadTarget(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "a"}, Account{ID: "b"})
+	release := make(chan struct{})
+	h.r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		if a.ID == "b" {
+			<-release
+			return &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil
+		}
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "x"}}}, nil
+	})
+	h.r.AccountList(context.Background(), "a")
+	h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": &fakeVirtual{answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+		return []string{"y"}, nil, nil
+	}}}})
+	done := make(chan []llm.Event, 1)
+	go func() { done <- h.run(h.req("auto")) }()
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	select {
+	case evs := <-done:
+		if last := evs[len(evs)-1]; last.Type != llm.EventFinish {
+			t.Fatalf("auto: %+v, want it sent to b once b's list named y", last.Error)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("auto was not answered")
+	}
+	h.wantAttempts("b")
+}
+
+func TestATurnedOffAccountWithNoListIsHeldNotUnread(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "off", Held: HealthDisabled})
+	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "m"}}}, nil
+	})
+	evs := runWithin(t, h, h.req("m"), time.Second)
+	if e := evs[len(evs)-1].Error; e == nil || !strings.Contains(e.Message, "turned off") {
+		t.Fatalf("m: %+v, want the refusal to say the account is turned off", evs[len(evs)-1])
+	}
+}
+
+func TestAHeldMatchStillWaitsForAnUnreadAccount(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "off", Held: HealthDisabled, Models: []ModelEntry{{Name: "m"}}}, Account{ID: "b"})
+	release := make(chan struct{})
+	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		<-release
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "m"}}}, nil
+	})
+	done := make(chan []llm.Event, 1)
+	go func() { done <- h.run(h.req("m")) }()
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	evs := <-done
+	if last := evs[len(evs)-1]; last.Type != llm.EventFinish {
+		t.Fatalf("m: %+v, want it sent to b once b's list named m", last.Error)
+	}
+	h.wantAttempts("b")
+}
+
+func TestAChainWaitsForAnUnreadFirstStep(t *testing.T) {
+	h := newHarness(t, Config{Chains: map[string][]Step{"c": {{Model: "y"}, {Model: "x"}}}},
+		Account{ID: "a", Models: []ModelEntry{{Name: "x"}}}, Account{ID: "b"})
+	release := make(chan struct{})
+	h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		<-release
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil
+	})
+	done := make(chan []llm.Event, 1)
+	go func() { done <- h.run(h.req("c")) }()
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	<-done
+	h.wantAttempts("b")
+}
+
+func TestAVirtualModelDoesNotWaitForARoutineRefresh(t *testing.T) {
+	for _, running := range []bool{true, false} {
+		h := newHarness(t, Config{}, Account{ID: "a"})
+		var reads atomic.Int32
+		release := make(chan struct{})
+		h.r.UseCatalog(func(context.Context, Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+			if reads.Add(1) > 1 {
+				<-release
+			}
+			return &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil
+		})
+		h.r.UseRunning(func(string) bool { return running })
+		h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": &fakeVirtual{answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+			return []string{"y"}, nil, nil
+		}}}})
+		h.r.AccountList(context.Background(), "a")
+		h.now = h.now.Add(catalogRefresh + catalogRefreshJitter)
+		runWithin(t, h, h.req("auto"), time.Second)
+		h.wantAttempts("a")
+		want := map[bool]int32{true: 2, false: 1}[running]
+		for deadline := time.Now().Add(200 * time.Millisecond); reads.Load() < want && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		}
+		time.Sleep(20 * time.Millisecond)
+		if n := reads.Load(); n != want {
+			t.Errorf("provider running %v: %d list reads, want %d: a refresh behind the request only while the provider runs", running, n, want)
+		}
+		close(release)
+	}
+}
+
+func TestARequestWaitingForAListOutlivesAnAccountsReload(t *testing.T) {
+	failed := &llm.Error{Code: llm.CodeUpstream, Message: "boom"}
+	for _, c := range []struct {
+		name     string
+		after    []Account
+		same     bool
+		reread   bool
+		next     *protocol.ModelList
+		err      *llm.Error
+		attempts []string
+	}{
+		{"unchanged", []Account{{ID: "a"}, {ID: "b"}}, true, false, nil, nil, []string{"b"}},
+		{"changed", []Account{{ID: "a"}, {ID: "b"}}, false, false, nil, nil, nil},
+		{"removed", []Account{{ID: "a"}}, true, false, nil, nil, nil},
+		{"changed and read again", []Account{{ID: "a"}, {ID: "b"}}, false, true, &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil, nil},
+		{"changed and read again with a failure", []Account{{ID: "a"}, {ID: "b"}}, false, true, nil, failed, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, Config{}, Account{ID: "a"}, Account{ID: "b"})
+			started, release := make(chan struct{}, 4), make(chan struct{})
+			var reads atomic.Int32
+			h.r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+				if a.ID == "a" {
+					return &protocol.ModelList{Models: []protocol.Model{{ID: "x"}}}, nil
+				}
+				if reads.Add(1) > 1 {
+					return c.next, c.err
+				}
+				started <- struct{}{}
+				<-release
+				return &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil
+			})
+			h.r.AccountList(context.Background(), "a")
+			done := make(chan []llm.Event, 1)
+			go func() { done <- h.run(h.req("y")) }()
+			<-started
+			if err := h.r.SetAccounts(c.after, func(old, cur *Account) bool { return c.same }); err != nil {
+				t.Fatal(err)
+			}
+			if c.reread {
+				h.r.AccountList(context.Background(), "b")
+				if got := reads.Load(); got != 2 {
+					t.Fatalf("the list of b was read %d times, want 2", got)
+				}
+			}
+			close(release)
+			evs := <-done
+			h.wantAttempts(c.attempts...)
+			if finished := evs[len(evs)-1].Type == llm.EventFinish; finished != (c.attempts != nil) {
+				t.Errorf("last event %+v, want finished %v", evs[len(evs)-1], c.attempts != nil)
+			}
+		})
+	}
+}
+
+func TestAnOutdatedCopyOfAnAccountKeepsOnlyItsOwnVersionsList(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		same   bool
+		unread bool
+		ids    []string
+	}{
+		{"unchanged", true, false, []string{"y"}},
+		{"changed", false, true, []string{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, Config{}, Account{ID: "a"}, Account{ID: "b"})
+			started, release := make(chan struct{}, 1), make(chan struct{})
+			h.r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+				if a.ID == "b" {
+					started <- struct{}{}
+					<-release
+				}
+				return &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil
+			})
+			read := make(chan struct{})
+			go func() {
+				h.r.AccountList(context.Background(), "b")
+				close(read)
+			}()
+			<-started
+			accounts := []Account{{ID: "a"}, {ID: "b"}}
+			if err := h.r.SetAccounts(accounts, func(old, cur *Account) bool { return true }); err != nil {
+				t.Fatal(err)
+			}
+			known, creds := h.r.knownSnapshot()
+			b := known[slices.IndexFunc(known, func(a *Account) bool { return a.ID == "b" })]
+			if err := h.r.SetAccounts(accounts, func(old, cur *Account) bool { return c.same }); err != nil {
+				t.Fatal(err)
+			}
+			close(release)
+			<-read
+			got := h.r.peekLists([]*Account{b}, creds, h.r.catalogFunc(), useView)[0]
+			if got.unread != c.unread || !slices.Equal(got.ids(), c.ids) {
+				t.Errorf("outdated b: unread %v, ids %v; want unread %v, ids %v", got.unread, got.ids(), c.unread, c.ids)
+			}
+		})
 	}
 }
