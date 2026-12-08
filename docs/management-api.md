@@ -47,8 +47,9 @@ client counts as this machine only when it is a loopback address. A call with an
 where core did not take the client from that header, does not count as from this machine, whatever
 the header says. So a proxy on this machine that forwards calls from elsewhere does not open the API
 to them, as long as it adds one of those headers. Apache, Caddy, Traefik, ngrok, Tailscale Serve and
-Cloudflare do by default; nginx, HAProxy and a raw TCP forward add none, and every call they pass on
-counts as from this machine. Have such a proxy send `X-Forwarded-For` (in nginx,
+Cloudflare do by default; nginx, HAProxy and a raw TCP forward (such as `tailscale serve --tcp` or
+`--tls-terminated-tcp`, or an SSH tunnel) add none, and every call they pass on counts as from this
+machine. Have such a proxy send `X-Forwarded-For` (in nginx,
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
 
 A proxy on this machine that runs as root, as Tailscale Serve and Funnel do (tailscaled runs as root
@@ -72,9 +73,10 @@ is counted on its own, not by its /64, since each device of a tailnet has one th
 
 Behind a root proxy on this machine (above), each client is counted on its own, and all of them
 together are counted too: 50 wrong keys in a row through that proxy, from any mix of clients, block
-every call through it for 30 minutes, and a right key from any of them clears that count. That
-holds a proxy that passes on what callers send (a raw TCP forward, such as `tailscale serve --tcp`)
-to 50 tries, since there each caller can name its own address.
+every call through it for 30 minutes, and a right key from any of them clears that count. Through a
+raw TCP forward run as root, such as `tailscale serve --tcp`, what a caller sends arrives as it sent
+it: a caller that sends `X-Forwarded-For` names its own address and is held to those 50 tries, and a
+caller that sends no forwarding header counts as from this machine (above).
 
 ### Where the key is kept
 
