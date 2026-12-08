@@ -608,7 +608,7 @@ func TestApplySettingsJSON(t *testing.T) {
 	t.Run("everything at once", func(t *testing.T) {
 		got := edited(t, editJSON, false, func(d *Doc) error {
 			return d.ApplySettings(SettingsPatch{Routing: &RoutingPatch{
-				Strategy:           str("weighted-round-robin"),
+				Strategy:           str("weighted"),
 				SessionAffinity:    flag(true),
 				SessionAffinityTTL: str("2h"),
 				ForceModelPrefix:   flag(true),
@@ -645,7 +645,15 @@ func TestApplySettingsJSON(t *testing.T) {
 		}
 	})
 	t.Run("strategy names", func(t *testing.T) {
-		for in, want := range map[string]string{"round-robin": "round-robin", "fill-first": "fill-first", " FF ": "fill-first", "wrr": "weighted", "Weighted": "weighted", "least-active": "least-active", "soonest-reset": "soonest-reset", " acme/pace/weekly ": "acme/pace/weekly"} {
+		for in, want := range map[string]string{
+			"round-robin":        "round-robin",
+			"weighted":           "weighted",
+			" weighted ":         "weighted",
+			"fill-first":         "fill-first",
+			"least-active":       "least-active",
+			"soonest-reset":      "soonest-reset",
+			" acme/pace/weekly ": "acme/pace/weekly",
+		} {
 			got := edited(t, editJSON, false, func(d *Doc) error {
 				return d.ApplySettings(SettingsPatch{Routing: &RoutingPatch{Strategy: str(in)}})
 			})
@@ -659,8 +667,19 @@ func TestApplySettingsJSON(t *testing.T) {
 		if s := loads(t, got, true).Routing.Strategy; s != "acme/pace/weekly" {
 			t.Errorf("a config.yaml's package strategy loads as %q", s)
 		}
-		if _, err := apply(editJSON, SettingsPatch{Routing: &RoutingPatch{Strategy: str("acme/weekly")}}); err == nil {
-			t.Error("a name that is neither built in nor <package>/<strategy> was taken")
+		gotYAML := edited(t, editYAMLV8, true, func(d *Doc) error {
+			return d.ApplySettings(SettingsPatch{Routing: &RoutingPatch{Strategy: str("weighted")}})
+		})
+		if !strings.Contains(gotYAML, "strategy: weighted-round-robin") {
+			t.Errorf("config.yaml did not write weighted-round-robin:\n%s", gotYAML)
+		}
+		if s := loads(t, gotYAML, true).Routing.Strategy; s != "weighted" {
+			t.Errorf("a config.yaml's weighted strategy loads as %q, want weighted", s)
+		}
+		for _, bad := range []string{"wrr", "Weighted", "weighted-round-robin", "weightedroundrobin", "ff", " FF ", "fillfirst", "acme/weekly", ""} {
+			if _, err := apply(editJSON, SettingsPatch{Routing: &RoutingPatch{Strategy: str(bad)}}); !errors.Is(err, ErrInvalid) {
+				t.Errorf("strategy %q: err = %v, want ErrInvalid", bad, err)
+			}
 		}
 	})
 	t.Run("affinity off is said in the file, ttl then needs it on", func(t *testing.T) {
