@@ -148,7 +148,11 @@ func accountBlocked(e *llm.Error, g *googleError) bool {
 			e.Message = withLink(e.Message, "appeal", d.Metadata["appeal_url"])
 		case d.Reason == "VALIDATION_REQUIRED":
 			e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
-			e.Message = withLink(cmp.Or(d.Metadata["validation_error_message"], e.Message), "verify", d.Metadata["validation_url"])
+			label, link := "verify", d.Metadata["validation_url"]
+			if u, err := url.Parse(link); err != nil || u.RawQuery != "" || u.Fragment != "" {
+				label, link = "learn more", d.Metadata["validation_learn_more_url"]
+			}
+			e.Message = withLink(cmp.Or(d.Metadata["validation_error_message"], e.Message), label, link)
 		default:
 			continue
 		}
@@ -158,7 +162,10 @@ func accountBlocked(e *llm.Error, g *googleError) bool {
 	return false
 }
 
-const maxReasonWithLink = 250
+const (
+	maxReasonWithLink = 250
+	minReasonText     = 40
+)
 
 func withLink(text, label, link string) string {
 	text = strings.TrimSpace(text)
@@ -167,7 +174,11 @@ func withLink(text, label, link string) string {
 		return text
 	}
 	tail := " (" + label + ": " + link + ")"
-	if room := maxReasonWithLink - len([]rune(tail)); room > 3 && len([]rune(text)) > room {
+	room := maxReasonWithLink - len([]rune(tail))
+	if room < minReasonText {
+		return text
+	}
+	if len([]rune(text)) > room {
 		text = string([]rune(text)[:room-3]) + "..."
 	}
 	return text + tail
