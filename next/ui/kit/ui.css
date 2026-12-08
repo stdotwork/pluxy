@@ -514,7 +514,6 @@
   button.item-name,
   a:not([class]),
   label.check,
-  label.hit,
   summary {
     position: relative;
   }
@@ -522,7 +521,6 @@
   button.item-name::after,
   a:not([class])::after,
   label.check::after,
-  label.hit::after,
   summary::after {
     content: "";
     position: absolute;
@@ -536,8 +534,7 @@
   }
 
   /* The checkbox stays on top of its label's hit area, so a click on the box itself lands on it. */
-  label.check > input,
-  label.hit > input {
+  label.check > input {
     position: relative;
     z-index: 1;
   }

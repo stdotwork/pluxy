@@ -21,7 +21,6 @@ const t = strings("base.meter", {
   segmentNote: "{name}: {note}",
   showEmail: "Show email",
   hideEmail: "Hide email",
-  plan: "Plan",
   email: "Email",
   pooled: "{label}, {n}% left across {count} of {total} accounts",
 });

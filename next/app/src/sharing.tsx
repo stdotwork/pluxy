@@ -71,7 +71,6 @@ const t = strings("sharing", {
   managingOn:
     "Remote management is on, so a device with the management key can also manage pluxy at this address.",
   managingUnread: "The app could not read whether remote management is on. {error}",
-  copyCommand: "Copy the command",
   before: "What pluxy will do:",
   runs: "It runs:",
   cancel: "Cancel",

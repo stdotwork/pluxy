@@ -489,9 +489,4 @@
   .slot-undo {
     text-decoration: underline;
   }
-
-  .slot-consent-can {
-    margin: 0 0 calc(var(--b-s) * 2);
-    font-size: var(--px-font-size-small);
-  }
 }

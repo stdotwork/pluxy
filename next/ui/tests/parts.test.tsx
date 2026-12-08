@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { renderToString } from "preact-render-to-string";
-import type { Account, QuotaLimit, SetupClient, UsageEvent } from "../kit/api";
+import type { Account, QuotaLimit, UsageEvent } from "../kit/api";
 import { PlanPill } from "../kit/base/pill";
 import type { Reply } from "../kit/host";
 import { Meter, meterTone } from "../kit/meter";
@@ -20,7 +20,6 @@ import {
   SettingRow,
   SettingsSearchContext,
   StatePane,
-  ToolRow,
   useNaming,
   useSetting,
   useWindows,
@@ -619,63 +618,6 @@ test("stateText gives an account's condition words, and an extension that is off
   expect(stateText("active")).toBe("Running");
 });
 
-const tool = (fields: Partial<SetupClient>): SetupClient => ({
-  id: "claude-code",
-  name: "Claude Code",
-  installed: true,
-  version: "2.1.0",
-  config: "~/.claude/settings.json",
-  state: "configured",
-  ...fields,
-});
-
-test("ToolRow says each of the six states, and Not checked only for a row the host marks", () => {
-  const badge = (html: string) => ({
-    word: /data-part="badge"[^>]*>([^<]+)</.exec(html)?.[1],
-    tone:
-      /data-part="badge"[^>]*data-tone="(\w+)"/.exec(html)?.[1] ??
-      attr(html.slice(html.indexOf("badge")), "data-tone"),
-    title: /data-part="badge"[^>]*title="([^"]*)"/.exec(html)?.[1],
-  });
-  const of = (c: SetupClient, unchecked?: boolean, reason?: string) =>
-    badge(renderToString(<ToolRow client={c} unchecked={unchecked} reason={reason} />));
-  expect(of(tool({ installed: false }))).toMatchObject({ word: "Not installed", tone: "muted" });
-  expect(of(tool({ state: "configured" }))).toMatchObject({ word: "Connected", tone: "ok" });
-  expect(of(tool({ state: "not-configured" }))).toMatchObject({
-    word: "Not connected",
-    tone: "muted",
-  });
-  expect(of(tool({ state: "needs-update" }))).toMatchObject({
-    word: "Points at another address",
-    tone: "warn",
-  });
-  expect(of(tool({ state: "refused" }), false, "The file is not JSON.")).toMatchObject({
-    word: "pluxy can't change its settings",
-    tone: "danger",
-    title: "The file is not JSON.",
-  });
-  expect(of(tool({ name: "Claude Desktop", state: "not-configured" }), true)).toMatchObject({
-    word: "pluxy can't see how it's set up",
-    tone: "muted",
-    title: "pluxy cannot see how Claude Desktop is set up.",
-  });
-  for (const state of ["configured", "not-configured", "needs-update", "refused"] as const) {
-    for (const installed of [true, false])
-      expect(of(tool({ state, installed })).word).not.toBe("pluxy can't see how it's set up");
-  }
-});
-
-test("ToolRow shows the page's action and what the page opens under it", () => {
-  const html = renderToString(
-    <ToolRow client={tool({})} action={<button type="button">Set up</button>}>
-      <p>paste this</p>
-    </ToolRow>,
-  );
-  expect(plain(html)).toContain("Set up");
-  expect(html).toContain('<div class="tool-more"><p>paste this</p></div>');
-  expect(html).not.toMatch(/data-part="badge"[^>]*title=/);
-});
-
 const event = (fields: Partial<UsageEvent> = {}): UsageEvent => ({
   seq: 1,
   id: "trace-abc",
@@ -1136,21 +1078,6 @@ test("in privacy mode a fix that fails names the account masked", async () => {
   expect(m.text()).toContain("could not turn on Wo***op");
   expect(m.text()).not.toContain("Work laptop");
   await m.unmount();
-});
-
-test("in privacy mode a tool's refusal and its settings path are masked", () => {
-  const html = hidden(
-    <ToolRow
-      client={tool({ state: "refused", config: "/home/alice/.claude/settings.json" })}
-      reason="The file belongs to alice@example.com."
-    />,
-  );
-  expect(shown(html)).not.toContain("alice@example.com");
-  expect(shown(html)).not.toContain("/home/alice");
-  expect(plain(html)).toContain("…/.claude/settings.json");
-  expect(
-    plain(renderToString(<ToolRow client={tool({ config: "/home/alice/.claude/settings.json" })} />)),
-  ).toContain("/home/alice/.claude/settings.json");
 });
 
 test("in privacy mode a setting's disabled reason is masked", () => {

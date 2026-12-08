@@ -9,7 +9,6 @@ import {
   type Kind,
   kindLabel,
   primaryKinds,
-  runsProgram,
   type Trust,
   trustAbout,
   trustLabel,
@@ -139,5 +138,3 @@ export function PackageState(props: { pkg: Package }) {
 }
 
 export const notInstalledWord = () => t("notInstalled");
-
-export const hasProgram = (e: Pick<Entry, "kinds">): boolean => runsProgram(e.kinds);

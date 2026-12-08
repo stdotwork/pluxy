@@ -482,5 +482,3 @@ export function AccountOrder(props: OrderProps) {
     </div>
   );
 }
-
-export const orderHeading = () => t("heading");

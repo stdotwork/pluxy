@@ -90,9 +90,6 @@ for (const theme of THEMES) {
           ".ha-kpis dt",
           ".ha-share-name",
           ".ha-share-count",
-          ".home-suggest-title",
-          ".home-suggest-line",
-          ".home-hide",
         ].join(", "),
       );
       const measured = await measureContrast(parts);
