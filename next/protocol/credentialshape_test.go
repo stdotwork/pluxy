@@ -43,10 +43,29 @@ func TestWithoutPublicReturnsTheCredentialWhenNothingIsDropped(t *testing.T) {
 }
 
 func TestWithoutPublicKeepsTheSecretPartsOfAURL(t *testing.T) {
-	c := &Credential{Kind: CredentialAPIKey, Data: json.RawMessage(`{"base_url":"https://gw-user:gw-pass-0123@gw.example/v1?model=m&key=Qx7Rv2Lm9Tz4Wp8Ys3"}`)}
+	c := &Credential{Kind: CredentialAPIKey, Data: json.RawMessage(`{"base_url":"https://gw-username:gw-pass-0123@gw.example/v1?model=m&key=Qx7Rv2Lm9Tz4Wp8Ys3"}`)}
 	r := NewRedactor((&CredentialShape{Public: []string{"base_url"}}).WithoutPublic(c))
-	in := "gw.example said: user gw-user, password gw-pass-0123, key Qx7Rv2Lm9Tz4Wp8Ys3, model m"
+	in := "gw.example said: user gw-username, password gw-pass-0123, key Qx7Rv2Lm9Tz4Wp8Ys3, model m"
 	if got, want := r.String(in), "gw.example said: user [redacted], password [redacted], key [redacted], model m"; got != want {
+		t.Errorf("Redactor.String = %q, want %q", got, want)
+	}
+}
+
+func TestWithoutPublicKeepsShortURLPartsPublic(t *testing.T) {
+	c := &Credential{Kind: CredentialAPIKey, Data: json.RawMessage(`{"base_url":"https://user:pass@gw.example/v1"}`)}
+	r := NewRedactor((&CredentialShape{Public: []string{"base_url"}}).WithoutPublic(c))
+	in := `{"role":"user","note":"pass it on to https://user:pass@gw.example/v1"}`
+	if got := r.String(in); got != in {
+		t.Errorf("Redactor.String = %q, want it unchanged", got)
+	}
+}
+
+func TestWithoutPublicKeepsObjectsAndSecretNamesWhole(t *testing.T) {
+	c := &Credential{Kind: CredentialOAuth, Data: json.RawMessage(
+		`{"meta":{"t":"tok-Qx7Rv2Lm9Tz4Wp8Ys3"},"list":["lst-Lm9Tz4Wp8Ys3Nk6Df1"],"id_token":"idt-Wp8Ys3Nk6Df1Gh5Jc0","token_uri":"https://oauth2.example/token"}`)}
+	r := NewRedactor((&CredentialShape{Public: []string{"meta", "list", "id_token", "token_uri"}}).WithoutPublic(c))
+	in := "tok-Qx7Rv2Lm9Tz4Wp8Ys3 lst-Lm9Tz4Wp8Ys3Nk6Df1 idt-Wp8Ys3Nk6Df1Gh5Jc0 https://oauth2.example/token"
+	if got, want := r.String(in), "[redacted] [redacted] [redacted] https://oauth2.example/token"; got != want {
 		t.Errorf("Redactor.String = %q, want %q", got, want)
 	}
 }

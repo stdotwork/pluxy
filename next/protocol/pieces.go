@@ -478,8 +478,9 @@ func validKeyPrefix(p string) bool {
 // WithoutPublic returns a copy of c whose data lacks the top-level members the shape declares
 // public (Public), or c itself when its data has none of them or is not a JSON object. A public
 // value that is an absolute URL keeps its user name, password and secret query or fragment values
-// secret. The credential's own fields stay, whatever the shape declares; c is never changed. A nil
-// shape declares nothing.
+// of 8 bytes or more secret. An object or array value, and a value named like a secret
+// (SecretName) that is not an absolute URL, stay whole. The credential's own fields stay, whatever
+// the shape declares; c is never changed. A nil shape declares nothing.
 func (shape *CredentialShape) WithoutPublic(c *Credential) *Credential {
 	if shape == nil || c == nil || len(c.Data) == 0 || len(shape.Public) == 0 {
 		return c
@@ -494,15 +495,27 @@ func (shape *CredentialShape) WithoutPublic(c *Credential) *Credential {
 		if !ok || !publicName(name) {
 			continue
 		}
-		dropped = true
 		var text string
-		if json.Unmarshal(v, &text) == nil && absoluteURL(text) {
-			if parts := urlSecrets(text, false); len(parts) > 0 {
-				data[name], _ = json.Marshal(parts)
-				continue
+		isText := json.Unmarshal(v, &text) == nil
+		switch {
+		case isText && absoluteURL(text):
+			var parts []string
+			for _, p := range urlSecrets(text, false) {
+				if len(p) >= minSideSecret {
+					parts = append(parts, p)
+				}
 			}
+			if len(parts) > 0 {
+				data[name], _ = json.Marshal(parts)
+			} else {
+				delete(data, name)
+			}
+		case SecretName(name) || !isText && !scalarJSON(v):
+			continue
+		default:
+			delete(data, name)
 		}
-		delete(data, name)
+		dropped = true
 	}
 	if !dropped {
 		return c
@@ -514,6 +527,11 @@ func (shape *CredentialShape) WithoutPublic(c *Credential) *Credential {
 	cp := *c
 	cp.Data = b
 	return &cp
+}
+
+func scalarJSON(v json.RawMessage) bool {
+	t := bytes.TrimSpace(v)
+	return len(t) > 0 && t[0] != '{' && t[0] != '['
 }
 
 func publicName(name string) bool {
