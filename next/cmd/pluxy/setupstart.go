@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -11,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/service"
@@ -38,7 +36,7 @@ type coreStart struct {
 
 type startPlan struct {
 	how    string
-	sd     *service.Systemd
+	sd     service.Manager
 	noUnit error
 	config string
 	cause  error
@@ -83,7 +81,7 @@ func (x *invocation) planStart(cause error) (*startPlan, error) {
 	}
 	p := &startPlan{config: path, cause: cause, how: x.opts.start}
 	if p.how == "" || p.how == startService {
-		sd, err := openSystemd(x)
+		sd, err := openService(x)
 		switch {
 		case err == nil:
 			p.sd, p.how = sd, startService
@@ -98,11 +96,11 @@ func (x *invocation) planStart(cause error) (*startPlan, error) {
 
 func (p *startPlan) explain() string {
 	if p.how == startService {
-		return "pluxy is not running on this computer. Setup can start it as a background service: it starts at boot, and again if it stops (pluxy service remove takes it out)."
+		return "pluxy is not running on this computer. Setup can start it as a background service: it starts " + p.sd.Starts() + ", and again if it stops (pluxy service remove takes it out)."
 	}
 	why := ""
 	if p.noUnit != nil {
-		why = " It cannot start at boot here, as there is no systemd user service manager."
+		why = " It cannot start at boot here, as there is no background service manager pluxy can use."
 	}
 	return "pluxy is not running on this computer. Setup can start it in the background, where it runs until this computer restarts (pluxy serve starts it again)." + why
 }
@@ -133,12 +131,12 @@ func (x *invocation) startCore(p *startPlan) (coreStart, error) {
 
 func (x *invocation) startAsService(p *startPlan) (coreStart, error) {
 	s, res, err := installService(x, p.sd)
-	st := coreStart{How: startService, URL: s.URL, Config: s.Config, PID: s.PID, StartsAtBoot: res.Unit.Linger != service.LingerOff}
+	st := coreStart{How: startService, URL: s.URL, Config: s.Config, PID: s.PID, StartsAtBoot: res.StartsAtBoot}
 	if err != nil {
 		return st, err
 	}
-	if !st.StartsAtBoot {
-		st.Why = fmt.Sprintf("it starts when you sign in; to start it at boot, before anyone signs in: sudo loginctl enable-linger %s", p.sd.User)
+	if tip := p.sd.BootTip(); !st.StartsAtBoot && tip != "" {
+		st.Why = "it starts when you sign in; to start it at boot, before anyone signs in: " + tip
 	}
 	return st, nil
 }
@@ -146,7 +144,7 @@ func (x *invocation) startAsService(p *startPlan) (coreStart, error) {
 func (x *invocation) startAsProcess(p *startPlan) (coreStart, error) {
 	st := coreStart{How: startProcess, Config: p.config}
 	if p.noUnit != nil {
-		st.Why = "there is no systemd user service manager here, so it cannot start at boot"
+		st.Why = "there is no background service manager pluxy can use here, so it cannot start at boot"
 	}
 	src := fromFlag
 	if x.configFlag == "" {
@@ -189,7 +187,7 @@ func (x *invocation) startAsProcess(p *startPlan) (coreStart, error) {
 		}
 		select {
 		case err := <-proc.exited:
-			return st, fmt.Errorf("pluxy stopped right after it started (%v). Its last lines, from %s:\n%s", err, st.Log, indent(lastLines(st.Log, 15)))
+			return st, fmt.Errorf("pluxy stopped right after it started (%v). Its last lines, from %s:\n%s", err, st.Log, indent(service.LastLines(st.Log, 15)))
 		case <-x.ctx.Done():
 			proc.stop()
 			return st, x.ctx.Err()
@@ -197,26 +195,9 @@ func (x *invocation) startAsProcess(p *startPlan) (coreStart, error) {
 		}
 		if time.Now().After(deadline) {
 			proc.stop()
-			return st, fmt.Errorf("pluxy started but did not answer at %s within %s, so setup stopped it again. Its last lines, from %s:\n%s", cfg.Listen, processWait, st.Log, indent(lastLines(st.Log, 15)))
+			return st, fmt.Errorf("pluxy started but did not answer at %s within %s, so setup stopped it again. Its last lines, from %s:\n%s", cfg.Listen, processWait, st.Log, indent(service.LastLines(st.Log, 15)))
 		}
 	}
-}
-
-func lastLines(path string, n int) string {
-	f, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	if fi, err := f.Stat(); err == nil && fi.Size() > 64<<10 {
-		_, _ = f.Seek(fi.Size()-64<<10, 0)
-	}
-	b, _ := bounded.ReadAll(f, 64<<10)
-	lines := strings.Split(strings.TrimRight(string(bytes.ToValidUTF8(b, nil)), "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return strings.Join(lines, "\n")
 }
 
 func (x *invocation) sayStarted(st coreStart) {

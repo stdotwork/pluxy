@@ -63,7 +63,7 @@ func serve(args []string) {
 	fs.Var(&tries, "ext", "try a package for this run of core: a `source` as pluxy ext install takes it, with a registry URL's package ID after a space (may be repeated)")
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "usage: pluxy [serve] [flags]   run core in the foreground until Ctrl-C; pluxy help lists the client commands")
-		fmt.Fprintln(fs.Output(), "  to keep pluxy running in the background, pluxy setup starts it for you (a service where systemd runs, else a background process that logs to background.log in the logs folder beside its config); pluxy service install makes it a service")
+		fmt.Fprintln(fs.Output(), "  to keep pluxy running in the background, pluxy setup starts it for you (a service where systemd runs and on Windows, else a background process that logs to background.log in the logs folder beside its config); pluxy service install makes it a service")
 		printExamples(fs.Output(), "serve")
 		fmt.Fprintln(fs.Output(), "\nflags:")
 		fs.PrintDefaults()

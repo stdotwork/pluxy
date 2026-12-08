@@ -21,7 +21,7 @@ import (
 
 var serviceCommands = []command{
 	{words: "service install", noCore: true,
-		summary: "keep this pluxy running in the background: it starts at boot and again if it stops (Linux, systemd)",
+		summary: "keep this pluxy running in the background: it starts at boot (Linux, systemd) or when you sign in (Windows), and again if it stops",
 		run:     runServiceInstall},
 	{words: "service status", noCore: true, readOnly: true,
 		summary: "whether pluxy's background service is installed, running and answering",
@@ -29,6 +29,9 @@ var serviceCommands = []command{
 	{words: "service start", noCore: true, summary: "start pluxy's background service", run: serviceControl("start")},
 	{words: "service stop", noCore: true, summary: "stop pluxy's background service until the next start or boot", run: serviceControl("stop")},
 	{words: "service restart", noCore: true, summary: "restart pluxy's background service", run: serviceControl("restart")},
+	{words: "service run", noCore: true,
+		summary: "what pluxy's background service runs on Windows: core, started again within seconds whenever it stops, until pluxy service stop",
+		run:     runServiceRun},
 	{words: "service remove", noCore: true,
 		summary: "stop pluxy's background service and take it out; the config, accounts and logs stay",
 		run:     runServiceRemove},
@@ -45,12 +48,12 @@ func (e serviceDownError) Error() string { return e.msg }
 const serviceWait = 30 * time.Second
 
 var (
-	newSystemd = service.New
+	newService = service.New
 	executable = os.Executable
 )
 
-func openSystemd(x *invocation) (*service.Systemd, error) {
-	sd, err := newSystemd(x.getenv)
+func openService(x *invocation) (service.Manager, error) {
+	sd, err := newService(x.getenv)
 	if err != nil {
 		return nil, err
 	}
@@ -71,10 +74,13 @@ type serviceStatus struct {
 	StartsAtBoot bool       `json:"starts_at_boot"`
 	URL          string     `json:"url,omitempty"`
 	Answering    bool       `json:"answering"`
+	Logs         string     `json:"logs,omitempty"`
+	kind         string
 }
 
-func readServiceStatus(x *invocation, sd *service.Systemd) (serviceStatus, error) {
-	s := serviceStatus{Unit: sd.UnitPath(), State: "not-installed"}
+func readServiceStatus(x *invocation, sd service.Manager) (serviceStatus, error) {
+	kind, place := sd.Where()
+	s := serviceStatus{Unit: place, kind: kind, State: "not-installed"}
 	u, found, err := sd.ReadUnit()
 	if err != nil {
 		return s, err
@@ -86,14 +92,14 @@ func readServiceStatus(x *invocation, sd *service.Systemd) (serviceStatus, error
 	if !found {
 		return s, nil
 	}
-	s.Installed, s.Program, s.Config = true, u.Program, u.Config
+	s.Installed, s.Program, s.Config, s.Logs = true, u.Program, u.Config, sd.Logs(u.Config)
 	s.State, s.Detail, s.PID, s.Restarts = st.Active, st.Sub, st.PID, st.Restarts
 	if !st.Since.IsZero() && st.Running() {
 		since := st.Since
 		s.Since = &since
 	}
 	s.Enabled = st.Enabled == "enabled"
-	s.StartsAtBoot = s.Enabled && sd.Linger()
+	s.StartsAtBoot = s.Enabled && sd.StartsAtBoot()
 	fromConfigOnly := func(k string) string {
 		if k == "PLUXY_URL" || k == "PLUXY_MANAGEMENT_KEY" {
 			return ""
@@ -122,7 +128,7 @@ func answers(ctx context.Context, t target) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
-func waitAnswering(x *invocation, sd *service.Systemd) (serviceStatus, error) {
+func waitAnswering(x *invocation, sd service.Manager) (serviceStatus, error) {
 	deadline := time.Now().Add(serviceWait)
 	for {
 		s, err := readServiceStatus(x, sd)
@@ -140,14 +146,14 @@ func waitAnswering(x *invocation, sd *service.Systemd) (serviceStatus, error) {
 	}
 }
 
-func notAnswering(x *invocation, sd *service.Systemd, s serviceStatus) string {
+func notAnswering(x *invocation, sd service.Manager, s serviceStatus) string {
 	if s.State == "inactive" {
 		return "pluxy's background service is stopped: pluxy service start starts it"
 	}
 	var b strings.Builder
 	switch {
 	case s.Detail == "auto-restart":
-		b.WriteString("core keeps stopping, and systemd starts it again every 2 seconds")
+		b.WriteString("core keeps stopping, and is started again every 2 seconds")
 	case s.URL == "":
 		fmt.Fprintf(&b, "pluxy's service is %s, and its config %s could not be read", s.State, s.Config)
 	case s.State == "failed":
@@ -160,7 +166,7 @@ func notAnswering(x *invocation, sd *service.Systemd, s serviceStatus) string {
 	} else {
 		b.WriteString(". ")
 	}
-	fmt.Fprintf(&b, "See journalctl --user -u %s; after fixing it run pluxy service restart", service.Name)
+	fmt.Fprintf(&b, "See %s; after fixing it run pluxy service restart", sd.Logs(s.Config))
 	return b.String()
 }
 
@@ -184,7 +190,7 @@ func printServiceStatus(x *invocation, s serviceStatus) error {
 	case s.Answering:
 		x.printf("pluxy is running in the background at %s\n", x.cell(s.URL))
 	case s.Detail == "auto-restart":
-		x.printf("pluxy's background service keeps stopping; systemd starts it again every 2 seconds\n")
+		x.printf("pluxy's background service keeps stopping; it is started again every 2 seconds\n")
 	case kept:
 		x.printf("pluxy's background service is starting but not answering yet\n")
 	case s.State == "inactive":
@@ -215,15 +221,15 @@ func printServiceStatus(x *invocation, s serviceStatus) error {
 		[]string{"  starts", starts},
 		[]string{"  config", s.Config},
 		[]string{"  program", s.Program},
-		[]string{"  unit", s.Unit},
-		[]string{"  logs", "journalctl --user -u " + service.Name},
+		[]string{"  " + s.kind, s.Unit},
+		[]string{"  logs", s.Logs},
 	)
 	x.table(rows)
 	return nil
 }
 
 func runServiceStatus(x *invocation) error {
-	sd, err := openSystemd(x)
+	sd, err := openService(x)
 	if err != nil {
 		return err
 	}
@@ -266,7 +272,7 @@ func serviceProgram() (string, error) {
 }
 
 func runServiceInstall(x *invocation) error {
-	sd, err := openSystemd(x)
+	sd, err := openService(x)
 	if err != nil {
 		return err
 	}
@@ -282,21 +288,23 @@ func runServiceInstall(x *invocation) error {
 	}
 	x.printf("pluxy is running in the background at %s\n", x.cell(s.URL))
 	switch {
-	case res.Unit.Linger != service.LingerOff:
+	case res.StartsAtBoot:
 		x.printf("It starts at boot, before anyone signs in, and again within seconds if it stops.\n")
 	default:
 		x.printf("It starts when you sign in, and again within seconds if it stops.\n")
-		x.eprintf("To start it at boot, before anyone signs in: sudo loginctl enable-linger %s (%v)\n", sd.User, res.LingerErr)
+		if tip := sd.BootTip(); tip != "" {
+			x.eprintf("To start it at boot, before anyone signs in: %s (%v)\n", tip, res.LingerErr)
+		}
 	}
 	x.table([][]string{
 		{"  config", s.Config},
-		{"  logs", "journalctl --user -u " + service.Name},
+		{"  logs", s.Logs},
 	})
 	x.printf("pluxy service status shows how it is doing; pluxy service remove takes it out.\n")
 	return nil
 }
 
-func installService(x *invocation, sd *service.Systemd) (serviceStatus, service.Installed, error) {
+func installService(x *invocation, sd service.Manager) (serviceStatus, service.Installed, error) {
 	program, err := serviceProgram()
 	if err != nil {
 		return serviceStatus{}, service.Installed{}, err
@@ -402,7 +410,7 @@ func portFree(listen string) error {
 
 func serviceControl(verb string) func(x *invocation) error {
 	return func(x *invocation) error {
-		sd, err := openSystemd(x)
+		sd, err := openService(x)
 		if err != nil {
 			return err
 		}
@@ -438,7 +446,7 @@ func serviceControl(verb string) func(x *invocation) error {
 }
 
 func runServiceRemove(x *invocation) error {
-	sd, err := openSystemd(x)
+	sd, err := openService(x)
 	if err != nil {
 		return err
 	}
@@ -469,4 +477,17 @@ func runServiceRemove(x *invocation) error {
 		x.eprintf("pluxy had turned on starting your services at boot (lingering) and could not turn it off: %v. To turn it off: loginctl disable-linger\n", res.LingerErr)
 	}
 	return nil
+}
+
+func runServiceRun(x *invocation) error {
+	program, err := serviceProgram()
+	if err != nil {
+		return err
+	}
+	config, _, err := serviceConfig(x)
+	if err != nil {
+		return err
+	}
+	sup := service.Supervisor{Program: program, Config: config}
+	return sup.Run(x.ctx)
 }
