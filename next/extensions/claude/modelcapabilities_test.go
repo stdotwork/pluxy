@@ -52,6 +52,9 @@ func TestPulledModelListThroughExtension(t *testing.T) {
 		w, _ := json.Marshal(want)
 		t.Errorf("capabilities = %s\nwant %s", g, w)
 	}
+	if list.NativeFormat != protocol.NativeModelsAnthropic {
+		t.Errorf("native_format = %q, want %q", list.NativeFormat, protocol.NativeModelsAnthropic)
+	}
 	for _, m := range list.Models {
 		if m.Native == nil || m.Native.Format != protocol.NativeModelsAnthropic || !m.Native.Valid() {
 			t.Errorf("%s: native entry %+v, want Anthropic's own entry", m.ID, m.Native)
@@ -100,20 +103,12 @@ func TestBuiltinModelsSayNothingInAnthropicsName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Models) == 0 {
-		t.Fatal("the built-in list is empty")
+	if len(list.Models) == 0 || list.NativeFormat != protocol.NativeModelsAnthropic {
+		t.Fatalf("built-in list: %d models, native_format %q; want models marked as Anthropic's", len(list.Models), list.NativeFormat)
 	}
 	for _, m := range list.Models {
-		var entry map[string]json.RawMessage
-		if !m.Native.Valid() || json.Unmarshal(m.Native.Entry, &entry) != nil {
-			t.Fatalf("%s: native entry %+v, want an Anthropic entry", m.ID, m.Native)
-		}
-		if string(entry["id"]) != `"`+m.ID+`"` || string(entry["capabilities"]) != "null" {
-			t.Errorf("%s: entry %s, want its id and capabilities null", m.ID, m.Native.Entry)
-		}
-		deprecated := m.Capabilities != nil && m.Capabilities.DeprecatedAt > 0
-		if _, has := entry["deprecated_at"]; has != deprecated {
-			t.Errorf("%s: entry %s, deprecated in the built-in list: %v", m.ID, m.Native.Entry, deprecated)
+		if m.Native != nil {
+			t.Errorf("%s: native entry %s, want none: only Anthropic's list has its entries", m.ID, m.Native.Entry)
 		}
 	}
 }

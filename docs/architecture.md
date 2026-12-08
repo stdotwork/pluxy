@@ -262,10 +262,11 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   Each pulled model also carries Anthropic's own entry (the protocol's `native`), from which core
   answers an Anthropic client's `GET /v1/models` (`next/internal/server/models.go`): Anthropic's
   `capabilities`, `lifecycle`, `deprecated_at`, `retires_at` and `line` as listed, except `batch`,
-  which is unsupported since core serves no Message Batches API. The built-in list's models carry an
-  entry with `capabilities: null`, since Claude requests pass through untranslated and only Anthropic
-  can say which thinking types a model takes; models of other providers get capabilities built from
-  the protocol's, with what it cannot say marked unsupported. That list is
+  which is unsupported since core serves no Message Batches API. Every Claude list (the built-in one
+  too) is marked `native_format`, since Claude requests pass through untranslated and only Anthropic
+  can say which thinking types a model takes: a Claude model without Anthropic's entry gets
+  `capabilities: null`; models that pluxy translates get capabilities built from the protocol's, with
+  what it cannot say marked unsupported. That list is
   newest first and pages with `limit` (default 20, at most 1000), `after_id` and `before_id`, and
   filters by `lifecycle` (default active and deprecated).
 - The Codex client catalog (`next/extensions/codex/client_models.json`) is refreshed by hand from

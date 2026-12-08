@@ -474,6 +474,7 @@ type ServedModel struct {
 	Extension       string   `json:"extension"`
 	Accounts        []string `json:"accounts"`
 	Virtual         bool     `json:"virtual,omitempty"`
+	NativeFormat    string   `json:"-"`
 }
 
 func (r *Router) ServedModels(ctx context.Context) []ServedModel {
@@ -663,17 +664,24 @@ func (r *Router) servedEntry(name string, steps []Step, targets []target, accoun
 		}
 		found = true
 		e.Model, e.MaxOutputTokens, e.From = r.listedModel(catalogue, t.a, l.names[i][j], l.lists[i], name)
-		e.Upstream, e.Extension = t.model, t.a.Extension
+		e.Upstream, e.Extension, e.NativeFormat = t.model, t.a.Extension, nativeFormat(l.lists[i])
 	}
 	if !found && chain && len(targets) > 0 {
 		t := targets[0]
 		i := slices.Index(accounts, t.a)
 		n := Name{Public: steps[t.step].Model, Upstream: t.upstream, Base: t.model}
 		e.Model, e.MaxOutputTokens, e.From = r.listedModel(catalogue, t.a, n, l.lists[i], name)
-		e.Upstream, e.Extension = t.model, t.a.Extension
+		e.Upstream, e.Extension, e.NativeFormat = t.model, t.a.Extension, nativeFormat(l.lists[i])
 		found = true
 	}
 	return e, found
+}
+
+func nativeFormat(list *protocol.ModelList) string {
+	if list == nil {
+		return ""
+	}
+	return list.NativeFormat
 }
 
 func (r *Router) listedModel(catalogue CatalogueFunc, a *Account, n Name, list *protocol.ModelList, name string) (protocol.Model, int, string) {

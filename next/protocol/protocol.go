@@ -459,6 +459,11 @@ type ModelList struct {
 	// From says where the list came from (minor version 18): "account" (read from the provider
 	// using the account's credential), "extension" (the extension's built-in list), or omitted.
 	From string `json:"from,omitempty"`
+	// NativeFormat names the model list format of the upstream that a client's requests in that
+	// API reach untranslated (minor version 53): NativeModelsAnthropic when Anthropic Messages
+	// requests pass through. Core then answers such a client's model list only from each model's
+	// Native entry, building nothing of that format from the other fields.
+	NativeFormat string `json:"native_format,omitempty"`
 }
 
 // Only ID is required; every other field is shown where a client's model list has a place for it.

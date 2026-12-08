@@ -33,9 +33,10 @@ var modelsJSON []byte
 func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {
 	if models, ok := fetchModels(ctx, call); ok {
 		return &protocol.ModelList{
-			OwnedBy: "anthropic",
-			From:    protocol.ModelListFromAccount,
-			Models:  models,
+			OwnedBy:      "anthropic",
+			From:         protocol.ModelListFromAccount,
+			NativeFormat: protocol.NativeModelsAnthropic,
+			Models:       models,
 		}, nil
 	}
 	return builtinModels()
@@ -47,17 +48,7 @@ func builtinModels() (*protocol.ModelList, error) {
 		return nil, err
 	}
 	list.From = protocol.ModelListFromExtension
-	for i, m := range list.Models {
-		entry := map[string]any{"type": "model", "id": m.ID, "capabilities": nil}
-		if m.Capabilities != nil && m.Capabilities.DeprecatedAt > 0 {
-			entry["deprecated_at"] = time.Unix(m.Capabilities.DeprecatedAt, 0).UTC().Format(time.RFC3339)
-		}
-		b, err := json.Marshal(entry)
-		if err != nil {
-			return nil, err
-		}
-		list.Models[i].Native = &protocol.NativeModel{Format: protocol.NativeModelsAnthropic, Entry: b}
-	}
+	list.NativeFormat = protocol.NativeModelsAnthropic
 	return &list, nil
 }
 

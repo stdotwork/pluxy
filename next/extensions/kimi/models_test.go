@@ -33,6 +33,9 @@ func TestModelsForEachAccountKind(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if list.NativeFormat != protocol.NativeModelsAnthropic {
+				t.Errorf("native_format = %q, want %q: Anthropic requests pass through to Kimi", list.NativeFormat, protocol.NativeModelsAnthropic)
+			}
 			var ids []string
 			for _, m := range list.Models {
 				ids = append(ids, m.ID)

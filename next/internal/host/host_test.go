@@ -885,7 +885,7 @@ func modelsFrom(minor int) {
 						Operations: []string{protocol.OpGenerate, protocol.OpModels}}})
 			case protocol.OpModels:
 				_ = protocol.WriteFrame(conn, protocol.Reply{Event: llm.Event{Type: protocol.TypeModelsResult},
-					Models: &protocol.ModelList{OwnedBy: "test", From: protocol.ModelListFromAccount, Models: []protocol.Model{
+					Models: &protocol.ModelList{OwnedBy: "test", From: protocol.ModelListFromAccount, NativeFormat: protocol.NativeModelsAnthropic, Models: []protocol.Model{
 						{ID: "m1", Native: &protocol.NativeModel{Format: protocol.NativeModelsAnthropic,
 							Entry: json.RawMessage(`{"id":"m1","line":"opus","note":"Bearer ` + call.Account.Credential.APIKey + `"}`)}},
 						{ID: "m2", Native: &protocol.NativeModel{Format: protocol.NativeModelsAnthropic, Entry: json.RawMessage(`["m2"]`)}},
@@ -938,6 +938,13 @@ func TestModelsNativeEntries(t *testing.T) {
 			if m.Native != nil {
 				kept[m.ID] = string(m.Native.Entry)
 			}
+		}
+		want := ""
+		if minor >= protocol.NativeModelsMinor {
+			want = protocol.NativeModelsAnthropic
+		}
+		if list.NativeFormat != want {
+			t.Errorf("minor %d: native_format %q, want %q", minor, list.NativeFormat, want)
 		}
 		if minor < protocol.NativeModelsMinor {
 			if len(kept) != 0 {
