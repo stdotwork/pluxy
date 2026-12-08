@@ -106,6 +106,24 @@ func TestUnfinishedStreamNeitherCoolsNorPausesProvider(t *testing.T) {
 		h.runOK("m")
 	})
 
+	t.Run("a stream cut after it started", func(t *testing.T) {
+		h := newHarness(t, Config{}, accts("a")...)
+		cut := func() script {
+			return script{start(),
+				{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+				{Type: llm.EventTextDelta, Index: 0, Delta: "par"},
+				{Type: llm.EventError, Error: unfinished}}
+		}
+		h.failing([]string{"a"}, 6, cut)
+		if got := h.r.state.Health(Account{ID: "a"}, h.now, Hold{}); got.State != HealthOK {
+			t.Fatalf("health = %+v, want %s", got, HealthOK)
+		}
+		if rt := h.r.state.Runtime(Account{ID: "a"}, h.now); len(rt.Cooldowns) != 0 {
+			t.Fatalf("cooldowns = %+v, want none", rt.Cooldowns)
+		}
+		h.runOK("m")
+	})
+
 	t.Run("unscoped upstream error still cools and pauses", func(t *testing.T) {
 		unscoped := *unfinished
 		unscoped.Scope = ""
