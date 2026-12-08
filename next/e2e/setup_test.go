@@ -4,16 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -44,16 +47,48 @@ func managedJSON(t *testing.T, base, key, method, path string, in any) (int, []b
 	return resp.StatusCode, b
 }
 
-func writeFakeTool(t *testing.T, dir, name, script string) {
-	t.Helper()
-	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
-		t.Fatal(err)
+const (
+	fakeToolEnv      = "E2E_FAKE_TOOL"
+	fakeToolSleepEnv = "E2E_FAKE_TOOL_SLEEP_SECONDS"
+	fakeToolRanEnv   = "E2E_FAKE_TOOL_RAN"
+)
+
+func runFakeTool() {
+	out, ok := os.LookupEnv(fakeToolEnv)
+	if !ok {
+		return
 	}
+	if ran := os.Getenv(fakeToolRanEnv); ran != "" {
+		f, err := os.OpenFile(ran, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err == nil {
+			_, _ = f.WriteString("ran\n")
+			_ = f.Close()
+		}
+	}
+	if secs, err := strconv.Atoi(os.Getenv(fakeToolSleepEnv)); err == nil {
+		time.Sleep(time.Duration(secs) * time.Second)
+	}
+	fmt.Println(out)
+	os.Exit(0)
 }
 
-func isolatedSetupEnv(home, fakeBin string) []string {
-	return append(testHomeEnv(home), "PATH="+fakeBin+string(os.PathListSeparator)+"/usr/bin:/bin", "TMP="+os.TempDir(), "TEMP="+os.TempDir())
+func writeFakeTool(t *testing.T, dir, name, output string, env ...string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	testenv.Program(t, dir, name, append([]string{fakeToolEnv + "=" + output}, env...)...)
+}
+
+func isolatedSetupEnv(home string, fakeBins ...string) []string {
+	path := strings.Join(fakeBins, string(os.PathListSeparator))
+	env := testHomeEnv(home)
+	if runtime.GOOS == "windows" {
+		env = append(env, "SYSTEMROOT="+os.Getenv("SYSTEMROOT"))
+	} else {
+		path += string(os.PathListSeparator) + "/usr/bin:/bin"
+	}
+	return append(env, "PATH="+path, "TMP="+os.TempDir(), "TEMP="+os.TempDir())
 }
 
 func startSetupCore(t *testing.T, env []string, cfgPath, bundledIndex string) (string, *mgmt.Client, func()) {
@@ -103,14 +138,11 @@ func clientByID(s mgmt.Setup, id string) mgmt.SetupClient {
 }
 
 func TestSetupScanKeepApplyDone(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX shell script fake tools")
-	}
 	t.Parallel()
 	home := t.TempDir()
-	fakeBin := t.TempDir()
-	writeFakeTool(t, fakeBin, "claude", `echo "2.4.1 (Claude Code)"`)
-	writeFakeTool(t, fakeBin, "codex", `sleep 30`)
+	claudeBin, codexBin := t.TempDir(), t.TempDir()
+	writeFakeTool(t, claudeBin, "claude", "2.4.1 (Claude Code)")
+	writeFakeTool(t, codexBin, "codex", "", fakeToolSleepEnv+"=30")
 
 	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o700); err != nil {
 		t.Fatal(err)
@@ -136,7 +168,7 @@ func TestSetupScanKeepApplyDone(t *testing.T) {
 	packOut := t.TempDir()
 	runPack(t, buildPackTool(t), packOut, "-extensions", "claude,codex,openai-compatible")
 	cfgDir := t.TempDir()
-	base, client, _ := startSetupCore(t, isolatedSetupEnv(home, fakeBin), filepath.Join(cfgDir, "config.json"), filepath.Join(packOut, "bundled", "index.json"))
+	base, client, _ := startSetupCore(t, isolatedSetupEnv(home, claudeBin, codexBin), filepath.Join(cfgDir, "config.json"), filepath.Join(packOut, "bundled", "index.json"))
 
 	code, statusBody := managedJSON(t, base, managementKey, http.MethodGet, "/status", nil)
 	var st struct {
@@ -183,15 +215,12 @@ func TestSetupScanKeepApplyDone(t *testing.T) {
 }
 
 func TestSetupRestartApplyAndDone(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX shell script fake tools")
-	}
 	t.Parallel()
 	home := t.TempDir()
-	fakeBin := t.TempDir()
-	writeFakeTool(t, fakeBin, "claude", `echo "2.4.1 (Claude Code)"`)
-	writeFakeTool(t, fakeBin, "codex", `sleep 30`)
-	env := isolatedSetupEnv(home, fakeBin)
+	claudeBin, codexBin := t.TempDir(), t.TempDir()
+	writeFakeTool(t, claudeBin, "claude", "2.4.1 (Claude Code)")
+	writeFakeTool(t, codexBin, "codex", "", fakeToolSleepEnv+"=30")
+	env := isolatedSetupEnv(home, claudeBin, codexBin)
 
 	packOut := t.TempDir()
 	runPack(t, buildPackTool(t), packOut, "-extensions", "claude,openai-compatible")
@@ -255,13 +284,10 @@ func TestSetupRestartApplyAndDone(t *testing.T) {
 }
 
 func TestCLISetupAndClientShow(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX shell script fake tools")
-	}
 	t.Parallel()
 	home := t.TempDir()
 	fakeBin := t.TempDir()
-	writeFakeTool(t, fakeBin, "claude", `echo "2.4.1 (Claude Code)"`)
+	writeFakeTool(t, fakeBin, "claude", "2.4.1 (Claude Code)")
 	env := isolatedSetupEnv(home, fakeBin)
 
 	packOut := t.TempDir()
@@ -368,11 +394,7 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	}
 }
 
-// Claude Desktop is never run (it would open its window).
 func TestSetupScansDesktopTools(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX shell script fake tools")
-	}
 	t.Parallel()
 	tools := []struct{ id, name string }{
 		{"claude-desktop", "Claude Desktop"},
@@ -389,29 +411,28 @@ func TestSetupScansDesktopTools(t *testing.T) {
 				t.Fatal(err)
 			}
 		} else {
-			writeFakeTool(t, fakeBin, "claude-desktop", `echo ran >> `+ran+`; echo "9.9.9"`)
+			writeFakeTool(t, fakeBin, "claude-desktop", "9.9.9", fakeToolRanEnv+"="+ran)
 		}
-		for rel, script := range map[string]string{
-			filepath.Join(".grok", "bin", "grok"):    `echo "grok 0.4.2"`,
-			filepath.Join(".local", "bin", "hermes"): `echo "Hermes Agent v1.2.3"`,
-		} {
-			if err := os.MkdirAll(filepath.Dir(filepath.Join(home, rel)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			writeFakeTool(t, home, rel, script)
+		hermesDir := filepath.Join(home, ".local", "bin")
+		if runtime.GOOS == "windows" {
+			hermesDir = filepath.Join(home, "AppData", "Local", "hermes", "bin")
 		}
+		writeFakeTool(t, filepath.Join(home, ".grok", "bin"), "grok", "grok 0.4.2")
+		writeFakeTool(t, hermesDir, "hermes", "Hermes Agent v1.2.3")
 
 		_, client, _ := startSetupCore(t, isolatedSetupEnv(home, fakeBin), filepath.Join(t.TempDir(), "config.json"), "")
 		sv := waitForSetupScan(t, client)
-		want := map[string]struct{ version, config string }{
-			"claude-desktop": {"", map[string]string{
-				"darwin": "~/Library/Application Support/Claude-3p/claude_desktop_config.json",
-			}[runtime.GOOS]},
-			"grok-build": {"0.4.2", "~/.grok/config.toml"},
-			"hermes":     {"1.2.3", "~/.hermes/config.yaml"},
+		desktopConfig, hermesConfig := "~/.config/Claude-3p/claude_desktop_config.json", "~/.hermes/config.yaml"
+		switch runtime.GOOS {
+		case "darwin":
+			desktopConfig = "~/Library/Application Support/Claude-3p/claude_desktop_config.json"
+		case "windows":
+			desktopConfig, hermesConfig = `%LOCALAPPDATA%\Claude-3p\claude_desktop_config.json`, `%LOCALAPPDATA%\hermes\config.yaml`
 		}
-		if w := want["claude-desktop"]; w.config == "" {
-			want["claude-desktop"] = struct{ version, config string }{"", "~/.config/Claude-3p/claude_desktop_config.json"}
+		want := map[string]struct{ version, config string }{
+			"claude-desktop": {"", desktopConfig},
+			"grok-build":     {"0.4.2", "~/.grok/config.toml"},
+			"hermes":         {"1.2.3", hermesConfig},
 		}
 		for _, tool := range tools {
 			c := clientByID(sv, tool.id)
