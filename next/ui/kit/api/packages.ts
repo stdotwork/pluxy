@@ -131,7 +131,7 @@ export interface InstallOptions {
 }
 
 export type Installed<P = Package> =
-  | { kind: "done"; package: P }
+  | { kind: "done"; package: P; notice?: string }
   | { kind: "gate"; gate: Gate }
   | { kind: "failed"; reply: Reply<unknown> };
 
@@ -151,10 +151,11 @@ export function gateOf(r: Reply<unknown>): Gate | undefined {
   return isGate(gate) ? gate : undefined;
 }
 
-export function settle(r: Reply<{ package: Package }>): Installed {
+export function settle(r: Reply<{ package: Package; notice?: string }>): Installed {
   const gate = gateOf(r);
   if (gate) return { kind: "gate", gate };
-  if (r.status >= 200 && r.status < 300 && r.body?.package) return { kind: "done", package: r.body.package };
+  if (r.status >= 200 && r.status < 300 && r.body?.package)
+    return { kind: "done", package: r.body.package, ...(r.body.notice ? { notice: r.body.notice } : {}) };
   return { kind: "failed", reply: r };
 }
 
@@ -187,21 +188,28 @@ export const packagesApi = (host: Host) => ({
   packages: () => host.call<{ packages: Package[] }>("GET", "/packages"),
   registries: () => host.call<{ registries: Registry[] }>("GET", "/registries"),
   installFrom: async (source: Source, o: InstallOptions = {}) =>
-    settle(await host.call<{ package: Package }>("POST", "/packages", installBody(source, o))),
+    settle(
+      await host.call<{ package: Package; notice?: string }>("POST", "/packages", installBody(source, o)),
+    ),
   canUpload: () => host.upload !== undefined,
   uploadPackage: async (file: Blob, o: InstallOptions = {}): Promise<Installed> => {
     if (!host.upload) return { kind: "failed", reply: { status: 0 } };
-    return settle(await host.upload<{ package: Package }>(`/packages/upload${uploadQuery(o)}`, file));
+    return settle(
+      await host.upload<{ package: Package; notice?: string }>(`/packages/upload${uploadQuery(o)}`, file),
+    );
   },
   setEnabled: (id: string, enabled: boolean) =>
-    host.call<{ package: Package }>("POST", `/packages/${seg(id)}/${enabled ? "enable" : "disable"}`),
+    host.call<{ package: Package; notice?: string }>(
+      "POST",
+      `/packages/${seg(id)}/${enabled ? "enable" : "disable"}`,
+    ),
   keepPackage: (id: string) => host.call<{ package: Package }>("POST", `/packages/${seg(id)}/keep`),
   removePackage: (id: string) => host.call<void>("DELETE", `/packages/${seg(id)}`),
   updates: () => host.call<UpdatesReply>("GET", "/packages/updates"),
   checkUpdates: () => host.call<UpdatesReply>("POST", "/packages/updates/check"),
   updatePackage: async (id: string, consent?: { sha256?: string }) =>
     settle(
-      await host.call<{ package: Package }>(
+      await host.call<{ package: Package; notice?: string }>(
         "POST",
         `/packages/${seg(id)}/update`,
         consent
