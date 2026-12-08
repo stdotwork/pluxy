@@ -220,6 +220,7 @@ func hostName(rawURL string) (name, byIP string) {
 		return "", ""
 	}
 	name, port := u.Hostname(), u.Port()
+	u.User = nil
 	u.Host = "127.0.0.1"
 	if port != "" {
 		u.Host = net.JoinHostPort("127.0.0.1", port)
