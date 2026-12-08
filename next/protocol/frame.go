@@ -32,7 +32,7 @@ func (f *FrameReader) fill(n int) error {
 		f.buf = make([]byte, frameBufSize)
 	}
 	if n > len(f.buf) {
-		big := make([]byte, n)
+		big := make([]byte, min(max(n, 2*len(f.buf)), 4+MaxFrame))
 		f.end = copy(big, f.buf[f.start:f.end])
 		f.start = 0
 		f.buf = big
@@ -92,7 +92,7 @@ func (f *FrameReader) Read(v any) error {
 	}
 	if f.start == f.end {
 		f.start, f.end = 0, 0
-		if len(f.buf) > frameBufSize {
+		if len(f.buf) > frameBufSize && total <= frameBufSize {
 			f.buf = nil
 		}
 	}

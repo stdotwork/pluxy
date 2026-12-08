@@ -118,3 +118,23 @@ func TestRawJoinRefusesPartsOverTheReplyLimit(t *testing.T) {
 		t.Errorf("parts of %d bytes: %v, want ErrRawTooLarge", limit+1, err)
 	}
 }
+
+func TestRawJoinJoinsIntoOneBufferOfThePartsSize(t *testing.T) {
+	j := RawJoin{Allowed: true}
+	piece := strings.Repeat("x", 1<<20)
+	ev := part(`{"text":"`)
+	_, _ = j.Take(&ev)
+	for range 6 {
+		ev := part(piece)
+		_, _ = j.Take(&ev)
+	}
+	ev = part(`"}`)
+	_, _ = j.Take(&ev)
+	finish := llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}}
+	if _, err := j.Take(&finish); err != nil {
+		t.Fatal(err)
+	}
+	if want := len(`{"text":""}`) + 6*len(piece); len(finish.Raw) != want || cap(finish.Raw) != want {
+		t.Errorf("joined raw: %d bytes in a buffer of %d, want %d in one of %d", len(finish.Raw), cap(finish.Raw), want, want)
+	}
+}
