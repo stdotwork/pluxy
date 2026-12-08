@@ -43,7 +43,7 @@ func (e *Extension) Lease(ctx context.Context, account protocol.Account) (*proto
 		if problem := protocol.LeaseProblem(account.Credential, r.Grant.Credential); problem != "" {
 			return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s answered a lease with one that %s", e.manifest.ID, problem)}
 		}
-		e.held.add(account.ID, r.Grant.Credential)
+		e.held.add(account.ID, e.secretOnly(r.Grant.Credential))
 		minted = true
 		return r.Grant.Credential, nil
 	case r.Type == llm.EventError && r.Error != nil:

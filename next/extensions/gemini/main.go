@@ -45,6 +45,7 @@ func main() {
 		Check:        check,
 		Quota:        quota,
 		Catalogue:    &protocol.Catalogue{Providers: []string{"google"}, When: []protocol.CatalogueWhen{{Setting: "vertex", Providers: []string{"google-vertex"}}}},
+		Credential:   &protocol.CredentialShape{Public: []string{"client_email", "token_uri", "project_id"}},
 		Endpoint:     masked(endpoint),
 	})
 	if err != nil {

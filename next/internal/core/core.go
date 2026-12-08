@@ -301,7 +301,7 @@ func Start(opts Options) (*Core, error) {
 	return c, nil
 }
 
-func configSecrets(cfg *server.Config, localKey string) *protocol.Redactor {
+func configSecrets(cfg *server.Config, localKey string, shape func(extension string) *protocol.CredentialShape) *protocol.Redactor {
 	var cs []*protocol.Credential
 	for _, k := range []string{localKey, cfg.ManagementKey} {
 		if k != "" && !server.IsKeyHash(k) {
@@ -315,7 +315,7 @@ func configSecrets(cfg *server.Config, localKey string) *protocol.Redactor {
 		cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: f})
 	}
 	for _, a := range cfg.Accounts() {
-		cs = append(cs, a.Credential)
+		cs = append(cs, shape(a.Extension).WithoutPublic(a.Credential))
 		for _, f := range proxyurl.Password(a.ProxyURL) {
 			cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: f})
 		}
@@ -704,7 +704,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		next.Usage = c.usage
 	}
 	next.RequestLog = &server.RequestLog{Dir: c.logs.Dir(), All: cfg.Logs.RequestLog, ErrorMaxFiles: cfg.Logs.ErrorLogs(),
-		Redact: configSecrets(cfg, c.localKey), Trim: c.logs.Trim}
+		Redact: configSecrets(cfg, c.localKey, func(extension string) *protocol.CredentialShape { return info(extension).Credential }), Trim: c.logs.Trim}
 	router, err := route.New(cfg.Routing, c.configured(next), attempt, c.state)
 	if err != nil {
 		c.discard(next, prev)

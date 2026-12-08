@@ -17,6 +17,7 @@ func declaringInfo(minor int) protocol.Info {
 		PayloadChannel:  "chan",
 		ModelLists:      []string{"x.models"},
 		KeepsLiteOutput: true,
+		Credential:      &protocol.CredentialShape{Public: []string{"base_url"}},
 		LoginMethods: []protocol.LoginMethod{
 			{Method: "plain", Kind: "api_key"},
 			{Method: "file", Kind: "api_key", File: &protocol.LoginFile{Import: "vertex", Input: "json"}},
@@ -27,7 +28,7 @@ func declaringInfo(minor int) protocol.Info {
 func TestDeclaredClearsWhatProtocolBelow47CannotCarry(t *testing.T) {
 	t.Parallel()
 	old := declared(declaringInfo(protocol.DeclaresMinor - 1))
-	if old.Catalogue != nil || old.PayloadChannel != "" || old.ModelLists != nil || old.KeepsLiteOutput {
+	if old.Catalogue != nil || old.PayloadChannel != "" || old.ModelLists != nil || old.KeepsLiteOutput || old.Credential != nil {
 		t.Errorf("minor 46 kept a declaration: %+v", old)
 	}
 	for _, m := range old.LoginMethods {
@@ -48,6 +49,16 @@ func TestDeclaredClearsWhatProtocolBelow47CannotCarry(t *testing.T) {
 	cur := declared(declaringInfo(protocol.DeclaresMinor))
 	if cur.Catalogue == nil || cur.PayloadChannel != "chan" || !slices.Equal(cur.ModelLists, []string{"x.models"}) || !cur.KeepsLiteOutput || cur.LoginMethods[1].File == nil {
 		t.Errorf("minor 47 lost a declaration: %+v", cur)
+	}
+}
+
+func TestDeclaredClearsTheCredentialShapeBelow54(t *testing.T) {
+	t.Parallel()
+	if got := declared(declaringInfo(protocol.CredentialShapeMinor - 1)); got.Credential != nil || got.Catalogue == nil {
+		t.Errorf("minor 53: credential %+v, catalogue %+v; want the credential shape cleared and the rest kept", got.Credential, got.Catalogue)
+	}
+	if got := declared(declaringInfo(protocol.CredentialShapeMinor)); got.Credential == nil || !slices.Equal(got.Credential.Public, []string{"base_url"}) {
+		t.Errorf("minor 54 lost the credential shape: %+v", got.Credential)
 	}
 }
 

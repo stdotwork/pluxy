@@ -201,7 +201,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   port, and fails if the credential arrives there.
 - `sdk.Redact(ctx, secret)` registers a secret a handler derived during a call. Before it writes a
   frame, the SDK removes the registered secrets and the call's credential (a session turn's also the
-  session's), with `protocol.NewRedactor`, from what core's redactor covers in every `Stream` event
+  session's, without the `data` members the `sdk.Extension`'s `Credential` declares public), with
+  `protocol.NewRedactor`, from what core's redactor covers in every `Stream` event
   (error text and codes, raw data, response and call IDs, usage and the like; the deltas and item
   names of generated events are left as they are, those of candidate events are not), from every
   error a handler returns, and from `Stream.Body` pieces, including a secret cut between two pieces

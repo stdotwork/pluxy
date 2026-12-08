@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 var modelLogOut io.Writer = os.Stderr
@@ -20,7 +21,7 @@ var (
 )
 
 func modelReadFailed(accountID string, cred *protocol.Credential, reason, outcome string) {
-	line := fmt.Sprintf("claude: reading the model list failed (%s); %s\n", protocol.NewRedactor(cred).String(reason), outcome)
+	line := fmt.Sprintf("claude: reading the model list failed (%s); %s\n", sdk.NewRedactor(cred).String(reason), outcome)
 	modelLogMu.Lock()
 	defer modelLogMu.Unlock()
 	if modelLogLast[accountID] == line {
