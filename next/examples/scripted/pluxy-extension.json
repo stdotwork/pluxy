@@ -7,6 +7,7 @@
     "linux/amd64": "scripted",
     "linux/arm64": "scripted",
     "darwin/amd64": "scripted",
-    "darwin/arm64": "scripted"
+    "darwin/arm64": "scripted",
+    "windows/amd64": "scripted.exe"
   }
 }

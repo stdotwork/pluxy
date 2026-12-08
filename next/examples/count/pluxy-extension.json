@@ -9,7 +9,8 @@
     "linux/amd64": "count",
     "linux/arm64": "count",
     "darwin/amd64": "count",
-    "darwin/arm64": "count"
+    "darwin/arm64": "count",
+    "windows/amd64": "count.exe"
   },
   "contributes": {
     "commands": [

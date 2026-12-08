@@ -9,7 +9,8 @@
     "linux/amd64": "pieces",
     "linux/arm64": "pieces",
     "darwin/amd64": "pieces",
-    "darwin/arm64": "pieces"
+    "darwin/arm64": "pieces",
+    "windows/amd64": "pieces.exe"
   },
   "contributes": {
     "pieces_version": 0,
