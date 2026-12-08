@@ -362,7 +362,7 @@ match.
   (`account_quota`, with `account_quota_at`, when it read the upstream's headers); `host` takes it
   off the event (`replyquota.go`) and core merges it into the account's last reading unless that
   reading is newer (`NoteReplyQuota` in `next/internal/route/lastquota.go`) and keeps it
-  (`next/internal/core/quotareadings.go`, `quotastore`). `soonest-reset` reads an account from its
+  (`next/internal/core/quotareadings.go`, `quotastore`). Core reads an account from its
   provider only when its reading is missing, older than `quota_refresh_ms`, past a window's reset,
   or long without a check (`readDue` in `next/internal/route/running.go`).
 - A person turns an account set in the config off and on through the same `PATCH /accounts/{id}` as any

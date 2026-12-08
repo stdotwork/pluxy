@@ -190,8 +190,8 @@ func TestQuotaRefreshInterval(t *testing.T) {
 	rd4 := &fakeReadings{}
 	h4.r.UseReadings(rd4)
 	h4.r.Refresh(context.Background())
-	if len(rd4.calls) != 0 {
-		t.Fatalf("round-robin: %d readings, want none", len(rd4.calls))
+	if len(rd4.calls) != 1 {
+		t.Fatalf("round-robin: %d readings, want 1", len(rd4.calls))
 	}
 }
 
