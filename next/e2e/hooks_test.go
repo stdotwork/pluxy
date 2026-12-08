@@ -453,7 +453,11 @@ func TestHookHealthyGateServesEightyConcurrentStreams(t *testing.T) {
 			results <- result{status, body, err}
 		}()
 	}
-	r.wait("all 80 streams to pass the gates and reach the upstream", func() bool { return u.count() == streams })
+	r.wait("all 80 streams to pass the gates and reach the upstream", func() bool { return u.count() == streams || len(results) > 0 })
+	if len(results) > 0 {
+		res := <-results
+		t.Fatalf("a stream ended before the upstream answered: status %d err %v body %.300s", res.status, res.err, res.body)
+	}
 	close(u.hold)
 	for range streams {
 		res := <-results
