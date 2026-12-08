@@ -458,6 +458,8 @@ func TestRetrySafeAfterTheCallsOwnTimerCutTheAttempt(t *testing.T) {
 	}{
 		{"the handler wraps the timeout in its own words", cut, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "the model stopped answering"}, true, true},
 		{"the handler returns a different failure", cut, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream stream broke: unexpected EOF"}, true, true},
+		{"the call was cancelled after the cut", cut, &Stream{}, &llm.Error{Code: llm.CodeCancelled, Message: "context canceled"}, false, false},
+		{"the handler kept the upstream's code", cut, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, ProviderCode: "overloaded", Message: "upstream unreachable"}, true, true},
 		{"the handler already marks the error retryable", cut, &Stream{}, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: upstream response header timeout after 1m0s", Scope: llm.ScopeEndpoint, Retryable: true}, true, true},
 		{"an event went out already", cut, &Stream{began: true}, &llm.Error{Code: llm.CodeUpstream, Message: "stream broke"}, false, false},
 		{"the timeout fired after a byte", notRetryable, &Stream{}, &llm.Error{Code: llm.CodeUpstream, Message: "stream broke"}, false, false},
@@ -475,7 +477,7 @@ func TestRetrySafeAfterTheCallsOwnTimerCutTheAttempt(t *testing.T) {
 			t.Errorf("%s: IsTimeout = %t, want %t (route's two-timeouts rule reads it)", tc.name, got.IsTimeout(), tc.wantTimeout)
 		}
 		if tc.wantTimeout {
-			if got.Code != llm.CodeExtensionTimeout || got.Status != http.StatusGatewayTimeout || got.Scope != llm.ScopeEndpoint {
+			if got.Code != llm.CodeExtensionTimeout || got.Status != http.StatusGatewayTimeout || got.Scope != llm.ScopeEndpoint || got.ProviderCode != "" {
 				t.Errorf("%s: got %+v, want 504 extension_timeout on endpoint", tc.name, got)
 			}
 		} else if got.Code != tc.err.Code || got.Status != tc.err.Status {

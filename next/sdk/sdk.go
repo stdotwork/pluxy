@@ -1352,11 +1352,12 @@ func (s *Stream) ended() bool {
 }
 
 func retrySafeTimeout(ctx context.Context, e *llm.Error) *llm.Error {
-	if e == nil || !timeoutRecordFrom(ctx).wasCut() {
+	if e == nil || e.Code == llm.CodeCancelled || !timeoutRecordFrom(ctx).wasCut() {
 		return e
 	}
 	marked := *e
 	marked.Code, marked.Status, marked.Scope, marked.Retryable = llm.CodeExtensionTimeout, http.StatusGatewayTimeout, llm.ScopeEndpoint, true
+	marked.ProviderCode = ""
 	return &marked
 }
 

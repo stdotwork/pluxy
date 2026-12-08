@@ -1676,6 +1676,7 @@ Codes an extension sends:
 | `unavailable` | The upstream could not be reached. |
 | `cancelled` | The call was cancelled. |
 | `internal` | A bug or unexpected state in the extension. |
+| `extension_timeout` | Since 0.23. The extension's own upstream timer cut an attempt before any response byte arrived: send status 504, scope `endpoint` and retryable. Core knows a timeout only by this code, so its rule that a second timeout ends the request applies only to errors that carry it; the Go SDK sends it itself (see [Timeouts](#timeouts)). |
 
 Codes core produces itself: `extension_crashed` (the connection ended without a terminal event),
 `extension_protocol` (the extension broke a rule above), `extension_unavailable` (the extension is
