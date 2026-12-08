@@ -40,12 +40,12 @@ func TestModelEntryJSON(t *testing.T) {
 func TestResolveConfigModels(t *testing.T) {
 	a := &Account{ID: "a", Models: []ModelEntry{{Name: "up-a", Alias: "pub-a"}, {Name: "up-b"}, {Name: "Up-C"}, {Name: "up-d", Alias: "pub-d"}},
 		ExcludedModels: []string{"up-d", "*-c"}}
-	for model, want := range map[string]string{"pub-a": "up-a", "up-b": "up-b", "pub-d": "up-d"} {
+	for model, want := range map[string]string{"pub-a": "up-a", "PUB-A": "up-a", "up-b": "up-b", "UP-B": "up-b", "pub-d": "up-d"} {
 		if n, ok := a.resolve(model, "", false, nil); !ok || n.Upstream != want {
 			t.Errorf("resolve(%q) = %q, %v; want %q", model, n.Upstream, ok, want)
 		}
 	}
-	for _, model := range []string{"up-a", "PUB-A", "Up-C", "nope"} {
+	for _, model := range []string{"up-a", "UP-A", "Up-C", "up-c", "nope"} {
 		if n, ok := a.resolve(model, "", false, nil); ok {
 			t.Errorf("resolve(%q) = %q; want not served", model, n.Upstream)
 		}
@@ -55,12 +55,12 @@ func TestResolveConfigModels(t *testing.T) {
 func TestResolveAnyModel(t *testing.T) {
 	a := &Account{ID: "a", ExcludedModels: []string{"gpt-6.1-sol", "astra", "*mini*"},
 		ModelAlias: []ModelAlias{{Name: "gpt-6.1-sol", Alias: "sol"}, {Name: "GPT-6-ASTRA", Alias: "astra", Fork: true}, {Name: "gpt-6-luna", Alias: "luna"}}}
-	for model, want := range map[string]string{"astra": "GPT-6-ASTRA", "gpt-6-astra": "gpt-6-astra", "luna": "gpt-6-luna", "LUNA": "LUNA", "anything": "anything"} {
+	for model, want := range map[string]string{"astra": "GPT-6-ASTRA", "ASTRA": "GPT-6-ASTRA", "gpt-6-astra": "gpt-6-astra", "luna": "gpt-6-luna", "LUNA": "gpt-6-luna", "anything": "anything", "Anything": "Anything"} {
 		if n, ok := a.resolve(model, "", false, nil); !ok || n.Upstream != want {
 			t.Errorf("resolve(%q) = %q, %v; want %q", model, n.Upstream, ok, want)
 		}
 	}
-	for _, model := range []string{"sol", "gpt-6.1-sol", "gpt-6-luna", "GPT-6-Luna", "gpt-5-MINI-x"} {
+	for _, model := range []string{"sol", "SOL", "gpt-6.1-sol", "GPT-6.1-Sol", "gpt-6-luna", "GPT-6-Luna", "gpt-5-MINI-x"} {
 		if n, ok := a.resolve(model, "", false, nil); ok {
 			t.Errorf("resolve(%q) = %q; want not served", model, n.Upstream)
 		}
@@ -74,9 +74,9 @@ func TestResolvePrefix(t *testing.T) {
 		force bool
 		want  string
 	}{
-		{"team/pub-a", false, "up-a"}, {"pub-a", false, "up-a"}, {"Team/pub-a", false, ""},
+		{"team/pub-a", false, "up-a"}, {"pub-a", false, "up-a"}, {"Team/PUB-A", false, "up-a"}, {"teams/pub-a", false, ""},
 		{"team/pub-a", true, "up-a"}, {"pub-a", true, ""},
-		{"team", true, "team"}, {"team/team", true, "team"},
+		{"team", true, "team"}, {"TEAM", true, "team"}, {"team/team", true, "team"}, {"Team/pub-a", true, "up-a"},
 	}
 	for _, c := range cases {
 		n, ok := a.resolve(c.model, "", c.force, nil)
@@ -417,5 +417,49 @@ func TestModelNames(t *testing.T) {
 	}
 	if reads != 1 {
 		t.Fatalf("catalog reads = %d, want the one catalog-backed account", reads)
+	}
+}
+
+func TestModelNamesMatchInAnyCase(t *testing.T) {
+	for _, c := range []struct{ a, b string }{
+		{"gpt-5", "GPT-5"}, {"Pro(High)", "pro(high)"}, {"team/", "TEAM/"}, {"claude-sonnet-5-5", "Claude-Sonnet-5-5"},
+	} {
+		if !SameModel(c.a, c.b) {
+			t.Errorf("SameModel(%q, %q) = false", c.a, c.b)
+		}
+	}
+	if SameModel("gpt-5", "gpt-5 ") || SameModel("gpt-5", "gpt5") {
+		t.Error("SameModel matched names that differ in more than case")
+	}
+
+	pooled := Account{ID: "p", Models: []ModelEntry{{Name: "up-1", Alias: "Pro"}, {Name: "up-2", Alias: "pro"}}}
+	if !pooled.hasPool() {
+		t.Error("entries whose aliases differ only in case are not one pool")
+	}
+
+	if err := ValidateChains(map[string][]Step{"opus": {{Model: "opus"}}, "OPUS": {{Model: "sol"}}}); err == nil {
+		t.Error("two chains whose names differ only in case were accepted")
+	}
+	if err := ValidateChains(map[string][]Step{"opus": {{Model: "Opus"}, {Model: "sol"}}}); err != nil {
+		t.Errorf("a chain whose step names the chain in another case: %v", err)
+	}
+
+	h := newChainHarness(t, Config{Chains: opusChain(), MaxWaitMS: 600_000, Strategy: StrategyFillFirst}, chainAccounts()...)
+	if a := h.served("OPUS", ""); a.Account != "c1" || a.Model != "opus" || a.Step != 1 {
+		t.Errorf("OPUS served by %+v, want the opus chain's step 1 on c1 with upstream opus", a)
+	}
+	if a := h.served("Sol", ""); a.Account != "x1" || a.Model != "sol" {
+		t.Errorf("Sol served by %+v, want x1 with upstream sol", a)
+	}
+
+	h = newChainHarness(t, Config{},
+		Account{ID: "a", Extension: claudeExt, Models: []ModelEntry{{Name: "Sonnet"}}},
+		Account{ID: "b", Extension: claudeExt, Models: []ModelEntry{{Name: "sonnet"}}})
+	var ids []string
+	for _, m := range h.r.servedModels(context.Background(), useView) {
+		ids = append(ids, m.ID)
+	}
+	if len(ids) != 1 {
+		t.Errorf("listed %v; names that differ only in case are one model", ids)
 	}
 }

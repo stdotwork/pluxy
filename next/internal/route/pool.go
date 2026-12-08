@@ -9,7 +9,7 @@ import (
 func (a *Account) hasPool() bool {
 	for i, m := range a.Models {
 		for _, o := range a.Models[:i] {
-			if o.public() == m.public() && o.Name != m.Name {
+			if SameModel(o.public(), m.public()) && !SameModel(o.Name, m.Name) {
 				return true
 			}
 		}
@@ -19,7 +19,7 @@ func (a *Account) hasPool() bool {
 
 func servesUnder(names []Name, n Name) bool {
 	for _, m := range names {
-		if m.Public == n.Public && m.Upstream == n.Upstream {
+		if SameModel(m.Public, n.Public) && SameModel(m.Upstream, n.Upstream) {
 			return true
 		}
 	}

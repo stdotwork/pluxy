@@ -253,7 +253,7 @@ func (x ExtensionConfig) LoginDefaults(a Account, kind string) Account {
 	if len(x.ModelAlias) > 0 {
 		aliases := slices.Clone(a.ModelAlias)
 		for _, r := range x.ModelAlias {
-			if !slices.ContainsFunc(aliases, func(o route.ModelAlias) bool { return strings.EqualFold(o.Alias, r.Alias) }) {
+			if !slices.ContainsFunc(aliases, func(o route.ModelAlias) bool { return route.SameModel(o.Alias, r.Alias) }) {
 				aliases = append(aliases, r)
 			}
 		}
