@@ -356,7 +356,7 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
   "revoked": [{"id": "acme/bad", "versions": ["*"], "reason": "It sent requests to another server."}],
   "packages": {
     "pluxy/codex": {
-      "title": "Codex and ChatGPT",
+      "title": "ChatGPT (Codex)",
       "summary": "OpenAI's Codex models with a ChatGPT subscription or an OpenAI API key.",
       "kind": "provider",
       "tier": "verified",

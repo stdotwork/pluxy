@@ -65,7 +65,7 @@ func TestUnpackRefusesAFolderEntryThatCarriesABody(t *testing.T) {
 	if err := os.Mkdir(out, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := unpack(arc, out); err == nil || !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "carries 1024 bytes") {
+	if err := unpack(context.Background(), arc, out); err == nil || !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "carries 1024 bytes") {
 		t.Errorf("unpack of a folder entry with a 1024-byte body: error = %v, want it refused", err)
 	}
 }

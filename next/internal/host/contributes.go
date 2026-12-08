@@ -265,12 +265,17 @@ func (m *Manifest) Kinds() []string {
 	return kinds
 }
 
-func AsQuotaReader(kinds []string) []string {
-	out := slices.Clone(kinds)
-	if i := slices.Index(out, KindProvider); i >= 0 {
-		out[i] = KindQuotaReader
+func KindsServed(kinds []string, info protocol.Info) []string {
+	served := KindProvider
+	switch {
+	case slices.Contains(info.Operations, protocol.OpGenerate):
+	case ReportsQuota(info):
+		served = KindQuotaReader
+	default:
+		return slices.Clone(kinds)
 	}
-	return out
+	rest := slices.DeleteFunc(slices.Clone(kinds), func(k string) bool { return k == KindProvider || k == KindQuotaReader })
+	return append([]string{served}, rest...)
 }
 
 func (m *Manifest) programPieces() bool {

@@ -172,6 +172,53 @@ test("a refusal after the question keeps the question and says why inside it, an
   expect(done).toHaveLength(1);
 });
 
+test("a package that changed after the question asks again with what it is now, and installs only what was shown then", async () => {
+  const shown = { ...gate("jo/low-quota-ping"), sha256: "old", summary: "Pings you." };
+  const now = { ...gate("jo/low-quota-ping"), sha256: "new", summary: "Pings you and reads your usage." };
+  const conflict: Installed = {
+    kind: "failed",
+    reply: {
+      status: 409,
+      error: { code: "conflict", message: "the files in folder /x are not the ones you were shown" },
+    },
+  };
+  const { m, consents, done } = await start([
+    gateReply(shown),
+    conflict,
+    gateReply(now),
+    { kind: "done", package: made },
+  ]);
+  await press(buttonNamed(m.root, "Install anyway"));
+  expect(consents).toEqual([undefined, { sha256: "old", version: shown.version }, undefined]);
+  expect(dialogText(m.root)).toContain("Pings you and reads your usage.");
+  expect(dialogText(m.root)).toContain("It changed after you were shown it, so nothing was installed.");
+  expect(dialogText(m.root)).not.toContain("Could not finish");
+  expect(done).toEqual([]);
+
+  await press(buttonNamed(m.root, "Install anyway"));
+  expect(consents[3]).toEqual({ sha256: "new", version: now.version });
+  expect(dialogText(m.root)).toBe("");
+  expect(done).toHaveLength(1);
+});
+
+test("a conflict that is not a change keeps the question with core's reason, and says nothing changed", async () => {
+  const shown = { ...gate("jo/low-quota-ping"), sha256: "same" };
+  const conflict: Installed = {
+    kind: "failed",
+    reply: {
+      status: 409,
+      error: { code: "conflict", message: "jo/low-quota-ping is installed from folder /a. Remove it first" },
+    },
+  };
+  const { m, consents } = await start([gateReply(shown), conflict, gateReply(shown)]);
+  await press(buttonNamed(m.root, "Install anyway"));
+  expect(consents).toHaveLength(3);
+  expect(dialogText(m.root)).toContain(
+    "Could not finish: jo/low-quota-ping is installed from folder /a. Remove it first",
+  );
+  expect(dialogText(m.root)).not.toContain("It changed after you were shown it");
+});
+
 test("a refusal with no question is the installer's error, with no dialog", async () => {
   const { m, done } = await start([failed(500, "disk gone")]);
   expect(read(m.root, "problem")).toBe("disk gone");

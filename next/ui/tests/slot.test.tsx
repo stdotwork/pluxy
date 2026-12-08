@@ -340,7 +340,7 @@ test("an unverified suggestion asks first, and installs bound to the release it 
     { id: "pluxy/secret-guard", registry: "bundled", version: "0.1.0", enable: true },
   ]);
   expect(m.text()).toContain("Install Secret guard?");
-  expect(m.text()).toContain("by pluxy · version 0.1.0 · from the bundled list");
+  expect(m.text()).toContain("by pluxy · version 0.1.0 · from the list that comes with pluxy");
   expect(m.text()).toContain("No one pluxy trusts has checked this extension.");
   expect(m.text()).toContain("If you go ahead, it:");
   expect(m.text()).toContain("Runs as a program on this computer, as you.");

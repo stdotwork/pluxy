@@ -22,11 +22,27 @@ func TestAProgramThatReadsQuotaButDoesNotGenerateIsAQuotaReader(t *testing.T) {
 			t.Errorf("%s: ReadsOnlyQuota = %v, want %v", c.name, got, c.want)
 		}
 	}
-	kinds := []string{KindProvider, KindTheme}
-	if got := AsQuotaReader(kinds); !slices.Equal(got, []string{KindQuotaReader, KindTheme}) || kinds[0] != KindProvider {
-		t.Errorf("AsQuotaReader(%v) = %v, want the provider kind replaced in a copy", kinds, got)
-	}
-	if got := AsQuotaReader([]string{KindHook}); !slices.Equal(got, []string{KindHook}) {
-		t.Errorf("AsQuotaReader of a hook = %v", got)
+}
+
+func TestKindsServedFollowWhatTheProgramDescribes(t *testing.T) {
+	generates := protocol.Info{ProtocolMinor: 5, Operations: []string{protocol.OpGenerate, protocol.OpQuota, protocol.OpCommand}}
+	readsQuota := protocol.Info{ProtocolMinor: 5, Operations: []string{protocol.OpLogin, protocol.OpQuota}}
+	commands := protocol.Info{ProtocolMinor: 45, Operations: []string{protocol.OpCommand}}
+	for _, c := range []struct {
+		name  string
+		kinds []string
+		info  protocol.Info
+		want  []string
+	}{
+		{"a provider", []string{KindProvider, KindTheme}, generates, []string{KindProvider, KindTheme}},
+		{"a provider with commands", []string{KindCommand}, generates, []string{KindProvider, KindCommand}},
+		{"a quota reader", []string{KindProvider, KindTheme}, readsQuota, []string{KindQuotaReader, KindTheme}},
+		{"a quota reader with commands", []string{KindCommand}, readsQuota, []string{KindQuotaReader, KindCommand}},
+		{"only commands", []string{KindCommand}, commands, []string{KindCommand}},
+	} {
+		kinds := slices.Clone(c.kinds)
+		if got := KindsServed(kinds, c.info); !slices.Equal(got, c.want) || !slices.Equal(kinds, c.kinds) {
+			t.Errorf("%s: KindsServed(%v) = %v, want %v in a copy", c.name, c.kinds, got, c.want)
+		}
 	}
 }
