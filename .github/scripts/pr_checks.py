@@ -138,7 +138,7 @@ def review_problems(files, labels, list_text):
     lines = [f"this PR changes files on the risky-path list ({RISKY_LIST}) and has no review recorded:"]
     lines += [f"  {f}" for f in hits]
     lines.append(
-        f"Post a review of the change on this PR from a reviewer of a different model family than the author, "
+        f"Have a reviewer who neither wrote nor fixed the change post a review of it on this PR, "
         f"fix or answer its findings, then add the '{REVIEW_LABEL}' label. The check runs again when the label is added."
     )
     return lines
