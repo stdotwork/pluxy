@@ -22,6 +22,11 @@ import (
 
 const hookPackage = "pluxy-test/hooks"
 
+const (
+	gateBudget   = time.Second
+	pastBudgetMS = 1500
+)
+
 type hookRequest struct {
 	auth   string
 	header http.Header
@@ -294,13 +299,13 @@ func TestHookGatePastItsBudgetFollowsOnError(t *testing.T) {
 	u := newHookUpstream(t)
 	r := startHookRig(t, oneChatAccount(u))
 
-	r.configure(map[string]any{"gate_pass_sleep_ms": 800})
+	r.configure(map[string]any{"gate_pass_sleep_ms": pastBudgetMS})
 	status, _, text, took := r.chat(chatBody)
 	if status != http.StatusOK || !strings.Contains(text, "Done.") {
 		t.Fatalf("a request through a gate on_error pass that answered past its budget: %d %s", status, text)
 	}
-	if took < 150*time.Millisecond {
-		t.Errorf("the request took %v, want it to have waited for the gate's 200 ms budget", took)
+	if took < gateBudget {
+		t.Errorf("the request took %v, want it to have waited for the gate's %v budget", took, gateBudget)
 	}
 	if u.count() != 1 {
 		t.Fatalf("the upstream got %d requests, want 1", u.count())
@@ -312,7 +317,7 @@ func TestHookGatePastItsBudgetFollowsOnError(t *testing.T) {
 		t.Errorf("pluxy status gate-pass row: %v, want 1 call and 1 timeout", row)
 	}
 
-	r.configure(map[string]any{"gate_refuse_sleep_ms": 800})
+	r.configure(map[string]any{"gate_refuse_sleep_ms": pastBudgetMS})
 	status, header, text, _ := r.chat(chatBody)
 	if status != http.StatusServiceUnavailable {
 		t.Fatalf("a request through a gate on_error refuse that answered past its budget: %d %s", status, text)
@@ -341,7 +346,7 @@ func TestHookBreakerOpensAfterFiveTimeouts(t *testing.T) {
 	t.Run("on_error refuse", func(t *testing.T) {
 		u := newHookUpstream(t)
 		r := startHookRig(t, oneChatAccount(u))
-		r.configure(map[string]any{"gate_refuse_sleep_ms": 800})
+		r.configure(map[string]any{"gate_refuse_sleep_ms": pastBudgetMS})
 		for i := range 5 {
 			if status, _, text, _ := r.chat(chatBody); status != http.StatusServiceUnavailable {
 				t.Fatalf("request %d: %d %s", i+1, status, text)
@@ -384,7 +389,7 @@ func TestHookBreakerOpensAfterFiveTimeouts(t *testing.T) {
 	t.Run("on_error pass", func(t *testing.T) {
 		u := newHookUpstream(t)
 		r := startHookRig(t, oneChatAccount(u))
-		r.configure(map[string]any{"gate_pass_sleep_ms": 800})
+		r.configure(map[string]any{"gate_pass_sleep_ms": pastBudgetMS})
 		for i := range 5 {
 			if status, _, text, _ := r.chat(chatBody); status != http.StatusOK {
 				t.Fatalf("request %d: %d %s", i+1, status, text)
