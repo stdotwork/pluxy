@@ -590,6 +590,17 @@ func (s *Staged) check(dir string, l *listing) error {
 		if fi, err := os.Lstat(prog); err != nil || !fi.Mode().IsRegular() {
 			return fmt.Errorf("%w: the package does not hold the program its manifest names for %s", ErrRefused, Platform)
 		}
+	} else if _, ok := m.AppTool(); ok {
+		if l != nil && l.platform == AnyPlatform {
+			return fmt.Errorf("%w: %s %s holds a program, but the registry lists it under the platform %s, which is only for packages with no program", ErrRefused, m.ID, m.Version, AnyPlatform)
+		}
+		prog, err := m.AppProgram()
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrRefused, err)
+		}
+		if fi, err := os.Lstat(prog); err != nil || !fi.Mode().IsRegular() {
+			return fmt.Errorf("%w: the package does not hold the program its manifest names for %s", ErrRefused, Platform)
+		}
 	}
 	if l != nil && l.versioned {
 		if extra := missingPermissions(append(slices.Clone(m.Permissions), m.UIPermissions()...), l.permissions); len(extra) > 0 {

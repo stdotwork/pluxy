@@ -79,6 +79,12 @@ func ReadContents(manifestPath string) (*Contents, error) {
 			return nil, err
 		}
 		paths = append(paths, prog)
+	} else if _, ok := m.AppTool(); ok {
+		prog, err := m.AppProgram()
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, prog)
 	}
 	ui, err := m.uiFiles()
 	if err != nil {

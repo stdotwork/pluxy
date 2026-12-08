@@ -189,3 +189,161 @@ func TestParseManifestErrorsDoNotNameAFile(t *testing.T) {
 		t.Errorf("LoadManifest = %v, want an error that names the file", err)
 	}
 }
+
+func nativeAppSection(programs map[string]string) map[string]any {
+	return map[string]any{
+		"version": 0, "tier": "native", "host_versions": []int{0}, "programs": programs,
+		"operations": []any{map[string]any{
+			"id": "apply", "description": "Apply settings",
+			"input_schema": map[string]any{"type": "object"}, "output_schema": map[string]any{"type": "object"},
+		}},
+		"state": map[string]any{"version": 0, "readable_versions": []int{0}},
+	}
+}
+
+func TestManifestAcceptsClientAppToolAndFingerprintsProgram(t *testing.T) {
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	dir := t.TempDir()
+	b, err := json.Marshal(map[string]any{
+		"manifest_version": 1, "id": "pluxy/codex-setup", "version": "0.1.0",
+		"title": "Codex CLI", "summary": "Points Codex CLI at pluxy.", "kind": KindClient,
+		"app": nativeAppSection(map[string]string{platform: "bin/codex-setup"}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mpath := filepath.Join(dir, ManifestFile)
+	if err := os.WriteFile(mpath, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	progPath := filepath.Join(dir, "bin", "codex-setup")
+	if err := os.MkdirAll(filepath.Dir(progPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(progPath, []byte("v1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	m, err := LoadManifest(mpath)
+	if err != nil {
+		t.Fatalf("LoadManifest: %v", err)
+	}
+	if m.Runs() {
+		t.Error("Runs() = true, want false for a client add-on")
+	}
+	if m.Resident() {
+		t.Error("Resident() = true, want false")
+	}
+	if got := m.Kinds(); !slices.Equal(got, []string{KindClient}) {
+		t.Errorf("Kinds() = %v, want [%s]", got, KindClient)
+	}
+	app, ok := m.AppTool()
+	if !ok || app == nil || app.Tier != "native" || len(app.Operations) != 1 {
+		t.Fatalf("AppTool() = %+v, %v", app, ok)
+	}
+	gotProg, err := m.AppProgram()
+	if err != nil || gotProg != progPath {
+		t.Fatalf("AppProgram() = %q, %v; want %q", gotProg, err, progPath)
+	}
+
+	before, err := Fingerprint(mpath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(progPath, []byte("v2"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	after, err := Fingerprint(mpath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before == after {
+		t.Fatal("changing the app program left the fingerprint unchanged")
+	}
+}
+
+func TestManifestAppProgramErrors(t *testing.T) {
+	path := writePackage(t, nil, nil)
+	provider, err := LoadManifest(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := provider.AppTool(); ok {
+		t.Error("provider AppTool() = true, want false")
+	}
+	if _, err := provider.AppProgram(); err == nil {
+		t.Error("provider AppProgram() succeeded, want error")
+	}
+
+	b, err := json.Marshal(map[string]any{
+		"manifest_version": 1, "id": "pluxy/codex-setup", "version": "0.1.0", "kind": KindClient,
+		"app": nativeAppSection(map[string]string{"plan9/arm": "bin/codex-setup"}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := ParseManifest(b, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AppProgram(); err == nil || !strings.Contains(err.Error(), "has no app program for "+runtime.GOOS+"/"+runtime.GOARCH) {
+		t.Errorf("AppProgram() = %v, want missing platform error", err)
+	}
+}
+
+func TestManifestStillRefusesNonClientAppOnlyPackages(t *testing.T) {
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	webApp := map[string]any{"version": 0, "tier": "web", "host_versions": []int{0}}
+	nativeApp := nativeAppSection(map[string]string{platform: "bin/tool"})
+	for name, tc := range map[string]struct {
+		body map[string]any
+		want string
+	}{
+		"native without kind": {
+			map[string]any{"manifest_version": 1, "id": "pluxy/usage", "version": "0.1.0", "app": nativeApp},
+			`app-only package: install it in the desktop app, in its "On this computer" add-ons`,
+		},
+		"native with provider kind": {
+			map[string]any{"manifest_version": 1, "id": "pluxy/usage", "version": "0.1.0", "kind": KindProvider, "app": nativeApp},
+			`app-only package: install it in the desktop app, in its "On this computer" add-ons`,
+		},
+		"web without kind": {
+			map[string]any{"manifest_version": 1, "id": "pluxy/web", "version": "0.1.0", "app": webApp},
+			`app-only package: install it in the desktop app, in its "On this computer" add-ons`,
+		},
+		"web with client kind": {
+			map[string]any{"manifest_version": 1, "id": "pluxy/web", "version": "0.1.0", "kind": KindClient, "app": webApp},
+			`app-only package: install it in the desktop app, in its "On this computer" add-ons`,
+		},
+		"client with top-level ui": {
+			map[string]any{"manifest_version": 1, "id": "pluxy/c", "version": "0.1.0", "kind": KindClient, "app": nativeApp, "ui": pagesUI(nil)},
+			"ui and config need a program",
+		},
+	} {
+		b, err := json.Marshal(tc.body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ParseManifest(b, t.TempDir()); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: ParseManifest = %v, want error containing %q", name, err, tc.want)
+		}
+	}
+
+	mixed, err := json.Marshal(map[string]any{
+		"manifest_version": 1, "id": "pluxy/mixed", "version": "0.1.0", "protocol": []int{0},
+		"programs": map[string]string{platform: "bin/provider"}, "app": nativeApp,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := ParseManifest(mixed, t.TempDir())
+	if err != nil {
+		t.Fatalf("mixed manifest: %v", err)
+	}
+	if !m.Runs() || !slices.Equal(m.Kinds(), []string{KindProvider}) {
+		t.Errorf("mixed: Runs=%v, Kinds=%v", m.Runs(), m.Kinds())
+	}
+	if _, ok := m.AppTool(); ok {
+		t.Error("mixed AppTool() = true, want false")
+	}
+}
