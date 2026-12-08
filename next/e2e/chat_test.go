@@ -34,6 +34,7 @@ const appCanaryEnv = "E2E_APP_CANARY_MARKER"
 
 func TestMain(m *testing.M) {
 	testenv.ApplyProgramEnv()
+	runFakeTool()
 	if marker := os.Getenv(appCanaryEnv); marker != "" {
 		_ = os.WriteFile(marker, []byte("ran"), 0o644)
 		os.Exit(99)
