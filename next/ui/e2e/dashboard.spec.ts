@@ -12,7 +12,7 @@ test.describe("a new install", () => {
   const core = useCore({ firstRun: true });
 
   test("asks which account to use and offers the next step, with no quota or week", async ({ page }) => {
-    await openPanel(page, core, "/panel/#/status");
+    await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
     await expect(page.getByText("Which AI account should pluxy use?")).toBeVisible();
@@ -50,7 +50,7 @@ test.describe("a new install", () => {
   test("a service on Home opens Add an account on that AI service, installing it first when it is missing", async ({
     page,
   }) => {
-    await openPanel(page, core, "/panel/#/status");
+    await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     const kinds = page.getByRole("list", { name: "pluxy has no accounts yet." });
     await kinds.getByRole("link", { name: "Claude", exact: true }).click();
@@ -72,7 +72,7 @@ test.describe("a new install", () => {
       ];
       await route.fulfill({ response: reply, json: body });
     });
-    await openPanel(page, core, "/panel/#/status");
+    await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     await expect(
       page.getByText("Found on this computer: Claude Code, Codex. Setup can connect them to pluxy.", {
@@ -83,7 +83,7 @@ test.describe("a new install", () => {
 
   test("the new-install screen fits a small window", async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 480 });
-    await openPanel(page, core, "/panel/#/status");
+    await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     await expect(page.getByRole("link", { name: "Guided setup", exact: true })).toBeInViewport();
     const main = page.locator('[data-part="main"]');
@@ -162,7 +162,7 @@ test.describe("a core with accounts and requests", () => {
     page,
   }) => {
     await withLimits(page);
-    await openPanel(page, core, "/panel/#/status");
+    await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
     const status = page.locator('[data-part="home-status"]');
@@ -196,7 +196,7 @@ test.describe("a core with accounts and requests", () => {
     page,
   }) => {
     await withLimits(page);
-    await openPanel(page, core, "/panel/#/status");
+    await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     await expect(quota(page)).toHaveAttribute("data-view", "provider");
 
@@ -229,7 +229,7 @@ test.describe("a core with accounts and requests", () => {
   test("the week shows requests, what went through, what each tool and account used, and why requests failed", async ({
     page,
   }) => {
-    await openPanel(page, core, "/panel/#/status");
+    await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     const card = week(page);
     await expect(card.getByRole("heading", { level: 2, name: "Last 7 days", exact: true })).toBeVisible();
@@ -285,7 +285,7 @@ test.describe("a core with accounts and requests", () => {
         },
       });
     });
-    await openPanel(page, core, "/panel/#/status");
+    await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     await expect(verdict(page, "2 accounts need you.")).toBeVisible();
     const band = page.getByRole("region", { name: "Needs you", exact: true });
@@ -401,7 +401,7 @@ test.describe("a core with accounts and requests", () => {
       ];
       await route.fulfill({ response: reply, json: body });
     });
-    await openPanel(page, core, "/panel/#/status");
+    await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     await expect(page.getByText("No requests in the last 7 days.", { exact: false })).toBeVisible();
     await expect(page.getByText("Claude Code is installed but not connected to pluxy.")).toBeVisible();

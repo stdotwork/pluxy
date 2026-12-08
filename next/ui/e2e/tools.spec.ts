@@ -184,7 +184,7 @@ test("Make key on the tool page puts a real key in the text and names it in Keys
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(key);
   await keys(page).getByRole("button", { name: "Close", exact: true }).click();
   await expect(value).toHaveCount(0);
-  await page.goto(`${core.base}/panel/#/status`);
+  await page.goto(`${core.base}/panel/#/home`);
   await goTo(page, "Tools");
   await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
 });

@@ -55,13 +55,12 @@ const t = strings("command", {
 });
 
 const REFRESHABLE = new Set([
-  "status",
+  "home",
   "accounts",
   "account",
+  "requests",
   "usage",
-  "activity/usage",
   "logs",
-  "system",
   "extensions",
   "tools",
 ]);

@@ -38,7 +38,6 @@ import { type Field, FieldRows } from "./settingRows";
 
 const t = strings("models", {
   title: "Models",
-  tip: "Models your tools can ask for",
   modelNames: "Model names",
   modelNamesAbout:
     "Rename models, show the new names in replies, or hide models, for an AI service. This applies to the service's signed-in accounts; an account with an API key keeps its own list in the config file.",
@@ -487,9 +486,6 @@ export function ModelsPage() {
 
 export const modelsPage = (): PageDef => ({
   id: "models",
-  dest: "settings",
-  kind: "topic",
   title: t("title"),
-  tip: t("tip"),
   render: () => <ModelsPage />,
 });

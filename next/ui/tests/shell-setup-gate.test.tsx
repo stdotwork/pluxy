@@ -82,8 +82,8 @@ test("a Setup answer that arrives after SETUP_GATE_WAIT_MS leaves Home on screen
   } as unknown as ThemeState;
   const privacy = { on: false, set: () => {}, subscribe: () => () => {} } as unknown as PrivacyState;
   const pages: PageDef[] = [
-    { id: "status", dest: "home", title: "Home", render: () => <p>Home body</p> },
-    { id: SETUP_PAGE, dest: "settings", kind: "topic", title: "Setup", render: () => <p>Setup body</p> },
+    { id: "home", title: "Home", render: () => <p>Home body</p> },
+    { id: SETUP_PAGE, title: "Setup", render: () => <p>Setup body</p> },
   ];
 
   const m = await mountIn(<Shell host={host} themes={themes} privacy={privacy} pages={pages} />);

@@ -21,7 +21,6 @@ import { CLIENT, modelOf, PACKAGE, type ReadBack, validModel } from "./ompForm";
 
 const t = strings("omp", {
   title: "Oh My Pi",
-  tip: "Connect Oh My Pi to pluxy and start it",
   fileRoot: "In a folder",
   fileOther: "Other files",
   root: "Folder",
@@ -179,9 +178,7 @@ export function OmpPage() {
 export const ompPage = (): AgentPage => ({
   id: "omp",
   package: PACKAGE,
-  dest: "tools",
   under: "tools",
   title: t("title"),
-  tip: t("tip"),
   render: () => <OmpPage />,
 });

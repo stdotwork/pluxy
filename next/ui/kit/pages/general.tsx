@@ -9,7 +9,6 @@ import { SettingGroup, SettingsColumn } from "./settingGroup";
 
 const t = strings("general", {
   title: "General",
-  tip: "Hiding names, extension suggestions and signing out",
   thisApp: "This app",
   privacy: "Privacy",
   thisBrowser: "This browser",
@@ -80,10 +79,6 @@ export function GeneralPage(props: { options?: GeneralOptions }) {
 
 export const generalPage = (options?: GeneralOptions): PageDef => ({
   id: "settings",
-  dest: "settings",
-  kind: "topic",
-  section: "device",
   title: t("title"),
-  tip: t("tip"),
   render: () => <GeneralPage options={options} />,
 });

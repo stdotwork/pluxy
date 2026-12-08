@@ -51,10 +51,6 @@ export const SETUP_CLIENT_PAGES: Readonly<Record<string, string>> = {
   hermes: "hermes",
 };
 
-const MOVED_PAGES: Readonly<Record<string, string>> = Object.fromEntries(
-  Object.entries(SETUP_CLIENT_PAGES).map(([client, page]) => [page, `tools/${client}`]),
-);
-
 export function localToolPage(id: string, agents: AgentPage[]) {
   const pageId = Object.hasOwn(SETUP_CLIENT_PAGES, id) ? SETUP_CLIENT_PAGES[id] : undefined;
   return pageId ? agents.find((a) => a.id === pageId)?.render() : undefined;
@@ -198,15 +194,4 @@ export function setupOffersNeeded(conn: Pick<Connection, "mode" | "target" | "si
 export function listsTools(hash: string): boolean {
   const path = (hash.replace(/^#\/?/, "").split("?")[0] ?? "").replace(/\/$/, "");
   return path === "tools" || path.split("/")[0] === "setup";
-}
-
-export function movedTo(hash: string, remote = false): string | undefined {
-  const raw = hash.replace(/^#\/?/, "");
-  const q = raw.indexOf("?");
-  const path = q === -1 ? raw : raw.slice(0, q);
-  const query = q === -1 ? "" : raw.slice(q);
-  if (path === "easy-mode") return `#/setup${query}`;
-  if (path === "clients") return `#/tools${query}`;
-  if (!remote && Object.hasOwn(MOVED_PAGES, path)) return `#/${MOVED_PAGES[path]}${query}`;
-  return undefined;
 }

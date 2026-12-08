@@ -149,7 +149,7 @@ export function useAddressQuery(): [URLSearchParams, (query: string) => void] {
   const write = useCallback((next: string) => {
     const at = location.hash.indexOf("?");
     const path = at < 0 ? location.hash : location.hash.slice(0, at);
-    history.replaceState(null, "", `${path || "#/activity"}${next ? `?${next}` : ""}`);
+    history.replaceState(null, "", `${path || "#/requests"}${next ? `?${next}` : ""}`);
     setQuery(new URLSearchParams(next));
   }, []);
   return [query, write];

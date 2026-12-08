@@ -37,7 +37,7 @@ async function addAccount(id: string, priority: number, settings?: Record<string
 }
 
 const trace: Record<string, string> = {};
-const rows = (page: Page) => page.locator('[data-page="usage"] [data-part="request-row"]');
+const rows = (page: Page) => page.locator('[data-page="requests"] [data-part="request-row"]');
 const row = (page: Page, id: string) => page.locator(`[data-trace="${id}"] [data-part="request-row"]`);
 const pane = (page: Page) => page.locator('[data-part="detail"]');
 const openFilter = async (page: Page) => {
@@ -62,7 +62,7 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
 }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/activity`);
+  await page.goto(`${core.base}/panel/#/requests`);
   await expect(page.getByRole("heading", { level: 1, name: "Requests", exact: true })).toBeVisible();
   await expect(rows(page)).toHaveCount(3);
   await expect(rows(page).first()).toContainText("usage-second");
@@ -114,7 +114,7 @@ test("a row opens in the side pane to why it went where it did, and its trace li
 }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/activity`);
+  await page.goto(`${core.base}/panel/#/requests`);
   const failed = row(page, trace.failed ?? "");
   await expect(failed).toContainText("Provider error");
   await failed.getByRole("button", { expanded: false }).click();
@@ -125,14 +125,14 @@ test("a row opens in the side pane to why it went where it did, and its trace li
   );
   await expect(pane(page).getByRole("link", { name: trace.failed })).toHaveAttribute(
     "href",
-    `#/logs/${trace.failed}`,
+    `#/settings/logging/log/${trace.failed}`,
   );
   const named = row(page, trace.named ?? "");
   await named.getByRole("button", { expanded: false }).click();
   await expect(pane(page)).toContainText("usage-second comes first in its provider's account order.");
   await expect(pane(page).getByRole("link", { name: "Order & fallbacks" })).toHaveAttribute(
     "href",
-    "#/routing",
+    "#/settings/routing",
   );
   const ok = row(page, trace.ok ?? "");
   await ok.getByRole("button", { expanded: false }).click();
@@ -152,7 +152,7 @@ test("a row opens in the side pane to why it went where it did, and its trace li
       .click();
     await expect(pane(page).getByRole("link", { name: trace.ok })).toHaveAttribute(
       "href",
-      `#/logs/${trace.ok}`,
+      `#/settings/logging/log/${trace.ok}`,
     );
   } finally {
     await core.mgmt("PATCH", "/settings", { observability: { logs: { "request-log": false } } });
@@ -162,7 +162,7 @@ test("a row opens in the side pane to why it went where it did, and its trace li
 test("the end of the list says how far back pluxy keeps requests", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/activity`);
+  await page.goto(`${core.base}/panel/#/requests`);
   await expect(rows(page)).toHaveCount(3);
   await expect(page.getByText(/^That is every request pluxy keeps, back to \d\d:\d\d today\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Show older" })).toHaveCount(0);
@@ -171,12 +171,12 @@ test("the end of the list says how far back pluxy keeps requests", async ({ page
 test("Requests opens one request from an address, and says when it is no longer kept", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/activity?trace=${trace.ok}`);
+  await page.goto(`${core.base}/panel/#/requests?trace=${trace.ok}`);
   const line = row(page, trace.ok ?? "").getByRole("button", { expanded: true });
   await expect(line).toBeVisible();
   await expect(line).toBeFocused();
   await expect(page.getByText("That request is no longer kept.")).toHaveCount(0);
-  await page.goto(`${core.base}/panel/#/activity?trace=no-such-request`);
+  await page.goto(`${core.base}/panel/#/requests?trace=no-such-request`);
   await expect(page.getByText("That request is no longer kept.")).toBeVisible();
   await expect(rows(page)).toHaveCount(3);
   await page.goto(`${core.base}/panel/#/requests`);
@@ -193,7 +193,7 @@ test("a request that fell back says how many accounts failed, and its row what e
   expect(answered.status).toBe(200);
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/activity`);
+  await page.goto(`${core.base}/panel/#/requests`);
   const request = row(page, answered.trace);
   await expect(request).toContainText("tries-second");
   await expect(request.locator(".word-chip")).toHaveText("2nd");
@@ -246,7 +246,7 @@ test("Usage adds the requests up, by range and by name; a name filters, and its 
   await expect(page.getByRole("heading", { level: 1, name: "Requests", exact: true })).toBeVisible();
   await expect(rows(page)).toHaveCount(1);
   await expect(page.getByRole("button", { name: /^Account: usage-second/ })).toBeVisible();
-  await page.goto(`${core.base}/panel/#/activity/usage?account=nobody`);
+  await page.goto(`${core.base}/panel/#/usage?account=nobody`);
   await expect(page.getByText("No requests in the last 7 days.")).toBeVisible();
   await page.getByRole("button", { name: /^Account: nobody/ }).click();
   await expect(page.locator(".usage-figures")).toContainText("requests");
@@ -255,7 +255,7 @@ test("Usage adds the requests up, by range and by name; a name filters, and its 
 test("the Usage tiles are the chart's tabs: the chart shows the figure that is chosen", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/activity/usage`);
+  await page.goto(`${core.base}/panel/#/usage`);
   const tiles = page.locator('[data-part="usage-tiles"]');
   const bars = page.locator('[data-part="usage-chart"] svg g[role="img"]');
   await expect(bars).toHaveCount(7);
@@ -289,12 +289,12 @@ test("with the record turned off, both tabs say so and link to the switch", asyn
     await core.mgmt("PATCH", "/settings", {
       observability: { usage: { "usage-statistics-enabled": false } },
     });
-    await page.goto(`${core.base}/panel/#/activity`);
+    await page.goto(`${core.base}/panel/#/requests`);
     const pane = page.locator('[data-part="state-pane"]');
     await expect(pane).toContainText("pluxy is not keeping a record of requests.");
     await expect(pane.getByRole("link", { name: "Turn it on in Config" })).toHaveAttribute(
       "href",
-      "#/config/logging",
+      "#/settings/logging",
     );
     const save = page.getByRole("button", { name: "Save as spreadsheet", exact: true });
     await expect(save).toBeDisabled();
@@ -302,7 +302,7 @@ test("with the record turned off, both tabs say so and link to the switch", asyn
       "title",
       "pluxy is not keeping a record of requests.",
     );
-    await page.goto(`${core.base}/panel/#/activity/usage`);
+    await page.goto(`${core.base}/panel/#/usage`);
     await expect(pane).toContainText("pluxy is not keeping a record of requests.");
   } finally {
     await core.mgmt("PATCH", "/settings", { observability: { usage: { "usage-statistics-enabled": true } } });
@@ -312,7 +312,7 @@ test("with the record turned off, both tabs say so and link to the switch", asyn
 test("Save as spreadsheet writes the header row and the requests, newest first", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/activity`);
+  await page.goto(`${core.base}/panel/#/requests`);
   await expect(rows(page).first()).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Save as spreadsheet", exact: true }).click();
@@ -336,7 +336,7 @@ test("a load that failed says so, and a save that could not read says that, not 
   await openPanel(page, core);
   await signIn(page, core);
   await page.route("**/v0/management/usage/events?*", fail);
-  await page.goto(`${core.base}/panel/#/activity`);
+  await page.goto(`${core.base}/panel/#/requests`);
   await expect(
     page.getByRole("heading", { name: "Could not read the requests.", exact: true }),
   ).toBeVisible();
@@ -386,7 +386,7 @@ test("the Open-account button wraps a long account name instead of cutting it of
   await page.setViewportSize({ width: 1440, height: 900 });
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/activity`);
+  await page.goto(`${core.base}/panel/#/requests`);
   await rows(page).first().getByRole("button", { expanded: false }).click();
   const detail = pane(page);
   const open = detail.getByRole("link", { name: `Open ${long}`, exact: true });
@@ -419,7 +419,7 @@ test("the Usage chart keeps one bar in the tab order after switching to a shorte
 }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/activity/usage`);
+  await page.goto(`${core.base}/panel/#/usage`);
   const bars = page.locator('[data-part="usage-chart"] svg g[role="img"]');
   const tabbable = page.locator('[data-part="usage-chart"] svg g[role="img"][tabindex="0"]');
   await page.getByRole("radio", { name: "30 days", exact: true }).check();
@@ -478,7 +478,7 @@ test("a narrow Requests list keeps the detour chip visible and shrinks the accou
   await page.setViewportSize({ width: 560, height: 800 });
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/activity`);
+  await page.goto(`${core.base}/panel/#/requests`);
   const listWidth = await page.locator(".activity-list").evaluate((el) => el.getBoundingClientRect().width);
   expect(listWidth).toBeLessThanOrEqual(520);
   const chip = rows(page).first().locator(".req-sub .word-chip");

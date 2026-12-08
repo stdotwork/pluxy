@@ -38,7 +38,6 @@ const CHECK_ASKS = 10;
 
 const t = strings("addAccount", {
   title: "Add an account",
-  tip: "Sign in or add an API key",
   loading: "Loading sign-in methods…",
   failed: "Could not read the sign-in methods.",
   empty: "There is no AI service to sign in with yet.",
@@ -896,9 +895,7 @@ export function AddAccountPage(
 
 export const addAccountPage = (): PageDef => ({
   id: "add-account",
-  dest: "accounts",
   under: "accounts",
   title: t("title"),
-  tip: t("tip"),
   render: () => <AddAccountPage />,
 });

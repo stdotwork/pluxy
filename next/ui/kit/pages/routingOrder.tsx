@@ -156,7 +156,7 @@ function Row(props: {
         {!props.allConfig && (
           <div class="order-controls">
             {config ? (
-              <a class="order-file" href={`#/config/source?account=${encodeURIComponent(a.id)}`}>
+              <a class="order-file" href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
                 {t("inFile")}
               </a>
             ) : (
@@ -366,7 +366,7 @@ export function AccountOrder(props: OrderProps) {
                   <h3 class="order-provider-name">{section.name}</h3>
                   <span class="order-provider-meta">
                     {allConfig && (
-                      <a class="order-file" href="#/config/source">
+                      <a class="order-file" href="#/settings/config-file">
                         {t("inFile")}
                       </a>
                     )}

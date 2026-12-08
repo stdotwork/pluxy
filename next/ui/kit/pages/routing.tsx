@@ -24,7 +24,6 @@ import { RoutePreview } from "./routingPreview";
 const t = strings("routing", {
   title: "Order & fallbacks",
   tab: "Order & fallbacks",
-  tip: "Which account goes first, and what to try when none can answer",
   updated: "Updated {when}",
   loading: "Loading the order…",
   failed: "Could not read the order.",
@@ -287,10 +286,7 @@ export function RoutingPage() {
 
 export const routingPage = (): PageDef => ({
   id: "routing",
-  dest: "accounts",
-  kind: "tab",
   label: t("tab"),
   title: t("title"),
-  tip: t("tip"),
   render: () => <RoutingPage />,
 });

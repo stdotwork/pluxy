@@ -41,12 +41,12 @@ for (const theme of THEMES) {
   for (const appearance of APPEARANCES) {
     const name = `${theme || "pluxy/default"} in ${appearance}`;
     test(`the Requests list's day headings and end are readable: ${name}`, async ({ page }) => {
-      await open(page, theme, appearance, "activity");
+      await open(page, theme, appearance, "requests");
       expect(await unreadable(page, ".activity-day-heading, .activity-end")).toEqual([]);
     });
 
     test(`the Usage chart's labels, readout and legend are readable: ${name}`, async ({ page }) => {
-      await open(page, theme, appearance, "activity/usage");
+      await open(page, theme, appearance, "usage");
       expect(
         await unreadable(
           page,
@@ -56,7 +56,7 @@ for (const theme of THEMES) {
     });
 
     test(`the Usage tiles and the breakdown are readable: ${name}`, async ({ page }) => {
-      await open(page, theme, appearance, "activity/usage");
+      await open(page, theme, appearance, "usage");
       expect(
         await unreadable(
           page,
@@ -66,7 +66,7 @@ for (const theme of THEMES) {
     });
 
     test(`the Requests list's chips and headings are readable: ${name}`, async ({ page }) => {
-      await open(page, theme, appearance, "activity");
+      await open(page, theme, appearance, "requests");
       expect(await unreadable(page, ".word-chip, .requests-table thead th, .req-time")).toEqual([]);
     });
 
@@ -84,7 +84,7 @@ for (const theme of THEMES) {
           },
         }),
       );
-      await open(page, theme, appearance, "logs");
+      await open(page, theme, appearance, "settings/logging/log");
       expect(
         await unreadable(
           page,

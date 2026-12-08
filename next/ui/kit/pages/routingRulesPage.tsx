@@ -126,8 +126,6 @@ export function RoutingRulesPage() {
 
 export const routingRulesPage = (): PageDef => ({
   id: "routing-rules",
-  dest: "settings",
-  kind: "topic",
   title: t("title"),
   render: () => <RoutingRulesPage />,
 });

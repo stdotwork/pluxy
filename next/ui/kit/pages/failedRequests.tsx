@@ -184,7 +184,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
               )}
               {view.state === "missing" && (
                 <Notice tone="warn">
-                  {t("missing")} <a href="#/config/logging">{t("settings")}</a>
+                  {t("missing")} <a href="#/settings/logging">{t("settings")}</a>
                 </Notice>
               )}
               {view.state === "tooBig" && <Notice tone="warn">{t("tooBig")}</Notice>}

@@ -316,7 +316,6 @@ export function AnotherToolPage() {
 
 export const anotherToolPage = (): PageDef => ({
   id: "another-tool",
-  dest: "tools",
   under: "tools",
   title: t("title"),
   addresses: ["tools/other"],

@@ -12,7 +12,6 @@ import { type Field, FieldRow, FieldRows, ListRow, useWarningDialog } from "./se
 
 const t = strings("network", {
   title: "Network",
-  tip: "Who can reach pluxy, base URLs and outbound proxy",
   whoCanReach: "Who can reach pluxy",
   openToOthers: "Open to other computers",
   openToOthersAbout:
@@ -284,9 +283,6 @@ export function NetworkPage() {
 
 export const networkPage = (): PageDef => ({
   id: "network",
-  dest: "settings",
-  kind: "topic",
   title: t("title"),
-  tip: t("tip"),
   render: () => <NetworkPage />,
 });

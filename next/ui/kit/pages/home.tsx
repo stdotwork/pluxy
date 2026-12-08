@@ -46,7 +46,6 @@ import { laterPending, SetupLaterCard } from "./setupLater";
 
 const t = strings("home", {
   title: "Home",
-  tip: "Whether your tools can be served, and what is left",
   refresh: "Refresh",
   updated: "Updated {when}",
   checking: "Checking pluxy…",
@@ -542,9 +541,7 @@ export function HomePage() {
 }
 
 export const homePage = (): PageDef => ({
-  id: "status",
-  dest: "home",
+  id: "home",
   title: t("title"),
-  tip: t("tip"),
   render: () => <HomePage />,
 });

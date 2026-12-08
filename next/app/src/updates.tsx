@@ -71,7 +71,6 @@ export interface AppUpdateView {
 
 const t = strings("updates", {
   title: "Updates",
-  tip: "Versions of this app and pluxy, and updates",
   reading: "Reading versions…",
   readFailed: "Could not read the update settings",
   check: "Check for updates",
@@ -742,9 +741,5 @@ export function UpdatesPage(props: { connection: Connection }) {
 export const updatesPage = (connection: Connection): PageDef => ({
   id: "versions",
   title: t("title"),
-  dest: "settings",
-  kind: "topic",
-  section: "device",
-  tip: t("tip"),
   render: () => <UpdatesPage connection={connection} />,
 });
