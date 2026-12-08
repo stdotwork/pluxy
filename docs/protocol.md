@@ -969,8 +969,8 @@ those forms that one piece ends partway through and the next goes on with is rem
 core holds back the end of a piece until the next piece shows what it is:
 
 - The end of a piece that could be the start of one of those forms: fewer bytes than the longest
-  of those forms. A form under 8 bytes that ends a piece with a letter is held too, until the next
-  piece shows whether a letter follows it.
+  of those forms. A form under 8 bytes is held too while fewer bytes than the longest form follow
+  it, so core can tell whether it stands inside a word.
 - When a secret could be part of a JSON number: a colon, bracket or comma at the end of a piece,
   with any spaces after it and the number that follows, if any (a run of digits, `-`, `+`, `.`,
   `e` and `E` that starts with a digit or `-`), when they take 64 bytes or fewer, so that a
@@ -1090,12 +1090,14 @@ and `scope`, the response's `format`, the finish's `reason` and an opaque's `for
 core defines is passed on as it is, and any other value that holds the credential is replaced
 whole with `[redacted]`. Keep values that are not secret, especially short ones, out of the
 credential. A form shorter than 8 bytes is removed only where it stands as itself: not where it
-starts with a letter that follows another letter (not the last letter of an escape such as `\n`,
-`%2A` or `\u0041`), or ends with a letter that another letter follows, so a one-letter key leaves
-`broke` as written. A secret that is a whole JSON number in text
-becomes `0`, so the JSON stays valid; where a longer secret starts in that number and goes on past
-its end, the rest of it after the character that ends the number (and any spaces) is replaced too,
-by `0` when it is all of the next number, unless it holds JSON punctuation (`"{}[]:,`).
+starts with a letter (`A` to `Z` or `a` to `z`) that follows another letter, or ends with a letter
+that another letter follows, so a one-letter key leaves `broke` as written. A letter that ends an
+escape (`\n`, `%2A`, `\u0041`) or that is part of another of these forms does not count. In text that is not JSON on its own, a JSON number that holds a secret becomes `0`, so the JSON in
+it stays valid. Where a longer secret starts in that number and goes on past its end, the rest of
+it after the character that ends the number (and any spaces) is replaced too, by `0` when it is all
+of the next number. Where that rest holds JSON punctuation (`"{}[]:,`), only the number becomes
+`0` when a secret lies wholly inside it, and otherwise the whole secret is replaced with
+`[redacted]`. In JSON, each number is judged on its own: one that holds a secret becomes `0`.
 
 Core removes the secrets in the account's `settings` the same way: every value below a key named
 like a secret (such as `api_key`, `password`, `*_token`, `accessToken` or `aws_secret_access_key`:
