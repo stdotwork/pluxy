@@ -668,6 +668,84 @@ func TestAffinityCapsEvictAndStayBounded(t *testing.T) {
 	}
 }
 
+func TestAffinityEvictsSoonestExpiringWhenNoneExpired(t *testing.T) {
+	defer func(b, o int) {
+		maxBindings = b
+		maxOpenings = o
+	}(maxBindings, maxOpenings)
+	const n = 16
+	maxBindings = n
+	maxOpenings = n
+
+	a := &Account{ID: "a"}
+	t0 := time.Unix(1_700_000_000, 0)
+	soonest := 7
+
+	ttlFor := func(i int) time.Duration {
+		if i == soonest {
+			return time.Minute
+		}
+		return time.Duration(i+2) * time.Minute
+	}
+
+	f := newAffinity()
+	for i := range n {
+		f.bind(affinityKey{tenant: "t", model: "m", session: fmt.Sprintf("s%d", i)}, a, "m", 1, uint64(100+i), true, t0, ttlFor(i))
+	}
+	f.bind(affinityKey{tenant: "t", model: "m", session: "sNew"}, a, "m", 1, 200, true, t0, 30*time.Minute)
+	if _, ok := f.bindings[affinityKey{tenant: "t", model: "m", session: fmt.Sprintf("s%d", soonest)}]; ok {
+		t.Errorf("soonest-expiring binding s%d was not evicted", soonest)
+	}
+	if _, ok := f.tails[tailKey{tenant: "t", model: "m", sys: 1, pair: uint64(100 + soonest)}]; ok {
+		t.Errorf("evicted binding s%d kept its tail", soonest)
+	}
+	for i := range n {
+		if i == soonest {
+			continue
+		}
+		if _, ok := f.lookup(affinityKey{tenant: "t", model: "m", session: fmt.Sprintf("s%d", i)}, t0); !ok {
+			t.Errorf("binding s%d was evicted instead of soonest-expiring s%d", i, soonest)
+		}
+	}
+	if _, ok := f.lookup(affinityKey{tenant: "t", model: "m", session: "sNew"}, t0); !ok {
+		t.Error("new binding sNew missing")
+	}
+
+	f2 := newAffinity()
+	for i := range n {
+		f2.tails[tailKey{tenant: "t", model: "m", sys: 1, pair: uint64(i)}] = tailEntry{session: fmt.Sprintf("s%d", i), expires: t0.Add(ttlFor(i))}
+	}
+	f2.bind(affinityKey{tenant: "t", model: "m", session: "sNew"}, a, "m", 1, 200, true, t0, 30*time.Minute)
+	if _, ok := f2.tails[tailKey{tenant: "t", model: "m", sys: 1, pair: uint64(soonest)}]; ok {
+		t.Errorf("soonest-expiring tail %d was not evicted", soonest)
+	}
+	for i := range n {
+		if i == soonest {
+			continue
+		}
+		if _, ok := f2.tails[tailKey{tenant: "t", model: "m", sys: 1, pair: uint64(i)}]; !ok {
+			t.Errorf("tail %d was evicted instead of soonest-expiring %d", i, soonest)
+		}
+	}
+
+	f3 := newAffinity()
+	for i := range n {
+		f3.recordOpening(openingKey{tenant: "t", model: "m", opening: uint64(i)}, a, "m", t0, ttlFor(i))
+	}
+	f3.recordOpening(openingKey{tenant: "t", model: "m", opening: 200}, a, "m", t0, 30*time.Minute)
+	if _, ok := f3.openings[openingKey{tenant: "t", model: "m", opening: uint64(soonest)}]; ok {
+		t.Errorf("soonest-expiring opening %d was not evicted", soonest)
+	}
+	for i := range n {
+		if i == soonest {
+			continue
+		}
+		if _, ok := f3.lookupOpening(openingKey{tenant: "t", model: "m", opening: uint64(i)}, t0); !ok {
+			t.Errorf("opening %d was evicted instead of soonest-expiring %d", i, soonest)
+		}
+	}
+}
+
 func TestAccountRemovedDropsOpeningsAndTails(t *testing.T) {
 	t.Run("SetAccounts", func(t *testing.T) {
 		h := newHarness(t, Config{}, accts("a", "b")...)

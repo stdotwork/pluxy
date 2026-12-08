@@ -489,19 +489,11 @@ func dropWhy(d dropped) string {
 }
 
 func (s *State) quotaLeft(id, model string, now time.Time) *PlanQuota {
-	var limits []protocol.QuotaLimit
-	var at time.Time
-	if q, ok := s.LastQuota(id); ok && q.Quota != nil {
-		limits, at = q.Quota.Limits, q.At
-	} else {
-		s.mu.Lock()
-		u, ok := s.usage[id]
-		s.mu.Unlock()
-		if !ok {
-			return nil
-		}
-		limits, at = u.limits, u.at
+	q, ok := s.LastQuota(id)
+	if !ok || q.Quota == nil {
+		return nil
 	}
+	limits, at := q.Quota.Limits, q.At
 	var out *PlanQuota
 	for i := range limits {
 		l := &limits[i]

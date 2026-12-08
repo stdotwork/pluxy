@@ -254,3 +254,32 @@ func TestAnUnsupportedErrorNeitherCountsNorResets(t *testing.T) {
 		t.Error("a request the extension refused itself reset the count of upstream failures")
 	}
 }
+
+func TestIdlePauseRecordsAreDropped(t *testing.T) {
+	s, now := NewState(), time.Unix(1_700_000_000, 0)
+	s.lastSweep = now
+	gone, paused, waiting := &Account{ID: "gone", upstream: "old"}, &Account{ID: "p", upstream: "down"}, &Account{ID: "w", upstream: "busy"}
+	upstreamFails(t, s, gone, now, 1, upstream500)
+	upstreamFails(t, s, paused, now, 5, upstream500)
+	held, _ := s.reserve(waiting, "m", now)
+	upstreamFails(t, s, waiting, now, 1, upstream500)
+	s.mu.Lock()
+	if len(s.pauses) != 3 {
+		t.Fatalf("%d pause records, want 3", len(s.pauses))
+	}
+	s.mu.Unlock()
+
+	now = now.Add(stateIdle + 2*sweepEvery)
+	if _, ok := s.reserve(&Account{ID: "other", upstream: "other"}, "m", now); !ok {
+		t.Fatal("an unrelated account was refused")
+	}
+	s.mu.Lock()
+	_, keptOld := s.pauses["old"]
+	_, keptDown := s.pauses["down"]
+	_, keptBusy := s.pauses["busy"]
+	s.mu.Unlock()
+	if keptOld || keptDown || !keptBusy {
+		t.Errorf("after an idle hour: old kept %v, down kept %v, busy kept %v; want only busy, whose older request still runs", keptOld, keptDown, keptBusy)
+	}
+	s.end(waiting, held)
+}

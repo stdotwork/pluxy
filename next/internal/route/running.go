@@ -67,16 +67,19 @@ func (s *State) readDue(id string, now time.Time, every time.Duration) bool {
 }
 
 func (s *State) readingFresh(id string, now time.Time, every time.Duration) bool {
-	r, ok := s.quotas[id]
-	u, read := s.usage[id]
-	if !ok || !read {
+	r, ok := s.routable(id)
+	if !ok {
 		return false
 	}
-	return now.Sub(u.at) < every && now.Sub(r.Checked) < checkedEvery*every && !s.resetSince(id, u.at, now)
+	return now.Sub(r.At) < every && now.Sub(r.Checked) < checkedEvery*every && !s.resetSince(id, r.At, now)
 }
 
 func (s *State) resetSince(id string, read, now time.Time) bool {
-	for _, l := range s.usage[id].limits {
+	r, ok := s.routable(id)
+	if !ok {
+		return false
+	}
+	for _, l := range r.Quota.Limits {
 		if l.ResetsAt <= 0 || l.Feature || l.Unlimited {
 			continue
 		}
