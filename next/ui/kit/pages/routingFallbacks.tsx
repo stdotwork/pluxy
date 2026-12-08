@@ -279,11 +279,11 @@ export function Fallbacks(props: {
     });
     setDraft(next);
   };
-  const reread = async (name: string, was: Chain["steps"] | undefined) => {
+  const reread = async (name: string, was: Chain["steps"] | undefined, goneIsFine = false) => {
     const r = await api.chains();
     if (!r.body) return undefined;
     const now = stepsNow(r.body.chains, name);
-    return { etag: r.body.etag, unchanged: same(now, was), now };
+    return { etag: r.body.etag, unchanged: same(now, was) || (goneIsFine && now === undefined), now };
   };
   const save = async () => {
     if (!draft) return;
@@ -300,6 +300,7 @@ export function Fallbacks(props: {
       });
       if (sent.kind === "changed") {
         setBase({ etag: fresh?.etag, steps: fresh?.now });
+        if (fresh?.now !== undefined && !draft.existing) setDraft({ ...draft, name, existing: true });
         setWhy(t("changedElsewhere"));
         return props.chains.reload();
       }
@@ -323,7 +324,7 @@ export function Fallbacks(props: {
     const sent = await sendOnVersion({
       etag: props.chains.data?.etag,
       send: (ifMatch) => api.deleteChain(name, ifMatch),
-      reread: () => reread(name, shown),
+      reread: () => reread(name, shown, true),
     });
     if (sent.kind === "changed") {
       setRemoveError(t("removedElsewhere"));
