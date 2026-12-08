@@ -3,18 +3,15 @@ import type { Account, QuotaLimit, SetupClient, UsageEvent } from "../../kit/api
 import {
   AccountRow,
   ConnectionCard,
-  PoolCard,
   ProviderMark,
-  poolOf,
   RequestRow,
   SettingRow,
   StaleNotice,
   StatePane,
-  ToolRow,
   useSetting,
   type Windows,
 } from "../../kit/parts";
-import { Button, ConfirmButton, Switch } from "../../kit/ui";
+import { ConfirmButton, Switch } from "../../kit/ui";
 
 const now = Date.now();
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -187,45 +184,6 @@ function SavingSetting() {
   );
 }
 
-const RUNNING = new Set(["pluxy/claude", "pluxy/codex", "pluxy/gemini", "pluxy/kimi"]);
-
-const windowsOf = new Map(ACCOUNTS.filter((x) => x.w).map((x) => [x.a.id, x.w as Windows]));
-const POOLS = [
-  poolOf(
-    "pluxy/claude",
-    ACCOUNTS.filter((x) => x.a.extension === "pluxy/claude").map((x) => x.a),
-    windowsOf,
-    RUNNING,
-  ),
-  poolOf(
-    "pluxy/codex",
-    ACCOUNTS.filter((x) => x.a.extension === "pluxy/codex").map((x) => x.a),
-    windowsOf,
-    RUNNING,
-  ),
-  poolOf(
-    "pluxy/gemini",
-    [account("g1", { extension: "pluxy/gemini" }), account("g2", { extension: "pluxy/gemini" })],
-    new Map([
-      ["g1", read(85, 40)],
-      ["g2", read(10, 5)],
-    ]),
-    RUNNING,
-  ),
-  poolOf(
-    "pluxy/xai",
-    [account("x1", { extension: "pluxy/xai" })],
-    new Map([
-      ["x1", { state: "read", limits: [{ id: "prepaid", unit: "usd", remaining: 42.1 }] } as Windows],
-    ]),
-  ),
-  poolOf(
-    "demo/a-provider-with-a-long-name",
-    [account("d1", { extension: "demo/a-provider-with-a-long-name" })],
-    new Map(),
-  ),
-];
-
 const TOOLS = [
   tool({}),
   tool({ id: "codex", name: "Codex" }),
@@ -273,20 +231,6 @@ function Specimen() {
             onClearCooldown={fine}
           />
         ))}
-      </section>
-      <section aria-label="Pools">
-        <Head>Pools</Head>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(12.5em, 1fr))",
-            gap: "12px",
-          }}
-        >
-          {POOLS.map((p) => (
-            <PoolCard key={p.extension} pool={p} />
-          ))}
-        </div>
       </section>
       <section aria-label="Connection">
         <Head>Point a tool at pluxy</Head>
@@ -360,63 +304,6 @@ function Specimen() {
             Replace key
           </ConfirmButton>
         </SettingRow>
-      </section>
-      <section aria-label="Tools">
-        <Head>Tools</Head>
-        <ToolRow client={tool({})} action={<Button>Set up</Button>} />
-        <ToolRow
-          client={tool({
-            id: "codex",
-            name: "Codex",
-            version: "0.98.0",
-            config: "~/.codex/config.toml",
-            state: "not-configured",
-          })}
-          action={<Button variant="primary">Set up</Button>}
-        >
-          <p>What to paste into ~/.codex/config.toml shows here.</p>
-        </ToolRow>
-        <ToolRow
-          client={tool({
-            id: "opencode",
-            name: "OpenCode",
-            version: "1.2.0",
-            config: "~/.config/opencode/opencode.json",
-            state: "needs-update",
-          })}
-          action={<Button>Set up</Button>}
-        />
-        <ToolRow
-          client={tool({
-            id: "cline",
-            name: "Cline",
-            version: undefined,
-            config:
-              "~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
-            state: "refused",
-          })}
-          reason="The file holds settings pluxy does not understand, so it leaves it alone."
-        />
-        <ToolRow
-          client={tool({
-            id: "gemini",
-            name: "Gemini CLI",
-            installed: false,
-            version: undefined,
-            config: "~/.gemini/settings.json",
-            state: "not-configured",
-          })}
-        />
-        <ToolRow
-          client={tool({
-            id: "claude-desktop",
-            name: "Claude Desktop",
-            version: undefined,
-            config: "~/.config/Claude/claude_desktop_config.json",
-            state: "not-configured",
-          })}
-          unchecked
-        />
       </section>
       <section aria-label="Panes">
         <Head>Panes</Head>

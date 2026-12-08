@@ -3,8 +3,6 @@ export * from "./accountLine";
 export * from "./accountRow";
 export * from "./connectionCard";
 export * from "./hooks";
-export * from "./pool";
-export * from "./poolCard";
 export * from "./providerMark";
 export * from "./quotaOnly";
 export * from "./requestRow";

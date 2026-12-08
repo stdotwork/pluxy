@@ -640,14 +640,12 @@ export const PARTS = [
   "route-step",
   "route-stop",
   "route-left",
-  "tile",
   "model-group",
   "model-rename",
   "model-pools",
   "hidden-models",
   "hidden-models-total",
   "hidden-models-pick",
-  "days",
   "account-tools",
   "account-test-hint",
   "account-models",
@@ -701,7 +699,6 @@ export const PARTS = [
   "plan-pill",
   "limits",
   "provider-mark",
-  "pool-card",
   "connection-card",
   "needs-band",
   "home-status",
@@ -710,8 +707,6 @@ export const PARTS = [
   "home-account",
   "home-standby",
   "home-activity",
-  "home-slot",
-  "home-suggestion",
   "activity",
   "activity-filters",
   "usage-chart",
@@ -739,11 +734,7 @@ export const PARTS = [
   "command-alias",
   "command-loading",
   "command-empty",
-  "pill",
   "state-chip",
-  "row",
-  "row-actions",
-  "group",
   "window-meter",
   "pooled-bar",
   "pool-segment",
@@ -759,12 +750,7 @@ export const PARTS = [
   "view-tab",
   "segmented",
   "segment",
-  "switch",
-  "skeleton",
-  "raw-pane",
 ] as const;
-
-export type Part = (typeof PARTS)[number];
 
 /**
  * T3 Code's data-slot names, on the parts both UIs have, so CSS written for a T3 Code theme

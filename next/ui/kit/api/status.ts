@@ -32,5 +32,4 @@ export interface Status {
 
 export const statusApi = (host: Host) => ({
   status: () => host.call<Status>("GET", "/status"),
-  reload: () => host.call<Status>("POST", "/reload"),
 });

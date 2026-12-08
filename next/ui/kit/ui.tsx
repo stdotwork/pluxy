@@ -5,7 +5,6 @@ import type { Toasts } from "./base/toasts";
 import type { EventHub, EventSignal } from "./events";
 import type { Host, Reply } from "./host";
 import type { PrivacyState } from "./privacy";
-import { type StateOf, stateText, stateTone } from "./states";
 import { strings } from "./strings";
 import type { Layout } from "./theme/contract";
 import type { ThemeState } from "./theme/state";
@@ -356,21 +355,6 @@ export function Badge(props: { tone: Tone; children: ComponentChildren }) {
   );
 }
 
-export function StateBadge(props: { state: string; of?: StateOf; sent?: string }) {
-  const sent = props.sent ?? props.state;
-  return (
-    <span
-      class="badge"
-      data-part="badge"
-      data-tone={stateTone(props.state, props.of)}
-      data-state={sent}
-      title={sent}
-    >
-      {stateText(props.state, props.of)}
-    </span>
-  );
-}
-
 export function Card(props: { title?: string; actions?: ComponentChildren; children: ComponentChildren }) {
   return (
     <section class="card" data-part="card" aria-label={props.title}>
@@ -408,10 +392,6 @@ export function PageHead(props: { title: string; actions?: ComponentChildren }) 
       {props.actions && <div class="actions">{props.actions}</div>}
     </header>
   );
-}
-
-export function InlineHeads(props: { children: ComponentChildren }) {
-  return <HeadContext.Provider value={undefined}>{props.children}</HeadContext.Provider>;
 }
 
 export function Notice(props: { tone: Tone; children: ComponentChildren }) {

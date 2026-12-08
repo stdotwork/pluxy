@@ -125,11 +125,6 @@ export function installAttempt(
   };
 }
 
-export function scanState(setup: Setup): "first" | "again" | "never" | "done" {
-  if (setup.scanning) return setup.scanned_at ? "again" : "first";
-  return setup.scanned_at ? "done" : "never";
-}
-
 const failedStates = new Set(["failed", "crashed", "quarantined"]);
 
 const packageRuns = (p: Package) => p.enabled && !failedStates.has(p.state);

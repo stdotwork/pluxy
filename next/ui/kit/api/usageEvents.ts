@@ -88,10 +88,6 @@ const filtered = (filters: UsageFilters, query: URLSearchParams) => {
 };
 
 export const usageEventsApi = (host: Host) => ({
-  usageEvents: (filters: UsageFilters, after: number) => {
-    const query = filtered(filters, new URLSearchParams({ after: String(after), limit: "1000" }));
-    return host.call<UsageEventsReply>("GET", `/usage/events?${query}`);
-  },
   usageEventsBefore: (filters: UsageFilters, before: number, limit: number) => {
     const query = filtered(filters, new URLSearchParams({ before: String(before), limit: String(limit) }));
     return host.call<UsageEventsReply>("GET", `/usage/events?${query}`);

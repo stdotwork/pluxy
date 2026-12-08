@@ -29,7 +29,6 @@
   :is(
     .b-button,
     .b-tab,
-    .b-switch,
     .b-segment-bar,
     .b-reveal,
     .b-toast-undo,
@@ -40,7 +39,7 @@
     outline-offset: -2px;
   }
 
-  :is(.b-meter, .b-pool, .b-member, .b-row-aside, .b-header-freshness, .b-tab-count, .b-chip, .b-pill) {
+  :is(.b-meter, .b-pool, .b-member, .b-header-freshness, .b-tab-count, .b-chip, .b-pill) {
     font-variant-numeric: tabular-nums;
   }
 }

@@ -412,7 +412,6 @@ export function csvName(now = new Date()): string {
 }
 
 export type Range = "24h" | "7d" | "30d";
-export const RANGES: readonly Range[] = ["24h", "7d", "30d"];
 
 export const rangeDays = (range: Range) => (range === "7d" ? 7 : range === "30d" ? 30 : 0);
 

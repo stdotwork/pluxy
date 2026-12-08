@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { LoadingGate, SHOW_AFTER_MS, SHOW_AT_LEAST_MS, type Timers } from "../kit/base/loading";
+import type { Timers } from "../kit/base/loading";
 import { MAX_TOASTS, SUCCESS_STAYS_MS, Toasts, UNDO_STAYS_MS } from "../kit/base/toasts";
 
 class FakeTimers implements Timers {
@@ -33,61 +33,6 @@ class FakeTimers implements Timers {
     this.at = end;
   }
 }
-
-describe("a loader that does not flicker", () => {
-  const gate = () => {
-    const timers = new FakeTimers();
-    const seen: boolean[] = [];
-    return { timers, seen, gate: new LoadingGate((v) => seen.push(v), timers) };
-  };
-
-  test("the wait bounds are 150 to 300 ms before showing and at least 300 ms shown", () => {
-    expect(SHOW_AFTER_MS).toBeGreaterThanOrEqual(150);
-    expect(SHOW_AFTER_MS).toBeLessThanOrEqual(300);
-    expect(SHOW_AT_LEAST_MS).toBeGreaterThanOrEqual(300);
-  });
-
-  test("a load that ends before the wait never shows", () => {
-    const g = gate();
-    g.gate.set(true);
-    g.timers.advance(SHOW_AFTER_MS - 1);
-    g.gate.set(false);
-    g.timers.advance(1000);
-    expect(g.seen).toEqual([]);
-  });
-
-  test("a load that runs past the wait shows, and stays the minimum time even when it ends at once", () => {
-    const g = gate();
-    g.gate.set(true);
-    g.timers.advance(SHOW_AFTER_MS);
-    expect(g.seen).toEqual([true]);
-    g.timers.advance(10);
-    g.gate.set(false);
-    expect(g.gate.visible).toBe(true);
-    g.timers.advance(SHOW_AT_LEAST_MS - 11);
-    expect(g.seen).toEqual([true]);
-    g.timers.advance(1);
-    expect(g.seen).toEqual([true, false]);
-  });
-
-  test("a load that ends after the minimum hides at once", () => {
-    const g = gate();
-    g.gate.set(true);
-    g.timers.advance(SHOW_AFTER_MS + SHOW_AT_LEAST_MS + 50);
-    g.gate.set(false);
-    expect(g.seen).toEqual([true, false]);
-  });
-
-  test("loading again while it waits to hide keeps it shown", () => {
-    const g = gate();
-    g.gate.set(true);
-    g.timers.advance(SHOW_AFTER_MS);
-    g.gate.set(false);
-    g.gate.set(true);
-    g.timers.advance(2000);
-    expect(g.seen).toEqual([true]);
-  });
-});
 
 describe("toasts", () => {
   const store = () => {

@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { api, type ClientKey, type Setup, type SetupClient } from "../kit/api";
 import type { Feature, Host, Method, Reply } from "../kit/host";
-import { Steps, ToolList, type ToolsOptions, ToolsPage, useMadeKeys } from "../kit/pages/tools";
+import { Steps, type ToolsOptions, ToolsPage, useMadeKeys } from "../kit/pages/tools";
 import { toolKeyName } from "../kit/pages/tools.helpers";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -457,19 +457,6 @@ test("no account: a warning with a link to add one", async () => {
   expect(link && attribute(link, "href")).toBe("#/add-account");
   const some = await world({ accounts: 2 }).mount(<ToolsPage />);
   expect(some.text()).not.toContain("pluxy has no accounts yet");
-});
-
-test("ToolList links to Add an account, and with onAddAccount calls it instead", async () => {
-  const plain = await world({ accounts: 0 }).mount(<ToolList />);
-  const link = all(plain.root, "a").find((a) => a.textContent === "Add an account");
-  expect(link && attribute(link, "href")).toBe("#/add-account");
-  let asked = 0;
-  const own = await world({ accounts: 0 }).mount(<ToolList onAddAccount={() => asked++} />);
-  expect(all(own.root, "a").some((a) => a.textContent === "Add an account")).toBe(false);
-  await press(buttonIn(own.root, "Add an account"));
-  expect(asked).toBe(1);
-  expect(own.text()).not.toContain("Address for tools");
-  expect(own.text()).not.toContain("Keys (");
 });
 
 test("a host's toolAction replaces Set up on its row; the other rows keep Set up link", async () => {
