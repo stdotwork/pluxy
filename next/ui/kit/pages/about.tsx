@@ -1,3 +1,4 @@
+import { BrandLockup } from "../brand";
 import { Phases, SettingRow } from "../parts";
 import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
@@ -55,6 +56,9 @@ export function AboutPage(props: { options?: AboutOptions }) {
         }
       />
       <SettingsColumn search>
+        <div class="about-brand">
+          <BrandLockup label="pluxy" />
+        </div>
         {s?.safe_mode && <Notice tone="warn">{t("safeMode")}</Notice>}
         <SettingGroup>
           <Phases

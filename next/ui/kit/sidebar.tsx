@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useId } from "preact/hooks";
+import { BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
 import { strings } from "./strings";
 
@@ -124,12 +125,12 @@ export function Sidebar(props: {
       <div class="sb-top">
         {props.home !== undefined ? (
           <a class="sb-brand" data-part="brand" href={props.home} title={props.brand}>
-            <span class="sb-mark" aria-hidden="true" />
+            <BrandMark />
             <span class="sb-label">{props.brand}</span>
           </a>
         ) : (
           <span class="sb-brand" data-part="brand" title={props.brand}>
-            <span class="sb-mark" aria-hidden="true" />
+            <BrandMark />
             <span class="sb-label">{props.brand}</span>
           </span>
         )}

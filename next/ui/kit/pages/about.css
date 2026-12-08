@@ -1,4 +1,13 @@
 @layer kit {
+  .about-brand {
+    padding-block: calc(var(--s) * 2) calc(var(--s) * 4);
+  }
+
+  .about-brand .brand-lockup {
+    width: auto;
+    height: 44px;
+  }
+
   .about-facts .facts {
     gap: 0;
   }
