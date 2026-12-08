@@ -415,6 +415,8 @@ func TestRedactorShortSecretOnlyAsItself(t *testing.T) {
 		{"k", `{"a":"\u004Bk is bad","b":"broke"}`, `{"a":"\u004B[redacted] is bad","b":"broke"}`},
 		{"k", `{"m":"\u0041%6B is bad"}`, `{"m":"\u0041[redacted] is bad"}`},
 		{"test", `t%65sttest is bad, testing`, `[redacted][redacted] is bad, testing`},
+		{"k", `{"error":"model \"kimi\" not found, no file named \"book\""}`, `{"error":"model \"kimi\" not found, no file named \"book\""}`},
+		{"k", `{"m":"use the kit\nthen stop"}`, `{"m":"use the kit\nthen stop"}`},
 		{"hunter2", `%41foohunter2 and %4Bfoohunter2`, `%41foo[redacted] and %4Bfoo[redacted]`},
 	} {
 		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: c.key})
@@ -445,6 +447,10 @@ func TestRedactorShortSecretNextToASpelledSecret(t *testing.T) {
 		{[]string{"e", "kk"}, `y %6Bke and broke`, `y [redacted][redacted] and broke`},
 		{[]string{"Xy3", "31415926,xyzw"}, `314%315926,xyzwXy3 and xXy3`, `[redacted][redacted] and xXy3`},
 		{[]string{"test", "a-b"}, `%61-btest`, `[redacted][redacted]`},
+		{[]string{"k", "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv"}, `x sk%2Dproj-Ab3dEf6hIj9kLm2nOp5qRs8tUv y`, `x [redacted] y`},
+		{[]string{"hunter2", "e"}, `x hu%6Eter2 y`, `x [redacted] y`},
+		{[]string{"abc def", "e"}, `x %61b%63%20de%66 y`, `x [redacted] y`},
+		{[]string{"k", "xs", "sk-k1AAAAAAAA"}, `xsk%2Dk1AAAAAAAA`, `[redacted][redacted]%2D[redacted]1AAAAAAAA`},
 	} {
 		var cs []*Credential
 		for _, k := range c.keys {

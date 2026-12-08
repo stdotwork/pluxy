@@ -1092,9 +1092,12 @@ whole with `[redacted]`. Keep values that are not secret, especially short ones,
 credential. A form shorter than 8 bytes is removed only where it stands as itself: not where it
 starts with a letter (`A` to `Z` or `a` to `z`) that follows a word of other letters, or ends with a
 letter that another letter follows, so a one-letter key leaves `broke` as written. A letter spelled
-with an escape (`\u0041`), a word that runs into one (`%2Afoo`, `foo\n`) and a letter that is part of
-another of these forms do not count as such letters. A body that reaches core in pieces (an
-endpoint's reply, a command's output) is the exception: there such a form is removed wherever it
+with an escape (`\u0041`), a word that follows an escape (`%2Afoo`) or runs into a `\` or `%`
+(`foo\n`, `foo%`), and a letter that is part of another of these forms, also where that form is
+spelled with escapes, do not count as such letters. In a JSON string, a quote or line break written
+as `\"` or `\n` ends a word as the character itself does. A form that lies inside a longer one
+spelled with escapes is removed with it. A body that reaches core in pieces (an endpoint's reply, a
+command's output) is the exception: there such a form is removed wherever it
 appears, as core cannot always see both sides of it at once. In text that is not JSON on its own, a
 JSON number that holds a secret becomes `0`, so the JSON in it stays valid. Where a longer secret
 starts in that number and goes on past its end, the rest of it after the character that ends the

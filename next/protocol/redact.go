@@ -369,8 +369,8 @@ func (r *Redactor) text(s string, depth int, c around) string {
 			return string(r.redactJSON([]byte(s), depth+1, c.pieces))
 		}
 	}
-	if r.words && !c.pieces && r.liveEscape(s) {
-		c.spelled, _ = r.escapeCuts(s, true)
+	if !c.pieces && r.liveEscape(s) {
+		c.spelled = &spelling{r: r, s: s}
 	}
 	out := r.replaceForms(s, c)
 	if r.liveEscape(out) {
@@ -404,6 +404,7 @@ func (r *Redactor) replaceForms(s string, c around) string {
 				continue
 			}
 		}
+		c.whole = last
 		n := r.formAt(s, i, c)
 		if n == 0 {
 			i++
@@ -473,7 +474,7 @@ func crossedTail(s string, end, cross int) (from, to int, zero bool) {
 
 func (r *Redactor) formAt(s string, i int, c around) int {
 	for _, f := range r.byFirst[s[i]] {
-		if strings.HasPrefix(s[i:], f) && !r.inWord(s, i, i+len(f), c) {
+		if strings.HasPrefix(s[i:], f) && !c.insideSpelled(i, i+len(f)) && !r.inWord(s, i, i+len(f), c) {
 			return len(f)
 		}
 	}
@@ -482,8 +483,36 @@ func (r *Redactor) formAt(s string, i int, c around) int {
 
 type around struct {
 	spans   []span
-	spelled []span
+	spelled *spelling
+	whole   int
 	pieces  bool
+}
+
+type spelling struct {
+	r     *Redactor
+	s     string
+	cuts  []span
+	found bool
+}
+
+func (p *spelling) spans() []span {
+	if p == nil {
+		return nil
+	}
+	if !p.found {
+		p.cuts, _ = p.r.escapeCuts(p.s, true)
+		p.found = true
+	}
+	return p.cuts
+}
+
+func (c around) insideSpelled(start, end int) bool {
+	for _, sp := range c.spelled.spans() {
+		if c.whole <= sp.lo() && sp.lo() <= start && end <= sp.hi() {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Redactor) inWord(s string, start, end int, c around) bool {
@@ -507,9 +536,9 @@ func (c around) word(s string, i, step int) bool {
 		return true
 	}
 	if step < 0 {
-		return c.plain(s, i)
+		return !escapeEnd(s[max(0, i-5) : i+1])
 	}
-	return c.decoded(i) && s[i] != '\\' && s[i] != '%'
+	return s[i] != '\\' && s[i] != '%'
 }
 
 func (c around) plain(s string, i int) bool {
@@ -521,7 +550,7 @@ func (c around) decoded(i int) bool {
 }
 
 func (r *Redactor) covered(s string, p int, c around) bool {
-	for _, sp := range c.spelled {
+	for _, sp := range c.spelled.spans() {
 		if sp.lo() <= p && p < sp.hi() {
 			return true
 		}
