@@ -503,6 +503,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	}
 	rr := routeRequest(r, req, body)
 	used := usedResources(f.format, body)
+	g.keepToHolders(&rr, used)
 	named := namedResources(f.format, body)
 	refs := slices.Concat(named, used)
 	pinned := false

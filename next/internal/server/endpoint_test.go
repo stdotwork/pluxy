@@ -75,7 +75,11 @@ func endpointStreamHandler(t *testing.T, reply func(req llm.Request) route.Strea
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep}})
+	return NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep, Info: servesGemini}})
+}
+
+func servesGemini(string) protocol.Info {
+	return protocol.Info{PayloadChannel: geminiChannel}
 }
 
 type endpointPause struct {

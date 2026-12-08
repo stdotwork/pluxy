@@ -145,9 +145,9 @@ func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held 
 	}
 	rr := routeRequest(r, req, raw)
 	rr.Endpoint = true
+	g.keepToGemini(&rr, "")
 	if model == "" {
 		rr.AnyModel, rr.EveryKind = true, true
-		rr.Extensions = func(extension string) bool { return host.PayloadChannel(g.info(extension), extension) == "gemini" }
 	}
 	pinned := false
 	switch {

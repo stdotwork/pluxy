@@ -111,6 +111,7 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	rr := routeRequest(r, req, body)
 	rr.Count = true
 	used := usedResources(f.format, body)
+	g.keepToHolders(&rr, used)
 	pinned := false
 	if rr.Pin == "" {
 		if owner, ok := soleOwner(bindings, used); ok {
