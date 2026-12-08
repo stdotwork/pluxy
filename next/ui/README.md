@@ -10,6 +10,7 @@ with Bun's bundler. It has two builds: the panel (`panel/`, embedded in core and
 | `kit/base/` | The base components new pages are built from (buttons, pills and plan pills, rows, settings groups, meters and pooled bars, popover, dialog, toasts, tabs, switches, empty and loading states, raw panes), their styles in `@layer kit`, and the maths behind them (`tiers.ts`, `pool.ts`, `when.ts`, `loading.ts`, `toasts.ts`). `e2e/specimen/base.tsx` shows each one in every state |
 | `panel/` | The browser build: `main.tsx`, `browserHost.ts` (the kit's host in a browser), `status.ts` |
 | `themes/` | The built-in theme files ([README](themes/README.md)) |
+| `brand/` | The brand kit's art as it was locked, unedited, so Biome leaves it alone: the panel's favicon (`favicon.svg`, with `icon-16.png` for browsers without SVG icons) |
 | `extension-pages/` | `pluxy-page.js`, the module an extension's page loads ([README](extension-pages/README.md)) |
 | `tests/` | Unit tests (`bun test`) |
 | `e2e/` | Browser tests (Playwright) against a real core |
