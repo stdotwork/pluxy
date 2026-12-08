@@ -99,6 +99,32 @@ func TestSessionKey(t *testing.T) {
 			wantSess: "pi-chat-1",
 		},
 		{
+			name: "kilo child session names its parent",
+			headers: map[string]string{
+				"x-session-affinity":  "ses_child",
+				"X-Session-Id":        "ses_child",
+				"x-parent-session-id": "ses_parent",
+			},
+			wantSess:   "ses_child",
+			wantParent: "ses_parent",
+		},
+		{
+			name:     "parent header equal to session omitted",
+			headers:  map[string]string{"x-session-affinity": "ses_same", "x-parent-session-id": "ses_same"},
+			wantSess: "ses_same",
+		},
+		{
+			name:    "parent header without a session ignored",
+			headers: map[string]string{"x-parent-session-id": "ses_parent"},
+		},
+		{
+			name:       "parent header beats claude metadata parent",
+			body:       `{"metadata":{"user_id":"{\"session_id\":\"new-sess\",\"parent_session_id\":\"old-sess\"}"}}`,
+			headers:    map[string]string{"x-parent-session-id": "hdr-parent"},
+			wantSess:   "new-sess",
+			wantParent: "hdr-parent",
+		},
+		{
 			name:     "x-session-id header",
 			headers:  map[string]string{"x-session-id": "hdr-x-session"},
 			wantSess: "hdr-x-session",
