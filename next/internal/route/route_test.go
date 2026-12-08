@@ -1819,8 +1819,32 @@ func TestValidateDurationSettings(t *testing.T) {
 	}
 
 	for _, off := range []int64{-1, -5000, -10000000000000, 0} {
-		if err := (&Config{TransientErrorCooldownMS: off}).Validate(); err != nil {
+		c := &Config{TransientErrorCooldownMS: off}
+		if err := c.Validate(); err != nil {
 			t.Errorf("routing.transient_error_cooldown_ms at %d: Validate() = %v, want nil (below 0 turns the block off)", off, err)
 		}
+		if d := c.TransientErrorCooldown(); off < 0 && d >= 0 || off == 0 && d != 0 {
+			t.Errorf("routing.transient_error_cooldown_ms at %d: TransientErrorCooldown() = %v, want below 0 for off and 0 for the default", off, d)
+		}
+	}
+}
+
+func TestAFullModelTableKeepsTheMarkOfANewerSuccess(t *testing.T) {
+	defer func(n int) { maxModelKeys = n }(maxModelKeys)
+	maxModelKeys = 2
+	st := NewState()
+	a := &Account{ID: "a"}
+	now := time.Unix(1_800_000_000, 0)
+	old, _ := st.reserve(a, "m", now)
+	fresh, _ := st.reserve(a, "m", now)
+	st.success(a, "m", fresh, now)
+	st.end(a, fresh)
+	missing := &llm.Error{Code: llm.CodeNotFound, Scope: llm.ScopeModel, Message: "no such model"}
+	st.failure(a, "x1", 0, missing, now, 0)
+	st.failure(a, "x2", 0, missing, now, 0)
+	st.failure(a, "m", old, &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeModel, RetryAfterMS: time.Hour.Milliseconds()}, now, 0)
+	st.end(a, old)
+	if until, _, _ := st.availability(a, "m", now); !until.IsZero() {
+		t.Errorf("m blocked until %v by a failure older than its success", until)
 	}
 }

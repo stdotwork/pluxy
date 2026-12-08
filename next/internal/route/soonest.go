@@ -85,12 +85,14 @@ func (s *State) noteReading(id string, q *protocol.Quota, e *llm.Error, asked, n
 		s.distrust(id)
 	case e != nil || q == nil:
 	default:
-		kept := *q
-		kept.Limits = slices.Clone(q.Limits)
 		r := s.readings[id].QuotaReading
-		r.At, r.Quota = now, &kept
-		if r.Checked.IsZero() {
-			r.Checked, r.Source = now, SourceCheck
+		if r.Quota == nil || r.At.Before(asked) {
+			kept := *q
+			kept.Limits = slices.Clone(q.Limits)
+			r.At, r.Quota = now, &kept
+			if r.Checked.IsZero() {
+				r.Checked, r.Source = now, SourceCheck
+			}
 		}
 		s.readings[id] = accountReading{QuotaReading: r, routable: true}
 		s.applyReading(id, q, asked, now)

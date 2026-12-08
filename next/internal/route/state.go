@@ -208,13 +208,13 @@ func (s *State) newScope(k scopeKey, now time.Time) *scopeState {
 func (s *State) modelsFull() bool { return s.modelOrder.Len() >= maxModelKeys }
 
 func (s *State) evictable(now time.Time) scopeKey {
-	oldest := s.modelOrder.Front()
+	oldest, running := s.modelOrder.Front(), s.oldest()
 	e := oldest
 	for range evictSample {
 		if e == nil {
 			break
 		}
-		if k := e.Value.(scopeKey); s.scopes[k].cheap(now) {
+		if k := e.Value.(scopeKey); s.scopes[k].cheap(now, running) {
 			return k
 		}
 		e = e.Next()
@@ -222,7 +222,10 @@ func (s *State) evictable(now time.Time) scopeKey {
 	return oldest.Value.(scopeKey)
 }
 
-func (st *scopeState) cheap(now time.Time) bool {
+func (st *scopeState) cheap(now time.Time, running uint64) bool {
+	if st.won != 0 && running != 0 && running < st.won {
+		return false
+	}
 	for _, b := range st.blocks {
 		if b.live(now) && (b.reason == nil || b.reason.Code != llm.CodeNotFound) {
 			return false
