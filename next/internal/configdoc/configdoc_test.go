@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -1228,10 +1229,12 @@ func TestApplySettingsListenAndAllowRemote(t *testing.T) {
 }
 
 func TestApplySettingsTLS(t *testing.T) {
-	patch := SettingsPatch{TLS: &TLSPatch{Enable: flag(true), Cert: str(" /etc/pluxy/cert.pem "), Key: str(" /etc/pluxy/key.pem ")}}
+	certFile := filepath.Join(t.TempDir(), "pluxy", "cert.pem")
+	keyFile := filepath.Join(t.TempDir(), "pluxy", "key.pem")
+	patch := SettingsPatch{TLS: &TLSPatch{Enable: flag(true), Cert: str(" " + certFile + " "), Key: str(" " + keyFile + " ")}}
 	t.Run("json", func(t *testing.T) {
 		cfg := loads(t, edited(t, editJSON, false, func(d *Doc) error { return d.ApplySettings(patch) }), false)
-		if !cfg.TLS.Enable || cfg.TLS.Cert != "/etc/pluxy/cert.pem" || cfg.TLS.Key != "/etc/pluxy/key.pem" {
+		if !cfg.TLS.Enable || cfg.TLS.Cert != certFile || cfg.TLS.Key != keyFile {
 			t.Errorf("tls = %+v", cfg.TLS)
 		}
 	})
@@ -1242,7 +1245,7 @@ func TestApplySettingsTLS(t *testing.T) {
 		t.Run("yaml "+name, func(t *testing.T) {
 			got := edited(t, src, true, func(d *Doc) error { return d.ApplySettings(patch) })
 			cfg := loads(t, got, true)
-			if !cfg.TLS.Enable || cfg.TLS.Cert != "/etc/pluxy/cert.pem" || cfg.TLS.Key != "/etc/pluxy/key.pem" {
+			if !cfg.TLS.Enable || cfg.TLS.Cert != certFile || cfg.TLS.Key != keyFile {
 				t.Errorf("tls = %+v in\n%s", cfg.TLS, got)
 			}
 			if strings.Count(got, "tls:") != 1 {

@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -171,8 +172,8 @@ func TestLinkApproveAndRemove(t *testing.T) {
 		t.Fatalf("devices.json must hold the token's hash only:\n%s", b)
 	}
 	for _, f := range []string{filepath.Join(p.homeDir, "devices.json"), filepath.Join(p.nodeDir, "home-link.json")} {
-		if fi, err := os.Stat(f); err != nil || fi.Mode().Perm() != 0o600 {
-			t.Errorf("%s: %v, mode %v; want 0600", f, err, fi.Mode().Perm())
+		if private, err := testenv.PrivateFile(f); err != nil || !private {
+			t.Errorf("%s: private %v, %v", f, private, err)
 		}
 	}
 

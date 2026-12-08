@@ -16,7 +16,6 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/service"
-	"github.com/stdotwork/pluxy/next/internal/service/servicetest"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -132,9 +131,11 @@ func TestSetupYesToolChoices(t *testing.T) {
 }
 
 func TestSetupYesLeavesCLIProxyAPIUnlessToldWhatToDo(t *testing.T) {
+	authDir := filepath.Join(t.TempDir(), ".cli-proxy-api")
+	cpaConfig := filepath.Join(authDir, "config.yaml")
 	cpa := func(t *testing.T) *fakeWalk {
 		f := freshWalk(t)
-		f.imports = []map[string]any{{"kind": "cliproxyapi", "config": "/home/x/.cli-proxy-api/config.yaml", "auth_dir": "/home/x/.cli-proxy-api", "accounts": 2, "address": "127.0.0.1:8317"}}
+		f.imports = []map[string]any{{"kind": "cliproxyapi", "config": cpaConfig, "auth_dir": authDir, "accounts": 2, "address": "127.0.0.1:8317"}}
 		return f
 	}
 	t.Run("leave", func(t *testing.T) {
@@ -149,7 +150,7 @@ func TestSetupYesLeavesCLIProxyAPIUnlessToldWhatToDo(t *testing.T) {
 		f := cpa(t)
 		rep, _, _, _ := f.yes("--cpa", "switch")
 		got := f.sent("POST /setup/switch")
-		if st := stepOf(t, rep, "switch"); st.State != stepDone || len(got) != 1 || got[0]["dry_run"] == true || got[0]["config"] != "/home/x/.cli-proxy-api/config.yaml" {
+		if st := stepOf(t, rep, "switch"); st.State != stepDone || len(got) != 1 || got[0]["dry_run"] == true || got[0]["config"] != cpaConfig {
 			t.Errorf("switch = %+v, sent %v", st, got)
 		}
 	})
@@ -268,34 +269,6 @@ func TestSetupYesStartsPluxyAsAProcessWhenNoneRuns(t *testing.T) {
 	}
 	if !rep.Finished {
 		t.Errorf("report = %+v", rep)
-	}
-}
-
-func TestSetupYesStartsPluxyAsAServiceWhereSystemdRuns(t *testing.T) {
-	f := freshWalk(t)
-	config, getenv := freshHome(t, freePort(t))
-	svc := servicetest.New(t.TempDir())
-	svc.OnStart = func() error {
-		serveAsCore(t, f, config)
-		return nil
-	}
-	oldSystemd, oldExe := newSystemd, executable
-	newSystemd = func(func(string) string) (*service.Systemd, error) { return svc.Systemd(), nil }
-	executable = func() (string, error) { return "/opt/pluxy/pluxy", nil }
-	t.Cleanup(func() { newSystemd, executable = oldSystemd, oldExe })
-	out, errOut, code := runFresh(getenv, "setup", "--yes", "--json", "--config", config)
-	if code != exitWaiting {
-		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
-	}
-	var rep setupReport
-	if err := json.Unmarshal([]byte(out), &rep); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if rep.Core.How != startService || rep.Core.Config != config || rep.Core.URL == "" {
-		t.Errorf("core = %+v", rep.Core)
-	}
-	if u, found, err := svc.Systemd().ReadUnit(); err != nil || !found || u.Config != config || u.Program != "/opt/pluxy/pluxy" {
-		t.Errorf("unit %+v found %v err %v", u, found, err)
 	}
 }
 

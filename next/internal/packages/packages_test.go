@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -190,7 +191,7 @@ func TestFetchAndCommit(t *testing.T) {
 		t.Errorf("record = %+v", p)
 	}
 	fi, err := os.Stat(filepath.Join(root, "test", "ext", "1.0.0", "bin", "ext"))
-	if err != nil || fi.Mode().Perm()&0o100 == 0 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 == 0) {
 		t.Errorf("program: %v %v", fi, err)
 	}
 	if err := SaveState(root, State{p.ID: p}); err != nil {
@@ -252,9 +253,10 @@ func TestHTTPSRegistry(t *testing.T) {
 }
 
 func TestRegistryLocations(t *testing.T) {
+	registryFile := filepath.Join(t.TempDir(), "registry", "index.json")
 	for loc, ok := range map[string]bool{
 		"https://example.com/index.json": true,
-		"/srv/registry/index.json":       true,
+		registryFile:                     true,
 		"http://example.com/index.json":  false,
 		"ftp://example.com/index.json":   false,
 		"registry/index.json":            false,
