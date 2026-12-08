@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -292,8 +293,17 @@ func portList(ports []int) string {
 	return "port " + list
 }
 
+const wsaeaddrinuse = syscall.Errno(10048)
+
+func portInUse(err error) bool {
+	if runtime.GOOS == "windows" {
+		return errors.Is(err, wsaeaddrinuse)
+	}
+	return errors.Is(err, syscall.EADDRINUSE)
+}
+
 func portProblem(e *CallbackPortError) string {
-	if errors.Is(e.Err, syscall.EADDRINUSE) {
+	if portInUse(e.Err) {
 		if len(e.Ports) == 1 {
 			return "another program is using it"
 		}
