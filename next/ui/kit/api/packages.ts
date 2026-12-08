@@ -84,6 +84,7 @@ export interface RegistryPackage {
   suggest?: string[];
   slots?: string[];
   permissions?: string[];
+  reads_prompt?: boolean;
   categories?: string[];
   releases: RegistryRelease[];
 }
@@ -107,6 +108,7 @@ export interface Gate {
   summary?: string;
   kinds?: string[];
   permissions?: string[];
+  reads_prompt?: boolean;
   sha256?: string;
   size?: number;
   tier: string;

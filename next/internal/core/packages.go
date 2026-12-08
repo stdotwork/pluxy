@@ -556,7 +556,7 @@ func registryPackage(in *packages.Installer, ix *packages.Index, id string) Regi
 		suggest = append(suggest, packages.SuggestSetup)
 	}
 	p := RegistryPackage{ID: id, Title: ip.Title, Summary: ip.Summary, Kind: ip.Kind, Kinds: kinds,
-		Suggest: suggest, Slots: orEmpty(ip.Slots), Permissions: orEmpty(ip.Permissions), Categories: orEmpty(ip.Categories), Releases: []RegistryRelease{}}
+		Suggest: suggest, Slots: orEmpty(ip.Slots), Permissions: orEmpty(ip.Permissions), ReadsPrompt: ix.ReadsPrompt(ip), Categories: orEmpty(ip.Categories), Releases: []RegistryRelease{}}
 	p.Tier, p.Signer = ix.TierOf(id)
 	for _, rel := range ip.Releases {
 		reason, _ := ix.Revocation(id, rel.Version)
