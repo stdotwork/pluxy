@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net"
 	"path/filepath"
 	"regexp"
@@ -1092,29 +1093,29 @@ func (x *translator) routing() error {
 	if _, set := get(x.t, "routing.retry.request-retry"); set || !x.importing {
 		r["request_retry"] = max(retry, 0)
 	}
-	if wait, err := integer(x.t, "routing.retry.max-retry-interval"); err != nil {
+	if wait, err := milliseconds(x.t, "routing.retry.max-retry-interval"); err != nil {
 		return err
 	} else if wait > 0 {
-		r["max_wait_ms"] = int64(wait) * 1000
+		r["max_wait_ms"] = wait
 	}
 	if on, err := flag(x.t, "routing.cooldown.disable-cooling"); err != nil {
 		return err
 	} else if on {
 		r["disable_cooling"] = true
 	}
-	if n, err := integer(x.t, "routing.cooldown.transient-error-cooldown-seconds"); err != nil {
+	if ms, err := milliseconds(x.t, "routing.cooldown.transient-error-cooldown-seconds"); err != nil {
 		return err
-	} else if n > 0 {
-		r["transient_error_cooldown_ms"] = int64(n) * 1000
-	} else if n < 0 {
+	} else if ms > 0 {
+		r["transient_error_cooldown_ms"] = ms
+	} else if ms < 0 {
 		r["transient_error_cooldown_ms"] = -1
 	}
-	if n, err := integer(x.t, "requests.nonstream-keepalive-interval"); err != nil {
+	if ms, err := milliseconds(x.t, "requests.nonstream-keepalive-interval"); err != nil {
 		return err
-	} else if n > 0 {
-		r["nonstream_keepalive_ms"] = int64(n) * 1000
+	} else if ms > 0 {
+		r["nonstream_keepalive_ms"] = ms
 	} else if v, set := get(x.t, "requests.nonstream-keepalive-interval"); set && v != nil {
-		x.mark(Changed, "requests.nonstream-keepalive-interval", Row{From: strconv.Itoa(n), To: "15",
+		x.mark(Changed, "requests.nonstream-keepalive-interval", Row{From: strconv.FormatInt(ms/1000, 10), To: "15",
 			Why: "pluxy keeps replies that are not streamed open by default, every 15 seconds; set routing.nonstream_keepalive_ms to 0 in pluxy to send nothing until the answer, as CLIProxyAPI does"})
 	}
 	if s, err := str(x.t, "routing.cooldown.quota-response-mode"); err != nil {
@@ -2008,21 +2009,27 @@ func (x *translator) oauthModels() error {
 
 var notIDChar = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 
+const maxAccountID = 128
+
 func accountID(id string, used map[string]bool) string {
-	id = AccountID(id)
-	base := id
+	base := AccountID(id)
+	id = base
 	for i := 2; used[strings.ToLower(id)]; i++ {
-		id = base + "-" + strconv.Itoa(i)
+		id = suffixedID(base, "-"+strconv.Itoa(i))
 	}
 	used[strings.ToLower(id)] = true
 	return id
 }
 
+func suffixedID(base, suffix string) string {
+	return AccountID(base[:min(len(base), maxAccountID-len(suffix))]) + suffix
+}
+
 func AccountID(s string) string {
 	s = notIDChar.ReplaceAllString(s, "-")
 	s = strings.TrimLeft(s, "._-")
-	if len(s) > 128 {
-		s = s[:128]
+	if len(s) > maxAccountID {
+		s = s[:maxAccountID]
 	}
 	s = strings.TrimRight(s, ".")
 	if s == "" {
@@ -2470,15 +2477,36 @@ func integer(t tree, path string) (int, error) {
 	if !ok || v == nil {
 		return 0, nil
 	}
-	switch v := value(v).(type) {
-	case int:
-		return v, nil
-	case string:
-		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-			return n, nil
-		}
+	if n, ok := wholeNumber(v); ok {
+		return n, nil
 	}
 	return 0, fmt.Errorf("%s must be a whole number", path)
+}
+
+func wholeNumber(v any) (int, bool) {
+	switch v := value(v).(type) {
+	case int:
+		return v, true
+	case float64:
+		if v >= math.MinInt && v < math.MaxInt {
+			return int(v), true
+		}
+	case string:
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		return n, err == nil
+	}
+	return 0, false
+}
+
+func milliseconds(t tree, path string) (int64, error) {
+	n, err := integer(t, path)
+	if err != nil {
+		return 0, err
+	}
+	if n > math.MaxInt64/1000 || n < math.MinInt64/1000 {
+		return 0, fmt.Errorf("%s is too large: at most %d seconds", path, math.MaxInt64/1000)
+	}
+	return int64(n) * 1000, nil
 }
 
 func stringList(v any, path string) ([]string, error) {

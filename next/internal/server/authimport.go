@@ -43,7 +43,7 @@ func (m *Management) importAuthFile(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := m.cfg()
 	files, unread := legacy.ReadAuthFile(req.Name, []byte(*req.Content), cfg.Import, time.Now())
-	imported, taken, err := legacy.Import(m.creds, files, func(id string) bool {
+	imported, taken, err := legacy.Import(m.creds, m.creds.Records(), files, func(id string) bool {
 		return slices.ContainsFunc(cfg.Accounts(), func(a route.Account) bool { return strings.EqualFold(a.ID, id) })
 	})
 	if err != nil && len(imported) == 0 {

@@ -1,6 +1,8 @@
 package legacy
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,23 +44,59 @@ const (
 
 const googleTokenURI = "https://oauth2.googleapis.com/token"
 
+type authEntry struct {
+	name string
+	left string
+}
+
+func walkAuthFolder(dir string) ([]authEntry, error) {
+	var out []authEntry
+	fsys := os.DirFS(dir)
+	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		e := authEntry{name: filepath.FromSlash(p)}
+		switch {
+		case err != nil && p == ".":
+			return err
+		case err != nil:
+			e.left = "it could not be read"
+			out = append(out, e)
+			return fs.SkipDir
+		case d.IsDir():
+			return nil
+		}
+		if !strings.HasSuffix(strings.ToLower(d.Name()), ".json") {
+			e.left = "CLIProxyAPI reads only the .json files of its auth folder"
+		} else if info, err := fs.Stat(fsys, p); errors.Is(err, fs.ErrNotExist) {
+			e.left = "a link to a file that is not there"
+		} else if err != nil {
+			e.left = "it could not be read"
+		} else if info.IsDir() {
+			e.left = "a link to a folder, which CLIProxyAPI does not read"
+		} else if !info.Mode().IsRegular() {
+			e.left = "not a plain file"
+		}
+		out = append(out, e)
+		return nil
+	})
+	return out, err
+}
+
 func AuthFiles(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+	entries, err := walkAuthFolder(dir)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	for _, e := range entries {
-		if e.Type().IsRegular() && strings.HasSuffix(strings.ToLower(e.Name()), ".json") {
-			out = append(out, e.Name())
+		if e.left == "" {
+			out = append(out, e.name)
 		}
 	}
-	slices.Sort(out)
 	return out, nil
 }
 
-func AuthAccountID(file string) string {
-	return AccountID(file[:len(file)-len(filepath.Ext(file))])
+func authStem(file string) string {
+	return file[:len(file)-len(filepath.Ext(file))]
 }
 
 func ReadAuthDir(dir string, opts ImportOptions, now time.Time) ([]AuthFile, []Skipped, error) {
@@ -66,6 +104,10 @@ func ReadAuthDir(dir string, opts ImportOptions, now time.Time) ([]AuthFile, []S
 	if err != nil {
 		return nil, nil, err
 	}
+	return readAuthDir(dir, files, opts, now)
+}
+
+func readAuthDir(dir string, files []string, opts ImportOptions, now time.Time) ([]AuthFile, []Skipped, error) {
 	return ReadAuthFiles(files, func(name string) ([]byte, error) { return readLimited(filepath.Join(dir, name)) }, opts, now)
 }
 
@@ -82,6 +124,7 @@ func ReadAuthFile(name string, b []byte, opts ImportOptions, now time.Time) ([]A
 func ReadAuthFiles(files []string, read func(name string) ([]byte, error), opts ImportOptions, now time.Time) ([]AuthFile, []Skipped, error) {
 	var out, siwcs []AuthFile
 	var skipped []Skipped
+	ids, used := authFileIDs(files)
 	for _, name := range files {
 		b, err := read(name)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -92,9 +135,10 @@ func ReadAuthFiles(files []string, read func(name string) ([]byte, error), opts 
 			continue
 		}
 		if err != nil {
-			return nil, nil, err
+			skipped = append(skipped, Skipped{File: name, Reason: "it could not be read"})
+			continue
 		}
-		f, siwc, reason := readAuthFile(name, b, opts, now)
+		f, siwc, reason := readAuthFile(name, ids[name], b, opts, now)
 		if reason != "" {
 			skipped = append(skipped, Skipped{File: name, Reason: reason})
 		} else {
@@ -104,10 +148,6 @@ func ReadAuthFiles(files []string, read func(name string) ([]byte, error), opts 
 			siwcs = append(siwcs, *siwc)
 		}
 	}
-	used := map[string]bool{}
-	for _, name := range files {
-		used[strings.ToLower(AuthAccountID(name))] = true
-	}
 	for _, f := range siwcs {
 		f.Record.ID = accountID(f.Record.ID, used)
 		out = append(out, f)
@@ -115,14 +155,41 @@ func ReadAuthFiles(files []string, read func(name string) ([]byte, error), opts 
 	return out, skipped, nil
 }
 
-func readAuthFile(name string, b []byte, opts ImportOptions, now time.Time) (f AuthFile, siwc *AuthFile, reason string) {
+func authFileIDs(files []string) (map[string]string, map[string]bool) {
+	ids := make(map[string]string, len(files))
+	used := map[string]bool{}
+	var derived, nested []string
+	for _, name := range files {
+		stem := authStem(name)
+		switch {
+		case filepath.Base(name) != name:
+			nested = append(nested, name)
+		case AccountID(stem) == stem && !used[strings.ToLower(stem)]:
+			ids[name] = stem
+			used[strings.ToLower(stem)] = true
+		default:
+			derived = append(derived, name)
+		}
+	}
+	for _, name := range append(derived, nested...) {
+		id := AccountID(authStem(name))
+		if used[strings.ToLower(id)] {
+			sum := sha256.Sum256([]byte(filepath.ToSlash(name)))
+			id = suffixedID(id, "-"+hex.EncodeToString(sum[:3]))
+		}
+		ids[name] = accountID(id, used)
+	}
+	return ids, used
+}
+
+func readAuthFile(name, id string, b []byte, opts ImportOptions, now time.Time) (f AuthFile, siwc *AuthFile, reason string) {
 	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
 		return AuthFile{}, nil, "not a JSON object"
 	}
 	typ := strings.ToLower(strings.TrimSpace(text(m, "type")))
 	f = AuthFile{File: name}
-	r := cred.Record{ID: AuthAccountID(name), State: cred.StateActive}
+	r := cred.Record{ID: id, State: cred.StateActive}
 	settings := map[string]any{}
 	c := protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: text(m, "access_token"), RefreshToken: text(m, "refresh_token")}
 	if t, err := time.Parse(time.RFC3339, text(m, "expired")); err == nil {
@@ -278,9 +345,11 @@ func readAuthFile(name string, b []byte, opts ImportOptions, now time.Time) (f A
 	if r.Label == "" {
 		r.Label, r.Named = r.ProviderLabel, false
 	}
-	r.Account = route.Account{Priority: number(m["priority"])}
+	priority, _ := wholeNumber(m["priority"])
+	r.Account = route.Account{Priority: priority}
 	if _, ok := m["weight"]; ok {
-		w := max(number(m["weight"]), 0)
+		w, _ := wholeNumber(m["weight"])
+		w = max(w, 0)
 		r.Account.Weight = &w
 	}
 	if len(settings) > 0 {
@@ -509,14 +578,8 @@ func text(m map[string]any, k string) string {
 }
 
 func boolean(v any) bool {
-	switch v := v.(type) {
-	case bool:
-		return v
-	case string:
-		b, _ := strconv.ParseBool(strings.TrimSpace(v))
-		return b
-	}
-	return false
+	on, _ := parseBool(v)
+	return on
 }
 
 func parseBool(v any) (on, ok bool) {
@@ -528,28 +591,6 @@ func parseBool(v any) (on, ok bool) {
 		return b, err == nil
 	}
 	return false, false
-}
-
-func wholeNumber(v any) (n int, ok bool) {
-	switch v := v.(type) {
-	case float64:
-		return int(v), true
-	case string:
-		n, err := strconv.Atoi(strings.TrimSpace(v))
-		return n, err == nil
-	}
-	return 0, false
-}
-
-func number(v any) int {
-	switch v := v.(type) {
-	case float64:
-		return int(v)
-	case string:
-		n, _ := strconv.Atoi(strings.TrimSpace(v))
-		return n
-	}
-	return 0
 }
 
 func object(m map[string]any) json.RawMessage {
@@ -569,10 +610,24 @@ type Creator interface {
 	Create(r cred.Record) (cred.Record, error)
 }
 
-func Import(store Creator, files []AuthFile, reserved func(id string) bool) (imported []AuthFile, skipped []Skipped, err error) {
+func Import(store Creator, have []cred.Record, files []AuthFile, reserved func(id string) bool) (imported []AuthFile, skipped []Skipped, err error) {
+	held := map[[3]string]string{}
+	hold := func(r cred.Record) {
+		if c := r.Credential; c.Kind == protocol.CredentialOAuth && (c.AccessToken != "" || c.RefreshToken != "") {
+			held[[3]string{r.Extension, c.AccessToken, c.RefreshToken}] = r.ID
+		}
+	}
+	for _, r := range have {
+		hold(r)
+	}
 	for _, f := range files {
 		if reserved(f.Record.ID) {
 			skipped = append(skipped, Skipped{File: f.File, Reason: fmt.Sprintf("the config already has an account %q", f.Record.ID)})
+			continue
+		}
+		c := f.Record.Credential
+		if id, ok := held[[3]string{f.Record.Extension, c.AccessToken, c.RefreshToken}]; ok && c.Kind == protocol.CredentialOAuth && !strings.EqualFold(id, f.Record.ID) {
+			skipped = append(skipped, Skipped{File: f.File, Reason: fmt.Sprintf("its sign-in is already in pluxy as the account %q", id)})
 			continue
 		}
 		switch _, err := store.Create(f.Record); {
@@ -584,6 +639,7 @@ func Import(store Creator, files []AuthFile, reserved func(id string) bool) (imp
 			return imported, skipped, err
 		default:
 			imported = append(imported, f)
+			hold(f.Record)
 		}
 	}
 	return imported, skipped, nil
@@ -593,23 +649,25 @@ type AuthFolder struct {
 	Entries []string
 	Files   []AuthFile
 	Skipped []Skipped
-	read    []string
+	left    map[string]string
 }
 
 func ReadAuthFolder(dir string, opts ImportOptions, now time.Time) (*AuthFolder, error) {
-	entries, err := os.ReadDir(dir)
+	entries, err := walkAuthFolder(dir)
 	if err != nil {
 		return nil, err
 	}
-	a := &AuthFolder{}
+	a := &AuthFolder{left: map[string]string{}}
+	var read []string
 	for _, e := range entries {
-		a.Entries = append(a.Entries, e.Name())
+		a.Entries = append(a.Entries, e.name)
+		if e.left != "" {
+			a.left[e.name] = e.left
+		} else {
+			read = append(read, e.name)
+		}
 	}
-	slices.Sort(a.Entries)
-	if a.read, err = AuthFiles(dir); err != nil {
-		return nil, err
-	}
-	a.Files, a.Skipped, err = ReadAuthDir(dir, opts, now)
+	a.Files, a.Skipped, err = readAuthDir(dir, read, opts, now)
 	return a, err
 }
 
@@ -619,8 +677,8 @@ func (a *AuthFolder) Ledger(imported []AuthFile, taken []Skipped) *Ledger {
 		item := AuthItem(name)
 		l.Expect(item)
 		row := Row{What: "auth file", Name: name}
-		if !slices.Contains(a.read, name) {
-			row.Why = "CLIProxyAPI reads only the .json files at the top of its auth folder"
+		if why, ok := a.left[name]; ok {
+			row.Why = why
 			l.Add(NotBrought, item, row)
 			continue
 		}

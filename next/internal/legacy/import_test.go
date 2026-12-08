@@ -482,19 +482,19 @@ openai-compatibility:
 func TestAuthFolderRows(t *testing.T) {
 	expired := time.Now().Add(240 * time.Hour).UTC().Format(time.RFC3339)
 	dir := writeFiles(t, map[string]any{
-		"codex-a.json":       map[string]any{"type": "codex", "access_token": "fake", "refresh_token": "fake", "expired": expired},
+		"codex-a.json":       map[string]any{"type": "codex", "access_token": "fake-1", "refresh_token": "fake-2", "expired": expired},
 		"codex-siwc.json":    map[string]any{"type": "codex", "siwc": map[string]any{"access_token": "fake-siwc"}},
-		"claude-a.json":      map[string]any{"type": "claude", "access_token": "fake", "headers": map[string]any{"X-S": "$CPA-SESSION-ID"}},
-		"kimi-a.json":        map[string]any{"type": "kimi", "access_token": "fake"},
-		"kimi-ai.json":       map[string]any{"type": "kimi-ai", "access_token": "fake"},
+		"claude-a.json":      map[string]any{"type": "claude", "access_token": "fake-3", "headers": map[string]any{"X-S": "$CPA-SESSION-ID"}},
+		"kimi-a.json":        map[string]any{"type": "kimi", "access_token": "fake-4"},
+		"kimi-ai.json":       map[string]any{"type": "kimi-ai", "access_token": "fake-5"},
 		"vertex-a.json":      map[string]any{"type": "vertex", "service_account": map[string]any{"client_email": "a@b.c", "private_key": "fake-key"}},
-		"xai-a.json":         map[string]any{"type": "xai", "access_token": "fake"},
-		"meta-a.json":        map[string]any{"type": "meta", "api_key": "fake"},
-		"devin-a.json":       map[string]any{"type": "devin", "session_token": "fake"},
-		"antigravity-a.json": map[string]any{"type": "antigravity", "access_token": "fake"},
-		"gemini-a.json":      map[string]any{"type": "gemini", "access_token": "fake"},
-		"notype.json":        map[string]any{"access_token": "fake"},
-		"qwen-a.json":        map[string]any{"type": "qwen", "access_token": "fake"},
+		"xai-a.json":         map[string]any{"type": "xai", "access_token": "fake-6"},
+		"meta-a.json":        map[string]any{"type": "meta", "api_key": "fake-7"},
+		"devin-a.json":       map[string]any{"type": "devin", "session_token": "fake-8"},
+		"antigravity-a.json": map[string]any{"type": "antigravity", "access_token": "fake-9"},
+		"gemini-a.json":      map[string]any{"type": "gemini", "access_token": "fake-10"},
+		"notype.json":        map[string]any{"access_token": "fake-11"},
+		"qwen-a.json":        map[string]any{"type": "qwen", "access_token": "fake-12"},
 		"empty-claude.json":  map[string]any{"type": "claude"},
 	})
 	for name, b := range map[string]string{"broken.json": "{", "notes.txt": "hi"} {
@@ -505,11 +505,37 @@ func TestAuthFolderRows(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "backup.json"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "backup.json", "claude-old.json"), []byte(`{"type": "claude", "access_token": "fake-old"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o700) })
+	entries := 21
+	if _, err := os.ReadDir(locked); err == nil {
+		os.Remove(locked)
+		entries--
+	}
+	elsewhere := t.TempDir()
+	if err := os.WriteFile(filepath.Join(elsewhere, "claude-linked"), []byte(`{"type": "claude", "access_token": "fake-linked"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for link, to := range map[string]string{
+		"claude-linked.json": filepath.Join(elsewhere, "claude-linked"),
+		"folder.json":        elsewhere,
+		"gone.json":          filepath.Join(elsewhere, "gone"),
+	} {
+		if err := os.Symlink(to, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	a, err := ReadAuthFolder(dir, DefaultImportOptions, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	imported, taken, err := Import(fakeStore{}, a.Files, func(string) bool { return false })
+	imported, taken, err := Import(fakeStore{}, nil, a.Files, func(string) bool { return false })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -530,7 +556,7 @@ func TestAuthFolderRows(t *testing.T) {
 			got[r.Name] = fmt.Sprint(list) + " " + r.As + " | " + r.Why
 		}
 	}
-	for name, want := range map[string]string{
+	wants := map[string]string{
 		"codex-a.json":       "0 pluxy/codex account codex-a",
 		"codex-siwc.json":    "1 pluxy/codex account codex-siwc-siwc | it holds no token",
 		"claude-a.json":      "1 pluxy/claude account claude-a | headers.X-S",
@@ -546,17 +572,24 @@ func TestAuthFolderRows(t *testing.T) {
 		"qwen-a.json":        "2  | its type is not one the import takes",
 		"empty-claude.json":  "2  | it holds no token",
 		"broken.json":        "2  | not a JSON object",
-		"notes.txt":          "2  | CLIProxyAPI reads only the .json files at the top of its auth folder",
-		"backup.json":        "2  | CLIProxyAPI reads only the .json files at the top of its auth folder",
-	} {
+		"notes.txt":          "2  | CLIProxyAPI reads only the .json files of its auth folder",
+		filepath.Join("backup.json", "claude-old.json"): "0 pluxy/claude account backup.json-claude-old",
+		"claude-linked.json":                            "0 pluxy/claude account claude-linked",
+		"folder.json":                                   "2  | a link to a folder, which CLIProxyAPI does not read",
+		"gone.json":                                     "2  | a link to a file that is not there",
+	}
+	if entries == 21 {
+		wants["locked"] = "2  | it could not be read"
+	}
+	for name, want := range wants {
 		if !strings.HasPrefix(got[name], want) && !strings.Contains(got[name], want) {
 			t.Errorf("%s: %q, want %q", name, got[name], want)
 		}
 	}
-	if len(got) != len(a.Entries) || len(a.Entries) != 17 {
+	if len(got) != len(a.Entries) || len(a.Entries) != entries {
 		t.Errorf("%d rows for %d entries", len(got), len(a.Entries))
 	}
-	imported, taken, err = Import(fakeStore{}, a.Files, func(id string) bool { return id == "xai-a" })
+	imported, taken, err = Import(fakeStore{}, nil, a.Files, func(id string) bool { return id == "xai-a" })
 	if err != nil {
 		t.Fatal(err)
 	}
