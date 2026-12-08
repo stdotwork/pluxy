@@ -783,7 +783,7 @@ func (d *StreamDecoder) Close() ([]llm.Event, error) {
 		return nil, nil
 	}
 	d.done = true
-	return nil, &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream ended before the reply finished"}
+	return nil, streamerror.Unfinished(nil)
 }
 
 func DecodeResponse(body []byte) ([]llm.Event, error) {
