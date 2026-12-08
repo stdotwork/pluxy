@@ -68,6 +68,7 @@ type RunPair struct {
 	Proxy        SideRunResult `json:"proxy"`
 	AddedTTFT50  float64       `json:"added_ttft_p50_ms,omitempty"`
 	AddedTTFT99  float64       `json:"added_ttft_p99_ms,omitempty"`
+	AddedTTFTMax float64       `json:"added_ttft_max_ms,omitempty"`
 	AddedChunk50 float64       `json:"added_chunk_delay_p50_ms,omitempty"`
 	AddedChunk99 float64       `json:"added_chunk_delay_p99_ms,omitempty"`
 	AddedTotal50 float64       `json:"added_total_p50_ms"`
@@ -75,27 +76,29 @@ type RunPair struct {
 }
 
 type SideSummary struct {
-	ReqPathP50MS    MetricSummary `json:"req_path_p50_ms"`
-	ReqPathP99MS    MetricSummary `json:"req_path_p99_ms"`
-	TTFTP50MS       MetricSummary `json:"ttft_p50_ms,omitempty"`
-	TTFTP99MS       MetricSummary `json:"ttft_p99_ms,omitempty"`
-	ChunkDelayP50MS MetricSummary `json:"chunk_delay_p50_ms,omitempty"`
-	ChunkDelayP99MS MetricSummary `json:"chunk_delay_p99_ms,omitempty"`
-	TotalP50MS      MetricSummary `json:"total_p50_ms"`
-	TotalP99MS      MetricSummary `json:"total_p99_ms"`
-	RPS             MetricSummary `json:"rps"`
-	UpstreamConns   MetricSummary `json:"upstream_conns"`
-	TotalErrors     int           `json:"total_errors"`
-	TotalFidelity   int           `json:"total_fidelity_failures"`
+	ReqPathP50MS    MetricSummary  `json:"req_path_p50_ms"`
+	ReqPathP99MS    MetricSummary  `json:"req_path_p99_ms"`
+	TTFTP50MS       MetricSummary  `json:"ttft_p50_ms,omitempty"`
+	TTFTP99MS       MetricSummary  `json:"ttft_p99_ms,omitempty"`
+	TTFTMaxMS       *MetricSummary `json:"ttft_max_ms,omitempty"`
+	ChunkDelayP50MS MetricSummary  `json:"chunk_delay_p50_ms,omitempty"`
+	ChunkDelayP99MS MetricSummary  `json:"chunk_delay_p99_ms,omitempty"`
+	TotalP50MS      MetricSummary  `json:"total_p50_ms"`
+	TotalP99MS      MetricSummary  `json:"total_p99_ms"`
+	RPS             MetricSummary  `json:"rps"`
+	UpstreamConns   MetricSummary  `json:"upstream_conns"`
+	TotalErrors     int            `json:"total_errors"`
+	TotalFidelity   int            `json:"total_fidelity_failures"`
 }
 
 type AddedSummary struct {
-	TTFTP50MS       MetricSummary `json:"ttft_p50_ms,omitempty"`
-	TTFTP99MS       MetricSummary `json:"ttft_p99_ms,omitempty"`
-	ChunkDelayP50MS MetricSummary `json:"chunk_delay_p50_ms,omitempty"`
-	ChunkDelayP99MS MetricSummary `json:"chunk_delay_p99_ms,omitempty"`
-	TotalP50MS      MetricSummary `json:"total_p50_ms"`
-	TotalP99MS      MetricSummary `json:"total_p99_ms"`
+	TTFTP50MS       MetricSummary  `json:"ttft_p50_ms,omitempty"`
+	TTFTP99MS       MetricSummary  `json:"ttft_p99_ms,omitempty"`
+	TTFTMaxMS       *MetricSummary `json:"ttft_max_ms,omitempty"`
+	ChunkDelayP50MS MetricSummary  `json:"chunk_delay_p50_ms,omitempty"`
+	ChunkDelayP99MS MetricSummary  `json:"chunk_delay_p99_ms,omitempty"`
+	TotalP50MS      MetricSummary  `json:"total_p50_ms"`
+	TotalP99MS      MetricSummary  `json:"total_p99_ms"`
 }
 
 type ProcessFootprintSummary struct {
@@ -111,6 +114,8 @@ type ScenarioSummary struct {
 	Translate      bool                      `json:"translate"`
 	Concurrency    int                       `json:"concurrency"`
 	BodyKB         int                       `json:"body_kb"`
+	ReplyBytes     int                       `json:"reply_bytes,omitempty"`
+	ProxyStart     string                    `json:"proxy_start,omitempty"`
 	IntervalMS     float64                   `json:"interval_ms,omitempty"`
 	Direct         SideSummary               `json:"direct"`
 	Proxy          SideSummary               `json:"proxy"`
@@ -148,7 +153,11 @@ func runMain() error {
 		proxyChatModelFlag = flag.String("proxy-model-chat", "bench-chat", "model name for Chat translation scenarios")
 		mockAddrFlag       = flag.String("mock-addr", "127.0.0.1:0", "listen address for the mock upstream")
 		checkFlag          = flag.Bool("check", false, "run CI regression gate check against budget.go")
-		scenariosFlag      = flag.String("scenarios", "", "comma-separated subset of scenarios to run")
+		scenariosFlag      = flag.String("scenarios", "", "comma-separated subset of scenarios to run; large-reply, large-reply-translate, first-burst and idle-burst run only when named here")
+		replyMBFlag        = flag.Int("reply-mb", 100, "reply text size in MiB for large-reply and large-reply-translate")
+		settleFlag         = flag.Duration("settle", 2*time.Second, "how long first-burst waits after a fresh proxy listens before its burst")
+		idleWaitFlag       = flag.Duration("idle-wait", 8*time.Second, "how long idle-burst waits between its warm-up burst and its measured burst; a core the bench starts stops its extension after half of it")
+		proxyCmdFlag       = flag.String("proxy-cmd", "", "shell command, run with sh -c and ending in exec of the proxy, that starts the proxy listening at -proxy-url; first-burst starts it fresh for every run")
 	)
 	flag.Parse()
 
@@ -162,6 +171,10 @@ func runMain() error {
 	})
 
 	if err := checkRequestsFlag(*checkFlag, setFlags["requests"], *requestsFlag); err != nil {
+		return err
+	}
+
+	if err := checkBurstFlags(*replyMBFlag, *settleFlag, *idleWaitFlag, *proxyURLFlag, *proxyCmdFlag, *proxyPIDFlag); err != nil {
 		return err
 	}
 
@@ -204,6 +217,11 @@ func runMain() error {
 		}
 		return nil
 	} else if *scenariosFlag != "" {
+		if !*checkFlag {
+			optIn := optInScenarios(*replyMBFlag, *bodyKBFlag)
+			applyTimingOverrides(optIn, setFlags, *ttftFlag, *chunksFlag, *intervalFlag, *latencyFlag)
+			specs = append(specs, optIn...)
+		}
 		specs, err = filterScenarios(specs, *scenariosFlag)
 		if err != nil {
 			return err
@@ -211,6 +229,10 @@ func runMain() error {
 	}
 	if *proxyURLFlag != "" {
 		specs = slices.DeleteFunc(specs, func(s ScenarioSpec) bool { return len(s.Packages) > 0 })
+	}
+
+	if err := validateOptInScenarios(specs, setFlags, *proxyURLFlag == "", *proxyCmdFlag, runtime.GOOS); err != nil {
+		return err
 	}
 
 	host := CollectHostInfo(repoRoot)
@@ -226,6 +248,8 @@ func runMain() error {
 		packageDirs   map[string]string
 		buildCleanup  func()
 		idleSettle    = 10 * time.Second
+		kit           proxyKit
+		shared        *runningProxy
 	)
 	if *checkFlag {
 		idleSettle = 2 * time.Second
@@ -285,6 +309,14 @@ func runMain() error {
 		proxyURL = coreProc.BaseURL
 		proxyKey = benchClientKey
 		proxyPID = coreProc.PID
+		shared = &runningProxy{URL: proxyURL, Key: proxyKey, PID: proxyPID, proc: coreProc}
+		kit = proxyKit{
+			coreBin:      coreBin,
+			cfgPath:      cfgPath,
+			manifestPath: filepath.Join(binDir, "pluxy-extension.json"),
+			mockBaseURL:  mock.BaseURL(),
+			scratchDir:   cfgDir,
+		}
 
 		select {
 		case <-time.After(idleSettle):
@@ -299,7 +331,14 @@ func runMain() error {
 		if proxyPID > 0 {
 			footprint.IdleBefore = MeasureIdleRSS(proxyPID)
 		}
+		kit = proxyKit{externalCmd: *proxyCmdFlag, externalURL: proxyURL, externalKey: proxyKey}
+		if *proxyCmdFlag == "" {
+			shared = &runningProxy{URL: proxyURL, Key: proxyKey, PID: proxyPID}
+		}
 	}
+
+	runner := newBenchRunner(&kit, mock, shared, coreProc != nil, *settleFlag, *idleWaitFlag, idleSettle, &footprint)
+	defer runner.close()
 
 	perScenarioRuns := make([][]RunPair, len(specs))
 	for r := 0; r < runs; r++ {
@@ -318,14 +357,7 @@ func runMain() error {
 			var directRes, proxyRes SideRunResult
 			runSide := func(isProxy bool) error {
 				if isProxy {
-					var tracker *FootprintTracker
-					if proxyPID > 0 {
-						tracker = StartFootprintTracker(proxyPID)
-					}
-					res, err := RunSide(ctx, spec, true, proxyURL, proxyKey, model, mock)
-					if tracker != nil {
-						res.Footprint = tracker.Stop(res.Completed)
-					}
+					res, err := runner.proxySide(ctx, spec, model)
 					proxyRes = res
 					return err
 				}
@@ -355,6 +387,9 @@ func runMain() error {
 			if remove != nil {
 				remove()
 			}
+			if r == runs-1 {
+				runner.finishScenario(spec)
+			}
 			pair := RunPair{
 				RunIndex:     r + 1,
 				FirstSide:    firstSide,
@@ -368,18 +403,21 @@ func runMain() error {
 				pair.AddedTTFT99 = proxyRes.TTFTP99MS - directRes.TTFTP99MS
 				pair.AddedChunk50 = proxyRes.ChunkDelayP50MS - directRes.ChunkDelayP50MS
 				pair.AddedChunk99 = proxyRes.ChunkDelayP99MS - directRes.ChunkDelayP99MS
+				if spec.reportsTTFTMax() {
+					pair.AddedTTFTMax = proxyRes.TTFTMaxMS - directRes.TTFTMaxMS
+				}
 			}
 			perScenarioRuns[sIdx] = append(perScenarioRuns[sIdx], pair)
 		}
 	}
 
-	if proxyPID > 0 && !*checkFlag {
+	if pid := runner.sharedPID(); pid > 0 && !*checkFlag {
 		select {
 		case <-time.After(idleSettle):
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		footprint.IdleAfter = MeasureIdleRSS(proxyPID)
+		footprint.IdleAfter = MeasureIdleRSS(pid)
 	}
 	host.LoadAfter = ReadLoadAvg()
 
@@ -388,15 +426,30 @@ func runMain() error {
 		summaries[i] = summarizeScenario(spec, perScenarioRuns[i])
 	}
 
+	reportFlags := map[string]any{
+		"runs":          runs,
+		"body_kb":       *bodyKBFlag,
+		"check":         *checkFlag,
+		"proxy_url":     *proxyURLFlag,
+		"idle_settle_s": idleSettle.Seconds(),
+	}
+	for _, spec := range specs {
+		switch {
+		case spec.ReplyBytes > 0:
+			reportFlags["reply_mb"] = *replyMBFlag
+		case spec.Start == startFresh:
+			reportFlags["settle_s"] = settleFlag.Seconds()
+		case spec.Start == startAfterIdle:
+			reportFlags["idle_wait_s"] = idleWaitFlag.Seconds()
+		}
+	}
+	if *proxyCmdFlag != "" {
+		reportFlags["proxy_cmd"] = *proxyCmdFlag
+	}
+
 	rep := BenchReport{
 		TimestampUTC: time.Now().UTC().Format(time.RFC3339),
-		Flags: map[string]any{
-			"runs":          runs,
-			"body_kb":       *bodyKBFlag,
-			"check":         *checkFlag,
-			"proxy_url":     *proxyURLFlag,
-			"idle_settle_s": idleSettle.Seconds(),
-		},
+		Flags:        reportFlags,
 		Host:         host,
 		Footprint:    footprint,
 		ProviderIdle: providerIdle,
@@ -675,7 +728,7 @@ func filterScenarios(specs []ScenarioSpec, filter string) ([]ScenarioSpec, error
 
 func summarizeScenario(spec ScenarioSpec, runs []RunPair) ScenarioSummary {
 	summarizeSide := func(pick func(RunPair) SideRunResult) SideSummary {
-		var rp50, rp99, tt50, tt99, cd50, cd99, tot50, tot99, rps, conns []float64
+		var rp50, rp99, tt50, tt99, ttMax, cd50, cd99, tot50, tot99, rps, conns []float64
 		var errs, fid int
 		for _, r := range runs {
 			sr := pick(r)
@@ -683,6 +736,7 @@ func summarizeScenario(spec ScenarioSpec, runs []RunPair) ScenarioSummary {
 			rp99 = append(rp99, sr.ReqPathP99MS)
 			tt50 = append(tt50, sr.TTFTP50MS)
 			tt99 = append(tt99, sr.TTFTP99MS)
+			ttMax = append(ttMax, sr.TTFTMaxMS)
 			cd50 = append(cd50, sr.ChunkDelayP50MS)
 			cd99 = append(cd99, sr.ChunkDelayP99MS)
 			tot50 = append(tot50, sr.TotalP50MS)
@@ -705,13 +759,16 @@ func summarizeScenario(spec ScenarioSpec, runs []RunPair) ScenarioSummary {
 		if spec.Stream {
 			s.TTFTP50MS = Summarize(tt50)
 			s.TTFTP99MS = Summarize(tt99)
+			if spec.reportsTTFTMax() {
+				s.TTFTMaxMS = summaryPtr(Summarize(ttMax))
+			}
 			s.ChunkDelayP50MS = Summarize(cd50)
 			s.ChunkDelayP99MS = Summarize(cd99)
 		}
 		return s
 	}
 
-	var addTT50, addTT99, addCD50, addCD99, addTot50, addTot99 []float64
+	var addTT50, addTT99, addTTMax, addCD50, addCD99, addTot50, addTot99 []float64
 	var peakTotals []float64
 	procOrder := []string{}
 	procSeen := map[string]bool{}
@@ -725,6 +782,7 @@ func summarizeScenario(spec ScenarioSpec, runs []RunPair) ScenarioSummary {
 		if spec.Stream {
 			addTT50 = append(addTT50, r.AddedTTFT50)
 			addTT99 = append(addTT99, r.AddedTTFT99)
+			addTTMax = append(addTTMax, r.AddedTTFTMax)
 			addCD50 = append(addCD50, r.AddedChunk50)
 			addCD99 = append(addCD99, r.AddedChunk99)
 		}
@@ -755,6 +813,9 @@ func summarizeScenario(spec ScenarioSpec, runs []RunPair) ScenarioSummary {
 	if spec.Stream {
 		added.TTFTP50MS = Summarize(addTT50)
 		added.TTFTP99MS = Summarize(addTT99)
+		if spec.reportsTTFTMax() {
+			added.TTFTMaxMS = summaryPtr(Summarize(addTTMax))
+		}
 		added.ChunkDelayP50MS = Summarize(addCD50)
 		added.ChunkDelayP99MS = Summarize(addCD99)
 	}
@@ -775,6 +836,8 @@ func summarizeScenario(spec ScenarioSpec, runs []RunPair) ScenarioSummary {
 		Translate:   spec.Translate,
 		Concurrency: spec.Concurrency,
 		BodyKB:      spec.BodyKB,
+		ReplyBytes:  spec.ReplyBytes,
+		ProxyStart:  spec.Start.String(),
 		Direct:      summarizeSide(func(r RunPair) SideRunResult { return r.Direct }),
 		Proxy:       summarizeSide(func(r RunPair) SideRunResult { return r.Proxy }),
 		Added:       added,
@@ -844,6 +907,12 @@ func renderMarkdown(rep *BenchReport) string {
 	for _, sc := range rep.Scenarios {
 		fmt.Fprintf(&b, "## Scenario: `%s` (conc=%d, body=%d KB, stream=%v, translate=%v)\n\n",
 			sc.Name, sc.Concurrency, sc.BodyKB, sc.Stream, sc.Translate)
+		if sc.ReplyBytes > 0 {
+			fmt.Fprintf(&b, "Reply text: %.1f MiB\n\n", float64(sc.ReplyBytes)/(1<<20))
+		}
+		if sc.ProxyStart != "" {
+			fmt.Fprintf(&b, "Proxy side: %s for every run\n\n", sc.ProxyStart)
+		}
 		b.WriteString("| Metric | Direct | Proxy | Added (Proxy - Direct) |\n")
 		b.WriteString("| --- | --- | --- | --- |\n")
 		fmt.Fprintf(&b, "| Request path p50 (ms) | %s | %s | - |\n",
@@ -855,6 +924,10 @@ func renderMarkdown(rep *BenchReport) string {
 				FormatSummary(sc.Direct.TTFTP50MS, 2), FormatSummary(sc.Proxy.TTFTP50MS, 2), FormatSummary(sc.Added.TTFTP50MS, 2))
 			fmt.Fprintf(&b, "| TTFT p99 (ms) | %s | %s | %s |\n",
 				FormatSummary(sc.Direct.TTFTP99MS, 2), FormatSummary(sc.Proxy.TTFTP99MS, 2), FormatSummary(sc.Added.TTFTP99MS, 2))
+			if sc.Proxy.TTFTMaxMS != nil && sc.Direct.TTFTMaxMS != nil && sc.Added.TTFTMaxMS != nil {
+				fmt.Fprintf(&b, "| TTFT max (ms) | %s | %s | %s |\n",
+					FormatSummary(*sc.Direct.TTFTMaxMS, 2), FormatSummary(*sc.Proxy.TTFTMaxMS, 2), FormatSummary(*sc.Added.TTFTMaxMS, 2))
+			}
 			fmt.Fprintf(&b, "| Chunk delay p50 (ms) | %s | %s | %s |\n",
 				FormatSummary(sc.Direct.ChunkDelayP50MS, 3), FormatSummary(sc.Proxy.ChunkDelayP50MS, 3), FormatSummary(sc.Added.ChunkDelayP50MS, 3))
 			fmt.Fprintf(&b, "| Chunk delay p99 (ms) | %s | %s | %s |\n",
@@ -872,6 +945,7 @@ func renderMarkdown(rep *BenchReport) string {
 		fmt.Fprintf(&b, "| Fidelity failures (sum) | %d | %d | - |\n", sc.Direct.TotalFidelity, sc.Proxy.TotalFidelity)
 		b.WriteByte('\n')
 
+		renderReplyPeaks(&b, sc)
 		if len(sc.Processes) > 0 {
 			b.WriteString("| Process | Peak RSS (MB) | CPU (cores) | CPU (ms/req) |\n")
 			b.WriteString("| --- | --- | --- | --- |\n")
@@ -1050,6 +1124,10 @@ func writeHookPackages(nextRoot, binDir string) (map[string]string, error) {
 }
 
 func writeCoreConfig(cfgPath, manifestPath, mockBaseURL string) (string, error) {
+	return writeCoreConfigWithIdleStop(cfgPath, manifestPath, mockBaseURL, 0)
+}
+
+func writeCoreConfigWithIdleStop(cfgPath, manifestPath, mockBaseURL string, idleStopMS int64) (string, error) {
 	mgmt := make([]byte, 16)
 	if _, err := rand.Read(mgmt); err != nil {
 		return "", err
@@ -1089,6 +1167,9 @@ func writeCoreConfig(cfgPath, manifestPath, mockBaseURL string) (string, error) 
 				},
 			},
 		},
+	}
+	if idleStopMS > 0 {
+		cfg["extension"].(map[string]any)["idle_stop_ms"] = idleStopMS
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {

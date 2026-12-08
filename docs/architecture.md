@@ -515,7 +515,12 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
   with every provider installed and fails if any provider runs before a request, or if that core
   answers `/healthz` slower (the fastest of five starts of each) or idles heavier than the budgets
   allow beside a core with no packages.
-  It reads `/proc`, so it runs on Linux only.
+  It reads `/proc`, so it runs on Linux only. Scenarios outside `-check`, run by name with
+  `-scenarios`: `first-burst` (80 streams into a proxy started fresh for each run), `idle-burst` (the
+  same burst after the provider was stopped for idling) and `large-reply` / `large-reply-translate`
+  (the peak memory of each proxy process while it relays one non-streamed reply of `-reply-mb`
+  MiB). `-proxy-cmd` with `-proxy-url` lets the bench start another proxy, such as CLIProxyAPI,
+  for the same scenarios.
 - UI: `next/ui/tests` (unit) and `next/ui/e2e` (Playwright). App: `next/app/tests`, the Rust tests
   in `next/app/src-tauri`, and the native test in `next/app/native`.
 - A change that touches files, permissions, processes or paths needs the Windows and macOS runs:
