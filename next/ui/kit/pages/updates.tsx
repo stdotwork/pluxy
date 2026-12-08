@@ -7,7 +7,6 @@ import { type Field, FieldRows } from "./settingRows";
 
 const t = strings("updates.checks", {
   title: "Updates",
-  tip: "Daily checks for extension updates and model prices",
   extensions: "Extensions",
   updateCheck: "Check for updates every day",
   updateCheckAbout:
@@ -83,9 +82,6 @@ export function UpdatesPage() {
 
 export const updatesPage = (): PageDef => ({
   id: "updates",
-  dest: "settings",
-  kind: "topic",
   title: t("title"),
-  tip: t("tip"),
   render: () => <UpdatesPage />,
 });

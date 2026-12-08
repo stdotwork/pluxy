@@ -36,7 +36,6 @@ import { plainReply, useShown } from "./toolWords";
 
 const t = strings("opencode", {
   title: "OpenCode",
-  tip: "Connect OpenCode to pluxy and start it",
   fileOne: "A file",
   fileRoot: "In a folder",
   filePath: "File",
@@ -353,9 +352,7 @@ export function OpenCodePage() {
 export const opencodePage = (): AgentPage => ({
   id: "opencode",
   package: PACKAGE,
-  dest: "tools",
   under: "tools",
   title: t("title"),
-  tip: t("tip"),
   render: () => <OpenCodePage />,
 });

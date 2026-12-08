@@ -2086,7 +2086,7 @@ describe("Send a test request", () => {
     await page.click("Send a test request");
     expect(sent).toEqual([["claude-code", { key_id: "ck-7" }]]);
     expect(page.text()).toContain("Work Claude");
-    expect(all(page.root, "a").map((a) => a.getAttribute("href"))).toContain("#/activity?trace=trace-42");
+    expect(all(page.root, "a").map((a) => a.getAttribute("href"))).toContain("#/requests?trace=trace-42");
   });
 
   test("a tool not connected has no test button", async () => {

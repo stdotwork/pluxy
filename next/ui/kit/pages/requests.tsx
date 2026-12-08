@@ -47,7 +47,6 @@ import { RequestPane } from "./requestPane";
 
 const t = strings("requests", {
   title: "Requests",
-  tip: "Every request pluxy still keeps",
   refresh: "Refresh",
   save: "Save as spreadsheet",
   showOlder: "Show older",
@@ -437,7 +436,7 @@ export function RequestsPage() {
             secondary={counted ? undefined : { label: t("connect"), href: "#/tools" }}
           >
             {counted
-              ? rich(t("olderCounted"), { usage: <a href="#/activity/usage">{t("usage")}</a> })
+              ? rich(t("olderCounted"), { usage: <a href="#/usage">{t("usage")}</a> })
               : t("noRecentText")}
           </StatePane>
         </>
@@ -464,7 +463,7 @@ export function RequestsPage() {
                       {usageOlder && (
                         <>
                           {" "}
-                          <a href="#/activity/usage">{t("endUsage")}</a>
+                          <a href="#/usage">{t("endUsage")}</a>
                         </>
                       )}
                     </>
@@ -516,7 +515,7 @@ export function RequestsPage() {
       />
       {!recordOff && lost > 0 && (
         <Notice tone="warn">
-          {t("lost", { count: lost })} <a href="#/logs">{t("logs")}</a>
+          {t("lost", { count: lost })} <a href="#/settings/logging/log">{t("logs")}</a>
         </Notice>
       )}
       {saved.notice}
@@ -725,11 +724,8 @@ function RequestLine(props: {
 }
 
 export const requestsPage = (): PageDef => ({
-  id: "usage",
-  dest: "activity",
-  kind: "tab",
+  id: "requests",
   title: t("title"),
   label: t("title"),
-  tip: t("tip"),
   render: () => <RequestsPage />,
 });

@@ -34,7 +34,6 @@ import { askFirst, Intro } from "./pageBits";
 
 const t = strings("addons", {
   title: "Add-ons",
-  tip: "Pages and coding-tool add-ons installed on this computer",
   reading: "Reading add-ons…",
   readFailed: "Could not read the add-ons on this computer",
   intro:
@@ -526,10 +525,6 @@ export function DevicePage(props: { onChanged: () => void }) {
 
 export const devicePage = (onChanged: () => void): PageDef => ({
   id: "device",
-  dest: "settings",
-  kind: "topic",
-  section: "device",
   title: t("title"),
-  tip: t("tip"),
   render: () => <DevicePage onChanged={onChanged} />,
 });

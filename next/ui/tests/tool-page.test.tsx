@@ -386,7 +386,7 @@ test("Send a test request shows the ok line with reply and link to Requests", as
   expect(line.textContent).toContain("claude-sonnet-4-5-20250929 answered in 1.4 s through Work Claude.");
   expect(line.textContent).toContain("“Hello from pluxy”");
   const reqLink = all(line, "a").find((a) => a.textContent === "See it in Requests") as FakeNode;
-  expect(attribute(reqLink, "href")).toBe("#/activity?trace=trace-42");
+  expect(attribute(reqLink, "href")).toBe("#/requests?trace=trace-42");
 });
 
 test("with privacy on, the test line masks the account's name", async () => {

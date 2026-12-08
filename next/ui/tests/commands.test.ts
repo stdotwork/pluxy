@@ -112,7 +112,6 @@ describe("what it lists", () => {
         {
           id: "ext/test/probe/probe",
           title: "Probe",
-          dest: "settings",
           group: "test/probe",
           render: () => null as never,
         },

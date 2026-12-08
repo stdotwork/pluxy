@@ -11,7 +11,7 @@ export const recordOffReason = () => t("title");
 
 export function RecordOff() {
   return (
-    <StatePane kind="empty" title={t("title")} primary={{ label: t("turnOn"), href: "#/config/logging" }}>
+    <StatePane kind="empty" title={t("title")} primary={{ label: t("turnOn"), href: "#/settings/logging" }}>
       {t("text")}
     </StatePane>
   );

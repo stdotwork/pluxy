@@ -785,7 +785,6 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
 
 export const extensionPage = (): PageDef => ({
   id: "extension",
-  dest: "settings",
   under: "extensions",
   title: t("title"),
   addresses: ["extensions/"],

@@ -11,7 +11,7 @@ import { KitContext } from "../../ui/kit/ui";
 import defaultTheme from "../../ui/themes/default.json";
 import paper from "../../ui/themes/paper.json";
 import terminal from "../../ui/themes/terminal.json";
-import { agentPages, listsTools, movedTo, setupOffersNeeded } from "./agentPages";
+import { agentPages, listsTools, setupOffersNeeded } from "./agentPages";
 import { useReportAppearance } from "./appearance";
 import { readExtraTools } from "./clientPage";
 import { ConnectionPage } from "./connection";
@@ -55,7 +55,6 @@ function devicePages(catalog?: DeviceCatalog): PageDef[] {
       p.active.pages.map((page) => ({
         id: `device/${p.id}/${page.id}`,
         title: page.title,
-        dest: "settings" as const,
         group: p.id,
         render: () => (
           <NativeExtensionPage
@@ -143,15 +142,8 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   }, [offersNeeded]);
   useEffect(loadOffers, [loadOffers]);
   const [onTools, setOnTools] = useState(() => listsTools(location.hash));
-  const remoteRef = useRef(conn.mode === "remote");
-  remoteRef.current = conn.mode === "remote";
   useEffect(() => {
-    const here = () => {
-      const to = movedTo(location.hash, remoteRef.current);
-      if (to) location.replace(to);
-      setOnTools(listsTools(location.hash));
-    };
-    here();
+    const here = () => setOnTools(listsTools(location.hash));
     window.addEventListener("hashchange", here);
     return () => window.removeEventListener("hashchange", here);
   }, []);
@@ -214,9 +206,6 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       {
         id: "connection",
         title: WHERE.title,
-        dest: "settings",
-        kind: "topic",
-        section: "device",
         render: () => <ConnectionPage connection={shown} onChange={changed} />,
       },
       sharingPage(),

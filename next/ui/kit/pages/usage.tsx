@@ -31,7 +31,6 @@ import { UsageHistory } from "./usageHistory";
 const t = strings("usage", {
   fromExtensions: "From extensions",
   title: "Usage",
-  tip: "What the requests add up to",
   refresh: "Refresh",
   range: "Range",
   h24: "24 hours",
@@ -353,7 +352,7 @@ export function UsagePage() {
                 name={nameOf(picked, value)}
                 onRemove={() => setAddress("")}
               />
-              <a href={`#/activity?${queryOf({ ...NO_FILTERS, [picked]: value })}`}>{t("seeThese")}</a>
+              <a href={`#/requests?${queryOf({ ...NO_FILTERS, [picked]: value })}`}>{t("seeThese")}</a>
             </>
           )}
           {record && <p class="usage-note">{t("starts", { when: record })}</p>}
@@ -415,7 +414,7 @@ export function UsagePage() {
             {hotspot && picked !== "model" && (
               <p class="usage-hotspot">
                 {hotspot.text}{" "}
-                <a href={`#/activity?${queryOf({ ...NO_FILTERS, failed: true, model: hotspot.model })}`}>
+                <a href={`#/requests?${queryOf({ ...NO_FILTERS, failed: true, model: hotspot.model })}`}>
                   {t("seeThem")}
                 </a>
               </p>
@@ -544,11 +543,8 @@ export function UsagePage() {
 }
 
 export const usageTabPage = (): PageDef => ({
-  id: "activity/usage",
-  dest: "activity",
-  kind: "tab",
+  id: "usage",
   title: t("title"),
   label: t("title"),
-  tip: t("tip"),
   render: () => <UsagePage />,
 });

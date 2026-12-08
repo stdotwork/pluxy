@@ -2,7 +2,6 @@ import { strings } from "../strings";
 
 export const t = strings("logs", {
   title: "Logs",
-  tip: "pluxy's log and failed requests",
   tabs: "Logs",
   tabLog: "pluxy's log",
   tabFailed: "Failed requests",

@@ -37,7 +37,6 @@ import { nativeReply, useShown } from "./toolWords";
 
 const t = strings("claudeDesktop", {
   title: "Claude Desktop",
-  tip: "Connect Claude Desktop to pluxy and start it",
   noFolder: "Claude Desktop has not made its settings folder yet.",
   createFolders: "Create settings folder",
   fileRoot: "In a folder",
@@ -320,9 +319,7 @@ export function ClaudeDesktopPage() {
 export const claudeDesktopPage = (): AgentPage => ({
   id: "claude-desktop",
   package: PACKAGE,
-  dest: "tools",
   under: "tools",
   title: t("title"),
-  tip: t("tip"),
   render: () => <ClaudeDesktopPage />,
 });

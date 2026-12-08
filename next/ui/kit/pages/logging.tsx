@@ -7,7 +7,6 @@ import { type Field, FieldRows, LinkRow } from "./settingRows";
 
 const t = strings("logging", {
   title: "Logs & history",
-  tip: "pluxy's log, request logs and history",
   pluxyLog: "pluxy's log",
   logToFile: "Write pluxy's log to a file",
   logToFileAbout: "Needed to read the log under Log.",
@@ -129,9 +128,6 @@ export function LoggingPage() {
 
 export const loggingPage = (): PageDef => ({
   id: "logging",
-  dest: "settings",
-  kind: "topic",
   title: t("title"),
-  tip: t("tip"),
   render: () => <LoggingPage />,
 });

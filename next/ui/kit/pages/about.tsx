@@ -9,7 +9,6 @@ import { LinkRow } from "./settingRows";
 
 const t = strings("about", {
   title: "About",
-  tip: "Version, address and starting with the computer",
   safeMode:
     "pluxy was started in safe mode, so no extension runs and every request fails. Start pluxy again normally to leave it.",
   version: "Version",
@@ -127,9 +126,6 @@ export function AboutPage(props: { options?: AboutOptions }) {
 
 export const aboutPage = (options?: AboutOptions): PageDef => ({
   id: "about",
-  dest: "settings",
-  kind: "topic",
   title: t("title"),
-  tip: t("tip"),
   render: () => <AboutPage options={options} />,
 });

@@ -11,7 +11,6 @@ import { type Field, LinkRow, SwitchRow, useWarningDialog } from "./settingRows"
 
 const t = strings("access", {
   title: "Keys & access",
-  tip: "Keys for coding tools and managing pluxy",
   codingTools: "Coding tools",
   clientKeys: "Keys for coding tools",
   clientKeysAboutCount: {
@@ -99,9 +98,6 @@ export function AccessPage() {
 
 export const accessPage = (): PageDef => ({
   id: "access",
-  dest: "settings",
-  kind: "topic",
   title: t("title"),
-  tip: t("tip"),
   render: () => <AccessPage />,
 });

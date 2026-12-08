@@ -2,7 +2,6 @@ import { strings } from "../strings";
 
 export const configText = strings("config", {
   title: "Config file",
-  tip: "pluxy's settings file",
   tryAgain: "Try again",
   cancel: "Cancel",
 

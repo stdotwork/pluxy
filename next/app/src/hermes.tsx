@@ -21,7 +21,6 @@ import { CLIENT, modelOf, PACKAGE, plainModel, type ReadBack, validModel } from 
 
 const t = strings("hermes", {
   title: "Hermes Agent",
-  tip: "Connect Hermes Agent to pluxy and start it",
   defaultNote: "~/.hermes (or its active profile)",
   fileRoot: "In a folder",
   fileOne: "A file",
@@ -159,9 +158,7 @@ export function HermesPage() {
 export const hermesPage = (): AgentPage => ({
   id: "hermes",
   package: PACKAGE,
-  dest: "tools",
   under: "tools",
   title: t("title"),
-  tip: t("tip"),
   render: () => <HermesPage />,
 });

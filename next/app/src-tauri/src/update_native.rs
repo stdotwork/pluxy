@@ -76,7 +76,7 @@ fn update_attr(main: &Webview, name: &str) -> Value {
 
 fn check(main: &Webview, dir: &Path, variant: &str, latest: &str) -> Result<(), String> {
     fs::write(dir.join("feed-variant"), variant).map_err(|e| e.to_string())?;
-    main.eval("location.hash = '#/versions'")
+    main.eval("location.hash = '#/settings/updates/app'")
         .map_err(|e| e.to_string())?;
     wait_attr(
         main,
@@ -429,7 +429,7 @@ fn updated(app: &AppHandle, main: &Webview, dir: &Path) -> Result<(), String> {
 fn applications(app: &AppHandle, main: &Webview, dir: &Path) -> Result<(), String> {
     match stage(dir).as_str() {
         "" => {
-            main.eval("location.hash = '#/versions'")
+            main.eval("location.hash = '#/settings/updates/app'")
                 .map_err(|e| e.to_string())?;
             set_source(app, main, &feed()?)?;
             report(app, main, dir, "first")?;
@@ -459,7 +459,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, dir: PathBuf) -> Result<(), S
     let case = std::env::var("PLUXY_APP_TEST_UPDATE_CASE").unwrap_or_default();
     match case.as_str() {
         "no-roots" => {
-            main.eval("location.hash = '#/versions'")
+            main.eval("location.hash = '#/settings/updates/app'")
                 .map_err(|e| e.to_string())?;
             set_source(app, main, &feed()?)?;
             refused(app, main, &dir, &case)?

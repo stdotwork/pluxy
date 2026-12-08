@@ -203,21 +203,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 old == Some(json!(false)),
                 "Tools still names Beginner Mode or Manage Clients",
             )?;
-            for (from, to) in [
-                ("#/easy-mode", "#/setup"),
-                ("#/clients", "#/tools"),
-                ("#/claude-code", "#/tools/claude-code"),
-            ] {
-                main.eval(format!("location.hash = '{from}'"))
-                    .map_err(|e| e.to_string())?;
-                until(
-                    main,
-                    &format!("{from} to go to {to}"),
-                    &format!("return location.hash === '{to}';"),
-                )?;
-            }
-            main.eval("location.hash = '#/tools'")
-                .map_err(|e| e.to_string())?;
             wait_row(main, &["Connect"], &[])
         })(),
     )?;

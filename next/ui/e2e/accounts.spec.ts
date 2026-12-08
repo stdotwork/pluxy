@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
-import { accountRow, factsShown, goTo, nav, openPanel, pageTitle, signIn, useCore } from "./support";
+import { accountRow, factsShown, goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -137,19 +137,6 @@ test("Select acts on one account after another and keeps every failure on screen
   ).toEqual(["failure-02", "failure-04"]);
   for (let n = 1; n <= 4; n++)
     expect((await core.mgmt("DELETE", `/accounts/failure-0${n}`)).status).toBe(204);
-});
-
-test("the Quota page's old address lands on Accounts", async ({ page }) => {
-  await openPanel(page, core);
-  await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/quota`);
-  await expect(pageTitle(page)).toHaveText("Accounts");
-  await expect(page).toHaveURL(/#\/accounts$/);
-  await expect(nav(page).getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await expect(page.locator('[data-part="account-row"]').first()).toBeVisible();
 });
 
 test("an account set in the settings file offers no Remove… on its page; one added here asks first", async ({

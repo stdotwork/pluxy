@@ -38,7 +38,6 @@ const t = strings("nav", {
 
 export const PLACES = ["home", "accounts", "usage", "requests", "tools", "extensions"] as const;
 export type Place = (typeof PLACES)[number];
-const isPlace = (s: string): s is Place => (PLACES as readonly string[]).includes(s);
 export type GoTarget = Place | "settings";
 
 export const PLACE_ICONS: Record<Place, IconName> = {
@@ -46,15 +45,6 @@ export const PLACE_ICONS: Record<Place, IconName> = {
   accounts: "accounts",
   usage: "usage",
   requests: "activity",
-  tools: "tools",
-  extensions: "extensions",
-};
-
-const PLACE_PAGES: Record<Place, string> = {
-  home: "status",
-  accounts: "accounts",
-  usage: "activity/usage",
-  requests: "usage",
   tools: "tools",
   extensions: "extensions",
 };
@@ -203,11 +193,10 @@ const isViewPage = (id: string): id is ViewPage => (VIEW_PAGES as readonly strin
 const viewLabel = (page: PageDef): string =>
   isViewPage(page.id) ? t(`view.${page.id}`) : (page.label ?? page.title);
 
-const isSectionId = (id: string): id is SectionId => (SECTION_IDS as readonly string[]).includes(id);
 const titledByPage = (id: SectionId): id is "connection" | "sharing" =>
   id === "connection" || id === "sharing";
-const sectionLabel = (id: string, page: PageDef): string =>
-  isSectionId(id) && !titledByPage(id) ? t(`section.${id}`) : (page.label ?? page.title);
+const sectionLabel = (id: SectionId, page: PageDef): string =>
+  titledByPage(id) ? (page.label ?? page.title) : t(`section.${id}`);
 
 export const sectionAddress = (section: string, view = ""): string =>
   view ? `settings/${section}/${view}` : `settings/${section}`;
@@ -224,7 +213,7 @@ export function buildNav(pages: PageDef[]): Nav {
   const byId = new Map(pages.map((p) => [p.id, p]));
   const places: PlaceEntry[] = [];
   for (const place of PLACES) {
-    const page = byId.get(PLACE_PAGES[place]);
+    const page = byId.get(place);
     if (!page) continue;
     const views: View[] = [];
     for (const id of PLACE_VIEWS[place] ?? []) {
@@ -259,31 +248,6 @@ export function buildNav(pages: PageDef[]): Nav {
       views,
     });
   }
-  const known = new Set<string>([
-    ...Object.values(PLACE_PAGES),
-    ...Object.values(PLACE_VIEWS).flat(),
-    ...SECTIONS.flatMap((s) => s.views.map((v) => v.page)),
-    SETUP_PAGE,
-  ]);
-  for (const page of pages) {
-    if (
-      known.has(page.id) ||
-      page.group !== undefined ||
-      page.under !== undefined ||
-      page.dest !== "settings"
-    )
-      continue;
-    const label = page.label ?? page.title;
-    sections.push({
-      id: page.id,
-      group: "bottom",
-      label,
-      icon: "settings",
-      address: sectionAddress(page.id),
-      views: [{ id: "", label, page, address: sectionAddress(page.id) }],
-    });
-  }
-  sections.sort((a, b) => SETTINGS_GROUPS.indexOf(a.group) - SETTINGS_GROUPS.indexOf(b.group));
 
   const extensions: ExtensionEntry[] = pages.flatMap((page) =>
     page.group === undefined
@@ -294,14 +258,6 @@ export function buildNav(pages: PageDef[]): Nav {
   return { pages, places, sections, extensions, setup: byId.get(SETUP_PAGE) };
 }
 
-const DEST_PLACE: Record<PageDef["dest"], Place> = {
-  home: "home",
-  accounts: "accounts",
-  activity: "requests",
-  tools: "tools",
-  settings: "home",
-};
-
 export type Route =
   | { kind: "place"; place: PlaceEntry; view?: View }
   | { kind: "under"; place: PlaceEntry; page: PageDef }
@@ -309,39 +265,11 @@ export type Route =
   | { kind: "flow"; page: PageDef }
   | { kind: "extension"; entry: ExtensionEntry };
 
-const REDIRECTS: [RegExp, string][] = [
-  [/^status$/, "home"],
-  [/^quota$/, "accounts"],
-  [/^activity$/, "requests"],
-  [/^activity\/usage$/, "usage"],
-  [/^settings$/, "settings/general"],
-  [/^settings\/client-keys(?:\/.*)?$/, "settings/access"],
-  [/^settings\/remote-access(?:\/.*)?$/, "settings/network"],
-  [/^settings\/diagnostics\/log(?:\/.*)?$/, "settings/logging/log"],
-  [/^settings\/diagnostics(?:\/.*)?$/, "settings/about"],
-  [/^themes$/, "settings/themes"],
-  [/^routing$/, "settings/routing"],
-  [/^config\/source(?:\/.*)?$/, "settings/config-file"],
-  [/^config\/logging(?:\/.*)?$/, "settings/logging"],
-  [/^config\/(?:connectivity|advanced|keys)(?:\/.*)?$/, "settings/access"],
-  [/^config(?:\/.*)?$/, "settings/network"],
-  [/^logs$/, "settings/logging/log"],
-  [/^system$/, "settings/about"],
-  [/^connection$/, "settings/connection"],
-  [/^versions$/, "settings/updates/app"],
-];
-
 export function splitHash(hash: string): { path: string; query: string } {
   const raw = hash.replace(/^#\/?/, "");
   const at = raw.indexOf("?");
   const path = (at < 0 ? raw : raw.slice(0, at)).replace(/\/$/, "");
   return { path, query: at < 0 ? "" : raw.slice(at) };
-}
-
-export function redirectOf(hash: string): string | undefined {
-  const { path, query } = splitHash(hash);
-  for (const [from, to] of REDIRECTS) if (from.test(path)) return `#/${to}${query}`;
-  return undefined;
 }
 
 function matched(path: string, address: string): number {
@@ -399,8 +327,7 @@ export function routeOf(nav: Nav, hash: string): Route | undefined {
     const view = s.views.find((v) => v.page === page);
     if (view) return { kind: "settings", section: s, view, rest: "", query };
   }
-  const home = page.under !== undefined && isPlace(page.under) ? page.under : DEST_PLACE[page.dest];
-  const place = nav.places.find((p) => p.place === home) ?? nav.places[0];
+  const place = nav.places.find((p) => p.place === page.under) ?? nav.places[0];
   return place ? { kind: "under", place, page } : undefined;
 }
 

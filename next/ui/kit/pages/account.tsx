@@ -1175,7 +1175,6 @@ function RenameDialog(props: { account: Account; name: string; close: () => void
 
 export const accountPage = (): PageDef => ({
   id: "account",
-  dest: "accounts",
   under: "accounts",
   title: t("title"),
   addresses: ["accounts/"],

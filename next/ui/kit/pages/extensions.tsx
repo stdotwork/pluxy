@@ -27,7 +27,6 @@ import { RoundNotice, useRound } from "./accounts";
 
 const t = strings("extensions", {
   title: "Extensions",
-  tip: "Add AI services, routing, cards, commands and themes to pluxy",
   add: "Add from a link, folder or file",
   safeMode: "pluxy was started in safe mode, so no extension runs. Start pluxy again normally to leave it.",
   loading: "Reading extensions…",
@@ -535,9 +534,6 @@ export function ExtensionsPage() {
 
 export const extensionsPage = (): PageDef => ({
   id: "extensions",
-  dest: "settings",
-  kind: "topic",
   title: t("title"),
-  tip: t("tip"),
   render: () => <ExtensionsPage />,
 });

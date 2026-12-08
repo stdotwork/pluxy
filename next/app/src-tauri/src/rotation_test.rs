@@ -334,8 +334,8 @@ fn window_ready(app: &AppHandle) -> Result<Webview, String> {
 }
 
 fn press_rotate(main: &Webview) -> Result<(), String> {
-    main.eval("location.hash = '#/config/connectivity'")
-        .map_err(|_| "could not open Config")?;
+    main.eval("location.hash = '#/settings/access'")
+        .map_err(|_| "could not open Keys & access")?;
     wait_for("the Replace key button", || {
         eval(main, "(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Replace key' && !b.disabled); if (b) b.click(); return !!b; })()")
             .filter(|v| v == true)
@@ -436,7 +436,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
         },
     )?;
     no_launch_notice(app, &notices)?;
-    wait_for("the Config page's rotation notice", || {
+    wait_for("the Keys & access page's rotation notice", || {
         eval(
             main,
             "document.body.innerText.includes('Replaced. The app showed the new key')",
@@ -448,7 +448,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
             main,
             "document.querySelector('[data-part=key-value]') === null",
         ) == Some(json!(true)),
-        "the Config page showed a key",
+        "the Keys & access page showed a key",
     )?;
     require(first != old, "core kept the old key")?;
     require(core.stored()? != stored, "core kept the old key's hash")?;
@@ -552,7 +552,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
             answer(app, &target, SAYS_DEVICE, confirm_key())?;
             revealed(app, &core, &keys, "could not be kept on this device")?
         };
-        let outcome = wait_for("the Config page's rotation reply", || {
+        let outcome = wait_for("the Keys & access page's rotation reply", || {
             eval(&main, "(window.__keyAudit ?? []).filter((s) => s.startsWith('{\"status\"')).map((s) => JSON.parse(s)).find((v) => v.body?.kept !== undefined) ?? null")
                 .filter(|v| !v.is_null())
         })?;
@@ -564,7 +564,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
                 && why.contains("could not be kept on this device"),
             "a failed save did not explain the recovery",
         )?;
-        wait_for("the Config page's recovery notice", || {
+        wait_for("the Keys & access page's recovery notice", || {
             eval(&main, "document.body.innerText.includes('Replaced. The app showed the new key') && document.body.innerText.includes('could not be kept on this device')")
                 .filter(|v| v == true)
         })?;
@@ -573,7 +573,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
                 &main,
                 "document.querySelector('[data-part=key-value]') === null",
             ) == Some(json!(true)),
-            "the Config page showed a key",
+            "the Keys & access page showed a key",
         )?;
         let view = app.state::<App>().conn.grab().view();
         require(
@@ -582,7 +582,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<Webview, String> 
                 .is_some_and(|e| e.contains("could not be kept on this device")),
             "the connection does not show the recovery state",
         )?;
-        main.eval("location.hash = '#/connection'")
+        main.eval("location.hash = '#/settings/connection'")
             .map_err(|_| "could not open Connection")?;
         wait_for("the Connection page's recovery state", || {
             eval(
