@@ -400,6 +400,24 @@ func TestEmptyFirstReadIsKeptWithoutRetry(t *testing.T) {
 	}
 }
 
+func TestMergeModelKeepsTheNativeEntry(t *testing.T) {
+	native := func(id string) *protocol.NativeModel {
+		return &protocol.NativeModel{Format: protocol.NativeModelsAnthropic, Entry: json.RawMessage(`{"id":"` + id + `"}`)}
+	}
+	acct := &protocol.Model{ID: "claude-x", Native: native("from-account")}
+	ext := &protocol.Model{ID: "claude-x", Native: native("from-extension")}
+	cat := &protocol.Model{ID: "claude-x", ContextLength: 200000}
+	if m, _, _ := MergeModel(acct, cat, ext); m.Native != acct.Native {
+		t.Errorf("account, catalogue and extension: native %+v, want the account list's", m.Native)
+	}
+	if m, _, _ := MergeModel(nil, cat, ext); m.Native != ext.Native {
+		t.Errorf("catalogue and extension: native %+v, want the extension list's", m.Native)
+	}
+	if m, _, _ := MergeModel(nil, cat, nil); m.Native != nil {
+		t.Errorf("catalogue only: native %+v, want none", m.Native)
+	}
+}
+
 func TestMergeModelLimitsAndCapabilities(t *testing.T) {
 	catModels := map[string]protocol.Model{
 		"gpt-5.6-luna": {

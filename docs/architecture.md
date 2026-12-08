@@ -84,7 +84,8 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    `next/format/<format>/request.go`.
    Gemini clients are served under both `/v1beta` and `/v1`; a model and its method are split at
    the last colon, a stream asked for without `alt=sse` is one JSON array as Google sends it, and
-   `models.go` answers a Google client's model list in Google's shape, a page at a time.
+   `models.go` answers a Google client's model list in Google's shape, a page at a time, and an
+   Anthropic client's in Anthropic's (see the Claude notes below).
    `geminirest.go` serves Gemini's account-bound resources (cached contents, files, batches,
    Interactions by id, operations) as `gemini.rest` endpoint calls, and remembers the account that
    holds each in the store `bindings.go` keeps (below), so later calls on it are pinned there, as
@@ -258,6 +259,13 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   translated request that sets no output limit gets the pulled `max_tokens` as its default, then
   the built-in list's (`next/extensions/claude/models.json`). The pulled limits are held in memory:
   after the extension restarts, the built-in list applies until core asks for the list again.
+  Each pulled model also carries Anthropic's own entry (the protocol's `native`), from which core
+  answers an Anthropic client's `GET /v1/models` (`next/internal/server/models.go`): Anthropic's
+  `capabilities`, `lifecycle`, `deprecated_at`, `retires_at` and `line` as listed, except `batch`,
+  which is unsupported since core serves no Message Batches API. Models without such an entry get
+  capabilities built from the protocol's, with what it cannot say marked unsupported. That list is
+  newest first and pages with `limit` (default 20, at most 1000), `after_id` and `before_id`, and
+  filters by `lifecycle` (default active and deprecated).
 - The Codex client catalog (`next/extensions/codex/client_models.json`) is refreshed by hand from
   `codex_client_models.json` in the router-for-me/models repository; `TestClientModelTemplates`
   counts its templates, and the desktop app's Codex setup tool embeds the same file

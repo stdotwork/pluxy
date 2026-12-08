@@ -1,5 +1,5 @@
 {
-  "description": "An Anthropic client (anthropic-version) gets Anthropic's model list: sorted by display name (a config model's alias, else its name), with created_at and the default limits.",
+  "description": "An Anthropic client (anthropic-version) gets Anthropic's model list, with created_at and the default limits. Today's core sorts it by display name (a config model's alias, else its name); the new core puts the newest first, then sorts by name, which here gives the same order.",
   "source": [
     "core/internal/api/server_routes.go isAnthropicModelsRequest",
     "core/internal/client/claude/models/models.go BuildResponse"
@@ -11,6 +11,12 @@
   "new_core": {"account":{"models":[{"name":"claude-up-b","alias":"claude-pub-b"},"claude-a"]}},
   "volatile": ["client.body.data[*].created_at"],
   "exceptions": [
+    {
+      "path": "client.body.data[*].capabilities",
+      "kind": "intended",
+      "want": null,
+      "reason": "Anthropic's Models API gives each model a capabilities object, or null when none is known; today's core leaves it out. The new core relays Anthropic's own when the model's list came from Anthropic, builds one from what it knows of the model otherwise, and gives null for a model it knows nothing about, as these config-named models are."
+    },
     {
       "path": "client.body.data[*].owned_by",
       "kind": "intended",

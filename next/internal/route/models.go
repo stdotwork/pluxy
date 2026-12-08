@@ -574,6 +574,9 @@ func MergeModel(acct, cat, ext *protocol.Model) (m protocol.Model, maxOutputToke
 		if len(m.OutputModalities) == 0 && len(src.OutputModalities) > 0 {
 			m.OutputModalities = slices.Clone(src.OutputModalities)
 		}
+		if m.Native == nil {
+			m.Native = src.Native
+		}
 	}
 
 	type source struct {

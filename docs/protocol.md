@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.52
+# pluxy extension protocol, version 0.53
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -733,6 +733,7 @@ event as for `generate`.
 | model `input_token_limit`, `output_token_limit` | Gemini's names for the same limits, where the provider gives them apart. Default: the two above. |
 | model `generation_methods`, `input_modalities`, `output_modalities` | Gemini's `supportedGenerationMethods`, `supportedInputModalities` and `supportedOutputModalities`. |
 | model `capabilities` | Optional, since 0.24: what the model supports and when it was deprecated — `tools`, `structured_output`, `vision`, `pdf`, `reasoning` (booleans), `reasoning_levels` (optional list from `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` when `reasoning` is true), and `deprecated_at` (optional Unix seconds). For an extension below 0.24, core ignores `capabilities` and fills them from its catalog only. |
+| model `native` | Optional, since 0.53: the model's entry as the upstream's own list gives it, `{"format": "anthropic.models", "entry": {...}}`, where `entry` is one item of the `data` of Anthropic's `GET /v1/models`, as it came. Core answers an Anthropic client's model list with the entry's `capabilities` (marking `batch` unsupported, since core serves no Message Batches API), `lifecycle`, `deprecated_at`, `retires_at` and `line`, and takes the other fields from the model as above. `anthropic.models` is the only format. Core drops an entry in another format, one that is not a JSON object, one over 16 KiB, and every entry from an extension below 0.53. |
 
 Every field but `id` is optional and shown only where a client's list has a place for it. Core
 renames, leaves out and prefixes the listed models by the account's naming rules (its `models`,
@@ -2893,7 +2894,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.52. An extension reports the minor version it
+raise the minor version: this document is version 0.53. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -2956,4 +2957,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.50 | The Codex usage-limit headers in `response.start`'s and `error`'s `headers` on an `openai.responses` reply (`x-codex-` window, credit and reached-type headers; [Events](#events)). |
 | 0.51 | [Quota from replies](#quota-from-replies): `account_quota` and `account_quota_at` on `response.start`, `finish` and `error`; the [host call](#host-calls) `quota.history`, and `source` on a quota reading. |
 | 0.52 | [Leases](#lease): the `lease` operation and its `lease.done` frame. |
+| 0.53 | A model's `native` entry ([`models`](#models)). |
 
