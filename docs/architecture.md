@@ -48,7 +48,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`), packages' strategies and virtual models (`routers.go`) |
 | `routers` | Packages' routing strategies and virtual models: their manifest entries, budgets, breakers and counters |
 | `commands` | Packages' commands: their manifest entries and limits ([protocol.md](protocol.md#commands)). A run is `Managed.Command` in `host/command.go` (a stream of events from the program, scrubbed of held secrets); core resolves the package and caps a package at 8 runs (`core/commands.go`), and `manage/commands.go` streams it to the client |
-| `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`) |
+| `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`); also runs desktop-app tool programs for core (`apptool.go`, `apptool_vault.go`) |
 | `cred` | Credential store and single-flight token renewal (`store.go`, `manager.go`, `login.go`) |
 | `packages` | Registries, package install and the install record, with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install that did not finish (`journal.go`) |
 | `usage` | Usage events in memory and daily files on disk |
