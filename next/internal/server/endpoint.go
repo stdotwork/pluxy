@@ -61,6 +61,7 @@ type endpoint struct {
 	bindings   *resources.Store
 	geminiOnly bool
 	videoURLs  bool
+	creates    bool
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -275,7 +276,7 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 		}
 	}
 	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: body, model: model, stream: string(fields["stream"]) == "true", pin: pin,
-		uses: usedResources(ep.format, body)})
+		uses: usedResources(ep.format, body), once: ep.creates || ep.format == llm.FormatGeminiInteractions && backgroundRequested(body)})
 }
 
 type endpointCall struct {
@@ -289,6 +290,7 @@ type endpointCall struct {
 	uses       []binding
 	forgets    bool
 	refusal    string
+	once       bool
 }
 
 func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep endpoint, c endpointCall) {
@@ -360,6 +362,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	rr.AnyModel = ep.modelOptional || namesJob
 	rr.EveryKind = ep.lookup != "" || namesJob
 	rr.ReadOnly = ep.lookup != "" && r.Method == http.MethodGet
+	rr.Once = c.once || ep.format == llm.FormatOpenAIREST && notIdempotent(r.Method)
 	var served atomic.Pointer[route.Attempt]
 	rr.Attempting = func(a route.Attempt) {
 		t.attempt(a)

@@ -167,6 +167,7 @@ type Request struct {
 	Only          string
 	EveryKind     bool
 	ReadOnly      bool
+	Once          bool
 	Attempt       AttemptFunc
 	Attempting    func(Attempt)
 	AttemptFailed func(llm.Tried)
@@ -448,6 +449,7 @@ type call struct {
 	renewed  map[string]bool
 	fresh    bool
 	skipped  bool
+	sent     bool
 	again    *target
 	why      string
 	missing  *llm.Error
@@ -720,6 +722,9 @@ func (c *call) attempts() llm.Event {
 					delete(used, a.ID)
 				}
 				continue
+			}
+			if c.req.Once && c.sent && mayHaveRun(last) {
+				return ev
 			}
 			if rounded && (last.Code == llm.CodeRateLimit || last.Code == llm.CodeQuota) {
 				limited[a.ID] = r.now()
@@ -1071,6 +1076,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 			return errorEvent(e), false
 		}
 	}
+	c.sent = false
 	attempt := r.attempt
 	if c.req.Attempt != nil {
 		attempt = c.req.Attempt
@@ -1086,6 +1092,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		}
 		call.Headers = at.Headers
 	}
+	c.sent = true
 	s := attempt(c.ctx, a.Extension, call, req)
 	ev = s.Next()
 	if ev.Type == llm.EventError {
@@ -1171,6 +1178,18 @@ func (r *Router) failure(a *Account, model string, seq uint64, e *llm.Error) {
 
 func (c *call) searchGoesOn(e *llm.Error) bool {
 	return c.req.ReadOnly && e.Scope != llm.ScopeRequest && e.Code != llm.CodeCancelled
+}
+
+func mayHaveRun(e *llm.Error) bool {
+	if e == nil || e.Status >= 400 && e.Status < 500 {
+		return false
+	}
+	switch e.Code {
+	case llm.CodeInvalidRequest, llm.CodeAuth, llm.CodePermission, llm.CodeAccountClosed, llm.CodeNotFound,
+		llm.CodeRateLimit, llm.CodeQuota, llm.CodeUnsupported, llm.CodeExtensionUnavailable:
+		return false
+	}
+	return true
 }
 
 func retrySafe(e *llm.Error) bool {
