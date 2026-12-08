@@ -31,6 +31,7 @@ type catalogs struct {
 }
 
 type catalogEntry struct {
+	account   *Account
 	list      *protocol.ModelList
 	read      bool
 	failedAt  time.Time
@@ -126,6 +127,7 @@ func (r *Router) CarryLists(prev *Router, same func(old, cur *Account) bool) {
 			continue
 		}
 		r.lists.entries[a.ID] = &catalogEntry{
+			account:   a,
 			list:      pe.list,
 			read:      true,
 			readAt:    pe.readAt,
@@ -212,10 +214,14 @@ func (r *Router) peekLists(accounts []*Account, creds Credentials, catalog Catal
 			continue
 		}
 		e := c.entries[a.ID]
+		current := slices.Contains(r.known, a)
+		if !current && e != nil && e.account != a && (r.same == nil || !r.same(e.account, a)) {
+			e = nil
+		}
 		var woke chan struct{}
-		if a.Held == "" && slices.Contains(r.known, a) {
+		if a.Held == "" && current {
 			if e == nil {
-				e = &catalogEntry{}
+				e = &catalogEntry{account: a}
 				if c.entries == nil {
 					c.entries = map[string]*catalogEntry{}
 				}
@@ -351,7 +357,7 @@ func (r *Router) RefreshDue(ctx context.Context) {
 			continue
 		}
 		if e == nil {
-			e = &catalogEntry{}
+			e = &catalogEntry{account: a}
 			if c.entries == nil {
 				c.entries = map[string]*catalogEntry{}
 			}
@@ -384,7 +390,7 @@ func (r *Router) refreshOne(ctx context.Context, a *Account, creds Credentials, 
 	}
 	e := c.entries[a.ID]
 	if e == nil {
-		e = &catalogEntry{}
+		e = &catalogEntry{account: a}
 		if c.entries == nil {
 			c.entries = map[string]*catalogEntry{}
 		}
