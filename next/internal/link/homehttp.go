@@ -43,7 +43,7 @@ func (h *Home) Handler(gate Gate) http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		if h.broken != nil {
+		if h.devices.broken != nil {
 			writeError(w, http.StatusServiceUnavailable, "unavailable", "this home cannot read its devices file; its owner has to fix it")
 			return
 		}
@@ -157,10 +157,9 @@ func (h *Home) serveLeave(w http.ResponseWriter, r *http.Request, gate Gate) {
 }
 
 type homeConn struct {
-	ws      *websocket.Conn
+	peer
 	address string
 	since   time.Time
-	writeMu sync.Mutex
 	mu      sync.Mutex
 	last    time.Time
 	once    sync.Once
@@ -177,14 +176,6 @@ func (c *homeConn) touch(t time.Time) {
 	c.mu.Lock()
 	c.last = t
 	c.mu.Unlock()
-}
-
-func (c *homeConn) send(ctx context.Context, m message) error {
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	return wsjson.Write(ctx, c.ws, m)
 }
 
 func (c *homeConn) end(why string) {
@@ -218,7 +209,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	now := h.stamp()
-	c := &homeConn{ws: ws, address: server.ClientIP(r).String(), since: now, last: now, cancel: cancel}
+	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), since: now, last: now, cancel: cancel}
 	hctx, hcancel := context.WithTimeout(ctx, helloWithin)
 	var hello message
 	err = wsjson.Read(hctx, ws, &hello)
@@ -246,20 +237,12 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		c.end("")
 		log.Printf("link: %s (%s) disconnected", d.Name, d.ID)
 	}()
-	for {
-		rctx, rcancel := context.WithTimeout(ctx, downAfter)
-		var m message
-		err := wsjson.Read(rctx, ws, &m)
-		rcancel()
-		if err != nil {
-			return
-		}
-		c.touch(h.stamp())
-		if m.Type == msgPing {
-			if err := c.send(ctx, message{Type: msgPong}); err != nil {
-				return
-			}
-		}
+	_ = c.serve(ctx, h.fromDevice(c), func() { c.touch(h.stamp()) })
+}
+
+func (h *Home) fromDevice(c *homeConn) handlers {
+	return handlers{
+		msgPing: func(ctx context.Context, _ json.RawMessage) error { return c.send(ctx, message{Type: msgPong}) },
 	}
 }
 
