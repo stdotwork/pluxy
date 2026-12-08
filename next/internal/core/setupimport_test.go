@@ -13,9 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const managementKeyWhy = "pluxy keeps its own management key: it guards every client of core, and an import does not change it; change it with POST /v0/management/management-key/rotate"
@@ -1136,5 +1138,56 @@ func TestSetupImportDryRunRefusesANameTheConfigHolds(t *testing.T) {
 		if i := slices.IndexFunc(rep.Brought, func(r management.ImportRow) bool { return r.What == "auth file" }); i >= 0 {
 			t.Errorf("import (dry run %v) brings %s, whose name an account in the config holds: %s", dry, rep.Brought[i].Name, body)
 		}
+	}
+}
+
+func TestSetupImportDryRunRefusesANameTheStoreRefuses(t *testing.T) {
+	setTestHome(t)
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	writeTestFile(t, cfgPath, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"fake-mgmt-key"}`)
+	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Stop()
+	if _, err := c.creds.Create(cred.Record{ID: "work", Extension: "pluxy/claude", State: cred.StateActive,
+		Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "fake-k"}}); err != nil {
+		t.Fatal(err)
+	}
+	cpa := t.TempDir()
+	stored, planned, fresh := c.state.PublicID("work")+".json", c.state.PublicID("fresh")+".json", "fresh.json"
+	for _, name := range []string{stored, planned, fresh} {
+		writeTestFile(t, filepath.Join(cpa, "auths", name), `{"type": "claude", "access_token": "fake-`+name+`"}`)
+	}
+	cpaCfg := filepath.Join(cpa, "config.yaml")
+	writeTestFile(t, cpaCfg, "auth-dir: auths\n")
+	var reports []management.ImportReport
+	for _, dry := range []bool{true, false} {
+		code, rep, body := importCall(t, c, "fake-mgmt-key", management.SetupImportRequest{Config: cpaCfg, DryRun: dry})
+		if code != http.StatusOK {
+			t.Fatalf("import (dry run %v): %d %s", dry, code, body)
+		}
+		var brought, left []string
+		for _, r := range rep.Brought {
+			if r.What == "auth file" {
+				brought = append(brought, r.Name)
+			}
+		}
+		for _, r := range rep.NotBrought {
+			if r.What == "auth file" {
+				left = append(left, r.Name)
+				if !strings.Contains(r.Why, "is another account's ID or public ID") {
+					t.Errorf("import (dry run %v) leaves out %s because %q", dry, r.Name, r.Why)
+				}
+			}
+		}
+		if !slices.Equal(brought, []string{planned}) || !slices.Equal(left, []string{stored, fresh}) {
+			t.Errorf("import (dry run %v) brings %v and leaves out %v, want %v and %v: %s", dry, brought, left, []string{planned}, []string{stored, fresh}, body)
+		}
+		reports = append(reports, rep)
+	}
+	if !reflect.DeepEqual(reports[0].NotBrought, reports[1].NotBrought) {
+		t.Errorf("the dry run leaves out %+v, the import %+v", reports[0].NotBrought, reports[1].NotBrought)
 	}
 }
