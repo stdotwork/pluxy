@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import {
   appHost,
   type Connection,
+  connectionSet,
   coreAction,
   coreRestart,
   coreStart,
-  connectionSet,
   keyEntry,
   refreshKind,
   sameCore,
