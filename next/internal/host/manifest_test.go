@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 func writePackage(t *testing.T, extra map[string]any, ui map[string]string) string {
@@ -121,22 +123,22 @@ func TestFingerprintCoversPageFiles(t *testing.T) {
 }
 
 func TestFingerprintRefusesLinksAndMissingPages(t *testing.T) {
-	path := writePackage(t, map[string]any{"ui": pagesUI(nil)}, map[string]string{"index.html": "x"})
-	secret := filepath.Join(t.TempDir(), "secret")
-	if err := os.WriteFile(secret, []byte("outside"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(secret, filepath.Join(filepath.Dir(path), "ui", "link.js")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Fingerprint(path); err == nil || !strings.Contains(err.Error(), "regular files") {
-		t.Fatalf("a link in the ui folder: %v", err)
-	}
-
 	missing := writePackage(t, map[string]any{"ui": pagesUI(nil)}, map[string]string{"other.html": "x"})
 	if _, err := Fingerprint(missing); err == nil || !strings.Contains(err.Error(), "not in the ui folder") {
 		t.Fatalf("a page whose file is missing: %v", err)
 	}
+
+	t.Run("link", func(t *testing.T) {
+		path := writePackage(t, map[string]any{"ui": pagesUI(nil)}, map[string]string{"index.html": "x"})
+		secret := filepath.Join(t.TempDir(), "secret")
+		if err := os.WriteFile(secret, []byte("outside"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		testenv.Symlink(t, secret, filepath.Join(filepath.Dir(path), "ui", "link.js"))
+		if _, err := Fingerprint(path); err == nil || !strings.Contains(err.Error(), "regular files") {
+			t.Fatalf("a link in the ui folder: %v", err)
+		}
+	})
 }
 
 func TestManifestSaysWhatItAsksForAndWhetherItReadsRequests(t *testing.T) {

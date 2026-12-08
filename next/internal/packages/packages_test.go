@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 type entry struct {
@@ -276,9 +278,7 @@ func TestCommitAndRemoveStayInsideThePackagesFolder(t *testing.T) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(root, "test")); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Symlink(t, outside, filepath.Join(root, "test"))
 	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
 	if err != nil {
 		t.Fatal(err)
