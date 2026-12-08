@@ -128,34 +128,6 @@ func encodeUsage(u *llm.Usage) obj {
 	return out
 }
 
-func usageLosses(u *llm.Usage, upFormat string) []string {
-	if u == nil || upFormat == format || len(u.Raw) == 0 {
-		return nil
-	}
-	var out []string
-	for k, v := range rawjson.Object(u.Raw) {
-		switch k {
-		case "prompt_tokens", "completion_tokens", "total_tokens", "input_tokens", "output_tokens":
-			continue
-		case "prompt_tokens_details", "input_tokens_details", "completion_tokens_details", "output_tokens_details":
-			if d := rawjson.Object(v); d != nil {
-				for dk, dv := range d {
-					carried := (dk == "cached_tokens" && u.CachedInputTokens != nil || dk == "cache_write_tokens" && u.CacheWriteInputTokens != nil) && (k == "prompt_tokens_details" || k == "input_tokens_details") ||
-						dk == "reasoning_tokens" && u.ReasoningTokens != nil && (k == "completion_tokens_details" || k == "output_tokens_details")
-					if carried || string(dv) == "0" || string(dv) == "null" {
-						continue
-					}
-					out = append(out, k+"."+dk)
-				}
-				continue
-			}
-		}
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
-}
-
 type builder struct {
 	id       string
 	model    string
@@ -242,13 +214,18 @@ func signature(ev llm.Event) string {
 }
 
 func (b *builder) native() {
+	if b.upFormat == llm.FormatGeminiGenerate {
+		return
+	}
 	b.lose("choices", "reply data in "+b.upFormat+" with no place in a Message")
 }
 
 func (b *builder) finished(ev llm.Event) {
 	b.finish, b.usage = ev.Finish, ev.Usage
-	for _, k := range usageLosses(ev.Usage, b.upFormat) {
-		b.lose("usage."+k, "usage field with no place in a Message")
+	if b.upFormat != format {
+		for _, k := range rawjson.UsageLosses(ev.Usage, b.upFormat) {
+			b.lose("usage."+k, "usage field with no place in a Message")
+		}
 	}
 }
 

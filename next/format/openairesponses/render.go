@@ -440,7 +440,7 @@ func (b *builder) response(stream bool) obj {
 			"total_tokens":          in + outTok,
 		}
 		if b.upFormat != format && len(u.Raw) > 0 {
-			for _, k := range unmodelledUsage(u.Raw) {
+			for _, k := range rawjson.UsageLosses(u, b.upFormat) {
 				b.lose("usage."+k, "usage field with no place in a Response")
 			}
 		}
@@ -453,18 +453,15 @@ func usageKnown(u *llm.Usage) bool {
 		u.CacheWriteInputTokens != nil || u.ReasoningTokens != nil
 }
 
-func unmodelledUsage(raw json.RawMessage) []string {
-	m := rawjson.Object(raw)
-	var out []string
-	for k := range m {
-		switch k {
-		case "prompt_tokens", "completion_tokens", "total_tokens", "prompt_tokens_details", "completion_tokens_details":
-		default:
-			out = append(out, k)
+func (b *builder) loseNative(raw json.RawMessage) {
+	switch b.upFormat {
+	case llm.FormatOpenAIChat:
+		b.lose("choices", "reply data in "+b.upFormat+" with no place in a Response")
+	case llm.FormatAnthropicMessages:
+		if typ := rawjson.MessagesBlockType(raw); typ != "" {
+			b.lose("content."+typ, "a Messages content block with no place in a Response")
 		}
 	}
-	slices.Sort(out)
-	return out
 }
 
 func errorFields(e *llm.Error) obj {
@@ -715,7 +712,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			}
 			return nil
 		}
-		b.lose("choices", "reply data in "+b.upFormat+" with no place in a Response")
+		b.loseNative(ev.Raw)
 		return nil
 	case llm.EventFinish:
 		b.finish, b.usage = ev.Finish, ev.Usage
@@ -1001,7 +998,7 @@ func (a *Aggregator) add(ev llm.Event) {
 			}
 			a.meter.Built(replysize.JSON(ev.Raw))
 		} else if b.upFormat != format {
-			b.lose("choices", "reply data in "+b.upFormat+" with no place in a Response")
+			b.loseNative(ev.Raw)
 		}
 	case llm.EventFinish:
 		b.finish, b.usage = ev.Finish, ev.Usage
