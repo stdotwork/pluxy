@@ -48,8 +48,8 @@ func (e *catalogEntry) firstRead() chan struct{} {
 	return e.reading
 }
 
-func (e *catalogEntry) retryDue(now time.Time) bool {
-	return e.read && e.list == nil && e.reading == nil && now.Sub(e.failedAt) >= catalogRetry
+func (e *catalogEntry) retryDue(now time.Time, after time.Duration) bool {
+	return e.read && e.list == nil && e.reading == nil && now.Sub(e.failedAt) >= after
 }
 
 func (e *catalogEntry) refreshDue(now time.Time) bool {
@@ -219,8 +219,11 @@ func (r *Router) peekLists(accounts []*Account, creds Credentials, catalog Catal
 		if len(a.Models) > 0 && !use.configured {
 			continue
 		}
+		if !slices.Contains(r.known, a) {
+			continue
+		}
 		e := c.entries[a.ID]
-		if a.Held == "" && slices.Contains(r.known, a) {
+		if a.Held == "" {
 			if e == nil {
 				e = &catalogEntry{}
 				if c.entries == nil {
@@ -228,12 +231,11 @@ func (r *Router) peekLists(accounts []*Account, creds Credentials, catalog Catal
 				}
 				c.entries[a.ID] = e
 			}
-			if e.reading == nil && (!e.read || e.retryDue(now) || e.refreshDue(now) && (use.wake || r.running == nil || r.running(a.Extension))) {
+			if e.reading == nil && (!e.read || e.retryDue(now, catalogRetry) || e.refreshDue(now) && (use.wake || r.running == nil || r.running(a.Extension))) {
 				r.startReadLocked(e, *a, creds, catalog)
 			}
 		}
 		if e == nil {
-			out[i].unread = true
 			continue
 		}
 		out[i].list, out[i].unread = e.list, !e.read
@@ -281,7 +283,7 @@ func (r *Router) applyReadLocked(e *catalogEntry, list *protocol.ModelList, errM
 	}
 	fellBack := e.list.From == protocol.ModelListFromAccount && list != nil &&
 		list.From != protocol.ModelListFromAccount && len(list.Models) > 0
-	if list != nil && len(list.Models) > 0 && !fellBack {
+	if list != nil && !fellBack && (len(list.Models) > 0 || e.list.From == protocol.ModelListFromExtension) {
 		e.list, e.readAt = list, doneAt
 		r.state.notify()
 		e.refreshAt = r.nextRefresh(doneAt)
@@ -359,7 +361,7 @@ func (r *Router) RefreshDue(ctx context.Context) {
 			}
 			c.entries[a.ID] = e
 		}
-		if e.reading == nil && (!e.read || e.retryDue(now) || e.refreshDue(now)) {
+		if e.reading == nil && (!e.read || e.retryDue(now, catalogRefresh) || e.refreshDue(now)) {
 			reading = append(reading, r.startReadLocked(e, *a, creds, catalog))
 		}
 	}
