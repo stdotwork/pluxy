@@ -20,13 +20,7 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-// Google issues no client registration for Antigravity to other programs, so the login uses the
-// app's own client. Google's token endpoint also takes the client's secret. The secret is the
-// Antigravity desktop app's own, the installed-app client secret that ships inside every copy of
-// the app. It is not a user's credential and grants nothing without a user's sign-in.
 const (
-	clientID        = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
-	clientSecret    = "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"
 	callbackPath    = "/oauth-callback"
 	refreshLead     = 30 * time.Minute
 	onboardAttempts = 5
@@ -65,13 +59,7 @@ func (s settings) endpoints() endpoints {
 	return endpoints{googleAuthURL, googleTokenURL, googleUserInfoURL}
 }
 
-// It follows no redirect, which would send the form (a code or refresh token, and the client
-// secret) wherever the redirect points.
-var authClient = &http.Client{
-	Transport:     sdk.Upstream(http.DefaultTransport.(*http.Transport).Clone()),
-	Timeout:       30 * time.Second,
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
+var authClient = sdk.NewClient(sdk.NoRedirects(), sdk.WithTimeout(30*time.Second))
 
 func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*protocol.Grant, error) {
 	set, err := readSettings(call.Account.Settings)

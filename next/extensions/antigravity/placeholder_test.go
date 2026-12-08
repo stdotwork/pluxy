@@ -239,7 +239,7 @@ func TestStreamStripsPlaceholders(t *testing.T) {
 	added := placeholders{"f": {{name: "_"}}}
 	body := `data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"f","args":{"_":true,"a":1}}}]},"finishReason":"STOP"}]}}` + "\n\n"
 	var c collect
-	if err := relayStream(context.Background(), strings.NewReader(body), &c, added); err != nil {
+	if err := sdk.RelayStream(context.Background(), strings.NewReader(body), &c, newStreamDecoder(added), sdk.StreamFailures(statusOptions(""))); err != nil {
 		t.Fatal(err)
 	}
 	var args string
