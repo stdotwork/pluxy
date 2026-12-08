@@ -18,6 +18,8 @@ import (
 
 	"github.com/stdotwork/pluxy/next/conformance"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 const ClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
@@ -101,7 +103,7 @@ func New(t testing.TB) *Server {
 	mux.HandleFunc("GET /backend-api/wham/usage", s.usage)
 	mux.HandleFunc("GET /backend-api/subscriptions", s.quotaExtra)
 	mux.HandleFunc("GET /backend-api/wham/rate-limit-reset-credits", s.quotaExtra)
-	s.Server = httptest.NewServer(mux)
+	s.Server = httptest.NewServer(wirecasetest.Handler(mux))
 	t.Cleanup(s.Close)
 	return s
 }
@@ -457,7 +459,7 @@ func (s *Server) issueLocked() tokens {
 }
 
 func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
-	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 	var body map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	s.mu.Lock()
@@ -534,7 +536,7 @@ func compactionAsked(body map[string]any) bool {
 }
 
 func (s *Server) models(w http.ResponseWriter, r *http.Request) {
-	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 	s.mu.Lock()
 	s.listings++
 	s.listHeaders = append(s.listHeaders, r.Header.Clone())
@@ -548,7 +550,7 @@ func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
-	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{Path: r.URL.Path, Header: r.Header.Clone()})
 	behaviour := s.access[tok]
@@ -572,7 +574,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) quotaExtra(w http.ResponseWriter, r *http.Request) {
-	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{Path: r.URL.RequestURI(), Header: r.Header.Clone()})
 	behaviour := s.access[tok]

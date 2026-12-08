@@ -56,7 +56,7 @@ func TestInputTokensResponsesPassthrough(t *testing.T) {
 	if err := inputTokens(context.Background(), call, &rec); err != nil {
 		t.Fatalf("inputTokens: %v", err)
 	}
-	if rec.format != llm.FormatOpenAIResponsesInputTokens || rec.contentType != "application/json; charset=utf-8" || rec.finish == nil || rec.finish.Reason != llm.FinishStop {
+	if rec.format != llm.FormatOpenAIResponsesInputTokens || !strings.EqualFold(rec.contentType, "application/json; charset=utf-8") || rec.finish == nil || rec.finish.Reason != llm.FinishStop {
 		t.Fatalf("rec = %+v; want input-token format, the upstream content type, and stop", rec)
 	}
 	if got := rec.body.String(); got != reply {

@@ -13,6 +13,7 @@ import (
 	mediainput "github.com/stdotwork/pluxy/next/format/internal/media"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const defaultMaxTokens = 32000
@@ -606,7 +607,7 @@ func (e *encoder) content(it llm.Item, msgPath string) (blocks []json.RawMessage
 			typ := "image"
 			if p.Type == llm.PartFile {
 				typ = "document"
-				if mt, _ := src["media_type"].(string); src["type"] == "base64" && strings.HasPrefix(mediainput.Type(mt), "image/") {
+				if mt, _ := src["media_type"].(string); src["type"] == "base64" && wirecase.HasTopType(mt, "image") {
 					typ = "image"
 				}
 			}
@@ -655,12 +656,12 @@ func source(p llm.Part) map[string]any {
 			if !mediainput.Base64(data) {
 				return nil
 			}
-			if p.Type == llm.PartImage || strings.HasPrefix(mediaType, "image/") {
+			if p.Type == llm.PartImage || wirecase.HasTopType(mediaType, "image") {
 				if _, problem := mediainput.InlineImage(url, mediainput.ClaudeImages); problem != "" {
 					return nil
 				}
 			}
-			if p.Type == llm.PartFile && !strings.HasPrefix(mediaType, "image/") && mediaType != "application/pdf" {
+			if p.Type == llm.PartFile && !wirecase.HasTopType(mediaType, "image") && !wirecase.IsMediaType(mediaType, "application/pdf") {
 				return nil
 			}
 		}

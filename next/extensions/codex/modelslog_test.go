@@ -14,6 +14,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 const logTestExt = "codex"
@@ -36,7 +37,7 @@ func TestFailedModelReadIsLogged(t *testing.T) {
 	buf := captureModelLog(t)
 	var status atomic.Int32
 	status.Store(401)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if status.Load() == 200 {
 			w.Header().Set("Content-Type", "application/json")
 			io.WriteString(w, `{"models":[{"slug":"codex-test","available_in_plans":["plus"]}]}`)
@@ -44,7 +45,7 @@ func TestFailedModelReadIsLogged(t *testing.T) {
 		}
 		w.WriteHeader(int(status.Load()))
 		io.WriteString(w, "denied for "+logTestSecret)
-	}))
+	})))
 	defer srv.Close()
 	settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
 	call := sdk.ModelsCall{Account: protocol.Account{ID: "acct", Settings: settings, Credential: logTestCredential()}}

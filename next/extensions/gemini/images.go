@@ -88,7 +88,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 		return err
 	}
 	defer resp.Body.Close()
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "Gemini streamed an image generation reply"}
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxImagesReply+1))

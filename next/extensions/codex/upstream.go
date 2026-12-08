@@ -19,6 +19,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const codexOriginator = "codex-tui"
@@ -227,7 +228,7 @@ type eventSender interface{ Send(llm.Event) error }
 
 func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repairs) error {
 	rep.limit = activeLimit(resp.Header)
-	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if !wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		raw, err := sdk.ReadReply(ctx, resp)
 		if err != nil {
 			return err

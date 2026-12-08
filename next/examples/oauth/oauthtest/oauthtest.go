@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/conformance"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -451,7 +452,7 @@ func (s *Server) issueLocked(fam *family, now time.Time) tokenSet {
 const QuotaResetsAt = 1_900_000_000
 
 func (s *Server) quota(w http.ResponseWriter, r *http.Request) {
-	bearer, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	bearer, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 	s.mu.Lock()
 	tok, ok := s.tokens[bearer]
 	valid := ok && (tok.family == nil || !tok.family.revoked) && (tok.expires.IsZero() || time.Now().Before(tok.expires))
@@ -477,7 +478,7 @@ type tokenSet struct {
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
-	bearer, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	bearer, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 	s.mu.Lock()
 	s.checkTokens = append(s.checkTokens, bearer)
 	tok, ok := s.tokens[bearer]
@@ -493,7 +494,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	var bearer string
-	if b, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+	if b, ok := wirecase.Bearer(r.Header.Get("Authorization")); ok {
 		bearer = b
 	}
 	s.mu.Lock()

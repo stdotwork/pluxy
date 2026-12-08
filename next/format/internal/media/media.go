@@ -1,6 +1,10 @@
 package media
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/stdotwork/pluxy/next/wirecase"
+)
 
 const dataScheme = "data:"
 
@@ -34,8 +38,7 @@ func FileDataOK(s string) bool {
 		_, data, ok := DataURL(s)
 		return ok && Base64(data)
 	}
-	lower := strings.ToLower(s)
-	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+	if wirecase.HasScheme(s, "http", "https") {
 		return true
 	}
 	return Base64(s)
@@ -105,7 +108,7 @@ func AnyImage(url string) (mediaType, problem string) {
 	if !Base64(data) {
 		return mediaType, "its data is not valid base64"
 	}
-	if !strings.HasPrefix(mediaType, "image/") {
+	if !wirecase.HasTopType(mediaType, "image") {
 		return mediaType, "its media type is " + mediaType
 	}
 	return mediaType, ""

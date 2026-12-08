@@ -14,6 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 func TestQuotaPreset(t *testing.T) {
@@ -694,7 +695,7 @@ func TestParseSiliconFlowQuota(t *testing.T) {
 }
 
 func TestQuotaCall(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Header.Get("Authorization") != "Bearer made-up-quota-key" {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -713,7 +714,7 @@ func TestQuotaCall(t *testing.T) {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
+	})))
 	defer srv.Close()
 
 	callFor := func(set map[string]string, key string) sdk.QuotaCall {
