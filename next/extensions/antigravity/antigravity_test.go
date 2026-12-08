@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -116,9 +117,7 @@ func TestRateLimitOrQuota(t *testing.T) {
 		{"reason RATE_LIMIT_EXCEEDED beats the text", `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Daily limit reached for this model.","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"RATE_LIMIT_EXCEEDED"},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"2.5s"}]}}`, llm.CodeRateLimit, 2500, llm.ScopeModel},
 		{"credits used up", `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Insufficient credits.","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"INSUFFICIENT_G1_CREDITS_BALANCE"}]}}`, llm.CodeQuota, 0, llm.ScopeCredential},
 	} {
-		var g googleError
-		_ = json.Unmarshal([]byte(c.body), &g)
-		e := classify(http.StatusTooManyRequests, &g, []byte(c.body), "m", http.Header{})
+		e := sdk.StatusError(http.StatusTooManyRequests, http.Header{}, []byte(c.body), statusOptions("m"))
 		if e.Code != c.code || e.RetryAfterMS != c.waitMS || !e.Retryable || e.Scope != c.scope {
 			t.Errorf("%s: %s after %dms (retryable %v, scope %s), want %s after %dms on the %s", c.name, e.Code, e.RetryAfterMS, e.Retryable, e.Scope, c.code, c.waitMS, c.scope)
 		}
@@ -127,9 +126,7 @@ func TestRateLimitOrQuota(t *testing.T) {
 
 func TestPaymentRequiredIsTheAccounts(t *testing.T) {
 	body := `{"error":{"code":402,"message":"Payment required","status":"FAILED_PRECONDITION"}}`
-	var g googleError
-	_ = json.Unmarshal([]byte(body), &g)
-	e := classify(http.StatusPaymentRequired, &g, []byte(body), "m", http.Header{})
+	e := sdk.StatusError(http.StatusPaymentRequired, http.Header{}, []byte(body), statusOptions("m"))
 	if e.Code != llm.CodePermission || e.Scope != llm.ScopeCredential || !e.Retryable {
 		t.Errorf("402 = %+v, want a retryable permission error on the credential", e)
 	}
@@ -509,24 +506,55 @@ func TestErrorsHideNewTokens(t *testing.T) {
 	check("renewal", err, seen, clientSecret)
 }
 
+func streamReply(t *testing.T, body string) ([]llm.Event, error) {
+	t.Helper()
+	srv := agtest.New(t)
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, upstream agtest.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, body)
+	}
+	access, refresh := srv.Grant()
+	account := protocol.Account{ID: "stream", Settings: srv.Settings(), Credential: signedIn(access, refresh)}
+	req := llm.Request{Model: "gemini-2.5-pro", Stream: true,
+		Native: &llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)}}
+	var c collect
+	err := generateTo(context.Background(), sdk.Call{Account: account, Request: req}, &c)
+	return c.events, err
+}
+
 func TestStreamErrorAfterOutput(t *testing.T) {
 	text := `data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"Hel"}]}}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":5}}}` + "\n\n"
-	limit := `data: {"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Rate limited."}}` + "\n\n"
+	limit := `data: {"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Rate limited.","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"2.5s"}]}}` + "\n\n"
 	for _, c := range []struct {
 		name, body string
 		retryable  bool
 	}{{"first", limit, true}, {"after output", text + limit, false}} {
-		err := relayStream(context.Background(), strings.NewReader(c.body), discard{}, nil)
+		_, err := streamReply(t, c.body)
 		var e *llm.Error
-		if !errors.As(err, &e) || e.Code != llm.CodeRateLimit || e.Retryable != c.retryable {
-			t.Errorf("%s: err %v (retryable %v), want a rate limit with retryable %v", c.name, err, e != nil && e.Retryable, c.retryable)
+		if !errors.As(err, &e) || e.Code != llm.CodeRateLimit || e.Retryable != c.retryable || e.Scope != llm.ScopeModel || e.RetryAfterMS != 2500 {
+			t.Errorf("%s: err %+v, want a 2.5 s rate limit on the model with retryable %v", c.name, err, c.retryable)
 		}
 	}
 }
 
-type discard struct{}
-
-func (discard) Send(llm.Event) error { return nil }
+func TestStreamIgnoresDone(t *testing.T) {
+	body := `data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]}}]}}` + "\n\n" +
+		"data: [DONE]\n\n" +
+		`data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"!"}]},"finishReason":"STOP"}]}}` + "\n\n"
+	events, err := streamReply(t, body)
+	if err != nil {
+		t.Fatalf("stream with [DONE]: %v", err)
+	}
+	var text string
+	for _, ev := range events {
+		if ev.Type == llm.EventTextDelta {
+			text += ev.Delta
+		}
+	}
+	if text != "ok!" {
+		t.Errorf("text %q, want %q", text, "ok!")
+	}
+}
 
 func TestUpstreamErrorBounds(t *testing.T) {
 	for _, c := range []struct {
@@ -540,31 +568,24 @@ func TestUpstreamErrorBounds(t *testing.T) {
 		{"disabled account", `{"error":{"code":401,"message":"Account has been disabled.","status":"UNAUTHENTICATED"}}`, http.StatusUnauthorized, llm.CodeAccountClosed, llm.ScopeCredential},
 		{"other 403", `{"error":{"code":403,"message":"The caller does not have permission","status":"PERMISSION_DENIED"}}`, http.StatusForbidden, llm.CodePermission, llm.ScopeCredential},
 	} {
-		var g googleError
-		_ = json.Unmarshal([]byte(c.body), &g)
-		if e := classify(c.status, &g, []byte(c.body), "m", nil); e.Code != c.code || e.Scope != c.scope {
+		if e := sdk.StatusError(c.status, nil, []byte(c.body), statusOptions("m")); e.Code != c.code || e.Scope != c.scope {
 			t.Errorf("%s: %s on the %s, want %s on the %s", c.name, e.Code, e.Scope, c.code, c.scope)
 		}
 	}
 
 	long := `{"error":{"code":500,"message":"` + strings.Repeat("x", 5000) + `","status":"INTERNAL"}}`
-	var g googleError
-	_ = json.Unmarshal([]byte(long), &g)
-	if e := classify(http.StatusInternalServerError, &g, []byte(long), "m", nil); len(e.Message) > sdk.MaxUpstreamText+8 {
+	if e := sdk.StatusError(http.StatusInternalServerError, nil, []byte(long), statusOptions("m")); len(e.Message) > sdk.MaxUpstreamText+8 {
 		t.Errorf("a 5000-byte upstream message kept %d bytes, want at most about %d", len(e.Message), sdk.MaxUpstreamText)
 	}
 
 	most := sdk.MaxRetryAfter.Milliseconds()
 	h := http.Header{"Retry-After": {"9223372036854776"}}
 	body := `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Rate limited."}}`
-	_ = json.Unmarshal([]byte(body), &g)
-	if e := classify(http.StatusTooManyRequests, &g, []byte(body), "m", h); e.RetryAfterMS != most {
+	if e := sdk.StatusError(http.StatusTooManyRequests, h, []byte(body), statusOptions("m")); e.RetryAfterMS != most {
 		t.Errorf("Retry-After of 2^63 ms gave a wait of %d ms, want the most a wait can be, %d", e.RetryAfterMS, most)
 	}
 	body = `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Quota.","details":[{"reason":"QUOTA_EXHAUSTED","metadata":{"quotaResetDelay":"100000h"}}]}}`
-	g = googleError{}
-	_ = json.Unmarshal([]byte(body), &g)
-	if e := classify(http.StatusTooManyRequests, &g, []byte(body), "m", nil); e.RetryAfterMS != most || e.Code != llm.CodeQuota {
+	if e := sdk.StatusError(http.StatusTooManyRequests, nil, []byte(body), statusOptions("m")); e.RetryAfterMS != most || e.Code != llm.CodeQuota {
 		t.Errorf("a reset 100000 hours away gave %s after %d ms, want quota after %d ms", e.Code, e.RetryAfterMS, most)
 	}
 }
