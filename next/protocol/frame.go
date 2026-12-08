@@ -8,13 +8,16 @@ import (
 	"strconv"
 
 	"github.com/stdotwork/pluxy/next/internal/jsonscan"
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 const frameBufSize = 4096
 
 // FrameReader reads frames from a stream. Unlike ReadFrame it reads ahead into a buffer it keeps,
 // and no value it fills holds a slice of the buffer. Use one FrameReader for all the frames of a
-// connection, from one goroutine at a time, and read the connection through it only.
+// connection, from one goroutine at a time, and read the connection through it only. A buffer it
+// grows for a large frame is let go once that frame is read, except after a raw.part reply, which
+// more frames of the same reply follow.
 type FrameReader struct {
 	r     io.Reader
 	buf   []byte
@@ -32,7 +35,7 @@ func (f *FrameReader) fill(n int) error {
 		f.buf = make([]byte, frameBufSize)
 	}
 	if n > len(f.buf) {
-		big := make([]byte, min(max(n, 2*len(f.buf)), 4+MaxFrame))
+		big := make([]byte, n)
 		f.end = copy(big, f.buf[f.start:f.end])
 		f.start = 0
 		f.buf = big
@@ -86,13 +89,15 @@ func (f *FrameReader) Read(v any) error {
 	body := f.buf[f.start+4 : f.start+total]
 	f.start += total
 	var err error
-	if r, ok := v.(*Reply); ok && r != nil && decodeReply(body, r) {
+	r, isReply := v.(*Reply)
+	if isReply && r != nil && decodeReply(body, r) {
 	} else {
 		err = json.Unmarshal(body, v)
 	}
 	if f.start == f.end {
 		f.start, f.end = 0, 0
-		if len(f.buf) > frameBufSize && total <= frameBufSize {
+		runGoesOn := err == nil && isReply && r != nil && r.Type == llm.EventRawPart
+		if len(f.buf) > frameBufSize && !runGoesOn {
 			f.buf = nil
 		}
 	}

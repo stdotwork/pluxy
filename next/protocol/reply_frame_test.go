@@ -316,12 +316,13 @@ func TestFrameReaderUsesReplyDecoder(t *testing.T) {
 	}
 }
 
-func TestFrameReaderKeepsItsBufferForARunOfBigFrames(t *testing.T) {
-	big := func(n int) Reply {
-		return Reply{Event: llm.Event{Type: llm.EventTextDelta, Delta: strings.Repeat("b", n)}}
+func TestFrameReaderKeepsItsBufferForARunOfRawParts(t *testing.T) {
+	part := func(n int) Reply {
+		return Reply{Event: llm.Event{Type: llm.EventRawPart, Delta: strings.Repeat("p", n)}}
 	}
+	finish := Reply{Event: llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{}, Raw: json.RawMessage(`"` + strings.Repeat("f", 1<<20) + `"`)}}
 	var stream bytes.Buffer
-	for _, v := range []Reply{big(1 << 20), big(1<<20 + 10), big(1<<20 + 20), big(1<<20 + 5), {Event: llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{}}}} {
+	for _, v := range []Reply{part(1<<20 + 20), part(1 << 20), part(1<<20 + 10), part(1<<20 + 5), finish} {
 		if err := WriteFrame(&stream, v); err != nil {
 			t.Fatal(err)
 		}
@@ -330,21 +331,45 @@ func TestFrameReaderKeepsItsBufferForARunOfBigFrames(t *testing.T) {
 	var bufs []*byte
 	for i := range 4 {
 		var r Reply
-		if err := fr.Read(&r); err != nil || len(r.Delta) < 1<<20 {
-			t.Fatalf("big frame %d: %d bytes, %v", i, len(r.Delta), err)
+		if err := fr.Read(&r); err != nil || r.Type != llm.EventRawPart || len(r.Delta) < 1<<20 {
+			t.Fatalf("part %d: %q with %d bytes, %v", i, r.Type, len(r.Delta), err)
 		}
 		if len(fr.buf) <= frameBufSize {
-			t.Fatalf("after big frame %d the reader holds %d bytes: it let go of the buffer the next big frame needs", i, len(fr.buf))
+			t.Fatalf("after part %d the reader holds %d bytes: it let go of the buffer the next part needs", i, len(fr.buf))
 		}
 		bufs = append(bufs, &fr.buf[0])
 	}
-	if bufs[1] != bufs[2] || bufs[2] != bufs[3] {
-		t.Error("the reader made a new buffer for big frames that fit the one it had")
+	if bufs[0] != bufs[1] || bufs[1] != bufs[2] || bufs[2] != bufs[3] {
+		t.Error("the reader made a new buffer for parts that fit the one it had")
+	}
+	var last Reply
+	if err := fr.Read(&last); err != nil || last.Type != llm.EventFinish {
+		t.Fatalf("finish: %q, %v", last.Type, err)
+	}
+	if len(fr.buf) > frameBufSize {
+		t.Errorf("after the large frame that ended the parts the reader holds %d bytes, want at most %d", len(fr.buf), frameBufSize)
+	}
+}
+
+func TestFrameReaderLetsGoOfABigFrameOutsideARunOfParts(t *testing.T) {
+	var stream bytes.Buffer
+	if err := WriteFrame(&stream, AttachFrame{Type: TypeEvent, Event: &Event{Type: strings.Repeat("e", 1<<20)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFrame(&stream, Reply{Event: llm.Event{Type: llm.EventTextDelta, Delta: strings.Repeat("d", 1<<20)}}); err != nil {
+		t.Fatal(err)
+	}
+	fr := NewFrameReader(bytes.NewReader(stream.Bytes()))
+	if err := fr.Read(new(AttachFrame)); err != nil {
+		t.Fatal(err)
+	}
+	if len(fr.buf) > frameBufSize {
+		t.Errorf("after a big attach frame the reader holds %d bytes, want at most %d", len(fr.buf), frameBufSize)
 	}
 	if err := fr.Read(new(Reply)); err != nil {
 		t.Fatal(err)
 	}
 	if len(fr.buf) > frameBufSize {
-		t.Errorf("after the small frame that emptied it the reader holds %d bytes, want at most %d", len(fr.buf), frameBufSize)
+		t.Errorf("after a big text delta the reader holds %d bytes, want at most %d", len(fr.buf), frameBufSize)
 	}
 }
