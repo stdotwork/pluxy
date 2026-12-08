@@ -714,3 +714,98 @@ func TestABrokenHomeRefusesToApprove(t *testing.T) {
 		t.Fatalf("damaged devices file changed: %q, %v", b, err)
 	}
 }
+
+func dialAsDevice(t *testing.T, p *pair) *websocket.Conn {
+	t.Helper()
+	if _, err := p.home.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	_, b := linkCall(t, http.MethodPost, p.srv.URL+requestsPath, "", askBody{CoreID: nodeID, Name: "raw"})
+	var r askReply
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.home.Approve(r.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, ab := linkCall(t, http.MethodGet, p.srv.URL+requestsPath+"/"+r.ID, r.Secret, nil)
+	var ans answer
+	if err := json.Unmarshal(ab, &ans); err != nil || ans.Token == "" {
+		t.Fatalf("fetching the approval: %s", ab)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(p.srv.URL, "http")+connectPath, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + ans.Token}}, CompressionMode: websocket.CompressionDisabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ws.CloseNow() })
+	if err := wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: nodeID, Name: "raw"}); err != nil {
+		t.Fatal(err)
+	}
+	var hello message
+	if err := wsjson.Read(ctx, ws, &hello); err != nil {
+		t.Fatal(err)
+	}
+	return ws
+}
+
+func TestTheHomeClosesOnAMessageOfTheWrongShape(t *testing.T) {
+	for _, frame := range []string{`{"type":"ping","reason":5}`, `{"type":"snapshot.changed","version":3}`, `[1]`} {
+		t.Run(frame, func(t *testing.T) {
+			ws := dialAsDevice(t, newPair(t))
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := ws.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err := ws.Read(ctx)
+			var ce websocket.CloseError
+			if !errors.As(err, &ce) || ce.Code != websocket.StatusInvalidFramePayloadData || ce.Reason != "failed to unmarshal JSON" {
+				t.Fatalf("after %s the home answered %v, want close 1007 failed to unmarshal JSON", frame, err)
+			}
+		})
+	}
+}
+
+func TestADeviceDropsAMessageOfTheWrongShapeAndStaysLinked(t *testing.T) {
+	sent := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		var m message
+		_ = wsjson.Read(r.Context(), ws, &m)
+		_ = wsjson.Write(r.Context(), ws, message{Type: msgHello, CoreID: homeID, Name: "server-x"})
+		select {
+		case <-sent:
+			<-r.Context().Done()
+		default:
+			close(sent)
+			_ = ws.Write(r.Context(), websocket.MessageText, []byte(`{"type":"unlinked","reason":5}`))
+			_, _, _ = ws.Read(r.Context())
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	dir := t.TempDir()
+	b, err := json.Marshal(homeLink{HomeID: homeID, HomeName: "server-x", Name: "laptop", Address: srv.URL, Token: "pxd_testtoken", CoreID: nodeID, Match: "amber-otter-maple", LinkedAt: second(time.Now())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "home-link.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n := NewNode(filepath.Join(dir, "home-link.json"), Self{CoreID: nodeID, Name: "laptop"})
+	defer n.Stop()
+	n.Start()
+	want := "failed to unmarshal JSON: json: cannot unmarshal number into Go struct field message.reason of type string"
+	eventually(t, "the device drops the connection", func() bool { return strings.HasSuffix(n.Status().LastError, want) })
+	if s := n.Status(); s.State != management.LinkLinked {
+		t.Fatalf("a message of the wrong shape unlinked the device: %+v", s)
+	}
+}
