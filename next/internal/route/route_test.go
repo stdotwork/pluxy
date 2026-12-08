@@ -1210,6 +1210,11 @@ func TestTransientErrorCooldown(t *testing.T) {
 	h.runOK("m")
 
 	h = newHarness(t, Config{TransientErrorCooldownMS: -1}, accts("a")...)
+	h.on("a", fail(llm.Error{Code: llm.CodeExtensionTimeout, Status: 504, Retryable: true, Scope: llm.ScopeEndpoint}), ok())
+	h.run(h.req("m"))
+	h.runOK("m")
+
+	h = newHarness(t, Config{TransientErrorCooldownMS: -1}, accts("a")...)
 	h.on("a", rateLimited(time.Minute), ok())
 	h.run(h.req("m"))
 	if evs := h.run(h.req("m")); evs[0].Error == nil {
