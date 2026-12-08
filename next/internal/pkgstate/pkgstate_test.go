@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -210,35 +211,12 @@ func TestNoCallFollowsASymlinkOutOfAPackagesFolder(t *testing.T) {
 	}
 }
 
-func lockOut(t *testing.T, path string) {
-	t.Helper()
-	if os.Geteuid() == 0 {
-		t.Skip("root writes to a folder it has no write permission on")
-	}
-	if err := os.Chmod(path, 0o500); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func unlockAll(t *testing.T, dir string) {
-	t.Helper()
-	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err == nil && d.IsDir() {
-			err = os.Chmod(path, 0o700)
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestAPackagesStateNeverComesBackWhenDeletingItFails(t *testing.T) {
 	dir := t.TempDir()
-	t.Cleanup(func() { unlockAll(t, dir) })
+	t.Cleanup(func() { testenv.UnlockTree(t, dir) })
 	s := New(dir, nil)
 	put(t, s, "k", `"old"`)
-	lockOut(t, filepath.Join(dir, "acme", "quota-alerts"))
+	testenv.LockFolder(t, filepath.Join(dir, "acme", "quota-alerts"))
 	if err := s.Remove(pkg); !errors.Is(err, ErrSetAside) {
 		t.Fatalf("remove of a folder whose files cannot be deleted = %v, want set aside", err)
 	}
@@ -251,7 +229,7 @@ func TestAPackagesStateNeverComesBackWhenDeletingItFails(t *testing.T) {
 		}
 	}
 	put(t, s, "fresh", "1")
-	unlockAll(t, dir)
+	testenv.UnlockTree(t, dir)
 	if err := New(dir, nil).Purge(); err != nil {
 		t.Fatal(err)
 	}
@@ -269,17 +247,17 @@ func TestAPackagesStateNeverComesBackWhenDeletingItFails(t *testing.T) {
 
 func TestAPackagesStateIsNotReadWhileItCannotBeSetAside(t *testing.T) {
 	dir := t.TempDir()
-	t.Cleanup(func() { unlockAll(t, dir) })
+	t.Cleanup(func() { testenv.UnlockTree(t, dir) })
 	s := New(dir, nil)
 	put(t, s, "k", `"old"`)
-	lockOut(t, filepath.Join(dir, "acme"))
+	testenv.LockFolder(t, filepath.Join(dir, "acme"))
 	if err := s.Remove(pkg); err == nil || errors.Is(err, ErrSetAside) {
 		t.Fatalf("remove when the folder cannot be moved = %v, want an error that it was not set aside", err)
 	}
 	if v, found, err := s.Get(pkg, "k"); found || err == nil {
 		t.Fatalf("get while the old state could not be set aside = %s, %v, %v; want an error", v, found, err)
 	}
-	unlockAll(t, dir)
+	testenv.UnlockTree(t, dir)
 	if _, found := get(t, s, "k"); found {
 		t.Fatal("the state of a removed package came back once it could be set aside")
 	}
