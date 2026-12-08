@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -814,10 +815,14 @@ func TestReplayedOlderSignedIndexIsRefusedAcrossCoreRestart(t *testing.T) {
 		t.Fatalf("install from replayed older index after restart: %d %s, want 422", rec.Code, rec.Body)
 	}
 
-	ix.signedAt = t2
-	ix.write()
+	if rec := h2.call(t, http.MethodDelete, "/trusted-keys/acme", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE /trusted-keys/acme: %d %s", rec.Code, rec.Body)
+	}
+	if rec := h2.call(t, http.MethodPost, "/trusted-keys", map[string]string{"name": "acme", "key": kp.Public}); rec.Code != http.StatusOK {
+		t.Fatalf("POST /trusted-keys again: %d %s", rec.Code, rec.Body)
+	}
 	if rec := h2.call(t, http.MethodPost, "/packages", map[string]any{"id": "acme/themes"}); rec.Code != http.StatusOK {
-		t.Fatalf("install from equal-time index after restart: %d %s, want 200", rec.Code, rec.Body)
+		t.Fatalf("install from the older index after the key was removed and trusted again: %d %s, want 200", rec.Code, rec.Body)
 	}
 }
 
@@ -905,8 +910,8 @@ func TestFailedRevocationWriteReachesInstallRegistriesAndUpdates(t *testing.T) {
 	}
 	var regReply management.RegistriesReply
 	decodeReply(t, regRec, &regReply)
-	if len(regReply.Registries) != 2 || !strings.Contains(regReply.Registries[0].Error, "disabling revoked packages (acme/themes) failed") || len(regReply.Registries[0].Packages) != 1 {
-		t.Errorf("GET /registries = %+v, want signed registry carrying revocation error and still listing its package", regReply.Registries)
+	if len(regReply.Registries) != 2 || !strings.Contains(regReply.Registries[0].Error, "disabling revoked packages (acme/themes) failed") || len(regReply.Registries[0].Packages) != 0 {
+		t.Errorf("GET /registries = %+v, want the signed registry to carry the revocation error and offer nothing", regReply.Registries)
 	}
 
 	upRec := h.call(t, http.MethodPost, "/packages/updates/check", nil)
@@ -930,5 +935,47 @@ func TestFailedRevocationWriteReachesInstallRegistriesAndUpdates(t *testing.T) {
 		if p.ID == "acme/themes" && (p.Enabled || p.Revoked == "") {
 			t.Errorf("acme/themes after restoring write permission: %+v", p)
 		}
+	}
+}
+
+func TestGitConsentDoesNotWaitForAPackageChange(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git program")
+	}
+	repo := themeFolder(t)
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "one"}} {
+		cmd := exec.Command(git, append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	h := startTrustCore(t, Options{})
+	t.Setenv("PATH", filepath.Dir(git))
+	t.Setenv(testGitFileEnv, "1")
+	body := installBody(t, map[string]any{"source": map[string]any{"kind": "git", "url": "file://" + filepath.ToSlash(repo)}})
+
+	h.c.pkgOps.Lock()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- h.call(t, http.MethodPost, "/packages", body) }()
+	var rec *httptest.ResponseRecorder
+	select {
+	case rec = <-done:
+		h.c.pkgOps.Unlock()
+	case <-time.After(30 * time.Second):
+		h.c.pkgOps.Unlock()
+		<-done
+		t.Fatal("the consent for a git source waited for another package change to finish")
+	}
+	var reply struct {
+		Gate packages.Gate `json:"gate"`
+	}
+	decodeReply(t, rec, &reply)
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "unverified" || reply.Gate.SHA256 == "" || reply.Gate.Source.Commit == "" || reply.Gate.ID != "acme/themes" {
+		t.Fatalf("git consent: %d %s, want 409 unverified with the digest, commit and id", rec.Code, rec.Body)
+	}
+	if left, err := os.ReadDir(filepath.Join(h.pkgDir, ".staging")); err == nil && len(left) != 0 {
+		t.Errorf("the consent's clone was left in staging: %v", left)
 	}
 }

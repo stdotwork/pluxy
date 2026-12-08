@@ -922,11 +922,13 @@ own key and trust it with `pluxy ext keys add` to have your packages show as ver
 
 A registry can revoke a release by listing it under `revoked` in its index and signing it again
 (`pluxy-pack -sign <index.json> -sign-key <key>`). Core disables an installed copy of a revoked
-release the next time it reads that index, and `pluxy ext list` says why. Once core has read an
-index signed by a key it trusts, it refuses an older signed copy of that registry's index (one whose
-signature carries an earlier time), so a stale copy served in its place cannot hide a revocation;
-the time it last saw for each registry is kept in `state/signedtimes.json`. When core cannot record a
-revocation it read, the install, update check or registry listing that read it reports the error.
+release the next time it reads that index, and `pluxy ext list` says why. Once core has read a
+registry's index signed by a key it trusts, it refuses a copy of that index signed earlier, or not
+signed by a key it trusts, so an old copy served in its place cannot hide a revocation
+([protocol.md](protocol.md#signed-indexes)). If a registry really goes back to an older index or
+stops signing, `pluxy ext keys remove <name>` forgets what core recorded under its key. When core
+cannot record a revocation it read, the install, update check, rollback or registry listing that
+read it reports the error and does not use that index.
 
 A package installed from one source stays tied to it: installing the same ID from another source is
 refused until you remove the package or add `--replace`. Installing the same version again with

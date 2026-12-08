@@ -435,11 +435,18 @@ An index without `key_id` is unsigned, and core does not look for a signature. O
 is signed or unreadable: without the signature beside it, or with a signature by another key than
 `key_id`, the registry cannot be read. An index whose
 signature is by a key core trusts but does not match its bytes is refused, and so are its packages.
-For every registry except the bundled one, core also reads the `timestamp:` field from the verified
-trusted comment, records the newest signing time seen for each registry URL (by SHA-256 of the
-configured URL, in `state/signedtimes.json`), and refuses a signed index whose signing time is
-missing or older than the newest copy core already read, so an older copy cannot hide revocations
-added since. An index signed by a key core does not trust reads as unsigned.
+An index signed by a key core does not trust reads as unsigned.
+
+Core also keeps each registry from going back in time. When it reads an index signed by a key it
+trusts, it reads the signing time from the `timestamp:` field of the signature's trusted comment
+(an index whose trusted signature has none is refused) and records the newest time and its key for
+the registry's configured URL (by the URL's SHA-256, in `state/signedtimes.json`). While that key is
+trusted, core refuses a copy of that registry's index signed earlier, and a copy that is unsigned or
+signed by a key it does not trust, since either can hide releases revoked since. A copy signed at
+the same time is read as before. Removing the key (`DELETE /trusted-keys/{name}`) forgets the times
+recorded under it. A time more than a day ahead of core's clock is not recorded, so one index
+signed on a machine whose clock is wrong cannot lock out the ones after it. The index this build of
+pluxy comes with is not checked: its trust is its digest.
 
 ### Trust tiers
 

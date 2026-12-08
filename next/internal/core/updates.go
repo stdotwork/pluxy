@@ -145,7 +145,8 @@ func (c *Core) checkUpdates(ctx context.Context) (updateCheck, management.Update
 			continue
 		}
 		if err := c.applyRevocations(revocationSource(r), reads[i].ix); err != nil {
-			errs = append(errs, err.Error())
+			errs, failed[key] = append(errs, fmt.Sprintf("registry %s: %v", r.Name, err)), true
+			continue
 		}
 		indexes[key] = reads[i].ix
 	}
@@ -165,7 +166,8 @@ func (c *Core) checkUpdates(ctx context.Context) (updateCheck, management.Update
 				continue
 			}
 			if err := c.applyRevocations(src, ix); err != nil {
-				errs = append(errs, err.Error())
+				errs, failed[key] = append(errs, fmt.Sprintf("%s: %v", src.String(), err)), true
+				continue
 			}
 			indexes[key] = ix
 		}
