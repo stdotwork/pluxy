@@ -126,7 +126,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	defer resp.Body.Close()
-	raw, err := sdk.ReadReply(ctx, resp.Body)
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return err
 	}

@@ -179,7 +179,7 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayStream(ctx, resp.Body, send, built.added)
 	}
-	raw, err := sdk.ReadReply(ctx, resp.Body)
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return err
 	}

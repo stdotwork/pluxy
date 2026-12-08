@@ -25,11 +25,40 @@ func (e *TooLargeError) Is(target error) bool { return target == ErrTooLarge }
 // limit is 0). When r holds more, it returns the first limit bytes and a *TooLargeError; a
 // caller that only needs a prefix, such as the start of an error reply, can use them. Any other
 // error is r's.
-func ReadAll(r io.Reader, limit int64) ([]byte, error) {
+func ReadAll(r io.Reader, limit int64) ([]byte, error) { return ReadAllSized(r, -1, limit) }
+
+// ReadAllSized is ReadAll for a reader that says how many bytes it holds, such as an HTTP body
+// with a Content-Length: when size is from 0 to limit, it reads into one buffer of that size
+// instead of growing one as it reads. A negative size is unknown. A reader that holds a
+// different number of bytes than it said is read as ReadAll reads it.
+func ReadAllSized(r io.Reader, size, limit int64) ([]byte, error) {
 	limit = max(limit, 0)
-	b, err := io.ReadAll(io.LimitReader(r, min(limit, math.MaxInt64-1)+1))
+	lr := io.LimitReader(r, min(limit, math.MaxInt64-1)+1)
+	var b []byte
+	var err error
+	if size >= 0 && size <= limit {
+		b, err = readInto(make([]byte, 0, size+1), lr)
+	} else {
+		b, err = io.ReadAll(lr)
+	}
 	if int64(len(b)) > limit {
 		return b[:limit], &TooLargeError{Limit: limit}
 	}
 	return b, err
+}
+
+func readInto(b []byte, r io.Reader) ([]byte, error) {
+	for {
+		n, err := r.Read(b[len(b):cap(b)])
+		b = b[:len(b)+n]
+		if err != nil {
+			if err == io.EOF {
+				err = nil
+			}
+			return b, err
+		}
+		if len(b) == cap(b) {
+			b = append(b, 0)[:len(b)]
+		}
+	}
 }

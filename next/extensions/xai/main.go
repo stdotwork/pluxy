@@ -231,7 +231,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		return relayStream(ctx, resp.Body, send, &searchDecoder{streamDecoder: openairesponses.NewStreamDecoder(), filter: newSearchFilter(body)})
 	}
-	raw, err := sdk.ReadReply(ctx, resp.Body)
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return err
 	}
