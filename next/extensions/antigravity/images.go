@@ -79,7 +79,11 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	if !metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model).Image {
+	meta := metaFor(call.Account.ID, data.ProjectID, s.BaseURL, call.Request.Model)
+	if meta.Retired {
+		return retiredModel(call.Request.Model, meta.ReplacedBy)
+	}
+	if !meta.Image {
 		return &llm.Error{
 			Code:      llm.CodeUnsupported,
 			Status:    http.StatusBadRequest,
