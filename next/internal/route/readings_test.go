@@ -71,6 +71,21 @@ func TestAQuotaRefreshWithRoomEndsAStaleBlock(t *testing.T) {
 	}
 }
 
+func TestARoundRobinRefreshEndsAStaleBlock(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyRoundRobin}, accts("a", "b")...)
+	h.r.UseReadings(&fakeReadings{read: func(string) (*protocol.Quota, *llm.Error) { return weeklyReading(h.now, 2*day), nil }})
+	h.on("a", quotaOut(3*time.Hour))
+	h.runOK("m")
+	h.wantAttempts("a", "b")
+	if got := h.healthOf("a"); got.State != HealthExhausted {
+		t.Fatalf("a = %+v, want exhausted", got)
+	}
+	h.r.Refresh(context.Background())
+	if got := h.healthOf("a"); got.State != HealthOK {
+		t.Fatalf("a after a round-robin refresh read room = %+v, want ok", got)
+	}
+}
+
 func TestAReadingTakenForThePanelEndsAStaleBlock(t *testing.T) {
 	h := newHarness(t, Config{}, accts("a", "b")...)
 	h.on("a", quotaOut(3*time.Hour), ok())
