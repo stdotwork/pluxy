@@ -1096,6 +1096,7 @@ func TestBodyRedactorOnePieceMemoryIsBounded(t *testing.T) {
 	unit := "%2525" + bs + bs + bs + bs
 	body := strings.Repeat(unit, (4<<20)/len(unit))
 	defer debug.SetGCPercent(debug.SetGCPercent(5))
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(2))
 	runtime.GC()
 	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 	metrics.Read(sample)
