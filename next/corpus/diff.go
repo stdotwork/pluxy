@@ -7,6 +7,7 @@ import (
 	"maps"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -205,16 +206,20 @@ func LabelAccounts(o Observation) {
 }
 
 func Mask(o Observation, patterns []string) {
+	replace(o, patterns, func(any) any { return "(volatile)" })
+}
+
+func replace(o Observation, patterns []string, with func(any) any) {
 	for _, p := range patterns {
 		segs, err := parsePath(p)
 		if err != nil {
 			continue
 		}
-		maskAt(map[string]any(o), segs)
+		replaceAt(map[string]any(o), segs, with)
 	}
 }
 
-func maskAt(v any, segs []segment) {
+func replaceAt(v any, segs []segment, with func(any) any) {
 	if len(segs) == 0 {
 		return
 	}
@@ -226,9 +231,9 @@ func maskAt(v any, segs []segment) {
 				continue
 			}
 			if last {
-				c[k] = "(volatile)"
+				c[k] = with(child)
 			} else {
-				maskAt(child, segs[1:])
+				replaceAt(child, segs[1:], with)
 			}
 		}
 	case []any:
@@ -237,12 +242,27 @@ func maskAt(v any, segs []segment) {
 				continue
 			}
 			if last {
-				c[i] = "(volatile)"
+				c[i] = with(child)
 			} else {
-				maskAt(child, segs[1:])
+				replaceAt(child, segs[1:], with)
 			}
 		}
 	}
+}
+
+const recordedGOOS, recordedGOARCH = "linux", "amd64"
+
+func AsRecordedPlatform(o Observation, patterns []string) {
+	if runtime.GOOS == recordedGOOS && runtime.GOARCH == recordedGOARCH {
+		return
+	}
+	names := strings.NewReplacer(runtime.GOOS, recordedGOOS, runtime.GOARCH, recordedGOARCH)
+	replace(o, patterns, func(v any) any {
+		if s, ok := v.(string); ok {
+			return names.Replace(s)
+		}
+		return v
+	})
 }
 
 func SortAt(o Observation, patterns []string) {
