@@ -28,6 +28,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
@@ -136,9 +137,6 @@ func (m *setupManager) load() {
 }
 
 func (m *setupManager) saveLocked() error {
-	if err := os.MkdirAll(filepath.Dir(m.statePath), 0o700); err != nil {
-		return err
-	}
 	b, err := json.MarshalIndent(setupStateFile{
 		Format:    setupFileFormat,
 		FirstRun:  m.firstRun,
@@ -153,16 +151,7 @@ func (m *setupManager) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(m.statePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err == nil {
-		err = f.Close()
-	} else if errors.Is(err, fs.ErrExist) {
-		err = nil
-	}
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(m.statePath, append(b, '\n'))
+	return private.WritePath(m.statePath, append(b, '\n'), private.WriteOptions{Mode: 0o600})
 }
 
 func (m *setupManager) isFirstRun() bool {
