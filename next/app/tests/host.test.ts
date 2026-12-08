@@ -329,3 +329,32 @@ test("restartCore calls core_restart, refreshes on success, and throws a plain e
   expect(refreshed).toHaveLength(1);
   Reflect.deleteProperty(globalThis, "window");
 });
+
+test("each call and upload names the core its host was made for, so the app never sends it to another", async () => {
+  const seen: { cmd: string; args: unknown; options: unknown }[] = [];
+  (globalThis as unknown as { window: unknown }).window = {
+    __TAURI_INTERNALS__: {
+      invoke: (cmd: string, args: unknown, options: unknown) => {
+        seen.push({ cmd, args, options });
+        return Promise.resolve({ status: 200, body: {} });
+      },
+      transformCallback: () => 1,
+    },
+  };
+  const host = appHost(connection({ mode: "remote", target: "http://10.0.0.5:8317/" }), () => {});
+  await host.call("POST", "/usage/import", { records: [] });
+  await host.upload?.("/packages/upload", new Blob([]));
+  expect(seen[0]).toMatchObject({
+    cmd: "core_call",
+    args: { method: "POST", path: "/usage/import", body: { records: [] }, core: "http://10.0.0.5:8317/" },
+  });
+  expect(seen[1]?.options).toEqual({
+    headers: { "x-pluxy-path": "/packages/upload", "x-pluxy-core": "http://10.0.0.5:8317/" },
+  });
+
+  seen.length = 0;
+  const unconnected = appHost(connection(), () => {});
+  await unconnected.call("GET", "/status");
+  expect(seen[0]?.args).toEqual({ method: "GET", path: "/status", body: null, core: null });
+  Reflect.deleteProperty(globalThis, "window");
+});

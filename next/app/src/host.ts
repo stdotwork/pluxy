@@ -188,6 +188,7 @@ export function appHost(
   refreshed: (c: Connection) => void = () => {},
 ): Host {
   let signed = conn.signed_in;
+  const core = conn.target ?? null;
   const features = new Set<Feature>(["rotateManagementKey", "confirmsKeyReplacement"]);
   if (conn.mode === "local" || conn.mode === "remote") features.add("signOut");
   if (conn.mode === "managed") {
@@ -209,7 +210,7 @@ export function appHost(
           connectionGet().then(refreshed, () => {});
           return reply;
         }
-        return withLogin(await invoke<Reply<T>>("core_call", { method, path, body: body ?? null }));
+        return withLogin(await invoke<Reply<T>>("core_call", { method, path, body: body ?? null, core }));
       } catch (e) {
         return { status: 0, error: { code: "unavailable", message: String(e) } };
       }
@@ -217,7 +218,7 @@ export function appHost(
     async upload<T>(path: string, data: Blob): Promise<Reply<T>> {
       try {
         return await invoke<Reply<T>>("core_upload", new Uint8Array(await data.arrayBuffer()), {
-          headers: { "x-pluxy-path": path },
+          headers: core ? { "x-pluxy-path": path, "x-pluxy-core": core } : { "x-pluxy-path": path },
         });
       } catch (e) {
         return { status: 0, error: { code: "unavailable", message: String(e) } };

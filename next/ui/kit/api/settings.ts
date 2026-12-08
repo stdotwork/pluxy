@@ -1,4 +1,5 @@
-import type { Host } from "../host";
+import { answerWithin, type Host } from "../host";
+import { strings } from "../strings";
 
 export interface ModelAlias {
   name: string;
@@ -103,8 +104,25 @@ export interface RoutingStrategies {
   in_use: string;
 }
 
+export const SETTINGS_ANSWER_MS = 30_000;
+
+const t = strings("settingsApi", {
+  readLate:
+    "pluxy did not send its settings within {seconds} seconds; check that it is running, then try again",
+  writeLate:
+    "pluxy did not answer within {seconds} seconds, so the change may or may not have been saved; refresh to see what is saved, then try again",
+});
+
+const seconds = SETTINGS_ANSWER_MS / 1000;
+
 export const settingsApi = (host: Host) => ({
-  coreSettings: () => host.call<CoreSettings>("GET", "/settings"),
+  coreSettings: () =>
+    answerWithin(host.call<CoreSettings>("GET", "/settings"), SETTINGS_ANSWER_MS, t("readLate", { seconds })),
   routingStrategies: () => host.call<RoutingStrategies>("GET", "/routing/strategies"),
-  changeCoreSettings: (change: SettingsChange) => host.call<CoreSettings>("PATCH", "/settings", change),
+  changeCoreSettings: (change: SettingsChange) =>
+    answerWithin(
+      host.call<CoreSettings>("PATCH", "/settings", change),
+      SETTINGS_ANSWER_MS,
+      t("writeLate", { seconds }),
+    ),
 });
