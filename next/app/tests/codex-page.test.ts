@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fresh, fromFile } from "../src/codexForm";
+import { connectInput, fresh, fromFile } from "../src/codexForm";
 
 describe("form from the files", () => {
   test("files Codex would not take give the fresh form", () => {
@@ -20,5 +20,11 @@ describe("form from the files", () => {
       approval_model: "a",
     });
     expect(f).toEqual({ model: "", approval: "a", compaction: true, agents, models: [] });
+  });
+
+  test("connectInput includes create_folder only when a folder is to be made", () => {
+    const f = fresh();
+    expect("create_folder" in connectInput(f)).toBe(false);
+    expect(connectInput(f, "/home/me/.codex").create_folder).toBe("/home/me/.codex");
   });
 });
