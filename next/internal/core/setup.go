@@ -536,7 +536,7 @@ func (c *Core) recordDeclinedPicks(ctx context.Context, requested []string) {
 
 func setupPools(accounts []route.Account) []management.SetupPool {
 	out := []management.SetupPool{}
-	for _, p := range route.Pools(accounts) {
+	for _, p := range route.AccountPools(accounts) {
 		out = append(out, management.SetupPool{Provider: p.Extension, Kind: p.Kind, Accounts: p.Accounts})
 	}
 	return out
