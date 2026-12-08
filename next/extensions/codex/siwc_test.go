@@ -359,11 +359,11 @@ func TestSIWCSocket(t *testing.T) {
 	}
 	req := wsRequest(t, `{"model":"gpt-6.1-sol","prompt_cache_key":"cache-1","background":true,"stream":true,"input":[]}`)
 	req.Native.Headers = map[string]string{"originator": "my-client", "x-codex-window-id": "w1"}
-	ur, err := buildRequest(req, acct.ID, s.set, a, true)
+	ur, err := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.dial(context.Background(), req, ur, a, &sdk.Stream{}); err != nil {
+	if _, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{}); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()

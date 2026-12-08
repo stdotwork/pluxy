@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path"
 	"regexp"
@@ -93,6 +95,7 @@ func readSettings(raw json.RawMessage) (settings, error) {
 			return s, &llm.Error{Code: llm.CodeInvalidRequest, Message: "account settings are not valid: " + err.Error(), Scope: llm.ScopeCredential}
 		}
 	}
+	s.BaseURL = strings.TrimSpace(s.BaseURL)
 	if strings.ContainsFunc(s.SIWCIdentifier, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return s, &llm.Error{Code: llm.CodeInvalidRequest, Message: "account settings are not valid: signin_with_chatgpt_identifier holds a control character", Scope: llm.ScopeCredential}
 	}
@@ -109,6 +112,7 @@ func readSettings(raw json.RawMessage) (settings, error) {
 
 type account struct {
 	token        string
+	keyAddress   string
 	subscription bool
 	accountID    string
 	planType     string
@@ -166,4 +170,35 @@ func accountOf(c *protocol.Credential) (account, error) {
 		}
 	}
 	return account{}, &llm.Error{Code: llm.CodeAuth, Message: "the account has no API key or access token; sign in again", Scope: llm.ScopeCredential}
+}
+
+func accountFor(ctx context.Context, acct protocol.Account) (context.Context, settings, account, error) {
+	s, err := readSettings(acct.Settings)
+	if err != nil {
+		return ctx, s, account{}, err
+	}
+	a, err := accountOf(acct.Credential)
+	if err != nil {
+		return ctx, s, a, err
+	}
+	if acct.Credential.Kind == protocol.CredentialAPIKey {
+		if a.keyAddress, err = sdk.BoundKey(acct.Credential); err != nil {
+			return ctx, s, account{}, err
+		}
+	}
+	if err := a.keyAt(baseURL(s, a)); err != nil {
+		return ctx, s, account{}, err
+	}
+	return sdk.WithKeyAddress(ctx, a.keyAddress), s, a, nil
+}
+
+func (a account) keyAt(base string) error {
+	if a.keyAddress == "" {
+		return nil
+	}
+	u, err := url.Parse(base)
+	if err != nil {
+		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
+	}
+	return sdk.KeyAt(u, a.keyAddress)
 }

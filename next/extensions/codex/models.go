@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
@@ -48,13 +49,13 @@ var planModels = func() map[string][]protocol.Model {
 }()
 
 func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {
-	s, err := readSettings(call.Account.Settings)
-	if err != nil {
-		return nil, err
-	}
 	builtin := builtinModels(call.Account.Credential)
-	a, err := accountOf(call.Account.Credential)
+	ctx, s, a, err := accountFor(ctx, call.Account)
 	if err != nil {
+		var e *llm.Error
+		if errors.As(err, &e) && e.Code == llm.CodeInvalidRequest {
+			return nil, err
+		}
 		return builtin, nil
 	}
 	var fetch func(context.Context, sdk.ModelsCall, settings, account, []protocol.Model) ([]protocol.Model, bool)

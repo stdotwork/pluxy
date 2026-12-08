@@ -42,22 +42,18 @@ func openSession(ctx context.Context, call sdk.SessionCall) (sdk.Session, error)
 	if call.Format != protocol.SessionOpenAIResponses {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeRequest, Message: "the Codex extension holds only openai.responses sessions"}
 	}
-	s, err := readSettings(call.Account.Settings)
+	_, s, _, err := accountFor(ctx, call.Account)
 	if err != nil {
 		return nil, err
 	}
 	if s.Websockets == nil || !*s.Websockets {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Message: "the account's upstream WebSocket is off (settings.websockets)"}
 	}
-	if _, err := accountOf(call.Account.Credential); err != nil {
-		return nil, err
-	}
 	sctx, cancel := context.WithCancel(context.Background())
-	return &wsSession{set: s, ctx: sctx, cancel: cancel}, nil
+	return &wsSession{ctx: sctx, cancel: cancel}, nil
 }
 
 type wsSession struct {
-	set    settings
 	ctx    context.Context
 	cancel context.CancelFunc
 
@@ -128,14 +124,14 @@ func (s *wsSession) drop(c *wsConn) {
 }
 
 func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	a, err := accountOf(call.Account.Credential)
+	ctx, set, a, err := accountFor(ctx, call.Account)
 	if err != nil {
 		return err
 	}
 	if a.siwc && codexClient(call.Request) {
 		return siwcCodexClient()
 	}
-	ur, err := buildRequest(call.Request, call.Account.ID, s.set, a, true)
+	ur, err := buildRequest(call.Request, call.Account.ID, set, a, true)
 	if err != nil {
 		return err
 	}
@@ -158,7 +154,7 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 		if prev != "" {
 			return openairesponses.PreviousResponseNotFound()
 		}
-		if c, err = s.dial(ctx, call.Request, ur, a, out); err != nil {
+		if c, err = s.dial(ctx, call.Request, ur, set, a, out); err != nil {
 			return err
 		}
 	}
@@ -312,15 +308,11 @@ func frameHeaders(data []byte) http.Header {
 	return h
 }
 
-func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamRequest, a account, out *sdk.Stream) (*wsConn, error) {
-	base := s.set.BaseURL
-	if base == "" {
-		base = defaultAPIBaseURL
-		if a.subscription {
-			base = defaultSubscriptionBaseURL
-		}
+func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamRequest, set settings, a account, out *sdk.Stream) (*wsConn, error) {
+	u := baseURL(set, a) + "/responses"
+	if err := a.keyAt(u); err != nil {
+		return nil, err
 	}
-	u := strings.TrimRight(base, "/") + "/responses"
 	switch {
 	case strings.HasPrefix(u, "https://"):
 		u = "wss://" + strings.TrimPrefix(u, "https://")
@@ -342,7 +334,7 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 		if sid == "" {
 			sid = client["session-id"]
 		}
-		setSIWCHeaders(h, sid, s.set)
+		setSIWCHeaders(h, sid, set)
 		if sid == "" && client["x-client-request-id"] != "" {
 			h.Set("X-Client-Request-Id", client["x-client-request-id"])
 		}
@@ -351,7 +343,7 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 			h["session_id"] = []string{ur.sessionID}
 			h["Conversation_id"] = []string{ur.sessionID}
 		}
-		setClientHeaders(h, req, ur, s.set, a)
+		setClientHeaders(h, req, ur, set, a)
 	}
 	dctx, cancel := context.WithTimeout(ctx, wsDialTimeout)
 	defer cancel()
@@ -360,7 +352,7 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	if err != nil {
 		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
 			reportQuota(out, a, resp.Header)
-			return nil, statusError(resp, ur.model, s.set.ModelLevelCooling)
+			return nil, statusError(resp, ur.model, set.ModelLevelCooling)
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

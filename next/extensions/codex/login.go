@@ -160,13 +160,19 @@ func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*p
 		return nil, e
 	}
 	defer resp.Body.Close()
+	accept := func() (*protocol.Grant, error) {
+		if chosen {
+			sdk.BindKeyAddress(grant.Credential, base)
+		}
+		return grant, nil
+	}
 	if resp.StatusCode == http.StatusOK {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, modelsMaxBody))
 		var list struct {
 			Data []json.RawMessage `json:"data"`
 		}
 		if json.Unmarshal(raw, &list) == nil && list.Data != nil {
-			return grant, nil
+			return accept()
 		}
 		return nil, &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Status: resp.StatusCode,
 			Message: who + " did not answer with a model list, so the key could not be checked"}
@@ -180,7 +186,7 @@ func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*p
 		return nil, refused(who + " refused the key")
 	}
 	if (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) && chosen {
-		return grant, nil
+		return accept()
 	}
 	return nil, clean(e)
 }

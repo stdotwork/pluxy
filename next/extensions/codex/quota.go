@@ -25,11 +25,7 @@ const (
 )
 
 func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
-	s, err := readSettings(call.Account.Settings)
-	if err != nil {
-		return nil, err
-	}
-	a, err := accountOf(call.Account.Credential)
+	ctx, s, a, err := accountFor(ctx, call.Account)
 	if err != nil {
 		return nil, err
 	}
