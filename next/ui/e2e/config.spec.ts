@@ -68,7 +68,7 @@ test("a Logging switch saves the moment it changes and is still on after a reloa
   await core.mgmt("PATCH", "/settings", { observability: { logs: { "request-log": false } } });
   const versions: unknown[] = [];
   const sent = patches(page, versions);
-  await openPanel(page, core, "/panel/#/config/logging");
+  await openPanel(page, core, "/panel/#/settings/logging");
   await signIn(page, core);
   const logEvery = page.getByRole("switch", { name: "Log every request", exact: true });
   await expect(logEvery).not.toBeChecked();
@@ -148,7 +148,7 @@ test("the settings file: edit, check, review and save; a save over a newer file 
 test("leaving with edits in the file asks on a link, Back, a typed address and another section", async ({
   page,
 }) => {
-  await openPanel(page, core, "/panel/#/status");
+  await openPanel(page, core, "/panel/#/home");
   await signIn(page, core);
   await goTo(page, "Config file");
   await goTo(page, "Logging");
@@ -175,52 +175,12 @@ test("leaving with edits in the file asks on a link, Back, a typed address and a
   await expect(editor(page)).toHaveValue(`${original} `);
 
   await page.evaluate(() => {
-    location.hash = "#/themes";
+    location.hash = "#/settings/themes";
   });
   await expect(leaveQuestion(page)).toBeVisible();
   await page.getByRole("button", { name: "Leave", exact: true }).click();
   await expect(pageTitle(page)).toHaveText("Appearance");
   await expect(page).toHaveURL(/#\/settings\/themes$/);
-});
-
-test("the old Config addresses open the settings section that holds what they showed", async ({ page }) => {
-  await page.setViewportSize({ width: 640, height: 480 });
-  await openPanel(page, core, "/panel/#/config/connectivity");
-  await signIn(page, core);
-  await expect(pageTitle(page)).toHaveText("Keys & access");
-  await expect(page).toHaveURL(/#\/settings\/access$/);
-  await expect(page.getByRole("button", { name: "Replace key", exact: true })).toBeVisible();
-  await page.evaluate(() => {
-    location.hash = "#/config/logging";
-  });
-  await expect(pageTitle(page)).toHaveText("Logs & history");
-  await expect(page.getByRole("heading", { level: 2, name: "pluxy's log", exact: true })).toBeInViewport();
-  await page.evaluate(() => {
-    location.hash = "#/config/source";
-  });
-  await expect(pageTitle(page)).toHaveText("Config file");
-  await expect(editor(page)).not.toHaveValue("");
-  const sections: [string, string][] = [
-    ["common", "Network"],
-    ["network", "Network"],
-    ["advanced", "Keys & access"],
-    ["keys", "Keys & access"],
-    ["nope", "Network"],
-  ];
-  for (const [old, section] of sections) {
-    await page.evaluate((t) => {
-      location.hash = `#/config/${t}`;
-    }, old);
-    await expect(pageTitle(page)).toHaveText(section);
-  }
-  await page.evaluate(() => {
-    location.hash = "#/config";
-  });
-  await expect(pageTitle(page)).toHaveText("Network");
-  await expect(
-    page.getByRole("heading", { level: 2, name: "Who can reach pluxy", exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "pluxy's log", exact: true })).toHaveCount(0);
 });
 
 test("the outbound proxy saves on Enter, keeps its password while its address stays, refuses a new address without one, and clears", async ({
@@ -232,7 +192,7 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   const sent = patches(page);
   await openPanel(page, core);
   await signIn(page, core);
-  await goToId(page, "config");
+  await goTo(page, "Network");
   const proxy = page.getByRole("textbox", { name: "Outbound proxy", exact: true });
   await expect(proxy).toHaveValue("");
   await expect(proxy).toHaveAttribute("placeholder", "socks5://user:pass@host:1080");
@@ -330,7 +290,7 @@ test("leaving a field before its Enter save is answered does not save it again",
   });
   await openPanel(page, core);
   await signIn(page, core);
-  await goToId(page, "config");
+  await goTo(page, "Network");
   const proxy = page.getByRole("textbox", { name: "Outbound proxy", exact: true });
   await proxy.fill("socks5://alice:s3cretpass@127.0.0.1:1080/");
   await proxy.press("Enter");
@@ -348,7 +308,7 @@ test("a settings file that does not parse turns every setting off, says so in ev
   await page.route("**/v0/management/config", unparsed);
   await openPanel(page, core);
   await signIn(page, core);
-  await goToId(page, "config");
+  await goTo(page, "Network");
   const message = page.getByText(
     "pluxy's settings file has a mistake, so it cannot be shown or changed here: line 3: unexpected }. pluxy keeps working with the settings it read before.",
   );
@@ -379,7 +339,7 @@ test("a newer settings file that pluxy refused is said on the page", async ({ pa
   });
   await openPanel(page, core);
   await signIn(page, core);
-  await goToId(page, "config");
+  await goTo(page, "Network");
   await expect(
     page.getByText(
       "pluxy is not using the latest version of its settings file: listen: port in use. It keeps working with the version before.",
@@ -389,7 +349,7 @@ test("a newer settings file that pluxy refused is said on the page", async ({ pa
 
 test("a typed Settings file address with an account scrolls a long file to the account", async ({ page }) => {
   await prettyFile();
-  await openPanel(page, core, "/panel/#/config/source?account=alpha-2");
+  await openPanel(page, core, "/panel/#/settings/config-file?account=alpha-2");
   await signIn(page, core);
   await expect(editor(page)).not.toHaveValue("");
   const view = () =>
@@ -458,7 +418,7 @@ test.describe("Replace key", () => {
       await goTo(page, "Config file");
       await goTo(page, "Keys & access");
       await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
-      await goToId(page, "status");
+      await goToId(page, "home");
       await page.reload();
       await expect(pageTitle(page)).toHaveText("Home");
     });
@@ -522,7 +482,7 @@ test.describe("Replace key", () => {
     await page.getByRole("button", { name: "Replace key", exact: true }).click();
     await page.getByRole("button", { name: "Yes, replace key", exact: true }).click();
     await routed;
-    await goToId(page, "status");
+    await goToId(page, "home");
     await expect(pageTitle(page)).toHaveText("Home");
     release();
     await fulfilled;
@@ -531,7 +491,7 @@ test.describe("Replace key", () => {
     const notice = page.locator('[data-part="key-notice"]');
     await expect(notice).toBeVisible();
     expect((await notice.locator('[data-part="key-value"]').textContent()) === core.key).toBe(true);
-    await goToId(page, "status");
+    await goToId(page, "home");
     await goTo(page, "Keys & access");
     await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
   });
@@ -611,7 +571,7 @@ for (const theme of THEMES) {
       };
 
       test(`Config's settings sections and their states fit: ${where}`, async ({ page }) => {
-        await open(page, "/panel/#/config", "Network");
+        await open(page, "/panel/#/settings/network", "Network");
         await fits(page);
         await shot(page, "config-remote-access");
         await goTo(page, "Logging");
@@ -673,7 +633,7 @@ for (const theme of THEMES) {
       });
 
       test(`Config's settings file and its states fit: ${where}`, async ({ page }) => {
-        await open(page, "/panel/#/config/source", "Config file");
+        await open(page, "/panel/#/settings/config-file", "Config file");
         await expect(editor(page)).not.toHaveValue("");
         await fits(page);
         await shot(page, "config-file");
@@ -719,7 +679,7 @@ for (const theme of THEMES) {
           };
           await route.fulfill({ response, json: status });
         });
-        await open(page, "/panel/#/config/logging", "Logs & history");
+        await open(page, "/panel/#/settings/logging", "Logs & history");
         await expect(
           page.getByText("Fix the settings file first.").filter({ visible: true }).first(),
         ).toBeVisible();
@@ -876,7 +836,7 @@ test("a listen address only this computer can use, saved from another computer, 
 });
 
 test("Check for mistakes names the line and column of a mistake in the file", async ({ page }) => {
-  await openPanel(page, core, "/panel/#/config/source");
+  await openPanel(page, core, "/panel/#/settings/config-file");
   await signIn(page, core);
   await expect(editor(page)).not.toHaveValue("");
   const lines = (await editor(page).inputValue()).split("\n");
@@ -891,7 +851,7 @@ test("Check for mistakes names the line and column of a mistake in the file", as
 });
 
 test("the log size row says that 0 means no limit", async ({ page }) => {
-  await openPanel(page, core, "/panel/#/config/logging");
+  await openPanel(page, core, "/panel/#/settings/logging");
   await signIn(page, core);
   await expect(row(page, "Largest log size (MB)")).toContainText("0 means no limit");
 });

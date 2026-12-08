@@ -6,7 +6,6 @@ import type { SetupClient } from "../../ui/kit/api";
 import {
   agentPages,
   listsTools,
-  movedTo,
   type RowAction,
   rowAction,
   SETUP_CLIENT_PAGES,
@@ -36,12 +35,8 @@ describe("agentPages", () => {
 });
 
 describe("the tool pages", () => {
-  test("none is a topic of any page: each opens under Tools", () => {
-    for (const page of agentPages()) {
-      expect(page.kind).toBeUndefined();
-      expect(page.under).toBe("tools");
-      expect(page.dest).toBe("tools");
-    }
+  test("each opens under Tools", () => {
+    for (const page of agentPages()) expect(page.under).toBe("tools");
   });
 });
 
@@ -174,27 +169,6 @@ describe("rows and their add-ons", () => {
     expect(second.props.children).toBe("Connect");
     expect(second.props.variant).toBe("quiet");
     expect((toolAction(agents, {}, () => {})(client("pi")) as VNode).type).toBe(Checking);
-  });
-});
-
-describe("old addresses", () => {
-  test("Beginner Mode, Manage Clients, and all eight old tool addresses redirect to their new paths", () => {
-    expect(movedTo("#/easy-mode")).toBe("#/setup");
-    expect(movedTo("#easy-mode")).toBe("#/setup");
-    expect(movedTo("#/clients")).toBe("#/tools");
-    for (const [clientId, pageId] of Object.entries(SETUP_CLIENT_PAGES)) {
-      expect(movedTo(`#/${pageId}`)).toBe(`#/tools/${clientId}`);
-      expect(movedTo(`#/${pageId}?do=connect`)).toBe(`#/tools/${clientId}?do=connect`);
-    }
-    expect(movedTo("#/tools")).toBeUndefined();
-    expect(movedTo("#/tools/claude-code")).toBeUndefined();
-    expect(movedTo("")).toBeUndefined();
-  });
-
-  test("connected to a pluxy elsewhere, the old tool addresses stay: they are this computer's tool pages", () => {
-    for (const pageId of Object.values(SETUP_CLIENT_PAGES))
-      expect(movedTo(`#/${pageId}`, true)).toBeUndefined();
-    expect(movedTo("#/clients", true)).toBe("#/tools");
   });
 });
 

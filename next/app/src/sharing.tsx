@@ -24,7 +24,6 @@ import { Intro } from "./pageBits";
 
 const t = strings("sharing", {
   title: "Sharing",
-  tip: "Use this pluxy from your other devices over Tailscale",
   intro: "Other devices on your tailnet can use this pluxy while this app is open.",
   reading: "Reading…",
   readFailed: "The app could not read whether pluxy is shared. {error}",
@@ -486,10 +485,6 @@ export function SharingPage() {
 
 export const sharingPage = (): PageDef => ({
   id: "sharing",
-  dest: "settings",
-  kind: "topic",
-  section: "device",
   title: t("title"),
-  tip: t("tip"),
   render: () => <SharingPage />,
 });

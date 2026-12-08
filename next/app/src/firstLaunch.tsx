@@ -209,7 +209,7 @@ export function NotRunningPane(props: {
   }
   const button = (act: Act) => {
     const label = ACTIONS[act].label;
-    if (act === "connect" || act === "where") return { label, href: "#/connection" };
+    if (act === "connect" || act === "where") return { label, href: "#/settings/connection" };
     const waiting = act === "adopt" && asked;
     const working = busy === act || waiting;
     return {
@@ -261,8 +261,9 @@ export function NotRunningPane(props: {
 }
 
 function routeOf(hash: string): "connection" | "device" | "state" {
-  const first = hash.replace(/^#\/?/, "").split(/[/?]/)[0];
-  return first === "connection" || first === "device" ? first : "state";
+  const path = hash.replace(/^#\/?/, "").split("?")[0] ?? "";
+  if (path === "settings/connection") return "connection";
+  return path === "device" || path.startsWith("device/") ? "device" : "state";
 }
 
 export function NotRunning(props: {

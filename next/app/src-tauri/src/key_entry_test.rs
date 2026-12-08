@@ -280,7 +280,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
         return Err("native key did not authenticate with core".into());
     }
     clean(app, &[key, wrong])?;
-    main.eval("location.hash = '#/connection'")
+    main.eval("location.hash = '#/settings/connection'")
         .map_err(|_| "could not open Where pluxy runs")?;
     wait_for("the key entry button of Where pluxy runs", || {
         eval(main, "[...document.querySelectorAll('button')].some(b => b.textContent === 'Enter it again')")
@@ -336,7 +336,7 @@ pub(super) fn check(app: &AppHandle, main: &Webview) -> Result<(), String> {
       new MutationObserver(() => {
         if (document.querySelector('input[type=password]')) window.__passwordSeen = true;
       }).observe(document.body, {subtree: true, childList: true});
-      location.hash = '#/connection';"#,
+      location.hash = '#/settings/connection';"#,
     )
     .map_err(|_| "could not open Where pluxy runs")?;
     wait_for("Where pluxy runs' Sign out, pressed", || {

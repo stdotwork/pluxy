@@ -95,7 +95,7 @@ fn hidden(app: &AppHandle) -> bool {
 }
 
 fn turn_on(c: &mut Checks, app: &AppHandle) {
-    let _ = main_eval(app, "(location.hash = '#/settings', true)");
+    let _ = main_eval(app, "(location.hash = '#/settings/general', true)");
     c.check(
         until(app, 30, &format!("!!({SWITCH})")),
         "General has the Hide names switch",

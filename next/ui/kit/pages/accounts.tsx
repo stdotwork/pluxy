@@ -46,7 +46,6 @@ import { type Read, staleOf } from "./home.helpers";
 const t = strings("accounts", {
   title: "Accounts",
   tab: "All accounts",
-  tip: "Every account, by AI service and how you pay",
   add: "Add an account",
   loading: "Loading accounts…",
   failed: "Could not read the accounts.",
@@ -769,11 +768,7 @@ export function AccountsPage() {
 
 export const accountsPage = (): PageDef => ({
   id: "accounts",
-  dest: "accounts",
-  kind: "tab",
   title: t("title"),
   label: t("tab"),
-  tip: t("tip"),
-  addresses: ["quota"],
   render: () => <AccountsPage />,
 });

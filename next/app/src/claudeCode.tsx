@@ -42,7 +42,6 @@ import { useShown } from "./toolWords";
 
 const t = strings("claudeCode", {
   title: "Claude Code",
-  tip: "Connect Claude Code to pluxy and start it",
   fileOne: "A file",
   fileRoot: "In a folder",
   filePath: "File",
@@ -361,9 +360,7 @@ export function ClaudeCodePage() {
 export const claudeCodePage = (): AgentPage => ({
   id: "claude-code",
   package: PACKAGE,
-  dest: "tools",
   under: "tools",
   title: t("title"),
-  tip: t("tip"),
   render: () => <ClaudeCodePage />,
 });

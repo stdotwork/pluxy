@@ -144,7 +144,7 @@ test("a log that is not written to a file leads to the setting, or turns it on",
   await expect(page.getByText("pluxy is not writing its log to a file", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Logging settings", exact: true })).toHaveAttribute(
     "href",
-    "#/config/logging",
+    "#/settings/logging",
   );
   await page.getByRole("link", { name: "Logging settings", exact: true }).click();
   await expect(page.getByRole("heading", { level: 2, name: "pluxy's log", exact: true })).toBeInViewport();
@@ -200,7 +200,7 @@ test("a trace ID in the address opens that request's log, with file logging off"
   expect(
     (await core.mgmt("PATCH", "/settings", { observability: { logs: { "logging-to-file": false } } })).status,
   ).toBe(200);
-  await openPanel(page, core, `/panel/#/logs/${trace}`);
+  await openPanel(page, core, `/panel/#/settings/logging/log/${trace}`);
   await signIn(page, core);
   await expect(tab(page, "Failed requests")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("Trace ID", { exact: true })).toHaveValue(trace);
@@ -209,7 +209,7 @@ test("a trace ID in the address opens that request's log, with file logging off"
   );
   await goTo(page, "Home");
   await page.evaluate((id) => {
-    location.hash = `#/logs/${id}`;
+    location.hash = `#/settings/logging/log/${id}`;
   }, trace);
   await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
     `Trace ID: ${trace}`,
@@ -221,7 +221,7 @@ test("a trace ID in the address opens that request's log, with file logging off"
 });
 
 test("a trace with no log says what pluxy keeps and where to switch more on", async ({ page }) => {
-  await openPanel(page, core, `/panel/#/logs/${UNKNOWN_TRACE}`);
+  await openPanel(page, core, `/panel/#/settings/logging/log/${UNKNOWN_TRACE}`);
   await signIn(page, core);
   const detail = page.getByRole("complementary", { name: `Details: ${UNKNOWN_TRACE}` });
   await expect(detail).toContainText(
@@ -244,7 +244,7 @@ test("a request log with long lines scrolls inside its frame", async ({ page }) 
   expect(answered.status).toBe(200);
   const id = answered.headers.get("X-CPA-TRACE-ID") as string;
   await answered.text();
-  await openPanel(page, core, `/panel/#/logs/${id}`);
+  await openPanel(page, core, `/panel/#/settings/logging/log/${id}`);
   await signIn(page, core);
   await expect(page.getByRole("complementary", { name: `Details: ${id}` })).toContainText(
     "=== REQUEST INFO ===",

@@ -452,7 +452,7 @@ test("a change of page opens the new page at its top; a change inside a page kee
   await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   await scrollDown();
   await page.evaluate(() => {
-    location.hash = "#/status";
+    location.hash = "#/home";
   });
   await expect(page).toHaveURL(/#\/home$/);
   expect(await scrolled()).toBeGreaterThan(0);

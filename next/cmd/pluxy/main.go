@@ -285,16 +285,16 @@ func otherComputerLine(listen string, allowRemote bool, file string, secure bool
 	ip := net.ParseIP(host)
 	switch {
 	case thismachine.IsLoopback(host):
-		return fmt.Sprintf(`that address works only on this computer. To open the panel from another computer, set "listen" to "0.0.0.0:%s" and "management_allow_remote" to true in %s (Config in the panel sets both), restart pluxy, then open %s there`, port, quoteArg(file), address)
+		return fmt.Sprintf(`that address works only on this computer. To open the panel from another computer, set "listen" to "0.0.0.0:%s" and "management_allow_remote" to true in %s (Settings in the panel sets both), restart pluxy, then open %s there`, port, quoteArg(file), address)
 	case allowRemote:
 		if host == "" || ip != nil && ip.IsUnspecified() {
 			return fmt.Sprintf("another computer opens the panel at %s, using this computer's address in place of the one above", address)
 		}
 		return ""
 	case host == "" || ip != nil && ip.IsUnspecified():
-		return fmt.Sprintf(`another computer opens the panel at %s, using this computer's address in place of the one above, after "management_allow_remote" is set to true in %s (Config in the panel sets it), or its sign-in is refused`, address, quoteArg(file))
+		return fmt.Sprintf(`another computer opens the panel at %s, using this computer's address in place of the one above, after "management_allow_remote" is set to true in %s (Settings in the panel sets it), or its sign-in is refused`, address, quoteArg(file))
 	default:
-		return fmt.Sprintf(`another computer opens the panel at the address above after "management_allow_remote" is set to true in %s (Config in the panel sets it), or its sign-in is refused`, quoteArg(file))
+		return fmt.Sprintf(`another computer opens the panel at the address above after "management_allow_remote" is set to true in %s (Settings in the panel sets it), or its sign-in is refused`, quoteArg(file))
 	}
 }
 

@@ -299,7 +299,7 @@ test("Requests: no request leads to a tool, filters with no match can be cleared
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Requests");
-  const rows = page.locator('[data-page="usage"] [data-part="request-row"]');
+  const rows = page.locator('[data-page="requests"] [data-part="request-row"]');
   await expect(rows).toHaveCount(2);
 
   const row = rows.filter({ hasText: "fake-model" }).first();

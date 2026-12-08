@@ -33,7 +33,6 @@ import { plainReply, useShown } from "./toolWords";
 
 const t = strings("codex", {
   title: "Codex",
-  tip: "Connect Codex to pluxy and start it",
   fileOther: "Other files",
   fileRoot: "In a folder",
   configPath: "config.toml",
@@ -579,9 +578,7 @@ export function CodexPage() {
 export const codexPage = (): AgentPage => ({
   id: "codex",
   package: PACKAGE,
-  dest: "tools",
   under: "tools",
   title: t("title"),
-  tip: t("tip"),
   render: () => <CodexPage />,
 });

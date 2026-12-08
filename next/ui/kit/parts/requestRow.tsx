@@ -76,7 +76,7 @@ export function RequestResult(props: { event: UsageEvent }) {
 }
 
 export const requestHref = (id?: string) =>
-  id ? `#/activity?trace=${encodeURIComponent(id)}` : "#/activity";
+  id ? `#/requests?trace=${encodeURIComponent(id)}` : "#/requests";
 
 export function RequestRow(props: {
   event: UsageEvent;
@@ -225,7 +225,11 @@ export function RequestRow(props: {
                 e.id && (
                   <TraceId
                     id={e.id}
-                    href={props.trace === "text" ? undefined : `#/logs/${encodeURIComponent(e.id)}`}
+                    href={
+                      props.trace === "text"
+                        ? undefined
+                        : `#/settings/logging/log/${encodeURIComponent(e.id)}`
+                    }
                   />
                 ),
               ],

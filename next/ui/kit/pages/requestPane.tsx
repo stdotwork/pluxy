@@ -160,7 +160,7 @@ export function RequestPane(props: {
             {story.reason.order && (
               <>
                 {" "}
-                <a href="#/routing">{t("order")}</a>
+                <a href="#/settings/routing">{t("order")}</a>
               </>
             )}
           </p>
@@ -186,7 +186,7 @@ export function RequestPane(props: {
             data-part="button"
             data-slot="button"
             data-variant="primary"
-            href={`#/logs/${encodeURIComponent(e.id)}`}
+            href={`#/settings/logging/log/${encodeURIComponent(e.id)}`}
           >
             <span class="btn-label">{t("openLog")}</span>
           </a>
@@ -279,7 +279,9 @@ export function RequestPane(props: {
             e.id && (
               <TraceId
                 id={e.id}
-                href={props.trace === "text" ? undefined : `#/logs/${encodeURIComponent(e.id)}`}
+                href={
+                  props.trace === "text" ? undefined : `#/settings/logging/log/${encodeURIComponent(e.id)}`
+                }
               />
             ),
           ],

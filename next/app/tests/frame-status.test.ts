@@ -12,7 +12,7 @@ test("the app's own pluxy, signed in: Running, its address on hover, and the swi
     "Running",
     "this computer :35247",
     "http://127.0.0.1:35247",
-    "#/connection",
+    "#/settings/connection",
   ]);
   const menu = connectionMenu(c);
   expect(menu.map((i) => [i.kind, i.kind === "address" ? i.value : i.label])).toEqual([
@@ -21,7 +21,7 @@ test("the app's own pluxy, signed in: Running, its address on hover, and the swi
     ["link", "Where pluxy runs"],
   ]);
   const link = menu[2];
-  expect(link?.kind === "link" && link.href).toBe("#/connection");
+  expect(link?.kind === "link" && link.href).toBe("#/settings/connection");
   expect(coreName(c)).toBe("This computer");
 });
 
@@ -99,7 +99,7 @@ test("not running: each reason has its own word, and a click opens Where pluxy r
     const s = connectionStatus(c);
     return [s.state, s.word, s.where, s.href];
   };
-  const open = "#/connection";
+  const open = "#/settings/connection";
   expect(says(base)).toEqual(["unknown", "Not connected", "not set up", undefined]);
   expect(says({ ...base, mode: "managed", core: { state: "stopped" } })).toEqual([
     "stopped",

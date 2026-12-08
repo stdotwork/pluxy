@@ -572,7 +572,6 @@ export function ToolPage(props: { options?: ToolPageOptions }) {
 
 export const toolPage = (options?: ToolPageOptions): PageDef => ({
   id: "tool",
-  dest: "tools",
   under: "tools",
   title: t("title"),
   addresses: ["tools/"],

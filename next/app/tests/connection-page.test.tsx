@@ -1,10 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { type ComponentChildren, render } from "preact";
 import { act } from "preact/test-utils";
+import type { ThemeState } from "../../ui/kit/theme/state";
 import { type Kit, KitContext } from "../../ui/kit/ui";
 import { ConnectionPage } from "../src/connection";
 import { addressKind, paneOf } from "../src/connectionCopy";
-import { FirstLaunch, NotRunningPane } from "../src/firstLaunch";
+import { FirstLaunch, NotRunning, NotRunningPane } from "../src/firstLaunch";
 import type {
   Background,
   Connection,
@@ -732,7 +733,37 @@ test("Use this program asks the native side, then waits for its confirmation win
 test("Change where pluxy runs is a link to Where pluxy runs", async () => {
   const m = await mount(<NotRunningPane connection={managed({ state: "stopped" })} onChange={noop} />);
   const link = all(m.root, "a").find((a) => a.textContent === "Change where pluxy runs");
-  expect(link && m.attr(link, "href")).toBe("#/connection");
+  expect(link && m.attr(link, "href")).toBe("#/settings/connection");
+});
+
+test("the no-connection screen shows Where pluxy runs at #/settings/connection, and not at the old #/connection", async () => {
+  const themes = {
+    resolved: { layout: { nav: "sidebar", tabs: "top" } },
+    connect: () => () => {},
+    subscribe: () => () => {},
+    refresh: async () => {},
+  } as unknown as ThemeState;
+  const m = await mount(null, settings());
+  const screen = (
+    <StartupStoreContext.Provider value={createStartupStore()}>
+      <NotRunning
+        connection={managed({ state: "stopped" })}
+        onChange={noop}
+        themes={themes}
+        brand="pluxy"
+        device={<p>Add-ons body</p>}
+      />
+    </StartupStoreContext.Provider>
+  );
+  const headings = async (hash: string) => {
+    await m.show(null);
+    (globalThis as { location: { hash: string } }).location.hash = hash;
+    await m.show(screen);
+    return all(m.root, "h1").map((h) => h.textContent);
+  };
+  for (const hash of ["", "#/connection", "#/settings"])
+    expect(await headings(hash)).not.toContain("Where pluxy runs");
+  expect(await headings("#/settings/connection")).toContain("Where pluxy runs");
 });
 
 test("in safe mode the pane links to Add-ons; otherwise it does not offer them", async () => {

@@ -114,7 +114,7 @@ fn from_reply(
     };
     let Some(id) = body["key"]["id"].as_str().filter(|i| usable_id(i)) else {
         return Err(format!(
-            "core's reply names no usable ID for its new client key, so the app did not keep it; delete the key {} on the core's Client keys page",
+            "core's reply names no usable ID for its new client key, so the app did not keep it; delete the key {} in the core's Settings › Keys & access",
             masked(value)
         ));
     };
@@ -134,7 +134,7 @@ fn not_kept(e: &str, binding: &ClientKey, undone: bool) -> String {
         return format!("the client key could not be kept ({e}), so it was deleted on core again");
     }
     format!(
-        "the client key could not be kept ({e}), and deleting it on core failed: delete the key {} (ID {}) on the core's Client keys page",
+        "the client key could not be kept ({e}), and deleting it on core failed: delete the key {} (ID {}) in the core's Settings › Keys & access",
         binding.masked,
         binding.key_id.as_deref().unwrap_or("unknown")
     )
