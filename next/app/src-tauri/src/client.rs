@@ -33,7 +33,7 @@ pub struct Reply {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<ApiError>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub details: Option<Value>,
+    pub details: Option<Box<Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub etag: Option<String>,
 }
@@ -810,7 +810,7 @@ impl Client {
             status,
             body: None,
             error,
-            details: json,
+            details: json.map(Box::new),
             etag,
         }
     }
@@ -1093,7 +1093,7 @@ mod tests {
         assert_eq!(r.body, None);
         assert_eq!(r.error.unwrap().code, "unverified");
         assert_eq!(
-            r.details,
+            r.details.map(|d| *d),
             Some(serde_json::json!({
                 "error": {"code": "unverified", "message": "not verified"},
                 "gate": {"kinds": ["provider"]},
