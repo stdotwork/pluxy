@@ -244,7 +244,7 @@ test("the address decides the mode the native side holds it to, and anything it 
     );
   }
   expect(kind("http://localhost.:8317")).toEqual([true, "local"]);
-  expect(kind("http://LOCALHOST..:8317")).toEqual([true, "local"]);
+  expect(kind("http://LOCALHOST..:8317")).toEqual([true, "remote"]);
   expect(kind("ftp://pluxy.example")).toEqual([false, undefined]);
   expect(kind("pluxy.example")).toEqual([false, undefined]);
   expect(kind("")).toEqual([false, undefined]);

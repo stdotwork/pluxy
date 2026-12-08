@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConfigDocument } from "../api/config";
 import type { CoreSettings } from "../api/settings";
 import type { Reply } from "../host";
+import { isLoopbackHost } from "../loopback";
 import { SettingRow, useSetting } from "../parts";
 import { Button, Switch, useKit } from "../ui";
-import { isLoopback, parseListen, type Warning } from "./configAccess.rules";
+import { parseListen, type Warning } from "./configAccess.rules";
 import { ConfigDialog } from "./configDialog";
 import { configText as t } from "./configStrings";
 import type { ChangeSetting } from "./coreSettings";
@@ -167,7 +168,7 @@ export function listenNote(settings: CoreSettings): string | undefined {
   const notes: string[] = [];
   if (waiting) notes.push(t("listenWaits", { now: settings.listen }));
   const next = parseListen(waiting ?? settings.listen ?? "");
-  if (next && !isLoopback(next.host) && settings.management_allow_remote === false)
+  if (next && !isLoopbackHost(next.host) && settings.management_allow_remote === false)
     notes.push(t("listenNeedsRemote"));
   return notes.length ? notes.join(" ") : undefined;
 }
