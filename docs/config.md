@@ -585,7 +585,7 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 | --- | --- | --- |
 | `PLUXY_HOME` | the folder in [pluxy's home](#pluxys-home) | Folder of the `config.json` that `pluxy serve`, `pluxy init` and the client commands use when given no config file and the current folder has none. Absolute path. |
 | `PLUXY_URL` | read from the config file | Core's base URL for the client commands; `--url` overrides it. |
-| `PLUXY_MANAGEMENT_KEY` | the config's key while it is in clear, else core's local key | Management key for the client commands; `--key` overrides it. |
+| `PLUXY_MANAGEMENT_KEY` | for a core on this computer, the config's key while it is in clear, else core's local key | Management key for the client commands; `--key` overrides it. |
 | `PLUXY_INIT_PORT` | unset: 8317, or a free port when taken | Port of the first config `pluxy serve`, `pluxy setup` and `pluxy service install` write; `0` is a free port. A value that is not a port stops core. For tests. |
 | `PLUXY_INIT_LISTEN` | unset: `127.0.0.1` and the port above | IP address and port of the first config `pluxy serve`, `pluxy setup` and `pluxy service install` write, such as `0.0.0.0:8400`; it wins over `PLUXY_INIT_PORT`. An address that is not loopback also sets `"management_allow_remote": true`. A value that is not an IP address and port stops core. The container image sets it. |
 | `PLUXY_INIT_PAGES_LISTEN` | unset: the host of `listen`, a free port | IP address and port the first config `pluxy serve` writes for [`extension_pages.listen`](#extension_pages), such as `0.0.0.0:8401`. A value that is not an IP address and port stops core. The container image sets it, so the pages port is one a container can publish. |

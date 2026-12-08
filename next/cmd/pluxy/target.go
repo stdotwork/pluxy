@@ -188,13 +188,19 @@ func isThisComputer(rawURL string) bool {
 func (t *target) useConfigKey(config, stored, dial string) {
 	hashed := server.IsKeyHash(stored)
 	if !isThisComputer(dial) {
-		kept := "its management_key"
+		which := "its management_key"
 		if hashed {
-			kept = "core's local key, as the config keeps only a hash of the key"
+			which = "core's local key beside it, as the config keeps only a hash of the key"
 		}
-		t.noKey = fmt.Sprintf("no management key for the core at %s: pluxy sends the key of the config %s (%s) only to a core on this computer, "+
-			"at a loopback address, localhost or an IP address of this computer. Give that core's key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
-			cmp.Or(dial, "the address its listen names"), absPath(config), kept)
+		var b strings.Builder
+		fmt.Fprintf(&b, "no management key for the core at %s: pluxy sends a key from the config %s (here %s) only to a core on this computer, "+
+			"at a loopback address, localhost or an IP address of this computer",
+			cmp.Or(dial, "the address its listen names"), absPath(config), which)
+		if name, byIP := hostName(dial); name != "" {
+			fmt.Fprintf(&b, "; %s is a name, which pluxy does not look up. For a core on this computer, pass --url with its IP address, such as %s", name, byIP)
+		}
+		b.WriteString(". For a core on another computer, give its key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)")
+		t.noKey = b.String()
 		return
 	}
 	if hashed {
@@ -203,6 +209,22 @@ func (t *target) useConfigKey(config, stored, dial string) {
 	}
 	t.key, t.keyFrom = stored, fromConfig
 	t.http.Transport = withoutProxy(t.http.Transport)
+}
+
+func hostName(rawURL string) (name, byIP string) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Hostname() == "" {
+		return "", ""
+	}
+	if _, err := netip.ParseAddr(u.Hostname()); err == nil {
+		return "", ""
+	}
+	name, port := u.Hostname(), u.Port()
+	u.Host = "127.0.0.1"
+	if port != "" {
+		u.Host = net.JoinHostPort("127.0.0.1", port)
+	}
+	return name, u.String()
 }
 
 func (t *target) useLocalKey(config string) {

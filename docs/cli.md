@@ -13,7 +13,7 @@ prints the command's usage, one to three examples, each with what it does, and i
 | --- | --- |
 | `--url <address>` | Core's address, such as `http://127.0.0.1:8317`. It must start with `http://` or `https://`, or the command exits 2. |
 | `--key <key>` | The management key. |
-| `--config <file>` | The config file to read core's address from, and the management key: the config's while it is in clear, else core's local key beside it. |
+| `--config <file>` | The config file to read core's address from, and the management key for a core on this computer: the config's while it is in clear, else core's local key beside it. |
 | `--json` | Print the API's reply body unchanged on standard output (`{}` for an empty reply). Errors go to standard error as the API's error object, `{"error": {"code": "...", "message": "..."}}`; see [the error codes](#error-codes). |
 | `--verbose` | Say on standard error which core is called and where its address and key came from. |
 
@@ -83,7 +83,7 @@ so a stray file in a folder cannot steer the key to another machine.
 | 2 | The command line or the request is invalid (unknown command or flag, missing argument, malformed `--url`, a file argument that does not exist, a 400 from core), or the key was not sent to a folder's address. |
 | 3 | No core answered at the address. |
 | 4 | Refused: no key, a wrong key, a call from another machine, or a lockout (401 or 403). |
-| 5 | Not found: a 404 (an ID, name or package core does not have; a client tool it does not know), `route` for a model no account serves, or a command with no key to send: no config file to read, or a config that holds only a hash of the key and no local key beside it that the command may use. |
+| 5 | Not found: a 404 (an ID, name or package core does not have; a client tool it does not know), `route` for a model no account serves, or a command with no key to send: no config file to read, a config whose key the command does not send to that address (not on this computer), or a config that holds only a hash of the key and no local key beside it that the command may use. |
 | 6 | Core refused a change (409 or 422) from a command that changes something (a command that only reads exits 1 for the same refusal), or `pluxy` did not install an unverified package because it was not agreed to (no consent flag and no terminal, a question answered no, or a `--sha256` that is not the digest core shows now). Nothing was changed. |
 | 7 | Waiting for a person: a sign-in needs a browser or a code and `--no-wait` was given. |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended an extension command, with no message. |
