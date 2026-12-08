@@ -1765,3 +1765,5 @@ func groupThousands(whole string) string {
 	}
 	return sign + b.String()
 }
+
+func accountPath(id string) string { return "/accounts/" + url.PathEscape(id) }

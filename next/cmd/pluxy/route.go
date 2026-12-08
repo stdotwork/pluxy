@@ -298,3 +298,14 @@ func printProvidersOff(x *invocation, off []route.ProviderOff) {
 		x.printf("%d "+accounts+" not considered: the provider is %s\n", len(p.Accounts), x.cell(p.Provider), x.cell(cmp.Or(providerOffWords[p.State], p.State)))
 	}
 }
+
+func windowText(seconds int64) string {
+	d := time.Duration(seconds) * time.Second
+	switch {
+	case d%(24*time.Hour) == 0:
+		return strconv.FormatInt(int64(d/(24*time.Hour)), 10) + "d"
+	case d%time.Hour == 0:
+		return strconv.FormatInt(int64(d/time.Hour), 10) + "h"
+	}
+	return d.String()
+}

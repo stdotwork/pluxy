@@ -200,3 +200,35 @@ func absPath(path string) string {
 	}
 	return path
 }
+
+func runKeyList(x *invocation) error {
+	var r management.ClientKeysReply
+	return x.call(http.MethodGet, "/client-keys", nil, nil, &r, func() {
+		rows := [][]string{{"ID", "KEY", "LABEL"}}
+		for _, k := range r.Keys {
+			rows = append(rows, []string{k.ID, k.Masked, dash(k.Label)})
+		}
+		x.table(rows)
+	})
+}
+
+func runKeyAdd(x *invocation) error {
+	var r management.NewClientKeyReply
+	return x.call(http.MethodPost, "/client-keys", nil, nil, &r, func() {
+		x.printf("%s\n", r.Value)
+		x.eprintf("pluxy key show %s prints it again.\n", r.Key.ID)
+	})
+}
+
+func runKeyShow(x *invocation) error {
+	var r management.NewClientKeyReply
+	return x.call(http.MethodPost, "/client-keys/"+url.PathEscape(x.args[0])+"/reveal", nil, nil, &r, func() {
+		x.printf("%s\n", r.Value)
+	})
+}
+
+func runKeyRemove(x *invocation) error {
+	return x.call(http.MethodDelete, "/client-keys/"+url.PathEscape(x.args[0]), nil, nil, nil, func() {
+		x.printf("client key %s removed\n", x.args[0])
+	})
+}
