@@ -38,9 +38,9 @@ const EXTENSIONS: LoginMethodsExtension[] = [
 ];
 
 const ok = (body: unknown = {}): Reply<unknown> => ({ status: 200, body });
-const failure = (status: number, code: string, message: string): Reply<unknown> => ({
+const failure = (status: number, code: string, message: string, login?: string): Reply<unknown> => ({
   status,
-  error: { code, message },
+  error: { code, message, ...(login ? { login } : {}) },
 });
 const login = (state: string, more: Record<string, unknown> = {}) => ({
   id: "login-1",
@@ -1038,7 +1038,7 @@ test("signing in to an account again sends to that account, and its different-ac
       c.path === "/accounts/acc_1a2b3c4d/login"
         ? ok({ login: login("pending", { prompt: BROWSER_PROMPT }) })
         : c.method === "GET" && c.path === "/logins/login-1"
-          ? ok({ login: login("failed", { error: { code: "invalid_request", message: core } }) })
+          ? ok({ login: login("failed", { error: { code: "different_account", message: core } }) })
           : undefined,
   });
   jest.useFakeTimers();
@@ -1237,8 +1237,9 @@ test("a sign-in already running for the account is said in plain words", async (
       c.path === "/accounts/acc_1a2b3c4d/login"
         ? failure(
             409,
-            "conflict",
+            "login_running",
             'conflict: a login for account "acc_1a2b3c4d" is already running (login-3)',
+            "login-3",
           )
         : undefined,
   });
@@ -1274,7 +1275,7 @@ test("with privacy on, the different-account Details hide the account's ID and e
       c.path === "/accounts/acc_1a2b3c4d/login"
         ? ok({ login: login("pending", { prompt: BROWSER_PROMPT }) })
         : c.method === "GET" && c.path === "/logins/login-1"
-          ? ok({ login: login("failed", { error: { code: "invalid_request", message: core } }) })
+          ? ok({ login: login("failed", { error: { code: "different_account", message: core } }) })
           : undefined,
   });
   jest.useFakeTimers();

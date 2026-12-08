@@ -1,5 +1,5 @@
 import { type CoreEvent, isCoreEvent } from "../kit/events";
-import type { Feature, Host, Method, Reply, StreamEnd } from "../kit/host";
+import type { Feature, Host, Method, Reply, ReplyError, StreamEnd } from "../kit/host";
 import { ndjsonParser } from "./ndjson";
 import { sseParser } from "./sse";
 
@@ -146,7 +146,7 @@ export function browserHost(options?: {
     } catch {
       json = undefined;
     }
-    const err = (json as { error?: { code: string; message: string } } | undefined)?.error;
+    const err = (json as { error?: ReplyError } | undefined)?.error;
     return resp.ok
       ? { status: resp.status, body: json as T }
       : { status: resp.status, error: err, ...(json === undefined ? {} : { details: json }) };

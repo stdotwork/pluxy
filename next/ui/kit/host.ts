@@ -2,10 +2,16 @@ import type { CoreEvent } from "./events";
 
 export type Method = "GET" | "POST" | "PATCH" | "DELETE" | "PUT";
 
+export interface ReplyError {
+  code: string;
+  message: string;
+  login?: string;
+}
+
 export interface Reply<T> {
   status: number;
   body?: T;
-  error?: { code: string; message: string };
+  error?: ReplyError;
   details?: unknown;
 }
 

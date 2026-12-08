@@ -23,6 +23,8 @@ pub enum Payload<'a> {
 pub struct ApiError {
     pub code: String,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -44,6 +46,7 @@ impl Reply {
             error: Some(ApiError {
                 code: code.into(),
                 message: message.into(),
+                login: None,
             }),
             details: None,
         }

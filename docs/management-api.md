@@ -143,6 +143,7 @@ to 50 tries, since there each caller can name its own address.
   | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
   | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request, command, device or link request; for `POST /vertex/import`, no installed provider that takes the file |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages |
+  | 409 | `login_running` | A sign-in for that account is already running; `error.login` holds that sign-in's ID |
   | 409 | `link_closed` | `POST /link`: the pluxy at that address takes no link requests now ([link.md](link.md)) |
   | 409 | `logging_off` | `GET /logs` or `DELETE /logs` while logging to file is off |
   | 412 | `conflict` | A call that changes the config file sent an `If-Match` that names no version the file has now (see [Changing the config](#changing-the-config)) |
@@ -1124,7 +1125,7 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
   account. Every field of the identity stored with the account must match the new one, letter case
   aside. An account stored without an identity is checked by the last label the provider gave it (never
   a label a person gave), when both have one. Otherwise the sign-in ends `failed` with the code
-  `invalid_request`, the account keeps its credential, and the message says to add the other account as
+  `different_account`, the account keeps its credential, and the message says to add the other account as
   a new one. A label a person gave stays; the provider's follows the new sign-in.
 - A `login` is `{"id", "account", "name", "extension", "method", "state", "prompt", "error", "from_this_computer"}`; `name` is the account's name once `state` is `done`. `state` is
   `pending`, `done`, `failed` or `cancelled`. `prompt` is what the sign-in needs now: an address to

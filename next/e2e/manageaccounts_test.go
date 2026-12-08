@@ -787,8 +787,8 @@ func TestReloginIdentityCheck(t *testing.T) {
 
 	srv.UserID = "user-2"
 	l := reauthDevice(t, base, srv, "work")
-	if l.Login.State != "failed" || l.Login.Error == nil || l.Login.Error.Code != "invalid_request" || !strings.Contains(l.Login.Error.Message, "different account") {
-		t.Fatalf("login as another user ended %s with %+v, want failed: different account", l.Login.State, l.Login.Error)
+	if l.Login.State != "failed" || l.Login.Error == nil || l.Login.Error.Code != "different_account" || !strings.Contains(l.Login.Error.Message, "different account") {
+		t.Fatalf("login as another user ended %s with %+v, want failed: different_account", l.Login.State, l.Login.Error)
 	}
 	manage(t, base, "GET", "/accounts", nil, &list)
 	if len(list.Accounts) != 1 || list.Accounts[0].Version != version {

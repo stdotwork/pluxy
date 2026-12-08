@@ -1369,6 +1369,7 @@ fn rotate(app: &AppHandle) -> client::Reply {
                 conn::Kept::NotSaved(why) => Some(client::ApiError {
                     code: "not_saved".into(),
                     message: why.clone(),
+                    login: None,
                 }),
                 _ => None,
             };
