@@ -594,8 +594,10 @@ keeps the files as they were, to put them back.
 - When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
   `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
   revoked, when its files changed since it was installed, or when it cannot run with this core.
+- When the tool's file is a link, the add-on changes the file the link points to, names that file
+  in `files`, and keeps the link (on Windows it refuses a link).
 - 404 `not_found` for a tool core does not connect. 422 `refused` for a file the add-on refuses (a
-  link, a file that is not the tool's settings, a setting it does not recognise); then no file is
+  link on Windows, a file that is not the tool's settings, a setting it does not recognise); then no file is
   written, and a key made for the connect is removed again. 503 `unavailable` when the add-on cannot
   be run (the key made for the connect is then removed again), and when it stops, is cancelled or
   answers in a way core cannot read after the call was sent: then whether it wrote is unknown, and
