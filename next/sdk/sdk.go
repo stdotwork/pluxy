@@ -356,10 +356,11 @@ func serve(ext Extension, stdin io.Reader, stdout io.Writer) error {
 		ln.Close()
 	}()
 	for {
-		conn, err := ln.Accept()
+		raw, err := ln.Accept()
 		if err != nil {
 			break
 		}
+		conn := noticeLostClose(raw)
 		if !s.track(conn) {
 			conn.Close()
 			continue
