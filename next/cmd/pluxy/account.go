@@ -110,13 +110,13 @@ func pickMethod(m *management.LoginMethods, want, account string) (protocol.Logi
 			names = append(names, method.Method)
 		}
 		if len(names) == 0 {
-			return protocol.LoginMethod{}, usageError{fmt.Sprintf("%s has no sign-in methods", m.Extension)}
+			return protocol.LoginMethod{}, usageError{fmt.Sprintf("%s has no sign-in methods; pluxy account methods shows the extensions that have one", m.Extension)}
 		}
 		return protocol.LoginMethod{}, usageError{fmt.Sprintf("%s has no sign-in method %q; it has %s", m.Extension, want, strings.Join(names, ", "))}
 	}
 	switch len(m.Methods) {
 	case 0:
-		return protocol.LoginMethod{}, usageError{fmt.Sprintf("%s has no sign-in methods", m.Extension)}
+		return protocol.LoginMethod{}, usageError{fmt.Sprintf("%s has no sign-in methods; pluxy account methods shows the extensions that have one", m.Extension)}
 	case 1:
 		return m.Methods[0], nil
 	}
@@ -1427,7 +1427,7 @@ func runAccountSet(x *invocation) error {
 	for _, pair := range x.args[1:] {
 		name, value, ok := strings.Cut(pair, "=")
 		if !ok || name == "" {
-			return usageError{fmt.Sprintf("%q is not name=value", pair)}
+			return usageError{fmt.Sprintf("%q is not name=value: write each change as name=value, such as label=work or disabled=true", pair)}
 		}
 		jsonValue, known := accountSetJSON[name]
 		if !known {
