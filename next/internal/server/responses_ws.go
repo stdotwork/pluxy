@@ -61,7 +61,8 @@ func serveResponsesWebSocket(w http.ResponseWriter, r *http.Request, src Source)
 	conn.SetReadLimit(MaxRequestBody)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	s := &wsSocket{conn: conn, r: r, src: src, ctx: ctx, noSession: map[string]bool{}, codexClient: isCodexClient(r), trace: t}
+	s := &wsSocket{conn: conn, r: r, src: src, ctx: ctx, noSession: map[string]bool{}, codexClient: isCodexClient(r), id: t.id,
+		room: make(chan struct{}, 1)}
 	defer s.close()
 	queue := make(chan wsMessage, wsQueue)
 	go s.read(queue, cancel)
@@ -70,17 +71,39 @@ func serveResponsesWebSocket(w http.ResponseWriter, r *http.Request, src Source)
 		case <-ctx.Done():
 			return
 		case msg := <-queue:
-			if msg.epoch < s.epoch.Load() {
-				if s.sendError(openairesponses.PreviousResponseNotFound()) != nil {
-					return
-				}
-				continue
-			}
-			if !s.handle(msg.data) {
+			if !s.serve(msg) {
 				return
 			}
 		}
 	}
+}
+
+func (s *wsSocket) serve(msg wsMessage) bool {
+	defer s.unqueue(len(msg.data))
+	if msg.epoch < s.epoch.Load() {
+		return s.sendError(openairesponses.PreviousResponseNotFound()) == nil
+	}
+	return s.handle(msg.data)
+}
+
+func (s *wsSocket) unqueue(n int) {
+	s.queued.Add(-int64(n))
+	select {
+	case s.room <- struct{}{}:
+	default:
+	}
+}
+
+func (s *wsSocket) waitRoom(n int) bool {
+	for q := s.queued.Load(); q > 0 && q+int64(n) > MaxRequestBody; q = s.queued.Load() {
+		select {
+		case <-s.room:
+		case <-s.ctx.Done():
+			return false
+		}
+	}
+	s.queued.Add(int64(n))
+	return true
 }
 
 func isCodexClient(r *http.Request) bool {
@@ -104,7 +127,7 @@ type wsSocket struct {
 	src         Source
 	ctx         context.Context
 	codexClient bool
-	trace       *trace
+	id          string
 
 	session    Session
 	sessionExt string
@@ -120,6 +143,9 @@ type wsSocket struct {
 	turn *wsTurn
 
 	capture atomic.Pointer[capture]
+
+	queued atomic.Int64
+	room   chan struct{}
 }
 
 type wsMessage struct {
@@ -153,6 +179,9 @@ func (s *wsSocket) read(queue chan<- wsMessage, cancel context.CancelFunc) {
 		if json.Valid(data) && json.Unmarshal(data, &m) == nil && m.Type == openairesponses.MessageInterrupt {
 			s.interrupt(data)
 			continue
+		}
+		if !s.waitRoom(len(data)) {
+			return
 		}
 		select {
 		case queue <- wsMessage{data: data, epoch: s.epoch.Load()}:
@@ -198,7 +227,8 @@ func (s *wsSocket) sendError(e *llm.Error) error {
 		}
 	}
 	if e.Explain != nil && obj != nil {
-		obj["pluxy"], _ = json.Marshal(s.trace.explained(e).Explain)
+		e.Explain.Trace = s.id
+		obj["pluxy"], _ = json.Marshal(e.Explain)
 	}
 	m := map[string]any{"type": "error", "status": status, "error": obj}
 	if u := e.UsageLimit; u != nil {
@@ -228,7 +258,7 @@ func (s *wsSocket) sendError(e *llm.Error) error {
 }
 
 func (s *wsSocket) refuseTurn(t *trace, e *llm.Error) bool {
-	if t != nil && e.Code != llm.CodeCancelled {
+	if e.Code != llm.CodeCancelled {
 		t.failed = true
 	}
 	return s.sendError(e) == nil
@@ -343,31 +373,24 @@ func isJSONArray(v json.RawMessage) bool {
 
 func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model, mode string) bool {
 	arrived := time.Now()
-	native := make(map[string]json.RawMessage, len(msg))
-	for k, v := range msg {
-		native[k] = v
-	}
+	native := msg
 	native["model"], _ = json.Marshal(model)
 	nativeBody, _ := json.Marshal(native)
-	var turnTrace *trace
+	turnTrace := &trace{id: s.id}
+	r := withTrace(s.r, turnTrace)
 	if g.RequestLog != nil {
 		turnLog := g.RequestLog.newCapture()
-		turnTrace = newTrace()
 		s.capture.Store(turnLog)
 		defer func() {
 			s.capture.Store(nil)
-			g.RequestLog.write(&requestEntry{at: arrived, method: s.r.Method, url: s.r.URL, client: ClientIP(s.r), headers: s.r.Header, body: nativeBody,
+			g.RequestLog.write(&requestEntry{at: arrived, method: r.Method, url: r.URL, client: ClientIP(r), headers: r.Header, body: nativeBody,
 				trace: turnTrace, reply: turnLog, replyTitle: "WEBSOCKET MESSAGES"})
 		}()
 	}
 	turnCtx := s.ctx
 	if g.Contributions != nil {
-		id := newTrace().id
-		if turnTrace != nil {
-			id = turnTrace.id
-		}
-		turnCtx = contrib.WithInfo(s.ctx, &contrib.Info{ID: id, Entry: contrib.EntryWebSocket, Format: llm.FormatOpenAIResponses, Size: len(nativeBody), Header: s.r.Header})
-		b := contrib.Body{Entry: contrib.EntryWebSocket, Format: llm.FormatOpenAIResponses, HTTP: s.r, Bytes: nativeBody}
+		turnCtx = contrib.WithInfo(s.ctx, &contrib.Info{ID: turnTrace.id, Entry: contrib.EntryWebSocket, Format: llm.FormatOpenAIResponses, Size: len(nativeBody), Header: r.Header})
+		b := contrib.Body{Entry: contrib.EntryWebSocket, Format: llm.FormatOpenAIResponses, HTTP: r, Bytes: nativeBody}
 		e := g.Contributions.Body(turnCtx, &b)
 		nativeBody = b.Bytes
 		if e != nil {
@@ -393,6 +416,9 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		if httpTurn, e = s.transcript.Next(native); e != nil {
 			return s.refuseTurn(turnTrace, e)
 		}
+		if len(httpTurn.Body) > MaxRequestBody {
+			return s.refuseTurn(turnTrace, conversationTooLarge())
+		}
 		if httpReq, err = openairesponses.ParseRequest(httpTurn.Body); err != nil {
 			return s.refuseTurn(turnTrace, asLLMError(err))
 		}
@@ -406,7 +432,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		if mode == wsModeSession {
 			whole = &sessReq
 		}
-		if e := g.requestPhase(turnCtx, s.r, contrib.EntryWebSocket, llm.FormatOpenAIResponses, whole); e != nil {
+		if e := g.requestPhase(turnCtx, r, contrib.EntryWebSocket, llm.FormatOpenAIResponses, whole); e != nil {
 			return s.refuseTurn(turnTrace, e)
 		}
 	}
@@ -416,7 +442,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	if g.RequestLog != nil && g.RequestLog.All {
 		ctx = turnTrace.captureUpstream(ctx, g.RequestLog.Redact)
 	}
-	entry := g.Requests.beginTurn(s.r, g, s.trace.id, arrived, sessReq.Model, cancel)
+	entry := g.Requests.beginTurn(r, g, turnTrace, arrived, sessReq.Model, cancel)
 	defer g.Requests.end(entry)
 	turn := &wsTurn{cancel: cancel}
 	var opened []Session
@@ -433,8 +459,8 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		turn.mode, turn.session, turn.responseID = m, on, ""
 		s.mu.Unlock()
 	}
-	session, parent := sessionKey(s.r, nativeBody)
-	rr := route.Request{LLM: sessReq, Tenant: tenant(s.r), Session: session, Parent: parent, Pin: strings.TrimSpace(s.r.Header.Get(PinHeader))}
+	session, parent := sessionKey(r, nativeBody)
+	rr := route.Request{LLM: sessReq, Tenant: tenant(r), Session: session, Parent: parent, Pin: strings.TrimSpace(r.Header.Get(PinHeader))}
 	if rr.Pin == "" {
 		rr.Pin = s.pinned
 	}
@@ -501,20 +527,17 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 
 	turnReq := sessReq
 	turnReq.Stream = true
-	m := g.newMeter(s.r, arrived, turnReq, clientToken(s.r, false))
+	m := g.newMeter(r, arrived, turnReq, clientToken(r, false))
 	var answered struct{ extension, replyModel string }
 	rr.Attempting = func(a route.Attempt) {
 		answered.extension, answered.replyModel = a.Extension, a.ReplyModel
-		m.attempt(a, "")
-		entry.attempt(a)
-		if turnTrace != nil {
-			turnTrace.account = a.Account
-		}
+		turnTrace.attempt(a)
+		m.attempt(a, turnTrace.id)
 	}
 	rr.AttemptFailed = m.attemptFailed
-	stream := meterStream(g.Router.Generate(host.WithPayloadClient(ctx, askedModel(sessReq), s.r.Header), rr), m)
+	stream := meterStream(g.Router.Generate(host.WithPayloadClient(ctx, askedModel(sessReq), r.Header), rr), m)
 	if g.Contributions != nil {
-		stream = g.replyPhase(ctx, s.r, contrib.EntryWebSocket, sessReq.Model, stream)
+		stream = g.replyPhase(ctx, r, contrib.EntryWebSocket, sessReq.Model, stream)
 	}
 	defer stream.Close()
 	ev := stream.Next()
@@ -581,7 +604,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		return s.send(data)
 	}, req)
 	sw.KeepOutput = g.info(answered.extension).KeepsLiteOutput && liteTurn(sessReq)
-	defer func() { logTranslation(s.r, nil, sw) }()
+	defer func() { logTranslation(r, nil, sw) }()
 	if ev.Type != llm.EventError && chosen == wsModeHTTP && httpTurn.Warmup {
 		m.drop()
 	}
@@ -597,10 +620,10 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 				}
 				status, _ := openaichat.ErrorResponse(ev.Error)
 				m.fail(ev.Error, status)
-				if turnTrace != nil && ev.Error.Code != llm.CodeCancelled {
+				if ev.Error.Code != llm.CodeCancelled {
 					turnTrace.failed = true
 				}
-				return s.turnFailed(ev.Error)
+				return s.turnFailed(r, ev.Error)
 			}
 			m.fail(ev.Error, http.StatusOK)
 			if s.send(openairesponses.InterruptedMessage(id, output)) != nil {
@@ -699,11 +722,11 @@ func (s *wsSocket) nativeHeaders(req *llm.Request) {
 	}
 }
 
-func (s *wsSocket) turnFailed(e *llm.Error) bool {
+func (s *wsSocket) turnFailed(r *http.Request, e *llm.Error) bool {
 	if e.Code == llm.CodeCancelled {
 		return false
 	}
-	logFailure(s.r, e)
+	logFailure(r, e)
 	switch e.ProviderCode {
 	case openairesponses.CodeUpstreamWebsocketLost, openairesponses.CodePreviousResponseNotFound:
 		if e.Code != llm.CodeInvalidRequest || e.ProviderCode == openairesponses.CodePreviousResponseNotFound {
@@ -758,6 +781,11 @@ func cutReason(s string) string {
 		cut--
 	}
 	return s[:cut]
+}
+
+func conversationTooLarge() *llm.Error {
+	return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusRequestEntityTooLarge, Scope: llm.ScopeRequest,
+		Message: "the conversation on this websocket is larger than the request limit; start a new conversation"}
 }
 
 func failedTurn(e *llm.Error) route.Stream {

@@ -2,7 +2,9 @@ package server
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/netip"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +29,17 @@ type RequestLog struct {
 	ErrorMaxFiles int
 	Redact        *protocol.Redactor
 	Trim          func()
+
+	mu       sync.Mutex
+	queue    []*requestEntry
+	draining bool
+	queued   uint64
+	stored   uint64
+	progress *sync.Cond
+	room     chan struct{}
 }
+
+const requestLogQueue = 64
 
 const (
 	loggedHead      = 256 << 10
@@ -51,6 +64,15 @@ func (l *RequestLog) newCapture() *capture {
 		return &capture{headLimit: loggedHead, tailLimit: loggedTail, redact: l.Redact}
 	}
 	return &capture{headLimit: errorLoggedHead, tailLimit: errorLoggedTail, redact: l.Redact}
+}
+
+func (l *RequestLog) cut(body []byte) []byte {
+	c := l.newCapture()
+	if len(body) <= c.headLimit+c.tailLimit {
+		return body
+	}
+	_, _ = c.Write(body)
+	return c.bytes()
 }
 
 func (c *capture) Write(p []byte) (int, error) {
@@ -139,32 +161,111 @@ func (l *RequestLog) write(e *requestEntry) {
 	if l == nil || !l.All && !e.failed() {
 		return
 	}
+	e.body = l.cut(e.body)
+	l.slots() <- struct{}{}
+	l.mu.Lock()
+	l.queue = append(l.queue, e)
+	l.queued++
+	if !l.draining {
+		l.draining = true
+		go l.drain()
+	}
+	l.mu.Unlock()
+}
+
+func (l *RequestLog) slots() chan struct{} {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.room == nil {
+		l.room = make(chan struct{}, requestLogQueue)
+	}
+	return l.room
+}
+
+func (l *RequestLog) storedOne() *sync.Cond {
+	if l.progress == nil {
+		l.progress = sync.NewCond(&l.mu)
+	}
+	return l.progress
+}
+
+func (l *RequestLog) drain() {
+	for {
+		l.mu.Lock()
+		batch := l.queue
+		l.queue = nil
+		if len(batch) == 0 {
+			l.draining = false
+			l.mu.Unlock()
+			return
+		}
+		l.mu.Unlock()
+		for _, e := range batch {
+			l.store(e)
+			<-l.room
+			l.mu.Lock()
+			l.stored++
+			l.storedOne().Broadcast()
+			l.mu.Unlock()
+		}
+		if !l.All {
+			l.keepNewestErrors()
+		}
+		if l.Trim != nil {
+			l.Trim()
+		}
+	}
+}
+
+// Wait returns once every entry handed to the log before the call is on disk.
+func (l *RequestLog) Wait() {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for target := l.queued; l.stored < target; {
+		l.storedOne().Wait()
+	}
+}
+
+const maxLogNameTries = 100
+
+func (l *RequestLog) store(e *requestEntry) {
 	root, err := private.Dir{Path: l.Dir}.OpenRoot(true)
 	if err != nil {
 		log.Printf("request log: %v", err)
 		return
 	}
 	defer root.Close()
-	name := logFileName(e.url.Path, e.at, e.trace.id)
-	if !l.All {
-		name = "error-" + name
-	}
-	if err := private.Write(root, l.Dir, ".writing-", name, l.format(e), private.WriteOptions{NoReplace: true, NoSync: true}); err != nil {
+	f, tmp, err := private.CreateTemp(root, l.Dir, ".writing-")
+	if err != nil {
 		log.Printf("request log: %v", err)
 		return
 	}
-	if !l.All {
-		l.keepNewestErrors()
+	_, err = f.Write(l.format(e))
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	if l.Trim != nil {
-		l.Trim()
+	if err == nil {
+		err = l.link(root, tmp, e)
+	}
+	_ = root.Remove(tmp)
+	if err != nil {
+		log.Printf("request log: %v", err)
 	}
 }
 
-func logFileName(path string, at time.Time, id string) string {
+const maxLogNamePath = 100
+
+func logFileName(path string, at time.Time, id string, n int) string {
+	suffix := ""
+	if n > 0 {
+		suffix = "-" + strconv.Itoa(n)
+	}
 	var b strings.Builder
 	for _, r := range strings.Trim(path, "/") {
-		if b.Len() >= 100 {
+		if b.Len() >= maxLogNamePath-len(suffix) {
 			break
 		}
 		switch {
@@ -174,7 +275,7 @@ func logFileName(path string, at time.Time, id string) string {
 			b.WriteByte('-')
 		}
 	}
-	return fmt.Sprintf("%s-%s-%s.log", b.String(), at.Format("2006-01-02T150405"), id)
+	return fmt.Sprintf("%s%s-%s-%s.log", b.String(), suffix, at.Format("2006-01-02T150405"), id)
 }
 
 func (l *RequestLog) keepNewestErrors() {
@@ -330,7 +431,7 @@ func (l *RequestLog) format(e *requestEntry) []byte {
 	b.WriteString("\n=== HEADERS ===\n")
 	writeHeaders(&b, e.headers)
 	b.WriteString("\n=== REQUEST BODY ===\n")
-	b.Write(e.body)
+	b.Write(l.cut(e.body))
 	b.WriteString("\n\n")
 	if e.trace != nil {
 		e.trace.upstream.write(&b)
@@ -383,4 +484,18 @@ func requestTrace(r *http.Request) (*http.Request, *trace) {
 		s.trace = t
 	}
 	return withTrace(r, t), t
+}
+
+func (l *RequestLog) link(root *os.Root, tmp string, e *requestEntry) error {
+	var err error
+	for n := range maxLogNameTries {
+		name := logFileName(e.url.Path, e.at, e.trace.id, n)
+		if !l.All {
+			name = "error-" + name
+		}
+		if err = root.Link(tmp, name); !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	return err
 }

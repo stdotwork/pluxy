@@ -126,7 +126,7 @@ func waitRequestLogs(t *testing.T, dir string, n int) {
 func loggedText(t *testing.T, dir string) string {
 	t.Helper()
 	var all strings.Builder
-	files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+	files := logFilesOnceWritten(dir, 1)
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
