@@ -1527,7 +1527,10 @@ func (s *Stream) StartReply(format string, reply llm.EndpointReply) error {
 	if len(reply.Headers) > 0 {
 		lower := make(map[string]string, len(reply.Headers))
 		for name, value := range reply.Headers {
-			lower[strings.ToLower(name)] = value
+			key := strings.ToLower(name)
+			if _, set := lower[key]; !set || key == name {
+				lower[key] = value
+			}
 		}
 		reply.Headers = lower
 	}
