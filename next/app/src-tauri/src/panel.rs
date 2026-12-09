@@ -106,12 +106,15 @@ mod linux {
     use super::{from_color_scheme, Panel};
     use gtk::gio::{self, DBusCallFlags, DBusConnection, DBusSignalFlags};
     use gtk::glib::{ToVariant, Variant};
+    use std::cell::Cell;
+    use std::rc::Rc;
 
     const PORTAL: &str = "org.freedesktop.portal.Desktop";
     const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
     const SETTINGS: &str = "org.freedesktop.portal.Settings";
     const APPEARANCE: &str = "org.freedesktop.appearance";
     const COLOR_SCHEME: &str = "color-scheme";
+    const READ_MS: i32 = 10_000;
 
     fn innermost(mut v: Variant) -> Variant {
         while let Some(inner) = v.as_variant() {
@@ -120,31 +123,44 @@ mod linux {
         v
     }
 
-    fn read(bus: &DBusConnection) -> Option<u32> {
-        ["ReadOne", "Read"].iter().find_map(|method| {
-            let reply = bus
-                .call_sync(
-                    Some(PORTAL),
-                    PORTAL_PATH,
-                    SETTINGS,
-                    method,
-                    Some(&(APPEARANCE, COLOR_SCHEME).to_variant()),
-                    None,
-                    DBusCallFlags::NONE,
-                    2000,
-                    gio::Cancellable::NONE,
-                )
-                .ok()?;
-            innermost(reply.child_value(0)).get::<u32>()
-        })
+    fn read(bus: &DBusConnection, method: &'static str, follow: Rc<dyn Fn(u32)>) {
+        let again = bus.clone();
+        bus.call(
+            Some(PORTAL),
+            PORTAL_PATH,
+            SETTINGS,
+            method,
+            Some(&(APPEARANCE, COLOR_SCHEME).to_variant()),
+            None,
+            DBusCallFlags::NONE,
+            READ_MS,
+            gio::Cancellable::NONE,
+            move |reply| match reply {
+                Ok(reply) => {
+                    if let Some(scheme) = innermost(reply.child_value(0)).get::<u32>() {
+                        follow(scheme);
+                    }
+                }
+                Err(e) if method == "ReadOne" && !e.matches(gio::IOErrorEnum::TimedOut) => {
+                    read(&again, "Read", follow)
+                }
+                Err(_) => {}
+            },
+        );
     }
 
     pub(super) fn watch(on_change: impl Fn(Panel) + 'static) -> Panel {
         let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
             return Panel::Dark;
         };
-        let first = from_color_scheme(read(&bus).unwrap_or(0));
-        let shown = std::cell::Cell::new(first);
+        let shown = Cell::new(Panel::Dark);
+        let follow: Rc<dyn Fn(u32)> = Rc::new(move |scheme| {
+            let now = from_color_scheme(scheme);
+            if now != shown.replace(now) {
+                on_change(now);
+            }
+        });
+        let changed = Rc::clone(&follow);
         bus.signal_subscribe(
             None,
             Some(SETTINGS),
@@ -153,22 +169,18 @@ mod linux {
             Some(APPEARANCE),
             DBusSignalFlags::NONE,
             move |_, _, _, _, _, params| {
-                let Some((_, key, value)) = params.get::<(String, String, Variant)>() else {
-                    return;
-                };
-                let Some(scheme) = (key == COLOR_SCHEME)
-                    .then(|| innermost(value).get::<u32>())
-                    .flatten()
-                else {
-                    return;
-                };
-                let now = from_color_scheme(scheme);
-                if now != shown.replace(now) {
-                    on_change(now);
+                if let Some((_, key, value)) = params.get::<(String, String, Variant)>() {
+                    if let Some(scheme) = (key == COLOR_SCHEME)
+                        .then(|| innermost(value).get::<u32>())
+                        .flatten()
+                    {
+                        changed(scheme);
+                    }
                 }
             },
         );
-        first
+        read(&bus, "ReadOne", follow);
+        Panel::Dark
     }
 }
 

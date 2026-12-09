@@ -288,7 +288,7 @@ jobs:
   # (native/platform-tools.ts) runs run.ts's admission, program, routing, launcher and vault sessions
   # here, on the app built with the test trust (artifact-test-trust) against a test core it starts
   # with `go run`, so it sets up Go too. The open shard runs platform-tools.ts's open session the
-  # same way, on the same build, and platform.ts's tray session against a seeded test core.
+  # same way, on the same build.
   # A schedule or manual run has no inputs: null is not true, so it runs these.
   native:
     name: native (${{ matrix.os }}, ${{ matrix.shard }})
@@ -398,8 +398,7 @@ jobs:
       # minutes for the short commands it runs besides (PowerShell, icacls), which have no limit of
       # their own. The open shard runs one such session (its app started outside the runner's job
       # on Windows, as the launcher session's is) and, on macOS, at most four certificate trust
-      # commands of at most a minute each, then the tray session (3 minutes for its test core, 2 for the
-      # app to come up, 2 and a half for the tray to match the core): about 30 minutes at worst.
+      # commands of at most a minute each: about 22 minutes at worst.
       - name: Native test
         timeout-minutes: ${{ matrix.shard == 'tools' && 95 || 40 }}
         env:

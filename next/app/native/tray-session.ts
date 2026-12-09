@@ -117,7 +117,8 @@ async function icon(pid: number, panel: string, want: string, events: Launch) {
     seen,
     `on a ${panel} panel the tray icon is not one colour ${want}: ${typeof last === "string" ? last : `${last?.size} icon, ${last?.mono ? "one colour" : `colours spread by ${last?.spread}`}, mean ${last?.rgb}`}`,
   );
-  const logged = await events.next("tray-icon", 10_000);
+  let logged = await events.next("tray-icon", 10_000);
+  while (logged && logged.panel !== panel) logged = await events.next("tray-icon", 10_000);
   check(
     logged?.panel === panel,
     `the app logged its tray icon for ${JSON.stringify(logged)}, not a ${panel} panel`,

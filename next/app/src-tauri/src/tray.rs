@@ -183,28 +183,31 @@ fn set_panel(app: &AppHandle, panel: Panel) {
     native_test::log("tray-icon", serde_json::json!({ "panel": panel }));
 }
 
-fn place_live(app: &AppHandle, live: &Live) {
+fn menu_text(line: &str) -> String {
+    line.replace('&', "&&")
+}
+
+fn place_live(app: &AppHandle, live: &Live) -> bool {
     let st = app.state::<App>();
-    let lines = live.lines();
+    let lines: Vec<String> = live.lines().iter().map(|l| menu_text(l)).collect();
     let mut items = st.tray.live_items.lock().unwrap();
     if items
         .iter()
         .map(|i| i.text().unwrap_or_default())
         .eq(lines.iter().cloned())
     {
-        return;
+        return false;
     }
     let menu = st.tray.menu.lock().unwrap();
     let Some(menu) = menu.as_ref() else {
-        return;
+        return false;
     };
     for item in items.drain(..) {
         let _ = menu.remove(&item);
     }
-    let needs = live.needs_line();
+    let needs = live.needs_line().as_deref().map(menu_text);
     for (at, line) in lines.iter().enumerate() {
-        let is_needs = at == 0 && needs.as_ref() == Some(line);
-        let (id, acts) = if is_needs {
+        let (id, acts) = if at == 0 && needs.as_ref() == Some(line) {
             ("needs".to_string(), live.needs_you.unwrap_or(0) > 0)
         } else {
             (format!("live:{at}"), false)
@@ -215,26 +218,20 @@ fn place_live(app: &AppHandle, live: &Live) {
             }
         }
     }
+    true
 }
 
-fn place_tooltip(app: &AppHandle, text: String) {
+fn place_tooltip(app: &AppHandle, text: String) -> bool {
     let st = app.state::<App>();
     let mut shown = st.tray.tooltip.lock().unwrap();
     if *shown == text {
-        return;
+        return false;
     }
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_tooltip(Some(&text));
     }
-    #[cfg(feature = "native-test")]
-    native_test::log(
-        "tray-live",
-        serde_json::json!({
-            "tooltip": text,
-            "lines": st.tray.live_items.lock().unwrap().iter().map(|i| i.text().unwrap_or_default()).collect::<Vec<_>>(),
-        }),
-    );
     *shown = text;
+    true
 }
 
 fn refresh(app: &AppHandle) {
@@ -253,8 +250,15 @@ fn apply(app: &AppHandle, shown: &Shown) {
     let st = app.state::<App>();
     let (text, enabled) = presentation(v, st.tray.busy.load(Ordering::SeqCst));
     let live = st.tray.live.lock().unwrap().clone();
-    place_live(app, &live);
-    place_tooltip(app, tray_lines::tooltip(&text, &live));
+    let tooltip = tray_lines::tooltip(&text, &live);
+    let placed = place_live(app, &live);
+    if place_tooltip(app, tooltip.clone()) || placed {
+        #[cfg(feature = "native-test")]
+        native_test::log(
+            "tray-live",
+            serde_json::json!({ "tooltip": tooltip, "lines": live.lines() }),
+        );
+    }
     if let Some(item) = st.tray.status.lock().unwrap().as_ref() {
         let _ = item.set_text(text);
     }
@@ -451,13 +455,16 @@ fn try_build(app: &AppHandle, panel: Panel) -> tauri::Result<()> {
     )?;
     #[cfg(native_stack)]
     menu.insert(&launches, 6)?;
-    let tray = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip(DISPLAY_NAME)
-        .icon(icon(panel));
+    let tray = TrayIconBuilder::with_id(TRAY_ID).tooltip(DISPLAY_NAME);
     #[cfg(target_os = "linux")]
     let tray = tray.title(DISPLAY_NAME);
+    #[cfg(not(target_os = "macos"))]
+    let tray = tray.icon(icon(panel));
     #[cfg(target_os = "macos")]
-    let tray = tray.icon(icon(Panel::Light)).icon_as_template(true);
+    let tray = {
+        let _ = panel;
+        tray.icon(icon(Panel::Light)).icon_as_template(true)
+    };
     let tray = tray
         .menu(&menu)
         .on_menu_event(|app, e| menu_event(app, e.id().as_ref()))

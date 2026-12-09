@@ -2423,7 +2423,7 @@ Core refuses a package with more than 32 pieces, a field it does not know, two p
 | `request.detail` | One request's view | `request`: the request it shows |
 | `extension.detail` | The package's own view under Extensions | none |
 | `tools.connection` | Tools | none |
-| `tray` | A line in the desktop app's tray menu: `<title>: <value><unit>`; `stat` only | none |
+| `tray` | A line in the desktop app's tray menu: `<title>: <value> <unit>`; `stat` only | none |
 
 The params say which account or request a piece is shown for; a program gets them in
 [`ui.data`](#uidata).
