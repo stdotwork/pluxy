@@ -1,9 +1,32 @@
 package route
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
+
+const maxSessionKeyBytes = 256
+
+func NormalizeSession(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return ""
+		}
+	}
+	if len(s) > maxSessionKeyBytes {
+		sum := sha256.Sum256([]byte(s))
+		return "sha256:" + hex.EncodeToString(sum[:16])
+	}
+	return s
+}
 
 type affinity struct {
 	mu       sync.Mutex
@@ -104,6 +127,30 @@ func (f *affinity) lookup(k affinityKey, now time.Time) (binding, bool) {
 	if !b.expires.After(now) {
 		f.dropTail(k.session, b)
 		delete(f.bindings, k)
+		return binding{}, false
+	}
+	return b, true
+}
+
+func (f *affinity) latestTenant(session string, models []string, now time.Time) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var tenant string
+	var at time.Time
+	found := false
+	for k, b := range f.bindings {
+		if k.session == session && slices.Contains(models, k.model) && b.expires.After(now) && (!found || b.expires.After(at)) {
+			tenant, at, found = k.tenant, b.expires, true
+		}
+	}
+	return tenant, found
+}
+
+func (f *affinity) peek(k affinityKey, now time.Time) (binding, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	b, ok := f.bindings[k]
+	if !ok || !b.expires.After(now) {
 		return binding{}, false
 	}
 	return b, true

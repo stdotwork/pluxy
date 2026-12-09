@@ -350,7 +350,10 @@ match.
   without sending one, through the request path's own functions: name matching (`Account.lookup`),
   targets (`stepTargetsWhy`), the free-now check (`standing`) and the pick (`topTier`, `whyChosen`,
   a preview of the rotation). A matching or filtering rule changed for requests changes the plan
-  with it; `TestPlanIsTheOrderARequestTries` runs both side by side.
+  with it; `TestPlanIsTheOrderARequestTries` runs both side by side. With a session it reads the
+  session's binding without changing it (`affinity.peek`), and it asks a package's strategy or
+  virtual model only with a preview route call (`routers.Router.PreviewOrder`, `PreviewTargets`),
+  which counts nothing, moves no breaker and keeps no order or session state.
 - Session affinity keeps a conversation on one account, per client key and model, for 1 hour after
   the last request; it is on by default in a JSON config. The session key is the first of the
   headers `X-Claude-Code-Session-Id`, `Session-Id`, `Session_id`, `X-Session-Id`,

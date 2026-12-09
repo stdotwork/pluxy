@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -562,5 +563,78 @@ func TestInstallingAVirtualModelAnotherPackageAddsSaysWhoGetsIt(t *testing.T) {
 	want = autoPackage + " adds the model auto, which acme/auto also adds: requests for auto go to acme/auto."
 	if res.code != 0 || !strings.Contains(res.stderr, want) {
 		t.Errorf("enabling %s again: %s\nwant stderr to say %q", autoPackage, res, want)
+	}
+}
+
+func (r *routerRig) plan(model string, query ...string) mgmt.RouteReply {
+	r.t.Helper()
+	q := url.Values{"model": {model}}
+	for i := 0; i+1 < len(query); i += 2 {
+		q.Set(query[i], query[i+1])
+	}
+	var p mgmt.RouteReply
+	if code := manage(r.t, r.base, "GET", "/route?"+q.Encode(), nil, &p); code != http.StatusOK {
+		r.t.Fatalf("GET /route?%s: %d", q.Encode(), code)
+	}
+	return p
+}
+
+func TestRoutePlanShowsWhatThePackagesAndTheSessionChoose(t *testing.T) {
+	accounts := append(autoAccounts(),
+		routerAccount{id: "acct-a", key: "key-a", models: []string{"gpt-test"}},
+		routerAccount{id: "acct-b", key: "key-b", models: []string{"gpt-test"}},
+		routerAccount{id: "acct-c", key: "key-c", models: []string{"gpt-test"}})
+	r := startRouterRig(t, nil, accounts...)
+	r.install("testrouter", slowPackage)
+	r.install("example-auto", autoPackage)
+	r.configure(autoPackage, map[string]any{"strong": "strong-m", "fast": "fast-m"})
+	var reply map[string]any
+	if code := manage(t, r.base, "PATCH", "/settings", map[string]any{"routing": map[string]any{"strategy": slowName}}, &reply); code != http.StatusOK {
+		t.Fatalf("PATCH /settings naming %s: %d %v", slowName, code, reply)
+	}
+
+	p := r.plan("gpt-test")
+	if len(p.Order) != 3 || p.Order[0].ID != "acct-c" || p.Order[0].Pick != slowName || p.Order[1].ID != "acct-b" {
+		t.Fatalf("plan under %s: %+v, want acct-c then acct-b, as the strategy orders them", slowName, p.Order)
+	}
+	if s := r.router(slowPackage, "slow"); s.Calls != 0 || s.Decided != 0 {
+		t.Errorf("GET /status slow after the plan: %+v, want no calls counted", s)
+	}
+	got := r.mustAsk("gpt-test", "hello", "X-Session-Id", "conversation-1")
+	if keys := r.upstreamKeys(); !slices.Equal(keys, []string{"key-c"}) {
+		t.Errorf("the request after the plan went to %v, want key-c, the plan's first account", keys)
+	}
+
+	bound := r.plan("gpt-test", "session", "conversation-1")
+	if bound.Bound == nil || bound.Bound.ID != "acct-c" || bound.Bound.Account != got.account || bound.Order[0].ID != "acct-c" || bound.Order[0].Pick != "session" {
+		t.Errorf("plan for the session: bound %+v, order %+v, want acct-c (%s) first", bound.Bound, bound.Order, got.account)
+	}
+	if none := r.plan("gpt-test", "session", "conversation-2"); none.Bound != nil || none.Session != "conversation-2" {
+		t.Errorf("plan for a session with no binding: %+v", none)
+	}
+	var refused map[string]any
+	if code := manage(t, r.base, "GET", "/route?model=gpt-test&session=%01", nil, &refused); code != http.StatusBadRequest {
+		t.Errorf("GET /route with a control character in session: %d %v, want 400", code, refused)
+	}
+
+	fresh := r.plan("auto")
+	if fresh.Virtual != autoPackage+"/auto" || len(fresh.Chain) != 2 || fresh.Chain[0].Model != "fast-m" || fresh.Chain[1].Model != "strong-m" {
+		t.Fatalf("plan for auto: virtual %q chain %+v, want fast-m then strong-m", fresh.Virtual, fresh.Chain)
+	}
+	if len(fresh.Order) != 2 || fresh.Order[0].ID != "acct-fast" || fresh.Order[0].Step != 1 || fresh.Order[1].ID != "acct-strong" || fresh.Order[1].Step != 2 {
+		t.Errorf("plan for auto: order %+v", fresh.Order)
+	}
+	r.mustAsk("auto", "please design the cache", "X-Session-Id", "conversation-3")
+	calls := r.router(autoPackage, "auto").Calls
+	cont := r.plan("auto", "session", "conversation-3")
+	if len(cont.Chain) != 2 || cont.Chain[0].Model != "strong-m" || cont.Bound == nil || cont.Bound.ID != "acct-strong" || cont.Order[0].ID != "acct-strong" {
+		t.Errorf("plan for auto in a conversation on strong-m: chain %+v bound %+v order %+v", cont.Chain, cont.Bound, cont.Order)
+	}
+	next := r.mustAsk("auto", "thanks", "X-Session-Id", "conversation-3")
+	if next.model != "strong-m" {
+		t.Errorf("the conversation's next request went to %q, want strong-m as the plan said", next.model)
+	}
+	if after := r.router(autoPackage, "auto").Calls; after != calls+1 {
+		t.Errorf("auto's calls went from %d to %d over a plan and a request, want one more", calls, after)
 	}
 }

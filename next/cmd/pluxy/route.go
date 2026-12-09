@@ -18,6 +18,7 @@ import (
 
 var pickWords = map[string]string{
 	route.WhyPinned:            "pinned",
+	route.WhySession:           "session",
 	route.WhyOnly:              "only account",
 	route.WhyFirst:             "first choice",
 	route.WhyOnlyFree:          "last free in its group",
@@ -66,6 +67,7 @@ func routeCommand() command {
 		summary: "the accounts a request for a model would try now, in order, and why the others are left out",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.account, "account", "", "answer for a request that names this account, as the X-Pluxy-Account header does: its ID or public ID")
+			fs.StringVar(&o.session, "session", "", "answer for a request of this session, as its session header or body field names it: show the account the session is bound to and try it first")
 		},
 		run: runRoute}
 }
@@ -74,6 +76,9 @@ func runRoute(x *invocation) error {
 	q := url.Values{"model": {x.args[0]}}
 	if x.opts.account != "" {
 		q.Set("account", x.opts.account)
+	}
+	if x.opts.session != "" {
+		q.Set("session", x.opts.session)
 	}
 	var r management.RouteReply
 	noAccount := func() bool {
@@ -100,22 +105,32 @@ func runRoute(x *invocation) error {
 }
 
 func printRoute(x *invocation, r management.RouteReply) {
-	if r.Virtual != "" {
+	if r.Virtual != "" && len(r.Chain) == 0 {
 		x.printf("%s is a virtual model: %s chooses the real model for each request when it arrives\n", x.cell(r.Model), x.cell(r.Virtual))
+		printSession(x, r)
 		return
 	}
 	chain := len(r.Chain) > 0
-	if chain {
+	switch {
+	case r.Virtual != "" && r.Fallback:
+		x.printf("%s is a virtual model: %s gave no model an account serves, or could not be asked now, so a request goes to its fallback model %s\n", x.cell(r.Model), x.cell(r.Virtual), x.cell(chainText(r.Chain)))
+	case r.Virtual != "":
+		x.printf("%s is a virtual model: asked now, %s would try %s\n", x.cell(r.Model), x.cell(r.Virtual), x.cell(chainText(r.Chain)))
+	case chain:
 		x.printf("chain %s: %s\n", x.cell(r.Model), x.cell(chainText(r.Chain)))
 	}
 	decided := r.DecidedBy != "" && len(r.Order) > 0
-	if decided {
+	switch {
+	case decided && slices.ContainsFunc(r.Order, func(s route.PlanStep) bool { return s.Pick == r.DecidedBy }):
+		x.printf("%s ordered the first group when asked now; it is asked again when the request arrives\n", x.cell(r.DecidedBy))
+	case decided:
 		x.printf("%s picks among the first group when the request arrives; without it pluxy uses this order\n", x.cell(r.DecidedBy))
 	}
 	if r.Pin != "" {
 		x.printf("the request names account %s, so no other account is tried\n", x.cell(r.Pin))
 	}
-	if chain || decided || r.Pin != "" {
+	printSession(x, r)
+	if chain || decided || r.Pin != "" || r.Session != "" {
 		x.printf("\n")
 	}
 	if len(r.Order) == 0 {
@@ -129,12 +144,28 @@ func printRoute(x *invocation, r management.RouteReply) {
 			}
 			x.printf("a request stops after %d %s (routing.max_attempts)\n", n, tries)
 		}
-		if r.Affinity {
+		if r.Affinity && r.Session == "" {
 			x.printf("a conversation already under way stays on its account\n")
 		}
 	}
 	printRouteLeftOut(x, r, chain)
 	printProvidersOff(x, r.ProvidersOff)
+}
+
+func printSession(x *invocation, r management.RouteReply) {
+	switch b := r.Bound; {
+	case r.Session == "":
+	case !r.Affinity:
+		x.printf("session affinity is off, so session %s does not choose the account\n", x.cell(r.Session))
+	case b == nil:
+		x.printf("session %s is bound to no account for %s\n", x.cell(r.Session), x.cell(r.Model))
+	case len(r.Chain) == 0 && r.Virtual != "":
+		x.printf("session %s is bound to %s (%s) until %s\n", x.cell(r.Session), x.cell(cmp.Or(b.Name, b.ID)), x.cell(b.Model), b.Expires.Local().Format(time.DateTime))
+	case len(r.Order) > 0 && r.Order[0].ID == b.ID:
+		x.printf("session %s is bound to %s (%s) until %s, so it is tried first\n", x.cell(r.Session), x.cell(cmp.Or(b.Name, b.ID)), x.cell(b.Model), b.Expires.Local().Format(time.DateTime))
+	default:
+		x.printf("session %s is bound to %s (%s) until %s, which cannot take the request now\n", x.cell(r.Session), x.cell(cmp.Or(b.Name, b.ID)), x.cell(b.Model), b.Expires.Local().Format(time.DateTime))
+	}
 }
 
 func stepRow(chain bool, step int, cells ...string) []string {
