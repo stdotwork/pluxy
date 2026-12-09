@@ -1,7 +1,7 @@
 # What the format packages' parsers make of requests, so TestParserVersion can tell when
 # one of them changes: one line per request, the SHA-256 (first 8 bytes, hex) of its route
 # and body, then of what an extension gets from it (its items, tools and origin, or that
-# core or the extension refuses it). Recorded at format.ParserVersion 9 by TestParserVersion.
+# core or the extension refuses it). Recorded at format.ParserVersion 10 by TestParserVersion.
 #
 # A request that is not here is not checked, and one that is here but is no longer gathered
 # is ignored: only a recorded request that parses differently fails the test. Record it
@@ -1735,7 +1735,6 @@ f0a2c144379088a7 0ab2e8b43379521c
 f0cc26225f053ecd 0ab2e8b43379521c
 f0d2d37f29133ff3 fff7087a5d2aea7a
 f0efa234def3faeb 0ab2e8b43379521c
-f108050d62e65e07 0ab2e8b43379521c
 f1389a15106b6246 0ab2e8b43379521c
 f15ff4176fe9fa9a 2ac0662e47a0b4e7
 f192d20ad9c93565 04483504fba33d55
