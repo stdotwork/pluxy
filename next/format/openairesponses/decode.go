@@ -590,7 +590,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		_ = json.Unmarshal(ev.Response, &r)
 	}
 	if !d.started {
-		if !strings.HasPrefix(ev.Type, "response.") {
+		if !strings.HasPrefix(ev.Type, "response.") || ev.Type == "response.metadata" {
 			d.pending = append(d.pending, llm.Event{Type: llm.EventNative, Raw: raw})
 			return nil, nil
 		}
