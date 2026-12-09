@@ -1,0 +1,25 @@
+package proxyurl
+
+import (
+	"math/rand/v2"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/secretshapes"
+)
+
+func TestRedactAndCheckNeverShowUserinfo(t *testing.T) {
+	short := func(r *rand.Rand) string { return secretshapes.RandomRun(r, 5+r.IntN(16)) }
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 15, Rounds: 1000, Secrets: 3, Secret: short}, func(c secretshapes.LeakCase) []string {
+		s := func(i int) string { return c.Secrets[i%len(c.Secrets)] }
+		pick := func(options ...string) string { return options[c.Rand.IntN(len(options))] }
+		pass := s(1) + pick("", "?"+s(2), "/"+s(2), "#"+s(2), ":"+s(2), "="+s(2))
+		userinfo := pick(s(0)+":"+pass, s(0), ":"+pass, s(0)+":")
+		in := pick("http://", "https://", "socks5://", "socks5h://", "ftp://", "") + userinfo + "@" +
+			pick("proxy:3128", "proxy.example:1080", "[::1]:8443", "proxy:99999", "", "proxy:3128/", "proxy")
+		out := []string{Redact(in), Redact(" " + in + " ")}
+		if err := Check("proxy_url", in); err != nil {
+			out = append(out, err.Error())
+		}
+		return out
+	})
+}
