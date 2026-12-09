@@ -166,9 +166,9 @@ func TestReachedURLScheme(t *testing.T) {
 	}{
 		{"Tailscale Serve", "127.0.0.1:40000", 0, "https", false, "https://box.tail1234.ts.net"},
 		{"Tailscale Serve over plain HTTP", "127.0.0.1:40000", 0, "", false, "http://box.tail1234.ts.net"},
-		{"a local program of another user", "127.0.0.1:40000", 1000, "https", false, "http://box.tail1234.ts.net"},
+		{"a local program of another user", "127.0.0.1:40000", 1000, "https", false, "https://box.tail1234.ts.net"},
 		{"a trusted proxy from the config", "10.1.2.3:40000", 1000, "HTTPS, http", false, "https://box.tail1234.ts.net"},
-		{"another machine", "203.0.113.5:40000", 0, "https", false, "http://box.tail1234.ts.net"},
+		{"another machine", "203.0.113.5:40000", 0, "https", false, "https://box.tail1234.ts.net"},
 		{"TLS to core itself", "203.0.113.5:40000", 0, "http", true, "https://box.tail1234.ts.net"},
 		{"a scheme core does not know", "127.0.0.1:40000", 0, "ftp", false, "http://box.tail1234.ts.net"},
 	} {

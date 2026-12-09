@@ -24,7 +24,7 @@ func videoCreateEndpoint(format string) endpoint {
 
 func videoContinueEndpoint(format string) endpoint {
 	ep := videoCreateEndpoint(format)
-	ep.binds, ep.continues = continuedVideoJob, true
+	ep.binds, ep.continues, ep.videoURLs = continuedVideoJob, true, true
 	return ep
 }
 
@@ -33,7 +33,7 @@ func continuedVideoJob(reply []byte) []binding {
 	return []binding{{kind: kindVideo, id: cmp.Or(o.text("request_id"), o.text("id")), expires: o.unixTime("expires_at")}}
 }
 
-var videoRetrieveEndpoint = endpoint{format: llm.FormatXAIVideosRetrieve, modelOptional: true, errorBody: xaiErrorBody, lookup: kindVideo}
+var videoRetrieveEndpoint = endpoint{format: llm.FormatXAIVideosRetrieve, modelOptional: true, errorBody: xaiErrorBody, lookup: kindVideo, videoURLs: true}
 
 const videoRetrievePattern = "GET /v1/videos/{request_id}"
 
