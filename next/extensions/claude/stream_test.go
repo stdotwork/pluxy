@@ -114,7 +114,7 @@ func TestGenerateStreamDeliversEventsAndMapsToolNames(t *testing.T) {
 	}
 }
 
-func TestGenerateStreamCutMidWayReturnsUpstreamEndpointError(t *testing.T) {
+func TestGenerateStreamCutMidWayReturnsUpstreamError(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		abort     bool

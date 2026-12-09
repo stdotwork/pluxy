@@ -248,3 +248,15 @@ func TestCloudflareChallenge(t *testing.T) {
 		}
 	}
 }
+
+func TestReplyErrorReadsAnthropicsTypeNotAGatewaysCode(t *testing.T) {
+	body := `{"type":"error","error":{"type":"not_found_error","code":"model_not_found","message":"no such thing"}}`
+	e := replyError(response(404, nil, body), "claude-sonnet-4-5", false)
+	if e.ProviderCode != "not_found_error" || e.Retryable {
+		t.Errorf("404 with a gateway code: provider code %q retryable %v, want not_found_error and not retryable", e.ProviderCode, e.Retryable)
+	}
+	e = replyError(response(400, nil, `{"type":"error","error":{"type":"invalid_request_error","code":"model_cooldown","message":"bad"}}`), "claude-sonnet-4-5", false)
+	if e.ProviderCode != "invalid_request_error" {
+		t.Errorf("400 with a gateway code: provider code %q, want invalid_request_error", e.ProviderCode)
+	}
+}
