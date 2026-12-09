@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -37,22 +36,6 @@ func asLLMError(t *testing.T, err error) *llm.Error {
 }
 
 func pf(v float64) *float64 { return &v }
-
-func unix(s string) int64 {
-	t, err := time.Parse(time.RFC3339, s)
-	if err != nil {
-		panic(err)
-	}
-	return t.Unix()
-}
-
-func limitsOf(q *protocol.Quota) map[string]protocol.QuotaLimit {
-	out := map[string]protocol.QuotaLimit{}
-	for _, l := range q.Limits {
-		out[l.ID] = l
-	}
-	return out
-}
 
 func TestZaiQuotaReadsTheScriptsLimits(t *testing.T) {
 	srv := quotereadertest.New(t)
