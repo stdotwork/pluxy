@@ -1461,7 +1461,7 @@ package theme that is no longer listed is cleared, so the default theme is used.
 
 ## What client replies carry
 
-These are not management calls, but `GET /route` and `GET /usage/events` use the same names.
+These are not management calls, but `GET /route` and `GET /usage/events` use the same names, except that `GET /route` gives an account of a paused provider the `state` `cooling` and the `reason` `paused`.
 
 - Every reply to a client request that passed the client key check has the trace ID
   (`X-CPA-TRACE-ID`): the time in UTC (`YYYYMMDDhhmmss`), a hyphen and 16 random hexadecimal digits,
