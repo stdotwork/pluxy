@@ -23,6 +23,7 @@ const codexSummaryPrefix = "Another language model started to solve this problem
 
 type bodySender interface {
 	StartBody(format, contentType string) error
+	StartReply(format string, reply llm.EndpointReply) error
 	Body(chunk string) error
 	Finish(f llm.Finish, usage *llm.Usage) error
 }

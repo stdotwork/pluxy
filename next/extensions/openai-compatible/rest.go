@@ -84,7 +84,7 @@ func sendREST(ctx context.Context, call sdk.Call, in llm.OpenAIREST, out bodySen
 		replyType = "application/octet-stream"
 	}
 	format := call.Request.Native.Format
-	if err := out.StartBody(format, replyType); err != nil {
+	if err := out.StartReply(format, endpointReply(resp, replyType)); err != nil {
 		return err
 	}
 	var dst io.Writer = bw
@@ -296,4 +296,12 @@ func requestFileIDs(req llm.Request) []string {
 		}
 	}
 	return ids
+}
+
+func endpointReply(resp *http.Response, contentType string) llm.EndpointReply {
+	reply := llm.EndpointReply{ContentType: contentType, Status: resp.StatusCode}
+	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
+		reply.Headers = map[string]string{"content-disposition": cd}
+	}
+	return reply
 }
