@@ -76,3 +76,24 @@ func (m *Manager) askForLease(ctx context.Context, rec Record, version uint64) b
 		}
 	}
 }
+
+func (m *Manager) AskAgain() {
+	now := m.now()
+	m.mu.Lock()
+	ask := m.askHome
+	var ids []string
+	for id, rf := range m.refused {
+		if now.Before(rf.until) {
+			ids = append(ids, id)
+		}
+	}
+	m.mu.Unlock()
+	if ask == nil {
+		return
+	}
+	for _, id := range ids {
+		if rec, ok := m.store.Get(id); ok && rec.Home != "" {
+			ask(id)
+		}
+	}
+}

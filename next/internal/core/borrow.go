@@ -92,7 +92,7 @@ func (c *Core) wakeForLeases() {
 	if c.leaseWake != nil {
 		c.leaseWake.Stop()
 	}
-	if next.IsZero() {
+	if next.IsZero() || c.bgCtx.Err() != nil {
 		return
 	}
 	c.leaseWake = time.AfterFunc(time.Until(next)+10*time.Millisecond, func() {

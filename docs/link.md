@@ -161,7 +161,9 @@ seconds; when one comes, the request goes on with it. Otherwise, and when a toke
 home is away, the account is `waiting_for_home` (`pluxy account list`, the health
 [management-api.md](management-api.md#accounts) shows): requests go to other accounts, it never
 counts toward being taken out, and it is served again as soon as the home sends a new token (after a
-refusal, also 5 minutes later). A request already running on a lent account when the link ends goes
+refusal, also 5 minutes later). What routing knows of it (a session kept on it, a used-up limit) stays
+while it waits. When the connection to the home comes back, the device asks again about each account
+still refused. A request already running on a lent account when the link ends goes
 on to its end.
 
 ## Addresses and transport

@@ -81,6 +81,7 @@ type Node struct {
 	onHome     func(home string)
 	onLeases   func(home string, accounts []json.RawMessage, keep []string)
 	online     *peer
+	onOnline   func()
 }
 
 func NewNode(path, endedPath string, self Self) *Node {
@@ -146,6 +147,12 @@ func (n *Node) OnLeases(f func(home string, accounts []json.RawMessage, keep []s
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.onLeases = f
+}
+
+func (n *Node) OnOnline(f func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onOnline = f
 }
 
 func (n *Node) Ask(id string) bool {
@@ -537,10 +544,14 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	sctx, scancel := context.WithCancel(ctx)
 	defer scancel()
 	n.mu.Lock()
+	var online func()
 	if n.link == l {
-		n.online = p
+		n.online, online = p, n.onOnline
 	}
 	n.mu.Unlock()
+	if online != nil {
+		online()
+	}
 	defer func() {
 		n.mu.Lock()
 		if n.online == p {

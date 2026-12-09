@@ -182,3 +182,22 @@ func TestRejectedDoesNotWaitWhenTheHomeCannotBeAsked(t *testing.T) {
 		t.Error("the refused account is not waiting for its home")
 	}
 }
+
+func TestAskAgainAsksAboutLeasesStillRefused(t *testing.T) {
+	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{})
+	rec, err := m.PutLeased("home-1", leaseRecord("work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.PutLeased("home-1", leaseRecord("other")); err != nil {
+		t.Fatal(err)
+	}
+	m.OnLeaseRefused(func(string) bool { return false })
+	m.Rejected(context.Background(), "work", rec.Version)
+	var asked askLog
+	m.OnLeaseRefused(asked.add)
+	m.AskAgain()
+	if got := asked.got(); len(got) != 1 || got[0] != "work" {
+		t.Fatalf("asked again about %q, want [work]", got)
+	}
+}

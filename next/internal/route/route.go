@@ -305,7 +305,8 @@ func (r *Router) SetAccounts(accounts []Account, same func(old, cur *Account) bo
 	r.same = same
 	r.lists.retain(known, changed, same == nil)
 	for _, a := range old {
-		if !slices.ContainsFunc(list, func(b *Account) bool { return b.ID == a.ID }) {
+		waiting := slices.ContainsFunc(known, func(b *Account) bool { return b.ID == a.ID && b.Held == HealthWaitingForHome })
+		if !waiting && !slices.ContainsFunc(list, func(b *Account) bool { return b.ID == a.ID }) {
 			r.state.forget(a.ID)
 		}
 	}

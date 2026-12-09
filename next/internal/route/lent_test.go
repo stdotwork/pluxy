@@ -97,3 +97,31 @@ func TestALentAccountTakenOutEarlierPointsAtItsHome(t *testing.T) {
 		t.Fatalf("a lent account taken out before = %+v, want needs_login with action %s", got, ActionCheckHome)
 	}
 }
+
+func TestAnAccountWaitingForItsHomeKeepsWhatRoutingKnowsOfIt(t *testing.T) {
+	for _, tc := range []struct {
+		held string
+		want string
+	}{
+		{HealthWaitingForHome, HealthCooling},
+		{HealthNeedsLogin, HealthOK},
+	} {
+		t.Run(tc.held, func(t *testing.T) {
+			a := Account{ID: "a", Managed: true, Lent: true}
+			h := newHarness(t, Config{Strategy: StrategyFillFirst}, a, Account{ID: "b"})
+			h.r.UseCredentials(&homeCredentials{})
+			h.on("a", rateLimited(time.Hour))
+			h.runOK("m")
+			if got := h.healthOf("a"); got.State != HealthCooling {
+				t.Fatalf("a after a rate limit = %+v, want cooling", got)
+			}
+			held := a
+			held.Held = tc.held
+			h.setAccounts(held, Account{ID: "b"})
+			h.setAccounts(a, Account{ID: "b"})
+			if got := h.healthOf("a"); got.State != tc.want {
+				t.Fatalf("a after being held as %s and back = %+v, want %s", tc.held, got, tc.want)
+			}
+		})
+	}
+}
