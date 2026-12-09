@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -573,3 +574,74 @@ func TestQuotaConcurrentAccess(t *testing.T) {
 }
 
 func ptrFloat(v float64) *float64 { return &v }
+
+func TestQuotaPlanTier(t *testing.T) {
+	srv := geminitest.New(t)
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, req geminitest.Request) {
+		geminitest.RateLimited(w, 15)
+	}
+	for _, tc := range []struct {
+		name string
+		acct protocol.Account
+	}{
+		{
+			name: "gemini api key",
+			acct: protocol.Account{
+				ID:         "quota-tier-gemini",
+				Settings:   settingsFor(srv, kindGemini),
+				Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.IssueKey()},
+			},
+		},
+		{
+			name: "vertex service account",
+			acct: protocol.Account{
+				ID:         "quota-tier-vertex-sa",
+				Settings:   settingsFor(srv, kindVertexSA),
+				Credential: &protocol.Credential{Kind: CredentialServiceAccount, Data: srv.ServiceAccount("p", true)},
+			},
+		},
+		{
+			name: "vertex api key",
+			acct: protocol.Account{
+				ID:         "quota-tier-vertex-key",
+				Settings:   settingsFor(srv, kindVertexKey),
+				Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.IssueKey()},
+			},
+		},
+	} {
+		t.Run(tc.name+"/before 429", func(t *testing.T) {
+			q, err := quota(context.Background(), sdk.QuotaCall{ID: "q", Account: tc.acct})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if q.Plan != "" || q.PlanTier != "api" {
+				t.Errorf("plan %q, tier %q; want empty plan and api", q.Plan, q.PlanTier)
+			}
+			if !slices.Contains(protocol.PlanTiers, q.PlanTier) {
+				t.Errorf("tier %q is not one of protocol.PlanTiers", q.PlanTier)
+			}
+		})
+	}
+
+	t.Run("after 429", func(t *testing.T) {
+		acct := protocol.Account{
+			ID:         "quota-tier-after-429",
+			Settings:   settingsFor(srv, kindGemini),
+			Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.IssueKey()},
+		}
+		_ = generateTo(context.Background(), sdk.Call{
+			Account: acct,
+			Request: llm.Request{Model: "gemini-2.5-flash", Native: &llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)}},
+		}, &recorder{})
+		q, err := quota(context.Background(), sdk.QuotaCall{ID: "q", Account: acct})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q.Plan != "" || q.PlanTier != "api" {
+			t.Errorf("plan %q, tier %q; want empty plan and api", q.Plan, q.PlanTier)
+		}
+		if !slices.Contains(protocol.PlanTiers, q.PlanTier) {
+			t.Errorf("tier %q is not one of protocol.PlanTiers", q.PlanTier)
+		}
+	})
+}
