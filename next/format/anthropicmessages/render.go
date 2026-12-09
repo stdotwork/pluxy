@@ -15,6 +15,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/replysize"
+	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/format/internal/textjoin"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/format/sse"
@@ -502,8 +503,10 @@ type StreamWriter struct {
 	b      builder
 	native bool
 	ended  bool
+	failed bool
 
 	blocks map[int]*streamBlock
+	held   streamerror.Held
 	active int
 	queue  []int
 	next   int
@@ -535,6 +538,7 @@ func (s *StreamWriter) open(idx int) (bool, error) {
 		if err := s.emit("content_block_delta", obj{"index": blk.index, "delta": blockDelta(blk.kind, blk.held.String())}); err != nil {
 			return false, err
 		}
+		s.held.Release(blk.held.Len())
 		blk.held.Reset()
 	}
 	if blk.ended {
@@ -575,6 +579,9 @@ func (s *StreamWriter) drain() error {
 }
 
 func (s *StreamWriter) Write(ev llm.Event) error {
+	if s.failed {
+		return nil
+	}
 	if ev.Type == llm.EventResponseStart {
 		s.native = ev.Response.Format == format && upstreamEvent(ev.Raw) != ""
 	}
@@ -634,6 +641,10 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			blk.keepText(ev.Delta)
 		}
 		if ev.Index != s.active {
+			if e := s.held.Keep(len(ev.Delta)); e != nil {
+				s.failed = true
+				return s.emit("error", errorFields(e))
+			}
 			blk.held.WriteString(ev.Delta)
 			return nil
 		}

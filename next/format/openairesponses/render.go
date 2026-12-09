@@ -17,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/internal/clienttools"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/replysize"
+	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -479,6 +480,8 @@ type StreamWriter struct {
 	b          *builder
 	native     bool
 	ended      bool
+	failed     bool
+	held       streamerror.Held
 	seq        int
 	pending    []int
 	done       map[int]json.RawMessage
@@ -588,6 +591,9 @@ func (s *StreamWriter) passthrough(typ string, raw json.RawMessage) error {
 }
 
 func (s *StreamWriter) Write(ev llm.Event) error {
+	if s.failed {
+		return nil
+	}
 	if ev.Type == llm.EventResponseStart {
 		s.native = ev.Response.Format == format && upstreamEvent(ev.Raw) != ""
 	}
@@ -653,6 +659,10 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		if it == nil {
 			b.loseUnstarted(ev)
 			return nil
+		}
+		if e := s.held.Keep(len(ev.Delta)); e != nil {
+			s.failed = true
+			return s.emit("error", errorFields(e))
 		}
 		it.text.WriteString(ev.Delta)
 		switch it.kind {
