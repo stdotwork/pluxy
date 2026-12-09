@@ -27,18 +27,34 @@ func emptyManager(t *testing.T, p *fakeProvider, opts Options) (*Manager, string
 	return m, dir
 }
 
+func leaseCredential() protocol.Credential {
+	return protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "lease-token", ExpiresAt: time.Now().Add(time.Hour).Unix()}
+}
+
+func leaseRecord(id string) Record {
+	return Record{ID: id, Extension: provID, Credential: leaseCredential()}
+}
+
+func linkedManager(t *testing.T, home string, p *fakeProvider, opts Options) (*Manager, string) {
+	t.Helper()
+	m, dir := emptyManager(t, p, opts)
+	if err := m.SetLeaseHome(home); err != nil {
+		t.Fatal(err)
+	}
+	return m, dir
+}
+
 func TestLeasedRecordIsNotRefreshable(t *testing.T) {
 	p := &fakeProvider{}
-	m, _ := emptyManager(t, p, Options{})
+	m, _ := linkedManager(t, "home-1", p, Options{})
 	now := time.Now().Truncate(time.Second)
 	rec, err := m.PutLeased("home-1", Record{
 		ID:        "lease-1",
 		Extension: provID,
 		Credential: protocol.Credential{
-			Kind:         protocol.CredentialOAuth,
-			AccessToken:  "leased-access-1",
-			RefreshToken: "should-not-refresh",
-			ExpiresAt:    now.Add(time.Hour).Unix(),
+			Kind:        protocol.CredentialOAuth,
+			AccessToken: "leased-access-1",
+			ExpiresAt:   now.Add(time.Hour).Unix(),
 		},
 	})
 	if err != nil {
@@ -60,7 +76,7 @@ func TestLeasedRecordIsNotRefreshable(t *testing.T) {
 
 func TestLeasedCredentialExpiryLead(t *testing.T) {
 	p := &fakeProvider{}
-	m, _ := emptyManager(t, p, Options{})
+	m, _ := linkedManager(t, "home-1", p, Options{})
 	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	m.now = func() time.Time { return now }
 
@@ -111,6 +127,12 @@ func TestLeasedCredentialExpiryLead(t *testing.T) {
 		if !strings.Contains(e.Message, "home") || strings.Contains(e.Message, "leased-token-") {
 			t.Errorf("%s: unexpected message %q", tc.id, e.Message)
 		}
+		if c, e := m.StoredCredential(provID, tc.id); c != nil || e == nil {
+			t.Errorf("%s: an account check or model list gets the stored token %+v, want an error and no token", tc.id, c)
+		}
+	}
+	if c, e := m.StoredCredential(provID, "fresh"); e != nil || c == nil || c.AccessToken != "leased-token-fresh" {
+		t.Errorf("fresh lease, stored credential: %+v, %v", c, e)
 	}
 	if got := p.refreshCalls(); got != 0 {
 		t.Errorf("provider refresh calls = %d, want 0", got)
@@ -120,7 +142,7 @@ func TestLeasedCredentialExpiryLead(t *testing.T) {
 func TestPutLeasedCreateReplaceReopenAndConflicts(t *testing.T) {
 	p := &fakeProvider{}
 	takenByCfg := false
-	m, dir := emptyManager(t, p, Options{
+	m, dir := linkedManager(t, "home-aaa", p, Options{
 		Reserved: func(id string) bool { return id == "from-config" },
 		Taken:    func(id string) bool { return takenByCfg && id == "taken-id" },
 	})
@@ -132,20 +154,20 @@ func TestPutLeasedCreateReplaceReopenAndConflicts(t *testing.T) {
 	m.OnCredentialChange(func(id string) { credChanges = append(credChanges, id) })
 	m.onRemove = func(id string) { removed = append(removed, id) }
 
-	if _, err := m.PutLeased("", Record{ID: "a", Extension: provID}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("empty home: err = %v, want ErrInvalid", err)
-	}
-	if _, err := m.PutLeased("home-1", Record{ID: "bad id!", Extension: provID}); !errors.Is(err, ErrInvalid) {
+	bad := leaseRecord("bad id!")
+	if _, err := m.PutLeased("home-aaa", bad); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("invalid id: err = %v, want ErrInvalid", err)
 	}
-	if _, err := m.PutLeased("home-1", Record{ID: "bad-acct", Extension: provID, Account: route.Account{MaxConcurrency: -1}}); !errors.Is(err, ErrInvalid) {
+	badAcct := leaseRecord("bad-acct")
+	badAcct.Account = route.Account{MaxConcurrency: -1}
+	if _, err := m.PutLeased("home-aaa", badAcct); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("bad account: err = %v, want ErrInvalid", err)
 	}
-	if _, err := m.PutLeased("home-1", Record{ID: "from-config", Extension: provID}); !errors.Is(err, ErrConflict) {
+	if _, err := m.PutLeased("home-aaa", leaseRecord("from-config")); !errors.Is(err, ErrConflict) {
 		t.Fatalf("reserved id: err = %v, want ErrConflict", err)
 	}
 	takenByCfg = true
-	if _, err := m.PutLeased("home-1", Record{ID: "taken-id", Extension: provID}); !errors.Is(err, ErrConflict) {
+	if _, err := m.PutLeased("home-aaa", leaseRecord("taken-id")); !errors.Is(err, ErrConflict) {
 		t.Fatalf("taken id: err = %v, want ErrConflict", err)
 	}
 	takenByCfg = false
@@ -153,7 +175,7 @@ func TestPutLeasedCreateReplaceReopenAndConflicts(t *testing.T) {
 	if _, err := m.Create(Record{ID: "LocalAcct", Extension: provID, State: StateActive}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.PutLeased("home-1", Record{ID: "localacct", Extension: provID}); !errors.Is(err, ErrConflict) {
+	if _, err := m.PutLeased("home-aaa", leaseRecord("localacct")); !errors.Is(err, ErrConflict) {
 		t.Fatalf("case-insensitive local conflict: err = %v, want ErrConflict", err)
 	}
 
@@ -276,57 +298,192 @@ func TestPutLeasedCreateReplaceReopenAndConflicts(t *testing.T) {
 	}
 }
 
-func TestDropLeased(t *testing.T) {
+func TestSetLeaseHome(t *testing.T) {
 	p := &fakeProvider{}
 	var removed []string
 	var changes int
 	m, _ := emptyManager(t, p, Options{OnRemove: func(id string) { removed = append(removed, id) }})
 	m.OnChange(func() { changes++ })
 
+	if err := m.SetLeaseHome("home-a"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := m.Create(Record{ID: "local", Extension: provID, State: StateActive}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.PutLeased("home-a", Record{ID: "a1", Extension: provID}); err != nil {
+	if _, err := m.PutLeased("home-a", leaseRecord("a1")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.PutLeased("home-b", Record{ID: "b1", Extension: provID}); err != nil {
+	if err := m.SetLeaseHome("home-b"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := m.PutLeased("home-b", leaseRecord("b1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.PutLeased("home-a", leaseRecord("a2")); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a lease of the previous home: err = %v, want ErrConflict", err)
 	}
 	removed, changes = nil, 0
 
-	if err := m.DropLeased("home-a"); err != nil {
+	if err := m.SetLeaseHome("home-b"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m.Record("b1"); ok {
-		t.Fatal("b1 was not dropped")
+	if len(removed) != 0 || changes != 0 {
+		t.Errorf("SetLeaseHome(home-b) again: removed=%v changes=%d, want none", removed, changes)
 	}
-	if _, ok := m.Record("a1"); !ok {
-		t.Fatal("a1 from kept home was dropped")
+	if err := m.SetLeaseHome("home-c"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.PutLeased("home-c", leaseRecord("c1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.PutLeased("home-b", leaseRecord("b2")); !errors.Is(err, ErrConflict) {
+		t.Fatalf("b2: err = %v, want ErrConflict", err)
+	}
+	removed, changes = nil, 0
+
+	if err := m.SetLeaseHome("home-c"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Record("c1"); !ok {
+		t.Fatal("c1 of the current home was dropped")
+	}
+	if _, ok := m.Record("b1"); ok {
+		t.Fatal("b1 was kept although no longer lent by the current home")
 	}
 	if _, ok := m.Record("local"); !ok {
 		t.Fatal("local record was dropped")
 	}
-	if len(removed) != 1 || removed[0] != "b1" || changes != 1 {
-		t.Errorf("DropLeased(home-a): removed=%v changes=%d, want [b1] and 1", removed, changes)
+	if _, ok := m.Record("a1"); ok {
+		t.Fatal("a1 was kept")
 	}
 
-	if err := m.DropLeased(""); err != nil {
+	if err := m.SetLeaseHome(""); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m.Record("a1"); ok {
-		t.Fatal("a1 was not dropped by DropLeased(\"\")")
+	if _, ok := m.Record("c1"); ok {
+		t.Fatal("c1 was not dropped by SetLeaseHome(\"\")")
 	}
 	if _, ok := m.Record("local"); !ok {
-		t.Fatal("local record was dropped by DropLeased(\"\")")
+		t.Fatal("local record was dropped by SetLeaseHome(\"\")")
 	}
-	if len(removed) != 2 || removed[1] != "a1" || changes != 2 {
-		t.Errorf("DropLeased(\"\"): removed=%v changes=%d", removed, changes)
+	if len(removed) != 1 || removed[0] != "c1" || changes != 1 {
+		t.Errorf("SetLeaseHome(\"\"): removed=%v changes=%d, want [c1] and 1", removed, changes)
+	}
+	if _, err := m.PutLeased("home-c", leaseRecord("c2")); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a lease after SetLeaseHome(\"\"): err = %v, want ErrConflict", err)
+	}
+	if _, err := m.PutLeased("", leaseRecord("c3")); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a lease of no home: err = %v, want ErrConflict", err)
+	}
+}
+
+func TestSetLeaseHomeRemovesOnlyOtherHomesLeases(t *testing.T) {
+	p := &fakeProvider{}
+	var removed []string
+	var changes int
+	m, dir := emptyManager(t, p, Options{OnRemove: func(id string) { removed = append(removed, id) }})
+	if err := m.SetLeaseHome("home-a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Create(Record{ID: "local", Extension: provID, State: StateActive}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.PutLeased("home-a", leaseRecord("a1")); err != nil {
+		t.Fatal(err)
+	}
+	m.Close()
+
+	reopened, err := Open(FileBackend{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reopened.Create(Record{ID: "b1", Extension: provID, Home: "home-b", State: StateActive, Credential: leaseCredential()}); err != nil {
+		t.Fatal(err)
+	}
+	m2 := NewManager(reopened, single{p}, Options{OnRemove: func(id string) { removed = append(removed, id) }})
+	t.Cleanup(m2.Close)
+	m2.OnChange(func() { changes++ })
+
+	if err := m2.SetLeaseHome("home-a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m2.Record("b1"); ok {
+		t.Fatal("b1 of another home was kept")
+	}
+	if _, ok := m2.Record("a1"); !ok {
+		t.Fatal("a1 of the current home was dropped")
+	}
+	if _, ok := m2.Record("local"); !ok {
+		t.Fatal("local record was dropped")
+	}
+	if len(removed) != 1 || removed[0] != "b1" || changes != 1 {
+		t.Errorf("removed=%v changes=%d, want [b1] and 1", removed, changes)
+	}
+}
+
+func TestPutLeasedRefusesAHomeThatIsNotTheCurrentOne(t *testing.T) {
+	p := &fakeProvider{}
+	m, _ := emptyManager(t, p, Options{})
+	if _, err := m.PutLeased("home-a", leaseRecord("early")); !errors.Is(err, ErrConflict) {
+		t.Fatalf("before any lease home: err = %v, want ErrConflict", err)
+	}
+	if err := m.SetLeaseHome("home-a"); err != nil {
+		t.Fatal(err)
+	}
+	for _, home := range []string{"", "home-b"} {
+		if _, err := m.PutLeased(home, leaseRecord("other")); !errors.Is(err, ErrConflict) {
+			t.Errorf("home %q: err = %v, want ErrConflict", home, err)
+		}
+	}
+	if _, err := m.PutLeased("home-a", leaseRecord("mine")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetLeaseHome(""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.PutLeased("home-a", leaseRecord("late")); !errors.Is(err, ErrConflict) {
+		t.Fatalf("after SetLeaseHome(\"\"): err = %v, want ErrConflict", err)
+	}
+	for _, id := range []string{"early", "other", "mine", "late"} {
+		if _, ok := m.Record(id); ok {
+			t.Errorf("record %q exists", id)
+		}
+	}
+}
+
+func TestPutLeasedRefusesWhatIsNotALease(t *testing.T) {
+	p := &fakeProvider{}
+	m, _ := linkedManager(t, "home-a", p, Options{})
+	exp := time.Now().Add(time.Hour).Unix()
+	for _, tc := range []struct {
+		name string
+		rec  Record
+	}{
+		{"no extension", Record{ID: "x", Credential: leaseCredential()}},
+		{"refresh token", Record{ID: "x", Extension: provID, Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "t", RefreshToken: "r", ExpiresAt: exp}}},
+		{"api key with refresh token", Record{ID: "x", Extension: provID, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k", RefreshToken: "r"}}},
+		{"oauth without access token", Record{ID: "x", Extension: provID, Credential: protocol.Credential{Kind: protocol.CredentialOAuth, ExpiresAt: exp}}},
+		{"api key without key", Record{ID: "x", Extension: provID, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey}}},
+		{"no kind", Record{ID: "x", Extension: provID, Credential: protocol.Credential{AccessToken: "t"}}},
+		{"another kind", Record{ID: "x", Extension: provID, Credential: protocol.Credential{Kind: "session", AccessToken: "t", APIKey: "k"}}},
+	} {
+		if _, err := m.PutLeased("home-a", tc.rec); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: err = %v, want ErrInvalid", tc.name, err)
+		}
+		if _, ok := m.Record("x"); ok {
+			t.Errorf("%s: a record was stored", tc.name)
+		}
+	}
+	key := Record{ID: "key", Extension: provID, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k"}}
+	if _, err := m.PutLeased("home-a", key); err != nil {
+		t.Errorf("api key lease: %v", err)
 	}
 }
 
 func TestLeasedRecordGuards(t *testing.T) {
 	p := &fakeProvider{}
-	m, _ := emptyManager(t, p, Options{})
+	m, _ := linkedManager(t, "home-1", p, Options{})
 	if _, err := m.PutLeased("home-1", Record{
 		ID:        "shared",
 		Extension: provID,

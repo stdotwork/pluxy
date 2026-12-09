@@ -124,7 +124,16 @@ offline, with its version and when it was last seen.
   the home cannot be reached, the device unlinks anyway and says so; the home lists it until it is
   removed there. `pluxy unlink` also withdraws a request still waiting.
 
-When the link ends, the device removes every account leased from its home.
+## Accounts a home lends
+
+A device can hold accounts its home lends it: the home's account ID, settings and a credential that
+makes calls and nothing else (an API key, or an access token without its refresh token). They are
+kept with the device's own accounts, marked with the home's core id, and listed with `source`
+`home` ("from home" in `pluxy account list`). The device never renews one, never sends its token
+in the last 2 minutes before it expires, and refuses to sign in to, edit or remove it (409
+`conflict`); it may turn one off and on. A lent account whose ID is already one of the device's own
+is not used. When the link ends the device removes every lent account, and at start it removes
+those of any home it is no longer linked to. The link does not carry them yet.
 
 ## Addresses and transport
 

@@ -84,6 +84,8 @@ type Manager struct {
 	onReauth           func(id string)
 	onRemove           func(id string)
 	sharing            bool
+	leaseMu            sync.Mutex
+	leaseHome          string
 	shareWake          chan struct{}
 }
 
@@ -197,7 +199,18 @@ func (m *Manager) StoredCredential(extension, id string) (*protocol.Credential, 
 	if !ok || rec.Extension != extension || !rec.Usable() {
 		return nil, credentialError(llm.CodeUnavailable, fmt.Sprintf("the account of extension %s is unavailable", extension))
 	}
+	if rec.LeaseRanOut(m.now()) {
+		return nil, leaseRanOutError()
+	}
 	return &rec.Credential, nil
+}
+
+func (r Record) LeaseRanOut(now time.Time) bool {
+	return r.Home != "" && r.Credential.ExpiresAt != 0 && r.Credential.ExpiresAt <= now.Add(leaseExpiryLead).Unix()
+}
+
+func leaseRanOutError() *llm.Error {
+	return credentialError(llm.CodeUnavailable, "the account's sign-in is on your home and its token ran out; waiting for your home to send a new one")
 }
 
 func (m *Manager) LastRenewalError(r Record) *llm.Error {
@@ -268,8 +281,8 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 	}
 	now := m.now()
 	if rec.Home != "" {
-		if rec.Credential.ExpiresAt != 0 && rec.Credential.ExpiresAt <= now.Add(leaseExpiryLead).Unix() {
-			return nil, 0, credentialError(llm.CodeUnavailable, "the account's sign-in is on your home and its token ran out; waiting for your home to send a new one")
+		if rec.LeaseRanOut(now) {
+			return nil, 0, leaseRanOutError()
 		}
 		c := rec.Credential
 		return &c, rec.Version, nil
@@ -859,8 +872,13 @@ func (m *Manager) Create(r Record) (Record, error) {
 }
 
 func (m *Manager) PutLeased(home string, r Record) (Record, error) {
-	if home == "" {
-		return Record{}, fmt.Errorf("%w: the home's core ID is missing", ErrInvalid)
+	m.leaseMu.Lock()
+	defer m.leaseMu.Unlock()
+	if home == "" || home != m.leaseHome {
+		return Record{}, fmt.Errorf("%w: this pluxy is not linked to home %q", ErrConflict, home)
+	}
+	if err := checkLease(r); err != nil {
+		return Record{}, err
 	}
 	if !ValidID(r.ID) {
 		return Record{}, fmt.Errorf("%w: account ID %q is not valid: use letters, digits, '.', '_' and '-' (at most 128)", ErrInvalid, r.ID)
@@ -940,10 +958,28 @@ func (m *Manager) findFold(id string) (Record, bool) {
 	return Record{}, false
 }
 
-func (m *Manager) DropLeased(keep string) error {
+func checkLease(r Record) error {
+	c := r.Credential
+	switch {
+	case r.Extension == "":
+		return fmt.Errorf("%w: a lease names no extension", ErrInvalid)
+	case c.RefreshToken != "":
+		return fmt.Errorf("%w: a lease must not carry a refresh token", ErrInvalid)
+	case c.Kind == protocol.CredentialAPIKey && c.APIKey == "", c.Kind == protocol.CredentialOAuth && c.AccessToken == "":
+		return fmt.Errorf("%w: a lease carries no key or access token", ErrInvalid)
+	case c.Kind != protocol.CredentialAPIKey && c.Kind != protocol.CredentialOAuth:
+		return fmt.Errorf("%w: a lease of kind %q", ErrInvalid, c.Kind)
+	}
+	return nil
+}
+
+func (m *Manager) SetLeaseHome(home string) error {
+	m.leaseMu.Lock()
+	defer m.leaseMu.Unlock()
+	m.leaseHome = home
 	var errs []error
 	for _, r := range m.store.List() {
-		if r.Home == "" || r.Home == keep {
+		if r.Home == "" || r.Home == home {
 			continue
 		}
 		if err := m.remove(r.ID); err != nil && !errors.Is(err, ErrNotFound) {

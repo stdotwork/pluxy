@@ -940,18 +940,18 @@ func TestAHomeWhoseDevicesFileCannotBeReadStillSharesItsSignIns(t *testing.T) {
 func TestNodeDropCallsOnUnlinkedAndClearsHomeID(t *testing.T) {
 	t.Run("home removes device", func(t *testing.T) {
 		p := newPair(t)
-		if got := p.node.HomeID(); got != "" {
+		if got := homeIDOf(p.node); got != "" {
 			t.Fatalf("unlinked HomeID = %q, want empty", got)
 		}
 		p.approve(t, p.link(t).Match)
-		if got := p.node.HomeID(); got != homeID {
+		if got := homeIDOf(p.node); got != homeID {
 			t.Fatalf("linked HomeID = %q, want %q", got, homeID)
 		}
 		var calls atomic.Int32
 		called := make(chan string, 1)
 		p.node.OnUnlinked(func() {
 			calls.Add(1)
-			called <- p.node.HomeID()
+			called <- homeIDOf(p.node)
 		})
 		if _, err := p.home.Remove(nodeID); err != nil {
 			t.Fatal(err)
@@ -976,13 +976,22 @@ func TestNodeDropCallsOnUnlinkedAndClearsHomeID(t *testing.T) {
 		var insideHomeID string
 		p.node.OnUnlinked(func() {
 			calls.Add(1)
-			insideHomeID = p.node.HomeID()
+			insideHomeID = homeIDOf(p.node)
 		})
 		if _, err := p.node.Unlink(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		if calls.Load() != 1 || insideHomeID != "" || p.node.HomeID() != "" {
-			t.Fatalf("calls=%d insideHomeID=%q HomeID=%q, want 1 and empty", calls.Load(), insideHomeID, p.node.HomeID())
+		if calls.Load() != 1 || insideHomeID != "" || homeIDOf(p.node) != "" {
+			t.Fatalf("calls=%d insideHomeID=%q HomeID=%q, want 1 and empty", calls.Load(), insideHomeID, homeIDOf(p.node))
 		}
 	})
+}
+
+func homeIDOf(n *Node) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.link == nil {
+		return ""
+	}
+	return n.link.HomeID
 }
