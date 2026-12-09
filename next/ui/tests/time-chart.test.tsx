@@ -3,9 +3,10 @@ import { act } from "preact/test-utils";
 import type { Piece } from "../kit/api";
 import { PieceCard } from "../kit/extensions/pieces";
 import {
+  defaultRange,
+  envelope,
   nearest,
   type Point,
-  peaks,
   rangesFor,
   segments,
   ticks,
@@ -149,19 +150,65 @@ test("a chart whose series have no points yet says there is nothing to show", as
   expect(m.text()).toContain("Nothing to show yet.");
 });
 
-test("a dense line keeps each column's peak, its first reading and its last", () => {
+test("a dense line keeps each column's low and high, and its first and last reading", () => {
   const run: Point[] = [
     [0, 5],
     [10, 50],
     [20, 7],
     [100, 9],
     [110, 80],
+    [115, 0],
     [120, 3],
   ];
-  expect(peaks(run, 0, 100)).toEqual([
+  expect(envelope(run, 0, 100)).toEqual([
+    [0, 5],
     [10, 50],
     [110, 80],
+    [115, 0],
     [120, 3],
   ]);
-  expect(peaks(run, 0, 1)).toEqual(run);
+  expect(
+    envelope(
+      [
+        [0, 5],
+        [1, 9],
+        [2, 3],
+        [3, 9],
+      ],
+      0,
+      10,
+    ),
+  ).toEqual([
+    [0, 5],
+    [1, 9],
+    [2, 3],
+    [3, 9],
+  ]);
+  expect(envelope(run, 0, 1)).toEqual(run);
+});
+
+test("data older than a month gets All, and opens on a range that holds its newest point", () => {
+  expect(rangesFor(NOW - 90 * DAY, NOW)).toEqual(["24h", "7d", "30d", "all"]);
+  const ranges = rangesFor(NOW - 90 * DAY, NOW);
+  expect(defaultRange(ranges, NOW - HOUR, NOW)).toBe("7d");
+  expect(defaultRange(ranges, NOW - 20 * DAY, NOW)).toBe("30d");
+  expect(defaultRange(ranges, NOW - 60 * DAY, NOW)).toBe("all");
+});
+
+test("points out of order are drawn in time order", async () => {
+  const m = await mount(
+    chartPiece([
+      {
+        label: "5-hour",
+        points: [
+          [NOW - 2 * HOUR, 20],
+          [NOW - 4 * HOUR, 10],
+          [NOW - 3 * HOUR, 15],
+        ],
+      },
+    ]),
+  );
+  expect(lines(m.root)).toHaveLength(1);
+  expect(m.text()).toContain("Latest, ");
+  expect(m.text()).toContain("5-hour 20%");
 });

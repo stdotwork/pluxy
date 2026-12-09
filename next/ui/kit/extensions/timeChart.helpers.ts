@@ -1,21 +1,32 @@
 export type Point = readonly [number, number];
 
-export type Range = "24h" | "7d" | "30d";
+export type Range = "24h" | "7d" | "30d" | "all";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
 
-export const RANGE_SECONDS: Record<Range, number> = { "24h": DAY, "7d": 7 * DAY, "30d": 30 * DAY };
+export const RANGE_SECONDS: Record<Exclude<Range, "all">, number> = {
+  "24h": DAY,
+  "7d": 7 * DAY,
+  "30d": 30 * DAY,
+};
 
 export function rangesFor(first: number, end: number): Range[] {
   const span = end - first;
   if (span <= DAY) return [];
   if (span <= 7 * DAY) return ["24h", "7d"];
-  return ["24h", "7d", "30d"];
+  if (span <= 30 * DAY) return ["24h", "7d", "30d"];
+  return ["24h", "7d", "30d", "all"];
 }
 
-export function defaultRange(ranges: readonly Range[]): Range | undefined {
-  return ranges.includes("7d") ? "7d" : ranges[0];
+export function defaultRange(ranges: readonly Range[], newest: number, end: number): Range | undefined {
+  const holds = (r: Range) => r === "all" || newest >= end - RANGE_SECONDS[r];
+  if (ranges.includes("7d") && holds("7d")) return "7d";
+  return ranges.find(holds) ?? ranges[0];
+}
+
+export function rangeStart(range: Range | undefined, first: number, end: number): number {
+  return range === undefined || range === "all" ? first : end - RANGE_SECONDS[range];
 }
 
 const NEIGHBOURS = 3;
@@ -83,11 +94,11 @@ export function ticks(from: number, to: number): Tick[] {
       const d = new Date(day * 1000);
       const at = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).getTime() / 1000;
       if (at > to) break;
-      if (at > from) out.push({ at, style: "clock" });
+      if (at > from && out.at(-1)?.at !== at) out.push({ at, style: "clock" });
     }
     return out;
   }
-  const every = span <= 7 * DAY ? 1 : 7;
+  const every = span <= 7 * DAY ? 1 : 7 * Math.ceil(span / (30 * DAY));
   const style = every === 1 ? "weekday" : "date";
   const last = startOfLocalDay(to);
   for (let i = 0; ; i++) {
@@ -110,20 +121,32 @@ export function nearest(sorted: readonly number[], at: number): number | undefin
   return best;
 }
 
-export function peaks(run: readonly Point[], from: number, width: number): Point[] {
+export function envelope(run: readonly Point[], from: number, width: number): Point[] {
   if (width <= 0 || run.length <= 2) return [...run];
-  const out: Point[] = [];
+  const kept = new Set<Point>();
   let column: number | undefined;
-  run.forEach((p, i) => {
+  let low: Point | undefined;
+  let high: Point | undefined;
+  const close = () => {
+    if (low) kept.add(low);
+    if (high) kept.add(high);
+  };
+  for (const p of run) {
     const c = Math.floor((p[0] - from) / width);
-    const last = out.at(-1);
-    if (i === 0 || i === run.length - 1 || c !== column || !last) {
-      if (i === run.length - 1 && c === column && last && last[1] <= p[1]) out.pop();
-      out.push(p);
+    if (c !== column) {
+      close();
       column = c;
-      return;
+      low = p;
+      high = p;
+      continue;
     }
-    if (p[1] > last[1]) out[out.length - 1] = p;
-  });
-  return out;
+    if (low && p[1] < low[1]) low = p;
+    if (high && p[1] > high[1]) high = p;
+  }
+  close();
+  const first = run[0];
+  const last = run.at(-1);
+  if (first) kept.add(first);
+  if (last) kept.add(last);
+  return run.filter((p) => kept.has(p));
 }

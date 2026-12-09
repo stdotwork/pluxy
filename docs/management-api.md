@@ -1336,7 +1336,7 @@ from 1 while core runs, shared by all streams), `type`, `at` (UTC), `lost` (left
 | `notification` | A package raised a [notification](#notifications): the notification as `GET /notifications` lists it |
 | `ext.<package>.<event>` | A package published one of its own events with the `events.emit` host call ([protocol.md](protocol.md#host-calls)), such as `ext.acme/quota-alerts.running_low`: `data` is the data it sent, with the package's secrets removed |
 | `core.started` | Core started or a person asked it to reload: `version`, `revision` (the active config revision) and `reason`, `start` once when core has finished starting or `reload` after `POST /reload` or SIGHUP has applied a revision. A stream is opened after core started, so it sees `reload` only |
-| `pieces.changed` | What some slots show changed: `slots`, the [slots](#pieces) to read again with `GET /pieces`. It is sent when a package with pieces is installed, removed, turned on or off or changes version, when a package that a registry suggests for a slot is installed or removed, at most every 2 seconds while a package's daily counters behind its pieces change, and at most every 2 seconds while quota readings arrive and some piece shows quota |
+| `pieces.changed` | What some slots show changed: `slots`, the [slots](#pieces) to read again with `GET /pieces`. It is sent when a package with pieces is installed, removed, turned on or off or changes version, when a package that a registry suggests for a slot is installed or removed, at most every 2 seconds while a package's daily counters behind its pieces change, and at most every 2 seconds while quota readings arrive and some `quota.account` or `quota.pool` piece shows them. A `quota.history` piece sends none: the panel and the app read it again every `refresh_seconds` |
 | `package.log` | One line a package on trial wrote to its stderr, or that core logged about its program (such as how it exited): `id`, `version`, `line`. Only packages on [trial](#trials) send it, and only while a stream is open |
 
 A client should read again what it shows when it gets `package.changed`, `account.changed`,
@@ -1406,8 +1406,9 @@ turned off, removed, or its files change. Core's own sources are computed at eac
   the value held between 0 and 100. Core thins the readings so a series never has more than 500
   points: by a reading's age, those of the last 24 hours in 12-minute slots, of the last 7 days in
   2-hour slots and older ones in 12-hour slots, keeping the lowest and the highest reading of each
-  slot, then adds the newest reading as the last point. With no reading in the last 30 days the
-  series list is empty, and an error reading the readings comes as the piece's `error`.
+  slot, then adds the newest reading as the last point. Readings dated after now are left out. With
+  nothing to draw (no reading in the last 30 days, or none with a percent) it is one series
+  labelled `Used` with no points, and an error reading the readings comes as the piece's `error`.
 
 `suggestions` lists packages that a registry core reads (each configured registry, then the one
 that comes with pluxy) suggests for the slot (its index lists the slot in the package's `slots`;

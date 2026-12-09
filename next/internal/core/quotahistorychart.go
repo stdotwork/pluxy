@@ -37,7 +37,7 @@ func (c *Core) quotaHistoryPiece(account string, now time.Time) (protocol.Chart,
 	var readings []quotastore.Reading
 	if c.quotas != nil {
 		var err error
-		if readings, err = c.quotas.History(account, now.Add(-quotaHistorySpan), time.Time{}, 0); err != nil {
+		if readings, err = c.quotas.History(account, now.Add(-quotaHistorySpan), now, 0); err != nil {
 			return protocol.Chart{}, &llm.Error{Code: llm.CodeInternal, Message: pieceText(err.Error(), protocol.MaxPieceDetail)}
 		}
 	}

@@ -2466,8 +2466,9 @@ themes give tones their colours, and data never carries colours.
 
 The panel and the app draw a `line` or `area` chart against time, with the value under the pointer
 or the arrow keys and a table of its numbers. A line breaks where readings stop for much longer than
-around them. When the points span more than a day, the chart offers the last 24 hours and 7 days,
-and 30 days once they span more than a week.
+around them. When the first point is more than a day before now, the chart offers the last 24 hours
+and 7 days, 30 days once it is more than a week before now, and All once it is more than 30 days. It
+opens on 7 days, or on the shortest of these that holds the newest point.
 
 ### `ui.data`
 
