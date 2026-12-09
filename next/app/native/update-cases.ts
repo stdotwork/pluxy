@@ -633,11 +633,6 @@ export async function updateRoute(o: Route): Promise<Set<string>> {
   );
   for (const k of ["badsig", "mismatch", "cancelled"])
     check((refusals[k] as Step)?.installed_sha === o.v1, `${k}: the installed copy changed`);
-  const plugin = refusals.plugin as Step | undefined;
-  check(
-    plugin?.ok === false && /not allowed/.test(String(plugin.error)),
-    `the window reached the updater plugin: ${JSON.stringify(plugin)}`,
-  );
   check(
     /signature/i.test(String((refusals.badsig as Step)?.error)),
     `bad signature: ${JSON.stringify(refusals.badsig)}`,

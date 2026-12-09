@@ -59,9 +59,22 @@ pub fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
     write_private_with_nonce(path, data, random_key)
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn write_private_from(path: &Path, reader: &mut impl Read) -> io::Result<()> {
+    write_private_inner(path, |f| io::copy(reader, f).map(drop), random_key)
+}
+
 fn write_private_with_nonce(
     path: &Path,
     data: &[u8],
+    nonce: impl FnMut() -> String,
+) -> io::Result<()> {
+    write_private_inner(path, |f| f.write_all(data), nonce)
+}
+
+fn write_private_inner(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
     mut nonce: impl FnMut() -> String,
 ) -> io::Result<()> {
     let parent = path
@@ -93,7 +106,7 @@ fn write_private_with_nonce(
             use std::os::unix::fs::PermissionsExt;
             f.set_permissions(fs::Permissions::from_mode(0o600))?;
         }
-        f.write_all(data)?;
+        write(&mut f)?;
         f.sync_all()?;
         drop(f);
         #[cfg(unix)]
@@ -110,6 +123,34 @@ fn write_private_with_nonce(
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+pub(crate) fn create_private_temp(dir: &Path, prefix: &str) -> io::Result<(PathBuf, File)> {
+    #[cfg(unix)]
+    let folder = fs::File::open(dir)?;
+    loop {
+        let tmp = dir.join(format!("{prefix}-{}.tmp", random_key()));
+        #[cfg(unix)]
+        let made = create_temp(&folder, &tmp);
+        #[cfg(windows)]
+        let made = create_temp(&tmp);
+        match made {
+            Ok(f) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    if let Err(e) = f.set_permissions(fs::Permissions::from_mode(0o600)) {
+                        drop(f);
+                        let _ = fs::remove_file(&tmp);
+                        return Err(e);
+                    }
+                }
+                return Ok((tmp, f));
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// The rename (`MoveFileExW` with `MOVEFILE_WRITE_THROUGH`): when another program has path open,

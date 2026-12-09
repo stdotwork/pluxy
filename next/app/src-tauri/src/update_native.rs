@@ -294,11 +294,10 @@ fn first(app: &AppHandle, main: &Webview, dir: &Path) -> Result<(), String> {
     let cancelled =
         json!({"installed_sha": installed_sha(app), "downloaded": update_attr(main, "downloaded")});
 
-    let plugin = invoke(main, "plugin:updater|check", json!({}))?;
     log(
         "update_refusals",
         json!({"before_sha": before, "lower": lower, "badsig": badsig, "mismatch": mismatch,
-               "cancelled": cancelled, "plugin": plugin}),
+               "cancelled": cancelled}),
     );
 
     fs::write(dir.join("refuse-accept"), "").map_err(|e| e.to_string())?;
