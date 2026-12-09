@@ -127,7 +127,7 @@ func TestOpenAIVideoStaysOnItsAccount(t *testing.T) {
 	}
 
 	status, header, body := resourceCall(t, base, http.MethodPost, "/v1/videos", "application/json", []byte(`{"model":"sora-test","prompt":"a lake"}`), "two")
-	if status != http.StatusOK || json.Unmarshal(body, &job) != nil || job.ID == "" || job.PollingURL != base+"/v1/videos/"+job.ID {
+	if status != http.StatusAccepted || json.Unmarshal(body, &job) != nil || job.ID == "" || job.PollingURL != base+"/v1/videos/"+job.ID {
 		t.Fatalf("create: %d %s", status, body)
 	}
 	maker := header.Get("X-Pluxy-Account")
@@ -150,7 +150,7 @@ func TestOpenAIVideoStaysOnItsAccount(t *testing.T) {
 	onTwo("content", "GET /v1/videos/"+job.ID+"/content?index=0")
 	for _, path := range []string{"/v1/videos/edits", "/v1/videos/extensions"} {
 		status, _, body = resourceCall(t, base, http.MethodPost, path, "application/json", []byte(`{"prompt":"rain","video":{"id":"`+job.ID+`"}}`), "")
-		if status != http.StatusOK {
+		if status != http.StatusAccepted {
 			t.Fatalf("%s: %d %s", path, status, body)
 		}
 		onTwo(path, "POST "+path)
