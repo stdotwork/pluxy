@@ -195,7 +195,7 @@
           "plan": "Pro",
           "raw": {
             "profile": {
-              "cloudaicompanionProject": "[redacted]",
+              "cloudaicompanionProject": "corpus-project-0001",
               "currentTier": {"id":"free-tier","name":"Free"},
               "paidTier": {"id":"g1-pro-tier","name":"Google AI Pro"}
             },
