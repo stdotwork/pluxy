@@ -29,11 +29,18 @@ func runAccountList(x *invocation) error {
 			case a.Health.NextCheck != nil:
 				until = "tries again " + a.Health.NextCheck.Local().Format(time.DateTime)
 			}
-			rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), a.Source, health, quotaCell(a.Quota), until,
+			rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), accountSource(a.Source), health, quotaCell(a.Quota), until,
 				healthWhy(a.Health), healthFix(a.ID, a.Health.Action)})
 		}
 		x.table(rows)
 	})
+}
+
+func accountSource(source string) string {
+	if source == "home" {
+		return "from home"
+	}
+	return source
 }
 
 func healthWhy(h management.Health) string {

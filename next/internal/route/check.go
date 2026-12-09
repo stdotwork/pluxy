@@ -28,8 +28,14 @@ func (r *Router) Check(ctx context.Context) {
 	r.mu.RUnlock()
 	now := r.now()
 	probe := make(map[string]bool, len(accounts))
+	wanted := make(map[string]bool, len(accounts))
 	for _, a := range accounts {
-		probe[a.ID] = r.runs(a) || r.state.wantedRecently(a.ID, now)
+		wanted[a.ID] = r.state.wantedRecently(a.ID, now)
+		_, release, running := r.holdRunning(ctx, a)
+		if running {
+			release()
+		}
+		probe[a.ID] = running || wanted[a.ID]
 	}
 	due, bans := r.state.due(now, probe)
 	for _, a := range accounts {
@@ -38,10 +44,19 @@ func (r *Router) Check(ctx context.Context) {
 		if len(claims) == 0 && !banned {
 			continue
 		}
+		actx, release, held := r.holdRunning(ctx, a)
+		switch {
+		case held:
+		case wanted[a.ID]:
+			actx, release = ctx, func() {}
+		default:
+			continue
+		}
 		q, e, asked := (*protocol.Quota)(nil), noReading, r.now()
 		if rd != nil {
-			q, e = rd.Reading(ctx, *a)
+			q, e = rd.Reading(actx, *a)
 		}
+		release()
 		if banned {
 			r.state.checkedBan(a.ID, mark, q, e, r.now())
 		}

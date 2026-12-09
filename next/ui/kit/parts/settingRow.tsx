@@ -48,7 +48,11 @@ function savedOk(result: Outcome): boolean {
   return result.status >= 200 && result.status < 300;
 }
 
-export function useSetting<T>(saved: T, save: (value: T) => Promise<Outcome> | Outcome) {
+export function useSetting<T>(
+  saved: T,
+  save: (value: T) => Promise<Outcome> | Outcome,
+  options?: { keepOnError?: boolean },
+) {
   const outcome = useOutcome();
   const tick = useSavedTick();
   const [value, setValue] = useState(saved);
@@ -60,6 +64,9 @@ export function useSetting<T>(saved: T, save: (value: T) => Promise<Outcome> | O
   savedNow.current = saved;
   const saveNow = useRef(save);
   saveNow.current = save;
+  const keepOnError = useRef(options?.keepOnError);
+  keepOnError.current = options?.keepOnError;
+  const synced = useRef(saved);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -68,8 +75,10 @@ export function useSetting<T>(saved: T, save: (value: T) => Promise<Outcome> | O
     };
   }, []);
   useEffect(() => {
-    if (!saving) setValue(saved);
-  }, [saved]);
+    if (saving || synced.current === saved) return;
+    synced.current = saved;
+    setValue(saved);
+  }, [saved, saving]);
   const send = async () => {
     let why: string | undefined;
     let ok = false;
@@ -90,7 +99,7 @@ export function useSetting<T>(saved: T, save: (value: T) => Promise<Outcome> | O
     if (ok) {
       tick.flash();
     } else {
-      setValue(savedNow.current);
+      if (!keepOnError.current) setValue(savedNow.current);
       if (why !== undefined) setError(why);
     }
   };

@@ -1,5 +1,5 @@
 export const SHARDS: Record<string, readonly string[]> = {
-  usage: ["usage", "program", "transactions", "core steps"],
+  usage: ["usage", "program", "transactions", "core steps", "tray"],
   tools: ["admission", "routing", "vault", "spawn", "sessions", "launcher", "claude-code", "open", "save"],
   agents: ["codex", "claude-desktop", "opencode", "omp", "grok", "hermes", "pi"],
   app: [
@@ -25,7 +25,7 @@ export const PLATFORM_SHARDS: Record<string, readonly string[]> = {
   platform: ["single instance", "login item", "window and tray"],
   package: ["bundle", "bundle release gate", "bundle core"],
   tools: ["admission", "program", "routing", "launcher", "vault"],
-  open: ["open"],
+  open: ["open", "tray"],
   update: ["app update", "install"],
 };
 

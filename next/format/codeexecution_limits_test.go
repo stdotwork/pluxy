@@ -49,7 +49,7 @@ func TestCodeExecutionsFitOneFrame(t *testing.T) {
 
 func geminiReplyFrom(t *testing.T, body string) (string, []llm.Loss) {
 	t.Helper()
-	evs, err := anthropicmessages.DecodeResponse([]byte(body))
+	evs, err := anthropicmessages.DecodeResponse([]byte(body), true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -491,7 +491,7 @@ func statusError(resp *http.Response, model string, modelLevelCooling bool) *llm
 		if model != "" && (modelLevelCooling || limit != sharedLimit) {
 			e.Scope = llm.ScopeModel
 		}
-		e.RetryAfterMS = resetMS(ce, resp.Header.Get("Retry-After"))
+		e.RetryAfterMS = resetMS(ce, e.Code, resp.Header)
 		var windowReset int64
 		e.QuotaWindowMinutes, windowReset = exhaustedWindow(resp.Header, limitHeaderFamily(limit), time.Now())
 		if e.RetryAfterMS == 0 {
@@ -499,10 +499,10 @@ func statusError(resp *http.Response, model string, modelLevelCooling bool) *llm
 		}
 	case e.ProviderCode == creditBalanceExhausted:
 		e.Code, e.Scope, e.Retryable = llm.CodeQuota, llm.ScopeCredential, true
-		e.RetryAfterMS = resetMS(ce, resp.Header.Get("Retry-After"))
+		e.RetryAfterMS = resetMS(ce, e.Code, resp.Header)
 	case capacityRefusal(raw):
 		e.Code, e.Scope, e.Retryable, e.Status = llm.CodeRateLimit, llm.ScopeModel, true, http.StatusTooManyRequests
-		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
+		e.RetryAfterMS = sdk.RateLimitRetryAfter(e.Code, resp.Header, time.Now())
 	case s >= 300 && s < 400:
 		e.Code, e.Scope, e.Status = llm.CodeUpstream, llm.ScopeEndpoint, http.StatusBadGateway
 		e.Message = fmt.Sprintf("upstream redirected (%s) to another host; not followed", resp.Status)
@@ -527,7 +527,7 @@ func statusError(resp *http.Response, model string, modelLevelCooling bool) *llm
 		if e.ProviderCode == "insufficient_quota" {
 			e.Code = llm.CodeQuota
 		}
-		e.RetryAfterMS = resetMS(ce, resp.Header.Get("Retry-After"))
+		e.RetryAfterMS = resetMS(ce, e.Code, resp.Header)
 	case s == http.StatusServiceUnavailable:
 		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint
 		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
@@ -563,10 +563,10 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 		if model != "" && (modelLevelCooling || limit != "" && limit != sharedLimit) {
 			e.Scope = llm.ScopeModel
 		}
-		e.RetryAfterMS = resetMS(ce, "")
+		e.RetryAfterMS = resetMS(ce, e.Code, nil)
 	case code == creditBalanceExhausted:
 		e.Code, e.Scope, e.Retryable = llm.CodeQuota, llm.ScopeCredential, true
-		e.RetryAfterMS = resetMS(ce, "")
+		e.RetryAfterMS = resetMS(ce, e.Code, nil)
 	case code == "context_length_exceeded" || ce.Type == "context_length_exceeded":
 		e.Code, e.Scope, e.Status = llm.CodeInvalidRequest, llm.ScopeRequest, http.StatusBadRequest
 	case capacityRefusal(e.Raw):
@@ -675,7 +675,7 @@ func capacityRefusal(raw []byte) bool {
 	return namesModelCode || atCapacity && (rateLimitTyped || namesModel)
 }
 
-func resetMS(ce codexError, retryAfterHeader string) int64 {
+func resetMS(ce codexError, code string, h http.Header) int64 {
 	if ce.ResetsAt > 0 {
 		if d := time.Until(time.Unix(ce.ResetsAt, 0)); d > 0 {
 			return d.Milliseconds()
@@ -684,7 +684,7 @@ func resetMS(ce codexError, retryAfterHeader string) int64 {
 	if ce.ResetsInSeconds > 0 {
 		return ce.ResetsInSeconds * 1000
 	}
-	return sdk.RetryAfter(retryAfterHeader, time.Now())
+	return sdk.RateLimitRetryAfter(code, h, time.Now())
 }
 
 func exhaustedWindow(h http.Header, family string, now time.Time) (minutes, resetMS int64) {

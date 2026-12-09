@@ -23,7 +23,10 @@ func validWithin(data []byte, enclosing int) bool {
 
 type Member struct {
 	Key, Value []byte
+	Start, End int
 }
+
+type Span struct{ Start, End int }
 
 func Object(data []byte) ([]Member, bool) { return AppendObject(nil, data) }
 
@@ -55,7 +58,7 @@ func AppendObject(dst []Member, data []byte) ([]Member, bool) {
 		if vEnd < 0 {
 			return nil, false
 		}
-		members = append(members, Member{Key: key, Value: data[i:vEnd:vEnd]})
+		members = append(members, Member{Key: key, Value: data[i:vEnd:vEnd], Start: i, End: vEnd})
 		i = skipSpace(data, vEnd)
 		if i >= len(data) {
 			return nil, false
@@ -75,35 +78,47 @@ func AppendObject(dst []Member, data []byte) ([]Member, bool) {
 }
 
 func Array(data []byte) ([][]byte, bool) {
-	i := skipSpace(data, 0)
-	if i >= len(data) || data[i] != '[' {
+	var elems [][]byte
+	if !eachElement(data, func(start, end int) { elems = append(elems, data[start:end:end]) }) {
 		return nil, false
 	}
-	var elems [][]byte
+	return elems, true
+}
+
+func ArraySpans(data []byte) ([]Span, bool) {
+	var spans []Span
+	if !eachElement(data, func(start, end int) { spans = append(spans, Span{start, end}) }) {
+		return nil, false
+	}
+	return spans, true
+}
+
+func eachElement(data []byte, each func(start, end int)) bool {
+	i := skipSpace(data, 0)
+	if i >= len(data) || data[i] != '[' {
+		return false
+	}
 	i = skipSpace(data, i+1)
 	if i < len(data) && data[i] == ']' {
-		return elems, skipSpace(data, i+1) == len(data)
+		return skipSpace(data, i+1) == len(data)
 	}
 	for {
 		end := valueEnd(data, i, 2)
 		if end < 0 {
-			return nil, false
+			return false
 		}
-		elems = append(elems, data[i:end:end])
+		each(i, end)
 		i = skipSpace(data, end)
 		if i >= len(data) {
-			return nil, false
+			return false
 		}
 		switch data[i] {
 		case ',':
 			i = skipSpace(data, i+1)
 		case ']':
-			if skipSpace(data, i+1) != len(data) {
-				return nil, false
-			}
-			return elems, true
+			return skipSpace(data, i+1) == len(data)
 		default:
-			return nil, false
+			return false
 		}
 	}
 }
@@ -123,7 +138,7 @@ func members(data []byte) []Member {
 		}
 		i = skipSpace(data, i+1)
 		vEnd := skip(data, i)
-		ms = append(ms, Member{Key: key, Value: data[i:vEnd:vEnd]})
+		ms = append(ms, Member{Key: key, Value: data[i:vEnd:vEnd], Start: i, End: vEnd})
 		if i = skipSpace(data, vEnd); i >= len(data) || data[i] != ',' {
 			return ms
 		}

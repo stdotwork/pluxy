@@ -40,9 +40,9 @@ func codeRunsStreamed(t *testing.T, input string) []llm.CodeExecution {
 func codeRunsWhole(t *testing.T, input string) []llm.CodeExecution {
 	t.Helper()
 	evs, err := DecodeResponse([]byte(`{"id":"m","type":"message","role":"assistant","model":"claude-opus-4-5","content":[
-		{"type":"server_tool_use","id":"srvtoolu_1","name":"code_execution","input":` + input + `},
+		{"type":"server_tool_use","id":"srvtoolu_1","name":"code_execution","input":`+input+`},
 		{"type":"code_execution_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"code_execution_result","stdout":"1\n","stderr":"","return_code":0,"content":[]}}],
-		"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+		"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`), true)
 	if err != nil {
 		t.Fatal(err)
 	}

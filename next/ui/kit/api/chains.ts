@@ -4,6 +4,7 @@ import { one } from "./path";
 export interface ChainStep {
   model: string;
   provider?: string;
+  kind?: string;
   accounts?: string[];
 }
 

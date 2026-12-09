@@ -18,10 +18,10 @@ func TestSetupYesStartsPluxyAsAServiceWhereSystemdRuns(t *testing.T) {
 		serveAsCore(t, f, config)
 		return nil
 	}
-	oldSystemd, oldExe := newSystemd, executable
-	newSystemd = func(func(string) string) (*service.Systemd, error) { return svc.Systemd(), nil }
+	oldSystemd, oldExe := newService, executable
+	newService = func(func(string) string) (service.Manager, error) { return svc.Systemd(), nil }
 	executable = func() (string, error) { return "/opt/pluxy/pluxy", nil }
-	t.Cleanup(func() { newSystemd, executable = oldSystemd, oldExe })
+	t.Cleanup(func() { newService, executable = oldSystemd, oldExe })
 	out, errOut, code := runFresh(getenv, "setup", "--yes", "--json", "--config", config)
 	if code != exitWaiting {
 		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)

@@ -493,21 +493,21 @@ func TestManagedStartsTheProgramForARunAndKeepsItRunningUntilTheRunEnds(t *testi
 		t.Fatal(err)
 	}
 	t.Cleanup(g.Stop)
-	poll(t, "the idle program to stop", func() bool { return g.State() == StateIdle && !g.Running() })
+	poll(t, "the idle program to stop", func() bool { return g.State() == StateIdle && !hasProgram(g) })
 
 	s, lerr := g.Command(context.Background(), protocol.CommandRun{Name: "wait"})
 	if lerr != nil {
 		t.Fatalf("Command on an idle program: %v", lerr)
 	}
-	if !g.Running() {
+	if !hasProgram(g) {
 		t.Error("the program is not running for a run that started")
 	}
 	time.Sleep(400 * time.Millisecond)
-	if !g.Running() || g.State() == StateIdle {
-		t.Fatalf("the program went idle during a run: running %v, state %s", g.Running(), g.State())
+	if !hasProgram(g) || g.State() == StateIdle {
+		t.Fatalf("the program went idle during a run: running %v, state %s", hasProgram(g), g.State())
 	}
 	s.Close()
-	poll(t, "the program to go idle after the run", func() bool { return g.State() == StateIdle && !g.Running() })
+	poll(t, "the program to go idle after the run", func() bool { return g.State() == StateIdle && !hasProgram(g) })
 
 	res := make(chan commandRunResult, 1)
 	s, lerr = g.Command(context.Background(), protocol.CommandRun{Name: "echo", Args: []string{"again"}})

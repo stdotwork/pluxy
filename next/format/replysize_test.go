@@ -83,7 +83,7 @@ func TestCitationsAndSourcesAreCappedPerReply(t *testing.T) {
 			{"type":"web_search_tool_result","tool_use_id":"srv_1","content":[%s]},
 			{"type":"text","text":"Alpha beta.","citations":[%s]}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`,
 			strings.Join(results, ","), strings.Join(cites, ","))
-		evs, losses, err := anthropicmessages.DecodeResponseLosses([]byte(body))
+		evs, losses, err := anthropicmessages.DecodeResponseLosses([]byte(body), true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -212,7 +212,7 @@ func TestFinishFitsOneFrameBesideItsRawBody(t *testing.T) {
 			{"type":"web_search_tool_result","tool_use_id":"srv_1","content":[%s]},
 			{"type":"text","text":%q}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`,
 			strings.Join(results, ","), strings.Repeat("x", 59<<20))
-		evs, losses, err := anthropicmessages.DecodeResponseLosses([]byte(body))
+		evs, losses, err := anthropicmessages.DecodeResponseLosses([]byte(body), true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -339,7 +339,7 @@ func TestGeminiSegmentTextIsCountedAndBounded(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"id":"m","type":"message","role":"assistant","model":"claude","content":[
 		{"type":"text","text":%q,"citations":[%s]}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`, text, strings.Join(cites, ","))
-	evs, err := anthropicmessages.DecodeResponse([]byte(body))
+	evs, err := anthropicmessages.DecodeResponse([]byte(body), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -603,8 +603,8 @@ func upstreamReplies(t *testing.T, text string) map[string][]llm.Event {
 			`{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":` + whole + `,"annotations":[]}]}}`,
 			`{"type":"response.completed","response":{"id":"r","object":"response","status":"completed","model":"gpt","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":` + whole + `,"annotations":[]}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`,
 		}),
-		"messages whole": decode(anthropicmessages.DecodeResponse([]byte(`{"id":"m","type":"message","role":"assistant","model":"claude","content":[{"type":"text","text":` +
-			whole + `}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))),
+		"messages whole": decode(anthropicmessages.DecodeResponse([]byte(`{"id":"m","type":"message","role":"assistant","model":"claude","content":[{"type":"text","text":`+
+			whole+`}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`), true)),
 		"messages stream": decodeStreamChunks(t, anthropicmessages.NewStreamDecoder(), []string{
 			`{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"claude","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}`,
 			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,

@@ -87,6 +87,8 @@ jobs:
         run: go build ./...
       - name: Vet
         run: go vet ./...
+      - name: Vet for Windows
+        run: CGO_ENABLED=0 GOOS=windows go vet ./...
       - name: Staticcheck
         run: make staticcheck
       - name: Source lints
@@ -233,6 +235,8 @@ jobs:
         run: go test -count=1 -v ./internal/home/
       - name: Test the config file, usage files, and the settings and logs folders
         run: go test -count=1 -v -run Windows ./internal/core/ ./internal/extconfig/ ./internal/logfile/ ./internal/server/ ./internal/usage/ ./internal/configdoc/
+      - name: Test the background service's sign-in task and restart loop
+        run: go test -count=1 -v -run 'Task|Supervisor|RunState|OutputLog|LastLines|FromOEM' ./internal/service/
 
   bench:
     name: Benchmark check
