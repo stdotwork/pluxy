@@ -98,10 +98,10 @@ func TestParseConfigNamesExampleClientKeys(t *testing.T) {
 		}
 		return c.Notices
 	}
-	if n := parse(`["sk-mine"]`); len(n) != 0 {
+	if n := parse(`["fake-client-key-01"]`); len(n) != 0 {
 		t.Errorf("notices for real keys: %q", n)
 	}
-	n := parse(`["sk-mine", "your-api-key-1", "your-api-key-3"]`)
+	n := parse(`["fake-client-key-01", "your-api-key-1", "your-api-key-3"]`)
 	if len(n) != 1 || !strings.Contains(n[0], "your-api-key-1, your-api-key-3") || !strings.Contains(n[0], "unsafe_example_api_key") {
 		t.Errorf("notices for example keys: %q", n)
 	}

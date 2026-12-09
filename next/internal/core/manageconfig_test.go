@@ -1011,3 +1011,22 @@ func TestSettingsNameAValueOfTheWrongKindInPlainWords(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusIncludesConfigNotices(t *testing.T) {
+	weak, _ := safeCore(t, `{"listen": "127.0.0.1:0", "client_keys": ["short-key"], "management_key": "fake-management-key"}`+"\n")
+	if got := weak.Status().Notices; len(got) != 1 || !strings.Contains(got[0], "client_keys entry 1") || !strings.Contains(got[0], "shorter than 16") {
+		t.Errorf("weak status notices = %q, want one short-key notice", got)
+	}
+	good, _ := safeCore(t, safeConfig)
+	s := good.Status()
+	if len(s.Notices) != 0 {
+		t.Errorf("good status notices = %q, want none", s.Notices)
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"notices"`) {
+		t.Errorf("status JSON %s should omit empty notices", b)
+	}
+}
