@@ -406,3 +406,16 @@ func TestIdlePauseRecordsAreDropped(t *testing.T) {
 	}
 	s.end(waiting, held)
 }
+
+func TestAPauseSharedThroughAnEndpointNamesTheProviderOfTheAccountLeftOut(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{}),
+		Account{ID: "a", Extension: "pluxy/x", Endpoint: "shared"},
+		Account{ID: "b", Extension: "pluxy/y", Endpoint: "shared", Models: []ModelEntry{{Name: "n"}}})
+	h.failing([]string{"a"}, 5, serverError)
+	for range 5 {
+		h.run(h.req("m"))
+	}
+	if e := wantPaused(t, h.run(h.req("n"))); e.Paused != "pluxy/y" {
+		t.Errorf("paused error names %q, want pluxy/y, the provider of the only account that serves n", e.Paused)
+	}
+}

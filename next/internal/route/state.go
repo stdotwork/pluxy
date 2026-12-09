@@ -581,6 +581,7 @@ func (s *State) availability(a *Account, model string, now time.Time) (until tim
 	switch {
 	case h.pause != nil:
 		reason = h.pause.error(now)
+		reason.Paused = a.Extension
 	case h.block != nil:
 		reason = h.block.reason
 	}
