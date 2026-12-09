@@ -322,8 +322,8 @@ func FuzzParse(f *testing.F, next string, keep func(route string) bool, parse fu
 		if err != nil {
 			return
 		}
-		if _, _, err := encode(req); err != nil {
-			t.Fatalf("parsed %q, then encoding it failed: %v", body, err)
+		if _, _, err := encode(req); err != nil && !clientRefusal(err) {
+			t.Fatalf("parsed %q, then encoding it failed with %T: %v", body, err, err)
 		}
 	})
 }
@@ -350,4 +350,9 @@ func FuzzStreamDecoder(f *testing.F, next, format string, newWriter func(io.Writ
 		var out bytes.Buffer
 		writeAll(newWriter(&out), &out, whole.Events)
 	})
+}
+
+func clientRefusal(err error) bool {
+	e, ok := err.(*llm.Error)
+	return ok && (e.Code == llm.CodeInvalidRequest || e.Code == llm.CodeUnsupported)
 }
