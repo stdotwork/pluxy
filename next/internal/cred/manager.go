@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/nostart"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -88,6 +89,7 @@ type Manager struct {
 type flight struct {
 	version uint64
 	noting  bool
+	noStart bool
 	done    chan struct{}
 	rec     Record
 	err     *llm.Error
@@ -270,7 +272,9 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 		return nil, 0, m.waitingError(rec, now)
 	}
 	if m.due(rec) && rec.Credential.ExpiresAt > now.Unix() && !keyless(rec.Credential) {
-		m.renewLater(rec)
+		if !nostart.In(ctx) {
+			m.renewLater(rec)
+		}
 	} else if m.due(rec) {
 		r, e := m.renew(ctx, rec, false)
 		now = m.now()
@@ -429,11 +433,14 @@ func (m *Manager) renew(ctx context.Context, seen Record, force bool) (Record, *
 				m.mu.Unlock()
 				return cur, e
 			}
-			f = m.startFlight(cur)
+			f = m.startFlight(cur, nostart.In(ctx))
 		}
 		m.mu.Unlock()
 		select {
 		case <-f.done:
+			if nostart.Refused(f.err) && !nostart.In(ctx) {
+				continue
+			}
 			return f.rec, f.err
 		case <-ctx.Done():
 			return Record{}, &llm.Error{Code: llm.CodeCancelled, Message: "cancelled while waiting for a credential renewal"}
@@ -451,20 +458,23 @@ func (m *Manager) renewLater(seen Record) {
 	if rn := m.renewalFor(cur); rn != nil && rn.until.After(m.now()) {
 		return
 	}
-	m.startFlight(cur)
+	m.startFlight(cur, false)
 }
 
-func (m *Manager) startFlight(cur Record) *flight {
-	f := &flight{version: cur.Version, noting: cur.Renewing == nil, done: make(chan struct{})}
+func (m *Manager) startFlight(cur Record, noStart bool) *flight {
+	f := &flight{version: cur.Version, noting: cur.Renewing == nil, noStart: noStart, done: make(chan struct{})}
 	m.flights[cur.ID] = f
 	m.wg.Add(1)
 	go m.runRenewal(cur, f)
 	return f
 }
 
-func (m *Manager) refresh(p Provider, acct protocol.Account) (*protocol.Credential, *llm.Error) {
+func (m *Manager) refresh(p Provider, acct protocol.Account, noStart bool) (*protocol.Credential, *llm.Error) {
 	ctx, cancel := context.WithTimeout(m.ctx, refreshTimeout)
 	defer cancel()
+	if noStart {
+		ctx = nostart.With(ctx)
+	}
 	cred, perr := p.Refresh(ctx, acct)
 	if perr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && m.ctx.Err() == nil {
 		return nil, &llm.Error{Code: llm.CodeExtensionTimeout, Scope: llm.ScopeEndpoint,
@@ -508,7 +518,7 @@ func (m *Manager) runRenewal(seen Record, f *flight) {
 		}
 		cur = claimed
 		acct := protocol.Account{ID: cur.ID, Settings: cur.Account.Settings, Credential: &cur.Credential, ProxyURL: cur.Account.ProxyURL, Headers: cur.Account.Headers}
-		cred, perr := m.refresh(p, acct)
+		cred, perr := m.refresh(p, acct, f.noStart)
 		rec, e = m.apply(cur, earlier, cred, perr)
 	}
 	m.mu.Lock()
@@ -611,6 +621,8 @@ func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential
 		return next, perr
 	case perr.Code == llm.CodeCancelled:
 		return cur, perr
+	case nostart.Refused(perr):
+		return m.unclaim(cur, earlier), perr
 	default:
 		if latest, ok := m.store.Get(cur.ID); !ok {
 			return Record{}, credentialError(llm.CodeUnavailable, "the account was removed")

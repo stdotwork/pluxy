@@ -143,7 +143,7 @@ func (g *Managed) LoginFile(ctx context.Context, existing *protocol.Account, log
 	if !ReadsLoginFiles(g.Info()) {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("extension %s reads no credential files", g.Info().ID), Scope: llm.ScopeRequest}
 	}
-	defer g.beginCall()()
+	defer g.beginCall(ctx)()
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		return nil, e

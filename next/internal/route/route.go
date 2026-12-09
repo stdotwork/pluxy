@@ -219,7 +219,7 @@ type Router struct {
 	contrib   *contrib.Registry
 	routers   *Routers
 	orders    orders
-	running   func(extension string) bool
+	hold      HoldFunc
 	same      func(old, cur *Account) bool
 
 	now           func() time.Time
