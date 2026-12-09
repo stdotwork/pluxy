@@ -1358,7 +1358,8 @@ A package can declare UI pieces in its manifest (`contributes.pieces`): small ca
 charts or annotations that the panel and the app draw in named slots of their pages. A piece's data
 comes from the package's program (`source` `program`, the default), or core computes it with no
 program: `counter` (one of the package's daily counters), `quota.account` (the account's last quota
-reading) or `quota.pool` (each provider's quota pooled across its accounts). The slots are
+reading), `quota.pool` (each provider's quota pooled across its accounts) or `quota.history` (the
+account's quota readings of the last 30 days). The slots are
 `home.card`, `account.detail`, `usage.chart`, `request.detail`, `extension.detail` and
 `tools.connection`; `routing.strategy` takes no pieces yet, and shows only
 suggestions. Only enabled packages that started show their pieces.
@@ -1398,6 +1399,15 @@ turned off, removed, or its files change. Core's own sources are computed at eac
   are not turned off,
   labelled `<provider title> · <limit label>`: the share left is the mean of the accounts' shares
   left, and `resets_at` the soonest reset among the accounts that will get quota back.
+- `quota.history`: a `line` `chart` with unit `%`, in `account.detail` only: one series (at most 4)
+  per limit of the account's newest reading in the last 30 days that has a percent (or a `used`
+  and `limit` that give one), in that reading's order, labelled as `quota.account` labels its
+  items and matched across readings by the limit's `id`; each point is `[t, used percent]` with
+  the value held between 0 and 100. Core thins the readings so a series never has more than 500
+  points: by a reading's age, those of the last 24 hours in 12-minute slots, of the last 7 days in
+  2-hour slots and older ones in 12-hour slots, keeping the lowest and the highest reading of each
+  slot, then adds the newest reading as the last point. With no reading in the last 30 days the
+  series list is empty, and an error reading the readings comes as the piece's `error`.
 
 `suggestions` lists packages that a registry core reads (each configured registry, then the one
 that comes with pluxy) suggests for the slot (its index lists the slot in the package's `slots`;

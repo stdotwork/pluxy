@@ -48,7 +48,10 @@ func (m packManifest) wantKind(t *testing.T) string {
 	if _, ok := m.Contributes["rules"]; ok {
 		return "rules"
 	}
-	t.Fatalf("%s has no program and contributes no rules: say which kind the index lists it as", m.ID)
+	if _, ok := m.Contributes["pieces"]; ok {
+		return "piece"
+	}
+	t.Fatalf("%s has no program and contributes no rules or pieces: say which kind the index lists it as", m.ID)
 	return ""
 }
 
