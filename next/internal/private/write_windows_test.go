@@ -68,3 +68,26 @@ func TestWriteGivesUpOnAReaderThatKeepsTheFileOpen(t *testing.T) {
 		t.Errorf("folder holds %q, want only routing.json", got)
 	}
 }
+
+func TestWriteOverAReadOnlyFileFailsAtOnce(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := WritePath(path, []byte("old"), WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(path, 0o600) })
+	start := time.Now()
+	err := WritePath(path, []byte("new"), WriteOptions{})
+	if !errors.Is(err, syscall.ERROR_ACCESS_DENIED) {
+		t.Fatalf("replacing a read-only file: %v, want access denied", err)
+	}
+	if took := time.Since(start); took >= heldOpenWait/2 {
+		t.Errorf("the write waited %v for a file that stays read-only", took)
+	}
+	if got := leftovers(t, dir); len(got) != 1 {
+		t.Errorf("folder holds %q, want only config.json", got)
+	}
+}

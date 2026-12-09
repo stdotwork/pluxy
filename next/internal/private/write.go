@@ -94,10 +94,18 @@ var heldOpenWait = 2 * time.Second
 
 func Rename(root *os.Root, from, to string) error {
 	err := root.Rename(from, to)
+	if err == nil || !heldOpen(err) || cannotBeReplaced(root, to) {
+		return err
+	}
 	deadline := time.Now().Add(heldOpenWait)
 	for wait := time.Millisecond; err != nil && heldOpen(err) && time.Now().Before(deadline); wait = min(2*wait, 100*time.Millisecond) {
 		time.Sleep(wait)
 		err = root.Rename(from, to)
 	}
 	return err
+}
+
+func cannotBeReplaced(root *os.Root, name string) bool {
+	st, err := root.Lstat(name)
+	return err == nil && (st.IsDir() || st.Mode().Perm()&0o200 == 0)
 }
