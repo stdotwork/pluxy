@@ -41,7 +41,7 @@ var leftOutWords = map[string]string{
 	route.MissExcluded:     "excluded",
 	route.MissAlias:        "renamed",
 	route.MissPrefix:       "needs prefix",
-	route.DropOtherPool:    "other pool",
+	route.DropOtherPool:    "other kind of access",
 	route.DropNotInStep:    "not in step",
 	route.LeftWeightZero:   "weight 0",
 	route.LeftNotPinned:    "not the named account",
@@ -51,6 +51,14 @@ var providerOffWords = map[string]string{
 	"turned_off":    "turned off",
 	"not_installed": "not installed",
 	"not_running":   "not running",
+}
+
+func leftOutWord(l route.PlanLeftOut) string {
+	reason := cmp.Or(l.Reason, l.State)
+	if pool, _, _ := strings.Cut(l.Rule, " "); reason == route.DropOtherPool && pool != l.Provider {
+		return "other provider"
+	}
+	return cmp.Or(leftOutWords[reason], reason)
 }
 
 func routeCommand() command {
@@ -256,12 +264,11 @@ func printRouteLeftOut(x *invocation, r management.RouteReply, chain bool) {
 			notOffering = append(notOffering, name)
 			continue
 		}
-		reason := cmp.Or(l.Reason, l.State)
 		until := "-"
 		if l.Until != nil {
 			until = l.Until.Local().Format(time.DateTime)
 		}
-		rows = append(rows, stepRow(chain, l.Step, name, dash(l.Provider), cmp.Or(leftOutWords[reason], reason), until, dash(l.Why)))
+		rows = append(rows, stepRow(chain, l.Step, name, dash(l.Provider), leftOutWord(l), until, dash(l.Why)))
 	}
 	if len(rows) > 1 {
 		x.table(rows)

@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -267,7 +267,10 @@ func do(req *http.Request) (int, []byte, http.Header, error) {
 		return 0, nil, nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := bounded.ReadAll(resp.Body, 1<<20)
+	if errors.Is(err, bounded.ErrTooLarge) && resp.StatusCode/100 != 2 {
+		err = nil
+	}
 	if err != nil {
 		return 0, nil, nil, sentError{err}
 	}
@@ -277,6 +280,9 @@ func do(req *http.Request) (int, []byte, http.Header, error) {
 func requestError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return &llm.Error{Code: llm.CodeUpstream, Message: "Meta's reply is larger than 1 MiB", Scope: llm.ScopeEndpoint}
 	}
 	return &llm.Error{Code: llm.CodeUnavailable, Message: "could not reach Meta: " + err.Error(), Retryable: !wasSent(err), Scope: llm.ScopeEndpoint}
 }

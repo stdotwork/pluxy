@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/format/sse"
@@ -589,7 +590,7 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 	var list struct {
 		Models []json.RawMessage `json:"models"`
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, _ := sdk.ReadReply(ctx, resp)
 	if json.Unmarshal(raw, &list) != nil || list.Models == nil {
 		return &protocol.CheckResult{Detail: "the upstream accepted the key"}, nil
 	}
@@ -605,7 +606,7 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 }
 
 func upstreamErrorFor(ctx context.Context, resp *http.Response, model string, redact *protocol.Redactor) *llm.Error {
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
 	parsed, hasParsed := parseGoogleError(raw)
 	e := &llm.Error{Status: resp.StatusCode, Message: parsed.Error.Message, ProviderCode: parsed.Error.Status}
 	if e.Message == "" {

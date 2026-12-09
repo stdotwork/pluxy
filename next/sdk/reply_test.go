@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"testing/iotest"
 
@@ -32,7 +33,7 @@ func TestReadReplyUpToTheNonStreamedLimit(t *testing.T) {
 		}
 	}
 	want := llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeRequest,
-		Message: `the upstream reply is larger than 128 MiB, the limit for a non-streamed response; send the request with "stream": true`}
+		Message: "the upstream reply is larger than 128 MiB, the most pluxy reads of a reply it does not stream"}
 	for _, length := range []int64{-1, llm.MaxNonStreamedReplyBytes + 1} {
 		raw, err := ReadReply(context.Background(), reply(io.LimitReader(zeros{}, llm.MaxNonStreamedReplyBytes+1), length))
 		var e *llm.Error
@@ -42,6 +43,15 @@ func TestReadReplyUpToTheNonStreamedLimit(t *testing.T) {
 		if e.Code != want.Code || e.Scope != want.Scope || e.Retryable || e.Message != want.Message {
 			t.Errorf("a reply over the limit with Content-Length %d: %+v, want %+v", length, e, want)
 		}
+	}
+}
+
+func TestReadReplyRefusesALongerContentLengthUnread(t *testing.T) {
+	unread := iotest.ErrReader(errors.New("the body was read"))
+	_, err := ReadReply(context.Background(), reply(unread, llm.MaxNonStreamedReplyBytes+1))
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Scope != llm.ScopeRequest || !strings.Contains(e.Message, "larger than 128 MiB") {
+		t.Errorf("a Content-Length over the limit: %v", err)
 	}
 }
 

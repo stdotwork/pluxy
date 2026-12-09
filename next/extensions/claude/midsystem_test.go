@@ -18,7 +18,7 @@ func TestMoveSystemMessages(t *testing.T) {
 				{"role":"user","content":"hi"},
 				{"role":"system","content":"Now answer in French."},
 				{"role":"assistant","content":"ok"},
-				{"role":"System","content":[{"type":"text","text":"Cite sources.","cache_control":{"type":"ephemeral"}},{"type":"image","source":{"type":"url","url":"https://x"}},{"type":"text","text":"  "},"Be kind."]},
+				{"role":"system","content":[{"type":"text","text":"Cite sources.","cache_control":{"type":"ephemeral"}},{"type":"image","source":{"type":"url","url":"https://x"}},{"type":"text","text":"  "},"Be kind."]},
 				{"role":"user","content":"go"}]}`,
 			`{"model":"m","system":[{"type":"text","text":"Be brief."},{"type":"text","text":"Now answer in French."},{"type":"text","text":"Cite sources.","cache_control":{"type":"ephemeral"}},{"type":"text","text":"Be kind."}],"messages":[
 				{"role":"user","content":"hi"},
@@ -28,6 +28,9 @@ func TestMoveSystemMessages(t *testing.T) {
 			`{"system":[{"type":"text","text":"Rules."}],"messages":[{"role":"user","content":"hi"}]}`},
 		{"no system message", `{"system":"S","messages":[{"role":"user","content":"hi"}]}`, ``},
 		{"no text in it", `{"messages":[{"role":"system","content":" "},{"role":"user","content":"hi"}]}`, ``},
+		{"mixed case role ignored", `{"messages":[{"role":"System","content":"Rules."},{"role":"user","content":"hi"}]}`, ``},
+		{"padded role ignored", `{"messages":[{"role":" system","content":"Rules."},{"role":"user","content":"hi"}]}`, ``},
+		{"uppercase role ignored", `{"messages":[{"role":"SYSTEM","content":"Rules."},{"role":"user","content":"hi"}]}`, ``},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, err := moveSystemMessages([]byte(c.in))

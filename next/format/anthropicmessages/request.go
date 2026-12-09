@@ -382,9 +382,6 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 	if err := rawjson.Unmarshal(raw, &head); err != nil {
 		return nil, err
 	}
-	if strings.EqualFold(strings.TrimSpace(head.Role), llm.RoleSystem) {
-		head.Role = llm.RoleSystem
-	}
 	if head.Role != llm.RoleUser && head.Role != llm.RoleAssistant && head.Role != llm.RoleSystem {
 		return nil, fmt.Errorf("unsupported role %q", head.Role)
 	}

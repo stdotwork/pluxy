@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
+	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -53,7 +55,10 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, quotaError(resp.StatusCode, resp.Header)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, quotaBodyLimit))
+	body, err := bounded.ReadAll(resp.Body, quotaBodyLimit)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the reply is larger than %d MiB", quotaBodyLimit>>20), Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
