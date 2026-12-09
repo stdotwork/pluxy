@@ -729,6 +729,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		}
 		c.creds = cred.NewManager(store, providers{c}, cred.Options{Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
 			OnReauth: func(id string) { c.state.Unban(id) }, OnRemove: func(id string) { c.state.Unban(id); c.state.ForgetQuota(id); c.quotas.Forget(id) }})
+		c.setLeaseHome(link.LinkedHome(filepath.Join(StateDir(c.opts.ConfigPath), homeLinkFile)))
 	}
 	var steps contrib.Steps
 	for _, r := range next.rules {

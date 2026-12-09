@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -44,7 +45,14 @@ func (c *Core) startLink() {
 	c.home.SetIsNode(c.node.Busy)
 	c.node.SetIsHome(c.home.LinkBlocker)
 	c.home.OnLinkedChange(c.creds.SetSharing)
+	c.node.OnHomeChange(c.setLeaseHome)
 	c.node.Start()
+}
+
+func (c *Core) setLeaseHome(home string) {
+	if err := c.creds.SetLeaseHome(home); err != nil {
+		log.Printf("error: link: removing the accounts lent by a home this pluxy is no longer linked to: %v", err)
+	}
 }
 
 func (c *Core) stopLink() {
