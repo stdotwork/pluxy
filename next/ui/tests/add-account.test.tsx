@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { type Account, api, type Gate, type LoginMethod, type LoginMethodsExtension } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
 import { LoginFlow } from "../kit/loginFlow";
-import { AddAccountPage, groupMethods } from "../kit/pages/addAccount";
+import { AddAccountPage, groupMethods, methodWords } from "../kit/pages/addAccount";
 import { forgetWindows } from "../kit/parts/hooks";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
@@ -627,7 +627,7 @@ test("a quota reader's provider says its accounts only show their quota, with no
   const page = await w.mount(<AddAccountPage />);
   await click(must(tile(page.root, "Claude"), "Claude tile"));
   expect(quotaOnlyBox(page.root)).toHaveLength(0);
-  expect(page.text()).toContain("pluxy only shows the quota of Claude accounts, and sends them no requests.");
+  expect(page.text()).toContain("Accounts of Claude only show their quota; pluxy sends them no requests.");
 });
 
 test("Add another and another provider start with Only show its quota unticked", async () => {
@@ -1569,4 +1569,15 @@ test("an address core would refuse is said in plain words and nothing is started
   expect(page.text()).not.toContain("Use an http, https, socks5 or socks5h address");
   await click(start(page.root, "Claude subscription", true));
   expect(w.posts()[0]?.body).toMatchObject({ login_proxy_url: "http://127.0.0.1:3128" });
+});
+
+test("a pasted key's prompt keeps an acronym at the start of its label", () => {
+  const method = (label: string): LoginMethod => ({
+    method: "ollama",
+    kind: "api_key",
+    label: "Ollama Cloud API key",
+    inputs: [{ name: "api_key", label, secret: true }],
+  });
+  expect(methodWords(method("API key"))).toBe("Paste the API key.");
+  expect(methodWords(method("Session token"))).toBe("Paste the session token.");
 });

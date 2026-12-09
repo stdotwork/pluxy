@@ -19,7 +19,10 @@ const zaiHost = "https://api.z.ai"
 
 var zaiHosts = []string{"api.z.ai", "open.bigmodel.cn", "dev.bigmodel.cn"}
 
-const fiveHours = 5 * 60 * 60
+const (
+	fiveHours = 5 * 60 * 60
+	month     = 30 * 24 * 60 * 60
+)
 
 var zai = service{
 	id:       "zai",
@@ -89,7 +92,7 @@ func zaiQuota(body []byte, _ time.Time) (*protocol.Quota, error) {
 		case "TOKENS_LIMIT":
 			l = protocol.QuotaLimit{ID: "five_hour", Label: "5-hour token limit", WindowSeconds: fiveHours}
 		case "TIME_LIMIT":
-			l = protocol.QuotaLimit{ID: "monthly_mcp", Label: "Monthly MCP usage limit", Used: in.CurrentValue, Limit: in.Usage, Feature: true}
+			l = protocol.QuotaLimit{ID: "monthly_mcp", Label: "Monthly MCP usage limit", WindowSeconds: month, Used: in.CurrentValue, Limit: in.Usage, Feature: true}
 			if in.CurrentValue != nil && in.Usage != nil {
 				remaining := max(0, *in.Usage-*in.CurrentValue)
 				l.Remaining = &remaining
