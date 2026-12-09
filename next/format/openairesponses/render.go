@@ -521,28 +521,39 @@ func (s *StreamWriter) emit(typ string, fields obj) error {
 	return s.out(typ, data)
 }
 
+func (s *StreamWriter) keepDone(raw json.RawMessage) *llm.Error {
+	if s.KeepOutput {
+		return nil
+	}
+	var ev struct {
+		OutputIndex *int            `json:"output_index"`
+		Item        json.RawMessage `json:"item"`
+	}
+	var item struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(raw, &ev) != nil || json.Unmarshal(ev.Item, &item) != nil || item.Type == "" {
+		return nil
+	}
+	if ev.OutputIndex != nil {
+		s.held.Release(len(s.done[*ev.OutputIndex]))
+	}
+	if e := s.held.Keep(len(ev.Item)); e != nil {
+		return e
+	}
+	if ev.OutputIndex == nil {
+		s.unindexed = append(s.unindexed, ev.Item)
+		return nil
+	}
+	if s.done == nil {
+		s.done = map[int]json.RawMessage{}
+	}
+	s.done[*ev.OutputIndex] = ev.Item
+	return nil
+}
+
 func (s *StreamWriter) repairOutput(typ string, raw json.RawMessage) json.RawMessage {
 	switch typ {
-	case "response.output_item.done":
-		var ev struct {
-			OutputIndex *int            `json:"output_index"`
-			Item        json.RawMessage `json:"item"`
-		}
-		var item struct {
-			Type string `json:"type"`
-		}
-		if json.Unmarshal(raw, &ev) != nil || json.Unmarshal(ev.Item, &item) != nil || item.Type == "" {
-			return raw
-		}
-		if ev.OutputIndex == nil {
-			s.unindexed = append(s.unindexed, ev.Item)
-			return raw
-		}
-		if s.done == nil {
-			s.done = map[int]json.RawMessage{}
-		}
-		s.done[*ev.OutputIndex] = ev.Item
-		return raw
 	case "response.completed", "response.incomplete", "response.failed":
 	default:
 		return raw
@@ -606,6 +617,12 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			if !sse.ValidName(typ) {
 				s.b.lose("events", "an upstream event whose type is not an event name")
 				return nil
+			}
+			if typ == "response.output_item.done" {
+				if e := s.keepDone(raw); e != nil {
+					s.failed = true
+					return s.emit("error", errorFields(e))
+				}
 			}
 			switch typ {
 			case "response.completed", "response.incomplete", "response.failed", "error":
