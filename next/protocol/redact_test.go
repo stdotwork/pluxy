@@ -519,6 +519,22 @@ func TestRedactorShortSecretWithAnotherSecretNearby(t *testing.T) {
 	}
 }
 
+func TestBodyRedactorWordNextToInvalidUTF8(t *testing.T) {
+	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "ab"})
+	for _, in := range []string{
+		`{"a":"\\x` + "\xff" + strings.Repeat("x", 63) + `ab"}`,
+		`{"a":"\\ ` + "\xff" + strings.Repeat("x", 63) + `ab"}`,
+		"z \xff" + strings.Repeat("x", 3) + "ab z",
+	} {
+		str := r.String(in)
+		for i := 0; i <= len(in); i++ {
+			if body := redactPieces(t, r, []string{in[:i], in[i:]}); showsMore(r, body, str) != "" || strings.Count(body, Redacted) < strings.Count(str, Redacted) {
+				t.Fatalf("%q cut at %d: body %q shows more than String %q", in, i, body, str)
+			}
+		}
+	}
+}
+
 func TestBodyRedactorHoldsAPieceThatEndsInAWord(t *testing.T) {
 	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"})
 	b := r.Body()

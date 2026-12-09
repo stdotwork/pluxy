@@ -566,7 +566,7 @@ func plainWord(f string) bool {
 	return len(f) < minFragment && strings.Trim(f, "eE") != ""
 }
 
-func (r *Redactor) inRun(c byte) bool { return letter(c) || r.spells[c] }
+func (r *Redactor) inRun(c byte) bool { return letter(c) || r.spells[c] || c >= utf8.RuneSelf }
 
 func (r *Redactor) settledWord(s string, i, j int, start, end bool) bool {
 	if !r.words || !wordForm(s[i:j]) || !(i > 0 && letter(s[i]) && letter(s[i-1])) && !(j < len(s) && letter(s[j-1]) && letter(s[j])) {
@@ -589,7 +589,7 @@ func (r *Redactor) settledWord(s string, i, j int, start, end bool) bool {
 		}
 		e++
 	}
-	if e == len(s) && !end || strings.ContainsAny(s[a:e], `\%`) {
+	if e == len(s) && !end || strings.ContainsAny(s[a:e], `\%`) || !utf8.ValidString(s[a:e]) {
 		return false
 	}
 	others, coverBefore, coverAfter := false, false, false
