@@ -177,7 +177,28 @@ func (c *call) explain() *llm.Explain {
 		l.ID = t.a.ID
 		e.LeftOut = append(e.LeftOut, l)
 	}
+	e.LeftOut = append(e.LeftOut, c.asideLeftOut()...)
 	return e
+}
+
+func (c *call) asideLeftOut() []llm.LeftOut {
+	var out []llm.LeftOut
+	listed := map[string]bool{}
+	for _, t := range slices.Concat(c.capable, c.held) {
+		listed[t.a.ID] = true
+	}
+	for _, t := range c.aside {
+		if listed[t.a.ID] {
+			continue
+		}
+		listed[t.a.ID] = true
+		l := llm.LeftOut{ID: t.a.ID, Account: c.r.state.PublicID(t.a.ID), State: DropOtherPool}
+		if c.chain {
+			l.Provider, l.Model = t.a.Extension, t.model
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 type triedAttempt struct {

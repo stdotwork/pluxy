@@ -291,7 +291,8 @@ the extension's own. The kind is that of the highest-`priority` account serving 
 `weighted`, an account of `weight` 0 does not count, and a `quota_only` account never does); at equal priority a sign-in or an extension's own
 kind comes before `api_key`, and an account with no credential comes last. When every account of that kind is out, the
 request fails with the time quota comes back (`quota_response_mode`); it does not move to the other
-kind, so a subscription running out never starts spending from an API key. pluxy itself never turns
+kind, so a subscription running out never starts spending from an API key; the error of a failed
+request lists the accounts of the other kind in `left_out` as `other_pool`. pluxy itself never turns
 on paid credits or extra usage; billing an account has switched on at the provider (such as Claude's
 extra usage) is the provider's. To use API keys once subscriptions are out, add a chain whose last
 step names the `api_key` kind (so any API key added later is picked up automatically) or specific
