@@ -20,6 +20,7 @@ const t = strings("parts.status", {
   usedUp: "Limit used up",
   signedOut: "Signed out",
   keyRefused: "Key refused",
+  waitingForHome: "Waiting for home",
   closed: "Closed",
   refused: "Refused",
   unreadable: "Can't be read",
@@ -41,6 +42,8 @@ const t = strings("parts.status", {
   windowUsedUp: "Its {window} is used up.",
   limitUsedUp: "Its limit is used up.",
   backItself: "It comes back by itself.",
+  waitingForHomeWhy:
+    "{provider} is waiting for your home to send a new sign-in. Check that your home is online.",
   signInEnded: "{provider} ended its sign-in.",
   keyEnded: "{provider} no longer accepts its key.",
   configKey: "{provider} refused its key. Change it in pluxy's settings file.",
@@ -82,6 +85,7 @@ export type StatusKind =
   | "serving"
   | "cooling"
   | "exhausted"
+  | "waiting_for_home"
   | "signed_out"
   | "key_refused"
   | "closed"
@@ -124,6 +128,7 @@ const GROUP: Record<StatusKind, StatusGroup> = {
   serving: "serving",
   cooling: "waiting",
   exhausted: "waiting",
+  waiting_for_home: "waiting",
   signed_out: "needs",
   key_refused: "needs",
   closed: "needs",
@@ -255,6 +260,13 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
             ? t("triesAgainOnUse")
             : undefined,
       );
+      if (a.source === "home")
+        return make("signed_out", t("signedOut"), join(t("signInEnded", { provider }), evidence), {
+          kind: "link",
+          label: t("seeWhatToDo"),
+          href: accountHref(a.id),
+          primary: true,
+        });
       if (a.source === "config")
         return make("key_refused", t("keyRefused"), join(t("configKey", { provider }), evidence), {
           kind: "link",
@@ -344,6 +356,13 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
       c.until,
     );
   }
+
+  if (c.kind === "waiting_for_home")
+    return make(
+      "waiting_for_home",
+      t("waitingForHome"),
+      join(t("waitingForHomeWhy", { provider }), t("backItself")),
+    );
 
   if (c.kind === "cooling") {
     const why =
