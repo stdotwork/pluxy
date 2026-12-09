@@ -153,11 +153,11 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 				return rerr
 			}
 			scrubbed := scrubSignatures(unsigned.inner, everySignature, refusedSignatureDetail)
-			if len(scrubbed) > 0 && call.Request.DropPolicy == llm.DropReject {
-				return err
+			unsigned.tr.Losses = append(unsigned.tr.Losses, scrubbed...)
+			if rerr := refuseDropped(call.Request, unsigned.tr); rerr != nil {
+				return rerr
 			}
 			if len(scrubbed) > 0 || len(replayed) > 0 {
-				unsigned.tr.Losses = append(unsigned.tr.Losses, scrubbed...)
 				built, replayed = unsigned, nil
 				body, resp, err = sendGenerate(ctx, call, s, c, data, built)
 			}

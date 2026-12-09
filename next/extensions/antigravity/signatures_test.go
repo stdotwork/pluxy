@@ -313,18 +313,23 @@ func TestEmptyAndUnreadableSignaturesAreScrubbed(t *testing.T) {
 	inner := map[string]json.RawMessage{"contents": json.RawMessage(`[` +
 		`{"role":"user","parts":[{"text":"hi","thoughtSignature":""}]},` +
 		`{"role":"model","parts":[{"text":"Let me think.","thought":true,"thoughtSignature":""},{"text":"Sure.","thoughtSignature":"CiQBunrecordedGoogleShapedAA"}]},` +
+		`{"role":"model","parts":[{"text":"Foreign reasoning.","thought":true,"thoughtSignature":"openai#gAAAAB-not-google"}]},` +
 		`{"role":"model","parts":[{"functionCall":{"name":"f","args":{}},"thoughtSignature":"openai#gAAAAB-not-google"},{"text":"","thoughtSignature":""}]},` +
 		`{"role":"model","parts":[{"text":"","thoughtSignature":null}]}]`)}
 	scope := signatureScope{caller: "c", account: "a", model: "gemini-4-argon-high"}
 	losses := scrubSignatures(inner, scope.foreign, foreignSignatureDetail)
 	want := `[{"parts":[{"text":"hi","thoughtSignature":""}],"role":"user"},` +
-		`{"parts":[{"text":"Sure.","thoughtSignature":"CiQBunrecordedGoogleShapedAA"}],"role":"model"},` +
+		`{"parts":[{"text":"Let me think.","thought":true},{"text":"Sure.","thoughtSignature":"CiQBunrecordedGoogleShapedAA"}],"role":"model"},` +
 		`{"parts":[{"functionCall":{"name":"f","args":{}},"thoughtSignature":"skip_thought_signature_validator"}],"role":"model"}]`
 	if got := string(inner["contents"]); got != want {
 		t.Errorf("contents after scrubbing:\n got %s\nwant %s", got, want)
 	}
-	if len(losses) != 1 || losses[0].Path != "contents[2].parts[0].thoughtSignature" {
-		t.Errorf("losses %v, want one, for the unreadable signature; empty ones carried nothing", losses)
+	var paths []string
+	for _, l := range losses {
+		paths = append(paths, l.Path)
+	}
+	if got := strings.Join(paths, " "); got != "contents[2].parts[0] contents[3].parts[0].thoughtSignature" {
+		t.Errorf("loss paths %q, want the dropped foreign thought part and the call's signature; empty signatures carried nothing", got)
 	}
 	for _, l := range losses {
 		if l.Kind != llm.LossDropped {
@@ -393,5 +398,24 @@ func TestTheAccountsOwnSignatureIsKeptWhateverItsShape(t *testing.T) {
 	turnOn(t, u.on("another"), geminiTurn("claude-opus-5-5-high", second))
 	if got := u.lastSent(); got != geminigenerate.SkipSignature {
 		t.Errorf("another account was sent %q, want %q", got, geminigenerate.SkipSignature)
+	}
+}
+
+func TestARefusedSignatureUnderDropRejectIsRefusedForTheAccount(t *testing.T) {
+	u := newSignatureUpstream(t)
+	const carried = "CiQBsignatureFromBeforeARestartA"
+	u.refuse = carried
+	second := `{"contents":[{"role":"user","parts":[{"text":"Weather in Paris?"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"name":"get_weather","args":{"city":"Paris"}},"thoughtSignature":"` + carried + `"}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"get_weather","response":{"result":"sunny"}}}]}]}`
+	req := geminiTurn("gemini-3.8-flash-high", second)
+	req.DropPolicy = llm.DropReject
+	err := generateTo(context.Background(), sdk.Call{Account: u.account, Request: req}, &collect{})
+	e := asLLMError(err)
+	if e == nil || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable {
+		t.Fatalf("error %v, want a retryable unsupported error scoped to the account", err)
+	}
+	if len(u.sent) != 1 {
+		t.Errorf("sent %d times, want only the refused try under drop_policy reject", len(u.sent))
 	}
 }
