@@ -1469,7 +1469,7 @@ package theme that is no longer listed is cleared, so the default theme is used.
 
 ## What client replies carry
 
-These are not management calls, but `GET /route` and `GET /usage/events` use the same names.
+These are not management calls, but `GET /route` and `GET /usage/events` use the same names, except that `GET /route` gives an account of a paused provider the `state` `cooling` and the `reason` `paused`.
 
 - Every reply to a client request that passed the client key check has the trace ID
   (`X-CPA-TRACE-ID`): the time in UTC (`YYYYMMDDhhmmss`), a hyphen and 16 random hexadecimal digits,
@@ -1493,8 +1493,9 @@ These are not management calls, but `GET /route` and `GET /usage/events` use the
 ```
 
 `result` is the code of the error the attempt ended with, one of core's own codes (anything else
-reads `error`). `state` is the account's `health` state, `busy` for an account at its
-`max_concurrency`, `skipped` for one the request's limits (`max_attempts`, `max_accounts`) ended
+reads `error`). `state` is the account's `health` state, `paused` for an account whose provider
+failed several times in a row so that pluxy holds back all its accounts until `until`, `busy` for an
+account at its `max_concurrency`, `skipped` for one the request's limits (`max_attempts`, `max_accounts`) ended
 it before reaching, or `quota_only` for one a chain step names that only shows its quota. An account
 that only shows its quota is otherwise never named: a model only such accounts serve fails as one
 no account serves, and a request that pins one (`X-Pluxy-Account`) fails with 404 and the code
