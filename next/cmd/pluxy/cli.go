@@ -286,6 +286,9 @@ func normalizeOptionalFlagValue(args []string, name, def string) []string {
 	out := make([]string, len(args))
 	copy(out, args)
 	for i, a := range out {
+		if a == "--" {
+			break
+		}
 		if a == "--"+name || a == "-"+name {
 			if i+1 == len(out) || strings.HasPrefix(out[i+1], "-") {
 				out[i] = a + "=" + def

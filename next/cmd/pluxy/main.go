@@ -51,6 +51,12 @@ func main() {
 }
 
 func serve(args []string) {
+	if code := runServe(args, os.Stdout, os.Stderr, run); code != exitOK {
+		os.Exit(code)
+	}
+}
+
+func runServe(args []string, stdout, stderr io.Writer, start func(configPath string, byRule, safeMode bool, watch time.Duration, bundled string, listenFD int, tries []string) error) int {
 	fs := flag.NewFlagSet("pluxy serve", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	configPath := fs.String("config", "", "path to the config file (default: config.json in this folder when there is one, else in pluxy's home)")
@@ -58,6 +64,7 @@ func serve(args []string) {
 	watch := fs.Duration("watch-interval", time.Second, "how often to look for config file changes (0: do not watch)")
 	bundled := fs.String("bundled", "", "index of the registry of bundled packages (default: bundled/index.json beside this program, when it exists)")
 	version := fs.Bool("version", false, "print the build's version, commit and build date, then exit")
+	asJSON := fs.Bool("json", false, "with -version: print the build's version, commit and build date as JSON")
 	listenFD := fs.Int("listen-fd", -1, "serve on the listening TCP socket inherited at this file descriptor instead of binding listen (for a program that starts core and keeps the socket)")
 	var tries sourceFlags
 	fs.Var(&tries, "ext", "try a package for this run of core: a `source` as pluxy ext install takes it, with a registry URL's package ID after a space (may be repeated)")
@@ -70,36 +77,74 @@ func serve(args []string) {
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fs.SetOutput(os.Stdout)
+			fs.SetOutput(stdout)
 			fs.Usage()
-			return
+			return exitOK
 		}
-		fs.SetOutput(os.Stderr)
-		fmt.Fprintln(os.Stderr, err)
+		if *asJSON || wantsJSON(args) {
+			printError(stderr, true, usageError{err.Error()})
+			return exitUsage
+		}
+		fs.SetOutput(stderr)
+		fmt.Fprintln(stderr, err)
 		fs.Usage()
-		os.Exit(exitUsage)
+		return exitUsage
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(os.Stderr, "pluxy: unexpected argument %q (pluxy help lists the commands)\n", fs.Arg(0))
-		os.Exit(exitUsage)
+		msg := fmt.Sprintf("unexpected argument %q (pluxy help lists the commands)", fs.Arg(0))
+		if *asJSON {
+			printError(stderr, true, usageError{msg})
+			return exitUsage
+		}
+		fmt.Fprintf(stderr, "pluxy: %s\n", msg)
+		return exitUsage
 	}
 	if *version {
-		fmt.Println(buildinfo.Line())
-		return
+		if *asJSON {
+			v, c, d := buildinfo.Get()
+			b, _ := json.Marshal(struct {
+				Version string `json:"version"`
+				Commit  string `json:"commit"`
+				Built   string `json:"built"`
+			}{Version: v, Commit: c, Built: d})
+			fmt.Fprintf(stdout, "%s\n", b)
+			return exitOK
+		}
+		fmt.Fprintln(stdout, buildinfo.Line())
+		return exitOK
+	}
+	if *asJSON {
+		printError(stderr, true, usageError{"--json goes with -version; pluxy serve runs core and does not take --json"})
+		return exitUsage
+	}
+	if *watch < 0 {
+		fmt.Fprintln(stderr, "pluxy: -watch-interval must be 0 or a positive duration, such as 1s (0: do not watch)")
+		return exitUsage
+	}
+	listenFDSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "listen-fd" {
+			listenFDSet = true
+		}
+	})
+	if listenFDSet && *listenFD < 0 {
+		fmt.Fprintln(stderr, "pluxy: -listen-fd must be a non-negative file descriptor")
+		return exitUsage
 	}
 	path, byRule := *configPath, false
 	if path == "" {
 		p, _, err := defaultConfig(os.Getenv)
 		if err != nil {
 			log.Print(err)
-			os.Exit(1)
+			return exitFailed
 		}
 		path, byRule = p, true
 	}
-	if err := run(path, byRule, *safeMode, *watch, *bundled, *listenFD, tries); err != nil {
+	if err := start(path, byRule, *safeMode, *watch, *bundled, *listenFD, tries); err != nil {
 		log.Print(err)
-		os.Exit(1)
+		return exitFailed
 	}
+	return exitOK
 }
 
 func listen(addr string, fd int) (net.Listener, error) {
@@ -343,10 +388,8 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 		}
 	})
 	if fs.NArg() > 0 {
-		if *asJSON {
-			return fail(exitUsage, usageError{"usage: pluxy init [-config file] [-port n] [-json]"})
-		}
-		fmt.Fprintln(stderr, "pluxy: usage: pluxy init [-config file] [-port n] [-json]")
+		msg := fmt.Sprintf("unexpected argument %q; usage: pluxy init [-config file] [-port n] [-json]", fs.Arg(0))
+		printError(stderr, *asJSON, usageError{msg})
 		return exitUsage
 	}
 	portVal := -1
