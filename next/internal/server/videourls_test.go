@@ -214,3 +214,11 @@ func TestVideoURLsAtCoreCollectEveryMember(t *testing.T) {
 		}
 	}
 }
+
+func TestVideoURLsAtCoreReadEscapedKeys(t *testing.T) {
+	body := `{"id":"abc123","polling\u005furl":"` + remoteVideo + `"}`
+	want := `{"id":"abc123","polling\u005furl":"http://core.example/v1/videos/abc123"}`
+	if got := string(videoURLsAtCore([]byte(body), "http://core.example/v1")); got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
