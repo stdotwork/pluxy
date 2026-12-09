@@ -313,7 +313,7 @@ func (r *Router) SetAccounts(accounts []Account, same func(old, cur *Account) bo
 }
 
 func tracked(accounts []*Account) []*Account {
-	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return a.Held != "" && a.Held != HealthWaitingForHome })
+	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return a.QuotaOnly || a.Held != "" && a.Held != HealthWaitingForHome })
 }
 
 func (r *Router) Tracked() []Account {
