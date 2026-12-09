@@ -2,13 +2,15 @@ package openairesponses
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/responsesinput"
+	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -146,9 +148,9 @@ func ParseRequest(body []byte) (llm.Request, error) {
 		return llm.Request{}, invalid("input must be a string or a list of items")
 	}
 	if mayHoldOwnItems(in.Input) {
-		sent := len(items)
-		if items = slices.DeleteFunc(items, madeByPluxy); len(items) < sent {
-			if req.Native.Body, err = withInput(top, items); err != nil {
+		if replayed, changed := replayOwnItems(items); changed {
+			items = replayed
+			if req.Native.Body, err = withInput(body, items); err != nil {
 				return llm.Request{}, invalid("request body is not valid JSON: %v", err)
 			}
 		}
@@ -163,11 +165,12 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	return req, nil
 }
 
-// WithoutOwnItems returns body without the image_generation_call and web_search_call items pluxy
-// made for an earlier reply, which a client sends back in input, and without item references to
-// them. A body that holds none, or that
-// is not a JSON object with an input list, is returned as it is.
-func WithoutOwnItems(body []byte) []byte {
+// ReplayOwnItems returns body with the items pluxy made for an earlier reply, which a client sends
+// back in input, made fit for an upstream: each completed image_generation_call becomes a user
+// message holding its image as an input_image, and web_search_call items and item references to
+// pluxy's items are left out. The other members of body keep their order and bytes. A body that
+// holds none, or that is not a JSON object with an input list, is returned as it is.
+func ReplayOwnItems(body []byte) []byte {
 	if !mayHoldOwnItems(body) {
 		return body
 	}
@@ -176,11 +179,11 @@ func WithoutOwnItems(body []byte) []byte {
 	if top == nil || json.Unmarshal(top["input"], &items) != nil {
 		return body
 	}
-	sent := len(items)
-	if items = slices.DeleteFunc(items, madeByPluxy); len(items) == sent {
+	items, changed := replayOwnItems(items)
+	if !changed {
 		return body
 	}
-	out, err := withInput(top, items)
+	out, err := withInput(body, items)
 	if err != nil {
 		return body
 	}
@@ -192,38 +195,93 @@ func mayHoldOwnItems(raw []byte) bool {
 		bytes.Contains(raw, []byte(`\u`))
 }
 
-func madeByPluxy(raw json.RawMessage) bool {
+func replayOwnItems(items []json.RawMessage) ([]json.RawMessage, bool) {
+	out := make([]json.RawMessage, 0, len(items))
+	changed := false
+	for _, raw := range items {
+		replayed, own := replayOwnItem(raw)
+		if !own {
+			out = append(out, raw)
+			continue
+		}
+		changed = true
+		if replayed != nil {
+			out = append(out, replayed)
+		}
+	}
+	return out, changed
+}
+
+func replayOwnItem(raw json.RawMessage) (json.RawMessage, bool) {
 	var item struct {
-		Type string `json:"type"`
-		ID   string `json:"id"`
+		Type         string `json:"type"`
+		ID           string `json:"id"`
+		Status       string `json:"status"`
+		Result       string `json:"result"`
+		OutputFormat string `json:"output_format"`
 	}
 	if json.Unmarshal(raw, &item) != nil {
-		return false
+		return nil, false
 	}
 	switch item.Type {
 	case itemWebSearch:
-		return strings.HasPrefix(item.ID, ownSearchPrefix)
-	case itemImageGeneration:
-		return strings.HasPrefix(item.ID, ownImagePrefix)
+		return nil, strings.HasPrefix(item.ID, ownSearchPrefix)
 	case "item_reference":
-		return strings.HasPrefix(item.ID, ownSearchPrefix) || strings.HasPrefix(item.ID, ownImagePrefix)
+		return nil, strings.HasPrefix(item.ID, ownSearchPrefix) || strings.HasPrefix(item.ID, ownImagePrefix)
+	case itemImageGeneration:
+		if !strings.HasPrefix(item.ID, ownImagePrefix) {
+			return nil, false
+		}
+		mediaType, ok := ownImageMediaTypes[cmp.Or(item.OutputFormat, "png")]
+		if item.Status != "completed" || item.Result == "" || !ok {
+			return nil, true
+		}
+		type inputImage struct {
+			Type     string `json:"type"`
+			ImageURL string `json:"image_url"`
+			Detail   string `json:"detail"`
+		}
+		msg, err := json.Marshal(struct {
+			Type    string       `json:"type"`
+			Role    string       `json:"role"`
+			Content []inputImage `json:"content"`
+		}{"message", llm.RoleUser, []inputImage{{"input_image", "data:" + mediaType + ";base64," + item.Result, "auto"}}})
+		if err != nil {
+			return nil, true
+		}
+		return msg, true
 	}
-	return false
+	return nil, false
 }
 
-func withInput(top map[string]json.RawMessage, items []json.RawMessage) (json.RawMessage, error) {
-	body := make(map[string]any, len(top))
-	for k, v := range top {
-		body[k] = v
+var ownImageMediaTypes = map[string]string{"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
+
+func withInput(body []byte, items []json.RawMessage) (json.RawMessage, error) {
+	members, ok := jsonscan.Object(body)
+	if !ok {
+		return nil, errors.New("not a JSON object")
 	}
-	body["input"] = items
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(body); err != nil {
-		return nil, err
+	input := []byte{'['}
+	for i, it := range items {
+		if i > 0 {
+			input = append(input, ',')
+		}
+		input = append(input, it...)
 	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+	input = append(input, ']')
+	out := []byte{'{'}
+	for i, m := range members {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		out = append(append(out, m.Key...), ':')
+		if k, _ := jsonscan.Unquote(m.Key); k == "input" {
+			out = append(out, input...)
+		} else {
+			out = append(out, m.Value...)
+		}
+	}
+	return append(out, '}'), nil
 }
 
 func parseTool(raw json.RawMessage, path string) llm.Tool {
