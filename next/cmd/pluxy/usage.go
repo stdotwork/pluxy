@@ -79,6 +79,9 @@ func runUsage(x *invocation) error {
 }
 
 func runUsageEvents(x *invocation) error {
+	if x.opts.limit < 0 {
+		return usageError{"--limit must be 0 or greater (0 uses core's default of 100)"}
+	}
 	q := url.Values{}
 	addUsageFilterQuery(q, x.opts)
 	for k, v := range map[string]string{

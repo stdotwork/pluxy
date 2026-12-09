@@ -11,13 +11,13 @@ prints the command's usage, one to three examples, each with what it does, and i
 
 | Flag | What it does |
 | --- | --- |
-| `--url <address>` | Core's address, such as `http://127.0.0.1:8317`. It must start with `http://` or `https://`, or the command exits 2. |
-| `--key <key>` | The management key. |
+| `--url <address>` | Core's address, such as `http://127.0.0.1:8317`. It must start with `http://` or `https://` (an empty `--url ""` exits 2 instead of falling back to `PLUXY_URL` or the config). |
+| `--key <key>` | The management key (an empty `--key ""` exits 2 instead of falling back to `PLUXY_MANAGEMENT_KEY` or the config). |
 | `--config <file>` | The config file to read core's address from, and the management key for a core on this computer: the config's while it is in clear, else core's local key beside it. |
 | `--json` | Print the API's reply body unchanged on standard output (`{}` for an empty reply). Errors go to standard error as the API's error object, `{"error": {"code": "...", "message": "..."}}`; see [the error codes](#error-codes). |
-| `--verbose` | Say on standard error which core is called and where its address and key came from. |
+| `--verbose` | Say on standard error which core is called and where its address and key came from. With `--json`, write that line as `{"core":{"url":"...","url_from":"...","key_from":"...","config":"..."}}` (omitting empty fields). |
 
-Flags may come before, between or after a command's arguments, with one dash or two.
+Flags may come before, between or after a command's arguments, with one dash or two. `--` ends flag parsing: every word after `--` is taken as a plain argument (so `--json` after `--` is not treated as a flag). Extra arguments name the first unexpected word and exit 2.
 
 The address and the key each come from the first of: `--url` and `--key`; the environment variables
 `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`; the config file (`--config <file>`, else `config.json` in the
@@ -128,11 +128,12 @@ running in the background, [`pluxy setup`](#pluxy-setup) starts it for you, and
 | --- | --- |
 | `-config <file>` | The config file (default: `config.json` in the current folder when there is one, else in pluxy's home). |
 | `-safe-mode` | Start no extensions: client requests fail, the management API works. |
-| `-watch-interval <duration>` | How often to look for config file changes (default `1s`; `0` does not watch). |
+| `-watch-interval <duration>` | How often to look for config file changes (default `1s`; `0` does not watch; a negative duration exits 2). |
 | `-bundled <index.json>` | The index of the registry of bundled packages (default: `bundled/index.json` beside the program, when it exists). |
-| `-listen-fd <n>` | Serve on the listening TCP socket inherited at this file descriptor instead of binding `listen`; for a program that starts core and keeps the socket. |
+| `-listen-fd <n>` | Serve on the listening TCP socket inherited at this file descriptor instead of binding `listen`; for a program that starts core and keeps the socket (must be non-negative). |
 | `-ext <source>` | Try a package for this run of core, as `pluxy ext try` does: once core listens, it installs the package as a trial and enables it, without asking, since typing the flag is the consent. `<source>` is any source `pluxy ext install` takes; after a registry URL, put the package's ID after a space, as in `-ext 'https://example.com/index.json acme/themes'`. May be repeated. A package that fails to install is logged, and core keeps running. |
 | `-version` | Print the build's version, commit and build date, then exit. |
+| `-json` | With `-version`: print `{"version":"...","commit":"...","built":"..."}` on standard output and exit 0 (using `--json` without `-version` exits 2). |
 
 ### `pluxy init`
 
@@ -164,7 +165,8 @@ Errors go to standard error as `{"error":{"code","message"}}`, with the exit cod
 ### `pluxy -version`
 
 Prints `pluxy <version> (<commit>, <date>)` and exits. A build made without the version recorded
-prints `pluxy dev (no commit or build date recorded)`.
+prints `pluxy dev (no commit or build date recorded)`. With `--json` (`pluxy -version --json` or
+`pluxy --json -version`), prints `{"version":"...","commit":"...","built":"..."}` and exits 0.
 
 ### `pluxy help`
 
@@ -1075,7 +1077,7 @@ the model, `-` when there is nothing to price.
 | `--before <seq>` | newest first: only events with seq below this (0 or no value for the latest page) |
 | `--client-key <value>` | only this client key ID |
 | `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
-| `--limit <n>` | at most this many events (default: core's, 100) |
+| `--limit <n>` | at most this many events (0 or greater; default: core's, 100; negative values exit 2) |
 | `--model <value>` | only this model |
 | `--provider <value>` | only this provider (extension) |
 | `--since <value>` | from this time (RFC 3339) or this long ago (such as 24h or 7d) |
@@ -1124,7 +1126,7 @@ Lines of core's log files. While core is not writing its log to a file it prints
 | Flag | What it does |
 | --- | --- |
 | `--after <unix-seconds>` | only lines after this time, in unix-seconds as a reply's latest-timestamp gives it |
-| `--limit <n>` | at most this many lines (default: core's, 1000) |
+| `--limit <n>` | at most this many lines (0 or greater; default: core's, 1000; negative values exit 2) |
 
 ### `pluxy logs errors [name]`
 

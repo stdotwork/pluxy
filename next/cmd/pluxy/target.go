@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -56,6 +57,7 @@ const fromLocal = "local"
 type where struct {
 	configFlag       string
 	urlFlag, keyFlag string
+	urlSet, keySet   bool
 	getenv           func(string) string
 	local            bool
 }
@@ -74,6 +76,12 @@ func defaultConfig(getenv func(string) string) (path string, src configSource, e
 }
 
 func findCore(w where) (target, error) {
+	if w.urlSet && w.urlFlag == "" {
+		return target{}, usageError{"--url is empty: give core's address, or leave --url out to use PLUXY_URL or the config"}
+	}
+	if w.keySet && w.keyFlag == "" {
+		return target{}, usageError{"--key is empty: give the management key, or leave --key out to use PLUXY_MANAGEMENT_KEY or the config"}
+	}
 	t := target{http: &http.Client{Timeout: 2 * time.Minute}}
 	t.url, t.urlFrom = firstSet(w.urlFlag, "--url", w.getenv("PLUXY_URL"), "PLUXY_URL")
 	t.key, t.keyFrom = firstSet(w.keyFlag, "--key", w.getenv("PLUXY_MANAGEMENT_KEY"), "PLUXY_MANAGEMENT_KEY")
@@ -417,27 +425,47 @@ func (t target) configName() string {
 	return t.config + " (--config)"
 }
 
-func (t target) describe() string {
-	from := func(name string) string {
-		switch name {
-		case fromConfig:
-			return t.configName()
-		case fromLocal:
-			return "core's local key, " + core.LocalKeyPath(t.config)
-		}
-		return name
+type verboseCore struct {
+	URL     string `json:"url,omitempty"`
+	URLFrom string `json:"url_from,omitempty"`
+	KeyFrom string `json:"key_from,omitempty"`
+	Config  string `json:"config,omitempty"`
+}
+
+func (t target) fromLabel(name string) string {
+	switch name {
+	case fromConfig:
+		return t.configName()
+	case fromLocal:
+		return "core's local key, " + core.LocalKeyPath(t.config)
 	}
+	return name
+}
+
+func (t target) describeJSON() []byte {
+	b, _ := json.Marshal(struct {
+		Core verboseCore `json:"core"`
+	}{Core: verboseCore{
+		URL:     t.url,
+		URLFrom: t.fromLabel(t.urlFrom),
+		KeyFrom: t.fromLabel(t.keyFrom),
+		Config:  t.config,
+	}})
+	return b
+}
+
+func (t target) describe() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "core at %s", dash(t.url))
 	switch {
 	case t.urlFrom == t.keyFrom && t.urlFrom != "":
-		fmt.Fprintf(&b, ", its address and management key from %s", from(t.urlFrom))
+		fmt.Fprintf(&b, ", its address and management key from %s", t.fromLabel(t.urlFrom))
 	default:
 		if t.urlFrom != "" {
-			fmt.Fprintf(&b, ", its address from %s", from(t.urlFrom))
+			fmt.Fprintf(&b, ", its address from %s", t.fromLabel(t.urlFrom))
 		}
 		if t.keyFrom != "" {
-			fmt.Fprintf(&b, ", its management key from %s", from(t.keyFrom))
+			fmt.Fprintf(&b, ", its management key from %s", t.fromLabel(t.keyFrom))
 		} else {
 			b.WriteString(", with no management key")
 		}

@@ -206,7 +206,13 @@ func TestExtRunTakesItsOwnFlagsOnlyBeforeThePackage(t *testing.T) {
 	if c.auths[0] != "Bearer flag-key" {
 		t.Errorf("the key sent was %q, want the one before the package", c.auths[0])
 	}
-	if !strings.Contains(errOut, "core at") {
+	var verbose struct {
+		Core struct {
+			URL     string `json:"url"`
+			KeyFrom string `json:"key_from"`
+		} `json:"core"`
+	}
+	if err := json.Unmarshal([]byte(errOut), &verbose); err != nil || verbose.Core.URL != c.srv.URL || verbose.Core.KeyFrom != "--key" {
 		t.Errorf("--verbose before the package did not say which core: %q", errOut)
 	}
 }
