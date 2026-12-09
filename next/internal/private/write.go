@@ -5,12 +5,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 type WriteOptions struct {
-	Mode       fs.FileMode
-	AccessFrom string
-	NoReplace  bool
+	Mode        fs.FileMode
+	AccessFrom  string
+	NoReplace   bool
+	NoSync      bool
+	BeforePlace func() error
 }
 
 func Write(root *os.Root, dir, prefix, name string, data []byte, o WriteOptions) (err error) {
@@ -45,20 +48,30 @@ func Write(root *os.Root, dir, prefix, name string, data []byte, o WriteOptions)
 			return err
 		}
 	}
-	if err := tmp.Sync(); err != nil {
-		return err
+	if !o.NoSync {
+		if err := tmp.Sync(); err != nil {
+			return err
+		}
 	}
 	placed = true
 	if err := tmp.Close(); err != nil {
 		return err
+	}
+	if o.BeforePlace != nil {
+		if err = o.BeforePlace(); err != nil {
+			return err
+		}
 	}
 	if o.NoReplace {
 		if err = root.Link(tmpName, name); err != nil {
 			return err
 		}
 		_ = root.Remove(tmpName)
-	} else if err = root.Rename(tmpName, name); err != nil {
+	} else if err = Rename(root, tmpName, name); err != nil {
 		return err
+	}
+	if o.NoSync {
+		return nil
 	}
 	return SyncDir(root)
 }
@@ -75,4 +88,16 @@ func WritePath(path string, data []byte, o WriteOptions) error {
 	}
 	defer root.Close()
 	return Write(root, dir, "."+name+".tmp-", name, data, o)
+}
+
+var heldOpenWait = 2 * time.Second
+
+func Rename(root *os.Root, from, to string) error {
+	err := root.Rename(from, to)
+	deadline := time.Now().Add(heldOpenWait)
+	for wait := time.Millisecond; err != nil && heldOpen(err) && time.Now().Before(deadline); wait = min(2*wait, 100*time.Millisecond) {
+		time.Sleep(wait)
+		err = root.Rename(from, to)
+	}
+	return err
 }

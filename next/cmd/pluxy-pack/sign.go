@@ -81,7 +81,7 @@ func writeSignature(indexPath string, secret, index []byte) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(indexPath+packages.SignatureSuffix, sig, 0o644)
+	return writeAtomic(indexPath+packages.SignatureSuffix, sig, 0o644, indexPath)
 }
 
 func signIndexFile(indexPath, keyPath string, stdout io.Writer) error {
@@ -113,7 +113,7 @@ func signIndexFile(indexPath, keyPath string, stdout io.Writer) error {
 	if info, err := os.Stat(indexPath); err == nil {
 		mode = info.Mode().Perm()
 	}
-	if err := writeAtomic(indexPath, body, mode); err != nil {
+	if err := writeAtomic(indexPath, body, mode, indexPath); err != nil {
 		return err
 	}
 	if err := writeSignature(indexPath, secret, body); err != nil {
@@ -123,22 +123,13 @@ func signIndexFile(indexPath, keyPath string, stdout io.Writer) error {
 	return nil
 }
 
-func writeAtomic(path string, body []byte, mode fs.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
+func writeAtomic(path string, body []byte, mode fs.FileMode, accessFrom string) error {
+	dir, name := filepath.Split(path)
+	dir = filepath.Clean(dir)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(body); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	defer root.Close()
+	return private.Write(root, dir, "."+name+".tmp-", name, body, private.WriteOptions{Mode: mode, AccessFrom: accessFrom})
 }

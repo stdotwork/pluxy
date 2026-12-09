@@ -2,11 +2,13 @@ package private
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func leftovers(t *testing.T, dir string) []string {
@@ -112,5 +114,34 @@ func TestWriteLeavesNoTemporaryFileOnFailure(t *testing.T) {
 	}
 	if got := leftovers(t, dir); len(got) != 1 || got[0] != "taken" {
 		t.Errorf("folder holds %q, want only taken", got)
+	}
+}
+
+func TestWriteReplacesAFileAnotherReaderHasOpen(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "routing.json")
+	if err := WritePath(path, []byte("old"), WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- WritePath(path, []byte("new"), WriteOptions{}) }()
+	time.Sleep(100 * time.Millisecond)
+	seen, err := io.ReadAll(reader)
+	reader.Close()
+	if err != nil || string(seen) != "old" {
+		t.Errorf("the open reader read %q, %v; want old", seen, err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("replacing a file another reader had open: %v", err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "new" {
+		t.Errorf("read %q, %v; want new", b, err)
+	}
+	if got := leftovers(t, dir); len(got) != 1 {
+		t.Errorf("folder holds %q, want only routing.json", got)
 	}
 }
