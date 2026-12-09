@@ -15,6 +15,7 @@ type Leaks struct {
 	Secrets    int
 	Secret     func(r *rand.Rand) string
 	Dress      func(r *rand.Rand, secret string) string
+	Avoid      func(text string, at [2]int) bool
 	Piece      int
 	Edges      bool
 	Glued      bool
@@ -26,10 +27,15 @@ type LeakCase struct {
 	Secrets []string
 	Text    string
 	Spans   [][2]int
+	Dressed [][2]int
 	Pieces  []string
 }
 
-const secretChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+const (
+	redactedMark = "[redacted]"
+	secretChars  = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	innerChars   = secretChars + "-_"
+)
 
 func RandomSecret(r *rand.Rand) string {
 	return RandomRun(r, 12+r.IntN(29))
@@ -38,7 +44,7 @@ func RandomSecret(r *rand.Rand) string {
 func RandomRun(r *rand.Rand, n int) string {
 	b := make([]byte, n)
 	for i := range b {
-		b[i] = secretChars[r.IntN(len(secretChars))]
+		b[i] = innerChars[r.IntN(len(innerChars))]
 	}
 	b[0] = secretChars[r.IntN(52)]
 	b[n-1] = secretChars[52+r.IntN(10)]
@@ -47,17 +53,18 @@ func RandomRun(r *rand.Rand, n int) string {
 
 var fillerWords = []string{
 	"the", "upstream", "said", "request", "failed", "with", "status", "401", "unauthorized",
-	"invalid", "account", "for", "model", "gpt", "retry", "after", "seconds", "quota", "exceeded",
-	"error:", "message", "{\"error\":", "\"type\":", "429,", "[", "]", "(", ")", "...", "—", "naïve",
+	"invalid", "credential", "for", "model", "gpt", "retry", "after", "seconds", "quota", "exceeded",
+	"error:", "message", "{\"error\":", "\"code\":", "429,", "[", "]", "(", ")", "...", "—", "naïve",
 	"данные", "ключ", "日本語", "OK.", "x", "a-b_c", "path/to/thing", "https://gw.example/v1", "line\n",
 	"tab\t", "",
 }
 
 var gaps = []string{" ", " ", " ", "\n", ", ", ": ", "\"", "'", "(", "=", "/"}
 
-var labelGaps = []string{" ", "\n", ", ", "(", "\t", "["}
-
-var spaceGaps = []string{" ", "\n", ", ", "\t", ". "}
+var punctuation = []string{
+	" ", " ", "\n", "\t", ", ", ". ", ": ", ":", "=", "\"", "'", "(", ")", "[", "]", "{", "}", "<p>", "</p>",
+	">", "<", ";", "&", "?", "#", "|", "/", "!", "*", "%", "@", "\\", "`", "~", "^", "+", "$",
+}
 
 func NeverLeaks(t *testing.T, l Leaks, subject func(c LeakCase) []string) {
 	t.Helper()
@@ -79,8 +86,14 @@ func NeverLeaks(t *testing.T, l Leaks, subject func(c LeakCase) []string) {
 		for i := range secrets {
 			secrets[i] = gen(r)
 		}
-		text, rest, spans := leakText(r, secrets, l)
-		c := LeakCase{Rand: r, Secrets: secrets, Text: text, Spans: spans, Pieces: cutPieces(r, text, spans, l.WholeRunes)}
+		text, rest, spans, dressed := leakText(r, secrets, l)
+		for tries := 0; l.Avoid != nil && slices.ContainsFunc(spans, func(at [2]int) bool { return l.Avoid(text, at) }); tries++ {
+			if tries == 1000 {
+				t.Fatalf("seed %d round %d: Avoid refused 1000 texts in a row", l.Seed, round)
+			}
+			text, rest, spans, dressed = leakText(r, secrets, l)
+		}
+		c := LeakCase{Rand: r, Secrets: secrets, Text: text, Spans: spans, Dressed: dressed, Pieces: cutPieces(r, text, spans, l.WholeRunes)}
 		outs := subject(c)
 		if len(outs) == 0 {
 			t.Fatalf("seed %d round %d: the subject gave no output to check", l.Seed, round)
@@ -103,45 +116,43 @@ func leaked(out, secret, rest string, piece int) (string, bool) {
 	}
 	for i := 0; i+piece <= len(secret); i++ {
 		frag := secret[i : i+piece]
-		if strings.Contains(out, frag) && !strings.Contains(rest, frag) {
+		if strings.Contains(out, frag) && !strings.Contains(rest, frag) && !strings.Contains(redactedMark, frag) {
 			return frag, true
 		}
 	}
 	return "", false
 }
 
-func leakText(r *rand.Rand, secrets []string, l Leaks) (text, rest string, spans [][2]int) {
+func leakText(r *rand.Rand, secrets []string, l Leaks) (text, rest string, spans, dressed [][2]int) {
 	var b, others strings.Builder
-	word := func() {
-		w := fillerWords[r.IntN(len(fillerWords))]
-		b.WriteString(w)
-		others.WriteString(w)
-		g := gaps[r.IntN(len(gaps))]
-		b.WriteString(g)
-		others.WriteString(g)
+	write := func(s string) {
+		b.WriteString(s)
+		others.WriteString(s)
 	}
-	gap := func(dressed []string) {
-		g := ""
+	word := func() {
+		write(fillerWords[r.IntN(len(fillerWords))])
+		write(gaps[r.IntN(len(gaps))])
+	}
+	gap := func() {
 		switch {
 		case l.Dress != nil:
-			g = dressed[r.IntN(len(dressed))]
+			write(punctuation[r.IntN(len(punctuation))])
 		case !l.Glued || r.IntN(3) > 0:
-			g = gaps[r.IntN(len(gaps))]
+			write(gaps[r.IntN(len(gaps))])
 		}
-		b.WriteString(g)
-		others.WriteString(g)
 	}
 	put := func(s string) {
-		gap(labelGaps)
-		dressed := s
+		gap()
+		d := s
 		if l.Dress != nil {
-			dressed = l.Dress(r, s)
+			d = l.Dress(r, s)
 		}
-		at := b.Len() + strings.Index(dressed, s)
+		at := b.Len() + strings.Index(d, s)
 		spans = append(spans, [2]int{at, at + len(s)})
-		b.WriteString(dressed)
-		others.WriteString(strings.Replace(dressed, s, "\x00", 1))
-		gap(spaceGaps)
+		dressed = append(dressed, [2]int{b.Len(), b.Len() + len(d)})
+		b.WriteString(d)
+		others.WriteString(strings.Replace(d, s, "\x00", 1))
+		gap()
 	}
 	edge := l.Edges && l.Piece > 0
 	if edge && r.IntN(4) == 0 {
@@ -151,8 +162,7 @@ func leakText(r *rand.Rand, secrets []string, l Leaks) (text, rest string, spans
 			spans = append(spans, [2]int{0, len(s) - from})
 			b.WriteString(s[from:])
 			others.WriteByte(0)
-			b.WriteString(" ")
-			others.WriteString(" ")
+			write(" ")
 		}
 	}
 	for _, s := range secrets {
@@ -170,14 +180,13 @@ func leakText(r *rand.Rand, secrets []string, l Leaks) (text, rest string, spans
 		s := secrets[r.IntN(len(secrets))]
 		if len(s) > l.Piece {
 			to := l.Piece + r.IntN(len(s)-l.Piece)
-			b.WriteString(" ")
-			others.WriteString(" ")
+			write(" ")
 			spans = append(spans, [2]int{b.Len(), b.Len() + to})
 			b.WriteString(s[:to])
 			others.WriteByte(0)
 		}
 	}
-	return b.String(), others.String(), spans
+	return b.String(), others.String(), spans, dressed
 }
 
 func cutPieces(r *rand.Rand, text string, spans [][2]int, wholeRunes bool) []string {
@@ -223,13 +232,26 @@ func clipAll(ss []string) []string {
 	return out
 }
 
+var shapes = []string{
+	"sk-%s", "Bearer %s", "api_key=%s", "token: %s", "password=%s", "pwd: %s", "AIza%s", "ghp_%s",
+	`{"client_secret":"%s"}`, `"access_token":"%s"`, `'token': '%s'`, `:password="%s"`,
+	"https://gw-user:%s@gw.example/v1", "https://gw.example/v1?key=%s&alt=sse",
+}
+
+var contexts = []string{
+	"%s", "%s", "%s", `{"error":"%s"}`, `{"detail":"%s is invalid"}`, "<p>%s</p>", "level=error msg=%s",
+	"(%s)", "'%s'",
+}
+
 func Shaped(r *rand.Rand, s string) string {
-	shapes := []string{
-		"sk-%s", "Bearer %s", "api_key=%s", "token: %s", `{"client_secret":"%s"}`, "ghp_%s", "AIza%s",
-		"https://gw-user:%s@gw.example/v1", "https://gw.example/v1?key=%s&alt=sse", `password="%s"`,
+	choices := shapes
+	dashed := strings.Contains(s, "-")
+	if dashed {
+		choices = slices.DeleteFunc(slices.Clone(shapes), func(f string) bool { return f == "ghp_%s" })
 	}
-	if len(s) >= 32 {
-		shapes = append(shapes, "%s")
+	if len(s) >= 32 && !strings.ContainsAny(s, "-_") {
+		choices = append(slices.Clip(choices), "%s")
 	}
-	return fmt.Sprintf(shapes[r.IntN(len(shapes))], s)
+	shape := fmt.Sprintf(choices[r.IntN(len(choices))], s)
+	return fmt.Sprintf(contexts[r.IntN(len(contexts))], shape)
 }

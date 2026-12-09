@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/secretshapes"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -32,11 +33,15 @@ func TestSanitizeSummaryCutsAfterScrubbing(t *testing.T) {
 }
 
 func TestSanitizeSummaryNeverLeaksASecretAtTheCut(t *testing.T) {
-	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 12, Secrets: 2, Dress: secretshapes.Shaped, Piece: 4}, func(c secretshapes.LeakCase) []string {
-		at := c.Spans[c.Rand.IntN(len(c.Spans))]
-		head := []rune(c.Text[:at[0]])
-		cut := max(0, len(head)-12+c.Rand.IntN(at[1]-at[0]+16))
-		return []string{sanitizeSummary(strings.Repeat("a ", max(0, maxSummary-cut)/2) + c.Text)}
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 12, Secrets: 2, Dress: secretshapes.Shaped, Avoid: secretshapes.KnownScrubLeak, Piece: 4}, func(c secretshapes.LeakCase) []string {
+		k := c.Rand.IntN(len(c.Dressed))
+		from, at := c.Dressed[k][0], c.Spans[k]
+		before := utf8.RuneCountInString(c.Text[from:at[0]]) + 1 + c.Rand.IntN(at[1]-at[0])
+		pad := maxSummary - 3 - before
+		if pad < 2 {
+			t.Fatalf("the text before the secret is %d characters, too long to put the secret at the cut", before)
+		}
+		return []string{sanitizeSummary("a" + strings.Repeat(" ", pad-1) + c.Text[from:])}
 	})
 }
 

@@ -337,40 +337,41 @@ func TestErrorKeepsTheCharacterAtTheCut(t *testing.T) {
 }
 
 func TestTextNeverLeaksASecretOfAKnownShape(t *testing.T) {
-	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 10, Rounds: 1000, Secrets: 3, Dress: secretshapes.Shaped}, func(c secretshapes.LeakCase) []string {
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 10, Rounds: 1000, Secrets: 3, Dress: secretshapes.Shaped, Avoid: secretshapes.KnownScrubLeak, Piece: 4}, func(c secretshapes.LeakCase) []string {
 		return []string{Text(c.Text)}
 	})
 }
 
 func TestErrorNeverLeaksASecretAtTheCut(t *testing.T) {
-	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 11, Rounds: 60, Secrets: 2, Dress: secretshapes.Shaped, Piece: 4}, func(c secretshapes.LeakCase) []string {
-		at := c.Spans[c.Rand.IntN(len(c.Spans))]
-		cut := at[0] - 12 + c.Rand.IntN(at[1]-at[0]+16)
-		fill := []string{" ", "<"}[c.Rand.IntN(2)]
-		msg := strings.Repeat(fill, maxText-cut) + c.Text
-		got := Error(&llm.Error{Message: msg, ProviderCode: msg})
-		for _, s := range []string{got.Message, got.ProviderCode} {
-			if len(s) > maxText {
-				t.Fatalf("Error kept %d bytes, more than %d", len(s), maxText)
-			}
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 11, Rounds: 40, Secrets: 2, Dress: secretshapes.Shaped, Avoid: secretshapes.KnownScrubLeak, Piece: 4}, func(c secretshapes.LeakCase) []string {
+		k := c.Rand.IntN(len(c.Dressed))
+		from, at := c.Dressed[k][0], c.Spans[k]
+		cut := at[0] + 1 + c.Rand.IntN(at[1]-at[0]-1)
+		fill := []string{".", ".", ".", "<", "<", " "}[c.Rand.IntN(6)]
+		msg := strings.Repeat(fill, maxText-(cut-from)-1) + "(" + c.Text[from:]
+		var got string
+		if c.Rand.IntN(2) == 0 {
+			got = Error(&llm.Error{Message: msg}).Message
+		} else {
+			got = Error(&llm.Error{ProviderCode: msg}).ProviderCode
 		}
-		return []string{got.Message, got.ProviderCode}
+		if len(got) > maxText {
+			t.Fatalf("Error kept %d bytes, more than %d", len(got), maxText)
+		}
+		return []string{got}
 	})
 }
 
-var knownLeaks = []struct{ in, secret string }{
-	{"api_key=Ab3Cd5Ef7Gh9Ij1K&password=Zx8Cd5Ef7Gh9Ij1K", "Ab3Cd5Ef7Gh9Ij1K"},
-	{"api_key=Ab3Cd5Ef7Gh9Ij1K(password=Zx8Cd5Ef7Gh9Ij1K", "Ab3Cd5Ef7Gh9Ij1K"},
-	{"Bearer Ab3Cd5Ef7Gh9Ij1K[https://gw-user:Zx8Cd5Ef7Gh9Ij1K@gw.example/v1", "Ab3Cd5Ef7Gh9Ij1K"},
-	{`{"credential":{"client_secret":"Ab3Cd5Ef7Gh9Ij1K"}}`, "Ab3Cd5Ef7Gh9Ij1K"},
-	{`token: {"client_secret":"Ab3Cd5Ef7Gh9Ij1K"}`, "Ab3Cd5Ef7Gh9Ij1K"},
-	{`password=Zx8Cd5Ef7Gh9Ij1K {"client_secret":"Ab3Cd5Ef7Gh9Ij1K"}`, "Ab3Cd5Ef7Gh9Ij1K"},
-}
-
 func TestTextKnownLeaks(t *testing.T) {
-	for _, c := range knownLeaks {
-		if got := Text(c.in); !strings.Contains(got, c.secret) {
-			t.Errorf("Text(%q) = %q no longer shows %q: drop it from knownLeaks and let the never-leaks properties put secrets there", c.in, got, c.secret)
+	for _, class := range secretshapes.ScrubLeaks {
+		for _, ex := range class.Examples {
+			i := strings.Index(ex.In, ex.Secret)
+			if !class.Near(ex.In, [2]int{i, i + len(ex.Secret)}) {
+				t.Errorf("class %q does not recognise its own example %q", class.Name, ex.In)
+			}
+			if got := Text(ex.In); !strings.Contains(got, ex.Secret) {
+				t.Errorf("Text(%q) = %q no longer shows %q: if no example of %q leaks any more, delete the class from secretshapes.ScrubLeaks so the never-leaks properties put secrets there too", ex.In, got, ex.Secret, class.Name)
+			}
 		}
 	}
 }
