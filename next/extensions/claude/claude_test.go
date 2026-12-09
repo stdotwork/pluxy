@@ -259,4 +259,8 @@ func TestReplyErrorReadsAnthropicsTypeNotAGatewaysCode(t *testing.T) {
 	if e.ProviderCode != "invalid_request_error" {
 		t.Errorf("400 with a gateway code: provider code %q, want invalid_request_error", e.ProviderCode)
 	}
+	e = replyError(response(400, nil, `{"type":"error","error":{"message":"bad"}}`), "claude-sonnet-4-5", false)
+	if e.ProviderCode != "" {
+		t.Errorf("400 with no error type: provider code %q, want none", e.ProviderCode)
+	}
 }

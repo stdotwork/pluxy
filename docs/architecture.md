@@ -198,7 +198,9 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   only under that address. A redirect it refuses is not followed and the 3xx reply is returned, which
   `sdk.StatusError` reports; going past 5 same-origin redirects is an error. `sdk.NoRedirects()`
   makes it follow none, for login and token requests. Antigravity, Claude and `next/examples/oauth`
-  use it; the other provider extensions still build their own clients and redirect checks.
+  build their clients with `sdk.NewClient` (Claude's login and token requests use its one client,
+  which follows same-origin redirects); the other provider extensions still build their own clients
+  and redirect checks.
 - `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
   another port, to another host on the same port (127.0.0.2) and from https to http on one host and
   port, and fails if the credential arrives there.
@@ -228,7 +230,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   decoder's reply losses, and `sdk.StreamFailures` ends the stream with `sdk.StatusError`'s error
   when an OpenAI Responses `error` or `response.failed` frame arrives, or a frame with no `type`
   whose `error` is an object (the error frame of Gemini, Cloud Code and OpenAI Chat Completions),
-  retryable only before any event was sent. Antigravity and Claude relay their streams with it.
+  retryable only before any event was sent. Antigravity and Claude relay their streams with `sdk.RelayStream`, and Antigravity also passes `sdk.StreamFailures`.
 - `sdk.APIKeyLogin` signs in with an API key: it trims the key, probes the provider with a request
   the extension builds, and returns the credential. The probe is sent with the call's context and a
   30 second limit (`sdk.KeyTimeout`). Every error leaves with the key removed, including one the
