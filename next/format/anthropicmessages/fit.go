@@ -25,8 +25,7 @@ type thinkingRules struct {
 }
 
 func rulesFor(model string) (r thinkingRules, ok bool) {
-	name := models.ClaudeName(model)
-	if name == "claude-mythos-preview" || strings.HasPrefix(name, "claude-mythos-preview-") {
+	if models.ClaudeMythosPreview(model) {
 		return thinkingRules{
 			adaptive:        true,
 			budget:          true,
