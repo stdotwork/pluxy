@@ -481,11 +481,13 @@ type streamBlock struct {
 	ended              bool
 }
 
-func (blk *streamBlock) heldBytes() int {
+func (blk *streamBlock) heldBytes() int { return blk.held.Len() + blk.heldSignature() }
+
+func (blk *streamBlock) heldSignature() int {
 	if blk.ended {
-		return blk.held.Len() + len(blk.signature)
+		return len(blk.signature)
 	}
-	return blk.held.Len()
+	return 0
 }
 
 func (blk *streamBlock) keepText(delta string) {
@@ -672,6 +674,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			b.loseUnstarted(ev)
 			return nil
 		}
+		counted := blk.heldSignature()
 		blk.signature = b.upstreamData(ev)
 		if len(ev.Citations) > 0 {
 			if blk.kind == llm.ItemMessage {
@@ -687,7 +690,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		blk.text.Reset()
 		blk.runesNotKept = 0
 		if ev.Index != s.active {
-			if e := s.held.Keep(len(blk.signature)); e != nil {
+			if e := s.held.Keep(len(blk.signature) - counted); e != nil {
 				return s.overflow(e)
 			}
 			blk.ended = true
