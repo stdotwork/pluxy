@@ -141,8 +141,9 @@ one expires, so a token the extension makes just for devices (a Google service a
 replaced before a device stops using it. An account the home cannot lend stays on the home, and
 `pluxy devices` lists it with the reason, such as an Antigravity sign-in that names no Google Cloud
 project, or a sign-in that needs signing in again on the home. When the home cannot make a lease for
-a while (its extension is still starting, the provider cannot be reached), it tells its devices to
-keep what they have of that account.
+a while (its extension could not start, the provider cannot be reached), it tells its devices to
+keep what they have of that account; an account whose provider is turned off or removed on the home
+is taken off its devices.
 
 The device checks each account it is sent (its ID, extension, labels, identity and that its
 credential holds no refresh token) and keeps those that pass with its own accounts, marked with the

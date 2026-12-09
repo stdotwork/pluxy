@@ -1060,6 +1060,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	}
 	c.calls.published(next)
 	c.pokeAccountEvents()
+	c.lender.poke()
 	c.publishConfigChange(next, prev, why)
 }
 
