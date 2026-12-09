@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/next/internal/secretshapes"
 )
 
 func bodyRedactor() *Redactor {
@@ -1534,4 +1536,11 @@ func TestBodyRedactorShortNumberSecretPrefixKeepsJSONValid(t *testing.T) {
 			check(redactPieces(t, r, []string{whole[:i], whole[i:]}), i)
 		}
 	}
+}
+
+func TestBodyRedactorAndStringNeverLeak(t *testing.T) {
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 2, Secrets: 3}, func(c secretshapes.LeakCase) []string {
+		r := NewRedactor(credentialHolding(t, c))
+		return []string{r.String(c.Text), redactPieces(t, r, c.Pieces)}
+	})
 }

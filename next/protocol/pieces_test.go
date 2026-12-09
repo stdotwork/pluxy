@@ -2,10 +2,13 @@ package protocol
 
 import (
 	"encoding/base64"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
 	"unicode"
+
+	"github.com/stdotwork/pluxy/next/internal/secretshapes"
 )
 
 func TestRemovePieces(t *testing.T) {
@@ -570,5 +573,23 @@ func TestSecretNamesStaySecretUnderFolding(t *testing.T) {
 		if !SecretQueryName(sep) {
 			t.Errorf("SecretQueryName(%q) = false, want true", sep)
 		}
+	}
+}
+
+func TestRemovePiecesNeverLeaks(t *testing.T) {
+	short := func(r *rand.Rand) string { return secretshapes.RandomRun(r, 8+r.IntN(longSecret-8)) }
+	long := func(r *rand.Rand) string { return secretshapes.RandomRun(r, longSecret+r.IntN(64)) }
+	for _, c := range []struct {
+		name string
+		l    secretshapes.Leaks
+	}{
+		{"short", secretshapes.Leaks{Seed: 3, Secrets: 3, Secret: short, Piece: minPiece, Edges: true, Glued: true}},
+		{"long", secretshapes.Leaks{Seed: 4, Secrets: 3, Secret: long, Piece: longPiece, Edges: true, Glued: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			secretshapes.NeverLeaks(t, c.l, func(c secretshapes.LeakCase) []string {
+				return []string{RemovePieces(c.Text, c.Secrets...)}
+			})
+		})
 	}
 }
