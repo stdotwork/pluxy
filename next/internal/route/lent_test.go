@@ -171,3 +171,17 @@ func TestAReloadKeepsWhatRoutingKnowsOfAnAccountWaitingForItsHome(t *testing.T) 
 		t.Fatalf("a after a reload while waiting = %+v, want still cooling", got)
 	}
 }
+
+func TestAnAccountThatOnlyShowsItsQuotaForAWhileStartsAfresh(t *testing.T) {
+	a := Account{ID: "a"}
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, a, Account{ID: "b"})
+	h.on("a", rateLimited(time.Hour))
+	h.runOK("m")
+	quota := a
+	quota.QuotaOnly = true
+	h.setAccounts(quota, Account{ID: "b"})
+	h.setAccounts(a, Account{ID: "b"})
+	if got := h.healthOf("a"); got.State != HealthOK {
+		t.Fatalf("a after a spell as quota only = %+v, want a fresh start", got)
+	}
+}
