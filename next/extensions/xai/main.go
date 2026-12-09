@@ -459,7 +459,7 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		if k := limitkind.Of(e.ProviderCode, e.Message, string(raw)); k != "" {
 			e.Code = k
 		}
-		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
+		e.RetryAfterMS = sdk.RateLimitRetryAfter(e.Code, resp.Header, time.Now())
 	case s == http.StatusServiceUnavailable || s == 529:
 		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint
 		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
