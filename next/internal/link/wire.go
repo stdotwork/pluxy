@@ -35,6 +35,7 @@ const (
 	maxReason     = 300
 	maxBody       = 4 << 10
 	maxMessage    = 64 << 10
+	maxLeases     = 4 << 20
 )
 
 const (
@@ -42,6 +43,7 @@ const (
 	msgPing     = "ping"
 	msgPong     = "pong"
 	msgUnlinked = "unlinked"
+	msgLeases   = "leases"
 )
 
 type Self struct {
@@ -58,6 +60,11 @@ type message struct {
 	Version string `json:"version,omitempty"`
 	OS      string `json:"os,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+}
+
+type leasesMessage struct {
+	Type     string            `json:"type"`
+	Accounts []json.RawMessage `json:"accounts"`
 }
 
 type peer struct {

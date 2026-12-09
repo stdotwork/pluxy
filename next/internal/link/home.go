@@ -2,6 +2,7 @@ package link
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -62,6 +63,7 @@ type Home struct {
 	openUntil time.Time
 	requests  map[string]*request
 	conns     map[string]*homeConn
+	lent      []json.RawMessage
 }
 
 func NewHome(path string, self Self) *Home {
@@ -104,6 +106,21 @@ func (h *Home) putDevices(list []storedDevice) error {
 		h.onLinked(now)
 	}
 	return nil
+}
+
+func (h *Home) Lend(accounts []json.RawMessage) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.lent = append([]json.RawMessage{}, accounts...)
+	for _, c := range h.conns {
+		c.poke()
+	}
+}
+
+func (h *Home) lending() []json.RawMessage {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.lent
 }
 
 func (h *Home) Active() bool {
