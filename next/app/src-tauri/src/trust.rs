@@ -14,8 +14,8 @@ pub const PROFILE_TRUST: bool = cfg!(all(
 ));
 pub const NO_PROFILE: &str =
     "this build loads no test trust profile: only a native-test build does";
-pub const PRODUCTION_TRUST_MUST_BE_EMPTY: &str =
-    "this build takes no production trust: its publisher roots and updater key must stay empty";
+pub const INVALID_PRODUCTION_TRUST: &str =
+    "invalid production trust: publisher roots must stay empty, and any updater key must be a production minisign public key";
 pub const PRODUCTION_TRUST: &str = include_str!("../trust/production.json");
 
 #[derive(Deserialize)]
@@ -40,17 +40,72 @@ pub(crate) struct UpdaterRoot {
     pub public_key: String,
 }
 
+pub(crate) fn parse_production_trust(bytes: &[u8]) -> Result<TrustConfig, String> {
+    let _: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| "invalid trust JSON")?;
+    let config: TrustConfig = serde_json::from_slice(bytes)
+        .map_err(|_| "invalid trust schema or private/unknown fields")?;
+    if config.roots.iter().any(|r| r.kind != "production")
+        || config
+            .updater
+            .as_ref()
+            .is_some_and(|r| r.kind != "production")
+    {
+        return Err("test root in release trust".into());
+    }
+    if !config.roots.is_empty() {
+        return Err(INVALID_PRODUCTION_TRUST.into());
+    }
+    if let Some(updater) = &config.updater {
+        check_minisign_public_key(&updater.public_key)?;
+    }
+    Ok(config)
+}
+
+fn check_minisign_public_key(encoded: &str) -> Result<(), String> {
+    use base64::Engine;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| INVALID_PRODUCTION_TRUST.to_string())?;
+    let text = std::str::from_utf8(&decoded).map_err(|_| INVALID_PRODUCTION_TRUST.to_string())?;
+    if !text.starts_with("untrusted comment:") {
+        return Err(INVALID_PRODUCTION_TRUST.into());
+    }
+    let mut lines = text.trim_end_matches(['\r', '\n']).lines();
+    let _comment = lines
+        .next()
+        .ok_or_else(|| INVALID_PRODUCTION_TRUST.to_string())?;
+    let key_b64 = lines
+        .next()
+        .ok_or_else(|| INVALID_PRODUCTION_TRUST.to_string())?;
+    if lines.next().is_some() {
+        return Err(INVALID_PRODUCTION_TRUST.into());
+    }
+    minisign_verify::PublicKey::decode(text).map_err(|_| INVALID_PRODUCTION_TRUST.to_string())?;
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(key_b64)
+        .map_err(|_| INVALID_PRODUCTION_TRUST.to_string())?;
+    let key_bytes: [u8; 32] = raw
+        .get(10..42)
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| INVALID_PRODUCTION_TRUST.to_string())?;
+    let key =
+        VerifyingKey::from_bytes(&key_bytes).map_err(|_| INVALID_PRODUCTION_TRUST.to_string())?;
+    if key.is_weak() {
+        return Err(INVALID_PRODUCTION_TRUST.into());
+    }
+    Ok(())
+}
+
 pub struct TrustStore {
     config: TrustConfig,
 }
 impl TrustStore {
     pub fn load(home: &Path) -> Result<Self, String> {
+        Self::load_from(PRODUCTION_TRUST, home)
+    }
+    pub fn load_from(production_trust: &str, home: &Path) -> Result<Self, String> {
         #[allow(unused_mut)]
-        let mut config: TrustConfig =
-            serde_json::from_str(PRODUCTION_TRUST).map_err(|e| e.to_string())?;
-        if !config.roots.is_empty() || config.updater.is_some() {
-            return Err(PRODUCTION_TRUST_MUST_BE_EMPTY.into());
-        }
+        let mut config = parse_production_trust(production_trust.as_bytes())?;
         #[cfg(feature = "artifact-test-trust")]
         if home.join(MARKER_FILE).exists() {
             if !PROFILE_TRUST {

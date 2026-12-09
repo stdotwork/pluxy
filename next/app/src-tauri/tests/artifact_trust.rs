@@ -805,6 +805,139 @@ fn a_local_builds_add_ons_come_with_pluxy_and_a_flipped_byte_is_refused() {
     let _ = fs::remove_dir_all(&base);
 }
 
+fn minisign_public_key(public: &[u8; 32]) -> String {
+    use base64::Engine;
+    let mut key_id = [0u8; 8];
+    getrandom::fill(&mut key_id).unwrap();
+    let mut id_rev = key_id;
+    id_rev.reverse();
+    let id = artifact::hex(&id_rev).to_ascii_uppercase();
+    let mut raw = Vec::with_capacity(42);
+    raw.extend_from_slice(b"Ed");
+    raw.extend_from_slice(&key_id);
+    raw.extend_from_slice(public);
+    let blob = base64::engine::general_purpose::STANDARD.encode(raw);
+    let text = format!("untrusted comment: minisign public key: {id}\n{blob}\n");
+    base64::engine::general_purpose::STANDARD.encode(text)
+}
+
+#[test]
+fn production_trust_accepts_minisign_updater_key_and_refuses_invalid() {
+    use base64::Engine;
+    if isolated("production_trust_accepts_minisign_updater_key_and_refuses_invalid") {
+        return;
+    }
+    let f = Fixture::new();
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed).unwrap();
+    let public = SigningKey::from_bytes(&seed).verifying_key();
+    let key = minisign_public_key(public.as_bytes());
+    let valid = serde_json::to_string(
+        &json!({"roots": [], "updater": {"kind": "production", "public_key": key}}),
+    )
+    .unwrap();
+    let store = TrustStore::load_from(&valid, &f.dir).unwrap();
+    assert_eq!(store.updater_key().unwrap(), key);
+    assert!(store
+        .require_native()
+        .unwrap_err()
+        .contains("native-tier trust not configured"));
+
+    let mut identity = [0u8; 32];
+    identity[0] = 1;
+    let weak_minisign = minisign_public_key(&identity);
+    let valid_text = String::from_utf8(
+        base64::engine::general_purpose::STANDARD
+            .decode(&key)
+            .unwrap(),
+    )
+    .unwrap();
+    let blob_line = valid_text.lines().nth(1).unwrap();
+    let bad_prefix =
+        base64::engine::general_purpose::STANDARD.encode(format!("wrong comment\n{blob_line}\n"));
+    let extra_line =
+        base64::engine::general_purpose::STANDARD.encode(format!("{valid_text}extra line\n"));
+    let bad_blob = base64::engine::general_purpose::STANDARD
+        .encode("untrusted comment: minisign public key: 0000000000000000\nnot-a-key\n");
+
+    for (case, doc, reason) in [
+        (
+            "test updater kind",
+            json!({"roots": [], "updater": {"kind": "test", "public_key": key}}),
+            "test root",
+        ),
+        (
+            "empty updater key",
+            json!({"roots": [], "updater": {"kind": "production", "public_key": ""}}),
+            trust::INVALID_PRODUCTION_TRUST,
+        ),
+        (
+            "non-base64 updater key",
+            json!({"roots": [], "updater": {"kind": "production", "public_key": "not-base64!"}}),
+            trust::INVALID_PRODUCTION_TRUST,
+        ),
+        (
+            "undecodable minisign body",
+            json!({"roots": [], "updater": {"kind": "production", "public_key": bad_blob}}),
+            trust::INVALID_PRODUCTION_TRUST,
+        ),
+        (
+            "missing untrusted comment prefix",
+            json!({"roots": [], "updater": {"kind": "production", "public_key": bad_prefix}}),
+            trust::INVALID_PRODUCTION_TRUST,
+        ),
+        (
+            "extra trailing line",
+            json!({"roots": [], "updater": {"kind": "production", "public_key": extra_line}}),
+            trust::INVALID_PRODUCTION_TRUST,
+        ),
+        (
+            "weak ed25519 updater key",
+            json!({"roots": [], "updater": {"kind": "production", "public_key": weak_minisign}}),
+            trust::INVALID_PRODUCTION_TRUST,
+        ),
+        (
+            "non-empty production roots",
+            json!({"roots": [{"kind": "production", "publisher": "pluxy", "source": "https://example.invalid/index.json", "key_id": "prod", "public_key": artifact::hex(public.as_bytes())}], "updater": null}),
+            trust::INVALID_PRODUCTION_TRUST,
+        ),
+        (
+            "test publisher root",
+            json!({"roots": [{"kind": "test", "publisher": "pluxy", "source": "https://example.invalid/index.json", "key_id": "test", "public_key": artifact::hex(public.as_bytes())}], "updater": null}),
+            "test root",
+        ),
+        (
+            "unknown field on updater",
+            json!({"roots": [], "updater": {"kind": "production", "public_key": key, "extra": 1}}),
+            "private/unknown fields",
+        ),
+        (
+            "unknown field on top level",
+            json!({"roots": [], "updater": null, "extra": 1}),
+            "private/unknown fields",
+        ),
+    ] {
+        let text = serde_json::to_string(&doc).unwrap();
+        let error = TrustStore::load_from(&text, &f.dir)
+            .err()
+            .unwrap_or_else(|| panic!("{case} was accepted"));
+        assert!(
+            error.contains(reason),
+            "{case}: expected {reason}, got {error}"
+        );
+    }
+
+    if PROFILE {
+        f.profile();
+        let profile: serde_json::Value =
+            serde_json::from_slice(&fs::read(f.dir.join(trust::PROFILE_FILE)).unwrap()).unwrap();
+        let test_key = profile["updater"]["public_key"].as_str().unwrap();
+        let overridden = TrustStore::load_from(&valid, &f.dir).unwrap();
+        assert_eq!(overridden.updater_key().unwrap(), test_key);
+        overridden.require_native().unwrap();
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn listed_like_package_ts(base: &std::path::Path, tools: &std::path::Path) {
     use sha2::{Digest, Sha256};

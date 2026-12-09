@@ -1,4 +1,4 @@
-use crate::trust::{read_bounded, TrustConfig, COMPILED_TEST_TRUST, PRODUCTION_TRUST};
+use crate::trust::{parse_production_trust, read_bounded, COMPILED_TEST_TRUST, PRODUCTION_TRUST};
 use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom};
 use std::{
@@ -21,10 +21,14 @@ pub struct ReleaseInputs {
     pub artifacts: Vec<PathBuf>,
 }
 pub fn validate(inputs: &ReleaseInputs) -> Result<(), String> {
+    validate_with_trust(inputs, PRODUCTION_TRUST.as_bytes())
+}
+
+pub fn validate_with_trust(inputs: &ReleaseInputs, compiled_trust: &[u8]) -> Result<(), String> {
     if COMPILED_TEST_TRUST || cfg!(feature = "native-test") {
         return Err("release validator was compiled with a test feature".into());
     }
-    empty_trust(PRODUCTION_TRUST.as_bytes())?;
+    let compiled = parse_production_trust(compiled_trust)?;
     if inputs.artifacts.is_empty() {
         return Err("release validation requires every artifact output path".into());
     }
@@ -80,8 +84,8 @@ pub fn validate(inputs: &ReleaseInputs) -> Result<(), String> {
             scan_trust(&path)?;
         }
     }
-    empty_trust(&read_bounded(&inputs.compiled_trust)?)?;
-    empty_trust(&read_bounded(&inputs.packaged_trust)?)?;
+    parse_production_trust(&read_bounded(&inputs.compiled_trust)?)?;
+    parse_production_trust(&read_bounded(&inputs.packaged_trust)?)?;
     let features = json_file(&inputs.features)?;
     let features = features.as_array().ok_or("features must be a JSON array")?;
     for feature in features {
@@ -105,7 +109,7 @@ pub fn validate(inputs: &ReleaseInputs) -> Result<(), String> {
     {
         return Err("Tauri config differs from compiled merged config".into());
     }
-    if read_bounded(&inputs.compiled_trust)? != PRODUCTION_TRUST.as_bytes() {
+    if read_bounded(&inputs.compiled_trust)? != compiled_trust {
         return Err("compiled trust snapshot mismatch".into());
     }
     if features
@@ -123,8 +127,9 @@ pub fn validate(inputs: &ReleaseInputs) -> Result<(), String> {
         .get("mainBinaryName")
         .and_then(Value::as_str)
         .unwrap_or("pluxy-app");
+    let allowed_updater_key = compiled.updater.as_ref().map(|u| u.public_key.as_bytes());
     for artifact in &inputs.artifacts {
-        scan_artifact(artifact, name)?;
+        scan_artifact(artifact, name, allowed_updater_key)?;
     }
     Ok(())
 }
@@ -133,26 +138,6 @@ const RELEASE_IDENTIFIER: &str = "dev.pluxy.desktop";
 fn json_file(path: &Path) -> Result<Value, String> {
     serde_json::from_slice(&read_bounded(path)?)
         .map_err(|_| format!("{}: invalid JSON release input", path.display()))
-}
-fn empty_trust(bytes: &[u8]) -> Result<(), String> {
-    let _: Value = serde_json::from_slice(bytes).map_err(|_| "invalid trust JSON")?;
-
-    let config: TrustConfig = serde_json::from_slice(bytes)
-        .map_err(|_| "invalid trust schema or private/unknown fields")?;
-    if config.roots.iter().any(|r| r.kind != "production")
-        || config
-            .updater
-            .as_ref()
-            .is_some_and(|r| r.kind != "production")
-    {
-        return Err("test root in release trust".into());
-    }
-    if !config.roots.is_empty() || config.updater.is_some() {
-        return Err(
-            "production publisher/updater trust not configured; roots must be empty".into(),
-        );
-    }
-    Ok(())
 }
 fn reject_test(v: &Value) -> Result<(), String> {
     match v {
@@ -218,12 +203,14 @@ fn scan_trust(path: &Path) -> Result<(), String> {
             scan_trust(&entry.map_err(|e| e.to_string())?.path())?;
         }
     } else if meta.is_file() && path.extension().is_some_and(|e| e == "json") {
-        empty_trust(&read_bounded(path)?)?;
+        parse_production_trust(&read_bounded(path)?)?;
     } else {
-        return Err("bundled trust may contain only regular empty trust JSON files".into());
+        return Err("bundled trust may contain only regular production trust JSON files".into());
     }
     Ok(())
 }
+
+const UPDATER_KEY_PREFIX: &[u8] = b"dW50cnVzdGVkIGNvbW1lbnQ6";
 
 const FORBIDDEN: [(&[u8], &str); 4] = [
     (
@@ -237,26 +224,27 @@ const FORBIDDEN: [(&[u8], &str); 4] = [
     (b"pluxy Test", "test build marker/identity in artifact"),
     // Tauri updater keys and signatures are base64 of minisign text that starts
     // "untrusted comment:".
-    (
-        b"dW50cnVzdGVkIGNvbW1lbnQ6",
-        "updater key or signature in artifact",
-    ),
+    (UPDATER_KEY_PREFIX, "updater key or signature in artifact"),
 ];
 
-fn scan_artifact(path: &Path, name: &str) -> Result<(), String> {
+fn scan_artifact(
+    path: &Path,
+    name: &str,
+    allowed_updater_key: Option<&[u8]>,
+) -> Result<(), String> {
     let meta =
         fs::symlink_metadata(path).map_err(|e| format!("artifact missing/unreadable: {e}"))?;
     let what = path.display().to_string();
     let receipt = if meta.is_dir() {
-        scan_bundle(path, name, &what)?
+        scan_bundle(path, name, &what, allowed_updater_key)?
     } else if meta.is_file() {
         let open = || fs::File::open(path).map_err(|e| format!("{what}: {e}"));
         match format(path)? {
-            Format::Executable => scan_stream(open()?, &what)?,
+            Format::Executable => scan_stream(open()?, &what, allowed_updater_key)?,
             Format::AppImage(offset) => {
                 let app = Path::new("usr/bin").join(name);
-                let inside = scan_appimage(path, offset, &app)?;
-                scan_stream(open()?, &what)?;
+                let inside = scan_appimage(path, offset, &app, allowed_updater_key)?;
+                scan_stream(open()?, &what, allowed_updater_key)?;
                 inside
             }
         }
@@ -513,7 +501,12 @@ fn well_formed_macho(file: &mut (impl Read + Seek), header: &[u8], len: u64) -> 
     check() == Some(true)
 }
 
-fn scan_bundle(path: &Path, name: &str, what: &str) -> Result<bool, String> {
+fn scan_bundle(
+    path: &Path,
+    name: &str,
+    what: &str,
+    allowed_updater_key: Option<&[u8]>,
+) -> Result<bool, String> {
     let (app, kind) = if path.extension().is_some_and(|e| e == "app") {
         check_info_plist(path, name, what)?;
         (Path::new("Contents/MacOS").join(name), Exec::MachO)
@@ -534,7 +527,16 @@ fn scan_bundle(path: &Path, name: &str, what: &str) -> Result<bool, String> {
     };
     let mut budget = Budget::default();
     let mut receipt = false;
-    scan_tree(path, path, (&app, kind), what, 0, &mut budget, &mut receipt)?;
+    scan_tree(
+        path,
+        path,
+        (&app, kind),
+        what,
+        0,
+        &mut budget,
+        &mut receipt,
+        allowed_updater_key,
+    )?;
     Ok(receipt)
 }
 
@@ -586,36 +588,74 @@ fn check_info_plist(bundle: &Path, name: &str, what: &str) -> Result<(), String>
     Ok(())
 }
 
-fn scan_stream(mut reader: impl Read, what: &str) -> Result<bool, String> {
+fn scan_stream(
+    mut reader: impl Read,
+    what: &str,
+    allowed_updater_key: Option<&[u8]>,
+) -> Result<bool, String> {
     let receipt = env!("PLUXY_BUILD_RECEIPT").as_bytes();
     let forbidden: Vec<&[u8]> = FORBIDDEN.iter().map(|(m, _)| *m).collect();
-    let overlap = FORBIDDEN
+    let max_match = FORBIDDEN
         .iter()
         .map(|(m, _)| m.len())
         .chain([receipt.len()])
+        .chain(allowed_updater_key.map(<[u8]>::len))
         .max()
-        .unwrap()
-        - 1;
-    let mut buffer = vec![0; 64 * 1024 + overlap];
+        .unwrap();
+    let overlap = max_match - 1;
+    let mut buffer = vec![0; (64 * 1024).max(max_match) + overlap];
     let mut kept = 0;
     let mut found = false;
     loop {
         let n = reader
             .read(&mut buffer[kept..])
             .map_err(|e| format!("{what}: {e}"))?;
-        if n == 0 {
+        let eof = n == 0;
+        let window = &buffer[..kept + n];
+        if !window.is_empty() {
+            let check_end = if eof {
+                window.len()
+            } else {
+                window.len().saturating_sub(overlap)
+            };
+            if let Some(i) = first_forbidden(window, check_end, &forbidden, allowed_updater_key) {
+                return Err(format!("{what}: {}", FORBIDDEN[i].1));
+            }
+            found = found || first_of(window, &[receipt]).is_some();
+        }
+        if eof {
             break;
         }
-        let window = &buffer[..kept + n];
-        if let Some(i) = first_of(window, &forbidden) {
-            return Err(format!("{what}: {}", FORBIDDEN[i].1));
-        }
-        found = found || first_of(window, &[receipt]).is_some();
         kept = overlap.min(window.len());
         let end = window.len();
         buffer.copy_within(end - kept..end, 0);
     }
     Ok(found)
+}
+
+fn first_forbidden(
+    hay: &[u8],
+    limit: usize,
+    needles: &[&[u8]],
+    allowed_updater_key: Option<&[u8]>,
+) -> Option<usize> {
+    let mut starts = [false; 256];
+    for needle in needles {
+        starts[needle[0] as usize] = true;
+    }
+    for (i, b) in hay[..limit].iter().enumerate() {
+        if starts[*b as usize] {
+            if let Some(k) = needles.iter().position(|n| hay[i..].starts_with(n)) {
+                if needles[k] == UPDATER_KEY_PREFIX
+                    && allowed_updater_key.is_some_and(|key| hay[i..].starts_with(key))
+                {
+                    continue;
+                }
+                return Some(k);
+            }
+        }
+    }
+    None
 }
 
 fn first_of(hay: &[u8], needles: &[&[u8]]) -> Option<usize> {
@@ -641,7 +681,12 @@ const JSON_MAX: u64 = 1 << 20;
 const LISTING_MAX: u64 = 64 << 20;
 const OUTPUT_MAX: u64 = 1 << 20;
 
-fn scan_appimage(path: &Path, offset: u64, app: &Path) -> Result<bool, String> {
+fn scan_appimage(
+    path: &Path,
+    offset: u64,
+    app: &Path,
+    allowed_updater_key: Option<&[u8]>,
+) -> Result<bool, String> {
     let what = path.display().to_string();
     let mut random = [0; 12];
     getrandom::fill(&mut random).map_err(|e| e.to_string())?;
@@ -656,7 +701,7 @@ fn scan_appimage(path: &Path, offset: u64, app: &Path) -> Result<bool, String> {
     builder
         .create(&dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?;
-    let result = unpack_and_scan(path, offset, app, &dir, &what);
+    let result = unpack_and_scan(path, offset, app, &dir, &what, allowed_updater_key);
     let removed = remove_unpacked(&dir)
         .map_err(|e| format!("{what}: could not remove {}: {e}", dir.display()));
     match (result, removed) {
@@ -687,6 +732,7 @@ fn unpack_and_scan(
     app: &Path,
     dir: &Path,
     what: &str,
+    allowed_updater_key: Option<&[u8]>,
 ) -> Result<bool, String> {
     let offset = offset.to_string();
     let errors = dir.join("errors");
@@ -730,6 +776,7 @@ fn unpack_and_scan(
         0,
         &mut budget,
         &mut receipt,
+        allowed_updater_key,
     )?;
     Ok(receipt)
 }
@@ -840,6 +887,7 @@ struct Budget {
     bytes: u64,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn scan_tree(
     root: &Path,
     dir: &Path,
@@ -848,6 +896,7 @@ fn scan_tree(
     depth: usize,
     budget: &mut Budget,
     receipt: &mut bool,
+    allowed_updater_key: Option<&[u8]>,
 ) -> Result<(), String> {
     if depth > UNPACKED_DEPTH_MAX {
         return Err(format!("{appimage}!{}: too deep", dir.display()));
@@ -872,7 +921,16 @@ fn scan_tree(
         }
         let meta = fs::symlink_metadata(&path).map_err(|e| format!("{what}: {e}"))?;
         if meta.is_dir() {
-            scan_tree(root, &path, app, appimage, depth + 1, budget, receipt)?;
+            scan_tree(
+                root,
+                &path,
+                app,
+                appimage,
+                depth + 1,
+                budget,
+                receipt,
+                allowed_updater_key,
+            )?;
         } else if meta.is_symlink() {
             let target = fs::read_link(&path).map_err(|e| format!("{what}: {e}"))?;
             let target = target.to_string_lossy().to_ascii_lowercase();
@@ -899,11 +957,18 @@ fn scan_tree(
             let first = first_byte(&head, &mut file).map_err(|e| format!("{what}: {e}"))?;
             file.seek(SeekFrom::Start(0))
                 .map_err(|e| format!("{what}: {e}"))?;
-            let has = scan_stream(&mut file, &what)?;
+            let has = scan_stream(&mut file, &what, allowed_updater_key)?;
             if path.strip_prefix(root).is_ok_and(|p| p == app.0) {
                 *receipt = has && executable(&mut file, &head, meta.len()) == Some(app.1);
             }
-            check_json(&path, name.ends_with(".json"), first, meta.len(), &what)?;
+            check_json(
+                &path,
+                name.ends_with(".json"),
+                first,
+                meta.len(),
+                &what,
+                allowed_updater_key,
+            )?;
         } else {
             return Err(format!("{what}: not a regular file, folder or link"));
         }
@@ -1043,6 +1108,7 @@ fn check_json(
     first: Option<u8>,
     len: u64,
     what: &str,
+    allowed_updater_key: Option<&[u8]>,
 ) -> Result<(), String> {
     if !named && first != Some(b'{') {
         return Ok(());
@@ -1061,7 +1127,13 @@ fn check_json(
         }
     };
     if value.get("roots").is_some() || value.get("updater").is_some() {
-        empty_trust(&bytes).map_err(|e| format!("{what}: {e}"))?;
+        let trust = parse_production_trust(&bytes).map_err(|e| format!("{what}: {e}"))?;
+        if let Some(updater) = &trust.updater {
+            if allowed_updater_key != Some(updater.public_key.as_bytes()) {
+                return Err(format!("{what}: updater key or signature in artifact"));
+            }
+        }
+        return Ok(());
     }
     reject_test(&value).map_err(|e| format!("{what}: {e}"))
 }
