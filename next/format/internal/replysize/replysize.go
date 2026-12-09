@@ -44,12 +44,10 @@ func escapeTables() (text, raw [256]uint8) {
 const lineSeparator, paragraphSeparator = "\u2028", "\u2029"
 
 // encoding/json writes an invalid UTF-8 byte as \ufffd before Go 1.27 and as a raw U+FFFD from Go 1.27 (https://go.dev/doc/go1.27#jsonv2).
-var invalidByteExtra = len(invalidByteSpelling()) - 1
-
-func invalidByteSpelling() []byte {
+var invalidByteExtra = func() int {
 	b, _ := json.Marshal("\xff")
-	return b[1 : len(b)-1]
-}
+	return len(b) - len(`""`) - 1
+}()
 
 func Text(s string) int {
 	n := len(s)
