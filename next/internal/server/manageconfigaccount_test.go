@@ -99,6 +99,9 @@ func TestPatchConfigAccountFields(t *testing.T) {
 			t.Errorf("PATCH %s: %d %s, want %d", body, rec.Code, rec.Body, code)
 		}
 	}
+	if rec := patch(`{"priority": "high"}`); !strings.Contains(rec.Body.String(), `"priority: must be a whole number, not text"`) {
+		t.Errorf("PATCH priority high: %s, want the field and the kind it takes", rec.Body)
+	}
 	if len(wrote) != 0 {
 		t.Errorf("a refused PATCH wrote %v", wrote)
 	}

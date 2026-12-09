@@ -1110,7 +1110,7 @@ func TestWebSearchQueriesDecode(t *testing.T) {
 			{"type":"server_tool_use","id":"srvtoolu_3","name":"web_search","input":{"query":"bergen rain"}},
 			{"type":"server_tool_use","id":"srvtoolu_4","name":"web_search","input":{"query":"oslo weather"}},
 			{"type":"server_tool_use","id":"srvtoolu_5","name":"web_fetch","input":{"query":"not a search"}},
-			{"type":"text","text":"Rain."}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+			{"type":"text","text":"Rain."}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`), true)
 		if err != nil {
 			t.Fatal(err)
 		}

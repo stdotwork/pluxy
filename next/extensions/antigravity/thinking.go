@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -204,4 +205,95 @@ func anthropicThinkingHandled(o *llm.Origin) bool {
 		}
 	}
 	return true
+}
+
+func applyThinkingLevel(inner map[string]json.RawMessage, req llm.Request, meta modelMeta, claude bool, losses []llm.Loss) []llm.Loss {
+	gen, hasGen := object(inner["generationConfig"])
+	if !hasGen {
+		gen = map[string]json.RawMessage{}
+	}
+	own, _ := object(gen["thinkingConfig"])
+	include := claudeIncludeThoughts(req.Origin) && string(own["includeThoughts"]) != "false"
+	wire, name := thinkingLevelValue(meta.ThinkingLevel)
+
+	losses = clearClaudeThinkingLosses(losses, req.Origin)
+	losses = dropLoss(losses, "generationConfig.thinkingConfig.thinkingBudget")
+	if asked := askedThinking(req, own); asked != "" && asked != name {
+		detail := fmt.Sprintf("%s thinks at its catalogue level %s; the asked %s was not sent", req.Model, name, asked)
+		if asked == "off" {
+			detail = fmt.Sprintf("%s cannot turn thinking off; sent at its catalogue level %s", req.Model, name)
+		}
+		losses = llm.AddLoss(losses, llm.Loss{Kind: llm.LossApproximated, Path: "generationConfig.thinkingConfig.thinkingLevel", Detail: detail})
+	}
+
+	if _, hasMax := gen["maxOutputTokens"]; claude && !hasMax && meta.MaxOutputTokens > 0 {
+		gen["maxOutputTokens"], _ = json.Marshal(meta.MaxOutputTokens)
+	}
+	gen["thinkingConfig"], _ = json.Marshal(map[string]any{"includeThoughts": include, "thinkingLevel": wire})
+	inner["generationConfig"], _ = json.Marshal(gen)
+	return losses
+}
+
+func thinkingLevelValue(level int) (any, string) {
+	switch level {
+	case 1:
+		return "LOW", "LOW"
+	case 2:
+		return "MEDIUM", "MEDIUM"
+	case 3:
+		return "HIGH", "HIGH"
+	case 100:
+		return level, "XHIGH"
+	default:
+		return level, strconv.Itoa(level)
+	}
+}
+
+func askedThinking(req llm.Request, own map[string]json.RawMessage) string {
+	if suffix := strings.TrimSpace(req.Options.ThinkingSuffix); suffix != "" {
+		return askedLevel(suffix)
+	}
+	effort := strings.TrimSpace(req.Options.ReasoningEffort)
+	if strings.EqualFold(effort, "none") {
+		return "off"
+	}
+	if budget, ok := anthropicThinkingBudget(req.Origin); ok {
+		return fmt.Sprintf("budget %d", budget)
+	}
+	if effort != "" {
+		return askedLevel(effort)
+	}
+	if level, ok := stringOf(own["thinkingLevel"]); ok && strings.TrimSpace(level) != "" {
+		return askedLevel(level)
+	}
+	if n, ok := wholeNumber(own["thinkingLevel"]); ok {
+		_, name := thinkingLevelValue(int(n))
+		if n == 0 {
+			return "off"
+		}
+		return name
+	}
+	if n, ok := wholeNumber(own["thinkingBudget"]); ok {
+		return askedLevel(strconv.Itoa(int(n)))
+	}
+	return ""
+}
+
+func askedLevel(asked string) string {
+	if n, ok := llm.ThinkingBudget(asked); ok {
+		if n == 0 {
+			return "off"
+		}
+		return fmt.Sprintf("budget %d", n)
+	}
+	switch upper := strings.ToUpper(strings.TrimSpace(asked)); upper {
+	case "NONE":
+		return "off"
+	case "MINIMAL":
+		return "LOW"
+	case "MAX":
+		return "XHIGH"
+	default:
+		return upper
+	}
 }

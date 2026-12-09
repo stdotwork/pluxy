@@ -50,10 +50,10 @@ func fakeService(t *testing.T, config string) *servicetest.Fake {
 		}
 	}
 	t.Cleanup(f.OnStop)
-	oldSystemd, oldExe := newSystemd, executable
-	newSystemd = func(func(string) string) (*service.Systemd, error) { return f.Systemd(), nil }
+	oldSystemd, oldExe := newService, executable
+	newService = func(func(string) string) (service.Manager, error) { return f.Systemd(), nil }
 	executable = func() (string, error) { return "/opt/pluxy/pluxy", nil }
-	t.Cleanup(func() { newSystemd, executable = oldSystemd, oldExe })
+	t.Cleanup(func() { newService, executable = oldSystemd, oldExe })
 	return f
 }
 

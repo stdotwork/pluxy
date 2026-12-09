@@ -11,14 +11,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-func supportsStructuredOutput(model string) bool {
-	major, minor, ok := parseClaudeVersion(model)
-	if !ok {
-		return true
-	}
-	return major > 4 || (major == 4 && minor >= 5)
-}
-
 var supportedStringFormats = map[string]bool{
 	"date-time": true,
 	"time":      true,

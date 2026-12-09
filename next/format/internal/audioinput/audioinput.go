@@ -9,7 +9,11 @@ import (
 )
 
 func MIME(format string) string {
-	switch format {
+	format = strings.TrimSpace(format)
+	if base, ok := llm.MediaBaseType(format); ok && strings.Contains(base, "/") {
+		return base
+	}
+	switch strings.ToLower(format) {
 	case "", "wav":
 		return "audio/wav"
 	case "mp3":
@@ -27,7 +31,7 @@ func MIME(format string) string {
 	case "g711_ulaw", "g711_alaw":
 		return "audio/basic"
 	}
-	return "audio/" + format
+	return "audio/" + strings.ToLower(format)
 }
 
 func Format(mediaType string) string {

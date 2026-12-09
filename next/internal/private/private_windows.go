@@ -52,6 +52,8 @@ const (
 	fileSyncIO        = 0x20
 	fileNonDirectory  = 0x40
 	nameCollision     = 0xC0000035
+
+	errorSharingViolation syscall.Errno = 32
 )
 
 type winACL struct {
@@ -426,4 +428,8 @@ func isPrivate(sd uintptr, dacl *winACL, me string) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+func heldOpen(err error) bool {
+	return errors.Is(err, syscall.ERROR_ACCESS_DENIED) || errors.Is(err, errorSharingViolation)
 }

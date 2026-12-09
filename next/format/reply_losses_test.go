@@ -26,7 +26,7 @@ func sortedLossPaths(losses []llm.Loss) []string {
 func TestMessagesDocumentedReplyLosses(t *testing.T) {
 	docBody := []byte(`{"id":"msg_013Zva2CMHLNnXjNJJKqJ2EF","container":null,"content":[{"citations":null,"text":"Hi! My name is Claude.","type":"text"}],"diagnostics":null,"model":"claude-opus-5-5","role":"assistant","stop_details":null,"stop_reason":"end_turn","stop_sequence":null,"type":"message","usage":{"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"cache_creation_input_tokens":2051,"cache_read_input_tokens":2051,"inference_geo":"global","input_tokens":2095,"output_tokens":503,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_fetch_requests":2,"web_search_requests":0},"service_tier":"standard","speed":"standard"}}`)
 
-	evs, decLosses, err := anthropicmessages.DecodeResponseLosses(docBody)
+	evs, decLosses, err := anthropicmessages.DecodeResponseLosses(docBody, true)
 	if err != nil {
 		t.Fatalf("DecodeResponseLosses: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestMessagesDocumentedReplyLosses(t *testing.T) {
 	}
 
 	minBody := []byte(`{"id":"msg_01","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":6}}`)
-	minEvs, minDecLosses, err := anthropicmessages.DecodeResponseLosses(minBody)
+	minEvs, minDecLosses, err := anthropicmessages.DecodeResponseLosses(minBody, true)
 	if err != nil {
 		t.Fatalf("minimal DecodeResponseLosses: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestMessagesStreamThinkingToResponsesNoLosses(t *testing.T) {
 
 func TestMessagesRedactedThinkingToResponsesLoss(t *testing.T) {
 	nonStreamBody := []byte(`{"id":"msg_r1","type":"message","role":"assistant","model":"m","content":[{"type":"redacted_thinking","data":"abc"},{"type":"text","text":"hi"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":4}}`)
-	nonStreamEvs, err := anthropicmessages.DecodeResponse(nonStreamBody)
+	nonStreamEvs, err := anthropicmessages.DecodeResponse(nonStreamBody, true)
 	if err != nil {
 		t.Fatalf("DecodeResponse: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestGeminiToResponsesAndMessagesNoLosses(t *testing.T) {
 
 func TestUsageUncarriedAndExtraFieldLosses(t *testing.T) {
 	msgBody := []byte(`{"id":"msg_cw","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":6,"cache_creation_input_tokens":10}}`)
-	msgEvs, err := anthropicmessages.DecodeResponse(msgBody)
+	msgEvs, err := anthropicmessages.DecodeResponse(msgBody, true)
 	if err != nil {
 		t.Fatalf("messages DecodeResponse: %v", err)
 	}

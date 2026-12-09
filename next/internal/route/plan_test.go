@@ -164,7 +164,7 @@ func TestPlanNamesThePausedProviderAndTheQuotaLeft(t *testing.T) {
 		{ID: "b", Extension: "pluxy/x"}}
 	h := newHarness(t, noBlocks(Config{PauseProviderAfter: pausedAfter(2)}), routed...)
 	for seq := range uint64(2) {
-		h.r.state.upstreamOutcome(h.account("a"), seq+1, &llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint, Message: "upstream returned 500"}, h.now, 2)
+		h.r.state.upstreamOutcome(h.account("a"), seq+1, &llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint, Message: "upstream returned 500"}, h.now, 2, false)
 	}
 	used := 70.0
 	reset := h.now.Add(3 * time.Hour)

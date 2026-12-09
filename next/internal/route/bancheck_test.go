@@ -150,7 +150,7 @@ func TestADueBanWhoseProviderIsStoppedIsTriedByTheNextRequest(t *testing.T) {
 	rd := &fakeReadings{read: func(string) (*protocol.Quota, *llm.Error) { return room(h.now), nil }}
 	h.r.UseReadings(rd)
 	rs := &runningSet{on: map[string]bool{"x": true}}
-	h.r.UseRunning(rs.runs)
+	h.r.UseHold(rs.hold)
 	h.on("a", closed())
 	h.takeOut("m")
 	rs.on["x"] = false

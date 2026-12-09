@@ -24,7 +24,7 @@ func (c *Core) handleChains(m *server.Management) {
 	m.Handle("PUT /chains/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 		var req management.ChainRequest
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		if c.isYAML() {

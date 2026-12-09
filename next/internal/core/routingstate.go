@@ -204,22 +204,27 @@ func (c *Core) saveRouting(r *routing) {
 	}
 	if r.bad {
 		aside := r.path + ".bad"
-		if err := os.Rename(r.path, aside); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := moveAside(r.path, aside); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			log.Printf("error: routing: the blocks are not saved: moving %s, which cannot be read, aside: %v", r.path, err)
 			return
 		}
 		log.Printf("routing: moved %s, which cannot be read, to %s", r.path, aside)
 		r.bad = false
 	}
-	if err := writePrivate(r.path, b); err != nil {
+	if err := private.WritePath(r.path, b, private.WriteOptions{}); err != nil {
 		log.Printf("error: routing: saving the blocks: %v", err)
 		return
 	}
 	r.saved = b
 }
 
-func writePrivate(path string, b []byte) error {
-	return private.WritePath(path, b, private.WriteOptions{Mode: 0o600})
+func moveAside(path, aside string) error {
+	root, err := private.Dir{Path: filepath.Dir(path)}.OpenRoot(false)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return private.Rename(root, filepath.Base(path), filepath.Base(aside))
 }
 
 const readingTimeout = 30 * time.Second

@@ -1505,3 +1505,20 @@ func TestCLIAccountLoginPromptAfterEndOfInput(t *testing.T) {
 		t.Errorf("the sign-in was not cancelled: %v", cancelled)
 	}
 }
+
+func TestCLIAccountListShowsFromHome(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == management.Prefix+"/accounts" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"accounts":[{"id":"shared","public_id":"acc_1","name":"Home work","extension":"test/ext","source":"home","health":{"state":"ok"}}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	var out, errOut bytes.Buffer
+	code := runCLI([]string{"account", "list", "--url", srv.URL, "--key", "test-key"}, &out, &errOut, func(string) string { return "" })
+	if code != 0 || errOut.Len() != 0 || !strings.Contains(out.String(), "from home") {
+		t.Fatalf("account list: code=%d out=%q err=%q, want 'from home'", code, out.String(), errOut.String())
+	}
+}

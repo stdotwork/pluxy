@@ -195,6 +195,7 @@ var commandExamples = map[string][]example{
 	},
 	"chain set": {
 		{"pluxy chain set claude-sonnet-5-5 claude-sonnet-5-5@pluxy/claude gpt-6.1@pluxy/codex", "when Claude cannot answer, fall back to Codex"},
+		{"pluxy chain set claude-sonnet-5-5 claude-sonnet-5-5+oauth claude-sonnet-5-5+api_key", "use subscriptions first, then any API key account for that model"},
 		{"pluxy chain set claude-sonnet-5-5 claude-sonnet-5-5:account-3f2a9c1b7e40,account-a81d5c20f9b3", "a step can name the accounts to use"},
 	},
 	"chain remove": {
@@ -329,7 +330,7 @@ var commandExamples = map[string][]example{
 		{"pluxy ext unpin acme/themes", "let a pinned package be offered updates again"},
 	},
 	"service install": {
-		{"pluxy service install", "keep pluxy running in the background: it starts at boot (Linux, systemd)"},
+		{"pluxy service install", "keep pluxy running in the background: it starts at boot (Linux, systemd) or when you sign in (Windows)"},
 	},
 	"service status": {
 		{"pluxy service status", "whether the background service is installed, running and answering"},
@@ -343,6 +344,9 @@ var commandExamples = map[string][]example{
 	},
 	"service restart": {
 		{"pluxy service restart", "restart it, for example after pluxy was updated"},
+	},
+	"service run": {
+		{"pluxy service run", "what the Windows sign-in task runs: core, started again whenever it stops; pluxy service install sets that up"},
 	},
 	"service remove": {
 		{"pluxy service remove", "stop and take out the background service; config, accounts and logs stay"},

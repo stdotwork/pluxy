@@ -143,8 +143,8 @@ func TestUploadURLBehindATrustedProxy(t *testing.T) {
 	h, _, _, cfg := uploadHandler(t, nil)
 	start := map[string]string{"X-Goog-Api-Key": "k", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start",
 		"X-Forwarded-Proto": "https", "X-Forwarded-Host": "ai.example.test"}
-	if got := uploadRequest(h, "http://10.0.0.5:8318/upload/v1/files", "", start).Header().Get("X-Goog-Upload-URL"); !strings.HasPrefix(got, "http://10.0.0.5:8318/upload/v1/files?upload_id=") {
-		t.Errorf("forwarded headers from an untrusted peer gave %q, want the request's own scheme and host", got)
+	if got := uploadRequest(h, "http://10.0.0.5:8318/upload/v1/files", "", start).Header().Get("X-Goog-Upload-URL"); !strings.HasPrefix(got, "https://10.0.0.5:8318/upload/v1/files?upload_id=") {
+		t.Errorf("forwarded headers from an untrusted peer gave %q, want the request's own host and the forwarded https", got)
 	}
 	cfg.trusted = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
 	if got := uploadRequest(h, "http://10.0.0.5:8318/upload/v1/files", "", start).Header().Get("X-Goog-Upload-URL"); !strings.HasPrefix(got, "https://ai.example.test/upload/v1/files?upload_id=") {

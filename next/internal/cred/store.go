@@ -28,6 +28,7 @@ type Record struct {
 	Format        int                 `json:"format"`
 	ID            string              `json:"id"`
 	Extension     string              `json:"extension"`
+	Home          string              `json:"home,omitempty"`
 	Registration  string              `json:"registration"`
 	Version       uint64              `json:"version"`
 	State         string              `json:"state"`

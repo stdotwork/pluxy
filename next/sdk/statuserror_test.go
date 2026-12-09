@@ -260,6 +260,37 @@ func TestStatusError(t *testing.T) {
 			opts: StatusOptions{Model: "m", Message: "daily quota exhausted"},
 			want: want{code: llm.CodeQuota, scope: llm.ScopeModel, provider: "resource_exhausted", message: "daily quota exhausted", status: 429, retryable: true, retryAfterMS: 20000, raw: true},
 		},
+		{
+			name: "429 without Retry-After waits for the exhausted limit's reset", status: 429,
+			header: http.Header{
+				"X-Ratelimit-Remaining-Requests": {"59"},
+				"X-Ratelimit-Reset-Requests":     {"1s"},
+				"X-Ratelimit-Remaining-Tokens":   {"0"},
+				"X-Ratelimit-Reset-Tokens":       {"20s"},
+			},
+			body: `{"error":{"message":"Rate limit reached on tokens per min (TPM)","type":"tokens","code":"rate_limit_exceeded"}}`,
+			opts: StatusOptions{Model: "gpt-4o"},
+			want: want{code: llm.CodeRateLimit, scope: llm.ScopeModel, provider: "rate_limit_exceeded", message: "Rate limit reached on tokens per min (TPM)", status: 429, retryable: true, retryAfterMS: 20000, raw: true},
+		},
+		{
+			name: "429 insufficient_quota ignores reset headers", status: 429,
+			header: http.Header{
+				"X-Ratelimit-Remaining-Tokens": {"0"},
+				"X-Ratelimit-Reset-Tokens":     {"20s"},
+			},
+			body: `{"error":{"message":"You exceeded your current quota","code":"insufficient_quota"}}`,
+			opts: StatusOptions{Model: "gpt-4o"},
+			want: want{code: llm.CodeQuota, scope: llm.ScopeModel, provider: "insufficient_quota", message: "You exceeded your current quota", status: 429, retryable: true, raw: true},
+		},
+		{
+			name: "503 ignores rate-limit reset headers", status: 503,
+			header: http.Header{
+				"X-Ratelimit-Remaining-Tokens": {"0"},
+				"X-Ratelimit-Reset-Tokens":     {"20s"},
+			},
+			body: `{"error":{"message":"overloaded","type":"server_error"}}`,
+			want: want{code: llm.CodeUnavailable, scope: llm.ScopeEndpoint, provider: "server_error", message: "overloaded", status: 503, raw: true},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.opts.Now = now

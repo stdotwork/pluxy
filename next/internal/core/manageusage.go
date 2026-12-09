@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/stdotwork/pluxy/next/internal/manage"
 	"io"
 	"net/http"
 	"net/url"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/jsonerr"
+	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/management"
@@ -158,7 +159,7 @@ func (c *Core) handleUsage(m *server.Management) {
 		}
 		var body management.UsageImport
 		if err := json.Unmarshal(raw, &body); err != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body must be {\"events\": [usage records]}: "+err.Error())
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body must be {\"events\": [usage records]}: "+jsonerr.Text(err, &body))
 			return
 		}
 		if len(body.Events) > maxUsagePage {

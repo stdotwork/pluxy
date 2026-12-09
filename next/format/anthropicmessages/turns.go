@@ -3,9 +3,9 @@ package anthropicmessages
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/format/internal/models"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -14,36 +14,6 @@ const (
 	emptyToolResult   = "(empty tool result)"
 	emptyMessage      = "(empty message)"
 )
-
-func refusesPrefill(model string) bool {
-	if !strings.HasPrefix(claudeName(model), "claude-") {
-		return false
-	}
-	major, minor, ok := parseClaudeVersion(model)
-	return !ok || major > 4 || (major == 4 && minor >= 6)
-}
-
-var claudeFamily = regexp.MustCompile(`^claude-(opus|sonnet|haiku|fable|mythos)-`)
-
-func takesMidSystem(model string) bool {
-	f := claudeFamily.FindStringSubmatch(claudeName(model))
-	if f == nil {
-		return false
-	}
-	major, minor, ok := parseClaudeVersion(model)
-	if !ok {
-		return false
-	}
-	from := func(ma, mi int) bool { return major > ma || (major == ma && minor >= mi) }
-	switch f[1] {
-	case "opus":
-		return from(4, 8)
-	case "fable", "mythos":
-		return from(5, 0)
-	default:
-		return from(5, 5)
-	}
-}
 
 func RepairTurns(body []byte, model string) ([]byte, []llm.Loss, error) {
 	var m map[string]json.RawMessage
@@ -142,7 +112,7 @@ func (e *encoder) leaveOutUnencryptedWebSearch(msgs []*outMessage) []*outMessage
 func (e *encoder) repairTurns(msgs []*outMessage, model string) ([]*outMessage, error) {
 	msgs = e.pairToolCalls(msgs)
 	e.fillEmptyUserTurns(msgs)
-	if refusesPrefill(model) && !e.keepModelTurn {
+	if models.Claude(model).RefusesPrefill && !e.keepModelTurn {
 		n := len(msgs)
 		for n > 0 && msgs[n-1].role == llm.RoleAssistant && !(n == len(msgs) && pausedOnServerTool(msgs[n-1])) {
 			e.lose(llm.LossDropped, msgs[n-1].path, "this model refuses a conversation that ends on an assistant turn (prefill)")
