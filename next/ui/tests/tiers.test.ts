@@ -47,9 +47,27 @@ describe("a plan's look from its provider and name", () => {
   const cases: [provider: string, plan: string, name: string, step: TierStep, about: string][] = [
     ["pluxy/claude", "Free", "Free", "free", "Claude Free: a free plan"],
     ["pluxy/claude", "Pro", "Pro", "20", "Claude Pro: a subscription of about US$20 a month"],
-    ["pluxy/claude", "Max", "Max", "100", "Claude Max: a subscription of about US$100 a month"],
-    ["pluxy/claude", "Max 5x", "Max 5x", "100", "Claude Max 5x: a subscription of about US$100 a month"],
-    ["pluxy/claude", "max  20x", "Max 20x", "200", "Claude Max 20x: a subscription of about US$200 a month"],
+    [
+      "pluxy/claude",
+      "Max",
+      "Max",
+      "100",
+      "Claude Max: a subscription of about US$100 a month, with 5 times Pro's usage",
+    ],
+    [
+      "pluxy/claude",
+      "Max 5x",
+      "Max 5x",
+      "100",
+      "Claude Max 5x: a subscription of about US$100 a month, with 5 times Pro's usage",
+    ],
+    [
+      "pluxy/claude",
+      "max  20x",
+      "Max 20x",
+      "200",
+      "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
+    ],
     ["pluxy/claude", "Team", "Team", "30", "Claude Team: a subscription of about US$30 a month"],
     ["pluxy/claude", "API", "API", "api", "Claude API: paid per use, with an API key"],
     ["pluxy/codex", "free", "Free", "free", "ChatGPT Free: a free plan"],
@@ -175,7 +193,11 @@ describe("a plan's step from core and its explanation", () => {
       ["pluxy/xai", "SuperGrok Heavy"],
     ].map(([provider = "", plan = ""]) => planLook({ provider, plan }));
     expect(looks).toEqual([
-      { name: "Ultra", step: "200", about: "Claude Ultra: a subscription of about US$200 a month" },
+      {
+        name: "Ultra",
+        step: "200",
+        about: "Claude Ultra: a subscription of about US$200 a month, with 10 times Pro's weekly usage",
+      },
       { name: "Pro", step: "500", about: "ChatGPT Pro: a subscription of about US$500 a month" },
       { name: "Ultra", step: "200", about: "Gemini Ultra: a subscription of about US$200 a month" },
       { name: "Pro", step: "20", about: "Gemini Pro: a subscription of about US$20 a month" },

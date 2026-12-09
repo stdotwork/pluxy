@@ -5,6 +5,7 @@ import { keyName, Phases, providerName, StatePane, timeTaken, useNaming } from "
 import { exactMoney, money } from "../parts/cost";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
+import { formatTime } from "../time";
 import { Button, Choices, type Loaded, PageHead, TableFrame, useKit, useLoad, usePoll } from "../ui";
 import {
   type Bar,
@@ -302,7 +303,7 @@ export function UsagePage() {
   const starts = new Date(range === "24h" ? Date.now() - 24 * 3_600_000 : usageSince(range));
   const record =
     oldest && !Number.isNaN(oldest.getTime()) && oldest.getTime() > starts.getTime()
-      ? oldest.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })
+      ? formatTime(oldest, "longDay")
       : undefined;
   const hotspot = u ? hotspotOf(u) : undefined;
 

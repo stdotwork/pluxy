@@ -1,3 +1,4 @@
+export { clockText } from "../time";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant, LinkButton } from "./button";
 export { Dialog } from "./dialog";
 export { Empty } from "./empty";
@@ -38,4 +39,4 @@ export {
   type ToastTone,
   UNDO_STAYS_MS,
 } from "./toasts";
-export { backText, clockText, resetText } from "./when";
+export { backText, resetText } from "./when";

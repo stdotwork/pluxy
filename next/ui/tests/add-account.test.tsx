@@ -1420,7 +1420,7 @@ test("the end card names the plan in a plan pill when the account carries one or
   });
   const first = await carried.mount(<AddAccountPage />);
   await begin(first.root, "Claude subscription");
-  const max = "Claude Max 20x: a subscription of about US$200 a month";
+  const max = "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage";
   expect(first.text()).toContain(`Added studio-max (Claude, Max 20x${max})`);
   const pill = must(withAttr(first.root, "data-part", "plan-pill")[0], "plan pill");
   expect(pill.childNodes.map((n) => n.textContent)).toEqual(["Max 20x", max]);

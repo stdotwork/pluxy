@@ -158,21 +158,40 @@ func owner(h syscall.Handle) (name string, ok bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	var sid *syscall.SID
-	var sd uintptr
-	if r, _, _ := procGetSecurityInfo.Call(uintptr(h), seFileObject, ownerInfo, uintptr(unsafe.Pointer(&sid)), 0, 0, 0,
-		uintptr(unsafe.Pointer(&sd))); r != 0 {
-		return "", false, fmt.Errorf("reading the owner: %w", syscall.Errno(r))
-	}
-	defer syscall.LocalFree(syscall.Handle(sd))
-	if sid == nil {
-		return "no one", false, nil
-	}
-	text, err := sid.String()
+	name, sid, err := ownerOf(h)
 	if err != nil {
 		return "", false, err
 	}
-	return accountName(sid, text), text == me || text == defaultOwner || text == systemSID, nil
+	return name, sid == me || sid == defaultOwner || sid == systemSID, nil
+}
+
+func ownerOf(h syscall.Handle) (name, sid string, err error) {
+	var owner *syscall.SID
+	var sd uintptr
+	if r, _, _ := procGetSecurityInfo.Call(uintptr(h), seFileObject, ownerInfo, uintptr(unsafe.Pointer(&owner)), 0, 0, 0,
+		uintptr(unsafe.Pointer(&sd))); r != 0 {
+		return "", "", fmt.Errorf("reading the owner: %w", syscall.Errno(r))
+	}
+	defer syscall.LocalFree(syscall.Handle(sd))
+	if owner == nil {
+		return "no one", "", nil
+	}
+	if sid, err = owner.String(); err != nil {
+		return "", "", err
+	}
+	return accountName(owner, sid), sid, nil
+}
+
+func OwnedByMe(f *os.File) (bool, error) {
+	me, defaultOwner, err := tokenSIDs()
+	if err != nil {
+		return false, err
+	}
+	_, sid, err := ownerOf(syscall.Handle(f.Fd()))
+	if err != nil {
+		return false, err
+	}
+	return sid == me || sid == defaultOwner, nil
 }
 
 func openChecked(d Dir, create bool) (*os.File, error) {

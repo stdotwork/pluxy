@@ -1,30 +1,25 @@
 name: Next app
 
 on:
-  # Pull requests and merge-queue groups run this through ci.yml, which runs it only when
-  # its paths below are touched.
   workflow_call:
     inputs:
-      # ci.yml sets this for a pull request without the full-ci label: the native shards then run
-      # in the merge queue only (AGENTS.md, "CI"). A push or a manual run has no inputs: null is not
-      # true, so it runs them.
       skip-native:
         type: boolean
         default: false
   workflow_dispatch:
+  schedule:
+    - cron: '47 2 * * *'
   push:
     branches:
       - main
     paths:
-      - 'next/**'
-      - '!next/README.md'
-      - '!next/management/README.md'
-      - '!next/ui/README.md'
-      - '!next/app/README.md'
-      - '!next/protocol/README.md'
-      - '!next/corpus/README.md'
-      - '!next/app-tools/README.md'
+      - 'next/go.mod'
+      - 'next/app/src-tauri/Cargo.toml'
+      - 'next/app/src-tauri/Cargo.lock'
+      - 'next/app/native/appimage.ts'
+      - 'next/app/package.ts'
       - '.github/workflows/next-app.yml'
+      - '.github/actions/apt-install/**'
 
 concurrency:
   # A literal name: called from ci.yml, github.workflow is the caller's name, the same for every
@@ -45,7 +40,7 @@ jobs:
   checks:
     # Pinned: the package names below are Ubuntu 24.04's. PLUXY_LINUX_CLOUD_RUNNER first, then
     # PLUXY_LINUX_RUNNER (docs/ci.md, "Where jobs run").
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) && vars.PLUXY_LINUX_CLOUD_RUNNER && fromJSON(vars.PLUXY_LINUX_CLOUD_RUNNER) || (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) && vars.PLUXY_LINUX_RUNNER && fromJSON(vars.PLUXY_LINUX_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) && vars.PLUXY_LINUX_CLOUD_RUNNER && fromJSON(vars.PLUXY_LINUX_CLOUD_RUNNER) || (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) && vars.PLUXY_LINUX_RUNNER && fromJSON(vars.PLUXY_LINUX_RUNNER) || 'ubuntu-24.04' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,7 +152,7 @@ jobs:
     # run"). The shards run what it builds on GitHub's runners: both are Ubuntu 24.04 with the same
     # packages, and the test moves the prebuilt folder's paths to where it is unpacked. Pinned: the
     # package names below are Ubuntu 24.04's.
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) && vars.PLUXY_LINUX_CLOUD_RUNNER && fromJSON(vars.PLUXY_LINUX_CLOUD_RUNNER) || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) && vars.PLUXY_LINUX_CLOUD_RUNNER && fromJSON(vars.PLUXY_LINUX_CLOUD_RUNNER) || 'ubuntu-24.04' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -274,9 +269,6 @@ jobs:
       # service owns org.kde.StatusNotifierWatcher. squashfs-tools builds the smoke AppImage.
       # xdotool sends real input through the X server (XTEST), for native dialog checks.
       # ImageMagick's import takes the screenshots each session keeps (native/shots.ts).
-      #
-      # The packages come from a cache, which this job saves from pushes to main and manual runs
-      # (.github/actions/apt-install says how, and what happens when a mirror fails).
       - name: Install WebKitGTK, the tray library, Xvfb, D-Bus, the portals, a tray watcher, squashfs-tools, xdotool and ImageMagick
         uses: ./.github/actions/apt-install
         with:

@@ -7,6 +7,7 @@ import type { Reply } from "../host";
 import { backWhen } from "../parts/account";
 import { type FailureGroup, failureGroupCodes, failureWord, isFailureGroup, stateText } from "../states";
 import { strings } from "../strings";
+import { daysFrom, formatTime } from "../time";
 
 const t = strings("activity", {
   after: { one: "after {count} other", other: "after {count} others" },
@@ -319,18 +320,13 @@ export function traceMode(e: Pick<UsageEvent, "failed">, requestLog: boolean | u
   return e.failed || requestLog === true ? "link" : "text";
 }
 
-const dayStart = (time: number) => {
-  const d = new Date(time);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-};
-
 export function dayHeading(time: string, now = Date.now()): string {
   const at = Date.parse(time);
   if (Number.isNaN(at)) return time;
-  const days = Math.round((dayStart(now) - dayStart(at)) / 86_400_000);
+  const days = daysFrom(at, now);
   if (days === 0) return t("today");
-  if (days === 1) return t("yesterday");
-  return new Date(at).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  if (days === -1) return t("yesterday");
+  return formatTime(at, "longDay");
 }
 
 export function byDay(events: UsageEvent[], now = Date.now()): { day: string; events: UsageEvent[] }[] {

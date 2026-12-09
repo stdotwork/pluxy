@@ -41,6 +41,7 @@ function world(
     added?: { id: string; value: string; label?: string };
     models?: ServedModel[];
     privacy?: boolean;
+    failing?: Set<string>;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -66,6 +67,9 @@ function world(
   const answer = (call: Call): Reply<unknown> => {
     calls.push(call);
     const { method, path, body } = call;
+    if (method === "GET" && init.failing?.has(path)) {
+      return { status: 500, error: { code: "internal", message: `${path} could not be read` } };
+    }
     if (method === "GET" && path === "/setup") return { status: 200, body: setup };
     if (method === "GET" && path === "/client-keys") return { status: 200, body: { keys } };
     if (method === "POST" && path === "/client-keys") {
@@ -343,4 +347,46 @@ test("privacy mode masks keys in examples and fresh-key box while leaving placeh
   expect(m.root.textContent).not.toContain("sk-fresh-secret-5432");
   expect(byPart(m.root, "key-value")[0]?.textContent).toBe("sk***32");
   expect(snippet(m.root)).toContain("sk***32");
+});
+
+const alerts = (root: FakeNode) =>
+  descend(root)
+    .filter((n) => attribute(n, "role") === "alert")
+    .map((n) => n.textContent);
+
+test("a models list pluxy could not read says so instead of saying pluxy serves no models, and Try again reads it", async () => {
+  const failing = new Set(["/models"]);
+  const w = world({ failing });
+  const { root } = await open(w);
+  await pickRadio(root, "curl");
+  expect(root.textContent).not.toContain("pluxy serves no models yet.");
+  expect(alerts(root)).toEqual([
+    "Could not read the models pluxy serves, so the example has no model name. /models could not be read Try again",
+  ]);
+  expect(snippet(root)).toContain('"model": "<model-id>"');
+
+  failing.delete("/models");
+  await click(button(root, "Try again"));
+  expect(alerts(root)).toEqual([]);
+  expect(snippet(root)).toContain('"model": "claude-sonnet-4"');
+});
+
+test("a key list pluxy could not read says so beside the key controls, and Try again reads it", async () => {
+  const failing = new Set(["/client-keys"]);
+  const w = world({ failing, keys: [{ id: "k1", masked: "sk-***01", label: "Laptop" }] });
+  const { root } = await open(w);
+  expect(alerts(root)).toEqual(["Could not read your keys. /client-keys could not be read Try again"]);
+  expect(all(root, "select")).toHaveLength(0);
+
+  failing.delete("/client-keys");
+  await click(button(root, "Try again"));
+  expect(alerts(root)).toEqual([]);
+  expect(all(root, "select")).toHaveLength(1);
+});
+
+test("a models list that reads as empty still says pluxy serves no models yet", async () => {
+  const { root } = await open(world({ models: [] }));
+  await pickRadio(root, "curl");
+  expect(root.textContent).toContain("pluxy serves no models yet.");
+  expect(alerts(root)).toEqual([]);
 });
