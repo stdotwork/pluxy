@@ -1,30 +1,14 @@
 package openairesponses
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	opaquereasoning "github.com/stdotwork/pluxy/next/format/internal/opaque"
 )
 
-const maxEncryptedReasoning = 32 << 20
-
-func IsEncryptedReasoning(s string) bool {
-	if len(s) > maxEncryptedReasoning || !strings.HasPrefix(s, "gAAAA") {
-		return false
-	}
-	if head, tag, ok := strings.Cut(s, "."); ok {
-		if !routerTag(tag) {
-			return false
-		}
-		s = head
-	}
-	b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "="))
-	if err != nil || len(b) < 1+8+16+16+32 || b[0] != 0x80 {
-		return false
-	}
-	return (len(b)-1-8-16-32)%16 == 0
-}
+func IsEncryptedReasoning(s string) bool { return opaquereasoning.OpenAIEncryptedReasoning(s) }
 
 // TagReasoning marks blob as the encrypted reasoning of the provider named tag, for a client format
 // whose signature field holds every provider's reasoning (a Messages thinking block's signature),
@@ -76,24 +60,12 @@ func reasoningTag(s string) bool {
 }
 
 func taggableBlob(s string) bool {
-	if s == "" || len(s) > maxEncryptedReasoning {
+	if s == "" || len(s) > opaquereasoning.MaxOpenAIEncryptedReasoning {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("+/-_=.", c) >= 0) {
-			return false
-		}
-	}
-	return true
-}
-
-func routerTag(s string) bool {
-	if s == "" || len(s) > 64 {
-		return false
-	}
-	for _, r := range s {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
 			return false
 		}
 	}

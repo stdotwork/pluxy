@@ -1,7 +1,6 @@
 package geminigenerate
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -10,6 +9,8 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/internal/clienttools"
 	mediainput "github.com/stdotwork/pluxy/next/format/internal/media"
+	"github.com/stdotwork/pluxy/next/format/internal/models"
+	"github.com/stdotwork/pluxy/next/format/internal/opaque"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/textdoc"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -148,6 +149,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	searchSent, searchConfigured, urlContextSent := false, false, false
 	var strictPaths []string
 	structured := structuredOutput(gen)
+	caps := models.Gemini(req.Model)
 	for _, t := range e.encodedTools(req.Tools) {
 		p := t.path
 		if t.Type == llm.ToolCodeExecution {
@@ -161,7 +163,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				droppedBuiltIn = true
 				continue
 			}
-			if !supportsCodeExecution(req.Model) {
+			if !caps.CodeExecution {
 				e.lose(llm.LossDropped, p, fmt.Sprintf("GenerateContent model %q does not support codeExecution", req.Model))
 				droppedBuiltIn = true
 				continue
@@ -171,7 +173,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				droppedBuiltIn = true
 				continue
 			}
-			if structured && !combinesStructuredOutput(req.Model) {
+			if structured && !caps.CombinesStructuredOutput {
 				e.lose(llm.LossDropped, p, fmt.Sprintf("GenerateContent model %q does not combine codeExecution with structured output", req.Model))
 				droppedBuiltIn = true
 				continue
@@ -194,7 +196,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				e.lose(llm.LossDropped, p, "GenerateContent has no external_web_access setting for googleSearch")
 				continue
 			}
-			if !supportsGoogleSearch(req.Model) {
+			if !caps.WebSearch {
 				e.lose(llm.LossDropped, p, fmt.Sprintf("GenerateContent model %q does not support googleSearch", req.Model))
 				continue
 			}
@@ -202,7 +204,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				e.lose(llm.LossDropped, p, "GenerateContent does not combine googleSearch with functionDeclarations")
 				continue
 			}
-			if structured && !combinesStructuredOutput(req.Model) {
+			if structured && !caps.CombinesStructuredOutput {
 				e.lose(llm.LossDropped, p, fmt.Sprintf("GenerateContent model %q does not combine googleSearch with structured output", req.Model))
 				droppedBuiltIn = true
 				continue
@@ -222,11 +224,11 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			switch {
 			case !opts.WebSearch:
 				why = "nothing says this upstream takes a URL context tool, so it is not sent"
-			case !supportsGoogleSearch(req.Model):
+			case !caps.WebSearch:
 				why = fmt.Sprintf("GenerateContent model %q does not support urlContext", req.Model)
 			case hasFunctionTools:
 				why = "GenerateContent does not combine urlContext with functionDeclarations"
-			case structured && !combinesStructuredOutput(req.Model):
+			case structured && !caps.CombinesStructuredOutput:
 				why = fmt.Sprintf("GenerateContent model %q does not combine urlContext with structured output", req.Model)
 			}
 			if why != "" {
@@ -266,7 +268,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			why = "Vertex AI allows several tools in one request only when all are search tools, so codeExecution is not sent beside urlContext"
 		case searchSent && opts.Vertex:
 			why = "Vertex AI allows several tools in one request only when all are search tools, so codeExecution is not sent beside googleSearch"
-		case searchSent && !allowsSearchWithCode(req.Model):
+		case searchSent && !caps.SearchWithCode:
 			why = fmt.Sprintf("GenerateContent model %q does not take codeExecution beside googleSearch", req.Model)
 		}
 		if why != "" {
@@ -465,7 +467,7 @@ func (e *encoder) candidateCount(req llm.Request, opts EncodeOptions, n int, pat
 	case n == 1:
 	case !opts.CandidateCount:
 		e.lose(llm.LossDropped, path, llm.CandidateCountUnsent)
-	case !supportsCandidateCount(req.Model):
+	case !models.Gemini(req.Model).CandidateCount:
 		e.lose(llm.LossDropped, path, fmt.Sprintf("GenerateContent model %q does not support candidateCount > 1", req.Model))
 	case n > maxGeminiCandidates:
 		e.lose(llm.LossDropped, path, fmt.Sprintf("GenerateContent candidateCount must be at most %d", maxGeminiCandidates))
@@ -710,18 +712,7 @@ func replayedSignature(it llm.Item) string {
 	return ""
 }
 
-const maxSignature = 1 << 20
-
-func IsThoughtSignature(s string) bool {
-	if s == "" || len(s) > maxSignature || s[0] != 'C' {
-		return false
-	}
-	b, err := base64.StdEncoding.DecodeString(s)
-	if err != nil {
-		b, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(s, "="))
-	}
-	return err == nil && len(b) > 0 && b[0] == 0x0a
-}
+func IsThoughtSignature(s string) bool { return opaque.GeminiThoughtSignature(s) }
 
 func (e *encoder) serviceTier(req llm.Request, opts EncodeOptions, out map[string]any) {
 	tier := req.Options.ServiceTier
@@ -742,128 +733,4 @@ func (e *encoder) serviceTier(req llm.Request, opts EncodeOptions, out map[strin
 	}
 }
 
-var googleSearchModels = []string{
-	"gemini-4-carbon",
-	"gemini-4-argon",
-	"gemini-4-neon",
-	"gemini-4-hydrogen",
-	"gemini-3.8-live",
-	"gemini-3.8-flash",
-	"gemini-3.7-flash",
-	"gemini-3.6-flash",
-	"gemini-3.5-flash-lite",
-	"gemini-3.5-flash",
-	"gemini-3.1-pro",
-	"gemini-3.1-flash-lite",
-	"gemini-3.1-flash-image",
-	"gemini-3-pro-image",
-	"gemini-3-flash",
-	"gemini-2.5-pro",
-	"gemini-2.5-flash-lite",
-	"gemini-2.5-flash",
-	"gemini-live-2.5-flash-native-audio",
-	"gemini-2.0-flash",
-	"gemini-robotics-er-2",
-	"gemini-nano-banana-2.1",
-}
-
-func supportsGoogleSearch(model string) bool {
-	m := strings.ToLower(strings.TrimSpace(model))
-	m = strings.TrimPrefix(m, "models/")
-	if strings.Contains(m, "embedding") || strings.Contains(m, "-tts") {
-		return false
-	}
-	if strings.HasPrefix(m, "gemini-2.0-flash-lite") {
-		return false
-	}
-	if strings.Contains(m, "-image") {
-		if !strings.HasPrefix(m, "gemini-3.1-flash-image") && !strings.HasPrefix(m, "gemini-3-pro-image") {
-			return false
-		}
-	}
-	for _, family := range googleSearchModels {
-		if m == family || strings.HasPrefix(m, family+"-") {
-			return true
-		}
-	}
-	return false
-}
-
-func allowsSearchWithCode(model string) bool {
-	m := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "models/")
-	return !strings.HasPrefix(m, "gemini-2.0-")
-}
-
-func combinesStructuredOutput(model string) bool {
-	m := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "models/")
-	for _, series := range []string{"gemini-3-", "gemini-3.", "gemini-4-", "gemini-4."} {
-		if strings.HasPrefix(m, series) {
-			return true
-		}
-	}
-	return false
-}
-
-var codeExecutionModels = []string{
-	"gemini-4-carbon",
-	"gemini-4-argon",
-	"gemini-4-neon",
-	"gemini-4-hydrogen",
-	"gemini-3.8-flash",
-	"gemini-3.6-flash",
-	"gemini-3.5-flash-lite",
-	"gemini-3.1-pro",
-	"gemini-3.1-flash-lite",
-	"gemini-3-pro",
-	"gemini-3-flash",
-	"gemini-2.5-pro",
-	"gemini-2.5-flash-lite",
-	"gemini-2.5-flash",
-	"gemini-2.0-flash",
-	"gemini-robotics-er-1.6",
-}
-
-func supportsCodeExecution(model string) bool {
-	m := strings.ToLower(strings.TrimSpace(model))
-	m = strings.TrimPrefix(m, "models/")
-	if strings.Contains(m, "embedding") || strings.Contains(m, "-tts") || strings.Contains(m, "-image") ||
-		strings.Contains(m, "-live") || strings.Contains(m, "-native-audio") || strings.Contains(m, "-transcribe") {
-		return false
-	}
-	if strings.HasPrefix(m, "gemini-2.0-flash-lite") {
-		return false
-	}
-	for _, family := range codeExecutionModels {
-		if m == family || strings.HasPrefix(m, family+"-") {
-			return true
-		}
-	}
-	return false
-}
-
 const maxGeminiCandidates = 8
-
-var candidateCountModels = []string{
-	"gemini-2.5-pro",
-	"gemini-2.5-flash",
-	"gemini-2.5-flash-lite",
-	"gemini-2.0-flash",
-	"gemini-2.0-flash-lite",
-	"gemini-1.5-pro",
-	"gemini-1.5-flash",
-}
-
-func supportsCandidateCount(model string) bool {
-	m := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "models/")
-	if strings.Contains(m, "embedding") || strings.Contains(m, "-tts") || strings.Contains(m, "-image") ||
-		strings.Contains(m, "-live") || strings.Contains(m, "-native-audio") || strings.Contains(m, "-transcribe") ||
-		strings.Contains(m, "-computer-use") {
-		return false
-	}
-	for _, family := range candidateCountModels {
-		if m == family || strings.HasPrefix(m, family+"-") {
-			return true
-		}
-	}
-	return false
-}

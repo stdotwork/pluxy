@@ -2,10 +2,8 @@ package anthropicmessages
 
 import (
 	"encoding/json"
-	"regexp"
-	"strconv"
-	"strings"
 
+	"github.com/stdotwork/pluxy/next/format/internal/models"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -30,47 +28,6 @@ var adaptiveEfforts = map[string]string{
 	"max":     "max",
 }
 
-var (
-	claudeModel    = regexp.MustCompile(`^claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2})(?:$|-)|-\d{8}(?:$|-)|-\D|$)`)
-	oldClaudeModel = regexp.MustCompile(`^claude-(\d+)(?:-(\d))?-(?:opus|sonnet|haiku|fable|mythos)(?:$|-)`)
-)
-
-var bedrockPrefixes = []string{"global.anthropic.", "apac.anthropic.", "us.anthropic.", "eu.anthropic.", "anthropic."}
-
-func claudeName(model string) string {
-	m := strings.ToLower(strings.TrimSpace(model))
-	for _, p := range bedrockPrefixes {
-		if rest, ok := strings.CutPrefix(m, p); ok {
-			m = rest
-			break
-		}
-	}
-	m, _, _ = strings.Cut(m, "@")
-	m, _, _ = strings.Cut(m, "[")
-	return m
-}
-
-func claudeVersion(model string) (major, minor int, ok bool) {
-	major, minor, ok = parseClaudeVersion(model)
-	return major, minor, ok && (major > 3 || (major == 3 && minor >= 7))
-}
-
-func parseClaudeVersion(model string) (major, minor int, ok bool) {
-	model = claudeName(model)
-	m := claudeModel.FindStringSubmatch(model)
-	if m == nil {
-		m = oldClaudeModel.FindStringSubmatch(model)
-	}
-	if m == nil {
-		return 0, 0, false
-	}
-	major, _ = strconv.Atoi(m[1])
-	if m[2] != "" {
-		minor, _ = strconv.Atoi(m[2])
-	}
-	return major, minor, true
-}
-
 func adaptive(major, minor int) bool { return major > 4 || (major == 4 && minor >= 6) }
 
 func ApplyEffort(body []byte, model, effort string) ([]byte, bool, error) {
@@ -83,7 +40,7 @@ func ApplyEffortReport(body []byte, model, effort string) ([]byte, []llm.Loss, b
 	if err := json.Unmarshal(body, &m); err != nil {
 		return nil, nil, false, err
 	}
-	major, minor, ok := claudeVersion(model)
+	major, minor, ok := models.ClaudeVersion(model)
 	if !ok {
 		return body, nil, false, nil
 	}
