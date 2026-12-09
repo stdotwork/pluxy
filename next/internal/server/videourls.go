@@ -16,9 +16,6 @@ type urlSpan struct {
 }
 
 func videoURLsAtCore(body []byte, base string) []byte {
-	if !bytes.Contains(body, []byte("polling_url")) && !bytes.Contains(body, []byte("unsigned_urls")) {
-		return body
-	}
 	spans := videoObjectURLs(nil, body, 0, base, true)
 	if len(spans) == 0 {
 		return body
