@@ -1002,3 +1002,25 @@ type CommandResult struct {
 
 // MaxCommandOutput is the most of each stream a run that is not streamed keeps.
 const MaxCommandOutput = 1 << 20
+
+// GlanceReply is the one-glance summary returned by GET /glance.
+type GlanceReply struct {
+	NeedsYou int          `json:"needs_you"`
+	Pools    []GlancePool `json:"pools"`
+}
+
+// GlancePool is one provider's pooled quota across its healthy serving accounts.
+type GlancePool struct {
+	Extension string        `json:"extension"`
+	Title     string        `json:"title"`
+	Accounts  int           `json:"accounts"`
+	Limits    []GlanceLimit `json:"limits"`
+}
+
+// GlanceLimit is one pooled limit in a GlancePool.
+type GlanceLimit struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	LeftPercent int    `json:"left_percent"`
+	ResetsAt    int64  `json:"resets_at,omitempty"`
+}

@@ -32,6 +32,7 @@ const t = strings("extensions.catalog", {
   "slot.extension.detail": "Its own page",
   "slot.palette": "Command palette",
   "slot.nav": "Sidebar",
+  "slot.tray": "Tray menu",
   "tier.bundled": "Comes with pluxy",
   "tier.verified": "Verified",
   "tier.verifiedBy": "Verified by {signer}",
@@ -161,6 +162,7 @@ const SLOT_KEYS = [
   "slot.extension.detail",
   "slot.palette",
   "slot.nav",
+  "slot.tray",
 ] as const;
 type SlotKey = (typeof SLOT_KEYS)[number];
 const isSlotKey = (k: string): k is SlotKey => (SLOT_KEYS as readonly string[]).includes(k);
