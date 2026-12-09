@@ -361,13 +361,13 @@ func TestPrintErrorStderrTerminalEscaping(t *testing.T) {
 	defer srv.Close()
 
 	_, errPipe, code := runWithTerminals(srv, true, false, nil, "status")
-	wantRaw := "pluxy: " + foreignSample + " (upstream_error)\n"
+	wantRaw := "pluxy: " + foreignSample + "\n"
 	if code != 1 || errPipe != wantRaw {
 		t.Errorf("stdout=tty stderr=pipe: code=%d\n got %q\nwant %q", code, errPipe, wantRaw)
 	}
 
 	_, errTerm, code := runWithTerminals(srv, false, true, nil, "status")
-	wantEsc := "pluxy: " + foreignMultiEscaped + " (upstream_error)\n"
+	wantEsc := "pluxy: " + foreignMultiEscaped + "\n"
 	if code != 1 || errTerm != wantEsc {
 		t.Errorf("stdout=pipe stderr=tty: code=%d\n got %q\nwant %q", code, errTerm, wantEsc)
 	}

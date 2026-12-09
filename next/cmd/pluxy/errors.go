@@ -15,21 +15,11 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-func nameMissingAccount(cmd *command, pos []string, err error) error {
-	var ae *management.APIError
-	if !errors.As(err, &ae) || ae.Status != http.StatusNotFound || ae.Code != "not_found" ||
-		!strings.HasPrefix(cmd.words, "account ") || len(cmd.args) == 0 || cmd.args[0] != "id" || len(pos) == 0 {
-		return err
-	}
-	if ae.Message != "no such account" && ae.Message != fmt.Sprintf("no account %q", pos[0]) {
-		return err
-	}
-	named := *ae
-	named.Message = fmt.Sprintf("no such account %q", pos[0])
-	return &named
-}
-
 type notFoundError struct{ msg string }
+
+type changeRefused struct{ message string }
+
+func (e changeRefused) Error() string { return e.message }
 
 func (e notFoundError) Error() string { return e.msg }
 
@@ -66,9 +56,9 @@ func formatHumanError(cmd *command, pos []string, t target, err error) string {
 	var ae *management.APIError
 	if errors.As(err, &ae) {
 		switch {
-		case ae.Status == http.StatusUnauthorized && ae.Code == "unauthorized" && ae.Message == "missing management key":
+		case ae.Status == http.StatusUnauthorized && ae.Code == "unauthorized" && t.key == "":
 			return fmt.Sprintf("no management key for %s. Pass --key, set PLUXY_MANAGEMENT_KEY, or use --config <file>", targetURL)
-		case ae.Status == http.StatusUnauthorized && ae.Code == "unauthorized" && ae.Message == "invalid management key":
+		case ae.Status == http.StatusUnauthorized && ae.Code == "unauthorized":
 			if t.keyFrom == fromLocal {
 				return fmt.Sprintf("%s refused core's local key, %s: it is not the core of %s, or it does not take the local key from this address. Pass --key or set PLUXY_MANAGEMENT_KEY", targetURL, core.LocalKeyPath(configPath), configPath)
 			}
@@ -90,8 +80,6 @@ func formatHumanError(cmd *command, pos []string, t target, err error) string {
 			return fmt.Sprintf("%s. Edit core's config file, then run pluxy reload", ae.Message)
 		case ae.Status == http.StatusConflict && ae.Code == "logging_off":
 			return "core is not writing its log to a file. Turn it on with: pluxy settings set observability.logs.logging-to-file=true"
-		case ae.Status == http.StatusNotFound && ae.Code == "not_found" && cmd != nil && cmd.words == "key remove" && len(pos) > 0 && ae.Message == "no client key in the config file has this ID":
-			return fmt.Sprintf("no client key has ID %q. Run pluxy key list to see the configured keys", pos[0])
 		}
 		if next := nextStep(cmd, ae); next != "" {
 			return err.Error() + "; " + next
@@ -129,6 +117,7 @@ const installSourceNext = "pluxy ext available shows what the registries offer, 
 
 var listingSteps = map[string]listingStep{
 	"key show":        {status: http.StatusNotFound, next: "pluxy key list shows the client keys"},
+	"key remove":      {status: http.StatusNotFound, next: "pluxy key list shows the client keys"},
 	"request cancel":  {status: http.StatusNotFound, next: "pluxy requests shows the requests being served"},
 	"logs errors":     {status: http.StatusBadRequest, next: "pluxy logs errors shows the error logs"},
 	"ext keys remove": {status: http.StatusNotFound, next: "pluxy ext keys shows the trusted keys"},
@@ -149,6 +138,9 @@ func init() {
 func nextStep(cmd *command, ae *management.APIError) string {
 	if cmd == nil {
 		return ""
+	}
+	if ae.Code == "unserved" {
+		return "pluxy model list shows the models and the accounts that serve them"
 	}
 	if strings.HasPrefix(cmd.words, "account ") && len(cmd.args) > 0 && cmd.args[0] == "id" && ae.Status == http.StatusNotFound {
 		return "pluxy account list shows the accounts"
@@ -184,11 +176,10 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 		fmt.Fprintf(stderr, "%s\n", b)
 		return
 	}
-	if errors.As(err, &ae) && json.Valid(ae.Body) {
-		stderr.Write(ae.Body)
-		if !bytes.HasSuffix(ae.Body, []byte("\n")) {
-			fmt.Fprintln(stderr)
-		}
+	var body bytes.Buffer
+	if errors.As(err, &ae) && ae.Code != "" && json.Compact(&body, ae.Body) == nil {
+		body.WriteByte('\n')
+		stderr.Write(body.Bytes())
 		return
 	}
 	code, msg := errorCode(err)
@@ -212,8 +203,12 @@ func errorCode(err error) (code, msg string) {
 		code, msg = cf.detail.Code, cf.detail.Message
 	case errors.As(err, &refused):
 		code = refused.code
-	case errors.As(err, &ae):
+	case errors.As(err, &ae) && ae.Code != "":
 		code, msg = ae.Code, ae.Message
+	case errors.As(err, &ae):
+		msg = ae.Message
+	case errors.As(err, new(changeRefused)):
+		code = "conflict"
 	case errors.As(err, &ue):
 		code = "invalid_request"
 	case errors.As(err, &nfe), errors.As(err, new(noConfigError)):
@@ -247,8 +242,12 @@ func exitCode(err error, readOnly bool) int {
 	var refused extensionRefusal
 	var ae *management.APIError
 	switch {
+	case errors.As(err, &refused) && refused.code == "not_found":
+		return exitNotFound
 	case errors.As(err, &ue), errors.As(err, &refused):
 		return exitUsage
+	case errors.As(err, new(changeRefused)):
+		return exitChange
 	case errors.As(err, &nfe):
 		return exitNotFound
 	case errors.As(err, &we):

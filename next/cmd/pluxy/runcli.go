@@ -157,14 +157,18 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	x := &invocation{ctx: ctx, client: &management.Client{URL: t.url, Key: t.key, HTTP: t.http}, args: pos, opts: o, json: *jsonOut, stdin: stdin, stdout: stdout, stderr: stderr, tty: tty, target: t,
 		configFlag: *configPath, getenv: getenv, urlGiven: urlGiven, notRunning: notRunning}
 	err = cmd.run(x)
-	if err == nil {
+	var status exitStatus
+	switch {
+	case errors.As(err, &status):
+		return int(status)
+	case ctx.Err() != nil:
+		if err != nil && !errors.Is(err, context.Canceled) && !*jsonOut {
+			printCLIError(stderr, false, cmd, pos, t, err)
+		}
+		return exitInterrupted
+	case err == nil:
 		return exitOK
 	}
-	var status exitStatus
-	if errors.As(err, &status) {
-		return int(status)
-	}
-	err = nameMissingAccount(cmd, pos, err)
 	printCLIError(stderr, *jsonOut, cmd, pos, t, err)
 	return exitCode(err, cmd.changesNothing())
 }
