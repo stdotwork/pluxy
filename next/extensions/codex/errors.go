@@ -109,6 +109,8 @@ func statusError(status int, header http.Header, raw []byte, model string, model
 			case e.Code == llm.CodeAccountClosed:
 			case status >= 400 && isAccountClosed(status, ce):
 				e.Code, e.Scope, e.Retryable = llm.CodeAccountClosed, llm.ScopeCredential, true
+			case e.Code == llm.CodeNotFound:
+				e.Retryable = e.Retryable || e.ProviderCode == "model_not_found"
 			case status == http.StatusTooManyRequests:
 				if e.ProviderCode == "insufficient_quota" {
 					e.Code = llm.CodeQuota

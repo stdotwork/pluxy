@@ -134,6 +134,11 @@ func TestEndpointNotFoundBlocksNoModel(t *testing.T) {
 	if e := endpointStatusError(notFound(`{"detail":"Not Found"}`), "gpt-6.1-sol", false); e.Scope != "request" || e.Retryable {
 		t.Errorf("missing endpoint: %+v", e)
 	}
+	for _, body := range []string{`{"detail":{"code":"model_not_found","message":"no such model"}}`, `{"error":{"code":404,"type":"model_not_found","message":"no such model"}}`} {
+		if e := endpointStatusError(notFound(body), "gpt-6.1-sol", false); e.Code != llm.CodeNotFound || e.Scope != llm.ScopeModel || !e.Retryable {
+			t.Errorf("%s: %s/%s retryable=%v, want a retryable not_found for the model", body, e.Code, e.Scope, e.Retryable)
+		}
+	}
 	if e := endpointStatusError(notFound(`{"error":{"code":"model_not_found","message":"no such model"}}`), "gpt-6.1-sol", false); e.Scope != "model" || !e.Retryable {
 		t.Errorf("missing model: %+v", e)
 	}

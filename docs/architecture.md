@@ -199,12 +199,13 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   (`next/sdk/upstream_clients_test.go`) enforces it.
 - `sdk.NewClient` builds that client: the standard transport wrapped by `sdk.Upstream`. It follows
   a redirect only to the same origin (scheme, host without regard to case, and port, with 80 and 443
-  as the defaults). A redirect to another origin is refused and the 3xx reply is returned, which
+  as the defaults), and for a request whose context carries a key's address (`sdk.WithKeyAddress`)
+  only under that address. A redirect it refuses is not followed and the 3xx reply is returned, which
   `sdk.StatusError` reports; going past 5 same-origin redirects is an error. `sdk.NoRedirects()`
   makes it follow none, for login and token requests. Antigravity, Codex and `next/examples/oauth`
   use it; the other provider extensions still build their own clients and redirect checks. Codex's
-  login and token requests have no time limit of their own beyond the call's, so a renewal the
-  token endpoint answers slowly, after it already rotated the refresh token, is not lost.
+  code exchange and token renewal have no time limit of their own beyond the call's, so a renewal
+  the token endpoint answers slowly, after it already rotated the refresh token, is not lost.
 - `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
   another port, to another host on the same port (127.0.0.2) and from https to http on one host and
   port, and fails if the credential arrives there.
@@ -269,7 +270,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   listener when it returns. `sdk.CallbackPorts` reads a method's `callback_port` input. The Codex,
   Claude and Antigravity browser sign-ins use it.
   `next/examples/oauth` uses all three; the provider extensions still carry their own copies of
-  the API key and device-code helpers.
+  the API key helper, and all but Codex their own copies of the device-code helper.
 - A `check` handler never generates, and a quota read never spends from the plan.
 - A login's identity must tell upstream accounts apart: core refuses a later sign-in to the same
   account as someone else.

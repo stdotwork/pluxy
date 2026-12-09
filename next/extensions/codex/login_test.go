@@ -117,6 +117,9 @@ func TestDeviceSignInOutlastsRateLimitedPolls(t *testing.T) {
 }
 
 func TestRenewalSlowerThanThirtySecondsArrives(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits 31s for the token endpoint")
+	}
 	srv := codextest.New(t)
 	srv.RefreshDelay = 31 * time.Second
 	access, refreshToken, _ := srv.Grant()
