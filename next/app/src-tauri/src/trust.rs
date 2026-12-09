@@ -180,6 +180,14 @@ const TEST_IDENTIFIER: &str = "dev.pluxy.desktop.test";
 const TEST_PRODUCT: &str = "pluxy Test";
 
 pub fn updater_gate(config: &tauri::Config, home: &Path) -> Result<String, String> {
+    updater_gate_with(config, home, PRODUCTION_TRUST)
+}
+
+pub fn updater_gate_with(
+    config: &tauri::Config,
+    home: &Path,
+    production_trust: &str,
+) -> Result<String, String> {
     #[cfg(feature = "artifact-test-trust")]
     {
         if config.identifier != TEST_IDENTIFIER {
@@ -195,8 +203,23 @@ pub fn updater_gate(config: &tauri::Config, home: &Path) -> Result<String, Strin
             ));
         }
     }
-    let store = TrustStore::load(home)?;
-    let key = store.updater_key()?;
+    let store = TrustStore::load_from(production_trust, home)?;
+    let updater = store
+        .config
+        .updater
+        .as_ref()
+        .ok_or_else(|| "updater trust not configured".to_string())?;
+    if updater.kind == "production"
+        && cfg!(any(
+            debug_assertions,
+            feature = "local-build",
+            feature = "native-test",
+            feature = "artifact-test-trust"
+        ))
+    {
+        return Err("updater trust not configured".into());
+    }
+    let key = updater.public_key.as_str();
     #[cfg(feature = "artifact-test-trust")]
     {
         let compiled = config
@@ -349,4 +372,61 @@ pub(crate) fn read_bounded(path: &Path) -> Result<Vec<u8>, String> {
         return Err("trust input exceeds 64 KiB".into());
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine;
+    use ed25519_dalek::SigningKey;
+    use serde_json::json;
+
+    fn throwaway_minisign_key() -> String {
+        let mut seed = [0u8; 32];
+        getrandom::fill(&mut seed).unwrap();
+        let public = SigningKey::from_bytes(&seed).verifying_key();
+        let mut key_id = [0u8; 8];
+        getrandom::fill(&mut key_id).unwrap();
+        let mut id_rev = key_id;
+        id_rev.reverse();
+        let id = crate::artifact::hex(&id_rev).to_ascii_uppercase();
+        let mut raw = Vec::with_capacity(42);
+        raw.extend_from_slice(b"Ed");
+        raw.extend_from_slice(&key_id);
+        raw.extend_from_slice(public.as_bytes());
+        let blob = base64::engine::general_purpose::STANDARD.encode(raw);
+        let text = format!("untrusted comment: minisign public key: {id}\n{blob}\n");
+        base64::engine::general_purpose::STANDARD.encode(text)
+    }
+
+    #[test]
+    fn updater_gate_refuses_production_key_in_non_release_build() {
+        let mut random = [0u8; 12];
+        getrandom::fill(&mut random).unwrap();
+        let home = std::env::temp_dir().join(format!(
+            "pluxy-trust-unit-{}",
+            crate::artifact::hex(&random)
+        ));
+        fs::create_dir(&home).unwrap();
+        let key = throwaway_minisign_key();
+        let trust_json = serde_json::to_string(
+            &json!({"roots": [], "updater": {"kind": "production", "public_key": key}}),
+        )
+        .unwrap();
+        let store = TrustStore::load_from(&trust_json, &home).unwrap();
+        assert_eq!(store.updater_key().unwrap(), key);
+        let (identifier, product) = if cfg!(feature = "artifact-test-trust") {
+            ("dev.pluxy.desktop.test", "pluxy Test")
+        } else {
+            ("dev.pluxy.desktop", "pluxy")
+        };
+        let config: tauri::Config = serde_json::from_value(json!({
+            "identifier": identifier,
+            "productName": product,
+        }))
+        .unwrap();
+        let error = updater_gate_with(&config, &home, &trust_json).unwrap_err();
+        assert_eq!(error, "updater trust not configured");
+        fs::remove_dir_all(&home).unwrap();
+    }
 }
