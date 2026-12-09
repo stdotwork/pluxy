@@ -17,19 +17,19 @@ func TestSameFormatRequestRoundTrip(t *testing.T) {
 	gaps := map[string]int{}
 	var unreported []string
 	for _, c := range clientRequests(t, true) {
-		req, err := c.format.parse(c.model, c.stream, c.body)
+		req, err := c.format.parse(c.Model, c.Stream, c.Body)
 		if err != nil {
 			continue
 		}
 		req.Native = nil
 		out, losses, err := c.format.encode(req)
 		if err != nil {
-			unreported = append(unreported, fmt.Sprintf("%s: %s refuses to encode what it parsed: %v", c.name, c.format.name, err))
+			unreported = append(unreported, fmt.Sprintf("%s: %s refuses to encode what it parsed: %v", c.Name, c.format.name, err))
 			continue
 		}
 		again, err := c.format.parse(req.Model, req.Stream, out)
 		if err != nil {
-			unreported = append(unreported, fmt.Sprintf("%s: %s cannot parse what it encoded: %v\n    %s", c.name, c.format.name, err, out))
+			unreported = append(unreported, fmt.Sprintf("%s: %s cannot parse what it encoded: %v\n    %s", c.Name, c.format.name, err, out))
 			continue
 		}
 		checked[c.format.name]++
@@ -43,7 +43,7 @@ func TestSameFormatRequestRoundTrip(t *testing.T) {
 				continue
 			}
 			unreported = append(unreported, fmt.Sprintf("%s: %s changes %s (wire %q) and reports no loss for it; losses %s\n    in:  %s\n    out: %s",
-				c.name, c.format.name, d.model, d.wire, lossList(losses), c.body, out))
+				c.Name, c.format.name, d.model, d.wire, lossList(losses), c.Body, out))
 		}
 	}
 	for _, f := range wireFormats {
@@ -418,30 +418,30 @@ func TestSameFormatReplyRoundTrip(t *testing.T) {
 		}
 		var diffs []string
 		var losses []llm.Loss
-		if r.sse == nil {
+		if r.Frames == nil {
 			out, renLosses, err := renderBody(r.format, evs)
 			if err != nil {
-				unreported = append(unreported, fmt.Sprintf("%s: %s cannot render what it decoded: %v", r.name, r.format.name, err))
+				unreported = append(unreported, fmt.Sprintf("%s: %s cannot render what it decoded: %v", r.Name, r.format.name, err))
 				continue
 			}
 			losses = append(decLosses, renLosses...)
-			a, _ := decodeJSON(r.body)
+			a, _ := decodeJSON(r.Body)
 			b, err := decodeJSON(out)
 			if err != nil {
-				unreported = append(unreported, fmt.Sprintf("%s: %s renders a reply that is not JSON: %v", r.name, r.format.name, err))
+				unreported = append(unreported, fmt.Sprintf("%s: %s renders a reply that is not JSON: %v", r.Name, r.format.name, err))
 				continue
 			}
 			jsonDiff("", a, b, &diffs)
 		} else {
 			frames, renLosses, err := renderStream(r.format, evs)
 			if err != nil {
-				unreported = append(unreported, fmt.Sprintf("%s: %s cannot render what it decoded: %v", r.name, r.format.name, err))
+				unreported = append(unreported, fmt.Sprintf("%s: %s cannot render what it decoded: %v", r.Name, r.format.name, err))
 				continue
 			}
 			losses = append(decLosses, renLosses...)
 			again, againLosses, err := decodeFrames(r.format, frames)
 			if err != nil {
-				unreported = append(unreported, fmt.Sprintf("%s: %s cannot decode the stream it rendered: %v", r.name, r.format.name, err))
+				unreported = append(unreported, fmt.Sprintf("%s: %s cannot decode the stream it rendered: %v", r.Name, r.format.name, err))
 				continue
 			}
 			losses = append(losses, againLosses...)
@@ -451,7 +451,7 @@ func TestSameFormatReplyRoundTrip(t *testing.T) {
 				case gap != "":
 					gaps[gap]++
 				case !leafCovers(losses, d):
-					unreported = append(unreported, fmt.Sprintf("%s: %s changes event %s and reports no loss for it; losses %s", r.name, r.format.name, d, lossList(losses)))
+					unreported = append(unreported, fmt.Sprintf("%s: %s changes event %s and reports no loss for it; losses %s", r.Name, r.format.name, d, lossList(losses)))
 				}
 			}
 			checked[r.format.name]++
@@ -460,7 +460,7 @@ func TestSameFormatReplyRoundTrip(t *testing.T) {
 		checked[r.format.name]++
 		for _, d := range diffs {
 			if !lossCovers(losses, d) {
-				unreported = append(unreported, fmt.Sprintf("%s: %s changes %s and reports no loss for it; losses %s", r.name, r.format.name, d, lossList(losses)))
+				unreported = append(unreported, fmt.Sprintf("%s: %s changes %s and reports no loss for it; losses %s", r.Name, r.format.name, d, lossList(losses)))
 			}
 		}
 	}

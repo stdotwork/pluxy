@@ -17,7 +17,7 @@ func TestCrossFormatRequestInvariants(t *testing.T) {
 	checked := map[string]int{}
 	var broken []string
 	for _, c := range clientRequests(t, false) {
-		req, err := c.format.parse(c.model, c.stream, c.body)
+		req, err := c.format.parse(c.Model, c.Stream, c.Body)
 		if err != nil {
 			continue
 		}
@@ -44,7 +44,7 @@ func TestCrossFormatRequestInvariants(t *testing.T) {
 				}
 			}
 			for _, p := range requestInvariants(up, req, sent, losses) {
-				broken = append(broken, fmt.Sprintf("%s -> %s: %s: %s; losses %s\n    in:  %s\n    out: %s", c.format.name, up.name, c.name, p, lossList(losses), c.body, out))
+				broken = append(broken, fmt.Sprintf("%s -> %s: %s: %s; losses %s\n    in:  %s\n    out: %s", c.format.name, up.name, c.Name, p, lossList(losses), c.Body, out))
 			}
 		}
 	}
@@ -169,27 +169,27 @@ func TestCrossFormatReplyInvariants(t *testing.T) {
 			}
 			var got replyFacts
 			var losses []llm.Loss
-			if r.sse == nil {
+			if r.Frames == nil {
 				out, renLosses, err := renderBody(client, evs)
 				if err != nil {
-					broken = append(broken, fmt.Sprintf("%s -> %s: %s: cannot render: %v", r.format.name, client.name, r.name, err))
+					broken = append(broken, fmt.Sprintf("%s -> %s: %s: cannot render: %v", r.format.name, client.name, r.Name, err))
 					continue
 				}
 				back, _, err := client.decodeBody(out)
 				if err != nil {
-					broken = append(broken, fmt.Sprintf("%s -> %s: %s: the client reply does not decode: %v\n    %s", r.format.name, client.name, r.name, err, out))
+					broken = append(broken, fmt.Sprintf("%s -> %s: %s: the client reply does not decode: %v\n    %s", r.format.name, client.name, r.Name, err, out))
 					continue
 				}
 				got, losses = replySummary(wireEvents(back)), renLosses
 			} else {
 				frames, renLosses, err := renderStream(client, evs)
 				if err != nil {
-					broken = append(broken, fmt.Sprintf("%s -> %s: %s: cannot render: %v", r.format.name, client.name, r.name, err))
+					broken = append(broken, fmt.Sprintf("%s -> %s: %s: cannot render: %v", r.format.name, client.name, r.Name, err))
 					continue
 				}
 				back, _, err := decodeFrames(client, frames)
 				if err != nil {
-					broken = append(broken, fmt.Sprintf("%s -> %s: %s: the client stream does not decode: %v", r.format.name, client.name, r.name, err))
+					broken = append(broken, fmt.Sprintf("%s -> %s: %s: the client stream does not decode: %v", r.format.name, client.name, r.Name, err))
 					continue
 				}
 				got, losses = replySummary(back), renLosses
@@ -205,7 +205,7 @@ func TestCrossFormatReplyInvariants(t *testing.T) {
 				}
 			}
 			for _, p := range want.missingFrom(got, losses) {
-				broken = append(broken, fmt.Sprintf("%s -> %s: %s: %s; losses %s", r.format.name, client.name, r.name, p, lossList(losses)))
+				broken = append(broken, fmt.Sprintf("%s -> %s: %s: %s; losses %s", r.format.name, client.name, r.Name, p, lossList(losses)))
 			}
 		}
 	}

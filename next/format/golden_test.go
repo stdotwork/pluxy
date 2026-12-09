@@ -7,12 +7,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/format/formattest"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -74,8 +74,8 @@ func TestGoldenDecodeAndEncode(t *testing.T) {
 	want := map[string][]byte{}
 	requests := map[string]clientRequest{}
 	for _, c := range clientRequests(t, false) {
-		for _, a := range c.aliases {
-			c.name = a
+		for _, a := range c.Aliases {
+			c.Name = a
 			requests[a] = c
 		}
 	}
@@ -89,7 +89,7 @@ func TestGoldenDecodeAndEncode(t *testing.T) {
 	replies := map[string]upstreamReply{}
 	for _, r := range corpusReplies(t) {
 		for _, a := range r.aliases {
-			r.name = a
+			r.Name = a
 			replies[a] = r
 		}
 	}
@@ -130,12 +130,12 @@ func goldenPath(kind, format, name string) string {
 
 func goldenOfRequest(t *testing.T, c clientRequest) []byte {
 	t.Helper()
-	req, err := c.format.parse(c.model, c.stream, c.body)
+	req, err := c.format.parse(c.Model, c.Stream, c.Body)
 	if err != nil {
-		t.Fatalf("%s: %v", c.name, err)
+		t.Fatalf("%s: %v", c.Name, err)
 	}
 	req.Native = nil
-	g := goldenRequest{Case: c.name, Format: c.format.name, Parsed: req, Encoded: map[string]goldenWire{}}
+	g := goldenRequest{Case: c.Name, Format: c.format.name, Parsed: req, Encoded: map[string]goldenWire{}}
 	for _, up := range wireFormats {
 		body, losses, err := up.encode(req)
 		w := goldenWire{Losses: losses}
@@ -153,13 +153,13 @@ func goldenOfReply(t *testing.T, r upstreamReply) []byte {
 	t.Helper()
 	evs, losses, err := decodeReply(r.format, r)
 	if err != nil {
-		t.Fatalf("%s: %v", r.name, err)
+		t.Fatalf("%s: %v", r.Name, err)
 	}
-	g := goldenReply{Case: r.name, Format: r.format.name, Decoded: evs, Losses: losses, Rendered: map[string]goldenWire{}}
+	g := goldenReply{Case: r.Name, Format: r.format.name, Decoded: evs, Losses: losses, Rendered: map[string]goldenWire{}}
 	clock := !hasCreated(evs)
 	for _, client := range wireFormats {
 		var w goldenWire
-		if r.sse == nil {
+		if r.Frames == nil {
 			body, renLosses, err := renderBody(client, evs)
 			w.Body, w.Losses = withoutClock(body, clock), renLosses
 			if err != nil {
@@ -250,8 +250,6 @@ func firstDifference(a, b []byte) string {
 	return "no line differs"
 }
 
-var clockField = regexp.MustCompile(`"(created|created_at)":\s*\d+`)
-
 func hasCreated(evs []llm.Event) bool {
 	for _, ev := range evs {
 		if ev.Response != nil && ev.Response.Created != 0 {
@@ -265,5 +263,5 @@ func withoutClock(b []byte, clock bool) []byte {
 	if !clock {
 		return b
 	}
-	return clockField.ReplaceAll(b, []byte(`"$1":0`))
+	return formattest.MaskClock(b)
 }
