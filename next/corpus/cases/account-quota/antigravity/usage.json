@@ -193,6 +193,7 @@
             }
           ],
           "plan": "Pro",
+          "plan_tier": "20",
           "raw": {
             "profile": {
               "cloudaicompanionProject": "[redacted]",
