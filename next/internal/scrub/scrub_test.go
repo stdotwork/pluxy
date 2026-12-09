@@ -337,18 +337,24 @@ func TestErrorKeepsTheCharacterAtTheCut(t *testing.T) {
 }
 
 func TestTextNeverLeaksASecretOfAKnownShape(t *testing.T) {
-	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 10, Rounds: 1000, Secrets: 3, Dress: secretshapes.Shaped, Avoid: secretshapes.KnownScrubLeak, Piece: 4}, func(c secretshapes.LeakCase) []string {
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 10, Rounds: 1000, Secrets: 3, Dress: secretshapes.Shaped, Excuse: secretshapes.KnownScrubLeak, Piece: 4}, func(c secretshapes.LeakCase) []string {
 		return []string{Text(c.Text)}
 	})
 }
 
 func TestErrorNeverLeaksASecretAtTheCut(t *testing.T) {
-	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 11, Rounds: 40, Secrets: 2, Dress: secretshapes.Shaped, Avoid: secretshapes.KnownScrubLeak, Piece: 4}, func(c secretshapes.LeakCase) []string {
+	var seen string
+	var shift int
+	excuse := func(_ string, at [2]int) bool {
+		return at[0]+shift >= 0 && secretshapes.KnownScrubLeak(seen, [2]int{min(at[0]+shift, len(seen)), min(at[1]+shift, len(seen))})
+	}
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 11, Rounds: 40, Secrets: 2, Dress: secretshapes.Shaped, Excuse: excuse, Piece: 4}, func(c secretshapes.LeakCase) []string {
 		k := c.Rand.IntN(len(c.Dressed))
 		from, at := c.Dressed[k][0], c.Spans[k]
 		cut := at[0] + 1 + c.Rand.IntN(at[1]-at[0]-1)
 		fill := []string{".", ".", ".", "<", "<", " "}[c.Rand.IntN(6)]
 		msg := strings.Repeat(fill, maxText-(cut-from)-1) + "(" + c.Text[from:]
+		seen, shift = capped(msg), maxText-cut
 		var got string
 		if c.Rand.IntN(2) == 0 {
 			got = Error(&llm.Error{Message: msg}).Message

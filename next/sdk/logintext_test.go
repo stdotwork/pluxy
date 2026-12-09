@@ -139,7 +139,7 @@ func TestUpstreamTextKeepsURLs(t *testing.T) {
 }
 
 func TestUpstreamTextNeverLeaksASecretOfAKnownShape(t *testing.T) {
-	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 14, Rounds: 1000, Secrets: 3, Dress: secretshapes.Shaped, Avoid: secretshapes.KnownScrubLeak, Piece: 4}, func(c secretshapes.LeakCase) []string {
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 14, Rounds: 1000, Secrets: 3, Dress: secretshapes.Shaped, Excuse: secretshapes.KnownScrubLeak, Piece: 4}, func(c secretshapes.LeakCase) []string {
 		return []string{UpstreamText(c.Text), LoginText(c.Text)}
 	})
 }

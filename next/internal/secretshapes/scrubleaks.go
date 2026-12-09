@@ -19,67 +19,76 @@ const labelWords = `(?:key|token|secret|password|passwd|pwd|passphrase|credentia
 var (
 	labelBefore  = regexp.MustCompile(`(?i)(^|[\s\S])(["']?[A-Za-z0-9_.-]*` + labelWords + `["']?\s*[:=]\s*["']?)$`)
 	schemeBefore = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_])((?:bearer|basic|token|apikey)\s+)$`)
-	valueStarts  = regexp.MustCompile(`(?i)[A-Za-z0-9_.-]*(` + labelWords + `)["']?\s*[:=]\s*|\b(?:bearer|basic|token|apikey)\s+`)
-	passFamily   = regexp.MustCompile(`(?i)(?:password|passwd|pwd|passphrase|secret)$`)
-	runsInto     = regexp.MustCompile(`(?i)` + labelWords + `|bearer|basic|//|@`)
 )
 
-type valueKind int
-
-const (
-	labelValue valueKind = iota
-	passValue
-	queryValue
-	schemeValue
-)
-
-func labelKinds(text string, before int, label string) []valueKind {
-	kinds := []valueKind{labelValue}
-	if passFamily.MatchString(label) {
-		kinds = append(kinds, passValue)
-	}
-	if before >= 0 && strings.ContainsRune("?&#;", rune(text[before])) {
-		kinds = append(kinds, queryValue)
-	}
-	return kinds
+type scrubPass struct {
+	re    *regexp.Regexp
+	value int
 }
 
-func kindsAt(text string, at [2]int) (kinds []valueKind, start int) {
+var scrubPasses = []scrubPass{
+	{regexp.MustCompile(`(//)([^\s/?#@:"'<>]*:[^\s/?#@"'<>]+)@`), 2},
+	{regexp.MustCompile(`(?i)([?&#;](?:[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|sig|signature|credential|code|session[_.-]?id))=)([^&\s#"'<>]+)`), 2},
+	{regexp.MustCompile(`(?i)((?:^|[\s{,(;&?#\[])["']?(?:[A-Za-z0-9]+[_.-])*(?:password|passwd|pwd|passphrase|secret)["']?\s*[:=]\s*)([^"'\s][^\r\n,;"'}]*)`), 2},
+	{regexp.MustCompile(`(?i)((?:^|[\s{,(;&?#\[])["']?((?:[A-Za-z0-9]+[_.-]|api|access|refresh|client|private|secret|session|auth|id)*(?:key|token|secret|password|passwd|pwd|credentials?|auth|signature|sig|session(?:[_.-]?id)?|device_code|authorization_code|code_verifier))["']?(\s+provided)?\s*([:=])\s*)` +
+		`("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\[[^\]\r\n]*\][^\s"',;)}&#]*|(?:(?:bearer|basic|token|apikey)\s+)?[^\s"',;)\]}=][^\s"',;)\]}]*)`), 5},
+	{regexp.MustCompile(`(?i)(\b(?:bearer|basic|token|apikey)\s+)(\[[^\]\s]*\][^\s"',;)}&#]*|[^\s"',;)\]}]+)`), 2},
+}
+
+const labelledPass, schemePass = 3, 4
+
+type passMatch struct{ whole, value [2]int }
+
+func passMatches(text string) [][]passMatch {
+	masked := []byte(text)
+	out := make([][]passMatch, len(scrubPasses))
+	for pass, p := range scrubPasses {
+		for _, m := range p.re.FindAllSubmatchIndex(masked, -1) {
+			v := [2]int{m[2*p.value], m[2*p.value+1]}
+			out[pass] = append(out[pass], passMatch{[2]int{m[0], m[1]}, v})
+			if pass < labelledPass && v[1]-v[0] >= 2 {
+				masked[v[0]], masked[v[1]-1] = '[', ']'
+				for i := v[0] + 1; i < v[1]-1; i++ {
+					masked[i] = 'x'
+				}
+			}
+		}
+	}
+	return out
+}
+
+func redactedBefore(matches [][]passMatch, from, to, pass int) bool {
+	for _, ms := range matches[:pass] {
+		if slices.ContainsFunc(ms, func(m passMatch) bool { return m.value[0] >= from && m.value[0] < to }) {
+			return true
+		}
+	}
+	return false
+}
+
+func labelAt(text string, at [2]int) (pass, start int) {
 	head := text[:at[0]]
 	if m := labelBefore.FindStringSubmatchIndex(head); m != nil {
-		before := -1
-		if m[2] < m[3] {
-			before = m[2]
-		}
-		return labelKinds(head, before, strings.TrimRight(head[m[4]:], " \"':=\t\r\n")), m[4]
+		return labelledPass, m[4]
 	}
 	if m := schemeBefore.FindStringSubmatchIndex(head); m != nil {
-		return []valueKind{schemeValue}, m[2]
+		return schemePass, m[2]
 	}
 	start = at[0]
 	for start > 0 && !strings.ContainsRune(" \t\r\n\"'([{<>,;", rune(head[start-1])) {
 		start--
 	}
-	return nil, start
+	return -1, start
 }
 
-func valueEnd(kind valueKind, s string) int {
-	stop := " \t\r\n\"',;)]}"
-	if kind == labelValue || kind == schemeValue {
-		if close := strings.IndexAny(s, "]\r\n"); strings.HasPrefix(s, "[") && close > 0 && s[close] == ']' {
-			if i := strings.IndexAny(s[close+1:], " \t\r\n\"',;)}&#"); i >= 0 {
-				return close + 1 + i
-			}
-			return len(s)
+func valueEnd(s string) int {
+	if close := strings.IndexAny(s, "]\r\n"); strings.HasPrefix(s, "[") && close > 0 && s[close] == ']' {
+		if i := strings.IndexAny(s[close+1:], " \t\r\n\"',;)}&#"); i >= 0 {
+			return close + 1 + i
 		}
+		return len(s)
 	}
-	switch kind {
-	case passValue:
-		stop = "\r\n,;\"'}"
-	case queryValue:
-		stop = "&#\"'<> \t\r\n"
-	}
-	if i := strings.IndexAny(s, stop); i >= 0 {
+	if i := strings.IndexAny(s, " \t\r\n\"',;)]}"); i >= 0 {
 		return i
 	}
 	return len(s)
@@ -90,7 +99,7 @@ var ScrubLeaks = []LeakClass{
 		Name: "a label right after a character that does not start a word for scrub (a quote, >, =, :)",
 		Near: func(text string, at [2]int) bool {
 			m := labelBefore.FindStringSubmatchIndex(text[:at[0]])
-			return m != nil && m[2] < m[3] && !strings.ContainsRune(" \t\n\r\f\v{,(;&?#[", rune(text[m[2]]))
+			return m != nil && m[2] < m[3] && !strings.ContainsRune(" \t\n\r\f{,(;&?#[", rune(text[m[2]]))
 		},
 		Examples: []LeakExample{
 			{`{"error":"token: Ab3Cd5Ef7Gh9Ij1K"}`, "Ab3Cd5Ef7Gh9Ij1K"},
@@ -101,11 +110,10 @@ var ScrubLeaks = []LeakClass{
 		},
 	},
 	{
-		Name: "a value that runs on, with nothing to end it, into a later secret",
+		Name: "a value that runs on, with nothing to end it, into text an earlier pass redacts (a URL's user info, a ?key= query value, a password line), so scrub keeps the whole value",
 		Near: func(text string, at [2]int) bool {
-			kinds, _ := kindsAt(text, at)
-			tail := text[at[1]:]
-			return slices.ContainsFunc(kinds, func(k valueKind) bool { return runsInto.MatchString(tail[:valueEnd(k, tail)]) })
+			pass, _ := labelAt(text, at)
+			return pass >= 0 && redactedBefore(passMatches(text), at[1], at[1]+valueEnd(text[at[1]:]), pass)
 		},
 		Examples: []LeakExample{
 			{"api_key=Ab3Cd5Ef7Gh9Ij1K&password=Zx8Cd5Ef7Gh9Ij1K", "Ab3Cd5Ef7Gh9Ij1K"},
@@ -115,27 +123,15 @@ var ScrubLeaks = []LeakClass{
 		},
 	},
 	{
-		Name: "an earlier value that runs over this secret's label (a JSON object, a password's line, a quoted value, a newline after the label)",
+		Name: "an earlier value that runs over this secret's label and its boundary, and either ends before the secret or holds text an earlier pass redacts, so scrub keeps it",
 		Near: func(text string, at [2]int) bool {
-			_, start := kindsAt(text, at)
-			prior := text[:start]
-			for _, m := range valueStarts.FindAllStringSubmatchIndex(prior, -1) {
-				kinds := []valueKind{schemeValue}
-				if m[2] >= 0 {
-					kinds = labelKinds(prior, m[0]-1, prior[m[2]:m[3]])
-				}
-				seg := prior[m[1]:]
-				if seg != "" && strings.ContainsRune(`"'`, rune(seg[0])) {
-					if !strings.ContainsRune(seg[1:], rune(seg[0])) {
+			_, start := labelAt(text, at)
+			matches := passMatches(text)
+			for pass := 1; pass < len(scrubPasses); pass++ {
+				for _, m := range matches[pass] {
+					if m.whole[0] < start-1 && m.whole[1] >= start && (m.whole[1] < at[1] || redactedBefore(matches, m.value[0], m.value[1], pass)) {
 						return true
 					}
-					continue
-				}
-				if slices.ContainsFunc(kinds, func(k valueKind) bool { return valueEnd(k, seg) == len(seg) }) {
-					return true
-				}
-				if slices.Contains(kinds, queryValue) && !strings.ContainsAny(seg[valueEnd(queryValue, seg):], " \t\r\n\"',;)}&#") {
-					return true
 				}
 			}
 			return false
