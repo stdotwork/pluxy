@@ -481,6 +481,13 @@ type streamBlock struct {
 	ended              bool
 }
 
+func (blk *streamBlock) heldBytes() int {
+	if blk.ended {
+		return blk.held.Len() + len(blk.signature)
+	}
+	return blk.held.Len()
+}
+
 func (blk *streamBlock) keepText(delta string) {
 	room := llm.MaxCitationBytes - blk.text.Len()
 	if blk.runesNotKept == 0 && len(delta) <= room {
@@ -527,8 +534,17 @@ func (s *StreamWriter) emit(typ string, fields obj) error {
 	return sse.WriteJSON(s.w, typ, data)
 }
 
+func (s *StreamWriter) overflow(e *llm.Error) error {
+	s.failed = true
+	if err := s.emit("error", errorFields(e)); err != nil {
+		return err
+	}
+	return e
+}
+
 func (s *StreamWriter) open(idx int) (bool, error) {
 	blk := s.blocks[idx]
+	s.held.Release(blk.heldBytes())
 	blk.index = s.next
 	s.next++
 	if err := s.emit("content_block_start", obj{"index": blk.index, "content_block": contentBlockStart(blk.kind, blk.callID, blk.name)}); err != nil {
@@ -538,7 +554,6 @@ func (s *StreamWriter) open(idx int) (bool, error) {
 		if err := s.emit("content_block_delta", obj{"index": blk.index, "delta": blockDelta(blk.kind, blk.held.String())}); err != nil {
 			return false, err
 		}
-		s.held.Release(blk.held.Len())
 		blk.held.Reset()
 	}
 	if blk.ended {
@@ -618,6 +633,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		return s.emit("message_start", obj{"message": obj{"id": b.id, "type": "message", "role": "assistant", "model": b.model,
 			"content": []any{}, "stop_reason": nil, "stop_sequence": nil, "usage": obj{"input_tokens": 0, "output_tokens": 0}}})
 	case llm.EventItemStart:
+		if old := s.blocks[ev.Index]; old != nil {
+			s.held.Release(old.heldBytes())
+		}
 		s.blocks[ev.Index] = &streamBlock{kind: ev.Item.Kind, callID: ev.Item.CallID, name: ev.Item.Name}
 		if ev.Item.Kind == llm.ItemToolCall {
 			b.tools = true
@@ -642,8 +660,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		}
 		if ev.Index != s.active {
 			if e := s.held.Keep(len(ev.Delta)); e != nil {
-				s.failed = true
-				return s.emit("error", errorFields(e))
+				return s.overflow(e)
 			}
 			blk.held.WriteString(ev.Delta)
 			return nil
@@ -670,6 +687,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		blk.text.Reset()
 		blk.runesNotKept = 0
 		if ev.Index != s.active {
+			if e := s.held.Keep(len(blk.signature)); e != nil {
+				return s.overflow(e)
+			}
 			blk.ended = true
 			return nil
 		}

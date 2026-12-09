@@ -1,6 +1,7 @@
 package streamerror
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -56,13 +57,17 @@ func byName(name string) (code, scope string, ok bool) {
 	return "", "", false
 }
 
-type Held struct{ bytes int }
+type Held struct {
+	Limit int
+	bytes int
+}
 
 func (h *Held) Keep(n int) *llm.Error {
-	if h.bytes+n > llm.MaxNonStreamedReplyBytes {
+	limit := cmp.Or(h.Limit, llm.MaxNonStreamedReplyBytes)
+	if h.bytes+n > limit {
 		return &llm.Error{
 			Code:    llm.CodeUpstream,
-			Message: fmt.Sprintf("the upstream stream held more than %d MiB of text that could not be sent yet, the limit for a streamed reply", llm.MaxNonStreamedReplyBytes>>20),
+			Message: fmt.Sprintf("the upstream stream held more than %d MiB of text that could not be sent yet, the limit for a streamed reply", limit>>20),
 		}
 	}
 	h.bytes += n
