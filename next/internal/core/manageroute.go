@@ -12,7 +12,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/host"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -44,24 +44,24 @@ func (c *Core) handleRoute(m *server.Management) {
 		q := r.URL.Query()
 		model := strings.TrimSpace(q.Get("model"))
 		if model == "" {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "model is required")
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "model is required")
 			return
 		}
 		pin := strings.TrimSpace(q.Get("account"))
 		session := route.NormalizeSession(q.Get("session"))
 		if session == "" && strings.TrimSpace(q.Get("session")) != "" {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "session must not hold control characters")
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "session must not hold control characters")
 			return
 		}
 		s, release := c.acquire()
 		defer release()
 		if pin != "" && !c.knowsAccount(s, pin) {
-			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q: pluxy account list shows them", pin))
+			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q: pluxy account list shows them", pin))
 			return
 		}
 		p := s.Router.Plan(r.Context(), route.PlanRequest{Model: model, Pin: pin, Session: session})
 		c.explainProviders(s, &p)
-		manage.WriteJSON(w, http.StatusOK, management.RouteReply(p))
+		respond.JSON(w, http.StatusOK, management.RouteReply(p))
 	})
 }
 

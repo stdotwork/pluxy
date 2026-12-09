@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"io/fs"
 	"log"
 	"maps"
@@ -603,7 +603,7 @@ func readImportConfig(path string) ([]byte, error) {
 func (c *Core) handleSetupImport(m *server.Management) {
 	m.Handle("POST /setup/import", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SetupImportRequest
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		rep, err := c.ImportCPA(req)
@@ -611,6 +611,6 @@ func (c *Core) handleSetupImport(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, rep)
+		respond.JSON(w, http.StatusOK, rep)
 	})
 }
