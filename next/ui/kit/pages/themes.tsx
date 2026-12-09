@@ -242,7 +242,7 @@ function LightDark() {
 
 const LADDER: Readonly<Record<TierStep, string>> = {
   "500": "Pro",
-  "200": "Max 20x",
+  "200": "Ultra",
   api: "API",
   "100": "Max 5x",
   "80": "Business",
