@@ -106,3 +106,11 @@ func TestVideoRepliesPastTheLimitPassUnchanged(t *testing.T) {
 		t.Errorf("a stream or a binary body is held for URLs")
 	}
 }
+
+func TestVideoURLsAtCoreInAnyMemberOrder(t *testing.T) {
+	body := `{"unsigned_urls":["` + remoteVideo + `/content?index=0"],"id":"abc123","polling_url":"` + remoteVideo + `"}`
+	want := `{"unsigned_urls":["http://core.example/v1/videos/abc123/content?index=0"],"id":"abc123","polling_url":"http://core.example/v1/videos/abc123"}`
+	if got := string(videoURLsAtCore([]byte(body), "http://core.example/v1")); got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}

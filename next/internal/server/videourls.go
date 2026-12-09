@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -35,6 +36,7 @@ func videoURLsAtCore(body []byte, base string) []byte {
 	if !ok || len(spans) == 0 {
 		return body
 	}
+	slices.SortFunc(spans, func(a, b urlSpan) int { return a.start - b.start })
 	out := make([]byte, 0, len(body))
 	at := 0
 	for _, sp := range spans {
