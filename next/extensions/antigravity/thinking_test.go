@@ -604,7 +604,7 @@ func TestThinkingLevel(t *testing.T) {
 			wantLevel:      `"LOW"`,
 			wantInclude:    true,
 			wantLoss:       true,
-			wantLossSubstr: []string{"gemini-4-argon-low", "LOW", "high"},
+			wantLossSubstr: []string{"gemini-4-argon-low", "LOW", "HIGH"},
 		},
 		{
 			name:           "gemini level 1 cannot turn off",

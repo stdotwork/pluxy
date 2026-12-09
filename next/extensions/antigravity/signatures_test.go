@@ -316,15 +316,15 @@ func TestEmptyAndUnreadableSignaturesAreScrubbed(t *testing.T) {
 		`{"role":"model","parts":[{"functionCall":{"name":"f","args":{}},"thoughtSignature":"openai#gAAAAB-not-google"},{"text":"","thoughtSignature":""}]},` +
 		`{"role":"model","parts":[{"text":"","thoughtSignature":null}]}]`)}
 	scope := signatureScope{caller: "c", account: "a", model: "gemini-4-argon-high"}
-	losses := scrubSignatures(inner, scope.foreign)
+	losses := scrubSignatures(inner, scope.foreign, foreignSignatureDetail)
 	want := `[{"parts":[{"text":"hi","thoughtSignature":""}],"role":"user"},` +
 		`{"parts":[{"text":"Sure.","thoughtSignature":"CiQBunrecordedGoogleShapedAA"}],"role":"model"},` +
 		`{"parts":[{"functionCall":{"name":"f","args":{}},"thoughtSignature":"skip_thought_signature_validator"}],"role":"model"}]`
 	if got := string(inner["contents"]); got != want {
 		t.Errorf("contents after scrubbing:\n got %s\nwant %s", got, want)
 	}
-	if len(losses) != 4 {
-		t.Errorf("losses %v, want one per scrubbed signature (4)", losses)
+	if len(losses) != 1 || losses[0].Path != "contents[2].parts[0].thoughtSignature" {
+		t.Errorf("losses %v, want one, for the unreadable signature; empty ones carried nothing", losses)
 	}
 	for _, l := range losses {
 		if l.Kind != llm.LossDropped {
@@ -355,5 +355,43 @@ func TestARefusedClientSignatureIsScrubbedAndTheTurnRetried(t *testing.T) {
 	}
 	if text != "It is sunny." {
 		t.Errorf("reply text %q, want the retried turn's answer", text)
+	}
+}
+
+func TestAFailoverUnderDropRejectIsRefusedForTheAccount(t *testing.T) {
+	u := newSignatureUpstream(t)
+	u.parts = `{"text":"Checking the weather.","thought":true,"thoughtSignature":"` + claudeSignature + `"},{"functionCall":{"name":"get_weather","args":{"city":"Paris"}}}`
+	first := `{"model":"claude-opus-5-5-high","max_tokens":4096,` + claudeTools + `,"messages":[{"role":"user","content":"Weather in Paris?"}]}`
+	turnOn(t, u.on("account-a"), anthropicTurn(t, first))
+	sends := len(u.sent)
+
+	req := anthropicTurn(t, claudeSecondTurn(claudeSignature))
+	req.DropPolicy = llm.DropReject
+	err := generateTo(context.Background(), sdk.Call{Account: u.on("account-b"), Request: req}, &collect{})
+	e := asLLMError(err)
+	if e == nil || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable {
+		t.Fatalf("error %v, want a retryable unsupported error scoped to account B", err)
+	}
+	if len(u.sent) != sends {
+		t.Errorf("account B was sent the turn under drop_policy reject")
+	}
+}
+
+func TestTheAccountsOwnSignatureIsKeptWhateverItsShape(t *testing.T) {
+	u := newSignatureUpstream(t)
+	const anthropicShaped = "EqQBCkYIBxgCKkDagtestClaudeThinkingSignature"
+	u.parts = `{"functionCall":{"name":"get_weather","args":{"city":"Paris"}},"thoughtSignature":"` + anthropicShaped + `"}`
+	first := `{"contents":[{"role":"user","parts":[{"text":"Weather in Paris?"}]}]}`
+	turnOn(t, u.account, geminiTurn("claude-opus-5-5-high", first))
+	second := `{"contents":[{"role":"user","parts":[{"text":"Weather in Paris?"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"name":"get_weather","args":{"city":"Paris"}},"thoughtSignature":"` + anthropicShaped + `"}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"get_weather","response":{"result":"sunny"}}}]}]}`
+	turnOn(t, u.account, geminiTurn("claude-opus-5-5-high", second))
+	if got := u.lastSent(); got != anthropicShaped {
+		t.Errorf("the account's own signature was sent as %q, want it kept", got)
+	}
+	turnOn(t, u.on("another"), geminiTurn("claude-opus-5-5-high", second))
+	if got := u.lastSent(); got != geminigenerate.SkipSignature {
+		t.Errorf("another account was sent %q, want %q", got, geminigenerate.SkipSignature)
 	}
 }
