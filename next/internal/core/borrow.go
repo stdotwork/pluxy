@@ -8,15 +8,14 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-const maxLent = 1000
-
 func (c *Core) borrow(home string, raws []json.RawMessage, keep []string) {
-	if len(raws) > maxLent {
-		log.Printf("error: link: the home sent %d accounts, more than the %d a device takes; none of them were changed", len(raws), maxLent)
+	if len(raws) > link.MaxLentAccounts {
+		log.Printf("error: link: the home sent %d accounts, more than the %d a device takes; none of them were changed", len(raws), link.MaxLentAccounts)
 		return
 	}
 	leases := make([]cred.Record, 0, len(raws))

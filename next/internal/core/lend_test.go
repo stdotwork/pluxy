@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -25,5 +26,23 @@ func TestTheHomeKeepsAnAccountItCouldNotLeaseYetOnItsDevices(t *testing.T) {
 		{ID: "c", Why: "it needs a new sign-in here"}}
 	if got := l.accounts(); !slices.Equal(got, want) {
 		t.Errorf("accounts = %+v, want %+v", got, want)
+	}
+}
+
+func TestTheHomeLendsNoMoreAccountsThanADeviceTakes(t *testing.T) {
+	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"})}
+	t.Cleanup(c.home.Stop)
+	l := newLender(c)
+	for i := range link.MaxLentAccounts + 1 {
+		id := fmt.Sprintf("a%04d", i)
+		l.loans[id] = loan{raw: json.RawMessage(`{"id":"` + id + `"}`)}
+	}
+	l.publish()
+	if len(l.sent) != link.MaxLentAccounts {
+		t.Fatalf("sent %d accounts, want %d", len(l.sent), link.MaxLentAccounts)
+	}
+	last := l.accounts()[link.MaxLentAccounts]
+	if last.Lent || last.Why == "" {
+		t.Errorf("the account over the limit = %+v, want not lent with a reason", last)
 	}
 }

@@ -115,7 +115,14 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 			continue
 		}
 		if !creds.Shared(rec) {
-			l.refuse(rec, fmt.Sprintf("its provider (%s) is not running here or cannot lend accounts", rec.Extension))
+			if g, release := l.c.lease(rec.Extension); g == nil {
+				l.failing[rec.ID] = fmt.Sprintf("its provider (%s) is not running here", rec.Extension)
+				delete(l.loans, rec.ID)
+				continue
+			} else {
+				release()
+			}
+			l.refuse(rec, fmt.Sprintf("its provider (%s) cannot lend accounts", rec.Extension))
 			continue
 		}
 		cur, has := l.loans[rec.ID]
@@ -222,9 +229,12 @@ func (l *lender) publish() {
 	view := []management.LentAccount{}
 	out := make([]json.RawMessage, 0, len(l.loans))
 	size := 0
+	for id := range l.failing {
+		size += len(id) + 3
+	}
 	for _, id := range slices.Sorted(maps.Keys(l.loans)) {
 		raw := l.loans[id].raw
-		if size += len(raw) + 1; size > link.MaxLent {
+		if size += len(raw) + 1; size > link.MaxLent || len(out) >= link.MaxLentAccounts {
 			view = append(view, management.LentAccount{ID: id, Why: "the home lends more accounts than one message to a device holds"})
 			continue
 		}
