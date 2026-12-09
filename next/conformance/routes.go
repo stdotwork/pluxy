@@ -23,7 +23,8 @@ func (k *kit) routes(t *testing.T) {
 		t.Skip("the manifest declares no routing strategies or virtual models")
 	}
 	ext := k.start(t)
-	if info := ext.Info(); !host.ServesRoutes(info) {
+	info := ext.Info()
+	if !host.ServesRoutes(info) {
 		t.Fatalf("the manifest declares routing, so describe must list %q and %q and report protocol 0.%d or later; it lists %v and reports 0.%d", protocol.OpHook, protocol.OpRoute, protocol.RouteMinor, info.Operations, info.ProtocolMinor)
 	}
 	for _, d := range decls.Strategies {
@@ -31,12 +32,22 @@ func (k *kit) routes(t *testing.T) {
 			if err := checkStrategy(ext, d); err != nil {
 				t.Error(err)
 			}
+			if info.ProtocolMinor >= protocol.PreviewMinor {
+				if err := checkStrategyPreview(ext, d); err != nil {
+					t.Error(err)
+				}
+			}
 		})
 	}
 	for _, d := range decls.Models {
 		t.Run("model/"+d.ID, func(t *testing.T) {
 			if err := checkVirtualModel(ext, d); err != nil {
 				t.Error(err)
+			}
+			if info.ProtocolMinor >= protocol.PreviewMinor {
+				if err := checkModelPreview(ext, d); err != nil {
+					t.Error(err)
+				}
 			}
 		})
 	}
@@ -222,4 +233,33 @@ func firstRouter(d routers.Decls) (func(routers.Caller) error, bool) {
 		return func(c routers.Caller) error { return checkVirtualModel(c, d.Models[0]) }, true
 	}
 	return nil, false
+}
+
+func checkStrategyPreview(c routers.Caller, d routers.StrategyDecl) error {
+	budget := routeBudget(d.BudgetMS)
+	req := strategyProbes()[0].req
+	req.Request = protocol.HookRequest{}
+	start := time.Now()
+	res, err := askRoute(c, budget, protocol.RouteCall{Router: d.ID, Kind: protocol.RouterStrategy, Preview: true, Strategy: &req})
+	if err == nil {
+		err = checkOrder(req.Candidates, res, time.Since(start), budget)
+	}
+	if err != nil {
+		return fmt.Errorf("strategy %s, a preview: %w", d.ID, err)
+	}
+	return nil
+}
+
+func checkModelPreview(c routers.Caller, d routers.ModelDecl) error {
+	budget := routeBudget(d.BudgetMS)
+	req := protocol.RouteModelRequest{Model: d.ID, Reason: protocol.RouteUser}
+	start := time.Now()
+	res, err := askRoute(c, budget, protocol.RouteCall{Router: d.ID, Kind: protocol.RouterModel, Preview: true, Model: &req})
+	if err == nil {
+		err = checkTargets(res, time.Since(start), budget)
+	}
+	if err != nil {
+		return fmt.Errorf("virtual model %s, a preview: %w", d.ID, err)
+	}
+	return nil
 }

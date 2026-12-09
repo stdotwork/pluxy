@@ -48,13 +48,18 @@ func (c *Core) handleRoute(m *server.Management) {
 			return
 		}
 		pin := strings.TrimSpace(q.Get("account"))
+		session := route.NormalizeSession(q.Get("session"))
+		if session == "" && strings.TrimSpace(q.Get("session")) != "" {
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "session must not hold control characters")
+			return
+		}
 		s, release := c.acquire()
 		defer release()
 		if pin != "" && !c.knowsAccount(s, pin) {
 			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q: pluxy account list shows them", pin))
 			return
 		}
-		p := s.Router.Plan(r.Context(), route.PlanRequest{Model: model, Pin: pin})
+		p := s.Router.Plan(r.Context(), route.PlanRequest{Model: model, Pin: pin, Session: session})
 		c.explainProviders(s, &p)
 		manage.WriteJSON(w, http.StatusOK, management.RouteReply(p))
 	})
