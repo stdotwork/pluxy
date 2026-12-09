@@ -103,6 +103,9 @@ func TestConfigAccountTurnedOffStaysOffAfterRestart(t *testing.T) {
 	if h := accountHealth(t, base, "a"); h.State != mgmt.HealthOK {
 		t.Fatalf("a after account enable: %+v, want ok", h)
 	}
+	if r := cli("model", "refresh", "--account", "a"); r.code != 0 || !strings.Contains(r.stdout, "\na ") {
+		t.Fatalf("model refresh --account a: %s", r)
+	}
 	for range 4 {
 		postOK(t, base, body)
 	}
