@@ -39,7 +39,8 @@ const t = strings("accountSettings", {
   disableCoolingHint:
     "Skip failure cooldown and exponential backoff only for this credential; other credentials are unaffected.",
   websockets: "WebSockets (websockets)",
-  websocketsHint: "Enable Responses API websocket transport for this credential.",
+  websocketsHint:
+    "Send turns over the Responses API WebSocket. On unless turned off; an upstream that refuses it is served over HTTP.",
   retry: "Credential request retries",
   inherit: "Inherit",
   custom: "Custom",
@@ -407,7 +408,7 @@ function EditForm(props: {
             <Switch
               label={t("websockets")}
               hint={t("websocketsHint")}
-              checked={settings?.websockets === true}
+              checked={settings?.websockets !== false}
               onChange={(v) => {
                 if (settings === undefined) return setInvalid({ field: "settings" });
                 set("settings", JSON.stringify({ ...settings, websockets: v }, null, 2));
