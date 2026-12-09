@@ -9,20 +9,26 @@ import (
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/quotereader"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-const ollamaHost = "https://ollama.com"
+const (
+	id         = "pluxy/ollama-quota"
+	version    = "0.1.0"
+	ollamaHost = "https://ollama.com"
+)
 
-var ollama = service{
-	id:       "ollama",
-	name:     "Ollama Cloud",
-	keyLabel: "Ollama Cloud API key",
-	base:     ollamaBase,
-	request:  ollamaRequest,
-	refine:   ollamaRefine,
-	quota:    ollamaQuota,
+var ollama = quotereader.Service{
+	Name:     "Ollama Cloud",
+	KeyLabel: "Ollama Cloud API key",
+	Base:     ollamaBase,
+	Request:  ollamaRequest,
+	Refine:   ollamaRefine,
+	Quota:    ollamaQuota,
 }
+
+func main() { quotereader.Serve(id, version, ollama) }
 
 func ollamaBase(raw string) (string, error) {
 	if host := sdk.TestLoginHost(raw); host != "" {
@@ -38,7 +44,7 @@ func ollamaRequest(ctx context.Context, base, key string) (*http.Request, error)
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "pluxy-quota-readers/"+version)
+	req.Header.Set("User-Agent", "pluxy-ollama-quota/"+version)
 	return req, nil
 }
 
@@ -82,7 +88,7 @@ func ollamaQuota(body []byte, _ time.Time) (*protocol.Quota, error) {
 			if *in.AllowanceUSD > 0 {
 				used := max(0, *in.AllowanceUSD-*in.BalanceUSD)
 				l.Used = &used
-				l.UsedPercent = clamp(used * 100 / *in.AllowanceUSD)
+				l.UsedPercent = quotereader.Clamp(used * 100 / *in.AllowanceUSD)
 			}
 		}
 		if in.Period != nil {
@@ -100,7 +106,7 @@ func ollamaQuota(body []byte, _ time.Time) (*protocol.Quota, error) {
 		if s.share == nil || s.share.RemainingPercent == nil {
 			continue
 		}
-		limits = append(limits, protocol.QuotaLimit{ID: s.id, Label: s.label, UsedPercent: percentUsed(*s.share.RemainingPercent), ResetsAt: unixOf(s.share.ResetsAt)})
+		limits = append(limits, protocol.QuotaLimit{ID: s.id, Label: s.label, UsedPercent: quotereader.PercentUsed(*s.share.RemainingPercent), ResetsAt: unixOf(s.share.ResetsAt)})
 	}
 	if b.Purchased.BalanceUSD != nil {
 		limits = append(limits, protocol.QuotaLimit{ID: "purchased_credit", Label: "Purchased credit", Unit: "usd", Remaining: b.Purchased.BalanceUSD})

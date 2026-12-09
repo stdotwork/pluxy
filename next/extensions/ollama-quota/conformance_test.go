@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/conformance"
-	"github.com/stdotwork/pluxy/next/extensions/quota-readers/quotareaderstest"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/quotereader/quotereadertest"
 )
 
 func TestConformance(t *testing.T) {
@@ -15,25 +15,24 @@ func TestConformance(t *testing.T) {
 
 func prepare(t *testing.T, s conformance.Scenario) conformance.Setup {
 	t.Helper()
-	srv := quotareaderstest.New(t)
+	srv := quotereadertest.New(t)
 	key := srv.Key()
 	if s == conformance.ScenarioAuthFailed {
 		srv.Revoke(key)
 	}
-	return conformance.Setup{Account: protocol.Account{ID: "conformance", Settings: srv.Settings("ollama"),
+	return conformance.Setup{Account: protocol.Account{ID: "conformance", Settings: srv.Settings(),
 		Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}}}
 }
 
-func prepareLogin(t *testing.T, s conformance.LoginScenario, method string) conformance.LoginSetup {
+func prepareLogin(t *testing.T, s conformance.LoginScenario, _ string) conformance.LoginSetup {
 	t.Helper()
-	srv := quotareaderstest.New(t)
+	srv := quotereadertest.New(t)
 	key := srv.Key()
 	if s == conformance.LoginDenied {
 		key = "made-up-rejected-key"
 	}
 	return conformance.LoginSetup{
-		Account:       protocol.Account{ID: "conformance", Settings: srv.BaseSettings()},
-		Input:         map[string]string{"api_key": key},
-		GrantSettings: []byte(`{"service":"` + method + `"}`),
+		Account: protocol.Account{ID: "conformance", Settings: srv.Settings()},
+		Input:   map[string]string{"api_key": key},
 	}
 }
