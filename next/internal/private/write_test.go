@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -143,5 +144,21 @@ func TestWriteReplacesAFileAnotherReaderHasOpen(t *testing.T) {
 	}
 	if got := leftovers(t, dir); len(got) != 1 {
 		t.Errorf("folder holds %q, want only routing.json", got)
+	}
+}
+
+func TestAFolderSyncTheFilesystemDoesNotOfferIsNoFailure(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{&os.PathError{Op: "sync", Path: "state", Err: syscall.EINVAL}, true},
+		{&os.PathError{Op: "sync", Path: "state", Err: syscall.ENOTSUP}, true},
+		{&os.PathError{Op: "sync", Path: "state", Err: syscall.EBADF}, true},
+		{&os.PathError{Op: "sync", Path: "state", Err: syscall.EIO}, false},
+	} {
+		if got := foldersCannotSync(c.err); got != c.want {
+			t.Errorf("foldersCannotSync(%v) = %v, want %v", c.err, got, c.want)
+		}
 	}
 }

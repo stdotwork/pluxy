@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 )
 
 const (
@@ -98,7 +99,14 @@ func SyncDir(root *os.Root) error {
 		return err
 	}
 	defer d.Close()
-	return d.Sync()
+	if err := d.Sync(); err != nil && !foldersCannotSync(err) {
+		return err
+	}
+	return nil
+}
+
+func foldersCannotSync(err error) bool {
+	return errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EBADF)
 }
 
 func Owner(f *os.File) (ok bool, owner string, err error) { return fileOwner(f) }
