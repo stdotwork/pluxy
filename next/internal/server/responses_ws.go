@@ -735,13 +735,20 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	case s.pinned != "" && answered.account != "":
 		s.pinned = answered.account
 	}
+	kept := httpTurn
+	if chosen == wsModeSession && mode == "" {
+		var fresh openairesponses.Transcript
+		if t, e := fresh.Next(native); e == nil {
+			kept = t
+		}
+	}
 	switch {
-	case chosen == wsModeSession && (!whole || len(httpTurn.Body)+len(completed) > wsTranscriptLimit):
+	case chosen == wsModeSession && (!whole || len(kept.Body)+len(completed) > wsTranscriptLimit):
 		s.transcript.Reset()
-	case httpTurn.Warmup:
-		s.transcript.Warmup(httpTurn.Body, warmupID(ev))
+	case kept.Warmup:
+		s.transcript.Warmup(kept.Body, warmupID(ev))
 	default:
-		s.transcript.Commit(httpTurn.Body, completed)
+		s.transcript.Commit(kept.Body, completed)
 	}
 	return true
 }

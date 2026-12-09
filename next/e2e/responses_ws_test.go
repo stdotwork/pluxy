@@ -564,21 +564,21 @@ func TestCodexDirectRoutesAliasResponses(t *testing.T) {
 
 func TestResponsesWebSocketTurnMovesToAnotherAccountWhenItsSocketRefuses(t *testing.T) {
 	u := newWSUpstream(t)
-	u.limited = map[string]int{"sk-a": 1}
-	base := startWSCore(t, u, true, "sk-a", "sk-b")
+	u.limited = map[string]int{"sk-a": 1, "sk-b": 1, "sk-c": 1}
+	base := startWSCoreAccounts(t, u, true, func(i int, acct map[string]any) {
+		if i == 0 {
+			acct["priority"] = 10
+		}
+	}, "sk-a", "sk-b", "sk-c")
 
 	c := dialResponses(t, base)
-	first := wsTurn(t, c, wsCreate("one", ""))
-	if first["type"] != "response.completed" {
-		t.Fatalf("first turn ended with %v", first)
-	}
-	second := wsTurn(t, c, wsCreate("two", responseID(first)))
-	if second["type"] != "response.completed" {
-		t.Fatalf("second turn ended with %v; want it answered by the other account", second)
-	}
-	third := wsTurn(t, c, wsCreate("three", responseID(second)))
-	if third["type"] != "response.completed" {
-		t.Fatalf("third turn ended with %v", third)
+	prev := ""
+	for i, text := range []string{"one", "two", "three"} {
+		m := wsTurn(t, c, wsCreate(text, prev))
+		if m["type"] != "response.completed" {
+			t.Fatalf("turn %d ended with %v; want it answered", i+1, m)
+		}
+		prev = responseID(m)
 	}
 	if conns := u.connections(); len(conns) != 1 || conns[0].key != "sk-a" || len(conns[0].messages) != 2 {
 		t.Errorf("upstream sockets %+v; want sk-a's socket to carry the first turn and the refused second", conns)
@@ -586,28 +586,49 @@ func TestResponsesWebSocketTurnMovesToAnotherAccountWhenItsSocketRefuses(t *test
 	u.mu.Lock()
 	keys, posts := append([]string(nil), u.postKeys...), append([]map[string]any(nil), u.posts...)
 	u.mu.Unlock()
-	if !slices.Equal(keys, []string{"sk-b", "sk-b"}) {
-		t.Fatalf("HTTP requests went to %v; want the second and third turns on sk-b", keys)
+	if len(keys) != 2 || keys[0] == "sk-a" || keys[1] != keys[0] {
+		t.Fatalf("HTTP requests went to %v; want the second and third turns on one other account", keys)
 	}
-	texts := func(body map[string]any) []string {
-		var out []string
-		items, _ := body["input"].([]any)
-		for _, it := range items {
-			m, _ := it.(map[string]any)
-			parts, _ := m["content"].([]any)
-			for _, p := range parts {
-				pm, _ := p.(map[string]any)
-				if s, ok := pm["text"].(string); ok {
-					out = append(out, s)
-				}
+	moved := keys[0]
+	if got := inputTexts(posts[0]); !slices.Equal(got, []string{"one", "reply 1", "two"}) {
+		t.Errorf("second turn went to %s carrying %v; want the whole conversation", moved, got)
+	}
+	if got := inputTexts(posts[1]); !slices.Equal(got, []string{"one", "reply 1", "two", "reply 2", "three"}) {
+		t.Errorf("third turn went to %s carrying %v; want the whole conversation", moved, got)
+	}
+
+	four := wsTurn(t, c, wsCreate("four", ""))
+	five := wsTurn(t, c, wsCreate("five", responseID(four)))
+	if four["type"] != "response.completed" || five["type"] != "response.completed" {
+		t.Fatalf("turns four and five ended with %v and %v", four, five)
+	}
+	conns := u.connections()
+	if len(conns) != 2 || conns[1].key != moved || len(conns[1].messages) != 2 {
+		t.Fatalf("upstream sockets %+v; want a new socket on %s carrying the fresh fourth turn and the refused fifth", conns, moved)
+	}
+	u.mu.Lock()
+	keys, posts = append([]string(nil), u.postKeys...), append([]map[string]any(nil), u.posts...)
+	u.mu.Unlock()
+	if len(keys) != 3 || keys[2] == "sk-a" || keys[2] == moved {
+		t.Fatalf("HTTP requests went to %v; want the fifth turn on the third account", keys)
+	}
+	if got := inputTexts(posts[2]); !slices.Equal(got, []string{"four", "reply 4", "five"}) {
+		t.Errorf("fifth turn went to %s carrying %v; want only the conversation the fresh fourth turn started", keys[2], got)
+	}
+}
+
+func inputTexts(body map[string]any) []string {
+	var out []string
+	items, _ := body["input"].([]any)
+	for _, it := range items {
+		m, _ := it.(map[string]any)
+		parts, _ := m["content"].([]any)
+		for _, p := range parts {
+			pm, _ := p.(map[string]any)
+			if s, ok := pm["text"].(string); ok {
+				out = append(out, s)
 			}
 		}
-		return out
 	}
-	if got := texts(posts[0]); !slices.Equal(got, []string{"one", "reply 1", "two"}) {
-		t.Errorf("second turn went to sk-b carrying %v; want the whole conversation", got)
-	}
-	if got := texts(posts[1]); !slices.Equal(got, []string{"one", "reply 1", "two", "reply 2", "three"}) {
-		t.Errorf("third turn went to sk-b carrying %v; want the whole conversation", got)
-	}
+	return out
 }
