@@ -1,0 +1,264 @@
+{
+  "case": "anthropic-messages/claude/nonstream-text#0",
+  "format": "anthropic.messages",
+  "decoded": [
+    {
+      "type": "response.start",
+      "index": 0,
+      "response": {
+        "id": "msg_corpus",
+        "model": "claude-test-upstream",
+        "format": "anthropic.messages"
+      },
+      "raw": {
+        "message": {
+          "content": [],
+          "id": "msg_corpus",
+          "model": "claude-test-upstream",
+          "role": "assistant",
+          "stop_reason": null,
+          "stop_sequence": null,
+          "type": "message",
+          "usage": {
+            "input_tokens": 12,
+            "output_tokens": 6,
+            "cache_read_input_tokens": 100,
+            "cache_creation_input_tokens": 0,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 0
+            }
+          },
+          "x_vendor_field": "kept"
+        },
+        "type": "message_start"
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 0,
+      "item": {
+        "kind": "message"
+      },
+      "raw": {
+        "content_block": {
+          "text": "",
+          "type": "text"
+        },
+        "index": 0,
+        "type": "content_block_start"
+      }
+    },
+    {
+      "type": "text.delta",
+      "index": 0,
+      "delta": "Hello there",
+      "raw": {
+        "delta": {
+          "text": "Hello there",
+          "type": "text_delta"
+        },
+        "index": 0,
+        "type": "content_block_delta"
+      }
+    },
+    {
+      "type": "item.end",
+      "index": 0,
+      "raw": {
+        "index": 0,
+        "type": "content_block_stop"
+      }
+    },
+    {
+      "type": "native",
+      "index": 0,
+      "raw": {
+        "delta": {
+          "stop_reason": "end_turn",
+          "stop_sequence": null
+        },
+        "type": "message_delta",
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 6,
+          "cache_read_input_tokens": 100,
+          "cache_creation_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          }
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "index": 0,
+      "finish": {
+        "reason": "stop",
+        "raw_reason": "end_turn"
+      },
+      "usage": {
+        "input_tokens": 112,
+        "output_tokens": 6,
+        "cached_input_tokens": 100,
+        "cache_write_input_tokens": 0,
+        "raw": {
+          "input_tokens": 12,
+          "output_tokens": 6,
+          "cache_read_input_tokens": 100,
+          "cache_creation_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          }
+        }
+      },
+      "raw": {
+        "id": "msg_corpus",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-upstream",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello there"
+          }
+        ],
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 6,
+          "cache_read_input_tokens": 100,
+          "cache_creation_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          }
+        },
+        "x_vendor_field": "kept"
+      }
+    }
+  ],
+  "rendered": {
+    "anthropic.messages": {
+      "body": {
+        "id": "msg_corpus",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-test-upstream",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello there"
+          }
+        ],
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 6,
+          "cache_read_input_tokens": 100,
+          "cache_creation_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          }
+        },
+        "x_vendor_field": "kept"
+      }
+    },
+    "gemini.generate_content": {
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Hello there"
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "modelVersion": "claude-test-upstream",
+        "responseId": "msg_corpus",
+        "usageMetadata": {
+          "cachedContentTokenCount": 100,
+          "candidatesTokenCount": 6,
+          "promptTokenCount": 112,
+          "totalTokenCount": 118
+        }
+      }
+    },
+    "openai.chat": {
+      "body": {
+        "id": "msg_corpus",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "claude-test-upstream",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Hello there"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 112,
+          "completion_tokens": 6,
+          "total_tokens": 118,
+          "prompt_tokens_details": {
+            "cached_tokens": 100
+          }
+        }
+      }
+    },
+    "openai.responses": {
+      "body": {
+        "background": false,
+        "created_at": 0,
+        "error": null,
+        "id": "msg_corpus",
+        "incomplete_details": null,
+        "model": "m",
+        "object": "response",
+        "output": [
+          {
+            "content": [
+              {
+                "annotations": [],
+                "logprobs": [],
+                "text": "Hello there",
+                "type": "output_text"
+              }
+            ],
+            "id": "msg_msg_corpus_0",
+            "role": "assistant",
+            "status": "completed",
+            "type": "message"
+          }
+        ],
+        "status": "completed",
+        "usage": {
+          "input_tokens": 112,
+          "input_tokens_details": {
+            "cached_tokens": 100
+          },
+          "output_tokens": 6,
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "total_tokens": 118
+        }
+      }
+    }
+  }
+}

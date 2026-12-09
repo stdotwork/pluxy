@@ -1,0 +1,425 @@
+{
+  "case": "corpus: openai-responses/codex/web-search-history-function-tools#0",
+  "format": "openai.responses",
+  "parsed": {
+    "model": "gpt-test",
+    "stream": true,
+    "items": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "search docs",
+            "origin": {
+              "format": "openai.responses",
+              "path": "input[0].content[0]"
+            }
+          }
+        ],
+        "origin": {
+          "format": "openai.responses",
+          "path": "input[0]"
+        }
+      },
+      {
+        "type": "native",
+        "id": "ws_1",
+        "origin": {
+          "format": "openai.responses",
+          "path": "input[1]",
+          "raw": {
+            "id": "ws_1",
+            "type": "web_search_call",
+            "status": "completed",
+            "action": {
+              "type": "search",
+              "query": "openai responses web search"
+            }
+          }
+        }
+      },
+      {
+        "type": "native",
+        "id": "ws_2",
+        "origin": {
+          "format": "openai.responses",
+          "path": "input[2]",
+          "raw": {
+            "id": "ws_2",
+            "type": "web_search_call",
+            "status": "completed",
+            "action": {
+              "type": "open_page",
+              "url": "https://platform.openai.com/docs"
+            }
+          }
+        }
+      },
+      {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Found docs.",
+            "origin": {
+              "format": "openai.responses",
+              "path": "input[3].content[0]"
+            }
+          }
+        ],
+        "origin": {
+          "format": "openai.responses",
+          "path": "input[3]"
+        }
+      },
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Summarize",
+            "origin": {
+              "format": "openai.responses",
+              "path": "input[4].content[0]"
+            }
+          }
+        ],
+        "origin": {
+          "format": "openai.responses",
+          "path": "input[4]"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "name": "get_weather",
+        "description": "Weather",
+        "parameters": {
+          "type": "object",
+          "properties": {}
+        },
+        "origin": {
+          "format": "openai.responses",
+          "path": "tools[0]"
+        }
+      }
+    ],
+    "options": {},
+    "origin": {
+      "format": "openai.responses",
+      "raw": {
+        "prompt_cache_key": "pck-corpus"
+      }
+    }
+  },
+  "encoded": {
+    "anthropic.messages": {
+      "body": {
+        "max_tokens": 32000,
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "search docs",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "content": [
+              {
+                "id": "srvtoolu_1",
+                "input": {
+                  "query": "openai responses web search"
+                },
+                "name": "web_search",
+                "type": "server_tool_use"
+              },
+              {
+                "content": [],
+                "tool_use_id": "srvtoolu_1",
+                "type": "web_search_tool_result"
+              },
+              {
+                "id": "srvtoolu_2",
+                "input": {
+                  "query": "https://platform.openai.com/docs"
+                },
+                "name": "web_search",
+                "type": "server_tool_use"
+              }
+            ],
+            "role": "assistant"
+          },
+          {
+            "content": [
+              {
+                "content": [],
+                "tool_use_id": "srvtoolu_2",
+                "type": "web_search_tool_result"
+              },
+              {
+                "text": "Found docs.",
+                "type": "text"
+              }
+            ],
+            "role": "assistant"
+          },
+          {
+            "content": [
+              {
+                "text": "Summarize",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-test",
+        "stream": true,
+        "tools": [
+          {
+            "description": "Weather",
+            "input_schema": {
+              "properties": {},
+              "type": "object"
+            },
+            "name": "get_weather"
+          }
+        ]
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "prompt_cache_key",
+          "detail": "no place for it in anthropic.messages"
+        }
+      ]
+    },
+    "gemini.generate_content": {
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "search docs"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "parts": [
+              {
+                "text": "Found docs."
+              }
+            ],
+            "role": "model"
+          },
+          {
+            "parts": [
+              {
+                "text": "Summarize"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-test",
+        "safetySettings": [
+          {
+            "category": "HARM_CATEGORY_HARASSMENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_HATE_SPEECH",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+            "threshold": "BLOCK_NONE"
+          }
+        ],
+        "tools": [
+          {
+            "functionDeclarations": [
+              {
+                "description": "Weather",
+                "name": "get_weather",
+                "parametersJsonSchema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "input[1]",
+          "detail": "GenerateContent has no such item"
+        },
+        {
+          "kind": "dropped",
+          "path": "input[2]",
+          "detail": "GenerateContent has no such item"
+        },
+        {
+          "kind": "dropped",
+          "path": "prompt_cache_key",
+          "detail": "no place for it in gemini.generate_content"
+        }
+      ]
+    },
+    "openai.chat": {
+      "body": {
+        "model": "gpt-test",
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "search docs"
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "Found docs."
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "Summarize"
+              }
+            ]
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Weather",
+              "parameters": {
+                "type": "object",
+                "properties": {}
+              }
+            }
+          }
+        ]
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "input[1]",
+          "detail": "Chat Completions has no such item"
+        },
+        {
+          "kind": "dropped",
+          "path": "input[2]",
+          "detail": "Chat Completions has no such item"
+        },
+        {
+          "kind": "dropped",
+          "path": "prompt_cache_key",
+          "detail": "no place for it in openai.chat"
+        }
+      ]
+    },
+    "openai.responses": {
+      "body": {
+        "input": [
+          {
+            "content": [
+              {
+                "text": "search docs",
+                "type": "input_text"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          },
+          {
+            "id": "ws_1",
+            "type": "web_search_call",
+            "status": "completed",
+            "action": {
+              "type": "search",
+              "query": "openai responses web search"
+            }
+          },
+          {
+            "id": "ws_2",
+            "type": "web_search_call",
+            "status": "completed",
+            "action": {
+              "type": "open_page",
+              "url": "https://platform.openai.com/docs"
+            }
+          },
+          {
+            "content": [
+              {
+                "text": "Found docs.",
+                "type": "output_text"
+              }
+            ],
+            "role": "assistant",
+            "type": "message"
+          },
+          {
+            "content": [
+              {
+                "text": "Summarize",
+                "type": "input_text"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          }
+        ],
+        "model": "gpt-test",
+        "prompt_cache_key": "pck-corpus",
+        "stream": true,
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "description": "Weather",
+            "parameters": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        ]
+      }
+    }
+  }
+}
