@@ -150,7 +150,6 @@ async function setup() {
     throw new SetupError("APPIMAGE_EXTRACT_AND_RUN=1 is not in the session's environment");
   }
 
-  // The backend first and ready: the frontend looks for its backends when it starts.
   const gtk = process.env.PLUXY_APP_TEST_OWN_PORTAL === "1" ? undefined : start(gtkBackend);
   const tray = process.env.PLUXY_APP_TEST_NO_TRAY ? undefined : start(trayWatcher);
   if (gtk) await portals(gtk, config, cache, runtime);

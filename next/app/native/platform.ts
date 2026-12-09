@@ -649,6 +649,21 @@ async function trayLines() {
         `the tray icon is for a ${icon?.panel} panel, but SystemUsesLightTheme is ${light ?? "not set"}: ${app.dump()}`,
       );
       say(`SystemUsesLightTheme ${light ?? "not set"}: the icon for a ${icon?.panel} panel`);
+      const flipped = want === "light" ? "dark" : "light";
+      const set = (v: string) =>
+        run("reg", ["add", PERSONALIZE, "/v", "SystemUsesLightTheme", "/t", "REG_DWORD", "/d", v, "/f"]);
+      try {
+        check(set(flipped === "light" ? "1" : "0").status === 0, "could not set SystemUsesLightTheme");
+        let followed = await app.next("tray-icon", 10_000);
+        while (followed && followed.panel !== flipped) followed = await app.next("tray-icon", 10_000);
+        check(
+          followed?.panel === flipped,
+          `the tray icon did not follow the taskbar to a ${flipped} panel: ${app.dump()}`,
+        );
+      } finally {
+        if (light === undefined) run("reg", ["delete", PERSONALIZE, "/v", "SystemUsesLightTheme", "/f"]);
+        else set(String(Number(light)));
+      }
     } else {
       check(icon, `the app set no tray icon: ${app.dump()}`);
       skip("the menu bar tints its template icon itself: no panel variant to check");
