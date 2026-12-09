@@ -1,14 +1,18 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/logfile"
+	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -85,6 +89,45 @@ func TestLogsOtherErrorsStay400(t *testing.T) {
 		}
 		if code := errorCodeOf(t, rec); code != "invalid_request" {
 			t.Errorf("GET %s code = %q, want invalid_request", path, code)
+		}
+	}
+}
+
+func TestRequestLogRoutesAnswer503WhileTheWriterIsStuck(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(cfgPath, []byte(managementTestConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	c.cur.Load().RequestLog.Trim = func() { <-release }
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"no-such-model","messages":[{"role":"user","content":"hi"}]}`))
+	req.Header.Set("Authorization", "Bearer fake-client-key-1")
+	server.NewHandler(c).ServeHTTP(httptest.NewRecorder(), req)
+	for _, path := range []string{"/request-error-logs", "/request-error-logs/error-x.log", "/request-log-by-id/20261109061500-3f9a0c2e5b7d4e18"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		get := httptest.NewRequestWithContext(ctx, http.MethodGet, management.Prefix+path, nil)
+		get.RemoteAddr = "127.0.0.1:1234"
+		get.Header.Set("Authorization", "Bearer mgmt-key")
+		rec := httptest.NewRecorder()
+		answered := make(chan struct{})
+		go func() {
+			c.Management().ServeHTTP(rec, get)
+			close(answered)
+		}()
+		select {
+		case <-answered:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("GET %s waited on a stuck request log writer", path)
+		}
+		cancel()
+		if rec.Code != http.StatusServiceUnavailable || errorCodeOf(t, rec) != "unavailable" {
+			t.Errorf("GET %s while the writer is stuck = %d (%s), want 503 unavailable", path, rec.Code, rec.Body)
 		}
 	}
 }
