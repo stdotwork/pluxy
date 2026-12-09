@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type RouteLeftOut, type RoutePlan, type RouteStep } from "../kit/api";
 import type { CoreSettings } from "../kit/api/settings";
-import type { Host, Method, Reply } from "../kit/host";
+import type { CallOptions, Host, Method, Reply } from "../kit/host";
 import { RoutingPage } from "../kit/pages/routing";
 import { RoutingRulesPage } from "../kit/pages/routingRulesPage";
 import { forgetWindows } from "../kit/parts";
@@ -62,6 +62,7 @@ const settings = (over: Partial<CoreSettings["routing"]> = {}): CoreSettings => 
 });
 
 type Answer = Reply<unknown> | "pending";
+type Answers = Record<string, Answer | ((call: Call) => Reply<unknown>)>;
 const ok = (body: unknown): Reply<unknown> => ({ status: 200, body });
 const hiccup: Reply<unknown> = { status: 502, error: { code: "bad_gateway", message: "core hiccup" } };
 
@@ -69,11 +70,12 @@ interface Call {
   method: Method;
   path: string;
   body?: unknown;
+  ifMatch?: string;
 }
 
-async function mount(answers: Record<string, Answer> = {}, view: "order" | "rules" = "order") {
+async function mount(answers: Answers = {}, view: "order" | "rules" = "order") {
   const calls: Call[] = [];
-  const base: Record<string, Answer> = {
+  const base: Answers = {
     "GET /accounts": ok({
       accounts: [account("a1"), account("a2"), account("g1", { extension: "pluxy/gemini" })],
     }),
@@ -86,11 +88,17 @@ async function mount(answers: Record<string, Answer> = {}, view: "order" | "rule
     }),
   };
   const host = {
-    call: async (method: Method, path: string, body?: unknown): Promise<Reply<unknown>> => {
-      calls.push({ method, path, body });
+    call: async (
+      method: Method,
+      path: string,
+      body?: unknown,
+      options?: CallOptions,
+    ): Promise<Reply<unknown>> => {
+      const call = { method, path, body, ifMatch: options?.ifMatch };
+      calls.push(call);
       const answer = answers[`${method} ${path}`] ?? base[`${method} ${path}`];
       if (answer === "pending") return new Promise<Reply<unknown>>(() => {});
-      return answer ?? ok({});
+      return typeof answer === "function" ? answer(call) : (answer ?? ok({}));
     },
     signedIn: () => true,
     prefs: { get: () => null, set: () => {} },
@@ -438,6 +446,237 @@ test("a fallback core refuses keeps the editor open with core's message", async 
     },
   ]);
   expect(page.text()).toContain("pluxy could not save this fallback: no account serves step 2");
+  expect(editors(page.root)).toHaveLength(1);
+});
+
+type Steps = { model: string }[];
+
+function chainCore(start: Record<string, Steps>) {
+  let version = 1;
+  let chains = { ...start };
+  const etag = () => `"v${version}"`;
+  const list = () => Object.entries(chains).map(([name, steps]) => ({ name, steps }));
+  const stale = (): Reply<unknown> => ({
+    status: 412,
+    error: { code: "precondition_failed", message: "the settings changed" },
+    etag: etag(),
+  });
+  const write = (call: Call, change: () => Reply<unknown>): Reply<unknown> => {
+    if (call.ifMatch !== etag()) return stale();
+    const done = change();
+    if (done.status < 300) version++;
+    return { ...done, etag: etag() };
+  };
+  const answersFor = (name: string): Answers => ({
+    "GET /chains": () => ({ status: 200, body: { chains: list() }, etag: etag() }),
+    [`PUT /chains/${name}`]: (call) =>
+      write(call, () => {
+        const { steps } = call.body as { steps: Steps };
+        chains = { ...chains, [name]: steps };
+        return { status: 200, body: { name, steps } };
+      }),
+    [`DELETE /chains/${name}`]: (call) =>
+      write(call, () => {
+        if (!(name in chains))
+          return { status: 404, error: { code: "not_found", message: "no such fallback" } };
+        chains = Object.fromEntries(Object.entries(chains).filter(([key]) => key !== name));
+        return { status: 204 };
+      }),
+  });
+  return {
+    answersFor,
+    etag,
+    has: (name: string) => name in chains,
+    elsewhere(change: Record<string, Steps>) {
+      chains = { ...chains, ...change };
+      version++;
+    },
+    removedElsewhere(name: string) {
+      chains = Object.fromEntries(Object.entries(chains).filter(([key]) => key !== name));
+      version++;
+    },
+  };
+}
+
+const THEIRS: Steps = [{ model: "m" }, { model: "theirs" }];
+const MINE: Steps = [{ model: "m" }, { model: "x" }];
+const putsTo = (page: { calls: Call[] }, name: string) =>
+  page.calls.filter((c) => c.method === "PUT" && c.path === `/chains/${name}`);
+const deletesOf = (page: { calls: Call[] }, name: string) =>
+  page.calls.filter((c) => c.method === "DELETE" && c.path === `/chains/${name}`);
+
+async function openEditor(page: Awaited<ReturnType<typeof mount>>) {
+  const row = all(page.root, "div").find((n) => attr(n, "data-part") === "fallback");
+  if (!row) throw new Error("no fallback row");
+  await act(async () => {
+    button(row, "Edit").dispatchEvent(new Event("click"));
+  });
+}
+async function saveEditor(page: Awaited<ReturnType<typeof mount>>) {
+  await act(async () => {
+    editors(page.root)[0]?.dispatchEvent(new Event("submit"));
+  });
+  await settle();
+}
+async function removeFallback(page: Awaited<ReturnType<typeof mount>>, name: string) {
+  await act(async () => {
+    byLabel(page.root, "button", `Remove the fallback for ${name}…`).dispatchEvent(new Event("click"));
+  });
+  await act(async () => {
+    button(page.root, "Remove").dispatchEvent(new Event("click"));
+  });
+  await settle();
+}
+
+test("saving an existing fallback sends the version of the list it was shown", async () => {
+  const core = chainCore({ m: MINE });
+  const page = await mount(core.answersFor("m"));
+  await openEditor(page);
+  await saveEditor(page);
+  expect(putsTo(page, "m")).toEqual([
+    { method: "PUT", path: "/chains/m", body: { steps: MINE }, ifMatch: '"v1"' },
+  ]);
+  expect(editors(page.root)).toHaveLength(0);
+});
+
+test("a save refused as stale, where this fallback is unchanged, is sent again on the newer version and closes the editor", async () => {
+  const core = chainCore({ m: MINE, other: [{ model: "o" }] });
+  const page = await mount(core.answersFor("m"));
+  await openEditor(page);
+  core.elsewhere({ other: [{ model: "o2" }] });
+  await saveEditor(page);
+  expect(putsTo(page, "m").map((c) => c.ifMatch)).toEqual(['"v1"', '"v2"']);
+  expect(editors(page.root)).toHaveLength(0);
+  expect(page.text()).not.toContain("changed somewhere else");
+  expect(core.etag()).toBe('"v3"');
+});
+
+test("a save refused as stale, where this fallback changed, sends nothing more, keeps the editor, shows the list as it is, and a second Save goes on the newer version", async () => {
+  const core = chainCore({ m: MINE });
+  const page = await mount(core.answersFor("m"));
+  await openEditor(page);
+  core.elsewhere({ m: THEIRS });
+  await saveEditor(page);
+  expect(putsTo(page, "m").map((c) => c.ifMatch)).toEqual(['"v1"']);
+  expect(page.text()).toContain("This fallback was changed somewhere else since you opened it");
+  expect(editors(page.root)).toHaveLength(1);
+  expect(all(page.root, "span").some((n) => n.textContent === "theirs")).toBe(true);
+  await saveEditor(page);
+  expect(putsTo(page, "m").map((c) => c.ifMatch)).toEqual(['"v1"', '"v2"']);
+  expect(putsTo(page, "m")[1]?.body).toEqual({ steps: MINE });
+  expect(editors(page.root)).toHaveLength(0);
+  expect(page.text()).not.toContain("changed somewhere else");
+});
+
+test("a fallback saved as new is sent on the version of the list too", async () => {
+  const core = chainCore({ m: MINE });
+  const page = await mount(core.answersFor("n"));
+  await act(async () => {
+    button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
+  });
+  const [name] = all(editors(page.root)[0] as FakeNode, "input");
+  if (!name) throw new Error("no editor");
+  name.value = "n";
+  await act(async () => {
+    name.dispatchEvent(new Event("input"));
+  });
+  const step2 = byLabel(page.root, "input", "Model, step 2");
+  step2.value = "other";
+  await act(async () => {
+    step2.dispatchEvent(new Event("input"));
+  });
+  await saveEditor(page);
+  expect(putsTo(page, "n").map((c) => c.ifMatch)).toEqual(['"v1"']);
+  expect(core.has("n")).toBe(true);
+});
+
+test("removing a fallback sends the version of the list it was shown", async () => {
+  const core = chainCore({ m: MINE });
+  const page = await mount(core.answersFor("m"));
+  await removeFallback(page, "m");
+  expect(deletesOf(page, "m")).toEqual([
+    { method: "DELETE", path: "/chains/m", body: undefined, ifMatch: '"v1"' },
+  ]);
+  expect(core.has("m")).toBe(false);
+});
+
+test("a remove refused as stale, where this fallback is unchanged, is sent again on the newer version", async () => {
+  const core = chainCore({ m: MINE, other: [{ model: "o" }] });
+  const page = await mount(core.answersFor("m"));
+  core.elsewhere({ other: [{ model: "o2" }] });
+  await removeFallback(page, "m");
+  expect(deletesOf(page, "m").map((c) => c.ifMatch)).toEqual(['"v1"', '"v2"']);
+  expect(core.has("m")).toBe(false);
+  expect(page.text()).not.toContain("changed somewhere else");
+});
+
+test("a remove refused as stale, where this fallback changed, sends nothing more, says so, and shows the list as it is", async () => {
+  const core = chainCore({ m: MINE });
+  const page = await mount(core.answersFor("m"));
+  core.elsewhere({ m: THEIRS });
+  await removeFallback(page, "m");
+  expect(deletesOf(page, "m").map((c) => c.ifMatch)).toEqual(['"v1"']);
+  expect(core.has("m")).toBe(true);
+  expect(page.text()).toContain("This fallback was changed somewhere else since the list was read");
+  expect(all(page.root, "span").some((n) => n.textContent === "theirs")).toBe(true);
+});
+
+test("a remove refused as stale, where this fallback was already removed elsewhere, is sent again, ends on its 404 without a notice, and the list reloads", async () => {
+  const core = chainCore({ m: MINE, other: [{ model: "o" }] });
+  const page = await mount(core.answersFor("m"));
+  const reads = () => page.calls.filter((c) => c.method === "GET" && c.path === "/chains").length;
+  const readsBefore = reads();
+  core.removedElsewhere("m");
+  await removeFallback(page, "m");
+  expect(deletesOf(page, "m").map((c) => c.ifMatch)).toEqual(['"v1"', '"v2"']);
+  expect(page.text()).not.toContain("changed somewhere else");
+  expect(page.text()).not.toContain("could not remove");
+  expect(reads()).toBeGreaterThan(readsBefore + 1);
+  expect(all(page.root, "div").filter((n) => attr(n, "data-part") === "fallback")).toHaveLength(1);
+});
+
+test("a new fallback whose name was created elsewhere says so, becomes an edit of that fallback, and a second Save goes on the newer version", async () => {
+  const core = chainCore({ m: MINE });
+  const page = await mount(core.answersFor("n"));
+  await act(async () => {
+    button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
+  });
+  const [name] = all(editors(page.root)[0] as FakeNode, "input");
+  if (!name) throw new Error("no editor");
+  name.value = "n";
+  await act(async () => {
+    name.dispatchEvent(new Event("input"));
+  });
+  const step2 = byLabel(page.root, "input", "Model, step 2");
+  step2.value = "other";
+  await act(async () => {
+    step2.dispatchEvent(new Event("input"));
+  });
+  core.elsewhere({ n: [{ model: "n" }, { model: "theirs" }] });
+  await saveEditor(page);
+  expect(putsTo(page, "n").map((c) => c.ifMatch)).toEqual(['"v1"']);
+  expect(page.text()).toContain("This fallback was changed somewhere else since you opened it");
+  expect(editors(page.root)).toHaveLength(1);
+  await saveEditor(page);
+  expect(putsTo(page, "n").map((c) => c.ifMatch)).toEqual(['"v1"', '"v2"']);
+  expect(putsTo(page, "n")[1]?.body).toEqual({ steps: [{ model: "n" }, { model: "other" }] });
+  expect(page.text()).not.toContain("There is already a fallback");
+  expect(editors(page.root)).toHaveLength(0);
+});
+
+test("a save refused as stale, where the list still has the same version, shows core's message from the refusal and sends once", async () => {
+  const page = await mount({
+    "GET /chains": () => ({ status: 200, body: { chains: [{ name: "m", steps: MINE }] }, etag: '"v1"' }),
+    "PUT /chains/m": () => ({
+      status: 412,
+      error: { code: "precondition_failed", message: "a change is waiting to be loaded" },
+      etag: '"v2"',
+    }),
+  });
+  await openEditor(page);
+  await saveEditor(page);
+  expect(putsTo(page, "m").map((c) => c.ifMatch)).toEqual(['"v1"']);
+  expect(page.text()).toContain("pluxy could not save this fallback: a change is waiting to be loaded");
   expect(editors(page.root)).toHaveLength(1);
 });
 
