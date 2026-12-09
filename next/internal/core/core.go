@@ -808,35 +808,40 @@ func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *s
 func (c *Core) describeOff(pkgs packages.State, extensions map[string]server.ExtensionConfig, rev uint64) map[string]*host.Checked {
 	described := map[string]*host.Checked{}
 	for _, in := range pkgs.Sorted() {
-		if in.Enabled {
+		if in.Enabled || in.Revoked != "" {
 			continue
 		}
 		manifest := in.Manifest(c.pkgDir)
 		if k := c.checked.get(manifest); k != nil && k.Info != nil && k.Fingerprint == in.Fingerprint {
 			continue
 		}
+		if c.checked.triedBefore(manifest, in.Fingerprint) {
+			continue
+		}
 		k, err := c.checkOff(in, extensions[in.ID], rev)
 		if err != nil {
 			log.Printf("package %s %s not described: %v", in.ID, in.Version, err)
+		}
+		if k == nil {
+			c.checked.markTried(manifest, in.Fingerprint)
 			continue
 		}
-		if k != nil {
-			described[manifest] = k
-		}
+		described[manifest] = k
 	}
 	return described
 }
 
 func (c *Core) checkOff(in packages.Installed, cfg server.ExtensionConfig, rev uint64) (*host.Checked, error) {
+	m, err := host.LoadManifest(in.Manifest(c.pkgDir))
+	if err != nil || !m.Runs() {
+		return nil, err
+	}
 	contents, err := host.Inspect(in.Manifest(c.pkgDir), nil)
 	if err != nil {
 		return nil, err
 	}
 	if contents.Fingerprint != in.Fingerprint || contents.Manifest.ID != in.ID {
 		return nil, fmt.Errorf("its files changed since it was installed; install it again")
-	}
-	if !contents.Manifest.Runs() {
-		return nil, nil
 	}
 	cfg.ID = in.ID
 	g, err := host.Check(contents, rev, policy(cfg), c.hostOptions(&in))

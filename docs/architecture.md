@@ -155,8 +155,8 @@ Core checks a package when it is installed, upgraded, turned on or its files cha
 files, starts the program for its handshake and `describe`, stops it, and keeps the result with
 each file's size, modification time, inode and (on Linux and macOS) change time in
 `state/extensions.json` (`next/internal/host/checked.go`). A package that is turned off is checked the same
-way whenever the record holds no check of its current files (it was installed, updated or replaced while off,
-or an earlier check failed), so a turned-off quota reader stays one; turning the package on checks it
+way whenever the record holds no check of its current files (it was installed, updated or replaced while off; one whose check fails is tried again when core
+starts or its files change, and a revoked one is never run), so a turned-off quota reader stays one; turning the package on checks it
 again. A core that starts with that record starts no provider and hashes no program: it runs a provider on the first call that needs it, and
 hashes its files again only when one of those changed. A first-use start that finds changed files
 or another `describe` is refused until the config changes and core checks the package again. Background work never starts a stopped provider: account
