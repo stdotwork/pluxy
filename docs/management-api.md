@@ -74,9 +74,13 @@ is counted on its own, not by its /64, since each device of a tailnet has one th
 
 Wrong client keys on the client API are counted the same way, with the same numbers, but apart
 from wrong management keys: a client blocked for wrong client keys can still manage core, and the
-other way round. A blocked client's requests are 429 in the client's own error format, with a
+other way round. A blocked client's requests that carry a key are 429 in the client's own error format, with a
 `Retry-After` header, and core logs a line naming the client (`client API: 5 failed client keys in
 a row from ...`).
+Wrong client keys that arrive through a proxy on this machine that core cannot tell callers apart
+behind (one not in `trusted_proxies` and not a root proxy on Linux, above) are not counted, so one
+caller cannot block every caller of that proxy. Put such a proxy in `trusted_proxies` to have its
+callers counted one by one.
 
 Behind a root proxy on this machine (above), each client is counted on its own, and all of them
 together are counted too: 50 wrong keys in a row through that proxy, from any mix of clients, block

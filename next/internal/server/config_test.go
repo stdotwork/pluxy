@@ -667,7 +667,20 @@ func TestParseConfigWeakClientKeys(t *testing.T) {
 	})
 
 	t.Run("equal to hashed management key", func(t *testing.T) {
-		got := parse(t, []string{good1, mgmt}, hashedMgmt)
+		b, err := json.Marshal(map[string]any{"listen": "127.0.0.1:0", "extension": map[string]any{},
+			"client_keys": []string{good1, mgmt}, "management_key": hashedMgmt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := ParseConfig(b, "/srv/pluxy/config.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Notices) != 0 {
+			t.Fatalf("parsing alone gave %q: it must not check client keys against a hashed management key, which costs a bcrypt check each", cfg.Notices)
+		}
+		cfg.NoteClientKeysMatchingHashedManagementKey()
+		got := cfg.Notices
 		if len(got) != 1 {
 			t.Fatalf("notices = %q, want 1", got)
 		}

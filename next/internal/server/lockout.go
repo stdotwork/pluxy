@@ -72,6 +72,7 @@ func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blocked
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
+	l.sweep(now)
 	key := lockoutKey(a)
 	at := l.clients[key]
 	if at != nil {
@@ -85,7 +86,6 @@ func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blocked
 		}
 		return 0, false
 	}
-	l.sweep(now)
 	if at == nil {
 		if len(l.clients) >= l.max {
 			l.dropOne(now)
@@ -115,6 +115,7 @@ func (l *lockout) place(at *attempts, in *list.List) {
 
 func (l *lockout) forget(at *attempts) {
 	at.in.Remove(at.at)
+	at.in, at.at = nil, nil
 	delete(l.clients, at.key)
 }
 

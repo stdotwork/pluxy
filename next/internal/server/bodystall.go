@@ -13,10 +13,11 @@ import (
 type bodyDeadlineKey struct{}
 
 type bodyDeadline struct {
-	mu      sync.Mutex
-	rc      *http.ResponseController
-	stall   time.Duration
-	aborted bool
+	mu       sync.Mutex
+	rc       *http.ResponseController
+	stall    time.Duration
+	aborted  bool
+	deadline time.Time
 }
 
 func WithBodyStall(next http.Handler, stall time.Duration) http.Handler {
@@ -34,7 +35,8 @@ func (d *bodyDeadline) set(at func() time.Time) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !d.aborted {
-		_ = d.rc.SetReadDeadline(at())
+		d.deadline = at()
+		_ = d.rc.SetReadDeadline(d.deadline)
 	}
 }
 
@@ -52,7 +54,7 @@ func stalled(r *http.Request, err error) bool {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return !d.aborted
+	return !d.deadline.IsZero() && !time.Now().Before(d.deadline)
 }
 
 func abortBodyRead(w http.ResponseWriter, r *http.Request) {

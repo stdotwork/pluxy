@@ -108,3 +108,25 @@ func TestAStalledBodyIsARequestTimeout(t *testing.T) {
 		t.Errorf("a body that stopped arriving: %d %s, want 408", resp.StatusCode, body)
 	}
 }
+
+func TestAStalledBodyIsARequestTimeoutEveryTime(t *testing.T) {
+	srv := httptest.NewServer(WithBodyStall(testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello), 20*time.Millisecond))
+	defer srv.Close()
+	for i := range 100 {
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(conn, "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer right-key\r\n"+
+			"Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"model\":")
+		_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		conn.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusRequestTimeout {
+			t.Fatalf("stalled body %d answered %d, want 408", i+1, resp.StatusCode)
+		}
+	}
+}

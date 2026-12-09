@@ -392,8 +392,8 @@ func (c *Config) clientKeyNotices() []string {
 		if strings.TrimSpace(k) != k {
 			notices = append(notices, fmt.Sprintf("client_keys entry %d has leading or trailing whitespace: a client can never send it in Authorization, x-api-key or x-goog-api-key because HTTP headers and Bearer auth trim surrounding whitespace; remove the whitespace or replace the key", pos))
 		}
-		if labelIsManagementKey(c.ManagementKey, k) {
-			notices = append(notices, fmt.Sprintf("client_keys entry %d is the same as management_key: anyone with this client key also holds the management key and full control of core; replace it with a separate key", pos))
+		if !IsKeyHash(c.ManagementKey) && k == c.ManagementKey {
+			notices = append(notices, sameAsManagementKey(pos))
 		}
 	}
 	for _, k := range order {
@@ -408,6 +408,21 @@ func (c *Config) clientKeyNotices() []string {
 		notices = append(notices, fmt.Sprintf("client_keys entry %d is listed more than once (entries %s): removing one copy does not revoke the key; remove the duplicates", ps[0], strings.Join(nums, ", ")))
 	}
 	return notices
+}
+
+func sameAsManagementKey(pos int) string {
+	return fmt.Sprintf("client_keys entry %d is the same as management_key: anyone with this client key also holds the management key and full control of core; replace it with a separate key", pos)
+}
+
+func (c *Config) NoteClientKeysMatchingHashedManagementKey() {
+	if !IsKeyHash(c.ManagementKey) {
+		return
+	}
+	for i, k := range c.ClientKeys {
+		if labelIsManagementKey(c.ManagementKey, k) {
+			c.Notices = append(c.Notices, sameAsManagementKey(i+1))
+		}
+	}
 }
 
 func IsYAML(path string) bool {
