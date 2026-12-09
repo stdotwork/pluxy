@@ -1116,8 +1116,16 @@ Every string in a credential except `kind` and the values of the `data` members 
 declares public (describe's [`credential`](#what-a-provider-declares), since 0.54) counts as
 secret: core removes each of them, in their
 JSON, URL and base64 forms and as quoted in core's own messages, from everything a call sends
-back. A string with whitespace before or after it is also removed without that whitespace, when what is
-left is 8 bytes or more. In events, it removes them from `message`, `provider_code`, `dropped`,
+back, also where they are spelled with JSON or percent escapes nested up to 8 times, counted from
+the text as it reaches core (in JSON, a string's own escapes are the first of those 8), so a text
+is read to the same depth whole and in pieces. A string that holds invalid UTF-8 is removed as its
+bytes are and with each invalid byte read as U+FFFD, as a JSON decoder reads it. A secret that holds
+`"` is also removed where that `"` is the quote that starts or ends a JSON string: the part inside
+the string becomes `[redacted]`, so a text that is JSON stays valid JSON when it reaches core in one
+piece; in a body that reaches core in more than one piece, that quote can be removed with the
+secret. Where such a secret runs across two JSON strings, only its spelling without escapes is
+found. A string with whitespace before or after it is also removed without that whitespace, when
+what is left is 8 bytes or more. In events, it removes them from `message`, `provider_code`, `dropped`,
 every `raw` field, every `opaque` `data`, the response's `id`, `model` and `translation`, every
 item's `call_id` and the finish's `raw_reason`, before passing them on. In the error's `code`
 and `scope`, the response's `format`, the finish's `reason` and an opaque's `format`, a value
