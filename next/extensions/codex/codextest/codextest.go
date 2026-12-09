@@ -444,7 +444,11 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		s.refresh[f.Get("refresh_token")] = false
 		t := s.issueLocked()
 		s.mu.Unlock()
-		time.Sleep(s.RefreshDelay)
+		select {
+		case <-time.After(s.RefreshDelay):
+		case <-r.Context().Done():
+			return
+		}
 		writeJSON(w, http.StatusOK, t)
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unsupported_grant_type"})

@@ -29,7 +29,6 @@ const (
 	refreshScope     = "openid profile email"
 	deviceVerifyPath = "/codex/device"
 	deviceCodeLife   = 15 * time.Minute
-	keyProbeTimeout  = 30 * time.Second
 	refreshLead      = 96 * time.Hour
 )
 
@@ -129,7 +128,7 @@ func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*p
 		return e
 	}
 	parent := ctx
-	ctx, cancel := context.WithTimeout(ctx, keyProbeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, sdk.KeyTimeoutDefault)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/models", nil)
 	if err != nil {
