@@ -27,9 +27,7 @@ type Systemd struct {
 	User      string
 }
 
-var ErrUnsupported = errors.New("pluxy's background service runs on Linux with systemd; on this system run pluxy serve under your own service manager")
-
-func New(getenv func(string) string) (*Systemd, error) {
+func NewSystemd(getenv func(string) string) (*Systemd, error) {
 	if runtime.GOOS != "linux" {
 		return nil, ErrUnsupported
 	}
@@ -53,20 +51,24 @@ func New(getenv func(string) string) (*Systemd, error) {
 		config = filepath.Join(h, ".config")
 	}
 	return &Systemd{
-		Run:       commandRunner(getenv, uid),
+		Run:       commandRunner(userEnv(getenv, uid)),
 		UnitDir:   filepath.Join(config, "systemd", "user"),
 		LingerDir: "/var/lib/systemd/linger",
 		User:      name,
 	}, nil
 }
 
-func commandRunner(getenv func(string) string, uid string) Runner {
+func userEnv(getenv func(string) string, uid string) []string {
 	env := os.Environ()
 	if getenv("XDG_RUNTIME_DIR") == "" {
 		if dir := "/run/user/" + uid; isDir(dir) {
 			env = append(env, "XDG_RUNTIME_DIR="+dir)
 		}
 	}
+	return env
+}
+
+func commandRunner(env []string) Runner {
 	return func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Env = env
@@ -98,6 +100,21 @@ func isDir(p string) bool {
 }
 
 func (s *Systemd) UnitPath() string { return filepath.Join(s.UnitDir, Name) }
+
+func (s *Systemd) Where() (kind, place string) { return "unit", s.UnitPath() }
+
+func (s *Systemd) Logs(string) string { return "journalctl --user -u " + Name }
+
+func (s *Systemd) StartsAtBoot() bool { return s.Linger() }
+
+func (s *Systemd) Starts() string { return "at boot" }
+
+func (s *Systemd) BootTip() string {
+	if s.Linger() {
+		return ""
+	}
+	return "sudo loginctl enable-linger " + s.User
+}
 
 func (s *Systemd) ctl(ctx context.Context, args ...string) ([]byte, error) {
 	return s.Run(ctx, "systemctl", append([]string{"--user"}, args...)...)
@@ -238,11 +255,12 @@ func (e *OtherConfigError) Error() string {
 }
 
 type Installed struct {
-	Unit      Unit
-	Written   bool
-	Restarted bool
-	Started   bool
-	LingerErr error
+	Unit         Unit
+	Written      bool
+	Restarted    bool
+	Started      bool
+	StartsAtBoot bool
+	LingerErr    error
 }
 
 func (s *Systemd) Install(ctx context.Context, want Unit) (Installed, error) {
@@ -266,7 +284,7 @@ func (s *Systemd) Install(ctx context.Context, want Unit) (Installed, error) {
 			want.Linger = LingerByPluxy
 		}
 	}
-	res.Unit = want
+	res.Unit, res.StartsAtBoot = want, want.Linger != LingerOff
 	if res.Written, err = s.writeUnit(want); err != nil {
 		return res, err
 	}
