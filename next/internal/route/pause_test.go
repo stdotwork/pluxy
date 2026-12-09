@@ -75,6 +75,23 @@ func TestProviderPausedAfterFiveFailuresInARow(t *testing.T) {
 	}
 }
 
+func TestAPausedProvidersAccountsAreLeftOutAsPaused(t *testing.T) {
+	routed := []Account{{ID: "a", Extension: "pluxy/x", Settings: []byte(`{"base_url":"https://up.example"}`)},
+		{ID: "b", Extension: "pluxy/x", Settings: []byte(`{"base_url":"https://up.example"}`)}}
+	h := newHarness(t, noBlocks(Config{}), routed...)
+	h.failing([]string{"a", "b"}, 5, serverError)
+	h.run(h.req("m"))
+	e := wantPaused(t, h.run(h.req("m")))
+	if e.Routed == nil || len(e.Routed.LeftOut) != 2 {
+		t.Fatalf("routed = %+v, want both accounts left out", e.Routed)
+	}
+	for _, l := range e.Routed.LeftOut {
+		if l.State != LeftPaused || l.Until == nil || l.Until.Sub(h.now) != time.Minute {
+			t.Errorf("left out %+v, want paused for a minute", l)
+		}
+	}
+}
+
 func TestRequestErrorsNeverPauseAProvider(t *testing.T) {
 	h := newHarness(t, noBlocks(Config{}), accts("a")...)
 	h.failing([]string{"a"}, 8, func() script {

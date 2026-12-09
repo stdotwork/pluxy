@@ -89,7 +89,10 @@ func (r *Router) leftOut(targets []target, skip func(target) bool, named bool, n
 		a := t.a
 		h := r.state.Health(*a, now, Hold{})
 		state, until := h.State, h.Until
-		if state == HealthOK {
+		if hb := r.state.heldBack(a, t.model, now); hb.Paused && (state == HealthOK || state == HealthCooling) {
+			back := hb.Until.UTC()
+			state, until = LeftPaused, &back
+		} else if state == HealthOK {
 			blockedUntil, _, busy := r.state.availability(a, t.model, now)
 			switch {
 			case !blockedUntil.IsZero():
