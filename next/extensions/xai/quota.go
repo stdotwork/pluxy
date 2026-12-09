@@ -120,8 +120,16 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if q.Plan == "" {
 		q.Plan = planFromAllowance(primary, fallback)
 	}
+	q.PlanTier = planTiers[strings.ToLower(strings.TrimSpace(q.Plan))]
 	q.Raw, _ = json.Marshal(raw)
 	return q, nil
+}
+
+var planTiers = map[string]string{
+	"free":      "free",
+	"supergrok": "30",
+	"api key":   "api",
+	"xai api":   "api",
 }
 
 func proxyGet(ctx context.Context, tg target, s settings, path string) ([]byte, *llm.Error) {
@@ -169,7 +177,7 @@ func officialQuota(ctx context.Context, tg target) (*protocol.Quota, error) {
 	req.Header.Set("Authorization", "Bearer "+tg.token)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "pluxy-xai/"+version)
-	q := &protocol.Quota{Plan: planOfficialAPI, Limits: []protocol.QuotaLimit{}}
+	q := &protocol.Quota{Plan: planOfficialAPI, PlanTier: planTiers[strings.ToLower(planOfficialAPI)], Limits: []protocol.QuotaLimit{}}
 	body, e := readQuotaReply(ctx, req)
 	var me struct {
 		TeamBlocked *bool `json:"team_blocked"`

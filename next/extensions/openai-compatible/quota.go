@@ -184,8 +184,9 @@ func parseMoonshotQuota(body []byte, unit string) (*protocol.Quota, error) {
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "Moonshot's balance reply has no available_balance", Scope: llm.ScopeEndpoint}
 	}
 	return &protocol.Quota{
-		Limits: []protocol.QuotaLimit{balanceLimit(unit, r.Data.Available.v)},
-		Raw:    json.RawMessage(body),
+		PlanTier: "api",
+		Limits:   []protocol.QuotaLimit{balanceLimit(unit, r.Data.Available.v)},
+		Raw:      json.RawMessage(body),
 	}, nil
 }
 
@@ -202,8 +203,9 @@ func parseSiliconFlowQuota(body []byte, unit string) (*protocol.Quota, error) {
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "SiliconFlow's user info reply has no totalBalance", Scope: llm.ScopeEndpoint}
 	}
 	return &protocol.Quota{
-		Limits: []protocol.QuotaLimit{balanceLimit(unit, r.Data.TotalBalance.v)},
-		Raw:    json.RawMessage(body),
+		PlanTier: "api",
+		Limits:   []protocol.QuotaLimit{balanceLimit(unit, r.Data.TotalBalance.v)},
+		Raw:      json.RawMessage(body),
 	}, nil
 }
 
@@ -299,10 +301,11 @@ func parseOpenRouterQuota(body []byte) (*protocol.Quota, error) {
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "OpenRouter's key reply is not valid JSON", Scope: llm.ScopeEndpoint}
 	}
 
-	q := &protocol.Quota{Limits: []protocol.QuotaLimit{}, Raw: json.RawMessage(body)}
+	q := &protocol.Quota{PlanTier: "api", Limits: []protocol.QuotaLimit{}, Raw: json.RawMessage(body)}
 	if d.IsFreeTier != nil {
 		if *d.IsFreeTier {
 			q.Plan = "free"
+			q.PlanTier = "free"
 		} else {
 			q.Plan = "paid"
 		}
@@ -473,7 +476,7 @@ func parseDeepSeekQuota(body []byte) (*protocol.Quota, error) {
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "DeepSeek's balance reply has no balance_infos", Scope: llm.ScopeEndpoint}
 	}
 
-	q := &protocol.Quota{Limits: make([]protocol.QuotaLimit, 0, len(r.BalanceInfos)), Raw: json.RawMessage(body)}
+	q := &protocol.Quota{PlanTier: "api", Limits: make([]protocol.QuotaLimit, 0, len(r.BalanceInfos)), Raw: json.RawMessage(body)}
 
 	seen := map[string]bool{}
 	for _, info := range r.BalanceInfos {

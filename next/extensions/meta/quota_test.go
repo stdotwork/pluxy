@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -215,5 +216,68 @@ func TestLoginIdentity(t *testing.T) {
 	}
 	if len(g.Identity) != 0 {
 		t.Errorf("identity %v with no e-mail address", g.Identity)
+	}
+}
+
+func TestQuotaPlanTier(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		reply    func(key string) any
+		wantPlan string
+		wantTier string
+	}{
+		{
+			name: "maximum usage",
+			reply: func(key string) any {
+				return map[string]any{"api_key": key, "subs_tier_name": "Maximum Usage", "subs_usage": metatest.KeyUsage}
+			},
+			wantPlan: "Maximum Usage",
+			wantTier: "200",
+		},
+		{
+			name: "power usage",
+			reply: func(key string) any {
+				return map[string]any{"api_key": key, "subs_tier_name": "Power Usage", "subs_usage": metatest.KeyUsage}
+			},
+			wantPlan: "Power Usage",
+			wantTier: "50",
+		},
+		{
+			name: "case insensitive via usage tier",
+			reply: func(key string) any {
+				return map[string]any{"api_key": key, "subs_usage": map[string]any{"tier": "maximum usage"}}
+			},
+			wantPlan: "maximum usage",
+			wantTier: "200",
+		},
+		{
+			name: "upper case power usage",
+			reply: func(key string) any {
+				return map[string]any{"api_key": key, "subs_tier_name": "POWER USAGE", "subs_usage": metatest.KeyUsage}
+			},
+			wantPlan: "POWER USAGE",
+			wantTier: "50",
+		},
+		{
+			name:     "unknown default tier",
+			wantPlan: "Muse Code",
+			wantTier: "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := metatest.New(t)
+			srv.KeyReply = tc.reply
+			dca, key := srv.Grant()
+			q, err := quotaOf(t, srv, nil, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: key, RefreshToken: dca})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if q.Plan != tc.wantPlan || q.PlanTier != tc.wantTier {
+				t.Errorf("plan %q, tier %q; want %q, %q", q.Plan, q.PlanTier, tc.wantPlan, tc.wantTier)
+			}
+			if q.PlanTier != "" && !slices.Contains(protocol.PlanTiers, q.PlanTier) {
+				t.Errorf("tier %q is not one of protocol.PlanTiers", q.PlanTier)
+			}
+		})
 	}
 }

@@ -103,6 +103,11 @@ func (w metaWindow) limit(id, label string, withDuration bool) (protocol.QuotaLi
 	return l, l.UsedPercent != nil || l.ResetsAt != 0
 }
 
+var planTiers = map[string]string{
+	"maximum usage": "200",
+	"power usage":   "50",
+}
+
 // quotaFrom reads the key endpoint's reply. It keeps the plan and the windows and drops the rest,
 // the minted key above all: the raw reply is rebuilt from the fields it keeps.
 func quotaFrom(body []byte, status int) (*protocol.Quota, error) {
@@ -124,6 +129,7 @@ func quotaFrom(body []byte, status int) (*protocol.Quota, error) {
 	if q.Plan == "" {
 		q.Plan = strings.TrimSpace(usage.Tier)
 	}
+	q.PlanTier = planTiers[strings.ToLower(q.Plan)]
 	if usage.Window != nil {
 		if l, ok := usage.Window.limit("window", "Usage limit", true); ok {
 			q.Limits = append(q.Limits, l)
