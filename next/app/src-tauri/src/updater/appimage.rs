@@ -178,7 +178,7 @@ pub(super) fn stage_kept(
 }
 
 pub(super) fn swap_in(installed: &Path, staged: Staged, _dir: &Path) -> Result<(), String> {
-    replace(installed, &staged.path)
+    replace(installed, &staged.path, &staged.digest)
 }
 
 pub(super) fn program(installed: &Path) -> PathBuf {
@@ -202,7 +202,8 @@ pub(super) fn restart_after() -> i32 {
     }
 }
 
-fn replace(appimage: &Path, source: &Path) -> Result<(), String> {
+fn replace(appimage: &Path, source: &Path, expected: &str) -> Result<(), String> {
+    use sha2::Digest;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let parent = appimage.parent().ok_or("The AppImage has no folder.")?;
     let mode = fs::metadata(appimage).map_or(0o755, |m| m.permissions().mode() & 0o755);
@@ -210,20 +211,33 @@ fn replace(appimage: &Path, source: &Path) -> Result<(), String> {
     let mut nonce = [0u8; 8];
     getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
     let tmp = parent.join(format!(".pluxy-update-{}", crate::artifact::hex(&nonce)));
-    let written = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o700)
-        .open(&tmp)
-        .and_then(|mut f| {
-            std::io::copy(&mut src, &mut f)?;
-            f.set_permissions(fs::Permissions::from_mode(mode | 0o700))?;
-            f.sync_all()
-        })
-        .and_then(|_| fs::rename(&tmp, appimage));
+    let written: Result<(), String> = (|| {
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o700)
+            .open(&tmp)
+            .map_err(|e| format!("{}: {e}", appimage.display()))?;
+        let mut out = crate::archive::HashingWriter {
+            inner: &mut f,
+            hash: sha2::Sha256::new(),
+            size: 0,
+        };
+        std::io::copy(&mut src, &mut out).map_err(|e| format!("{}: {e}", appimage.display()))?;
+        let crate::archive::HashingWriter { hash, .. } = out;
+        let got = crate::artifact::hex(&hash.finalize());
+        if got != expected {
+            return Err(format!("{} changed while it was staged.", source.display()));
+        }
+        f.set_permissions(fs::Permissions::from_mode(mode | 0o700))
+            .map_err(|e| format!("{}: {e}", appimage.display()))?;
+        f.sync_all()
+            .map_err(|e| format!("{}: {e}", appimage.display()))?;
+        fs::rename(&tmp, appimage).map_err(|e| format!("{}: {e}", appimage.display()))
+    })();
     if let Err(e) = written {
         let _ = fs::remove_file(&tmp);
-        return Err(format!("{}: {e}", appimage.display()));
+        return Err(e);
     }
     let _ = fs::File::open(parent).and_then(|d| d.sync_all());
     Ok(())
@@ -271,12 +285,16 @@ pub(super) mod tests {
         let image = tmp.join("app.AppImage");
         fs::write(&image, b"old").unwrap();
         fs::set_permissions(&image, fs::Permissions::from_mode(0o750)).unwrap();
-        replace(&image, &src).unwrap();
+        replace(&image, &src, &super::super::sha256(b"new")).unwrap();
         assert_eq!(fs::read(&image).unwrap(), b"new");
         assert_eq!(
             fs::metadata(&image).unwrap().permissions().mode() & 0o777,
             0o750
         );
+        assert_eq!(fs::read_dir(&tmp).unwrap().count(), 1);
+        let err = replace(&image, &src, &super::super::sha256(b"other")).unwrap_err();
+        assert!(err.contains("changed while it was staged"), "{err}");
+        assert_eq!(fs::read(&image).unwrap(), b"new");
         assert_eq!(fs::read_dir(&tmp).unwrap().count(), 1);
         fs::remove_dir_all(&tmp).unwrap();
         fs::remove_dir_all(&src_dir).unwrap();

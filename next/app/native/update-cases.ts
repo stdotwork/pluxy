@@ -631,8 +631,15 @@ export async function updateRoute(o: Route): Promise<Set<string>> {
     lower?.offered === false && (lower.call as Step)?.ok === false,
     `lower feed: ${JSON.stringify(lower)}`,
   );
-  for (const k of ["badsig", "mismatch", "cancelled"])
-    check((refusals[k] as Step)?.installed_sha === o.v1, `${k}: the installed copy changed`);
+  for (const k of ["badsig", "mismatch", "cancelled"]) {
+    const step = refusals[k] as Step | undefined;
+    check(step?.installed_sha === o.v1, `${k}: the installed copy changed`);
+    const leftovers = step?.download_leftovers;
+    check(
+      Array.isArray(leftovers) && leftovers.length === 0,
+      `${k}: leftover download files in updates dir: ${JSON.stringify(leftovers)}`,
+    );
+  }
   check(
     /signature/i.test(String((refusals.badsig as Step)?.error)),
     `bad signature: ${JSON.stringify(refusals.badsig)}`,
