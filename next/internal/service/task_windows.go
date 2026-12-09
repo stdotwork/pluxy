@@ -72,7 +72,7 @@ func (t *Task) Starts() string { return "when you sign in" }
 func (t *Task) BootTip() string { return "" }
 
 func (t *Task) read() (TaskInfo, bool, error) {
-	data, err := os.ReadFile(filepath.Join(t.TasksDir, t.Name))
+	data, err := private.ReadFile(filepath.Join(t.TasksDir, t.Name))
 	if errors.Is(err, fs.ErrNotExist) {
 		return TaskInfo{}, false, nil
 	}
