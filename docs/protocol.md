@@ -2611,7 +2611,7 @@ before core sends the next. A strategy's call:
   "request": {"id": "8f2c41d09a7b3e65", "entry": "generate", "format": "anthropic.messages", "model": "claude-sonnet-5-5", "stream": true, "size": 48213},
   "candidates": [
    {"id": "acc_1f0c9e2a", "provider": "pluxy/claude", "kind": "oauth", "model": "claude-sonnet-5-5", "priority": 0, "weight": 1, "active": 2,
-    "plan": "Max 20x", "plan_tier": "200", "quota_at": 1764633600,
+    "plan": "Ultra", "plan_tier": "200", "quota_at": 1764633600,
     "limits": [{"id": "seven_day", "used_percent": 41, "resets_at": 1765065600, "window_seconds": 604800}]},
    {"id": "acc_77d0b3c1", "provider": "pluxy/claude", "kind": "oauth", "model": "claude-sonnet-5-5", "priority": 0, "weight": 1, "active": 0}]}}
 ```

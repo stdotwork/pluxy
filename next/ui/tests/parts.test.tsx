@@ -307,13 +307,13 @@ test("an account's name is its label, else its ID, never shown twice, and masked
 test("an account that needs the person or is turned off shows no limits, even when some were read, but keeps its plan pill", () => {
   const windows: Windows = {
     state: "read",
-    plan: "Max 20x",
+    plan: "Ultra",
     limits: [{ id: "five", window_seconds: 18000, used_percent: 10 }],
   };
   const banned = row(account({ health: { state: "banned" } }), { windows });
   expect(banned).not.toContain('data-part="limits"');
   expect(banned).toContain('data-part="plan-pill"');
-  expect(banned).toContain("Max 20x");
+  expect(banned).toContain("Ultra");
   expect(banned).toContain('data-tier="200"');
   const stored = row(
     account({
@@ -393,8 +393,8 @@ test("a routing row's plan uses the one plan ladder, core's tier first, and ther
 });
 
 test("a plan pill explains itself on hover and to screen readers when it has an explanation", () => {
-  expect(renderToString(<PlanPill name="Max 20x" step="200" about="A big plan" />)).toBe(
-    '<span class="b-pill b-plan" data-part="plan-pill" data-tier="200" title="A big plan"><span aria-hidden="true">Max 20x</span><span class="sr-only">A big plan</span></span>',
+  expect(renderToString(<PlanPill name="Ultra" step="200" about="A big plan" />)).toBe(
+    '<span class="b-pill b-plan" data-part="plan-pill" data-tier="200" title="A big plan"><span aria-hidden="true">Ultra</span><span class="sr-only">A big plan</span></span>',
   );
   expect(renderToString(<PlanPill name="Gold" />)).toBe(
     '<span class="b-pill b-plan" data-part="plan-pill">Gold</span>',
