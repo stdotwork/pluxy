@@ -1129,10 +1129,10 @@ an escape for a character other than a letter, `\` or `%` (such as `\"`, `\n`, `
 ends a word as the character itself does. Core keeps such a form inside a word only where the text
 near it settles that, so that the same rule holds when the text reaches core in pieces. The run
 around the form is the bytes on each side of it that are letters, digits, the other characters
-escapes are written with (`\`, `%`, `"` and `/`), bytes of any form core removes, or bytes after
-the first of a character in UTF-8; on each side it must end within 64 bytes of the form, at the
-start or end of the text or at another byte, with no `\` right before that byte on the left. The
-run must hold no `\` or `%`. Any other form in it must be a word of letters under 8 bytes, not only
+escapes are written with (`\`, `%`, `"` and `/`), bytes of any form core removes, or bytes outside
+ASCII; on each side it must end within 64 bytes of the form, at the start or end of the text or at
+another byte, with no `\` right before that byte on the left. The run must be valid UTF-8 and hold
+no `\` or `%`. Any other form in it must be a word of letters under 8 bytes, not only
 `e` and `E`, that does not overlap the form, and then no form may hold `[` or `]`. The word (the
 form with the letters next to it on both sides) must hold a character other than those of a JSON
 number (digits, `-`, `+`, `.`, `e` and `E`), and a run of those characters at the form's start or
