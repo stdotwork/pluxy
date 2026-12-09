@@ -224,7 +224,10 @@ with 409 `conflict`. The panel and the app send `base_hash` with each setting ch
 settings and routing pages: when only other settings changed since they read, they send the change
 again on the new version, and when the same setting changed, they show its new value and say the
 change was not saved. Their config file editor sends `base_hash` too, and when the file changed it
-saves nothing and asks you to refresh the file and make your edits again.
+saves nothing and asks you to refresh the file and make your edits again. Their fallback editor and
+client key list send `If-Match` with the `ETag` of the list they show: when only other parts of the
+file changed since, they send the change again on the new version, and when the same fallback or
+key changed, they save nothing, show it as it is now and say so.
 
 A change made with the structured calls (client keys, management key, settings, chains) writes the
 file out again. A `config.yaml` keeps its comments and the order of its keys, and is written with

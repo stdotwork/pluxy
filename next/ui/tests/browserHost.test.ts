@@ -41,6 +41,53 @@ test("its address is the origin that served the panel", () => {
   expect(tab().host.address).toBe("http://core.test:8400");
 });
 
+test("a call sends If-Match when given one, and the reply carries its ETag whatever the status", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", crypto.randomUUID());
+  const { host } = tab(local);
+  const sent: (string | null)[] = [];
+  globalThis.fetch = (async (_url, init) => {
+    const ifMatch = new Headers(init?.headers).get("If-Match");
+    sent.push(ifMatch);
+    if (ifMatch === '"old"')
+      return new Response(JSON.stringify({ error: { code: "conflict", message: "stale" } }), {
+        status: 412,
+        headers: { ETag: '"new"' },
+      });
+    return new Response(JSON.stringify({ chains: [] }), { status: 200, headers: { ETag: '"v1"' } });
+  }) as typeof fetch;
+  const read = await host.call("GET", "/chains");
+  expect(read).toEqual({ status: 200, body: { chains: [] }, etag: '"v1"' });
+  const stale = await host.call("PUT", "/chains/main", { name: "main" }, { ifMatch: '"old"' });
+  expect(stale.status).toBe(412);
+  expect(stale.error?.code).toBe("conflict");
+  expect(stale.etag).toBe('"new"');
+  expect(sent).toEqual([null, '"old"']);
+});
+
+test("a call that is retried with another key sends the same If-Match again", async () => {
+  const old = crypto.randomUUID();
+  const next = crypto.randomUUID();
+  const local = new MemoryStorage();
+  local.setItem("pluxy.key", old);
+  const { host } = tab(local);
+  const seen: { authorization: string | null; ifMatch: string | null }[] = [];
+  globalThis.fetch = (async (url, init) => {
+    const headers = new Headers(init?.headers);
+    if (String(url).endsWith("/management-key/rotate")) return response(200, { value: next });
+    if (!String(url).endsWith("/client-keys/a")) return response(200, {});
+    seen.push({ authorization: headers.get("Authorization"), ifMatch: headers.get("If-Match") });
+    return seen.length === 1 ? response(401) : response(200, {});
+  }) as typeof fetch;
+  const pending = host.call("DELETE", "/client-keys/a", undefined, { ifMatch: '"v1"' });
+  await host.call("POST", "/management-key/rotate");
+  expect((await pending).status).toBe(200);
+  expect(seen).toEqual([
+    { authorization: `Bearer ${old}`, ifMatch: '"v1"' },
+    { authorization: `Bearer ${next}`, ifMatch: '"v1"' },
+  ]);
+});
+
 test("an old-key 401 after rotation retries with the new key", async () => {
   const old = crypto.randomUUID();
   const next = crypto.randomUUID();
