@@ -84,10 +84,10 @@ so a stray file in a folder cannot steer the key to another machine.
 | 2 | The command line or the request is invalid (unknown command or flag, missing argument, malformed `--url`, a file argument that does not exist, a 400 from core), or the key was not sent to a folder's address. |
 | 3 | No core answered at the address. |
 | 4 | Refused: no key, a wrong key, a call from another machine, or a lockout (401 or 403). |
-| 5 | Not found: a 404 (an ID, name or package core does not have; a client tool it does not know), `route` for a model no account serves, or a command with no key to send: no config file to read, a config whose key the command does not send to that address (not on this computer), or a config that holds only a hash of the key and no local key beside it that the command may use. |
-| 6 | Core refused a change (409 or 422) from a command that changes something (a command that only reads exits 1 for the same refusal), or `pluxy` did not install an unverified package because it was not agreed to (no consent flag and no terminal, a question answered no, or a `--sha256` that is not the digest core shows now). Nothing was changed. |
+| 5 | Not found: a 404 (an ID, name or package core does not have; a client tool it does not know), `route` for a model no account serves, `pluxy ext run` of a command its package does not have, or a command with no key to send: no config file to read, a config whose key the command does not send to that address (not on this computer), or a config that holds only a hash of the key and no local key beside it that the command may use. |
+| 6 | Core refused a change (409 or 422) from a command that changes something (a command that only reads exits 1 for the same refusal), `pluxy init` found the config file already there, or `pluxy` did not install an unverified package because it was not agreed to (no consent flag and no terminal, a question answered no, or a `--sha256` that is not the digest core shows now). Nothing was changed. |
 | 7 | Waiting for a person: a sign-in needs a browser or a code and `--no-wait` was given. |
-| 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended an extension command, with no message. |
+| 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended the command. It prints nothing more, except a note on what to do next where there is one (a sign-in cancelled, `pluxy setup` to carry on), and with `--json` nothing at all. |
 
 An extension command's own exit code (0 to 255) is the code pluxy exits with, so it can be any of the
 numbers above; see [Extension commands](#extension-commands).
@@ -102,14 +102,14 @@ With `--json` the `code` of an error is one of:
 
 | `code` | Where it comes from |
 | --- | --- |
-| `invalid_request` | The command line is invalid (exit 2), or a 400 from core |
-| `not_found` | A 404 from core, or a thing pluxy itself did not find: a client tool, a model no account serves, an extension command (exit 5; 2 for an extension command) |
+| `invalid_request` | The command line is invalid, such as a command name no pluxy or extension command has (exit 2), or a 400 from core |
+| `not_found` | A 404 from core, or a thing pluxy itself did not find: a client tool, a model no account serves, a command of the package `pluxy ext run` names (exit 5) |
 | `unauthorized`, `blocked`, `remote_disabled`, `local_only` | Core refused the key or the caller (exit 4) |
-| `conflict`, `in_config`, `refused`, `unserved`, `invalid_config`, `unsupported`, `unverified` | Core, or the package gate, refused a change (exit 6; 1 for a command that only reads; 2 for `conflict` from an extension command whose name is in several packages) |
+| `conflict`, `in_config`, `refused`, `unserved`, `invalid_config`, `unsupported`, `unverified` | Core, or the package gate, refused a change, or `pluxy init` found its file already there (exit 6; 1 for a command that only reads; 2 for `conflict` from an extension command whose name is in several packages) |
 | `logging_off` | File logging is off (`pluxy logs`, `pluxy logs clear`) |
 | `unreachable` | No core answered (exit 3) |
 | `waiting` | A sign-in waits for a person (exit 7) |
-| `failed` | Anything else pluxy ran into (exit 1) |
+| `failed` | Anything else pluxy ran into (exit 1), and a reply that is not core's error object, such as a proxy's HTML page (the exit code then follows its HTTP status) |
 
 Any other code is core's own, as [the management API](management-api.md#rules-every-call-follows)
 lists them, or an extension command's (`extension_crashed`, `extension_timeout` and the like).
@@ -290,7 +290,7 @@ The requests core is serving now, oldest first.
 
 ### `pluxy events`
 
-Follows core's [events](management-api.md#events) until you press Ctrl-C, which ends it with exit 0.
+Follows core's [events](management-api.md#events) until you press Ctrl-C, which ends it with exit 130.
 When core ends the stream (because it stopped, for one) the command says so and exits 1. Without
 `--json` it prints one line per event: the local time, the event's type and what happened. For
 `package.changed` that is the package, its version and the states it went from and to, such as
@@ -352,7 +352,7 @@ Sets pluxy up on this computer, the same steps the panel and the desktop app tak
 - **Tools** asks `Connect <tool>? ... [Y/n/s]` for each installed coding tool that is not set up and that core can connect, and runs [`pluxy client connect`](#pluxy-client-connect-tool); for a tool core cannot connect it names `pluxy client show <tool>`. When no account can take requests yet, it says so before asking.
 - **Done** prints a summary (the pools, the tools that use pluxy, the steps not done), asks the update-check question below when it has not been answered, and asks `Finish setup? [Y/n]`; `Y` ends first-run setup as `pluxy setup done` does, then says what comes next: adding a working account when there is none, starting connected tools again so they read their new settings, and `pluxy client test <tool>` to send one short message through pluxy as that tool would.
 
-`s` at a question records the skip for that whole step (`pluxy setup skip`); any other answer that moves on records nothing. Running `pluxy setup` again skips the steps that are done (Switch: the setup was switched or brought across; Install: a provider is installed and running; Accounts: an account of a running provider is not turned off and does not need signing in again; Tools: an installed tool is set up) or skipped, and says so. When a step fails, the walk prints the error and goes on to the next step; a failed sign-in asks again for the same provider. Ctrl-C or the end of standard input at a question stops the walk with exit 1, and a core that cannot be reached or refuses the management key stops it with that error's exit code; running it again carries on where it stopped.
+`s` at a question records the skip for that whole step (`pluxy setup skip`); any other answer that moves on records nothing. Running `pluxy setup` again skips the steps that are done (Switch: the setup was switched or brought across; Install: a provider is installed and running; Accounts: an account of a running provider is not turned off and does not need signing in again; Tools: an installed tool is set up) or skipped, and says so. When a step fails, the walk prints the error and goes on to the next step; a failed sign-in asks again for the same provider. Ctrl-C at a question stops the walk with exit 130 and the end of standard input with exit 1, and a core that cannot be reached or refuses the management key stops it with that error's exit code; running it again carries on where it stopped.
 
 Without terminals and without `--yes`, `pluxy setup` prints what core found and the picks; on a terminal with `--json` it prints core's [`GET /setup`](management-api.md) reply.
 
@@ -900,7 +900,7 @@ changes every quarter second, leaving out `.git`, the built program and editor t
 change, once the files have been still for 300 ms, rebuilds and reinstalls only that package: other
 packages keep running. A failed build prints the compiler's output, and the copy installed before
 keeps running. The package's log lines (its stderr) are printed as they come, and standard error says
-when it reloads and when its program fails. Ctrl-C (or `SIGTERM`) removes the trial and exits 0; a
+when it reloads and when its program fails. Ctrl-C (or `SIGTERM`) removes the trial and exits 130; a
 trial kept meanwhile with `pluxy ext keep` stays. A core on another machine cannot read the folder:
 the command says so, and `pluxy ext try <file>` with a package file from `pluxy-pack` works there.
 
@@ -1010,9 +1010,10 @@ Ctrl-C, `SIGTERM` and `SIGHUP` cancel the run on core, and pluxy exits 130 with 
 | --- | --- |
 | the command's own, 0 to 255 | the command ended with an exit code |
 | 1 | the command ended with an error and no exit code (it ran past its time limit or its program crashed): `pluxy: <command>: <message>`; also core could not start it (503) or has too many runs of it going (429) |
-| 2 | no enabled package has the command (`pluxy: unknown command "<name>"; pluxy help lists the commands`, with the pluxy commands whose names are close to it); the name is in more than one package; an argument is not valid UTF-8; no config or address says where core is; or core refused the request as invalid |
+| 2 | no enabled package has the command called by its name (`pluxy: unknown command "<name>"; pluxy help lists the commands`, with the pluxy commands whose names are close to it); the name is in more than one package; an argument is not valid UTF-8; no config or address says where core is; or core refused the request as invalid |
 | 3 | no core answered: the message says no core is listening and so pluxy could not look for an extension command of that name; or the connection to core ended before the command did |
 | 4 | the management key is missing or wrong (the same message as for any command) |
+| 5 | `pluxy ext run <package> <command>` names a command the package does not have |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` |
 
 When `--json` is among the words, pluxy's own errors go to standard error as the error object

@@ -80,7 +80,7 @@ func TestAnErrorThatOnlyStatesTheProblemNamesTheCommandToRunNext(t *testing.T) {
 			if code != tc.want || out != "" {
 				t.Errorf("exit %d (want %d), stdout %q", code, tc.want, out)
 			}
-			if want := "pluxy: " + tc.message + " (" + tc.code + "); " + tc.next; !strings.Contains(errOut, want) {
+			if want := "pluxy: " + tc.message + "; " + tc.next; !strings.Contains(errOut, want) {
 				t.Errorf("stderr = %q, want it to contain %q", errOut, want)
 			}
 			_, jsonErr, jsonCode := runAgainstReply(t, tc.status, body, append(append([]string{}, tc.args...), "--json")...)
@@ -111,7 +111,7 @@ func TestExtRunOfAnUnknownCommandNamesTheCommandThatListsThem(t *testing.T) {
 	c := newCommandCore(t)
 	c.run = refuseWith(404, "not_found", `no package that is turned on declares the command "nosuch" in acme/a`)
 	_, errOut, code := runExt(c, false, "ext", "run", "acme/a", "nosuch")
-	if code != exitUsage || !strings.Contains(errOut, `declares the command "nosuch" in acme/a; pluxy ext commands shows the commands`) {
+	if code != exitNotFound || !strings.Contains(errOut, `declares the command "nosuch" in acme/a; pluxy ext commands shows the commands`) {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }
