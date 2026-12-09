@@ -1,6 +1,7 @@
-use super::{check_owned, sha256, Pinned};
+use super::{check_owned, Pinned};
 use std::ffi::OsString;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
@@ -43,12 +44,9 @@ pub(super) fn provenance(app: &AppHandle) -> Result<PathBuf, String> {
     let parent = appimage.parent().ok_or("The AppImage has no folder.")?;
     check_owned(parent, true)?;
     let mut head = [0u8; 16];
-    {
-        use std::io::Read;
-        fs::File::open(&appimage)
-            .and_then(|mut f| f.read_exact(&mut head))
-            .map_err(|e| format!("{}: {e}", appimage.display()))?;
-    }
+    fs::File::open(&appimage)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .map_err(|e| format!("{}: {e}", appimage.display()))?;
     if !is_appimage(&head) {
         return Err(format!(
             "{} is not a type-2 AppImage; install the new version by hand.",
@@ -85,15 +83,41 @@ pub(super) fn here(app: &AppHandle) -> Option<PathBuf> {
     env_appimage(app).map(PathBuf::from)
 }
 
+fn read_head(f: &mut fs::File) -> std::io::Result<([u8; 11], usize)> {
+    let mut head = [0u8; 11];
+    let mut read = 0;
+    while read < head.len() {
+        let n = f.read(&mut head[read..])?;
+        if n == 0 {
+            break;
+        }
+        read += n;
+    }
+    Ok((head, read))
+}
+
+fn stream_sha256(f: &mut fs::File, head: &[u8]) -> std::io::Result<String> {
+    let mut h = <sha2::Sha256 as sha2::Digest>::new();
+    sha2::Digest::update(&mut h, head);
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        sha2::Digest::update(&mut h, &buf[..n]);
+    }
+    Ok(crate::artifact::hex(&sha2::Digest::finalize(h)))
+}
+
 pub(super) fn digest(path: &Path) -> Result<String, String> {
-    fs::read(path)
-        .map(|b| sha256(&b))
-        .map_err(|e| format!("{}: {e}", path.display()))
+    let mut f = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    stream_sha256(&mut f, &[]).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 pub(super) fn copy_new(from: &Path, to: &Path) -> Result<(), String> {
-    let bytes = fs::read(from).map_err(|e| format!("{}: {e}", from.display()))?;
-    crate::managed::write_private(to, &bytes).map_err(|e| format!("{}: {e}", to.display()))
+    let mut r = fs::File::open(from).map_err(|e| format!("{}: {e}", from.display()))?;
+    crate::managed::write_private_from(to, &mut r).map_err(|e| format!("{}: {e}", to.display()))
 }
 
 pub(super) fn remove(path: &Path) {
@@ -102,7 +126,7 @@ pub(super) fn remove(path: &Path) {
 
 pub(super) struct Staged {
     digest: String,
-    bytes: Vec<u8>,
+    path: PathBuf,
 }
 
 impl Staged {
@@ -113,16 +137,19 @@ impl Staged {
 
 pub(super) fn stage(
     _installed: &Path,
-    bytes: Vec<u8>,
+    downloaded: &Path,
+    digest: &str,
     _version: &str,
     _dir: &Path,
 ) -> Result<Staged, String> {
-    if !is_appimage(&bytes) {
+    let mut f = fs::File::open(downloaded).map_err(|e| format!("{}: {e}", downloaded.display()))?;
+    let (head, read) = read_head(&mut f).map_err(|e| format!("{}: {e}", downloaded.display()))?;
+    if !is_appimage(&head[..read]) {
         return Err("The update is not a type-2 AppImage.".into());
     }
     Ok(Staged {
-        digest: sha256(&bytes),
-        bytes,
+        digest: digest.to_string(),
+        path: downloaded.to_path_buf(),
     })
 }
 
@@ -132,18 +159,26 @@ pub(super) fn stage_kept(
     pin: &Pinned,
     _dir: &Path,
 ) -> Result<Staged, String> {
-    let bytes = fs::read(kept).map_err(|e| format!("the kept copy {}: {e}", kept.display()))?;
-    if sha256(&bytes) != pin.sha256 || !is_appimage(&bytes) {
+    let mut f =
+        fs::File::open(kept).map_err(|e| format!("the kept copy {}: {e}", kept.display()))?;
+    let (head, read) =
+        read_head(&mut f).map_err(|e| format!("the kept copy {}: {e}", kept.display()))?;
+    if !is_appimage(&head[..read]) {
+        return Err(format!("the kept copy {} changed", kept.display()));
+    }
+    let digest = stream_sha256(&mut f, &head[..read])
+        .map_err(|e| format!("the kept copy {}: {e}", kept.display()))?;
+    if digest != pin.sha256 {
         return Err(format!("the kept copy {} changed", kept.display()));
     }
     Ok(Staged {
         digest: pin.sha256.clone(),
-        bytes,
+        path: kept.to_path_buf(),
     })
 }
 
 pub(super) fn swap_in(installed: &Path, staged: Staged, _dir: &Path) -> Result<(), String> {
-    replace(installed, &staged.bytes)
+    replace(installed, &staged.path)
 }
 
 pub(super) fn program(installed: &Path) -> PathBuf {
@@ -167,11 +202,11 @@ pub(super) fn restart_after() -> i32 {
     }
 }
 
-fn replace(appimage: &Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write;
+fn replace(appimage: &Path, source: &Path) -> Result<(), String> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let parent = appimage.parent().ok_or("The AppImage has no folder.")?;
     let mode = fs::metadata(appimage).map_or(0o755, |m| m.permissions().mode() & 0o755);
+    let mut src = fs::File::open(source).map_err(|e| format!("{}: {e}", source.display()))?;
     let mut nonce = [0u8; 8];
     getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
     let tmp = parent.join(format!(".pluxy-update-{}", crate::artifact::hex(&nonce)));
@@ -181,7 +216,7 @@ fn replace(appimage: &Path, bytes: &[u8]) -> Result<(), String> {
         .mode(0o700)
         .open(&tmp)
         .and_then(|mut f| {
-            f.write_all(bytes)?;
+            std::io::copy(&mut src, &mut f)?;
             f.set_permissions(fs::Permissions::from_mode(mode | 0o700))?;
             f.sync_all()
         })
@@ -230,10 +265,13 @@ pub(super) mod tests {
     fn replace_is_one_rename_with_the_old_permissions() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = super::super::tests::temp("replace");
+        let src_dir = super::super::tests::temp("replace-src");
+        let src = src_dir.join("new.AppImage");
+        fs::write(&src, b"new").unwrap();
         let image = tmp.join("app.AppImage");
         fs::write(&image, b"old").unwrap();
         fs::set_permissions(&image, fs::Permissions::from_mode(0o750)).unwrap();
-        replace(&image, b"new").unwrap();
+        replace(&image, &src).unwrap();
         assert_eq!(fs::read(&image).unwrap(), b"new");
         assert_eq!(
             fs::metadata(&image).unwrap().permissions().mode() & 0o777,
@@ -241,5 +279,6 @@ pub(super) mod tests {
         );
         assert_eq!(fs::read_dir(&tmp).unwrap().count(), 1);
         fs::remove_dir_all(&tmp).unwrap();
+        fs::remove_dir_all(&src_dir).unwrap();
     }
 }

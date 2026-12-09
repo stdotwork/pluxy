@@ -26,6 +26,7 @@ mod exe;
 #[cfg(any(not(target_os = "linux"), test))]
 mod leftovers;
 mod set;
+mod signature;
 #[cfg(any(windows, test))]
 mod uninstall_entry;
 #[cfg(target_os = "macos")]
@@ -104,16 +105,16 @@ pub struct Restart {
 }
 
 pub struct State {
-    plugin: Result<(), String>,
+    gate: Result<(), String>,
     task: Mutex<Task>,
     cancel: AtomicBool,
     started_from: std::sync::OnceLock<Result<String, String>>,
 }
 
 impl State {
-    pub fn new(plugin: Result<(), String>) -> State {
+    pub fn new(gate: Result<(), String>) -> State {
         State {
-            plugin,
+            gate,
             task: Mutex::new(Task {
                 phase: "idle",
                 ..Task::default()
@@ -220,13 +221,11 @@ fn owned_as(m: &fs::Metadata, path: &Path, folder: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn gate(app: &AppHandle) -> Result<(), String> {
+fn gate(app: &AppHandle) -> Result<String, String> {
     let not = |e: String| format!("The updater is not configured: {e}");
-    app.state::<App>().updater.plugin.clone().map_err(not)?;
+    app.state::<App>().updater.gate.clone().map_err(not)?;
     let home = std::env::var_os("HOME").unwrap_or_default();
-    crate::trust::updater_gate(app.config(), Path::new(&home))
-        .map(|_| ())
-        .map_err(not)
+    crate::trust::updater_gate(app.config(), Path::new(&home)).map_err(not)
 }
 
 pub fn provenance(app: &AppHandle) -> Result<PathBuf, String> {
@@ -412,43 +411,73 @@ pub fn app_update_cancel(webview: Webview) -> Result<(), String> {
     Ok(())
 }
 
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+struct VerifyWriter<'w, 's, W> {
+    inner: &'w mut W,
+    hash: Sha256,
+    sig: signature::Stream<'s>,
+}
+
+impl<W: std::io::Write> std::io::Write for VerifyWriter<'_, '_, W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.hash.update(&buf[..n]);
+        self.sig.update(&buf[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
 fn install(
     app: &AppHandle,
     installed: &Path,
     release: &Release,
     artifact: &UpdateArtifact,
 ) -> Result<Restart, String> {
-    use tauri_plugin_updater::UpdaterExt;
     let st = app.state::<App>();
-    let feed = st
-        .releases
-        .lock()
-        .unwrap()
-        .settings()
-        .source
-        .clone()
-        .ok_or("No release feed is set.")?;
-    gate(app)?;
-    let updater = app
-        .updater_builder()
-        .endpoints(vec![tauri::Url::parse(&feed).map_err(|e| e.to_string())?])
-        .and_then(|b| b.build())
-        .map_err(|e| format!("The updater could not start: {e}"))?;
-    let raw = serde_json::json!({
-        "version": release.version,
-        "pub_date": release.published,
-        "url": artifact.url,
-        "signature": artifact.signature,
-    });
-    let update = updater
-        .restore_update(raw)
-        .map_err(|e| format!("The feed's update is not usable: {e}"))?
-        .ok_or_else(|| format!("Version {} is not newer than this one.", release.version))?;
+    if st.releases.lock().unwrap().settings().source.is_none() {
+        return Err("No release feed is set.".into());
+    }
+    let pubkey = gate(app)?;
+    let version = semver::Version::parse(&release.version).map_err(|e| e.to_string())?;
+    if version.cmp_precedence(&app.package_info().version) != std::cmp::Ordering::Greater {
+        return Err(format!(
+            "Version {} is not newer than this one.",
+            release.version
+        ));
+    }
+    let prepared = signature::Prepared::new(&pubkey, &artifact.signature)
+        .map_err(|e| format!("The update failed its signature check: {e}"))?;
+    let stream = prepared
+        .stream()
+        .map_err(|e| format!("The update failed its signature check: {e}"))?;
+    let dir = dir(app)?;
+    private_dir(&dir)?;
+    let (download_path, file) = crate::managed::create_private_temp(&dir, "download")
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    let _download = TempFile(download_path.clone());
+    let mut file = file;
+    let mut writer = VerifyWriter {
+        inner: &mut file,
+        hash: Sha256::new(),
+        sig: stream,
+    };
     let mut shown = Instant::now();
-    let bytes = release::download(
+    release::download(
         &artifact.url,
         &crate::updates::roots(),
         artifact.size,
+        &mut writer,
         &st.updater.cancel,
         |n| {
             if shown.elapsed() >= Duration::from_millis(100) || n == artifact.size {
@@ -457,18 +486,21 @@ fn install(
             }
         },
     )?;
+    let VerifyWriter { hash, sig, .. } = writer;
     set_task(app, |t| {
-        t.downloaded = bytes.len() as u64;
+        t.downloaded = artifact.size;
         t.phase = "verifying";
     });
-    update
-        .verify(&bytes)
+    sig.finish(&release.version)
         .map_err(|e| format!("The update failed its signature check: {e}"))?;
+    let digest = crate::artifact::hex(&hash.finalize());
+    file.sync_all()
+        .map_err(|e| format!("{}: {e}", download_path.display()))?;
+    drop(file);
     if st.updater.cancel.load(Ordering::SeqCst) {
         return Err("cancelled".into());
     }
-    let dir = dir(app)?;
-    let staged = format::stage(installed, bytes, &release.version, &dir)?;
+    let staged = format::stage(installed, &download_path, &digest, &release.version, &dir)?;
     if st.updater.cancel.load(Ordering::SeqCst) {
         return Err("cancelled".into());
     }
