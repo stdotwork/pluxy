@@ -199,10 +199,12 @@ API stays open.
 reads all `X-Forwarded-For` lines as one list and takes the last address that is not a trusted
 proxy, reading from the right (the first address when all are trusted). Without a usable
 `X-Forwarded-For`, it takes the first `X-Real-IP`. A header with an entry that is not an IP address
-is not used. Otherwise it takes the connection's address. A trusted proxy's `X-Forwarded-Proto:
-https` (its first entry) also makes the address core names in setup snippets `https://`. For a
-connection from a trusted proxy, core also reads `X-Forwarded-Proto` and `X-Forwarded-Host` to build
-the upload URL it gives a Gemini client that starts a resumable file upload. A proxy on this machine
+is not used. Otherwise it takes the connection's address. `X-Forwarded-Proto: https` (its first entry), from any caller, makes the address core names in
+setup snippets, the upload URL it gives a Gemini client that starts a resumable file upload, and the
+video URLs it gives back (`polling_url`, `unsigned_urls`) `https://`; it never turns `https` into
+`http`. For a connection from a trusted proxy, core also reads `X-Forwarded-Host` for the host of
+those URLs. A core served under a path prefix names them without the prefix: `X-Forwarded-Prefix` is
+not read. A proxy on this machine
 that runs as root, such as Tailscale Serve, needs no entry here for wrong-key counts and setup
 addresses: see [Where a call comes from](management-api.md#where-a-call-comes-from).
 

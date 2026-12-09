@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -61,7 +60,7 @@ type endpoint struct {
 	binds      func(reply []byte) []binding
 	bindings   *resources.Store
 	geminiOnly bool
-	trusted    []netip.Prefix
+	videoURLs  bool
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -432,18 +431,21 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryEndpoint, req.Model, stream)
 	}
-	ep.trusted = g.Config.trusted
-	writeEndpointReplyFor(w, r, stream, ep, f, m, c.body, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
+	videoBase := ""
+	if ep.videoURLs && r.Host != "" {
+		videoBase = clientOrigin(g.Config.trusted, r) + "/v1"
+	}
+	writeEndpointReplyFor(w, r, stream, ep, f, m, c.body, videoBase, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
 }
 
 // writeEndpointReply checks and writes an endpoint's events. A nil meter records nothing.
 func writeEndpointReply(w http.ResponseWriter, r *http.Request, stream Stream, format string, f clientFormat, m *meter, explain bool) {
-	writeEndpointReplyFor(w, r, stream, endpoint{format: format}, f, m, nil, nil, false, explain)
+	writeEndpointReplyFor(w, r, stream, endpoint{format: format}, f, m, nil, "", nil, false, explain)
 }
 
 // writeEndpointReplyFor is writeEndpointReply with the endpoint's estimate fallback. A nil cannot
 // means the endpoint has no estimate.
-func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream, ep endpoint, f clientFormat, m *meter, body []byte, cannot *atomic.Bool, estimateOn, explain bool) {
+func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream, ep endpoint, f clientFormat, m *meter, body []byte, videoBase string, cannot *atomic.Bool, estimateOn, explain bool) {
 	r, t := requestTrace(r)
 	defer stream.Close()
 	fail := func(e *llm.Error) {
@@ -491,10 +493,6 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	w.WriteHeader(http.StatusOK)
 	if m != nil {
 		m.sent = http.StatusOK
-	}
-	videoBase := ""
-	if rewritesVideoURLs(ep.format) {
-		videoBase = clientOrigin(ep.trusted, r) + "/v1"
 	}
 	renamed := newReplyBody(t.replyModel, videoBase, reply.ContentType)
 	rc := http.NewResponseController(w)
