@@ -2138,10 +2138,12 @@ after applying the turn's [payload rules](#payload-rules) to it.
   the message in `error.raw`; codes and scopes are chosen as for the same failure over HTTP.
 - A connection lost during a turn ends it with an `error`: code `unavailable`, status 502,
   `provider_code` `upstream_websocket_lost`, not retryable (the upstream may have run the turn).
-- A turn whose upstream will not take a WebSocket (it answered the upgrade with a status that says
-  so, such as 404, 405 or 426) fails before any other event with an `error`: code `unsupported`,
-  scope `credential`. Core then answers that turn, and the client socket's later turns on that
-  account, as it does for an account that takes no sessions.
+- A turn whose upstream will not take a WebSocket (the Codex extension counts an answer of 400,
+  404, 405, 426 or 501 to the upgrade) fails before any other event with an `error`: code
+  `unsupported`, scope `credential`, `provider_code` `upstream_websocket_refused`. Core then closes
+  the session and answers that turn, and the client socket's later turns on that account, as it
+  does for an account that takes no sessions. Any other error of a session turn is that turn's
+  failure.
 - A turn that continues a response the session no longer holds (its connection was lost) fails
   before any other event with an `error`: code `invalid_request`, status 409, scope `request`,
   `provider_code` `previous_response_not_found`. The client must send the whole conversation again,

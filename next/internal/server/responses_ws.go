@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -330,13 +331,9 @@ func (s *wsSocket) handle(data []byte) bool {
 	return s.runTurn(g, msg, model, "")
 }
 
-func refusesSessions(e *llm.Error) bool {
-	return e != nil && e.Code == llm.CodeUnsupported && e.Scope == llm.ScopeCredential
-}
-
 type sessionOrHTTP struct {
 	route.Stream
-	refused func() route.Stream
+	refused func(*llm.Error) route.Stream
 }
 
 func (t *sessionOrHTTP) Next() llm.Event {
@@ -346,11 +343,11 @@ func (t *sessionOrHTTP) Next() llm.Event {
 	}
 	fallback := t.refused
 	t.refused = nil
-	if ev.Type != llm.EventError || !refusesSessions(ev.Error) {
+	if ev.Type != llm.EventError || ev.Error.ProviderCode != openairesponses.CodeUpstreamWebsocketRefused {
 		return ev
 	}
 	t.Stream.Close()
-	t.Stream = fallback()
+	t.Stream = fallback(ev.Error)
 	return t.Stream.Next()
 }
 
@@ -496,8 +493,13 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 				}
 				return g.Attempt(ctx, ext, a, send)
 			}
-			refused := func() route.Stream {
+			refused := func(e *llm.Error) route.Stream {
 				s.noSession[key] = true
+				log.Printf("%s: account %s: %s", logPrefix(s.r), a.ID, e.Message)
+				if sess != nil && sess == s.session {
+					s.session.Close()
+					s.session, s.sessionExt = nil, ""
+				}
 				return overHTTP()
 			}
 			if s.session != nil && !s.session.Ended() && s.sessionExt == ext && s.session.AccountID() == a.ID && !s.noSession[key] {
@@ -511,7 +513,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 					attempted(wsModeSession, ns, ext)
 					return &sessionOrHTTP{Stream: ns.Turn(ctx, a, req), refused: refused}
 				}
-				if !refusesSessions(e) {
+				if e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential {
 					attempted("", nil, "")
 					return failedTurn(e)
 				}
