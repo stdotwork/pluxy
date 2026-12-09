@@ -33,10 +33,11 @@ type askLog struct {
 	ids []string
 }
 
-func (a *askLog) add(id string) {
+func (a *askLog) add(id string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.ids = append(a.ids, id)
+	return true
 }
 
 func (a *askLog) got() []string {
@@ -56,12 +57,13 @@ func TestRejectedAsksTheHomeAndRetriesOnTheLeaseItSends(t *testing.T) {
 
 	var asked askLog
 	delivered := make(chan error, 1)
-	m.OnLeaseRefused(func(id string) {
+	m.OnLeaseRefused(func(id string) bool {
 		asked.add(id)
 		go func() {
 			_, err := m.PutLeased("home-1", lease(id, "token-2", now.Add(time.Hour)))
 			delivered <- err
 		}()
+		return true
 	})
 
 	if !m.Rejected(context.Background(), "work", first.Version) {
@@ -159,5 +161,24 @@ func TestWaitingForHomeWhenALeaseRunsOut(t *testing.T) {
 	}
 	if waiting, wake := m.WaitingForHome(own, now); waiting || !wake.IsZero() {
 		t.Errorf("a device's own account: waiting=%v wake=%v, want false and no wake", waiting, wake)
+	}
+}
+
+func TestRejectedDoesNotWaitWhenTheHomeCannotBeAsked(t *testing.T) {
+	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{})
+	rec, err := m.PutLeased("home-1", leaseRecord("work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.OnLeaseRefused(func(string) bool { return false })
+	start := time.Now()
+	if m.Rejected(context.Background(), "work", rec.Version) {
+		t.Fatal("Rejected = true with no home to ask")
+	}
+	if took := time.Since(start); took >= askWait {
+		t.Errorf("Rejected waited %s for a home it could not ask", took)
+	}
+	if waiting, _ := m.WaitingForHome(rec, time.Now()); !waiting {
+		t.Error("the refused account is not waiting for its home")
 	}
 }

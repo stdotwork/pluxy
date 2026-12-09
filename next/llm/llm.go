@@ -733,7 +733,8 @@ type Tried struct {
 }
 
 // LeftOut is an account that serves the request's model and was not tried. State is the
-// account's health (ok, cooling, exhausted, needs_login, banned or disabled), paused while
+// account's health (ok, cooling, exhausted, needs_login, banned, disabled,
+// broken or waiting_for_home), paused while
 // routing holds back every account of its provider after the provider kept failing, busy while
 // the account was at its concurrency limit, skipped when the request's limits ended it before the
 // account's turn, quota_only when it only shows its quota, or other_pool when it is the same

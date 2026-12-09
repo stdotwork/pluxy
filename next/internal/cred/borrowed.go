@@ -15,7 +15,7 @@ type refusal struct {
 	until   time.Time
 }
 
-func (m *Manager) OnLeaseRefused(ask func(id string)) {
+func (m *Manager) OnLeaseRefused(ask func(id string) bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.askHome = ask
@@ -54,8 +54,9 @@ func (m *Manager) askForLease(ctx context.Context, rec Record, version uint64) b
 	m.refused[rec.ID] = refusal{version: version, until: m.now().Add(refusedFor)}
 	ask, arrived := m.askHome, m.leaseCh
 	m.mu.Unlock()
-	if ask != nil {
-		ask(rec.ID)
+	m.changed()
+	if ask == nil || !ask(rec.ID) {
+		return false
 	}
 	t := time.NewTimer(askWait)
 	defer t.Stop()
@@ -69,10 +70,8 @@ func (m *Manager) askForLease(ctx context.Context, rec Record, version uint64) b
 				return true
 			}
 		case <-ctx.Done():
-			m.changed()
 			return false
 		case <-t.C:
-			m.changed()
 			return false
 		}
 	}

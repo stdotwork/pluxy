@@ -295,6 +295,7 @@ func Start(opts Options) (*Core, error) {
 	c.startUpkeep()
 	c.startFollowingBuild()
 	c.creds.OnChange(c.accountsChanged)
+	c.wakeForLeases()
 	snap := c.cur.Load()
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
 	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
@@ -1281,6 +1282,11 @@ func policy(x server.ExtensionConfig) host.Policy {
 func (c *Core) Stop() {
 	c.stopLink()
 	c.bgCancel()
+	c.leaseWakeMu.Lock()
+	if c.leaseWake != nil {
+		c.leaseWake.Stop()
+	}
+	c.leaseWakeMu.Unlock()
 	if c.upkeep != nil {
 		c.upkeep.running.Wait()
 	}

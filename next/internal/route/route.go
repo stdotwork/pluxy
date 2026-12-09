@@ -480,7 +480,9 @@ func (c *call) Next() llm.Event {
 			c.r.state.success(c.at.a, c.at.model, c.seq, c.r.now())
 		} else {
 			c.upstreamOutcome(c.at.a, c.seq, ev.Error)
-			c.r.failure(c.at.a, c.at.model, c.seq, ev.Error)
+			if !c.at.a.Lent || !credentialRefused(ev.Error) {
+				c.r.failure(c.at.a, c.at.model, c.seq, ev.Error)
+			}
 			if u := c.usageLimit(ev.Error); u != nil {
 				ev.Error = u
 			}

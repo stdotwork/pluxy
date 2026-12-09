@@ -82,3 +82,18 @@ func TestALentAccountWithoutACredentialDoesNotCool(t *testing.T) {
 		})
 	}
 }
+
+func TestALentAccountTakenOutEarlierPointsAtItsHome(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Managed: true}, Account{ID: "b"})
+	h.r.UseCredentials(&homeCredentials{})
+	h.on("a", keyRefused())
+	for range h.r.state.takeOutAfter {
+		h.runOK("m")
+		h.now = h.now.Add(time.Minute)
+	}
+	lent := Account{ID: "a", Managed: true, Lent: true, Kind: protocol.CredentialOAuth}
+	got := h.r.state.Health(lent, h.now, Hold{WaitingForHome: true})
+	if got.State != HealthNeedsLogin || got.Action != ActionCheckHome {
+		t.Fatalf("a lent account taken out before = %+v, want needs_login with action %s", got, ActionCheckHome)
+	}
+}

@@ -93,9 +93,6 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	if h.Disabled {
 		return Health{State: HealthDisabled, Why: "turned off", Action: ActionTurnOn}
 	}
-	if h.WaitingForHome {
-		return Health{State: HealthWaitingForHome, Why: waitingForHomeWhy, Action: ActionCheckHome}
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ban, ok := s.bans[a.ID]; ok {
@@ -109,6 +106,9 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 			out.NextCheck = &check
 		}
 		return out
+	}
+	if h.WaitingForHome {
+		return Health{State: HealthWaitingForHome, Why: waitingForHomeWhy, Action: ActionCheckHome}
 	}
 	if h.NeedsLogin {
 		return Health{State: HealthNeedsLogin, Why: cmp.Or(h.Why, "the provider refused the sign-in"), Action: signInAction(a)}
