@@ -558,7 +558,7 @@ func (c *Core) handleSetup(m *server.Management) {
 	})
 	m.Handle("POST /setup/apply", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SetupApplyRequest
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		if len(req.Picks) == 0 && req.UpdateCheck == nil {
@@ -595,7 +595,7 @@ func (c *Core) handleSetup(m *server.Management) {
 	})
 	m.Handle("POST /setup/skip", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SetupSkipRequest
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		if !slices.Contains(management.SetupSteps, req.Step) {

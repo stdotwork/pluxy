@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"reflect"
+	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/management"
@@ -80,21 +83,121 @@ func ReadOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if !ok {
 		return false
 	}
-	if len(bytes.TrimSpace(b)) == 0 {
-		return true
-	}
+	return len(bytes.TrimSpace(b)) == 0 || DecodeJSON(w, b, v)
+}
+
+func ReadStrictJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	b, ok := ReadBody(w, r)
+	return ok && DecodeJSON(w, b, v)
+}
+
+func DecodeJSON(w http.ResponseWriter, b []byte, v any) bool {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": "request body is not valid JSON: " + err.Error()}})
+		WriteError(w, http.StatusBadRequest, "invalid_request", "request body: "+bodyError(err, v))
 		return false
 	}
-	var extra any
-	if dec.Decode(&extra) != io.EOF {
-		WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": "request body must be one JSON object"}})
+	if dec.Decode(new(any)) != io.EOF {
+		WriteError(w, http.StatusBadRequest, "invalid_request", "request body must be one JSON object")
 		return false
 	}
 	return true
+}
+
+func bodyError(err error, v any) string {
+	var typed *json.UnmarshalTypeError
+	if !errors.As(err, &typed) {
+		return err.Error()
+	}
+	got := strings.TrimPrefix(typed.Value, "number ")
+	switch typed.Value {
+	case "number":
+		got = "a number"
+	case "string":
+		got = "text"
+	case "bool":
+		got = "true or false"
+	case "array":
+		got = "a list"
+	case "object":
+		got = "an object"
+	}
+	want := jsonKind(typed.Type)
+	field := jsonPath(reflect.TypeOf(v), typed.Field)
+	if field == "" {
+		return fmt.Sprintf("must be %s, not %s", want, got)
+	}
+	return fmt.Sprintf("%s must be %s, not %s", field, want, got)
+}
+
+func jsonPath(t reflect.Type, field string) string {
+	if field == "" {
+		return ""
+	}
+	var named []string
+	for seg := range strings.SplitSeq(field, ".") {
+		for t != nil && (t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map) {
+			t = t.Elem()
+		}
+		if t == nil || t.Kind() != reflect.Struct {
+			named, t = append(named, seg), nil
+			continue
+		}
+		if f, ok := t.FieldByName(seg); ok && f.Anonymous && seg == underPointers(f.Type).Name() {
+			t = f.Type
+			continue
+		}
+		named, t = append(named, seg), fieldTyped(t, seg)
+	}
+	return strings.Join(named, ".")
+}
+
+func underPointers(t reflect.Type) reflect.Type {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t
+}
+
+func fieldTyped(t reflect.Type, name string) reflect.Type {
+	t = underPointers(t)
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if f.Anonymous {
+			if inner := fieldTyped(f.Type, name); inner != nil {
+				return inner
+			}
+			continue
+		}
+		if tag, _, _ := strings.Cut(f.Tag.Get("json"), ","); tag == name || tag == "" && f.Name == name {
+			return f.Type
+		}
+	}
+	return nil
+}
+
+func jsonKind(t reflect.Type) string {
+	switch underPointers(t).Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return "a whole number"
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return "a whole number of 0 or more"
+	case reflect.Float32, reflect.Float64:
+		return "a number"
+	case reflect.String:
+		return "text"
+	case reflect.Bool:
+		return "true or false"
+	case reflect.Slice, reflect.Array:
+		return "a list"
+	case reflect.Map, reflect.Struct:
+		return "an object"
+	}
+	return "another kind of value"
 }
 
 func ReadJSON(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -103,7 +206,7 @@ func ReadJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	if err := json.Unmarshal(b, v); err != nil {
-		WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": "request body is not valid JSON: " + err.Error()}})
+		WriteError(w, http.StatusBadRequest, "invalid_request", "request body: "+bodyError(err, v))
 		return false
 	}
 	return true
