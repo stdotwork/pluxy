@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const StateFile = "packages.json"
@@ -128,22 +129,10 @@ func SaveState(dir string, s State) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, StateFile+".*.tmp")
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if _, err := f.Write(append(b, '\n')); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, StateFile))
+	defer root.Close()
+	return private.Write(root, dir, "."+StateFile+".tmp-", StateFile, append(b, '\n'), private.WriteOptions{})
 }

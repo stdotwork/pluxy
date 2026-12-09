@@ -225,7 +225,7 @@ func (f FileBackend) readRecord(root *os.Root, name string) ([]byte, error) {
 	}
 	// Closed first: Windows does not replace a file that is open.
 	file.Close()
-	if err := private.WriteFile(root, f.Dir, tmpPrefix, name, b); err != nil {
+	if err := private.Write(root, f.Dir, tmpPrefix, name, b, private.WriteOptions{}); err != nil {
 		return nil, fmt.Errorf("making %s private: %w", name, err)
 	}
 	log.Printf("credential store: made %s private: its own access list let in more than this user and SYSTEM", path)
@@ -249,7 +249,7 @@ func (f FileBackend) save(r Record) error {
 		return err
 	}
 	defer root.Close()
-	return private.WriteFile(root, f.Dir, tmpPrefix, r.ID+ext, b)
+	return private.Write(root, f.Dir, tmpPrefix, r.ID+ext, b, private.WriteOptions{})
 }
 
 func (f FileBackend) Delete(id string) error {
@@ -288,24 +288,5 @@ func CreatePrivate(path string, b []byte) error {
 }
 
 func CreatePrivateIn(root *os.Root, dir, name string, b []byte) error {
-	tmp, tmpName, err := private.CreateTemp(root, dir, tmpPrefix)
-	if err != nil {
-		return err
-	}
-	defer root.Remove(tmpName)
-	_, err = tmp.Write(b)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	// A link, unlike a rename, never replaces what is at path.
-	if err := root.Link(tmpName, name); err != nil {
-		return err
-	}
-	return private.SyncDir(root)
+	return private.Write(root, dir, tmpPrefix, name, b, private.WriteOptions{NoReplace: true})
 }

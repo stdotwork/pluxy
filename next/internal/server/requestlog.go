@@ -149,20 +149,7 @@ func (l *RequestLog) write(e *requestEntry) {
 	if !l.All {
 		name = "error-" + name
 	}
-	f, tmp, err := private.CreateTemp(root, l.Dir, ".writing-")
-	if err != nil {
-		log.Printf("request log: %v", err)
-		return
-	}
-	_, err = f.Write(l.format(e))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = root.Link(tmp, name)
-	}
-	_ = root.Remove(tmp)
-	if err != nil {
+	if err := private.Write(root, l.Dir, ".writing-", name, l.format(e), private.WriteOptions{NoReplace: true, NoSync: true}); err != nil {
 		log.Printf("request log: %v", err)
 		return
 	}

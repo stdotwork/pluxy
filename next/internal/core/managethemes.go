@@ -508,7 +508,7 @@ func (s *themeStore) put(pub, name, themeName string, raw []byte) (management.Th
 		return management.ThemeSummary{}, err
 	}
 	defer pubRoot.Close()
-	if err := private.WriteFile(pubRoot, filepath.Join(s.dir, pub), ".theme-", name+".json", raw); err != nil {
+	if err := private.Write(pubRoot, filepath.Join(s.dir, pub), ".theme-", name+".json", raw, private.WriteOptions{}); err != nil {
 		return management.ThemeSummary{}, err
 	}
 	return management.ThemeSummary{
@@ -623,5 +623,5 @@ func (s *themeStore) setCurrent(id string) error {
 		return err
 	}
 	defer top.Close()
-	return private.WriteFile(top, s.dir, ".current-", themeCurrentFile, []byte(id+"\n"))
+	return private.Write(top, s.dir, ".current-", themeCurrentFile, []byte(id+"\n"), private.WriteOptions{})
 }
