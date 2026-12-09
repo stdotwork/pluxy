@@ -216,7 +216,7 @@ addresses: see [Where a call comes from](management-api.md#where-a-call-comes-fr
 | `max_wait_ms` | whole number | `0` | Longest one request waits in total for a blocked account (with `request_retry`: before each extra round). `0`: never waits; when every account is blocked the request fails at once. 0 to 30 days. |
 | `request_retry` | whole number | unset | Rounds after the first, each trying every eligible account again. Unset: rounds are bounded only by `max_attempts` and the wait. |
 | `disable_cooling` | bool | `false` | Records no blocks after failures. An account's own value wins. |
-| `pause_provider_after` | whole number | `5` | Failures in a row of one provider's upstream (a 5xx, an overload, a timeout or an unreachable upstream, on any of its accounts) after which pluxy stops sending it requests for a while (see below). `0`: never. |
+| `pause_provider_after` | whole number | `5` | Failures in a row of one provider's upstream (a 5xx, an overload, a timeout or an unreachable upstream, on any of its accounts, each account counted once per request until the upstream answers it) after which pluxy stops sending it requests for a while (see below). `0`: never. |
 | `max_provider_attempts` | whole number | `3` | Most attempts one request makes, in a round, that fail at one provider's upstream and move on to another account or pool member (an overload, a timeout or an unreachable upstream; a plain 5xx ends the request at once, except on a member of a [model pool](#model-pools), where it moves to the account's next member), counting every account that sends to it (see below); then the request moves to the next step of its fallback chain, or fails. An account's own refusal (a 401, a 429, a used-up limit) does not count. `0`: no limit. |
 | `transient_error_cooldown_ms` | whole number | `0` | Block time of an upstream that failed with a 5xx or timeout (an extension that stopped answering too) and sent no `Retry-After`. `0`: back off from 1 second to 1 minute, doubling. Above `0`: block that long, up to 30 days. Below `0`: no block. |
 | `nonstream_keepalive_ms` | whole number | `15000` | Keeps a request that is not streamed from looking dead while the upstream works: when no reply is ready after this long, pluxy sends status 200 and a blank line, then another blank line each interval until the JSON answer follows (JSON allows leading whitespace). Once pluxy has started the reply to keep it open, an error that comes later arrives as the format's error body under status 200, and headers decided after that point (`X-Pluxy-Account` and the other routing headers, rate-limit headers, `Retry-After`, `X-Should-Retry`) are not sent. Streamed requests, token counting and the other endpoints are not affected. `0` turns it off. 0 to 30 days. |
@@ -248,9 +248,11 @@ minutes) is left to run out, and so is a rate limit, except that the check of a 
 than the interval reads usage too.
 
 When one provider's upstream fails `pause_provider_after` times in a row, counting every account
-that sends to it, pluxy stops sending it requests for a minute: a request for it fails at once with
-a 503 `provider_paused` that says when pluxy tries again (with `Retry-After`), or moves on to the
-next step of a fallback chain, and its accounts show as cooling down until then. Accounts that set
+that sends to it, pluxy stops sending it requests for a minute. An account that fails several times
+in one request (every member of a [model pool](#model-pools), or a retry round) counts once, unless
+the upstream answered it in between. While paused, a request for it fails at once with a 503
+`provider_paused` that says when pluxy tries again (with `Retry-After`), or moves on to the next
+step of a fallback chain, and its accounts show as cooling down until then. Accounts that set
 the same `endpoint` send to the same upstream; accounts that set none send to the same upstream when
 they have the same provider, `proxy_url` and address settings (the provider's settings whose names
 hold `url`, `endpoint` or `host`, and `location` or `region`). When the minute is over, the next
@@ -508,7 +510,9 @@ names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {
   safe to retry (a plain 5xx), only the account's next member is tried; when no member is left the
   error goes back to the client. Endpoint failures of members (an overload, a timeout, an unreachable
   upstream, a plain 5xx) count toward `max_provider_attempts`, a rate limit on one member does not, and a
-  request ends at its second timeout, as everywhere. Nothing moves once the reply has started.
+  request ends at its second timeout, as everywhere. All the failures of an account's members in one
+  request count as one toward `pause_provider_after`, so a pool pauses its provider as one account
+  does. Nothing moves once the reply has started.
 - A conversation that session affinity keeps on one account stays on the member that served it
   while that member can serve.
 - Cooldowns, usage and the `X-Pluxy-Model` header name the member's upstream model, and

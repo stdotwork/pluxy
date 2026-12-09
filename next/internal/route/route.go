@@ -455,6 +455,8 @@ type call struct {
 	stay     target
 	poolOnly *llm.Event
 	starts   []poolStart
+
+	failedUpstream map[string]bool
 }
 
 func (c *call) Next() llm.Event {
@@ -475,7 +477,7 @@ func (c *call) Next() llm.Event {
 		if ev.Type == llm.EventFinish {
 			c.r.state.success(c.at.a, c.at.model, c.seq, c.r.now())
 		} else {
-			c.r.state.upstreamOutcome(c.at.a, c.seq, ev.Error, c.r.now(), c.r.cfg.PauseAfter())
+			c.upstreamOutcome(c.at.a, c.seq, ev.Error)
 			c.r.failure(c.at.a, c.at.model, c.seq, ev.Error)
 			if u := c.usageLimit(ev.Error); u != nil {
 				ev.Error = u
@@ -1084,7 +1086,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	ev = s.Next()
 	if ev.Type == llm.EventError {
 		s.Close()
-		r.state.upstreamOutcome(a, seq, ev.Error, r.now(), r.cfg.PauseAfter())
+		c.upstreamOutcome(a, seq, ev.Error)
 		if a.Managed && c.creds != nil && credentialRefused(ev.Error) && !c.renewed[a.ID] {
 			if c.renewed == nil {
 				c.renewed = map[string]bool{}
@@ -1100,7 +1102,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		r.state.end(a, seq)
 		return ev, false
 	}
-	r.state.upstreamOutcome(a, seq, nil, r.now(), r.cfg.PauseAfter())
+	c.upstreamOutcome(a, seq, nil)
 	c.cur, c.at, c.seq = s, t, seq
 	c.req.LLM = llm.Request{Model: c.req.LLM.Model}
 	c.req.Parent = nil
