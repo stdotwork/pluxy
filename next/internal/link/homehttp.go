@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/stdotwork/pluxy/next/internal/jsonerr"
 	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
@@ -280,7 +281,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	if err := json.Unmarshal(b, v); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "request body is not valid JSON: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_request", "request body: "+jsonerr.Text(err, v))
 		return false
 	}
 	return true
