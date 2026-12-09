@@ -59,6 +59,7 @@ func TestExampleClientKeysRefuseEveryRequest(t *testing.T) {
 					continue
 				}
 				r := httptest.NewRequest(req.method, req.path, strings.NewReader(req.body))
+				r.RemoteAddr = "127.0.0.1:1234"
 				if tc.key != "" {
 					r.Header.Set("Authorization", "Bearer "+tc.key)
 				}

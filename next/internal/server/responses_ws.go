@@ -39,11 +39,11 @@ const wsCloseReasonMax = 123
 
 var codexOriginators = []string{"codex desktop", "codex-tui", "codex_cli_rs"}
 
-func serveResponsesWebSocket(w http.ResponseWriter, r *http.Request, src Source) {
+func serveResponsesWebSocket(w http.ResponseWriter, r *http.Request, src Source, keys *throttle) {
 	g, release := src.Acquire()
 	cfg := g.Config
 	release()
-	if e := refused(cfg, r, false); e != nil {
+	if e := keys.refused(cfg, r, false); e != nil {
 		responsesFormat.writeError(w, e)
 		return
 	}
