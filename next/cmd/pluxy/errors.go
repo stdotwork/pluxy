@@ -168,13 +168,11 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 	var uf updatesFailed
 	if errors.As(err, &uf) {
 		code, _ := errorCode(uf.last)
-		b, _ := json.Marshal(map[string]any{"error": map[string]string{"code": code, "message": uf.Error()}})
-		fmt.Fprintf(stderr, "%s\n", b)
+		writeErrorJSON(stderr, map[string]any{"error": map[string]string{"code": code, "message": uf.Error()}})
 		return
 	}
 	if errors.As(err, &ce) {
-		b, _ := json.Marshal(map[string]any{"error": map[string]string{"code": ce.code(), "message": err.Error()}, "gate": ce.gate})
-		fmt.Fprintf(stderr, "%s\n", b)
+		writeErrorJSON(stderr, map[string]any{"error": map[string]string{"code": ce.code(), "message": err.Error()}, "gate": ce.gate})
 		return
 	}
 	var body bytes.Buffer
@@ -184,8 +182,13 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 		return
 	}
 	code, msg := errorCode(err)
-	b, _ := json.Marshal(map[string]any{"error": map[string]string{"code": code, "message": msg}})
-	fmt.Fprintf(stderr, "%s\n", b)
+	writeErrorJSON(stderr, map[string]any{"error": map[string]string{"code": code, "message": msg}})
+}
+
+func writeErrorJSON(w io.Writer, v any) {
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
 }
 
 func errorCode(err error) (code, msg string) {

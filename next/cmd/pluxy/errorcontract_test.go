@@ -80,3 +80,10 @@ func TestUsageErrorsNameWhatToDoInstead(t *testing.T) {
 		}
 	}
 }
+
+func TestJSONErrorsKeepAngleBracketsReadable(t *testing.T) {
+	_, errOut, code := runAgainstReply(t, http.StatusOK, "{}", "key", "show", "a", "b", "--json")
+	if code != exitUsage || !strings.Contains(errOut, "pluxy key show <id> [flags]") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}

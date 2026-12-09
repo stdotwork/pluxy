@@ -324,7 +324,7 @@ func runAccountLogin(x *invocation) error {
 	}
 	i := slices.IndexFunc(accounts.Accounts, func(a management.Account) bool { return a.ID == id })
 	if i < 0 {
-		return &management.APIError{Status: http.StatusNotFound, Code: "not_found", Message: fmt.Sprintf("no such account %q", id)}
+		return &management.APIError{Status: http.StatusNotFound, Code: "not_found", Message: fmt.Sprintf("no account %q", id)}
 	}
 	ext := accounts.Accounts[i].Extension
 	if ext == "" {

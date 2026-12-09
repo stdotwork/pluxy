@@ -612,7 +612,7 @@ func TestCLIAccountLogin(t *testing.T) {
 	if strings.Contains(out+errOut, key) {
 		t.Errorf("the key reached the terminal: %q %q", out, errOut)
 	}
-	if _, errOut, _ := f.run("account", "login", "nobody", "--method", "api_key"); errOut != "pluxy: no such account \"nobody\"; pluxy account list shows the accounts\n" {
+	if _, errOut, _ := f.run("account", "login", "nobody", "--method", "api_key"); errOut != "pluxy: no account \"nobody\"; pluxy account list shows the accounts\n" {
 		t.Errorf("account login for an account that is not there: %q", errOut)
 	}
 	if _, _, code := f.run("account", "login", "nobody", "--method", "api_key"); code != 5 {
